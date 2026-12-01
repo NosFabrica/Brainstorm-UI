@@ -16,6 +16,7 @@ const { CURATOR, HOUSE, ME, state, publish } = vi.hoisted(() => ({
   ME: "1".repeat(64),
   state: {
     admin: true,
+    signedIn: true,
     me: "1".repeat(64),
     defs: null as unknown,
     header: null as unknown,
@@ -43,7 +44,8 @@ const { CURATOR, HOUSE, ME, state, publish } = vi.hoisted(() => ({
 }));
 
 vi.mock("@/hooks/useActiveAccountDisplay", () => ({
-  useActiveAccountDisplay: () => ({ pubkey: state.me, isAdmin: state.admin }),
+  // Nobody signed in is no account at all, as the hook has it.
+  useActiveAccountDisplay: () => (state.signedIn ? { pubkey: state.me, isAdmin: state.admin } : null),
 }));
 // A list's header and its definitions, by which list is asked for; else the one the test set.
 vi.mock("@/hooks/useListDefinitions", () => ({
@@ -204,7 +206,16 @@ beforeEach(() => {
   sessionStorage.clear();
   publish.mockReset();
   publish.mockImplementation(async (t: { tags: string[][] }) => ({ ...t, id: "f".repeat(64), pubkey: ME, sig: "" }));
-  Object.assign(state, { admin: true, me: ME, header: community, replies: [], items: [], exists: true, facts: null });
+  Object.assign(state, {
+    admin: true,
+    signedIn: true,
+    me: ME,
+    header: community,
+    replies: [],
+    items: [],
+    exists: true,
+    facts: null,
+  });
   Object.assign(state, {
     onTheMap: [],
     itemsAt: [],
@@ -235,6 +246,15 @@ describe("the Brainstorm Assistant", () => {
     admin.unmount();
 
     state.admin = false;
+    const member = onListPage();
+    await new Promise((r) => setTimeout(r, 50));
+    expect(screen.queryByTestId("add-by-asking-open")).toBeNull();
+    expect(screen.queryByTestId("add-by-asking-here")).toBeNull();
+    member.unmount();
+
+    // And nobody's who isn't signed in, whatever this browser was once told to show.
+    state.signedIn = false;
+    localStorage.setItem("brainstorm_add_by_asking_demo", "1");
     onListPage();
     await new Promise((r) => setTimeout(r, 50));
     expect(screen.queryByTestId("add-by-asking-open")).toBeNull();

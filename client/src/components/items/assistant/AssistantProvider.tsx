@@ -8,7 +8,8 @@
  * and the assistant adds there; elsewhere it adds to the list that's on
  * (readyLists `DEFAULT_LIST`).
  *
- * An admin's for now.
+ * A signed-in admin's for now: nothing of it shows to anyone else, signed in
+ * or not.
  */
 import { createContext, Suspense, useContext, useMemo, useState, type ReactNode } from "react";
 import { useActiveAccountDisplay } from "@/hooks/useActiveAccountDisplay";
@@ -18,20 +19,6 @@ import { lazyWithReload } from "@/lib/lazyWithReload";
 const AssistantDrawer = lazyWithReload(() =>
   import("@/components/items/assistant/AssistantDrawer").then((m) => ({ default: m.AssistantDrawer })),
 );
-
-/**
- * A development build's way to see the assistant without an admin's session, which a preview has
- * none of: `localStorage.brainstorm_add_by_asking_demo = "1"`. It shows the assistant and no more:
- * publishing still needs an account to sign.
- */
-export function assistantDemo(): boolean {
-  if (!import.meta.env.DEV) return false;
-  try {
-    return localStorage.getItem("brainstorm_add_by_asking_demo") === "1";
-  } catch {
-    return false;
-  }
-}
 
 interface Assistant {
   open: () => void;
@@ -49,7 +36,8 @@ export function AssistantProvider({ children }: { children: ReactNode }) {
   const [isOpen, setOpen] = useState(false);
   const [pageList, setPageList] = useState<HeaderEvent | null>(null);
   const api = useMemo<Assistant>(() => ({ open: () => setOpen(true), setPageList }), []);
-  const mine = me?.isAdmin === true || assistantDemo();
+  // Signed in, and an admin: nobody else has an assistant yet, and no setting of a browser's says otherwise.
+  const mine = !!me?.pubkey && me.isAdmin === true;
   return (
     <AssistantContext.Provider value={mine ? api : null}>
       {children}
