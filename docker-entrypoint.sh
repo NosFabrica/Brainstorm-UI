@@ -81,9 +81,16 @@ fi
 # policy names the page's inline scripts by their SHA-256, and one of them, the
 # inline config above, is only known now.
 #
-# CSP_MODE: `enforce` (the default), `report-only` (the browser reports a
-# violation in the console and blocks nothing: the switch to flip if a deploy
-# turns out to need something the policy refuses), or `off`.
+# CSP_MODE: `report-only` (the default: the browser reports a violation in the
+# console and blocks nothing), `enforce`, or `off`. Report-only first, so what the
+# paths no test reaches (scores, the network pages, a live Treasure Map publish, a
+# Flash payment, real devices) shows in the console before anything is refused;
+# a deploy sets CSP_MODE=enforce once that console is quiet.
+#
+# HSTS_MAX_AGE: seconds a browser keeps Strict-Transport-Security, a day by
+# default. A browser keeps HSTS for that long even after a revert, so it starts
+# short; raise it (31536000 is a year) once every host serving this image is
+# known to be https only. Anything but a plain number of seconds keeps the day.
 #
 # What the app reaches, and why each source list is what it is:
 #   script-src   our own files, the inline scripts by hash, and wasm (the
@@ -97,7 +104,11 @@ fi
 #   frame-src    https: (YouTube, Twitch, zap.stream, OpenStreetMap players).
 #   frame-ancestors 'none': nobody frames the page that holds a reader's keys.
 HEADERS_FILE="$UI_NGINX_ETC/security-headers.conf"
-CSP_MODE="${CSP_MODE:-enforce}"
+CSP_MODE="${CSP_MODE:-report-only}"
+HSTS_MAX_AGE="${HSTS_MAX_AGE:-86400}"
+case "$HSTS_MAX_AGE" in
+  '' | *[!0-9]*) HSTS_MAX_AGE=86400 ;;
+esac
 
 # The base64 SHA-256 of every inline <script> in the pages, one per line: the
 # CSP's 'sha256-…' sources. Byte-exact (LC_ALL=C): the hash is of the text
@@ -174,14 +185,14 @@ CSP="default-src 'self'; script-src $SCRIPT_SOURCES; style-src 'self' 'unsafe-in
 {
   case "$CSP_MODE" in
     off) ;;
-    report-only) echo "add_header Content-Security-Policy-Report-Only \"$CSP\" always;" ;;
-    *) echo "add_header Content-Security-Policy \"$CSP\" always;" ;;
+    enforce) echo "add_header Content-Security-Policy \"$CSP\" always;" ;;
+    *) echo "add_header Content-Security-Policy-Report-Only \"$CSP\" always;" ;;
   esac
   echo 'add_header X-Content-Type-Options "nosniff" always;'
   echo 'add_header X-Frame-Options "DENY" always;'
   echo 'add_header Referrer-Policy "strict-origin-when-cross-origin" always;'
   echo 'add_header Permissions-Policy "camera=(), microphone=(self), geolocation=(self), payment=(), usb=(), serial=(), hid=(), midi=(), display-capture=()" always;'
-  echo 'add_header Strict-Transport-Security "max-age=31536000" always;'
+  echo "add_header Strict-Transport-Security \"max-age=$HSTS_MAX_AGE\" always;"
 } > "$HEADERS_FILE"
 # -----------------------------------------------------------------------------
 

@@ -321,8 +321,12 @@ Real-device checks before shipping a change here: `docs/agents/pwa-checklist.md`
   verifier), and any `https:`/`wss:` connection (relays, NIP-05, LNURL and Blossom
   live wherever their owners put them), media from anywhere, and `https:` frames
   (the video and map players); `frame-ancestors 'none'`, no objects. `CSP_MODE` is
-  `enforce` by default; `report-only` (the browser reports and blocks nothing) or
-  `off` steps the policy back without a rebuild. A location with its own
+  `report-only` by default (the browser reports a violation in the console and
+  blocks nothing), until a deploy's console shows the policy refuses nothing it
+  needs; `enforce` turns it on and `off` drops it, without a rebuild. HSTS lasts
+  `HSTS_MAX_AGE` seconds, a day by default, because a browser keeps it that long
+  even after a revert; raise it (a year is 31536000) once every host serving the
+  image is https only. A location with its own
   `add_header` inherits none of the server's, so each one includes the file again
   (`client/src/test/securityHeaders.test.ts`). Dev and the APK send no CSP.
 - **Third-party JSON**: `/github/*` and `/openlibrary/*` are proxied and cached by

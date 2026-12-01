@@ -50,6 +50,9 @@ function inlineScriptHashes(html: string): string[] {
   return [...out];
 }
 
+/** The entrypoint with the policy enforced: what the policy says, apart from how it is sent. */
+const enforced = (env: Record<string, string> = {}) => run({ CSP_MODE: "enforce", ...env });
+
 const cspOf = (conf: string, name = "Content-Security-Policy") =>
   new RegExp(`add_header ${name} "([^"]+)" always;`).exec(conf)?.[1] ?? null;
 const directive = (csp: string, name: string) =>
@@ -77,7 +80,7 @@ afterEach(() => {
 
 describe("the Content-Security-Policy docker-entrypoint.sh writes", () => {
   it("lets exactly the page's own inline scripts run, the inline config included", () => {
-    const conf = run();
+    const conf = enforced();
     const csp = cspOf(conf)!;
     const html = fs.readFileSync(path.join(dir, "index.html"), "utf8");
     const hashes = inlineScriptHashes(html);
@@ -88,15 +91,15 @@ describe("the Content-Security-Policy docker-entrypoint.sh writes", () => {
   });
 
   it("follows the config into the hash: a different deploy's values, a different policy", () => {
-    const a = directive(cspOf(run())!, "script-src");
+    const a = directive(cspOf(enforced())!, "script-src");
     fresh();
-    const b = directive(cspOf(run({ VITE_API_URL: "https://api.other.test" }))!, "script-src");
+    const b = directive(cspOf(enforced({ VITE_API_URL: "https://api.other.test" }))!, "script-src");
     expect(a).not.toBe(b);
     expect(b!.match(/'sha256-/g)).toHaveLength(3);
   });
 
   it("runs no other script: no unsafe-inline, no eval, no plugins, no base or frame tricks", () => {
-    const csp = cspOf(run())!;
+    const csp = cspOf(enforced())!;
     const script = directive(csp, "script-src")!;
     expect(script).toMatch(/^script-src 'self' 'wasm-unsafe-eval'( 'sha256-[A-Za-z0-9+/]+=*')+$/);
     expect(directive(csp, "default-src")).toBe("default-src 'self'");
@@ -107,12 +110,21 @@ describe("the Content-Security-Policy docker-entrypoint.sh writes", () => {
   });
 
   it("reaches what the app reaches: relays and APIs anywhere, media from anyone's host, its worker", () => {
-    const csp = cspOf(run())!;
+    const csp = cspOf(enforced())!;
     expect(directive(csp, "connect-src")).toMatch(/ https: /);
     expect(directive(csp, "connect-src")).toMatch(/ wss: /);
     expect(directive(csp, "img-src")).toMatch(/ https: .* blob:/);
     expect(directive(csp, "media-src")).toMatch(/ blob:/);
     expect(directive(csp, "worker-src")).toMatch(/'self'/);
+  });
+
+  // A first deploy reports and blocks nothing: what the untested paths reach shows
+  // in the console before anything is refused. CSP_MODE=enforce turns it on.
+  it("reports and blocks nothing by default, until CSP_MODE=enforce", () => {
+    const byDefault = run();
+    expect(cspOf(byDefault)).toBeNull();
+    expect(cspOf(byDefault, "Content-Security-Policy-Report-Only")).toMatch(/script-src 'self'/);
+    expect(cspOf(run({ CSP_MODE: "enforce" }))).toMatch(/script-src 'self'/);
   });
 
   it("can report instead of block, or step aside, by CSP_MODE", () => {
@@ -131,6 +143,25 @@ describe("the Content-Security-Policy docker-entrypoint.sh writes", () => {
       expect(conf).toMatch(/add_header Permissions-Policy "[^"]*camera=\(\)[^"]*" always;/);
       expect(conf).toMatch(/add_header Strict-Transport-Security "max-age=\d+[^"]*" always;/);
     }
+  });
+});
+
+// A browser keeps HSTS for max-age even after a revert, so it starts at a day and
+// a deploy raises it (HSTS_MAX_AGE) once every host is known to be https only.
+describe("Strict-Transport-Security", () => {
+  const hsts = (conf: string) => /add_header Strict-Transport-Security "([^"]+)" always;/.exec(conf)?.[1] ?? null;
+
+  it("lasts a day by default", () => {
+    expect(hsts(run())).toBe("max-age=86400");
+  });
+
+  it("lasts as long as HSTS_MAX_AGE says", () => {
+    expect(hsts(run({ HSTS_MAX_AGE: "31536000" }))).toBe("max-age=31536000");
+  });
+
+  it("keeps the day when HSTS_MAX_AGE isn't a number of seconds", () => {
+    for (const bad of ["", "1y", "86400; includeSubDomains", "-1"])
+      expect(hsts(run({ HSTS_MAX_AGE: bad }))).toBe("max-age=86400");
   });
 });
 
