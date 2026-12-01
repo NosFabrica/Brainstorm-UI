@@ -12,7 +12,6 @@ import { DemoScoreDisplaySwitcher } from "@/components/score/DemoScoreDisplaySwi
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { LightboxProvider } from "@/components/share/Lightbox";
 import { trackHistoryEntry } from "@/lib/historyState";
-import { AutoScoreReturning } from "@/components/AutoScoreReturning";
 import { AutoActivateBrainstorm } from "@/components/AutoActivateBrainstorm";
 import { AutoAssistantSetup } from "@/components/AutoAssistantSetup";
 import { FirstRunGate } from "@/components/FirstRunGate";
@@ -334,7 +333,6 @@ function App() {
                 <InstallAppDialog />
                 <MobileSearchOverlay />
                 <ScoringStatusBar />
-                <AutoScoreReturning />
                 <AutoActivateBrainstorm />
                 <AutoAssistantSetup />
                 <FirstRunGate />
