@@ -47,6 +47,10 @@ lists, importing and combining sources) arrive as more things it can do, not as 
   named in the header with a way to change it.
 - The conversation and unpublished drafts are kept in this browser, per account, with "New chat".
   Nothing of it goes to our server.
+- The model is the person's to bring (team, 2026-12-01). There is no house model: one shared by
+  everyone was raised as possible, costs us per request, and would hold many people's words in one
+  place, so it is not planned for now. Setup says so, and links to the provider's own page where a
+  key is made.
 - One name, one concept: this is how a person talks to their Brainstorm Assistant, the same Assistant
   CONTEXT.md names (the key the server holds for them). The difference is said in the UI until it
   goes away: today what the chat drafts is signed by the person, with their own key; what the
@@ -83,8 +87,11 @@ Each slice is a test first, then the code, on `feat/agent-dlist-items`.
 ## Open
 
 - Does an item's `z` always name the community list? Brainstorm says yes; Tapestry's stamping draft
-  has it name the author's own header. Unsent note drafted.
+  has it name the author's own header. Unsent note drafted. The team has not taken this up (standup,
+  2026-12-01). What was said points the same way as the rule here: people adding items is valued
+  because it grows the shared graph. That is a leaning, not a decision, and it needs asking outright
+  before a second list is built on it.
 - A server route for an Assistant to add an item unprompted: `docs/dictionary/ASSISTANT-ITEM-ASK.md`,
-  unsent.
-- Who pays for the model for someone with no key of their own.
+  unsent. Not taken up either. The reasoning given for model keys (the person keeps control) would
+  favour the person signing, as it is built; nobody said so about signing.
 - The already-listed check reads a list's first 500 items. It needs a search before Books is switched on.

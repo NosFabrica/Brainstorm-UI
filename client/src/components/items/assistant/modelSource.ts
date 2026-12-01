@@ -2,6 +2,9 @@
  * Where the assistant's model comes from: which provider, which model, and the
  * person's key for it. The one place that knows, so the drawer doesn't.
  *
+ * The model is the person's to bring. Brainstorm runs none of its own: one
+ * shared by everyone would cost us per request and hold many people's words.
+ *
  * Today the key lives in memory, typed into the chat's own setup card. When
  * the AI model settings land (the saved, encrypted key), this is what changes:
  * the card goes on saving through them and the drawer is untouched. The model
@@ -10,10 +13,21 @@
 import { useState } from "react";
 import type { ModelKey } from "@/services/addModel";
 
+/** `url` is where the model is reached; `keysAt` is the provider's own page where a person makes a key. */
 export const PROVIDERS = [
-  { id: "openrouter", name: "OpenRouter", url: "https://openrouter.ai/api/v1" },
-  { id: "anthropic", name: "Anthropic", url: "https://api.anthropic.com/v1" },
-  { id: "openai", name: "OpenAI", url: "https://api.openai.com/v1" },
+  {
+    id: "openrouter",
+    name: "OpenRouter",
+    url: "https://openrouter.ai/api/v1",
+    keysAt: "https://openrouter.ai/settings/keys",
+  },
+  {
+    id: "anthropic",
+    name: "Anthropic",
+    url: "https://api.anthropic.com/v1",
+    keysAt: "https://platform.claude.com/settings/keys",
+  },
+  { id: "openai", name: "OpenAI", url: "https://api.openai.com/v1", keysAt: "https://platform.openai.com/api-keys" },
 ] as const;
 export type ProviderId = (typeof PROVIDERS)[number]["id"];
 

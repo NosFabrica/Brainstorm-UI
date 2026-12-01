@@ -15,7 +15,7 @@
 import { Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "wouter";
 import type { NostrEvent } from "nostr-tools";
-import { Check, Loader2, MessageSquarePlus, Sparkles } from "lucide-react";
+import { Check, ExternalLink, Loader2, MessageSquarePlus, Sparkles } from "lucide-react";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -327,7 +327,10 @@ function Conversation({
             {settingUp ? (
               <>
                 {!source.connected && (
-                  <Bubble>First I need an AI model to think with. It's yours: your key, your account with them.</Bubble>
+                  <Bubble testId="assistant-own-model">
+                    First I need an AI model to think with. Brainstorm doesn't run a model of its own, so you bring one:
+                    your key, your account with the provider.
+                  </Bubble>
                 )}
                 <Setup source={source} onDone={() => setSettingUp(false)} />
               </>
@@ -473,9 +476,12 @@ function Conversation({
   );
 }
 
-function Bubble({ children }: { children: React.ReactNode }) {
+function Bubble({ children, testId }: { children: React.ReactNode; testId?: string }) {
   return (
-    <p className="w-fit max-w-[90%] rounded-2xl bg-slate-100 px-3 py-2 text-sm text-slate-800 dark:bg-slate-800 dark:text-slate-100">
+    <p
+      className="w-fit max-w-[90%] rounded-2xl bg-slate-100 px-3 py-2 text-sm text-slate-800 dark:bg-slate-800 dark:text-slate-100"
+      data-testid={testId}
+    >
       {children}
     </p>
   );
@@ -483,6 +489,7 @@ function Bubble({ children }: { children: React.ReactNode }) {
 
 /** Connecting a model, as a card in the conversation: there is no model yet to talk it through. */
 function Setup({ source, onDone }: { source: ModelSource; onDone: () => void }) {
+  const provider = PROVIDERS.find((p) => p.id === source.provider)!;
   return (
     <div className="space-y-2 rounded-xl border border-border bg-card p-3" data-testid="assistant-setup">
       <Label>Connect a model</Label>
@@ -512,6 +519,15 @@ function Setup({ source, onDone }: { source: ModelSource; onDone: () => void }) 
         autoComplete="off"
         data-testid="add-by-asking-key"
       />
+      {/* For someone who has no key yet: the provider's own page, in a tab of its own. */}
+      <a
+        href={provider.keysAt}
+        target="_blank"
+        rel="noopener noreferrer"
+        className="inline-flex items-center gap-1 text-xs text-brand-link hover:underline"
+      >
+        Get a key from {provider.name} <ExternalLink className="h-3 w-3" aria-hidden />
+      </a>
       <div className="flex items-start justify-between gap-2">
         <p className="text-xs text-slate-500 dark:text-slate-400">
           {import.meta.env.DEV

@@ -209,6 +209,25 @@ describe("the Brainstorm Assistant", () => {
     expect(screen.getByTestId("assistant-setup")).toBeInTheDocument();
   });
 
+  it("tells someone with no key that the model is theirs to bring, and where the provider they picked gives keys", async () => {
+    anywhere();
+    const user = await open();
+    // Brainstorm runs no model of its own: said before anything is asked for.
+    expect(screen.getByTestId("assistant-own-model")).toHaveTextContent("Brainstorm doesn't run a model of its own");
+
+    const getKey = () => screen.getByRole("link", { name: /Get a key from/ });
+    expect(getKey()).toHaveTextContent("Get a key from OpenRouter");
+    expect(getKey()).toHaveAttribute("href", "https://openrouter.ai/settings/keys");
+    // It leaves the app in a new tab: the conversation stays where it is.
+    expect(getKey()).toHaveAttribute("target", "_blank");
+
+    await user.click(screen.getByTestId("add-by-asking-provider-anthropic"));
+    expect(getKey()).toHaveTextContent("Get a key from Anthropic");
+    expect(getKey()).toHaveAttribute("href", "https://platform.claude.com/settings/keys");
+    await user.click(screen.getByTestId("add-by-asking-provider-openai"));
+    expect(getKey()).toHaveAttribute("href", "https://platform.openai.com/api-keys");
+  });
+
   it("offers things to say while nothing has been said, which go to the message box and are sent by the person", async () => {
     state.replies = [drafts("octocat"), says("Here's octocat.")];
     anywhere();
