@@ -10,7 +10,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const fetchMock = vi.fn<(input: string, init?: RequestInit) => Promise<Response>>();
 vi.stubGlobal("fetch", (input: string, init?: RequestInit) => fetchMock(input, init));
 
-import { lookupPlace, searchPlaces } from "./osm";
+import { isFoodOrDrink, locateAddress, lookupPlace, searchPlaces } from "./osm";
 
 const ok = (body: unknown) =>
   Promise.resolve(new Response(JSON.stringify(body), { status: 200, headers: { "content-type": "application/json" } }));
@@ -163,5 +163,90 @@ describe("lookupPlace", () => {
   it("asks nothing for what isn't a map id", async () => {
     expect(await lookupPlace("the corner cafe")).toEqual([]);
     expect(fetchMock).not.toHaveBeenCalled();
+  });
+});
+
+describe("locateAddress", () => {
+  /** A street address the map knows to the door, and one it knows only the street of (2026-12-01). */
+  const door = {
+    osm_type: "node",
+    osm_id: 1,
+    lat: "48.8541100",
+    lon: "2.3326000",
+    category: "place",
+    type: "house",
+    address: {
+      house_number: "172",
+      road: "Boulevard Saint-Germain",
+      city: "Paris",
+      state: "Ile-de-France",
+      postcode: "75006",
+      country_code: "fr",
+    },
+  };
+  const street = {
+    osm_type: "way",
+    osm_id: 2,
+    lat: "30.4458901",
+    lon: "-97.7895183",
+    category: "highway",
+    type: "secondary",
+    name: "Research Boulevard",
+    address: { road: "Research Boulevard", city: "Austin", state: "Texas", postcode: "78729", country_code: "us" },
+  };
+
+  it("finds where a street address is, and says whether the map knows the door or only the street", async () => {
+    fetchMock.mockImplementation(() => ok([door]));
+    expect(await locateAddress("172 Boulevard Saint-Germain, Paris")).toEqual([
+      {
+        lat: "48.85411",
+        lon: "2.3326",
+        exact: true,
+        locality: "Paris",
+        region: "Ile-de-France",
+        postalCode: "75006",
+        country: "FR",
+      },
+    ]);
+    const asked = new URL(fetchMock.mock.calls[0][0], "http://localhost");
+    expect(asked.pathname).toBe("/osm/search");
+    expect(asked.searchParams.get("q")).toBe("172 Boulevard Saint-Germain, Paris");
+
+    fetchMock.mockImplementation(() => ok([street]));
+    expect((await locateAddress("13492 Research Blvd, Austin, Texas"))![0]).toMatchObject({
+      lat: "30.4458901",
+      lon: "-97.7895183",
+      exact: false,
+      locality: "Austin",
+      country: "US",
+    });
+  });
+
+  it("asks without the suite or unit, which the map doesn't file addresses by", async () => {
+    fetchMock.mockImplementation(() => ok([street]));
+    await locateAddress("13492 Research Blvd. #160, Austin, Texas 78750");
+    await locateAddress("13492 Research Blvd Suite 160, Austin, Texas 78750");
+    for (const [url] of fetchMock.mock.calls)
+      expect(new URL(url, "http://localhost").searchParams.get("q")).toBe("13492 Research Blvd, Austin, Texas 78750");
+  });
+
+  it("is empty when the map has nothing there, and null when it couldn't be asked", async () => {
+    fetchMock.mockImplementation(() => ok([]));
+    expect(await locateAddress("1 Nowhere Lane, Atlantis")).toEqual([]);
+    fetchMock.mockImplementation(() => status(503));
+    expect(await locateAddress("1 Nowhere Lane, Atlantis")).toBeNull();
+  });
+});
+
+describe("isFoodOrDrink", () => {
+  it("knows the kinds of place the list is for, by the map's words for them", () => {
+    expect(["restaurant", "cafe", "bar", "bakery", "Fast_Food"].map(isFoodOrDrink)).toEqual([
+      true,
+      true,
+      true,
+      true,
+      true,
+    ]);
+    expect(["bank", "hotel", "sushi place", ""].map(isFoodOrDrink)).toEqual([false, false, false, false]);
   });
 });

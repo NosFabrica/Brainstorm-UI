@@ -50,8 +50,15 @@ lists, importing and combining sources) arrive as more things it can do, not as 
 - A place is the one the map has (Food and Drink Places, 2026-12-01). The list's items are
   OpenStreetMap's records, keyed by the map's id, so a place is found on the map before it is
   drafted, written as the map has it, and looked for on the list by that id: two places with one
-  name are two places. More than one match and the assistant asks which. A place the map doesn't
-  have isn't drafted. The map is asked through our own origin (`/osm/`, proxied and cached like
+  name are two places. More than one match and the assistant asks which.
+- A place the map doesn't have is drafted from what the person knows of it (2026-12-01, after the
+  first real restaurant tried wasn't on the map): its name, a kind the list is for, its street
+  address and town. The map is asked where the address is, for the pin, and the card says when
+  that is the street and not the door. Such an item claims no map id and none of the map's
+  licence, and says where it came from (`source`). It is the same place as one on the list that
+  stands where it does and shares its website or its name. A link to the place's own website
+  gives its picture (through our link-preview origin) and nothing else: nothing on our side reads
+  a site's address, phone or hours, so those are said in the chat. The map is asked through our own origin (`/osm/`, proxied and cached like
   `/github/`), never from the person's browser, and the whole app shares the one request a second
   its usage policy allows an application.
 - Away from a list's own page, the drawer's header picks among the lists that are on. Each list has
@@ -118,4 +125,12 @@ Each slice is a test first, then the code, on `feat/agent-dlist-items`.
   let six through a second apart and refuse four. It is open to anyone who can reach the site:
   several callers together can still use up the app's one request a second.
 - The drawer's cards and list buttons are hand-built where the design system has primitives.
+- A place drafted at the map's id sits at `osm-<type>-<id>` whoever drafted it. If the list can't
+  be asked (see above) and the same account already has an item there, publishing replaces it:
+  an update in the protocol's terms, but one that drops what the assistant doesn't write.
+- A place's card loads its map tiles as soon as it shows, as the place page's map does. ADR 0007
+  keeps third-party requests to an item's own page; the drawer is not that. Left as it is because
+  the map is the point of the card; a "show map" tap would settle it the other way.
+- A link alone can't fill a place's address, phone or hours. That needs the link-preview service
+  to read a site's structured contact details: a server ask, not written.
 - A place's item carries one cuisine: an item's values are one per field, and the map may list several.

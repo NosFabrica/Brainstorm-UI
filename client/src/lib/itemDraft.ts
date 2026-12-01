@@ -108,6 +108,13 @@ function communityOf(
   return { header };
 }
 
+/**
+ * Tags that are the event's own and never a field a draft fills: where the item sits and is filed,
+ * who and what it points at, what it is called to an app that can't draw it, who wrote it with
+ * what, and when it lapses.
+ */
+const RESERVED = new Set(["d", "z", "e", "a", "p", "alt", "client", "expiration"]);
+
 /** What whoever drafts an item needs to know of the list: what it is, and what an item of it records. */
 export interface ListBrief {
   /** The list an item is filed under: its `z`. */
@@ -215,7 +222,9 @@ export function draftItem(opened: HeaderEvent, values: ItemValues, options: Draf
   // fields and nothing else, so one named for such a tag is a field the list doesn't declare too.
   // Without this, whoever drafts could have the person sign a mention or an expiry they never saw.
   for (const name of Object.keys(values)) {
-    if (!values[name]?.trim() || list.fields.some((f) => f.name === name)) continue;
+    if (!values[name]?.trim()) continue;
+    // Never a draft's to set, even where some copy of the list declares one as a field.
+    if (!RESERVED.has(name) && list.fields.some((f) => f.name === name)) continue;
     if (problems.some((p) => p.code === "undeclared" && p.field === name)) continue;
     problems.push({
       code: "undeclared",

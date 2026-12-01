@@ -10,9 +10,18 @@
  */
 import { lazy, type ComponentType } from "react";
 import type { NostrEvent } from "nostr-tools";
-import { OSM_ID, findPlace, placeAddress, placeCells, resolvePlace } from "@/components/items/assistant/placeLookup";
+import {
+  OSM_ID,
+  findPlace,
+  placeAddress,
+  placeCells,
+  PLACE_DRAWN,
+  placeEditing,
+  resolvePlace,
+  samePlace,
+} from "@/components/items/assistant/placeLookup";
 import { BYLINE_FIELD, HANDLE_FIELD, githubHandleOf } from "@/components/items/githubAccount";
-import { FIELDS } from "@/components/items/place";
+import { placeOf } from "@/components/items/place";
 import { conceptOfView, conceptViewOf, type ConceptViewKey } from "@/config/dictionary";
 import type { AddDeps } from "@/lib/addAgent";
 import type { HeaderEvent, ResolvedConcept } from "@/lib/conceptResolution";
@@ -21,7 +30,7 @@ import { coordinateOf } from "@/lib/dlistFields";
 import type { DictionaryItem } from "@/services/dictionary";
 import { fetchGitHubAccount, githubAccountExists } from "@/services/github";
 
-export type ReadyList = Pick<AddDeps<DictionaryItem>, "verify" | "resolve" | "sameBy" | "also" | "address"> & {
+export type ReadyList = Pick<AddDeps<DictionaryItem>, "verify" | "resolve" | "sameBy" | "same" | "also" | "address"> & {
   /** What the list is called where one is picked from the others. */
   label: string;
   tidy: NonNullable<AddDeps<DictionaryItem>["tidy"]>;
@@ -32,16 +41,23 @@ export type ReadyList = Pick<AddDeps<DictionaryItem>, "verify" | "resolve" | "sa
   /** Who `verify` or `resolve` asks, by name, for saying so while it does. */
   asks: string;
   /**
-   * The fields a person changes by hand on a draft, in the order they're asked for, where the rest
-   * were looked up and are the lookup's to say. Without it, every field but the one that says which
-   * thing it is.
+   * The fields a person changes by hand on this draft, in the order they're asked for, and what is
+   * said of the rest: where some of a draft was looked up, that part is the lookup's to say.
+   * Without it, every field but the one that says which thing it is.
    */
-  edits?: readonly string[];
+  editing?: (values: ItemValues) => { fields: readonly string[]; note: string };
   /**
    * How a draft of the list's thing shows in the conversation, where a line on a card says too
    * little of it: a place, as a place. Without one, a draft shows as its card among many.
    */
   Face?: ComponentType<{ event: NostrEvent; resolved: ResolvedConcept }>;
+  /** Whether the face can draw this draft: it reads the item through the reader's own copy of the list. */
+  faces?: (event: NostrEvent, resolved: ResolvedConcept) => boolean;
+  /**
+   * The fields the face draws, or that only say where the record came from. Any other field a draft
+   * carries is named beside the face, so nothing is signed that wasn't shown.
+   */
+  drawn?: readonly string[];
 };
 
 const READY: Partial<Record<ConceptViewKey, ReadyList>> = {
@@ -77,9 +93,11 @@ const READY: Partial<Record<ConceptViewKey, ReadyList>> = {
     find: findPlace,
     also: placeCells,
     address: placeAddress,
-    // What a person knows of a place that the map may not. Its name, kind, address and spot are the map's.
-    edits: [FIELDS.description, FIELDS.website, FIELDS.phone, FIELDS.hours, FIELDS.image],
+    same: samePlace,
+    editing: placeEditing,
     Face: lazy(() => import("@/components/items/PlaceDraft")),
+    faces: (event, resolved) => placeOf(event, resolved.governing) !== null,
+    drawn: PLACE_DRAWN,
   },
 };
 

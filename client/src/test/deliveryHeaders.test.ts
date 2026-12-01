@@ -138,23 +138,27 @@ describe("nginx /osm/", () => {
     expect(body()).not.toContain("$request_uri");
   });
 
-  it("holds the whole app to one request a second, and one caller to less, so no one caller uses it all", () => {
+  it("holds the whole app to one request a second, and no one caller to a flood of them", () => {
     // Keyed on the server, not the client: every reader's request leaves from the one address.
     expect(nginxConf).toMatch(/limit_req_zone \$server_name zone=osm:\S+ rate=1r\/s;/);
-    expect(nginxConf).toMatch(/limit_req_zone \$binary_remote_addr zone=osm_client:\S+ rate=30r\/m;/);
+    // A caller's own limit is never tighter than the app's: where every caller arrives as one
+    // address (no trusted proxy set), a tighter one would be the whole app's limit.
+    expect(nginxConf).toMatch(/limit_req_zone \$binary_remote_addr zone=osm_client:\S+ rate=1r\/s;/);
     expect(body()).toContain("include /etc/nginx/img-realip.conf;");
-    expect(body()).toMatch(/limit_req zone=osm_client burst=\d+ nodelay;/);
+    expect(body()).toMatch(/limit_req zone=osm_client burst=10 nodelay;/);
     expect(body()).toMatch(/limit_req zone=osm burst=\d+;/);
     expect(body()).not.toMatch(/limit_req zone=osm [^;]*nodelay/);
-    // The caller's own limit is checked first: one turned away there spends none of the shared one.
-    expect(body().indexOf("zone=osm_client")).toBeLessThan(body().indexOf("zone=osm burst"));
   });
 
-  it("caches what the map said for a day, not a week: a place added to the map is found the next day", () => {
+  it("caches what the map said for a day, and asks again once that day is up before it answers", () => {
     expect(body()).toContain("proxy_cache lookups;");
     expect(body()).toContain("proxy_ignore_headers Cache-Control Expires Set-Cookie Vary;");
     expect(body()).toMatch(/proxy_cache_valid 200 1d;/);
-    expect(body()).toMatch(/proxy_cache_use_stale [^;]*updating[^;]*http_403[^;]*http_429/);
+    // The old answer is for when the map can't be asked, never in place of asking it: someone who
+    // added a place to the map is not told "no such place" from yesterday's copy.
+    expect(body()).toMatch(/proxy_cache_use_stale error timeout http_403 http_429[^;]*;/);
+    expect(body()).not.toMatch(/proxy_cache_use_stale [^;]*updating/);
+    expect(body()).not.toContain("proxy_cache_background_update");
     // The browser keeps it briefly and no shared cache does; nothing says whether it was asked before.
     expect(body()).toContain('add_header Cache-Control "private, max-age=300";');
     expect(body()).not.toContain("X-Cache-Status");

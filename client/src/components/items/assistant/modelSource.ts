@@ -13,7 +13,7 @@
  * the card goes on saving through them and the drawer is untouched. The model
  * itself never sees the key (services/addModel sends it to the provider).
  */
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import type { ModelKey } from "@/services/addModel";
 
 /** `url` is where the model is reached; `keysAt` is the provider's own page where a person makes a key. */
@@ -75,10 +75,21 @@ function keepKey(key: string) {
   }
 }
 
-export function useModelSource() {
+/** `owner` is whose assistant this is: the key typed by one account is not the next one's to spend. */
+export function useModelSource(owner: string | null) {
   const [provider, setProviderState] = useState<ProviderId>(() => remembered().provider);
   const [model, setModel] = useState(() => remembered().model);
   const [key, setKeyState] = useState(keptKey);
+  // Another account in the same tab starts with no key, from its first render.
+  const [whose, setWhose] = useState(owner);
+  if (whose !== owner) {
+    setWhose(owner);
+    setKeyState("");
+  }
+  const [first] = useState(owner);
+  useEffect(() => {
+    if (owner !== first) keepKey("");
+  }, [owner, first]);
   const connected = !!model.trim() && !!key.trim();
   return {
     provider,

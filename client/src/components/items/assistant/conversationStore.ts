@@ -23,6 +23,8 @@ export interface HeldDraft {
   key: string;
   values: ItemValues;
   tail: string;
+  /** What the person should know of how it was drafted (lib/addAgent `Resolved` `note`). */
+  note?: string;
 }
 
 export interface SavedConversation {
@@ -41,6 +43,29 @@ const MAX_ENTRIES = 200;
 
 const rowOf = (pubkey: string, list: string) => `${accountKey("brainstorm_assistant_chat", pubkey)}:${list}`;
 
+/** Whoever shows a conversation, to be told when it was written by someone else: a turn that finished off screen. */
+const watching = new Map<string, Set<() => void>>();
+
+/** Hears of a conversation written from elsewhere (`saveConversation` with `tell`). Returns how to stop. */
+export function watchConversation(pubkey: string, list: string, changed: () => void): () => void {
+  const row = rowOf(pubkey, list);
+  const heard = watching.get(row) ?? new Set();
+  watching.set(row, heard.add(changed));
+  return () => {
+    heard.delete(changed);
+    if (!heard.size) watching.delete(row);
+  };
+}
+
+/** Whether anything is kept of this conversation: nothing is, once its account signed out or it was started over. */
+export function hasConversation(pubkey: string, list: string): boolean {
+  try {
+    return localStorage.getItem(rowOf(pubkey, list)) !== null;
+  } catch {
+    return false;
+  }
+}
+
 export function loadConversation(pubkey: string, list: string): SavedConversation {
   try {
     const kept = JSON.parse(localStorage.getItem(rowOf(pubkey, list)) ?? "null") as Partial<SavedConversation> | null;
@@ -53,7 +78,13 @@ export function loadConversation(pubkey: string, list: string): SavedConversatio
   }
 }
 
-export function saveConversation(pubkey: string, list: string, conversation: SavedConversation): void {
+export function saveConversation(
+  pubkey: string,
+  list: string,
+  conversation: SavedConversation,
+  /** Written from outside whoever shows it now: they are told, and read it again. */
+  tell = false,
+): void {
   try {
     if (!conversation.entries.length && !conversation.drafts.length) {
       localStorage.removeItem(rowOf(pubkey, list));
@@ -72,4 +103,5 @@ export function saveConversation(pubkey: string, list: string, conversation: Sav
   } catch {
     // A browser that keeps nothing, or is full: the conversation lasts as long as the page.
   }
+  if (tell) watching.get(rowOf(pubkey, list))?.forEach((changed) => changed());
 }

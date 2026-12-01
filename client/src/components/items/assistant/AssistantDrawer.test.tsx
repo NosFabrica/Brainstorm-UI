@@ -31,6 +31,11 @@ const { CURATOR, HOUSE, ME, state, publish } = vi.hoisted(() => ({
     itemsAt: [] as unknown[],
     itemsNamed: [] as unknown[],
     soughtAt: [] as unknown[],
+    // Where the map puts a street address (services/osm `locateAddress`), and what it was asked.
+    spot: [] as unknown[] | null,
+    located: [] as string[],
+    // The websites asked for their own picture.
+    siteAsked: [] as string[],
     // Lists by their `d`, for a test with more than one.
     lists: {} as Record<string, { header: unknown; defs: unknown }>,
   },
@@ -70,7 +75,12 @@ vi.mock("@/services/dictionary", async (original) => ({
   },
   searchListItems: async () => state.itemsNamed,
 }));
-vi.mock("@/services/osm", () => ({
+vi.mock("@/services/osm", async (original) => ({
+  isFoodOrDrink: (await original<typeof import("@/services/osm")>()).isFoodOrDrink,
+  locateAddress: async (words: string) => {
+    state.located.push(words);
+    return state.spot;
+  },
   searchPlaces: async () => state.onTheMap,
   lookupPlace: async (id: string) =>
     state.onTheMap && (state.onTheMap as { osmId: string }[]).filter((p) => p.osmId === id),
@@ -106,7 +116,12 @@ vi.mock("@/components/items/PlaceMap", () => ({
     </div>
   ),
 }));
-vi.mock("@/hooks/useSiteCard", () => ({ useSiteCard: () => null }));
+vi.mock("@/hooks/useSiteCard", () => ({
+  useSiteCard: (url: string | null) => {
+    if (url && !state.siteAsked.includes(url)) state.siteAsked.push(url);
+    return null;
+  },
+}));
 
 import { AddByAsking } from "@/components/items/AddByAsking";
 import { AssistantProvider } from "./AssistantProvider";
@@ -190,7 +205,16 @@ beforeEach(() => {
   publish.mockReset();
   publish.mockImplementation(async (t: { tags: string[][] }) => ({ ...t, id: "f".repeat(64), pubkey: ME, sig: "" }));
   Object.assign(state, { admin: true, me: ME, header: community, replies: [], items: [], exists: true, facts: null });
-  Object.assign(state, { onTheMap: [], itemsAt: [], itemsNamed: [], soughtAt: [], lists: {} });
+  Object.assign(state, {
+    onTheMap: [],
+    itemsAt: [],
+    itemsNamed: [],
+    soughtAt: [],
+    lists: {},
+    spot: [],
+    located: [],
+    siteAsked: [],
+  });
   state.keys = [];
   state.asked = [];
   state.defs = {
@@ -716,6 +740,66 @@ describe("the Brainstorm Assistant", () => {
     expect(within(first).getByTestId("its-own-page")).toHaveAttribute("data-id", id);
   });
 
+  it("shows a turn's answer in the conversation as it is on screen now, though it was sent from an earlier showing of it", async () => {
+    let answer: (reply: ModelReply) => void = () => {};
+    state.replies = [new Promise<ModelReply>((resolve) => (answer = resolve)), says("Here's octocat.")];
+    const first = anywhere();
+    await ask("add octocat");
+    await screen.findByTestId("add-by-asking-working");
+
+    // Away and back before the model has answered: the same conversation, shown anew.
+    first.unmount();
+    anywhere();
+    await open();
+    await screen.findByText("add octocat");
+    answer(drafts("octocat"));
+
+    expect(await screen.findByText("Here's octocat.")).toBeInTheDocument();
+    expect(await screen.findByTestId("draft-card")).toHaveTextContent("octocat");
+    // And the next thing said builds on it: the answer wasn't written over.
+    state.replies = [says("You're welcome.")];
+    await say(userEvent.setup(), "thanks");
+    await screen.findByText("You're welcome.");
+    const heard = (state.asked.at(-1) as { messages: { role: string; text?: string }[] }).messages;
+    expect(heard.filter((m) => m.role === "user").map((m) => m.text)).toEqual(["add octocat", "thanks"]);
+  });
+
+  it("writes nothing back for an account that signed out while a turn worked", async () => {
+    let answer: (reply: ModelReply) => void = () => {};
+    state.replies = [new Promise<ModelReply>((resolve) => (answer = resolve)), says("Here's octocat.")];
+    const first = anywhere();
+    await ask("add octocat");
+    await screen.findByTestId("add-by-asking-working");
+    const rows = () => Object.keys(localStorage).filter((k) => k.startsWith("brainstorm_assistant_chat"));
+    expect(rows()).toHaveLength(1);
+
+    // Signed out: the drawer is gone and what was kept for the account with it.
+    first.unmount();
+    rows().forEach((row) => localStorage.removeItem(row));
+    answer(drafts("octocat"));
+    await waitFor(() => expect(state.asked).toHaveLength(2));
+    await new Promise((r) => setTimeout(r, 30));
+    expect(rows()).toEqual([]);
+  });
+
+  it("asks for the key again when the account changes: one person's key isn't the next's to spend", async () => {
+    vi.stubEnv("DEV", false);
+    state.replies = [says("Which account do you mean?")];
+    const first = anywhere();
+    await ask("add someone");
+    await screen.findByText("Which account do you mean?");
+    expect(screen.queryByTestId("assistant-setup")).toBeNull();
+
+    state.me = "2".repeat(64);
+    first.rerender(
+      <AssistantProvider>
+        <main>Some page</main>
+      </AssistantProvider>,
+    );
+    expect(await screen.findByTestId("assistant-setup")).toBeInTheDocument();
+    expect(screen.getByTestId("add-by-asking-key")).toHaveValue("");
+  });
+
   it("keeps the key for the life of the tab in a development build, so a reload doesn't ask for it again", async () => {
     state.replies = [says("Which account do you mean?")];
     const first = anywhere();
@@ -768,6 +852,8 @@ describe("the Brainstorm Assistant, adding a place", () => {
       ["recommended", "g"],
       ["optional", "description"],
       ["optional", "country"],
+      ["optional", "region"],
+      ["optional", "postal-code"],
       ["optional", "lat"],
       ["optional", "lon"],
       ["optional", "phone"],
@@ -931,6 +1017,83 @@ describe("the Brainstorm Assistant, adding a place", () => {
     );
   });
 
+  it("names under the card what the item carries that the card doesn't draw, so nothing is signed unseen", async () => {
+    const withMenu: HeaderEvent = {
+      ...placesList,
+      tags: [...placesList.tags, ["optional", "menu"], ["optional", "price-range"]],
+    };
+    state.header = withMenu;
+    state.defs = {
+      governing: "community",
+      settled: true,
+      definitions: [
+        { source: "community", resolved: resolveConcept({ community: withMenu, communityCoordinate: PLACES })! },
+      ],
+    };
+    state.onTheMap = [coque];
+    state.replies = [
+      drafts({ name: "coque", menu: "https://coque.example/menu.pdf", "price-range": "2" }),
+      says("Here's Coque."),
+    ];
+    onListPage(withMenu);
+    await ask("add coque");
+    await screen.findByTestId("place-draft");
+
+    expect(screen.getByTestId("add-by-asking-carries")).toHaveTextContent(
+      "Also on the item: menu: https://coque.example/menu.pdf · price-range: 2",
+    );
+  });
+
+  it("asks a place's website for its picture once it's been typed, not at each letter, and never the site itself", async () => {
+    state.onTheMap = [coque];
+    state.replies = [drafts({ name: "coque" }), says("Here's Coque.")];
+    onListPage(placesList);
+    const user = await ask("add coque");
+    await screen.findByTestId("place-draft");
+    await user.click(screen.getByTestId("add-by-asking-edit"));
+    await user.type(screen.getByTestId("add-by-asking-field-website"), "https://cafe-roma.com/");
+
+    await waitFor(() => expect(state.siteAsked).toContain("https://cafe-roma.com/"), { timeout: 3000 });
+    // "https://cafe-roma.co" is somebody else's site.
+    expect(state.siteAsked).toEqual(["https://cafe-roma.com/"]);
+    // Nothing on the card is fetched from the place's own site: its picture comes through our origin.
+    expect(within(screen.getByTestId("place-website")).queryByRole("img")).toBeNull();
+    expect(screen.getByTestId("place-draft").querySelector('img[src*="cafe-roma"]')).toBeNull();
+  });
+
+  it("shows a place as any item's card when the reader's copy of the list doesn't name places", async () => {
+    // Their copy calls a place by its title, not its name: the place card has nothing to draw.
+    const copy: HeaderEvent = {
+      ...placesList,
+      id: "e".repeat(64),
+      pubkey: HOUSE,
+      tags: [
+        ["d", "food-and-drink-places"],
+        ["names", "Food and Drink Place", "Food and Drink Places"],
+        ["required", "title"],
+        ["b", PLACES, "pointer"],
+      ],
+    };
+    state.defs = {
+      governing: "house",
+      settled: true,
+      definitions: [
+        { source: "community", resolved: resolveConcept({ community: placesList, communityCoordinate: PLACES })! },
+        {
+          source: "house",
+          resolved: resolveConcept({ community: placesList, communityCoordinate: PLACES, house: copy })!,
+        },
+      ],
+    };
+    state.onTheMap = [coque];
+    state.replies = [drafts({ name: "coque", title: "Coque" }), says("Here's Coque.")];
+    onListPage(placesList);
+    await ask("add coque");
+
+    expect(await screen.findByTestId("draft-card")).toBeInTheDocument();
+    expect(screen.queryByTestId("place-draft")).toBeNull();
+  });
+
   it("points at the place when the list has it already, whoever added it", async () => {
     state.onTheMap = [coque];
     state.itemsAt = [
@@ -1077,5 +1240,169 @@ describe("the Brainstorm Assistant, adding a place", () => {
     await say(user, "add somewhere");
     await screen.findByText("Which place do you mean?");
     expect(state.keys.at(-1)).toMatchObject({ key: "sk-test", model: "some-model" });
+  });
+  describe("when the map doesn't have the place", () => {
+    /** A restaurant as someone who knows it would say it, read from its own website. */
+    const osaka = {
+      name: "Osaka Mansun",
+      category: "restaurant",
+      cuisine: "sushi",
+      address: "13492 Research Blvd #160",
+      locality: "Austin",
+      region: "Texas",
+      "postal-code": "78750",
+      website: "https://www.osakamansun.com/",
+      phone: "+1 512-918-8012",
+      "opening-hours": "Mo-Fr 11:00-14:00,16:00-21:00; Sa 12:00-21:00",
+    };
+    /** Where the map puts that address: on the street, which it knows, not at the door, which it doesn't. */
+    const onTheStreet = {
+      lat: "30.4458901",
+      lon: "-97.7895183",
+      exact: false,
+      locality: "Austin",
+      region: "Texas",
+      postalCode: "78729",
+      country: "US",
+    };
+
+    it("drafts it from what the person says of it, with its pin from the street address, and says how it was made", async () => {
+      state.onTheMap = [];
+      state.spot = [onTheStreet];
+      state.replies = [drafts(osaka), says("Drafted from what you told me.")];
+      onListPage(placesList);
+      const user = await ask("add osaka mansun, 13492 Research Blvd #160, Austin");
+
+      const card = within(await screen.findByTestId("place-draft"));
+      expect(card.getByTestId("place-draft-name")).toHaveTextContent("Osaka Mansun");
+      expect(card.getByTestId("place-map")).toHaveTextContent("30.4458901,-97.7895183");
+      expect(state.located).toEqual(["13492 Research Blvd #160, Austin, Texas 78750"]);
+      // Not the map's record, and the card doesn't say it is.
+      expect(card.getByTestId("place-draft-attribution")).toHaveTextContent("isn't on OpenStreetMap");
+      expect(card.getByTestId("place-draft-attribution")).not.toHaveTextContent("©");
+      expect(screen.getByTestId("add-by-asking-note")).toHaveTextContent("on the street, not at the door");
+
+      await user.click(screen.getByTestId("add-by-asking-publish"));
+      await waitFor(() => expect(publish).toHaveBeenCalledTimes(1));
+      const tags = publish.mock.calls[0][0].tags as string[][];
+      expect(tags).toEqual(
+        expect.arrayContaining([
+          ["z", PLACES],
+          ["name", "Osaka Mansun"],
+          ["category", "restaurant"],
+          ["cuisine", "sushi"],
+          ["address", "13492 Research Blvd #160"],
+          ["locality", "Austin"],
+          ["region", "Texas"],
+          // The person's word stands over the map's for the street it found.
+          ["postal-code", "78750"],
+          // What they didn't say, the map filled.
+          ["country", "US"],
+          ["lat", "30.4458901"],
+          ["lon", "-97.7895183"],
+          ["website", "https://www.osakamansun.com/"],
+          ["phone", "+1 512-918-8012"],
+          ["opening-hours", "Mo-Fr 11:00-14:00,16:00-21:00; Sa 12:00-21:00"],
+          ["source", "website"],
+        ]),
+      );
+      expect(tags.filter((t) => t[0] === "g")).toHaveLength(4);
+      // No map id to claim, no licence of the map's, and an address of its own.
+      expect(tags.some((t) => t[0] === "osm-id" || t[0] === "license")).toBe(false);
+      expect(tags.find((t) => t[0] === "d")?.[1]).toMatch(/^osaka-mansun-[0-9a-f]{8}$/);
+    });
+
+    it("asks for what it needs to draft one: its street address and town, and a kind of place the list is for", async () => {
+      state.onTheMap = [];
+      state.replies = [
+        drafts({ name: "Osaka Mansun", locality: "Austin" }),
+        drafts({ name: "First Bank", category: "bank", address: "1 Main St", locality: "Austin" }),
+        says("I need a little more."),
+      ];
+      onListPage(placesList);
+      await ask("add osaka mansun in austin, and the bank on main");
+      await screen.findByText("I need a little more.");
+
+      expect(screen.queryByTestId("place-draft")).toBeNull();
+      const told = // The third time the model is asked, it has heard back about both.
+        (state.asked[2] as { messages: { role: string; output?: { status: string; why: string } }[] }).messages
+          .filter((m) => m.role === "tool")
+          .map((m) => m.output!);
+      expect(told[0]).toMatchObject({ status: "not-found", why: expect.stringContaining("street address and town") });
+      expect(told[1]).toMatchObject({
+        status: "not-found",
+        why: expect.stringContaining("kind of food or drink place"),
+      });
+      // Nothing was placed on the map for either.
+      expect(state.located).toEqual([]);
+    });
+
+    it("says so when the map can't place the address either", async () => {
+      state.onTheMap = [];
+      state.spot = [];
+      state.replies = [drafts(osaka), says("I couldn't place it.")];
+      onListPage(placesList);
+      await ask("add osaka mansun");
+      await screen.findByText("I couldn't place it.");
+      expect(screen.queryByTestId("place-draft")).toBeNull();
+      const told = (state.asked[1] as { messages: { output?: { status: string; why: string } }[] }).messages.at(-1)!;
+      expect(told.output).toMatchObject({ status: "not-found", why: expect.stringContaining("couldn't place") });
+    });
+
+    it("points at one already on the list: the same website, or the same name, where it stands", async () => {
+      const listedAs = (id: string, tags: string[][]) => ({
+        id: id.repeat(64),
+        pubkey: ME,
+        kind: 39999,
+        created_at: 1,
+        content: "",
+        tags: [["d", `x-${id}`], ["z", PLACES], ...tags],
+      });
+      // The same street cell as where the map puts the address (its geohash is 9v6mnwxb5).
+      const bySite = listedAs("a", [
+        ["name", "Osaka Mansun Japanese Restaurant"],
+        ["website", "https://osakamansun.com/menu"],
+        ["g", "9v6mnw"],
+      ]);
+      const namesake = listedAs("b", [
+        ["name", "Osaka Mansun"],
+        ["g", "9q8yyk"],
+      ]);
+      state.onTheMap = [];
+      state.spot = [onTheStreet];
+      state.itemsNamed = [namesake, bySite];
+      state.replies = [drafts(osaka), says("It's on the list already.")];
+      onListPage(placesList);
+      await ask("add osaka mansun");
+
+      const links = within(await screen.findByTestId("add-by-asking-listed")).getAllByRole("link");
+      expect(links.map((l) => l.textContent)).toEqual(["Osaka Mansun Japanese Restaurant"]);
+      expect(screen.queryByTestId("add-by-asking-publish")).toBeNull();
+    });
+
+    it("lets everything the person said of it be changed by hand, but where it is: that is asked for again", async () => {
+      state.onTheMap = [];
+      state.spot = [onTheStreet];
+      state.replies = [drafts(osaka), says("Drafted.")];
+      onListPage(placesList);
+      const user = await ask("add osaka mansun");
+      await screen.findByTestId("place-draft");
+
+      await user.click(screen.getByTestId("add-by-asking-edit"));
+      const fields = within(screen.getByTestId("add-by-asking-field"))
+        .getAllByRole("textbox")
+        .map((input) => input.getAttribute("data-testid")!.replace("add-by-asking-field-", ""));
+      expect(fields).toEqual([
+        "name",
+        "category",
+        "cuisine",
+        "description",
+        "website",
+        "phone",
+        "opening-hours",
+        "image",
+      ]);
+      expect(screen.getByTestId("add-by-asking-from-lookup")).toHaveTextContent("tell me its address again");
+    });
   });
 });

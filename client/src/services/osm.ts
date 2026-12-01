@@ -73,6 +73,12 @@ const KINDS: Record<string, ReadonlySet<string>> = {
   craft: new Set(["brewery", "winery", "distillery"]),
 };
 
+/** Whether a kind of place, in the map's words (an amenity, shop or craft value), is one the list is for. */
+export function isFoodOrDrink(category: string): boolean {
+  const kind = category.trim().toLowerCase();
+  return !!kind && Object.values(KINDS).some((kinds) => kinds.has(kind));
+}
+
 const str = (v: unknown): string | null => (typeof v === "string" && v.trim() ? v.trim() : null);
 /** "-24.1724920" → "-24.172492": the number, without the zeros the search pads it with. */
 const degrees = (v: unknown): string | null => {
@@ -146,15 +152,19 @@ function placeOf(r: Record<string, unknown>): OsmPlace | null {
   };
 }
 
-/** The food and drink places in the map's answer, or null when it couldn't be asked. */
-async function ask(path: string, params: Record<string, string>): Promise<OsmPlace[] | null> {
+/** The map's answer to a question, each result read by `read`; null when it couldn't be asked. */
+async function ask<T>(
+  path: string,
+  params: Record<string, string>,
+  read: (result: Record<string, unknown>) => T | null,
+): Promise<T[] | null> {
   const query = new URLSearchParams({ ...params, format: "jsonv2", addressdetails: "1", extratags: "1" });
   try {
     const res = await fetch(`${path}?${query}`, { signal: AbortSignal.timeout(TIMEOUT_MS) });
     if (!res.ok) return null;
     const body = (await res.json()) as unknown;
     if (!Array.isArray(body)) return null;
-    return body.flatMap((r) => placeOf(r as Record<string, unknown>) ?? []);
+    return body.flatMap((r) => read(r as Record<string, unknown>) ?? []);
   } catch {
     return null;
   }
@@ -167,12 +177,65 @@ async function ask(path: string, params: Record<string, string>): Promise<OsmPla
 export async function searchPlaces(words: string): Promise<OsmPlace[] | null> {
   const q = words.trim();
   if (!q) return [];
-  return ask("/osm/search", { q, limit: String(LIMIT) });
+  return ask("/osm/search", { q, limit: String(LIMIT) }, placeOf);
 }
 
 /** The place a map id names ("node:10011069455"): one, or none when it isn't a food or drink place the map has. */
 export async function lookupPlace(osmId: string): Promise<OsmPlace[] | null> {
   const [, type, id] = /^(node|way|relation):(\d+)$/.exec(osmId.trim()) ?? [];
   if (!type) return [];
-  return ask("/osm/lookup", { osm_ids: `${type[0].toUpperCase()}${id}` });
+  return ask("/osm/lookup", { osm_ids: `${type[0].toUpperCase()}${id}` }, placeOf);
+}
+
+/** Where a street address is, for a place the map doesn't have as a place. */
+export interface OsmSpot {
+  lat: string;
+  lon: string;
+  /** The map knows the address to the door. False when it knew only the street, or the town: the spot is near, not there. */
+  exact: boolean;
+  locality: string | null;
+  region: string | null;
+  postalCode: string | null;
+  /** ISO 3166-1, two capitals. */
+  country: string | null;
+}
+
+function spotOf(r: Record<string, unknown>): OsmSpot | null {
+  const lat = degrees(r.lat);
+  const lon = degrees(r.lon);
+  if (!lat || !lon) return null;
+  const address = (r.address ?? {}) as Record<string, unknown>;
+  return {
+    lat,
+    lon,
+    exact: !!str(address.house_number),
+    locality:
+      str(address.city) ??
+      str(address.town) ??
+      str(address.village) ??
+      str(address.municipality) ??
+      str(address.hamlet),
+    region: str(address.state),
+    postalCode: str(address.postcode),
+    country: str(address.country_code)?.toUpperCase() ?? null,
+  };
+}
+
+/** A suite, unit or "#160": the map files an address by its street number, and the rest loses it the match. */
+const UNIT = /\s*(?:#\s*\w+|\b(?:suite|ste|unit|apt|apartment)\.?\s*#?\s*\w+)/gi;
+
+/**
+ * Where a street address is ("13492 Research Blvd, Austin, Texas"): the map's best answer, alone,
+ * or none. Null when it couldn't be asked.
+ */
+export async function locateAddress(words: string): Promise<OsmSpot[] | null> {
+  const q = words
+    .replace(UNIT, "")
+    .replace(/\.(?=\s|,|$)/g, "")
+    .replace(/\s+,/g, ",")
+    .replace(/\s+/g, " ")
+    .trim();
+  if (!q) return [];
+  const found = await ask("/osm/search", { q, limit: "1" }, spotOf);
+  return found && found.slice(0, 1);
 }

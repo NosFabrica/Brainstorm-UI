@@ -6,13 +6,18 @@
  *
  * The list's own items came from the map (seeded from BTC Map, © OpenStreetMap
  * contributors, ODbL). One drafted here says the same of itself.
+ *
+ * A place the map doesn't have can still be drafted, from what the person knows
+ * of it: its name, what kind of place it is, its street address and town. The
+ * map is asked where that address is, for the pin. Such an item claims no map
+ * id and none of the map's licence, and says where it came from.
  */
 import { FIELDS } from "@/components/items/place";
 import type { Resolved } from "@/lib/addAgent";
 import { encodeGeohash } from "@/lib/geohash";
 import type { ItemValues } from "@/lib/listItem";
 import { loadItemsAt, searchListItems, type DictionaryItem } from "@/services/dictionary";
-import { lookupPlace, searchPlaces, type OsmPlace } from "@/services/osm";
+import { isFoodOrDrink, locateAddress, lookupPlace, searchPlaces, type OsmPlace } from "@/services/osm";
 
 /** The map's id for the place: the field two items are the same place by. */
 export const OSM_ID = "osm-id";
@@ -69,11 +74,12 @@ export async function resolvePlace(values: ItemValues): Promise<Resolved> {
       why: "OpenStreetMap couldn't be reached just now, so the place can't be checked. Try again in a moment.",
     };
   if (!found.length) {
-    const where = said(FIELDS.locality);
-    return {
-      found: "none",
-      why: `OpenStreetMap has no food or drink place ${id ? `at ${id}` : `called ${name}${where ? ` in ${where}` : ""}`}. Its street or town may find it; a place the map doesn't have can be added to OpenStreetMap first.`,
-    };
+    if (id)
+      return {
+        found: "none",
+        why: `OpenStreetMap has no food or drink place at ${id}. Its name and town may find it.`,
+      };
+    return unmapped(values);
   }
   if (found.length > 1)
     return {
@@ -96,6 +102,139 @@ export function placeAddress(values: ItemValues): string | null {
   return id && /^(node|way|relation):\d+$/.test(id) ? `osm-${id.replace(":", "-")}` : null;
 }
 
+/**
+ * What a place's card draws (components/items/PlaceDraft), with what only says where the record
+ * came from: the map's id, the source and the licence, which the lookup writes and no one types.
+ */
+export const PLACE_DRAWN: readonly string[] = [
+  FIELDS.name,
+  FIELDS.category,
+  FIELDS.cuisine,
+  FIELDS.description,
+  FIELDS.address,
+  FIELDS.locality,
+  FIELDS.region,
+  FIELDS.postalCode,
+  FIELDS.country,
+  FIELDS.lat,
+  FIELDS.lon,
+  CELL,
+  FIELDS.website,
+  FIELDS.phone,
+  FIELDS.hours,
+  FIELDS.bitcoin,
+  FIELDS.image,
+  OSM_ID,
+  FIELDS.source,
+  FIELDS.license,
+];
+
+/**
+ * A place the map doesn't have, drafted from what the person knows of it. Needs enough to stand
+ * as a place: a name, a kind the list is for, a street address and town. The pin is where the map
+ * puts that address: at the door when it knows the number, on the street when it doesn't.
+ */
+async function unmapped(values: ItemValues): Promise<Resolved> {
+  const said = (name: string) => values[name]?.trim() || null;
+  const name = said(FIELDS.name);
+  const town = said(FIELDS.locality);
+  const street = said(FIELDS.address);
+  const noSuch = `OpenStreetMap has no food or drink place called ${name}${town ? ` in ${town}` : ""}.`;
+  if (!street || !town)
+    return {
+      found: "none",
+      why: `${noSuch} A place the map doesn't have can still be drafted from what the person knows of it: ask for its street address and town, then draft it again with those and what kind of place it is.`,
+    };
+  const category = said(FIELDS.category)?.toLowerCase().replace(/\s+/g, "_") ?? null;
+  if (!category || !isFoodOrDrink(category))
+    return {
+      found: "none",
+      why: `${noSuch} To draft it from what the person knows, say what kind of food or drink place it is, in OpenStreetMap's word: restaurant, cafe, bar, pub, fast_food, bakery, ice_cream and the like.`,
+    };
+
+  const postal = [said(FIELDS.region), said(FIELDS.postalCode)].filter(Boolean).join(" ");
+  const spots = await locateAddress([street, town, postal, said(FIELDS.country)].filter(Boolean).join(", "));
+  if (!spots)
+    return {
+      found: "none",
+      why: "OpenStreetMap couldn't be reached just now, so the address can't be placed. Try again in a moment.",
+    };
+  const [spot] = spots;
+  if (!spot)
+    return {
+      found: "none",
+      why: `${noSuch} The map couldn't place the address ${street}, ${town} either: the street or the town may be written another way.`,
+    };
+
+  // What the person said stands; what they didn't say of where it is, the map fills.
+  const filled: Record<string, string | null> = {
+    [FIELDS.region]: spot.region,
+    [FIELDS.postalCode]: spot.postalCode,
+    [FIELDS.country]: spot.country,
+  };
+  const { [OSM_ID]: _noMapId, [FIELDS.license]: _noLicence, ...told } = values;
+  return {
+    found: "one",
+    values: {
+      ...Object.fromEntries(Object.entries(filled).filter((entry): entry is [string, string] => !!entry[1])),
+      ...told,
+      [FIELDS.category]: category,
+      [FIELDS.lat]: spot.lat,
+      [FIELDS.lon]: spot.lon,
+      [CELL]: encodeGeohash(Number(spot.lat), Number(spot.lon), CELLS[0]),
+      [FIELDS.source]: said(FIELDS.website) ? "website" : "person",
+    },
+    // The card says it isn't the map's record. What it can't say is how sure the pin is.
+    ...(!spot.exact && {
+      note: "Its pin is on the street, not at the door: the map knows the street and not this number.",
+    }),
+  };
+}
+
+const hostOf = (url: string | null | undefined): string | null => {
+  try {
+    return url ? new URL(url.trim()).host.replace(/^www\./, "").toLowerCase() : null;
+  } catch {
+    return null;
+  }
+};
+/** How big "where it stands" is: a geohash cell of this length is about a kilometre across. */
+const NEAR = 6;
+
+/**
+ * Whether an item of the list is the place a draft means. By the map's id when both have one.
+ * A place without one is the same place as one that stands where it does and has its website or
+ * its name: a chain's branches share a website and a name, so neither says it alone.
+ */
+export function samePlace(values: ItemValues, item: { tags: string[][] }): boolean {
+  const theirs = (name: string) => item.tags.find((t) => t[0] === name)?.[1]?.trim() || null;
+  const [id, theirId] = [values[OSM_ID]?.trim() || null, theirs(OSM_ID)];
+  if (id && theirId) return id.toLowerCase() === theirId.toLowerCase();
+
+  const cell = values[CELL]?.trim().slice(0, NEAR);
+  if (!cell || cell.length < NEAR || !item.tags.some((t) => t[0] === CELL && t[1]?.startsWith(cell))) return false;
+  const [site, theirSite] = [hostOf(values[FIELDS.website]), hostOf(theirs(FIELDS.website))];
+  if (site && theirSite && site === theirSite) return true;
+  const called = (name: string | null | undefined) => name?.trim().toLowerCase() || null;
+  return !!called(values[FIELDS.name]) && called(values[FIELDS.name]) === called(theirs(FIELDS.name));
+}
+
+/** What a person changes by hand on a place's draft, and what is said of the rest. */
+export function placeEditing(values: ItemValues): { fields: readonly string[]; note: string } {
+  const theirs = [FIELDS.description, FIELDS.website, FIELDS.phone, FIELDS.hours, FIELDS.image];
+  return values[OSM_ID]?.trim()
+    ? {
+        // What a person knows of a place that the map may not. Its name, kind, address and spot are the map's.
+        fields: theirs,
+        note: "Its name, what it is and where it is are OpenStreetMap's. If one is wrong, it is put right there.",
+      }
+    : {
+        // Everything but where it is: the pin was put by its address, and a new address is a new pin.
+        fields: [FIELDS.name, FIELDS.category, FIELDS.cuisine, ...theirs],
+        note: "Where it is came from its address. To move it, tell me its address again.",
+      };
+}
+
 /** The wider cells of where a place is, beside its spot: a map asking by area finds it by them. */
 export function placeCells(values: ItemValues): string[][] {
   const spot = values[CELL]?.trim();
@@ -109,8 +248,10 @@ export function placeCells(values: ItemValues): string[][] {
  */
 export async function findPlace(headers: string[], values: ItemValues): Promise<DictionaryItem[]> {
   const address = placeAddress(values);
-  if (!address) return [];
   const words = (values[FIELDS.name] ?? "").split(/\s+/).filter(Boolean);
-  const [at, named] = await Promise.all([loadItemsAt(headers, [address]), searchListItems(headers, words)]);
+  const [at, named] = await Promise.all([
+    address ? loadItemsAt(headers, [address]) : Promise.resolve([]),
+    searchListItems(headers, words),
+  ]);
   return [...at, ...named.filter((item) => !at.some((one) => one.id === item.id))];
 }

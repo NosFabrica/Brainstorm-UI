@@ -65,7 +65,14 @@ export type Model = (request: ModelRequest) => Promise<ModelReply>;
 export type AddOutcome<T> = { names: string | null } &
   /** An item ready for the person to look over and publish. `tail` is what its address was made with. */
   (
-    | { kind: "draft"; values: ItemValues; tail: string; draft: ItemDraft & { item: EventTemplate } }
+    | {
+        kind: "draft";
+        values: ItemValues;
+        tail: string;
+        draft: ItemDraft & { item: EventTemplate };
+        /** What the person should know of how it was drafted (`Resolved` `note`). */
+        note?: string;
+      }
     /** The thing is on the list already: these are its items, to vouch for. */
     | { kind: "listed"; items: T[] }
     /** The list could say whether the thing exists, and it doesn't. */
@@ -80,8 +87,11 @@ export type AddStep = { at: "model" } | { at: "list"; names: string | null } | {
 
 /** Which thing a draft means, as a list that can look it up found it. */
 export type Resolved =
-  /** The one thing, with what was found out of it: the draft's values from here on. */
-  | { found: "one"; values: ItemValues }
+  /**
+   * The one thing, with what was found out of it: the draft's values from here on. `note` is what
+   * the person should know of a draft made this way (a place's pin put on its street, not its door).
+   */
+  | { found: "one"; values: ItemValues; note?: string }
   | { found: "none"; why: string }
   /** More than one thing it could be, each as its values: the person says which. */
   | { found: "several"; choices: ItemValues[] };
@@ -102,6 +112,12 @@ export interface AddDeps<T extends { tags: string[][] }> extends Pick<
   find?: (values: ItemValues) => Promise<T[]>;
   /** The field two items are the same thing by, where it isn't the one they're named by (itemDraft `sameBy`). */
   sameBy?: string;
+  /**
+   * Whether an item of the list is the thing a draft means, where no one field can say: a place
+   * the map has no id for is the same place by its website, or by its name where it stands.
+   * In place of the one-field rule (itemDraft `alreadyListed`).
+   */
+  same?: (values: ItemValues, item: T) => boolean;
   /**
    * Which thing a draft means, for a list whose things are looked up (a place, on the map) and not
    * taken at their word. Asked before the list is looked on: the thing is looked for as it was found.
@@ -173,6 +189,7 @@ async function draft<T extends { tags: string[][] }>(
   if (!given)
     return { output: { status: "error", message: 'Pass {"values": {"<field>": "<value>"}}.' }, outcome: null };
   let values = deps.tidy ? deps.tidy(given) : given;
+  let note: string | undefined;
   // What people call the thing, for saying what is being done; `names` is which thing it is.
   const called = () => (brief.identifies && values[brief.identifies]?.trim()) || null;
 
@@ -199,12 +216,16 @@ async function draft<T extends { tags: string[][] }>(
         outcome: null,
       };
     values = recorded(which.values);
+    note = which.note;
   }
 
-  const names = (brief.sameBy && values[brief.sameBy]?.trim()) || null;
+  // Which thing it is: by the field that says so, else by what it's called.
+  const names = (brief.sameBy && values[brief.sameBy]?.trim()) || called();
 
   deps.doing?.({ at: "list", names: called() });
-  const listed = alreadyListed(brief, values, await (deps.find ? deps.find(values) : deps.items()));
+  const candidates = await (deps.find ? deps.find(values) : deps.items());
+  const same = deps.same;
+  const listed = same ? candidates.filter((item) => same(values, item)) : alreadyListed(brief, values, candidates);
   if (listed.length) return { output: { status: "already-listed" }, outcome: { kind: "listed", names, items: listed } };
 
   const tail = deps.tail();
@@ -252,9 +273,17 @@ async function draft<T extends { tags: string[][] }>(
       ...(drafted === fuller && { filled }),
       // A thing that was looked up is recorded as it was found: the model is told what that was.
       ...(deps.resolve && { values: kept }),
+      ...(note && { note }),
       notes: problemsOf(drafted),
     },
-    outcome: { kind: "draft", names, values: kept, tail, draft: { ...drafted, item: drafted.item! } },
+    outcome: {
+      kind: "draft",
+      names,
+      values: kept,
+      tail,
+      draft: { ...drafted, item: drafted.item! },
+      ...(note && { note }),
+    },
   };
 }
 

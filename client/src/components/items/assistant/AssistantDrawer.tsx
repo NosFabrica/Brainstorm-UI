@@ -27,8 +27,10 @@ import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { DListItemCardPreview } from "@/components/dictionary/DListItemCard";
 import { PROVIDERS, useModelSource, type ModelSource, type ProviderId } from "@/components/items/assistant/modelSource";
 import {
+  hasConversation,
   loadConversation,
   saveConversation,
+  watchConversation,
   type Entry,
   type HeldDraft,
 } from "@/components/items/assistant/conversationStore";
@@ -99,7 +101,7 @@ export function AssistantDrawer({
   };
   const elsewhere = useListHeader(onPage ? null : picked);
   // The model is the assistant's, not a conversation's: picking another list keeps it connected.
-  const source = useModelSource();
+  const source = useModelSource(me);
   const header = onPage ?? elsewhere;
   const ready = header ? readyFor(header) : null;
 
@@ -193,12 +195,17 @@ function Conversation({
   // The URL templates the list's links pin: a draft's links are checked against them, as a published item's are.
   const templates = useLinkTemplates(list.links).data;
   // A draft's fields are changed by hand here; which thing it is, is asked for again. A list whose
-  // things are looked up says which fields are a person's to change (readyLists `edits`).
-  const editable = useMemo(() => {
+  // things are looked up says, draft by draft, which fields are a person's to change and what is
+  // said of the rest (readyLists `editing`).
+  const editingOf = useMemo(() => {
     const fields = brief?.fields ?? [];
-    return ready.edits
-      ? ready.edits.flatMap((name) => fields.find((f) => f.name === name) ?? [])
-      : fields.filter((f) => f.name !== identifies && f.name !== brief?.sameBy);
+    const all = fields.filter((f) => f.name !== identifies && f.name !== brief?.sameBy);
+    return (values: ItemValues) => {
+      const theirs = ready.editing?.(values);
+      return theirs
+        ? { fields: theirs.fields.flatMap((name) => fields.find((f) => f.name === name) ?? []), note: theirs.note }
+        : { fields: all, note: null };
+    };
   }, [brief, identifies, ready]);
 
   // The setup card stays until the person says they're done with it: a key is typed a character at a time.
@@ -217,6 +224,19 @@ function Conversation({
   useEffect(() => {
     saveConversation(me, listAt, { entries, messages, drafts: held, added });
   }, [me, listAt, entries, messages, held, added]);
+  // A turn sent from an earlier showing of this conversation finishes into what is kept of it
+  // (`send`): this showing reads it from there.
+  useEffect(
+    () =>
+      watchConversation(me, listAt, () => {
+        const now = loadConversation(me, listAt);
+        setEntries(now.entries);
+        setMessages(now.messages);
+        setHeld(now.drafts);
+        setAdded(now.added);
+      }),
+    [me, listAt],
+  );
   // Each draft's item, written from what is held of it by the list's rules as they are now.
   const drafts = useMemo(
     () =>
@@ -321,6 +341,7 @@ function Conversation({
         verify: ready.verify,
         resolve: ready.resolve,
         sameBy: ready.sameBy,
+        same: ready.same,
         also: ready.also,
         address: ready.address,
         tidy: ready.tidy,
@@ -332,7 +353,9 @@ function Conversation({
       // Started over while it worked: the turn was the old conversation's, and that is gone.
       if (chat.current !== mine) return;
       const made = turn.outcomes.flatMap((o): HeldDraft[] =>
-        o.kind === "draft" ? [{ key: keyOf(o.names, o.tail), values: o.values, tail: o.tail }] : [],
+        o.kind === "draft"
+          ? [{ key: keyOf(o.names, o.tail), values: o.values, tail: o.tail, ...(o.note && { note: o.note }) }]
+          : [],
       );
       // A thing drafted again takes its earlier draft's place; a new one joins the others.
       const withMade = (was: HeldDraft[]) => [...was.filter((d) => !made.some((m) => m.key === d.key)), ...made];
@@ -344,13 +367,16 @@ function Conversation({
       if (!shown.current) {
         // The person went elsewhere while it worked. What came of it is kept where the conversation
         // is kept, for when they're back: the model was paid for the answer either way.
+        // Nothing kept of it any more means its account signed out: nothing is written back for it.
+        if (!hasConversation(me, listAt)) return;
         const left = loadConversation(me, listAt);
-        saveConversation(me, listAt, {
-          ...left,
-          entries: [...left.entries, ...came],
-          messages: turn.messages,
-          drafts: withMade(left.drafts),
-        });
+        saveConversation(
+          me,
+          listAt,
+          { ...left, entries: [...left.entries, ...came], messages: turn.messages, drafts: withMade(left.drafts) },
+          // Shown again since, by another showing of it: that one is told, and reads what came.
+          true,
+        );
         return;
       }
       setMessages(turn.messages);
@@ -556,8 +582,10 @@ function Conversation({
                             resolved={resolved}
                             plural={list.plural}
                             Face={ready.Face}
-                            lookedUp={ready.edits ? ready.asks : null}
-                            editable={editable}
+                            faces={ready.faces}
+                            drawn={ready.drawn}
+                            fields={brief?.fields ?? []}
+                            editing={editingOf(draft.values)}
                             publishing={publishing}
                             onPublish={() => void publish(draft)}
                             onDiscard={() => discard(draft)}
@@ -713,8 +741,10 @@ function DraftCard({
   resolved,
   plural,
   Face,
-  lookedUp,
-  editable,
+  faces,
+  drawn,
+  fields,
+  editing,
   publishing,
   onPublish,
   onDiscard,
@@ -724,11 +754,14 @@ function DraftCard({
   me: string;
   resolved: ResolvedConcept;
   plural: string;
-  /** The list's own way to show a draft of its thing (readyLists `Face`). */
+  /** The list's own way to show a draft of its thing, when it applies to this one (readyLists `Face`, `faces`). */
   Face: ReadyList["Face"];
-  /** Who the rest of the draft was looked up from, where only some of its fields are changed by hand. */
-  lookedUp: string | null;
-  editable: NonNullable<ReturnType<typeof listBrief>>["fields"];
+  faces: ReadyList["faces"];
+  /** What that face draws of the item (readyLists `drawn`), and every field an item may carry. */
+  drawn: ReadyList["drawn"];
+  fields: NonNullable<ReturnType<typeof listBrief>>["fields"];
+  /** The fields changed by hand on this draft, and what is said of the rest of it. */
+  editing: { fields: NonNullable<ReturnType<typeof listBrief>>["fields"]; note: string | null };
   publishing: string | null;
   onPublish: () => void;
   onDiscard: () => void;
@@ -747,25 +780,38 @@ function DraftCard({
     [item, me, standIn],
   );
   const toggle = (what: "fields" | "page") => setShowing((s) => (s === what ? null : what));
-  // What else the item carries, said in a line: the card draws only what this reader's definition does.
-  const carried = editable.filter((f) => draft.values[f.name]?.trim());
+  const editable = editing.fields;
+  // The list's own face, where it has one that can draw this draft: a reader whose copy of the list
+  // doesn't name what the face draws gets the card any item has.
+  const Faced = Face && event && (faces?.(event, resolved) ?? true) ? Face : null;
+  // What else the item carries, said in a line, so nothing is signed that wasn't shown: beside a
+  // card, the fields that can be changed by hand; beside a face, whatever it doesn't draw.
+  const carried = (Faced ? fields.filter((f) => !drawn?.includes(f.name)) : editable).filter((f) =>
+    draft.values[f.name]?.trim(),
+  );
 
   return (
     <div className="space-y-2 rounded-xl border border-border bg-card p-3" data-testid="add-by-asking-draft">
       {event &&
-        (Face ? (
-          // The list's own face for its thing says what the item carries, and can be looked around in.
+        (Faced ? (
+          // The list's own face for its thing: it can be looked around in before publishing.
           <Suspense fallback={<Loader2 className="h-4 w-4 animate-spin text-slate-400" />}>
-            <Face event={event} resolved={resolved} />
+            <Faced event={event} resolved={resolved} />
           </Suspense>
         ) : (
           <div ref={(el) => el?.setAttribute("inert", "")} className="pointer-events-none select-none">
             <DListItemCardPreview event={event} resolved={resolved} />
           </div>
         ))}
-      {!Face && carried.length > 0 && (
-        <p className="text-xs text-slate-500 dark:text-slate-400" data-testid="add-by-asking-carries">
+      {carried.length > 0 && (
+        <p className="break-words text-xs text-slate-500 dark:text-slate-400" data-testid="add-by-asking-carries">
+          {Faced ? "Also on the item: " : ""}
           {carried.map((f) => `${f.name}: ${draft.values[f.name].trim()}`).join(" · ")}
+        </p>
+      )}
+      {draft.note && (
+        <p className="text-xs text-amber-700 dark:text-amber-300" data-testid="add-by-asking-note">
+          {draft.note}
         </p>
       )}
       {blocking.length > 0 && (
@@ -776,9 +822,9 @@ function DraftCard({
       {showing === "fields" && (
         <>
           <ItemFieldInputs fields={editable} values={draft.values} onChange={onEdit} testId="add-by-asking-field" />
-          {lookedUp && (
+          {editing.note && (
             <p className="text-xs text-slate-500 dark:text-slate-400" data-testid="add-by-asking-from-lookup">
-              Its name, what it is and where it is are {lookedUp}'s. If one is wrong, it is put right there.
+              {editing.note}
             </p>
           )}
         </>

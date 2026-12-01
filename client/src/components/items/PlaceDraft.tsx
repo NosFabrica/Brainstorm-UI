@@ -10,7 +10,12 @@
  * The pieces are the page's own (PlaceView), so a place reads the same here
  * and there. Nothing here acts on the item: the map can be moved and the
  * website opened, to look before publishing.
+ *
+ * What it asks of anyone else: the map's tiles, as the place page's map does,
+ * and the website's picture through our own origin. The website itself is
+ * contacted only when its link is pressed.
  */
+import { useEffect, useState } from "react";
 import { Bitcoin, Clock, ExternalLink, Globe, MapPin, Phone } from "lucide-react";
 import type { NostrEvent } from "nostr-tools";
 import { PlaceMap } from "@/components/items/PlaceMap";
@@ -25,7 +30,6 @@ import {
   hostOf,
 } from "@/components/items/PlaceView";
 import { openingLine, placeOf } from "@/components/items/place";
-import { Favicon } from "@/components/share/LinkPreview";
 import { EmojiText } from "@/components/ui/custom-emoji";
 import { useSiteCard } from "@/hooks/useSiteCard";
 import type { ResolvedConcept } from "@/lib/conceptResolution";
@@ -34,11 +38,26 @@ import { httpUrl } from "@/lib/dlistFields";
 import { parseOpeningHours } from "@/lib/openingHours";
 import { addressLine, addressLines, categoryWords, directionsUrl, placeLocalMinutes } from "@/lib/placeLinks";
 
+/** How long an address typed by hand has to rest before it is asked after. */
+const SETTLE_MS = 600;
+
+/** The value once it has stopped changing; the first one at once. */
+function useSettled<T>(value: T): T {
+  const [settled, setSettled] = useState(value);
+  useEffect(() => {
+    const timer = setTimeout(() => setSettled(value), SETTLE_MS);
+    return () => clearTimeout(timer);
+  }, [value]);
+  return settled;
+}
+
 export default function PlaceDraft({ event, resolved }: { event: NostrEvent; resolved: ResolvedConcept }) {
   const place = placeOf(event, resolved.governing);
   const website = httpUrl(place?.website ?? null);
-  // The site's own picture, through our link-preview origin: the place is never contacted from here.
-  const site = useSiteCard(website);
+  // The site's own picture is asked for through our link-preview origin, and only once the address
+  // has stopped changing: typed by hand, each letter is another address, some of them someone else's.
+  const site = useSiteCard(useSettled(website));
+  const ownPicture = useSettled(httpUrl(place?.image ?? null));
   if (!place) return null;
 
   const kind = [categoryWords(place.category), categoryWords(place.cuisine)].filter(Boolean).join(" · ");
@@ -54,8 +73,10 @@ export default function PlaceDraft({ event, resolved }: { event: NostrEvent; res
   const call = contactHref(place.phone);
   const address = addressLine(place);
   const country = countryName(place.country);
+  // The map's record carries the map's licence; a place drafted from what was said of it carries neither.
+  const fromTheMap = !!place.license || place.source === "openstreetmap" || place.source === "btcmap";
   // The place's own picture when the item has one, else its website's.
-  const photo = httpUrl(place.image) ?? site?.image ?? null;
+  const photo = ownPicture ?? site?.image ?? null;
 
   return (
     <div className="space-y-3" data-testid="place-draft">
@@ -134,7 +155,6 @@ export default function PlaceDraft({ event, resolved }: { event: NostrEvent; res
               rel="noopener noreferrer nofollow"
               className="inline-flex items-center gap-1.5 hover:text-brand-link"
             >
-              <Favicon host={hostOf(website)} className="h-4 w-4 text-slate-400" fallback={null} />
               {hostOf(website)} <ExternalLink className="h-3 w-3 opacity-60" aria-hidden />
             </a>
           </Row>
@@ -157,7 +177,9 @@ export default function PlaceDraft({ event, resolved }: { event: NostrEvent; res
       )}
 
       <p className="text-[11px] text-slate-400 dark:text-slate-500" data-testid="place-draft-attribution">
-        Data © OpenStreetMap contributors, Open Database License.
+        {fromTheMap
+          ? "Data © OpenStreetMap contributors, Open Database License."
+          : "This place isn't on OpenStreetMap. What is here is what was said of it."}
       </p>
     </div>
   );

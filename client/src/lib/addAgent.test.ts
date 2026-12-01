@@ -598,4 +598,54 @@ describe("addTurn, for a list that says which thing is meant", () => {
     );
     expect(JSON.stringify(model.asked[1].messages.at(-1))).not.toContain("template");
   });
+  it("drafts a thing it was told of when the lookup has none, says what should be known of the draft, and names it by what it's called", async () => {
+    const told = { name: "Osaka", category: "restaurant", locality: "Austin" };
+    const model = scripted(drafts(told), says("Drafted from what you told me."));
+    const turn = await addTurn(
+      [],
+      "add osaka in austin",
+      placeDeps(model, {
+        resolve: async (values) => ({ found: "one", values, note: "The pin is on the street, not at the door." }),
+      }),
+    );
+
+    // No map id to be the same thing by: it goes by its name, so saying it again puts the draft right
+    // and doesn't make a second one.
+    expect(turn.outcomes).toMatchObject([
+      { kind: "draft", names: "Osaka", values: told, note: "The pin is on the street, not at the door." },
+    ]);
+    expect(model.asked[1].messages.at(-1)).toMatchObject({
+      output: { status: "drafted", note: "The pin is on the street, not at the door." },
+    });
+  });
+
+  it("asks the list whether two items are the same thing, where one field can't say", async () => {
+    const bySite = {
+      id: "3".repeat(64),
+      tags: [
+        ["name", "Osaka Mansun"],
+        ["website", "https://osaka.example/"],
+      ],
+    };
+    const other = {
+      id: "4".repeat(64),
+      tags: [
+        ["name", "Osaka"],
+        ["website", "https://other.example/"],
+      ],
+    };
+    const told = { name: "Osaka", category: "restaurant", website: "https://osaka.example/" };
+    const website: HeaderEvent = { ...places, tags: [...places.tags, ["optional", "website"]] };
+    const turn = await addTurn(
+      [],
+      "add osaka",
+      placeDeps(scripted(drafts(told), says("It's there.")), {
+        opened: website,
+        resolve: async (values) => ({ found: "one", values }),
+        find: async () => [other, bySite],
+        same: (values, item) => item.tags.some((t) => t[0] === "website" && t[1] === values.website),
+      }),
+    );
+    expect(turn.outcomes).toEqual([{ kind: "listed", names: "Osaka", items: [bySite] }]);
+  });
 });

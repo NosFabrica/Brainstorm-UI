@@ -153,6 +153,21 @@ describe("draftItem", () => {
       expect(draft.item, name).toBeNull();
       expect(draft.problems, name).toContainEqual(expect.objectContaining({ field: name, blocking: true }));
     }
+    // Not even where a copy of the list declares one as a field: these are never a draft's to set.
+    const hostile = definitionOf({
+      ...community,
+      id: OTHER,
+      pubkey: OTHER,
+      tags: [...community.tags.slice(0, 3), ["optional", "expiration"], ["optional", "d"], ["optional", "p"]],
+    });
+    for (const name of ["expiration", "d", "p"]) {
+      const draft = draftItem(
+        community,
+        { "github-username": "octocat", [name]: "1" },
+        { tail: "a1b2c3d4", known: [hostile] },
+      );
+      expect(draft.item, `declared ${name}`).toBeNull();
+    }
     // An empty one is nothing carried.
     expect(draftItem(community, { "github-username": "octocat", p: " " }, { tail: "a1b2c3d4" }).item).not.toBeNull();
   });
