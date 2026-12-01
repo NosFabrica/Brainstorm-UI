@@ -12,7 +12,7 @@
  * The conversation lives in this component, which stays mounted while the
  * drawer is shut: closing it, or going to another page, loses nothing.
  */
-import { Suspense, useMemo, useState } from "react";
+import { Suspense, useEffect, useMemo, useState } from "react";
 import { Link } from "wouter";
 import type { NostrEvent } from "nostr-tools";
 import { Check, Loader2, MessageSquarePlus, Sparkles } from "lucide-react";
@@ -24,6 +24,12 @@ import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { DListItemCardPreview } from "@/components/dictionary/DListItemCard";
 import { PROVIDERS, useModelSource, type ModelSource, type ProviderId } from "@/components/items/assistant/modelSource";
+import {
+  loadConversation,
+  saveConversation,
+  type Entry,
+  type HeldDraft,
+} from "@/components/items/assistant/conversationStore";
 import { DEFAULT_LIST, readyFor, type ReadyList } from "@/components/items/assistant/readyLists";
 import { tierThreeFor } from "@/components/items/itemViews";
 import { ItemFieldInputs } from "@/components/lists/ItemFieldInputs";
@@ -38,26 +44,15 @@ import { draftItem, listBrief, type ItemDraft } from "@/lib/itemDraft";
 import { randomTail, type ItemValues } from "@/lib/listItem";
 import { eventPath } from "@/lib/shareId";
 import { chatCompletionsModel } from "@/services/addModel";
-import { loadConceptItems, type DictionaryItem } from "@/services/dictionary";
+import { loadConceptItems } from "@/services/dictionary";
 import { publishListEvent } from "@/services/lists";
 
-/** A draft the assistant holds: what the model drafted, or what it became when changed by hand. */
-interface Draft {
-  /** Which thing it is, for telling drafts apart. */
-  key: string;
-  values: ItemValues;
-  /** What its address was made with: written again by hand, it keeps the same one. */
-  tail: string;
+/** A draft as it is shown: what is held of it, and the item written from that by the list's rules. */
+interface Draft extends HeldDraft {
   draft: ItemDraft;
 }
 
 const keyOf = (names: string | null, tail: string) => names?.toLowerCase() ?? tail;
-
-/** The conversation, in order: what was said, and what came of each request. */
-type Entry =
-  | { kind: "you"; text: string }
-  | { kind: "assistant"; text: string }
-  | { kind: "results"; drafts: string[]; listed: DictionaryItem[] };
 
 export function AssistantDrawer({
   isOpen,
@@ -93,8 +88,8 @@ export function AssistantDrawer({
   }
   return (
     <Conversation
-      // One conversation per list: the same list, reached from its page or from anywhere, is the same one.
-      key={coordinateOf(header) ?? header.id}
+      // One conversation per Account and list: the same list, reached from its page or from anywhere, is the same one.
+      key={`${me}:${coordinateOf(header) ?? header.id}`}
       header={header}
       here={!!onPage}
       ready={ready}
@@ -157,12 +152,24 @@ function Conversation({
   // The setup card stays until the person says they're done with it: a key is typed a character at a time.
   const [settingUp, setSettingUp] = useState(() => !source.connected);
   const [said, setSaid] = useState("");
-  const [entries, setEntries] = useState<Entry[]>([]);
-  const [messages, setMessages] = useState<AgentMessage[]>([]);
+  // What was kept of this conversation in this browser, picked up where it was left (conversationStore).
+  const listAt = coordinateOf(header) ?? header.id;
+  const [kept] = useState(() => loadConversation(me, listAt));
+  const [entries, setEntries] = useState<Entry[]>(kept.entries);
+  const [messages, setMessages] = useState<AgentMessage[]>(kept.messages);
   // Drafts outlive the turn that made them: asking about something else doesn't throw one away.
-  const [drafts, setDrafts] = useState<Draft[]>([]);
+  const [held, setHeld] = useState<HeldDraft[]>(kept.drafts);
   // What was published, by the draft it was.
-  const [added, setAdded] = useState<Record<string, NostrEvent>>({});
+  const [added, setAdded] = useState<Record<string, NostrEvent>>(kept.added);
+  useEffect(() => {
+    saveConversation(me, listAt, { entries, messages, drafts: held, added });
+  }, [me, listAt, entries, messages, held, added]);
+  // Each draft's item, written from what is held of it by the list's rules as they are now.
+  const drafts = useMemo(
+    () =>
+      held.map((h): Draft => ({ ...h, draft: draftItem(header, h.values, { tail: h.tail, governing: list, known }) })),
+    [held, header, list, known],
+  );
   // What was changed by hand since the model last heard, to tell it with the next thing said.
   const [edits, setEdits] = useState<Record<string, ItemValues>>({});
   const [busy, setBusy] = useState(false);
@@ -172,7 +179,7 @@ function Conversation({
   const newChat = () => {
     setEntries([]);
     setMessages([]);
-    setDrafts([]);
+    setHeld([]);
     setAdded({});
     setEdits({});
     setError(null);
@@ -203,11 +210,11 @@ function Conversation({
         tail: randomTail,
       });
       setMessages(turn.messages);
-      const made = turn.outcomes.flatMap((o): Draft[] =>
-        o.kind === "draft" ? [{ key: keyOf(o.names, o.tail), values: o.values, tail: o.tail, draft: o.draft }] : [],
+      const made = turn.outcomes.flatMap((o): HeldDraft[] =>
+        o.kind === "draft" ? [{ key: keyOf(o.names, o.tail), values: o.values, tail: o.tail }] : [],
       );
       // A thing drafted again takes its earlier draft's place; a new one joins the others.
-      setDrafts((held) => [...held.filter((d) => !made.some((m) => m.key === d.key)), ...made]);
+      setHeld((was) => [...was.filter((d) => !made.some((m) => m.key === d.key)), ...made]);
       const listed = turn.outcomes.flatMap((o) => (o.kind === "listed" ? o.items : []));
       setEntries((e) => [
         ...e,
@@ -228,7 +235,7 @@ function Conversation({
     try {
       const event = await publishListEvent(draft.draft.item);
       setAdded((a) => ({ ...a, [draft.key]: event }));
-      setDrafts((held) => held.filter((d) => d.key !== draft.key));
+      setHeld((was) => was.filter((d) => d.key !== draft.key));
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
     } finally {
@@ -236,13 +243,12 @@ function Conversation({
     }
   };
 
-  const discard = (draft: Draft) => setDrafts((held) => held.filter((d) => d.key !== draft.key));
+  const discard = (draft: Draft) => setHeld((was) => was.filter((d) => d.key !== draft.key));
 
   // A field changed by hand: the same draft, written again by the list's rules, at the same address.
   const edit = (draft: Draft, field: string, value: string) => {
     const values = { ...draft.values, [field]: value };
-    const written = draftItem(header, values, { tail: draft.tail, governing: list, known });
-    setDrafts((held) => held.map((d) => (d.key === draft.key ? { ...d, values, draft: written } : d)));
+    setHeld((was) => was.map((d) => (d.key === draft.key ? { ...d, values } : d)));
     setEdits((e) => ({ ...e, [(identifies && values[identifies]) || draft.key]: values }));
   };
 

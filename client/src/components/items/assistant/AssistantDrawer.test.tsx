@@ -16,6 +16,7 @@ const { CURATOR, HOUSE, ME, state, publish } = vi.hoisted(() => ({
   ME: "1".repeat(64),
   state: {
     admin: true,
+    me: "1".repeat(64),
     defs: null as unknown,
     header: null as unknown,
     replies: [] as unknown[],
@@ -29,7 +30,7 @@ const { CURATOR, HOUSE, ME, state, publish } = vi.hoisted(() => ({
 }));
 
 vi.mock("@/hooks/useActiveAccountDisplay", () => ({
-  useActiveAccountDisplay: () => ({ pubkey: ME, isAdmin: state.admin }),
+  useActiveAccountDisplay: () => ({ pubkey: state.me, isAdmin: state.admin }),
 }));
 vi.mock("@/hooks/useListDefinitions", () => ({ useListDefinitions: () => state.defs }));
 vi.mock("@/hooks/useListHeader", () => ({ useListHeader: (c: string | null) => (c ? state.header : null) }));
@@ -147,7 +148,7 @@ beforeEach(() => {
   sessionStorage.clear();
   publish.mockReset();
   publish.mockImplementation(async (t: { tags: string[][] }) => ({ ...t, id: "f".repeat(64), pubkey: ME, sig: "" }));
-  Object.assign(state, { admin: true, header: community, replies: [], items: [], exists: true, facts: null });
+  Object.assign(state, { admin: true, me: ME, header: community, replies: [], items: [], exists: true, facts: null });
   state.keys = [];
   state.asked = [];
   state.defs = {
@@ -359,6 +360,68 @@ describe("the Brainstorm Assistant", () => {
     await user.click(screen.getByTestId("assistant-new-chat"));
     expect(screen.queryByText("Here's octocat.")).toBeNull();
     expect(screen.queryByTestId("add-by-asking-draft")).toBeNull();
+  });
+
+  it("keeps the conversation and its drafts across a reload, and publishes a draft it kept", async () => {
+    state.facts = { name: "The Octocat" };
+    state.replies = [drafts("octocat"), says("Here's octocat.")];
+    const first = anywhere();
+    await ask("add octocat");
+    await screen.findByTestId("draft-card");
+    first.unmount();
+
+    anywhere();
+    const user = await open();
+    expect(screen.getByText("add octocat")).toBeInTheDocument();
+    expect(screen.getByText("Here's octocat.")).toBeInTheDocument();
+    expect(screen.getByTestId("draft-card")).toHaveTextContent("octocat");
+    expect(screen.getByTestId("assistant-waiting")).toHaveTextContent("1");
+
+    await user.click(screen.getByTestId("add-by-asking-publish"));
+    await waitFor(() => expect(publish).toHaveBeenCalledTimes(1));
+    expect(publish.mock.calls[0][0].tags).toEqual(
+      expect.arrayContaining([
+        ["z", COMMUNITY],
+        ["github-username", "octocat"],
+        ["description", "The Octocat"],
+      ]),
+    );
+  });
+
+  it("keeps what was added across a reload too, and forgets it all on New chat", async () => {
+    state.replies = [drafts("octocat"), says("Here's octocat.")];
+    const first = anywhere();
+    const user = await ask("add octocat");
+    await user.click(await screen.findByTestId("add-by-asking-publish"));
+    await screen.findByTestId("add-by-asking-added");
+    first.unmount();
+
+    const second = anywhere();
+    const again = await open();
+    expect(screen.getByTestId("add-by-asking-added")).toBeInTheDocument();
+    await again.click(screen.getByTestId("assistant-new-chat"));
+    second.unmount();
+
+    anywhere();
+    await open();
+    expect(screen.queryByText("Here's octocat.")).toBeNull();
+    expect(screen.queryByTestId("add-by-asking-added")).toBeNull();
+  });
+
+  it("keeps one account's conversation from another's", async () => {
+    state.replies = [drafts("octocat"), says("Here's octocat.")];
+    const first = anywhere();
+    await ask("add octocat");
+    await screen.findByTestId("draft-card");
+    first.unmount();
+
+    state.me = "2".repeat(64);
+    anywhere();
+    await open();
+    expect(screen.queryByText("Here's octocat.")).toBeNull();
+    expect(screen.queryByTestId("draft-card")).toBeNull();
+    // And the model's key was never part of what was kept.
+    expect(JSON.stringify({ ...localStorage })).not.toContain("sk-test");
   });
 
   it("says it's working while the model is", async () => {

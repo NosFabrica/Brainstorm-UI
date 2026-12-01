@@ -1,0 +1,75 @@
+/**
+ * A conversation with the Brainstorm Assistant, kept in this browser so a
+ * reload doesn't lose it: what was said, what the model was told, the drafts
+ * that wait, and what was published. One per Account and list
+ * (lib/accountStorage: it goes when the Account signs out), and nowhere but
+ * here: nothing of it is sent to a server. The model's key is no part of it.
+ */
+import type { NostrEvent } from "nostr-tools";
+import type { AgentMessage } from "@/lib/addAgent";
+import { accountKey } from "@/lib/accountStorage";
+import type { ItemValues } from "@/lib/listItem";
+import type { DictionaryItem } from "@/services/dictionary";
+
+/** The conversation, in order: what was said, and what came of each request. */
+export type Entry =
+  | { kind: "you"; text: string }
+  | { kind: "assistant"; text: string }
+  | { kind: "results"; drafts: string[]; listed: DictionaryItem[] };
+
+/** A draft as it is held: what it says, and what its address was made with. The item is written from these. */
+export interface HeldDraft {
+  /** Which thing it is, for telling drafts apart. */
+  key: string;
+  values: ItemValues;
+  tail: string;
+}
+
+export interface SavedConversation {
+  entries: Entry[];
+  /** What the model has been told and has said, to carry into the next turn. */
+  messages: AgentMessage[];
+  drafts: HeldDraft[];
+  /** What was published, by the draft it was. */
+  added: Record<string, NostrEvent>;
+}
+
+export const EMPTY: SavedConversation = { entries: [], messages: [], drafts: [], added: {} };
+
+/** A conversation this long has outgrown what's worth keeping whole: the oldest of it is let go. */
+const MAX_ENTRIES = 200;
+
+const rowOf = (pubkey: string, list: string) => `${accountKey("brainstorm_assistant_chat", pubkey)}:${list}`;
+
+export function loadConversation(pubkey: string, list: string): SavedConversation {
+  try {
+    const kept = JSON.parse(localStorage.getItem(rowOf(pubkey, list)) ?? "null") as Partial<SavedConversation> | null;
+    if (!kept || !Array.isArray(kept.entries) || !Array.isArray(kept.messages) || !Array.isArray(kept.drafts)) {
+      return EMPTY;
+    }
+    return { entries: kept.entries, messages: kept.messages, drafts: kept.drafts, added: kept.added ?? {} };
+  } catch {
+    return EMPTY;
+  }
+}
+
+export function saveConversation(pubkey: string, list: string, conversation: SavedConversation): void {
+  try {
+    if (!conversation.entries.length && !conversation.drafts.length) {
+      localStorage.removeItem(rowOf(pubkey, list));
+      return;
+    }
+    const long = conversation.entries.length > MAX_ENTRIES;
+    localStorage.setItem(
+      rowOf(pubkey, list),
+      JSON.stringify({
+        ...conversation,
+        entries: conversation.entries.slice(-MAX_ENTRIES),
+        // The model's own record can't be cut mid-exchange, so past the limit it starts again.
+        messages: long ? [] : conversation.messages,
+      }),
+    );
+  } catch {
+    // A browser that keeps nothing, or is full: the conversation lasts as long as the page.
+  }
+}
