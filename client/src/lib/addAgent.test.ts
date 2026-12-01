@@ -501,7 +501,20 @@ describe("addTurn, for a list that says which thing is meant", () => {
       role: "tool",
       output: { status: "several", choices: [onTheMap, other] },
     });
+    // Told which, the choice is made: what's left of it is the draft.
     expect(turn.outcomes).toMatchObject([{ kind: "draft", names: "node:2", values: other }]);
+    expect(turn.outcomes).toHaveLength(1);
+  });
+
+  it("ends a turn on the choices when it isn't told which, for whoever shows them", async () => {
+    const other = { ...onTheMap, locality: "Salta", "osm-id": "node:2" };
+    const model = scripted(drafts({ name: "coque" }), says("Which one?"));
+    const turn = await addTurn(
+      [],
+      "add coque",
+      placeDeps(model, { resolve: async () => ({ found: "several", choices: [onTheMap, other] }) }),
+    );
+    expect(turn.outcomes).toEqual([{ kind: "which", names: "coque", choices: [onTheMap, other] }]);
   });
 
   it("drafts nothing for a thing that can't be found", async () => {

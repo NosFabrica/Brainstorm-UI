@@ -484,7 +484,11 @@ export function PlaceView({ event, view }: { event: ItemEvent; view: ReadyItemVi
         ) : (
           ""
         )}
-        Data © OpenStreetMap contributors, Open Database License.
+        {/* The map's credit is for the map's record. A place someone added from what they know of it
+            carries neither the map's id nor its licence, and isn't credited to it. */}
+        {place.license || place.source === "btcmap" || place.source === "openstreetmap"
+          ? "Data © OpenStreetMap contributors, Open Database License."
+          : "Added by someone who knows it. This record isn't from OpenStreetMap."}
       </p>
 
       <AdminDefinition event={event} resolved={r} cells={unshown} extras={extras} />

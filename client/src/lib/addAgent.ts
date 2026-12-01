@@ -77,6 +77,8 @@ export type AddOutcome<T> = { names: string | null } &
     | { kind: "listed"; items: T[] }
     /** The list could say whether the thing exists, and it doesn't. */
     | { kind: "not-found"; why: string }
+    /** More than one thing it could be, each as its values: whoever shows the turn can offer them to pick from. */
+    | { kind: "which"; choices: ItemValues[] }
   );
 
 /**
@@ -213,7 +215,7 @@ async function draft<T extends { tags: string[][] }>(
           message: `More than one thing matches. Ask the person which they mean, or call draft_item again with the ${brief.sameBy} of the one they said.`,
           choices: which.choices.map(recorded),
         },
-        outcome: null,
+        outcome: { kind: "which", names: called(), choices: which.choices.map(recorded) },
       };
     values = recorded(which.values);
     note = which.note;
@@ -296,12 +298,14 @@ function inPlainWords<T>(outcomes: AddOutcome<T>[]): string {
       count("draft") && `${count("draft")} drafted`,
       count("listed") && `${count("listed")} already on the list`,
       count("not-found") && `${count("not-found")} not found`,
+      count("which") && `${count("which")} to pick from more than one`,
     ].filter(Boolean);
     return `${said.join(", ")}. The drafts are yours to look over.`;
   }
   const [outcome] = outcomes;
   if (outcome.kind === "listed") return "That's already on the list. You can vouch for the item that's there.";
   if (outcome.kind === "not-found") return outcome.why;
+  if (outcome.kind === "which") return "There's more than one it could be. Which did you mean?";
   return `I've drafted ${outcome.draft.resolved?.title?.trim() || "it"}. It's yours to look over.`;
 }
 
@@ -331,6 +335,15 @@ export async function addTurn<T extends { tags: string[][] }>(
   const outcomes: AddOutcome<T>[] = [];
   // One outcome per thing: the same thing asked for again in the turn (a draft put right) takes its place.
   const settle = (outcome: AddOutcome<T>) => {
+    // A thing drafted or found listed was one of the choices, picked: the choosing is over.
+    if (outcome.kind !== "which" && brief.sameBy) {
+      const picked = outcome.names?.toLowerCase();
+      for (let i = outcomes.length - 1; i >= 0; i--) {
+        const was = outcomes[i];
+        if (was.kind === "which" && was.choices.some((c) => c[brief.sameBy!]?.trim().toLowerCase() === picked))
+          outcomes.splice(i, 1);
+      }
+    }
     const same = outcome.names?.toLowerCase();
     const at = same ? outcomes.findIndex((o) => o.names?.toLowerCase() === same) : -1;
     if (at >= 0) outcomes[at] = outcome;

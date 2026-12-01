@@ -313,6 +313,20 @@ describe("PlaceView", () => {
     expect(rows[2]).toHaveTextContent(/Saturday\s*Closed/);
   });
 
+  it("credits the map only for a place that is the map's record", () => {
+    // Added by someone who knows it, from what they said: no map id, no licence of the map's.
+    const said = {
+      ...ilSole,
+      id: "7".repeat(64),
+      tags: ilSole.tags
+        .filter((t) => !["osm-id", "btcmap-id", "license", "source"].includes(t[0]))
+        .concat([["source", "website"]]),
+    };
+    renderWithProviders(<Page event={said} />);
+    expect(screen.getByTestId("place-attribution")).not.toHaveTextContent("OpenStreetMap contributors");
+    expect(screen.getByTestId("place-attribution")).toHaveTextContent("isn't from OpenStreetMap");
+  });
+
   it("a sparse place still reads whole: no hours badge, no call, the country in place of an address", () => {
     renderWithProviders(<Page event={elSapo} />);
     expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("El Sapo");

@@ -16,6 +16,7 @@ import {
   placeAddress,
   placeCells,
   PLACE_DRAWN,
+  placeChoice,
   placeEditing,
   resolvePlace,
   samePlace,
@@ -51,6 +52,8 @@ export type ReadyList = Pick<AddDeps<DictionaryItem>, "verify" | "resolve" | "sa
    * little of it: a place, as a place. Without one, a draft shows as its card among many.
    */
   Face?: ComponentType<{ event: NostrEvent; resolved: ResolvedConcept }>;
+  /** How one of several things it could be is said, to tell it from the others: "Coque · El Pregón · Salta". */
+  choice?: (values: ItemValues) => string;
   /** Whether the face can draw this draft: it reads the item through the reader's own copy of the list. */
   faces?: (event: NostrEvent, resolved: ResolvedConcept) => boolean;
   /**
@@ -95,6 +98,7 @@ const READY: Partial<Record<ConceptViewKey, ReadyList>> = {
     address: placeAddress,
     same: samePlace,
     editing: placeEditing,
+    choice: placeChoice,
     Face: lazy(() => import("@/components/items/PlaceDraft")),
     faces: (event, resolved) => placeOf(event, resolved.governing) !== null,
     drawn: PLACE_DRAWN,

@@ -15,7 +15,13 @@ import type { DictionaryItem } from "@/services/dictionary";
 export type Entry =
   | { kind: "you"; text: string }
   | { kind: "assistant"; text: string }
-  | { kind: "results"; drafts: string[]; listed: DictionaryItem[] };
+  | {
+      kind: "results";
+      drafts: string[];
+      listed: DictionaryItem[];
+      /** More than one thing it could have been, each as it is said and as its values: one is picked by a tap. */
+      choices?: { label: string; values: ItemValues }[];
+    };
 
 /** A draft as it is held: what it says, and what its address was made with. The item is written from these. */
 export interface HeldDraft {
@@ -46,12 +52,22 @@ const rowOf = (pubkey: string, list: string) => `${accountKey("brainstorm_assist
 /** Whoever shows a conversation, to be told when it was written by someone else: a turn that finished off screen. */
 const watching = new Map<string, Set<() => void>>();
 
-/** Hears of a conversation written from elsewhere (`saveConversation` with `tell`). Returns how to stop. */
+/**
+ * Hears of a conversation written from elsewhere: by a turn that finished off screen
+ * (`saveConversation` with `tell`), or by the same conversation open in another tab. Returns how
+ * to stop. Without the second, a tab left open keeps an older copy, and the next thing it writes
+ * puts that copy over what the other tab did: a draft published there is a draft again.
+ */
 export function watchConversation(pubkey: string, list: string, changed: () => void): () => void {
   const row = rowOf(pubkey, list);
   const heard = watching.get(row) ?? new Set();
   watching.set(row, heard.add(changed));
+  const fromAnotherTab = (e: StorageEvent) => {
+    if (e.key === row || e.key === null) changed();
+  };
+  window.addEventListener("storage", fromAnotherTab);
   return () => {
+    window.removeEventListener("storage", fromAnotherTab);
     heard.delete(changed);
     if (!heard.size) watching.delete(row);
   };

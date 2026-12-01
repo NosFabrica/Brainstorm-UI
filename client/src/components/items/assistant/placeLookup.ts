@@ -219,6 +219,14 @@ export function samePlace(values: ItemValues, item: { tags: string[][] }): boole
   return !!called(values[FIELDS.name]) && called(values[FIELDS.name]) === called(theirs(FIELDS.name));
 }
 
+/** A place among its namesakes, said the way someone would point at it: its name, its street, its town. */
+export function placeChoice(values: ItemValues): string {
+  return [values[FIELDS.name], values[FIELDS.address], values[FIELDS.locality]]
+    .map((part) => part?.trim())
+    .filter(Boolean)
+    .join(" · ");
+}
+
 /** What a person changes by hand on a place's draft, and what is said of the rest. */
 export function placeEditing(values: ItemValues): { fields: readonly string[]; note: string } {
   const theirs = [FIELDS.description, FIELDS.website, FIELDS.phone, FIELDS.hours, FIELDS.image];

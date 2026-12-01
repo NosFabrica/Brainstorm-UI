@@ -15,12 +15,12 @@
 import { Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "wouter";
 import type { NostrEvent } from "nostr-tools";
-import { Check, ExternalLink, Loader2, MessageSquarePlus } from "lucide-react";
+import { ArrowUp, Check, ChevronRight, ExternalLink, Loader2, MessageSquarePlus } from "lucide-react";
 import { BrainLogo } from "@/components/BrainLogo";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
-import { EmojiText } from "@/components/ui/custom-emoji";
 import { Input } from "@/components/ui/input";
+import { Textarea } from "@/components/ui/textarea";
 import { Label } from "@/components/ui/label";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -211,7 +211,14 @@ function Conversation({
   // The setup card stays until the person says they're done with it: a key is typed a character at a time.
   const [settingUp, setSettingUp] = useState(() => !source.connected);
   const [said, setSaid] = useState("");
-  const saying = useRef<HTMLInputElement>(null);
+  const saying = useRef<HTMLTextAreaElement>(null);
+  // The message box grows with what is typed, to a few lines, then scrolls.
+  useEffect(() => {
+    const box = saying.current;
+    if (!box) return;
+    box.style.height = "auto";
+    box.style.height = `${Math.min(box.scrollHeight, 132)}px`;
+  }, [said]);
   // What was kept of this conversation in this browser, picked up where it was left (conversationStore).
   const listAt = coordinateOf(header) ?? header.id;
   const [kept] = useState(() => loadConversation(me, listAt));
@@ -315,21 +322,35 @@ function Conversation({
     setError(null);
   };
 
-  const send = async () => {
-    const text = said.trim();
+  /**
+   * Says something to the assistant: what is in the message box, or `picked`, a thing said by a tap
+   * (one of several it could be), with what the model is told beside it.
+   */
+  const send = async (picked?: { text: string; aside: string }) => {
+    const text = (picked?.text ?? said).trim();
     if (!text || !source.connected || !settled || busy) return;
     const mine = chat.current;
     setBusy(true);
     setError(null);
-    setSaid("");
-    setEntries((e) => [...e, { kind: "you", text }]);
+    if (!picked) setSaid("");
+    // A choice made is no longer a choice to make: the buttons go, whichever way it was answered.
+    setEntries((e) => [
+      ...e.map((entry) => (entry.kind === "results" && entry.choices ? { ...entry, choices: undefined } : entry)),
+      { kind: "you", text },
+    ]);
     try {
       // The model hears of edits made by hand with the next thing said, so it doesn't draft over them.
       const told = edits;
       const changed = Object.entries(told);
-      const heard = changed.length
-        ? `${text}\n\n[Since your last message the person changed these drafts by hand: ${JSON.stringify(Object.fromEntries(changed))}. Keep their changes unless they ask for others.]`
-        : text;
+      const heard = [
+        text,
+        ...(picked ? [picked.aside] : []),
+        ...(changed.length
+          ? [
+              `[Since your last message the person changed these drafts by hand: ${JSON.stringify(Object.fromEntries(changed))}. Keep their changes unless they ask for others.]`,
+            ]
+          : []),
+      ].join("\n\n");
       const turn = await addTurn(messages, heard, {
         model: chatCompletionsModel(source.connection()),
         opened: header,
@@ -360,9 +381,27 @@ function Conversation({
       // A thing drafted again takes its earlier draft's place; a new one joins the others.
       const withMade = (was: HeldDraft[]) => [...was.filter((d) => !made.some((m) => m.key === d.key)), ...made];
       const listed = turn.outcomes.flatMap((o) => (o.kind === "listed" ? o.items : []));
+      const choices = turn.outcomes.flatMap((o) =>
+        o.kind === "which"
+          ? o.choices.map((values) => ({
+              label:
+                ready.choice?.(values) || (identifies && values[identifies]) || Object.values(values)[0] || "This one",
+              values,
+            }))
+          : [],
+      );
       const came: Entry[] = [
         { kind: "assistant", text: turn.reply },
-        ...(made.length || listed.length ? [{ kind: "results" as const, drafts: made.map((m) => m.key), listed }] : []),
+        ...(made.length || listed.length || choices.length
+          ? [
+              {
+                kind: "results" as const,
+                drafts: made.map((m) => m.key),
+                listed,
+                ...(choices.length && { choices }),
+              },
+            ]
+          : []),
       ];
       if (!shown.current) {
         // The person went elsewhere while it worked. What came of it is kept where the conversation
@@ -429,7 +468,7 @@ function Conversation({
       <Launcher onOpen={() => onOpenChange(true)} waiting={drafts.length} />
       <Sheet open={isOpen} onOpenChange={onOpenChange}>
         <SheetContent side="right" className="flex w-full flex-col gap-0 p-0 sm:max-w-md" data-testid="assistant">
-          <SheetHeader className="space-y-1 border-b border-border px-4 py-3 text-left">
+          <SheetHeader className="space-y-2 border-b border-border px-4 py-3 text-left">
             <div className="flex items-center justify-between pr-8">
               <SheetTitle className="flex items-center gap-2 text-base">
                 <span aria-hidden className="flex">
@@ -446,12 +485,13 @@ function Conversation({
                 <MessageSquarePlus className="h-3.5 w-3.5" /> New chat
               </button>
             </div>
-            <SheetDescription className="text-xs" data-testid="assistant-list">
+            {/* Which list, said once: by the buttons where it can be picked, in words on a list's own page. */}
+            <SheetDescription className={lists ? "sr-only" : "text-xs"} data-testid="assistant-list">
               Adding to <span className="font-medium text-slate-700 dark:text-slate-200">{list.plural}</span>
-              {here ? ", the list on this page" : ""}. What I draft, you publish, signed with your own key.
+              {here ? ", the list on this page" : ""}.
             </SheetDescription>
             {lists && READY_LISTS.length > 1 && (
-              <div role="group" aria-label="Which list to add to" className="flex flex-wrap gap-1.5 pt-1">
+              <div role="group" aria-label="Which list to add to" className="flex flex-wrap gap-1.5">
                 {READY_LISTS.map(({ list: at, label }) => (
                   <button
                     key={at}
@@ -475,13 +515,9 @@ function Conversation({
           </SheetHeader>
 
           <div ref={setTalk} className="flex-1 space-y-3 overflow-y-auto px-4 py-4" data-testid="add-by-asking">
-            <Bubble>
-              Hi, I'm your Brainstorm Assistant. Tell me what to add to {list.plural} and I'll check it, draft it, and
-              hand it to you to publish.
-            </Bubble>
-
-            {settingUp ? (
+            {settingUp && (
               <>
+                <Bubble>Hi, I'm your Brainstorm Assistant. I add things to {list.plural} for you to publish.</Bubble>
                 {!source.connected && (
                   <Bubble testId="assistant-own-model">
                     First I need an AI model to think with. Brainstorm doesn't run a model of its own, so you bring one:
@@ -490,37 +526,51 @@ function Conversation({
                 )}
                 <Setup source={source} onDone={() => setSettingUp(false)} />
               </>
-            ) : (
-              <p className="flex flex-wrap items-center gap-1.5 text-xs text-slate-500 dark:text-slate-400">
-                <Check className="h-3.5 w-3.5 text-emerald-600" /> Using {source.model}.
-                <button
-                  type="button"
-                  onClick={() => setSettingUp(true)}
-                  className="text-brand-link hover:underline"
-                  data-testid="assistant-change-model"
-                >
-                  Change
-                </button>
-              </p>
             )}
 
+            {/* Nothing said yet: not an empty transcript, a way in. */}
             {!settingUp && source.connected && entries.length === 0 && (
-              <div className="flex flex-wrap gap-2">
-                {ready.starters.map((starter) => (
-                  <button
-                    key={starter}
-                    type="button"
-                    // Offered, not sent: it's the person's to change, and their model that would hear it.
-                    onClick={() => {
-                      setSaid(starter);
-                      saying.current?.focus();
-                    }}
-                    className="rounded-full border border-border bg-card px-3 py-1.5 text-left text-xs text-slate-700 hover:border-brand-primary hover:text-brand-primary dark:text-slate-200"
-                    data-testid="assistant-starter"
-                  >
-                    {starter}
-                  </button>
-                ))}
+              <div
+                className="flex flex-col items-center gap-3 px-2 pb-2 pt-8 text-center"
+                data-testid="assistant-welcome"
+              >
+                <span
+                  aria-hidden
+                  className="flex h-14 w-14 items-center justify-center rounded-2xl bg-gradient-to-br from-brand-primary/15 to-cyan-400/15 ring-1 ring-brand-primary/20"
+                >
+                  <BrainLogo size={30} />
+                </span>
+                <h2
+                  className="text-xl font-bold tracking-tight text-slate-900 dark:text-slate-100"
+                  style={{ fontFamily: "var(--font-display)" }}
+                >
+                  What should we add?
+                </h2>
+                <p className="max-w-[18rem] text-sm text-slate-600 dark:text-slate-300">
+                  Name it. I'll find it, check {list.plural} for it, and hand you a draft. Nothing is published until
+                  you press Publish.
+                </p>
+                <div className="mt-1 flex w-full flex-col gap-2">
+                  {ready.starters.map((starter) => (
+                    <button
+                      key={starter}
+                      type="button"
+                      // Offered, not sent: it's the person's to change, and their model that would hear it.
+                      onClick={() => {
+                        setSaid(starter);
+                        saying.current?.focus();
+                      }}
+                      className="group flex items-center justify-between gap-2 rounded-xl border border-border bg-card px-3 py-2.5 text-left text-sm text-slate-700 transition-colors hover:border-brand-primary hover:text-brand-primary dark:text-slate-200"
+                      data-testid="assistant-starter"
+                    >
+                      {starter}
+                      <ChevronRight
+                        className="h-4 w-4 shrink-0 text-slate-300 group-hover:text-brand-primary"
+                        aria-hidden
+                      />
+                    </button>
+                  ))}
+                </div>
               </div>
             )}
 
@@ -528,16 +578,39 @@ function Conversation({
               entry.kind === "you" ? (
                 <p
                   key={i}
-                  className="ml-auto w-fit max-w-[85%] rounded-2xl bg-brand-primary/10 px-3 py-2 text-sm text-slate-900 dark:text-slate-100"
+                  className="ml-auto w-fit max-w-[85%] whitespace-pre-wrap break-words rounded-2xl rounded-br-md bg-brand-primary px-3 py-2 text-sm text-white"
                 >
                   {entry.text}
                 </p>
               ) : entry.kind === "assistant" ? (
-                <Bubble key={i}>{entry.text}</Bubble>
+                <Reply key={i} text={entry.text} />
               ) : (
-                <div key={i} className="space-y-2">
+                <div key={i} className="space-y-2 pl-8">
+                  {entry.choices && entry.choices.length > 0 && (
+                    <div className="flex flex-col gap-1.5" role="group" aria-label="Which one">
+                      {entry.choices.map((choice) => (
+                        <button
+                          key={JSON.stringify(choice.values)}
+                          type="button"
+                          disabled={busy}
+                          // Said as the person would say it; which one exactly goes to the model beside it.
+                          onClick={() =>
+                            void send({
+                              text: choice.label,
+                              aside: `[The person picked this one of the choices you gave them: ${JSON.stringify(choice.values)}. Call draft_item for it, with these values.]`,
+                            })
+                          }
+                          className="flex items-center justify-between gap-2 rounded-xl border border-border bg-card px-3 py-2 text-left text-sm text-slate-800 transition-colors hover:border-brand-primary hover:text-brand-primary disabled:opacity-50 dark:text-slate-100"
+                          data-testid="assistant-choice"
+                        >
+                          {choice.label}
+                          <ChevronRight className="h-4 w-4 shrink-0 text-slate-300" aria-hidden />
+                        </button>
+                      ))}
+                    </div>
+                  )}
                   {entry.listed.length > 0 && (
-                    <div className="space-y-1 text-sm" data-testid="add-by-asking-listed">
+                    <div className="space-y-1.5" data-testid="add-by-asking-listed">
                       <p className="text-xs text-slate-500 dark:text-slate-400">
                         Already on the list. Open it to vouch for it:
                       </p>
@@ -545,16 +618,12 @@ function Conversation({
                         <Link
                           key={item.id}
                           href={eventPath(item as NostrEvent, dictionaryRelays())}
-                          className="block text-brand-link hover:underline"
+                          className="block rounded-xl border border-border bg-card p-3 transition-colors hover:border-brand-primary"
                         >
-                          <EmojiText
-                            text={
-                              item.tags.find((t) => t[0] === identifies)?.[1] ??
-                              item.tags.find((t) => t[0] === "d")?.[1] ??
-                              ""
-                            }
-                            tags={item}
-                          />
+                          {/* The item that's there, as it reads on the list: who listed it is part of that. */}
+                          <span className="pointer-events-none block">
+                            <DListItemCardPreview event={item as NostrEvent} resolved={resolved} />
+                          </span>
                         </Link>
                       ))}
                     </div>
@@ -592,20 +661,29 @@ function Conversation({
                             onEdit={(field, value) => edit(draft, field, value)}
                           />
                         );
+                      // Published: the draft's place is taken by the item, as it now reads on the list.
                       return added[key] ? (
-                        <Link
+                        <div
                           key={key}
-                          href={eventPath(added[key], dictionaryRelays())}
-                          className="flex items-center gap-1.5 text-sm text-brand-link hover:underline"
+                          className="space-y-2 rounded-xl border border-emerald-200 bg-emerald-50/70 p-3 dark:border-emerald-900 dark:bg-emerald-950/40"
                           data-testid="add-by-asking-added"
                         >
-                          <Check className="h-4 w-4 text-emerald-600" /> Added{" "}
-                          <EmojiText
-                            text={added[key].tags.find((t) => t[0] === identifies)?.[1] ?? key}
-                            tags={added[key]}
-                          />{" "}
-                          — see its page
-                        </Link>
+                          <p className="flex items-center gap-1.5 text-xs font-semibold text-emerald-700 dark:text-emerald-300">
+                            <span className="flex h-4 w-4 items-center justify-center rounded-full bg-emerald-600 text-white">
+                              <Check className="h-3 w-3" aria-hidden />
+                            </span>
+                            Added to {list.plural}
+                          </p>
+                          <div ref={(el) => el?.setAttribute("inert", "")} className="pointer-events-none select-none">
+                            <DListItemCardPreview event={added[key]} resolved={resolved} />
+                          </div>
+                          <Link
+                            href={eventPath(added[key], dictionaryRelays())}
+                            className="inline-flex items-center gap-1 text-xs font-medium text-brand-link hover:underline"
+                          >
+                            See its page <ChevronRight className="h-3.5 w-3.5" aria-hidden />
+                          </Link>
+                        </div>
                       ) : null;
                     })}
                 </div>
@@ -618,7 +696,7 @@ function Conversation({
                 role="status"
                 data-testid="add-by-asking-working"
               >
-                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                <Mark working />
                 {step?.at === "list"
                   ? `Looking for ${step.names ?? "it"} on the list…`
                   : step?.at === "exists"
@@ -633,43 +711,114 @@ function Conversation({
             )}
           </div>
 
-          <form
-            className="flex gap-2 border-t border-border px-4 py-3"
-            onSubmit={(e) => {
-              e.preventDefault();
-              void send();
-            }}
-          >
-            <Input
-              ref={saying}
-              value={said}
-              onChange={(e) => setSaid(e.target.value)}
-              placeholder={source.connected ? `Say what to add to ${list.plural}` : "Connect a model to start"}
-              aria-label="Message the assistant"
-              data-testid="add-by-asking-input"
-            />
-            <Button
-              type="submit"
-              disabled={!source.connected || !settled || busy || !said.trim()}
-              data-testid="add-by-asking-send"
+          <div className="border-t border-border px-4 pb-2 pt-3" data-testid="assistant-composer">
+            <form
+              className="flex items-end gap-2 rounded-2xl border border-input bg-background py-1.5 pl-3 pr-1.5 focus-within:border-brand-primary focus-within:ring-2 focus-within:ring-brand-primary/20"
+              onSubmit={(e) => {
+                e.preventDefault();
+                void send();
+              }}
             >
-              {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : "Send"}
-            </Button>
-          </form>
+              <Textarea
+                ref={saying}
+                rows={1}
+                value={said}
+                onChange={(e) => setSaid(e.target.value)}
+                // Enter says it; Shift+Enter is a new line, as in any chat.
+                onKeyDown={(e) => {
+                  if (e.key !== "Enter" || e.shiftKey || e.nativeEvent.isComposing) return;
+                  e.preventDefault();
+                  void send();
+                }}
+                placeholder={source.connected ? `Say what to add to ${list.plural}` : "Connect a model to start"}
+                aria-label="Message the assistant"
+                className="max-h-[132px] min-h-0 flex-1 resize-none border-0 bg-transparent px-0 py-1.5 shadow-none focus-visible:ring-0 focus-visible:ring-offset-0"
+                data-testid="add-by-asking-input"
+              />
+              <Button
+                type="submit"
+                size="icon"
+                className="h-8 w-8 shrink-0 rounded-full"
+                disabled={!source.connected || !settled || busy || !said.trim()}
+                aria-label="Send"
+                data-testid="add-by-asking-send"
+              >
+                {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <ArrowUp className="h-4 w-4" />}
+              </Button>
+            </form>
+            {/* Which model is thinking, kept out of the conversation: said small, where it's changed. */}
+            {!settingUp && (
+              <p className="flex items-center justify-center gap-1.5 pt-1.5 text-[11px] text-slate-400 dark:text-slate-500">
+                {source.model}
+                <span aria-hidden>·</span>
+                <button
+                  type="button"
+                  onClick={() => setSettingUp(true)}
+                  className="hover:text-brand-link hover:underline"
+                  data-testid="assistant-change-model"
+                >
+                  Change
+                </button>
+              </p>
+            )}
+          </div>
         </SheetContent>
       </Sheet>
     </>
   );
 }
 
+/** Brainstorm's mark, as the assistant's face beside what it says. It breathes while a turn works. */
+function Mark({ working = false }: { working?: boolean }) {
+  return (
+    <span
+      aria-hidden
+      className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-brand-primary/15 to-cyan-400/15 ring-1 ring-brand-primary/20 ${working ? "animate-pulse" : ""}`}
+    >
+      <BrainLogo size={13} />
+    </span>
+  );
+}
+
 function Bubble({ children, testId }: { children: React.ReactNode; testId?: string }) {
   return (
-    <p
-      className="w-fit max-w-[90%] rounded-2xl bg-slate-100 px-3 py-2 text-sm text-slate-800 dark:bg-slate-800 dark:text-slate-100"
-      data-testid={testId}
-    >
-      {children}
-    </p>
+    <div className="flex items-start gap-2">
+      <Mark />
+      <p
+        className="w-fit max-w-[85%] whitespace-pre-wrap break-words rounded-2xl rounded-tl-md bg-slate-100 px-3 py-2 text-sm text-slate-800 dark:bg-slate-800 dark:text-slate-100"
+        data-testid={testId}
+      >
+        {children}
+      </p>
+    </div>
+  );
+}
+
+/** A reply longer than this is folded to its first lines: the card beside it says what was drafted. */
+const LONG_REPLY = 240;
+
+/** What the assistant said. A long reply shows its first lines, with the rest a tap away. */
+function Reply({ text }: { text: string }) {
+  const [open, setOpen] = useState(false);
+  const long = text.length > LONG_REPLY;
+  return (
+    <div className="flex items-start gap-2">
+      <Mark />
+      <div className="w-fit max-w-[85%] rounded-2xl rounded-tl-md bg-slate-100 px-3 py-2 text-sm text-slate-800 dark:bg-slate-800 dark:text-slate-100">
+        <p className={`whitespace-pre-wrap break-words ${long && !open ? "line-clamp-3" : ""}`}>{text}</p>
+        {long && (
+          <button
+            type="button"
+            aria-expanded={open}
+            onClick={() => setOpen((was) => !was)}
+            className="mt-1 text-xs font-medium text-brand-link hover:underline"
+            data-testid="assistant-more"
+          >
+            {open ? "Less" : "More"}
+          </button>
+        )}
+      </div>
+    </div>
   );
 }
 
