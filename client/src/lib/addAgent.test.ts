@@ -517,6 +517,19 @@ describe("addTurn, for a list that says which thing is meant", () => {
     expect(turn.outcomes).toEqual([{ kind: "which", names: "coque", choices: [onTheMap, other] }]);
   });
 
+  it("tells the model the choices are shown to the person, so its reply only asks which", async () => {
+    const other = { ...onTheMap, locality: "Salta", "osm-id": "node:2" };
+    const model = scripted(drafts({ name: "coque" }), says("Which one?"));
+    await addTurn(
+      [],
+      "add coque",
+      placeDeps(model, { resolve: async () => ({ found: "several", choices: [onTheMap, other] }) }),
+    );
+    const told = (model.asked[1].messages.at(-1) as { output: { message: string } }).output.message;
+    expect(told).toMatch(/shown to the person as buttons/);
+    expect(told).toMatch(/one short question/);
+  });
+
   it("drafts nothing for a thing that can't be found", async () => {
     const model = scripted(drafts({ name: "nowhere cafe" }), says("I couldn't find it."));
     const turn = await addTurn(

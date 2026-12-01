@@ -50,7 +50,9 @@ lists, importing and combining sources) arrive as more things it can do, not as 
 - A place is the one the map has (Food and Drink Places, 2026-12-01). The list's items are
   OpenStreetMap's records, keyed by the map's id, so a place is found on the map before it is
   drafted, written as the map has it, and looked for on the list by that id: two places with one
-  name are two places. More than one match and the assistant asks which.
+  name are two places. More than one match and the assistant asks which, in a
+  question: the matches themselves are buttons to tap, and the model is told so, so it doesn't read
+  them out as well.
 - A place the map doesn't have is drafted from what the person knows of it (2026-12-01, after the
   first real restaurant tried wasn't on the map): its name, a kind the list is for, its street
   address and town. The map is asked where the address is, for the pin, and the card says when
