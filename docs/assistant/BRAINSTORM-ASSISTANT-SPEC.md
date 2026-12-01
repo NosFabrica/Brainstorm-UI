@@ -89,8 +89,12 @@ Each slice is a test first, then the code, on `feat/agent-dlist-items`.
 - Does an item's `z` always name the community list? Brainstorm says yes; Tapestry's stamping draft
   has it name the author's own header. Unsent note drafted. The team has not taken this up (standup,
   2026-12-01). What was said points the same way as the rule here: people adding items is valued
-  because it grows the shared graph. That is a leaning, not a decision, and it needs asking outright
-  before a second list is built on it.
+  because it grows the shared graph. That is a leaning, not a decision, and it needs asking outright.
+  The position to put to them: write to the community list, read from both. One shared pool is what
+  makes an addition count for everyone, keeps "already listed, vouch for it" meaningful, and gives a
+  new copy a full list; reading a copy's own items as well keeps what other apps file the other way
+  in sight. The rule sits in one place (lib/itemDraft), so a different answer is one change for
+  every list; what it can't undo is items already published.
 - A server route for an Assistant to add an item unprompted: `docs/dictionary/ASSISTANT-ITEM-ASK.md`,
   unsent. Not taken up either. The reasoning given for model keys (the person keeps control) would
   favour the person signing, as it is built; nobody said so about signing.

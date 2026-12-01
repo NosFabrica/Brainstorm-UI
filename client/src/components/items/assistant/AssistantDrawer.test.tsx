@@ -172,6 +172,10 @@ describe("the Brainstorm Assistant", () => {
 
   it("opens from any page, and adds to the list that's on", async () => {
     anywhere();
+    // The way in carries Brainstorm's own mark, and is named for it.
+    expect(await screen.findByRole("button", { name: "Brainstorm Assistant" })).toBe(
+      screen.getByTestId("add-by-asking-open"),
+    );
     await open();
     expect(screen.getByTestId("assistant-list")).toHaveTextContent("Adding to GitHub accounts.");
   });

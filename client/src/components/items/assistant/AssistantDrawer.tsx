@@ -15,7 +15,8 @@
 import { Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "wouter";
 import type { NostrEvent } from "nostr-tools";
-import { Check, ExternalLink, Loader2, MessageSquarePlus, Sparkles } from "lucide-react";
+import { Check, ExternalLink, Loader2, MessageSquarePlus } from "lucide-react";
+import { BrainLogo } from "@/components/BrainLogo";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -108,7 +109,8 @@ function Launcher({ onOpen, waiting }: { onOpen: () => void; waiting: number }) 
       className="fixed bottom-5 right-5 z-40 flex items-center gap-2 rounded-full bg-brand-primary px-4 py-3 text-sm font-semibold text-white shadow-xl"
       data-testid="add-by-asking-open"
     >
-      <Sparkles className="h-4 w-4" /> Assistant
+      {/* Brainstorm's mark, in the button's own colour: the two read together as its name. */}
+      <BrainLogo size={16} mono /> Assistant
       {waiting > 0 && (
         <span
           className="rounded-full bg-white px-1.5 text-xs text-brand-primary"
@@ -301,7 +303,10 @@ function Conversation({
           <SheetHeader className="space-y-1 border-b border-border px-4 py-3 text-left">
             <div className="flex items-center justify-between pr-8">
               <SheetTitle className="flex items-center gap-2 text-base">
-                <Sparkles className="h-4 w-4 text-brand-primary" /> Brainstorm Assistant
+                <span aria-hidden className="flex">
+                  <BrainLogo size={18} />
+                </span>
+                Brainstorm Assistant
               </SheetTitle>
               <button
                 type="button"

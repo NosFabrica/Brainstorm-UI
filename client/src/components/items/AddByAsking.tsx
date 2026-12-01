@@ -7,7 +7,7 @@
  * assistant can't add to (readyLists).
  */
 import { useEffect } from "react";
-import { Sparkles } from "lucide-react";
+import { BrainLogo } from "@/components/BrainLogo";
 import { useAssistant } from "@/components/items/assistant/AssistantProvider";
 import { readyFor } from "@/components/items/assistant/readyLists";
 import type { HeaderEvent } from "@/lib/conceptResolution";
@@ -31,7 +31,10 @@ export function AddByAsking({ header }: { header: HeaderEvent }) {
       className="flex items-center gap-2 text-sm text-brand-link hover:underline"
       data-testid="add-by-asking-here"
     >
-      <Sparkles className="h-4 w-4" /> Add to {headerNames(header).plural || "this list"} with your assistant
+      <span aria-hidden className="flex">
+        <BrainLogo size={16} mono />
+      </span>
+      Add to {headerNames(header).plural || "this list"} with your assistant
     </button>
   );
 }
