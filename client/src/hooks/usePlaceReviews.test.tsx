@@ -122,6 +122,59 @@ describe("usePlaceReviews", () => {
     await waitFor(() => expect(result.current.pending).toBe(false));
     expect(result.current.reviews).toEqual([]);
   });
+
+  /**
+   * The contract's section 4: of one person's reviews of a place, the newest stands (steps 4 and 5),
+   * and if a removal takes that one down, none of theirs does (step 6). The store drops a removed
+   * record, so their older review under the other `d` must not stand in for it.
+   */
+  describe("when someone removes their newest review and has an older one under the other d", () => {
+    const setup = (name: string) => {
+      const address = `39999:${CURATOR}:${name}`;
+      const carol = "e".repeat(64);
+      const bare = record(address, carol, 2, now() - 1000);
+      const older = { ...bare, tags: [["d", address], ...bare.tags.slice(1)] } as NostrEvent;
+      const newest = record(address, carol, 5, now() - 100);
+      return { place: placeOf(name), address, carol, older, newest };
+    };
+
+    it("shows no review from them when the removal lands while the page is open", async () => {
+      const { place, older, newest } = setup("pho");
+      io.reviews.mockImplementation(async () => [eventStore.add(older), eventStore.add(newest)]);
+      const { result } = renderHook(() => usePlaceReviews(place));
+      await waitFor(() => expect(result.current.reviews.map((r) => r.rating)).toEqual([5]));
+      act(() => {
+        eventStore.add(removal(newest));
+      });
+      await waitFor(() => expect(result.current.reviews).toEqual([]));
+    });
+
+    it("shows no review from them when the removal was seen before the records came", async () => {
+      const { place, older, newest } = setup("dosa");
+      eventStore.add(removal(newest));
+      io.reviews.mockImplementation(async () => [eventStore.add(older), eventStore.add(newest)]);
+      const { result } = renderHook(() => usePlaceReviews(place));
+      await waitFor(() => expect(result.current.pending).toBe(false));
+      expect(result.current.reviews).toEqual([]);
+    });
+
+    it("still shows their newest when the removal took down only the older one", async () => {
+      const { place, older, newest } = setup("arepa");
+      eventStore.add(removal(older));
+      io.reviews.mockImplementation(async () => [eventStore.add(older), eventStore.add(newest)]);
+      const { result } = renderHook(() => usePlaceReviews(place));
+      await waitFor(() => expect(result.current.reviews.map((r) => r.rating)).toEqual([5]));
+    });
+
+    it("shows a review they write after the removal", async () => {
+      const { place, address, carol, older, newest } = setup("bao");
+      eventStore.add(removal(newest));
+      const again = record(address, carol, 4, now() - 10);
+      io.reviews.mockImplementation(async () => [older, newest, again].map((e) => eventStore.add(e)));
+      const { result } = renderHook(() => usePlaceReviews(place));
+      await waitFor(() => expect(result.current.reviews.map((r) => r.rating)).toEqual([4]));
+    });
+  });
 });
 
 describe("useBookReviews", () => {

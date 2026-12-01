@@ -1,5 +1,6 @@
 import { useMemo } from "react";
 import type { NostrEvent } from "nostr-tools";
+import { use$ } from "applesauce-react/hooks";
 import type { Filter } from "applesauce-core/helpers/filter";
 import { useMutation } from "@tanstack/react-query";
 import { useSearchPriority } from "@/hooks/useSearchPriority";
@@ -8,6 +9,7 @@ import { useLensRanks, useTrustSource } from "@/hooks/useLensRanks";
 import { useToast } from "@/hooks/use-toast";
 import { signingProblem } from "@/accounts/signing";
 import { coordinateOf } from "@/lib/dlistFields";
+import { keepRemoved, removedRecords, removedRecords$ } from "@/lib/eventStore";
 import { useActiveAccountDisplay } from "@/hooks/useActiveAccountDisplay";
 import {
   publishPlaceReview,
@@ -16,6 +18,7 @@ import {
   reviewRecordFilters,
 } from "@/services/placeReviews";
 import {
+  PLACE_REVIEW_KIND,
   orderingScore,
   placeRating,
   reviewsByPlace,
@@ -40,6 +43,17 @@ const nowS = () => Math.floor(Date.now() / 1000);
  */
 const REMOVALS: Filter = { kinds: [5] };
 
+// A removed review can still be someone's newest (the contracts' section 4): the store keeps them aside.
+keepRemoved(PLACE_REVIEW_KIND);
+
+/** The reviews the store took down that `filters` name, again each time one is kept aside. */
+function useRemovedReviews(filters: Filter[] | null): NostrEvent[] {
+  const version = use$(removedRecords$);
+  // `version` says the kept-aside records changed.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  return useMemo(() => (filters ? removedRecords(filters) : []), [filters, version]);
+}
+
 /** Asked again at most every minute, the stale time the reviews had as a query. */
 const REVIEWS_WINDOW = { minMs: 60_000, stream: false };
 
@@ -55,10 +69,9 @@ const REVIEWS_WINDOW = { minMs: 60_000, stream: false };
  *
  * Shown as the store held it until the first ask settles (`stream: false`):
  * a review must not show and then vanish when its removal lands a moment
- * after it. Where the store's deletion runs ahead of the contract's order —
- * a removed newest record is gone from the store, so a person's older record
- * under their other `d` stands in for it, where section 4 would show none — it
- * is the store's NIP-09 reading that holds.
+ * after it. The records the store dropped for a removal are weighed too
+ * (useRemovedReviews): when someone removes their newest review and has an
+ * older one under their other `d`, none of theirs stands (section 4).
  */
 export function useStandingReviews(
   item: Item,
@@ -76,9 +89,10 @@ export function useStandingReviews(
     () => read(address!),
     REVIEWS_WINDOW,
   );
+  const removed = useRemovedReviews(filters);
   const reviews = useMemo(
-    () => (address ? standingReviews(events.events, address, nowS(), mark) : []),
-    [events.events, address, mark],
+    () => (address ? standingReviews(events.events, address, nowS(), mark, removed) : []),
+    [events.events, address, mark, removed],
   );
   return { reviews, pending: events.loading };
 }
@@ -170,11 +184,12 @@ export function usePlacesRatings(addresses: readonly string[], curator: string |
     () => readPlaceReviewEvents([...addresses], 2000),
     REVIEWS_WINDOW,
   );
+  const removed = useRemovedReviews(filters);
   const byPlace = useMemo(
-    () => (asking ? reviewsByPlace(read.events, addresses, nowS()) : NO_REVIEWS),
+    () => (asking ? reviewsByPlace(read.events, addresses, nowS(), removed) : NO_REVIEWS),
     // `addressesKey` is `addresses`, as a value.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [asking, read.events, addressesKey],
+    [asking, read.events, addressesKey, removed],
   );
   const people = [
     ...new Set(

@@ -10,9 +10,11 @@
  * `authors: [pubkey]` filter, and are encrypted to self besides. React Query is
  * the cache that must be cleared on a switch; its keys are URLs.
  */
+import { BehaviorSubject } from "rxjs";
 import { EventStore } from "applesauce-core";
 import type { IDeleteManager } from "applesauce-core/event-store";
 import { kinds } from "applesauce-core/helpers/event";
+import { matchFilters, type Filter } from "applesauce-core/helpers/filter";
 import { getEventHash } from "nostr-tools/pure";
 import type { NostrEvent } from "nostr-tools";
 import { loadFastVerifierWhenBusy, verifySignature } from "./verifier";
@@ -81,11 +83,80 @@ export const isDeleted = (event: NostrEvent): boolean => deletes.check(event);
 /** Fires for each pointer a deletion lands on. */
 export const deletions$ = deletes.deleted$;
 
+/**
+ * Records a deletion took down, kept aside for the kinds a reader asked for
+ * (`keepRemoved`). The store drops a deleted record, and that is enough for
+ * most screens, but not for a rule that must know the record was there: the
+ * review contracts' section 4 takes a person's newest review across their two
+ * `d` forms, and if a removal took that one down, none of theirs stands. With
+ * only the store, their older review would stand in for it.
+ *
+ * Kept when a deletion makes the store drop a record it held, or the store
+ * refuses one that arrives after its deletion (once its signature is checked:
+ * a forged record set aside could hide its supposed author's real review).
+ * The newest `KEPT_REMOVED_MAX` are kept.
+ */
+const keptKinds = new Set<number>();
+const keptRemoved = new Map<string, NostrEvent>();
+const KEPT_REMOVED_MAX = 1000;
+
+/** Bumped each time a record is kept aside, for a reader to read `removedRecords` again. */
+export const removedRecords$ = new BehaviorSubject(0);
+
+/** Keep aside the records of `kind` that a deletion takes down, for `removedRecords`. */
+export function keepRemoved(kind: number): void {
+  keptKinds.add(kind);
+}
+
+/** The kept-aside records a deletion took down that match `filters`. Never shown: for rules that weigh them. */
+export function removedRecords(filters: Filter[]): NostrEvent[] {
+  const out: NostrEvent[] = [];
+  for (const e of keptRemoved.values()) if (matchFilters(filters, e)) out.push(e);
+  return out;
+}
+
+function setAside(event: NostrEvent): void {
+  if (!keptKinds.has(event.kind) || keptRemoved.has(event.id)) return;
+  keptRemoved.set(event.id, event);
+  if (keptRemoved.size > KEPT_REMOVED_MAX) keptRemoved.delete(keptRemoved.keys().next().value!);
+  removedRecords$.next(removedRecords$.value + 1);
+}
+
+/**
+ * The held records of a kept kind that a deletion names: by id, or by address
+ * when dated no later than it, and by its own author. Looked up before the
+ * store acts on it, since the store's check of an addressable record reads
+ * only its address, while it drops one an `e` names too.
+ */
+function heldRecordsNamedBy(deletion: NostrEvent): NostrEvent[] {
+  const out: NostrEvent[] = [];
+  for (const [name, value] of deletion.tags) {
+    if (name === "e" && value) {
+      const held = eventStore.getEvent(value);
+      if (held && keptKinds.has(held.kind) && held.pubkey === deletion.pubkey) out.push(held);
+    } else if (name === "a" && value) {
+      const [kind, pubkey, ...d] = value.split(":");
+      if (!keptKinds.has(Number(kind)) || pubkey !== deletion.pubkey) continue;
+      for (const held of eventStore.getReplaceableHistory(Number(kind), pubkey, d.join(":")) ?? [])
+        if (held.created_at <= deletion.created_at) out.push(held);
+    }
+  }
+  return out;
+}
+
 const libraryAdd = eventStore.add.bind(eventStore);
 eventStore.add = (event: NostrEvent, fromRelay?: string) => {
   if (event.kind === kinds.EventDeletion) {
     if (eventStore.verifyEvent && !verifySignature(event)) return null;
-  } else if (deletes.check(event)) return null;
+    if (!keptKinds.size) return libraryAdd(event, fromRelay);
+    const named = heldRecordsNamedBy(event);
+    const added = libraryAdd(event, fromRelay);
+    for (const held of named) if (!eventStore.hasEvent(held.id)) setAside(held);
+    return added;
+  } else if (deletes.check(event)) {
+    if (keptKinds.has(event.kind) && (!eventStore.verifyEvent || eventStore.verifyEvent(event))) setAside(event);
+    return null;
+  }
   return libraryAdd(event, fromRelay);
 };
 

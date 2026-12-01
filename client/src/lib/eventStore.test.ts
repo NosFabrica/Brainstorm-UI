@@ -11,7 +11,7 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { finalizeEvent, generateSecretKey, getPublicKey, type NostrEvent } from "nostr-tools";
 import { getSeenRelays } from "applesauce-core/helpers/relays";
-import { eventStore } from "./eventStore";
+import { eventStore, keepRemoved, removedRecords } from "./eventStore";
 
 const victimKey = generateSecretKey();
 const victim = getPublicKey(victimKey);
@@ -94,5 +94,59 @@ describe("an id the store already holds", () => {
     const again = wire(note);
     expect(eventStore.add(again, "wss://b.example")?.id).toBe(note.id);
     expect(getSeenRelays(eventStore.getEvent(note.id)!)?.has("wss://b.example")).toBe(true);
+  });
+});
+
+/**
+ * The records a deletion takes down, kept aside for a kind a reader asked for
+ * (the review contracts' section 4 must know a removed review was someone's newest).
+ */
+describe("records a deletion takes down", () => {
+  const KEPT = 34259;
+  keepRemoved(KEPT);
+  let n = 0;
+  const review = (key: Uint8Array, created_at = 1000 + ++n) =>
+    sign(key, { kind: KEPT, created_at, tags: [["d", `place:${n}`]] });
+  const keptIds = () => new Set(removedRecords([{ kinds: [KEPT] }]).map((e) => e.id));
+  const addressOf = (e: NostrEvent) => `${KEPT}:${e.pubkey}:${e.tags[0][1]}`;
+
+  it("are kept aside when a removal by id alone drops a held one", () => {
+    const r = review(victimKey);
+    eventStore.add(r);
+    eventStore.add(sign(victimKey, { kind: 5, created_at: r.created_at + 1, tags: [["e", r.id]] }));
+    expect(eventStore.hasEvent(r.id)).toBe(false);
+    expect(keptIds().has(r.id)).toBe(true);
+  });
+
+  it("are kept aside when a removal by address drops a held one, but not a version dated after it", () => {
+    const r = review(victimKey);
+    eventStore.add(r);
+    eventStore.add(sign(victimKey, { kind: 5, created_at: r.created_at + 1, tags: [["a", addressOf(r)]] }));
+    expect(keptIds().has(r.id)).toBe(true);
+    const later = sign(victimKey, { kind: KEPT, created_at: r.created_at + 5, tags: r.tags });
+    expect(eventStore.add(later)?.id).toBe(later.id);
+    expect(keptIds().has(later.id)).toBe(false);
+  });
+
+  it("are kept aside when one arrives after its removal, with its signature checked", () => {
+    const r = review(victimKey);
+    eventStore.add(sign(victimKey, { kind: 5, created_at: r.created_at + 1, tags: [["a", addressOf(r)]] }));
+    expect(eventStore.add(wire({ ...r, content: "forged" }))).toBeNull();
+    expect(keptIds().has(r.id)).toBe(false);
+    expect(eventStore.add(wire(r))).toBeNull();
+    expect(keptIds().has(r.id)).toBe(true);
+  });
+
+  it("are not records someone else's removal names, nor ones pruned, nor other kinds", () => {
+    const r = review(victimKey);
+    eventStore.add(r);
+    eventStore.add(sign(attackerKey, { kind: 5, created_at: r.created_at + 1, tags: [["e", r.id]] }));
+    expect(eventStore.hasEvent(r.id)).toBe(true);
+    eventStore.remove(r);
+    const note = sign(victimKey, { content: "gone" });
+    eventStore.add(note);
+    eventStore.add(sign(victimKey, { kind: 5, created_at: 2000, tags: [["e", note.id]] }));
+    expect(keptIds().has(r.id)).toBe(false);
+    expect(removedRecords([{ ids: [note.id] }])).toEqual([]);
   });
 });

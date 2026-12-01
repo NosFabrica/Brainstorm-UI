@@ -123,6 +123,23 @@ describe("the checks both apps hold (section 11)", () => {
     expect(standingReviews([older, newer], PLACE, NOW).map((r) => r.text)).toEqual(["Newer."]);
   });
 
+  it("D, with the newer one removed (section 4, steps 5 and 6): no review, even though only the older is held", () => {
+    const older = ev({
+      content: "Older.",
+      created_at: NOW - 2 * 86_400,
+      tags: [
+        ["d", PLACE],
+        ["s", "2"],
+      ],
+    });
+    const newer = regulars({ content: "Newer.", created_at: NOW - 86_400 });
+    // The store dropped the newer record for its removal and kept it aside.
+    expect(standingReviews([older], PLACE, NOW, "place", [newer])).toEqual([]);
+    // A removed record older than the one held takes nothing down.
+    const removedOlder = { ...older, created_at: NOW - 3 * 86_400 };
+    expect(standingReviews([newer], PLACE, NOW, "place", [removedOlder]).map((r) => r.text)).toEqual(["Newer."]);
+  });
+
   it("E: a record dated a year ahead is ignored, and the real one stands", () => {
     const real = regulars({ content: "Real." });
     const ahead = regulars({ content: "From the future.", created_at: NOW + 365 * 86_400 });
