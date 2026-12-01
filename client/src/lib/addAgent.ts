@@ -71,6 +71,12 @@ export type AddOutcome<T> = { names: string | null } &
     | { kind: "not-found"; why: string }
   );
 
+/**
+ * What a turn is doing, said as it starts each thing: waiting on the model, looking for a thing
+ * on the list, or asking whether it exists. `names` is which thing, where the draft says.
+ */
+export type AddStep = { at: "model" } | { at: "list"; names: string | null } | { at: "exists"; names: string | null };
+
 export interface AddDeps<T extends { tags: string[][] }> extends Pick<
   DraftOptions,
   "headerAt" | "templates" | "governing" | "known"
@@ -90,6 +96,8 @@ export interface AddDeps<T extends { tags: string[][] }> extends Pick<
   tidy?: (values: ItemValues) => ItemValues;
   /** The random tail of a drafted item's `d` (listItem `randomTail`). */
   tail: () => string;
+  /** Told each thing the turn starts on, for whoever is showing the wait. */
+  doing?: (step: AddStep) => void;
 }
 
 export interface AddTurn<T> {
@@ -147,6 +155,7 @@ async function draft<T extends { tags: string[][] }>(
 
   const names = (brief.identifies && values[brief.identifies]?.trim()) || null;
 
+  deps.doing?.({ at: "list", names });
   const listed = alreadyListed(brief, values, await deps.items());
   if (listed.length) return { output: { status: "already-listed" }, outcome: { kind: "listed", names, items: listed } };
 
@@ -164,6 +173,7 @@ async function draft<T extends { tags: string[][] }>(
     d.problems.map(({ field, message, blocking }) => ({ field, message, blocking }));
   if (!asGiven.item) return { output: { status: "problems", problems: problemsOf(asGiven) }, outcome: null };
 
+  if (deps.verify) deps.doing?.({ at: "exists", names });
   const exists = (await deps.verify?.(values)) ?? { ok: true };
   if (!exists.ok)
     return {
@@ -235,6 +245,7 @@ export async function addTurn<T extends { tags: string[][] }>(
   };
 
   for (let step = 0; step < MAX_STEPS; step++) {
+    deps.doing?.({ at: "model" });
     const reply = await deps.model({ system, messages, tools: [DRAFT_ITEM] });
     messages.push({ role: "assistant", text: reply.text, toolCalls: reply.toolCalls });
     if (!reply.toolCalls.length) return { messages, reply: reply.text?.trim() || inPlainWords(outcomes), outcomes };

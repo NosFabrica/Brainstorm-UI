@@ -12,7 +12,7 @@
  * The conversation lives in this component, which stays mounted while the
  * drawer is shut: closing it, or going to another page, loses nothing.
  */
-import { Suspense, useEffect, useMemo, useState } from "react";
+import { Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "wouter";
 import type { NostrEvent } from "nostr-tools";
 import { Check, Loader2, MessageSquarePlus, Sparkles } from "lucide-react";
@@ -37,7 +37,7 @@ import { dictionaryRelays } from "@/config/dictionary";
 import { isReady, useResolvedItemView } from "@/hooks/useItemView";
 import { useListDefinitions } from "@/hooks/useListDefinitions";
 import { useListHeader } from "@/hooks/useListHeader";
-import { addTurn, type AgentMessage } from "@/lib/addAgent";
+import { addTurn, type AddStep, type AgentMessage } from "@/lib/addAgent";
 import type { HeaderEvent, ResolvedConcept } from "@/lib/conceptResolution";
 import { coordinateOf } from "@/lib/dlistFields";
 import { draftItem, listBrief, type ItemDraft } from "@/lib/itemDraft";
@@ -112,7 +112,7 @@ function Launcher({ onOpen, waiting }: { onOpen: () => void; waiting: number }) 
       {waiting > 0 && (
         <span
           className="rounded-full bg-white px-1.5 text-xs text-brand-primary"
-          aria-label={`${waiting} drafts ready to publish`}
+          aria-label={`${waiting} ${waiting === 1 ? "draft" : "drafts"} ready to publish`}
           data-testid="assistant-waiting"
         >
           {waiting}
@@ -152,6 +152,7 @@ function Conversation({
   // The setup card stays until the person says they're done with it: a key is typed a character at a time.
   const [settingUp, setSettingUp] = useState(() => !source.connected);
   const [said, setSaid] = useState("");
+  const saying = useRef<HTMLInputElement>(null);
   // What was kept of this conversation in this browser, picked up where it was left (conversationStore).
   const listAt = coordinateOf(header) ?? header.id;
   const [kept] = useState(() => loadConversation(me, listAt));
@@ -173,6 +174,8 @@ function Conversation({
   // What was changed by hand since the model last heard, to tell it with the next thing said.
   const [edits, setEdits] = useState<Record<string, ItemValues>>({});
   const [busy, setBusy] = useState(false);
+  // What the turn is on, while there is one: the wait says so (lib/addAgent `doing`).
+  const [step, setStep] = useState<AddStep | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [publishing, setPublishing] = useState<string | null>(null);
 
@@ -208,6 +211,7 @@ function Conversation({
         verify: ready.verify,
         tidy: ready.tidy,
         tail: randomTail,
+        doing: setStep,
       });
       setMessages(turn.messages);
       const made = turn.outcomes.flatMap((o): HeldDraft[] =>
@@ -225,6 +229,7 @@ function Conversation({
       setError(e instanceof Error ? e.message : String(e));
     } finally {
       setBusy(false);
+      setStep(null);
     }
   };
 
@@ -310,6 +315,26 @@ function Conversation({
               </p>
             )}
 
+            {!settingUp && source.connected && entries.length === 0 && (
+              <div className="flex flex-wrap gap-2">
+                {ready.starters.map((starter) => (
+                  <button
+                    key={starter}
+                    type="button"
+                    // Offered, not sent: it's the person's to change, and their model that would hear it.
+                    onClick={() => {
+                      setSaid(starter);
+                      saying.current?.focus();
+                    }}
+                    className="rounded-full border border-border bg-card px-3 py-1.5 text-left text-xs text-slate-700 hover:border-brand-primary hover:text-brand-primary dark:text-slate-200"
+                    data-testid="assistant-starter"
+                  >
+                    {starter}
+                  </button>
+                ))}
+              </div>
+            )}
+
             {entries.map((entry, i) =>
               entry.kind === "you" ? (
                 <p
@@ -375,9 +400,15 @@ function Conversation({
             {busy && (
               <p
                 className="flex items-center gap-2 text-sm text-slate-500 dark:text-slate-400"
+                role="status"
                 data-testid="add-by-asking-working"
               >
-                <Loader2 className="h-3.5 w-3.5 animate-spin" /> Checking the list and drafting…
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                {step?.at === "list"
+                  ? `Looking for ${step.names ?? "it"} on the list…`
+                  : step?.at === "exists"
+                    ? `Asking ${ready.asks} about ${step.names ?? "it"}…`
+                    : "Thinking…"}
               </p>
             )}
             {error && (
@@ -395,11 +426,10 @@ function Conversation({
             }}
           >
             <Input
+              ref={saying}
               value={said}
               onChange={(e) => setSaid(e.target.value)}
-              placeholder={
-                source.connected ? `Say what to add: "add octocat, GitHub's mascot"` : "Connect a model to start"
-              }
+              placeholder={source.connected ? `Say what to add to ${list.plural}` : "Connect a model to start"}
               aria-label="Message the assistant"
               data-testid="add-by-asking-input"
             />
@@ -545,11 +575,13 @@ function DraftCard({
           </div>
         </>
       )}
-      <div className="flex flex-wrap items-center gap-2">
+      {/* One row at the drawer's width: the list is named above the conversation, and to a screen reader here. */}
+      <div className="flex items-center gap-2">
         <Button
           size="sm"
           onClick={onPublish}
           disabled={!item || publishing !== null}
+          aria-label={`Publish to ${plural}`}
           data-testid="add-by-asking-publish"
         >
           {publishing === draft.key ? (
@@ -557,7 +589,7 @@ function DraftCard({
               <Loader2 className="mr-1 h-4 w-4 animate-spin" /> Publishing…
             </>
           ) : (
-            `Publish to ${plural}`
+            "Publish"
           )}
         </Button>
         {editable.length > 0 && (
@@ -568,15 +600,15 @@ function DraftCard({
         <Button size="sm" variant="ghost" onClick={() => toggle("page")} data-testid="add-by-asking-preview-toggle">
           {showing === "page" ? "Hide preview" : "Preview"}
         </Button>
-        <Button
-          size="sm"
-          variant="ghost"
+        <button
+          type="button"
           onClick={onDiscard}
           disabled={publishing !== null}
+          className="ml-auto text-xs text-slate-500 hover:text-slate-900 hover:underline disabled:opacity-50 dark:text-slate-400 dark:hover:text-slate-100"
           data-testid="add-by-asking-discard"
         >
           Discard
-        </Button>
+        </button>
       </div>
     </div>
   );

@@ -1,8 +1,9 @@
 /**
  * The lists the assistant can add to, and what each knows of its own things:
  * how to read what's written for one (`tidy`), and what it can find out before
- * a thing is listed (`verify`, which may suggest values). A list not here has
- * no adding by asking. Which lists are on is decided here, in code: no prompt
+ * a thing is listed (`verify`, which may suggest values), and a few things
+ * someone might say to add to it (`starters`). A list not here has no adding
+ * by asking. Which lists are on is decided here, in code: no prompt
  * switches one on.
  */
 import { BYLINE_FIELD, HANDLE_FIELD, githubHandleOf } from "@/components/items/githubAccount";
@@ -13,10 +14,17 @@ import { coordinateOf } from "@/lib/dlistFields";
 import type { DictionaryItem } from "@/services/dictionary";
 import { fetchGitHubAccount, githubAccountExists } from "@/services/github";
 
-export type ReadyList = Required<Pick<AddDeps<DictionaryItem>, "verify" | "tidy">>;
+export type ReadyList = Required<Pick<AddDeps<DictionaryItem>, "verify" | "tidy">> & {
+  /** Things to say, offered while nothing has been said: each shows one thing the list can take. */
+  starters: readonly string[];
+  /** Who `verify` asks, by name, for saying so while it does. */
+  asks: string;
+};
 
 const READY: Partial<Record<ConceptViewKey, ReadyList>> = {
   "github-account": {
+    asks: "GitHub",
+    starters: ["Add octocat, GitHub's mascot", "Add hubot and monalisa", "Add https://github.com/dependabot"],
     tidy: (values) =>
       values[HANDLE_FIELD] ? { ...values, [HANDLE_FIELD]: githubHandleOf(values[HANDLE_FIELD]) } : values,
     verify: async (values) => {

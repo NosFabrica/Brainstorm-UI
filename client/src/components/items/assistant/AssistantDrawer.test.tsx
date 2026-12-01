@@ -209,6 +209,31 @@ describe("the Brainstorm Assistant", () => {
     expect(screen.getByTestId("assistant-setup")).toBeInTheDocument();
   });
 
+  it("offers things to say while nothing has been said, which go to the message box and are sent by the person", async () => {
+    state.replies = [drafts("octocat"), says("Here's octocat.")];
+    anywhere();
+    const user = await open();
+    // Not before there's a model to say them to.
+    expect(screen.queryByTestId("assistant-starter")).toBeNull();
+    await user.type(screen.getByTestId("add-by-asking-model"), "some-model");
+    await user.type(screen.getByTestId("add-by-asking-key"), "sk-test");
+    await user.click(screen.getByTestId("assistant-setup-done"));
+
+    const starters = screen.getAllByTestId("assistant-starter");
+    expect(starters.length).toBeGreaterThan(1);
+    const offered = starters[0].textContent!;
+    await user.click(starters[0]);
+    // Pressing one asks nothing of the model: it's the person's to change, and to send.
+    expect(screen.getByTestId("add-by-asking-input")).toHaveValue(offered);
+    expect(screen.getByTestId("add-by-asking-input")).toHaveFocus();
+    expect(state.asked).toEqual([]);
+
+    await user.click(screen.getByTestId("add-by-asking-send"));
+    await screen.findByText("Here's octocat.");
+    expect(state.asked).toHaveLength(2);
+    expect(screen.queryByTestId("assistant-starter")).toBeNull();
+  });
+
   it("shows a draft as a card in the conversation, and signs nothing until Publish is pressed", async () => {
     state.replies = [drafts({ "github-username": "octocat", description: "GitHub's mascot" }), says("Here's octocat.")];
     anywhere();
@@ -219,6 +244,10 @@ describe("the Brainstorm Assistant", () => {
     // The key went to the model's connection and nowhere else.
     expect(state.keys).toEqual([{ url: "https://openrouter.ai/api/v1", key: "sk-test", model: "some-model" }]);
     expect(publish).not.toHaveBeenCalled();
+    // The button is short; which list it publishes to is still its name.
+    expect(screen.getByRole("button", { name: "Publish to GitHub accounts" })).toBe(
+      screen.getByTestId("add-by-asking-publish"),
+    );
 
     await user.click(screen.getByTestId("add-by-asking-publish"));
     await waitFor(() => expect(publish).toHaveBeenCalledTimes(1));
@@ -424,15 +453,24 @@ describe("the Brainstorm Assistant", () => {
     expect(JSON.stringify({ ...localStorage })).not.toContain("sk-test");
   });
 
-  it("says it's working while the model is", async () => {
+  it("says what it's doing while it works: thinking, looking on the list, asking whether the thing exists", async () => {
     let answer: (reply: ModelReply) => void = () => {};
-    state.replies = [new Promise<ModelReply>((resolve) => (answer = resolve))];
+    let found: (items: unknown[]) => void = () => {};
+    let exists: (is: boolean) => void = () => {};
+    state.replies = [new Promise<ModelReply>((resolve) => (answer = resolve)), says("Here's octocat.")];
+    state.items = new Promise<unknown[]>((resolve) => (found = resolve)) as never;
+    state.exists = new Promise<boolean>((resolve) => (exists = resolve)) as never;
     anywhere();
     await ask("add octocat");
 
-    expect(await screen.findByTestId("add-by-asking-working")).toBeInTheDocument();
-    answer(says("Which account do you mean?"));
-    await screen.findByText("Which account do you mean?");
+    const working = await screen.findByTestId("add-by-asking-working");
+    expect(working).toHaveTextContent("Thinking…");
+    answer(drafts("octocat"));
+    await waitFor(() => expect(working).toHaveTextContent("Looking for octocat on the list…"));
+    found([]);
+    await waitFor(() => expect(working).toHaveTextContent("Asking GitHub about octocat…"));
+    exists(true);
+    await screen.findByText("Here's octocat.");
     expect(screen.queryByTestId("add-by-asking-working")).toBeNull();
   });
 

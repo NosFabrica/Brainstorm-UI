@@ -301,4 +301,35 @@ describe("addTurn", () => {
     expect(model.asked[1].messages.map((m) => m.role)).toEqual(["user", "assistant", "user"]);
     expect(second.outcomes).toMatchObject([{ kind: "draft" }]);
   });
+  it("says what it's doing as it does it, a thing at a time", async () => {
+    const steps: unknown[] = [];
+    const model = scripted(
+      {
+        text: null,
+        toolCalls: [
+          { id: "call-1", name: "draft_item", input: { values: { "github-username": "octocat" } } },
+          { id: "call-2", name: "draft_item", input: { values: { "github-username": "hubot" } } },
+        ],
+      },
+      says("One drafted, one was there."),
+    );
+    await addTurn(
+      [],
+      "add octocat and hubot",
+      deps(model, {
+        items: async () => [{ id: "1".repeat(64), tags: [["github-username", "hubot"]] }],
+        verify: async () => ({ ok: true }),
+        doing: (step) => steps.push(step),
+      }),
+    );
+
+    expect(steps).toEqual([
+      { at: "model" },
+      { at: "list", names: "octocat" },
+      { at: "exists", names: "octocat" },
+      // hubot is on the list already: nobody is asked whether it exists.
+      { at: "list", names: "hubot" },
+      { at: "model" },
+    ]);
+  });
 });
