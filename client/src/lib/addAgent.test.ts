@@ -370,3 +370,164 @@ describe("addTurn", () => {
     expect(reads).toBe(2);
   });
 });
+
+/** A list whose things share names: a place is the one the map has, by the map's id. */
+const PLACES = `39998:${CURATOR}:food-and-drink-places`;
+const places: HeaderEvent = {
+  id: "d".repeat(64),
+  pubkey: CURATOR,
+  kind: 39998,
+  created_at: 1,
+  tags: [
+    ["d", "food-and-drink-places"],
+    ["names", "Food and Drink Place", "Food and Drink Places"],
+    ["required", "name"],
+    ["required", "category"],
+    ["recommended", "locality"],
+    ["recommended", "osm-id"],
+    ["optional", "description"],
+    ["b", PLACES, "pointer"],
+  ],
+};
+const onTheMap = { name: "Coque", category: "restaurant", locality: "San Salvador de Jujuy", "osm-id": "node:1" };
+const placeDeps = (model: Model, over: Partial<AddDeps<Listed>> = {}): AddDeps<Listed> => ({
+  model,
+  opened: places,
+  sameBy: "osm-id",
+  items: async () => {
+    throw new Error("A list asked for by the thing is not read whole.");
+  },
+  find: async () => [],
+  tail: () => "a1b2c3d4",
+  ...over,
+});
+
+describe("addTurn, for a list that says which thing is meant", () => {
+  it("asks which thing it is before looking on the list, and drafts it as it was found", async () => {
+    const steps: unknown[] = [];
+    const sought: unknown[] = [];
+    const model = scripted(
+      drafts({ name: "coque", locality: "Jujuy", description: "Best sorrentinos" }),
+      says("Done."),
+    );
+    const turn = await addTurn(
+      [],
+      "add coque in jujuy, best sorrentinos",
+      placeDeps(model, {
+        resolve: async (values) => ({ found: "one", values: { ...values, ...onTheMap } }),
+        find: async (values) => (sought.push(values), []),
+        doing: (step) => steps.push(step),
+      }),
+    );
+
+    // Looked for on the list as the thing the map has, not as it was typed.
+    expect(sought).toEqual([{ ...onTheMap, description: "Best sorrentinos" }]);
+    expect(turn.outcomes).toMatchObject([
+      { kind: "draft", names: "node:1", values: { ...onTheMap, description: "Best sorrentinos" } },
+    ]);
+    expect(turn.outcomes[0].kind === "draft" && turn.outcomes[0].draft.item.tags).toEqual(
+      expect.arrayContaining([
+        ["z", PLACES],
+        ["name", "Coque"],
+        ["osm-id", "node:1"],
+        ["description", "Best sorrentinos"],
+      ]),
+    );
+    // What it's doing is said by what people call the thing, never by its id.
+    expect(steps).toEqual([
+      { at: "model" },
+      { at: "exists", names: "coque" },
+      { at: "list", names: "Coque" },
+      { at: "model" },
+    ]);
+  });
+
+  it("hands the model the choices when more than one thing matches, and drafts the one it's told", async () => {
+    const other = { ...onTheMap, locality: "Salta", "osm-id": "node:2" };
+    const model = scripted(
+      drafts({ name: "coque" }),
+      drafts({ name: "coque", "osm-id": "node:2" }, "call-2"),
+      says("Drafted the one in Salta."),
+    );
+    const turn = await addTurn(
+      [],
+      "add coque",
+      placeDeps(model, {
+        resolve: async (values) =>
+          values["osm-id"]
+            ? { found: "one", values: { ...values, ...other } }
+            : { found: "several", choices: [onTheMap, other] },
+      }),
+    );
+
+    expect(model.asked[1].messages.at(-1)).toMatchObject({
+      role: "tool",
+      output: { status: "several", choices: [onTheMap, other] },
+    });
+    expect(turn.outcomes).toMatchObject([{ kind: "draft", names: "node:2", values: other }]);
+  });
+
+  it("drafts nothing for a thing that can't be found", async () => {
+    const model = scripted(drafts({ name: "nowhere cafe" }), says("I couldn't find it."));
+    const turn = await addTurn(
+      [],
+      "add nowhere cafe",
+      placeDeps(model, { resolve: async () => ({ found: "none", why: "The map has no place by that name." }) }),
+    );
+
+    expect(turn.outcomes).toEqual([
+      { kind: "not-found", names: "nowhere cafe", why: "The map has no place by that name." },
+    ]);
+    expect(model.asked[1].messages.at(-1)).toMatchObject({ output: { status: "not-found" } });
+  });
+
+  it("calls a thing listed when the list has that very thing, not one that shares its name", async () => {
+    const namesake = {
+      id: "1".repeat(64),
+      tags: [
+        ["name", "Coque"],
+        ["osm-id", "node:9"],
+      ],
+    };
+    const same = {
+      id: "2".repeat(64),
+      tags: [
+        ["name", "Coque (old sign)"],
+        ["osm-id", "node:1"],
+      ],
+    };
+    const resolve: AddDeps<Listed>["resolve"] = async (values) => ({
+      found: "one",
+      values: { ...values, ...onTheMap },
+    });
+
+    const drafted = await addTurn(
+      [],
+      "add coque",
+      placeDeps(scripted(drafts({ name: "coque" }), says("Drafted.")), { resolve, find: async () => [namesake] }),
+    );
+    expect(drafted.outcomes).toMatchObject([{ kind: "draft" }]);
+
+    const listed = await addTurn(
+      [],
+      "add coque",
+      placeDeps(scripted(drafts({ name: "coque" }), says("It's there.")), {
+        resolve,
+        find: async () => [namesake, same],
+      }),
+    );
+    expect(listed.outcomes).toEqual([{ kind: "listed", names: "node:1", items: [same] }]);
+  });
+
+  it("keeps of what was found only what the list records", async () => {
+    const model = scripted(drafts({ name: "coque" }), says("Done."));
+    const turn = await addTurn(
+      [],
+      "add coque",
+      placeDeps(model, {
+        resolve: async (values) => ({ found: "one", values: { ...values, ...onTheMap, wheelchair: "yes" } }),
+      }),
+    );
+    expect(turn.outcomes).toMatchObject([{ kind: "draft", values: onTheMap }]);
+  });
+});

@@ -59,7 +59,8 @@ export type Model = (request: ModelRequest) => Promise<ModelReply>;
 
 /**
  * How one thing asked for ended. `names` is which thing: its value in the field
- * that says so (itemDraft `identifies`), as the list reads it.
+ * two items are the same thing by (itemDraft `sameBy`), as the list reads it.
+ * For a thing that couldn't be found, what it was called.
  */
 export type AddOutcome<T> = { names: string | null } &
   /** An item ready for the person to look over and publish. `tail` is what its address was made with. */
@@ -77,15 +78,35 @@ export type AddOutcome<T> = { names: string | null } &
  */
 export type AddStep = { at: "model" } | { at: "list"; names: string | null } | { at: "exists"; names: string | null };
 
+/** Which thing a draft means, as a list that can look it up found it. */
+export type Resolved =
+  /** The one thing, with what was found out of it: the draft's values from here on. */
+  | { found: "one"; values: ItemValues }
+  | { found: "none"; why: string }
+  /** More than one thing it could be, each as its values: the person says which. */
+  | { found: "several"; choices: ItemValues[] };
+
 export interface AddDeps<T extends { tags: string[][] }> extends Pick<
   DraftOptions,
-  "headerAt" | "templates" | "governing" | "known"
+  "headerAt" | "templates" | "governing" | "known" | "also"
 > {
   model: Model;
   /** The list the person opened. */
   opened: HeaderEvent;
   /** The items on the list, read when a turn first drafts: once a turn, however many things it drafts. */
   items: () => Promise<T[]>;
+  /**
+   * The list's items that may be this thing, for a list too long to read whole: asked for by the
+   * thing, in place of `items`.
+   */
+  find?: (values: ItemValues) => Promise<T[]>;
+  /** The field two items are the same thing by, where it isn't the one they're named by (itemDraft `sameBy`). */
+  sameBy?: string;
+  /**
+   * Which thing a draft means, for a list whose things are looked up (a place, on the map) and not
+   * taken at their word. Asked before the list is looked on: the thing is looked for as it was found.
+   */
+  resolve?: (values: ItemValues) => Promise<Resolved>;
   /**
    * Whether the thing a draft names exists, for a list that can say (a GitHub account's handle).
    * A list that can also find out more of it `suggests` values: they fill the list's own fields
@@ -117,7 +138,7 @@ const MAX_STEPS = 6;
 const DRAFT_ITEM: ToolSpec = {
   name: "draft_item",
   description:
-    "Draft one item for the list from a value per field, and check it. Reports one of: drafted; already-listed (the thing is on the list); not-found (the thing doesn't exist); problems (what to fix, per field). Drafting publishes nothing.",
+    "Draft one item for the list from a value per field, and check it. Reports one of: drafted; already-listed (the thing is on the list); not-found (the thing doesn't exist); several (more than one thing matches: the choices); problems (what to fix, per field). Drafting publishes nothing.",
   inputSchema: {
     type: "object",
     properties: {
@@ -151,12 +172,39 @@ async function draft<T extends { tags: string[][] }>(
   const given = valuesOf(input);
   if (!given)
     return { output: { status: "error", message: 'Pass {"values": {"<field>": "<value>"}}.' }, outcome: null };
-  const values = deps.tidy ? deps.tidy(given) : given;
+  let values = deps.tidy ? deps.tidy(given) : given;
+  // What people call the thing, for saying what is being done; `names` is which thing it is.
+  const called = () => (brief.identifies && values[brief.identifies]?.trim()) || null;
 
-  const names = (brief.identifies && values[brief.identifies]?.trim()) || null;
+  if (deps.resolve) {
+    deps.doing?.({ at: "exists", names: called() });
+    const which = await deps.resolve(values);
+    if (which.found === "none")
+      return {
+        output: { status: "not-found", why: which.why },
+        outcome: { kind: "not-found", names: called(), why: which.why },
+      };
+    // Of what was found, the list's own fields; what the draft itself said stays, to be checked as any draft's is.
+    const recorded = (found: ItemValues) =>
+      Object.fromEntries(
+        Object.entries(found).filter(([name]) => name in given || brief.fields.some((f) => f.name === name)),
+      );
+    if (which.found === "several")
+      return {
+        output: {
+          status: "several",
+          message: `More than one thing matches. Ask the person which they mean, or call draft_item again with the ${brief.sameBy} of the one they said.`,
+          choices: which.choices.map(recorded),
+        },
+        outcome: null,
+      };
+    values = recorded(which.values);
+  }
 
-  deps.doing?.({ at: "list", names });
-  const listed = alreadyListed(brief, values, await deps.items());
+  const names = (brief.sameBy && values[brief.sameBy]?.trim()) || null;
+
+  deps.doing?.({ at: "list", names: called() });
+  const listed = alreadyListed(brief, values, await (deps.find ? deps.find(values) : deps.items()));
   if (listed.length) return { output: { status: "already-listed" }, outcome: { kind: "listed", names, items: listed } };
 
   const tail = deps.tail();
@@ -167,6 +215,7 @@ async function draft<T extends { tags: string[][] }>(
       templates: deps.templates,
       governing: deps.governing,
       known: deps.known,
+      also: deps.also,
     });
   const asGiven = draftOf(values);
   const problemsOf = (d: typeof asGiven) =>
@@ -226,7 +275,12 @@ export async function addTurn<T extends { tags: string[][] }>(
   deps: AddDeps<T>,
 ): Promise<AddTurn<T>> {
   const messages: AgentMessage[] = [...history, { role: "user", text: said }];
-  const brief = listBrief(deps.opened, { headerAt: deps.headerAt, governing: deps.governing, known: deps.known });
+  const brief = listBrief(deps.opened, {
+    headerAt: deps.headerAt,
+    governing: deps.governing,
+    known: deps.known,
+    sameBy: deps.sameBy,
+  });
   if (!brief) {
     return {
       messages,

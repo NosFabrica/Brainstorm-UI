@@ -47,6 +47,15 @@ lists, importing and combining sources) arrive as more things it can do, not as 
   named in the header with a way to change it.
 - The conversation and unpublished drafts are kept in this browser, per account, with "New chat".
   Nothing of it goes to our server.
+- A place is the one the map has (Food and Drink Places, 2026-12-01). The list's items are
+  OpenStreetMap's records, keyed by the map's id, so a place is found on the map before it is
+  drafted, written as the map has it, and looked for on the list by that id: two places with one
+  name are two places. More than one match and the assistant asks which. A place the map doesn't
+  have isn't drafted. The map is asked through our own origin (`/osm/`, proxied and cached like
+  `/github/`), never from the person's browser, and the whole app shares the one request a second
+  its usage policy allows an application.
+- Away from a list's own page, the drawer's header picks among the lists that are on. Each list has
+  its own conversation.
 - The model is the person's to bring (team, 2026-12-01). There is no house model: one shared by
   everyone was raised as possible, costs us per request, and would hold many people's words in one
   place, so it is not planned for now. Setup says so, and links to the provider's own page where a
@@ -98,4 +107,6 @@ Each slice is a test first, then the code, on `feat/agent-dlist-items`.
 - A server route for an Assistant to add an item unprompted: `docs/dictionary/ASSISTANT-ITEM-ASK.md`,
   unsent. Not taken up either. The reasoning given for model keys (the person keeps control) would
   favour the person signing, as it is built; nobody said so about signing.
-- The already-listed check reads a list's first 500 items. It needs a search before Books is switched on.
+- The already-listed check reads a list's first 500 items where the list has no better way. Places
+  asks for the one item by the map's id; Books needs its own (by ISBN) before it is switched on.
+- A place's item carries one cuisine: an item's values are one per field, and the map may list several.

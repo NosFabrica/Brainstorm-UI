@@ -66,6 +66,7 @@ import {
   itemIdentity,
   loadConceptItems,
   loadDictionary,
+  loadItemsAt,
   loadListItems,
   searchListItems,
 } from "./dictionary";
@@ -449,5 +450,32 @@ describe("finding words in a whole list", () => {
     expect(await searchListItems([COMMUNITY], [])).toEqual([]);
     expect(await searchListItems([], ["vcavallo"])).toEqual([]);
     expect(indexMock).not.toHaveBeenCalled();
+  });
+});
+
+describe("loadItemsAt", () => {
+  const PLACES = `39998:${AVI}:food-and-drink-places`;
+  const place = (d: string, list = PLACES) =>
+    ev(USER, 39999, [
+      ["d", d],
+      ["z", list],
+      ["name", d],
+    ]);
+
+  it("reads the items of a list that sit at these addresses, and no others", async () => {
+    const [wanted, another, elsewhere] = [place("osm-node-1"), place("osm-node-2"), place("osm-node-1", COMMUNITY)];
+    relayWith([wanted, another, elsewhere]);
+
+    const found = await loadItemsAt([PLACES], ["osm-node-1"]);
+    expect(found.map((e) => e.id)).toEqual([wanted.id]);
+    // Asked for by address: a list of thousands isn't read to find one of its items.
+    expect(sentFilters().every((f) => f["#z"] && f["#d"])).toBe(true);
+    expect(sentFilters()[0]).toMatchObject({ "#z": [PLACES], "#d": ["osm-node-1"] });
+  });
+
+  it("asks nothing without a list or an address", async () => {
+    expect(await loadItemsAt([], ["osm-node-1"])).toEqual([]);
+    expect(await loadItemsAt([PLACES], [])).toEqual([]);
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 });

@@ -109,3 +109,38 @@ describe("nginx /github/ and /openlibrary/", () => {
     expect(body).toContain("absolute_redirect off;");
   });
 });
+
+describe("nginx /osm/", () => {
+  const body = () => locationBody("^~ /osm/");
+
+  it("proxies a place search and a lookup by map id to OpenStreetMap's search, and nothing else", () => {
+    expect(body()).toContain('if ($uri !~ "^/osm/(?:search|lookup)$") { return 404; }');
+    expect(body()).toContain("set $osm_upstream nominatim.openstreetmap.org;");
+    expect(body()).toContain("proxy_pass https://$osm_upstream;");
+    expect(body().indexOf("set $osm_upstream")).toBeLessThan(body().indexOf("rewrite "));
+    expect(body()).toContain("proxy_ssl_server_name on;");
+    // The search's usage policy asks an application to say who it is.
+    expect(body()).toMatch(/proxy_set_header User-Agent "BrainstormBot[^"]+";/);
+  });
+
+  it("holds the whole app to one request a second, as the search's usage policy asks of an application", () => {
+    // Keyed on the server, not the client: every reader's request leaves from the one address.
+    expect(nginxConf).toMatch(/limit_req_zone \$server_name zone=osm:\S+ rate=1r\/s;/);
+    expect(body()).toMatch(/limit_req zone=osm burst=\d+;/);
+    expect(body()).not.toMatch(/limit_req zone=osm[^;]*nodelay/);
+  });
+
+  it("caches what the map said, and serves the last copy when the upstream refuses", () => {
+    expect(body()).toContain("proxy_cache lookups;");
+    expect(body()).toContain("proxy_cache_key $request_uri;");
+    expect(body()).toContain("proxy_ignore_headers Cache-Control Expires Set-Cookie Vary;");
+    expect(body()).toMatch(/proxy_cache_valid 200[^;]* 7d;/);
+    expect(body()).toMatch(/proxy_cache_use_stale [^;]*updating[^;]*http_403[^;]*http_429/);
+  });
+
+  it("is GET only, and sends no cookie either way", () => {
+    expect(body()).toContain("limit_except GET { deny all; }");
+    expect(body()).toContain('proxy_set_header Cookie "";');
+    expect(body()).toContain("proxy_hide_header Set-Cookie;");
+  });
+});

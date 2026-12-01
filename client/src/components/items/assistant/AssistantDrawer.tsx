@@ -31,7 +31,7 @@ import {
   type Entry,
   type HeldDraft,
 } from "@/components/items/assistant/conversationStore";
-import { DEFAULT_LIST, readyFor, type ReadyList } from "@/components/items/assistant/readyLists";
+import { DEFAULT_LIST, READY_LISTS, readyFor, type ReadyList } from "@/components/items/assistant/readyLists";
 import { tierThreeFor } from "@/components/items/itemViews";
 import { ItemFieldInputs } from "@/components/lists/ItemFieldInputs";
 import { dictionaryRelays } from "@/config/dictionary";
@@ -55,6 +55,24 @@ interface Draft extends HeldDraft {
 
 const keyOf = (names: string | null, tail: string) => names?.toLowerCase() ?? tail;
 
+/** Which list was last picked here, away from any list's page: a convenience this browser keeps. */
+const PICKED = "brainstorm_assistant_list";
+
+function pickedList(): string | null {
+  try {
+    const kept = localStorage.getItem(PICKED);
+    return READY_LISTS.find((l) => l.list === kept)?.list ?? DEFAULT_LIST;
+  } catch {
+    return DEFAULT_LIST;
+  }
+}
+
+/** Picking the list to add to, where the page doesn't say: which is picked, and how another is. */
+interface ListPick {
+  picked: string | null;
+  pick: (list: string) => void;
+}
+
 export function AssistantDrawer({
   isOpen,
   onOpenChange,
@@ -66,9 +84,18 @@ export function AssistantDrawer({
   pageList: HeaderEvent | null;
   me: string | null;
 }) {
-  // On a list's own page it adds there; anywhere else, to the list that's on.
+  // On a list's own page it adds there; anywhere else, to the list that's picked.
   const onPage = pageList && readyFor(pageList) ? pageList : null;
-  const elsewhere = useListHeader(onPage ? null : DEFAULT_LIST);
+  const [picked, setPicked] = useState(pickedList);
+  const pick = (list: string) => {
+    setPicked(list);
+    try {
+      localStorage.setItem(PICKED, list);
+    } catch {
+      // A browser that keeps nothing starts on the first list next time.
+    }
+  };
+  const elsewhere = useListHeader(onPage ? null : picked);
   const header = onPage ?? elsewhere;
   const ready = header ? readyFor(header) : null;
 
@@ -93,6 +120,7 @@ export function AssistantDrawer({
       key={`${me}:${coordinateOf(header) ?? header.id}`}
       header={header}
       here={!!onPage}
+      lists={onPage ? null : { picked, pick }}
       ready={ready}
       me={me ?? "0".repeat(64)}
       isOpen={isOpen}
@@ -127,6 +155,7 @@ function Launcher({ onOpen, waiting }: { onOpen: () => void; waiting: number }) 
 function Conversation({
   header,
   here,
+  lists,
   ready,
   me,
   isOpen,
@@ -134,6 +163,8 @@ function Conversation({
 }: {
   header: HeaderEvent;
   here: boolean;
+  /** Null on a list's own page: that list is the one. */
+  lists: ListPick | null;
   ready: ReadyList;
   me: string;
   isOpen: boolean;
@@ -145,10 +176,16 @@ function Conversation({
   // Every definition held for the list: an item may carry a field any of them declares (lib/itemDraft).
   const known = useMemo(() => definitions.map((d) => d.resolved.governing), [definitions]);
   // What an item of the list may carry, and the field that says which thing it is.
-  const brief = useMemo(() => listBrief(header, { governing: list, known }), [header, list, known]);
+  const brief = useMemo(
+    () => listBrief(header, { governing: list, known, sameBy: ready.sameBy }),
+    [header, list, known, ready],
+  );
   const identifies = brief?.identifies ?? null;
   // A draft's fields are changed by hand here; which thing it is, is asked for again.
-  const editable = useMemo(() => (brief?.fields ?? []).filter((f) => f.name !== identifies), [brief, identifies]);
+  const editable = useMemo(
+    () => (brief?.fields ?? []).filter((f) => f.name !== identifies && f.name !== brief?.sameBy),
+    [brief, identifies],
+  );
 
   const source = useModelSource();
   // The setup card stays until the person says they're done with it: a key is typed a character at a time.
@@ -170,8 +207,11 @@ function Conversation({
   // Each draft's item, written from what is held of it by the list's rules as they are now.
   const drafts = useMemo(
     () =>
-      held.map((h): Draft => ({ ...h, draft: draftItem(header, h.values, { tail: h.tail, governing: list, known }) })),
-    [held, header, list, known],
+      held.map((h): Draft => ({
+        ...h,
+        draft: draftItem(header, h.values, { tail: h.tail, governing: list, known, also: ready.also }),
+      })),
+    [held, header, list, known, ready],
   );
   // What was changed by hand since the model last heard, to tell it with the next thing said.
   const [edits, setEdits] = useState<Record<string, ItemValues>>({});
@@ -239,8 +279,12 @@ function Conversation({
         opened: header,
         governing: list,
         known,
-        items: () => loadConceptItems([coordinateOf(header) ?? header.id]),
+        items: () => loadConceptItems([listAt]),
+        find: ready.find && ((values) => ready.find!([listAt], values)),
         verify: ready.verify,
+        resolve: ready.resolve,
+        sameBy: ready.sameBy,
+        also: ready.also,
         tidy: ready.tidy,
         tail: randomTail,
         doing: setStep,
@@ -321,6 +365,26 @@ function Conversation({
               Adding to <span className="font-medium text-slate-700 dark:text-slate-200">{list.plural}</span>
               {here ? ", the list on this page" : ""}. What I draft, you publish, signed with your own key.
             </SheetDescription>
+            {lists && READY_LISTS.length > 1 && (
+              <div role="group" aria-label="Which list to add to" className="flex flex-wrap gap-1.5 pt-1">
+                {READY_LISTS.map(({ list: at, label }) => (
+                  <button
+                    key={at}
+                    type="button"
+                    aria-pressed={at === lists.picked}
+                    onClick={() => lists.pick(at)}
+                    className={
+                      at === lists.picked
+                        ? "rounded-full bg-brand-primary px-2.5 py-1 text-xs font-medium text-white"
+                        : "rounded-full border border-border px-2.5 py-1 text-xs text-slate-600 hover:border-brand-primary hover:text-brand-primary dark:text-slate-300"
+                    }
+                    data-testid="assistant-list-option"
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+            )}
           </SheetHeader>
 
           <div ref={setTalk} className="flex-1 space-y-3 overflow-y-auto px-4 py-4" data-testid="add-by-asking">
@@ -427,7 +491,8 @@ function Conversation({
                           className="flex items-center gap-1.5 text-sm text-brand-link hover:underline"
                           data-testid="add-by-asking-added"
                         >
-                          <Check className="h-4 w-4 text-emerald-600" /> Added {key} — see its page
+                          <Check className="h-4 w-4 text-emerald-600" /> Added{" "}
+                          {added[key].tags.find((t) => t[0] === identifies)?.[1] ?? key} — see its page
                         </Link>
                       ) : null;
                     })}
@@ -547,6 +612,9 @@ function Setup({ source, onDone }: { source: ModelSource; onDone: () => void }) 
   );
 }
 
+/** How many of a draft's fields its card names in a line before it counts the rest. */
+const CARRIED_NAMED = 3;
+
 /** One draft, small: how it reads on a card, and what can be done with it. Its page and its fields open on demand. */
 function DraftCard({
   draft,
@@ -589,7 +657,9 @@ function DraftCard({
   );
   const toggle = (what: "fields" | "page") => setShowing((s) => (s === what ? null : what));
   // What else the item carries, said in a line: the card draws only what this reader's definition does.
+  // A place carries a dozen fields: the first few are named and the rest counted. Edit shows them all.
   const carried = editable.filter((f) => draft.values[f.name]?.trim());
+  const named = carried.slice(0, CARRIED_NAMED);
 
   return (
     <div className="space-y-2 rounded-xl border border-border bg-card p-3" data-testid="add-by-asking-draft">
@@ -600,7 +670,10 @@ function DraftCard({
       )}
       {carried.length > 0 && (
         <p className="text-xs text-slate-500 dark:text-slate-400" data-testid="add-by-asking-carries">
-          {carried.map((f) => `${f.name}: ${draft.values[f.name].trim()}`).join(" · ")}
+          {[
+            ...named.map((f) => `${f.name}: ${draft.values[f.name].trim()}`),
+            ...(carried.length > named.length ? [`and ${carried.length - named.length} more`] : []),
+          ].join(" · ")}
         </p>
       )}
       {blocking.length > 0 && (

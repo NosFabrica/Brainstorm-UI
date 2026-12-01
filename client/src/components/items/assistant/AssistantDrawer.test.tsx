@@ -25,6 +25,14 @@ const { CURATOR, HOUSE, ME, state, publish } = vi.hoisted(() => ({
     facts: null as { name: string | null } | null,
     keys: [] as unknown[],
     asked: [] as unknown[],
+    // What the map has for a search, and for a lookup by its id; null is the map not answering.
+    onTheMap: [] as unknown[] | null,
+    // The list's items at the address asked for, and those a word search finds.
+    itemsAt: [] as unknown[],
+    itemsNamed: [] as unknown[],
+    soughtAt: [] as unknown[],
+    // Lists by their `d`, for a test with more than one.
+    lists: {} as Record<string, { header: unknown; defs: unknown }>,
   },
   publish: vi.fn(),
 }));
@@ -32,8 +40,14 @@ const { CURATOR, HOUSE, ME, state, publish } = vi.hoisted(() => ({
 vi.mock("@/hooks/useActiveAccountDisplay", () => ({
   useActiveAccountDisplay: () => ({ pubkey: state.me, isAdmin: state.admin }),
 }));
-vi.mock("@/hooks/useListDefinitions", () => ({ useListDefinitions: () => state.defs }));
-vi.mock("@/hooks/useListHeader", () => ({ useListHeader: (c: string | null) => (c ? state.header : null) }));
+// A list's header and its definitions, by which list is asked for; else the one the test set.
+vi.mock("@/hooks/useListDefinitions", () => ({
+  useListDefinitions: (header: { tags: string[][] }) =>
+    state.lists[header.tags.find((t) => t[0] === "d")?.[1] ?? ""]?.defs ?? state.defs,
+}));
+vi.mock("@/hooks/useListHeader", () => ({
+  useListHeader: (c: string | null) => (c ? (state.lists[c.split(":")[2]]?.header ?? state.header) : null),
+}));
 vi.mock("@/hooks/useLinkTemplates", () => ({ useLinkTemplates: () => ({ data: new Map() }) }));
 vi.mock("@/services/lists", () => ({ publishListEvent: (t: unknown) => publish(t) }));
 vi.mock("@/services/addModel", () => ({
@@ -48,12 +62,23 @@ vi.mock("@/services/addModel", () => ({
 vi.mock("@/services/dictionary", async (original) => ({
   ...(await original<typeof import("@/services/dictionary")>()),
   loadConceptItems: async () => state.items,
+  loadItemsAt: async (headers: string[], ds: string[]) => {
+    state.soughtAt.push({ headers, ds });
+    return state.itemsAt;
+  },
+  searchListItems: async () => state.itemsNamed,
+}));
+vi.mock("@/services/osm", () => ({
+  searchPlaces: async () => state.onTheMap,
+  lookupPlace: async (id: string) =>
+    state.onTheMap && (state.onTheMap as { osmId: string }[]).filter((p) => p.osmId === id),
 }));
 vi.mock("@/services/github", () => ({
   githubAccountExists: async () => state.exists,
   fetchGitHubAccount: async () => state.facts,
 }));
-const handleOf = (event: { tags: string[][] }) => event.tags.find((t) => t[0] === "github-username")?.[1];
+const handleOf = (event: { tags: string[][] }) =>
+  event.tags.find((t) => t[0] === "github-username")?.[1] ?? event.tags.find((t) => t[0] === "name")?.[1];
 // How the item reads on a card, and its own page, stood in for: each says which item it was handed.
 vi.mock("@/components/dictionary/DListItemCard", () => ({
   DListItemCardPreview: ({ event }: { event: { tags: string[][] } }) => (
@@ -149,6 +174,7 @@ beforeEach(() => {
   publish.mockReset();
   publish.mockImplementation(async (t: { tags: string[][] }) => ({ ...t, id: "f".repeat(64), pubkey: ME, sig: "" }));
   Object.assign(state, { admin: true, me: ME, header: community, replies: [], items: [], exists: true, facts: null });
+  Object.assign(state, { onTheMap: [], itemsAt: [], itemsNamed: [], soughtAt: [], lists: {} });
   state.keys = [];
   state.asked = [];
   state.defs = {
@@ -189,7 +215,7 @@ describe("the Brainstorm Assistant", () => {
   });
 
   it("offers no way in on a list it can't add to", async () => {
-    onListPage(header(CURATOR, "food-and-drink-places", []));
+    onListPage(header(CURATOR, "movies", []));
     await screen.findByTestId("add-by-asking-open");
     expect(screen.queryByTestId("add-by-asking-here")).toBeNull();
   });
@@ -553,5 +579,234 @@ describe("the Brainstorm Assistant", () => {
     await open();
     expect(screen.getByTestId("add-by-asking-model")).toHaveValue("some-model");
     expect(screen.getByTestId("add-by-asking-key")).toHaveValue("");
+  });
+});
+
+describe("the Brainstorm Assistant, adding a place", () => {
+  const PLACES = `39998:${CURATOR}:food-and-drink-places`;
+  const placesList: HeaderEvent = {
+    id: "d".repeat(64),
+    pubkey: CURATOR,
+    kind: 39998,
+    created_at: 1,
+    tags: [
+      ["d", "food-and-drink-places"],
+      ["names", "Food and Drink Place", "Food and Drink Places"],
+      ["required", "name"],
+      ["required", "category"],
+      ["recommended", "address"],
+      ["recommended", "locality"],
+      ["recommended", "cuisine"],
+      ["recommended", "osm-id"],
+      ["recommended", "g"],
+      ["optional", "description"],
+      ["optional", "country"],
+      ["optional", "lat"],
+      ["optional", "lon"],
+      ["optional", "phone"],
+      ["optional", "accepts-bitcoin"],
+      ["optional", "source"],
+      ["optional", "license"],
+      ["display", "title", "name"],
+      ["display", "location", "g"],
+      ["b", PLACES, "pointer"],
+    ],
+  };
+  /** A restaurant as the map has it (services/osm). */
+  const coque = {
+    osmId: "node:13730112185",
+    name: "Coque",
+    category: "restaurant",
+    address: "El Pregón",
+    locality: "San Salvador de Jujuy",
+    region: null,
+    postalCode: null,
+    country: "AR",
+    lat: "-24.172492",
+    lon: "-65.3713545",
+    cuisine: "argentinian",
+    website: null,
+    phone: "+54 388 609 4025",
+    hours: null,
+    bitcoin: "both",
+  };
+  const elsewhere = { ...coque, osmId: "node:2", locality: "Salta", lat: "-24.78", lon: "-65.41" };
+
+  beforeEach(() => {
+    state.header = placesList;
+    state.defs = {
+      governing: "community",
+      settled: true,
+      definitions: [
+        { source: "community", resolved: resolveConcept({ community: placesList, communityCoordinate: PLACES })! },
+      ],
+    };
+  });
+
+  it("finds the place on the map and drafts it as the map has it, with what the person said of it", async () => {
+    state.onTheMap = [coque];
+    state.replies = [
+      drafts({ name: "coque", locality: "jujuy", description: "Best sorrentinos" }),
+      says("Here's Coque."),
+    ];
+    onListPage(placesList);
+    const user = await ask("add coque in jujuy, best sorrentinos");
+
+    expect(await screen.findByTestId("draft-card")).toHaveTextContent("Coque");
+    // A place carries a dozen fields: the line under its card names the first few and counts the rest
+    // (cuisine, where it is, the description, country, lat, lon, phone, bitcoin, source and licence).
+    expect(screen.getByTestId("add-by-asking-carries")).toHaveTextContent(
+      "category: restaurant · address: El Pregón · locality: San Salvador de Jujuy · and 10 more",
+    );
+    // Looked for on the list by the map's id for it, at the address the list's items sit at.
+    expect(state.soughtAt).toEqual([{ headers: [PLACES], ds: ["osm-node-13730112185"] }]);
+
+    await user.click(screen.getByTestId("add-by-asking-publish"));
+    await waitFor(() => expect(publish).toHaveBeenCalledTimes(1));
+    const tags = publish.mock.calls[0][0].tags as string[][];
+    expect(tags).toEqual(
+      expect.arrayContaining([
+        ["z", PLACES],
+        ["name", "Coque"],
+        ["category", "restaurant"],
+        ["address", "El Pregón"],
+        ["locality", "San Salvador de Jujuy"],
+        ["cuisine", "argentinian"],
+        ["osm-id", "node:13730112185"],
+        ["description", "Best sorrentinos"],
+        ["country", "AR"],
+        ["lat", "-24.172492"],
+        ["lon", "-65.3713545"],
+        ["phone", "+54 388 609 4025"],
+        ["accepts-bitcoin", "both"],
+        // The map's record, under the map's licence.
+        ["source", "openstreetmap"],
+        ["license", "ODbL-1.0"],
+      ]),
+    );
+    // Where it is, to the spot and in the wider cells a map asks by.
+    expect(tags.filter((t) => t[0] === "g").map((t) => t[1])).toEqual(["6e9w2rw11", "6e9w2r", "6e9w2", "6e9w"]);
+    // Named by what people call it, never by the map's id.
+    expect(await screen.findByTestId("add-by-asking-added")).toHaveTextContent("Added Coque");
+  });
+
+  it("points at the place when the list has it already, whoever added it", async () => {
+    state.onTheMap = [coque];
+    state.itemsAt = [
+      {
+        id: "a".repeat(64),
+        pubkey: CURATOR,
+        kind: 39999,
+        created_at: 1,
+        content: "",
+        tags: [
+          ["d", "osm-node-13730112185"],
+          ["z", PLACES],
+          ["name", "Coque"],
+          ["osm-id", "node:13730112185"],
+        ],
+      },
+    ];
+    state.replies = [drafts({ name: "coque", locality: "jujuy" }), says("It's on the list already.")];
+    onListPage(placesList);
+    await ask("add coque in jujuy");
+
+    expect(within(await screen.findByTestId("add-by-asking-listed")).getByRole("link")).toHaveTextContent("Coque");
+    expect(screen.queryByTestId("add-by-asking-publish")).toBeNull();
+  });
+
+  it("asks which place when the map has more than one, and drafts none until it's told", async () => {
+    state.onTheMap = [coque, elsewhere];
+    state.replies = [
+      drafts({ name: "coque" }),
+      says("There are two: one in San Salvador de Jujuy, one in Salta. Which?"),
+    ];
+    onListPage(placesList);
+    await ask("add coque");
+
+    await screen.findByText(/There are two/);
+    expect(screen.queryByTestId("draft-card")).toBeNull();
+    // The model was handed the choices, each with the id that says which.
+    const told = (
+      state.asked[1] as { messages: { role: string; output?: { status: string; choices: unknown[] } }[] }
+    ).messages.at(-1)!;
+    expect(told.output).toMatchObject({
+      status: "several",
+      choices: [
+        { name: "Coque", locality: "San Salvador de Jujuy", "osm-id": "node:13730112185" },
+        { name: "Coque", locality: "Salta", "osm-id": "node:2" },
+      ],
+    });
+  });
+
+  it("drafts nothing when the map has no such place, or can't be asked, and says which", async () => {
+    state.onTheMap = [];
+    state.replies = [drafts({ name: "nowhere cafe" }), says("I couldn't find it.")];
+    const first = onListPage(placesList);
+    await ask("add nowhere cafe");
+    await screen.findByText("I couldn't find it.");
+    expect(screen.queryByTestId("draft-card")).toBeNull();
+    const none = (state.asked[1] as { messages: { output?: { status: string; why: string } }[] }).messages.at(-1)!;
+    expect(none.output).toMatchObject({ status: "not-found", why: expect.stringContaining("no food or drink place") });
+    first.unmount();
+
+    state.onTheMap = null;
+    state.asked = [];
+    state.replies = [drafts({ name: "coque" }), says("The map isn't answering.")];
+    onListPage(placesList);
+    await say(await open(), "add coque");
+    await screen.findByText("The map isn't answering.");
+    const down = (state.asked[1] as { messages: { output?: { status: string; why: string } }[] }).messages.at(-1)!;
+    expect(down.output).toMatchObject({ status: "not-found", why: expect.stringContaining("couldn't be reached") });
+  });
+  it("lets the list be picked away from any list's page, keeps each list's conversation, and remembers the pick", async () => {
+    state.lists = {
+      "github-accounts": {
+        header: community,
+        defs: {
+          governing: "community",
+          settled: true,
+          definitions: [
+            { source: "community", resolved: resolveConcept({ community, communityCoordinate: COMMUNITY })! },
+          ],
+        },
+      },
+      "food-and-drink-places": { header: placesList, defs: state.defs },
+    };
+    state.replies = [says("Which account do you mean?")];
+    const first = anywhere();
+    const user = await ask("add someone");
+    await screen.findByText("Which account do you mean?");
+    expect(screen.getByTestId("assistant-list")).toHaveTextContent("Adding to GitHub accounts.");
+
+    const options = () => screen.getAllByTestId("assistant-list-option");
+    expect(options().map((o) => [o.textContent, o.getAttribute("aria-pressed")])).toEqual([
+      ["GitHub Accounts", "true"],
+      ["Food and Drink Places", "false"],
+    ]);
+    await user.click(options()[1]);
+    expect(await screen.findByTestId("assistant-list")).toHaveTextContent("Adding to Food and Drink Places.");
+    // Another list, another conversation: this one has had nothing said in it.
+    expect(screen.queryByText("Which account do you mean?")).toBeNull();
+    expect(screen.getAllByTestId("assistant-starter")[0]).toHaveTextContent("Add Café de Flore in Paris");
+
+    // The first list's conversation is where it was left.
+    await user.click(options()[0]);
+    expect(await screen.findByText("Which account do you mean?")).toBeInTheDocument();
+    await user.click(options()[1]);
+    first.unmount();
+
+    anywhere();
+    await open();
+    expect(await screen.findByTestId("assistant-list")).toHaveTextContent("Adding to Food and Drink Places.");
+  });
+
+  it("offers no pick on a list's own page: that list is the one", async () => {
+    onListPage(placesList);
+    await userEvent.setup().click(await screen.findByTestId("add-by-asking-here"));
+    expect(await screen.findByTestId("assistant-list")).toHaveTextContent(
+      "Adding to Food and Drink Places, the list on this page.",
+    );
+    expect(screen.queryByTestId("assistant-list-option")).toBeNull();
   });
 });

@@ -50,6 +50,11 @@ export interface DraftOptions {
    * copy's rule.
    */
   known?: readonly ConceptDefinition[];
+  /**
+   * Tags the list's items carry beside one per field: a place's wider geohash
+   * cells, which a map asking by area finds it by. Written after the fields.
+   */
+  also?: (values: ItemValues) => string[][];
 }
 
 /**
@@ -112,6 +117,12 @@ export interface ListBrief {
    * description, which two accounts can share and one can lack.
    */
   identifies: string | null;
+  /**
+   * The field by which two items are the same thing. `identifies`, unless the
+   * list's things share names and are told apart by something else: two places
+   * called the same are two places, and the map's id says which.
+   */
+  sameBy: string | null;
   /** The fields an item may carry, the required ones first: a draft carries no others. */
   fields: FieldDecl[];
 }
@@ -119,34 +130,36 @@ export interface ListBrief {
 /** The brief for the list a header was opened on: its community list's. Null when that list can't be found. */
 export function listBrief(
   opened: HeaderEvent,
-  options: Pick<DraftOptions, "headerAt" | "governing" | "known"> = {},
+  options: Pick<DraftOptions, "headerAt" | "governing" | "known"> & { sameBy?: string } = {},
 ): ListBrief | null {
   const community = communityOf(opened, options.headerAt);
   if ("why" in community) return null;
   const filedUnder = definitionOf(community.header);
   const list = writtenBy(filedUnder, options);
+  const identifies = filedUnder.fields.find((f) => f.requirement === "required")?.name ?? titleFieldOf(filedUnder);
   return {
     list: headerReference(filedUnder.event) ?? filedUnder.coordinate,
     singular: list.singular,
     plural: list.plural,
     description: list.description || null,
     title: titleFieldOf(list),
-    identifies: filedUnder.fields.find((f) => f.requirement === "required")?.name ?? titleFieldOf(filedUnder),
+    identifies,
+    sameBy: options.sameBy ?? identifies,
     fields: list.fields,
   };
 }
 
 /**
  * The items already on the list that name the same thing as a draft would:
- * the same value in the field that says which thing an item is (`identifies`),
+ * the same value in the field two items are the same thing by (`sameBy`),
  * whatever its capitals or the space around it. Finding one means there's nothing to add: the thing to do
  * is vouch for the item that's there.
  */
 export function alreadyListed<T extends { tags: string[][] }>(brief: ListBrief, values: ItemValues, items: T[]): T[] {
   const named = (value: string | undefined) => value?.trim().toLowerCase() || null;
-  const name = brief.identifies ? named(values[brief.identifies]) : null;
+  const name = brief.sameBy ? named(values[brief.sameBy]) : null;
   if (!name) return [];
-  return items.filter((item) => named(item.tags.find((t) => t[0] === brief.identifies)?.[1]) === name);
+  return items.filter((item) => named(item.tags.find((t) => t[0] === brief.sameBy)?.[1]) === name);
 }
 
 export function draftItem(opened: HeaderEvent, values: ItemValues, options: DraftOptions): ItemDraft {
@@ -164,11 +177,15 @@ export function draftItem(opened: HeaderEvent, values: ItemValues, options: Draf
   const list = writtenBy(filedUnder, options);
   // The definitions say what an item carries; the community list is where it goes.
   const written = itemTemplate(list, values, options.tail);
+  const filed = written.tags.map((t) =>
+    t[0] === "z" ? ["z", headerReference(filedUnder.event) ?? filedUnder.coordinate] : t,
+  );
+  // `alt` stays last, as the form writes it.
+  const at = filed.findIndex((t) => t[0] === "alt");
+  const beside = options.also?.(values) ?? [];
   const item = {
     ...written,
-    tags: written.tags.map((t) =>
-      t[0] === "z" ? ["z", headerReference(filedUnder.event) ?? filedUnder.coordinate] : t,
-    ),
+    tags: at < 0 ? [...filed, ...beside] : [...filed.slice(0, at), ...beside, ...filed.slice(at)],
   };
   const check = checkItemUnder(list, item.tags, options.templates ?? new Map());
   // The form lets its author add a field of their own, shown apart from the list's. A draft may not:

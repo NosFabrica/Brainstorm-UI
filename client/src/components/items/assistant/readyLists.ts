@@ -1,28 +1,38 @@
 /**
  * The lists the assistant can add to, and what each knows of its own things:
- * how to read what's written for one (`tidy`), and what it can find out before
- * a thing is listed (`verify`, which may suggest values), and a few things
+ * how to read what's written for one (`tidy`), what it can find out before a
+ * thing is listed (`verify`, which may suggest values; `resolve`, for a thing
+ * that is looked up and not taken at its word), how two items are the same
+ * thing where it isn't by their name (`sameBy`, `find`), and a few things
  * someone might say to add to it (`starters`). A list not here has no adding
- * by asking. Which lists are on is decided here, in code: no prompt
- * switches one on.
+ * by asking. Which lists are on is decided here, in code: no prompt switches
+ * one on.
  */
+import { OSM_ID, findPlace, placeCells, resolvePlace } from "@/components/items/assistant/placeLookup";
 import { BYLINE_FIELD, HANDLE_FIELD, githubHandleOf } from "@/components/items/githubAccount";
 import { conceptOfView, conceptViewOf, type ConceptViewKey } from "@/config/dictionary";
 import type { AddDeps } from "@/lib/addAgent";
 import type { HeaderEvent } from "@/lib/conceptResolution";
+import type { ItemValues } from "@/lib/listItem";
 import { coordinateOf } from "@/lib/dlistFields";
 import type { DictionaryItem } from "@/services/dictionary";
 import { fetchGitHubAccount, githubAccountExists } from "@/services/github";
 
-export type ReadyList = Required<Pick<AddDeps<DictionaryItem>, "verify" | "tidy">> & {
+export type ReadyList = Pick<AddDeps<DictionaryItem>, "verify" | "resolve" | "sameBy" | "also"> & {
+  /** What the list is called where one is picked from the others. */
+  label: string;
+  tidy: NonNullable<AddDeps<DictionaryItem>["tidy"]>;
+  /** The items filed under these headers that may be this thing, for a list too long to read whole. */
+  find?: (headers: string[], values: ItemValues) => Promise<DictionaryItem[]>;
   /** Things to say, offered while nothing has been said: each shows one thing the list can take. */
   starters: readonly string[];
-  /** Who `verify` asks, by name, for saying so while it does. */
+  /** Who `verify` or `resolve` asks, by name, for saying so while it does. */
   asks: string;
 };
 
 const READY: Partial<Record<ConceptViewKey, ReadyList>> = {
   "github-account": {
+    label: "GitHub Accounts",
     asks: "GitHub",
     starters: ["Add octocat, GitHub's mascot", "Add hubot and monalisa", "Add https://github.com/dependabot"],
     tidy: (values) =>
@@ -37,6 +47,22 @@ const READY: Partial<Record<ConceptViewKey, ReadyList>> = {
       return name ? { ok: true, suggests: { [BYLINE_FIELD]: name } } : { ok: true };
     },
   },
+  place: {
+    label: "Food and Drink Places",
+    asks: "OpenStreetMap",
+    // Two the list doesn't have (it was seeded from places that take bitcoin), and one it does:
+    // that one shows what "already listed" looks like.
+    starters: [
+      "Add Café de Flore in Paris",
+      "Add Tartine Bakery in San Francisco",
+      "Add Coque, the restaurant in San Salvador de Jujuy",
+    ],
+    tidy: (values) => values,
+    resolve: resolvePlace,
+    sameBy: OSM_ID,
+    find: findPlace,
+    also: placeCells,
+  },
 };
 
 /** What the assistant knows of this list, or null: it can't add to it. */
@@ -45,6 +71,13 @@ export function readyFor(header: HeaderEvent): ReadyList | null {
   return (view && READY[view]) || null;
 }
 
-/** The list the assistant adds to away from any list's own page: the first one that's on. */
-export const DEFAULT_LIST: string | null =
-  (Object.keys(READY) as ConceptViewKey[]).map(conceptOfView).find(Boolean) ?? null;
+/** The lists that are on, in the order they came on: where each is, and what it's called. */
+export const READY_LISTS: readonly { list: string; label: string }[] = (Object.keys(READY) as ConceptViewKey[]).flatMap(
+  (view) => {
+    const list = conceptOfView(view);
+    return list ? [{ list, label: READY[view]!.label }] : [];
+  },
+);
+
+/** The list the assistant adds to away from any list's own page, until another is picked: the first one that's on. */
+export const DEFAULT_LIST: string | null = READY_LISTS[0]?.list ?? null;

@@ -168,6 +168,42 @@ describe("draftItem", () => {
   });
 });
 
+describe("a list whose items carry more than a tag per field", () => {
+  const PLACES = `39998:${CURATOR}:food-and-drink-places`;
+  const places: HeaderEvent = {
+    id: "d".repeat(64),
+    pubkey: CURATOR,
+    kind: 39998,
+    created_at: 1,
+    tags: [
+      ["d", "food-and-drink-places"],
+      ["names", "Food and Drink Place", "Food and Drink Places"],
+      ["required", "name"],
+      ["recommended", "g", "Geohash of the location"],
+      ["display", "location", "g"],
+      ["b", PLACES, "pointer"],
+    ],
+  };
+
+  it("adds the tags the list says go beside its fields: a place's wider cells, for a map that asks by area", () => {
+    const draft = draftItem(
+      places,
+      { name: "Coque", g: "6e9w2rw11" },
+      { tail: "a1b2c3d4", also: (values) => [6, 5, 4].map((n) => ["g", values.g.slice(0, n)]) },
+    );
+
+    expect(draft.problems.filter((p) => p.blocking)).toEqual([]);
+    expect(draft.item?.tags.filter((t) => t[0] === "g")).toEqual([
+      ["g", "6e9w2rw11"],
+      ["g", "6e9w2r"],
+      ["g", "6e9w2"],
+      ["g", "6e9w"],
+    ]);
+    // Where it is, is still the closest cell.
+    expect(draft.resolved?.location).toMatchObject({ geohash: "6e9w2rw11" });
+  });
+});
+
 describe("a list read through more than one definition", () => {
   // The reader's own copy repeats the community list, which declares the handle alone. The house's
   // copy, which most readers see the list through, also declares a description and requires a nickname.
@@ -232,6 +268,7 @@ describe("listBrief", () => {
       description: "Developers and organisations on GitHub",
       title: "github-username",
       identifies: "github-username",
+      sameBy: "github-username",
       fields: [
         { name: "github-username", requirement: "required", type: "text", description: null },
         { name: "website", requirement: "recommended", type: "url", description: "Website" },
