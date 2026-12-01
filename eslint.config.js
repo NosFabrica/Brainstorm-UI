@@ -35,7 +35,7 @@ const tierTwoImports = (allow) => [
     paths: [
       {
         name: "@/config/dictionary",
-        importNames: ["conceptViewOf", "ConceptViewKey"],
+        importNames: ["conceptViewOf", "conceptOfView", "ConceptViewKey"],
         message:
           "Only components/items/ asks which concept has a view of its own: tier two never branches on a concept (docs/adr/0007).",
       },

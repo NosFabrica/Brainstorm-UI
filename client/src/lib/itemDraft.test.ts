@@ -134,6 +134,29 @@ describe("draftItem", () => {
     ]);
   });
 
+  it("hands back no item that carries a tag of the protocol's in place of a field of the list's", () => {
+    // A reader's page takes these for the event's own tags, not a field someone made up: a mention,
+    // a reference, a topic, when the item lapses, what it's called to an app that can't draw it, its
+    // address. Whoever drafts an item is given the list's fields to fill and nothing else.
+    const hex = "9".repeat(64);
+    const smuggled = {
+      p: hex,
+      e: hex,
+      t: "spam",
+      expiration: "1",
+      alt: "Something else",
+      client: "Elsewhere",
+      d: "theirs",
+    };
+    for (const [name, value] of Object.entries(smuggled)) {
+      const draft = draftItem(community, { "github-username": "octocat", [name]: value }, { tail: "a1b2c3d4" });
+      expect(draft.item, name).toBeNull();
+      expect(draft.problems, name).toContainEqual(expect.objectContaining({ field: name, blocking: true }));
+    }
+    // An empty one is nothing carried.
+    expect(draftItem(community, { "github-username": "octocat", p: " " }, { tail: "a1b2c3d4" }).item).not.toBeNull();
+  });
+
   it("drafts an item for the community list it was opened on, filed under that list", () => {
     const draft = draftItem(community, { "github-username": "octocat" }, { tail: "a1b2c3d4" });
     expect(draft.filedUnder).toBe(COMMUNITY);
@@ -201,6 +224,19 @@ describe("a list whose items carry more than a tag per field", () => {
     ]);
     // Where it is, is still the closest cell.
     expect(draft.resolved?.location).toMatchObject({ geohash: "6e9w2rw11" });
+  });
+});
+
+describe("a list whose items sit at an address of their own", () => {
+  it("puts a draft at the address the list gives its thing, so the same thing is asked for the same way whoever added it", () => {
+    const at = (values: Record<string, string>) =>
+      values["github-username"] ? `gh-${values["github-username"]}` : null;
+    const draft = draftItem(community, { "github-username": "octocat" }, { tail: "a1b2c3d4", address: at });
+    expect(draft.item?.tags.filter((t) => t[0] === "d")).toEqual([["d", "gh-octocat"]]);
+
+    // No address to give: the item sits where any other would, at its title and a tail.
+    const plain = draftItem(community, { "github-username": "octocat" }, { tail: "a1b2c3d4", address: () => null });
+    expect(plain.item?.tags.find((t) => t[0] === "d")).toEqual(["d", "octocat-a1b2c3d4"]);
   });
 });
 

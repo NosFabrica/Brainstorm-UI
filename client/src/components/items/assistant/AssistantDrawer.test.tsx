@@ -4,7 +4,7 @@
  * conversation, and nothing is signed until the admin presses Publish.
  */
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { screen, waitFor, within } from "@testing-library/react";
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { renderWithProviders } from "@/test/utils";
 import { resolveConcept, type HeaderEvent } from "@/lib/conceptResolution";
@@ -55,7 +55,9 @@ vi.mock("@/services/addModel", () => ({
     state.keys.push(key);
     return async (request: unknown) => {
       state.asked.push(structuredClone(request));
-      return state.replies.shift();
+      // A reply, or a way to make one when it's asked for: a failure made ahead of time fails the run.
+      const next = state.replies.shift();
+      return typeof next === "function" ? (next as () => unknown)() : next;
     };
   },
 }));
@@ -88,7 +90,11 @@ vi.mock("@/components/dictionary/DListItemCard", () => ({
 vi.mock("@/components/items/itemViews", () => ({
   tierThreeFor: () =>
     function Page({ event }: { event: { tags: string[][] } }) {
-      return <p data-testid="its-own-page">{handleOf(event)}</p>;
+      return (
+        <p data-testid="its-own-page" data-id={(event as { id?: string }).id}>
+          {handleOf(event)}
+        </p>
+      );
     },
 }));
 
@@ -199,6 +205,11 @@ beforeEach(() => {
 
 describe("the Brainstorm Assistant", () => {
   it("is an admin's, for now", async () => {
+    // Loaded once for an admin, so its absence below isn't the drawer still arriving.
+    const admin = anywhere();
+    await screen.findByTestId("add-by-asking-open");
+    admin.unmount();
+
     state.admin = false;
     onListPage();
     await new Promise((r) => setTimeout(r, 50));
@@ -266,6 +277,19 @@ describe("the Brainstorm Assistant", () => {
     expect(getKey()).toHaveAttribute("href", "https://platform.claude.com/settings/keys");
     await user.click(screen.getByTestId("add-by-asking-provider-openai"));
     expect(getKey()).toHaveAttribute("href", "https://platform.openai.com/api-keys");
+  });
+
+  it("asks for the key again when another provider is picked: one provider's key is never sent to another", async () => {
+    anywhere();
+    const user = await open();
+    await user.type(screen.getByTestId("add-by-asking-model"), "some-model");
+    await user.type(screen.getByTestId("add-by-asking-key"), "sk-for-openrouter");
+    expect(screen.getByTestId("assistant-setup-done")).toBeEnabled();
+
+    await user.click(screen.getByTestId("add-by-asking-provider-anthropic"));
+    expect(screen.getByTestId("add-by-asking-key")).toHaveValue("");
+    expect(screen.getByTestId("assistant-setup-done")).toBeDisabled();
+    expect(JSON.stringify({ ...sessionStorage })).not.toContain("sk-for-openrouter");
   });
 
   it("offers things to say while nothing has been said, which go to the message box and are sent by the person", async () => {
@@ -559,6 +583,139 @@ describe("the Brainstorm Assistant", () => {
     tall.mockRestore();
   });
 
+  it("leaves the person where they scrolled to while a turn works through its steps", async () => {
+    const tall = vi.spyOn(HTMLElement.prototype, "scrollHeight", "get").mockReturnValue(900);
+    let answer: (reply: ModelReply) => void = () => {};
+    let found: (items: unknown[]) => void = () => {};
+    state.replies = [new Promise<ModelReply>((resolve) => (answer = resolve)), says("Here's octocat.")];
+    state.items = new Promise<unknown[]>((resolve) => (found = resolve)) as never;
+    anywhere();
+    await ask("add octocat");
+    const conversation = screen.getByTestId("add-by-asking");
+    await waitFor(() => expect(conversation.scrollTop).toBe(900));
+
+    // Scrolled up to read something earlier, by the wheel.
+    fireEvent.wheel(conversation);
+    conversation.scrollTop = 0;
+    answer(drafts("octocat"));
+    await waitFor(() =>
+      expect(screen.getByTestId("add-by-asking-working")).toHaveTextContent("Looking for octocat on the list…"),
+    );
+    await new Promise((r) => setTimeout(r, 20));
+    expect(conversation.scrollTop).toBe(0);
+    found([]);
+    await screen.findByText("Here's octocat.");
+    tall.mockRestore();
+  });
+
+  it("drops a turn whose conversation was started over while it worked", async () => {
+    let answer: (reply: ModelReply) => void = () => {};
+    state.replies = [new Promise<ModelReply>((resolve) => (answer = resolve)), says("Hello.")];
+    anywhere();
+    const user = await ask("add someone secret");
+    await screen.findByTestId("add-by-asking-working");
+
+    await user.click(screen.getByTestId("assistant-new-chat"));
+    answer(says("Which account do you mean?"));
+    await new Promise((r) => setTimeout(r, 30));
+    expect(screen.queryByText("Which account do you mean?")).toBeNull();
+    expect(screen.queryByText("add someone secret")).toBeNull();
+
+    // And the new conversation starts from nothing: the old one isn't said to the model again.
+    await say(user, "hello");
+    await screen.findByText("Hello.");
+    const heard = (state.asked.at(-1) as { messages: { role: string; text?: string }[] }).messages;
+    expect(heard.map((m) => m.text)).toEqual(["hello"]);
+  });
+
+  it("keeps a turn that finishes after its conversation left the screen", async () => {
+    let answer: (reply: ModelReply) => void = () => {};
+    state.replies = [new Promise<ModelReply>((resolve) => (answer = resolve)), says("Here's octocat.")];
+    const first = onListPage();
+    await userEvent.setup().click(await screen.findByTestId("add-by-asking-here"));
+    const user = userEvent.setup();
+    await user.type(screen.getByTestId("add-by-asking-model"), "some-model");
+    await user.type(screen.getByTestId("add-by-asking-key"), "sk-test");
+    await user.click(screen.getByTestId("assistant-setup-done"));
+    await say(user, "add octocat");
+    await screen.findByTestId("add-by-asking-working");
+
+    // Off to another page while the model is still thinking.
+    first.unmount();
+    answer(drafts("octocat"));
+    await waitFor(() => expect(state.asked).toHaveLength(2));
+    await new Promise((r) => setTimeout(r, 30));
+
+    onListPage();
+    await userEvent.setup().click(await screen.findByTestId("add-by-asking-here"));
+    expect(await screen.findByText("Here's octocat.")).toBeInTheDocument();
+    expect(await screen.findByTestId("draft-card")).toHaveTextContent("octocat");
+  });
+
+  it("tells the model of a hand edit with the next thing said that gets through, not only the next thing said", async () => {
+    state.replies = [
+      drafts("octocat"),
+      says("Drafted."),
+      () => Promise.reject(new Error("The provider is down.")),
+      says("Noted."),
+    ];
+    anywhere();
+    const user = await ask("add octocat");
+    await screen.findByTestId("draft-card");
+    await user.click(screen.getByTestId("add-by-asking-edit"));
+    await user.type(screen.getByTestId("add-by-asking-field-description"), "GitHub's mascot");
+
+    await say(user, "anything else?");
+    await screen.findByTestId("add-by-asking-error");
+    await say(user, "anything else?");
+    await screen.findByText("Noted.");
+    const last = (state.asked.at(-1) as { messages: { role: string; text?: string }[] }).messages.at(-1)!;
+    expect(last.text).toContain("GitHub's mascot");
+  });
+
+  it("waits for the list's definitions before it judges a draft it kept", async () => {
+    state.replies = [drafts({ "github-username": "octocat", description: "GitHub's mascot" }), says("Drafted.")];
+    const first = anywhere();
+    await ask("add octocat");
+    await screen.findByTestId("draft-card");
+    first.unmount();
+
+    // A reload: the community list is in hand, the reader's own copy of it not yet.
+    const settledDefs = state.defs as { definitions: unknown[] };
+    state.defs = { governing: "community", settled: false, definitions: [settledDefs.definitions[0]] };
+    const again = anywhere();
+    await open();
+    await screen.findByText("Drafted.");
+    // Not "the list doesn't declare description": that isn't known yet.
+    expect(screen.queryByTestId("add-by-asking-problems")).toBeNull();
+    expect(screen.queryByTestId("add-by-asking-publish")).toBeNull();
+    expect(screen.getByTestId("add-by-asking-send")).toBeDisabled();
+
+    state.defs = settledDefs;
+    again.rerender(
+      <AssistantProvider>
+        <main>Some page</main>
+      </AssistantProvider>,
+    );
+    expect(await screen.findByTestId("add-by-asking-publish")).toBeEnabled();
+    expect(screen.queryByTestId("add-by-asking-problems")).toBeNull();
+  });
+
+  it("stands a draft in for an item under one id for as long as its card is shown", async () => {
+    state.replies = [drafts("octocat", "hubot"), says("Both drafted.")];
+    anywhere();
+    const user = await ask("add octocat and hubot");
+    const [first, second] = await screen.findAllByTestId("add-by-asking-draft");
+    await user.click(within(first).getByTestId("add-by-asking-preview-toggle"));
+    const id = (await within(first).findByTestId("its-own-page")).getAttribute("data-id");
+    expect(id).toMatch(/^[0-9a-f]{64}$/);
+
+    // A change to another draft doesn't make this one a new item to ask the relays about.
+    await user.click(within(second).getByTestId("add-by-asking-edit"));
+    await user.type(within(second).getByTestId("add-by-asking-field-description"), "A robot");
+    expect(within(first).getByTestId("its-own-page")).toHaveAttribute("data-id", id);
+  });
+
   it("keeps the key for the life of the tab in a development build, so a reload doesn't ask for it again", async () => {
     state.replies = [says("Which account do you mean?")];
     const first = anywhere();
@@ -677,6 +834,8 @@ describe("the Brainstorm Assistant, adding a place", () => {
     const tags = publish.mock.calls[0][0].tags as string[][];
     expect(tags).toEqual(
       expect.arrayContaining([
+        // At the address the list's own items sit at: whoever asks for this place again finds this one.
+        ["d", "osm-node-13730112185"],
         ["z", PLACES],
         ["name", "Coque"],
         ["category", "restaurant"],
@@ -890,5 +1049,33 @@ describe("the Brainstorm Assistant, adding a place", () => {
       "Adding to Food and Drink Places, the list on this page.",
     );
     expect(screen.queryByTestId("assistant-list-option")).toBeNull();
+  });
+  it("keeps the model connected across lists, as everyone but a developer gets it: the key is typed once", async () => {
+    vi.stubEnv("DEV", false);
+    state.lists = {
+      "github-accounts": {
+        header: community,
+        defs: {
+          governing: "community",
+          settled: true,
+          definitions: [
+            { source: "community", resolved: resolveConcept({ community, communityCoordinate: COMMUNITY })! },
+          ],
+        },
+      },
+      "food-and-drink-places": { header: placesList, defs: state.defs },
+    };
+    state.replies = [says("Which account do you mean?"), says("Which place do you mean?")];
+    anywhere();
+    const user = await ask("add someone");
+    await screen.findByText("Which account do you mean?");
+
+    await user.click(screen.getAllByTestId("assistant-list-option")[1]);
+    await waitFor(() => expect(screen.getByTestId("assistant-list")).toHaveTextContent("Food and Drink Places"));
+    // No setup card again, and what is said goes to the model with the key typed at the start.
+    expect(screen.queryByTestId("assistant-setup")).toBeNull();
+    await say(user, "add somewhere");
+    await screen.findByText("Which place do you mean?");
+    expect(state.keys.at(-1)).toMatchObject({ key: "sk-test", model: "some-model" });
   });
 });

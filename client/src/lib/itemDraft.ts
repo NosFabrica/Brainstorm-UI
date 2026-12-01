@@ -55,6 +55,12 @@ export interface DraftOptions {
    * cells, which a map asking by area finds it by. Written after the fields.
    */
   also?: (values: ItemValues) => string[][];
+  /**
+   * The item's `d`, for a list whose things have an address of their own (a place, by the map's
+   * id for it): everyone who adds the thing puts it at the same `d`, so the list can be asked for
+   * it. Null leaves the item at its title and a random tail, as the form puts one.
+   */
+  address?: (values: ItemValues) => string | null;
 }
 
 /**
@@ -177,15 +183,20 @@ export function draftItem(opened: HeaderEvent, values: ItemValues, options: Draf
   const list = writtenBy(filedUnder, options);
   // The definitions say what an item carries; the community list is where it goes.
   const written = itemTemplate(list, values, options.tail);
+  const at = options.address?.(values) ?? null;
   const filed = written.tags.map((t) =>
-    t[0] === "z" ? ["z", headerReference(filedUnder.event) ?? filedUnder.coordinate] : t,
+    t[0] === "z"
+      ? ["z", headerReference(filedUnder.event) ?? filedUnder.coordinate]
+      : t[0] === "d" && at
+        ? ["d", at]
+        : t,
   );
   // `alt` stays last, as the form writes it.
-  const at = filed.findIndex((t) => t[0] === "alt");
+  const last = filed.findIndex((t) => t[0] === "alt");
   const beside = options.also?.(values) ?? [];
   const item = {
     ...written,
-    tags: at < 0 ? [...filed, ...beside] : [...filed.slice(0, at), ...beside, ...filed.slice(at)],
+    tags: last < 0 ? [...filed, ...beside] : [...filed.slice(0, last), ...beside, ...filed.slice(last)],
   };
   const check = checkItemUnder(list, item.tags, options.templates ?? new Map());
   // The form lets its author add a field of their own, shown apart from the list's. A draft may not:
@@ -199,6 +210,20 @@ export function draftItem(opened: HeaderEvent, values: ItemValues, options: Draf
         }
       : p,
   );
+  // The check lets the protocol's own tags through (a mention, a reference, when the event lapses,
+  // its address): on an item somebody published they aren't fields at all. A draft's values are
+  // fields and nothing else, so one named for such a tag is a field the list doesn't declare too.
+  // Without this, whoever drafts could have the person sign a mention or an expiry they never saw.
+  for (const name of Object.keys(values)) {
+    if (!values[name]?.trim() || list.fields.some((f) => f.name === name)) continue;
+    if (problems.some((p) => p.code === "undeclared" && p.field === name)) continue;
+    problems.push({
+      code: "undeclared",
+      field: name,
+      message: `${list.plural} don't declare "${name}": a drafted item carries the list's own fields only.`,
+      blocking: true,
+    });
+  }
   const { resolved } = check;
   return {
     filedUnder: item.tags.find((t) => t[0] === "z")?.[1] ?? null,

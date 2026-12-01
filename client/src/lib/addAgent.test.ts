@@ -277,10 +277,47 @@ describe("addTurn", () => {
     });
   });
 
+  it("drafts nothing from a call that names a tag of the protocol's as a field, and tells the model why", async () => {
+    const model = scripted(
+      drafts({ "github-username": "octocat", p: "9".repeat(64), expiration: "1" }),
+      says("I can't add those."),
+    );
+    const turn = await addTurn([], "add octocat and mention someone", deps(model));
+
+    expect(turn.outcomes).toEqual([]);
+    expect(model.asked[1].messages.at(-1)).toMatchObject({
+      role: "tool",
+      output: {
+        status: "problems",
+        problems: [
+          { field: "p", blocking: true },
+          { field: "expiration", blocking: true },
+        ],
+      },
+    });
+  });
+
   it("says what happened in its own words when the model ends a turn without any", async () => {
     const model = scripted(drafts({ "github-username": "octocat" }), { text: null, toolCalls: [] });
     const turn = await addTurn([], "add octocat", deps(model));
     expect(turn.reply).toBe("I've drafted octocat. It's yours to look over.");
+  });
+
+  it("keeps what it said for the model's silence in the conversation, so the next turn has no empty message in it", async () => {
+    const model = scripted(drafts({ "github-username": "octocat" }), { text: null, toolCalls: [] }, says("Hello."));
+    const first = await addTurn([], "add octocat", deps(model));
+    expect(first.messages.at(-1)).toEqual({
+      role: "assistant",
+      text: "I've drafted octocat. It's yours to look over.",
+      toolCalls: [],
+    });
+
+    await addTurn(first.messages, "thanks", deps(model));
+    // A provider refuses a conversation holding an assistant message with no words and no call.
+    const wordless = model.asked[2].messages.filter(
+      (m) => m.role === "assistant" && !m.text?.trim() && !m.toolCalls.length,
+    );
+    expect(wordless).toEqual([]);
   });
 
   it("stops a model that never answers, and says so", async () => {

@@ -86,6 +86,16 @@ export async function resolvePlace(values: ItemValues): Promise<Resolved> {
   return { found: "one", values: { ...values, ...placeValues(found[0]) } };
 }
 
+/**
+ * Where a place's item sits: the map's id for it, as the list's own items are addressed
+ * ("osm-node-10011069455"). Everyone who adds the place puts it there, so asking the list for that
+ * address finds it whoever added it.
+ */
+export function placeAddress(values: ItemValues): string | null {
+  const id = values[OSM_ID]?.trim();
+  return id && /^(node|way|relation):\d+$/.test(id) ? `osm-${id.replace(":", "-")}` : null;
+}
+
 /** The wider cells of where a place is, beside its spot: a map asking by area finds it by them. */
 export function placeCells(values: ItemValues): string[][] {
   const spot = values[CELL]?.trim();
@@ -94,16 +104,13 @@ export function placeCells(values: ItemValues): string[][] {
 
 /**
  * The list's items that may be this place. The list is thousands long, so it is asked, not read:
- * for the address its own items sit at (the map's id), and for the place's name, which finds one
- * somebody added at an address of their own.
+ * for the address a place's items sit at (the map's id), and for the place's name, which finds one
+ * somebody added elsewhere at an address of their own.
  */
 export async function findPlace(headers: string[], values: ItemValues): Promise<DictionaryItem[]> {
-  const id = values[OSM_ID]?.trim();
-  if (!id) return [];
+  const address = placeAddress(values);
+  if (!address) return [];
   const words = (values[FIELDS.name] ?? "").split(/\s+/).filter(Boolean);
-  const [at, named] = await Promise.all([
-    loadItemsAt(headers, [`osm-${id.replace(":", "-")}`]),
-    searchListItems(headers, words),
-  ]);
+  const [at, named] = await Promise.all([loadItemsAt(headers, [address]), searchListItems(headers, words)]);
   return [...at, ...named.filter((item) => !at.some((one) => one.id === item.id))];
 }

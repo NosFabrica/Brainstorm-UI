@@ -88,7 +88,7 @@ export type Resolved =
 
 export interface AddDeps<T extends { tags: string[][] }> extends Pick<
   DraftOptions,
-  "headerAt" | "templates" | "governing" | "known" | "also"
+  "headerAt" | "templates" | "governing" | "known" | "also" | "address"
 > {
   model: Model;
   /** The list the person opened. */
@@ -216,6 +216,7 @@ async function draft<T extends { tags: string[][] }>(
       governing: deps.governing,
       known: deps.known,
       also: deps.also,
+      address: deps.address,
     });
   const asGiven = draftOf(values);
   // What the model is told is what it or the person can put right. A link template the caller didn't
@@ -310,8 +311,14 @@ export async function addTurn<T extends { tags: string[][] }>(
   for (let step = 0; step < MAX_STEPS; step++) {
     deps.doing?.({ at: "model" });
     const reply = await deps.model({ system, messages, tools: [DRAFT_ITEM] });
+    if (!reply.toolCalls.length) {
+      // What the person is shown is what the conversation holds: a model that ends without a word
+      // would otherwise leave an empty message behind, which a provider refuses on every turn after.
+      const ending = reply.text?.trim() || inPlainWords(outcomes);
+      messages.push({ role: "assistant", text: ending, toolCalls: [] });
+      return { messages, reply: ending, outcomes };
+    }
     messages.push({ role: "assistant", text: reply.text, toolCalls: reply.toolCalls });
-    if (!reply.toolCalls.length) return { messages, reply: reply.text?.trim() || inPlainWords(outcomes), outcomes };
 
     for (const call of reply.toolCalls) {
       const result =
@@ -322,5 +329,8 @@ export async function addTurn<T extends { tags: string[][] }>(
       messages.push({ role: "tool", callId: call.id, name: call.name, output: result.output });
     }
   }
-  return { messages, reply: inPlainWords(outcomes), outcomes };
+  // Stopped, not finished: what the person is told is kept in the conversation here too.
+  const ending = inPlainWords(outcomes);
+  messages.push({ role: "assistant", text: ending, toolCalls: [] });
+  return { messages, reply: ending, outcomes };
 }

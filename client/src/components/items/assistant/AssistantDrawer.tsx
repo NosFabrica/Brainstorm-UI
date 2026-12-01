@@ -19,6 +19,7 @@ import { Check, ExternalLink, Loader2, MessageSquarePlus } from "lucide-react";
 import { BrainLogo } from "@/components/BrainLogo";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
+import { EmojiText } from "@/components/ui/custom-emoji";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
@@ -97,6 +98,8 @@ export function AssistantDrawer({
     }
   };
   const elsewhere = useListHeader(onPage ? null : picked);
+  // The model is the assistant's, not a conversation's: picking another list keeps it connected.
+  const source = useModelSource();
   const header = onPage ?? elsewhere;
   const ready = header ? readyFor(header) : null;
 
@@ -122,6 +125,7 @@ export function AssistantDrawer({
       header={header}
       here={!!onPage}
       lists={onPage ? null : { picked, pick }}
+      source={source}
       ready={ready}
       me={me ?? "0".repeat(64)}
       isOpen={isOpen}
@@ -157,6 +161,7 @@ function Conversation({
   header,
   here,
   lists,
+  source,
   ready,
   me,
   isOpen,
@@ -166,12 +171,15 @@ function Conversation({
   here: boolean;
   /** Null on a list's own page: that list is the one. */
   lists: ListPick | null;
+  source: ModelSource;
   ready: ReadyList;
   me: string;
   isOpen: boolean;
   onOpenChange: (open: boolean) => void;
 }) {
-  const { definitions, governing } = useListDefinitions(header as NostrEvent);
+  // `settled` is every definition of the list being in hand: until then a draft can't be judged, since
+  // a field it carries may be one the reader's own copy declares and hasn't arrived.
+  const { definitions, governing, settled } = useListDefinitions(header as NostrEvent);
   const resolved = (definitions.find((d) => d.source === governing) ?? definitions[0]).resolved;
   const list = resolved.governing;
   // Every definition held for the list: an item may carry a field any of them declares (lib/itemDraft).
@@ -193,7 +201,6 @@ function Conversation({
       : fields.filter((f) => f.name !== identifies && f.name !== brief?.sameBy);
   }, [brief, identifies, ready]);
 
-  const source = useModelSource();
   // The setup card stays until the person says they're done with it: a key is typed a character at a time.
   const [settingUp, setSettingUp] = useState(() => !source.connected);
   const [said, setSaid] = useState("");
@@ -215,7 +222,14 @@ function Conversation({
     () =>
       held.map((h): Draft => ({
         ...h,
-        draft: draftItem(header, h.values, { tail: h.tail, governing: list, known, also: ready.also, templates }),
+        draft: draftItem(header, h.values, {
+          tail: h.tail,
+          governing: list,
+          known,
+          also: ready.also,
+          address: ready.address,
+          templates,
+        }),
       })),
     [held, header, list, known, ready, templates],
   );
@@ -232,10 +246,11 @@ function Conversation({
   // grows it, and the end stays in sight.
   const [talk, setTalk] = useState<HTMLDivElement | null>(null);
   const following = useRef(true);
+  // Not on each step of a turn: someone who scrolled up to read while it works is left there.
   useEffect(() => {
     following.current = true;
     if (talk) talk.scrollTop = talk.scrollHeight;
-  }, [talk, isOpen, entries.length, busy, step, error]);
+  }, [talk, isOpen, entries.length, busy, error]);
   useEffect(() => {
     if (!talk) return;
     const stick = () => {
@@ -257,7 +272,21 @@ function Conversation({
     };
   }, [talk]);
 
+  // Which conversation this is, counted from each New chat, and whether it is on screen: a turn
+  // belongs to the one it started in, and finishes there or nowhere.
+  const chat = useRef(0);
+  const shown = useRef(true);
+  useEffect(() => {
+    shown.current = true;
+    return () => {
+      shown.current = false;
+    };
+  }, []);
+
   const newChat = () => {
+    chat.current++;
+    setBusy(false);
+    setStep(null);
     setEntries([]);
     setMessages([]);
     setHeld([]);
@@ -268,18 +297,19 @@ function Conversation({
 
   const send = async () => {
     const text = said.trim();
-    if (!text || !source.connected || busy) return;
+    if (!text || !source.connected || !settled || busy) return;
+    const mine = chat.current;
     setBusy(true);
     setError(null);
     setSaid("");
     setEntries((e) => [...e, { kind: "you", text }]);
     try {
       // The model hears of edits made by hand with the next thing said, so it doesn't draft over them.
-      const changed = Object.entries(edits);
+      const told = edits;
+      const changed = Object.entries(told);
       const heard = changed.length
         ? `${text}\n\n[Since your last message the person changed these drafts by hand: ${JSON.stringify(Object.fromEntries(changed))}. Keep their changes unless they ask for others.]`
         : text;
-      setEdits({});
       const turn = await addTurn(messages, heard, {
         model: chatCompletionsModel(source.connection()),
         opened: header,
@@ -292,27 +322,49 @@ function Conversation({
         resolve: ready.resolve,
         sameBy: ready.sameBy,
         also: ready.also,
+        address: ready.address,
         tidy: ready.tidy,
         tail: randomTail,
-        doing: setStep,
+        doing: (at) => {
+          if (chat.current === mine) setStep(at);
+        },
       });
-      setMessages(turn.messages);
+      // Started over while it worked: the turn was the old conversation's, and that is gone.
+      if (chat.current !== mine) return;
       const made = turn.outcomes.flatMap((o): HeldDraft[] =>
         o.kind === "draft" ? [{ key: keyOf(o.names, o.tail), values: o.values, tail: o.tail }] : [],
       );
       // A thing drafted again takes its earlier draft's place; a new one joins the others.
-      setHeld((was) => [...was.filter((d) => !made.some((m) => m.key === d.key)), ...made]);
+      const withMade = (was: HeldDraft[]) => [...was.filter((d) => !made.some((m) => m.key === d.key)), ...made];
       const listed = turn.outcomes.flatMap((o) => (o.kind === "listed" ? o.items : []));
-      setEntries((e) => [
-        ...e,
+      const came: Entry[] = [
         { kind: "assistant", text: turn.reply },
         ...(made.length || listed.length ? [{ kind: "results" as const, drafts: made.map((m) => m.key), listed }] : []),
-      ]);
+      ];
+      if (!shown.current) {
+        // The person went elsewhere while it worked. What came of it is kept where the conversation
+        // is kept, for when they're back: the model was paid for the answer either way.
+        const left = loadConversation(me, listAt);
+        saveConversation(me, listAt, {
+          ...left,
+          entries: [...left.entries, ...came],
+          messages: turn.messages,
+          drafts: withMade(left.drafts),
+        });
+        return;
+      }
+      setMessages(turn.messages);
+      setHeld(withMade);
+      setEntries((e) => [...e, ...came]);
+      // The model has heard these now. One changed again while it worked is still to be told.
+      setEdits((now) => Object.fromEntries(Object.entries(now).filter(([key, values]) => told[key] !== values)));
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
+      if (chat.current === mine) setError(e instanceof Error ? e.message : String(e));
     } finally {
-      setBusy(false);
-      setStep(null);
+      if (chat.current === mine) {
+        setBusy(false);
+        setStep(null);
+      }
     }
   };
 
@@ -379,6 +431,8 @@ function Conversation({
                     key={at}
                     type="button"
                     aria-pressed={at === lists.picked}
+                    // Not while a turn works: it is this list's conversation the answer comes back to.
+                    disabled={busy}
                     onClick={() => lists.pick(at)}
                     className={
                       at === lists.picked
@@ -467,7 +521,14 @@ function Conversation({
                           href={eventPath(item as NostrEvent, dictionaryRelays())}
                           className="block text-brand-link hover:underline"
                         >
-                          {item.tags.find((t) => t[0] === identifies)?.[1] ?? item.tags.find((t) => t[0] === "d")?.[1]}
+                          <EmojiText
+                            text={
+                              item.tags.find((t) => t[0] === identifies)?.[1] ??
+                              item.tags.find((t) => t[0] === "d")?.[1] ??
+                              ""
+                            }
+                            tags={item}
+                          />
                         </Link>
                       ))}
                     </div>
@@ -476,6 +537,16 @@ function Conversation({
                     .filter((key) => lastTurnOf.get(key) === i)
                     .map((key) => {
                       const draft = drafts.find((d) => d.key === key);
+                      if (draft && !settled)
+                        return (
+                          <p
+                            key={key}
+                            className="flex items-center gap-2 text-sm text-slate-500 dark:text-slate-400"
+                            data-testid="add-by-asking-draft-waiting"
+                          >
+                            <Loader2 className="h-3.5 w-3.5 animate-spin" /> Reading the list…
+                          </p>
+                        );
                       if (draft)
                         return (
                           <DraftCard
@@ -501,7 +572,11 @@ function Conversation({
                           data-testid="add-by-asking-added"
                         >
                           <Check className="h-4 w-4 text-emerald-600" /> Added{" "}
-                          {added[key].tags.find((t) => t[0] === identifies)?.[1] ?? key} — see its page
+                          <EmojiText
+                            text={added[key].tags.find((t) => t[0] === identifies)?.[1] ?? key}
+                            tags={added[key]}
+                          />{" "}
+                          — see its page
                         </Link>
                       ) : null;
                     })}
@@ -545,7 +620,11 @@ function Conversation({
               aria-label="Message the assistant"
               data-testid="add-by-asking-input"
             />
-            <Button type="submit" disabled={!source.connected || busy || !said.trim()} data-testid="add-by-asking-send">
+            <Button
+              type="submit"
+              disabled={!source.connected || !settled || busy || !said.trim()}
+              data-testid="add-by-asking-send"
+            >
               {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : "Send"}
             </Button>
           </form>
@@ -595,7 +674,13 @@ function Setup({ source, onDone }: { source: ModelSource; onDone: () => void }) 
         onChange={(e) => source.setKey(e.target.value)}
         placeholder="Your API key"
         aria-label="API key"
-        autoComplete="off"
+        // Not a password of this site's: a password manager shouldn't fill the account's in, or offer
+        // to save this over it. `off` is ignored on a password box; these are what the managers heed.
+        name="model-api-key"
+        autoComplete="new-password"
+        data-1p-ignore
+        data-lpignore="true"
+        data-bwignore
         data-testid="add-by-asking-key"
       />
       {/* For someone who has no key yet: the provider's own page, in a tab of its own. */}
@@ -653,19 +738,13 @@ function DraftCard({
   const item = draft.draft.item;
   const blocking = draft.draft.problems.filter((p) => p.blocking);
   // A draft has no id. Its stand-in is random: reactions exist to all-zero and other tidy ids, and
-  // its page would show them as people vouching for this.
+  // its page would show them as people vouching for this. One id for as long as the card is shown:
+  // a page asks the relays about an item by its id, and a new one at every keystroke anywhere in
+  // the conversation would be a new question each time.
+  const [standIn] = useState(() => ({ id: randomTail().repeat(8), created_at: Math.floor(Date.now() / 1000) }));
   const event = useMemo(
-    () =>
-      item && {
-        id: randomTail().repeat(8),
-        pubkey: me,
-        kind: 39999,
-        created_at: Math.floor(Date.now() / 1000),
-        content: "",
-        sig: "",
-        tags: item.tags,
-      },
-    [item, me],
+    () => item && { ...standIn, pubkey: me, kind: 39999, content: "", sig: "", tags: item.tags },
+    [item, me, standIn],
   );
   const toggle = (what: "fields" | "page") => setShowing((s) => (s === what ? null : what));
   // What else the item carries, said in a line: the card draws only what this reader's definition does.

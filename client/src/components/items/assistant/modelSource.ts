@@ -2,6 +2,9 @@
  * Where the assistant's model comes from: which provider, which model, and the
  * person's key for it. The one place that knows, so the drawer doesn't.
  *
+ * One of these is held for the whole assistant, not per conversation: the key
+ * is typed once, whichever list is being added to.
+ *
  * The model is the person's to bring. Brainstorm runs none of its own: one
  * shared by everyone would cost us per request and hold many people's words.
  *
@@ -73,7 +76,7 @@ function keepKey(key: string) {
 }
 
 export function useModelSource() {
-  const [provider, setProvider] = useState<ProviderId>(() => remembered().provider);
+  const [provider, setProviderState] = useState<ProviderId>(() => remembered().provider);
   const [model, setModel] = useState(() => remembered().model);
   const [key, setKeyState] = useState(keptKey);
   const connected = !!model.trim() && !!key.trim();
@@ -83,7 +86,13 @@ export function useModelSource() {
     key,
     /** A model and a key are both in hand. */
     connected,
-    setProvider,
+    /** Another provider is another key: the one typed for the last is dropped, never sent on. */
+    setProvider: (next: ProviderId) => {
+      if (next === provider) return;
+      setProviderState(next);
+      setKeyState("");
+      keepKey("");
+    },
     setModel,
     setKey: (next: string) => {
       setKeyState(next);

@@ -48,6 +48,7 @@ const PASSTHROUGH = [
   "/built-on/",
   "/github/",
   "/openlibrary/",
+  "/osm/",
 ];
 
 /** Hashed asset types worth keeping; video is left to the network (range requests). */

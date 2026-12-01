@@ -10,7 +10,7 @@
  */
 import { lazy, type ComponentType } from "react";
 import type { NostrEvent } from "nostr-tools";
-import { OSM_ID, findPlace, placeCells, resolvePlace } from "@/components/items/assistant/placeLookup";
+import { OSM_ID, findPlace, placeAddress, placeCells, resolvePlace } from "@/components/items/assistant/placeLookup";
 import { BYLINE_FIELD, HANDLE_FIELD, githubHandleOf } from "@/components/items/githubAccount";
 import { FIELDS } from "@/components/items/place";
 import { conceptOfView, conceptViewOf, type ConceptViewKey } from "@/config/dictionary";
@@ -21,7 +21,7 @@ import { coordinateOf } from "@/lib/dlistFields";
 import type { DictionaryItem } from "@/services/dictionary";
 import { fetchGitHubAccount, githubAccountExists } from "@/services/github";
 
-export type ReadyList = Pick<AddDeps<DictionaryItem>, "verify" | "resolve" | "sameBy" | "also"> & {
+export type ReadyList = Pick<AddDeps<DictionaryItem>, "verify" | "resolve" | "sameBy" | "also" | "address"> & {
   /** What the list is called where one is picked from the others. */
   label: string;
   tidy: NonNullable<AddDeps<DictionaryItem>["tidy"]>;
@@ -76,6 +76,7 @@ const READY: Partial<Record<ConceptViewKey, ReadyList>> = {
     sameBy: OSM_ID,
     find: findPlace,
     also: placeCells,
+    address: placeAddress,
     // What a person knows of a place that the map may not. Its name, kind, address and spot are the map's.
     edits: [FIELDS.description, FIELDS.website, FIELDS.phone, FIELDS.hours, FIELDS.image],
     Face: lazy(() => import("@/components/items/PlaceDraft")),
