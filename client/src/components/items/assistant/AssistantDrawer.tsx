@@ -184,11 +184,14 @@ function Conversation({
   const identifies = brief?.identifies ?? null;
   // The URL templates the list's links pin: a draft's links are checked against them, as a published item's are.
   const templates = useLinkTemplates(list.links).data;
-  // A draft's fields are changed by hand here; which thing it is, is asked for again.
-  const editable = useMemo(
-    () => (brief?.fields ?? []).filter((f) => f.name !== identifies && f.name !== brief?.sameBy),
-    [brief, identifies],
-  );
+  // A draft's fields are changed by hand here; which thing it is, is asked for again. A list whose
+  // things are looked up says which fields are a person's to change (readyLists `edits`).
+  const editable = useMemo(() => {
+    const fields = brief?.fields ?? [];
+    return ready.edits
+      ? ready.edits.flatMap((name) => fields.find((f) => f.name === name) ?? [])
+      : fields.filter((f) => f.name !== identifies && f.name !== brief?.sameBy);
+  }, [brief, identifies, ready]);
 
   const source = useModelSource();
   // The setup card stays until the person says they're done with it: a key is typed a character at a time.
@@ -482,6 +485,7 @@ function Conversation({
                             resolved={resolved}
                             plural={list.plural}
                             Face={ready.Face}
+                            lookedUp={ready.edits ? ready.asks : null}
                             editable={editable}
                             publishing={publishing}
                             onPublish={() => void publish(draft)}
@@ -624,6 +628,7 @@ function DraftCard({
   resolved,
   plural,
   Face,
+  lookedUp,
   editable,
   publishing,
   onPublish,
@@ -636,6 +641,8 @@ function DraftCard({
   plural: string;
   /** The list's own way to show a draft of its thing (readyLists `Face`). */
   Face: ReadyList["Face"];
+  /** Who the rest of the draft was looked up from, where only some of its fields are changed by hand. */
+  lookedUp: string | null;
   editable: NonNullable<ReturnType<typeof listBrief>>["fields"];
   publishing: string | null;
   onPublish: () => void;
@@ -688,7 +695,14 @@ function DraftCard({
         </Alert>
       )}
       {showing === "fields" && (
-        <ItemFieldInputs fields={editable} values={draft.values} onChange={onEdit} testId="add-by-asking-field" />
+        <>
+          <ItemFieldInputs fields={editable} values={draft.values} onChange={onEdit} testId="add-by-asking-field" />
+          {lookedUp && (
+            <p className="text-xs text-slate-500 dark:text-slate-400" data-testid="add-by-asking-from-lookup">
+              Its name, what it is and where it is are {lookedUp}'s. If one is wrong, it is put right there.
+            </p>
+          )}
+        </>
       )}
       {showing === "page" && event && (
         <>

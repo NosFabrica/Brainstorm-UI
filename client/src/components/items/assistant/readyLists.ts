@@ -12,6 +12,7 @@ import { lazy, type ComponentType } from "react";
 import type { NostrEvent } from "nostr-tools";
 import { OSM_ID, findPlace, placeCells, resolvePlace } from "@/components/items/assistant/placeLookup";
 import { BYLINE_FIELD, HANDLE_FIELD, githubHandleOf } from "@/components/items/githubAccount";
+import { FIELDS } from "@/components/items/place";
 import { conceptOfView, conceptViewOf, type ConceptViewKey } from "@/config/dictionary";
 import type { AddDeps } from "@/lib/addAgent";
 import type { HeaderEvent, ResolvedConcept } from "@/lib/conceptResolution";
@@ -30,6 +31,12 @@ export type ReadyList = Pick<AddDeps<DictionaryItem>, "verify" | "resolve" | "sa
   starters: readonly string[];
   /** Who `verify` or `resolve` asks, by name, for saying so while it does. */
   asks: string;
+  /**
+   * The fields a person changes by hand on a draft, in the order they're asked for, where the rest
+   * were looked up and are the lookup's to say. Without it, every field but the one that says which
+   * thing it is.
+   */
+  edits?: readonly string[];
   /**
    * How a draft of the list's thing shows in the conversation, where a line on a card says too
    * little of it: a place, as a place. Without one, a draft shows as its card among many.
@@ -69,6 +76,8 @@ const READY: Partial<Record<ConceptViewKey, ReadyList>> = {
     sameBy: OSM_ID,
     find: findPlace,
     also: placeCells,
+    // What a person knows of a place that the map may not. Its name, kind, address and spot are the map's.
+    edits: [FIELDS.description, FIELDS.website, FIELDS.phone, FIELDS.hours, FIELDS.image],
     Face: lazy(() => import("@/components/items/PlaceDraft")),
   },
 };

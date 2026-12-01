@@ -618,6 +618,8 @@ describe("the Brainstorm Assistant, adding a place", () => {
       ["optional", "website"],
       ["field-type", "website", "url"],
       ["optional", "opening-hours"],
+      ["optional", "image"],
+      ["field-type", "image", "url"],
       ["optional", "source"],
       ["optional", "license"],
       ["display", "title", "name"],
@@ -727,6 +729,47 @@ describe("the Brainstorm Assistant, adding a place", () => {
     expect(card.getByTestId("place-draft-attribution")).toHaveTextContent("© OpenStreetMap contributors");
     // The card says what the item carries: no line of field names beside it.
     expect(screen.queryByTestId("add-by-asking-carries")).toBeNull();
+  });
+
+  it("lets a place's own words be changed by hand, and leaves what the map says of it to the map", async () => {
+    state.onTheMap = [coque];
+    state.replies = [drafts({ name: "coque" }), says("Here's Coque.")];
+    onListPage(placesList);
+    const user = await ask("add coque");
+    await screen.findByTestId("place-draft");
+
+    await user.click(screen.getByTestId("add-by-asking-edit"));
+    // What a person knows of a place and the map may not: said in the order they'd think of it.
+    const fields = within(screen.getByTestId("add-by-asking-field"))
+      .getAllByRole("textbox")
+      .map((input) => input.getAttribute("data-testid"));
+    expect(fields).toEqual([
+      "add-by-asking-field-description",
+      "add-by-asking-field-website",
+      "add-by-asking-field-phone",
+      "add-by-asking-field-opening-hours",
+      "add-by-asking-field-image",
+    ]);
+    // Where it is and what it's called is the map's to say, and the panel says so.
+    expect(screen.getByTestId("add-by-asking-from-lookup")).toHaveTextContent("OpenStreetMap");
+
+    await user.type(screen.getByTestId("add-by-asking-field-description"), "Best sorrentinos in town");
+    await user.type(screen.getByTestId("add-by-asking-field-website"), "https://coque.example/");
+    // The card is the draft: it shows the change as it's typed.
+    expect(within(screen.getByTestId("place-draft")).getByText("Best sorrentinos in town")).toBeInTheDocument();
+    expect(screen.getByTestId("place-website")).toHaveTextContent("coque.example");
+
+    await user.click(screen.getByTestId("add-by-asking-publish"));
+    await waitFor(() => expect(publish).toHaveBeenCalledTimes(1));
+    expect(publish.mock.calls[0][0].tags).toEqual(
+      expect.arrayContaining([
+        ["description", "Best sorrentinos in town"],
+        ["website", "https://coque.example/"],
+        // Untouched by the edit: still the map's.
+        ["osm-id", "node:13730112185"],
+        ["lat", "-24.172492"],
+      ]),
+    );
   });
 
   it("points at the place when the list has it already, whoever added it", async () => {
