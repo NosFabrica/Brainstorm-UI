@@ -117,6 +117,27 @@ describe("the copy", () => {
   });
 });
 
+describe("joining from an invite", () => {
+  const INVITER = "c".repeat(64);
+
+  it("follows the inviter, and leaves the first calculation to what comes next", async () => {
+    renderWithProviders(
+      <CreateAccountModal open onOpenChange={() => {}} onCreated={onCreated} inviterPubkey={INVITER} />,
+    );
+    fireEvent.change(screen.getByTestId("input-create-display-name"), { target: { value: "Lira" } });
+    fireEvent.change(screen.getByTestId("input-create-password"), { target: { value: PASSWORD } });
+    fireEvent.change(screen.getByTestId("input-create-confirm"), { target: { value: PASSWORD } });
+    fireEvent.click(screen.getByTestId("button-create-submit"));
+
+    await waitFor(() => expect(followPubkeys).toHaveBeenCalledWith([INVITER]));
+    // One follow is not the network: a run started here would be the account's
+    // only one for the next half hour, and the follows picked right after it
+    // would wait on the server's weekly pass.
+    await Promise.resolve();
+    expect(triggerScoringAndAnchor).not.toHaveBeenCalled();
+  });
+});
+
 describe("minting blocks the main thread", () => {
   it("paints the setting-up state before the derivation starts", async () => {
     fireEvent.click(fillIn());

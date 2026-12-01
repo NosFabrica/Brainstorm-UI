@@ -6,7 +6,6 @@ import { createAccount, type NostrUser } from "@/accounts/login-flow";
 import { isPasskeyCancelled, PasskeyPrfUnsupportedError } from "@/accounts/passkey";
 import { PasskeyIcon } from "@/components/PasskeyIcon";
 import { usePasskeySupport } from "@/hooks/usePasskeySupport";
-import { triggerScoringAndAnchor } from "@/services/trustAnchor";
 import { followPubkeys } from "@/services/socialActions";
 import { afterPaint } from "@/lib/afterPaint";
 import { MIN_RECOVERY_PASSWORD_LENGTH } from "@/accounts/backup";
@@ -106,15 +105,16 @@ export function CreateAccountModal({ open, onOpenChange, onCreated, inviterPubke
       // skips onboarding or is routed straight to the inviter's profile. Safe: a
       // brand-new account has no follow list to wipe. Fire-and-forget so signup
       // stays instant; the onboarding preselect remains as a backstop.
+      //
+      // No calculation is asked for here. One follow is not the network: the
+      // first run (/start) asks once the people they pick are saved, and a run
+      // started now would be the only one the server allows for the next half
+      // hour. Someone who skips the first run is scored by the server's own
+      // scheduler, which takes any account that follows somebody.
       if (inviterPubkey) {
-        void (async () => {
-          try {
-            await followPubkeys([inviterPubkey]);
-            triggerScoringAndAnchor(user.pubkey); // give the invitee a starter Web of Trust
-          } catch {
-            /* non-fatal — onboarding's preselected inviter follow is the backstop */
-          }
-        })();
+        void followPubkeys([inviterPubkey]).catch(() => {
+          /* non-fatal — onboarding's preselected inviter follow is the backstop */
+        });
       }
       setCreatedUser(user);
       setState("success");

@@ -372,8 +372,7 @@ export default function DashboardPage() {
   // The backend count alone lied here: it reads 0 until GrapeRank first ingests
   // the contact list, so an existing user on a fresh device was handed the
   // new-user follow picker. Only believe "no follows" once the relay-side
-  // verification agrees (it also repairs the local floor when a list is found,
-  // which lets AutoScoreReturning take over).
+  // verification agrees (it also repairs the local floor when a list is found).
   const followVerification = useVerifiedNoFollows(user?.pubkey);
   const hasNoFollowing = overviewQuery.isSuccess && followingCount === 0 && followVerification === "none";
   const followsChecking = overviewQuery.isSuccess && followingCount === 0 && followVerification === "checking";
