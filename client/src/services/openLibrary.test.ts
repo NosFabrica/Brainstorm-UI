@@ -10,7 +10,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const fetchMock = vi.fn<(input: string, init?: RequestInit) => Promise<Response>>();
 vi.stubGlobal("fetch", (input: string, init?: RequestInit) => fetchMock(input, init));
 
-import { fetchBookFacts, __resetOpenLibrary } from "./openLibrary";
+import { fetchBookFacts, lookupBook, searchBooks, __resetOpenLibrary } from "./openLibrary";
 
 const ok = (body: unknown) =>
   Promise.resolve(new Response(JSON.stringify(body), { status: 200, headers: { "content-type": "application/json" } }));
@@ -117,5 +117,118 @@ describe("fetchBookFacts", () => {
     // The edition and the Read API, once; the second ask is answered from memory.
     expect(asked).toBe(2);
     expect(fetchMock).toHaveBeenCalledTimes(asked);
+  });
+});
+
+// Open Library's search, as it answered on 2026-12-01, trimmed to two of the works it gave.
+const dune = {
+  key: "/works/OL893414W",
+  title: "Dune",
+  author_name: ["Frank Herbert"],
+  first_publish_year: 1965,
+  cover_i: 11481354,
+  number_of_pages_median: 605,
+  editions: {
+    numFound: 155,
+    docs: [
+      {
+        key: "/books/OL24981555M",
+        title: "Dune",
+        cover_i: 7885536,
+        language: ["eng"],
+        isbn: ["0441172660", "0441172717", "9780441172665", "9780441172719"],
+      },
+    ],
+  },
+};
+const trilogy = {
+  key: "/works/OL893444W",
+  title: "Dune, Dune Messiah, Children of Dune",
+  author_name: ["Frank Herbert"],
+  first_publish_year: 1969,
+  editions: { numFound: 15, docs: [{ key: "/books/OL58640606M", title: "THE GREAT DUNE TRILOGY", isbn: [] }] },
+};
+const asked = () => new URL(fetchMock.mock.calls.at(-1)![0], "http://localhost");
+
+describe("searchBooks", () => {
+  it("finds a book by its title and author, and reads it as the Books list words it", async () => {
+    fetchMock.mockImplementation(() => ok({ numFound: 2, docs: [dune, trilogy] }));
+    const found = await searchBooks({ title: "Dune", author: "Frank Herbert" });
+
+    expect(asked().pathname).toBe("/openlibrary/search.json");
+    expect(asked().searchParams.get("q")).toBe("title:(Dune) author:(Frank Herbert)");
+    expect(found).toEqual([
+      {
+        workId: "OL893414W",
+        title: "Dune",
+        author: "Frank Herbert",
+        year: "1965",
+        cover: "https://covers.openlibrary.org/b/id/11481354-L.jpg",
+        isbn: "9780441172665",
+        isbn10: "0441172660",
+        pages: "605",
+        lang: "eng",
+      },
+      {
+        workId: "OL893444W",
+        title: "Dune, Dune Messiah, Children of Dune",
+        author: "Frank Herbert",
+        year: "1969",
+        cover: null,
+        isbn: null,
+        isbn10: null,
+        pages: null,
+        lang: null,
+      },
+    ]);
+  });
+
+  it("asks by ISBN when one is given, and keeps that ISBN of the edition's", async () => {
+    fetchMock.mockImplementation(() => ok({ numFound: 1, docs: [dune] }));
+    const found = await searchBooks({ title: "Dune", isbn: "978-0-441-17271-9" });
+    expect(asked().searchParams.get("q")).toBe("isbn:9780441172719");
+    expect(found![0]).toMatchObject({ workId: "OL893414W", isbn: "9780441172719", isbn10: "0441172717" });
+  });
+
+  it("names who wrote the book, not who read it aloud or put it into another language", async () => {
+    // As Open Library answered for "The Bitcoin Standard" (2026-12-01).
+    const narrated = { ...dune, author_name: ["Saifedean Ammous", "James Fouhey (narrator)"] };
+    fetchMock.mockImplementation(() => ok({ numFound: 1, docs: [narrated] }));
+    expect((await searchBooks({ title: "The Bitcoin Standard" }))![0].author).toBe("Saifedean Ammous");
+    // With no one else named, the one named is who there is.
+    fetchMock.mockImplementation(() => ok({ numFound: 1, docs: [{ ...dune, author_name: ["A. Reader (editor)"] }] }));
+    expect((await searchBooks({ title: "An Anthology" }))![0].author).toBe("A. Reader");
+  });
+
+  it("asks in words only: what would steer the search is taken out of a title", async () => {
+    fetchMock.mockImplementation(() => ok({ numFound: 0, docs: [] }));
+    expect(await searchBooks({ title: 'Dune) OR key:(* "x"', author: "Herbert: Frank" })).toEqual([]);
+    expect(asked().searchParams.get("q")).toBe("title:(Dune OR key x) author:(Herbert Frank)");
+  });
+
+  it("is null when Open Library couldn't be asked: that is not it saying there's no such book", async () => {
+    fetchMock.mockImplementation(() => status(503));
+    expect(await searchBooks({ title: "Dune" })).toBeNull();
+    fetchMock.mockImplementation(() => Promise.reject(new Error("offline")));
+    expect(await searchBooks({ title: "Dune" })).toBeNull();
+  });
+
+  it("asks nothing for nothing", async () => {
+    expect(await searchBooks({ title: "  ", author: "Frank Herbert" })).toEqual([]);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+});
+
+describe("lookupBook", () => {
+  it("asks for the one book a work id names", async () => {
+    fetchMock.mockImplementation(() => ok({ numFound: 1, docs: [dune] }));
+    const found = await lookupBook("ol893414w");
+    expect(asked().searchParams.get("q")).toBe("key:/works/OL893414W");
+    expect(found!.map((b) => b.title)).toEqual(["Dune"]);
+  });
+
+  it("asks nothing for what isn't a work id", async () => {
+    expect(await lookupBook("dune")).toEqual([]);
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 });

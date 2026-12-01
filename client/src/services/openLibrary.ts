@@ -14,6 +14,7 @@
  *
  * Memoised for the session, failures included; a page is asked once.
  */
+import { isbn13Of } from "@/lib/books";
 
 export interface BookFacts {
   subtitle: string | null;
@@ -109,6 +110,111 @@ export function fetchBookFacts(book: { isbn: string | null; workId: string | nul
     cache.set(key, p);
   }
   return p;
+}
+
+/**
+ * A book as Open Library's search has it, in the words the Books list uses: one work (the book,
+ * whatever its printings), with the ISBN of one edition of it.
+ */
+export interface OpenLibraryBook {
+  /** The work's id, as the list writes it: "OL893414W". */
+  workId: string;
+  title: string;
+  /** As on the cover; several joined with " & ". */
+  author: string | null;
+  /** The year it was first published. */
+  year: string | null;
+  cover: string | null;
+  /** ISBN-13 of the edition the search matched, and its ten-digit form where that edition has it. */
+  isbn: string | null;
+  isbn10: string | null;
+  pages: string | null;
+  /** ISO 639-2, as Open Library writes languages: "eng". */
+  lang: string | null;
+}
+
+/** A search's answers are for choosing among: a handful, not a page. */
+const SEARCH_LIMIT = 8;
+/** What is read of each answer. nginx fixes the same list, so a caller can ask for no more. */
+const SEARCH_FIELDS =
+  "key,title,author_name,first_publish_year,cover_i,number_of_pages_median,editions,editions.key,editions.isbn,editions.language,editions.cover_i";
+
+const WORK_ID = /^OL\d+W$/;
+const strings = (v: unknown): string[] => (Array.isArray(v) ? v.flatMap((one) => str(one) ?? []) : []);
+const whole = (v: unknown): string | null => (typeof v === "number" && Number.isInteger(v) && v > 0 ? String(v) : null);
+/** Only the words of what was said: the rest is how the search is steered (`field:`, brackets, wildcards). */
+const words = (said: string | null | undefined): string =>
+  (said ?? "")
+    .replace(/[+\-&|!(){}[\]^"~*?:\\/]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+
+/** A name with what the person did for the book after it: "James Fouhey (narrator)". */
+const ROLE = /\s*\([^)]*\)\s*$/;
+/**
+ * Who wrote the book: the names given without a role. Open Library lists a narrator, a translator
+ * or an editor among the authors and says which in brackets. Where everyone has a role, they are
+ * who there is, without the brackets.
+ */
+function authorsOf(names: string[]): string[] {
+  const wrote = names.filter((name) => !ROLE.test(name));
+  return wrote.length ? wrote : names.map((name) => name.replace(ROLE, "")).filter(Boolean);
+}
+
+function bookFrom(doc: Json, askedIsbn: string | null): OpenLibraryBook | null {
+  const workId = workIdOf(doc.key);
+  const title = str(doc.title);
+  if (!workId || !WORK_ID.test(workId) || !title) return null;
+  const editions = (doc.editions as Json | undefined)?.docs;
+  const edition = (Array.isArray(editions) ? (editions[0] as Json) : null) ?? {};
+  const isbns = strings(edition.isbn);
+  const thirteens = isbns.flatMap((one) => isbn13Of(one) ?? []);
+  // The ISBN that was asked by, where the edition has it; else the first one it gives.
+  const isbn = (askedIsbn && thirteens.includes(askedIsbn) ? askedIsbn : thirteens[0]) ?? null;
+  const cover = whole(doc.cover_i) ?? whole(edition.cover_i);
+  return {
+    workId,
+    title,
+    author: authorsOf(strings(doc.author_name)).join(" & ") || null,
+    year: whole(doc.first_publish_year),
+    cover: cover ? `https://covers.openlibrary.org/b/id/${cover}-L.jpg` : null,
+    isbn,
+    isbn10: isbns.find((one) => one.length === 10 && isbn13Of(one) === isbn) ?? null,
+    pages: whole(doc.number_of_pages_median),
+    lang: strings(edition.language)[0] ?? null,
+  };
+}
+
+/** The search's answer to one question; null when it couldn't be asked. */
+async function search(q: string, askedIsbn: string | null = null): Promise<OpenLibraryBook[] | null> {
+  const query = new URLSearchParams({ q, fields: SEARCH_FIELDS, limit: String(SEARCH_LIMIT) });
+  const answer = await getJson<{ docs?: unknown }>(`/openlibrary/search.json?${query}`);
+  if (!answer || !Array.isArray(answer.docs)) return null;
+  return answer.docs.flatMap((doc) => bookFrom(doc as Json, askedIsbn) ?? []);
+}
+
+/**
+ * The books Open Library has for what was said of one, best match first: by its ISBN when one was
+ * given, else by its title and whoever wrote it. Empty when it has none; null when it couldn't be
+ * asked, which is not the same. Asked once for a thing someone said, never as they type.
+ */
+export async function searchBooks(said: {
+  title?: string | null;
+  author?: string | null;
+  isbn?: string | null;
+}): Promise<OpenLibraryBook[] | null> {
+  const isbn = isbn13Of(said.isbn);
+  if (isbn) return search(`isbn:${isbn}`, isbn);
+  const title = words(said.title);
+  if (!title) return [];
+  const author = words(said.author);
+  return search(`title:(${title})${author ? ` author:(${author})` : ""}`);
+}
+
+/** The book a work id names ("OL893414W"): one, or none when Open Library has no such work. */
+export async function lookupBook(workId: string): Promise<OpenLibraryBook[] | null> {
+  const id = workId.trim().toUpperCase();
+  return WORK_ID.test(id) ? search(`key:/works/${id}`) : [];
 }
 
 /** Test seam. */

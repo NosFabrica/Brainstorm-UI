@@ -110,6 +110,45 @@ describe("nginx /github/ and /openlibrary/", () => {
   });
 });
 
+describe("nginx /openlibrary/search.json", () => {
+  const body = () => locationBody("= /openlibrary/search.json");
+  const FIELDS =
+    "key,title,author_name,first_publish_year,cover_i,number_of_pages_median,editions,editions.key,editions.isbn,editions.language,editions.cover_i";
+
+  it("proxies a book search to Open Library's, apart from the pages a book's own page asks", () => {
+    expect(body()).toContain("set $openlibrary_upstream openlibrary.org;");
+    expect(body()).toContain("proxy_pass https://$openlibrary_upstream;");
+    expect(body().indexOf("set $openlibrary_upstream")).toBeLessThan(body().indexOf("rewrite "));
+    expect(body()).toContain("limit_except GET { deny all; }");
+    expect(body()).toMatch(/proxy_set_header User-Agent "BrainstormBot[^"]+";/);
+  });
+
+  it("passes on the question and nothing else of the query: what is read of an answer is ours to say", () => {
+    // The trailing `?` drops what the caller sent: no other `fields` (every ISBN of every edition is
+    // megabytes), no `limit` of their own, no stray parameter to make a new cache entry of every request.
+    expect(body()).toContain(`rewrite ^ /search.json?q=$arg_q&fields=${FIELDS}&limit=8? break;`);
+    expect(body()).toContain('proxy_cache_key "openlibrary$uri$is_args$args";');
+    expect(body()).not.toContain("$request_uri");
+  });
+
+  it("holds the whole app to the one request a second Open Library allows a caller it can't write to", () => {
+    expect(nginxConf).toMatch(/limit_req_zone \$server_name zone=booksearch:\S+ rate=1r\/s;/);
+    expect(nginxConf).toMatch(/limit_req_zone \$binary_remote_addr zone=booksearch_client:\S+ rate=1r\/s;/);
+    expect(body()).toContain("include /etc/nginx/img-realip.conf;");
+    expect(body()).toMatch(/limit_req zone=booksearch_client burst=10 nodelay;/);
+    expect(body()).toMatch(/limit_req zone=booksearch burst=\d+;/);
+    expect(body()).not.toMatch(/limit_req zone=booksearch [^;]*nodelay/);
+  });
+
+  it("caches an answer for a day, and asks again once that day is up before it answers", () => {
+    expect(body()).toContain("proxy_cache lookups;");
+    expect(body()).toMatch(/proxy_cache_valid 200 1d;/);
+    expect(body()).toMatch(/proxy_cache_use_stale error timeout http_403 http_429[^;]*;/);
+    expect(body()).not.toMatch(/proxy_cache_use_stale [^;]*updating/);
+    expect(body()).toContain('add_header Cache-Control "private, max-age=300";');
+  });
+});
+
 describe("nginx /osm/", () => {
   const body = () => locationBody("^~ /osm/");
 

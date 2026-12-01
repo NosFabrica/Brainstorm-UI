@@ -1,0 +1,176 @@
+/**
+ * What the assistant knows of Books: a book is the one Open Library has, so it
+ * is found there before it is drafted and written as Open Library has it. The
+ * list's own items came from Open Library, one per work (the book, whatever
+ * its printings), addressed by the work's id. One drafted here is the same.
+ *
+ * Open Library's search answers a title with everything near it: the book, its
+ * sequels, its boxed sets, and now and then a second record of the same book.
+ * Which of them was meant is decided here.
+ */
+import type { Resolved } from "@/lib/addAgent";
+import { BOOK_FIELDS as FIELDS, isbn13Of } from "@/lib/books";
+import type { ItemValues } from "@/lib/listItem";
+import { loadItemsAt, searchListItems, type DictionaryItem } from "@/services/dictionary";
+import { lookupBook, searchBooks, type OpenLibraryBook } from "@/services/openLibrary";
+
+/** Open Library's id for the work: the field two items are the same book by. */
+export const WORK_ID = FIELDS.workId;
+/** A record that points at a book and carries none of it, as the list's own items say of themselves. */
+const FORMAT = "format";
+const SOURCE = "source";
+
+/** The book as the list writes one: a value per field Open Library had something for. */
+function bookValues(book: OpenLibraryBook): ItemValues {
+  const written: Record<string, string | null> = {
+    [FIELDS.title]: book.title,
+    [FIELDS.author]: book.author,
+    [FIELDS.cover]: book.cover,
+    [FIELDS.isbn]: book.isbn,
+    [FIELDS.isbn10]: book.isbn10,
+    [WORK_ID]: book.workId,
+    [FIELDS.year]: book.year,
+    [FIELDS.pages]: book.pages,
+    [FIELDS.lang]: book.lang,
+    [FORMAT]: "reference",
+    [SOURCE]: "openlibrary",
+  };
+  return Object.fromEntries(Object.entries(written).filter((entry): entry is [string, string] => !!entry[1]));
+}
+
+/** A title or a name as it is compared: its letters and digits, whatever the case, accents or punctuation. */
+const plain = (said: string | null | undefined): string =>
+  (said ?? "")
+    .normalize("NFKD")
+    .replace(/[̀-ͯ]/g, "")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, " ")
+    .trim();
+
+/**
+ * Of what the search gave for a title, the books that may be the one meant: those of exactly that
+ * title where there are any, else all of them. A second record of the same title with the same
+ * first author is the same book entered twice (often with a co-author or a narrator added): the
+ * search's first, which is its best, stands for both.
+ */
+function meant(found: OpenLibraryBook[], title: string | null): OpenLibraryBook[] {
+  const exact = found.filter((book) => plain(book.title) === plain(title));
+  const seen = new Set<string>();
+  return (exact.length ? exact : found).filter((book) => {
+    const one = `${plain(book.title)}|${plain(book.author?.split(" & ")[0])}`;
+    return seen.has(one) ? false : !!seen.add(one);
+  });
+}
+
+/** Enough of a book to tell it from its namesakes. */
+const CHOICE = [FIELDS.title, FIELDS.author, FIELDS.year, WORK_ID];
+
+/**
+ * Which book a draft means: the one its work id names, else the one Open Library finds for its
+ * ISBN, else for its title and whoever wrote it. What Open Library says of the book stands over
+ * how it was typed; what the person said that the search doesn't record (a subject) stays.
+ */
+export async function resolveBook(values: ItemValues): Promise<Resolved> {
+  const said = (name: string) => values[name]?.trim() || null;
+  const [id, isbn, title, author] = [said(WORK_ID), said(FIELDS.isbn), said(FIELDS.title), said(FIELDS.author)];
+  if (!id && !isbn && !title) return { found: "none", why: "Say the book's title, and who wrote it." };
+
+  const found = id ? await lookupBook(id) : await searchBooks({ title, author, isbn });
+  if (!found)
+    return {
+      found: "none",
+      why: "Open Library couldn't be reached just now, so the book can't be checked. Try again in a moment.",
+    };
+  const books = id || isbn ? found : meant(found, title);
+  if (!books.length)
+    return {
+      found: "none",
+      why: id
+        ? `Open Library has no book at ${id}. Its title and author may find it.`
+        : isbn
+          ? `Open Library has no book with the ISBN ${isbn}. Its title and author may find it.`
+          : `Open Library has no book called ${title}${author ? ` by ${author}` : ""}. Its ISBN may find it, or the title written another way.`,
+    };
+  if (books.length > 1)
+    return {
+      found: "several",
+      choices: books.map((book) => {
+        const all = bookValues(book);
+        return Object.fromEntries(CHOICE.flatMap((field) => (all[field] ? [[field, all[field]]] : [])));
+      }),
+    };
+  return { found: "one", values: { ...values, ...bookValues(books[0]) } };
+}
+
+/**
+ * Where a book's item sits: Open Library's id for the work, as the list's own items are addressed
+ * ("ol-ol893414w"). Everyone who adds the book puts it there, so asking the list for that address
+ * finds it whoever added it.
+ */
+export function bookAddress(values: ItemValues): string | null {
+  const id = values[WORK_ID]?.trim();
+  return id && /^OL\d+W$/i.test(id) ? `ol-${id.toLowerCase()}` : null;
+}
+
+/**
+ * Whether an item of the list is the book a draft means. By the work's id when both have one;
+ * else by ISBN, ten digits or thirteen. Never by title alone: two books of one name are two books.
+ */
+export function sameBook(values: ItemValues, item: { tags: string[][] }): boolean {
+  const theirs = (name: string) => item.tags.find((t) => t[0] === name)?.[1]?.trim() || null;
+  const [id, theirId] = [values[WORK_ID]?.trim() || null, theirs(WORK_ID)];
+  if (id && theirId) return id.toLowerCase() === theirId.toLowerCase();
+  const isbns = [values[FIELDS.isbn], values[FIELDS.isbn10]].flatMap((one) => isbn13Of(one) ?? []);
+  return [theirs(FIELDS.isbn), theirs(FIELDS.isbn10)].some((one) => isbns.includes(isbn13Of(one) ?? ""));
+}
+
+/** A book among its namesakes, said the way someone would point at it: its title, who wrote it, when. */
+export function bookChoice(values: ItemValues): string {
+  return [values[FIELDS.title], values[FIELDS.author], values[FIELDS.year]]
+    .map((part) => part?.trim())
+    .filter(Boolean)
+    .join(" · ");
+}
+
+/** What a person changes by hand on a book's draft, and what is said of the rest. */
+export function bookEditing(_values: ItemValues): { fields: readonly string[]; note: string } {
+  return {
+    // Which printing, and what Open Library's search may have had wrong or missing of it.
+    fields: [FIELDS.isbn, FIELDS.isbn10, FIELDS.cover, FIELDS.year, FIELDS.pages, FIELDS.lang],
+    note: "Its title and who wrote it are Open Library's. If one is wrong, it is put right there.",
+  };
+}
+
+/**
+ * What a book's card draws (components/items/BookDraft), with what only says where the record
+ * came from: the work's id, the record's format and its source, which the lookup writes.
+ */
+export const BOOK_DRAWN: readonly string[] = [
+  FIELDS.title,
+  FIELDS.author,
+  FIELDS.cover,
+  FIELDS.year,
+  FIELDS.pages,
+  FIELDS.lang,
+  FIELDS.isbn,
+  FIELDS.isbn10,
+  FIELDS.subject,
+  WORK_ID,
+  FORMAT,
+  SOURCE,
+];
+
+/**
+ * The list's items that may be this book. The list is thousands long, so it is asked, not read:
+ * for the address a book's items sit at (its work id), and for the book's title, which finds one
+ * somebody added elsewhere at an address of their own.
+ */
+export async function findBook(headers: string[], values: ItemValues): Promise<DictionaryItem[]> {
+  const address = bookAddress(values);
+  const words = (values[FIELDS.title] ?? "").split(/\s+/).filter(Boolean);
+  const [at, named] = await Promise.all([
+    address ? loadItemsAt(headers, [address]) : Promise.resolve([]),
+    searchListItems(headers, words),
+  ]);
+  return [...at, ...named.filter((item) => !at.some((one) => one.id === item.id))];
+}

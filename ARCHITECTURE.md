@@ -245,8 +245,9 @@ Real-device checks before shipping a change here: `docs/agents/pwa-checklist.md`
   nginx (1 day, stale on error or rate limit), and in dev by Vite. `/osm/search` and
   `/osm/lookup` go to OpenStreetMap's search the same way, for the assistant's Food and
   Drink Places: the query is rewritten to the one question asked, and the whole app is
-  held to one request a second, which is that service's limit for an application. The
-  APK has no such proxy.
+  held to one request a second, which is that service's limit for an application.
+  `/openlibrary/search.json` is Open Library's search, for the assistant's Books, held
+  the same way. The APK has no such proxy.
 
 ## Passkeys
 

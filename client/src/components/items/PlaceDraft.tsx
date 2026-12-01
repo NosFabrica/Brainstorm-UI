@@ -15,7 +15,6 @@
  * and the website's picture through our own origin. The website itself is
  * contacted only when its link is pressed.
  */
-import { useEffect, useState } from "react";
 import { Bitcoin, Clock, ExternalLink, Globe, MapPin, Phone } from "lucide-react";
 import type { NostrEvent } from "nostr-tools";
 import { PlaceMap } from "@/components/items/PlaceMap";
@@ -31,25 +30,13 @@ import {
 } from "@/components/items/PlaceView";
 import { openingLine, placeOf } from "@/components/items/place";
 import { EmojiText } from "@/components/ui/custom-emoji";
+import { useSettled } from "@/hooks/useSettled";
 import { useSiteCard } from "@/hooks/useSiteCard";
 import type { ResolvedConcept } from "@/lib/conceptResolution";
 import { contactHref } from "@/lib/contactHref";
 import { httpUrl } from "@/lib/dlistFields";
 import { parseOpeningHours } from "@/lib/openingHours";
 import { addressLine, addressLines, categoryWords, directionsUrl, placeLocalMinutes } from "@/lib/placeLinks";
-
-/** How long an address typed by hand has to rest before it is asked after. */
-const SETTLE_MS = 600;
-
-/** The value once it has stopped changing; the first one at once. */
-function useSettled<T>(value: T): T {
-  const [settled, setSettled] = useState(value);
-  useEffect(() => {
-    const timer = setTimeout(() => setSettled(value), SETTLE_MS);
-    return () => clearTimeout(timer);
-  }, [value]);
-  return settled;
-}
 
 export default function PlaceDraft({ event, resolved }: { event: NostrEvent; resolved: ResolvedConcept }) {
   const place = placeOf(event, resolved.governing);

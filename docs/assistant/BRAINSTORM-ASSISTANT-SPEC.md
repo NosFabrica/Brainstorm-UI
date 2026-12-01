@@ -63,6 +63,17 @@ lists, importing and combining sources) arrive as more things it can do, not as 
   a site's address, phone or hours, so those are said in the chat. The map is asked through our own origin (`/osm/`, proxied and cached like
   `/github/`), never from the person's browser, and the whole app shares the one request a second
   its usage policy allows an application.
+- A book is the one Open Library has (Books, 2026-12-01; built ahead of Events, which has no page
+  of its own yet). The list's items are Open Library's works, one per book whatever its printings,
+  addressed by the work's id, so a book is found there before it is drafted, by its ISBN when one
+  is said and else by its title and author, and looked for on the list by that id. The search
+  answers a title with everything near it: the book of exactly that title is the one meant, a
+  second record with the same title and first author is the same book entered twice, and two
+  authors' books of one title are offered as a tap. A narrator or translator listed among the
+  authors is left out. The item carries one edition's ISBN, the one asked by where there was one.
+  A book Open Library doesn't have is not drafted. The search is asked through our own origin
+  (`/openlibrary/search.json`), with what it may ask fixed in nginx and the whole app held to the
+  one request a second Open Library allows a caller it has no contact address for.
 - Away from a list's own page, the drawer's header picks among the lists that are on. Each list has
   its own conversation.
 - The model is the person's to bring (team, 2026-12-01). There is no house model: one shared by
@@ -117,7 +128,7 @@ Each slice is a test first, then the code, on `feat/agent-dlist-items`.
   unsent. Not taken up either. The reasoning given for model keys (the person keeps control) would
   favour the person signing, as it is built; nobody said so about signing.
 - The already-listed check reads a list's first 500 items where the list has no better way. Places
-  asks for the one item by the map's id; Books needs its own (by ISBN) before it is switched on.
+  asks for the one item by the map's id, and Books by Open Library's work id.
 - The already-listed check takes a relay that didn't answer for a list that doesn't have the thing,
   and offers a draft. The reads it uses never fail; they would have to say whether they were
   answered (review, 2026-12-01).
@@ -136,3 +147,13 @@ Each slice is a test first, then the code, on `feat/agent-dlist-items`.
 - A link alone can't fill a place's address, phone or hours. That needs the link-preview service
   to read a site's structured contact details: a server ask, not written.
 - A place's item carries one cuisine: an item's values are one per field, and the map may list several.
+- A book drafted here carries no subjects unless the person names one: the search isn't asked for
+  them, and an item's values are one per field where the list's own items carry many. The book's
+  page reads subjects for "books like this", so a book added here has none to show.
+- The `/openlibrary/search.json` route was run in the image's own nginx (1.31, a local container,
+  2026-12-01): the config parses, a search by title, by ISBN and with accents answers, a caller's
+  own `fields` and `limit` are dropped, POST is refused, and a book page's lookups still answer.
+- The book page's own lookups (`/openlibrary/` by id) allow one caller ten requests a second, which
+  is more than Open Library's stated one. They are cached for a day; not changed here.
+- Open Library allows three requests a second to a caller that names a contact email in its
+  User-Agent. Ours names a page, so it is held to one. An address for this is the team's to pick.

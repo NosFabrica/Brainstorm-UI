@@ -11,6 +11,16 @@
 import { lazy, type ComponentType } from "react";
 import type { NostrEvent } from "nostr-tools";
 import {
+  BOOK_DRAWN,
+  WORK_ID,
+  bookAddress,
+  bookChoice,
+  bookEditing,
+  findBook,
+  resolveBook,
+  sameBook,
+} from "@/components/items/assistant/bookLookup";
+import {
   OSM_ID,
   findPlace,
   placeAddress,
@@ -25,6 +35,7 @@ import { BYLINE_FIELD, HANDLE_FIELD, githubHandleOf } from "@/components/items/g
 import { placeOf } from "@/components/items/place";
 import { conceptOfView, conceptViewOf, type ConceptViewKey } from "@/config/dictionary";
 import type { AddDeps } from "@/lib/addAgent";
+import { bookOf } from "@/lib/books";
 import type { HeaderEvent, ResolvedConcept } from "@/lib/conceptResolution";
 import type { ItemValues } from "@/lib/listItem";
 import { coordinateOf } from "@/lib/dlistFields";
@@ -102,6 +113,23 @@ const READY: Partial<Record<ConceptViewKey, ReadyList>> = {
     Face: lazy(() => import("@/components/items/PlaceDraft")),
     faces: (event, resolved) => placeOf(event, resolved.governing) !== null,
     drawn: PLACE_DRAWN,
+  },
+  book: {
+    label: "Books",
+    asks: "Open Library",
+    // A book by its title and author, one by a title alone, and one by its ISBN.
+    starters: ["Add Dune by Frank Herbert", "Add The Bitcoin Standard", "Add the book with ISBN 9780141439518"],
+    tidy: (values) => values,
+    resolve: resolveBook,
+    sameBy: WORK_ID,
+    find: findBook,
+    address: bookAddress,
+    same: sameBook,
+    editing: bookEditing,
+    choice: bookChoice,
+    Face: lazy(() => import("@/components/items/BookDraft")),
+    faces: (event, resolved) => bookOf(event, resolved.governing) !== null,
+    drawn: BOOK_DRAWN,
   },
 };
 

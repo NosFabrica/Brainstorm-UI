@@ -37,6 +37,8 @@ const { CURATOR, HOUSE, ME, state, publish } = vi.hoisted(() => ({
     located: [] as string[],
     // The websites asked for their own picture.
     siteAsked: [] as string[],
+    // What Open Library's search has for a book; null is Open Library not answering.
+    inTheLibrary: [] as unknown[] | null,
     // Lists by their `d`, for a test with more than one.
     lists: {} as Record<string, { header: unknown; defs: unknown }>,
   },
@@ -86,6 +88,11 @@ vi.mock("@/services/osm", async (original) => ({
   searchPlaces: async () => state.onTheMap,
   lookupPlace: async (id: string) =>
     state.onTheMap && (state.onTheMap as { osmId: string }[]).filter((p) => p.osmId === id),
+}));
+vi.mock("@/services/openLibrary", () => ({
+  searchBooks: async () => state.inTheLibrary,
+  lookupBook: async (id: string) =>
+    state.inTheLibrary && (state.inTheLibrary as { workId: string }[]).filter((b) => b.workId === id),
 }));
 vi.mock("@/services/github", () => ({
   githubAccountExists: async () => state.exists,
@@ -225,6 +232,7 @@ beforeEach(() => {
     spot: [],
     located: [],
     siteAsked: [],
+    inTheLibrary: [],
   });
   state.keys = [];
   state.asked = [];
@@ -1346,6 +1354,7 @@ describe("the Brainstorm Assistant, adding a place", () => {
     expect(options().map((o) => [o.textContent, o.getAttribute("aria-pressed")])).toEqual([
       ["GitHub Accounts", "true"],
       ["Food and Drink Places", "false"],
+      ["Books", "false"],
     ]);
     await user.click(options()[1]);
     expect(await screen.findByTestId("assistant-list")).toHaveTextContent("Adding to Food and Drink Places.");
@@ -1563,5 +1572,149 @@ describe("the Brainstorm Assistant, adding a place", () => {
       ]);
       expect(screen.getByTestId("add-by-asking-from-lookup")).toHaveTextContent("tell me its address again");
     });
+  });
+});
+
+describe("the Brainstorm Assistant, adding a book", () => {
+  const LIBRARIAN = "6aca05b812da97601151776d13de04ae71afc9d86da1408f0e72cffef72ece4b";
+  const BOOKS = `39998:${LIBRARIAN}:books`;
+  // The Books list's header, as it stood on 2026-12-01.
+  const booksList: HeaderEvent = {
+    id: "e".repeat(64),
+    pubkey: LIBRARIAN,
+    kind: 39998,
+    created_at: 1,
+    tags: [
+      ["d", "books"],
+      ["names", "Book", "Books"],
+      ["required", "title", "Title"],
+      ["recommended", "author"],
+      ["recommended", "cover"],
+      ["recommended", "isbn"],
+      ["optional", "isbn10"],
+      ["optional", "open-library-id"],
+      ["optional", "year"],
+      ["optional", "pages"],
+      ["optional", "lang"],
+      ["optional", "subject"],
+      ["optional", "format"],
+      ["optional", "source"],
+      ["field-type", "cover", "url"],
+      ["display", "title", "title"],
+      ["b", BOOKS, "pointer"],
+    ],
+  };
+  /** A book as Open Library's search has it (services/openLibrary). */
+  const dune = {
+    workId: "OL893414W",
+    title: "Dune",
+    author: "Frank Herbert",
+    year: "1965",
+    cover: "https://covers.openlibrary.org/b/id/11481354-L.jpg",
+    isbn: "9780441172665",
+    isbn10: "0441172660",
+    pages: "605",
+    lang: "eng",
+  };
+
+  beforeEach(() => {
+    state.header = booksList;
+    state.defs = {
+      governing: "community",
+      settled: true,
+      definitions: [
+        { source: "community", resolved: resolveConcept({ community: booksList, communityCoordinate: BOOKS })! },
+      ],
+    };
+  });
+
+  it("finds the book at Open Library and drafts it as Open Library has it, on a card that reads as a book", async () => {
+    state.inTheLibrary = [dune, { ...dune, workId: "OL893461W", title: "Dune Messiah", year: "1969" }];
+    state.replies = [drafts({ title: "dune", author: "herbert" }), says("Here's Dune.")];
+    onListPage(booksList);
+    const user = await ask("add dune by frank herbert");
+
+    expect(await screen.findByTestId("book-draft-title")).toHaveTextContent("Dune");
+    expect(screen.getByTestId("book-draft-author")).toHaveTextContent("by Frank Herbert");
+    expect(screen.getByTestId("book-draft-facts")).toHaveTextContent("1965 · 605 pages · English");
+    // Looked for on the list by Open Library's id for it, at the address the list's items sit at.
+    expect(state.soughtAt).toEqual([{ headers: [BOOKS], ds: ["ol-ol893414w"] }]);
+
+    await user.click(screen.getByTestId("add-by-asking-publish"));
+    await waitFor(() => expect(publish).toHaveBeenCalledTimes(1));
+    const tags = publish.mock.calls[0][0].tags as string[][];
+    expect(tags).toEqual(
+      expect.arrayContaining([
+        // At the address the list's own items sit at: whoever asks for this book again finds this one.
+        ["d", "ol-ol893414w"],
+        ["z", BOOKS],
+        ["title", "Dune"],
+        ["author", "Frank Herbert"],
+        ["cover", "https://covers.openlibrary.org/b/id/11481354-L.jpg"],
+        ["isbn", "9780441172665"],
+        ["isbn10", "0441172660"],
+        ["open-library-id", "OL893414W"],
+        ["year", "1965"],
+        ["pages", "605"],
+        ["lang", "eng"],
+        // A record that points at the book, from Open Library, as the list's own items say.
+        ["format", "reference"],
+        ["source", "openlibrary"],
+      ]),
+    );
+    expect(await screen.findByTestId("add-by-asking-added")).toHaveTextContent("Added to Books");
+  });
+
+  it("offers the books a title could mean as a tap, and drafts the one tapped", async () => {
+    state.inTheLibrary = [dune, { ...dune, workId: "OL7W", author: "Someone Else", year: "2001" }];
+    state.replies = [
+      drafts({ title: "dune" }),
+      says("Which one?"),
+      drafts({ title: "Dune", "open-library-id": "OL7W" }),
+      says("Here it is."),
+    ];
+    onListPage(booksList);
+    const user = await ask("add dune");
+
+    const choices = await screen.findAllByTestId("assistant-choice");
+    expect(choices.map((c) => c.textContent)).toEqual(["Dune · Frank Herbert · 1965", "Dune · Someone Else · 2001"]);
+    await user.click(choices[1]);
+    expect(await screen.findByTestId("book-draft-author")).toHaveTextContent("by Someone Else");
+  });
+
+  it("points at the book when the list has it already", async () => {
+    state.inTheLibrary = [dune];
+    state.itemsAt = [
+      {
+        id: "a".repeat(64),
+        pubkey: LIBRARIAN,
+        kind: 39999,
+        created_at: 1,
+        content: "",
+        tags: [
+          ["d", "ol-ol893414w"],
+          ["z", BOOKS],
+          ["title", "Dune"],
+          ["open-library-id", "OL893414W"],
+        ],
+      },
+    ];
+    state.replies = [drafts({ title: "dune" }), says("It's on the list already.")];
+    onListPage(booksList);
+    await ask("add dune");
+
+    expect(within(await screen.findByTestId("add-by-asking-listed")).getByRole("link")).toBeInTheDocument();
+    expect(screen.queryByTestId("add-by-asking-publish")).toBeNull();
+  });
+
+  it("drafts nothing for a book Open Library doesn't have", async () => {
+    state.inTheLibrary = [];
+    state.replies = [drafts({ title: "no such book" }), says("I couldn't find it.")];
+    onListPage(booksList);
+    await ask("add no such book");
+
+    await screen.findByText("I couldn't find it.");
+    expect(screen.queryByTestId("book-draft")).toBeNull();
+    expect(screen.queryByTestId("add-by-asking-publish")).toBeNull();
   });
 });

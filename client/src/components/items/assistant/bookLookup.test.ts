@@ -1,0 +1,186 @@
+/**
+ * What the assistant knows of Books: a book is the one Open Library has (a
+ * work, whatever its printings), so it is found there before it is drafted and
+ * written as Open Library has it. Which of the search's answers is meant is
+ * decided here.
+ */
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import type { OpenLibraryBook } from "@/services/openLibrary";
+
+const { searchBooks, lookupBook } = vi.hoisted(() => ({
+  searchBooks: vi.fn<(said: object) => Promise<OpenLibraryBook[] | null>>(),
+  lookupBook: vi.fn<(id: string) => Promise<OpenLibraryBook[] | null>>(),
+}));
+// Open Library is asked over the network (services/openLibrary, tested there).
+vi.mock("@/services/openLibrary", () => ({ searchBooks, lookupBook }));
+
+const { loadItemsAt, searchListItems } = vi.hoisted(() => ({
+  loadItemsAt: vi.fn<(headers: string[], ds: string[]) => Promise<{ id: string }[]>>(),
+  searchListItems: vi.fn<(headers: string[], words: string[]) => Promise<{ id: string }[]>>(),
+}));
+// The list is asked of the relay (services/dictionary).
+vi.mock("@/services/dictionary", () => ({ loadItemsAt, searchListItems }));
+
+import { bookAddress, bookChoice, bookEditing, findBook, resolveBook, sameBook } from "./bookLookup";
+
+const book = (over: Partial<OpenLibraryBook>): OpenLibraryBook => ({
+  workId: "OL893414W",
+  title: "Dune",
+  author: "Frank Herbert",
+  year: "1965",
+  cover: "https://covers.openlibrary.org/b/id/11481354-L.jpg",
+  isbn: "9780441172665",
+  isbn10: "0441172660",
+  pages: "605",
+  lang: "eng",
+  ...over,
+});
+const dune = book({});
+const messiah = book({ workId: "OL893461W", title: "Dune Messiah", year: "1969", isbn: null, isbn10: null });
+
+beforeEach(() => {
+  searchBooks.mockReset();
+  lookupBook.mockReset();
+});
+
+describe("resolveBook", () => {
+  it("drafts the book of that title as Open Library has it, among the others the search gave", async () => {
+    searchBooks.mockResolvedValue([dune, messiah]);
+    const found = await resolveBook({ title: "dune", author: "frank herbert", subject: "Science fiction" });
+
+    expect(searchBooks).toHaveBeenCalledWith({ title: "dune", author: "frank herbert", isbn: null });
+    expect(found).toEqual({
+      found: "one",
+      values: {
+        title: "Dune",
+        author: "Frank Herbert",
+        cover: "https://covers.openlibrary.org/b/id/11481354-L.jpg",
+        isbn: "9780441172665",
+        isbn10: "0441172660",
+        "open-library-id": "OL893414W",
+        year: "1965",
+        pages: "605",
+        lang: "eng",
+        format: "reference",
+        source: "openlibrary",
+        // What the person said that Open Library's search doesn't record stays.
+        subject: "Science fiction",
+      },
+    });
+  });
+
+  it("takes a second record of the same title and author for the same book, entered twice", async () => {
+    searchBooks.mockResolvedValue([dune, book({ workId: "OL99W", cover: null, isbn: null, isbn10: null })]);
+    expect(await resolveBook({ title: "Dune" })).toMatchObject({
+      found: "one",
+      values: { "open-library-id": "OL893414W" },
+    });
+  });
+
+  it("takes a record that adds a second name to the same first author for the same book too", async () => {
+    const again = book({ workId: "OL99W", author: "Frank Herbert & Brian Herbert" });
+    searchBooks.mockResolvedValue([dune, again]);
+    expect(await resolveBook({ title: "Dune" })).toMatchObject({
+      found: "one",
+      values: { "open-library-id": "OL893414W" },
+    });
+  });
+
+  it("asks which when one title is two authors' books, with enough of each to tell them apart", async () => {
+    const other = book({ workId: "OL7W", author: "Someone Else", year: "2001" });
+    searchBooks.mockResolvedValue([dune, other, messiah]);
+    expect(await resolveBook({ title: "Dune" })).toEqual({
+      found: "several",
+      choices: [
+        { title: "Dune", author: "Frank Herbert", year: "1965", "open-library-id": "OL893414W" },
+        { title: "Dune", author: "Someone Else", year: "2001", "open-library-id": "OL7W" },
+      ],
+    });
+  });
+
+  it("offers what the search gave when nothing has exactly that title", async () => {
+    searchBooks.mockResolvedValue([dune, messiah]);
+    const found = await resolveBook({ title: "the dune books" });
+    expect(found).toMatchObject({ found: "several" });
+    expect((found as { choices: object[] }).choices).toHaveLength(2);
+  });
+
+  it("asks by the work id when the draft has one, and by ISBN before a title", async () => {
+    lookupBook.mockResolvedValue([messiah]);
+    expect(await resolveBook({ title: "Dune", "open-library-id": "OL893461W" })).toMatchObject({
+      found: "one",
+      values: { title: "Dune Messiah" },
+    });
+    expect(lookupBook).toHaveBeenCalledWith("OL893461W");
+    expect(searchBooks).not.toHaveBeenCalled();
+
+    // An ISBN names its book whatever title came with it.
+    searchBooks.mockResolvedValue([messiah]);
+    expect(await resolveBook({ title: "Dune", isbn: "9780441172719" })).toMatchObject({
+      found: "one",
+      values: { title: "Dune Messiah" },
+    });
+  });
+
+  it("drafts nothing for a book Open Library doesn't have, and says a failed ask is not that", async () => {
+    searchBooks.mockResolvedValue([]);
+    expect(await resolveBook({ title: "No Such Book", author: "Nobody" })).toMatchObject({
+      found: "none",
+      why: expect.stringContaining("Open Library has no book called No Such Book by Nobody"),
+    });
+    searchBooks.mockResolvedValue(null);
+    expect(await resolveBook({ title: "Dune" })).toMatchObject({
+      found: "none",
+      why: expect.stringContaining("couldn't be reached"),
+    });
+    expect(await resolveBook({ author: "Frank Herbert" })).toMatchObject({ found: "none" });
+  });
+});
+
+const item = (tags: string[][]) => ({ tags });
+
+describe("sameBook", () => {
+  it("is the same book by Open Library's work id, however it is cased", () => {
+    expect(sameBook({ "open-library-id": "OL893414W" }, item([["open-library-id", "ol893414w"]]))).toBe(true);
+    expect(sameBook({ "open-library-id": "OL893414W" }, item([["open-library-id", "OL893461W"]]))).toBe(false);
+  });
+
+  it("is the same book by ISBN, ten digits or thirteen, when one of them has no work id", () => {
+    expect(sameBook({ isbn: "9780441172719" }, item([["isbn10", "0-441-17271-7"]]))).toBe(true);
+    expect(sameBook({ isbn: "9780441172719" }, item([["isbn", "9780441172665"]]))).toBe(false);
+  });
+
+  it("is not the same book for sharing a title: two books of one name are two books", () => {
+    expect(sameBook({ title: "Dune" }, item([["title", "Dune"]]))).toBe(false);
+  });
+});
+
+describe("where a book's item is, and how it is said", () => {
+  it("addresses a book by its work id, as the list's own items are", () => {
+    expect(bookAddress({ "open-library-id": "OL893414W" })).toBe("ol-ol893414w");
+    expect(bookAddress({ "open-library-id": "Dune" })).toBeNull();
+    expect(bookAddress({ title: "Dune" })).toBeNull();
+  });
+
+  it("asks the list for that address and for the title, each item once", async () => {
+    loadItemsAt.mockResolvedValue([{ id: "a" }]);
+    searchListItems.mockResolvedValue([{ id: "a" }, { id: "b" }]);
+    expect(await findBook(["h"], { title: "Dune Messiah", "open-library-id": "OL893461W" })).toEqual([
+      { id: "a" },
+      { id: "b" },
+    ]);
+    expect(loadItemsAt).toHaveBeenCalledWith(["h"], ["ol-ol893461w"]);
+    expect(searchListItems).toHaveBeenCalledWith(["h"], ["Dune", "Messiah"]);
+  });
+
+  it("says a book among its namesakes by its title, its author and its year", () => {
+    expect(bookChoice({ title: "Dune", author: "Frank Herbert", year: "1965" })).toBe("Dune · Frank Herbert · 1965");
+    expect(bookChoice({ title: "Dune" })).toBe("Dune");
+  });
+
+  it("leaves the title and author to Open Library when the draft is edited by hand", () => {
+    const { fields, note } = bookEditing({ title: "Dune" });
+    expect(fields).toEqual(["isbn", "isbn10", "cover", "year", "pages", "lang"]);
+    expect(note).toContain("Open Library");
+  });
+});
