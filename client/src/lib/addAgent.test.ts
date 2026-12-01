@@ -156,9 +156,9 @@ describe("addTurn", () => {
       { kind: "listed", names: "octocat", items: [there] },
     ]);
 
-    const fresh = scripted(drafts({ "github-username": "@torvalds" }), says("Drafted."));
-    const turn = await addTurn([], "add @torvalds", deps(fresh, { tidy }));
-    expect(turn.outcomes[0]).toMatchObject({ kind: "draft", values: { "github-username": "torvalds" } });
+    const fresh = scripted(drafts({ "github-username": "@hubot" }), says("Drafted."));
+    const turn = await addTurn([], "add @hubot", deps(fresh, { tidy }));
+    expect(turn.outcomes[0]).toMatchObject({ kind: "draft", values: { "github-username": "hubot" } });
   });
 
   it("fills in what the list can find out for itself, where the draft says nothing and the list has the field", async () => {
@@ -206,26 +206,26 @@ describe("addTurn", () => {
       id: "there",
       tags: [
         ["z", COMMUNITY],
-        ["github-username", "fiatjaf"],
+        ["github-username", "dependabot"],
       ],
     };
     const model = scripted(
       {
         text: null,
         toolCalls: [
-          { id: "a", name: "draft_item", input: { values: { "github-username": "torvalds" } } },
-          { id: "b", name: "draft_item", input: { values: { "github-username": "fiatjaf" } } },
-          { id: "c", name: "draft_item", input: { values: { "github-username": "gaearon" } } },
+          { id: "a", name: "draft_item", input: { values: { "github-username": "hubot" } } },
+          { id: "b", name: "draft_item", input: { values: { "github-username": "dependabot" } } },
+          { id: "c", name: "draft_item", input: { values: { "github-username": "monalisa" } } },
         ],
       },
-      says("Two drafted; fiatjaf is already there."),
+      says("Two drafted; dependabot is already there."),
     );
-    const turn = await addTurn([], "add torvalds, fiatjaf and gaearon", deps(model, { items: async () => [there] }));
+    const turn = await addTurn([], "add hubot, dependabot and monalisa", deps(model, { items: async () => [there] }));
 
     expect(turn.outcomes.map((o) => [o.kind, o.names])).toEqual([
-      ["draft", "torvalds"],
-      ["listed", "fiatjaf"],
-      ["draft", "gaearon"],
+      ["draft", "hubot"],
+      ["listed", "dependabot"],
+      ["draft", "monalisa"],
     ]);
     // Each draft is its own item, with its own address.
     const ds = turn.outcomes.flatMap((o) =>
@@ -241,15 +241,15 @@ describe("addTurn", () => {
       {
         text: null,
         toolCalls: [
-          { id: "a", name: "draft_item", input: { values: { "github-username": "torvalds" } } },
+          { id: "a", name: "draft_item", input: { values: { "github-username": "hubot" } } },
           { id: "b", name: "draft_item", input: { values: { "github-username": "octocat" } } },
         ],
       },
       drafts({ "github-username": "Octocat", description: "GitHub's mascot" }, "c"),
       says("Done."),
     );
-    const turn = await addTurn([], "add torvalds and octocat, GitHub's mascot", deps(model));
-    expect(turn.outcomes.map((o) => o.names)).toEqual(["torvalds", "Octocat"]);
+    const turn = await addTurn([], "add hubot and octocat, GitHub's mascot", deps(model));
+    expect(turn.outcomes.map((o) => o.names)).toEqual(["hubot", "Octocat"]);
     expect(turn.outcomes[1]).toMatchObject({ kind: "draft", values: { description: "GitHub's mascot" } });
   });
 

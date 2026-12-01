@@ -1,0 +1,595 @@
+/**
+ * Talking to the Brainstorm Assistant: a button in the corner of every page
+ * and the drawer it opens. The reader says what to add; a model they bring
+ * drafts it (lib/addAgent); what came of each request sits in the turn that
+ * made it, as a small card; and the reader publishes what they want, signed
+ * by them as List Management's form signs an item (services/lists).
+ *
+ * Nothing is signed or sent to a relay until Publish is pressed. Setting up a
+ * model happens here, in the conversation, and where its key comes from is
+ * modelSource's to know.
+ *
+ * The conversation lives in this component, which stays mounted while the
+ * drawer is shut: closing it, or going to another page, loses nothing.
+ */
+import { Suspense, useMemo, useState } from "react";
+import { Link } from "wouter";
+import type { NostrEvent } from "nostr-tools";
+import { Check, Loader2, MessageSquarePlus, Sparkles } from "lucide-react";
+import { Alert, AlertDescription } from "@/components/ui/alert";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
+import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { DListItemCardPreview } from "@/components/dictionary/DListItemCard";
+import { PROVIDERS, useModelSource, type ModelSource, type ProviderId } from "@/components/items/assistant/modelSource";
+import { DEFAULT_LIST, readyFor, type ReadyList } from "@/components/items/assistant/readyLists";
+import { tierThreeFor } from "@/components/items/itemViews";
+import { ItemFieldInputs } from "@/components/lists/ItemFieldInputs";
+import { dictionaryRelays } from "@/config/dictionary";
+import { isReady, useResolvedItemView } from "@/hooks/useItemView";
+import { useListDefinitions } from "@/hooks/useListDefinitions";
+import { useListHeader } from "@/hooks/useListHeader";
+import { addTurn, type AgentMessage } from "@/lib/addAgent";
+import type { HeaderEvent, ResolvedConcept } from "@/lib/conceptResolution";
+import { coordinateOf } from "@/lib/dlistFields";
+import { draftItem, listBrief, type ItemDraft } from "@/lib/itemDraft";
+import { randomTail, type ItemValues } from "@/lib/listItem";
+import { eventPath } from "@/lib/shareId";
+import { chatCompletionsModel } from "@/services/addModel";
+import { loadConceptItems, type DictionaryItem } from "@/services/dictionary";
+import { publishListEvent } from "@/services/lists";
+
+/** A draft the assistant holds: what the model drafted, or what it became when changed by hand. */
+interface Draft {
+  /** Which thing it is, for telling drafts apart. */
+  key: string;
+  values: ItemValues;
+  /** What its address was made with: written again by hand, it keeps the same one. */
+  tail: string;
+  draft: ItemDraft;
+}
+
+const keyOf = (names: string | null, tail: string) => names?.toLowerCase() ?? tail;
+
+/** The conversation, in order: what was said, and what came of each request. */
+type Entry =
+  | { kind: "you"; text: string }
+  | { kind: "assistant"; text: string }
+  | { kind: "results"; drafts: string[]; listed: DictionaryItem[] };
+
+export function AssistantDrawer({
+  isOpen,
+  onOpenChange,
+  pageList,
+  me,
+}: {
+  isOpen: boolean;
+  onOpenChange: (open: boolean) => void;
+  pageList: HeaderEvent | null;
+  me: string | null;
+}) {
+  // On a list's own page it adds there; anywhere else, to the list that's on.
+  const onPage = pageList && readyFor(pageList) ? pageList : null;
+  const elsewhere = useListHeader(onPage ? null : DEFAULT_LIST);
+  const header = onPage ?? elsewhere;
+  const ready = header ? readyFor(header) : null;
+
+  if (!header || !ready) {
+    return (
+      <>
+        <Launcher onOpen={() => onOpenChange(true)} waiting={0} />
+        <Sheet open={isOpen} onOpenChange={onOpenChange}>
+          <SheetContent side="right" className="sm:max-w-md" data-testid="assistant">
+            <SheetHeader className="text-left">
+              <SheetTitle>Brainstorm Assistant</SheetTitle>
+              <SheetDescription>Finding the list to add to…</SheetDescription>
+            </SheetHeader>
+          </SheetContent>
+        </Sheet>
+      </>
+    );
+  }
+  return (
+    <Conversation
+      // One conversation per list: the same list, reached from its page or from anywhere, is the same one.
+      key={coordinateOf(header) ?? header.id}
+      header={header}
+      here={!!onPage}
+      ready={ready}
+      me={me ?? "0".repeat(64)}
+      isOpen={isOpen}
+      onOpenChange={onOpenChange}
+    />
+  );
+}
+
+function Launcher({ onOpen, waiting }: { onOpen: () => void; waiting: number }) {
+  return (
+    <button
+      type="button"
+      onClick={onOpen}
+      className="fixed bottom-5 right-5 z-40 flex items-center gap-2 rounded-full bg-brand-primary px-4 py-3 text-sm font-semibold text-white shadow-xl"
+      data-testid="add-by-asking-open"
+    >
+      <Sparkles className="h-4 w-4" /> Assistant
+      {waiting > 0 && (
+        <span
+          className="rounded-full bg-white px-1.5 text-xs text-brand-primary"
+          aria-label={`${waiting} drafts ready to publish`}
+          data-testid="assistant-waiting"
+        >
+          {waiting}
+        </span>
+      )}
+    </button>
+  );
+}
+
+function Conversation({
+  header,
+  here,
+  ready,
+  me,
+  isOpen,
+  onOpenChange,
+}: {
+  header: HeaderEvent;
+  here: boolean;
+  ready: ReadyList;
+  me: string;
+  isOpen: boolean;
+  onOpenChange: (open: boolean) => void;
+}) {
+  const { definitions, governing } = useListDefinitions(header as NostrEvent);
+  const resolved = (definitions.find((d) => d.source === governing) ?? definitions[0]).resolved;
+  const list = resolved.governing;
+  // Every definition held for the list: an item may carry a field any of them declares (lib/itemDraft).
+  const known = useMemo(() => definitions.map((d) => d.resolved.governing), [definitions]);
+  // What an item of the list may carry, and the field that says which thing it is.
+  const brief = useMemo(() => listBrief(header, { governing: list, known }), [header, list, known]);
+  const identifies = brief?.identifies ?? null;
+  // A draft's fields are changed by hand here; which thing it is, is asked for again.
+  const editable = useMemo(() => (brief?.fields ?? []).filter((f) => f.name !== identifies), [brief, identifies]);
+
+  const source = useModelSource();
+  // The setup card stays until the person says they're done with it: a key is typed a character at a time.
+  const [settingUp, setSettingUp] = useState(() => !source.connected);
+  const [said, setSaid] = useState("");
+  const [entries, setEntries] = useState<Entry[]>([]);
+  const [messages, setMessages] = useState<AgentMessage[]>([]);
+  // Drafts outlive the turn that made them: asking about something else doesn't throw one away.
+  const [drafts, setDrafts] = useState<Draft[]>([]);
+  // What was published, by the draft it was.
+  const [added, setAdded] = useState<Record<string, NostrEvent>>({});
+  // What was changed by hand since the model last heard, to tell it with the next thing said.
+  const [edits, setEdits] = useState<Record<string, ItemValues>>({});
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [publishing, setPublishing] = useState<string | null>(null);
+
+  const newChat = () => {
+    setEntries([]);
+    setMessages([]);
+    setDrafts([]);
+    setAdded({});
+    setEdits({});
+    setError(null);
+  };
+
+  const send = async () => {
+    const text = said.trim();
+    if (!text || !source.connected || busy) return;
+    setBusy(true);
+    setError(null);
+    setSaid("");
+    setEntries((e) => [...e, { kind: "you", text }]);
+    try {
+      // The model hears of edits made by hand with the next thing said, so it doesn't draft over them.
+      const changed = Object.entries(edits);
+      const heard = changed.length
+        ? `${text}\n\n[Since your last message the person changed these drafts by hand: ${JSON.stringify(Object.fromEntries(changed))}. Keep their changes unless they ask for others.]`
+        : text;
+      setEdits({});
+      const turn = await addTurn(messages, heard, {
+        model: chatCompletionsModel(source.connection()),
+        opened: header,
+        governing: list,
+        known,
+        items: () => loadConceptItems([coordinateOf(header) ?? header.id]),
+        verify: ready.verify,
+        tidy: ready.tidy,
+        tail: randomTail,
+      });
+      setMessages(turn.messages);
+      const made = turn.outcomes.flatMap((o): Draft[] =>
+        o.kind === "draft" ? [{ key: keyOf(o.names, o.tail), values: o.values, tail: o.tail, draft: o.draft }] : [],
+      );
+      // A thing drafted again takes its earlier draft's place; a new one joins the others.
+      setDrafts((held) => [...held.filter((d) => !made.some((m) => m.key === d.key)), ...made]);
+      const listed = turn.outcomes.flatMap((o) => (o.kind === "listed" ? o.items : []));
+      setEntries((e) => [
+        ...e,
+        { kind: "assistant", text: turn.reply },
+        ...(made.length || listed.length ? [{ kind: "results" as const, drafts: made.map((m) => m.key), listed }] : []),
+      ]);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const publish = async (draft: Draft) => {
+    if (!draft.draft.item || publishing) return;
+    setPublishing(draft.key);
+    setError(null);
+    try {
+      const event = await publishListEvent(draft.draft.item);
+      setAdded((a) => ({ ...a, [draft.key]: event }));
+      setDrafts((held) => held.filter((d) => d.key !== draft.key));
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setPublishing(null);
+    }
+  };
+
+  const discard = (draft: Draft) => setDrafts((held) => held.filter((d) => d.key !== draft.key));
+
+  // A field changed by hand: the same draft, written again by the list's rules, at the same address.
+  const edit = (draft: Draft, field: string, value: string) => {
+    const values = { ...draft.values, [field]: value };
+    const written = draftItem(header, values, { tail: draft.tail, governing: list, known });
+    setDrafts((held) => held.map((d) => (d.key === draft.key ? { ...d, values, draft: written } : d)));
+    setEdits((e) => ({ ...e, [(identifies && values[identifies]) || draft.key]: values }));
+  };
+
+  // A thing drafted in more than one turn is shown once, in the last turn that drafted it.
+  const lastTurnOf = new Map<string, number>();
+  entries.forEach((entry, i) => {
+    if (entry.kind === "results") entry.drafts.forEach((key) => lastTurnOf.set(key, i));
+  });
+
+  return (
+    <>
+      <Launcher onOpen={() => onOpenChange(true)} waiting={drafts.length} />
+      <Sheet open={isOpen} onOpenChange={onOpenChange}>
+        <SheetContent side="right" className="flex w-full flex-col gap-0 p-0 sm:max-w-md" data-testid="assistant">
+          <SheetHeader className="space-y-1 border-b border-border px-4 py-3 text-left">
+            <div className="flex items-center justify-between pr-8">
+              <SheetTitle className="flex items-center gap-2 text-base">
+                <Sparkles className="h-4 w-4 text-brand-primary" /> Brainstorm Assistant
+              </SheetTitle>
+              <button
+                type="button"
+                onClick={newChat}
+                className="flex items-center gap-1 text-xs text-slate-500 hover:text-slate-900 dark:hover:text-slate-100"
+                data-testid="assistant-new-chat"
+              >
+                <MessageSquarePlus className="h-3.5 w-3.5" /> New chat
+              </button>
+            </div>
+            <SheetDescription className="text-xs" data-testid="assistant-list">
+              Adding to <span className="font-medium text-slate-700 dark:text-slate-200">{list.plural}</span>
+              {here ? ", the list on this page" : ""}. What I draft, you publish, signed with your own key.
+            </SheetDescription>
+          </SheetHeader>
+
+          <div className="flex-1 space-y-3 overflow-y-auto px-4 py-4" data-testid="add-by-asking">
+            <Bubble>
+              Hi, I'm your Brainstorm Assistant. Tell me what to add to {list.plural} and I'll check it, draft it, and
+              hand it to you to publish.
+            </Bubble>
+
+            {settingUp ? (
+              <>
+                {!source.connected && (
+                  <Bubble>First I need an AI model to think with. It's yours: your key, your account with them.</Bubble>
+                )}
+                <Setup source={source} onDone={() => setSettingUp(false)} />
+              </>
+            ) : (
+              <p className="flex flex-wrap items-center gap-1.5 text-xs text-slate-500 dark:text-slate-400">
+                <Check className="h-3.5 w-3.5 text-emerald-600" /> Using {source.model}.
+                <button
+                  type="button"
+                  onClick={() => setSettingUp(true)}
+                  className="text-brand-link hover:underline"
+                  data-testid="assistant-change-model"
+                >
+                  Change
+                </button>
+              </p>
+            )}
+
+            {entries.map((entry, i) =>
+              entry.kind === "you" ? (
+                <p
+                  key={i}
+                  className="ml-auto w-fit max-w-[85%] rounded-2xl bg-brand-primary/10 px-3 py-2 text-sm text-slate-900 dark:text-slate-100"
+                >
+                  {entry.text}
+                </p>
+              ) : entry.kind === "assistant" ? (
+                <Bubble key={i}>{entry.text}</Bubble>
+              ) : (
+                <div key={i} className="space-y-2">
+                  {entry.listed.length > 0 && (
+                    <div className="space-y-1 text-sm" data-testid="add-by-asking-listed">
+                      <p className="text-xs text-slate-500 dark:text-slate-400">
+                        Already on the list. Open it to vouch for it:
+                      </p>
+                      {entry.listed.map((item) => (
+                        <Link
+                          key={item.id}
+                          href={eventPath(item as NostrEvent, dictionaryRelays())}
+                          className="block text-brand-link hover:underline"
+                        >
+                          {item.tags.find((t) => t[0] === identifies)?.[1] ?? item.tags.find((t) => t[0] === "d")?.[1]}
+                        </Link>
+                      ))}
+                    </div>
+                  )}
+                  {entry.drafts
+                    .filter((key) => lastTurnOf.get(key) === i)
+                    .map((key) => {
+                      const draft = drafts.find((d) => d.key === key);
+                      if (draft)
+                        return (
+                          <DraftCard
+                            key={key}
+                            draft={draft}
+                            me={me}
+                            resolved={resolved}
+                            plural={list.plural}
+                            editable={editable}
+                            publishing={publishing}
+                            onPublish={() => void publish(draft)}
+                            onDiscard={() => discard(draft)}
+                            onEdit={(field, value) => edit(draft, field, value)}
+                          />
+                        );
+                      return added[key] ? (
+                        <Link
+                          key={key}
+                          href={eventPath(added[key], dictionaryRelays())}
+                          className="flex items-center gap-1.5 text-sm text-brand-link hover:underline"
+                          data-testid="add-by-asking-added"
+                        >
+                          <Check className="h-4 w-4 text-emerald-600" /> Added {key} — see its page
+                        </Link>
+                      ) : null;
+                    })}
+                </div>
+              ),
+            )}
+
+            {busy && (
+              <p
+                className="flex items-center gap-2 text-sm text-slate-500 dark:text-slate-400"
+                data-testid="add-by-asking-working"
+              >
+                <Loader2 className="h-3.5 w-3.5 animate-spin" /> Checking the list and drafting…
+              </p>
+            )}
+            {error && (
+              <Alert variant="destructive" data-testid="add-by-asking-error">
+                <AlertDescription>{error}</AlertDescription>
+              </Alert>
+            )}
+          </div>
+
+          <form
+            className="flex gap-2 border-t border-border px-4 py-3"
+            onSubmit={(e) => {
+              e.preventDefault();
+              void send();
+            }}
+          >
+            <Input
+              value={said}
+              onChange={(e) => setSaid(e.target.value)}
+              placeholder={
+                source.connected ? `Say what to add: "add octocat, GitHub's mascot"` : "Connect a model to start"
+              }
+              aria-label="Message the assistant"
+              data-testid="add-by-asking-input"
+            />
+            <Button type="submit" disabled={!source.connected || busy || !said.trim()} data-testid="add-by-asking-send">
+              {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : "Send"}
+            </Button>
+          </form>
+        </SheetContent>
+      </Sheet>
+    </>
+  );
+}
+
+function Bubble({ children }: { children: React.ReactNode }) {
+  return (
+    <p className="w-fit max-w-[90%] rounded-2xl bg-slate-100 px-3 py-2 text-sm text-slate-800 dark:bg-slate-800 dark:text-slate-100">
+      {children}
+    </p>
+  );
+}
+
+/** Connecting a model, as a card in the conversation: there is no model yet to talk it through. */
+function Setup({ source, onDone }: { source: ModelSource; onDone: () => void }) {
+  return (
+    <div className="space-y-2 rounded-xl border border-border bg-card p-3" data-testid="assistant-setup">
+      <Label>Connect a model</Label>
+      <Tabs value={source.provider} onValueChange={(v) => source.setProvider(v as ProviderId)}>
+        <TabsList className="flex-wrap">
+          {PROVIDERS.map((p) => (
+            <TabsTrigger key={p.id} value={p.id} data-testid={`add-by-asking-provider-${p.id}`}>
+              {p.name}
+            </TabsTrigger>
+          ))}
+        </TabsList>
+      </Tabs>
+      <Input
+        value={source.model}
+        onChange={(e) => source.setModel(e.target.value)}
+        placeholder="Model, as your provider names it"
+        aria-label="Model"
+        autoComplete="off"
+        data-testid="add-by-asking-model"
+      />
+      <Input
+        type="password"
+        value={source.key}
+        onChange={(e) => source.setKey(e.target.value)}
+        placeholder="Your API key"
+        aria-label="API key"
+        autoComplete="off"
+        data-testid="add-by-asking-key"
+      />
+      <div className="flex items-start justify-between gap-2">
+        <p className="text-xs text-slate-500 dark:text-slate-400">
+          {import.meta.env.DEV
+            ? "Development build: your key is kept in this tab until you close it, and goes only to your provider."
+            : "Your key stays in this tab and goes only to your provider. It isn't saved: reload and it's gone."}
+        </p>
+        <Button size="sm" onClick={onDone} disabled={!source.connected} data-testid="assistant-setup-done">
+          Connect
+        </Button>
+      </div>
+    </div>
+  );
+}
+
+/** One draft, small: how it reads on a card, and what can be done with it. Its page and its fields open on demand. */
+function DraftCard({
+  draft,
+  me,
+  resolved,
+  plural,
+  editable,
+  publishing,
+  onPublish,
+  onDiscard,
+  onEdit,
+}: {
+  draft: Draft;
+  me: string;
+  resolved: ResolvedConcept;
+  plural: string;
+  editable: NonNullable<ReturnType<typeof listBrief>>["fields"];
+  publishing: string | null;
+  onPublish: () => void;
+  onDiscard: () => void;
+  onEdit: (field: string, value: string) => void;
+}) {
+  const [showing, setShowing] = useState<"fields" | "page" | null>(null);
+  const item = draft.draft.item;
+  const blocking = draft.draft.problems.filter((p) => p.blocking);
+  // A draft has no id. Its stand-in is random: reactions exist to all-zero and other tidy ids, and
+  // its page would show them as people vouching for this.
+  const event = useMemo(
+    () =>
+      item && {
+        id: randomTail().repeat(8),
+        pubkey: me,
+        kind: 39999,
+        created_at: Math.floor(Date.now() / 1000),
+        content: "",
+        sig: "",
+        tags: item.tags,
+      },
+    [item, me],
+  );
+  const toggle = (what: "fields" | "page") => setShowing((s) => (s === what ? null : what));
+  // What else the item carries, said in a line: the card draws only what this reader's definition does.
+  const carried = editable.filter((f) => draft.values[f.name]?.trim());
+
+  return (
+    <div className="space-y-2 rounded-xl border border-border bg-card p-3" data-testid="add-by-asking-draft">
+      {event && (
+        <div ref={(el) => el?.setAttribute("inert", "")} className="pointer-events-none select-none">
+          <DListItemCardPreview event={event} resolved={resolved} />
+        </div>
+      )}
+      {carried.length > 0 && (
+        <p className="text-xs text-slate-500 dark:text-slate-400" data-testid="add-by-asking-carries">
+          {carried.map((f) => `${f.name}: ${draft.values[f.name].trim()}`).join(" · ")}
+        </p>
+      )}
+      {blocking.length > 0 && (
+        <Alert data-testid="add-by-asking-problems">
+          <AlertDescription>{blocking.map((p) => p.message).join(" ")}</AlertDescription>
+        </Alert>
+      )}
+      {showing === "fields" && (
+        <ItemFieldInputs fields={editable} values={draft.values} onChange={onEdit} testId="add-by-asking-field" />
+      )}
+      {showing === "page" && event && (
+        <>
+          <DraftPage event={event} resolved={resolved} />
+          <div className="flex flex-wrap gap-1.5 rounded-xl border border-border bg-slate-50 p-2.5 dark:bg-slate-900">
+            {event.tags.map((t, i) => (
+              <code
+                key={i}
+                className="min-w-0 break-all rounded-md border border-border bg-card px-1.5 py-0.5 font-mono text-[11px] text-slate-700 dark:text-slate-300"
+              >
+                {JSON.stringify(t)}
+              </code>
+            ))}
+          </div>
+        </>
+      )}
+      <div className="flex flex-wrap items-center gap-2">
+        <Button
+          size="sm"
+          onClick={onPublish}
+          disabled={!item || publishing !== null}
+          data-testid="add-by-asking-publish"
+        >
+          {publishing === draft.key ? (
+            <>
+              <Loader2 className="mr-1 h-4 w-4 animate-spin" /> Publishing…
+            </>
+          ) : (
+            `Publish to ${plural}`
+          )}
+        </Button>
+        {editable.length > 0 && (
+          <Button size="sm" variant="outline" onClick={() => toggle("fields")} data-testid="add-by-asking-edit">
+            {showing === "fields" ? "Done" : "Edit"}
+          </Button>
+        )}
+        <Button size="sm" variant="ghost" onClick={() => toggle("page")} data-testid="add-by-asking-preview-toggle">
+          {showing === "page" ? "Hide preview" : "Preview"}
+        </Button>
+        <Button
+          size="sm"
+          variant="ghost"
+          onClick={onDiscard}
+          disabled={publishing !== null}
+          data-testid="add-by-asking-discard"
+        >
+          Discard
+        </Button>
+      </div>
+    </div>
+  );
+}
+
+/** The drafted item as its own page would draw it: shown, not used. Nothing on it can be pressed. */
+function DraftPage({ event, resolved }: { event: NostrEvent; resolved: ResolvedConcept }) {
+  const view = useResolvedItemView(event, resolved);
+  const Page = isReady(view) ? tierThreeFor(event, view) : null;
+  if (!isReady(view) || !Page) return null;
+  return (
+    <div
+      ref={(el) => el?.setAttribute("inert", "")}
+      className="pointer-events-none select-none rounded-2xl border border-slate-200 bg-white p-3 shadow-sm dark:border-slate-800 dark:bg-slate-900"
+      data-testid="add-by-asking-preview"
+    >
+      <Suspense fallback={<Loader2 className="h-4 w-4 animate-spin text-slate-400" />}>
+        <Page event={event} view={view} />
+      </Suspense>
+    </div>
+  );
+}

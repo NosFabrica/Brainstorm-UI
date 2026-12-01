@@ -1,0 +1,90 @@
+# Brainstorm Assistant — adding to lists by asking
+
+**Status:** a working spec, 2026-12-01. Local only: branch `feat/agent-dlist-items` holds what is built,
+`prototype/add-by-asking-ux` holds the throwaway UX variants. Nothing is pushed.
+
+## What it is
+
+An assistant people talk to, on any page, that adds things to the network for them. They say what they
+want in their own words; it works out the structure, checks it, drafts it, and hands the draft back to
+publish. Nobody fills in a form and nobody needs to know what a D-List is.
+
+Its first job is adding items to existing community lists. Later jobs (more lists, a person's own
+lists, importing and combining sources) arrive as more things it can do, not as new screens.
+
+## Decided
+
+**The flow** (rounds 1–3 of the first interview, built and run live against a real model)
+
+- Conversation first; one generic flow for every list, read from the list's own definition.
+- An item is always filed under the community list (`z`), never under someone's copy of it.
+- The thing is looked for on the list before it is drafted. If it is there, the answer is "vouch for
+  it", not a second item.
+- Where the list can say whether a thing exists, and what it is called, it does (GitHub: the account,
+  and its public name as the description). What the person said stands over what was looked up.
+- An item may carry any field that a known definition of the list declares; it is held only to what
+  the reader's definition and the community list require.
+- The person signs. Nothing is published until they press Publish. The model has one tool, which
+  drafts; there is no tool that publishes.
+- Several things in one request give a draft each. A draft's fields can be changed by hand; which
+  thing it is goes back through the assistant.
+- Admins only for now. Existing lists only: no new lists.
+- GitHub Accounts first, then Food and Drink Places and Events, then Books; Music and Movies wait for
+  the copyright measures. Which lists are on is decided in code (a registry), not by the prompt.
+
+**The assistant shell** (2026-12-01, after the UX prototype)
+
+- A button on every page opens a drawer at the side. The page stays where it was.
+- Results sit inside the conversation, in the turn that made them, as small cards: publish, discard,
+  change the description, vouch. A bulk review table is a later mode, not the default.
+- Setup happens in the chat. With no model connected, the assistant's first messages are scripted
+  cards that connect one. The model never sees the key.
+- One seam says where the key comes from. Today: the browser tab (kept for the tab's life in a
+  development build, nowhere otherwise). When the AI model settings land (PR 378, kind 12000,
+  encrypted to the person), the saved key in Settings. The assistant links to Settings and Settings
+  remains where a key is managed.
+- Which list: on a list's page, that list. Anywhere else, one of the lists that are switched on,
+  named in the header with a way to change it.
+- The conversation and unpublished drafts are kept in this browser, per account, with "New chat".
+  Nothing of it goes to our server.
+- One name, one concept: this is how a person talks to their Brainstorm Assistant, the same Assistant
+  CONTEXT.md names (the key the server holds for them). The difference is said in the UI until it
+  goes away: today what the chat drafts is signed by the person, with their own key; what the
+  Assistant signs for them unprompted waits for the server route.
+
+## The assistant's instructions
+
+`client/src/lib/itemRules.ts` is the page every drafting agent works by; the list's own definition is
+handed to it beside that page (`listBrief`). From the team's proposed instruction set:
+
+| Proposed                                                                | Where it lives                                                                                                                                              |
+| ----------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Conversation, not forms                                                 | The rules page and the flow itself.                                                                                                                         |
+| Knows each list's schema                                                | Read live from the list's definition. Never written into the prompt by hand.                                                                                |
+| Resolves details itself (ISBN and cover, a map link, an event's fields) | Code per list (`tidy`, `verify`, `suggests`), added with each list.                                                                                         |
+| No help with copyright violations                                       | The rules page: an item points at a thing and never carries it. **To add:** an explicit line to decline. The lists that carry the risk are not switched on. |
+| The person's own agent, no leaks between people                         | True by construction: the browser calls the provider with the person's key, and nothing is shared on our side. A prompt line would add nothing.             |
+| Start with low-risk lists                                               | The registry of lists that are on.                                                                                                                          |
+| Combining sources into a new personal list                              | **Left out for now.** It needs creating lists, which is not allowed yet; an assistant told it can do this would promise what the app refuses.               |
+
+## Build order
+
+Each slice is a test first, then the code, on `feat/agent-dlist-items`.
+
+1. The decline line in the rules page.
+2. The shell: launcher and drawer on every page (admins), with the conversation drawn as turns and
+   result cards. The existing panel's behaviour moves into it; the panel on the list's page becomes a
+   line that opens the drawer with that list.
+3. Which list: the page's list, else the one switched on, shown and changeable.
+4. Setup in the chat, behind the "where the key comes from" seam.
+5. The conversation and drafts kept per account in the browser; "New chat".
+6. Then the lists on hold: Food and Drink Places, Events, Books, each with its own lookups.
+
+## Open
+
+- Does an item's `z` always name the community list? Brainstorm says yes; Tapestry's stamping draft
+  has it name the author's own header. Unsent note drafted.
+- A server route for an Assistant to add an item unprompted: `docs/dictionary/ASSISTANT-ITEM-ASK.md`,
+  unsent.
+- Who pays for the model for someone with no key of their own.
+- The already-listed check reads a list's first 500 items. It needs a search before Books is switched on.

@@ -261,7 +261,7 @@ describe("alreadyListed", () => {
   });
 
   it("finds the items that already name the same thing, whatever its capitals or the space around it", () => {
-    const items = [listed("torvalds"), listed("Octocat"), listed("octocat-fan"), listed("octocat")];
+    const items = [listed("hubot"), listed("Octocat"), listed("octocat-fan"), listed("octocat")];
     expect(alreadyListed(brief, { "github-username": " OCTOCAT " }, items).map((i) => i.id)).toEqual([
       "Octocat",
       "octocat",

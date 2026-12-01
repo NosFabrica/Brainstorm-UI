@@ -53,6 +53,11 @@ export function conceptViewOf(coordinate: string | null | undefined): ConceptVie
   return hit ? hit[0] : null;
 }
 
+/** The community concept a tier-three view is of, by the view's key: `conceptViewOf` the other way round. */
+export function conceptOfView(view: ConceptViewKey): string | null {
+  return (config.views as Partial<Record<ConceptViewKey, string>> | undefined)?.[view] ?? null;
+}
+
 /**
  * Infrastructure: concepts that play a role. Their items render through them,
  * but the Dictionary doesn't list them and search doesn't name them.

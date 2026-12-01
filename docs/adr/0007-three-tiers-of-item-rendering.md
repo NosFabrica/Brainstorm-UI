@@ -72,8 +72,12 @@ A tier-three view is a presentation of the tier-two view, not a way around it.
     at the app's root, fills it with the views' `present`.
 
   - a list's own page (2026-12-01): `DListHeaderHero` draws whatever `hooks/useListPageAddOn` holds above
-    the list's items, and `TierThreeProvider` fills it with `components/items/listAddOn` — adding to the list
-    by asking, for the lists made ready for it. The page names no concept and no feature.
+    the list's items, and `TierThreeProvider` fills it with `components/items/listAddOn`: the way in to
+    adding to that list by asking. The page names no concept and no feature.
+
+  `TierThreeProvider` also mounts the Brainstorm Assistant (`components/items/assistant`), the drawer
+  that way in opens, on every page. It is among tier three because it knows which lists it can add
+  to, and what each can look up of its own things (`assistant/readyLists`).
 
   Take tier three out (`components/items/`, the provider at the root, `ItemPage` back to
   `DListItemHero`) and every DList item reads exactly as it did before, everywhere. Lint holds
