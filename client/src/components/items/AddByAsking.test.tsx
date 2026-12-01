@@ -4,7 +4,7 @@
  * admin presses the button that says so.
  */
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { screen, waitFor } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { NostrEvent } from "nostr-tools";
 import { renderWithProviders } from "@/test/utils";
@@ -23,6 +23,7 @@ const { CURATOR, HOUSE, ME, state, publish } = vi.hoisted(() => ({
     exists: true as boolean | null,
     facts: null as { name: string | null } | null,
     keys: [] as unknown[],
+    asked: [] as unknown[],
   },
   publish: vi.fn(),
 }));
@@ -36,7 +37,10 @@ vi.mock("@/services/lists", () => ({ publishListEvent: (t: unknown) => publish(t
 vi.mock("@/services/addModel", () => ({
   chatCompletionsModel: (key: unknown) => {
     state.keys.push(key);
-    return async () => state.replies.shift();
+    return async (request: unknown) => {
+      state.asked.push(structuredClone(request));
+      return state.replies.shift();
+    };
   },
 }));
 vi.mock("@/services/dictionary", async (original) => ({
@@ -99,6 +103,7 @@ beforeEach(() => {
   state.exists = true;
   state.facts = null;
   state.keys = [];
+  state.asked = [];
   state.defs = {
     governing: "house",
     settled: true,
@@ -256,6 +261,56 @@ describe("AddByAsking", () => {
     expect(screen.getByTestId("add-by-asking-key")).toHaveValue("sk-test");
     // The tab's own storage, gone when the tab closes: never the storage that outlives it.
     expect(JSON.stringify({ ...localStorage })).not.toContain("sk-test");
+  });
+
+  it("gives each of several things asked for a draft of its own, published or discarded one at a time", async () => {
+    state.replies = [
+      {
+        text: null,
+        toolCalls: [
+          { id: "a", name: "draft_item", input: { values: { "github-username": "torvalds" } } },
+          { id: "b", name: "draft_item", input: { values: { "github-username": "octocat" } } },
+        ],
+      },
+      says("Both drafted."),
+    ];
+    renderWithProviders(<AddByAsking header={community} />);
+    const user = await ask("add torvalds and octocat");
+
+    const cards = await screen.findAllByTestId("add-by-asking-draft");
+    expect(cards.map((c) => within(c).getByTestId("its-own-page").textContent)).toEqual(["torvalds", "octocat"]);
+
+    await user.click(within(cards[1]).getByTestId("add-by-asking-publish"));
+    await waitFor(() => expect(publish).toHaveBeenCalledTimes(1));
+    expect(publish.mock.calls[0][0].tags).toContainEqual(["github-username", "octocat"]);
+    // The other draft is still there, untouched.
+    await waitFor(() => expect(screen.getAllByTestId("add-by-asking-draft")).toHaveLength(1));
+    expect(screen.getByTestId("its-own-page")).toHaveTextContent("torvalds");
+  });
+
+  it("lets a draft's fields be changed by hand, publishes what they were changed to, and tells the model", async () => {
+    state.facts = { name: "The Octocat" };
+    state.replies = [drafts({ "github-username": "octocat" }), says("Drafted octocat."), says("Noted.")];
+    renderWithProviders(<AddByAsking header={community} />);
+    const user = await ask("add octocat");
+
+    const description = await screen.findByTestId("add-by-asking-field-description");
+    expect(description).toHaveValue("The Octocat");
+    await user.clear(description);
+    await user.type(description, "GitHub's mascot");
+    // Which account it is isn't a field to retype: that's asked for again.
+    expect(screen.queryByTestId("add-by-asking-field-github-username")).toBeNull();
+
+    await user.type(screen.getByTestId("add-by-asking-input"), "thanks");
+    await user.click(screen.getByTestId("add-by-asking-send"));
+    await screen.findByText("Noted.");
+    const last = (state.asked.at(-1) as { messages: { role: string; text?: string }[] }).messages.at(-1)!;
+    expect(last.text).toContain("thanks");
+    expect(last.text).toContain("GitHub's mascot");
+
+    await user.click(screen.getByTestId("add-by-asking-publish"));
+    await waitFor(() => expect(publish).toHaveBeenCalledTimes(1));
+    expect(publish.mock.calls[0][0].tags).toContainEqual(["description", "GitHub's mascot"]);
   });
 
   it("remembers the provider and the model for next time, and never the key", async () => {

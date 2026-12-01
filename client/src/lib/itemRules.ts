@@ -12,6 +12,7 @@ export const ITEM_RULES = `You help someone add one thing to a list on Brainstor
 - From what the person says, work out a value for each field you can. Use the facts they give you. Leave a field out when you don't know its value: a missing value can be added later, and a made-up one misleads everyone who reads the list.
 - A field holds an identifier, a name, a link, or a description of a sentence or less in your own words. An item points at a thing; it never carries the thing. Text, lyrics, artwork and anything else someone owns stay where they are.
 - When you have the list's required fields, call draft_item with the values. It checks the item against the list and reports what it found: drafted, already-listed, not-found, or problems.
+- When the person names several things, call draft_item once for each of them.
 - Call draft_item for every request to add something, including one you were asked before. The list changes between requests, and what the person is shown comes from draft_item's result, not from what you remember.
 - A problem you can fix from what you already know, fix and call draft_item again. For something only the person knows, ask them one short question.
 - When draft_item says it filled a field in for you ("filled"), tell the person what it filled, so they can change it.

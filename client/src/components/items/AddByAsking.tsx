@@ -23,16 +23,17 @@ import { SectionHeader } from "@/components/ui/section-header";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { BYLINE_FIELD, HANDLE_FIELD, githubHandleOf } from "@/components/items/githubAccount";
 import { addByAskingDemo } from "@/components/items/listAddOn";
+import { ItemFieldInputs } from "@/components/lists/ItemFieldInputs";
 import { tierThreeFor } from "@/components/items/itemViews";
 import { conceptViewOf, dictionaryRelays, type ConceptViewKey } from "@/config/dictionary";
 import { useActiveAccountDisplay } from "@/hooks/useActiveAccountDisplay";
 import { isReady, useResolvedItemView } from "@/hooks/useItemView";
 import { useListDefinitions } from "@/hooks/useListDefinitions";
-import { addTurn, type AddDeps, type AddOutcome, type AgentMessage } from "@/lib/addAgent";
+import { addTurn, type AddDeps, type AgentMessage } from "@/lib/addAgent";
 import type { HeaderEvent, ResolvedConcept } from "@/lib/conceptResolution";
 import { coordinateOf } from "@/lib/dlistFields";
-import { listBrief } from "@/lib/itemDraft";
-import { randomTail } from "@/lib/listItem";
+import { draftItem, listBrief, type ItemDraft } from "@/lib/itemDraft";
+import { randomTail, type ItemValues } from "@/lib/listItem";
 import { eventPath } from "@/lib/shareId";
 import { chatCompletionsModel } from "@/services/addModel";
 import { loadConceptItems, type DictionaryItem } from "@/services/dictionary";
@@ -114,6 +115,18 @@ function keepKey(key: string) {
   }
 }
 
+/** A draft held in the panel: what the model drafted, or what it became when changed by hand. */
+interface Draft {
+  /** Which thing it is, for telling drafts apart. */
+  key: string;
+  values: ItemValues;
+  /** What its address was made with: written again by hand, it keeps the same one. */
+  tail: string;
+  draft: ItemDraft;
+}
+
+const keyOf = (names: string | null, tail: string) => names?.toLowerCase() ?? tail;
+
 interface Line {
   who: "you" | "model";
   text: string;
@@ -131,10 +144,13 @@ function Panel({ header, me, list: readyList }: { header: HeaderEvent; me: strin
   const { definitions, governing } = useListDefinitions(header as NostrEvent);
   const resolved = (definitions.find((d) => d.source === governing) ?? definitions[0]).resolved;
   const list = resolved.governing;
-  // The field that says which thing an item is: what an item already on the list is named by here.
-  const identifies = listBrief(header, { governing: list })?.identifies ?? null;
   // Every definition held for the list: an item may carry a field any of them declares (lib/itemDraft).
   const known = useMemo(() => definitions.map((d) => d.resolved.governing), [definitions]);
+  // What an item of the list may carry, and the field that says which thing it is.
+  const brief = useMemo(() => listBrief(header, { governing: list, known }), [header, list, known]);
+  const identifies = brief?.identifies ?? null;
+  // A draft's fields are changed by hand here; which thing it is, is asked for again.
+  const editable = useMemo(() => (brief?.fields ?? []).filter((f) => f.name !== identifies), [brief, identifies]);
 
   const [open, setOpen] = useState(false);
   const [provider, setProvider] = useState<ProviderId>(() => remembered().provider);
@@ -143,13 +159,16 @@ function Panel({ header, me, list: readyList }: { header: HeaderEvent; me: strin
   const [said, setSaid] = useState("");
   const [lines, setLines] = useState<Line[]>([]);
   const [messages, setMessages] = useState<AgentMessage[]>([]);
-  const [outcome, setOutcome] = useState<AddOutcome<DictionaryItem> | null>(null);
-  // The draft to publish outlives the turn that made it: asking about something else doesn't throw it away.
-  const [draft, setDraft] = useState<Extract<AddOutcome<DictionaryItem>, { kind: "draft" }> | null>(null);
+  // Drafts outlive the turn that made them: asking about something else doesn't throw one away.
+  const [drafts, setDrafts] = useState<Draft[]>([]);
+  // The things the last turn found on the list already.
+  const [listed, setListed] = useState<DictionaryItem[]>([]);
+  // What was changed by hand since the model last heard, to tell it with the next thing said.
+  const [edits, setEdits] = useState<Record<string, ItemValues>>({});
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [publishing, setPublishing] = useState(false);
-  const [added, setAdded] = useState<NostrEvent | null>(null);
+  const [publishing, setPublishing] = useState<string | null>(null);
+  const [added, setAdded] = useState<NostrEvent[]>([]);
 
   const ready = !!model.trim() && !!key.trim();
 
@@ -158,13 +177,18 @@ function Panel({ header, me, list: readyList }: { header: HeaderEvent; me: strin
     if (!text || !ready || busy) return;
     setBusy(true);
     setError(null);
-    setAdded(null);
     setSaid("");
     setLines((l) => [...l, { who: "you", text }]);
     remember(provider, model.trim());
     try {
       const url = PROVIDERS.find((p) => p.id === provider)!.url;
-      const turn = await addTurn(messages, text, {
+      // The model hears of edits made by hand with the next thing said, so it doesn't draft over them.
+      const changed = Object.entries(edits);
+      const heard = changed.length
+        ? `${text}\n\n[Since your last message the person changed these drafts by hand: ${JSON.stringify(Object.fromEntries(changed))}. Keep their changes unless they ask for others.]`
+        : text;
+      setEdits({});
+      const turn = await addTurn(messages, heard, {
         model: chatCompletionsModel({ url, key: key.trim(), model: model.trim() }),
         opened: header,
         governing: list,
@@ -175,8 +199,12 @@ function Panel({ header, me, list: readyList }: { header: HeaderEvent; me: strin
         tail: randomTail,
       });
       setMessages(turn.messages);
-      setOutcome(turn.outcome);
-      if (turn.outcome?.kind === "draft") setDraft(turn.outcome);
+      setListed(turn.outcomes.flatMap((o) => (o.kind === "listed" ? o.items : [])));
+      const made = turn.outcomes.flatMap((o): Draft[] =>
+        o.kind === "draft" ? [{ key: keyOf(o.names, o.tail), values: o.values, tail: o.tail, draft: o.draft }] : [],
+      );
+      // A thing drafted again takes its earlier draft's place; a new one joins the others.
+      setDrafts((held) => [...held.filter((d) => !made.some((m) => m.key === d.key)), ...made]);
       setLines((l) => [...l, { who: "model", text: turn.reply }]);
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
@@ -185,18 +213,29 @@ function Panel({ header, me, list: readyList }: { header: HeaderEvent; me: strin
     }
   };
 
-  const publish = async () => {
-    if (!draft || publishing) return;
-    setPublishing(true);
+  const publish = async (draft: Draft) => {
+    if (!draft.draft.item || publishing) return;
+    setPublishing(draft.key);
     setError(null);
     try {
-      setAdded(await publishListEvent(draft.draft.item));
-      setDraft(null);
+      const event = await publishListEvent(draft.draft.item);
+      setAdded((a) => [...a, event]);
+      setDrafts((held) => held.filter((d) => d.key !== draft.key));
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
     } finally {
-      setPublishing(false);
+      setPublishing(null);
     }
+  };
+
+  const discard = (draft: Draft) => setDrafts((held) => held.filter((d) => d.key !== draft.key));
+
+  // A field changed by hand: the same draft, written again by the list's rules, at the same address.
+  const edit = (draft: Draft, field: string, value: string) => {
+    const values = { ...draft.values, [field]: value };
+    const written = draftItem(header, values, { tail: draft.tail, governing: list, known });
+    setDrafts((held) => held.map((d) => (d.key === draft.key ? { ...d, values, draft: written } : d)));
+    setEdits((e) => ({ ...e, [(identifies && values[identifies]) || draft.key]: values }));
   };
 
   if (!open) {
@@ -303,10 +342,10 @@ function Panel({ header, me, list: readyList }: { header: HeaderEvent; me: strin
         </Alert>
       )}
 
-      {outcome?.kind === "listed" && (
+      {listed.length > 0 && (
         <div className="space-y-1 text-sm" data-testid="add-by-asking-listed">
           <p className="text-slate-700 dark:text-slate-300">Already on the list. Open it to vouch for it:</p>
-          {outcome.items.map((item) => (
+          {listed.map((item) => (
             <Link
               key={item.id}
               href={eventPath(item as NostrEvent, dictionaryRelays())}
@@ -318,57 +357,85 @@ function Panel({ header, me, list: readyList }: { header: HeaderEvent; me: strin
         </div>
       )}
 
-      {draft && (
-        <div className="space-y-3" data-testid="add-by-asking-draft">
-          <SectionHeader kicker="How it will look" />
-          <DraftPage tags={draft.draft.item.tags} me={me} resolved={resolved} />
-          <div className="space-y-1.5">
-            <Label>What it publishes</Label>
-            <div className="flex flex-wrap gap-1.5 rounded-xl border border-border bg-slate-50 p-2.5 dark:bg-slate-900">
-              {draft.draft.item.tags.map((t, i) => (
-                <code
-                  key={i}
-                  className="min-w-0 break-all rounded-md border border-border bg-card px-1.5 py-0.5 font-mono text-[11px] text-slate-700 dark:text-slate-300"
-                >
-                  {JSON.stringify(t)}
-                </code>
-              ))}
+      {drafts.map((draft) => {
+        const item = draft.draft.item;
+        const blocking = draft.draft.problems.filter((p) => p.blocking);
+        return (
+          <div
+            key={draft.key}
+            className="space-y-3 border-t border-border pt-4 first:border-t-0 first:pt-0"
+            data-testid="add-by-asking-draft"
+          >
+            <SectionHeader kicker="How it will look" />
+            {item && <DraftPage tags={item.tags} me={me} resolved={resolved} />}
+            {editable.length > 0 && (
+              <ItemFieldInputs
+                fields={editable}
+                values={draft.values}
+                onChange={(field, value) => edit(draft, field, value)}
+                testId="add-by-asking-field"
+              />
+            )}
+            {blocking.length > 0 && (
+              <Alert data-testid="add-by-asking-problems">
+                <AlertDescription>{blocking.map((p) => p.message).join(" ")}</AlertDescription>
+              </Alert>
+            )}
+            {item && (
+              <div className="space-y-1.5">
+                <Label>What it publishes</Label>
+                <div className="flex flex-wrap gap-1.5 rounded-xl border border-border bg-slate-50 p-2.5 dark:bg-slate-900">
+                  {item.tags.map((t, i) => (
+                    <code
+                      key={i}
+                      className="min-w-0 break-all rounded-md border border-border bg-card px-1.5 py-0.5 font-mono text-[11px] text-slate-700 dark:text-slate-300"
+                    >
+                      {JSON.stringify(t)}
+                    </code>
+                  ))}
+                </div>
+              </div>
+            )}
+            <div className="flex flex-wrap items-center gap-3">
+              <Button
+                onClick={() => void publish(draft)}
+                disabled={!item || publishing !== null}
+                data-testid="add-by-asking-publish"
+              >
+                {publishing === draft.key ? (
+                  <>
+                    <Loader2 className="mr-1 h-4 w-4 animate-spin" /> Publishing…
+                  </>
+                ) : (
+                  `Publish to ${list.plural}`
+                )}
+              </Button>
+              <Button
+                variant="ghost"
+                onClick={() => discard(draft)}
+                disabled={publishing !== null}
+                data-testid="add-by-asking-discard"
+              >
+                Discard
+              </Button>
+              <p className="text-xs text-slate-500 dark:text-slate-400">
+                Nothing is published until you press Publish. It's signed by you.
+              </p>
             </div>
           </div>
-          <div className="flex flex-wrap items-center gap-3">
-            <Button onClick={() => void publish()} disabled={publishing} data-testid="add-by-asking-publish">
-              {publishing ? (
-                <>
-                  <Loader2 className="mr-1 h-4 w-4 animate-spin" /> Publishing…
-                </>
-              ) : (
-                `Publish to ${list.plural}`
-              )}
-            </Button>
-            <Button
-              variant="ghost"
-              onClick={() => setDraft(null)}
-              disabled={publishing}
-              data-testid="add-by-asking-discard"
-            >
-              Discard
-            </Button>
-            <p className="text-xs text-slate-500 dark:text-slate-400">
-              Nothing is published until you press Publish. It's signed by you.
-            </p>
-          </div>
-        </div>
-      )}
+        );
+      })}
 
-      {added && (
+      {added.map((event) => (
         <Link
-          href={eventPath(added, dictionaryRelays())}
+          key={event.id}
+          href={eventPath(event, dictionaryRelays())}
           className="block text-sm text-brand-link hover:underline"
           data-testid="add-by-asking-added"
         >
           Added — see its page
         </Link>
-      )}
+      ))}
     </section>
   );
 }

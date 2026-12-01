@@ -57,13 +57,19 @@ export interface ModelReply {
 
 export type Model = (request: ModelRequest) => Promise<ModelReply>;
 
-export type AddOutcome<T> =
-  /** An item ready for the person to look over and publish. */
-  | { kind: "draft"; values: ItemValues; draft: ItemDraft & { item: EventTemplate } }
-  /** The thing is on the list already: these are its items, to vouch for. */
-  | { kind: "listed"; items: T[] }
-  /** The list could say whether the thing exists, and it doesn't. */
-  | { kind: "not-found"; why: string };
+/**
+ * How one thing asked for ended. `names` is which thing: its value in the field
+ * that says so (itemDraft `identifies`), as the list reads it.
+ */
+export type AddOutcome<T> = { names: string | null } &
+  /** An item ready for the person to look over and publish. `tail` is what its address was made with. */
+  (
+    | { kind: "draft"; values: ItemValues; tail: string; draft: ItemDraft & { item: EventTemplate } }
+    /** The thing is on the list already: these are its items, to vouch for. */
+    | { kind: "listed"; items: T[] }
+    /** The list could say whether the thing exists, and it doesn't. */
+    | { kind: "not-found"; why: string }
+  );
 
 export interface AddDeps<T extends { tags: string[][] }> extends Pick<
   DraftOptions,
@@ -90,8 +96,11 @@ export interface AddTurn<T> {
   /** The conversation so far, to hand to the next turn. */
   messages: AgentMessage[];
   reply: string;
-  /** How the turn ended; null when the model asked something or only talked. */
-  outcome: AddOutcome<T> | null;
+  /**
+   * How each thing asked for ended, in the order asked; empty when the model asked something or
+   * only talked. A thing drafted twice in a turn is here once, as it last was.
+   */
+  outcomes: AddOutcome<T>[];
 }
 
 /** How many times one turn may ask the model: a draft, a fix or two, an answer. */
@@ -136,8 +145,10 @@ async function draft<T extends { tags: string[][] }>(
     return { output: { status: "error", message: 'Pass {"values": {"<field>": "<value>"}}.' }, outcome: null };
   const values = deps.tidy ? deps.tidy(given) : given;
 
+  const names = (brief.identifies && values[brief.identifies]?.trim()) || null;
+
   const listed = alreadyListed(brief, values, await deps.items());
-  if (listed.length) return { output: { status: "already-listed" }, outcome: { kind: "listed", items: listed } };
+  if (listed.length) return { output: { status: "already-listed" }, outcome: { kind: "listed", names, items: listed } };
 
   const tail = deps.tail();
   const draftOf = (v: ItemValues) =>
@@ -155,7 +166,10 @@ async function draft<T extends { tags: string[][] }>(
 
   const exists = (await deps.verify?.(values)) ?? { ok: true };
   if (!exists.ok)
-    return { output: { status: "not-found", why: exists.why }, outcome: { kind: "not-found", why: exists.why } };
+    return {
+      output: { status: "not-found", why: exists.why },
+      outcome: { kind: "not-found", names, why: exists.why },
+    };
 
   // What the list found out for itself fills its own fields the draft left empty. The person's word stands.
   const filled = Object.fromEntries(
@@ -174,13 +188,23 @@ async function draft<T extends { tags: string[][] }>(
       ...(drafted === fuller && { filled }),
       notes: problemsOf(drafted),
     },
-    outcome: { kind: "draft", values: kept, draft: { ...drafted, item: drafted.item! } },
+    outcome: { kind: "draft", names, values: kept, tail, draft: { ...drafted, item: drafted.item! } },
   };
 }
 
 /** How a turn ended, said plainly: what the person reads when the model ends one without a word. */
-function inPlainWords<T>(outcome: AddOutcome<T> | null): string {
-  if (!outcome) return "I couldn't get that drafted. Try saying what to add another way.";
+function inPlainWords<T>(outcomes: AddOutcome<T>[]): string {
+  if (!outcomes.length) return "I couldn't get that drafted. Try saying what to add another way.";
+  if (outcomes.length > 1) {
+    const count = (kind: AddOutcome<T>["kind"]) => outcomes.filter((o) => o.kind === kind).length;
+    const said = [
+      count("draft") && `${count("draft")} drafted`,
+      count("listed") && `${count("listed")} already on the list`,
+      count("not-found") && `${count("not-found")} not found`,
+    ].filter(Boolean);
+    return `${said.join(", ")}. The drafts are yours to look over.`;
+  }
+  const [outcome] = outcomes;
   if (outcome.kind === "listed") return "That's already on the list. You can vouch for the item that's there.";
   if (outcome.kind === "not-found") return outcome.why;
   return `I've drafted ${outcome.draft.resolved?.title?.trim() || "it"}. It's yours to look over.`;
@@ -197,26 +221,32 @@ export async function addTurn<T extends { tags: string[][] }>(
     return {
       messages,
       reply: "This list's community list couldn't be found, so there's nowhere to add to.",
-      outcome: null,
+      outcomes: [],
     };
   }
   const system = addSystemPrompt(brief);
-  let outcome: AddOutcome<T> | null = null;
+  const outcomes: AddOutcome<T>[] = [];
+  // One outcome per thing: the same thing asked for again in the turn (a draft put right) takes its place.
+  const settle = (outcome: AddOutcome<T>) => {
+    const same = outcome.names?.toLowerCase();
+    const at = same ? outcomes.findIndex((o) => o.names?.toLowerCase() === same) : -1;
+    if (at >= 0) outcomes[at] = outcome;
+    else outcomes.push(outcome);
+  };
 
   for (let step = 0; step < MAX_STEPS; step++) {
     const reply = await deps.model({ system, messages, tools: [DRAFT_ITEM] });
     messages.push({ role: "assistant", text: reply.text, toolCalls: reply.toolCalls });
-    if (!reply.toolCalls.length) return { messages, reply: reply.text?.trim() || inPlainWords(outcome), outcome };
+    if (!reply.toolCalls.length) return { messages, reply: reply.text?.trim() || inPlainWords(outcomes), outcomes };
 
     for (const call of reply.toolCalls) {
       const result =
         call.name === DRAFT_ITEM.name
           ? await draft(brief, call.input, deps)
           : { output: { status: "error", message: `There is no ${call.name}. You can draft_item.` }, outcome: null };
-      // The last draft asked for is the one that stands.
-      if (call.name === DRAFT_ITEM.name) outcome = result.outcome;
+      if (call.name === DRAFT_ITEM.name && result.outcome) settle(result.outcome);
       messages.push({ role: "tool", callId: call.id, name: call.name, output: result.output });
     }
   }
-  return { messages, reply: inPlainWords(outcome), outcome };
+  return { messages, reply: inPlainWords(outcomes), outcomes };
 }

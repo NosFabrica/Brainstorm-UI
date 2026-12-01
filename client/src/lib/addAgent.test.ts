@@ -65,7 +65,7 @@ describe("addTurn", () => {
     const turn = await addTurn([], "add octocat, GitHub's mascot", deps(model));
 
     expect(turn.reply).toBe("Here's octocat, ready for you to look over.");
-    expect(turn.outcome).toMatchObject({
+    expect(turn.outcomes[0]).toMatchObject({
       kind: "draft",
       draft: {
         filedUnder: COMMUNITY,
@@ -106,7 +106,7 @@ describe("addTurn", () => {
     const model = scripted(drafts({ "github-username": "octocat" }), says("octocat is already on the list."));
     const turn = await addTurn([], "add octocat", deps(model, { items: async () => [there] }));
 
-    expect(turn.outcome).toEqual({ kind: "listed", items: [there] });
+    expect(turn.outcomes).toEqual([{ kind: "listed", names: "octocat", items: [there] }]);
     expect(model.asked[1].messages.at(-1)).toMatchObject({ role: "tool", output: { status: "already-listed" } });
   });
 
@@ -115,7 +115,9 @@ describe("addTurn", () => {
     const verify = async () => ({ ok: false as const, why: "GitHub has no account named no-such-handle." });
     const turn = await addTurn([], "add no-such-handle", deps(model, { verify }));
 
-    expect(turn.outcome).toEqual({ kind: "not-found", why: "GitHub has no account named no-such-handle." });
+    expect(turn.outcomes).toEqual([
+      { kind: "not-found", names: "no-such-handle", why: "GitHub has no account named no-such-handle." },
+    ]);
     expect(model.asked[1].messages.at(-1)).toMatchObject({ role: "tool", output: { status: "not-found" } });
   });
 
@@ -126,7 +128,7 @@ describe("addTurn", () => {
     const turn = await addTurn([], "add that GitHub person", deps(model, { verify }));
 
     expect(asked).toBe(0);
-    expect(turn.outcome).toBeNull();
+    expect(turn.outcomes).toEqual([]);
     expect(turn.reply).toBe("Which account do you mean?");
     expect(model.asked[1].messages.at(-1)).toMatchObject({
       role: "tool",
@@ -150,14 +152,13 @@ describe("addTurn", () => {
       "github-username": values["github-username"].replace(/^@/, ""),
     });
     const listed = scripted(drafts({ "github-username": "@octocat" }), says("Already there."));
-    expect((await addTurn([], "add @octocat", deps(listed, { tidy, items: async () => [there] }))).outcome).toEqual({
-      kind: "listed",
-      items: [there],
-    });
+    expect((await addTurn([], "add @octocat", deps(listed, { tidy, items: async () => [there] }))).outcomes).toEqual([
+      { kind: "listed", names: "octocat", items: [there] },
+    ]);
 
     const fresh = scripted(drafts({ "github-username": "@torvalds" }), says("Drafted."));
     const turn = await addTurn([], "add @torvalds", deps(fresh, { tidy }));
-    expect(turn.outcome).toMatchObject({ kind: "draft", values: { "github-username": "torvalds" } });
+    expect(turn.outcomes[0]).toMatchObject({ kind: "draft", values: { "github-username": "torvalds" } });
   });
 
   it("fills in what the list can find out for itself, where the draft says nothing and the list has the field", async () => {
@@ -169,15 +170,13 @@ describe("addTurn", () => {
     const turn = await addTurn([], "add octocat", deps(model, { verify }));
 
     // `description` is a field of the list; `website` isn't, so it's left out rather than made up.
-    expect(turn.outcome).toMatchObject({
+    expect(turn.outcomes[0]).toMatchObject({
       kind: "draft",
       values: { "github-username": "octocat", description: "The Octocat" },
     });
-    expect(turn.outcome?.kind === "draft" && turn.outcome.draft.item.tags).toContainEqual([
-      "description",
-      "The Octocat",
-    ]);
-    expect(turn.outcome?.kind === "draft" && turn.outcome.draft.item.tags.some((t) => t[0] === "website")).toBe(false);
+    const drafted = turn.outcomes[0];
+    expect(drafted.kind === "draft" && drafted.draft.item.tags).toContainEqual(["description", "The Octocat"]);
+    expect(drafted.kind === "draft" && drafted.draft.item.tags.some((t) => t[0] === "website")).toBe(false);
     // The model is told what was filled in, so it can say so.
     expect(model.asked[1].messages.at(-1)).toMatchObject({
       role: "tool",
@@ -189,7 +188,7 @@ describe("addTurn", () => {
     const verify = async () => ({ ok: true as const, suggests: { description: "The Octocat" } });
     const model = scripted(drafts({ "github-username": "octocat", description: "GitHub's mascot" }), says("Drafted."));
     const turn = await addTurn([], "add octocat, GitHub's mascot", deps(model, { verify }));
-    expect(turn.outcome).toMatchObject({ kind: "draft", values: { description: "GitHub's mascot" } });
+    expect(turn.outcomes[0]).toMatchObject({ kind: "draft", values: { description: "GitHub's mascot" } });
   });
 
   it("lets a later draft in the same turn stand in for an earlier one", async () => {
@@ -199,7 +198,65 @@ describe("addTurn", () => {
       says("Drafted octocat."),
     );
     const turn = await addTurn([], "add GitHub's mascot, octocat", deps(model));
-    expect(turn.outcome).toMatchObject({ kind: "draft", values: { "github-username": "octocat" } });
+    expect(turn.outcomes).toMatchObject([{ kind: "draft", values: { "github-username": "octocat" } }]);
+  });
+
+  it("drafts each of several things asked for at once, and says which is which", async () => {
+    const there: Listed = {
+      id: "there",
+      tags: [
+        ["z", COMMUNITY],
+        ["github-username", "fiatjaf"],
+      ],
+    };
+    const model = scripted(
+      {
+        text: null,
+        toolCalls: [
+          { id: "a", name: "draft_item", input: { values: { "github-username": "torvalds" } } },
+          { id: "b", name: "draft_item", input: { values: { "github-username": "fiatjaf" } } },
+          { id: "c", name: "draft_item", input: { values: { "github-username": "gaearon" } } },
+        ],
+      },
+      says("Two drafted; fiatjaf is already there."),
+    );
+    const turn = await addTurn([], "add torvalds, fiatjaf and gaearon", deps(model, { items: async () => [there] }));
+
+    expect(turn.outcomes.map((o) => [o.kind, o.names])).toEqual([
+      ["draft", "torvalds"],
+      ["listed", "fiatjaf"],
+      ["draft", "gaearon"],
+    ]);
+    // Each draft is its own item, with its own address.
+    const ds = turn.outcomes.flatMap((o) =>
+      o.kind === "draft" ? [o.draft.item.tags.find((t) => t[0] === "d")![1]] : [],
+    );
+    expect(new Set(ds).size).toBe(2);
+    // Every call was answered, in order, before the model spoke.
+    expect(model.asked[1].messages.slice(-3).map((m) => m.role === "tool" && m.callId)).toEqual(["a", "b", "c"]);
+  });
+
+  it("lets a later draft of the same thing stand in for an earlier one, and leaves the others be", async () => {
+    const model = scripted(
+      {
+        text: null,
+        toolCalls: [
+          { id: "a", name: "draft_item", input: { values: { "github-username": "torvalds" } } },
+          { id: "b", name: "draft_item", input: { values: { "github-username": "octocat" } } },
+        ],
+      },
+      drafts({ "github-username": "Octocat", description: "GitHub's mascot" }, "c"),
+      says("Done."),
+    );
+    const turn = await addTurn([], "add torvalds and octocat, GitHub's mascot", deps(model));
+    expect(turn.outcomes.map((o) => o.names)).toEqual(["torvalds", "Octocat"]);
+    expect(turn.outcomes[1]).toMatchObject({ kind: "draft", values: { description: "GitHub's mascot" } });
+  });
+
+  it("hands back the tail a draft's address was made with, so the same draft can be written again by hand", async () => {
+    const model = scripted(drafts({ "github-username": "octocat" }), says("Drafted."));
+    const turn = await addTurn([], "add octocat", deps(model));
+    expect(turn.outcomes[0]).toMatchObject({ kind: "draft", tail: "a1b2c3d4" });
   });
 
   it("tells a model that reaches for anything but drafting that there is nothing else", async () => {
@@ -212,7 +269,7 @@ describe("addTurn", () => {
     );
     const turn = await addTurn([], "add octocat and publish it", deps(model));
 
-    expect(turn.outcome).toBeNull();
+    expect(turn.outcomes).toEqual([]);
     expect(model.asked[1].messages.at(-1)).toMatchObject({
       role: "tool",
       name: "publish_item",
@@ -232,7 +289,7 @@ describe("addTurn", () => {
     const turn = await addTurn([], "add something", deps(model));
 
     expect(model.asked).toHaveLength(6);
-    expect(turn.outcome).toBeNull();
+    expect(turn.outcomes).toEqual([]);
     expect(turn.reply).toBe("I couldn't get that drafted. Try saying what to add another way.");
   });
 
@@ -242,6 +299,6 @@ describe("addTurn", () => {
     const second = await addTurn(first.messages, "octocat", deps(model));
 
     expect(model.asked[1].messages.map((m) => m.role)).toEqual(["user", "assistant", "user"]);
-    expect(second.outcome).toMatchObject({ kind: "draft" });
+    expect(second.outcomes).toMatchObject([{ kind: "draft" }]);
   });
 });
