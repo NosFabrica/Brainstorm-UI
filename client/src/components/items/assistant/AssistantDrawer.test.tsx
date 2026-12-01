@@ -92,6 +92,16 @@ vi.mock("@/components/items/itemViews", () => ({
     },
 }));
 
+// The map draws with Leaflet, and the place's own website is asked for its picture: neither in a test.
+vi.mock("@/components/items/PlaceMap", () => ({
+  PlaceMap: ({ lat, lon }: { lat: number; lon: number }) => (
+    <div data-testid="place-map">
+      {lat},{lon}
+    </div>
+  ),
+}));
+vi.mock("@/hooks/useSiteCard", () => ({ useSiteCard: () => null }));
+
 import { AddByAsking } from "@/components/items/AddByAsking";
 import { AssistantProvider } from "./AssistantProvider";
 
@@ -605,6 +615,9 @@ describe("the Brainstorm Assistant, adding a place", () => {
       ["optional", "lon"],
       ["optional", "phone"],
       ["optional", "accepts-bitcoin"],
+      ["optional", "website"],
+      ["field-type", "website", "url"],
+      ["optional", "opening-hours"],
       ["optional", "source"],
       ["optional", "license"],
       ["display", "title", "name"],
@@ -629,6 +642,7 @@ describe("the Brainstorm Assistant, adding a place", () => {
     phone: "+54 388 609 4025",
     hours: null,
     bitcoin: "both",
+    image: null,
   };
   const elsewhere = { ...coque, osmId: "node:2", locality: "Salta", lat: "-24.78", lon: "-65.41" };
 
@@ -652,12 +666,7 @@ describe("the Brainstorm Assistant, adding a place", () => {
     onListPage(placesList);
     const user = await ask("add coque in jujuy, best sorrentinos");
 
-    expect(await screen.findByTestId("draft-card")).toHaveTextContent("Coque");
-    // A place carries a dozen fields: the line under its card names the first few and counts the rest
-    // (cuisine, where it is, the description, country, lat, lon, phone, bitcoin, source and licence).
-    expect(screen.getByTestId("add-by-asking-carries")).toHaveTextContent(
-      "category: restaurant · address: El Pregón · locality: San Salvador de Jujuy · and 10 more",
-    );
+    expect(await screen.findByTestId("place-draft-name")).toHaveTextContent("Coque");
     // Looked for on the list by the map's id for it, at the address the list's items sit at.
     expect(state.soughtAt).toEqual([{ headers: [PLACES], ds: ["osm-node-13730112185"] }]);
 
@@ -688,6 +697,36 @@ describe("the Brainstorm Assistant, adding a place", () => {
     expect(tags.filter((t) => t[0] === "g").map((t) => t[1])).toEqual(["6e9w2rw11", "6e9w2r", "6e9w2", "6e9w"]);
     // Named by what people call it, never by the map's id.
     expect(await screen.findByTestId("add-by-asking-added")).toHaveTextContent("Added Coque");
+  });
+
+  it("shows a drafted place as a place: where it is, what it is, when it's open and how to reach it", async () => {
+    state.onTheMap = [{ ...coque, hours: "Mo-Su 12:00-23:00", website: "https://www.coque.example/menu" }];
+    state.replies = [drafts({ name: "coque", description: "Best sorrentinos" }), says("Here's Coque.")];
+    onListPage(placesList);
+    await ask("add coque, best sorrentinos");
+
+    const card = within(await screen.findByTestId("place-draft"));
+    expect(card.getByTestId("place-draft-name")).toHaveTextContent("Coque");
+    expect(card.getByTestId("place-draft-kind")).toHaveTextContent("Restaurant · Argentinian");
+    // On the map, at the spot the map has for it.
+    expect(card.getByTestId("place-map")).toHaveTextContent("-24.172492,-65.3713545");
+    expect(card.getByText("Best sorrentinos")).toBeInTheDocument();
+    expect(card.getByTestId("place-address")).toHaveTextContent("El Pregón");
+    expect(card.getByTestId("place-address")).toHaveTextContent("San Salvador de Jujuy");
+    expect(card.getByTestId("place-phone")).toHaveTextContent("+54 388 609 4025");
+    // Its website by its host, and a link out: the person can look before they publish.
+    expect(within(card.getByTestId("place-website")).getByRole("link")).toHaveAttribute(
+      "href",
+      "https://www.coque.example/menu",
+    );
+    expect(card.getByTestId("place-website")).toHaveTextContent("coque.example");
+    expect(card.getByTestId("place-bitcoin")).toHaveTextContent("Accepts Bitcoin · Lightning and on-chain");
+    // Open or closed now, and the whole week.
+    expect(card.getByTestId("place-open-status")).toHaveTextContent(/Open now|Closed/);
+    expect(card.getAllByRole("row")).toHaveLength(7);
+    expect(card.getByTestId("place-draft-attribution")).toHaveTextContent("© OpenStreetMap contributors");
+    // The card says what the item carries: no line of field names beside it.
+    expect(screen.queryByTestId("add-by-asking-carries")).toBeNull();
   });
 
   it("points at the place when the list has it already, whoever added it", async () => {

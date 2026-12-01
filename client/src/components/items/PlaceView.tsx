@@ -104,7 +104,7 @@ const DAY_NAMES: Record<Day, string> = {
   su: "Sunday",
 };
 /** The mark for a kind of place with no website to borrow a logo from. */
-function categoryIcon(category: string | null): typeof Store {
+export function categoryIcon(category: string | null): typeof Store {
   const c = (category ?? "").toLowerCase();
   if (/cafe|coffee|tea/.test(c)) return Coffee;
   if (/bar|pub|brewery|beer/.test(c)) return Beer;
@@ -117,7 +117,7 @@ function categoryIcon(category: string | null): typeof Store {
 const spansText = (spans: Week[Day]) =>
   spans.length ? spans.map((s) => `${clock(s.open)}–${clock(s.close)}`).join(", ") : "Closed";
 
-function bitcoinWords(value: string | null): string | null {
+export function bitcoinWords(value: string | null): string | null {
   if (!value) return null;
   const v = value.trim().toLowerCase();
   if (v === "lightning") return "Lightning";
@@ -127,7 +127,7 @@ function bitcoinWords(value: string | null): string | null {
   return "";
 }
 
-function countryName(code: string | null): string | null {
+export function countryName(code: string | null): string | null {
   if (!code) return null;
   try {
     return new Intl.DisplayNames(["en"], { type: "region" }).of(code.trim().toUpperCase()) ?? code;
@@ -136,7 +136,7 @@ function countryName(code: string | null): string | null {
   }
 }
 
-const hostOf = (url: string) => {
+export const hostOf = (url: string) => {
   try {
     return new URL(url).host.replace(/^www\./, "");
   } catch {
@@ -585,7 +585,7 @@ function Faces({ network: n, people }: { network: NetworkView; people: string[] 
 }
 
 /** One detail, Google's way: an icon, the value, a hairline under. */
-function Row({
+export function Row({
   icon: Icon,
   label,
   testId,
@@ -613,7 +613,7 @@ function Row({
  * state and postcode on the next, the country on its own line, muted
  * (lib/placeLinks addressLines). The whole of it opens directions.
  */
-function Address({ lines, country, href }: { lines: string[]; country: string | null; href: string | null }) {
+export function Address({ lines, country, href }: { lines: string[]; country: string | null; href: string | null }) {
   const [street, city] = lines.length > 1 ? lines : [null, lines[0] ?? null];
   const body = (
     <>
@@ -652,7 +652,7 @@ function Address({ lines, country, href }: { lines: string[]; country: string | 
  */
 const SQUARE_ENOUGH = [0.75, 1.34] as const;
 
-function LogoTile({ src }: { src: string }) {
+export function LogoTile({ src }: { src: string }) {
   const [square, setSquare] = useState(false);
   return (
     <img
@@ -673,7 +673,7 @@ function LogoTile({ src }: { src: string }) {
 }
 
 /** The week, Yelp's way: every day in view, today first and bold. */
-function HoursBlock({ week, today }: { week: Week; today: Day }) {
+export function HoursBlock({ week, today }: { week: Week; today: Day }) {
   const order = [...DAYS.slice(DAYS.indexOf(today)), ...DAYS.slice(0, DAYS.indexOf(today))];
   return (
     <div data-testid="place-hours">

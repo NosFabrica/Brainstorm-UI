@@ -37,6 +37,7 @@ function placeValues(place: OsmPlace): ItemValues {
     [FIELDS.lat]: place.lat,
     [FIELDS.lon]: place.lon,
     [FIELDS.website]: place.website,
+    [FIELDS.image]: place.image,
     [FIELDS.phone]: place.phone,
     [FIELDS.hours]: place.hours,
     [FIELDS.bitcoin]: place.bitcoin,

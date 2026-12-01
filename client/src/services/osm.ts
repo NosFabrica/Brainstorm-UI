@@ -36,6 +36,8 @@ export interface OsmPlace {
   hours: string | null;
   /** How bitcoin is taken, where the map says: lightning, onchain, both, or yes. */
   bitcoin: string | null;
+  /** A picture of the place, where the map links one that is a picture. */
+  image: string | null;
 }
 
 const TIMEOUT_MS = 8000;
@@ -82,6 +84,21 @@ const web = (v: unknown): string | null => {
   return s && /^https?:\/\//i.test(s) ? s : null;
 };
 
+/**
+ * The map's `image` when it is a picture's own address. It is as often a page about one (a
+ * Wikimedia Commons file page), which draws as nothing.
+ */
+const picture = (v: unknown): string | null => {
+  const url = web(v);
+  if (!url) return null;
+  try {
+    const { hostname, pathname } = new URL(url);
+    return /\.(jpe?g|png|webp|gif|avif)$/i.test(pathname) && !/(^|\.)wikimedia\.org$/.test(hostname) ? url : null;
+  } catch {
+    return null;
+  }
+};
+
 function bitcoinOf(tags: Record<string, unknown>): string | null {
   const yes = (key: string) => str(tags[key]) === "yes";
   const lightning = yes("payment:lightning");
@@ -125,6 +142,7 @@ function placeOf(r: Record<string, unknown>): OsmPlace | null {
     phone: str(tags.phone) ?? str(tags["contact:phone"]),
     hours: str(tags.opening_hours),
     bitcoin: bitcoinOf(tags),
+    image: picture(tags.image),
   };
 }
 

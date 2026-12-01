@@ -98,6 +98,7 @@ describe("searchPlaces", () => {
         phone: "+54 388 609 4025",
         hours: null,
         bitcoin: "both",
+        image: null,
       },
     ]);
   });
@@ -114,6 +115,16 @@ describe("searchPlaces", () => {
       hours: "Mo-Fr 09:00-17:00",
       bitcoin: "lightning",
     });
+  });
+
+  it("reads the place's picture when the map has one that is a picture, not a page about one", async () => {
+    const pictured = (image: string) => ({ ...cafe, extratags: { ...cafe.extratags, image } });
+    fetchMock.mockImplementation(() => ok([pictured("https://cafe.example/front.JPG?w=800")]));
+    expect((await searchPlaces("Corner Cafe"))![0].image).toBe("https://cafe.example/front.JPG?w=800");
+    fetchMock.mockImplementation(() => ok([pictured("https://commons.wikimedia.org/wiki/File:Corner_Cafe.jpg")]));
+    expect((await searchPlaces("Corner Cafe"))![0].image).toBeNull();
+    fetchMock.mockImplementation(() => ok([pictured("File:Corner Cafe.jpg")]));
+    expect((await searchPlaces("Corner Cafe"))![0].image).toBeNull();
   });
 
   it("leaves out what isn't a food or drink place, and what has no name", async () => {

@@ -481,6 +481,7 @@ function Conversation({
                             me={me}
                             resolved={resolved}
                             plural={list.plural}
+                            Face={ready.Face}
                             editable={editable}
                             publishing={publishing}
                             onPublish={() => void publish(draft)}
@@ -616,15 +617,13 @@ function Setup({ source, onDone }: { source: ModelSource; onDone: () => void }) 
   );
 }
 
-/** How many of a draft's fields its card names in a line before it counts the rest. */
-const CARRIED_NAMED = 3;
-
 /** One draft, small: how it reads on a card, and what can be done with it. Its page and its fields open on demand. */
 function DraftCard({
   draft,
   me,
   resolved,
   plural,
+  Face,
   editable,
   publishing,
   onPublish,
@@ -635,6 +634,8 @@ function DraftCard({
   me: string;
   resolved: ResolvedConcept;
   plural: string;
+  /** The list's own way to show a draft of its thing (readyLists `Face`). */
+  Face: ReadyList["Face"];
   editable: NonNullable<ReturnType<typeof listBrief>>["fields"];
   publishing: string | null;
   onPublish: () => void;
@@ -661,23 +662,24 @@ function DraftCard({
   );
   const toggle = (what: "fields" | "page") => setShowing((s) => (s === what ? null : what));
   // What else the item carries, said in a line: the card draws only what this reader's definition does.
-  // A place carries a dozen fields: the first few are named and the rest counted. Edit shows them all.
   const carried = editable.filter((f) => draft.values[f.name]?.trim());
-  const named = carried.slice(0, CARRIED_NAMED);
 
   return (
     <div className="space-y-2 rounded-xl border border-border bg-card p-3" data-testid="add-by-asking-draft">
-      {event && (
-        <div ref={(el) => el?.setAttribute("inert", "")} className="pointer-events-none select-none">
-          <DListItemCardPreview event={event} resolved={resolved} />
-        </div>
-      )}
-      {carried.length > 0 && (
+      {event &&
+        (Face ? (
+          // The list's own face for its thing says what the item carries, and can be looked around in.
+          <Suspense fallback={<Loader2 className="h-4 w-4 animate-spin text-slate-400" />}>
+            <Face event={event} resolved={resolved} />
+          </Suspense>
+        ) : (
+          <div ref={(el) => el?.setAttribute("inert", "")} className="pointer-events-none select-none">
+            <DListItemCardPreview event={event} resolved={resolved} />
+          </div>
+        ))}
+      {!Face && carried.length > 0 && (
         <p className="text-xs text-slate-500 dark:text-slate-400" data-testid="add-by-asking-carries">
-          {[
-            ...named.map((f) => `${f.name}: ${draft.values[f.name].trim()}`),
-            ...(carried.length > named.length ? [`and ${carried.length - named.length} more`] : []),
-          ].join(" · ")}
+          {carried.map((f) => `${f.name}: ${draft.values[f.name].trim()}`).join(" · ")}
         </p>
       )}
       {blocking.length > 0 && (

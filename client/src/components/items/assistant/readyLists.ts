@@ -8,11 +8,13 @@
  * by asking. Which lists are on is decided here, in code: no prompt switches
  * one on.
  */
+import { lazy, type ComponentType } from "react";
+import type { NostrEvent } from "nostr-tools";
 import { OSM_ID, findPlace, placeCells, resolvePlace } from "@/components/items/assistant/placeLookup";
 import { BYLINE_FIELD, HANDLE_FIELD, githubHandleOf } from "@/components/items/githubAccount";
 import { conceptOfView, conceptViewOf, type ConceptViewKey } from "@/config/dictionary";
 import type { AddDeps } from "@/lib/addAgent";
-import type { HeaderEvent } from "@/lib/conceptResolution";
+import type { HeaderEvent, ResolvedConcept } from "@/lib/conceptResolution";
 import type { ItemValues } from "@/lib/listItem";
 import { coordinateOf } from "@/lib/dlistFields";
 import type { DictionaryItem } from "@/services/dictionary";
@@ -28,6 +30,11 @@ export type ReadyList = Pick<AddDeps<DictionaryItem>, "verify" | "resolve" | "sa
   starters: readonly string[];
   /** Who `verify` or `resolve` asks, by name, for saying so while it does. */
   asks: string;
+  /**
+   * How a draft of the list's thing shows in the conversation, where a line on a card says too
+   * little of it: a place, as a place. Without one, a draft shows as its card among many.
+   */
+  Face?: ComponentType<{ event: NostrEvent; resolved: ResolvedConcept }>;
 };
 
 const READY: Partial<Record<ConceptViewKey, ReadyList>> = {
@@ -62,6 +69,7 @@ const READY: Partial<Record<ConceptViewKey, ReadyList>> = {
     sameBy: OSM_ID,
     find: findPlace,
     also: placeCells,
+    Face: lazy(() => import("@/components/items/PlaceDraft")),
   },
 };
 
