@@ -1,0 +1,335 @@
+/**
+ * Adding to a list by asking, on the list's own page: the reader says what to
+ * add, a model they bring drafts it (lib/addAgent), the item's own page shows
+ * what it would be (ADR 0007), and the reader publishes it, signed by them as
+ * List Management's form signs one (services/lists).
+ *
+ * Nothing is signed or sent to a relay until Publish is pressed. The model's
+ * key lives in this component's state: it isn't stored, published or logged,
+ * and leaves the page only for the provider it belongs to (services/addModel).
+ *
+ * An admin's for now, on the lists made ready for it: one whose things can be
+ * looked up before they're listed. Among tier three because it names them.
+ */
+import { Suspense, useMemo, useState } from "react";
+import { Link } from "wouter";
+import type { NostrEvent } from "nostr-tools";
+import { Loader2, Sparkles } from "lucide-react";
+import { Alert, AlertDescription } from "@/components/ui/alert";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { SectionHeader } from "@/components/ui/section-header";
+import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { HANDLE_FIELD } from "@/components/items/githubAccount";
+import { addByAskingDemo } from "@/components/items/listAddOn";
+import { tierThreeFor } from "@/components/items/itemViews";
+import { conceptViewOf, dictionaryRelays, type ConceptViewKey } from "@/config/dictionary";
+import { useActiveAccountDisplay } from "@/hooks/useActiveAccountDisplay";
+import { isReady, useResolvedItemView } from "@/hooks/useItemView";
+import { useListDefinitions } from "@/hooks/useListDefinitions";
+import { addTurn, type AddDeps, type AddOutcome, type AgentMessage } from "@/lib/addAgent";
+import type { HeaderEvent, ResolvedConcept } from "@/lib/conceptResolution";
+import { coordinateOf } from "@/lib/dlistFields";
+import { listBrief } from "@/lib/itemDraft";
+import { randomTail } from "@/lib/listItem";
+import { eventPath } from "@/lib/shareId";
+import { chatCompletionsModel } from "@/services/addModel";
+import { loadConceptItems, type DictionaryItem } from "@/services/dictionary";
+import { githubAccountExists } from "@/services/github";
+import { publishListEvent } from "@/services/lists";
+
+type Verify = NonNullable<AddDeps<DictionaryItem>["verify"]>;
+
+/** The lists made ready for it, and how each says whether a thing exists before it's listed. */
+const READY: Partial<Record<ConceptViewKey, Verify>> = {
+  "github-account": async (values) => {
+    const handle = values[HANDLE_FIELD]?.trim() ?? "";
+    // GitHub not answering is not GitHub saying no: the item's page will show what it finds.
+    return (await githubAccountExists(handle)) === false
+      ? { ok: false, why: `GitHub has no account named ${handle}.` }
+      : { ok: true };
+  },
+};
+
+const PROVIDERS = [
+  { id: "openrouter", name: "OpenRouter", url: "https://openrouter.ai/api/v1" },
+  { id: "anthropic", name: "Anthropic", url: "https://api.anthropic.com/v1" },
+  { id: "openai", name: "OpenAI", url: "https://api.openai.com/v1" },
+] as const;
+type ProviderId = (typeof PROVIDERS)[number]["id"];
+
+interface Line {
+  who: "you" | "model";
+  text: string;
+}
+
+export function AddByAsking({ header }: { header: HeaderEvent }) {
+  const me = useActiveAccountDisplay();
+  const view = conceptViewOf(coordinateOf(header));
+  const verify = view ? READY[view] : undefined;
+  if ((me?.isAdmin !== true && !addByAskingDemo()) || !verify) return null;
+  return <Panel header={header} me={me?.pubkey ?? "0".repeat(64)} verify={verify} />;
+}
+
+function Panel({ header, me, verify }: { header: HeaderEvent; me: string; verify: Verify }) {
+  const { definitions, governing } = useListDefinitions(header as NostrEvent);
+  const resolved = (definitions.find((d) => d.source === governing) ?? definitions[0]).resolved;
+  const list = resolved.governing;
+  // The field that says which thing an item is: what an item already on the list is named by here.
+  const identifies = listBrief(header, { governing: list })?.identifies ?? null;
+
+  const [open, setOpen] = useState(false);
+  const [provider, setProvider] = useState<ProviderId>("openrouter");
+  const [model, setModel] = useState("");
+  const [key, setKey] = useState("");
+  const [said, setSaid] = useState("");
+  const [lines, setLines] = useState<Line[]>([]);
+  const [messages, setMessages] = useState<AgentMessage[]>([]);
+  const [outcome, setOutcome] = useState<AddOutcome<DictionaryItem> | null>(null);
+  // The draft to publish outlives the turn that made it: asking about something else doesn't throw it away.
+  const [draft, setDraft] = useState<Extract<AddOutcome<DictionaryItem>, { kind: "draft" }> | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [publishing, setPublishing] = useState(false);
+  const [added, setAdded] = useState<NostrEvent | null>(null);
+
+  const ready = !!model.trim() && !!key.trim();
+
+  const send = async () => {
+    const text = said.trim();
+    if (!text || !ready || busy) return;
+    setBusy(true);
+    setError(null);
+    setAdded(null);
+    setSaid("");
+    setLines((l) => [...l, { who: "you", text }]);
+    try {
+      const url = PROVIDERS.find((p) => p.id === provider)!.url;
+      const turn = await addTurn(messages, text, {
+        model: chatCompletionsModel({ url, key: key.trim(), model: model.trim() }),
+        opened: header,
+        governing: list,
+        items: () => loadConceptItems([coordinateOf(header) ?? header.id]),
+        verify,
+        tail: randomTail,
+      });
+      setMessages(turn.messages);
+      setOutcome(turn.outcome);
+      if (turn.outcome?.kind === "draft") setDraft(turn.outcome);
+      setLines((l) => [...l, { who: "model", text: turn.reply }]);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const publish = async () => {
+    if (!draft || publishing) return;
+    setPublishing(true);
+    setError(null);
+    try {
+      setAdded(await publishListEvent(draft.draft.item));
+      setDraft(null);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setPublishing(false);
+    }
+  };
+
+  if (!open) {
+    return (
+      <div className="mt-4" data-testid="add-by-asking">
+        <Button variant="outline" onClick={() => setOpen(true)} data-testid="add-by-asking-open">
+          <Sparkles className="mr-1 h-4 w-4" /> Add to {list.plural} by asking
+        </Button>
+      </div>
+    );
+  }
+
+  return (
+    <section className="mt-4 space-y-4 rounded-2xl border border-border p-4 sm:p-5" data-testid="add-by-asking">
+      <SectionHeader kicker={`Add to ${list.plural} by asking`} />
+
+      <div className="space-y-2">
+        <Label>Your AI model</Label>
+        <Tabs value={provider} onValueChange={(v) => setProvider(v as ProviderId)}>
+          <TabsList className="flex-wrap">
+            {PROVIDERS.map((p) => (
+              <TabsTrigger key={p.id} value={p.id} data-testid={`add-by-asking-provider-${p.id}`}>
+                {p.name}
+              </TabsTrigger>
+            ))}
+          </TabsList>
+        </Tabs>
+        <div className="grid gap-2 sm:grid-cols-2">
+          <Input
+            value={model}
+            onChange={(e) => setModel(e.target.value)}
+            placeholder="Model, as your provider names it"
+            aria-label="Model"
+            autoComplete="off"
+            data-testid="add-by-asking-model"
+          />
+          <Input
+            type="password"
+            value={key}
+            onChange={(e) => setKey(e.target.value)}
+            placeholder="Your API key"
+            aria-label="API key"
+            autoComplete="off"
+            data-testid="add-by-asking-key"
+          />
+        </div>
+        <p className="text-xs text-slate-500 dark:text-slate-400">
+          Your key stays in this tab and goes only to your provider. It isn't saved: reload and it's gone.
+        </p>
+      </div>
+
+      {lines.length > 0 && (
+        <ul className="space-y-2 text-sm" data-testid="add-by-asking-lines">
+          {lines.map((line, i) => (
+            <li
+              key={i}
+              className={
+                line.who === "you"
+                  ? "ml-auto w-fit max-w-[85%] rounded-2xl bg-brand-primary/10 px-3 py-2 text-slate-900 dark:text-slate-100"
+                  : "w-fit max-w-[85%] rounded-2xl bg-slate-100 px-3 py-2 text-slate-900 dark:bg-slate-800 dark:text-slate-100"
+              }
+            >
+              {line.text}
+            </li>
+          ))}
+        </ul>
+      )}
+
+      <form
+        className="flex gap-2"
+        onSubmit={(e) => {
+          e.preventDefault();
+          void send();
+        }}
+      >
+        <Input
+          value={said}
+          onChange={(e) => setSaid(e.target.value)}
+          placeholder={`Say what to add: "add octocat, GitHub's mascot"`}
+          aria-label="What to add"
+          data-testid="add-by-asking-input"
+        />
+        <Button type="submit" disabled={!ready || busy || !said.trim()} data-testid="add-by-asking-send">
+          {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : "Send"}
+        </Button>
+      </form>
+
+      {error && (
+        <Alert variant="destructive" data-testid="add-by-asking-error">
+          <AlertDescription>{error}</AlertDescription>
+        </Alert>
+      )}
+
+      {outcome?.kind === "listed" && (
+        <div className="space-y-1 text-sm" data-testid="add-by-asking-listed">
+          <p className="text-slate-700 dark:text-slate-300">Already on the list. Open it to vouch for it:</p>
+          {outcome.items.map((item) => (
+            <Link
+              key={item.id}
+              href={eventPath(item as NostrEvent, dictionaryRelays())}
+              className="block text-brand-link hover:underline"
+            >
+              {item.tags.find((t) => t[0] === identifies)?.[1] ?? item.tags.find((t) => t[0] === "d")?.[1]}
+            </Link>
+          ))}
+        </div>
+      )}
+
+      {draft && (
+        <div className="space-y-3" data-testid="add-by-asking-draft">
+          <SectionHeader kicker="How it will look" />
+          <DraftPage tags={draft.draft.item.tags} me={me} resolved={resolved} />
+          <div className="space-y-1.5">
+            <Label>What it publishes</Label>
+            <div className="flex flex-wrap gap-1.5 rounded-xl border border-border bg-slate-50 p-2.5 dark:bg-slate-900">
+              {draft.draft.item.tags.map((t, i) => (
+                <code
+                  key={i}
+                  className="min-w-0 break-all rounded-md border border-border bg-card px-1.5 py-0.5 font-mono text-[11px] text-slate-700 dark:text-slate-300"
+                >
+                  {JSON.stringify(t)}
+                </code>
+              ))}
+            </div>
+          </div>
+          <div className="flex flex-wrap items-center gap-3">
+            <Button onClick={() => void publish()} disabled={publishing} data-testid="add-by-asking-publish">
+              {publishing ? (
+                <>
+                  <Loader2 className="mr-1 h-4 w-4 animate-spin" /> Publishing…
+                </>
+              ) : (
+                `Publish to ${list.plural}`
+              )}
+            </Button>
+            <Button
+              variant="ghost"
+              onClick={() => setDraft(null)}
+              disabled={publishing}
+              data-testid="add-by-asking-discard"
+            >
+              Discard
+            </Button>
+            <p className="text-xs text-slate-500 dark:text-slate-400">
+              Nothing is published until you press Publish. It's signed by you.
+            </p>
+          </div>
+        </div>
+      )}
+
+      {added && (
+        <Link
+          href={eventPath(added, dictionaryRelays())}
+          className="block text-sm text-brand-link hover:underline"
+          data-testid="add-by-asking-added"
+        >
+          Added — see its page
+        </Link>
+      )}
+    </section>
+  );
+}
+
+/**
+ * The drafted item as its own page would draw it: shown, not used. Nothing
+ * on it can be pressed.
+ */
+function DraftPage({ tags, me, resolved }: { tags: string[][]; me: string; resolved: ResolvedConcept }) {
+  // A draft has no id. Its stand-in is random: reactions exist to all-zero and other tidy ids, and
+  // the page would show them as people vouching for this.
+  const event = useMemo(
+    () => ({
+      id: randomTail().repeat(8),
+      pubkey: me,
+      kind: 39999,
+      created_at: Math.floor(Date.now() / 1000),
+      content: "",
+      tags,
+    }),
+    [tags, me],
+  );
+  const view = useResolvedItemView(event, resolved);
+  const Page = isReady(view) ? tierThreeFor(event, view) : null;
+  if (!isReady(view) || !Page) return null;
+  return (
+    <div
+      ref={(el) => el?.setAttribute("inert", "")}
+      className="pointer-events-none select-none rounded-2xl border border-slate-200 bg-white p-4 shadow-sm dark:border-slate-800 dark:bg-slate-900 sm:p-5"
+      data-testid="add-by-asking-preview"
+    >
+      <Suspense fallback={<Loader2 className="h-4 w-4 animate-spin text-slate-400" />}>
+        <Page event={event} view={view} />
+      </Suspense>
+    </div>
+  );
+}

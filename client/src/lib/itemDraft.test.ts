@@ -1,0 +1,249 @@
+import { describe, expect, it } from "vitest";
+import { definitionOf, type HeaderEvent } from "./conceptResolution";
+import { alreadyListed, draftItem, listBrief } from "./itemDraft";
+
+const CURATOR = "b83a28b7e4e5d20bd960c5faeb6625f95529166b8bdb045d42634a2f35919450";
+const COMMUNITY = `39998:${CURATOR}:github-accounts`;
+
+const community: HeaderEvent = {
+  id: "c".repeat(64),
+  pubkey: CURATOR,
+  kind: 39998,
+  created_at: 1,
+  tags: [
+    ["d", "github-accounts"],
+    ["names", "GitHub account", "GitHub accounts"],
+    ["required", "github-username"],
+    ["b", COMMUNITY, "pointer"],
+  ],
+};
+
+/** The definition a reader's app draws GitHub accounts with: a copy that also declares a description. */
+const HOUSE = "3".repeat(64);
+const house = definitionOf({
+  id: HOUSE,
+  pubkey: HOUSE,
+  kind: 39998,
+  created_at: 2,
+  tags: [
+    ["d", "github-accounts"],
+    ["names", "GitHub account", "GitHub accounts"],
+    ["required", "github-username"],
+    ["optional", "description"],
+    ["b", COMMUNITY, "pointer"],
+  ],
+});
+
+const READER = "1".repeat(64);
+const OTHER = "2".repeat(64);
+
+/** Someone's own version of a list: the same `d`, pointing at the list it's a version of. */
+const versionOf = (target: string, pubkey: string, extra: string[][] = []): HeaderEvent => ({
+  id: pubkey,
+  pubkey,
+  kind: 39998,
+  created_at: 2,
+  tags: [
+    ["d", "github-accounts"],
+    ["names", "GitHub account", "GitHub accounts"],
+    ["required", "github-username"],
+    ...extra,
+    ["b", target, "pointer"],
+  ],
+});
+
+const headerAt = (headers: HeaderEvent[]) => (coordinate: string) =>
+  headers.find((h) => `${h.kind}:${h.pubkey}:${h.tags.find((t) => t[0] === "d")?.[1]}` === coordinate);
+
+describe("draftItem", () => {
+  it("files an item drafted on someone's version under the community list, by the community's fields", () => {
+    const mine = versionOf(COMMUNITY, READER, [["required", "nickname"]]);
+    const draft = draftItem(
+      mine,
+      { "github-username": "octocat" },
+      { tail: "a1b2c3d4", headerAt: headerAt([community]) },
+    );
+    expect(draft.filedUnder).toBe(COMMUNITY);
+    expect(draft.item?.tags).toContainEqual(["z", COMMUNITY]);
+    expect(draft.problems).toEqual([]);
+  });
+
+  it("follows a version of a version to the community list", () => {
+    const theirs = versionOf(COMMUNITY, OTHER);
+    const mine = versionOf(`39998:${OTHER}:github-accounts`, READER);
+    const draft = draftItem(
+      mine,
+      { "github-username": "octocat" },
+      { tail: "a1b2c3d4", headerAt: headerAt([community, theirs]) },
+    );
+    expect(draft.filedUnder).toBe(COMMUNITY);
+    expect(draft.item?.tags).toContainEqual(["z", COMMUNITY]);
+  });
+
+  it("drafts nothing when the community list a version points at can't be found", () => {
+    const mine = versionOf(COMMUNITY, READER);
+    const draft = draftItem(mine, { "github-username": "octocat" }, { tail: "a1b2c3d4", headerAt: headerAt([]) });
+    expect(draft.item).toBeNull();
+    expect(draft.filedUnder).toBeNull();
+    expect(draft.problems).toEqual([
+      {
+        code: "list-unreachable",
+        field: null,
+        message: `This is a version of ${COMMUNITY}, which couldn't be found, so there is no list to file the item under.`,
+        blocking: true,
+      },
+    ]);
+  });
+
+  it("drafts nothing when versions point at each other", () => {
+    const theirs = versionOf(`39998:${READER}:github-accounts`, OTHER);
+    const mine = versionOf(`39998:${OTHER}:github-accounts`, READER);
+    const draft = draftItem(
+      mine,
+      { "github-username": "octocat" },
+      { tail: "a1b2c3d4", headerAt: headerAt([mine, theirs]) },
+    );
+    expect(draft.item).toBeNull();
+    expect(draft.problems.map((p) => p.code)).toEqual(["list-unreachable"]);
+  });
+
+  it("hands back no item while the list requires a field the draft leaves empty", () => {
+    const draft = draftItem(community, { description: "No handle given" }, { tail: "a1b2c3d4", governing: house });
+    expect(draft.item).toBeNull();
+    expect(draft.filedUnder).toBe(COMMUNITY);
+    expect(draft.problems.filter((p) => p.blocking)).toEqual([
+      {
+        code: "required-missing",
+        field: "github-username",
+        message: 'GitHub accounts require "github-username".',
+        blocking: true,
+      },
+    ]);
+  });
+
+  it("hands back no item that carries a field the list doesn't declare", () => {
+    const draft = draftItem(community, { "github-username": "octocat", stars: "9000" }, { tail: "a1b2c3d4" });
+    expect(draft.item).toBeNull();
+    expect(draft.problems).toEqual([
+      {
+        code: "undeclared",
+        field: "stars",
+        message: "GitHub accounts don't declare \"stars\": a drafted item carries the list's own fields only.",
+        blocking: true,
+      },
+    ]);
+  });
+
+  it("drafts an item for the community list it was opened on, filed under that list", () => {
+    const draft = draftItem(community, { "github-username": "octocat" }, { tail: "a1b2c3d4" });
+    expect(draft.filedUnder).toBe(COMMUNITY);
+    expect(draft.problems).toEqual([]);
+    expect(draft.item).toEqual({
+      kind: 39999,
+      content: "",
+      tags: [
+        ["d", "octocat-a1b2c3d4"],
+        ["z", COMMUNITY],
+        ["github-username", "octocat"],
+        ["alt", "GitHub account: octocat"],
+      ],
+    });
+  });
+
+  it("carries the fields the reader's own definition declares, and still files under the community list", () => {
+    const values = { "github-username": "octocat", description: "GitHub's mascot account" };
+    // The community list declares the handle alone: by its fields, a description is made up.
+    expect(draftItem(community, values, { tail: "a1b2c3d4" }).item).toBeNull();
+
+    const draft = draftItem(community, values, { tail: "a1b2c3d4", governing: house });
+    expect(draft.filedUnder).toBe(COMMUNITY);
+    expect(draft.problems).toEqual([]);
+    expect(draft.item?.tags).toEqual([
+      ["d", "octocat-a1b2c3d4"],
+      ["z", COMMUNITY],
+      ["github-username", "octocat"],
+      ["description", "GitHub's mascot account"],
+      ["alt", "GitHub account: octocat"],
+    ]);
+  });
+});
+
+describe("listBrief", () => {
+  it("says what the list is, where its items are filed and what an item records, for whoever drafts one", () => {
+    const header: HeaderEvent = {
+      ...community,
+      tags: [
+        ...community.tags,
+        ["description", "Developers and organisations on GitHub"],
+        ["recommended", "website", "Website"],
+        ["field-type", "website", "url"],
+        ["display", "title", "github-username"],
+      ],
+    };
+    expect(listBrief(versionOf(COMMUNITY, READER), { headerAt: headerAt([header]) })).toEqual({
+      list: COMMUNITY,
+      singular: "GitHub account",
+      plural: "GitHub accounts",
+      description: "Developers and organisations on GitHub",
+      title: "github-username",
+      identifies: "github-username",
+      fields: [
+        { name: "github-username", requirement: "required", type: "text", description: null },
+        { name: "website", requirement: "recommended", type: "url", description: "Website" },
+      ],
+    });
+  });
+
+  it("briefs on the fields the reader's own definition declares, for the community list", () => {
+    const brief = listBrief(community, { governing: house });
+    expect(brief?.list).toBe(COMMUNITY);
+    expect(brief?.fields.map((f) => f.name)).toEqual(["github-username", "description"]);
+  });
+
+  it("is null when there is no community list to brief on", () => {
+    expect(listBrief(versionOf(COMMUNITY, READER), { headerAt: headerAt([]) })).toBeNull();
+  });
+});
+
+describe("alreadyListed", () => {
+  const brief = listBrief(community)!;
+  const listed = (handle: string) => ({
+    id: handle,
+    tags: [
+      ["z", COMMUNITY],
+      ["github-username", handle],
+    ],
+  });
+
+  it("finds the items that already name the same thing, whatever its capitals or the space around it", () => {
+    const items = [listed("torvalds"), listed("Octocat"), listed("octocat-fan"), listed("octocat")];
+    expect(alreadyListed(brief, { "github-username": " OCTOCAT " }, items).map((i) => i.id)).toEqual([
+      "Octocat",
+      "octocat",
+    ]);
+  });
+
+  it("goes by what the community list requires of an item, not by what a reader's copy titles it with", () => {
+    // The house's copy titles a GitHub account by its description: two accounts may share one, and one may have none.
+    const titledByDescription = definitionOf({
+      ...community,
+      id: HOUSE,
+      pubkey: HOUSE,
+      tags: [
+        ...community.tags.slice(0, 3),
+        ["optional", "description"],
+        ["display", "title", "description"],
+        ["b", COMMUNITY, "pointer"],
+      ],
+    });
+    const brief = listBrief(community, { governing: titledByDescription })!;
+    expect(brief.identifies).toBe("github-username");
+    expect(
+      alreadyListed(brief, { "github-username": "octocat", description: "A mascot" }, [listed("octocat")]),
+    ).toEqual([listed("octocat")]);
+  });
+
+  it("finds nothing for a draft that doesn't say what it names", () => {
+    expect(alreadyListed(brief, { description: "No handle" }, [listed("octocat")])).toEqual([]);
+  });
+});

@@ -11,7 +11,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const fetchMock = vi.fn<(input: string, init?: RequestInit) => Promise<Response>>();
 vi.stubGlobal("fetch", (input: string, init?: RequestInit) => fetchMock(input, init));
 
-import { fetchGitHubAccount, topRepos, __resetGitHub } from "./github";
+import { fetchGitHubAccount, githubAccountExists, topRepos, __resetGitHub } from "./github";
 
 const ok = (body: unknown) =>
   Promise.resolve(new Response(JSON.stringify(body), { status: 200, headers: { "content-type": "application/json" } }));
@@ -136,5 +136,30 @@ describe("topRepos", () => {
     }));
     expect(topRepos(all, 2).map((r) => r.name)).toEqual(["brainstorm", "tapestry"]);
     expect(topRepos(all, 5).map((r) => r.name)).toEqual(["brainstorm", "tapestry", "dotfiles"]);
+  });
+});
+
+describe("githubAccountExists", () => {
+  beforeEach(() => {
+    fetchMock.mockReset();
+    __resetGitHub();
+  });
+
+  it("is true for an account GitHub has, asked of our own origin", async () => {
+    fetchMock.mockImplementation(() => ok(user));
+    expect(await githubAccountExists("octocat")).toBe(true);
+    expect(fetchMock.mock.calls[0][0]).toBe("/github/users/octocat");
+  });
+
+  it("is false for a handle GitHub says it doesn't have", async () => {
+    fetchMock.mockImplementation(() => status(404));
+    expect(await githubAccountExists("no-such-handle")).toBe(false);
+  });
+
+  it("doesn't know when GitHub couldn't be asked: a limit or an outage is not a missing account", async () => {
+    fetchMock.mockImplementation(() => status(403));
+    expect(await githubAccountExists("octocat")).toBeNull();
+    fetchMock.mockImplementation(() => Promise.reject(new TypeError("Failed to fetch")));
+    expect(await githubAccountExists("someone-else")).toBeNull();
   });
 });

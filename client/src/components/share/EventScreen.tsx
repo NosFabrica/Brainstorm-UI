@@ -25,6 +25,7 @@ import { fetchEventsByIds, fetchAddressableEvents } from "@/services/nostr";
 import { eventStore } from "@/lib/eventStore";
 import { loadEventForPage, seedSearchWithHeld } from "@/services/eventPageLoad";
 import { useHeldReplaceables } from "@/hooks/useHeldEvents";
+import { useListPageAddOn } from "@/hooks/useListPageAddOn";
 import { useLiveProfile, useLiveProfiles } from "@/hooks/useLiveProfile";
 import { MAX_REF_HINTS, capHints, mergeNewest } from "@/hooks/useNoteRefs";
 import { PROFILE_RELAYS } from "@/lib/relays";
@@ -357,6 +358,7 @@ function EventView({
   const score01 = typeof trustQuery.data === "number" ? trustQuery.data : null;
   const firstName = authorName.split(" ")[0];
 
+  const ListAddOn = useListPageAddOn();
   // An item of a Dictionary concept is drawn from its definition. Until this device knows the
   // concepts (its first visit), a list item waits for them rather than draw its tags and swap.
   const asDictionaryItem =
@@ -626,7 +628,11 @@ function EventView({
                 <DListHero event={note} />
               ) : note.kind === 39998 || note.kind === 9998 ? (
                 // Any other list's header: the list and its items, its tags behind "Advanced view".
-                <DListHeaderHero event={note} />
+                <>
+                  <DListHeaderHero event={note} />
+                  {/* Whatever the app's root has to add to a list's page (hooks/useListPageAddOn). */}
+                  {ListAddOn && <ListAddOn header={note} />}
+                </>
               ) : asDictionaryItem ? (
                 // An item of a Dictionary concept: its concept's own page (ADR 0007), else drawn from its definition (ADR 0004).
                 <ItemPage event={note} />

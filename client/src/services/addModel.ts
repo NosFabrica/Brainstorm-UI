@@ -1,0 +1,121 @@
+/**
+ * A model reached as an OpenAI-style chat completion, for the add-by-asking
+ * loop (lib/addAgent): the way the AI model settings call any provider (the
+ * key manager, when it lands, hands its key and URL straight to this), from
+ * the reader's browser to the provider, with the reader's own key. Nothing
+ * here stores the key.
+ *
+ * Anthropic answers this format through its compatibility endpoint, which it
+ * offers for comparing models rather than as its main way in; it wants a
+ * version, a limit, and a header saying a web page means to call it directly.
+ */
+import type { AgentMessage, Model, ModelReply, ModelRequest, ToolCall } from "@/lib/addAgent";
+
+export interface ModelKey {
+  /** The provider's API root, as `https://host/v1`. */
+  url: string;
+  key: string;
+  model: string;
+}
+
+type Fetcher = (url: string, init: RequestInit) => Promise<Response>;
+
+/** Anthropic requires a limit on what one reply may run to; a draft and a sentence fit well inside it. */
+const ANTHROPIC_MAX_TOKENS = 4096;
+
+function hostOf(url: string): URL | null {
+  try {
+    return new URL(url);
+  } catch {
+    return null;
+  }
+}
+
+function wireMessage(message: AgentMessage): Record<string, unknown> {
+  if (message.role === "user") return { role: "user", content: message.text };
+  if (message.role === "tool") {
+    return { role: "tool", tool_call_id: message.callId, content: JSON.stringify(message.output) };
+  }
+  return {
+    role: "assistant",
+    content: message.text,
+    ...(message.toolCalls.length && {
+      tool_calls: message.toolCalls.map((call) => ({
+        id: call.id,
+        type: "function",
+        function: { name: call.name, arguments: JSON.stringify(call.input ?? {}) },
+      })),
+    }),
+  };
+}
+
+function parsed(json: unknown): unknown {
+  if (typeof json !== "string") return json ?? null;
+  try {
+    return JSON.parse(json);
+  } catch {
+    return null;
+  }
+}
+
+function replyOf(body: unknown): ModelReply {
+  const message = (body as { choices?: { message?: Record<string, unknown> }[] } | null)?.choices?.[0]?.message;
+  const calls = Array.isArray(message?.tool_calls) ? (message.tool_calls as Record<string, unknown>[]) : [];
+  return {
+    text: typeof message?.content === "string" && message.content ? message.content : null,
+    toolCalls: calls.map((call, i): ToolCall => {
+      const fn = (call.function ?? {}) as { name?: unknown; arguments?: unknown };
+      return {
+        id: typeof call.id === "string" ? call.id : `call-${i}`,
+        name: typeof fn.name === "string" ? fn.name : "",
+        input: parsed(fn.arguments),
+      };
+    }),
+  };
+}
+
+export function chatCompletionsModel(
+  { url, key, model }: ModelKey,
+  fetcher: Fetcher = (u, init) => fetch(u, init),
+): Model {
+  return async (request: ModelRequest) => {
+    const root = hostOf(url);
+    // A key in cleartext is a key given away.
+    if (root?.protocol !== "https:") throw new Error("Your AI provider's address must start with https://.");
+    const anthropic = root.host === "api.anthropic.com";
+
+    const headers: Record<string, string> = { Authorization: `Bearer ${key}`, "Content-Type": "application/json" };
+    if (anthropic) {
+      headers["x-api-key"] = key;
+      headers["anthropic-version"] = "2023-06-01";
+      headers["anthropic-dangerous-direct-browser-access"] = "true";
+    }
+    const body = {
+      model,
+      messages: [{ role: "system", content: request.system }, ...request.messages.map(wireMessage)],
+      tools: request.tools.map((tool) => ({
+        type: "function",
+        function: { name: tool.name, description: tool.description, parameters: tool.inputSchema },
+      })),
+      // The model decides whether to draft or to ask: some models refuse a forced call outright.
+      tool_choice: "auto",
+      ...(anthropic && { max_tokens: ANTHROPIC_MAX_TOKENS }),
+    };
+
+    let response: Response;
+    try {
+      response = await fetcher(`${url.replace(/\/+$/, "")}/chat/completions`, {
+        method: "POST",
+        headers,
+        body: JSON.stringify(body),
+      });
+    } catch {
+      throw new Error("Couldn't reach your AI provider from this page.");
+    }
+    if (response.status === 401 || response.status === 403) throw new Error("Your AI provider refused that key.");
+    if (response.status === 429)
+      throw new Error("Your AI provider is turning requests away for now. Try again shortly.");
+    if (!response.ok) throw new Error(`Your AI provider answered with an error (${response.status}).`);
+    return replyOf(await response.json().catch(() => null));
+  };
+}

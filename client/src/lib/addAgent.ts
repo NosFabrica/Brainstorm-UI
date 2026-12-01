@@ -1,0 +1,195 @@
+/**
+ * One turn of adding something to a list by saying so: what the person said
+ * goes to a model with what the list records (itemDraft `listBrief`) and one
+ * thing it can do, `draft_item`; what comes back is the model's reply and how
+ * the turn ended — an item drafted, the thing found already on the list, the
+ * thing found not to exist, or neither yet.
+ *
+ * The rules are held here, not in the prompt. `draft_item` looks for the thing
+ * on the list before it drafts, drafts by the list's own rules (itemDraft
+ * `draftItem`), and asks whether the thing exists where the list can say; a
+ * model that skips a step can't skip it. Nothing here signs or publishes, and
+ * the model is given nothing that does.
+ *
+ * The model is a function: whoever calls this says how one is reached.
+ */
+import type { EventTemplate } from "@/lib/conceptCopy";
+import type { HeaderEvent } from "@/lib/conceptResolution";
+import {
+  alreadyListed,
+  draftItem,
+  listBrief,
+  type DraftOptions,
+  type ItemDraft,
+  type ListBrief,
+} from "@/lib/itemDraft";
+import { ITEM_RULES } from "@/lib/itemRules";
+import type { ItemValues } from "@/lib/listItem";
+
+export interface ToolCall {
+  id: string;
+  name: string;
+  input: unknown;
+}
+
+export type AgentMessage =
+  | { role: "user"; text: string }
+  | { role: "assistant"; text: string | null; toolCalls: ToolCall[] }
+  | { role: "tool"; callId: string; name: string; output: unknown };
+
+export interface ToolSpec {
+  name: string;
+  description: string;
+  /** JSON Schema of the tool's input. */
+  inputSchema: Record<string, unknown>;
+}
+
+export interface ModelRequest {
+  system: string;
+  messages: AgentMessage[];
+  tools: ToolSpec[];
+}
+
+export interface ModelReply {
+  text: string | null;
+  toolCalls: ToolCall[];
+}
+
+export type Model = (request: ModelRequest) => Promise<ModelReply>;
+
+export type AddOutcome<T> =
+  /** An item ready for the person to look over and publish. */
+  | { kind: "draft"; values: ItemValues; draft: ItemDraft & { item: EventTemplate } }
+  /** The thing is on the list already: these are its items, to vouch for. */
+  | { kind: "listed"; items: T[] }
+  /** The list could say whether the thing exists, and it doesn't. */
+  | { kind: "not-found"; why: string };
+
+export interface AddDeps<T extends { tags: string[][] }> extends Pick<
+  DraftOptions,
+  "headerAt" | "templates" | "governing"
+> {
+  model: Model;
+  /** The list the person opened. */
+  opened: HeaderEvent;
+  /** The items on the list, read when a draft is asked for. */
+  items: () => Promise<T[]>;
+  /** Whether the thing a draft names exists, for a list that can say (a GitHub account's handle). */
+  verify?: (values: ItemValues) => Promise<{ ok: true } | { ok: false; why: string }>;
+  /** The random tail of a drafted item's `d` (listItem `randomTail`). */
+  tail: () => string;
+}
+
+export interface AddTurn<T> {
+  /** The conversation so far, to hand to the next turn. */
+  messages: AgentMessage[];
+  reply: string;
+  /** How the turn ended; null when the model asked something or only talked. */
+  outcome: AddOutcome<T> | null;
+}
+
+/** How many times one turn may ask the model: a draft, a fix or two, an answer. */
+const MAX_STEPS = 6;
+
+const DRAFT_ITEM: ToolSpec = {
+  name: "draft_item",
+  description:
+    "Draft one item for the list from a value per field, and check it. Reports one of: drafted; already-listed (the thing is on the list); not-found (the thing doesn't exist); problems (what to fix, per field). Drafting publishes nothing.",
+  inputSchema: {
+    type: "object",
+    properties: {
+      values: {
+        type: "object",
+        description: "A value for each field of the list you know: field name to value. Leave out what you don't know.",
+        additionalProperties: { type: "string" },
+      },
+    },
+    required: ["values"],
+    additionalProperties: false,
+  },
+};
+
+export function addSystemPrompt(brief: ListBrief): string {
+  return `${ITEM_RULES}\n\nThe list:\n${JSON.stringify(brief, null, 2)}`;
+}
+
+function valuesOf(input: unknown): ItemValues | null {
+  const values = (input as { values?: unknown } | null)?.values;
+  if (!values || typeof values !== "object" || Array.isArray(values)) return null;
+  const entries = Object.entries(values);
+  return entries.every(([, v]) => typeof v === "string") ? (Object.fromEntries(entries) as ItemValues) : null;
+}
+
+async function draft<T extends { tags: string[][] }>(
+  brief: ListBrief,
+  input: unknown,
+  deps: AddDeps<T>,
+): Promise<{ output: unknown; outcome: AddOutcome<T> | null }> {
+  const values = valuesOf(input);
+  if (!values)
+    return { output: { status: "error", message: 'Pass {"values": {"<field>": "<value>"}}.' }, outcome: null };
+
+  const listed = alreadyListed(brief, values, await deps.items());
+  if (listed.length) return { output: { status: "already-listed" }, outcome: { kind: "listed", items: listed } };
+
+  const drafted = draftItem(deps.opened, values, {
+    tail: deps.tail(),
+    headerAt: deps.headerAt,
+    templates: deps.templates,
+    governing: deps.governing,
+  });
+  const problems = drafted.problems.map(({ field, message, blocking }) => ({ field, message, blocking }));
+  if (!drafted.item) return { output: { status: "problems", problems }, outcome: null };
+
+  const exists = (await deps.verify?.(values)) ?? { ok: true };
+  if (!exists.ok)
+    return { output: { status: "not-found", why: exists.why }, outcome: { kind: "not-found", why: exists.why } };
+
+  return {
+    output: { status: "drafted", title: drafted.resolved?.title ?? null, notes: problems },
+    outcome: { kind: "draft", values, draft: { ...drafted, item: drafted.item } },
+  };
+}
+
+/** How a turn ended, said plainly: what the person reads when the model ends one without a word. */
+function inPlainWords<T>(outcome: AddOutcome<T> | null): string {
+  if (!outcome) return "I couldn't get that drafted. Try saying what to add another way.";
+  if (outcome.kind === "listed") return "That's already on the list. You can vouch for the item that's there.";
+  if (outcome.kind === "not-found") return outcome.why;
+  return `I've drafted ${outcome.draft.resolved?.title?.trim() || "it"}. It's yours to look over.`;
+}
+
+export async function addTurn<T extends { tags: string[][] }>(
+  history: AgentMessage[],
+  said: string,
+  deps: AddDeps<T>,
+): Promise<AddTurn<T>> {
+  const messages: AgentMessage[] = [...history, { role: "user", text: said }];
+  const brief = listBrief(deps.opened, { headerAt: deps.headerAt, governing: deps.governing });
+  if (!brief) {
+    return {
+      messages,
+      reply: "This list's community list couldn't be found, so there's nowhere to add to.",
+      outcome: null,
+    };
+  }
+  const system = addSystemPrompt(brief);
+  let outcome: AddOutcome<T> | null = null;
+
+  for (let step = 0; step < MAX_STEPS; step++) {
+    const reply = await deps.model({ system, messages, tools: [DRAFT_ITEM] });
+    messages.push({ role: "assistant", text: reply.text, toolCalls: reply.toolCalls });
+    if (!reply.toolCalls.length) return { messages, reply: reply.text?.trim() || inPlainWords(outcome), outcome };
+
+    for (const call of reply.toolCalls) {
+      const result =
+        call.name === DRAFT_ITEM.name
+          ? await draft(brief, call.input, deps)
+          : { output: { status: "error", message: `There is no ${call.name}. You can draft_item.` }, outcome: null };
+      // The last draft asked for is the one that stands.
+      if (call.name === DRAFT_ITEM.name) outcome = result.outcome;
+      messages.push({ role: "tool", callId: call.id, name: call.name, output: result.output });
+    }
+  }
+  return { messages, reply: inPlainWords(outcome), outcome };
+}
