@@ -218,11 +218,15 @@ async function draft<T extends { tags: string[][] }>(
       also: deps.also,
     });
   const asGiven = draftOf(values);
+  // What the model is told is what it or the person can put right. A link template the caller didn't
+  // hand over is neither's: the draft keeps the note, and whoever shows the draft can say so.
   const problemsOf = (d: typeof asGiven) =>
-    d.problems.map(({ field, message, blocking }) => ({ field, message, blocking }));
+    d.problems
+      .filter((p) => p.code !== "template-not-given")
+      .map(({ field, message, blocking }) => ({ field, message, blocking }));
   if (!asGiven.item) return { output: { status: "problems", problems: problemsOf(asGiven) }, outcome: null };
 
-  if (deps.verify) deps.doing?.({ at: "exists", names });
+  if (deps.verify) deps.doing?.({ at: "exists", names: called() });
   const exists = (await deps.verify?.(values)) ?? { ok: true };
   if (!exists.ok)
     return {
@@ -245,6 +249,8 @@ async function draft<T extends { tags: string[][] }>(
       status: "drafted",
       title: drafted.resolved?.title ?? null,
       ...(drafted === fuller && { filled }),
+      // A thing that was looked up is recorded as it was found: the model is told what that was.
+      ...(deps.resolve && { values: kept }),
       notes: problemsOf(drafted),
     },
     outcome: { kind: "draft", names, values: kept, tail, draft: { ...drafted, item: drafted.item! } },

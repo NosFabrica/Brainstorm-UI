@@ -530,4 +530,35 @@ describe("addTurn, for a list that says which thing is meant", () => {
     );
     expect(turn.outcomes).toMatchObject([{ kind: "draft", values: onTheMap }]);
   });
+  it("tells the model what was recorded of the thing it found, so it can say so and not ask for it", async () => {
+    const model = scripted(drafts({ name: "coque" }), says("Done."));
+    await addTurn(
+      [],
+      "add coque",
+      placeDeps(model, { resolve: async (values) => ({ found: "one", values: { ...values, ...onTheMap } }) }),
+    );
+    expect(model.asked[1].messages.at(-1)).toMatchObject({ output: { status: "drafted", values: onTheMap } });
+  });
+
+  it("keeps to itself what only the app can put right: a link template nobody handed it", async () => {
+    const linked = {
+      ...places,
+      tags: [...places.tags, ["link", "e".repeat(64), "wss://relay.example", "id", "osm-id"]],
+    };
+    const model = scripted(drafts({ name: "coque" }), says("Done."));
+    const turn = await addTurn(
+      [],
+      "add coque",
+      placeDeps(model, {
+        opened: linked,
+        resolve: async (values) => ({ found: "one", values: { ...values, ...onTheMap } }),
+      }),
+    );
+
+    // The draft itself still knows: whoever shows it can say so.
+    expect(turn.outcomes[0].kind === "draft" && turn.outcomes[0].draft.problems.map((p) => p.code)).toContain(
+      "template-not-given",
+    );
+    expect(JSON.stringify(model.asked[1].messages.at(-1))).not.toContain("template");
+  });
 });

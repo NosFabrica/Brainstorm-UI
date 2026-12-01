@@ -37,6 +37,7 @@ import { ItemFieldInputs } from "@/components/lists/ItemFieldInputs";
 import { dictionaryRelays } from "@/config/dictionary";
 import { isReady, useResolvedItemView } from "@/hooks/useItemView";
 import { useListDefinitions } from "@/hooks/useListDefinitions";
+import { useLinkTemplates } from "@/hooks/useLinkTemplates";
 import { useListHeader } from "@/hooks/useListHeader";
 import { addTurn, type AddStep, type AgentMessage } from "@/lib/addAgent";
 import type { HeaderEvent, ResolvedConcept } from "@/lib/conceptResolution";
@@ -181,6 +182,8 @@ function Conversation({
     [header, list, known, ready],
   );
   const identifies = brief?.identifies ?? null;
+  // The URL templates the list's links pin: a draft's links are checked against them, as a published item's are.
+  const templates = useLinkTemplates(list.links).data;
   // A draft's fields are changed by hand here; which thing it is, is asked for again.
   const editable = useMemo(
     () => (brief?.fields ?? []).filter((f) => f.name !== identifies && f.name !== brief?.sameBy),
@@ -209,9 +212,9 @@ function Conversation({
     () =>
       held.map((h): Draft => ({
         ...h,
-        draft: draftItem(header, h.values, { tail: h.tail, governing: list, known, also: ready.also }),
+        draft: draftItem(header, h.values, { tail: h.tail, governing: list, known, also: ready.also, templates }),
       })),
-    [held, header, list, known, ready],
+    [held, header, list, known, ready, templates],
   );
   // What was changed by hand since the model last heard, to tell it with the next thing said.
   const [edits, setEdits] = useState<Record<string, ItemValues>>({});
@@ -279,6 +282,7 @@ function Conversation({
         opened: header,
         governing: list,
         known,
+        templates,
         items: () => loadConceptItems([listAt]),
         find: ready.find && ((values) => ready.find!([listAt], values)),
         verify: ready.verify,
