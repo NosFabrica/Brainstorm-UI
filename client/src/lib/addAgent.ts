@@ -84,7 +84,7 @@ export interface AddDeps<T extends { tags: string[][] }> extends Pick<
   model: Model;
   /** The list the person opened. */
   opened: HeaderEvent;
-  /** The items on the list, read when a draft is asked for. */
+  /** The items on the list, read when a turn first drafts: once a turn, however many things it drafts. */
   items: () => Promise<T[]>;
   /**
    * Whether the thing a draft names exists, for a list that can say (a GitHub account's handle).
@@ -235,6 +235,9 @@ export async function addTurn<T extends { tags: string[][] }>(
     };
   }
   const system = addSystemPrompt(brief);
+  // Nothing is published inside a turn, so the list is the same list for every thing the turn drafts.
+  let read: Promise<T[]> | null = null;
+  const within: AddDeps<T> = { ...deps, items: () => (read ??= deps.items()) };
   const outcomes: AddOutcome<T>[] = [];
   // One outcome per thing: the same thing asked for again in the turn (a draft put right) takes its place.
   const settle = (outcome: AddOutcome<T>) => {
@@ -253,7 +256,7 @@ export async function addTurn<T extends { tags: string[][] }>(
     for (const call of reply.toolCalls) {
       const result =
         call.name === DRAFT_ITEM.name
-          ? await draft(brief, call.input, deps)
+          ? await draft(brief, call.input, within)
           : { output: { status: "error", message: `There is no ${call.name}. You can draft_item.` }, outcome: null };
       if (call.name === DRAFT_ITEM.name && result.outcome) settle(result.outcome);
       messages.push({ role: "tool", callId: call.id, name: call.name, output: result.output });

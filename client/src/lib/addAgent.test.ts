@@ -332,4 +332,41 @@ describe("addTurn", () => {
       { at: "model" },
     ]);
   });
+  it("reads the list once in a turn, however many things are asked for", async () => {
+    let reads = 0;
+    const model = scripted(
+      {
+        text: null,
+        toolCalls: [
+          { id: "call-1", name: "draft_item", input: { values: { "github-username": "octocat" } } },
+          { id: "call-2", name: "draft_item", input: { values: { "github-username": "hubot" } } },
+        ],
+      },
+      drafts({ "github-username": "monalisa" }, "call-3"),
+      says("Two drafted, one was there."),
+    );
+    const turn = await addTurn(
+      [],
+      "add octocat, hubot and monalisa",
+      deps(model, {
+        items: async () => {
+          reads++;
+          return [{ id: "1".repeat(64), tags: [["github-username", "hubot"]] }];
+        },
+      }),
+    );
+
+    expect(turn.outcomes.map((o) => o.kind)).toEqual(["draft", "listed", "draft"]);
+    expect(reads).toBe(1);
+
+    // A turn that drafts nothing reads nothing; the next that drafts reads again, as something may have been published.
+    await addTurn(turn.messages, "thanks", deps(scripted(says("Any time.")), { items: async () => (reads++, []) }));
+    expect(reads).toBe(1);
+    await addTurn(
+      turn.messages,
+      "add dependabot",
+      deps(scripted(drafts({ "github-username": "dependabot" }), says("Done.")), { items: async () => (reads++, []) }),
+    );
+    expect(reads).toBe(2);
+  });
 });
