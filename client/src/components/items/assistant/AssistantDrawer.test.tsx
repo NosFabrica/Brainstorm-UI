@@ -474,6 +474,32 @@ describe("the Brainstorm Assistant", () => {
     expect(screen.queryByTestId("add-by-asking-working")).toBeNull();
   });
 
+  it("keeps the newest of the conversation in sight, until the person takes hold of it", async () => {
+    // A conversation taller than the drawer, as a browser would lay it out.
+    const tall = vi.spyOn(HTMLElement.prototype, "scrollHeight", "get").mockReturnValue(900);
+    let answer: (reply: ModelReply) => void = () => {};
+    state.replies = [new Promise<ModelReply>((resolve) => (answer = resolve)), says("Here's octocat.")];
+    anywhere();
+    const user = await ask("add octocat");
+
+    const conversation = screen.getByTestId("add-by-asking");
+    await waitFor(() => expect(conversation.scrollTop).toBe(900));
+    // Scrolled back up to read; what comes of the request brings the end back into sight.
+    conversation.scrollTop = 0;
+    answer(drafts("octocat"));
+    await screen.findByText("Here's octocat.");
+    await waitFor(() => expect(conversation.scrollTop).toBe(900));
+
+    // Pressing something in the conversation is taking hold of it: a draft's page opening
+    // under the person's hand doesn't move what they're looking at.
+    conversation.scrollTop = 100;
+    await user.click(screen.getByTestId("add-by-asking-preview-toggle"));
+    await screen.findByTestId("its-own-page");
+    await new Promise((r) => setTimeout(r, 20));
+    expect(conversation.scrollTop).toBe(100);
+    tall.mockRestore();
+  });
+
   it("keeps the key for the life of the tab in a development build, so a reload doesn't ask for it again", async () => {
     state.replies = [says("Which account do you mean?")];
     const first = anywhere();

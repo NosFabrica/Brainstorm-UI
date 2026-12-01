@@ -179,6 +179,36 @@ function Conversation({
   const [error, setError] = useState<string | null>(null);
   const [publishing, setPublishing] = useState<string | null>(null);
 
+  // The newest is kept in sight from when the drawer opens, something is said, or something comes of
+  // it, until the person takes hold of the conversation. A card that finishes loading in between
+  // grows it, and the end stays in sight.
+  const [talk, setTalk] = useState<HTMLDivElement | null>(null);
+  const following = useRef(true);
+  useEffect(() => {
+    following.current = true;
+    if (talk) talk.scrollTop = talk.scrollHeight;
+  }, [talk, isOpen, entries.length, busy, step, error]);
+  useEffect(() => {
+    if (!talk) return;
+    const stick = () => {
+      if (following.current) talk.scrollTop = talk.scrollHeight;
+    };
+    const letGo = () => {
+      following.current = false;
+    };
+    const grown = new MutationObserver(stick);
+    grown.observe(talk, { childList: true, subtree: true, characterData: true });
+    // A picture finishing its load grows the conversation without a change to the page.
+    talk.addEventListener("load", stick, true);
+    const holds = ["pointerdown", "wheel", "touchmove", "keydown"] as const;
+    holds.forEach((hold) => talk.addEventListener(hold, letGo, { passive: true }));
+    return () => {
+      grown.disconnect();
+      talk.removeEventListener("load", stick, true);
+      holds.forEach((hold) => talk.removeEventListener(hold, letGo));
+    };
+  }, [talk]);
+
   const newChat = () => {
     setEntries([]);
     setMessages([]);
@@ -288,7 +318,7 @@ function Conversation({
             </SheetDescription>
           </SheetHeader>
 
-          <div className="flex-1 space-y-3 overflow-y-auto px-4 py-4" data-testid="add-by-asking">
+          <div ref={setTalk} className="flex-1 space-y-3 overflow-y-auto px-4 py-4" data-testid="add-by-asking">
             <Bubble>
               Hi, I'm your Brainstorm Assistant. Tell me what to add to {list.plural} and I'll check it, draft it, and
               hand it to you to publish.
