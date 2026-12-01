@@ -21,6 +21,7 @@ const { CURATOR, HOUSE, ME, state, publish } = vi.hoisted(() => ({
     replies: [] as unknown[],
     items: [] as unknown[],
     exists: true as boolean | null,
+    facts: null as { name: string | null } | null,
     keys: [] as unknown[],
   },
   publish: vi.fn(),
@@ -42,7 +43,10 @@ vi.mock("@/services/dictionary", async (original) => ({
   ...(await original<typeof import("@/services/dictionary")>()),
   loadConceptItems: async () => state.items,
 }));
-vi.mock("@/services/github", () => ({ githubAccountExists: async () => state.exists }));
+vi.mock("@/services/github", () => ({
+  githubAccountExists: async () => state.exists,
+  fetchGitHubAccount: async () => state.facts,
+}));
 // The item's own page, stood in for: it says which item it was handed.
 vi.mock("@/components/items/itemViews", () => ({
   tierThreeFor: () =>
@@ -84,12 +88,16 @@ async function ask(text: string) {
 }
 
 beforeEach(() => {
+  vi.unstubAllEnvs();
+  localStorage.clear();
+  sessionStorage.clear();
   publish.mockReset();
   publish.mockImplementation(async (t: { tags: string[][] }) => ({ ...t, id: "f".repeat(64), pubkey: ME, sig: "" }));
   state.admin = true;
   state.replies = [];
   state.items = [];
   state.exists = true;
+  state.facts = null;
   state.keys = [];
   state.defs = {
     governing: "house",
@@ -205,6 +213,78 @@ describe("AddByAsking", () => {
     await user.click(screen.getByTestId("add-by-asking-discard"));
     expect(screen.queryByTestId("add-by-asking-publish")).toBeNull();
     expect(publish).not.toHaveBeenCalled();
+  });
+
+  it("reads the handle out of however it was written, and describes the account by the name GitHub has for it", async () => {
+    state.facts = { name: "The Octocat" };
+    state.replies = [drafts({ "github-username": "https://github.com/octocat" }), says("Drafted octocat.")];
+    renderWithProviders(<AddByAsking header={community} />);
+    const user = await ask("add https://github.com/octocat");
+
+    await user.click(await screen.findByTestId("add-by-asking-publish"));
+    await waitFor(() => expect(publish).toHaveBeenCalledTimes(1));
+    expect(publish.mock.calls[0][0].tags).toEqual(
+      expect.arrayContaining([
+        ["github-username", "octocat"],
+        ["description", "The Octocat"],
+      ]),
+    );
+  });
+
+  it("carries a field the house's copy declares though the reader's own definition doesn't", async () => {
+    // This reader sees the list as the community wrote it: the handle alone.
+    (state.defs as { governing: string }).governing = "community";
+    state.facts = { name: "The Octocat" };
+    state.replies = [drafts({ "github-username": "octocat" }), says("Drafted octocat.")];
+    renderWithProviders(<AddByAsking header={community} />);
+    const user = await ask("add octocat");
+
+    await user.click(await screen.findByTestId("add-by-asking-publish"));
+    await waitFor(() => expect(publish).toHaveBeenCalledTimes(1));
+    expect(publish.mock.calls[0][0].tags).toContainEqual(["description", "The Octocat"]);
+  });
+
+  it("keeps the key for the life of the tab in a development build, so a reload doesn't ask for it again", async () => {
+    state.replies = [says("Which account do you mean?")];
+    const first = renderWithProviders(<AddByAsking header={community} />);
+    await ask("add someone");
+    await screen.findByText("Which account do you mean?");
+    first.unmount();
+
+    renderWithProviders(<AddByAsking header={community} />);
+    await userEvent.setup().click(screen.getByTestId("add-by-asking-open"));
+    expect(screen.getByTestId("add-by-asking-key")).toHaveValue("sk-test");
+    // The tab's own storage, gone when the tab closes: never the storage that outlives it.
+    expect(JSON.stringify({ ...localStorage })).not.toContain("sk-test");
+  });
+
+  it("remembers the provider and the model for next time, and never the key", async () => {
+    // As everyone but a developer gets it.
+    vi.stubEnv("DEV", false);
+    state.replies = [says("Which account do you mean?")];
+    const first = renderWithProviders(<AddByAsking header={community} />);
+    await ask("add someone");
+    await screen.findByText("Which account do you mean?");
+    expect(JSON.stringify({ ...localStorage })).not.toContain("sk-test");
+    expect(JSON.stringify({ ...sessionStorage })).not.toContain("sk-test");
+    first.unmount();
+
+    renderWithProviders(<AddByAsking header={community} />);
+    await userEvent.setup().click(screen.getByTestId("add-by-asking-open"));
+    expect(screen.getByTestId("add-by-asking-model")).toHaveValue("some-model");
+    expect(screen.getByTestId("add-by-asking-key")).toHaveValue("");
+  });
+
+  it("says it's working while the model is", async () => {
+    let answer: (reply: ModelReply) => void = () => {};
+    state.replies = [new Promise<ModelReply>((resolve) => (answer = resolve))];
+    renderWithProviders(<AddByAsking header={community} />);
+    await ask("add octocat");
+
+    expect(await screen.findByTestId("add-by-asking-working")).toBeInTheDocument();
+    answer(says("Which account do you mean?"));
+    await screen.findByText("Which account do you mean?");
+    expect(screen.queryByTestId("add-by-asking-working")).toBeNull();
   });
 
   it("drafts nothing for a handle GitHub doesn't have", async () => {

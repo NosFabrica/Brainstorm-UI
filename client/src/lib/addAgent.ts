@@ -67,15 +67,21 @@ export type AddOutcome<T> =
 
 export interface AddDeps<T extends { tags: string[][] }> extends Pick<
   DraftOptions,
-  "headerAt" | "templates" | "governing"
+  "headerAt" | "templates" | "governing" | "known"
 > {
   model: Model;
   /** The list the person opened. */
   opened: HeaderEvent;
   /** The items on the list, read when a draft is asked for. */
   items: () => Promise<T[]>;
-  /** Whether the thing a draft names exists, for a list that can say (a GitHub account's handle). */
-  verify?: (values: ItemValues) => Promise<{ ok: true } | { ok: false; why: string }>;
+  /**
+   * Whether the thing a draft names exists, for a list that can say (a GitHub account's handle).
+   * A list that can also find out more of it `suggests` values: they fill the list's own fields
+   * the draft left empty, and nothing else.
+   */
+  verify?: (values: ItemValues) => Promise<{ ok: true; suggests?: ItemValues } | { ok: false; why: string }>;
+  /** A draft's values as the list reads them: a handle out of "@handle" or a profile's address. */
+  tidy?: (values: ItemValues) => ItemValues;
   /** The random tail of a drafted item's `d` (listItem `randomTail`). */
   tail: () => string;
 }
@@ -125,29 +131,50 @@ async function draft<T extends { tags: string[][] }>(
   input: unknown,
   deps: AddDeps<T>,
 ): Promise<{ output: unknown; outcome: AddOutcome<T> | null }> {
-  const values = valuesOf(input);
-  if (!values)
+  const given = valuesOf(input);
+  if (!given)
     return { output: { status: "error", message: 'Pass {"values": {"<field>": "<value>"}}.' }, outcome: null };
+  const values = deps.tidy ? deps.tidy(given) : given;
 
   const listed = alreadyListed(brief, values, await deps.items());
   if (listed.length) return { output: { status: "already-listed" }, outcome: { kind: "listed", items: listed } };
 
-  const drafted = draftItem(deps.opened, values, {
-    tail: deps.tail(),
-    headerAt: deps.headerAt,
-    templates: deps.templates,
-    governing: deps.governing,
-  });
-  const problems = drafted.problems.map(({ field, message, blocking }) => ({ field, message, blocking }));
-  if (!drafted.item) return { output: { status: "problems", problems }, outcome: null };
+  const tail = deps.tail();
+  const draftOf = (v: ItemValues) =>
+    draftItem(deps.opened, v, {
+      tail,
+      headerAt: deps.headerAt,
+      templates: deps.templates,
+      governing: deps.governing,
+      known: deps.known,
+    });
+  const asGiven = draftOf(values);
+  const problemsOf = (d: typeof asGiven) =>
+    d.problems.map(({ field, message, blocking }) => ({ field, message, blocking }));
+  if (!asGiven.item) return { output: { status: "problems", problems: problemsOf(asGiven) }, outcome: null };
 
   const exists = (await deps.verify?.(values)) ?? { ok: true };
   if (!exists.ok)
     return { output: { status: "not-found", why: exists.why }, outcome: { kind: "not-found", why: exists.why } };
 
+  // What the list found out for itself fills its own fields the draft left empty. The person's word stands.
+  const filled = Object.fromEntries(
+    Object.entries(exists.suggests ?? {}).filter(
+      ([name, value]) => value.trim() && !values[name]?.trim() && brief.fields.some((f) => f.name === name),
+    ),
+  );
+  const fuller = Object.keys(filled).length ? draftOf({ ...values, ...filled }) : null;
+  // A suggestion that spoils the draft is dropped: the item as the person gave it is sound.
+  const [drafted, kept] = fuller?.item ? [fuller, { ...values, ...filled }] : [asGiven, values];
+
   return {
-    output: { status: "drafted", title: drafted.resolved?.title ?? null, notes: problems },
-    outcome: { kind: "draft", values, draft: { ...drafted, item: drafted.item } },
+    output: {
+      status: "drafted",
+      title: drafted.resolved?.title ?? null,
+      ...(drafted === fuller && { filled }),
+      notes: problemsOf(drafted),
+    },
+    outcome: { kind: "draft", values: kept, draft: { ...drafted, item: drafted.item! } },
   };
 }
 
@@ -165,7 +192,7 @@ export async function addTurn<T extends { tags: string[][] }>(
   deps: AddDeps<T>,
 ): Promise<AddTurn<T>> {
   const messages: AgentMessage[] = [...history, { role: "user", text: said }];
-  const brief = listBrief(deps.opened, { headerAt: deps.headerAt, governing: deps.governing });
+  const brief = listBrief(deps.opened, { headerAt: deps.headerAt, governing: deps.governing, known: deps.known });
   if (!brief) {
     return {
       messages,

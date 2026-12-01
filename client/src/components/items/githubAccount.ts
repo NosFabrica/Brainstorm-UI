@@ -30,6 +30,19 @@ export function githubAccountOf(item: { tags: string[][] }, definition: ConceptD
   return { handle, byline };
 }
 
+/**
+ * The handle in what someone wrote for one: "@octocat", or the address of a
+ * GitHub profile or of anything under it. Anything else comes back as it was,
+ * for GitHub to say it has no such account.
+ */
+export function githubHandleOf(written: string): string {
+  const text = written.trim();
+  const address = text.match(/^(?:https?:\/\/)?(?:www\.)?github\.com\/([A-Za-z0-9-]+)(?:[/?#].*)?$/i);
+  if (address) return address[1];
+  const handle = text.match(/^@?([A-Za-z0-9-]+)$/);
+  return handle ? handle[1] : text;
+}
+
 /** GitHub serves an account's avatar at its handle; the proxy keeps the page from contacting github.com itself. */
 export const avatarUrl = (handle: string) => `https://github.com/${encodeURIComponent(handle)}.png?size=160`;
 

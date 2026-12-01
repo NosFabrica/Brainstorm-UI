@@ -137,6 +137,61 @@ describe("addTurn", () => {
     });
   });
 
+  it("reads a value the way the list does before it looks for the thing or drafts it", async () => {
+    const there: Listed = {
+      id: "there",
+      tags: [
+        ["z", COMMUNITY],
+        ["github-username", "octocat"],
+      ],
+    };
+    const tidy = (values: Record<string, string>) => ({
+      ...values,
+      "github-username": values["github-username"].replace(/^@/, ""),
+    });
+    const listed = scripted(drafts({ "github-username": "@octocat" }), says("Already there."));
+    expect((await addTurn([], "add @octocat", deps(listed, { tidy, items: async () => [there] }))).outcome).toEqual({
+      kind: "listed",
+      items: [there],
+    });
+
+    const fresh = scripted(drafts({ "github-username": "@torvalds" }), says("Drafted."));
+    const turn = await addTurn([], "add @torvalds", deps(fresh, { tidy }));
+    expect(turn.outcome).toMatchObject({ kind: "draft", values: { "github-username": "torvalds" } });
+  });
+
+  it("fills in what the list can find out for itself, where the draft says nothing and the list has the field", async () => {
+    const verify = async () => ({
+      ok: true as const,
+      suggests: { description: "The Octocat", website: "https://github.blog" },
+    });
+    const model = scripted(drafts({ "github-username": "octocat" }), says("Drafted."));
+    const turn = await addTurn([], "add octocat", deps(model, { verify }));
+
+    // `description` is a field of the list; `website` isn't, so it's left out rather than made up.
+    expect(turn.outcome).toMatchObject({
+      kind: "draft",
+      values: { "github-username": "octocat", description: "The Octocat" },
+    });
+    expect(turn.outcome?.kind === "draft" && turn.outcome.draft.item.tags).toContainEqual([
+      "description",
+      "The Octocat",
+    ]);
+    expect(turn.outcome?.kind === "draft" && turn.outcome.draft.item.tags.some((t) => t[0] === "website")).toBe(false);
+    // The model is told what was filled in, so it can say so.
+    expect(model.asked[1].messages.at(-1)).toMatchObject({
+      role: "tool",
+      output: { status: "drafted", filled: { description: "The Octocat" } },
+    });
+  });
+
+  it("keeps what the person said over what the list found out", async () => {
+    const verify = async () => ({ ok: true as const, suggests: { description: "The Octocat" } });
+    const model = scripted(drafts({ "github-username": "octocat", description: "GitHub's mascot" }), says("Drafted."));
+    const turn = await addTurn([], "add octocat, GitHub's mascot", deps(model, { verify }));
+    expect(turn.outcome).toMatchObject({ kind: "draft", values: { description: "GitHub's mascot" } });
+  });
+
   it("lets a later draft in the same turn stand in for an earlier one", async () => {
     const model = scripted(
       drafts({ description: "GitHub's mascot" }),

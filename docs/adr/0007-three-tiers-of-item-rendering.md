@@ -71,8 +71,8 @@ A tier-three view is a presentation of the tier-two view, not a way around it.
     override open (`PresentationOverrideContext`), and `components/items/TierThreeProvider`,
     at the app's root, fills it with the views' `present`.
 
-  - a list's own page (2026-12-01): `EventScreen` draws whatever `hooks/useListPageAddOn` holds under
-    the list, and `TierThreeProvider` fills it with `components/items/listAddOn` — adding to the list
+  - a list's own page (2026-12-01): `DListHeaderHero` draws whatever `hooks/useListPageAddOn` holds above
+    the list's items, and `TierThreeProvider` fills it with `components/items/listAddOn` — adding to the list
     by asking, for the lists made ready for it. The page names no concept and no feature.
 
   Take tier three out (`components/items/`, the provider at the root, `ItemPage` back to

@@ -21,7 +21,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { SectionHeader } from "@/components/ui/section-header";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { HANDLE_FIELD } from "@/components/items/githubAccount";
+import { BYLINE_FIELD, HANDLE_FIELD, githubHandleOf } from "@/components/items/githubAccount";
 import { addByAskingDemo } from "@/components/items/listAddOn";
 import { tierThreeFor } from "@/components/items/itemViews";
 import { conceptViewOf, dictionaryRelays, type ConceptViewKey } from "@/config/dictionary";
@@ -36,19 +36,25 @@ import { randomTail } from "@/lib/listItem";
 import { eventPath } from "@/lib/shareId";
 import { chatCompletionsModel } from "@/services/addModel";
 import { loadConceptItems, type DictionaryItem } from "@/services/dictionary";
-import { githubAccountExists } from "@/services/github";
+import { fetchGitHubAccount, githubAccountExists } from "@/services/github";
 import { publishListEvent } from "@/services/lists";
 
-type Verify = NonNullable<AddDeps<DictionaryItem>["verify"]>;
+/** How a list made ready for this reads what's written for it, and what it can find out before a thing is listed. */
+type Ready = Required<Pick<AddDeps<DictionaryItem>, "verify" | "tidy">>;
 
-/** The lists made ready for it, and how each says whether a thing exists before it's listed. */
-const READY: Partial<Record<ConceptViewKey, Verify>> = {
-  "github-account": async (values) => {
-    const handle = values[HANDLE_FIELD]?.trim() ?? "";
-    // GitHub not answering is not GitHub saying no: the item's page will show what it finds.
-    return (await githubAccountExists(handle)) === false
-      ? { ok: false, why: `GitHub has no account named ${handle}.` }
-      : { ok: true };
+const READY: Partial<Record<ConceptViewKey, Ready>> = {
+  "github-account": {
+    tidy: (values) =>
+      values[HANDLE_FIELD] ? { ...values, [HANDLE_FIELD]: githubHandleOf(values[HANDLE_FIELD]) } : values,
+    verify: async (values) => {
+      const handle = values[HANDLE_FIELD]?.trim() ?? "";
+      // GitHub not answering is not GitHub saying no: the item's page will show what it finds.
+      if ((await githubAccountExists(handle)) === false)
+        return { ok: false, why: `GitHub has no account named ${handle}.` };
+      // Accounts on the list are described by the name GitHub has for them, where it has one.
+      const name = (await fetchGitHubAccount(handle))?.name?.trim();
+      return name ? { ok: true, suggests: { [BYLINE_FIELD]: name } } : { ok: true };
+    },
   },
 };
 
@@ -59,6 +65,55 @@ const PROVIDERS = [
 ] as const;
 type ProviderId = (typeof PROVIDERS)[number]["id"];
 
+/** Which provider and model the reader last used here: a convenience this browser keeps. The key is never kept. */
+const REMEMBERED = "brainstorm_add_by_asking_model";
+
+function remembered(): { provider: ProviderId; model: string } {
+  try {
+    const kept = JSON.parse(localStorage.getItem(REMEMBERED) ?? "null") as {
+      provider?: unknown;
+      model?: unknown;
+    } | null;
+    const provider = PROVIDERS.find((p) => p.id === kept?.provider)?.id ?? "openrouter";
+    return { provider, model: typeof kept?.model === "string" ? kept.model : "" };
+  } catch {
+    return { provider: "openrouter", model: "" };
+  }
+}
+
+function remember(provider: ProviderId, model: string) {
+  try {
+    localStorage.setItem(REMEMBERED, JSON.stringify({ provider, model }));
+  } catch {
+    // A browser that keeps nothing asks again next time.
+  }
+}
+
+/**
+ * A development build keeps the key for the life of the tab (sessionStorage), so a reload or an
+ * edit to this file doesn't ask for it again. No other build keeps it anywhere.
+ */
+const DEV_KEY = "brainstorm_add_by_asking_dev_key";
+
+function keptKey(): string {
+  if (!import.meta.env.DEV) return "";
+  try {
+    return sessionStorage.getItem(DEV_KEY) ?? "";
+  } catch {
+    return "";
+  }
+}
+
+function keepKey(key: string) {
+  if (!import.meta.env.DEV) return;
+  try {
+    if (key) sessionStorage.setItem(DEV_KEY, key);
+    else sessionStorage.removeItem(DEV_KEY);
+  } catch {
+    // A browser that keeps nothing asks again after a reload.
+  }
+}
+
 interface Line {
   who: "you" | "model";
   text: string;
@@ -67,22 +122,24 @@ interface Line {
 export function AddByAsking({ header }: { header: HeaderEvent }) {
   const me = useActiveAccountDisplay();
   const view = conceptViewOf(coordinateOf(header));
-  const verify = view ? READY[view] : undefined;
-  if ((me?.isAdmin !== true && !addByAskingDemo()) || !verify) return null;
-  return <Panel header={header} me={me?.pubkey ?? "0".repeat(64)} verify={verify} />;
+  const ready = view ? READY[view] : undefined;
+  if ((me?.isAdmin !== true && !addByAskingDemo()) || !ready) return null;
+  return <Panel header={header} me={me?.pubkey ?? "0".repeat(64)} list={ready} />;
 }
 
-function Panel({ header, me, verify }: { header: HeaderEvent; me: string; verify: Verify }) {
+function Panel({ header, me, list: readyList }: { header: HeaderEvent; me: string; list: Ready }) {
   const { definitions, governing } = useListDefinitions(header as NostrEvent);
   const resolved = (definitions.find((d) => d.source === governing) ?? definitions[0]).resolved;
   const list = resolved.governing;
   // The field that says which thing an item is: what an item already on the list is named by here.
   const identifies = listBrief(header, { governing: list })?.identifies ?? null;
+  // Every definition held for the list: an item may carry a field any of them declares (lib/itemDraft).
+  const known = useMemo(() => definitions.map((d) => d.resolved.governing), [definitions]);
 
   const [open, setOpen] = useState(false);
-  const [provider, setProvider] = useState<ProviderId>("openrouter");
-  const [model, setModel] = useState("");
-  const [key, setKey] = useState("");
+  const [provider, setProvider] = useState<ProviderId>(() => remembered().provider);
+  const [model, setModel] = useState(() => remembered().model);
+  const [key, setKey] = useState(keptKey);
   const [said, setSaid] = useState("");
   const [lines, setLines] = useState<Line[]>([]);
   const [messages, setMessages] = useState<AgentMessage[]>([]);
@@ -104,14 +161,17 @@ function Panel({ header, me, verify }: { header: HeaderEvent; me: string; verify
     setAdded(null);
     setSaid("");
     setLines((l) => [...l, { who: "you", text }]);
+    remember(provider, model.trim());
     try {
       const url = PROVIDERS.find((p) => p.id === provider)!.url;
       const turn = await addTurn(messages, text, {
         model: chatCompletionsModel({ url, key: key.trim(), model: model.trim() }),
         opened: header,
         governing: list,
+        known,
         items: () => loadConceptItems([coordinateOf(header) ?? header.id]),
-        verify,
+        verify: readyList.verify,
+        tidy: readyList.tidy,
         tail: randomTail,
       });
       setMessages(turn.messages);
@@ -141,7 +201,7 @@ function Panel({ header, me, verify }: { header: HeaderEvent; me: string; verify
 
   if (!open) {
     return (
-      <div className="mt-4" data-testid="add-by-asking">
+      <div data-testid="add-by-asking">
         <Button variant="outline" onClick={() => setOpen(true)} data-testid="add-by-asking-open">
           <Sparkles className="mr-1 h-4 w-4" /> Add to {list.plural} by asking
         </Button>
@@ -150,7 +210,7 @@ function Panel({ header, me, verify }: { header: HeaderEvent; me: string; verify
   }
 
   return (
-    <section className="mt-4 space-y-4 rounded-2xl border border-border p-4 sm:p-5" data-testid="add-by-asking">
+    <section className="space-y-4 rounded-2xl border border-border p-4 sm:p-5" data-testid="add-by-asking">
       <SectionHeader kicker={`Add to ${list.plural} by asking`} />
 
       <div className="space-y-2">
@@ -176,7 +236,10 @@ function Panel({ header, me, verify }: { header: HeaderEvent; me: string; verify
           <Input
             type="password"
             value={key}
-            onChange={(e) => setKey(e.target.value)}
+            onChange={(e) => {
+              setKey(e.target.value);
+              keepKey(e.target.value.trim());
+            }}
             placeholder="Your API key"
             aria-label="API key"
             autoComplete="off"
@@ -184,7 +247,9 @@ function Panel({ header, me, verify }: { header: HeaderEvent; me: string; verify
           />
         </div>
         <p className="text-xs text-slate-500 dark:text-slate-400">
-          Your key stays in this tab and goes only to your provider. It isn't saved: reload and it's gone.
+          {import.meta.env.DEV
+            ? "Development build: your key is kept in this tab until you close it, and goes only to your provider."
+            : "Your key stays in this tab and goes only to your provider. It isn't saved: reload and it's gone."}
         </p>
       </div>
 
@@ -202,6 +267,14 @@ function Panel({ header, me, verify }: { header: HeaderEvent; me: string; verify
               {line.text}
             </li>
           ))}
+          {busy && (
+            <li
+              className="flex w-fit items-center gap-2 rounded-2xl bg-slate-100 px-3 py-2 text-slate-500 dark:bg-slate-800 dark:text-slate-400"
+              data-testid="add-by-asking-working"
+            >
+              <Loader2 className="h-3.5 w-3.5 animate-spin" /> Checking the list and drafting…
+            </li>
+          )}
         </ul>
       )}
 

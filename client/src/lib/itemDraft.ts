@@ -42,6 +42,36 @@ export interface DraftOptions {
    * Where the item is filed never follows it: that is the community list.
    */
   governing?: ConceptDefinition;
+  /**
+   * Every other definition the app holds for the list: the house's copy, the
+   * reader's Assistant's. An item may carry a field any of them declares,
+   * since everyone reads the item and not only whoever wrote it. It is held
+   * to what `governing` and the community list require, and to no other
+   * copy's rule.
+   */
+  known?: readonly ConceptDefinition[];
+}
+
+/**
+ * The definition an item is written by: the reader's own (else the community
+ * list's), with the fields the community list and the other known definitions
+ * declare beside its own. The community's keep what it requires of them;
+ * another copy's are optional here.
+ */
+function writtenBy(
+  filedUnder: ConceptDefinition,
+  options: Pick<DraftOptions, "governing" | "known">,
+): ConceptDefinition {
+  const list = options.governing ?? filedUnder;
+  const fields = [...list.fields];
+  const add = (from: ConceptDefinition, optional: boolean) => {
+    for (const f of from.fields) {
+      if (!fields.some((own) => own.name === f.name)) fields.push(optional ? { ...f, requirement: "optional" } : f);
+    }
+  };
+  add(filedUnder, false);
+  for (const other of options.known ?? []) add(other, true);
+  return fields.length === list.fields.length ? list : { ...list, fields };
 }
 
 /**
@@ -89,12 +119,12 @@ export interface ListBrief {
 /** The brief for the list a header was opened on: its community list's. Null when that list can't be found. */
 export function listBrief(
   opened: HeaderEvent,
-  options: Pick<DraftOptions, "headerAt" | "governing"> = {},
+  options: Pick<DraftOptions, "headerAt" | "governing" | "known"> = {},
 ): ListBrief | null {
   const community = communityOf(opened, options.headerAt);
   if ("why" in community) return null;
   const filedUnder = definitionOf(community.header);
-  const list = options.governing ?? filedUnder;
+  const list = writtenBy(filedUnder, options);
   return {
     list: headerReference(filedUnder.event) ?? filedUnder.coordinate,
     singular: list.singular,
@@ -131,8 +161,8 @@ export function draftItem(opened: HeaderEvent, values: ItemValues, options: Draf
     };
   }
   const filedUnder = definitionOf(community.header);
-  const list = options.governing ?? filedUnder;
-  // The reader's definition says what an item carries; the community list is where it goes.
+  const list = writtenBy(filedUnder, options);
+  // The definitions say what an item carries; the community list is where it goes.
   const written = itemTemplate(list, values, options.tail);
   const item = {
     ...written,

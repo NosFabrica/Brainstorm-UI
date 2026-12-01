@@ -168,6 +168,51 @@ describe("draftItem", () => {
   });
 });
 
+describe("a list read through more than one definition", () => {
+  // The reader's own copy repeats the community list, which declares the handle alone. The house's
+  // copy, which most readers see the list through, also declares a description and requires a nickname.
+  const mine = definitionOf(versionOf(COMMUNITY, READER));
+  const houseWithMore = definitionOf({
+    ...community,
+    id: HOUSE,
+    pubkey: HOUSE,
+    tags: [
+      ...community.tags.slice(0, 3),
+      ["optional", "description"],
+      ["required", "nickname"],
+      ["b", COMMUNITY, "pointer"],
+    ],
+  });
+  const options = { tail: "a1b2c3d4", governing: mine, known: [houseWithMore] };
+
+  it("lets an item carry a field any of them declares: everyone reads the item, not only its author", () => {
+    const draft = draftItem(community, { "github-username": "octocat", description: "The Octocat" }, options);
+    expect(draft.filedUnder).toBe(COMMUNITY);
+    expect(draft.item?.tags).toContainEqual(["description", "The Octocat"]);
+    expect(draft.problems.filter((p) => p.blocking)).toEqual([]);
+  });
+
+  it("requires only what the reader's definition and the community list require", () => {
+    // The house's copy requires a nickname; the item isn't held to another copy's rule.
+    expect(draftItem(community, { "github-username": "octocat" }, options).item).not.toBeNull();
+    expect(draftItem(community, { description: "No handle" }, options).item).toBeNull();
+  });
+
+  it("still refuses a field none of them declares", () => {
+    expect(draftItem(community, { "github-username": "octocat", stars: "9000" }, options).item).toBeNull();
+  });
+
+  it("briefs on every field an item may carry", () => {
+    const brief = listBrief(community, options)!;
+    expect(brief.fields.map((f) => [f.name, f.requirement])).toEqual([
+      ["github-username", "required"],
+      // Another copy's fields, in that copy's order, none of them required here.
+      ["nickname", "optional"],
+      ["description", "optional"],
+    ]);
+  });
+});
+
 describe("listBrief", () => {
   it("says what the list is, where its items are filed and what an item records, for whoever drafts one", () => {
     const header: HeaderEvent = {
