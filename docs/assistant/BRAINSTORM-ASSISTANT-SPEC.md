@@ -112,8 +112,10 @@ Each slice is a test first, then the code, on `feat/agent-dlist-items`.
 - The already-listed check takes a relay that didn't answer for a list that doesn't have the thing,
   and offers a draft. The reads it uses never fail; they would have to say whether they were
   answered (review, 2026-12-01).
-- The `/osm/` route in `nginx.conf` has been checked by its text only: no nginx ran it here. It needs
-  a real run before it ships. It is open to anyone who can reach the site, each caller held to one
-  request every two seconds; several callers together can still use up the app's one a second.
+- The `/osm/` route in `nginx.conf` was run in the image's own nginx (1.31, a local container,
+  2026-12-01): the config parses, a search and a lookup answer, a caller's own `format`,
+  `json_callback` and `limit` are dropped, accents survive, and ten requests at once from one caller
+  let six through a second apart and refuse four. It is open to anyone who can reach the site:
+  several callers together can still use up the app's one request a second.
 - The drawer's cards and list buttons are hand-built where the design system has primitives.
 - A place's item carries one cuisine: an item's values are one per field, and the map may list several.
