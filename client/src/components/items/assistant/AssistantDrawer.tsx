@@ -509,6 +509,12 @@ function Conversation({
   // While that keyboard is up there is little room over it, and the conversation has it: what is
   // only said around the message box steps aside until the keyboard goes.
   const typing = editing && isTouchScreen();
+  // A press on a button would take focus from the box, and the hold over the keyboard lets go with
+  // it: everything moves under the finger and the press lands on nothing. The box keeps focus, as
+  // messages/Composer has it. What was said is no button: a press there still puts the keyboard away.
+  const keepTyping = (e: React.MouseEvent) => {
+    if (typing && e.target instanceof Element && e.target.closest("button, a, [role=button]")) e.preventDefault();
+  };
   const drawer = useRef<HTMLDivElement>(null);
   useKeyboardViewport(editing && isOpen && !slot, drawer, { layer: true });
 
@@ -1187,7 +1193,7 @@ function Conversation({
   // On its own page: the conversations beside the one that's open, which has the room to read in.
   if (slot)
     return createPortal(
-      <div className="flex h-full min-h-0 w-full" data-testid="assistant-page">
+      <div className="flex h-full min-h-0 w-full" onMouseDown={keepTyping} data-testid="assistant-page">
         <aside
           className={`${browsing ? "flex" : "hidden"} min-h-0 w-full shrink-0 flex-col border-r border-border md:flex md:w-72`}
           aria-label="Your conversations"
@@ -1247,6 +1253,7 @@ function Conversation({
           // At its foot the message box clears a phone's home indicator, until the keyboard covers it.
           className="flex w-full flex-col gap-0 p-0 sm:max-w-md [&>[data-testid=assistant-composer]]:pb-[max(0.5rem,var(--bs-bottom-inset,env(safe-area-inset-bottom,0px)))]"
           data-testid="assistant"
+          onMouseDown={keepTyping}
           onOpenAutoFocus={(e) => {
             if (!cursorToBox.current) return;
             cursorToBox.current = false;

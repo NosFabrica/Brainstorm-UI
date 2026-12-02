@@ -307,7 +307,7 @@ lists, importing and combining sources) arrive as more things it can do, not as 
   box both stay in sight and the page holds still. That showed the conversation left at its top
   when the keyboard took its room, the newest reply out of sight; it now keeps its end in sight
   when its room shrinks, as when something is said, unless the person has taken hold of it (as
-  messages/ChatView has it). The drawer was then seen the same way, and three more things put
+  messages/ChatView has it). The drawer was then seen the same way, and four more things put
   right from it:
   - While the message box has focus on a phone, what is only said around it steps aside and the
     conversation has the room: the lists' row and the line naming the model go until the keyboard
@@ -319,11 +319,18 @@ lists, importing and combining sources) arrive as more things it can do, not as 
     or whose model is being changed, brought into sight. At the start of a long one it was out of
     sight, under a message box that only said to connect a model. The greeting is for a first
     meeting.
+  - A press on a button while the keyboard is up lands where it was aimed. It took focus from the
+    message box, the hold over the keyboard let go with it, everything moved under the finger and
+    the press did nothing but put the keyboard away: Edit, Preview and Send among them. The box
+    now keeps focus for a press on a button or a link, as messages/Composer has it, and a press on
+    what was said still puts the keyboard away. Seen lost, and then landing, on the simulator.
   - Left as it is: with the keyboard up over the drawer, iOS draws its keyboard and bars as
     glass, and the page behind the drawer shows through them. Nothing fixed to the window reaches
     under them. Autocorrect is left on in the message box, though it will offer to rewrite a
     handle: it is what ordinary sentences want, and the draft's card shows what was understood.
-  - Still to be seen: any of it on a real phone.
+  - Still to be seen: any of it on a real phone. On Android, where the keyboard can be put away
+    with focus left in the box, the lists' row and the model line stay away until a press
+    elsewhere: what steps aside follows focus, the one signal iOS gives.
 - The model is the person's to bring (team, 2026-12-01). There is no house model: one shared by
   everyone was raised as possible, costs us per request, and would hold many people's words in one
   place, so it is not planned for now. Setup says so, and links to the provider's own page where a

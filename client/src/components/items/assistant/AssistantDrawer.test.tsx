@@ -1107,6 +1107,38 @@ describe("the Brainstorm Assistant", () => {
       expect(screen.getByTestId("assistant-list")).toHaveTextContent("Adding to");
     });
 
+    it("keeps the keyboard up for a press on a button, so the press lands where it was aimed", async () => {
+      phone(true);
+      state.replies = [drafts("octocat"), says("Here's octocat.")];
+      anywhere();
+      const user = await ask("add octocat");
+      await screen.findByText("Here's octocat.");
+      const box = screen.getByTestId("add-by-asking-input");
+      await user.click(box);
+
+      // Focus leaving the box lets go of the hold over the keyboard: everything moved under the
+      // finger, and the press landed on nothing.
+      await user.click(screen.getByTestId("add-by-asking-edit"));
+      expect(box).toHaveFocus();
+      expect(screen.getByTestId("add-by-asking-edit")).toHaveTextContent("Done");
+
+      // What was said is no button: a press there still puts the keyboard away.
+      await user.click(screen.getByText("Here's octocat."));
+      expect(box).not.toHaveFocus();
+    });
+
+    it("lets a press on a button take focus at a desk, as a press does", async () => {
+      phone(false);
+      state.replies = [drafts("octocat"), says("Here's octocat.")];
+      anywhere();
+      const user = await ask("add octocat");
+      await screen.findByText("Here's octocat.");
+      await user.click(screen.getByTestId("add-by-asking-input"));
+
+      await user.click(screen.getByTestId("add-by-asking-edit"));
+      expect(screen.getByTestId("add-by-asking-edit")).toHaveFocus();
+    });
+
     it("leaves the lists' row where it is at a desk, where no keyboard takes the room", async () => {
       phone(false);
       state.replies = [drafts("octocat"), says("Here's octocat.")];
