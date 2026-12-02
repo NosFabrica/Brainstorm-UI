@@ -1763,6 +1763,40 @@ describe("the Brainstorm Assistant", () => {
     tall.mockRestore();
   });
 
+  it("keeps the newest in sight when the conversation's room shrinks, as it does over a phone's keyboard", async () => {
+    const tall = vi.spyOn(HTMLElement.prototype, "scrollHeight", "get").mockReturnValue(900);
+    // What a browser tells of an element's size changing: jsdom tells nothing.
+    const watched = new Map<Element, () => void>();
+    const real = globalThis.ResizeObserver;
+    globalThis.ResizeObserver = class {
+      constructor(private readonly told: () => void) {}
+      observe(el: Element) {
+        watched.set(el, this.told);
+      }
+      unobserve() {}
+      disconnect() {}
+    } as unknown as typeof ResizeObserver;
+    state.replies = [drafts("octocat"), says("Here's octocat.")];
+    anywhere();
+    await ask("add octocat");
+    await screen.findByText("Here's octocat.");
+    const conversation = screen.getByTestId("add-by-asking");
+    await waitFor(() => expect(conversation.scrollTop).toBe(900));
+
+    // The keyboard comes up as the message box is tapped: the room is shorter, and the end is out of sight.
+    conversation.scrollTop = 300;
+    watched.get(conversation)?.();
+    expect(conversation.scrollTop).toBe(900);
+
+    // Scrolled up to read something earlier: a keyboard coming up doesn't take them from it.
+    fireEvent.wheel(conversation);
+    conversation.scrollTop = 100;
+    watched.get(conversation)?.();
+    expect(conversation.scrollTop).toBe(100);
+    globalThis.ResizeObserver = real;
+    tall.mockRestore();
+  });
+
   it("leaves the person where they scrolled to while a turn works through its steps", async () => {
     const tall = vi.spyOn(HTMLElement.prototype, "scrollHeight", "get").mockReturnValue(900);
     let answer: (reply: ModelReply) => void = () => {};

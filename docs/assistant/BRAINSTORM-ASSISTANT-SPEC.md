@@ -302,8 +302,12 @@ lists, importing and combining sources) arrive as more things it can do, not as 
   focus (2026-12-02), drawer and page both, as Messages is (hooks/useKeyboardViewport): iOS
   scrolls a one-screen panel off the top otherwise. The drawer's header reads "Assistant" beside
   the mark at phone width, where the name in full left no room for Chats and New chat, and its
-  message box clears the home indicator. Checked at 390 px in a signed-in browser; the keyboard
-  itself is still to be seen on a real phone.
+  message box clears the home indicator. Checked at 390 px in a signed-in browser, and with the
+  keyboard up on an iPhone simulator, on the assistant's own page: the header and the message
+  box both stay in sight and the page holds still. That showed the conversation left at its top
+  when the keyboard took its room, the newest reply out of sight; it now keeps its end in sight
+  when its room shrinks, as when something is said, unless the person has taken hold of it (as
+  messages/ChatView has it). Still to be seen: the drawer with the keyboard up, and a real phone.
 - The model is the person's to bring (team, 2026-12-01). There is no house model: one shared by
   everyone was raised as possible, costs us per request, and would hold many people's words in one
   place, so it is not planned for now. Setup says so, and links to the provider's own page where a

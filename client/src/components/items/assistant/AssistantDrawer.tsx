@@ -484,12 +484,17 @@ function Conversation({
     };
     const grown = new MutationObserver(stick);
     grown.observe(talk, { childList: true, subtree: true, characterData: true });
+    // Its room getting shorter puts the end out of sight with nothing said: a phone's keyboard
+    // coming up under it. As messages/ChatView has it.
+    const resized = new ResizeObserver(stick);
+    resized.observe(talk);
     // A picture finishing its load grows the conversation without a change to the page.
     talk.addEventListener("load", stick, true);
     const holds = ["pointerdown", "wheel", "touchmove", "keydown"] as const;
     holds.forEach((hold) => talk.addEventListener(hold, letGo, { passive: true }));
     return () => {
       grown.disconnect();
+      resized.disconnect();
       talk.removeEventListener("load", stick, true);
       holds.forEach((hold) => talk.removeEventListener(hold, letGo));
     };
