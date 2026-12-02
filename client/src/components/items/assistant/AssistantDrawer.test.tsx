@@ -172,6 +172,11 @@ vi.mock("@/hooks/useSiteCard", () => ({
   },
 }));
 
+// Radix Select captures the pointer and scrolls its options into view; jsdom does neither.
+Element.prototype.hasPointerCapture ??= () => false;
+Element.prototype.releasePointerCapture ??= () => {};
+Element.prototype.scrollIntoView ??= () => {};
+
 import { AddByAsking } from "@/components/items/AddByAsking";
 import { useAssistantPage } from "@/hooks/useAssistantPage";
 import { AssistantProvider, useAssistant } from "./AssistantProvider";
@@ -251,6 +256,12 @@ async function ask(text: string) {
   await user.type(screen.getByTestId("add-by-asking-input"), text);
   await user.click(screen.getByTestId("add-by-asking-send"));
   return user;
+}
+
+/** Picks a provider from the setup card's dropdown. */
+async function pickProvider(user: ReturnType<typeof userEvent.setup>, id: string) {
+  await user.click(screen.getByTestId("add-by-asking-provider"));
+  await user.click(await screen.findByTestId(`add-by-asking-provider-${id}`));
 }
 
 async function say(user: ReturnType<typeof userEvent.setup>, text: string) {
@@ -532,7 +543,7 @@ describe("the Brainstorm Assistant", () => {
         : OPENROUTER_LIST;
     anywhere();
     const user = await open();
-    await user.click(screen.getByTestId("add-by-asking-provider-openai"));
+    await pickProvider(user, "openai");
     expect(screen.getByTestId("add-by-asking-model")).toHaveValue("");
     // This one lists its models only for a key: said, where the list will be.
     expect(screen.getByTestId("assistant-model-hint")).toHaveTextContent(
@@ -573,11 +584,38 @@ describe("the Brainstorm Assistant", () => {
     // It leaves the app in a new tab: the conversation stays where it is.
     expect(getKey()).toHaveAttribute("target", "_blank");
 
-    await user.click(screen.getByTestId("add-by-asking-provider-anthropic"));
+    await pickProvider(user, "anthropic");
     expect(getKey()).toHaveTextContent("Get a key from Anthropic");
     expect(getKey()).toHaveAttribute("href", "https://platform.claude.com/settings/keys");
-    await user.click(screen.getByTestId("add-by-asking-provider-openai"));
+    await pickProvider(user, "openai");
     expect(getKey()).toHaveAttribute("href", "https://platform.openai.com/api-keys");
+  });
+
+  it("picks the provider from one dropdown that says what each is, in place of a row of every name", async () => {
+    anywhere();
+    const user = await open();
+    // Closed, it is one line: the provider now chosen.
+    const picker = screen.getByTestId("add-by-asking-provider");
+    expect(picker).toHaveAccessibleName("Provider");
+    expect(picker).toHaveTextContent("OpenRouter");
+    expect(picker).not.toHaveTextContent("Anthropic");
+
+    await user.click(picker);
+    const options = await screen.findAllByRole("option");
+    expect(options.map((o) => o.textContent)).toEqual([
+      expect.stringMatching(/^OpenRouter.*one key/),
+      expect.stringMatching(/^Anthropic.*Claude/),
+      expect.stringMatching(/^OpenAI.*GPT/),
+      expect.stringMatching(/^Maple.*proxy on this computer/),
+      expect.stringMatching(/^Routstr.*node you pick/),
+      expect.stringMatching(/^Custom.*address of your own/),
+    ]);
+
+    await user.click(screen.getByTestId("add-by-asking-provider-anthropic"));
+    // Shut again, on the one picked, and only its name.
+    expect(screen.queryAllByRole("option")).toEqual([]);
+    expect(screen.getByTestId("add-by-asking-provider")).toHaveTextContent(/^Anthropic$/);
+    expect(screen.getByTestId("add-by-asking-model")).toHaveValue("claude-opus-5-5");
   });
 
   it("asks for the key again when another provider is picked: one provider's key is never sent to another", async () => {
@@ -586,7 +624,7 @@ describe("the Brainstorm Assistant", () => {
     await user.type(screen.getByTestId("add-by-asking-key"), "sk-for-openrouter");
     expect(screen.getByTestId("assistant-setup-done")).toBeEnabled();
 
-    await user.click(screen.getByTestId("add-by-asking-provider-anthropic"));
+    await pickProvider(user, "anthropic");
     expect(screen.getByTestId("add-by-asking-key")).toHaveValue("");
     expect(screen.getByTestId("assistant-setup-done")).toBeDisabled();
     expect(JSON.stringify({ ...sessionStorage })).not.toContain("sk-for-openrouter");
@@ -598,7 +636,7 @@ describe("the Brainstorm Assistant", () => {
     const user = await open();
     // Asked for only where the provider has no address of its own.
     expect(screen.queryByTestId("assistant-address")).toBeNull();
-    await user.click(screen.getByTestId("add-by-asking-provider-custom"));
+    await pickProvider(user, "custom");
     // Nobody's page to send a person to for a key.
     expect(screen.queryByText(/Get a key from/)).toBeNull();
 
@@ -617,7 +655,7 @@ describe("the Brainstorm Assistant", () => {
   it("says what is wrong with an address a key shouldn't be sent to, and sends it nowhere", async () => {
     anywhere();
     const user = await open();
-    await user.click(screen.getByTestId("add-by-asking-provider-custom"));
+    await pickProvider(user, "custom");
     await user.type(screen.getByTestId("add-by-asking-model"), "local-model");
     expect(screen.queryByTestId("assistant-address-problem")).toBeNull();
 
@@ -637,13 +675,13 @@ describe("the Brainstorm Assistant", () => {
     const link = () => within(screen.getByTestId("assistant-setup")).getByRole("link");
 
     // Maple answers through its own proxy on this computer: the address starts there.
-    await user.click(screen.getByTestId("add-by-asking-provider-maple"));
+    await pickProvider(user, "maple");
     expect(screen.getByTestId("assistant-address")).toHaveValue("http://127.0.0.1:8080/v1");
     expect(screen.getByTestId("assistant-provider-note")).toHaveTextContent("Maple Proxy");
     expect(link()).toHaveAttribute("href", "https://maple.ai/docs/proxy");
 
     // Routstr is a node the person picks: none is filled in, and what a key there is gets said.
-    await user.click(screen.getByTestId("add-by-asking-provider-routstr"));
+    await pickProvider(user, "routstr");
     expect(screen.getByTestId("assistant-address")).toHaveValue("");
     expect(screen.getByTestId("assistant-address")).toHaveAttribute("aria-label", "Node address");
     expect(screen.getByTestId("assistant-provider-note")).toHaveTextContent("Cashu token");
@@ -651,7 +689,7 @@ describe("the Brainstorm Assistant", () => {
     expect(link()).toHaveAttribute("href", "https://routstr.com/providers");
 
     // The others say nothing more than they did.
-    await user.click(screen.getByTestId("add-by-asking-provider-anthropic"));
+    await pickProvider(user, "anthropic");
     expect(screen.queryByTestId("assistant-provider-note")).toBeNull();
   });
 

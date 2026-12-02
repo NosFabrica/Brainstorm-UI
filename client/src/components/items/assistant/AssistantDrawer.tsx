@@ -42,7 +42,7 @@ import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Label } from "@/components/ui/label";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
-import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { DListItemCardPreview } from "@/components/dictionary/DListItemCard";
 import {
   PROVIDERS,
@@ -1609,22 +1609,27 @@ function Setup({ source, onDone }: { source: ModelSource; onDone: () => void }) 
   return (
     <Card className="space-y-2 p-3" data-testid="assistant-setup">
       <Label>Connect a model</Label>
-      <Tabs
+      {/* One line shut, on the provider chosen; open, each with what it is: more of them than a row of names holds. */}
+      <Select
         value={source.provider}
         onValueChange={(v) => {
           source.setProvider(v as ProviderId);
           close();
         }}
       >
-        {/* More providers than fit on one line of the drawer: the row grows to hold a second. */}
-        <TabsList className="h-auto flex-wrap justify-start rounded-2xl">
+        <SelectTrigger aria-label="Provider" data-testid="add-by-asking-provider">
+          <SelectValue>{provider.name}</SelectValue>
+        </SelectTrigger>
+        <SelectContent>
           {PROVIDERS.map((p) => (
-            <TabsTrigger key={p.id} value={p.id} data-testid={`add-by-asking-provider-${p.id}`}>
-              {p.name}
-            </TabsTrigger>
+            <SelectItem key={p.id} value={p.id} textValue={p.name} data-testid={`add-by-asking-provider-${p.id}`}>
+              <span className="block font-medium">{p.name}</span>
+              {/* Dimmed from the option's own colour, so it reads on the highlight as on the plain ground. */}
+              <span className="block text-xs opacity-75">{p.hint}</span>
+            </SelectItem>
           ))}
-        </TabsList>
-      </Tabs>
+        </SelectContent>
+      </Select>
       {provider.note && (
         <p className="text-xs text-slate-600 dark:text-slate-300" data-testid="assistant-provider-note">
           {provider.note}

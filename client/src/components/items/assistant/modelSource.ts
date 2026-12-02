@@ -32,6 +32,8 @@ import { keySafeAt } from "@/services/modelRoute";
 export interface Provider {
   id: string;
   name: string;
+  /** What it is, in a line, for someone choosing between them. */
+  hint: string;
   url: string | null;
   starts?: string;
   keysAt: string | null;
@@ -51,6 +53,7 @@ export const PROVIDERS = [
   {
     id: "openrouter",
     name: "OpenRouter",
+    hint: "Many models with one key",
     url: "https://openrouter.ai/api/v1",
     keysAt: "https://openrouter.ai/settings/keys",
     model: "anthropic/claude-opus-5.5",
@@ -59,6 +62,7 @@ export const PROVIDERS = [
   {
     id: "anthropic",
     name: "Anthropic",
+    hint: "Claude models",
     url: "https://api.anthropic.com/v1",
     keysAt: "https://platform.claude.com/settings/keys",
     model: "claude-opus-5-5",
@@ -67,6 +71,7 @@ export const PROVIDERS = [
   {
     id: "openai",
     name: "OpenAI",
+    hint: "GPT models",
     url: "https://api.openai.com/v1",
     keysAt: "https://platform.openai.com/api-keys",
     model: null,
@@ -80,6 +85,7 @@ export const PROVIDERS = [
   {
     id: "maple",
     name: "Maple",
+    hint: "Private models, through Maple's proxy on this computer",
     url: null,
     starts: "http://127.0.0.1:8080/v1",
     keysAt: "https://maple.ai/docs/proxy",
@@ -96,6 +102,7 @@ export const PROVIDERS = [
   {
     id: "routstr",
     name: "Routstr",
+    hint: "Paid in sats, at a node you pick",
     url: null,
     keysAt: "https://routstr.com/providers",
     keysSays: "Find a Routstr node",
@@ -108,6 +115,7 @@ export const PROVIDERS = [
   {
     id: "custom",
     name: "Custom",
+    hint: "Any OpenAI-style address of your own",
     url: null,
     keysAt: null,
     model: null,

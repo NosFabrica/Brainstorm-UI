@@ -137,6 +137,9 @@ lists, importing and combining sources) arrive as more things it can do, not as 
   before anything is said to a model: a key answered 401 is said to be refused; one that only may
   not read the list (403) is not. A refused key doesn't stop Connect: the provider's word on the
   first message is still the last word.
+- The provider is picked from one dropdown (2026-12-02): shut, it is a line naming the provider
+  chosen; open, each provider with a line saying what it is. Six of them as a row of names ran to
+  two lines of the drawer and said nothing of the difference between them.
 - A model can be reached at an address the person gives (2026-12-02): **Custom** is any service
   that answers the OpenAI way, named by its address (`https://host/v1`), a model as it names it,
   and its key. One rule says where a key may be sent (`services/modelRoute`), for the address box
