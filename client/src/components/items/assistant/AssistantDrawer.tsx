@@ -870,7 +870,8 @@ function Conversation({
   const history = <ChatList chats={chats} open={chatId} onOpen={openChat} onLetGo={letGo} />;
   const talking = (
     <>
-      <div ref={setTalk} className="flex-1 space-y-3 overflow-y-auto px-4 py-4" data-testid="add-by-asking">
+      {/* Placed, so a label a draft keeps for a screen reader alone lies inside this scroll and not against the page. */}
+      <div ref={setTalk} className="relative flex-1 space-y-3 overflow-y-auto px-4 py-4" data-testid="add-by-asking">
         {settingUp && (
           <>
             <Bubble>

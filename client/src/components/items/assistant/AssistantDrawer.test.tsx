@@ -861,6 +861,14 @@ describe("the Brainstorm Assistant", () => {
     }
   });
 
+  it("keeps what a draft says only to a screen reader inside the conversation's own scroll", async () => {
+    anywhere();
+    await open();
+    // A label kept for a screen reader alone is placed out of the flow. With nothing nearer to be
+    // placed against, it lies against the page, and a long conversation then scrolls the page under it.
+    expect(screen.getByTestId("add-by-asking")).toHaveClass("relative");
+  });
+
   it("lets the person vouch for the item that's already there from its card: signed at their press, and not before", async () => {
     state.items = [listedItem("Octocat")];
     state.replies = [drafts("octocat"), says("octocat is already on the list.")];
