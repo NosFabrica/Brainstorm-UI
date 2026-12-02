@@ -74,6 +74,22 @@ function replyOf(body: unknown): ModelReply {
   };
 }
 
+/** What of a provider's own words is passed on: enough to say what is wrong, not a page of it. */
+const SAID_AT_MOST = 200;
+
+/**
+ * What the provider says is wrong, in its own words, for an error the person may be able to put
+ * right (a model it doesn't have, a balance that ran out). Never with the key in it: a provider
+ * that quotes the key back has it taken out.
+ */
+function saidWrong(body: unknown, key: string): string | null {
+  const error = (body as { error?: unknown } | null)?.error;
+  const said = typeof error === "string" ? error : (error as { message?: unknown } | null)?.message;
+  if (typeof said !== "string" || !said.trim()) return null;
+  const clean = (key ? said.split(key).join("your key") : said).replace(/\s+/g, " ").trim();
+  return clean.length > SAID_AT_MOST ? `${clean.slice(0, SAID_AT_MOST)}…` : clean;
+}
+
 export function chatCompletionsModel(
   { url, key, model }: ModelKey,
   fetcher: Fetcher = (u, init) => fetch(u, init),
@@ -115,7 +131,10 @@ export function chatCompletionsModel(
     if (response.status === 401 || response.status === 403) throw new Error("Your AI provider refused that key.");
     if (response.status === 429)
       throw new Error("Your AI provider is turning requests away for now. Try again shortly.");
-    if (!response.ok) throw new Error(`Your AI provider answered with an error (${response.status}).`);
+    if (!response.ok) {
+      const why = saidWrong(await response.json().catch(() => null), key);
+      throw new Error(`Your AI provider answered with an error (${response.status})${why ? `: ${why}` : "."}`);
+    }
     return replyOf(await response.json().catch(() => null));
   };
 }

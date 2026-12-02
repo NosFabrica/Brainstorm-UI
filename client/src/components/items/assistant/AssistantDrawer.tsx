@@ -260,9 +260,13 @@ function Conversation({
   const [said, setSaid] = useState("");
   const saying = useRef<HTMLTextAreaElement>(null);
   // Opened with something to say: it waits in the message box, the person's to send or change.
+  // The drawer, opening, puts the cursor where it puts it for any drawer. Opened with something to
+  // say, the cursor belongs in the message box: Enter sends it, typing changes it.
+  const cursorToBox = useRef(false);
   useEffect(() => {
     if (!say) return;
     setSaid(say.text);
+    cursorToBox.current = true;
     saying.current?.focus();
   }, [say]);
   // The message box grows with what is typed, to a few lines, then scrolls.
@@ -326,6 +330,8 @@ function Conversation({
   // What the turn is on, while there is one: the wait says so (lib/addAgent `doing`).
   const [step, setStep] = useState<AddStep | null>(null);
   const [error, setError] = useState<string | null>(null);
+  // The turn the model failed at, while its error shows: what was said, to try again without saying it twice.
+  const [failed, setFailed] = useState<{ text: string; aside?: string } | null>(null);
   const [publishing, setPublishing] = useState<string | null>(null);
 
   // The newest is kept in sight from when the drawer opens, something is said, or something comes of
@@ -382,31 +388,35 @@ function Conversation({
     setAdded({});
     setEdits({});
     setError(null);
+    setFailed(null);
   };
 
   /**
    * Says something to the assistant: what is in the message box, or `picked`, a thing said by a tap
    * (one of several it could be), with what the model is told beside it.
    */
-  const send = async (picked?: { text: string; aside: string }) => {
+  const send = async (picked?: { text: string; aside?: string; again?: boolean }) => {
     const text = (picked?.text ?? said).trim();
     if (!text || !source.connected || !settled || busy) return;
     const mine = chat.current;
     setBusy(true);
     setError(null);
+    setFailed(null);
     if (!picked) setSaid("");
     // A choice made is no longer a choice to make: the buttons go, whichever way it was answered.
-    setEntries((e) => [
-      ...e.map((entry) => (entry.kind === "results" && entry.choices ? { ...entry, choices: undefined } : entry)),
-      { kind: "you", text },
-    ]);
+    // Tried again, it was said already: it isn't said a second time.
+    if (!picked?.again)
+      setEntries((e) => [
+        ...e.map((entry) => (entry.kind === "results" && entry.choices ? { ...entry, choices: undefined } : entry)),
+        { kind: "you", text },
+      ]);
     try {
       // The model hears of edits made by hand with the next thing said, so it doesn't draft over them.
       const told = edits;
       const changed = Object.entries(told);
       const heard = [
         text,
-        ...(picked ? [picked.aside] : []),
+        ...(picked?.aside ? [picked.aside] : []),
         ...(changed.length
           ? [
               `[Since your last message the person changed these drafts by hand: ${JSON.stringify(Object.fromEntries(changed))}. Keep their changes unless they ask for others.]`,
@@ -455,7 +465,9 @@ function Conversation({
           );
           return which.length ? [{ kind: "results", list: at, drafts: [], listed: [], choices: which }] : [];
         });
-        return { made, results, choices };
+        // Found on the list: a draft of it kept from before has nothing left to publish.
+        const listed = outcomes.flatMap((o) => (o.kind === "listed" && o.names ? [keyOf(o.list, o.names, "")] : []));
+        return { made, results, choices, listed };
       };
       // The drafts already handed over, by what made each: one published or thrown away while the
       // turn went on isn't handed over again when it ends.
@@ -497,14 +509,15 @@ function Conversation({
         },
         came: (outcomes) => {
           if (chat.current !== mine || !shown.current) return;
-          const { made, results } = fileOf(outcomes);
-          setHeld(withMade(handOver(made)));
+          const { made, results, listed } = fileOf(outcomes);
+          const fresh = handOver(made);
+          setHeld((was) => withMade(fresh)(listed.length ? was.filter((d) => !listed.includes(d.key)) : was));
           setEntries((e) => withTurn(e, results));
         },
       });
       // Started over while it worked: the turn was the old conversation's, and that is gone.
       if (chat.current !== mine) return;
-      const { made, results, choices } = fileOf(turn.outcomes);
+      const { made, results, choices, listed } = fileOf(turn.outcomes);
       const came: Entry[] = [...results, { kind: "assistant", text: turn.reply }, ...choices];
       if (!shown.current) {
         // The person went elsewhere while it worked. What came of it is kept where the conversation
@@ -520,7 +533,9 @@ function Conversation({
             ...left,
             entries: withTurn(left.entries, came),
             messages: turn.messages,
-            drafts: withMade(still.map(({ from: _from, ...draft }): HeldDraft => draft))(left.drafts),
+            drafts: withMade(still.map(({ from: _from, ...draft }): HeldDraft => draft))(
+              left.drafts.filter((d) => !listed.includes(d.key)),
+            ),
           },
           // Shown again since, by another showing of it: that one is handed, and reads what came.
           true,
@@ -529,7 +544,7 @@ function Conversation({
       }
       // A draft the turn made and then thought better of goes; the rest were handed over as they came.
       const kept = new Set(made.map((m) => m.key));
-      const gone = [...handed.keys()].filter((key) => !kept.has(key));
+      const gone = [...[...handed.keys()].filter((key) => !kept.has(key)), ...listed];
       const fresh = handOver(made);
       setMessages(turn.messages);
       setHeld((was) => withMade(fresh)(gone.length ? was.filter((d) => !gone.includes(d.key)) : was));
@@ -537,7 +552,11 @@ function Conversation({
       // The model has heard these now. One changed again while it worked is still to be told.
       setEdits((now) => Object.fromEntries(Object.entries(now).filter(([key, values]) => told[key] !== values)));
     } catch (e) {
-      if (chat.current === mine) setError(e instanceof Error ? e.message : String(e));
+      if (chat.current === mine) {
+        setError(e instanceof Error ? e.message : String(e));
+        // What was said stands in the conversation, to be tried again as it was.
+        setFailed({ text, ...(picked?.aside && { aside: picked.aside }) });
+      }
     } finally {
       if (chat.current === mine) {
         setBusy(false);
@@ -551,6 +570,7 @@ function Conversation({
     if (!draft.draft.item || publishing) return false;
     setPublishing(draft.key);
     setError(null);
+    setFailed(null);
     try {
       const event = await publishListEvent(draft.draft.item);
       setAdded((a) => ({ ...a, [draft.key]: event }));
@@ -598,7 +618,17 @@ function Conversation({
     <>
       <Launcher onOpen={() => onOpenChange(true)} waiting={held.length} />
       <Sheet open={isOpen} onOpenChange={onOpenChange}>
-        <SheetContent side="right" className="flex w-full flex-col gap-0 p-0 sm:max-w-md" data-testid="assistant">
+        <SheetContent
+          side="right"
+          className="flex w-full flex-col gap-0 p-0 sm:max-w-md"
+          data-testid="assistant"
+          onOpenAutoFocus={(e) => {
+            if (!cursorToBox.current) return;
+            cursorToBox.current = false;
+            e.preventDefault();
+            saying.current?.focus();
+          }}
+        >
           <SheetHeader className="space-y-2 border-b border-border px-4 py-3 text-left">
             <div className="flex items-center justify-between pr-8">
               <SheetTitle className="flex items-center gap-2 text-base">
@@ -758,7 +788,31 @@ function Conversation({
             )}
             {error && (
               <Alert variant="destructive" data-testid="add-by-asking-error">
-                <AlertDescription>{error}</AlertDescription>
+                <AlertDescription>
+                  {error}
+                  {/* The model's failing, not a signer's: the same thing can be asked again, or the model and key put right. */}
+                  {failed && (
+                    <span className="mt-2 flex flex-wrap gap-2">
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        onClick={() => void send({ ...failed, again: true })}
+                        disabled={busy || !source.connected}
+                        data-testid="assistant-error-retry"
+                      >
+                        Try again
+                      </Button>
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        onClick={() => setSettingUp(true)}
+                        data-testid="assistant-error-change"
+                      >
+                        Change model or key
+                      </Button>
+                    </span>
+                  )}
+                </AlertDescription>
               </Alert>
             )}
           </div>

@@ -136,6 +136,32 @@ describe("chatCompletionsModel", () => {
     await expect(model(request)).rejects.toThrow("Your AI provider refused that key.");
   });
 
+  it("passes on what the provider says is wrong, for what the person can put right: a model it doesn't have", async () => {
+    const fetcher = provider({ error: { message: "The model `gpt-9` does not exist.", type: "invalid_request" } }, 404);
+    const model = chatCompletionsModel(
+      { url: "https://openrouter.ai/api/v1", key: "sk-test", model: "gpt-9" },
+      fetcher,
+    );
+    await expect(model(request)).rejects.toThrow(
+      "Your AI provider answered with an error (404): The model `gpt-9` does not exist.",
+    );
+
+    // Nothing of the key, however the provider words its answer.
+    const leaky = provider({ error: { message: "Bad request for key sk-test: " + "x".repeat(400) } }, 400);
+    const said = await chatCompletionsModel(
+      { url: "https://openrouter.ai/api/v1", key: "sk-test", model: "m" },
+      leaky,
+    )(request).catch((e: Error) => e.message);
+    expect(said).not.toContain("sk-test");
+    expect(said.length).toBeLessThan(260);
+
+    // And with nothing said, the number alone.
+    const silent = provider(null, 500);
+    await expect(
+      chatCompletionsModel({ url: "https://openrouter.ai/api/v1", key: "sk-test", model: "m" }, silent)(request),
+    ).rejects.toThrow("Your AI provider answered with an error (500).");
+  });
+
   it("says so when the provider can't be reached", async () => {
     const down = async () => {
       throw new TypeError("Failed to fetch");

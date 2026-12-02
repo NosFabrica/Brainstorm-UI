@@ -102,6 +102,11 @@ lists, importing and combining sources) arrive as more things it can do, not as 
   assistant", which opens the drawer with "Add the words" in the message box, the person's to send.
   Shown only to someone who has an assistant; supplied to the search from the app's root, as a list
   page's line is (ADR 0007).
+- When the model fails (2026-12-02): the error offers "Try again", which asks the same thing without
+  saying it twice, and "Change model or key", which opens setup. An error that isn't about the key
+  passes on the provider's own words (a model it doesn't have), cut short and with the key taken
+  out of them. A draft kept from an earlier turn goes when a later turn finds the thing listed.
+  Opened from an empty search, the cursor is in the message box.
 - The model is the person's to bring (team, 2026-12-01). There is no house model: one shared by
   everyone was raised as possible, costs us per request, and would hold many people's words in one
   place, so it is not planned for now. Setup says so, and links to the provider's own page where a
@@ -152,7 +157,9 @@ Each slice is a test first, then the code, on `feat/agent-dlist-items`.
   up before the model's last word, and a link to Open Library and one to OpenStreetMap were each
   read for the thing they name. Not seen live, only in tests: a card drafted from a link (both
   things were listed already), pressing "Publish all", and the wait saying "it" for a link.
-- A draft kept from an earlier turn stays a draft when a later turn finds the thing already listed.
+- On a phone: the drawer was checked squeezed to 390 px in a desktop browser (nothing overflows,
+  cards wrap). Not checked on a device: the on-screen keyboard over the message box, and the safe
+  area at the bottom.
 
 - Does an item's `z` always name the community list? Brainstorm says yes; Tapestry's stamping draft
   has it name the author's own header. Unsent note drafted. The team has not taken this up (standup,

@@ -305,6 +305,8 @@ describe("the Brainstorm Assistant", () => {
     expect(await screen.findByTestId("add-by-asking-input")).toHaveValue("Add the sovereign individual");
     // Offered, not sent: nothing has gone to a model.
     expect(state.asked).toEqual([]);
+    // And the cursor is in it: Enter sends, typing changes it.
+    await waitFor(() => expect(screen.getByTestId("add-by-asking-input")).toHaveFocus());
 
     // Asked again with something else, it is that which waits to be sent.
     await user.keyboard("{Escape}");
@@ -620,6 +622,24 @@ describe("the Brainstorm Assistant", () => {
     expect(await screen.findByTestId("add-by-asking-error")).toHaveTextContent("The signer said no.");
     expect(publish).toHaveBeenCalledTimes(1);
     expect(screen.getAllByTestId("add-by-asking-publish")).toHaveLength(2);
+    // Not the model's failing: there is no turn to try again.
+    expect(screen.queryByTestId("assistant-error-retry")).toBeNull();
+  });
+
+  it("lets go of a draft once the thing is found on the list: there is nothing left to publish", async () => {
+    state.replies = [drafts("octocat"), says("Here's octocat."), drafts("octocat"), says("It's listed now.")];
+    anywhere();
+    const user = await ask("add octocat");
+    await screen.findByText("Here's octocat.");
+    expect(screen.getByTestId("assistant-waiting")).toHaveTextContent("1");
+
+    // Someone else added it meanwhile.
+    state.items = [listedItem("octocat")];
+    await say(user, "add octocat");
+    await screen.findByText("It's listed now.");
+    expect(screen.getByTestId("add-by-asking-listed")).toBeInTheDocument();
+    expect(screen.queryByTestId("add-by-asking-draft")).toBeNull();
+    expect(screen.queryByTestId("assistant-waiting")).toBeNull();
   });
 
   it("keeps a draft where it was made while other things are asked", async () => {
@@ -875,6 +895,33 @@ describe("the Brainstorm Assistant", () => {
     expect(screen.getByTestId("draft-card")).toHaveTextContent("octocat");
     await user.click(screen.getByTestId("add-by-asking-publish"));
     await waitFor(() => expect(publish).toHaveBeenCalledTimes(1));
+  });
+
+  it("offers to try again when the model fails, saying it once, and a way to the model and key", async () => {
+    state.replies = [
+      () => {
+        throw new Error("Your AI provider refused that key.");
+      },
+      drafts("octocat"),
+      says("Here's octocat."),
+    ];
+    anywhere();
+    const user = await ask("add octocat");
+    const error = await screen.findByTestId("add-by-asking-error");
+    expect(error).toHaveTextContent("Your AI provider refused that key.");
+
+    // The way to put a key or a model's name right is in the error itself.
+    await user.click(within(error).getByTestId("assistant-error-change"));
+    expect(screen.getByTestId("add-by-asking-key")).toBeInTheDocument();
+    await user.click(screen.getByTestId("assistant-setup-done"));
+
+    await user.click(screen.getByTestId("assistant-error-retry"));
+    expect(await screen.findByText("Here's octocat.")).toBeInTheDocument();
+    expect(screen.queryByTestId("add-by-asking-error")).toBeNull();
+    // Said once, heard once: trying again is not saying it again.
+    expect(screen.getAllByText("add octocat")).toHaveLength(1);
+    const heard = (state.asked.at(-1) as { messages: { role: string; text?: string }[] }).messages;
+    expect(heard.filter((m) => m.role === "user").map((m) => m.text)).toEqual(["add octocat"]);
   });
 
   it("drops a turn whose conversation was started over while it worked", async () => {
