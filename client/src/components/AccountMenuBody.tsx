@@ -38,7 +38,7 @@ import { HeldPurchasesWarning } from "@/components/HeldPurchasesWarning";
 import { removalLosesKey } from "@/accounts/picker";
 import type { BrainstormAccount } from "@/accounts/metadata";
 import type { AccountDisplay } from "@/accounts/display";
-import { apiClient } from "@/services/api";
+import { influenceOptions } from "@/services/queries/userReads";
 import { SUPPORT_QUERY_KEY, fetchSupport } from "@/services/support";
 import { unreadCount } from "@/lib/supportSeen";
 import {
@@ -94,11 +94,8 @@ export function useAccountMenu(user: AccountDisplay, onLogout: () => void, close
   // Own house Web-of-Trust score for the invite card — fetched lazily when the
   // invite sheet opens (cached). Sharing your standing is a credible flex.
   const houseScoreQuery = useQuery({
-    queryKey: ["self-house-influence", user?.pubkey],
-    queryFn: () => (user?.pubkey ? apiClient.getHouseInfluence(user.pubkey) : null),
+    ...influenceOptions(user?.pubkey ?? "", "house"),
     enabled: !!user?.pubkey && inviteOpen,
-    staleTime: 5 * 60_000,
-    retry: false,
   });
 
   const inviteUrl = useShortLink({ ...profileShortLink(user?.npub ?? ""), enabled: inviteOpen });

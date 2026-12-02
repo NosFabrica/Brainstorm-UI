@@ -25,9 +25,9 @@ const NAMESPACES = {
   brainstorm_calc_active: "session",
   brainstorm_scores_ready_nudge: "session",
 
-  // "at most one automatic scoring kick per account, ever" — a promise about the
-  // identity, not the Session. Clearing it on sign-out re-arms the kick, which is
-  // the loop `AutoScoreReturning` exists to stop.
+  // Nothing writes it now: the app no longer starts a calculation on its own
+  // (the server's scheduler takes any account that follows somebody). Older
+  // versions left the marker, and an Account leaving the device takes it along.
   brainstorm_auto_score_kicked: "device",
   brainstorm_known_follows: "device",
   brainstorm_known_followers: "device",

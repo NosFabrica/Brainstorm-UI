@@ -12,10 +12,10 @@ const STAY = ["/start", "/login"];
  * The way into the first run (/start) for an account new to Brainstorm,
  * however it signed in — an extension, a key, or one made here: once its
  * session's /user/history answers that its scores were never calculated or
- * started (the same signal AutoScoreReturning trusts; `ta_pubkey` isn't one,
- * the server makes it at sign-in). It is sent once, keeping where it was
- * going as `next`. Anyone already using Brainstorm stays where they are
- * (lib/firstRun). Renders nothing; mount once at the app root.
+ * started (`ta_pubkey` isn't that signal: the server makes it at sign-in).
+ * It is sent once, keeping where it was going as `next`. Anyone already using
+ * Brainstorm stays where they are (lib/firstRun). Renders nothing; mount once
+ * at the app root.
  */
 export function FirstRunGate() {
   const user = useActiveAccountDisplay();

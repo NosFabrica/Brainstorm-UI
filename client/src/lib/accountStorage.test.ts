@@ -36,8 +36,6 @@ describe("clearing what a Session left behind", () => {
   });
 
   it("leaves the once-ever markers alone — they are promises about the identity", () => {
-    // clearing this re-arms the automatic scoring kick, which is the loop
-    // `AutoScoreReturning` exists to stop
     localStorage.setItem(accountKey("brainstorm_auto_score_kicked", PUBKEY), "true");
 
     clearSessionScopedStorage(PUBKEY);
