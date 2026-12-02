@@ -415,13 +415,14 @@ export async function cachedEventsForFilters(
 ): Promise<NostrEvent[]> {
   // Exact coordinates, not "everything by these authors": every cached kind is
   // replaceable, so a filter names its rows outright — `kind:pubkey:d`, the d
-  // empty unless the filter carries one.
+  // the filter carries, or else the one d this cache keeps for that kind
+  // (`KEPT_D`: the Observer site's `observer`, empty for the rest).
   const addrs = new Set<string>();
   for (const filter of filters) {
     const kinds = (filter.kinds ?? CACHED_KINDS).filter((kind) => CACHED.has(kind));
-    const ds = filter["#d"] ?? [""];
     for (const pubkey of filter.authors ?? [])
-      for (const kind of kinds) for (const d of ds) addrs.add(`${kind}:${pubkey}:${d}`);
+      for (const kind of kinds)
+        for (const d of filter["#d"] ?? [KEPT_D[kind] ?? ""]) addrs.add(`${kind}:${pubkey}:${d}`);
   }
   if (!addrs.size) return [];
   const rows = await liveRows([...addrs]);
