@@ -221,8 +221,12 @@ function spotOf(r: Record<string, unknown>): OsmSpot | null {
   };
 }
 
-/** A suite, unit or "#160": the map files an address by its street number, and the rest loses it the match. */
-const UNIT = /\s*(?:#\s*\w+|\b(?:suite|ste|unit|apt|apartment)\.?\s*#?\s*\w+)/gi;
+/**
+ * A suite, unit or "#160": the map files an address by its street number, and the rest loses it the
+ * match. The word stands alone and is followed by a number or a single letter, so a name that only
+ * starts like one ("Steiner St", "United States") or is written like one ("Ste Genevieve") is kept.
+ */
+const UNIT = /\s*(?:#\s*\w+|\b(?:suite|ste|unit|apt|apartment)\b\.?\s*#?\s*(?:\d\w*|[a-z]\b))/gi;
 
 /**
  * Where a street address is ("13492 Research Blvd, Austin, Texas"): the map's best answer, alone,

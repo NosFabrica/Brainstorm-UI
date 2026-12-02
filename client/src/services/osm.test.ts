@@ -230,6 +230,21 @@ describe("locateAddress", () => {
       expect(new URL(url, "http://localhost").searchParams.get("q")).toBe("13492 Research Blvd, Austin, Texas 78750");
   });
 
+  it("keeps a street, town or country whose name only starts like a suite or a unit", async () => {
+    fetchMock.mockImplementation(() => ok([street]));
+    const asked = async (words: string) => {
+      fetchMock.mockClear();
+      await locateAddress(words);
+      return new URL(fetchMock.mock.calls[0][0], "http://localhost").searchParams.get("q");
+    };
+    expect(await asked("1800 Steiner St, San Francisco, United States")).toBe(
+      "1800 Steiner St, San Francisco, United States",
+    );
+    expect(await asked("12 Aptos Ave Unit B, Aptos")).toBe("12 Aptos Ave, Aptos");
+    // "Ste" is also how a saint is written: what follows a suite is a number or a single letter.
+    expect(await asked("5 Market St Ste. 200, Ste Genevieve, Missouri")).toBe("5 Market St, Ste Genevieve, Missouri");
+  });
+
   it("is empty when the map has nothing there, and null when it couldn't be asked", async () => {
     fetchMock.mockImplementation(() => ok([]));
     expect(await locateAddress("1 Nowhere Lane, Atlantis")).toEqual([]);

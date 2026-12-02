@@ -19,17 +19,33 @@
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "wouter";
 import type { NostrEvent } from "nostr-tools";
-import { ArrowUp, Check, ChevronRight, ExternalLink, Loader2, MessageSquarePlus } from "lucide-react";
+import {
+  ArrowUp,
+  Check,
+  ChevronDown,
+  ChevronRight,
+  ExternalLink,
+  Loader2,
+  MessageSquarePlus,
+  Plus,
+} from "lucide-react";
 import { BrainLogo } from "@/components/BrainLogo";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
+import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Label } from "@/components/ui/label";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { DListItemCardPreview } from "@/components/dictionary/DListItemCard";
-import { PROVIDERS, useModelSource, type ModelSource, type ProviderId } from "@/components/items/assistant/modelSource";
+import {
+  PROVIDERS,
+  useModelSource,
+  useProviderModels,
+  type ModelSource,
+  type ProviderId,
+} from "@/components/items/assistant/modelSource";
 import {
   hasConversation,
   loadConversation,
@@ -246,14 +262,11 @@ function Conversation({
       ? { fields: theirs.fields.flatMap((name) => fields.find((f) => f.name === name) ?? []), note: theirs.note }
       : { fields: fields.filter((f) => f.name !== l.brief?.identifies && f.name !== l.brief?.sameBy), note: null };
   };
-  // Something to say for each list, the one on screen first: one a list, then round again, to three.
-  const starters = useMemo(() => {
-    const order = [...lists.filter((l) => l.at === here), ...lists.filter((l) => l.at !== here)];
-    const most = Math.max(0, ...order.map((l) => l.ready.starters.length));
-    return Array.from({ length: most }, (_, i) => order.flatMap((l) => l.ready.starters[i] ?? []))
-      .flat()
-      .slice(0, 3);
-  }, [lists, here]);
+  // Each list as a way in, the one on screen first.
+  const ways = useMemo(
+    () => [...lists.filter((l) => l.at === here), ...lists.filter((l) => l.at !== here)],
+    [lists, here],
+  );
 
   // The setup card stays until the person says they're done with it: a key is typed a character at a time.
   const [settingUp, setSettingUp] = useState(() => !source.connected);
@@ -324,7 +337,8 @@ function Conversation({
       }),
     [held, byAt],
   );
-  // What was changed by hand since the model last heard, to tell it with the next thing said.
+  // What was changed by hand since the model last heard, by the draft it is, to tell it with the next
+  // thing said. By the draft and not by its name: a name is a field too, and changes as it's typed.
   const [edits, setEdits] = useState<Record<string, ItemValues>>({});
   const [busy, setBusy] = useState(false);
   // What the turn is on, while there is one: the wait says so (lib/addAgent `doing`).
@@ -332,6 +346,8 @@ function Conversation({
   const [error, setError] = useState<string | null>(null);
   // The turn the model failed at, while its error shows: what was said, to try again without saying it twice.
   const [failed, setFailed] = useState<{ text: string; aside?: string } | null>(null);
+  // Something to go by where the answer is typed, after a list was picked as the way in (`begin`).
+  const [goBy, setGoBy] = useState<string | null>(null);
   const [publishing, setPublishing] = useState<string | null>(null);
 
   // The newest is kept in sight from when the drawer opens, something is said, or something comes of
@@ -389,6 +405,20 @@ function Conversation({
     setEdits({});
     setError(null);
     setFailed(null);
+    setGoBy(null);
+  };
+
+  /**
+   * A list picked as the way in: the person has said what they're adding, and the assistant asks
+   * which, in the list's own words (readyLists `way`). No model is asked to ask: it hears the
+   * exchange as it was read, with whatever is said next.
+   */
+  const begin = (l: ListInHand) => {
+    const { says, asks, eg } = l.ready.way;
+    setEntries((e) => [...e, { kind: "you", text: says }, { kind: "assistant", text: asks }]);
+    setMessages((m) => [...m, { role: "user", text: says }, { role: "assistant", text: asks, toolCalls: [] }]);
+    setGoBy(eg);
+    saying.current?.focus();
   };
 
   /**
@@ -399,9 +429,15 @@ function Conversation({
     const text = (picked?.text ?? said).trim();
     if (!text || !source.connected || !settled || busy) return;
     const mine = chat.current;
+    // What was said to a turn the model failed at, and not tried again: it stands in the conversation,
+    // so the model is told it with this, or what the person reads and what the model heard part ways.
+    const unheard = picked?.again ? null : failed;
+    const toModel = unheard ? `${unheard.text}\n\n${text}` : text;
+    const aside = [unheard?.aside, picked?.aside].filter(Boolean).join("\n\n");
     setBusy(true);
     setError(null);
     setFailed(null);
+    setGoBy(null);
     if (!picked) setSaid("");
     // A choice made is no longer a choice to make: the buttons go, whichever way it was answered.
     // Tried again, it was said already: it isn't said a second time.
@@ -413,13 +449,13 @@ function Conversation({
     try {
       // The model hears of edits made by hand with the next thing said, so it doesn't draft over them.
       const told = edits;
-      const changed = Object.entries(told);
+      const changed = Object.values(told);
       const heard = [
-        text,
-        ...(picked?.aside ? [picked.aside] : []),
+        toModel,
+        ...(aside ? [aside] : []),
         ...(changed.length
           ? [
-              `[Since your last message the person changed these drafts by hand: ${JSON.stringify(Object.fromEntries(changed))}. Keep their changes unless they ask for others.]`,
+              `[Since your last message the person changed these drafts by hand: ${JSON.stringify(changed)}. Keep their changes unless they ask for others.]`,
             ]
           : []),
       ].join("\n\n");
@@ -498,6 +534,7 @@ function Conversation({
           resolve: ready.resolve,
           sameBy: ready.sameBy,
           same: ready.same,
+          apart: ready.apart,
           also: ready.also,
           address: ready.address,
           tidy: ready.tidy,
@@ -555,7 +592,7 @@ function Conversation({
       if (chat.current === mine) {
         setError(e instanceof Error ? e.message : String(e));
         // What was said stands in the conversation, to be tried again as it was.
-        setFailed({ text, ...(picked?.aside && { aside: picked.aside }) });
+        setFailed({ text: toModel, ...(aside && { aside }) });
       }
     } finally {
       if (chat.current === mine) {
@@ -564,6 +601,9 @@ function Conversation({
       }
     }
   };
+
+  /** A draft that is one no longer has no change left to tell the model of. */
+  const forget = (key: string) => setEdits(({ [key]: _gone, ...rest }) => rest);
 
   /** Publishes one draft, and says whether it was: a signer that says no leaves it a draft. */
   const publish = async (draft: Draft): Promise<boolean> => {
@@ -575,6 +615,7 @@ function Conversation({
       const event = await publishListEvent(draft.draft.item);
       setAdded((a) => ({ ...a, [draft.key]: event }));
       setHeld((was) => was.filter((d) => d.key !== draft.key));
+      forget(draft.key);
       return true;
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
@@ -588,14 +629,16 @@ function Conversation({
     for (const draft of all) if (!(await publish(draft))) return;
   };
 
-  const discard = (draft: Draft) => setHeld((was) => was.filter((d) => d.key !== draft.key));
+  const discard = (draft: Draft) => {
+    setHeld((was) => was.filter((d) => d.key !== draft.key));
+    forget(draft.key);
+  };
 
   // A field changed by hand: the same draft, written again by the list's rules, at the same address.
   const edit = (draft: Draft, field: string, value: string) => {
     const values = { ...draft.values, [field]: value };
-    const identifies = byAt.get(draft.list)?.brief?.identifies;
     setHeld((was) => was.map((d) => (d.key === draft.key ? { ...d, values } : d)));
-    setEdits((e) => ({ ...e, [(identifies && values[identifies]) || draft.key]: values }));
+    setEdits((e) => ({ ...e, [draft.key]: values }));
   };
 
   // A thing drafted in more than one turn is shown once, in the last turn that drafted it.
@@ -694,27 +737,20 @@ function Conversation({
                   What should we add?
                 </h2>
                 <p className="max-w-[18rem] text-sm text-slate-600 dark:text-slate-300">
-                  Name it. I'll work out which list it's for, find it, check the list for it, and hand you a draft.
+                  Pick a list, or just name the thing. I&apos;ll find it, check the list for it, and hand you a draft.
                   Nothing is published until you press Publish.
                 </p>
-                <div className="mt-1 flex w-full flex-col gap-2">
-                  {starters.map((starter) => (
+                <div className="mt-1 flex flex-wrap justify-center gap-2">
+                  {ways.map((l) => (
                     <button
-                      key={starter}
+                      key={l.at}
                       type="button"
-                      // Offered, not sent: it's the person's to change, and their model that would hear it.
-                      onClick={() => {
-                        setSaid(starter);
-                        saying.current?.focus();
-                      }}
-                      className="group flex items-center justify-between gap-2 rounded-xl border border-border bg-card px-3 py-2.5 text-left text-sm text-slate-700 transition-colors hover:border-brand-primary hover:text-brand-primary dark:text-slate-200"
-                      data-testid="assistant-starter"
+                      onClick={() => begin(l)}
+                      className="flex items-center gap-1 rounded-full border border-border bg-card px-3.5 py-2 text-sm font-medium text-slate-700 transition-colors hover:border-brand-primary hover:text-brand-primary dark:text-slate-200"
+                      data-testid="assistant-way"
                     >
-                      {starter}
-                      <ChevronRight
-                        className="h-4 w-4 shrink-0 text-slate-300 group-hover:text-brand-primary"
-                        aria-hidden
-                      />
+                      <Plus className="h-4 w-4" aria-hidden />
+                      {l.ready.way.chip}
                     </button>
                   ))}
                 </div>
@@ -836,7 +872,9 @@ function Conversation({
                   e.preventDefault();
                   void send();
                 }}
-                placeholder={source.connected ? "Say what to add" : "Connect a model to start"}
+                placeholder={
+                  !source.connected ? "Connect a model to start" : goBy ? `For example: ${goBy}` : "Say what to add"
+                }
                 aria-label="Message the assistant"
                 className="max-h-[132px] min-h-0 flex-1 resize-none border-0 bg-transparent px-0 py-1.5 shadow-none focus-visible:ring-0 focus-visible:ring-offset-0"
                 data-testid="add-by-asking-input"
@@ -1070,12 +1108,57 @@ function Reply({ text }: { text: string }) {
 }
 
 /** Connecting a model, as a card in the conversation: there is no model yet to talk it through. */
+/** How many of a provider's models show at once: it may have hundreds, and typing part of a name finds one. */
+const MODELS_SHOWN = 40;
+
 function Setup({ source, onDone }: { source: ModelSource; onDone: () => void }) {
   const provider = PROVIDERS.find((p) => p.id === source.provider)!;
+  // The provider's own list, asked for only while this card shows.
+  const listed = useProviderModels({ provider: source.provider, key: source.key });
+  const [browsing, setBrowsing] = useState(false);
+  // What was typed to narrow the list. The model already chosen narrows nothing: the list opens whole.
+  const [sought, setSought] = useState("");
+  const chosen = source.model.trim();
+  const words = sought.toLowerCase().split(/\s+/).filter(Boolean);
+  const matching = listed.models.filter((m) => {
+    const said = `${m.name} ${m.id}`.toLowerCase();
+    return words.every((word) => said.includes(word));
+  });
+  // A name the provider's list doesn't have is the person's to use: said, not stopped.
+  const unlisted = !!chosen && listed.models.length > 0 && !listed.models.some((m) => m.id === chosen);
+  // With no model chosen there is one to pick: the list is open without being asked for.
+  const open = browsing || !chosen;
+  // What is said where the list would be, while there's nothing in it to pick from.
+  const hint =
+    !open || listed.models.length
+      ? null
+      : listed.status === "needs-key"
+        ? `${provider.name} lists its models once it has your key.`
+        : listed.status === "loading"
+          ? `Reading ${provider.name}'s models…`
+          : listed.status === "unreachable"
+            ? `${provider.name}'s models couldn't be read just now. A model's name written above works all the same.`
+            : listed.status === "ready"
+              ? `${provider.name} listed no models for this key. A model's name written above works all the same.`
+              : null;
+  const close = () => {
+    setBrowsing(false);
+    setSought("");
+  };
+  const pick = (id: string) => {
+    source.setModel(id);
+    close();
+  };
   return (
-    <div className="space-y-2 rounded-xl border border-border bg-card p-3" data-testid="assistant-setup">
+    <Card className="space-y-2 p-3" data-testid="assistant-setup">
       <Label>Connect a model</Label>
-      <Tabs value={source.provider} onValueChange={(v) => source.setProvider(v as ProviderId)}>
+      <Tabs
+        value={source.provider}
+        onValueChange={(v) => {
+          source.setProvider(v as ProviderId);
+          close();
+        }}
+      >
         <TabsList className="flex-wrap">
           {PROVIDERS.map((p) => (
             <TabsTrigger key={p.id} value={p.id} data-testid={`add-by-asking-provider-${p.id}`}>
@@ -1084,14 +1167,6 @@ function Setup({ source, onDone }: { source: ModelSource; onDone: () => void }) 
           ))}
         </TabsList>
       </Tabs>
-      <Input
-        value={source.model}
-        onChange={(e) => source.setModel(e.target.value)}
-        placeholder="Model, as your provider names it"
-        aria-label="Model"
-        autoComplete="off"
-        data-testid="add-by-asking-model"
-      />
       <Input
         type="password"
         value={source.key}
@@ -1107,6 +1182,20 @@ function Setup({ source, onDone }: { source: ModelSource; onDone: () => void }) 
         data-bwignore
         data-testid="add-by-asking-key"
       />
+      {/* Found out from the provider's own list, before anything is said to a model. */}
+      {listed.status === "refused" && (
+        <p role="alert" className="text-xs text-red-700 dark:text-red-300" data-testid="assistant-key-refused">
+          {provider.name} refused that key. Check all of it was pasted, and that it&apos;s a key from {provider.name}.
+        </p>
+      )}
+      {listed.key === "accepted" && (
+        <p
+          className="flex items-center gap-1 text-xs text-emerald-700 dark:text-emerald-300"
+          data-testid="assistant-key-accepted"
+        >
+          <Check className="h-3 w-3" aria-hidden /> {provider.name} took your key.
+        </p>
+      )}
       {/* For someone who has no key yet: the provider's own page, in a tab of its own. */}
       <a
         href={provider.keysAt}
@@ -1116,6 +1205,75 @@ function Setup({ source, onDone }: { source: ModelSource; onDone: () => void }) 
       >
         Get a key from {provider.name} <ExternalLink className="h-3 w-3" aria-hidden />
       </a>
+      {/* The model: one is already chosen where the provider has one, and its own list is there to pick another from. */}
+      <div className="flex items-center gap-1">
+        <Input
+          value={source.model}
+          onChange={(e) => {
+            source.setModel(e.target.value);
+            setSought(e.target.value);
+            setBrowsing(true);
+          }}
+          placeholder="Model, as your provider names it"
+          aria-label="Model"
+          autoComplete="off"
+          data-testid="add-by-asking-model"
+        />
+        <Button
+          type="button"
+          size="icon"
+          variant="ghost"
+          className="shrink-0"
+          aria-expanded={open}
+          aria-label={`${open ? "Hide" : "Show"} ${provider.name}'s models`}
+          onClick={() => (browsing ? close() : setBrowsing(true))}
+          data-testid="assistant-model-browse"
+        >
+          <ChevronDown className={`h-4 w-4 transition-transform ${open ? "rotate-180" : ""}`} aria-hidden />
+        </Button>
+      </div>
+      {hint && (
+        <p className="text-xs text-slate-500 dark:text-slate-400" data-testid="assistant-model-hint">
+          {hint}
+        </p>
+      )}
+      {open && matching.length > 0 && (
+        <div
+          role="group"
+          aria-label={`${provider.name}'s models`}
+          className="max-h-48 space-y-0.5 overflow-y-auto rounded-lg border border-border p-1"
+          data-testid="assistant-model-list"
+        >
+          {matching.slice(0, MODELS_SHOWN).map((m) => (
+            <button
+              key={m.id}
+              type="button"
+              aria-pressed={m.id === chosen}
+              onClick={() => pick(m.id)}
+              className="flex w-full items-center justify-between gap-2 rounded-md px-2 py-1.5 text-left text-sm hover:bg-muted aria-pressed:bg-muted"
+              data-testid="assistant-model-option"
+            >
+              <span className="min-w-0">
+                <span className="block truncate">{m.name}</span>
+                {m.name !== m.id && (
+                  <span className="block truncate font-mono text-xs text-slate-500 dark:text-slate-400">{m.id}</span>
+                )}
+              </span>
+              {m.id === chosen && <Check className="h-4 w-4 shrink-0" aria-hidden />}
+            </button>
+          ))}
+          {matching.length > MODELS_SHOWN && (
+            <p className="px-2 py-1 text-xs text-slate-500 dark:text-slate-400" data-testid="assistant-model-more">
+              {matching.length - MODELS_SHOWN} more. Type part of a name to find one.
+            </p>
+          )}
+        </div>
+      )}
+      {unlisted && !(open && matching.length > 0) && (
+        <p className="text-xs text-slate-500 dark:text-slate-400" data-testid="assistant-model-unlisted">
+          {chosen} isn&apos;t on {provider.name}&apos;s list. It will be asked for as it&apos;s written here.
+        </p>
+      )}
       <div className="flex items-start justify-between gap-2">
         <p className="text-xs text-slate-500 dark:text-slate-400">
           {import.meta.env.DEV
@@ -1126,7 +1284,7 @@ function Setup({ source, onDone }: { source: ModelSource; onDone: () => void }) 
           Connect
         </Button>
       </div>
-    </div>
+    </Card>
   );
 }
 
@@ -1186,7 +1344,7 @@ function DraftCard({
   );
 
   return (
-    <div className="space-y-2 rounded-xl border border-border bg-card p-3" data-testid="add-by-asking-draft">
+    <Card className="space-y-2 p-3" data-testid="add-by-asking-draft">
       {/* Which list it would be published to: the conversation adds to several, and only the draft says. */}
       <p
         className="text-[11px] font-medium uppercase tracking-wide text-slate-400 dark:text-slate-500"
@@ -1281,7 +1439,7 @@ function DraftCard({
           Discard
         </button>
       </div>
-    </div>
+    </Card>
   );
 }
 

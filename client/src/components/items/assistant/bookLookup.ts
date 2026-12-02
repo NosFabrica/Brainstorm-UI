@@ -83,7 +83,10 @@ export async function resolveBook(given: ItemValues): Promise<Resolved> {
   const linked = (kind: string) => (page?.[1].toLowerCase() === kind ? page[2] : null);
   const said = (name: string) => values[name]?.trim() || null;
   const [title, author] = [said(FIELDS.title), said(FIELDS.author)];
-  const isbn = said(FIELDS.isbn) ?? linked("isbn");
+  const typed = said(FIELDS.isbn) ?? linked("isbn");
+  // As Open Library is asked for one. What isn't an ISBN's worth of digits is none: the search would
+  // go by the title, so the title's rule is the one to hold.
+  const isbn = isbn13Of(typed);
   let id = said(WORK_ID) ?? linked("works")?.toUpperCase() ?? null;
   const printing = id ? null : linked("books");
   if (printing) {
@@ -94,7 +97,13 @@ export async function resolveBook(given: ItemValues): Promise<Resolved> {
         why: "Open Library couldn't say which book that page is of just now. Its title and author may find it.",
       };
   }
-  if (!id && !isbn && !title) return { found: "none", why: "Say the book's title, and who wrote it." };
+  if (!id && !isbn && !title)
+    return {
+      found: "none",
+      why: typed
+        ? `${typed} isn't an ISBN: one has 10 or 13 digits. The book's title and author may find it.`
+        : "Say the book's title, and who wrote it.",
+    };
 
   const found = id ? await lookupBook(id) : await searchBooks({ title, author, isbn });
   if (!found)
@@ -109,7 +118,7 @@ export async function resolveBook(given: ItemValues): Promise<Resolved> {
       why: id
         ? `Open Library has no book at ${id}. Its title and author may find it.`
         : isbn
-          ? `Open Library has no book with the ISBN ${isbn}. Its title and author may find it.`
+          ? `Open Library has no book with the ISBN ${typed}. Its title and author may find it.`
           : `Open Library has no book called ${title}${author ? ` by ${author}` : ""}. Its ISBN may find it, or the title written another way.`,
     };
   if (books.length > 1)

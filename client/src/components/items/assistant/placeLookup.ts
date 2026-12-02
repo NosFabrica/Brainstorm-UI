@@ -209,6 +209,13 @@ const hostOf = (url: string | null | undefined): string | null => {
     return null;
   }
 };
+/**
+ * What tells two places of one name apart while the map has an id for neither: the town each is
+ * in. Two drafts of "Joe's" are two places when one is in Austin and one in Dallas, and one place,
+ * said again, when both are in Austin.
+ */
+export const placeApart = (values: ItemValues): string | null => values[FIELDS.locality]?.trim() || null;
+
 /** How big "where it stands" is: a geohash cell of this length is about a kilometre across. */
 const NEAR = 6;
 

@@ -3,8 +3,8 @@
  * how to read what's written for one (`tidy`), what it can find out before a
  * thing is listed (`verify`, which may suggest values; `resolve`, for a thing
  * that is looked up and not taken at its word), how two items are the same
- * thing where it isn't by their name (`sameBy`, `find`), and a few things
- * someone might say to add to it (`starters`). A list not here has no adding
+ * thing where it isn't by their name (`sameBy`, `find`), and how it is offered
+ * as a way in before anything is said (`way`). A list not here has no adding
  * by asking. Which lists are on is decided here, in code: no prompt switches
  * one on. The assistant adds to all of them in the one conversation, and
  * works out from what a thing is which list it is for.
@@ -27,6 +27,7 @@ import {
   placeAddress,
   placeCells,
   PLACE_DRAWN,
+  placeApart,
   placeChoice,
   placeEditing,
   resolvePlace,
@@ -43,14 +44,21 @@ import { coordinateOf } from "@/lib/dlistFields";
 import type { DictionaryItem } from "@/services/dictionary";
 import { fetchGitHubAccount, githubAccountExists } from "@/services/github";
 
-export type ReadyList = Pick<AddList<DictionaryItem>, "verify" | "resolve" | "sameBy" | "same" | "also" | "address"> & {
+export type ReadyList = Pick<
+  AddList<DictionaryItem>,
+  "verify" | "resolve" | "sameBy" | "same" | "apart" | "also" | "address"
+> & {
   /** What the list is called, among the others. */
   label: string;
   tidy: NonNullable<AddList<DictionaryItem>["tidy"]>;
   /** The items filed under these headers that may be this thing, for a list too long to read whole. */
   find?: (headers: string[], values: ItemValues) => Promise<DictionaryItem[]>;
-  /** Things to say, offered while nothing has been said: each shows one thing the list can take, the first of them first. */
-  starters: readonly string[];
+  /**
+   * The list as a way in, offered while nothing has been said: what its button reads (`chip`), what
+   * pressing it says for the person (`says`), what the assistant then asks, in words kept here so
+   * no model is asked to ask (`asks`), and something to go by where the answer is typed (`eg`).
+   */
+  way: { chip: string; says: string; asks: string; eg: string };
   /** Who `verify` or `resolve` asks, by name, for saying so while it does. */
   asks: string;
   /**
@@ -79,7 +87,12 @@ const READY: Partial<Record<ConceptViewKey, ReadyList>> = {
   "github-account": {
     label: "GitHub Accounts",
     asks: "GitHub",
-    starters: ["Add octocat, GitHub's mascot", "Add hubot and monalisa", "Add https://github.com/dependabot"],
+    way: {
+      chip: "GitHub",
+      says: "Add a GitHub account",
+      asks: "Which account? Give me its username, or paste a link to it. Several at once is fine.",
+      eg: "octocat",
+    },
     tidy: (values) =>
       values[HANDLE_FIELD] ? { ...values, [HANDLE_FIELD]: githubHandleOf(values[HANDLE_FIELD]) } : values,
     verify: async (values) => {
@@ -95,13 +108,12 @@ const READY: Partial<Record<ConceptViewKey, ReadyList>> = {
   place: {
     label: "Food and Drink Places",
     asks: "OpenStreetMap",
-    // Two the list doesn't have (it was seeded from places that take bitcoin), and one it does:
-    // that one shows what "already listed" looks like.
-    starters: [
-      "Add Café de Flore in Paris",
-      "Add Tartine Bakery in San Francisco",
-      "Add Coque, the restaurant in San Salvador de Jujuy",
-    ],
+    way: {
+      chip: "Places",
+      says: "Add a place",
+      asks: "Which place, and where is it? Its name and town is enough, or paste its link on OpenStreetMap.",
+      eg: "Café de Flore in Paris",
+    },
     tidy: (values) => values,
     resolve: resolvePlace,
     sameBy: OSM_ID,
@@ -109,6 +121,7 @@ const READY: Partial<Record<ConceptViewKey, ReadyList>> = {
     also: placeCells,
     address: placeAddress,
     same: samePlace,
+    apart: placeApart,
     editing: placeEditing,
     choice: placeChoice,
     Face: lazy(() => import("@/components/items/PlaceDraft")),
@@ -118,8 +131,12 @@ const READY: Partial<Record<ConceptViewKey, ReadyList>> = {
   book: {
     label: "Books",
     asks: "Open Library",
-    // A book by its title and author, one by a title alone, and one by its ISBN.
-    starters: ["Add Dune by Frank Herbert", "Add The Bitcoin Standard", "Add the book with ISBN 9780141439518"],
+    way: {
+      chip: "Books",
+      says: "Add a book",
+      asks: "Which book? Its title and who wrote it, its ISBN, or a link to it on Open Library.",
+      eg: "Dune by Frank Herbert",
+    },
     tidy: (values) => values,
     resolve: resolveBook,
     sameBy: WORK_ID,

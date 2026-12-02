@@ -672,6 +672,75 @@ describe("addTurn, for a list that says which thing is meant", () => {
     });
   });
 
+  it("keeps two things of one name apart by what the list tells them apart by, where no field says which each is", async () => {
+    const joes = (locality: string, more: Record<string, string> = {}) => ({
+      name: "Joe's",
+      category: "restaurant",
+      locality,
+      ...more,
+    });
+    const model = scripted(
+      {
+        text: null,
+        toolCalls: [joes("Austin"), joes("Dallas"), joes("Austin", { description: "Pizza by the slice" })].map(
+          (values, i) => ({
+            id: `call-${i}`,
+            name: "draft_item",
+            input: { values },
+          }),
+        ),
+      },
+      says("Drafted."),
+    );
+    const turn = await addTurn(
+      [],
+      "add joe's in austin and joe's in dallas; the one in austin does pizza",
+      placeDeps(model, {
+        // The map has neither: each is drafted from what was said of it.
+        resolve: async (values) => ({ found: "one", values }),
+        apart: (values) => values.locality ?? null,
+      }),
+    );
+    // Two places, not one drafted over the other; and the one said again is put right, not doubled.
+    expect(turn.outcomes.map((o) => (o.kind === "draft" ? o.values : null))).toEqual([
+      joes("Austin", { description: "Pizza by the slice" }),
+      joes("Dallas"),
+    ]);
+    expect(new Set(turn.outcomes.map((o) => o.names)).size).toBe(2);
+  });
+
+  it("leaves the choices standing when a thing with no name to go by ends some other way", async () => {
+    const model = scripted(
+      {
+        text: null,
+        toolCalls: [{ name: "coque" }, { category: "cafe" }].map((values, i) => ({
+          id: `call-${i}`,
+          name: "draft_item",
+          input: { values },
+        })),
+      },
+      says("Which Coque?"),
+    );
+    const turn = await addTurn(
+      [],
+      "add coque, and a cafe",
+      placeDeps(model, {
+        resolve: async (values) =>
+          values.name
+            ? // As a lookup may hand them over: by what tells them apart to a person, not by the map's id.
+              {
+                found: "several",
+                choices: [
+                  { name: "Coque", locality: "Jujuy" },
+                  { name: "Coque", locality: "Salta" },
+                ],
+              }
+            : { found: "none", why: "A place needs a name to be looked for." },
+      }),
+    );
+    expect(turn.outcomes.map((o) => o.kind)).toEqual(["which", "not-found"]);
+  });
+
   it("asks the list whether two items are the same thing, where one field can't say", async () => {
     const bySite = {
       id: "3".repeat(64),
@@ -877,6 +946,44 @@ describe("addTurn, with more than one list to add to", () => {
     );
     await addTurn([], "add octocat and hubot", both(model, { lists: [githubAccounts({ verify }), foodAndDrink()] }));
     expect(most).toBe(1);
+  });
+
+  it("tells the model of a lookup that broke, and goes on with the other things of the turn", async () => {
+    const model = scripted(
+      {
+        text: null,
+        toolCalls: [
+          draftsOn("food-and-drink-places", { name: "coque" }, "call-1"),
+          draftsOn("github-accounts", { "github-username": "octocat" }, "call-2"),
+          draftsOn("food-and-drink-places", { name: "coque again" }, "call-3"),
+        ],
+      },
+      says("Two drafted, one couldn't be looked up."),
+    );
+    let asked = 0;
+    const came: (string | null)[][] = [];
+    const turn = await addTurn(
+      [],
+      "add coque, octocat and coque again",
+      both(model, {
+        lists: [
+          githubAccounts(),
+          foodAndDrink({
+            // The map breaks at the first thing asked of it, and answers the next.
+            resolve: async (values) => {
+              if (asked++ === 0) throw new Error("The map fell over");
+              return { found: "one", values: { ...values, ...onTheMap } };
+            },
+          }),
+        ],
+        came: (outcomes) => came.push(outcomes.map((o) => o.names)),
+      }),
+    );
+    expect(turn.reply).toBe("Two drafted, one couldn't be looked up.");
+    expect(turn.outcomes.map((o) => o.names)).toEqual(["octocat", "node:1"]);
+    const told = model.asked[1].messages.flatMap((m) => (m.role === "tool" ? [m.output as { status: string }] : []));
+    expect(told.map((t) => t.status)).toEqual(["error", "drafted", "drafted"]);
+    expect(told[0]).toMatchObject({ message: expect.stringContaining("The map fell over") });
   });
 
   it("tells the model which list the person has open, for a thing that doesn't say where it goes", async () => {

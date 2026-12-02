@@ -107,6 +107,25 @@ lists, importing and combining sources) arrive as more things it can do, not as 
   passes on the provider's own words (a model it doesn't have), cut short and with the key taken
   out of them. A draft kept from an earlier turn goes when a later turn finds the thing listed.
   Opened from an empty search, the cursor is in the message box.
+- The welcome offers the lists, not examples (2026-12-02): "+ GitHub", "+ Places", "+ Books", the
+  list on screen first. A tap says "Add a place" for the person and the assistant asks which, in
+  words each list keeps (`readyLists` `way`), with something to go by in the message box ("For
+  example: Café de Flore in Paris"). No model is asked to ask: the exchange is put in the
+  conversation and in what the model hears, so the next thing typed is read as the answer. Naming
+  a thing outright still works, and the assistant still works out which list it is for. The
+  examples that were there before read as the only things it could do.
+- Connecting a model asks for a key and little else (2026-12-02). Each provider that has one starts
+  on a model already chosen (OpenRouter: `anthropic/claude-opus-5.5`; Anthropic: `claude-opus-5-5`;
+  each a one-line change in `modelSource.ts`), and the provider's own list of models is there to
+  pick another from, asked of the provider from the person's browser so it is never ours to keep
+  up. OpenRouter's list is anyone's to read, so it shows before a key is typed, less the models
+  that can't call a tool; Anthropic and OpenAI list theirs for a key, so the list comes once the
+  key has stopped being typed. OpenAI has no model chosen for it yet (none of its names has been
+  checked with a key), so its list opens to pick from. A name typed by hand still works, and is
+  said to be off the list where it is. The same asking says whether the provider takes the key,
+  before anything is said to a model: a key answered 401 is said to be refused; one that only may
+  not read the list (403) is not. A refused key doesn't stop Connect: the provider's word on the
+  first message is still the last word.
 - The model is the person's to bring (team, 2026-12-01). There is no house model: one shared by
   everyone was raised as possible, costs us per request, and would hold many people's words in one
   place, so it is not planned for now. Setup says so, and links to the provider's own page where a

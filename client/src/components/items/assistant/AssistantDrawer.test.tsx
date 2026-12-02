@@ -26,6 +26,9 @@ const { CURATOR, HOUSE, ME, state, publish } = vi.hoisted(() => ({
     facts: null as { name: string | null } | null,
     keys: [] as unknown[],
     asked: [] as unknown[],
+    // What a provider was asked for its models with, and what it answers: nothing to pick from, unless a test says.
+    listed: [] as { url: string; key: string }[],
+    models: ((): unknown => ({ status: "unreachable" })) as (at: { url: string; key: string }) => unknown,
     // What the map has for a search, and for a lookup by its id; null is the map not answering.
     onTheMap: [] as unknown[] | null,
     // The list's items at the address asked for, and those a word search finds.
@@ -72,6 +75,13 @@ vi.mock("@/services/addModel", () => ({
       const next = state.replies.shift();
       return typeof next === "function" ? (next as () => unknown)() : next;
     };
+  },
+}));
+// The provider's own list of its models, and whether it takes the key (services/modelCatalog).
+vi.mock("@/services/modelCatalog", () => ({
+  listModels: async (at: { url: string; key: string }) => {
+    state.listed.push(at);
+    return state.models(at);
   },
 }));
 vi.mock("@/services/dictionary", async (original) => ({
@@ -177,6 +187,17 @@ const drafts = (...handles: (string | Record<string, string>)[]): ModelReply => 
 });
 const says = (text: string): ModelReply => ({ text, toolCalls: [] });
 
+/** A provider's list of its models, as services/modelCatalog reads it. */
+const OPENROUTER_LIST = {
+  status: "ready",
+  key: "unchecked",
+  models: [
+    { id: "anthropic/claude-opus-5.5", name: "Claude Opus 5.5" },
+    { id: "anthropic/claude-haiku-5.5", name: "Claude Haiku 5.5" },
+    { id: "openai/gpt-6.2-astra", name: "GPT-6.2 Astra" },
+  ],
+};
+
 /** The assistant somewhere in the app that isn't a list's page. */
 const anywhere = () =>
   renderWithProviders(
@@ -200,7 +221,6 @@ async function open() {
 
 async function ask(text: string) {
   const user = await open();
-  await user.type(screen.getByTestId("add-by-asking-model"), "some-model");
   await user.type(screen.getByTestId("add-by-asking-key"), "sk-test");
   await user.click(screen.getByTestId("assistant-setup-done"));
   await user.type(screen.getByTestId("add-by-asking-input"), text);
@@ -228,6 +248,8 @@ beforeEach(() => {
     items: [],
     exists: true,
     facts: null,
+    listed: [],
+    models: () => ({ status: "unreachable" }),
   });
   Object.assign(state, {
     onTheMap: [],
@@ -334,7 +356,6 @@ describe("the Brainstorm Assistant", () => {
     expect(screen.getByTestId("add-by-asking-send")).toBeDisabled();
 
     expect(screen.getByTestId("assistant-setup-done")).toBeDisabled();
-    await user.type(screen.getByTestId("add-by-asking-model"), "some-model");
     await user.type(screen.getByTestId("add-by-asking-key"), "sk-test");
     // The card stays while it's typed into, and gives way when the person says so:
     // to a line that says which model, and a way back to the card.
@@ -343,6 +364,137 @@ describe("the Brainstorm Assistant", () => {
     expect(screen.getByTestId("add-by-asking-send")).toBeEnabled();
     await user.click(screen.getByTestId("assistant-change-model"));
     expect(screen.getByTestId("assistant-setup")).toBeInTheDocument();
+  });
+
+  it("lists the provider's own models to pick from, and takes the one that's tapped", async () => {
+    state.models = () => OPENROUTER_LIST;
+    state.replies = [says("Which account do you mean?")];
+    anywhere();
+    const user = await open();
+    // A model is already chosen, so the list keeps out of the way until it's asked for.
+    expect(screen.getByTestId("add-by-asking-model")).toHaveValue("anthropic/claude-opus-5.5");
+    expect(screen.queryAllByTestId("assistant-model-option")).toEqual([]);
+
+    await user.click(screen.getByTestId("assistant-model-browse"));
+    const options = await screen.findAllByTestId("assistant-model-option");
+    expect(options).toHaveLength(3);
+    // As the provider shows it to people, and as it is asked for.
+    expect(options[1]).toHaveTextContent("Claude Haiku 5.5");
+    expect(options[1]).toHaveTextContent("anthropic/claude-haiku-5.5");
+    // This list is anyone's to read: it was read with no key.
+    expect(state.listed).toEqual([{ url: "https://openrouter.ai/api/v1", key: "" }]);
+
+    await user.click(options[1]);
+    expect(screen.getByTestId("add-by-asking-model")).toHaveValue("anthropic/claude-haiku-5.5");
+    expect(screen.queryAllByTestId("assistant-model-option")).toEqual([]);
+
+    await user.type(screen.getByTestId("add-by-asking-key"), "sk-test");
+    await user.click(screen.getByTestId("assistant-setup-done"));
+    await say(user, "add someone");
+    await screen.findByText("Which account do you mean?");
+    expect(state.keys).toEqual([
+      { url: "https://openrouter.ai/api/v1", key: "sk-test", model: "anthropic/claude-haiku-5.5" },
+    ]);
+  });
+
+  it("narrows the list as a name is typed, and still takes a name that isn't on it", async () => {
+    state.models = () => OPENROUTER_LIST;
+    anywhere();
+    const user = await open();
+    const box = screen.getByTestId("add-by-asking-model");
+    await user.clear(box);
+    // Typing opens the list, narrowed to what was typed: by the name people know a model by, or the provider's.
+    await user.type(box, "haiku");
+    await waitFor(() => expect(screen.getAllByTestId("assistant-model-option")).toHaveLength(1));
+    expect(screen.getByTestId("assistant-model-option")).toHaveTextContent("Claude Haiku 5.5");
+    expect(screen.queryByTestId("assistant-model-unlisted")).toBeNull();
+
+    // A name the list doesn't have is said to be one, and is the person's to use.
+    await user.clear(box);
+    await user.type(box, "my-own/fine-tune");
+    expect(screen.queryAllByTestId("assistant-model-option")).toEqual([]);
+    expect(screen.getByTestId("assistant-model-unlisted")).toHaveTextContent(
+      "my-own/fine-tune isn't on OpenRouter's list",
+    );
+    await user.type(screen.getByTestId("add-by-asking-key"), "sk-test");
+    expect(screen.getByTestId("assistant-setup-done")).toBeEnabled();
+  });
+
+  it("shows a long list a part at a time, and says how much more typing would find", async () => {
+    state.models = () => ({
+      status: "ready",
+      key: "unchecked",
+      models: Array.from({ length: 65 }, (_, i) => ({ id: `lab/model-${i}`, name: `Model ${i}` })),
+    });
+    anywhere();
+    const user = await open();
+    await user.click(screen.getByTestId("assistant-model-browse"));
+    expect(await screen.findAllByTestId("assistant-model-option")).toHaveLength(40);
+    expect(screen.getByTestId("assistant-model-more")).toHaveTextContent("25 more");
+  });
+
+  it("says whether the provider takes the key, before anything is said to a model", async () => {
+    state.models = (at) =>
+      at.key === "sk-mistyped" ? { status: "refused" } : { ...OPENROUTER_LIST, key: at.key ? "accepted" : "unchecked" };
+    anywhere();
+    const user = await open();
+    const key = screen.getByTestId("add-by-asking-key");
+    await user.type(key, "sk-mistyped");
+    expect(await screen.findByTestId("assistant-key-refused", {}, { timeout: 3000 })).toHaveTextContent(
+      "OpenRouter refused that key",
+    );
+
+    await user.clear(key);
+    await user.type(key, "sk-test");
+    expect(await screen.findByTestId("assistant-key-accepted", {}, { timeout: 3000 })).toHaveTextContent(
+      "OpenRouter took your key",
+    );
+    expect(screen.queryByTestId("assistant-key-refused")).toBeNull();
+    // Found out from the provider's own list: no model was asked anything.
+    expect(state.asked).toEqual([]);
+  });
+
+  it("opens a provider's list to pick from once it has the key, where no model is chosen for it", async () => {
+    state.models = (at) =>
+      at.url === "https://api.openai.com/v1"
+        ? {
+            status: "ready",
+            key: "accepted",
+            models: [
+              { id: "gpt-6.2", name: "gpt-6.2" },
+              { id: "gpt-6.2-mini", name: "gpt-6.2-mini" },
+            ],
+          }
+        : OPENROUTER_LIST;
+    anywhere();
+    const user = await open();
+    await user.click(screen.getByTestId("add-by-asking-provider-openai"));
+    expect(screen.getByTestId("add-by-asking-model")).toHaveValue("");
+    // This one lists its models only for a key: said, where the list will be.
+    expect(screen.getByTestId("assistant-model-hint")).toHaveTextContent(
+      "OpenAI lists its models once it has your key",
+    );
+
+    await user.type(screen.getByTestId("add-by-asking-key"), "sk-test");
+    const options = await screen.findAllByTestId("assistant-model-option", {}, { timeout: 3000 });
+    expect(options).toHaveLength(2);
+    expect(state.listed.at(-1)).toEqual({ url: "https://api.openai.com/v1", key: "sk-test" });
+    expect(screen.getByTestId("assistant-setup-done")).toBeDisabled();
+    await user.click(options[1]);
+    expect(screen.getByTestId("add-by-asking-model")).toHaveValue("gpt-6.2-mini");
+    expect(screen.getByTestId("assistant-setup-done")).toBeEnabled();
+  });
+
+  it("says so when a provider's list can't be read, and takes a model's name all the same", async () => {
+    // As the stand-in answers unless told otherwise: the provider couldn't be asked.
+    anywhere();
+    const user = await open();
+    await user.click(screen.getByTestId("assistant-model-browse"));
+    expect(await screen.findByTestId("assistant-model-hint")).toHaveTextContent(
+      "OpenRouter's models couldn't be read just now",
+    );
+    await user.type(screen.getByTestId("add-by-asking-key"), "sk-test");
+    expect(screen.getByTestId("assistant-setup-done")).toBeEnabled();
   });
 
   it("tells someone with no key that the model is theirs to bring, and where the provider they picked gives keys", async () => {
@@ -367,7 +519,6 @@ describe("the Brainstorm Assistant", () => {
   it("asks for the key again when another provider is picked: one provider's key is never sent to another", async () => {
     anywhere();
     const user = await open();
-    await user.type(screen.getByTestId("add-by-asking-model"), "some-model");
     await user.type(screen.getByTestId("add-by-asking-key"), "sk-for-openrouter");
     expect(screen.getByTestId("assistant-setup-done")).toBeEnabled();
 
@@ -383,13 +534,12 @@ describe("the Brainstorm Assistant", () => {
     const user = await open();
     // Not while there's no model to talk to: that comes first.
     expect(screen.queryByTestId("assistant-welcome")).toBeNull();
-    await user.type(screen.getByTestId("add-by-asking-model"), "some-model");
     await user.type(screen.getByTestId("add-by-asking-key"), "sk-test");
     await user.click(screen.getByTestId("assistant-setup-done"));
 
     const welcome = within(screen.getByTestId("assistant-welcome"));
     expect(welcome.getByRole("heading")).toHaveTextContent("What should we add?");
-    expect(welcome.getAllByTestId("assistant-starter").length).toBeGreaterThan(1);
+    expect(welcome.getAllByTestId("assistant-way")).toHaveLength(1);
     expect(screen.getByTestId("assistant-welcome")).toHaveTextContent("Nothing is published until you press Publish");
 
     await say(user, "add someone");
@@ -407,14 +557,13 @@ describe("the Brainstorm Assistant", () => {
     const change = screen.getByTestId("assistant-change-model");
     expect(screen.getByTestId("add-by-asking")).not.toContainElement(change);
     expect(screen.getByTestId("assistant-composer")).toContainElement(change);
-    expect(screen.getByTestId("assistant-composer")).toHaveTextContent("some-model");
+    expect(screen.getByTestId("assistant-composer")).toHaveTextContent("anthropic/claude-opus-5.5");
   });
 
   it("sends on Enter and takes a new line on Shift+Enter, as a chat does", async () => {
     state.replies = [says("Which account do you mean?")];
     anywhere();
     const user = await open();
-    await user.type(screen.getByTestId("add-by-asking-model"), "some-model");
     await user.type(screen.getByTestId("add-by-asking-key"), "sk-test");
     await user.click(screen.getByTestId("assistant-setup-done"));
 
@@ -459,29 +608,39 @@ describe("the Brainstorm Assistant", () => {
     expect(screen.getAllByTestId("assistant-more")).toHaveLength(1);
   });
 
-  it("offers things to say while nothing has been said, which go to the message box and are sent by the person", async () => {
+  it("offers each list as a way in while nothing has been said: a tap starts the conversation, and asks the model nothing", async () => {
     state.replies = [drafts("octocat"), says("Here's octocat.")];
     anywhere();
     const user = await open();
-    // Not before there's a model to say them to.
-    expect(screen.queryByTestId("assistant-starter")).toBeNull();
-    await user.type(screen.getByTestId("add-by-asking-model"), "some-model");
+    // Not before there's a model to talk to.
+    expect(screen.queryByTestId("assistant-way")).toBeNull();
     await user.type(screen.getByTestId("add-by-asking-key"), "sk-test");
     await user.click(screen.getByTestId("assistant-setup-done"));
 
-    const starters = screen.getAllByTestId("assistant-starter");
-    expect(starters.length).toBeGreaterThan(1);
-    const offered = starters[0].textContent!;
-    await user.click(starters[0]);
-    // Pressing one asks nothing of the model: it's the person's to change, and to send.
-    expect(screen.getByTestId("add-by-asking-input")).toHaveValue(offered);
-    expect(screen.getByTestId("add-by-asking-input")).toHaveFocus();
+    const ways = screen.getAllByTestId("assistant-way");
+    expect(ways.map((way) => way.textContent)).toEqual(["GitHub"]);
+    await user.click(ways[0]);
+    // The assistant asks which, in its own words kept here: no model was asked to ask.
+    expect(screen.getByText("Add a GitHub account")).toBeInTheDocument();
+    expect(screen.getByText(/Which account\?/)).toBeInTheDocument();
     expect(state.asked).toEqual([]);
+    expect(screen.queryByTestId("assistant-welcome")).toBeNull();
+    // The answer is the person's to type, with something to go by where they type it.
+    const box = screen.getByTestId("add-by-asking-input");
+    expect(box).toHaveFocus();
+    expect(box).toHaveAttribute("placeholder", expect.stringContaining("octocat"));
 
-    await user.click(screen.getByTestId("add-by-asking-send"));
+    await say(user, "octocat");
     await screen.findByText("Here's octocat.");
-    expect(state.asked).toHaveLength(2);
-    expect(screen.queryByTestId("assistant-starter")).toBeNull();
+    expect(screen.getByTestId("draft-card")).toHaveTextContent("octocat");
+    // The model heard the conversation as the person read it.
+    const heard = (state.asked[0] as { messages: { role: string; text?: string }[] }).messages;
+    expect(heard.map((m) => [m.role, m.text])).toEqual([
+      ["user", "Add a GitHub account"],
+      ["assistant", expect.stringMatching(/^Which account\?/)],
+      ["user", "octocat"],
+    ]);
+    expect(box).toHaveAttribute("placeholder", "Say what to add");
   });
 
   it("shows a draft as a card in the conversation, and signs nothing until Publish is pressed", async () => {
@@ -492,7 +651,9 @@ describe("the Brainstorm Assistant", () => {
     expect(await screen.findByText("Here's octocat.")).toBeInTheDocument();
     expect(await screen.findByTestId("draft-card")).toHaveTextContent("octocat");
     // The key went to the model's connection and nowhere else.
-    expect(state.keys).toEqual([{ url: "https://openrouter.ai/api/v1", key: "sk-test", model: "some-model" }]);
+    expect(state.keys).toEqual([
+      { url: "https://openrouter.ai/api/v1", key: "sk-test", model: "anthropic/claude-opus-5.5" },
+    ]);
     expect(publish).not.toHaveBeenCalled();
     // The button is short; which list it publishes to is still its name.
     expect(screen.getByRole("button", { name: "Publish to GitHub accounts" })).toBe(
@@ -924,6 +1085,27 @@ describe("the Brainstorm Assistant", () => {
     expect(heard.filter((m) => m.role === "user").map((m) => m.text)).toEqual(["add octocat"]);
   });
 
+  it("tells the model what it never heard, when something else is said after it failed", async () => {
+    state.replies = [
+      () => {
+        throw new Error("Your AI provider is busy.");
+      },
+      says("Which accounts do you mean?"),
+    ];
+    anywhere();
+    const user = await ask("add octocat");
+    await screen.findByTestId("add-by-asking-error");
+
+    // Not tried again: the person goes on, and what they said before still stands in the conversation.
+    await say(user, "and hubot too");
+    await screen.findByText("Which accounts do you mean?");
+    expect(screen.getByText("add octocat")).toBeInTheDocument();
+    const heard = (state.asked.at(-1) as { messages: { role: string; text?: string }[] }).messages
+      .filter((m) => m.role === "user")
+      .map((m) => m.text);
+    expect(heard).toEqual(["add octocat\n\nand hubot too"]);
+  });
+
   it("drops a turn whose conversation was started over while it worked", async () => {
     let answer: (reply: ModelReply) => void = () => {};
     state.replies = [new Promise<ModelReply>((resolve) => (answer = resolve)), says("Hello.")];
@@ -950,7 +1132,6 @@ describe("the Brainstorm Assistant", () => {
     const first = onListPage();
     await userEvent.setup().click(await screen.findByTestId("add-by-asking-here"));
     const user = userEvent.setup();
-    await user.type(screen.getByTestId("add-by-asking-model"), "some-model");
     await user.type(screen.getByTestId("add-by-asking-key"), "sk-test");
     await user.click(screen.getByTestId("assistant-setup-done"));
     await say(user, "add octocat");
@@ -1099,6 +1280,30 @@ describe("the Brainstorm Assistant", () => {
     expect(rows()).toEqual([]);
   });
 
+  it("doesn't hand the next account the words the last one was about to say", async () => {
+    function ElsewhereInTheApp() {
+      const assistant = useAssistant();
+      return (
+        <button type="button" onClick={() => assistant?.open("Add the sovereign individual")}>
+          Add it
+        </button>
+      );
+    }
+    const app = () => (
+      <AssistantProvider>
+        <ElsewhereInTheApp />
+      </AssistantProvider>
+    );
+    const first = renderWithProviders(app());
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole("button", { name: "Add it" }));
+    expect(await screen.findByTestId("add-by-asking-input")).toHaveValue("Add the sovereign individual");
+
+    state.me = "2".repeat(64);
+    first.rerender(app());
+    await waitFor(() => expect(screen.getByTestId("add-by-asking-input")).toHaveValue(""));
+  });
+
   it("asks for the key again when the account changes: one person's key isn't the next's to spend", async () => {
     vi.stubEnv("DEV", false);
     state.replies = [says("Which account do you mean?")];
@@ -1137,8 +1342,15 @@ describe("the Brainstorm Assistant", () => {
     vi.stubEnv("DEV", false);
     state.replies = [says("Which account do you mean?")];
     const first = anywhere();
-    await ask("add someone");
+    const user = await open();
+    // A model named by hand, in place of the one already chosen.
+    await user.clear(screen.getByTestId("add-by-asking-model"));
+    await user.type(screen.getByTestId("add-by-asking-model"), "some-model");
+    await user.type(screen.getByTestId("add-by-asking-key"), "sk-test");
+    await user.click(screen.getByTestId("assistant-setup-done"));
+    await say(user, "add someone");
     await screen.findByText("Which account do you mean?");
+    expect(state.keys).toEqual([{ url: "https://openrouter.ai/api/v1", key: "sk-test", model: "some-model" }]);
     expect(JSON.stringify({ ...localStorage })).not.toContain("sk-test");
     expect(JSON.stringify({ ...sessionStorage })).not.toContain("sk-test");
     first.unmount();
@@ -1714,6 +1926,44 @@ describe("the Brainstorm Assistant, adding a place", () => {
       ]);
       expect(screen.getByTestId("add-by-asking-from-lookup")).toHaveTextContent("tell me its address again");
     });
+
+    /** The drafts the model is told were changed by hand, as the last thing said to it carries them. */
+    const toldOfChanges = () => {
+      const last = (state.asked.at(-1) as { messages: { role: string; text?: string }[] }).messages.at(-1)!;
+      const told = /changed these drafts by hand: (.*)\. Keep their changes/.exec(last.text ?? "");
+      return told ? (JSON.parse(told[1]) as Record<string, string>[]) : null;
+    };
+
+    it("tells the model of a renamed draft once, as it now stands, not once for each letter typed", async () => {
+      state.onTheMap = [];
+      state.spot = [onTheStreet];
+      state.replies = [drafts(osaka), says("Drafted."), says("Noted.")];
+      onListPage(placesList);
+      const user = await ask("add osaka mansun");
+      await screen.findByTestId("place-draft");
+
+      await user.click(screen.getByTestId("add-by-asking-edit"));
+      await user.type(screen.getByTestId("add-by-asking-field-name"), " Sushi");
+      await say(user, "thanks");
+      await screen.findByText("Noted.");
+      expect(toldOfChanges()).toEqual([expect.objectContaining({ name: "Osaka Mansun Sushi" })]);
+    });
+
+    it("says nothing to the model of a change to a draft that was then thrown away", async () => {
+      state.onTheMap = [];
+      state.spot = [onTheStreet];
+      state.replies = [drafts(osaka), says("Drafted."), says("Noted.")];
+      onListPage(placesList);
+      const user = await ask("add osaka mansun");
+      await screen.findByTestId("place-draft");
+
+      await user.click(screen.getByTestId("add-by-asking-edit"));
+      await user.type(screen.getByTestId("add-by-asking-field-description"), "Sushi, by the highway");
+      await user.click(screen.getByTestId("add-by-asking-discard"));
+      await say(user, "thanks");
+      await screen.findByText("Noted.");
+      expect(toldOfChanges()).toBeNull();
+    });
   });
 });
 
@@ -1894,7 +2144,7 @@ describe("the Brainstorm Assistant, one conversation for every list", () => {
     };
   });
 
-  it("says which lists it adds to, with none to pick, and offers something to say for each", async () => {
+  it("says which lists it adds to, with none to pick, and offers each as a way in", async () => {
     anywhere();
     const user = await open();
     expect(screen.getByTestId("assistant-list")).toHaveTextContent(
@@ -1902,14 +2152,18 @@ describe("the Brainstorm Assistant, one conversation for every list", () => {
     );
     expect(screen.queryByTestId("assistant-list-option")).toBeNull();
 
-    await user.type(screen.getByTestId("add-by-asking-model"), "some-model");
     await user.type(screen.getByTestId("add-by-asking-key"), "sk-test");
     await user.click(screen.getByTestId("assistant-setup-done"));
-    expect(screen.getAllByTestId("assistant-starter").map((s) => s.textContent)).toEqual([
-      "Add octocat, GitHub's mascot",
-      "Add Café de Flore in Paris",
-      "Add Dune by Frank Herbert",
-    ]);
+    expect(screen.getAllByTestId("assistant-way").map((s) => s.textContent)).toEqual(["GitHub", "Places", "Books"]);
+
+    // One tapped: the assistant asks what it needs for that list, and no other.
+    await user.click(screen.getAllByTestId("assistant-way")[1]);
+    expect(screen.getByText("Add a place")).toBeInTheDocument();
+    expect(screen.getByText(/Which place, and where is it\?/)).toBeInTheDocument();
+    expect(screen.getByTestId("add-by-asking-input")).toHaveAttribute(
+      "placeholder",
+      expect.stringContaining("Café de Flore in Paris"),
+    );
   });
 
   it("takes an account and a book in the one conversation, and publishes each to its own list", async () => {

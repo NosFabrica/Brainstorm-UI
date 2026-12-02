@@ -41,6 +41,13 @@ export function AssistantProvider({ children }: { children: ReactNode }) {
   const [pageList, setPageList] = useState<HeaderEvent | null>(null);
   // What it was opened to say. One of these each time it's asked, so the same words asked twice are put again.
   const [say, setSay] = useState<{ text: string } | null>(null);
+  // Words waiting for one account are not the next one's to find in its message box.
+  const whose = me?.pubkey ?? null;
+  const [saidTo, setSaidTo] = useState(whose);
+  if (saidTo !== whose) {
+    setSaidTo(whose);
+    setSay(null);
+  }
   const api = useMemo<Assistant>(
     () => ({
       open: (text) => {

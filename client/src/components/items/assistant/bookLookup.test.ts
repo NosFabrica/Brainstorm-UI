@@ -165,6 +165,23 @@ describe("resolveBook", () => {
     });
   });
 
+  it("takes what isn't an ISBN for none: the title is searched as a title is, and says so when there is no title", async () => {
+    // Too few digits. The search goes by the title then, so the title's rule holds: of what it gave,
+    // the book of that title, and not whichever came with it.
+    searchBooks.mockResolvedValue([dune, messiah]);
+    expect(await resolveBook({ title: "Dune", isbn: "97804411726" })).toMatchObject({
+      found: "one",
+      values: { title: "Dune", "open-library-id": "OL893414W" },
+    });
+
+    searchBooks.mockClear();
+    expect(await resolveBook({ isbn: "97804411726" })).toMatchObject({
+      found: "none",
+      why: expect.stringContaining("97804411726 isn't an ISBN"),
+    });
+    expect(searchBooks).not.toHaveBeenCalled();
+  });
+
   it("drafts nothing for a book Open Library doesn't have, and says a failed ask is not that", async () => {
     searchBooks.mockResolvedValue([]);
     expect(await resolveBook({ title: "No Such Book", author: "Nobody" })).toMatchObject({

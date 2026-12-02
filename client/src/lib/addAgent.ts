@@ -128,6 +128,12 @@ export interface AddList<T extends { tags: string[][] }> extends Pick<
    */
   same?: (values: ItemValues, item: T) => boolean;
   /**
+   * What tells two things of one name apart, for a thing no field says which it is (`sameBy` has
+   * no value for it): a place the map has no id for, by its town. Two drafts of one name are then
+   * one thing only where this agrees too; without it, the name alone says.
+   */
+  apart?: (values: ItemValues) => string | null;
+  /**
    * Which thing a draft means, for a list whose things are looked up (a place, on the map) and not
    * taken at their word. Asked before the list is looked on: the thing is looked for as it was found.
    */
@@ -292,8 +298,11 @@ async function draft<T extends { tags: string[][] }>(
     note = which.note;
   }
 
-  // Which thing it is: by the field that says so, else by what it's called.
-  const names = (brief.sameBy && values[brief.sameBy]?.trim()) || called();
+  // Which thing it is: by the field that says so. Without it, by what it's called, and by what the
+  // list tells two of a name apart by.
+  const apart = deps.apart?.(values)?.trim();
+  const names =
+    (brief.sameBy && values[brief.sameBy]?.trim()) || (called() && apart ? `${called()} · ${apart}` : called());
 
   turn.doing?.({ at: "list", list, names: called() });
   const candidates = await (deps.find ? deps.find(values) : deps.items());
@@ -423,8 +432,9 @@ export async function addTurn<T extends { tags: string[][] }>(
   // One outcome per thing: the same thing asked for again in the turn (a draft put right) takes its place.
   const settle = (outcomes: AddOutcome<T>[], outcome: AddOutcome<T>, sameBy: string | null) => {
     // A thing drafted or found listed was one of the choices, picked: the choosing is over.
-    if (outcome.kind !== "which" && sameBy) {
-      const picked = outcome.names?.toLowerCase();
+    const picked = outcome.names?.toLowerCase();
+    // Only a thing that says which it is can have been one of them: one with nothing to go by matches no choice.
+    if (outcome.kind !== "which" && sameBy && picked) {
       for (let i = outcomes.length - 1; i >= 0; i--) {
         const was = outcomes[i];
         if (
@@ -486,7 +496,15 @@ export async function addTurn<T extends { tags: string[][] }>(
         queues.set(
           list.name,
           (queues.get(list.name) ?? Promise.resolve()).then(async () => {
-            results[i] = await draft(list, call.input, deps);
+            // A lookup that breaks is the model's to hear of, for this one thing: the others of the
+            // turn, this list's next among them, go on.
+            results[i] = await draft(list, call.input, deps).catch((e: unknown) => ({
+              output: {
+                status: "error",
+                message: `This couldn't be looked up just now (${e instanceof Error ? e.message : String(e)}). Nothing was drafted for it: say so, and that it can be asked for again.`,
+              },
+              outcome: null,
+            }));
             if (results[i]?.outcome) deps.came?.(soFar());
           }),
         );
