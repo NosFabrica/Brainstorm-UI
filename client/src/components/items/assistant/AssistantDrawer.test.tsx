@@ -337,6 +337,38 @@ describe("the Brainstorm Assistant", () => {
     expect(await screen.findByTestId("add-by-asking-input")).toHaveValue("Add the sovereign individual");
   });
 
+  it("opens on the conversation with what's to be said, though the list of them was left showing", async () => {
+    function ElsewhereInTheApp() {
+      const assistant = useAssistant();
+      return (
+        <button type="button" onClick={() => assistant?.open("Add the sovereign individual")}>
+          Add it
+        </button>
+      );
+    }
+    renderWithProviders(
+      <AssistantProvider>
+        <ElsewhereInTheApp />
+      </AssistantProvider>,
+    );
+    const user = await open();
+    await user.click(screen.getByTestId("assistant-chats"));
+    expect(screen.queryByTestId("add-by-asking-input")).toBeNull();
+    await user.keyboard("{Escape}");
+    await waitFor(() => expect(screen.queryByTestId("assistant")).toBeNull());
+
+    await user.click(await screen.findByRole("button", { name: "Add it" }));
+    expect(await screen.findByTestId("add-by-asking-input")).toHaveValue("Add the sovereign individual");
+    await waitFor(() => expect(screen.getByTestId("add-by-asking-input")).toHaveFocus());
+
+    // Shut on the list of them and opened again by its button, it is the conversation that shows.
+    await user.click(screen.getByTestId("assistant-chats"));
+    await user.keyboard("{Escape}");
+    await waitFor(() => expect(screen.queryByTestId("assistant")).toBeNull());
+    await user.click(screen.getByTestId("add-by-asking-open"));
+    expect(await screen.findByTestId("add-by-asking-input")).toBeInTheDocument();
+  });
+
   it("has a way in of its own on the page of a list it adds to", async () => {
     onListPage();
     await userEvent.setup().click(await screen.findByTestId("add-by-asking-here"));
@@ -865,6 +897,28 @@ describe("the Brainstorm Assistant", () => {
     expect(publish.mock.calls[0][0].tags).toContainEqual(["description", "GitHub's mascot"]);
   });
 
+  it("steps aside when an item is opened from it, so the item's page is what shows", async () => {
+    state.items = [listedItem("Octocat")];
+    state.replies = [
+      drafts("octocat"),
+      says("octocat is already on the list."),
+      drafts("hubot"),
+      says("Here's hubot."),
+    ];
+    anywhere();
+    const user = await ask("add octocat");
+    await user.click(within(await screen.findByTestId("add-by-asking-listed")).getByRole("link"));
+    await waitFor(() => expect(screen.queryByTestId("assistant")).toBeNull());
+
+    // The conversation is where it was left, and an item just added opens the same way.
+    await user.click(screen.getByTestId("add-by-asking-open"));
+    expect(await screen.findByTestId("add-by-asking-listed")).toBeInTheDocument();
+    await say(user, "add hubot");
+    await user.click(await screen.findByTestId("add-by-asking-publish"));
+    await user.click(within(await screen.findByTestId("add-by-asking-added")).getByRole("link"));
+    await waitFor(() => expect(screen.queryByTestId("assistant")).toBeNull());
+  });
+
   it("keeps the conversation while the drawer is shut, and starts over when asked", async () => {
     state.replies = [drafts("octocat"), says("Here's octocat.")];
     anywhere();
@@ -951,6 +1005,77 @@ describe("the Brainstorm Assistant", () => {
     await user.click(screen.getByTestId("assistant-chats"));
     await user.click(screen.getByTestId("assistant-chat-open"));
     expect(await screen.findByText("Which account do you mean?")).toBeInTheDocument();
+  });
+
+  it("still shows a turn working when its conversation is gone back to, and takes nothing more until it's done", async () => {
+    let answer: (reply: ModelReply) => void = () => {};
+    state.replies = [new Promise<ModelReply>((resolve) => (answer = resolve)), says("Hello.")];
+    anywhere();
+    const user = await ask("add someone");
+    await screen.findByTestId("add-by-asking-working");
+    await user.click(screen.getByTestId("assistant-new-chat"));
+    expect(screen.queryByTestId("add-by-asking-working")).toBeNull();
+
+    await user.click(screen.getByTestId("assistant-chats"));
+    await user.click(screen.getByTestId("assistant-chat-open"));
+    expect(screen.getByTestId("add-by-asking-working")).toBeInTheDocument();
+    // A second thing said over the first would leave the model's record and the conversation apart.
+    await user.type(screen.getByTestId("add-by-asking-input"), "and hubot");
+    expect(screen.getByTestId("add-by-asking-send")).toBeDisabled();
+
+    answer(says("Which account do you mean?"));
+    expect(await screen.findByText("Which account do you mean?")).toBeInTheDocument();
+    await waitFor(() => expect(screen.queryByTestId("add-by-asking-working")).toBeNull());
+    expect(screen.getByTestId("add-by-asking-send")).toBeEnabled();
+    expect(state.asked).toHaveLength(1);
+  });
+
+  it("records a draft signed after its conversation was left in that conversation, not the one that's open", async () => {
+    let sign = () => {};
+    publish.mockImplementationOnce(
+      (t: { tags: string[][] }) =>
+        new Promise((resolve) => (sign = () => resolve({ ...t, id: "f".repeat(64), pubkey: ME, sig: "" }))),
+    );
+    state.replies = [drafts("octocat"), says("Here's octocat.")];
+    anywhere();
+    const user = await ask("add octocat");
+    await user.click(await screen.findByTestId("add-by-asking-publish"));
+    await waitFor(() => expect(publish).toHaveBeenCalledTimes(1));
+
+    // The signer is still asking when another conversation is opened.
+    await user.click(screen.getByTestId("assistant-new-chat"));
+    sign();
+    await new Promise((r) => setTimeout(r, 30));
+    expect(screen.queryByTestId("add-by-asking-added")).toBeNull();
+    expect(screen.getByTestId("assistant-welcome")).toBeInTheDocument();
+
+    await user.click(screen.getByTestId("assistant-chats"));
+    const left = screen.getByTestId("assistant-chat");
+    expect(left).not.toHaveTextContent("draft");
+    await user.click(within(left).getByTestId("assistant-chat-open"));
+    expect(await screen.findByTestId("add-by-asking-added")).toHaveTextContent("Added to GitHub accounts");
+    expect(screen.queryByTestId("add-by-asking-publish")).toBeNull();
+  });
+
+  it("stops publishing the rest of a turn's drafts when its conversation is left", async () => {
+    let sign = () => {};
+    publish.mockImplementationOnce(
+      (t: { tags: string[][] }) =>
+        new Promise((resolve) => (sign = () => resolve({ ...t, id: "f".repeat(64), pubkey: ME, sig: "" }))),
+    );
+    state.replies = [drafts("octocat", "hubot"), says("Here they are.")];
+    anywhere();
+    const user = await ask("add octocat and hubot");
+    await user.click(await screen.findByTestId("add-by-asking-publish-all"));
+    await waitFor(() => expect(publish).toHaveBeenCalledTimes(1));
+
+    await user.click(screen.getByTestId("assistant-new-chat"));
+    sign();
+    await new Promise((r) => setTimeout(r, 30));
+    // Nobody is looking at the second card: it isn't signed for them.
+    expect(publish).toHaveBeenCalledTimes(1);
+    await user.click(screen.getByTestId("assistant-chats"));
+    expect(screen.getByTestId("assistant-chat")).toHaveTextContent("1 draft");
   });
 
   describe("on its own page", () => {
@@ -1246,6 +1371,48 @@ describe("the Brainstorm Assistant", () => {
       .filter((m) => m.role === "user")
       .map((m) => m.text);
     expect(heard).toEqual(["add octocat\n\nand hubot too"]);
+  });
+
+  it("still tells the model what it never heard after a draft was published or the page loaded again in between", async () => {
+    state.replies = [
+      drafts("octocat"),
+      says("Here's octocat."),
+      () => {
+        throw new Error("Your AI provider is busy.");
+      },
+      says("Which accounts do you mean?"),
+      () => {
+        throw new Error("Your AI provider is busy.");
+      },
+      says("Done."),
+    ];
+    const heardLast = () =>
+      (state.asked.at(-1) as { messages: { role: string; text?: string }[] }).messages
+        .filter((m) => m.role === "user")
+        .map((m) => m.text);
+    const first = anywhere();
+    const user = await ask("add octocat");
+    await screen.findByText("Here's octocat.");
+    await say(user, "add hubot");
+    await screen.findByTestId("add-by-asking-error");
+
+    // Publishing the earlier draft puts the error away. What was said is still unheard.
+    await user.click(screen.getByTestId("add-by-asking-publish"));
+    await screen.findByTestId("add-by-asking-added");
+    await say(user, "and monalisa too");
+    await screen.findByText("Which accounts do you mean?");
+    expect(heardLast()).toEqual(["add octocat", "add hubot\n\nand monalisa too"]);
+
+    // Heard now, it isn't said to the model again; a failure before a reload still is.
+    await say(user, "add dependabot");
+    await screen.findByTestId("add-by-asking-error");
+    first.unmount();
+    anywhere();
+    // The key is kept for the tab in a development build: nothing to set up again.
+    const again = await open();
+    await say(again, "please");
+    await screen.findByText("Done.");
+    expect(heardLast().slice(-1)).toEqual(["add dependabot\n\nplease"]);
   });
 
   it("drops a turn whose conversation was started over while it worked", async () => {
@@ -1975,6 +2142,29 @@ describe("the Brainstorm Assistant, adding a place", () => {
       // No map id to claim, no licence of the map's, and an address of its own.
       expect(tags.some((t) => t[0] === "osm-id" || t[0] === "license")).toBe(false);
       expect(tags.find((t) => t[0] === "d")?.[1]).toMatch(/^osaka-mansun-[0-9a-f]{8}$/);
+    });
+
+    it("puts the draft right, and makes no second one, when the town it was said to be in is said again", async () => {
+      state.onTheMap = [];
+      state.spot = [onTheStreet];
+      state.replies = [
+        drafts({ ...osaka, locality: "Round Rock" }),
+        says("Drafted from what you told me."),
+        drafts(osaka),
+        says("Austin it is."),
+      ];
+      onListPage(placesList);
+      const user = await ask("add osaka mansun, 13492 Research Blvd #160, Round Rock");
+      await screen.findByText("Drafted from what you told me.");
+      await say(user, "sorry, that's in Austin");
+      await screen.findByText("Austin it is.");
+
+      // One draft waits, not the place twice over.
+      expect(screen.getByTestId("assistant-waiting")).toHaveTextContent("1");
+      expect(await screen.findAllByTestId("place-draft")).toHaveLength(1);
+      await user.click(screen.getByTestId("add-by-asking-publish"));
+      await waitFor(() => expect(publish).toHaveBeenCalledTimes(1));
+      expect(publish.mock.calls[0][0].tags).toEqual(expect.arrayContaining([["locality", "Austin"]]));
     });
 
     it("asks for what it needs to draft one: its street address and town, and a kind of place the list is for", async () => {

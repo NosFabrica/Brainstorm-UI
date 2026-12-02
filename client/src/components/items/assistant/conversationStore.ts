@@ -49,6 +49,11 @@ export interface SavedConversation {
   drafts: HeldDraft[];
   /** What was published, by the draft it was. */
   added: Record<string, NostrEvent>;
+  /**
+   * What was said that no model answered: the turn failed, and it wasn't tried again. It stands in
+   * the conversation, so it is told with the next thing said (`aside`: what went to the model beside it).
+   */
+  unheard?: { text: string; aside?: string };
 }
 
 export const EMPTY: SavedConversation = { entries: [], messages: [], drafts: [], added: {} };
@@ -106,6 +111,13 @@ function watch(row: string, changed: () => void): () => void {
 export const watchConversation = (pubkey: string, id: string, changed: () => void): (() => void) =>
   watch(rowOf(pubkey, id), changed);
 
+/**
+ * Says a conversation is in use though nobody may be showing it: a turn is working in it. Until the
+ * returned is called, it isn't let go as the oldest (`writeList`), so what the turn comes to has
+ * somewhere to be kept.
+ */
+export const holdConversation = (pubkey: string, id: string): (() => void) => watch(rowOf(pubkey, id), () => {});
+
 /** Hears of the Account's conversations changing: one written, named or let go, here or in another tab. */
 export const watchChats = (pubkey: string, changed: () => void): (() => void) => watch(listRow(pubkey), changed);
 
@@ -120,7 +132,13 @@ const parsed = (row: string): unknown => {
 const conversationOf = (kept: unknown): SavedConversation | null => {
   const c = kept as Partial<SavedConversation> | null;
   return c && Array.isArray(c.entries) && Array.isArray(c.messages) && Array.isArray(c.drafts)
-    ? { entries: c.entries, messages: c.messages, drafts: c.drafts, added: c.added ?? {} }
+    ? {
+        entries: c.entries,
+        messages: c.messages,
+        drafts: c.drafts,
+        added: c.added ?? {},
+        ...(typeof c.unheard?.text === "string" && { unheard: c.unheard }),
+      }
     : null;
 };
 
@@ -148,14 +166,16 @@ function listed(pubkey: string): ChatSummary[] {
     : [];
 }
 
-function writeList(pubkey: string, chats: ChatSummary[]) {
-  // Past the number kept, the oldest go: never one a draft waits in.
+function writeList(pubkey: string, chats: ChatSummary[], writing?: string) {
+  // Past the number kept, the oldest go: never one a draft waits in, the one being written, or one
+  // somebody is in (shown, or with a turn working in it: both watch its row).
+  const inUse = (id: string) => id === writing || watching.has(rowOf(pubkey, id));
   const newestFirst = [...chats].sort((a, b) => b.at - a.at);
   const over = newestFirst.length - MAX_CHATS;
   const gone =
     over > 0
       ? newestFirst
-          .filter((chat) => !chat.drafts)
+          .filter((chat) => !chat.drafts && !inUse(chat.id))
           .slice(-over)
           .map((chat) => chat.id)
       : [];
@@ -246,7 +266,7 @@ export function saveConversation(
       // Saved as it already was (opened, and nothing said): it isn't the last one written for that.
       if (localStorage.getItem(row) !== written) {
         localStorage.setItem(row, written);
-        writeList(pubkey, [...listed(pubkey).filter((chat) => chat.id !== id), summaryOf(id, kept)]);
+        writeList(pubkey, [...listed(pubkey).filter((chat) => chat.id !== id), summaryOf(id, kept)], id);
       }
     }
   } catch {

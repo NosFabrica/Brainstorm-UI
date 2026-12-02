@@ -9,11 +9,13 @@ import {
   EMPTY,
   deleteChat,
   hasConversation,
+  holdConversation,
   listChats,
   loadConversation,
   newChatId,
   saveConversation,
   watchChats,
+  watchConversation,
   type SavedConversation,
 } from "./conversationStore";
 
@@ -106,6 +108,44 @@ describe("the conversations kept for an Account", () => {
     expect(kept).toContain("with-a-draft");
     expect(kept).not.toContain("chat-0");
     expect(hasConversation(ME, "chat-0")).toBe(false);
+  });
+
+  it("never lets go of the one just written, though every other holds a draft", () => {
+    for (let i = 0; i < 30; i++) {
+      vi.advanceTimersByTime(1000);
+      saveConversation(ME, `chat-${i}`, saying(`add thing ${i}`, 1));
+    }
+    vi.advanceTimersByTime(1000);
+    saveConversation(ME, "the-new-one", saying("add octocat"));
+    expect(hasConversation(ME, "the-new-one")).toBe(true);
+    expect(listChats(ME)[0].id).toBe("the-new-one");
+  });
+
+  it("never lets go of one that is on screen or has a turn working in it, however old", () => {
+    saveConversation(ME, "on-screen", saying("add octocat"));
+    vi.advanceTimersByTime(1000);
+    saveConversation(ME, "working", saying("add hubot"));
+    const stopShowing = watchConversation(ME, "on-screen", () => {});
+    const done = holdConversation(ME, "working");
+    for (let i = 0; i < 31; i++) {
+      vi.advanceTimersByTime(1000);
+      saveConversation(ME, `chat-${i}`, saying(`add thing ${i}`));
+    }
+    expect(hasConversation(ME, "on-screen")).toBe(true);
+    expect(hasConversation(ME, "working")).toBe(true);
+    // The oldest that nobody is in went in their place.
+    expect(hasConversation(ME, "chat-0")).toBe(false);
+
+    // Left, they are as any other.
+    stopShowing();
+    done();
+    for (let i = 31; i < 36; i++) {
+      vi.advanceTimersByTime(1000);
+      saveConversation(ME, `chat-${i}`, saying(`add thing ${i}`));
+    }
+    expect(hasConversation(ME, "on-screen")).toBe(false);
+    expect(hasConversation(ME, "working")).toBe(false);
+    expect(listChats(ME)).toHaveLength(30);
   });
 
   it("tells whoever lists them when one is written or let go", () => {

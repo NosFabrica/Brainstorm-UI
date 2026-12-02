@@ -216,6 +216,18 @@ const hostOf = (url: string | null | undefined): string | null => {
  */
 export const placeApart = (values: ItemValues): string | null => values[FIELDS.locality]?.trim() || null;
 
+/**
+ * Whether a draft is an earlier draft of the place put right: the same name at the same street
+ * address, neither on the map. The town it was first said to be in may have been the wrong one,
+ * and the same door is the same place.
+ */
+export function placeCorrects(was: ItemValues, now: ItemValues): boolean {
+  const said = (values: ItemValues, field: string) => values[field]?.trim().toLowerCase() || null;
+  if (was[OSM_ID]?.trim() || now[OSM_ID]?.trim()) return false;
+  const [name, street] = [said(now, FIELDS.name), said(now, FIELDS.address)];
+  return !!name && !!street && said(was, FIELDS.name) === name && said(was, FIELDS.address) === street;
+}
+
 /** How big "where it stands" is: a geohash cell of this length is about a kilometre across. */
 const NEAR = 6;
 

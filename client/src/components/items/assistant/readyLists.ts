@@ -29,6 +29,7 @@ import {
   PLACE_DRAWN,
   placeApart,
   placeChoice,
+  placeCorrects,
   placeEditing,
   resolvePlace,
   samePlace,
@@ -46,7 +47,7 @@ import { fetchGitHubAccount, githubAccountExists } from "@/services/github";
 
 export type ReadyList = Pick<
   AddList<DictionaryItem>,
-  "verify" | "resolve" | "sameBy" | "same" | "apart" | "also" | "address"
+  "verify" | "resolve" | "sameBy" | "same" | "apart" | "corrects" | "also" | "address"
 > & {
   /** What the list is called, among the others. */
   label: string;
@@ -122,6 +123,7 @@ const READY: Partial<Record<ConceptViewKey, ReadyList>> = {
     address: placeAddress,
     same: samePlace,
     apart: placeApart,
+    corrects: placeCorrects,
     editing: placeEditing,
     choice: placeChoice,
     Face: lazy(() => import("@/components/items/PlaceDraft")),

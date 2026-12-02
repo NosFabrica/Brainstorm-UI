@@ -241,6 +241,9 @@ describe("locateAddress", () => {
       "1800 Steiner St, San Francisco, United States",
     );
     expect(await asked("12 Aptos Ave Unit B, Aptos")).toBe("12 Aptos Ave, Aptos");
+    // A unit is as often a letter and a number.
+    expect(await asked("13492 Research Blvd Suite A100, Austin, Texas")).toBe("13492 Research Blvd, Austin, Texas");
+    expect(await asked("12 Aptos Ave Unit B12, Aptos")).toBe("12 Aptos Ave, Aptos");
     // "Ste" is also how a saint is written: what follows a suite is a number or a single letter.
     expect(await asked("5 Market St Ste. 200, Ste Genevieve, Missouri")).toBe("5 Market St, Ste Genevieve, Missouri");
   });

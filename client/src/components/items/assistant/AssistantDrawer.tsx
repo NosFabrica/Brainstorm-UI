@@ -16,7 +16,7 @@
  * The conversation lives in this component, which stays mounted while the
  * drawer is shut: closing it, or going to another page, loses nothing.
  */
-import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState, type MouseEvent } from "react";
 import { createPortal } from "react-dom";
 import { Link } from "wouter";
 import type { NostrEvent } from "nostr-tools";
@@ -53,6 +53,7 @@ import {
 import {
   deleteChat,
   hasConversation,
+  holdConversation,
   listChats,
   loadConversation,
   newChatId,
@@ -62,6 +63,7 @@ import {
   type ChatSummary,
   type Entry,
   type HeldDraft,
+  type SavedConversation,
 } from "@/components/items/assistant/conversationStore";
 import { READY_LISTS, readyFor, type ReadyList } from "@/components/items/assistant/readyLists";
 import { tierThreeFor } from "@/components/items/itemViews";
@@ -295,27 +297,34 @@ function Conversation({
   // The drawer, opening, puts the cursor where it puts it for any drawer. Opened with something to
   // say, the cursor belongs in the message box: Enter sends it, typing changes it.
   const cursorToBox = useRef(false);
+  // The conversations listed in place of the one that's open, to pick another.
+  const [browsing, setBrowsing] = useState(false);
   useEffect(() => {
     if (!say) return;
     setSaid(say.text);
+    // The message box is the conversation's: it is that which shows, wherever the drawer was left.
+    setBrowsing(false);
     cursorToBox.current = true;
     saying.current?.focus();
   }, [say]);
-  // The message box grows with what is typed, to a few lines, then scrolls.
+  // Shut, it opens again on the conversation: the list of them is somewhere to go, not to be left.
+  useEffect(() => {
+    if (!isOpen) setBrowsing(false);
+  }, [isOpen]);
+  // The message box grows with what is typed, to a few lines, then scrolls. Back from the list of
+  // conversations it is a new box, sized again.
   useEffect(() => {
     const box = saying.current;
     if (!box) return;
     box.style.height = "auto";
     box.style.height = `${Math.min(box.scrollHeight, 132)}px`;
-  }, [said]);
+  }, [said, browsing]);
   // The Account's conversations, the last one written first (conversationStore).
   const [chats, setChats] = useState<ChatSummary[]>(() => listChats(me));
   useEffect(() => watchChats(me, () => setChats(listChats(me))), [me]);
   // Which of them is open: the last one written, or one about to start. One with nothing said in it
   // is kept nowhere, so a new one costs nothing until it is used.
   const [chatId, setChatId] = useState(() => chats[0]?.id ?? newChatId());
-  // The conversations listed in place of the one that's open, to pick another.
-  const [browsing, setBrowsing] = useState(false);
   // What was kept of this conversation in this browser, picked up where it was left.
   const [kept] = useState(() => loadConversation(me, chatId));
   const [entries, setEntries] = useState<Entry[]>(kept.entries);
@@ -324,9 +333,13 @@ function Conversation({
   const [held, setHeld] = useState<HeldDraft[]>(kept.drafts);
   // What was published, by the draft it was.
   const [added, setAdded] = useState<Record<string, NostrEvent>>(kept.added);
+  // What was said to a turn the model failed at, and not tried again: it stands in the conversation,
+  // so the model is told it with the next thing said, or what the person reads and what the model
+  // heard part ways. Kept with the conversation: it is as unheard after a reload.
+  const [unheard, setUnheard] = useState<SavedConversation["unheard"] | null>(kept.unheard ?? null);
   useEffect(() => {
-    saveConversation(me, chatId, { entries, messages, drafts: held, added });
-  }, [me, chatId, entries, messages, held, added]);
+    saveConversation(me, chatId, { entries, messages, drafts: held, added, ...(unheard && { unheard }) });
+  }, [me, chatId, entries, messages, held, added, unheard]);
   // A turn sent from an earlier showing of this conversation finishes into what is kept of it
   // (`send`): this showing reads it from there.
   useEffect(
@@ -337,6 +350,7 @@ function Conversation({
         setMessages(now.messages);
         setHeld(now.drafts);
         setAdded(now.added);
+        setUnheard(now.unheard ?? null);
       }),
     [me, chatId],
   );
@@ -410,10 +424,14 @@ function Conversation({
     };
   }, [talk]);
 
-  // Which showing of a conversation this is, counted from each time another is opened, and whether
-  // any is on screen: a turn belongs to the conversation it was asked in, and finishes there.
-  const chat = useRef(0);
+  // Which conversation is open, and whether any is on screen: a turn, or a signing, belongs to the
+  // conversation it was asked in, and finishes there whichever is open by then.
+  const openId = useRef(chatId);
   const shown = useRef(true);
+  const onScreen = (id: string) => openId.current === id && shown.current;
+  // The conversations a turn is working in. One gone back to still shows it working, and takes
+  // nothing more until it's done: two turns at once would each put the other's out of the record.
+  const working = useRef(new Set<string>());
   useEffect(() => {
     shown.current = true;
     return () => {
@@ -428,14 +446,15 @@ function Conversation({
   const openChat = (id: string) => {
     setBrowsing(false);
     if (id === chatId) return;
-    chat.current++;
+    openId.current = id;
     const now = loadConversation(me, id);
     setChatId(id);
     setEntries(now.entries);
     setMessages(now.messages);
     setHeld(now.drafts);
     setAdded(now.added);
-    setBusy(false);
+    setUnheard(now.unheard ?? null);
+    setBusy(working.current.has(id));
     setStep(null);
     setEdits({});
     setError(null);
@@ -470,14 +489,15 @@ function Conversation({
   const send = async (picked?: { text: string; aside?: string; again?: boolean }) => {
     const text = (picked?.text ?? said).trim();
     if (!text || !source.connected || !settled || busy) return;
-    const mine = chat.current;
     // The conversation this is said in: where what comes of it belongs, whichever is open by then.
     const asked = chatId;
-    // What was said to a turn the model failed at, and not tried again: it stands in the conversation,
-    // so the model is told it with this, or what the person reads and what the model heard part ways.
-    const unheard = picked?.again ? null : failed;
-    const toModel = unheard ? `${unheard.text}\n\n${text}` : text;
-    const aside = [unheard?.aside, picked?.aside].filter(Boolean).join("\n\n");
+    // Tried again, what the model never heard is what is being said: it isn't put before itself.
+    const carried = picked?.again ? null : unheard;
+    const toModel = carried ? `${carried.text}\n\n${text}` : text;
+    const aside = [carried?.aside, picked?.aside].filter(Boolean).join("\n\n");
+    working.current.add(asked);
+    // In use until it's done, though the person may be elsewhere: it isn't let go as the oldest meanwhile.
+    const done = holdConversation(me, asked);
     setBusy(true);
     setError(null);
     setFailed(null);
@@ -557,9 +577,12 @@ function Conversation({
         fresh.forEach((m) => handed.set(m.key, m.from));
         return fresh.map(({ from: _from, ...draft }): HeldDraft => draft);
       };
-      // A thing drafted again takes its earlier draft's place; a new one joins the others.
+      // A thing drafted again takes its earlier draft's place, as does one its list says puts an
+      // earlier draft right (readyLists `corrects`); a new one joins the others.
+      const takesPlaceOf = (m: HeldDraft, d: HeldDraft) =>
+        m.key === d.key || (m.list === d.list && !!byAt.get(m.list)?.ready.corrects?.(d.values, m.values));
       const withMade = (fresh: HeldDraft[]) => (was: HeldDraft[]) =>
-        fresh.length ? [...was.filter((d) => !fresh.some((m) => m.key === d.key)), ...fresh] : was;
+        fresh.length ? [...was.filter((d) => !fresh.some((m) => takesPlaceOf(m, d))), ...fresh] : was;
       /** The conversation with this turn's part, after what the person said, put in place of what was there of it. */
       const withTurn = (was: Entry[], part: Entry[]) => [
         ...was.slice(0, was.findLastIndex((entry) => entry.kind === "you") + 1),
@@ -579,6 +602,7 @@ function Conversation({
           sameBy: ready.sameBy,
           same: ready.same,
           apart: ready.apart,
+          corrects: ready.corrects,
           also: ready.also,
           address: ready.address,
           tidy: ready.tidy,
@@ -586,10 +610,10 @@ function Conversation({
         here,
         tail: randomTail,
         doing: (at) => {
-          if (chat.current === mine) setStep(at);
+          if (onScreen(asked)) setStep(at);
         },
         came: (outcomes) => {
-          if (chat.current !== mine || !shown.current) return;
+          if (!onScreen(asked)) return;
           const { made, results, listed } = fileOf(outcomes);
           const fresh = handOver(made);
           setHeld((was) => withMade(fresh)(listed.length ? was.filter((d) => !listed.includes(d.key)) : was));
@@ -598,13 +622,14 @@ function Conversation({
       });
       const { made, results, choices, listed } = fileOf(turn.outcomes);
       const came: Entry[] = [...results, { kind: "assistant", text: turn.reply }, ...choices];
-      if (chat.current !== mine || !shown.current) {
-        // The person went elsewhere while it worked: to another page, or another conversation. What
+      if (!onScreen(asked)) {
+        // The person is elsewhere as it ends: on another page, or in another conversation. What
         // came of it is kept where its conversation is kept, for when they're back: the model was
         // paid for the answer either way. Nothing kept of it any more means it was let go, or its
         // account signed out: nothing is written back for it.
         if (!hasConversation(me, asked)) return;
-        const left = loadConversation(me, asked);
+        // The model has heard it now.
+        const { unheard: _heard, ...left } = loadConversation(me, asked);
         // One published while they were still here is no draft again.
         const still = made.filter((m) => !(handed.has(m.key) && left.added[m.key]));
         saveConversation(
@@ -628,18 +653,26 @@ function Conversation({
       const gone = [...[...handed.keys()].filter((key) => !kept.has(key)), ...listed];
       const fresh = handOver(made);
       setMessages(turn.messages);
+      setUnheard(null);
       setHeld((was) => withMade(fresh)(gone.length ? was.filter((d) => !gone.includes(d.key)) : was));
       setEntries((e) => withTurn(e, came));
       // The model has heard these now. One changed again while it worked is still to be told.
       setEdits((now) => Object.fromEntries(Object.entries(now).filter(([key, values]) => told[key] !== values)));
     } catch (e) {
-      if (chat.current === mine) {
+      // What was said stands in the conversation, to be tried again as it was, or told with the next.
+      const stands = { text: toModel, ...(aside && { aside }) };
+      if (onScreen(asked)) {
         setError(e instanceof Error ? e.message : String(e));
-        // What was said stands in the conversation, to be tried again as it was.
-        setFailed({ text: toModel, ...(aside && { aside }) });
+        setFailed(stands);
+        setUnheard(stands);
+      } else if (hasConversation(me, asked)) {
+        // Nobody is there to read why. It is still unheard, for whoever says the next thing in it.
+        saveConversation(me, asked, { ...loadConversation(me, asked), unheard: stands }, true);
       }
     } finally {
-      if (chat.current === mine) {
+      working.current.delete(asked);
+      done();
+      if (onScreen(asked)) {
         setBusy(false);
         setStep(null);
       }
@@ -652,25 +685,45 @@ function Conversation({
   /** Publishes one draft, and says whether it was: a signer that says no leaves it a draft. */
   const publish = async (draft: Draft): Promise<boolean> => {
     if (!draft.draft.item || publishing) return false;
+    // The conversation the draft is in: where it is recorded as published, whichever is open by then.
+    const asked = chatId;
     setPublishing(draft.key);
+    // An error put away is one that needn't be read again. What the model never heard is still unheard.
     setError(null);
     setFailed(null);
     try {
       const event = await publishListEvent(draft.draft.item);
-      setAdded((a) => ({ ...a, [draft.key]: event }));
-      setHeld((was) => was.filter((d) => d.key !== draft.key));
-      forget(draft.key);
+      if (onScreen(asked)) {
+        setAdded((a) => ({ ...a, [draft.key]: event }));
+        setHeld((was) => was.filter((d) => d.key !== draft.key));
+        forget(draft.key);
+      } else if (hasConversation(me, asked)) {
+        // Signed after the person went elsewhere: it is published all the same, and no draft there.
+        const left = loadConversation(me, asked);
+        saveConversation(
+          me,
+          asked,
+          {
+            ...left,
+            added: { ...left.added, [draft.key]: event },
+            drafts: left.drafts.filter((d) => d.key !== draft.key),
+          },
+          true,
+        );
+      }
       return true;
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
+      if (onScreen(asked)) setError(e instanceof Error ? e.message : String(e));
       return false;
     } finally {
       setPublishing(null);
     }
   };
-  // One after another, each signed for itself. The first that isn't stops the rest: a no is a no to going on.
+  // One after another, each signed for itself. The first that isn't stops the rest: a no is a no to
+  // going on. So does leaving the conversation: each card was to be signed seen.
   const publishAll = async (all: Draft[]) => {
-    for (const draft of all) if (!(await publish(draft))) return;
+    const asked = chatId;
+    for (const draft of all) if (!onScreen(asked) || !(await publish(draft))) return;
   };
 
   const discard = (draft: Draft) => {
@@ -683,6 +736,12 @@ function Conversation({
     const values = { ...draft.values, [field]: value };
     setHeld((was) => was.map((d) => (d.key === draft.key ? { ...d, values } : d)));
     setEdits((e) => ({ ...e, [draft.key]: values }));
+  };
+
+  // An item opened from the conversation is what the person asked to see: the drawer steps aside
+  // for its page, and the conversation waits behind its button. Opened in another tab, it stays.
+  const stepAside = (e: MouseEvent) => {
+    if (e.button === 0 && !e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey) onOpenChange(false);
   };
 
   // A thing drafted in more than one turn is shown once, in the last turn that drafted it.
@@ -767,16 +826,18 @@ function Conversation({
             </p>
             <div className="mt-1 flex flex-wrap justify-center gap-2">
               {ways.map((l) => (
-                <button
+                <Button
                   key={l.at}
                   type="button"
+                  variant="outline"
+                  size="sm"
                   onClick={() => begin(l)}
-                  className="flex items-center gap-1 rounded-full border border-border bg-card px-3.5 py-2 text-sm font-medium text-slate-700 transition-colors hover:border-brand-primary hover:text-brand-primary dark:text-slate-200"
+                  className="gap-1 rounded-full"
                   data-testid="assistant-way"
                 >
-                  <Plus className="h-4 w-4" aria-hidden />
+                  <Plus aria-hidden />
                   {l.ready.way.chip}
-                </button>
+                </Button>
               ))}
             </div>
           </div>
@@ -807,6 +868,7 @@ function Conversation({
               publishing={publishing}
               editingOf={editingOf}
               onPick={(picked) => void send(picked)}
+              onOpenItem={stepAside}
               onPublish={(draft) => void publish(draft)}
               onDiscard={discard}
               onEdit={edit}
@@ -1108,6 +1170,7 @@ function Results({
   publishing,
   editingOf,
   onPick,
+  onOpenItem,
   onPublish,
   onDiscard,
   onEdit,
@@ -1124,6 +1187,8 @@ function Results({
   publishing: string | null;
   editingOf: (list: ListInHand, values: ItemValues) => DraftEditing;
   onPick: (picked: { text: string; aside: string }) => void;
+  /** An item's page was asked for, from its card here. */
+  onOpenItem: (e: MouseEvent) => void;
   onPublish: (draft: Draft) => void;
   onDiscard: (draft: Draft) => void;
   onEdit: (draft: Draft, field: string, value: string) => void;
@@ -1161,6 +1226,7 @@ function Results({
             <Link
               key={item.id}
               href={eventPath(item as NostrEvent, dictionaryRelays())}
+              onClick={onOpenItem}
               className="block rounded-xl border border-border bg-card p-3 transition-colors hover:border-brand-primary"
             >
               {/* The item that's there, as it reads on the list: who listed it is part of that. */}
@@ -1221,6 +1287,7 @@ function Results({
             </div>
             <Link
               href={eventPath(added[key], dictionaryRelays())}
+              onClick={onOpenItem}
               className="inline-flex items-center gap-1 text-xs font-medium text-brand-link hover:underline"
             >
               See its page <ChevronRight className="h-3.5 w-3.5" aria-hidden />

@@ -709,6 +709,36 @@ describe("addTurn, for a list that says which thing is meant", () => {
     expect(new Set(turn.outcomes.map((o) => o.names)).size).toBe(2);
   });
 
+  it("takes a draft said again with what told it apart put right for the same thing, where the list can say so", async () => {
+    // The test's list has no field for a street: what a place is described by stands in for its door.
+    const joes = (description: string, locality: string) => ({
+      name: "Joe's",
+      category: "restaurant",
+      description,
+      locality,
+    });
+    const model = scripted(
+      {
+        text: null,
+        toolCalls: [joes("12 Main St", "Austn"), joes("4 Elm St", "Dallas"), joes("12 Main St", "Austin")].map(
+          (values, i) => ({ id: `call-${i}`, name: "draft_item", input: { values } }),
+        ),
+      },
+      says("Drafted."),
+    );
+    const turn = await addTurn(
+      [],
+      "add joe's at 12 main st in austn, and the one at 4 elm st in dallas. sorry: austin",
+      placeDeps(model, {
+        resolve: async (values) => ({ found: "one", values }),
+        apart: (values) => values.locality ?? null,
+        // The same door is the same place, whatever town it was first said to be in.
+        corrects: (was, now) => was.name === now.name && was.description === now.description,
+      }),
+    );
+    expect(turn.outcomes.map((o) => (o.kind === "draft" ? o.values.locality : null))).toEqual(["Austin", "Dallas"]);
+  });
+
   it("leaves the choices standing when a thing with no name to go by ends some other way", async () => {
     const model = scripted(
       {
@@ -984,6 +1014,35 @@ describe("addTurn, with more than one list to add to", () => {
     const told = model.asked[1].messages.flatMap((m) => (m.role === "tool" ? [m.output as { status: string }] : []));
     expect(told.map((t) => t.status)).toEqual(["error", "drafted", "drafted"]);
     expect(told[0]).toMatchObject({ message: expect.stringContaining("The map fell over") });
+  });
+
+  it("ends the turn when the list itself can't be read: that is the person's to hear of, not one thing's lookup", async () => {
+    const model = scripted(
+      {
+        text: null,
+        toolCalls: [
+          { id: "call-1", name: "draft_item", input: { values: { "github-username": "octocat" } } },
+          { id: "call-2", name: "draft_item", input: { values: { "github-username": "hubot" } } },
+        ],
+      },
+      says("Never said."),
+    );
+    let reads = 0;
+    await expect(
+      addTurn(
+        [],
+        "add octocat and hubot",
+        deps(model, {
+          items: async () => {
+            reads++;
+            throw new Error("The relay dropped");
+          },
+        }),
+      ),
+    ).rejects.toThrow("The relay dropped");
+    // The model isn't asked again with a failure it can't put right, and the list isn't read for each thing.
+    expect(model.asked).toHaveLength(1);
+    expect(reads).toBe(1);
   });
 
   it("tells the model which list the person has open, for a thing that doesn't say where it goes", async () => {

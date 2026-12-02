@@ -134,6 +134,12 @@ export interface AddList<T extends { tags: string[][] }> extends Pick<
    */
   apart?: (values: ItemValues) => string | null;
   /**
+   * Whether a draft is an earlier draft put right, though what told them apart has changed: a
+   * place first said to be in the wrong town, by its name and street. The later takes the
+   * earlier's place, where without this they would be two things.
+   */
+  corrects?: (was: ItemValues, now: ItemValues) => boolean;
+  /**
    * Which thing a draft means, for a list whose things are looked up (a place, on the map) and not
    * taken at their word. Asked before the list is looked on: the thing is looked for as it was found.
    */
@@ -257,6 +263,16 @@ function valuesOf(input: unknown): ItemValues | null {
   return entries.every(([, v]) => typeof v === "string") ? (Object.fromEntries(entries) as ItemValues) : null;
 }
 
+/**
+ * The list couldn't be read. That is no one thing's lookup failing: nothing can be checked against
+ * it, whatever is asked next, so the turn ends on it and the person hears why.
+ */
+class ListUnread extends Error {
+  constructor(readonly why: unknown) {
+    super("The list couldn't be read.");
+  }
+}
+
 async function draft<T extends { tags: string[][] }>(
   { brief, list: deps }: Named<T>,
   input: unknown,
@@ -305,7 +321,9 @@ async function draft<T extends { tags: string[][] }>(
     (brief.sameBy && values[brief.sameBy]?.trim()) || (called() && apart ? `${called()} · ${apart}` : called());
 
   turn.doing?.({ at: "list", list, names: called() });
-  const candidates = await (deps.find ? deps.find(values) : deps.items());
+  const candidates = await (deps.find ? deps.find(values) : deps.items()).catch((e: unknown) => {
+    throw new ListUnread(e);
+  });
   const same = deps.same;
   const listed = same ? candidates.filter((item) => same(values, item)) : alreadyListed(brief, values, candidates);
   if (listed.length)
@@ -430,7 +448,7 @@ export async function addTurn<T extends { tags: string[][] }>(
   };
   let outcomes: AddOutcome<T>[] = [];
   // One outcome per thing: the same thing asked for again in the turn (a draft put right) takes its place.
-  const settle = (outcomes: AddOutcome<T>[], outcome: AddOutcome<T>, sameBy: string | null) => {
+  const settle = (outcomes: AddOutcome<T>[], outcome: AddOutcome<T>, { brief: { sameBy }, list }: Named<T>) => {
     // A thing drafted or found listed was one of the choices, picked: the choosing is over.
     const picked = outcome.names?.toLowerCase();
     // Only a thing that says which it is can have been one of them: one with nothing to go by matches no choice.
@@ -447,7 +465,13 @@ export async function addTurn<T extends { tags: string[][] }>(
     }
     // Two lists' things may be called the same: a thing is one of its own list's.
     const same = outcome.names?.toLowerCase();
-    const at = same ? outcomes.findIndex((o) => o.list === outcome.list && o.names?.toLowerCase() === same) : -1;
+    // The same thing by what it's known by, or an earlier draft of it the list says this one puts right.
+    const at = outcomes.findIndex(
+      (o) =>
+        o.list === outcome.list &&
+        ((!!same && o.names?.toLowerCase() === same) ||
+          (o.kind === "draft" && outcome.kind === "draft" && !!list.corrects?.(o.values, outcome.values))),
+    );
     if (at >= 0) outcomes[at] = outcome;
     else outcomes.push(outcome);
   };
@@ -473,7 +497,7 @@ export async function addTurn<T extends { tags: string[][] }>(
       const now = [...before];
       results.forEach((result, i) => {
         const list = calls[i].list;
-        if (list && result?.outcome) settle(now, result.outcome, list.brief.sameBy);
+        if (list && result?.outcome) settle(now, result.outcome, list);
       });
       return now;
     };
@@ -497,14 +521,17 @@ export async function addTurn<T extends { tags: string[][] }>(
           list.name,
           (queues.get(list.name) ?? Promise.resolve()).then(async () => {
             // A lookup that breaks is the model's to hear of, for this one thing: the others of the
-            // turn, this list's next among them, go on.
-            results[i] = await draft(list, call.input, deps).catch((e: unknown) => ({
-              output: {
-                status: "error",
-                message: `This couldn't be looked up just now (${e instanceof Error ? e.message : String(e)}). Nothing was drafted for it: say so, and that it can be asked for again.`,
-              },
-              outcome: null,
-            }));
+            // turn, this list's next among them, go on. The list itself unread ends the turn.
+            results[i] = await draft(list, call.input, deps).catch((e: unknown) => {
+              if (e instanceof ListUnread) throw e.why;
+              return {
+                output: {
+                  status: "error",
+                  message: `This couldn't be looked up just now (${e instanceof Error ? e.message : String(e)}). Nothing was drafted for it: say so, and that it can be asked for again.`,
+                },
+                outcome: null,
+              };
+            });
             if (results[i]?.outcome) deps.came?.(soFar());
           }),
         );

@@ -137,6 +137,20 @@ lists, importing and combining sources) arrive as more things it can do, not as 
   before anything is said to a model: a key answered 401 is said to be refused; one that only may
   not read the list (403) is not. A refused key doesn't stop Connect: the provider's word on the
   first message is still the last word.
+- An item opened from the conversation is what the person asked to see (2026-12-02): the drawer
+  shuts for its page, and the conversation waits behind its button with its drafts counted on it.
+  Opened in another tab, the drawer stays.
+- A turn, and a signing, belong to the conversation they were asked in (2026-12-02). Whichever is
+  open when one ends, what came of it is recorded where it was asked. A conversation gone back to
+  while its turn works still shows it working and takes nothing more until it's done. "Publish
+  all" stops when its conversation is left: each card was to be signed seen. What was said to a
+  turn the model failed at is kept with the conversation as unheard, and told with the next thing
+  said, across a reload too. A conversation in use is never the oldest one let go.
+- The list itself unread ends the turn with its error and "Try again" (2026-12-02): one thing's
+  lookup breaking is still the model's to hear of, and the rest of the turn goes on.
+- A place the map doesn't have, said again at the same street address, is the same draft put right
+  (2026-12-02), whatever town it was first said to be in. Two of one name at different addresses
+  in different towns stay two.
 - The model is the person's to bring (team, 2026-12-01). There is no house model: one shared by
   everyone was raised as possible, costs us per request, and would hold many people's words in one
   place, so it is not planned for now. Setup says so, and links to the provider's own page where a
@@ -175,6 +189,11 @@ Each slice is a test first, then the code, on `feat/agent-dlist-items`.
 6. Then the lists on hold: Food and Drink Places, Events, Books, each with its own lookups.
 
 ## Open
+
+- Vouching from the conversation (asked 2026-12-02, not built). Where a thing is found already
+  listed, the card says to open it to vouch. One button on that card, pressed by the person and
+  signed by them as the item's page does it (a kind 7 "+"), would save the trip. Never the
+  model's to press.
 
 - What the page is for next (raised 2026-12-02, none of it built): more than adding to lists.
   Posting and scheduling, other kinds of event, "skills", notifications and messages were named.
