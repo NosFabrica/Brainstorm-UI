@@ -151,9 +151,10 @@ function remembered(): { provider: ProviderId; model: string; address: string } 
 /**
  * What is wrong with an address a person gave, or null. `insecure`: in cleartext to somewhere other
  * than this computer, where a key is given to everyone on the way (services/modelRoute). `credentials`: it carries a name and password, which would be kept
- * wherever the address is. `unreadable`: not an address at all.
+ * wherever the address is. `extra`: it goes on past the path, with a `?` or `#`, which would be kept
+ * with the address (a key some services put there) and breaks what is asked at it. `unreadable`: not an address at all.
  */
-export type AddressProblem = "insecure" | "credentials" | "unreadable";
+export type AddressProblem = "insecure" | "credentials" | "extra" | "unreadable";
 
 function problemWith(address: string): AddressProblem | null {
   const given = address.trim();
@@ -166,7 +167,8 @@ function problemWith(address: string): AddressProblem | null {
   }
   if (!/^https?:$/.test(at.protocol)) return "unreadable";
   if (!keySafeAt(at)) return "insecure";
-  return at.username || at.password ? "credentials" : null;
+  if (at.username || at.password) return "credentials";
+  return at.search || at.hash || /[?#]/.test(given) ? "extra" : null;
 }
 
 /** Where a provider's model is reached: its own address, or the one the person gave, or "" while there's none to use. */
@@ -177,23 +179,32 @@ function reachedAt(provider: ProviderId, address: string): string {
 
 /**
  * A development build keeps the key for the life of the tab (sessionStorage), so a reload or an
- * edit to the drawer doesn't ask for it again. No other build keeps it anywhere.
+ * edit to the drawer doesn't ask for it again. No other build keeps it anywhere. It is kept with
+ * where it was typed for, and comes back only there: what is remembered of the connection is the
+ * last one used, which may not be the one the key was last typed for.
  */
 const DEV_KEY = "brainstorm_add_by_asking_dev_key";
 
-function keptKey(): string {
+function keptKey(provider: ProviderId, address: string): string {
   if (!import.meta.env.DEV) return "";
   try {
-    return sessionStorage.getItem(DEV_KEY) ?? "";
+    const kept = JSON.parse(sessionStorage.getItem(DEV_KEY) ?? "null") as {
+      key?: unknown;
+      provider?: unknown;
+      address?: unknown;
+    } | null;
+    return typeof kept?.key === "string" && kept.provider === provider && kept.address === address.trim()
+      ? kept.key
+      : "";
   } catch {
     return "";
   }
 }
 
-function keepKey(key: string) {
+function keepKey(key: string, provider?: ProviderId, address = "") {
   if (!import.meta.env.DEV) return;
   try {
-    if (key) sessionStorage.setItem(DEV_KEY, key);
+    if (key && provider) sessionStorage.setItem(DEV_KEY, JSON.stringify({ key, provider, address: address.trim() }));
     else sessionStorage.removeItem(DEV_KEY);
   } catch {
     // A browser that keeps nothing asks again after a reload.
@@ -204,7 +215,7 @@ function keepKey(key: string) {
 export function useModelSource(owner: string | null) {
   const [provider, setProviderState] = useState<ProviderId>(() => remembered().provider);
   const [model, setModel] = useState(() => remembered().model);
-  const [key, setKeyState] = useState(keptKey);
+  const [key, setKeyState] = useState(() => keptKey(remembered().provider, remembered().address));
   const [address, setAddressState] = useState(() => remembered().address);
   // Another account in the same tab starts with no key, from its first render.
   const [whose, setWhose] = useState(owner);
@@ -250,7 +261,7 @@ export function useModelSource(owner: string | null) {
     setModel,
     setKey: (next: string) => {
       setKeyState(next);
-      keepKey(next.trim());
+      keepKey(next.trim(), provider, address);
     },
     /** What services/addModel needs to reach the model, remembered (less the key) for next time. */
     connection: (): ModelKey => {
@@ -303,8 +314,12 @@ export function useProviderModels({
   const url = reachedAt(provider, address);
   const { open, speaks } = providerOf(provider);
   const asks = !!url && (open || !!given);
-  const [answer, setAnswer] = useState<{ url: string; key: string; list: ModelList } | null>(null);
-  const [listed, setListed] = useState<{ url: string; models: ListedModel[] } | null>(null);
+  // Typed by hand, the address is some other host's name at each letter: it is asked once it settles, as a key is.
+  const typed = providerOf(provider).url === null;
+  const [answer, setAnswer] = useState<{ provider: ProviderId; url: string; key: string; list: ModelList } | null>(
+    null,
+  );
+  const [listed, setListed] = useState<{ provider: ProviderId; url: string; models: ListedModel[] } | null>(null);
   useEffect(() => {
     if (!asks) return;
     // An answer for a key since changed is let go.
@@ -315,23 +330,23 @@ export function useProviderModels({
           .catch((): ModelList => ({ status: "unreachable" }))
           .then((list) => {
             if (!current) return;
-            setAnswer({ url, key: given, list });
-            if (list.status === "ready") setListed({ url, models: list.models });
+            setAnswer({ provider, url, key: given, list });
+            if (list.status === "ready") setListed({ provider, url, models: list.models });
           });
       },
-      given ? SETTLED_MS : 0,
+      given || typed ? SETTLED_MS : 0,
     );
     return () => {
       current = false;
       clearTimeout(timer);
     };
-  }, [asks, url, given, speaks]);
+  }, [asks, provider, url, given, speaks, typed]);
   if (!url) return { status: "needs-address", models: [], key: "unchecked" };
   if (!asks) return { status: "needs-key", models: [], key: "unchecked" };
-  const now = answer?.url === url && answer.key === given ? answer.list : null;
+  const now = answer?.provider === provider && answer.url === url && answer.key === given ? answer.list : null;
   return {
     status: now?.status ?? "loading",
-    models: listed?.url === url ? listed.models : [],
+    models: listed?.provider === provider && listed.url === url ? listed.models : [],
     key: now?.status === "ready" ? now.key : "unchecked",
   };
 }

@@ -191,7 +191,10 @@ export interface AddTurn<T> {
   outcomes: AddOutcome<T>[];
 }
 
-/** How many times one turn may ask the model: a draft, a fix or two, an answer. */
+/**
+ * How many times one turn may ask the model: a draft, a fix or two, an answer. And once more for
+ * each list it can add to, which it may have to read first (`open_list`).
+ */
 const MAX_STEPS = 6;
 
 const DRAFT_ITEM = "draft_item";
@@ -489,15 +492,18 @@ export async function addTurn<T extends { tags: string[][] }>(
         ? lists[0]
         : undefined;
   };
-  // The lists whose definition the model has been shown in this conversation, by name: a draft is
-  // taken only for one of these. Held here and not in the prompt: a model that skips the
-  // dictionary is handed the definition in place of a draft.
-  const shown = new Set(
+  // The lists whose definition the model has been shown in this conversation: a draft is taken
+  // only for one of these. Held here and not in the prompt: a model that skips the dictionary is
+  // handed the definition in place of a draft. A list is one of these by what it was shown to
+  // record, not by its name: a definition that has changed since, or another list that has come
+  // to be called the same, is read again.
+  const read = new Set(
     history.flatMap((m) => {
-      const output = m.role === "tool" ? (m.output as { name?: unknown; records?: unknown } | null) : null;
-      return output?.records && typeof output.name === "string" ? [output.name] : [];
+      const output = m.role === "tool" ? (m.output as { records?: unknown } | null) : null;
+      return output?.records ? [JSON.stringify(output.records)] : [];
     }),
   );
+  const shown = new Set(lists.filter((l) => read.has(JSON.stringify(l.brief))).map((l) => l.name));
   let outcomes: AddOutcome<T>[] = [];
   // A turn that ended on a list unread says nothing more: whatever its other lists were still
   // looking up comes back to a turn the person has already been told failed.
@@ -545,7 +551,7 @@ export async function addTurn<T extends { tags: string[][] }>(
     else outcomes.push(outcome);
   };
 
-  for (let step = 0; step < MAX_STEPS; step++) {
+  for (let step = 0; step < MAX_STEPS + lists.length; step++) {
     doing({ at: "model" });
     const reply = await deps.model({ system, messages, tools });
     if (!reply.toolCalls.length) {

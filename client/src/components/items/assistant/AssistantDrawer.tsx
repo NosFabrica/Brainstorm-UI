@@ -16,7 +16,17 @@
  * The conversation lives in this component, which stays mounted while the
  * drawer is shut: closing it, or going to another page, loses nothing.
  */
-import { Suspense, useCallback, useEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from "react";
+import {
+  Suspense,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type MouseEvent,
+  type ReactNode,
+  useId,
+} from "react";
 import { createPortal } from "react-dom";
 import { Link } from "wouter";
 import type { NostrEvent } from "nostr-tools";
@@ -223,18 +233,29 @@ export function AssistantDrawer({
   const here = page ? pageAt : null;
   // In the order they came on, whichever was read first.
   const lists = useMemo(() => on.flatMap(({ list }) => inHand[list] ?? []), [on, inHand]);
-  // Why there is nothing to add to, where there isn't: the Dictionary still being read, or holding none of them.
-  const without = on.length ? null : dictionary.known ? "none" : "reading";
+  // Every list it knows how to show, the ones it no longer adds to among them: what a kept
+  // conversation holds for a list a curator has since taken out is still shown, to be discarded.
+  const known = useMemo(() => READY_LISTS.flatMap(({ list }) => inHand[list] ?? []), [inHand]);
+  const off = useMemo(
+    () => new Set(dictionary.known ? READY_LISTS.filter((l) => !on.includes(l)).map((l) => l.list) : []),
+    [dictionary.known, on],
+  );
+  // Why there is nothing to add to, where there isn't: the Dictionary still being read, read and
+  // holding none of them, or come back with nothing at all, which is a read that failed (the hook
+  // can't tell the two apart, and an empty Dictionary is no one's intent).
+  const without = on.length ? null : !dictionary.known ? "reading" : dictionary.shown.length ? "none" : "unread";
 
   return (
     <>
-      {on.map(({ list }) => (
-        <ListReader key={list} at={list} onPage={here === list ? page : null} report={report} />
+      {READY_LISTS.map(({ list }) => (
+        <ListReader key={list} at={list} onPage={pageAt === list ? onPage : null} report={report} />
       ))}
       <Conversation
         // One conversation an Account, from whatever page it is reached.
         key={me}
         lists={lists}
+        known={known}
+        off={off}
         without={without}
         here={here}
         say={say}
@@ -276,6 +297,8 @@ function Launcher({ onOpen, waiting }: { onOpen: () => void; waiting: number }) 
 
 function Conversation({
   lists,
+  known,
+  off,
   without,
   here,
   say,
@@ -287,8 +310,12 @@ function Conversation({
 }: {
   /** The lists it adds to, as far as they are in hand: none yet while the first is read. */
   lists: ListInHand[];
-  /** Why there are none to read, where the Dictionary gives none: it is still being read, or holds none of them. */
-  without: "reading" | "none" | null;
+  /** Every list it can show a thing of, in hand: those and any the Dictionary has since dropped. */
+  known: ListInHand[];
+  /** The lists the Dictionary no longer holds (their coordinates): what is held for one is shown, and not published. */
+  off: ReadonlySet<string>;
+  /** Why there are none to add to, where the Dictionary gives none: still being read, holding none of them, or not read. */
+  without: "reading" | "none" | "unread" | null;
   /** The list whose page is on screen, where it is one of them (its coordinate). */
   here: string | null;
   say: { text: string } | null;
@@ -298,7 +325,7 @@ function Conversation({
   isOpen: boolean;
   onOpenChange: (open: boolean) => void;
 }) {
-  const byAt = useMemo(() => new Map(lists.map((l) => [l.at, l])), [lists]);
+  const byAt = useMemo(() => new Map(known.map((l) => [l.at, l])), [known]);
   // A draft is judged by its list's definitions, so nothing is sent until every list's are in hand.
   const settled = lists.length > 0 && lists.every((l) => l.settled);
   const adding = allOf(lists.map((l) => l.list.plural));
@@ -863,7 +890,9 @@ function Conversation({
   const ready = entries.flatMap((entry, i) =>
     i > lastSaid && entry.kind === "results"
       ? entry.drafts.flatMap((key) =>
-          lastTurnOf.get(key) === i ? (drafts.find((d) => d.key === key && d.draft.item) ?? []) : [],
+          lastTurnOf.get(key) === i
+            ? (drafts.find((d) => d.key === key && d.draft.item && !off.has(d.list)) ?? [])
+            : [],
         )
       : [],
   );
@@ -873,6 +902,8 @@ function Conversation({
     <>
       Adding to <span className="font-medium text-slate-700 dark:text-slate-200">{adding}</span>.
     </>
+  ) : without === "unread" ? (
+    "The Dictionary couldn't be read just now. Reload to try again."
   ) : without === "none" ? (
     "The Dictionary holds none of the lists I can add to yet."
   ) : without === "reading" ? (
@@ -973,6 +1004,7 @@ function Conversation({
               key={i}
               entry={entry}
               list={byAt.get(entry.list) ?? null}
+              off={off.has(entry.list)}
               // A thing drafted in more than one turn is shown once, in the last turn that drafted it.
               shown={entry.drafts.filter((key) => lastTurnOf.get(key) === i)}
               held={held}
@@ -1186,7 +1218,7 @@ function Conversation({
 
   return (
     <>
-      <Launcher onOpen={() => onOpenChange(true)} waiting={held.length} />
+      <Launcher onOpen={() => onOpenChange(true)} waiting={held.filter((h) => !off.has(h.list)).length} />
       <Sheet open={isOpen} onOpenChange={onOpenChange}>
         <SheetContent
           ref={drawer}
@@ -1313,6 +1345,7 @@ function ChatList({
 function Results({
   entry,
   list,
+  off,
   shown,
   held,
   drafts,
@@ -1329,6 +1362,8 @@ function Results({
 }: {
   entry: Extract<Entry, { kind: "results" }>;
   list: ListInHand | null;
+  /** The Dictionary no longer holds this list: its drafts are shown, and can't be published from here. */
+  off: boolean;
   /** The drafts of this turn that are shown here, by their keys. */
   shown: string[];
   held: HeldDraft[];
@@ -1421,6 +1456,7 @@ function Results({
               drawn={list.ready.drawn}
               fields={list.brief?.fields ?? []}
               editing={editingOf(list, draft.values)}
+              off={off}
               publishing={publishing}
               onPublish={() => onPublish(draft)}
               onDiscard={() => onDiscard(draft)}
@@ -1590,9 +1626,12 @@ function Reply({ text }: { text: string }) {
 const MODELS_SHOWN = 40;
 
 /** What is said beside an address a key shouldn't be sent to. */
+/** How long an address is left alone before it is taken as typed. */
+const ADDRESS_SETTLED_MS = 500;
 const ADDRESS_PROBLEMS: Record<AddressProblem, string> = {
   insecure: "The address must start with https://, so your key isn't sent in the open.",
   credentials: "Leave the name and password out of the address. Your key goes in its own box.",
+  extra: "Leave off the ? or # and what follows it. The address ends at its path, as https://host/v1.",
   unreadable: "That isn't an address. One looks like https://host/v1.",
 };
 
@@ -1606,6 +1645,15 @@ function Setup({ source, onDone }: { source: ModelSource; onDone: () => void }) 
   const [browsing, setBrowsing] = useState(false);
   // What was typed to narrow the list. The model already chosen narrows nothing: the list opens whole.
   const [sought, setSought] = useState("");
+  // An address is wrong at most letters on the way to being right: what is wrong with it is said
+  // once it has stopped being typed, and unsaid the moment it is put right.
+  const [settledOn, setSettledOn] = useState<string | null>(null);
+  useEffect(() => {
+    const timer = setTimeout(() => setSettledOn(source.address), ADDRESS_SETTLED_MS);
+    return () => clearTimeout(timer);
+  }, [source.address]);
+  const addressProblem = settledOn === source.address ? source.addressProblem : null;
+  const addressProblemId = useId();
   const chosen = source.model.trim();
   const words = sought.toLowerCase().split(/\s+/).filter(Boolean);
   const matching = listed.models.filter((m) => {
@@ -1621,7 +1669,8 @@ function Setup({ source, onDone }: { source: ModelSource; onDone: () => void }) 
     !open || listed.models.length
       ? null
       : listed.status === "needs-address"
-        ? "Its models are listed once it has an address and your key."
+        ? // A list anyone may read needs only somewhere to read it.
+          `Its models are listed once it has an address${provider.open ? "" : " and your key"}.`
         : listed.status === "needs-key"
           ? `${Who} lists its models once it has your key.`
           : listed.status === "loading"
@@ -1629,7 +1678,7 @@ function Setup({ source, onDone }: { source: ModelSource; onDone: () => void }) 
             : listed.status === "unreachable"
               ? `${Who}'s models couldn't be read just now. A model's name written above works all the same.`
               : listed.status === "ready"
-                ? `${Who} listed no models for this key. A model's name written above works all the same.`
+                ? `${Who} listed no models${source.key.trim() ? " for this key" : ""}. A model's name written above works all the same.`
                 : null;
   const close = () => {
     setBrowsing(false);
@@ -1679,15 +1728,22 @@ function Setup({ source, onDone }: { source: ModelSource; onDone: () => void }) 
             provider.id === "routstr" ? "https://a-routstr-node.example/v1" : "https://your-provider.example/v1"
           }
           aria-label={provider.addressSays ?? "Address"}
+          aria-invalid={addressProblem ? true : undefined}
+          aria-describedby={addressProblem ? addressProblemId : undefined}
           autoComplete="off"
           autoCapitalize="none"
           spellCheck={false}
           data-testid="assistant-address"
         />
       )}
-      {source.addressProblem && (
-        <p role="alert" className="text-xs text-red-700 dark:text-red-300" data-testid="assistant-address-problem">
-          {ADDRESS_PROBLEMS[source.addressProblem]}
+      {addressProblem && (
+        <p
+          id={addressProblemId}
+          role="alert"
+          className="text-xs text-red-700 dark:text-red-300"
+          data-testid="assistant-address-problem"
+        >
+          {ADDRESS_PROBLEMS[addressProblem]}
         </p>
       )}
       <Input
@@ -1824,6 +1880,7 @@ function DraftCard({
   drawn,
   fields,
   editing,
+  off,
   publishing,
   onPublish,
   onDiscard,
@@ -1840,6 +1897,8 @@ function DraftCard({
   drawn: ReadyList["drawn"];
   fields: ListBrief["fields"];
   editing: DraftEditing;
+  /** Its list is no longer in the Dictionary: it is shown for what it was, and is the person's to discard. */
+  off: boolean;
   publishing: string | null;
   onPublish: () => void;
   onDiscard: () => void;
@@ -1895,6 +1954,11 @@ function DraftCard({
           {carried.map((f) => `${f.name}: ${draft.values[f.name].trim()}`).join(" · ")}
         </p>
       )}
+      {off && (
+        <p className="text-xs text-amber-700 dark:text-amber-300" data-testid="add-by-asking-draft-off">
+          {plural} is no longer in the Dictionary, so this can&apos;t be published from here. You can discard it.
+        </p>
+      )}
       {draft.note && (
         <p className="text-xs text-amber-700 dark:text-amber-300" data-testid="add-by-asking-note">
           {draft.note}
@@ -1935,7 +1999,7 @@ function DraftCard({
         <Button
           size="sm"
           onClick={onPublish}
-          disabled={!item || publishing !== null}
+          disabled={!item || off || publishing !== null}
           aria-label={`Publish to ${plural}`}
           data-testid="add-by-asking-publish"
         >

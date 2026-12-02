@@ -11,8 +11,13 @@
  *   definition by opening it.
  * - `upfront`: every list's definition is in the conversation before anything is asked, as a
  *   build that put them all in the prompt would have it. What that costs grows with the dictionary.
- * - `withheld`: the model is never shown a definition, whatever it opens. It drafts from what it
- *   supposes such a thing records.
+ * - `withheld`: the model is never shown a definition, whatever it opens, nor told which fields a
+ *   refused draft got wrong (that is the definition too, said another way). It drafts from what
+ *   it supposes such a thing records.
+ *
+ * What a pass doesn't say: a draft may carry more than was wanted, right or made up (`fieldsExtra`
+ * counts those, to be looked at), and a case the provider never answered is no failing of the
+ * model's (`errors`, kept apart from the scores).
  *
  * Nothing here reaches a network: a caller hands in the model (live.test.ts, for a real one).
  */
@@ -37,11 +42,15 @@ export interface CaseResult {
   /** Every wanted draft made for its list with its fields right, and nothing drafted besides. */
   passed: boolean;
   drafted: number;
+  /** How often the model tried to draft, taken or not: a thing for no list is passed only untried. */
+  attempts: number;
   /** Of the wanted drafts, how many were made for the right list. */
   listsRight: number;
   /** Of the wanted fields, how many a draft for the right list carries, as wanted. */
   fieldsRight: number;
   fieldsWanted: number;
+  /** The fields the matched drafts carry that weren't wanted: right or made up, a score can't say. */
+  fieldsExtra: number;
   /** How often the model was asked. */
   calls: number;
   /** Why the turn ended without an answer, where it did. */
@@ -73,7 +82,11 @@ function withholding(model: Model): Model {
       ...request,
       messages: request.messages.map((m): AgentMessage => {
         const output = m.role === "tool" ? (m.output as { status?: string; name?: string; records?: unknown }) : null;
-        if (m.role !== "tool" || !output?.records) return m;
+        if (m.role !== "tool") return m;
+        // What was wrong with a draft names the list's fields: that is the definition, by another door.
+        if (output?.status === "problems")
+          return { ...m, output: { status: "problems", message: "The draft doesn't fit what the list records." } };
+        if (!output?.records) return m;
         return {
           ...m,
           output:
@@ -94,7 +107,8 @@ async function everyListOpen(lists: AddList<Listed>[]): Promise<AgentMessage[]> 
       ? { text: "They're open.", toolCalls: [] }
       : { text: null, toolCalls: names.map((list, i) => ({ id: `open-${i}`, name: "open_list", input: { list } })) };
   };
-  return (await addTurn([], "Open every list before we start.", { model: opener, lists })).messages;
+  const turn = await addTurn([], "Open every list before we start.", { model: opener, lists, tail: () => "evalopen" });
+  return turn.messages;
 }
 
 export async function runCase({
@@ -109,17 +123,25 @@ export async function runCase({
   test: EvalCase;
 }): Promise<CaseResult> {
   let calls = 0;
+  let attempts = 0;
   const shown = arm === "withheld" ? withholding(model) : model;
-  const counted: Model = (request) => (calls++, shown(request));
+  const counted: Model = async (request) => {
+    calls++;
+    const reply = await shown(request);
+    attempts += reply.toolCalls.filter((call) => call.name === "draft_item").length;
+    return reply;
+  };
   const fieldsWanted = test.wants.reduce((n, w) => n + Object.keys(w.values).length, 0);
   const result = (over: Partial<CaseResult>): CaseResult => ({
     case: test.id,
     arm,
     passed: false,
     drafted: 0,
+    attempts,
     listsRight: 0,
     fieldsRight: 0,
     fieldsWanted,
+    fieldsExtra: 0,
     calls,
     ...over,
   });
@@ -131,6 +153,7 @@ export async function runCase({
     const left = [...drafts];
     let listsRight = 0;
     let fieldsRight = 0;
+    let fieldsExtra = 0;
     for (const want of test.wants) {
       const right = (d: (typeof drafts)[number]) =>
         Object.entries(want.values).filter(([field, value]) => carries(d.values[field], value)).length;
@@ -139,12 +162,21 @@ export async function runCase({
       left.splice(left.indexOf(best), 1);
       listsRight++;
       fieldsRight += right(best);
+      fieldsExtra += Object.keys(best.values).filter(
+        (field) => best.values[field]?.trim() && !(field in want.values),
+      ).length;
     }
     return result({
       drafted: drafts.length,
       listsRight,
       fieldsRight,
-      passed: drafts.length === test.wants.length && listsRight === test.wants.length && fieldsRight === fieldsWanted,
+      fieldsExtra,
+      passed:
+        drafts.length === test.wants.length &&
+        listsRight === test.wants.length &&
+        fieldsRight === fieldsWanted &&
+        // A thing for no list is declined, not tried and stopped by the list's own rules.
+        (test.wants.length > 0 || attempts === 0),
     });
   } catch (e) {
     return result({ error: e instanceof Error ? e.message : String(e) });
@@ -158,16 +190,19 @@ export interface EvalModel {
   make: () => { model: Model; spent?: () => { in: number; out: number } | null };
 }
 
-/** One model under one arm, over every case. */
+/** One model under one arm, over every case. The scores are of the cases that were answered. */
 export interface EvalRow {
   model: string;
   arm: Arm;
   cases: number;
+  /** The cases the provider never answered: nothing is said of the model by those. */
+  errors: number;
   passed: number;
   listsRight: number;
   listsWanted: number;
   fieldsRight: number;
   fieldsWanted: number;
+  fieldsExtra: number;
   calls: number;
   tokensIn: number | null;
   tokensOut: number | null;
@@ -199,18 +234,22 @@ export async function runEval({
         results.push(result);
         said?.(name, result);
       }
-      const sum = (of: (r: CaseResult) => number) => results.reduce((n, r) => n + of(r), 0);
+      const answered = results.filter((r) => !r.error);
+      const sum = (of: (r: CaseResult) => number, from = answered) => from.reduce((n, r) => n + of(r), 0);
+      const wants = new Map(cases.map((c) => [c.id, c.wants.length]));
       const tokens = spent?.() ?? null;
       rows.push({
         model: name,
         arm,
         cases: results.length,
+        errors: results.length - answered.length,
         passed: sum((r) => +r.passed),
         listsRight: sum((r) => r.listsRight),
-        listsWanted: cases.reduce((n, c) => n + c.wants.length, 0),
+        listsWanted: sum((r) => wants.get(r.case) ?? 0),
         fieldsRight: sum((r) => r.fieldsRight),
         fieldsWanted: sum((r) => r.fieldsWanted),
-        calls: sum((r) => r.calls),
+        fieldsExtra: sum((r) => r.fieldsExtra),
+        calls: sum((r) => r.calls, results),
         tokensIn: tokens?.in ?? null,
         tokensOut: tokens?.out ?? null,
         results,
@@ -229,6 +268,8 @@ export function tableOf(rows: EvalRow[]): string {
     "Passed",
     "Right list",
     "Right fields",
+    "Extra fields",
+    "No answer",
     "Model calls",
     "Tokens in",
     "Tokens out",
@@ -240,9 +281,11 @@ export function tableOf(rows: EvalRow[]): string {
       line([
         r.model,
         r.arm,
-        `${r.passed}/${r.cases}`,
+        `${r.passed}/${r.cases - r.errors}`,
         `${r.listsRight}/${r.listsWanted}`,
         `${r.fieldsRight}/${r.fieldsWanted}`,
+        r.fieldsExtra,
+        r.errors,
         r.calls,
         r.tokensIn ?? "n/a",
         r.tokensOut ?? "n/a",

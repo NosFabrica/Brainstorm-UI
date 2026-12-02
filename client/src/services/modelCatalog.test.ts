@@ -150,6 +150,46 @@ describe("listModels, OpenAI and any provider that answers as it does", () => {
     ]);
   });
 
+  it("doesn't say a key was taken at an address that may list its models for anyone", async () => {
+    // Only the provider's own address is known to list for a key alone: anywhere else, a list proves nothing of the key.
+    const fetcher = provider({ "/v1/models": { body: models } });
+    expect(await listModels({ url: "https://models.example.com/v1", key: "anything-at-all" }, fetcher)).toMatchObject({
+      status: "ready",
+      key: "unchecked",
+    });
+    const here = provider({ "/v1/models": { body: models } });
+    expect(await listModels({ url: "http://127.0.0.1:8080/v1", key: "anything-at-all" }, here)).toMatchObject({
+      status: "ready",
+      key: "unchecked",
+    });
+  });
+
+  it("never sends a Cashu token to be asked about, whatever the address is called: it is money", async () => {
+    const open = provider({ "/v1/models": { body: models } });
+    expect(
+      await listModels({ url: "https://node.example.com/v1", key: "cashuBo2FteCJodHRwczovL21pbnQ" }, open),
+    ).toEqual({
+      status: "ready",
+      models: [
+        { id: "chat-model-newer", name: "chat-model-newer" },
+        { id: "chat-model-older", name: "chat-model-older" },
+      ],
+      key: "unchecked",
+    });
+    expect(open.sent).toEqual([{ url: "https://node.example.com/v1/models", headers: {} }]);
+
+    // Where the list is kept for a key, there is none to show: no key was refused, and none was sent.
+    const shut = provider({ "/v1/models": { status: 401 } });
+    expect(
+      await listModels({ url: "https://node.example.com/v1", key: "cashuAeyJ0b2tlbiI6W3sibWludCI6" }, shut),
+    ).toEqual({
+      status: "ready",
+      models: [],
+      key: "unchecked",
+    });
+    expect(shut.sent).toEqual([{ url: "https://node.example.com/v1/models", headers: {} }]);
+  });
+
   it("says the provider couldn't be asked, which is not it having no models, and never asks over plain http", async () => {
     const down = async () => {
       throw new TypeError("Failed to fetch");

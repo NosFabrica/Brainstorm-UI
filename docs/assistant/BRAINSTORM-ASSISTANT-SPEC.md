@@ -169,8 +169,26 @@ lists, importing and combining sources) arrive as more things it can do, not as 
   402, and the person is told the balance won't cover it, in the provider's words where it has
   some, not that the key was refused. A 403 that gives a reason (a limit reached, a model not on
   the plan) passes the reason on; with none it is still read as the key.
+- A seventh review's findings, on reaching a model at an address, put right (2026-12-02):
+  - "Took your key" is said only where a list proves it: the provider's own address, which lists
+    for a key alone, or a Routstr node's answer about a balance. At an address of the person's
+    own, a list may be anyone's to read and says nothing of the key.
+  - A Cashu token is sent to be asked about at no address, whichever provider is picked: the
+    list is read as anyone may read it.
+  - An address ends at its path. One with a `?` or `#` is refused, with the reason said: what
+    follows would be remembered with the address, and breaks what is asked at it.
+  - An address typed by hand is asked for its models once it has stopped being typed, as a key
+    is, and what is wrong with one is said then too: each letter on the way is some other host.
+  - A provider's answer is offered only for the provider it was asked as.
+  - A development build's kept key comes back after a reload only for the provider and address
+    it was typed for. No other build keeps a key.
+  - A 403 or 402 passes on the provider's reason wherever it puts it (`error`, `detail`, `message`).
+  - Left as they are: an address remembered per browser and not per account (never the key); a
+    route of the person's own that wants no key still asks for something in the key box; a
+    refused Routstr key shows no list until the key is put right.
 - An item opened from the conversation is what the person asked to see (2026-12-02): the drawer
   shuts for its page, and the conversation waits behind its button with its drafts counted on it.
+  Opened in another tab, the drawer stays.
 - The house dictionary comes first (2026-12-02, from the team's review of the demo: the assistant
   looked as if it drafted from what the model supposes a restaurant or a book records, not from
   the house's own definitions).
@@ -186,7 +204,7 @@ lists, importing and combining sources) arrive as more things it can do, not as 
   - Opening is a gate, held in code and not in the prompt (`lib/addAgent`): a draft for a list
     whose definition the model had not been shown before that reply is not taken. It is handed the
     definition in its place and told to draft again from the fields as they are named. A list
-    opened earlier in the conversation stays open.
+    opened earlier in the conversation stays open while its definition stands as it was read.
   - The person sees it twice. The wait says "Reading GitHub accounts and Books in the
     Dictionary…" while the model works from what it read, and each draft's card says "Fields from
     the Dictionary" beside the list it is for. Nothing else of the conversation changed.
@@ -205,7 +223,27 @@ lists, importing and combining sources) arrive as more things it can do, not as 
     calls and tokens. It runs against real models only for whoever sets a key
     (`npm run eval:assistant`); its own logic is tested without one. **Not yet run against a
     model.**
-    Opened in another tab, the drawer stays.
+  - An eighth review's findings, on the gate, put right (2026-12-02):
+    - A list counts as read by its definition, not its name: the model has been shown it when
+      what it was handed is what the list records now. A definition a curator changed since, or
+      another list under the same name, is read again before a draft for it is taken.
+    - A turn may ask the model once more for each list it can add to, so reading several lists
+      doesn't spend the tries a draft needs.
+    - A draft, or a thing found already listed, for a list the Dictionary has since let go still
+      shows in its conversation. Such a draft says its list is no longer in the Dictionary and
+      can be discarded, not published; it isn't counted on the assistant's button.
+    - A list's own page offers adding by asking only while the Dictionary holds the list.
+    - The Dictionary not read at all is said as that ("couldn't be read just now"), apart from
+      one that was read and holds none of the lists.
+    - The wait names every list read in the turn, through the lookups that follow, until the
+      model is asked again.
+    - The comparison counts what a fair reading needs: a case no model answered is told apart
+      from one answered wrongly, fields a draft adds that the list doesn't record are counted,
+      "no list for this" passes only where nothing was drafted, and with definitions withheld
+      a refused draft no longer names the fields it lacked. It runs against a model only when
+      asked to by name (`npm run eval:assistant`), never in a plain test run with a key about.
+    - Left as it is: a definition is kept twice in a conversation where the model opens a list
+      and drafts for it in one reply.
 - A turn, and a signing, belong to the conversation they were asked in (2026-12-02). Whichever is
   open when one ends, what came of it is recorded where it was asked. A conversation gone back to
   while its turn works still shows it working and takes nothing more until it's done. "Publish

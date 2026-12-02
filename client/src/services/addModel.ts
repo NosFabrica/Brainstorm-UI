@@ -84,9 +84,12 @@ const SAID_AT_MOST = 200;
  * that quotes the key back has it taken out.
  */
 function saidWrong(body: unknown, key: string): string | null {
-  // Under `error`, or under `detail` where the provider wraps it (a Routstr node does).
-  const at = body as { error?: unknown; detail?: { error?: unknown } } | null;
-  const error = at?.error ?? at?.detail?.error;
+  // Under `error`; under `detail` where the provider wraps it (a Routstr node does) or says it there
+  // in a line; or as `message` alone.
+  const at = body as { error?: unknown; detail?: unknown; message?: unknown } | null;
+  const detail = at?.detail;
+  const error =
+    at?.error ?? (detail && typeof detail === "object" ? (detail as { error?: unknown }).error : detail) ?? at?.message;
   const said = typeof error === "string" ? error : (error as { message?: unknown } | null)?.message;
   if (typeof said !== "string" || !said.trim()) return null;
   const clean = (key ? said.split(key).join("your key") : said).replace(/\s+/g, " ").trim();

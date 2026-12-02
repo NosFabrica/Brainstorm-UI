@@ -1,8 +1,9 @@
 // @vitest-environment node
 /**
  * The assistant's model comparison against real models (harness.ts). It spends credit on the key
- * it is given, so it never runs on its own: only with `ASSISTANT_EVAL_KEY` and
- * `ASSISTANT_EVAL_MODELS` both set, by whoever's key it is.
+ * it is given, so it never runs on its own: only through its own script, which says it is meant
+ * (`ASSISTANT_EVAL=run`), and with `ASSISTANT_EVAL_KEY` and `ASSISTANT_EVAL_MODELS` both set, by
+ * whoever's key it is. A key left set in a shell runs nothing under `npm test`.
  *
  *   ASSISTANT_EVAL_KEY=…  ASSISTANT_EVAL_MODELS=<dear model>,<cheap model>  npm run eval:assistant
  *
@@ -24,10 +25,16 @@ const MODELS = env("ASSISTANT_EVAL_MODELS")
   .map((m) => m.trim())
   .filter(Boolean);
 const URL_ = env("ASSISTANT_EVAL_URL") || "https://openrouter.ai/api/v1";
+const MEANT = env("ASSISTANT_EVAL") === "run";
 const asked = env("ASSISTANT_EVAL_ARMS")
   .split(",")
-  .map((a) => a.trim());
-const arms = ARMS.filter((a) => asked.includes(a)).length ? ARMS.filter((a) => asked.includes(a)) : ARMS;
+  .map((a) => a.trim())
+  .filter(Boolean);
+// An arm that isn't one is a slip to hear of, not a reason to run all three.
+const unknown = asked.filter((a) => !ARMS.includes(a as Arm));
+if (MEANT && unknown.length)
+  throw new Error(`ASSISTANT_EVAL_ARMS names no such arm: ${unknown.join(", ")}. There are ${ARMS.join(", ")}.`);
+const arms = asked.length ? ARMS.filter((a) => asked.includes(a)) : ARMS;
 
 // The test setup puts a fetch that refuses in place of the network before each test: this is the
 // one suite that means to reach it, and takes the real one while it is still there.
@@ -60,18 +67,18 @@ const reached = (model: string): EvalModel => ({
   },
 });
 
-describe.skipIf(!KEY || !MODELS.length)("the assistant's model comparison, against real models", () => {
+describe.skipIf(!MEANT || !KEY || !MODELS.length)("the assistant's model comparison, against real models", () => {
   it(
     "asks each model the same things, with the dictionary's definitions and without",
     async () => {
       const rows = await runEval({
         models: MODELS.map(reached),
-        arms: arms as readonly Arm[],
+        arms,
         lists: LISTS,
         cases: CASES,
         said: (model, r) =>
           console.log(
-            `${r.passed ? "pass" : "FAIL"}  ${model}  ${r.arm}  ${r.case}  (${r.calls} calls${r.error ? `; ${r.error}` : ""})`,
+            `${r.error ? "----" : r.passed ? "pass" : "FAIL"}  ${model}  ${r.arm}  ${r.case}  (${r.calls} calls${r.error ? `; no answer: ${r.error}` : ""})`,
           ),
       });
       console.log(`\n${tableOf(rows)}\n`);

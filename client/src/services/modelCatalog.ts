@@ -74,19 +74,21 @@ async function openRouter(root: string, key: string, fetcher: Fetcher): Promise<
 }
 
 /**
- * A provider that lists its models for a key: the list is what that key can use, and being given
- * one is the key being taken.
+ * A provider that lists its models for a key: the list is what that key can use. Being given one
+ * is the key being taken only where the provider is known to list for a key alone (`proves`): at
+ * an address of the person's own, the list may be anyone's to read, and says nothing of the key.
  */
 async function keyed(
   url: string,
   headers: Record<string, string>,
   fetcher: Fetcher,
   read: (rows: Record<string, unknown>[]) => ListedModel[],
+  proves: boolean,
 ): Promise<ModelList> {
   const list = await ask(fetcher, url, headers);
   if (list && refuses(list.status)) return { status: "refused" };
   if (!list || list.status !== 200) return { status: "unreachable" };
-  return { status: "ready", models: read(rows(list.body)), key: "accepted" };
+  return { status: "ready", models: read(rows(list.body)), key: proves ? "accepted" : "unchecked" };
 }
 
 /** Anthropic's own names for its models, asked the way it asks a web page to (services/addModel). */
@@ -100,6 +102,7 @@ const anthropic = (root: string, key: string, fetcher: Fetcher) =>
         const id = str(row.id);
         return id ? [{ id, name: str(row.display_name) ?? id }] : [];
       }),
+    true,
   );
 
 /**
@@ -110,19 +113,29 @@ const anthropic = (root: string, key: string, fetcher: Fetcher) =>
 const NOT_FOR_TALKING =
   /embed|whisper|tts|dall-e|image|audio|realtime|moderation|transcri|speech|sora|video|babbage|davinci|instruct/i;
 
+/** A Cashu token: money, which whoever is handed it can take. Never sent anywhere only to be asked about. */
+const isCashu = (key: string) => /^cashu[AB]/i.test(key);
+
 /** The OpenAI way, which most providers answer in: newest first. */
-const openAiStyle = (root: string, key: string, fetcher: Fetcher) =>
-  keyed(`${root}/models`, { Authorization: `Bearer ${key}` }, fetcher, (found) =>
-    found
-      .flatMap((row) => {
-        const id = str(row.id);
-        return id && !NOT_FOR_TALKING.test(id)
-          ? [{ id, name: id, made: typeof row.created === "number" ? row.created : 0 }]
-          : [];
-      })
-      .sort((a, b) => b.made - a.made)
-      .map(({ id, name }): ListedModel => ({ id, name })),
-  );
+const openAiNames = (found: Record<string, unknown>[]) =>
+  found
+    .flatMap((row) => {
+      const id = str(row.id);
+      return id && !NOT_FOR_TALKING.test(id)
+        ? [{ id, name: id, made: typeof row.created === "number" ? row.created : 0 }]
+        : [];
+    })
+    .sort((a, b) => b.made - a.made)
+    .map(({ id, name }): ListedModel => ({ id, name }));
+
+/** `own`: OpenAI's own address, which lists for a key alone. */
+async function openAiStyle(root: string, key: string, fetcher: Fetcher, own: boolean): Promise<ModelList> {
+  if (!isCashu(key)) return keyed(`${root}/models`, { Authorization: `Bearer ${key}` }, fetcher, openAiNames, own);
+  // A token is asked about by nobody: the list is read as anyone may, and where it is kept for a
+  // key there is none to show. A model's name written by hand works all the same.
+  const list = await ask(fetcher, `${root}/models`, {});
+  return { status: "ready", models: list?.status === 200 ? openAiNames(rows(list.body)) : [], key: "unchecked" };
+}
 
 /**
  * A Routstr node's list is anyone's to read, so it is read without the key, and names each model
@@ -169,5 +182,7 @@ export async function listModels(
   if (host.host === "openrouter.ai") return openRouter(root, given, fetcher);
   if (as === "routstr") return routstrNode(root, given, fetcher);
   if (!given) return { status: "needs-key" };
-  return host.host === "api.anthropic.com" ? anthropic(root, given, fetcher) : openAiStyle(root, given, fetcher);
+  return host.host === "api.anthropic.com"
+    ? anthropic(root, given, fetcher)
+    : openAiStyle(root, given, fetcher, host.host === "api.openai.com");
 }

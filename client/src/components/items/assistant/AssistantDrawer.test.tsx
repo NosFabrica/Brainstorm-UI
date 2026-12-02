@@ -53,6 +53,8 @@ const { CURATOR, HOUSE, ME, state, publish, endorse, toast } = vi.hoisted(() => 
     // The concepts the house dictionary holds, where a test says; whether it has been read yet.
     dictionary: null as string[] | null,
     dictionaryKnown: true,
+    // A model that says only what the test scripted: it opens no list unless the script does.
+    rude: false,
   },
   publish: vi.fn(),
   endorse: vi.fn(),
@@ -128,7 +130,7 @@ vi.mock("@/services/addModel", () => {
           { toolCalls?: Call[] } | undefined;
         // A model that keeps the house rule: it opens a list before it drafts for it, then says
         // what the test scripted. A test scripts the drafting, and reads `asked` as what was heard.
-        const lists = unopened(request, reply);
+        const lists = state.rude ? [] : unopened(request, reply);
         if (!reply || !lists.length) return reply;
         waiting.add(reply);
         state.replies.unshift(reply);
@@ -352,6 +354,7 @@ beforeEach(() => {
     vouchReads: 0,
     dictionary: null,
     dictionaryKnown: true,
+    rude: false,
   });
   // A card in the conversation is in view, as one just shown is: what waits to be seen is asked for.
   stubVisibleIntersectionObserver();
@@ -711,12 +714,49 @@ describe("the Brainstorm Assistant", () => {
 
     await user.type(screen.getByTestId("assistant-address"), "http://models.example.com/v1");
     await user.type(screen.getByTestId("add-by-asking-key"), "sk-test");
-    expect(screen.getByTestId("assistant-address-problem")).toHaveTextContent("https://");
+    expect(await screen.findByTestId("assistant-address-problem")).toHaveTextContent("https://");
+    // Said of the box it is about, to whoever can't see that it sits beneath it.
+    expect(screen.getByTestId("assistant-address")).toHaveAttribute("aria-invalid", "true");
+    expect(screen.getByTestId("assistant-address")).toHaveAttribute(
+      "aria-describedby",
+      screen.getByTestId("assistant-address-problem").id,
+    );
     expect(screen.getByTestId("assistant-setup-done")).toBeDisabled();
     // Its models are not asked for either: asking carries the key.
     expect(screen.getByTestId("assistant-model-hint")).toHaveTextContent("once it has an address");
     await new Promise((r) => setTimeout(r, 700));
     expect(state.listed.filter((at) => at.key)).toEqual([]);
+  });
+
+  it("says nothing is wrong with an address while it is still being typed", async () => {
+    anywhere();
+    const user = await open();
+    await pickProvider(user, "custom");
+    // On the way to "http://localhost:11434/v1", every letter before the last of "localhost" is somewhere a key can't go.
+    await user.type(screen.getByTestId("assistant-address"), "http://localhos");
+    expect(screen.queryByTestId("assistant-address-problem")).toBeNull();
+    await user.type(screen.getByTestId("assistant-address"), "t:11434/v1");
+    await new Promise((r) => setTimeout(r, 700));
+    expect(screen.queryByTestId("assistant-address-problem")).toBeNull();
+    expect(screen.getByTestId("assistant-address")).not.toHaveAttribute("aria-invalid");
+
+    // Left wrong, it is said.
+    await user.clear(screen.getByTestId("assistant-address"));
+    await user.type(screen.getByTestId("assistant-address"), "http://models.example.com/v1");
+    expect(await screen.findByTestId("assistant-address-problem")).toHaveTextContent("https://");
+  });
+
+  it("asks only for what a provider's list needs: an address where anyone may read it, a key too where not", async () => {
+    anywhere();
+    const user = await open();
+    await pickProvider(user, "routstr");
+    expect(screen.getByTestId("assistant-model-hint")).toHaveTextContent(
+      "Its models are listed once it has an address.",
+    );
+    await pickProvider(user, "custom");
+    expect(screen.getByTestId("assistant-model-hint")).toHaveTextContent(
+      "Its models are listed once it has an address and your key.",
+    );
   });
 
   it("says what each provider that is reached at an address of the person's needs of them", async () => {
@@ -3158,11 +3198,73 @@ describe("the Brainstorm Assistant, one conversation for every list", () => {
       void user;
     });
 
-    it("leaves out the list on screen where the Dictionary doesn't hold it", async () => {
+    it("leaves out the list on screen where the Dictionary doesn't hold it, and its page doesn't offer the assistant for it", async () => {
       state.dictionary = [PLACES, BOOKS];
       onListPage(community);
       await open();
       expect(screen.getByTestId("assistant-list")).toHaveTextContent("Adding to Food and Drink Places and Books.");
+      expect(screen.queryByTestId("add-by-asking-here")).toBeNull();
+    });
+
+    it("says the Dictionary couldn't be read, where it came back with nothing at all: an empty one is no one's intent", async () => {
+      state.dictionary = [];
+      anywhere();
+      const user = await open();
+      expect(screen.getByTestId("assistant-list")).toHaveTextContent(
+        "The Dictionary couldn't be read just now. Reload to try again.",
+      );
+      await user.type(screen.getByTestId("add-by-asking-key"), "sk-test");
+      await user.click(screen.getByTestId("assistant-setup-done"));
+      await user.type(screen.getByTestId("add-by-asking-input"), "add octocat");
+      expect(screen.getByTestId("add-by-asking-send")).toBeDisabled();
+    });
+
+    it("drafts nothing for a model that skips the Dictionary, until it has been handed the list's definition", async () => {
+      state.rude = true;
+      state.replies = [
+        { text: null, toolCalls: [draftsOn("github-accounts", { username: "octocat" }, "call-1")] },
+        { text: null, toolCalls: [draftsOn("github-accounts", { "github-username": "octocat" }, "call-2")] },
+        says("Here's octocat."),
+      ];
+      anywhere();
+      await ask("add octocat");
+      await screen.findByText("Here's octocat.");
+
+      // Its first draft came back as the list's definition, not as a draft.
+      const told = (state.asked[1] as { messages: { role: string; output?: { status?: string } }[] }).messages.at(-1)!;
+      expect(told.output).toMatchObject({ status: "not-opened", records: { identifies: "github-username" } });
+      expect(screen.getAllByTestId("add-by-asking-draft")).toHaveLength(1);
+    });
+
+    it("keeps what a conversation holds for a list the Dictionary no longer has: shown, to discard, and not to publish", async () => {
+      state.replies = [
+        { text: null, toolCalls: [draftsOn("github-accounts", { "github-username": "octocat" }, "call-1")] },
+        says("Here's octocat."),
+      ];
+      const first = anywhere();
+      await ask("add octocat");
+      await screen.findByText("Here's octocat.");
+      expect(screen.getByTestId("add-by-asking-publish")).toBeEnabled();
+      expect(screen.getByTestId("assistant-waiting")).toHaveTextContent("1");
+      first.unmount();
+
+      // A curator takes GitHub accounts out of the Dictionary; the conversation is come back to.
+      state.dictionary = [PLACES, BOOKS];
+      anywhere();
+      const user = await open();
+      expect(screen.getByTestId("assistant-list")).toHaveTextContent("Adding to Food and Drink Places and Books.");
+
+      const card = within(await screen.findByTestId("add-by-asking-draft"));
+      expect(screen.queryByTestId("add-by-asking-draft-waiting")).toBeNull();
+      expect(card.getByTestId("add-by-asking-draft-off")).toHaveTextContent(
+        "GitHub accounts is no longer in the Dictionary, so this can't be published from here.",
+      );
+      expect(card.getByTestId("add-by-asking-publish")).toBeDisabled();
+      // Nothing waits on the person that they can't act on.
+      expect(screen.queryByTestId("assistant-waiting")).toBeNull();
+      await user.click(card.getByTestId("add-by-asking-discard"));
+      expect(screen.queryByTestId("add-by-asking-draft")).toBeNull();
+      expect(publish).not.toHaveBeenCalled();
     });
 
     it("waits for the Dictionary to be read before it says what it adds to", async () => {

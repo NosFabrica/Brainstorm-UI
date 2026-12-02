@@ -91,6 +91,56 @@ describe("a route of the person's own", () => {
     expect(JSON.stringify({ ...sessionStorage })).not.toContain("sk-for-example");
   });
 
+  it("asks for the key again for another path at the same host, and not for a space typed after the address", () => {
+    const { result } = renderHook(() => useModelSource("me"));
+    act(() => result.current.setProvider("custom"));
+    act(() => result.current.setAddress("https://models.example.com/v1"));
+    act(() => result.current.setKey("sk-for-example"));
+
+    // The same place, as far as anything is sent: the key stays.
+    act(() => result.current.setAddress("https://models.example.com/v1 "));
+    expect(result.current.key).toBe("sk-for-example");
+    // One host may serve many people's routes, each at its own path.
+    act(() => result.current.setAddress("https://models.example.com/someone-else/v1"));
+    expect(result.current.key).toBe("");
+  });
+
+  it("takes no address that carries a ? or a #: what follows one is not part of where a model is", () => {
+    const { result } = renderHook(() => useModelSource("me"));
+    act(() => result.current.setProvider("custom"));
+    act(() => result.current.setModel("local-model"));
+    for (const address of ["https://models.example.com/v1?api_key=sk-secret", "https://models.example.com/v1#top"]) {
+      act(() => result.current.setAddress(address));
+      act(() => result.current.setKey("sk-test"));
+      expect(result.current.addressProblem, address).toBe("extra");
+      expect(result.current.connected, address).toBe(false);
+    }
+  });
+
+  it("keeps a key through a reload, in a development build, only for the provider and address it was typed for", () => {
+    const first = renderHook(() => useModelSource("me"));
+    act(() => first.result.current.setProvider("custom"));
+    act(() => first.result.current.setAddress("https://models.example.com/v1"));
+    act(() => first.result.current.setModel("local-model"));
+    act(() => first.result.current.setKey("sk-for-example"));
+    act(() => void first.result.current.connection());
+    first.unmount();
+    // Reloaded as it was: the tab still has the key.
+    const same = renderHook(() => useModelSource("me"));
+    expect(same.result.current.key).toBe("sk-for-example");
+    expect(same.result.current.connected).toBe(true);
+
+    // Another address typed, and its key, and a reload before anything was said there: what is
+    // remembered is the first address, and the key in the tab is not that one's.
+    act(() => same.result.current.setAddress("https://elsewhere.example.org/v1"));
+    act(() => same.result.current.setKey("sk-for-elsewhere"));
+    same.unmount();
+    const { result } = renderHook(() => useModelSource("me"));
+    expect(result.current.address).toBe("https://models.example.com/v1");
+    expect(result.current.key).toBe("");
+    expect(result.current.connected).toBe(false);
+  });
+
   it("starts on the address last used here, and still asks for the key", () => {
     const first = renderHook(() => useModelSource("me"));
     act(() => first.result.current.setProvider("custom"));
@@ -99,6 +149,7 @@ describe("a route of the person's own", () => {
     act(() => first.result.current.setKey("sk-test"));
     act(() => void first.result.current.connection());
     first.unmount();
+    // As any build but a development one has it: nothing kept the key.
     sessionStorage.clear();
 
     const { result } = renderHook(() => useModelSource("me"));
@@ -188,8 +239,13 @@ describe("Routstr", () => {
     expect(listModels).not.toHaveBeenCalled();
 
     // A node's list is anyone's to read, and read the way a node answers: before a key is typed.
+    // Once the address has stopped being typed: each letter of one is some other host's name.
+    rerender({ address: "https://node.example.co" });
+    await act(() => vi.advanceTimersByTimeAsync(200));
     rerender({ address: "https://node.example.com/v1" });
     await act(() => vi.advanceTimersByTimeAsync(0));
+    expect(listModels).not.toHaveBeenCalled();
+    await act(() => vi.advanceTimersByTimeAsync(1000));
     expect(listModels.mock.calls).toEqual([[{ url: "https://node.example.com/v1", key: "", as: "routstr" }]]);
     expect(result.current.models).toEqual([{ id: "glm-5.3", name: "GLM 5.3" }]);
   });
@@ -272,6 +328,23 @@ describe("useProviderModels", () => {
     rerender({ address: "https://elsewhere.example.org/v1" });
     await act(() => vi.advanceTimersByTimeAsync(1000));
     expect(result.current).toEqual({ status: "unreachable", models: [], key: "unchecked" });
+  });
+
+  it("offers one provider's answer for no other, though the address and key are the same", async () => {
+    vi.useFakeTimers();
+    listModels.mockResolvedValueOnce(listed(["local-model"]));
+    const at = { key: "sk-test", address: "https://node.example.com/v1" };
+    const { result, rerender } = renderHook(
+      ({ provider }: { provider: "custom" | "routstr" }) => useProviderModels({ provider, ...at }),
+      { initialProps: { provider: "custom" } },
+    );
+    await act(() => vi.advanceTimersByTimeAsync(1000));
+    expect(result.current.models.map((m) => m.id)).toEqual(["local-model"]);
+
+    // The node hasn't answered as a node yet: what the other provider was told isn't said of this one.
+    listModels.mockImplementation(() => new Promise(() => {}));
+    rerender({ provider: "routstr" });
+    expect(result.current).toEqual({ status: "loading", models: [], key: "unchecked" });
   });
 
   it("lets an answer that came for an earlier key go", async () => {

@@ -4,18 +4,21 @@
  * word to it that this is the list on screen, so it adds here.
  *
  * Nothing shows where the reader has no assistant yet, or on a list the
- * assistant can't add to (readyLists).
+ * assistant doesn't add to: one it has no lookup for (readyLists), or one
+ * the house dictionary doesn't hold (hooks/useDictionaryConcepts).
  */
 import { useEffect } from "react";
 import { BrainLogo } from "@/components/BrainLogo";
 import { useAssistant } from "@/components/items/assistant/AssistantProvider";
 import { readyFor } from "@/components/items/assistant/readyLists";
+import { useDictionaryConcepts } from "@/hooks/useDictionaryConcepts";
 import type { HeaderEvent } from "@/lib/conceptResolution";
-import { headerNames } from "@/lib/dlistFields";
+import { coordinateOf, headerNames } from "@/lib/dlistFields";
 
 export function AddByAsking({ header }: { header: HeaderEvent }) {
   const assistant = useAssistant();
-  const ready = !!readyFor(header);
+  const { shown } = useDictionaryConcepts();
+  const ready = !!readyFor(header) && shown.includes(coordinateOf(header) ?? "");
   const setPageList = assistant?.setPageList;
   useEffect(() => {
     if (!ready || !setPageList) return;

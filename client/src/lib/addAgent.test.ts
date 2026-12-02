@@ -74,24 +74,20 @@ const deps = (model: Model, { doing, here, tail = () => "a1b2c3d4", ...list }: O
 /**
  * A conversation in which the model has already opened every list it can add to, as it must
  * before a draft is taken (the tests of that are at the foot): what most of these are about is
- * what happens after.
+ * what happens after. Opened by the loop itself, so what was read is what the list records.
  */
-function opened(d: AddDeps<Listed>): AgentMessage[] {
-  const taken = new Set<string>();
-  return d.lists.flatMap((list, i): AgentMessage[] => {
-    const called = list.opened.tags.find((t) => t[0] === "d")?.[1] ?? "list";
-    let name = called;
-    for (let n = 2; taken.has(name); n++) name = `${called}-${n}`;
-    taken.add(name);
-    const id = `seen-${i}`;
-    return [
-      { role: "assistant", text: null, toolCalls: [{ id, name: "open_list", input: { list: name } }] },
-      { role: "tool", callId: id, name: "open_list", output: { status: "opened", name, records: {} } },
-    ];
-  });
+async function opened(d: AddDeps<Listed>): Promise<AgentMessage[]> {
+  let asked = 0;
+  const opener: Model = async ({ tools }) => {
+    const names = (tools[0].inputSchema as { properties: { list: { enum: string[] } } }).properties.list.enum;
+    return asked++
+      ? { text: "They're open.", toolCalls: [] }
+      : { text: null, toolCalls: names.map((list, i) => ({ id: `seen-${i}`, name: "open_list", input: { list } })) };
+  };
+  return (await addTurn([], "Open the lists.", { model: opener, lists: d.lists, tail: d.tail })).messages;
 }
 /** One turn of such a conversation: the first thing said in it, after the lists were opened. */
-const add = (said: string, d: AddDeps<Listed>) => addTurn(opened(d), said, d);
+const add = async (said: string, d: AddDeps<Listed>) => addTurn(await opened(d), said, d);
 
 describe("addTurn", () => {
   it("turns what someone says into a drafted item for the list, and publishes nothing", async () => {
@@ -128,7 +124,7 @@ describe("addTurn", () => {
       output: { status: "drafted" },
     });
     // The conversation so far is handed back, to carry into the next turn.
-    expect(turn.messages.slice(opened(deps(model)).length).map((m) => m.role)).toEqual([
+    expect(turn.messages.slice((await opened(deps(model))).length).map((m) => m.role)).toEqual([
       "user",
       "assistant",
       "tool",
@@ -393,7 +389,8 @@ describe("addTurn", () => {
     const model = scripted(...loops);
     const turn = await add("add something", deps(model));
 
-    expect(model.asked).toHaveLength(6);
+    // Six, and one more for the one list it could have had to read.
+    expect(model.asked).toHaveLength(7);
     expect(turn.outcomes).toEqual([]);
     expect(turn.reply).toBe("I couldn't get that drafted. Try saying what to add another way.");
   });
@@ -404,7 +401,11 @@ describe("addTurn", () => {
     const second = await addTurn(first.messages, "octocat", deps(model));
 
     // After the list's opening, which the conversation began with.
-    expect(model.asked[1].messages.slice(2).map((m) => m.role)).toEqual(["user", "assistant", "user"]);
+    expect(model.asked[1].messages.slice((await opened(deps(model))).length).map((m) => m.role)).toEqual([
+      "user",
+      "assistant",
+      "user",
+    ]);
     expect(second.outcomes).toMatchObject([{ kind: "draft" }]);
   });
   it("says what it's doing as it does it, a thing at a time", async () => {
@@ -1210,5 +1211,125 @@ describe("addTurn, from the house dictionary first", () => {
     const next = scripted(drafts({ "github-username": "hubot" }), says("Here's hubot."));
     const after = await addTurn(turn.messages, "and hubot", deps(next));
     expect(after.outcomes[0]).toMatchObject({ kind: "draft", names: "hubot" });
+  });
+
+  const told = (model: { asked: ModelRequest[] }, n: number) =>
+    model.asked[n].messages.flatMap((m) => (m.role === "tool" ? [m.output as { status: string; name?: string }] : []));
+  /** A second list, of another curator's: books, by their title. */
+  const LIBRARIAN = "7".repeat(64);
+  const books = (d = "books", pubkey = LIBRARIAN): AddList<Listed> => ({
+    opened: {
+      id: "b".repeat(64),
+      pubkey,
+      kind: 39998,
+      created_at: 1,
+      tags: [
+        ["d", d],
+        ["names", "Book", "Books"],
+        ["required", "title"],
+        ["b", `39998:${pubkey}:${d}`, "pointer"],
+      ],
+    },
+    items: async () => [],
+  });
+  const onList = (list: string, values: Record<string, string>, id: string): ModelReply => ({
+    text: null,
+    toolCalls: [{ id, name: "draft_item", input: { list, values } }],
+  });
+
+  it("takes no draft sent beside the opening of its own list: it was written before the definition was read", async () => {
+    const model = scripted(
+      {
+        text: null,
+        toolCalls: [
+          { id: "open-1", name: "open_list", input: {} },
+          { id: "call-1", name: "draft_item", input: { values: { "github-username": "octocat" } } },
+        ],
+      },
+      drafts({ "github-username": "octocat" }, "call-2"),
+      says("Here's octocat."),
+    );
+    const turn = await addTurn([], "add octocat", deps(model));
+    expect(told(model, 1).map((t) => t.status)).toEqual(["opened", "not-opened"]);
+    expect(told(model, 2).at(-1)).toMatchObject({ status: "drafted" });
+    expect(turn.outcomes).toHaveLength(1);
+  });
+
+  it("opens the one list asked for: another's things wait on its own definition", async () => {
+    const lists = [githubAccounts(), books()];
+    const model = scripted(
+      opens("github-accounts"),
+      onList("books", { title: "Dune" }, "call-1"),
+      onList("books", { title: "Dune" }, "call-2"),
+      says("Here's Dune."),
+    );
+    const turn = await addTurn([], "add dune", { ...deps(model), lists });
+    expect(told(model, 2).at(-1)).toMatchObject({ status: "not-opened", name: "books" });
+    expect(turn.outcomes.map((o) => o.kind)).toEqual(["draft"]);
+  });
+
+  it("has a list read again where what it records has changed since it was opened", async () => {
+    const first = await addTurn(
+      [],
+      "add octocat",
+      deps(scripted(opens(), drafts({ "github-username": "octocat" }, "call-1"), says("Here's octocat."))),
+    );
+    // The reader's definition gains a field between one turn and the next.
+    const fuller = definitionOf({
+      ...community,
+      id: HOUSE,
+      pubkey: HOUSE,
+      tags: [
+        ...community.tags.slice(0, 3),
+        ["optional", "description"],
+        ["recommended", "homepage"],
+        community.tags[3],
+      ],
+    });
+    const model = scripted(
+      drafts({ "github-username": "hubot" }, "call-2"),
+      drafts({ "github-username": "hubot", homepage: "https://hubot.github.com" }, "call-3"),
+      says("Here's hubot."),
+    );
+    const turn = await addTurn(first.messages, "and hubot", deps(model, { governing: fuller }));
+    // What it read before isn't what the list records now: it is shown the list as it is.
+    expect(told(model, 1).at(-1)).toMatchObject({ status: "not-opened", name: "github-accounts" });
+    expect(JSON.stringify(told(model, 1).at(-1))).toContain("homepage");
+    expect(turn.outcomes).toMatchObject([{ kind: "draft", values: { homepage: "https://hubot.github.com" } }]);
+  });
+
+  it("keeps a reading to the list it was of, where another of the same name comes to stand before it", async () => {
+    const theirs = books("books", "8".repeat(64));
+    const first = await addTurn([], "add dune", {
+      ...deps(scripted(opens("books"), onList("books", { title: "Dune" }, "call-1"), says("Here's Dune."))),
+      lists: [theirs],
+    });
+    expect(first.outcomes).toHaveLength(1);
+    // Now a list of the same name is in hand before it: "books" is that one, and it was never read.
+    const model = scripted(
+      onList("books", { title: "Neuromancer" }, "call-2"),
+      onList("books", { title: "Neuromancer" }, "call-3"),
+      says("Here's Neuromancer."),
+    );
+    const turn = await addTurn(first.messages, "and neuromancer", { ...deps(model), lists: [books(), theirs] });
+    expect(told(model, 1).at(-1)).toMatchObject({ status: "not-opened", name: "books" });
+    expect(turn.outcomes).toMatchObject([{ kind: "draft", list: `39998:${LIBRARIAN}:books` }]);
+  });
+
+  it("allows a turn a call more for each list it may have to read, so three things for three lists end in the model's own words", async () => {
+    const lists = [githubAccounts(), books(), books("zines")];
+    // A model that does one thing a reply: read, draft, read, draft, read, draft, and say so.
+    const model = scripted(
+      opens("github-accounts", "o1"),
+      onList("github-accounts", { "github-username": "octocat" }, "c1"),
+      opens("books", "o2"),
+      onList("books", { title: "Dune" }, "c2"),
+      opens("zines", "o3"),
+      onList("zines", { title: "Maximum Rocknroll" }, "c3"),
+      says("An account, a book and a zine: all three drafted."),
+    );
+    const turn = await addTurn([], "add octocat, dune and maximum rocknroll", { ...deps(model), lists });
+    expect(turn.outcomes.map((o) => o.kind)).toEqual(["draft", "draft", "draft"]);
+    expect(turn.reply).toBe("An account, a book and a zine: all three drafted.");
   });
 });

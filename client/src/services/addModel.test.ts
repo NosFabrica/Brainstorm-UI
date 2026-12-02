@@ -171,6 +171,16 @@ describe("chatCompletionsModel", () => {
     await expect(chatCompletionsModel(at, spent)(request)).rejects.toThrow(
       "Your AI provider turned this down (403): Usage limit reached",
     );
+    // The reason is passed on wherever the provider puts it: as `detail` in a line, or as `message` alone.
+    await expect(
+      chatCompletionsModel(at, provider({ detail: "Model not allowed for this key" }, 403))(request),
+    ).rejects.toThrow("Your AI provider turned this down (403): Model not allowed for this key");
+    await expect(chatCompletionsModel(at, provider({ message: "Plan limit reached" }, 403))(request)).rejects.toThrow(
+      "Your AI provider turned this down (403): Plan limit reached",
+    );
+    await expect(chatCompletionsModel(at, provider({ detail: "Insufficient balance" }, 402))(request)).rejects.toThrow(
+      "The balance on your key won't cover this: Insufficient balance",
+    );
     // With no reason given, a 403 is still most likely the key.
     await expect(chatCompletionsModel(at, provider(null, 403))(request)).rejects.toThrow(
       "Your AI provider refused that key.",
