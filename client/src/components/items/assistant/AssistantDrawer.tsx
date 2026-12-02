@@ -17,6 +17,7 @@
  * drawer is shut: closing it, or going to another page, loses nothing.
  */
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { Link } from "wouter";
 import type { NostrEvent } from "nostr-tools";
 import {
@@ -25,9 +26,12 @@ import {
   ChevronDown,
   ChevronRight,
   ExternalLink,
+  History,
   Loader2,
+  Maximize2,
   MessageSquarePlus,
   Plus,
+  Trash2,
 } from "lucide-react";
 import { BrainLogo } from "@/components/BrainLogo";
 import { Alert, AlertDescription } from "@/components/ui/alert";
@@ -47,10 +51,15 @@ import {
   type ProviderId,
 } from "@/components/items/assistant/modelSource";
 import {
+  deleteChat,
   hasConversation,
+  listChats,
   loadConversation,
+  newChatId,
   saveConversation,
+  watchChats,
   watchConversation,
+  type ChatSummary,
   type Entry,
   type HeldDraft,
 } from "@/components/items/assistant/conversationStore";
@@ -67,6 +76,7 @@ import type { HeaderEvent, ResolvedConcept } from "@/lib/conceptResolution";
 import { coordinateOf } from "@/lib/dlistFields";
 import { draftItem, listBrief, type ItemDraft, type ListBrief } from "@/lib/itemDraft";
 import { randomTail, type ItemValues } from "@/lib/listItem";
+import { relativeTime } from "@/lib/relativeTime";
 import { eventPath } from "@/lib/shareId";
 import { chatCompletionsModel } from "@/services/addModel";
 import { loadConceptItems, type DictionaryItem } from "@/services/dictionary";
@@ -155,6 +165,7 @@ export function AssistantDrawer({
   pageList,
   say = null,
   me,
+  slot = null,
 }: {
   isOpen: boolean;
   onOpenChange: (open: boolean) => void;
@@ -162,6 +173,11 @@ export function AssistantDrawer({
   /** What it was opened to say (AssistantProvider `open`): offered in the message box, never sent for the person. */
   say?: { text: string } | null;
   me: string | null;
+  /**
+   * Where it draws itself full size, on its own page (hooks/useAssistantPage): with one, it is the
+   * page and not a drawer. The same conversation either way, so one started in the drawer goes on there.
+   */
+  slot?: HTMLElement | null;
 }) {
   // The model is the assistant's: one key, whatever is added to whichever list.
   const source = useModelSource(me);
@@ -196,6 +212,7 @@ export function AssistantDrawer({
         say={say}
         source={source}
         me={me ?? "0".repeat(64)}
+        slot={slot}
         isOpen={isOpen}
         onOpenChange={onOpenChange}
       />
@@ -235,6 +252,7 @@ function Conversation({
   say,
   source,
   me,
+  slot,
   isOpen,
   onOpenChange,
 }: {
@@ -245,6 +263,7 @@ function Conversation({
   say: { text: string } | null;
   source: ModelSource;
   me: string;
+  slot: HTMLElement | null;
   isOpen: boolean;
   onOpenChange: (open: boolean) => void;
 }) {
@@ -289,8 +308,16 @@ function Conversation({
     box.style.height = "auto";
     box.style.height = `${Math.min(box.scrollHeight, 132)}px`;
   }, [said]);
-  // What was kept of this conversation in this browser, picked up where it was left (conversationStore).
-  const [kept] = useState(() => loadConversation(me));
+  // The Account's conversations, the last one written first (conversationStore).
+  const [chats, setChats] = useState<ChatSummary[]>(() => listChats(me));
+  useEffect(() => watchChats(me, () => setChats(listChats(me))), [me]);
+  // Which of them is open: the last one written, or one about to start. One with nothing said in it
+  // is kept nowhere, so a new one costs nothing until it is used.
+  const [chatId, setChatId] = useState(() => chats[0]?.id ?? newChatId());
+  // The conversations listed in place of the one that's open, to pick another.
+  const [browsing, setBrowsing] = useState(false);
+  // What was kept of this conversation in this browser, picked up where it was left.
+  const [kept] = useState(() => loadConversation(me, chatId));
   const [entries, setEntries] = useState<Entry[]>(kept.entries);
   const [messages, setMessages] = useState<AgentMessage[]>(kept.messages);
   // Drafts outlive the turn that made them: asking about something else doesn't throw one away.
@@ -298,20 +325,20 @@ function Conversation({
   // What was published, by the draft it was.
   const [added, setAdded] = useState<Record<string, NostrEvent>>(kept.added);
   useEffect(() => {
-    saveConversation(me, { entries, messages, drafts: held, added });
-  }, [me, entries, messages, held, added]);
+    saveConversation(me, chatId, { entries, messages, drafts: held, added });
+  }, [me, chatId, entries, messages, held, added]);
   // A turn sent from an earlier showing of this conversation finishes into what is kept of it
   // (`send`): this showing reads it from there.
   useEffect(
     () =>
-      watchConversation(me, () => {
-        const now = loadConversation(me);
+      watchConversation(me, chatId, () => {
+        const now = loadConversation(me, chatId);
         setEntries(now.entries);
         setMessages(now.messages);
         setHeld(now.drafts);
         setAdded(now.added);
       }),
-    [me],
+    [me, chatId],
   );
   // Each draft's item, written from what is held of it by its list's rules as they are now. One
   // whose list isn't in hand yet waits for it.
@@ -383,8 +410,8 @@ function Conversation({
     };
   }, [talk]);
 
-  // Which conversation this is, counted from each New chat, and whether it is on screen: a turn
-  // belongs to the one it started in, and finishes there or nowhere.
+  // Which showing of a conversation this is, counted from each time another is opened, and whether
+  // any is on screen: a turn belongs to the conversation it was asked in, and finishes there.
   const chat = useRef(0);
   const shown = useRef(true);
   useEffect(() => {
@@ -394,18 +421,33 @@ function Conversation({
     };
   }, []);
 
-  const newChat = () => {
+  /**
+   * Opens another of the Account's conversations, as it was kept. The one left stays kept: a turn
+   * still working in it finishes into what is kept of it (`send`), for when it is gone back to.
+   */
+  const openChat = (id: string) => {
+    setBrowsing(false);
+    if (id === chatId) return;
     chat.current++;
+    const now = loadConversation(me, id);
+    setChatId(id);
+    setEntries(now.entries);
+    setMessages(now.messages);
+    setHeld(now.drafts);
+    setAdded(now.added);
     setBusy(false);
     setStep(null);
-    setEntries([]);
-    setMessages([]);
-    setHeld([]);
-    setAdded({});
     setEdits({});
     setError(null);
     setFailed(null);
     setGoBy(null);
+  };
+  // A new one, unless this one is: nothing has been said in it.
+  const newChat = () => openChat(entries.length || held.length ? newChatId() : chatId);
+  /** Lets a conversation go, with what waits in it. The one that's open gives way to a new one. */
+  const letGo = (id: string) => {
+    deleteChat(me, id);
+    if (id === chatId) openChat(newChatId());
   };
 
   /**
@@ -429,6 +471,8 @@ function Conversation({
     const text = (picked?.text ?? said).trim();
     if (!text || !source.connected || !settled || busy) return;
     const mine = chat.current;
+    // The conversation this is said in: where what comes of it belongs, whichever is open by then.
+    const asked = chatId;
     // What was said to a turn the model failed at, and not tried again: it stands in the conversation,
     // so the model is told it with this, or what the person reads and what the model heard part ways.
     const unheard = picked?.again ? null : failed;
@@ -552,20 +596,20 @@ function Conversation({
           setEntries((e) => withTurn(e, results));
         },
       });
-      // Started over while it worked: the turn was the old conversation's, and that is gone.
-      if (chat.current !== mine) return;
       const { made, results, choices, listed } = fileOf(turn.outcomes);
       const came: Entry[] = [...results, { kind: "assistant", text: turn.reply }, ...choices];
-      if (!shown.current) {
-        // The person went elsewhere while it worked. What came of it is kept where the conversation
-        // is kept, for when they're back: the model was paid for the answer either way.
-        // Nothing kept of it any more means its account signed out: nothing is written back for it.
-        if (!hasConversation(me)) return;
-        const left = loadConversation(me);
+      if (chat.current !== mine || !shown.current) {
+        // The person went elsewhere while it worked: to another page, or another conversation. What
+        // came of it is kept where its conversation is kept, for when they're back: the model was
+        // paid for the answer either way. Nothing kept of it any more means it was let go, or its
+        // account signed out: nothing is written back for it.
+        if (!hasConversation(me, asked)) return;
+        const left = loadConversation(me, asked);
         // One published while they were still here is no draft again.
         const still = made.filter((m) => !(handed.has(m.key) && left.added[m.key]));
         saveConversation(
           me,
+          asked,
           {
             ...left,
             entries: withTurn(left.entries, came),
@@ -657,6 +701,280 @@ function Conversation({
       : [],
   );
 
+  // Which lists, said once. Which of them a thing is for, each draft says for itself.
+  const addingTo = lists.length ? (
+    <>
+      Adding to <span className="font-medium text-slate-700 dark:text-slate-200">{adding}</span>.
+    </>
+  ) : (
+    "Finding the lists to add to…"
+  );
+  const quiet = "flex items-center gap-1 text-xs text-slate-500 hover:text-slate-900 dark:hover:text-slate-100";
+  const startNew = (
+    <button type="button" onClick={newChat} className={quiet} data-testid="assistant-new-chat">
+      <MessageSquarePlus className="h-3.5 w-3.5" /> New chat
+    </button>
+  );
+  /** The Account's other conversations, in place of this one: on the page they have a column of their own. */
+  const seeChats = (className = "") => (
+    <button
+      type="button"
+      onClick={() => setBrowsing((was) => !was)}
+      aria-pressed={browsing}
+      className={`${quiet} ${className}`}
+      data-testid="assistant-chats"
+    >
+      <History className="h-3.5 w-3.5" /> Chats
+    </button>
+  );
+  const history = <ChatList chats={chats} open={chatId} onOpen={openChat} onLetGo={letGo} />;
+  const talking = (
+    <>
+      <div ref={setTalk} className="flex-1 space-y-3 overflow-y-auto px-4 py-4" data-testid="add-by-asking">
+        {settingUp && (
+          <>
+            <Bubble>
+              Hi, I'm your Brainstorm Assistant. I add things to {adding || "Brainstorm's lists"} for you to publish.
+            </Bubble>
+            {!source.connected && (
+              <Bubble testId="assistant-own-model">
+                First I need an AI model to think with. Brainstorm doesn't run a model of its own, so you bring one:
+                your key, your account with the provider.
+              </Bubble>
+            )}
+            <Setup source={source} onDone={() => setSettingUp(false)} />
+          </>
+        )}
+
+        {/* Nothing said yet: not an empty transcript, a way in. */}
+        {!settingUp && source.connected && entries.length === 0 && (
+          <div className="flex flex-col items-center gap-3 px-2 pb-2 pt-8 text-center" data-testid="assistant-welcome">
+            <span
+              aria-hidden
+              className="flex h-14 w-14 items-center justify-center rounded-2xl bg-gradient-to-br from-brand-primary/15 to-cyan-400/15 ring-1 ring-brand-primary/20"
+            >
+              <BrainLogo size={30} />
+            </span>
+            <h2
+              className="text-xl font-bold tracking-tight text-slate-900 dark:text-slate-100"
+              style={{ fontFamily: "var(--font-display)" }}
+            >
+              What should we add?
+            </h2>
+            <p className="max-w-[18rem] text-sm text-slate-600 dark:text-slate-300">
+              Pick a list, or just name the thing. I&apos;ll find it, check the list for it, and hand you a draft.
+              Nothing is published until you press Publish.
+            </p>
+            <div className="mt-1 flex flex-wrap justify-center gap-2">
+              {ways.map((l) => (
+                <button
+                  key={l.at}
+                  type="button"
+                  onClick={() => begin(l)}
+                  className="flex items-center gap-1 rounded-full border border-border bg-card px-3.5 py-2 text-sm font-medium text-slate-700 transition-colors hover:border-brand-primary hover:text-brand-primary dark:text-slate-200"
+                  data-testid="assistant-way"
+                >
+                  <Plus className="h-4 w-4" aria-hidden />
+                  {l.ready.way.chip}
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {entries.map((entry, i) =>
+          entry.kind === "you" ? (
+            <p
+              key={i}
+              className="ml-auto w-fit max-w-[85%] whitespace-pre-wrap break-words rounded-2xl rounded-br-md bg-brand-primary px-3 py-2 text-sm text-white"
+            >
+              {entry.text}
+            </p>
+          ) : entry.kind === "assistant" ? (
+            <Reply key={i} text={entry.text} />
+          ) : (
+            <Results
+              key={i}
+              entry={entry}
+              list={byAt.get(entry.list) ?? null}
+              // A thing drafted in more than one turn is shown once, in the last turn that drafted it.
+              shown={entry.drafts.filter((key) => lastTurnOf.get(key) === i)}
+              held={held}
+              drafts={drafts}
+              added={added}
+              me={me}
+              busy={busy}
+              publishing={publishing}
+              editingOf={editingOf}
+              onPick={(picked) => void send(picked)}
+              onPublish={(draft) => void publish(draft)}
+              onDiscard={discard}
+              onEdit={edit}
+            />
+          ),
+        )}
+
+        {/* Each card was shown, so each is signed seen: this presses their buttons in turn. */}
+        {!busy && ready.length > 1 && (
+          <div className="pl-8">
+            <Button
+              size="sm"
+              onClick={() => void publishAll(ready)}
+              disabled={publishing !== null}
+              data-testid="add-by-asking-publish-all"
+            >
+              {publishing !== null ? (
+                <>
+                  <Loader2 className="mr-1 h-4 w-4 animate-spin" /> Publishing…
+                </>
+              ) : (
+                `Publish all ${ready.length}`
+              )}
+            </Button>
+          </div>
+        )}
+        {busy && (
+          <p
+            className="flex items-center gap-2 text-sm text-slate-500 dark:text-slate-400"
+            role="status"
+            data-testid="add-by-asking-working"
+          >
+            <Mark working />
+            {step?.at === "list"
+              ? `Looking for ${saidAs(step.names)} on the list…`
+              : step?.at === "exists"
+                ? `Asking ${byAt.get(step.list)?.ready.asks ?? "around"} about ${saidAs(step.names)}…`
+                : "Thinking…"}
+          </p>
+        )}
+        {error && (
+          <Alert variant="destructive" data-testid="add-by-asking-error">
+            <AlertDescription>
+              {error}
+              {/* The model's failing, not a signer's: the same thing can be asked again, or the model and key put right. */}
+              {failed && (
+                <span className="mt-2 flex flex-wrap gap-2">
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    onClick={() => void send({ ...failed, again: true })}
+                    disabled={busy || !source.connected}
+                    data-testid="assistant-error-retry"
+                  >
+                    Try again
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    onClick={() => setSettingUp(true)}
+                    data-testid="assistant-error-change"
+                  >
+                    Change model or key
+                  </Button>
+                </span>
+              )}
+            </AlertDescription>
+          </Alert>
+        )}
+      </div>
+
+      <div className="border-t border-border px-4 pb-2 pt-3" data-testid="assistant-composer">
+        <form
+          className="flex items-end gap-2 rounded-2xl border border-input bg-background py-1.5 pl-3 pr-1.5 focus-within:border-brand-primary focus-within:ring-2 focus-within:ring-brand-primary/20"
+          onSubmit={(e) => {
+            e.preventDefault();
+            void send();
+          }}
+        >
+          <Textarea
+            ref={saying}
+            rows={1}
+            value={said}
+            onChange={(e) => setSaid(e.target.value)}
+            // Enter says it; Shift+Enter is a new line, as in any chat.
+            onKeyDown={(e) => {
+              if (e.key !== "Enter" || e.shiftKey || e.nativeEvent.isComposing) return;
+              e.preventDefault();
+              void send();
+            }}
+            placeholder={
+              !source.connected ? "Connect a model to start" : goBy ? `For example: ${goBy}` : "Say what to add"
+            }
+            aria-label="Message the assistant"
+            className="max-h-[132px] min-h-0 flex-1 resize-none border-0 bg-transparent px-0 py-1.5 shadow-none focus-visible:ring-0 focus-visible:ring-offset-0"
+            data-testid="add-by-asking-input"
+          />
+          <Button
+            type="submit"
+            size="icon"
+            className="h-8 w-8 shrink-0 rounded-full"
+            disabled={!source.connected || !settled || busy || !said.trim()}
+            aria-label="Send"
+            data-testid="add-by-asking-send"
+          >
+            {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <ArrowUp className="h-4 w-4" />}
+          </Button>
+        </form>
+        {/* Which model is thinking, kept out of the conversation: said small, where it's changed. */}
+        {!settingUp && (
+          <p className="flex items-center justify-center gap-1.5 pt-1.5 text-[11px] text-slate-400 dark:text-slate-500">
+            {source.model}
+            <span aria-hidden>·</span>
+            <button
+              type="button"
+              onClick={() => setSettingUp(true)}
+              className="hover:text-brand-link hover:underline"
+              data-testid="assistant-change-model"
+            >
+              Change
+            </button>
+          </p>
+        )}
+      </div>
+    </>
+  );
+
+  // On its own page: the conversations beside the one that's open, which has the room to read in.
+  if (slot)
+    return createPortal(
+      <div className="flex h-full min-h-0 w-full" data-testid="assistant-page">
+        <aside
+          className={`${browsing ? "flex" : "hidden"} min-h-0 w-full shrink-0 flex-col border-r border-border md:flex md:w-72`}
+          aria-label="Your conversations"
+        >
+          <div className="flex items-center justify-between border-b border-border px-4 py-3">
+            <h2 className="text-sm font-semibold">Chats</h2>
+            {seeChats("md:hidden")}
+          </div>
+          {history}
+        </aside>
+        <section className={`${browsing ? "hidden" : "flex"} min-h-0 min-w-0 flex-1 flex-col md:flex`}>
+          <header className="space-y-1 border-b border-border px-4 py-3">
+            <div className="flex items-center justify-between gap-3">
+              <h1 className="flex items-center gap-2 text-base font-semibold">
+                <span aria-hidden className="flex">
+                  <BrainLogo size={18} />
+                </span>
+                Brainstorm Assistant
+              </h1>
+              <div className="flex items-center gap-3">
+                {seeChats("md:hidden")}
+                {startNew}
+              </div>
+            </div>
+            <p className="text-xs text-slate-500 dark:text-slate-400" data-testid="assistant-list">
+              {addingTo}
+            </p>
+          </header>
+          {/* A column to read in. The message box needs no rule over it here: the room around it sets it apart. */}
+          <div className="mx-auto flex min-h-0 w-full max-w-2xl flex-1 flex-col [&>[data-testid=assistant-composer]]:border-t-0">
+            {talking}
+          </div>
+        </section>
+      </div>,
+      slot,
+    );
+
   return (
     <>
       <Launcher onOpen={() => onOpenChange(true)} waiting={held.length} />
@@ -673,242 +991,103 @@ function Conversation({
           }}
         >
           <SheetHeader className="space-y-2 border-b border-border px-4 py-3 text-left">
-            <div className="flex items-center justify-between pr-8">
+            <div className="flex items-center justify-between gap-3 pr-8">
               <SheetTitle className="flex items-center gap-2 text-base">
                 <span aria-hidden className="flex">
                   <BrainLogo size={18} />
                 </span>
                 Brainstorm Assistant
               </SheetTitle>
-              <button
-                type="button"
-                onClick={newChat}
-                className="flex items-center gap-1 text-xs text-slate-500 hover:text-slate-900 dark:hover:text-slate-100"
-                data-testid="assistant-new-chat"
-              >
-                <MessageSquarePlus className="h-3.5 w-3.5" /> New chat
-              </button>
+              <div className="flex items-center gap-3">
+                {seeChats()}
+                {startNew}
+                {/* The same conversation with room around it, and the others beside it. */}
+                <Link
+                  href="/assistant"
+                  onClick={() => onOpenChange(false)}
+                  className={quiet}
+                  aria-label="Open the assistant full size"
+                  data-testid="assistant-expand"
+                >
+                  <Maximize2 className="h-3.5 w-3.5" />
+                </Link>
+              </div>
             </div>
-            {/* Which lists, said once. Which of them a thing is for, each draft says for itself. */}
             <SheetDescription className="text-xs" data-testid="assistant-list">
-              {lists.length ? (
-                <>
-                  Adding to <span className="font-medium text-slate-700 dark:text-slate-200">{adding}</span>.
-                </>
-              ) : (
-                "Finding the lists to add to…"
-              )}
+              {addingTo}
             </SheetDescription>
           </SheetHeader>
-
-          <div ref={setTalk} className="flex-1 space-y-3 overflow-y-auto px-4 py-4" data-testid="add-by-asking">
-            {settingUp && (
-              <>
-                <Bubble>
-                  Hi, I'm your Brainstorm Assistant. I add things to {adding || "Brainstorm's lists"} for you to
-                  publish.
-                </Bubble>
-                {!source.connected && (
-                  <Bubble testId="assistant-own-model">
-                    First I need an AI model to think with. Brainstorm doesn't run a model of its own, so you bring one:
-                    your key, your account with the provider.
-                  </Bubble>
-                )}
-                <Setup source={source} onDone={() => setSettingUp(false)} />
-              </>
-            )}
-
-            {/* Nothing said yet: not an empty transcript, a way in. */}
-            {!settingUp && source.connected && entries.length === 0 && (
-              <div
-                className="flex flex-col items-center gap-3 px-2 pb-2 pt-8 text-center"
-                data-testid="assistant-welcome"
-              >
-                <span
-                  aria-hidden
-                  className="flex h-14 w-14 items-center justify-center rounded-2xl bg-gradient-to-br from-brand-primary/15 to-cyan-400/15 ring-1 ring-brand-primary/20"
-                >
-                  <BrainLogo size={30} />
-                </span>
-                <h2
-                  className="text-xl font-bold tracking-tight text-slate-900 dark:text-slate-100"
-                  style={{ fontFamily: "var(--font-display)" }}
-                >
-                  What should we add?
-                </h2>
-                <p className="max-w-[18rem] text-sm text-slate-600 dark:text-slate-300">
-                  Pick a list, or just name the thing. I&apos;ll find it, check the list for it, and hand you a draft.
-                  Nothing is published until you press Publish.
-                </p>
-                <div className="mt-1 flex flex-wrap justify-center gap-2">
-                  {ways.map((l) => (
-                    <button
-                      key={l.at}
-                      type="button"
-                      onClick={() => begin(l)}
-                      className="flex items-center gap-1 rounded-full border border-border bg-card px-3.5 py-2 text-sm font-medium text-slate-700 transition-colors hover:border-brand-primary hover:text-brand-primary dark:text-slate-200"
-                      data-testid="assistant-way"
-                    >
-                      <Plus className="h-4 w-4" aria-hidden />
-                      {l.ready.way.chip}
-                    </button>
-                  ))}
-                </div>
-              </div>
-            )}
-
-            {entries.map((entry, i) =>
-              entry.kind === "you" ? (
-                <p
-                  key={i}
-                  className="ml-auto w-fit max-w-[85%] whitespace-pre-wrap break-words rounded-2xl rounded-br-md bg-brand-primary px-3 py-2 text-sm text-white"
-                >
-                  {entry.text}
-                </p>
-              ) : entry.kind === "assistant" ? (
-                <Reply key={i} text={entry.text} />
-              ) : (
-                <Results
-                  key={i}
-                  entry={entry}
-                  list={byAt.get(entry.list) ?? null}
-                  // A thing drafted in more than one turn is shown once, in the last turn that drafted it.
-                  shown={entry.drafts.filter((key) => lastTurnOf.get(key) === i)}
-                  held={held}
-                  drafts={drafts}
-                  added={added}
-                  me={me}
-                  busy={busy}
-                  publishing={publishing}
-                  editingOf={editingOf}
-                  onPick={(picked) => void send(picked)}
-                  onPublish={(draft) => void publish(draft)}
-                  onDiscard={discard}
-                  onEdit={edit}
-                />
-              ),
-            )}
-
-            {/* Each card was shown, so each is signed seen: this presses their buttons in turn. */}
-            {!busy && ready.length > 1 && (
-              <div className="pl-8">
-                <Button
-                  size="sm"
-                  onClick={() => void publishAll(ready)}
-                  disabled={publishing !== null}
-                  data-testid="add-by-asking-publish-all"
-                >
-                  {publishing !== null ? (
-                    <>
-                      <Loader2 className="mr-1 h-4 w-4 animate-spin" /> Publishing…
-                    </>
-                  ) : (
-                    `Publish all ${ready.length}`
-                  )}
-                </Button>
-              </div>
-            )}
-            {busy && (
-              <p
-                className="flex items-center gap-2 text-sm text-slate-500 dark:text-slate-400"
-                role="status"
-                data-testid="add-by-asking-working"
-              >
-                <Mark working />
-                {step?.at === "list"
-                  ? `Looking for ${saidAs(step.names)} on the list…`
-                  : step?.at === "exists"
-                    ? `Asking ${byAt.get(step.list)?.ready.asks ?? "around"} about ${saidAs(step.names)}…`
-                    : "Thinking…"}
-              </p>
-            )}
-            {error && (
-              <Alert variant="destructive" data-testid="add-by-asking-error">
-                <AlertDescription>
-                  {error}
-                  {/* The model's failing, not a signer's: the same thing can be asked again, or the model and key put right. */}
-                  {failed && (
-                    <span className="mt-2 flex flex-wrap gap-2">
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        onClick={() => void send({ ...failed, again: true })}
-                        disabled={busy || !source.connected}
-                        data-testid="assistant-error-retry"
-                      >
-                        Try again
-                      </Button>
-                      <Button
-                        size="sm"
-                        variant="ghost"
-                        onClick={() => setSettingUp(true)}
-                        data-testid="assistant-error-change"
-                      >
-                        Change model or key
-                      </Button>
-                    </span>
-                  )}
-                </AlertDescription>
-              </Alert>
-            )}
-          </div>
-
-          <div className="border-t border-border px-4 pb-2 pt-3" data-testid="assistant-composer">
-            <form
-              className="flex items-end gap-2 rounded-2xl border border-input bg-background py-1.5 pl-3 pr-1.5 focus-within:border-brand-primary focus-within:ring-2 focus-within:ring-brand-primary/20"
-              onSubmit={(e) => {
-                e.preventDefault();
-                void send();
-              }}
-            >
-              <Textarea
-                ref={saying}
-                rows={1}
-                value={said}
-                onChange={(e) => setSaid(e.target.value)}
-                // Enter says it; Shift+Enter is a new line, as in any chat.
-                onKeyDown={(e) => {
-                  if (e.key !== "Enter" || e.shiftKey || e.nativeEvent.isComposing) return;
-                  e.preventDefault();
-                  void send();
-                }}
-                placeholder={
-                  !source.connected ? "Connect a model to start" : goBy ? `For example: ${goBy}` : "Say what to add"
-                }
-                aria-label="Message the assistant"
-                className="max-h-[132px] min-h-0 flex-1 resize-none border-0 bg-transparent px-0 py-1.5 shadow-none focus-visible:ring-0 focus-visible:ring-offset-0"
-                data-testid="add-by-asking-input"
-              />
-              <Button
-                type="submit"
-                size="icon"
-                className="h-8 w-8 shrink-0 rounded-full"
-                disabled={!source.connected || !settled || busy || !said.trim()}
-                aria-label="Send"
-                data-testid="add-by-asking-send"
-              >
-                {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <ArrowUp className="h-4 w-4" />}
-              </Button>
-            </form>
-            {/* Which model is thinking, kept out of the conversation: said small, where it's changed. */}
-            {!settingUp && (
-              <p className="flex items-center justify-center gap-1.5 pt-1.5 text-[11px] text-slate-400 dark:text-slate-500">
-                {source.model}
-                <span aria-hidden>·</span>
-                <button
-                  type="button"
-                  onClick={() => setSettingUp(true)}
-                  className="hover:text-brand-link hover:underline"
-                  data-testid="assistant-change-model"
-                >
-                  Change
-                </button>
-              </p>
-            )}
-          </div>
+          {browsing ? history : talking}
         </SheetContent>
       </Sheet>
     </>
+  );
+}
+
+/** The Account's conversations to go back to, the last one written first. */
+function ChatList({
+  chats,
+  open,
+  onOpen,
+  onLetGo,
+}: {
+  chats: ChatSummary[];
+  /** The one that's open. */
+  open: string;
+  onOpen: (id: string) => void;
+  onLetGo: (id: string) => void;
+}) {
+  // The one asked to be let go, until it's asked again: a conversation may hold drafts.
+  const [asked, setAsked] = useState<string | null>(null);
+  if (!chats.length)
+    return (
+      <p className="px-4 py-6 text-sm text-slate-500 dark:text-slate-400" data-testid="assistant-no-chats">
+        Nothing to go back to yet. What you say here is kept in this browser, and nowhere else.
+      </p>
+    );
+  return (
+    <ul className="min-h-0 flex-1 space-y-0.5 overflow-y-auto p-2" data-testid="assistant-chat-list">
+      {chats.map((chat) => (
+        <li
+          key={chat.id}
+          className={`flex items-center gap-1 rounded-lg pr-1 hover:bg-muted ${chat.id === open ? "bg-muted" : ""}`}
+          data-testid="assistant-chat"
+        >
+          <button
+            type="button"
+            onClick={() => onOpen(chat.id)}
+            aria-current={chat.id === open ? "true" : undefined}
+            className="min-w-0 flex-1 px-2 py-2 text-left"
+            data-testid="assistant-chat-open"
+          >
+            <span
+              className="block truncate text-sm text-slate-800 dark:text-slate-100"
+              data-testid="assistant-chat-title"
+            >
+              {chat.title}
+            </span>
+            <span className="block text-xs text-slate-500 dark:text-slate-400">
+              {relativeTime(Math.floor(chat.at / 1000))}
+              {chat.drafts > 0 && ` · ${chat.drafts} ${chat.drafts === 1 ? "draft" : "drafts"}`}
+            </span>
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              if (asked !== chat.id) return setAsked(chat.id);
+              setAsked(null);
+              onLetGo(chat.id);
+            }}
+            onBlur={() => setAsked((was) => (was === chat.id ? null : was))}
+            aria-label={asked === chat.id ? `Delete “${chat.title}” for good` : `Delete “${chat.title}”`}
+            className="shrink-0 rounded-md px-1.5 py-1 text-xs text-slate-400 hover:text-red-700 dark:hover:text-red-300"
+            data-testid="assistant-chat-delete"
+          >
+            {asked === chat.id ? "Delete?" : <Trash2 className="h-3.5 w-3.5" aria-hidden />}
+          </button>
+        </li>
+      ))}
+    </ul>
   );
 }
 

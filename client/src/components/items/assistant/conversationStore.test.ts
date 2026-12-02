@@ -1,0 +1,127 @@
+/**
+ * The conversations an Account has had with its Brainstorm Assistant, kept in
+ * this browser: several of them, each to go back to, and none of them
+ * anyone else's.
+ */
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { accountKey } from "@/lib/accountStorage";
+import {
+  EMPTY,
+  deleteChat,
+  hasConversation,
+  listChats,
+  loadConversation,
+  newChatId,
+  saveConversation,
+  watchChats,
+  type SavedConversation,
+} from "./conversationStore";
+
+const ME = "1".repeat(64);
+const SOMEONE_ELSE = "2".repeat(64);
+
+const saying = (text: string, drafts = 0): SavedConversation => ({
+  entries: [
+    { kind: "you", text },
+    { kind: "assistant", text: "Here it is." },
+  ],
+  messages: [{ role: "user", text }],
+  drafts: Array.from({ length: drafts }, (_, i) => ({ key: `k${i}`, list: "a-list", values: {}, tail: `t${i}` })),
+  added: {},
+});
+
+beforeEach(() => {
+  localStorage.clear();
+  vi.useFakeTimers();
+  vi.setSystemTime(new Date("2026-12-02T10:00:00Z"));
+});
+afterEach(() => {
+  vi.useRealTimers();
+});
+
+describe("the conversations kept for an Account", () => {
+  it("keeps each conversation to go back to, the last one written first, named by the first thing said in it", () => {
+    saveConversation(ME, "one", saying("add octocat"));
+    vi.advanceTimersByTime(60_000);
+    saveConversation(ME, "two", saying("  add Dune\nby Frank Herbert  ", 2));
+
+    expect(listChats(ME)).toEqual([
+      { id: "two", title: "add Dune by Frank Herbert", at: Date.parse("2026-12-02T10:01:00Z"), drafts: 2 },
+      { id: "one", title: "add octocat", at: Date.parse("2026-12-02T10:00:00Z"), drafts: 0 },
+    ]);
+    expect(loadConversation(ME, "one")).toEqual(saying("add octocat"));
+    expect(loadConversation(ME, "never")).toEqual(EMPTY);
+    // And none of them is another Account's.
+    expect(listChats(SOMEONE_ELSE)).toEqual([]);
+    expect(loadConversation(SOMEONE_ELSE, "one")).toEqual(EMPTY);
+  });
+
+  it("doesn't count a conversation as written again for being opened and saved as it was", () => {
+    saveConversation(ME, "one", saying("add octocat"));
+    vi.advanceTimersByTime(60_000);
+    saveConversation(ME, "two", saying("add Dune"));
+    vi.advanceTimersByTime(60_000);
+    saveConversation(ME, "one", saying("add octocat"));
+    expect(listChats(ME).map((chat) => chat.id)).toEqual(["two", "one"]);
+  });
+
+  it("names a long first line by its start", () => {
+    saveConversation(ME, "one", saying(`add ${"a very long name ".repeat(10)}`));
+    const [{ title }] = listChats(ME);
+    expect(title.length).toBeLessThanOrEqual(61);
+    expect(title.endsWith("…")).toBe(true);
+  });
+
+  it("keeps nothing of a conversation with nothing in it, and lets one go when asked", () => {
+    saveConversation(ME, "one", saying("add octocat"));
+    saveConversation(ME, "two", saying("add Dune"));
+    saveConversation(ME, "one", EMPTY);
+    expect(listChats(ME).map((chat) => chat.id)).toEqual(["two"]);
+    expect(hasConversation(ME, "one")).toBe(false);
+
+    deleteChat(ME, "two");
+    expect(listChats(ME)).toEqual([]);
+    expect(loadConversation(ME, "two")).toEqual(EMPTY);
+    expect(Object.keys(localStorage).filter((key) => key.includes(":chat:"))).toEqual([]);
+  });
+
+  it("brings along the one conversation an older version kept, as the first of them", () => {
+    localStorage.setItem(accountKey("brainstorm_assistant_chat", ME), JSON.stringify(saying("add hubot", 1)));
+    const chats = listChats(ME);
+    expect(chats).toMatchObject([{ title: "add hubot", drafts: 1 }]);
+    expect(loadConversation(ME, chats[0].id)).toEqual(saying("add hubot", 1));
+    // Brought along once: the old row is gone, and asking again doesn't make a second.
+    expect(localStorage.getItem(accountKey("brainstorm_assistant_chat", ME))).toBeNull();
+    expect(listChats(ME)).toHaveLength(1);
+  });
+
+  it("lets the oldest go past a number of them, but never one that holds a draft", () => {
+    saveConversation(ME, "with-a-draft", saying("add octocat", 1));
+    for (let i = 0; i < 31; i++) {
+      vi.advanceTimersByTime(1000);
+      saveConversation(ME, `chat-${i}`, saying(`add thing ${i}`));
+    }
+    const kept = listChats(ME).map((chat) => chat.id);
+    expect(kept).toHaveLength(30);
+    expect(kept).toContain("with-a-draft");
+    expect(kept).not.toContain("chat-0");
+    expect(hasConversation(ME, "chat-0")).toBe(false);
+  });
+
+  it("tells whoever lists them when one is written or let go", () => {
+    const changed = vi.fn();
+    const stop = watchChats(ME, changed);
+    saveConversation(ME, "one", saying("add octocat"));
+    expect(changed).toHaveBeenCalledTimes(1);
+    deleteChat(ME, "one");
+    expect(changed).toHaveBeenCalledTimes(2);
+    stop();
+    saveConversation(ME, "two", saying("add Dune"));
+    expect(changed).toHaveBeenCalledTimes(2);
+  });
+
+  it("makes a new conversation an id of its own", () => {
+    expect(newChatId()).not.toBe(newChatId());
+    expect(newChatId()).toMatch(/^[a-z0-9]+$/);
+  });
+});

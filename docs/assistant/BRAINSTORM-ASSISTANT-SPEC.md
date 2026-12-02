@@ -114,6 +114,17 @@ lists, importing and combining sources) arrive as more things it can do, not as 
   conversation and in what the model hears, so the next thing typed is read as the answer. Naming
   a thing outright still works, and the assistant still works out which list it is for. The
   examples that were there before read as the only things it could do.
+- An Account has several conversations, and a page for them (2026-12-02). "New chat" starts
+  another and leaves the last where it was; "Chats" lists them, the last one written first, each
+  named by the first thing said in it, with how many drafts wait in it, and a conversation is let
+  go by asking twice. Thirty are kept, the oldest going first, never one a draft waits in. They
+  are kept in this browser only, a row each, and go when the Account signs out
+  (`conversationStore`); the one conversation an older build kept is brought along. A turn still
+  working when another conversation is opened finishes into the one it was asked in.
+  `/assistant` is the same assistant full size: the conversations in a column, the open one beside
+  it. It is one instance, drawn in the drawer or on the page (`hooks/useAssistantPage`, supplied
+  from the root as ADR 0007 has it), so a conversation started in one goes on in the other. Signed
+  in and an admin, as the drawer is; anyone else is sent to the dashboard.
 - Connecting a model asks for a key and little else (2026-12-02). Each provider that has one starts
   on a model already chosen (OpenRouter: `anthropic/claude-opus-5.5`; Anthropic: `claude-opus-5-5`;
   each a one-line change in `modelSource.ts`), and the provider's own list of models is there to
@@ -164,6 +175,14 @@ Each slice is a test first, then the code, on `feat/agent-dlist-items`.
 6. Then the lists on hold: Food and Drink Places, Events, Books, each with its own lookups.
 
 ## Open
+
+- What the page is for next (raised 2026-12-02, none of it built): more than adding to lists.
+  Posting and scheduling, other kinds of event, "skills", notifications and messages were named.
+  Each new ability would be another tool beside `draft_item` with its own card to look over
+  before anything is signed; anything done while the person is away needs the server to sign as
+  their Assistant, which waits on the backend route. Conversations kept on more than one device
+  would need somewhere to keep them that isn't this browser. To be scoped before any of it is
+  started.
 
 - Fuller book drafts (subjects, description). Not built. A draft holds one value for a field and the
   list's books carry several subjects, so subjects need the shared item writer to take several

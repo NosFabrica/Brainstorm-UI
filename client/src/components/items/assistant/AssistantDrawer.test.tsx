@@ -149,6 +149,7 @@ vi.mock("@/hooks/useSiteCard", () => ({
 }));
 
 import { AddByAsking } from "@/components/items/AddByAsking";
+import { useAssistantPage } from "@/hooks/useAssistantPage";
 import { AssistantProvider, useAssistant } from "./AssistantProvider";
 
 const COMMUNITY = `39998:${CURATOR}:github-accounts`;
@@ -884,6 +885,141 @@ describe("the Brainstorm Assistant", () => {
     expect(screen.queryByTestId("add-by-asking-draft")).toBeNull();
   });
 
+  it("starts a new conversation without losing the last: it is there to go back to, with its draft", async () => {
+    state.replies = [drafts("octocat"), says("Here's octocat."), says("Which book?")];
+    anywhere();
+    const user = await ask("add octocat");
+    await screen.findByText("Here's octocat.");
+
+    await user.click(screen.getByTestId("assistant-new-chat"));
+    expect(screen.getByTestId("assistant-welcome")).toBeInTheDocument();
+    await say(user, "add a book");
+    await screen.findByText("Which book?");
+    // The new one starts from nothing: the model isn't told the last one again.
+    const heard = (state.asked.at(-1) as { messages: { role: string; text?: string }[] }).messages;
+    expect(heard.map((m) => m.text)).toEqual(["add a book"]);
+
+    // Both are listed, the last one written first, each by the first thing said in it.
+    await user.click(screen.getByTestId("assistant-chats"));
+    const chats = screen.getAllByTestId("assistant-chat");
+    expect(chats.map((chat) => within(chat).getByTestId("assistant-chat-title").textContent)).toEqual([
+      "add a book",
+      "add octocat",
+    ]);
+    expect(chats[1]).toHaveTextContent("1 draft");
+
+    await user.click(within(chats[1]).getByTestId("assistant-chat-open"));
+    expect(await screen.findByText("Here's octocat.")).toBeInTheDocument();
+    expect(screen.getByTestId("draft-card")).toHaveTextContent("octocat");
+    expect(screen.queryByText("Which book?")).toBeNull();
+    expect(screen.getByTestId("assistant-waiting")).toHaveTextContent("1");
+  });
+
+  it("lets a conversation go when asked twice, and not for one press", async () => {
+    state.replies = [says("Which account do you mean?"), says("Which book?")];
+    anywhere();
+    const user = await ask("add someone");
+    await screen.findByText("Which account do you mean?");
+    await user.click(screen.getByTestId("assistant-new-chat"));
+    await say(user, "add a book");
+    await screen.findByText("Which book?");
+
+    await user.click(screen.getByTestId("assistant-chats"));
+    const older = () => screen.getAllByTestId("assistant-chat")[1];
+    await user.click(within(older()).getByTestId("assistant-chat-delete"));
+    // Asked once, it asks back: a conversation may hold drafts.
+    expect(screen.getAllByTestId("assistant-chat")).toHaveLength(2);
+    await user.click(within(older()).getByTestId("assistant-chat-delete"));
+    expect(screen.getAllByTestId("assistant-chat")).toHaveLength(1);
+    expect(screen.getByTestId("assistant-chat-title")).toHaveTextContent("add a book");
+  });
+
+  it("finishes a turn into the conversation it was asked in, when another was opened meanwhile", async () => {
+    let answer: (reply: ModelReply) => void = () => {};
+    state.replies = [new Promise<ModelReply>((resolve) => (answer = resolve)), says("Hello.")];
+    anywhere();
+    const user = await ask("add someone");
+    await screen.findByTestId("add-by-asking-working");
+
+    await user.click(screen.getByTestId("assistant-new-chat"));
+    // The new conversation isn't the one waiting on a model.
+    expect(screen.queryByTestId("add-by-asking-working")).toBeNull();
+    answer(says("Which account do you mean?"));
+    await new Promise((r) => setTimeout(r, 30));
+    expect(screen.queryByText("Which account do you mean?")).toBeNull();
+
+    await user.click(screen.getByTestId("assistant-chats"));
+    await user.click(screen.getByTestId("assistant-chat-open"));
+    expect(await screen.findByText("Which account do you mean?")).toBeInTheDocument();
+  });
+
+  describe("on its own page", () => {
+    /** The assistant's page, as the app's own (pages/AssistantPage) hands it somewhere to draw. */
+    function ItsOwnPage() {
+      const page = useAssistantPage();
+      return <main data-testid="its-page" ref={page?.hold} />;
+    }
+    const onItsPage = () =>
+      renderWithProviders(
+        <AssistantProvider>
+          <ItsOwnPage />
+        </AssistantProvider>,
+      );
+
+    it("draws itself full size there, the conversations beside the one that's open, and is no drawer", async () => {
+      state.replies = [drafts("octocat"), says("Here's octocat.")];
+      onItsPage();
+      const page = within(await screen.findByTestId("its-page"));
+      const user = userEvent.setup();
+      await user.type(await page.findByTestId("add-by-asking-key"), "sk-test");
+      await user.click(page.getByTestId("assistant-setup-done"));
+      // It is the page: nothing to open, and nowhere bigger to take it.
+      expect(screen.queryByTestId("add-by-asking-open")).toBeNull();
+      expect(screen.queryByTestId("assistant-expand")).toBeNull();
+
+      await say(user, "add octocat");
+      await page.findByText("Here's octocat.");
+      expect(page.getByTestId("draft-card")).toHaveTextContent("octocat");
+      expect(page.getAllByTestId("assistant-chat-title").map((title) => title.textContent)).toEqual(["add octocat"]);
+    });
+
+    it("is the same conversation in the drawer, when the page is left", async () => {
+      state.replies = [says("Which account do you mean?")];
+      const first = onItsPage();
+      const page = within(await screen.findByTestId("its-page"));
+      const user = userEvent.setup();
+      await user.type(await page.findByTestId("add-by-asking-key"), "sk-test");
+      await user.click(page.getByTestId("assistant-setup-done"));
+      await say(user, "add someone");
+      await page.findByText("Which account do you mean?");
+
+      first.rerender(
+        <AssistantProvider>
+          <main>Some other page</main>
+        </AssistantProvider>,
+      );
+      // Not sprung open for having been on its page.
+      expect(screen.queryByTestId("assistant")).toBeNull();
+      await user.click(await screen.findByTestId("add-by-asking-open"));
+      expect(within(screen.getByTestId("assistant")).getByText("Which account do you mean?")).toBeInTheDocument();
+      // And from there, the way to the page.
+      expect(screen.getByTestId("assistant-expand")).toHaveAttribute("href", "/assistant");
+    });
+
+    it("offers no page to someone who has no assistant", async () => {
+      state.admin = false;
+      function Asks() {
+        return <p data-testid="has-page">{useAssistantPage() ? "yes" : "no"}</p>;
+      }
+      renderWithProviders(
+        <AssistantProvider>
+          <Asks />
+        </AssistantProvider>,
+      );
+      expect(screen.getByTestId("has-page")).toHaveTextContent("no");
+    });
+  });
+
   it("keeps the conversation and its drafts across a reload, and publishes a draft it kept", async () => {
     state.facts = { name: "The Octocat" };
     state.replies = [drafts("octocat"), says("Here's octocat.")];
@@ -910,7 +1046,7 @@ describe("the Brainstorm Assistant", () => {
     );
   });
 
-  it("keeps what was added across a reload too, and forgets it all on New chat", async () => {
+  it("keeps what was added across a reload too, and forgets it all once the conversation is let go", async () => {
     state.replies = [drafts("octocat"), says("Here's octocat.")];
     const first = anywhere();
     const user = await ask("add octocat");
@@ -921,7 +1057,13 @@ describe("the Brainstorm Assistant", () => {
     const second = anywhere();
     const again = await open();
     expect(screen.getByTestId("add-by-asking-added")).toBeInTheDocument();
+    // A new chat leaves it where it was. Let go, it is gone from this browser.
     await again.click(screen.getByTestId("assistant-new-chat"));
+    expect(screen.queryByTestId("add-by-asking-added")).toBeNull();
+    await again.click(screen.getByTestId("assistant-chats"));
+    await again.click(screen.getByTestId("assistant-chat-delete"));
+    await again.click(screen.getByTestId("assistant-chat-delete"));
+    expect(screen.getByTestId("assistant-no-chats")).toBeInTheDocument();
     second.unmount();
 
     anywhere();
@@ -1244,7 +1386,7 @@ describe("the Brainstorm Assistant", () => {
     await screen.findByTestId("add-by-asking-publish");
 
     // The same conversation, open in another tab, where the draft was just published.
-    const row = Object.keys(localStorage).find((k) => k.startsWith("brainstorm_assistant_chat"))!;
+    const row = Object.keys(localStorage).find((k) => /^brainstorm_assistant_chat:.*:chat:/.test(k))!;
     const kept = JSON.parse(localStorage.getItem(row)!) as {
       drafts: { key: string }[];
       added: Record<string, unknown>;
@@ -1269,7 +1411,8 @@ describe("the Brainstorm Assistant", () => {
     await ask("add octocat");
     await screen.findByTestId("add-by-asking-working");
     const rows = () => Object.keys(localStorage).filter((k) => k.startsWith("brainstorm_assistant_chat"));
-    expect(rows()).toHaveLength(1);
+    // The conversation, and the row that lists it among the Account's.
+    expect(rows()).toHaveLength(2);
 
     // Signed out: the drawer is gone and what was kept for the account with it.
     first.unmount();

@@ -3,6 +3,8 @@
  * opens a drawer to talk to it (AssistantDrawer). Mounted once at the root
  * (TierThreeProvider), so the conversation goes with the reader from page to
  * page. Light on purpose: for anyone it isn't for yet, nothing more loads.
+ * On its own page (/assistant) it draws itself there, full size, and is no
+ * drawer: the page hands it the element (hooks/useAssistantPage).
  *
  * It adds to every list that's on (readyLists), in the one conversation. A
  * list's own page says it's the one on screen (`useAssistant().setPageList`),
@@ -13,6 +15,7 @@
  */
 import { createContext, Suspense, useContext, useMemo, useState, type ReactNode } from "react";
 import { useActiveAccountDisplay } from "@/hooks/useActiveAccountDisplay";
+import { AssistantPageContext, type AssistantPage } from "@/hooks/useAssistantPage";
 import type { HeaderEvent } from "@/lib/conceptResolution";
 import { lazyWithReload } from "@/lib/lazyWithReload";
 
@@ -48,6 +51,18 @@ export function AssistantProvider({ children }: { children: ReactNode }) {
     setSaidTo(whose);
     setSay(null);
   }
+  // Where it draws itself full size, while its own page is the one on screen.
+  const [slot, setSlot] = useState<HTMLElement | null>(null);
+  const page = useMemo<AssistantPage>(
+    () => ({
+      hold: (element) => {
+        setSlot(element);
+        // On its page it is the page. Leaving, it is a drawer again, and shut: not sprung open.
+        setOpen(false);
+      },
+    }),
+    [],
+  );
   const api = useMemo<Assistant>(
     () => ({
       open: (text) => {
@@ -63,7 +78,7 @@ export function AssistantProvider({ children }: { children: ReactNode }) {
   const mine = !!me?.pubkey && me.isAdmin === true;
   return (
     <AssistantContext.Provider value={mine ? api : null}>
-      {children}
+      <AssistantPageContext.Provider value={mine ? page : null}>{children}</AssistantPageContext.Provider>
       {mine && (
         <Suspense fallback={null}>
           <AssistantDrawer
@@ -72,6 +87,7 @@ export function AssistantProvider({ children }: { children: ReactNode }) {
             pageList={pageList}
             say={say}
             me={me?.pubkey ?? null}
+            slot={slot}
           />
         </Suspense>
       )}
