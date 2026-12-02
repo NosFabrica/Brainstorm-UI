@@ -151,6 +151,11 @@ lists, importing and combining sources) arrive as more things it can do, not as 
 - A place the map doesn't have, said again at the same street address, is the same draft put right
   (2026-12-02), whatever town it was first said to be in. Two of one name at different addresses
   in different towns stay two.
+- A thing found already listed can be vouched for from its card (2026-12-02): one button under
+  the card, in the list's own word (an account is vouched for, a book or a place recommended),
+  that signs the same kind 7 "+" the item's page does, at the person's press. It reads as done
+  where they already have. It is not a tool: no model can press it. A card just published has
+  none yet.
 - The model is the person's to bring (team, 2026-12-01). There is no house model: one shared by
   everyone was raised as possible, costs us per request, and would hold many people's words in one
   place, so it is not planned for now. Setup says so, and links to the provider's own page where a
@@ -189,11 +194,6 @@ Each slice is a test first, then the code, on `feat/agent-dlist-items`.
 6. Then the lists on hold: Food and Drink Places, Events, Books, each with its own lookups.
 
 ## Open
-
-- Vouching from the conversation (asked 2026-12-02, not built). Where a thing is found already
-  listed, the card says to open it to vouch. One button on that card, pressed by the person and
-  signed by them as the item's page does it (a kind 7 "+"), would save the trip. Never the
-  model's to press.
 
 - What the page is for next (raised 2026-12-02, none of it built): more than adding to lists.
   Posting and scheduling, other kinds of event, "skills", notifications and messages were named.

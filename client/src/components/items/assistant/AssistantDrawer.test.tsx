@@ -10,7 +10,7 @@ import { renderWithProviders } from "@/test/utils";
 import { resolveConcept, type HeaderEvent } from "@/lib/conceptResolution";
 import type { ModelReply } from "@/lib/addAgent";
 
-const { CURATOR, HOUSE, ME, state, publish } = vi.hoisted(() => ({
+const { CURATOR, HOUSE, ME, state, publish, endorse } = vi.hoisted(() => ({
   CURATOR: "b83a28b7e4e5d20bd960c5faeb6625f95529166b8bdb045d42634a2f35919450",
   HOUSE: "be7bf5de068c1d842ed34a7c270507ec940f5ea51671cfd062a95e9d09420d0a",
   ME: "1".repeat(64),
@@ -44,8 +44,11 @@ const { CURATOR, HOUSE, ME, state, publish } = vi.hoisted(() => ({
     inTheLibrary: [] as unknown[] | null,
     // Lists by their `d`, for a test with more than one.
     lists: {} as Record<string, { header: unknown; defs: unknown }>,
+    // Who has vouched for an item that's on a list already (kind 7), as the relays have it.
+    vouched: [] as { pubkey: string; at: number }[],
   },
   publish: vi.fn(),
+  endorse: vi.fn(),
 }));
 
 vi.mock("@/hooks/useActiveAccountDisplay", () => ({
@@ -66,6 +69,12 @@ vi.mock("@/hooks/useLinkTemplates", () => {
   return { useLinkTemplates: () => ({ data }) };
 });
 vi.mock("@/services/lists", () => ({ publishListEvent: (t: unknown) => publish(t) }));
+// The vouches an item has, and the signing of one more (services/itemEngagement): asked of no relay here.
+vi.mock("@/services/itemEngagement", async (original) => ({
+  ...(await original<typeof import("@/services/itemEngagement")>()),
+  fetchItemReactions: async () => state.vouched,
+  publishEndorsement: (item: unknown) => endorse(item),
+}));
 vi.mock("@/services/addModel", () => ({
   chatCompletionsModel: (key: unknown) => {
     state.keys.push(key);
@@ -240,6 +249,8 @@ beforeEach(() => {
   sessionStorage.clear();
   publish.mockReset();
   publish.mockImplementation(async (t: { tags: string[][] }) => ({ ...t, id: "f".repeat(64), pubkey: ME, sig: "" }));
+  endorse.mockReset();
+  endorse.mockImplementation(async () => ({ pubkey: ME, at: 2 }));
   Object.assign(state, {
     admin: true,
     signedIn: true,
@@ -262,6 +273,7 @@ beforeEach(() => {
     located: [],
     siteAsked: [],
     inTheLibrary: [],
+    vouched: [],
   });
   state.keys = [];
   state.asked = [];
@@ -750,6 +762,37 @@ describe("the Brainstorm Assistant", () => {
 
     expect(await screen.findByTestId("add-by-asking-listed")).toHaveTextContent("Octocat");
     expect(screen.queryByTestId("add-by-asking-publish")).toBeNull();
+  });
+
+  it("lets the person vouch for the item that's already there from its card: signed at their press, and not before", async () => {
+    state.items = [listedItem("Octocat")];
+    state.replies = [drafts("octocat"), says("octocat is already on the list.")];
+    anywhere();
+    const user = await ask("add octocat");
+    const listed = within(await screen.findByTestId("add-by-asking-listed"));
+    const vouch = await listed.findByTestId("assistant-vouch");
+    expect(vouch).toHaveTextContent("Vouch for it");
+    // Found and shown is not vouched for: that is the person's to do.
+    expect(endorse).not.toHaveBeenCalled();
+
+    await user.click(vouch);
+    await waitFor(() => expect(endorse).toHaveBeenCalledTimes(1));
+    expect(endorse.mock.calls[0][0]).toMatchObject({ id: listedItem("Octocat").id, kind: 39999 });
+    await waitFor(() => expect(listed.getByTestId("assistant-vouch")).toHaveTextContent("Vouched"));
+    expect(listed.getByTestId("assistant-vouch")).toBeDisabled();
+    // Vouching isn't opening it: the conversation stays where it is.
+    expect(screen.getByTestId("assistant")).toBeInTheDocument();
+  });
+
+  it("says so where the person has vouched for it already, with nothing left to press", async () => {
+    state.items = [listedItem("Octocat")];
+    state.vouched = [{ pubkey: ME, at: 1 }];
+    state.replies = [drafts("octocat"), says("octocat is already on the list.")];
+    anywhere();
+    await ask("add octocat");
+    const listed = within(await screen.findByTestId("add-by-asking-listed"));
+    await waitFor(() => expect(listed.getByTestId("assistant-vouch")).toHaveTextContent("Vouched"));
+    expect(listed.getByTestId("assistant-vouch")).toBeDisabled();
   });
 
   it("drafts nothing for a handle GitHub doesn't have", async () => {
@@ -2431,6 +2474,8 @@ describe("the Brainstorm Assistant, adding a book", () => {
 
     expect(within(await screen.findByTestId("add-by-asking-listed")).getByRole("link")).toBeInTheDocument();
     expect(screen.queryByTestId("add-by-asking-publish")).toBeNull();
+    // A book is recommended, as on its own page: the same signed signal, in the list's own word.
+    expect(await screen.findByTestId("assistant-vouch")).toHaveTextContent("Recommend");
   });
 
   it("drafts nothing for a book Open Library doesn't have", async () => {

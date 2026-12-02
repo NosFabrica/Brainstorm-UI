@@ -31,6 +31,7 @@ import {
   Maximize2,
   MessageSquarePlus,
   Plus,
+  ThumbsUp,
   Trash2,
 } from "lucide-react";
 import { BrainLogo } from "@/components/BrainLogo";
@@ -67,8 +68,10 @@ import {
 } from "@/components/items/assistant/conversationStore";
 import { READY_LISTS, readyFor, type ReadyList } from "@/components/items/assistant/readyLists";
 import { tierThreeFor } from "@/components/items/itemViews";
+import type { Voice } from "@/components/items/WhoStandsBehindIt";
 import { ItemFieldInputs } from "@/components/lists/ItemFieldInputs";
 import { dictionaryRelays } from "@/config/dictionary";
+import { useEndorseItem, useItemEngagement } from "@/hooks/useItemEngagement";
 import { isReady, useResolvedItemView } from "@/hooks/useItemView";
 import { useListDefinitions } from "@/hooks/useListDefinitions";
 import { useLinkTemplates } from "@/hooks/useLinkTemplates";
@@ -1221,19 +1224,23 @@ function Results({
       )}
       {list && entry.listed.length > 0 && (
         <div className="space-y-1.5" data-testid="add-by-asking-listed">
-          <p className="text-xs text-slate-500 dark:text-slate-400">Already on {plural}. Open it to vouch for it:</p>
+          <p className="text-xs text-slate-500 dark:text-slate-400">
+            Already on {plural}. {VOUCHING[list.ready.voice].invite} here, or open it:
+          </p>
           {entry.listed.map((item) => (
-            <Link
-              key={item.id}
-              href={eventPath(item as NostrEvent, dictionaryRelays())}
-              onClick={onOpenItem}
-              className="block rounded-xl border border-border bg-card p-3 transition-colors hover:border-brand-primary"
-            >
-              {/* The item that's there, as it reads on the list: who listed it is part of that. */}
-              <span className="pointer-events-none block">
-                <DListItemCardPreview event={item as NostrEvent} resolved={list.resolved} />
-              </span>
-            </Link>
+            <div key={item.id} className="space-y-1.5">
+              <Link
+                href={eventPath(item as NostrEvent, dictionaryRelays())}
+                onClick={onOpenItem}
+                className="block rounded-xl border border-border bg-card p-3 transition-colors hover:border-brand-primary"
+              >
+                {/* The item that's there, as it reads on the list: who listed it is part of that. */}
+                <span className="pointer-events-none block">
+                  <DListItemCardPreview event={item as NostrEvent} resolved={list.resolved} />
+                </span>
+              </Link>
+              <Vouch item={item as NostrEvent} voice={list.ready.voice} me={me} />
+            </div>
           ))}
         </div>
       )}
@@ -1296,6 +1303,41 @@ function Results({
         ) : null;
       })}
     </div>
+  );
+}
+
+/** The words for putting one's name behind a thing, as its own page has them (WhoStandsBehindIt). */
+const VOUCHING: Record<Voice, { invite: string; verb: string; done: string; youDid: string }> = {
+  vouch: { invite: "Vouch for it", verb: "Vouch for it", done: "Vouched", youDid: "You vouched for this" },
+  recommend: { invite: "Recommend it", verb: "Recommend", done: "Recommended", youDid: "You recommended this" },
+};
+
+/**
+ * Putting one's name behind an item that's on the list already, from its card: the one "+" its
+ * own page gives (hooks/useItemEngagement), public and signed by the person at their press. The
+ * assistant found the item; vouching for it is never the assistant's, nor a model's, to do.
+ */
+function Vouch({ item, voice, me }: { item: NostrEvent; voice: Voice; me: string }) {
+  const { endorsers } = useItemEngagement(item, null);
+  const endorse = useEndorseItem(item);
+  const mine = endorsers.some((e) => e.pubkey === me);
+  const words = VOUCHING[voice];
+  return (
+    <Button
+      type="button"
+      variant="outline"
+      size="sm"
+      onClick={() => endorse.mutate()}
+      disabled={mine || endorse.isPending}
+      title={mine ? words.youDid : "Public and signed by your account"}
+      className={`h-8 gap-1.5 rounded-full px-3 text-xs disabled:opacity-100 ${
+        mine ? "border-emerald-200 text-emerald-700 dark:border-emerald-900 dark:text-emerald-300" : ""
+      }`}
+      data-testid="assistant-vouch"
+    >
+      {endorse.isPending ? <Loader2 className="animate-spin" /> : mine ? <Check /> : <ThumbsUp />}
+      {mine ? words.done : words.verb}
+    </Button>
   );
 }
 

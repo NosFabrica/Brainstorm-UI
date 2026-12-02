@@ -35,6 +35,7 @@ import {
   samePlace,
 } from "@/components/items/assistant/placeLookup";
 import { BYLINE_FIELD, HANDLE_FIELD, githubHandleOf } from "@/components/items/githubAccount";
+import type { Voice } from "@/components/items/WhoStandsBehindIt";
 import { placeOf } from "@/components/items/place";
 import { conceptOfView, conceptViewOf, type ConceptViewKey } from "@/config/dictionary";
 import type { AddList } from "@/lib/addAgent";
@@ -63,6 +64,12 @@ export type ReadyList = Pick<
   /** Who `verify` or `resolve` asks, by name, for saying so while it does. */
   asks: string;
   /**
+   * The list's word for putting one's name behind a thing that's on it, as its own page says it
+   * (WhoStandsBehindIt): an account is vouched for, a book or a place recommended. Offered on the
+   * card of a thing found listed already.
+   */
+  voice: Voice;
+  /**
    * The fields a person changes by hand on this draft, in the order they're asked for, and what is
    * said of the rest: where some of a draft was looked up, that part is the lookup's to say.
    * Without it, every field but the one that says which thing it is.
@@ -88,6 +95,7 @@ const READY: Partial<Record<ConceptViewKey, ReadyList>> = {
   "github-account": {
     label: "GitHub Accounts",
     asks: "GitHub",
+    voice: "vouch",
     way: {
       chip: "GitHub",
       says: "Add a GitHub account",
@@ -109,6 +117,7 @@ const READY: Partial<Record<ConceptViewKey, ReadyList>> = {
   place: {
     label: "Food and Drink Places",
     asks: "OpenStreetMap",
+    voice: "recommend",
     way: {
       chip: "Places",
       says: "Add a place",
@@ -133,6 +142,7 @@ const READY: Partial<Record<ConceptViewKey, ReadyList>> = {
   book: {
     label: "Books",
     asks: "Open Library",
+    voice: "recommend",
     way: {
       chip: "Books",
       says: "Add a book",
