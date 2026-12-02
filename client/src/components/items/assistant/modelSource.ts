@@ -16,6 +16,7 @@
 import { useEffect, useState } from "react";
 import type { ModelKey } from "@/services/addModel";
 import { listModels, type ListedModel, type ModelList } from "@/services/modelCatalog";
+import { keySafeAt } from "@/services/modelRoute";
 
 /**
  * `url` is where the model is reached; `keysAt` is the provider's own page where a person makes a
@@ -23,7 +24,29 @@ import { listModels, type ListedModel, type ModelList } from "@/services/modelCa
  * Each is a name its provider listed on 2026-12-02; another is picked from the provider's own list
  * (`useProviderModels`). A provider with none here has its model picked from that list. `open`:
  * its list of models is anyone's to read, so it is read before a key is typed.
+ *
+ * A provider with no `url` is reached at an address the person gives, as any service that answers
+ * the OpenAI way has one (`https://host/v1`): a route of their own (`custom`), or a provider that
+ * is reached through something the person runs, whose usual address the box `starts` on.
  */
+export interface Provider {
+  id: string;
+  name: string;
+  url: string | null;
+  starts?: string;
+  keysAt: string | null;
+  model: string | null;
+  open: boolean;
+  /** Where its list of models isn't asked for the OpenAI way: how it is (services/modelCatalog). */
+  speaks?: "routstr";
+  /** What `keysAt` is called, where it isn't a page that makes a key. */
+  keysSays?: string;
+  /** What the address is called, where it has a name of its own. */
+  addressSays?: string;
+  /** What a person should know before they give this provider an address and a key. */
+  note?: string;
+}
+
 export const PROVIDERS = [
   {
     id: "openrouter",
@@ -49,25 +72,99 @@ export const PROVIDERS = [
     model: null,
     open: false,
   },
-] as const;
+  // Maple answers only inside an attested, encrypted session, which its own proxy holds: there is
+  // no address of Maple's a web page can call as it calls the others. The proxy runs on the
+  // person's computer (Maple Research's "Local Proxy", or the standalone one) and answers the
+  // OpenAI way there, to a web page once its CORS setting is on. No model is chosen: none of its
+  // names has been checked with a key.
+  {
+    id: "maple",
+    name: "Maple",
+    url: null,
+    starts: "http://127.0.0.1:8080/v1",
+    keysAt: "https://maple.ai/docs/proxy",
+    keysSays: "Set up Maple Proxy and get a key",
+    addressSays: "Maple Proxy's address",
+    note: "Maple answers through Maple Proxy running on this computer, with its setting for browser clients (CORS) turned on.",
+    model: null,
+    open: false,
+  },
+  // Routstr is not one service but many nodes, each run by someone else, each holding its own
+  // balances against its own keys (a key from one node is nothing to another). No node is ours to
+  // choose for a person, so none is filled in. A node's list of models is anyone's to read, and
+  // names them as that node does: no model is chosen either.
+  {
+    id: "routstr",
+    name: "Routstr",
+    url: null,
+    keysAt: "https://routstr.com/providers",
+    keysSays: "Find a Routstr node",
+    addressSays: "Node address",
+    note: "A Routstr node holds your balance against a key it made (sk-…), and that key works on that node only. A Cashu token pasted as the key is handed to the node whole the first time it's used. Keep the balance small.",
+    model: null,
+    open: true,
+    speaks: "routstr",
+  },
+  {
+    id: "custom",
+    name: "Custom",
+    url: null,
+    keysAt: null,
+    model: null,
+    open: false,
+  },
+] as const satisfies readonly Provider[];
 export type ProviderId = (typeof PROVIDERS)[number]["id"];
-const chosenFor = (provider: ProviderId): string => PROVIDERS.find((p) => p.id === provider)?.model ?? "";
+export const providerOf = (id: ProviderId): Provider => PROVIDERS.find((p) => p.id === id)!;
+const chosenFor = (provider: ProviderId): string => providerOf(provider).model ?? "";
 
-/** Which provider and model were last used here: a convenience this browser keeps. The key is never kept. */
+/**
+ * Which provider and model were last used here, and the address of a route of the person's own:
+ * a convenience this browser keeps. The key is never kept.
+ */
 const REMEMBERED = "brainstorm_add_by_asking_model";
 
-function remembered(): { provider: ProviderId; model: string } {
+function remembered(): { provider: ProviderId; model: string; address: string } {
   try {
     const kept = JSON.parse(localStorage.getItem(REMEMBERED) ?? "null") as {
       provider?: unknown;
       model?: unknown;
+      address?: unknown;
     } | null;
     const provider = PROVIDERS.find((p) => p.id === kept?.provider)?.id ?? "openrouter";
     const model = typeof kept?.model === "string" ? kept.model.trim() : "";
-    return { provider, model: model || chosenFor(provider) };
+    const address = typeof kept?.address === "string" ? kept.address.trim() : "";
+    return { provider, model: model || chosenFor(provider), address: address || (providerOf(provider).starts ?? "") };
   } catch {
-    return { provider: "openrouter", model: chosenFor("openrouter") };
+    return { provider: "openrouter", model: chosenFor("openrouter"), address: "" };
   }
+}
+
+/**
+ * What is wrong with an address a person gave, or null. `insecure`: in cleartext to somewhere other
+ * than this computer, where a key is given to everyone on the way (services/modelRoute). `credentials`: it carries a name and password, which would be kept
+ * wherever the address is. `unreadable`: not an address at all.
+ */
+export type AddressProblem = "insecure" | "credentials" | "unreadable";
+
+function problemWith(address: string): AddressProblem | null {
+  const given = address.trim();
+  if (!given) return null;
+  let at: URL;
+  try {
+    at = new URL(given);
+  } catch {
+    return "unreadable";
+  }
+  if (!/^https?:$/.test(at.protocol)) return "unreadable";
+  if (!keySafeAt(at)) return "insecure";
+  return at.username || at.password ? "credentials" : null;
+}
+
+/** Where a provider's model is reached: its own address, or the one the person gave, or "" while there's none to use. */
+function reachedAt(provider: ProviderId, address: string): string {
+  const fixed = providerOf(provider).url;
+  return fixed ?? (problemWith(address) ? "" : address.trim());
 }
 
 /**
@@ -100,6 +197,7 @@ export function useModelSource(owner: string | null) {
   const [provider, setProviderState] = useState<ProviderId>(() => remembered().provider);
   const [model, setModel] = useState(() => remembered().model);
   const [key, setKeyState] = useState(keptKey);
+  const [address, setAddressState] = useState(() => remembered().address);
   // Another account in the same tab starts with no key, from its first render.
   const [whose, setWhose] = useState(owner);
   if (whose !== owner) {
@@ -110,12 +208,25 @@ export function useModelSource(owner: string | null) {
   useEffect(() => {
     if (owner !== first) keepKey("");
   }, [owner, first]);
-  const connected = !!model.trim() && !!key.trim();
+  /** Where the model is reached: the provider's own address, or the one the person gave. */
+  const addressProblem = providerOf(provider).url ? null : problemWith(address);
+  const url = reachedAt(provider, address);
+  const connected = !!url && !!model.trim() && !!key.trim();
   return {
     provider,
     model,
     key,
-    /** A model and a key are both in hand. */
+    address,
+    /** What is wrong with the address as it stands, for saying so beside it. */
+    addressProblem,
+    /** Another address is another place: the key typed for the last is dropped, never sent on. */
+    setAddress: (next: string) => {
+      if (next.trim() === address.trim()) return setAddressState(next);
+      setAddressState(next);
+      setKeyState("");
+      keepKey("");
+    },
+    /** Somewhere to reach a model, a model and a key are all in hand. */
     connected,
     /** Another provider is another key: the one typed for the last is dropped, never sent on. */
     setProvider: (next: ProviderId) => {
@@ -123,6 +234,8 @@ export function useModelSource(owner: string | null) {
       setProviderState(next);
       // One provider's name for a model isn't another's.
       setModel(chosenFor(next));
+      // Nor is its address.
+      setAddressState(providerOf(next).starts ?? "");
       setKeyState("");
       keepKey("");
     },
@@ -134,11 +247,14 @@ export function useModelSource(owner: string | null) {
     /** What services/addModel needs to reach the model, remembered (less the key) for next time. */
     connection: (): ModelKey => {
       try {
-        localStorage.setItem(REMEMBERED, JSON.stringify({ provider, model: model.trim() }));
+        localStorage.setItem(
+          REMEMBERED,
+          JSON.stringify({ provider, model: model.trim(), ...(address.trim() && { address: address.trim() }) }),
+        );
       } catch {
         // A browser that keeps nothing asks again next time.
       }
-      return { url: PROVIDERS.find((p) => p.id === provider)!.url, key: key.trim(), model: model.trim() };
+      return { url, key: key.trim(), model: model.trim() };
     },
   };
 }
@@ -150,10 +266,11 @@ const SETTLED_MS = 500;
 
 export interface ProviderModels {
   /**
+   * `needs-address`: a route of the person's own, with no address yet that a key may be sent to.
    * `needs-key`: this provider lists its models only for a key. `refused`: it refused the key.
    * `unreachable`: it couldn't be asked, which is not the same as having no models.
    */
-  status: "loading" | ModelList["status"];
+  status: "loading" | "needs-address" | ModelList["status"];
   /** What there is to pick from: the last list the provider gave, which a refused key doesn't take away. */
   models: ListedModel[];
   /** Whether the provider took the key as it now stands. */
@@ -165,24 +282,33 @@ export interface ProviderModels {
  * this browser (services/modelCatalog). For the card a model is connected on, so the list is asked
  * for only while someone is choosing.
  */
-export function useProviderModels({ provider, key }: { provider: ProviderId; key: string }): ProviderModels {
+export function useProviderModels({
+  provider,
+  key,
+  address = "",
+}: {
+  provider: ProviderId;
+  key: string;
+  address?: string;
+}): ProviderModels {
   const given = key.trim();
-  const at = PROVIDERS.find((p) => p.id === provider)!;
-  const asks = at.open || !!given;
-  const [answer, setAnswer] = useState<{ provider: ProviderId; key: string; list: ModelList } | null>(null);
-  const [listed, setListed] = useState<{ provider: ProviderId; models: ListedModel[] } | null>(null);
+  const url = reachedAt(provider, address);
+  const { open, speaks } = providerOf(provider);
+  const asks = !!url && (open || !!given);
+  const [answer, setAnswer] = useState<{ url: string; key: string; list: ModelList } | null>(null);
+  const [listed, setListed] = useState<{ url: string; models: ListedModel[] } | null>(null);
   useEffect(() => {
     if (!asks) return;
     // An answer for a key since changed is let go.
     let current = true;
     const timer = setTimeout(
       () => {
-        void listModels({ url: at.url, key: given })
+        void listModels({ url, key: given, ...(speaks && { as: speaks }) })
           .catch((): ModelList => ({ status: "unreachable" }))
           .then((list) => {
             if (!current) return;
-            setAnswer({ provider, key: given, list });
-            if (list.status === "ready") setListed({ provider, models: list.models });
+            setAnswer({ url, key: given, list });
+            if (list.status === "ready") setListed({ url, models: list.models });
           });
       },
       given ? SETTLED_MS : 0,
@@ -191,12 +317,13 @@ export function useProviderModels({ provider, key }: { provider: ProviderId; key
       current = false;
       clearTimeout(timer);
     };
-  }, [asks, at.url, given, provider]);
+  }, [asks, url, given, speaks]);
+  if (!url) return { status: "needs-address", models: [], key: "unchecked" };
   if (!asks) return { status: "needs-key", models: [], key: "unchecked" };
-  const now = answer?.provider === provider && answer.key === given ? answer.list : null;
+  const now = answer?.url === url && answer.key === given ? answer.list : null;
   return {
     status: now?.status ?? "loading",
-    models: listed?.provider === provider ? listed.models : [],
+    models: listed?.url === url ? listed.models : [],
     key: now?.status === "ready" ? now.key : "unchecked",
   };
 }

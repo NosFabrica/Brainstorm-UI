@@ -4,10 +4,11 @@
  * a person picks from is never ours to keep up. Asking also says whether the
  * provider takes the person's key, before the first thing is said to a model.
  *
- * The key goes only to the provider it is for, only over https, and only
- * where the provider needs it: a list anyone may read is read without it.
- * Nothing here stores the key.
+ * The key goes only to the provider it is for, only over https or to this
+ * computer (services/modelRoute), and only where the provider needs it: a
+ * list anyone may read is read without it. Nothing here stores the key.
  */
+import { keySafeAt } from "@/services/modelRoute";
 
 export interface ListedModel {
   /** As the provider names it, and as it is asked for: "claude-opus-5-5". */
@@ -123,8 +124,36 @@ const openAiStyle = (root: string, key: string, fetcher: Fetcher) =>
       .map(({ id, name }): ListedModel => ({ id, name })),
   );
 
+/**
+ * A Routstr node's list is anyone's to read, so it is read without the key, and names each model
+ * as that node does, newest first. It doesn't say which can call a tool: none is left out for it.
+ *
+ * Whether the node knows the key is asked where it answers for a key's balance. Only of a key the
+ * node made (`sk-…`): a Cashu token is money, and a node takes all of one the first time it sees
+ * it, so a token is never sent to be asked about. It goes when the person says something.
+ */
+async function routstrNode(root: string, key: string, fetcher: Fetcher): Promise<ModelList> {
+  const [list, held] = await Promise.all([
+    ask(fetcher, `${root}/models`, {}),
+    key.startsWith("sk-") ? ask(fetcher, `${root}/balance/info`, { Authorization: `Bearer ${key}` }) : null,
+  ]);
+  if (held && refuses(held.status)) return { status: "refused" };
+  if (!list || list.status !== 200) return { status: "unreachable" };
+  const models = rows(list.body)
+    .flatMap((row) => {
+      const id = str(row.id);
+      return id && row.enabled !== false && !NOT_FOR_TALKING.test(id)
+        ? [{ id, name: str(row.name) ?? id, made: typeof row.created === "number" ? row.created : 0 }]
+        : [];
+    })
+    .sort((a, b) => b.made - a.made)
+    .map(({ id, name }): ListedModel => ({ id, name }));
+  return { status: "ready", models, key: held?.status === 200 ? "accepted" : "unchecked" };
+}
+
+/** `as`: how a provider that can be at any address answers, where it isn't the OpenAI way. */
 export async function listModels(
-  { url, key }: { url: string; key: string },
+  { url, key, as }: { url: string; key: string; as?: "routstr" },
   fetcher: Fetcher = (u, init) => fetch(u, init),
 ): Promise<ModelList> {
   let host: URL;
@@ -133,11 +162,12 @@ export async function listModels(
   } catch {
     return { status: "unreachable" };
   }
-  // A key in cleartext is a key given away.
-  if (host.protocol !== "https:") return { status: "unreachable" };
+  // A key in cleartext is a key given away (services/modelRoute).
+  if (!keySafeAt(host)) return { status: "unreachable" };
   const root = url.replace(/\/+$/, "");
   const given = key.trim();
   if (host.host === "openrouter.ai") return openRouter(root, given, fetcher);
+  if (as === "routstr") return routstrNode(root, given, fetcher);
   if (!given) return { status: "needs-key" };
   return host.host === "api.anthropic.com" ? anthropic(root, given, fetcher) : openAiStyle(root, given, fetcher);
 }

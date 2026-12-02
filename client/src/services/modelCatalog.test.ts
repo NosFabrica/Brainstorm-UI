@@ -141,6 +141,15 @@ describe("listModels, OpenAI and any provider that answers as it does", () => {
     expect(await listModels({ url: OPENAI, key: "sk-narrow" }, fetcher)).toEqual({ status: "unreachable" });
   });
 
+  it("asks a provider run on this computer as it is: a key sent there leaves by no wire", async () => {
+    const fetcher = provider({ "/v1/models": { body: models } });
+    const list = await listModels({ url: "http://127.0.0.1:8080/v1", key: "sk-test" }, fetcher);
+    expect(list.status).toBe("ready");
+    expect(fetcher.sent).toEqual([
+      { url: "http://127.0.0.1:8080/v1/models", headers: { Authorization: "Bearer sk-test" } },
+    ]);
+  });
+
   it("says the provider couldn't be asked, which is not it having no models, and never asks over plain http", async () => {
     const down = async () => {
       throw new TypeError("Failed to fetch");
@@ -154,5 +163,58 @@ describe("listModels, OpenAI and any provider that answers as it does", () => {
       status: "unreachable",
     });
     expect(plain.sent).toEqual([]);
+  });
+});
+
+describe("listModels, a Routstr node", () => {
+  const NODE = "https://node.example.com/v1";
+  // The shape a node answers GET /v1/models in (read from live nodes, 2026-12-02): no "object", and
+  // each model with the name people know it by.
+  const models = {
+    data: [
+      { id: "glm-5.3", name: "GLM 5.3", created: 1790000000, enabled: true, sats_pricing: { prompt: 0.004 } },
+      { id: "retired-model", name: "Retired", created: 1700000000, enabled: false },
+      { id: "nomic-embed-text", name: "Nomic Embed", created: 1750000000, enabled: true },
+      { id: "claude-opus-4.8", name: "Claude Opus 4.8", created: 1780000000, enabled: true },
+    ],
+  };
+
+  it("lists the models a node offers to talk to, with no key and none sent: its list is anyone's to read", async () => {
+    const fetcher = provider({ "/v1/models": { body: models } });
+    expect(await listModels({ url: NODE, key: "", as: "routstr" }, fetcher)).toEqual({
+      status: "ready",
+      models: [
+        { id: "glm-5.3", name: "GLM 5.3" },
+        { id: "claude-opus-4.8", name: "Claude Opus 4.8" },
+      ],
+      key: "unchecked",
+    });
+    expect(fetcher.sent).toEqual([{ url: `${NODE}/models`, headers: {} }]);
+  });
+
+  it("asks the node whether it holds a balance for the key, and says when it doesn't know the key", async () => {
+    const holds = provider({ "/v1/models": { body: models }, "/v1/balance/info": { body: { balance: 21000 } } });
+    expect(await listModels({ url: NODE, key: "sk-held", as: "routstr" }, holds)).toMatchObject({
+      status: "ready",
+      key: "accepted",
+    });
+    // The key goes to the one route that answers about it, and not with the list.
+    expect(holds.sent).toEqual([
+      { url: `${NODE}/models`, headers: {} },
+      { url: `${NODE}/balance/info`, headers: { Authorization: "Bearer sk-held" } },
+    ]);
+
+    // A key from another node is nothing to this one.
+    const unknown = provider({ "/v1/models": { body: models }, "/v1/balance/info": { status: 401 } });
+    expect(await listModels({ url: NODE, key: "sk-elsewhere", as: "routstr" }, unknown)).toEqual({
+      status: "refused",
+    });
+  });
+
+  it("never sends a Cashu token to be asked about: a node takes all of one the first time it sees it", async () => {
+    const fetcher = provider({ "/v1/models": { body: models }, "/v1/balance/info": { body: { balance: 21000 } } });
+    const list = await listModels({ url: NODE, key: "cashuAeyJ0b2tlbiI6W119", as: "routstr" }, fetcher);
+    expect(list).toMatchObject({ status: "ready", key: "unchecked" });
+    expect(fetcher.sent).toEqual([{ url: `${NODE}/models`, headers: {} }]);
   });
 });

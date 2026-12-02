@@ -137,6 +137,34 @@ lists, importing and combining sources) arrive as more things it can do, not as 
   before anything is said to a model: a key answered 401 is said to be refused; one that only may
   not read the list (403) is not. A refused key doesn't stop Connect: the provider's word on the
   first message is still the last word.
+- A model can be reached at an address the person gives (2026-12-02): **Custom** is any service
+  that answers the OpenAI way, named by its address (`https://host/v1`), a model as it names it,
+  and its key. One rule says where a key may be sent (`services/modelRoute`), for the address box
+  and for everything that sends: over https, or to this computer itself (`localhost`, `127.0.0.1`),
+  which is how a model run locally is reached. An address in cleartext to anywhere else, or one
+  carrying a name and password, is said to be wrong beside the box and nothing is sent to it.
+  Another address is another place: changing it drops the key, as changing provider does. The
+  address is remembered in the browser with the provider and model; the key never is.
+- **Routstr** is a node the person names, not a service of one address (2026-12-02). It is a
+  network of nodes run by others, each holding its own balances against keys it made, so none is
+  filled in and none is ours to choose; setup links to Routstr's list of nodes. A node's list of
+  models is anyone's to read, so it shows as soon as there is an address, read without the key.
+  Whether the node knows the key is asked at its balance route, and only of an `sk-` key: a Cashu
+  token pasted as the key is money the node takes whole the first time it sees it, so a token is
+  never sent just to be checked. Setup says so, and to keep the balance small. A node doesn't say
+  which models can call a tool, so none is left out for it. Checked against two live nodes'
+  public routes; not yet run end to end with a funded key.
+- **Maple** is reached through its own proxy on the person's computer (2026-12-02). Maple answers
+  only inside an attested, encrypted session, so there is no address of Maple's a web page can
+  call as it calls the others. The address box starts on the proxy's usual one
+  (`http://127.0.0.1:8080/v1`) and setup says the proxy must be running with its setting for
+  browser clients (CORS) on. A desktop only, then, and not yet run end to end with a Maple key.
+  The other way in, Maple's SDK doing the encrypted session inside the page, would need no proxy
+  but adds a dependency and is not promised to work from another site's page: not taken up.
+- A balance that has run out is said as that (2026-12-02): a provider paid from a balance answers
+  402, and the person is told the balance won't cover it, in the provider's words where it has
+  some, not that the key was refused. A 403 that gives a reason (a limit reached, a model not on
+  the plan) passes the reason on; with none it is still read as the key.
 - An item opened from the conversation is what the person asked to see (2026-12-02): the drawer
   shuts for its page, and the conversation waits behind its button with its drafts counted on it.
   Opened in another tab, the drawer stays.

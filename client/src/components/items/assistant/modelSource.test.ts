@@ -8,7 +8,7 @@ import { act, renderHook } from "@testing-library/react";
 import type { ModelList } from "@/services/modelCatalog";
 
 const { listModels } = vi.hoisted(() => ({
-  listModels: vi.fn<(at: { url: string; key: string }) => Promise<ModelList>>(),
+  listModels: vi.fn<(at: { url: string; key: string; as?: "routstr" }) => Promise<ModelList>>(),
 }));
 // The provider is asked over the network (services/modelCatalog, tested there).
 vi.mock("@/services/modelCatalog", () => ({ listModels }));
@@ -57,6 +57,141 @@ describe("useModelSource", () => {
     const { result } = renderHook(() => useModelSource("me"));
     expect(result.current.provider).toBe("anthropic");
     expect(result.current.model).toBe("claude-haiku-5-5");
+  });
+});
+
+describe("a route of the person's own", () => {
+  it("is reached at the address they give: nothing is connected until there is one", () => {
+    const { result } = renderHook(() => useModelSource("me"));
+    act(() => result.current.setProvider("custom"));
+    act(() => result.current.setModel("local-model"));
+    act(() => result.current.setKey("sk-test"));
+    // A model and a key, and nowhere to send them.
+    expect(result.current.connected).toBe(false);
+
+    act(() => result.current.setAddress("https://models.example.com/v1"));
+    act(() => result.current.setKey("sk-test"));
+    expect(result.current.connected).toBe(true);
+    expect(result.current.connection()).toEqual({
+      url: "https://models.example.com/v1",
+      key: "sk-test",
+      model: "local-model",
+    });
+  });
+
+  it("asks for the key again when the address changes: a key typed for one place is never sent to another", () => {
+    const { result } = renderHook(() => useModelSource("me"));
+    act(() => result.current.setProvider("custom"));
+    act(() => result.current.setAddress("https://models.example.com/v1"));
+    act(() => result.current.setKey("sk-for-example"));
+
+    act(() => result.current.setAddress("https://elsewhere.example.org/v1"));
+    expect(result.current.key).toBe("");
+    expect(result.current.connected).toBe(false);
+    expect(JSON.stringify({ ...sessionStorage })).not.toContain("sk-for-example");
+  });
+
+  it("starts on the address last used here, and still asks for the key", () => {
+    const first = renderHook(() => useModelSource("me"));
+    act(() => first.result.current.setProvider("custom"));
+    act(() => first.result.current.setAddress("https://models.example.com/v1"));
+    act(() => first.result.current.setModel("local-model"));
+    act(() => first.result.current.setKey("sk-test"));
+    act(() => void first.result.current.connection());
+    first.unmount();
+    sessionStorage.clear();
+
+    const { result } = renderHook(() => useModelSource("me"));
+    expect(result.current.provider).toBe("custom");
+    expect(result.current.address).toBe("https://models.example.com/v1");
+    expect(result.current.model).toBe("local-model");
+    expect(result.current.key).toBe("");
+    expect(JSON.stringify({ ...localStorage })).not.toContain("sk-test");
+  });
+
+  it("takes only an address a key is safe to send to, and says what is wrong with one that isn't", () => {
+    const { result } = renderHook(() => useModelSource("me"));
+    act(() => result.current.setProvider("custom"));
+    act(() => result.current.setModel("local-model"));
+    const at = (address: string) => {
+      act(() => result.current.setAddress(address));
+      act(() => result.current.setKey("sk-test"));
+      return { connected: result.current.connected, wrong: result.current.addressProblem };
+    };
+    // Nothing typed yet is nothing wrong yet.
+    expect(at("")).toEqual({ connected: false, wrong: null });
+    // In cleartext, a key is given to everyone on the way.
+    expect(at("http://models.example.com/v1")).toEqual({ connected: false, wrong: "insecure" });
+    // A name and password in an address are kept wherever the address is.
+    expect(at("https://someone:secret@models.example.com/v1")).toEqual({ connected: false, wrong: "credentials" });
+    expect(at("not an address")).toEqual({ connected: false, wrong: "unreadable" });
+    expect(at("https://models.example.com/v1")).toEqual({ connected: true, wrong: null });
+  });
+
+  it("takes an address on this computer as it is: a key sent there leaves by no wire", () => {
+    const { result } = renderHook(() => useModelSource("me"));
+    act(() => result.current.setProvider("custom"));
+    act(() => result.current.setModel("local-model"));
+    const connects = (address: string) => {
+      act(() => result.current.setAddress(address));
+      act(() => result.current.setKey("sk-test"));
+      return result.current.connected;
+    };
+    expect(connects("http://127.0.0.1:8080/v1")).toBe(true);
+    expect(connects("http://localhost:11434/v1")).toBe(true);
+    expect(connects("http://[::1]:8080/v1")).toBe(true);
+    // A name that only looks like this computer's is somewhere else.
+    expect(connects("http://localhost.example.com/v1")).toBe(false);
+    expect(connects("http://127.0.0.1.example.com/v1")).toBe(false);
+  });
+});
+
+describe("Maple", () => {
+  it("is reached through its own proxy on this computer: the address starts there, and is the person's to change", () => {
+    const { result } = renderHook(() => useModelSource("me"));
+    act(() => result.current.setProvider("maple"));
+    expect(result.current.address).toBe("http://127.0.0.1:8080/v1");
+    act(() => result.current.setModel("gpt-oss-120b"));
+    act(() => result.current.setKey("maple-key"));
+    expect(result.current.connection()).toEqual({
+      url: "http://127.0.0.1:8080/v1",
+      key: "maple-key",
+      model: "gpt-oss-120b",
+    });
+
+    // The proxy on another port.
+    act(() => result.current.setAddress("http://127.0.0.1:9090/v1"));
+    act(() => result.current.setKey("maple-key"));
+    expect(result.current.connection().url).toBe("http://127.0.0.1:9090/v1");
+
+    // Another provider's address is its own: the last one's isn't carried over.
+    act(() => result.current.setProvider("custom"));
+    expect(result.current.address).toBe("");
+  });
+});
+
+describe("Routstr", () => {
+  it("is a node the person names: nothing is connected, and nothing asked, until there is one", async () => {
+    vi.useFakeTimers();
+    listModels.mockResolvedValue({ status: "ready", models: [{ id: "glm-5.3", name: "GLM 5.3" }], key: "unchecked" });
+    const source = renderHook(() => useModelSource("me"));
+    act(() => source.result.current.setProvider("routstr"));
+    // No node is ours to choose for a person: each holds its own balances.
+    expect(source.result.current.address).toBe("");
+    expect(source.result.current.model).toBe("");
+
+    const { result, rerender } = renderHook(
+      ({ address }) => useProviderModels({ provider: "routstr", key: "", address }),
+      { initialProps: { address: "" } },
+    );
+    await act(() => vi.advanceTimersByTimeAsync(1000));
+    expect(listModels).not.toHaveBeenCalled();
+
+    // A node's list is anyone's to read, and read the way a node answers: before a key is typed.
+    rerender({ address: "https://node.example.com/v1" });
+    await act(() => vi.advanceTimersByTimeAsync(0));
+    expect(listModels.mock.calls).toEqual([[{ url: "https://node.example.com/v1", key: "", as: "routstr" }]]);
+    expect(result.current.models).toEqual([{ id: "glm-5.3", name: "GLM 5.3" }]);
   });
 });
 
@@ -111,6 +246,32 @@ describe("useProviderModels", () => {
     await act(() => vi.advanceTimersByTimeAsync(1000));
     expect(result.current.status).toBe("refused");
     expect(result.current.models.map((m) => m.id)).toEqual(["anthropic/claude-opus-5.5"]);
+  });
+
+  it("asks a route of the person's own at the address they gave, and nothing while there's nowhere safe to ask", async () => {
+    vi.useFakeTimers();
+    listModels.mockResolvedValue(listed(["local-model"]));
+    const { result, rerender } = renderHook(
+      ({ address }) => useProviderModels({ provider: "custom", key: "sk-test", address }),
+      { initialProps: { address: "" } },
+    );
+    await act(() => vi.advanceTimersByTimeAsync(1000));
+    rerender({ address: "http://models.example.com/v1" });
+    await act(() => vi.advanceTimersByTimeAsync(1000));
+    // The key has gone nowhere.
+    expect(listModels).not.toHaveBeenCalled();
+    expect(result.current).toEqual({ status: "needs-address", models: [], key: "unchecked" });
+
+    rerender({ address: "https://models.example.com/v1" });
+    await act(() => vi.advanceTimersByTimeAsync(1000));
+    expect(listModels.mock.calls).toEqual([[{ url: "https://models.example.com/v1", key: "sk-test" }]]);
+    expect(result.current.models.map((m) => m.id)).toEqual(["local-model"]);
+
+    // Another address is another place: the last one's models aren't offered for it.
+    listModels.mockResolvedValue({ status: "unreachable" });
+    rerender({ address: "https://elsewhere.example.org/v1" });
+    await act(() => vi.advanceTimersByTimeAsync(1000));
+    expect(result.current).toEqual({ status: "unreachable", models: [], key: "unchecked" });
   });
 
   it("lets an answer that came for an earlier key go", async () => {

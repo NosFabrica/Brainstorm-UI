@@ -130,10 +130,51 @@ describe("chatCompletionsModel", () => {
     expect(fetcher.sent).toHaveLength(0);
   });
 
+  it("reaches a model run on this computer as it is: a key sent there leaves by no wire", async () => {
+    const fetcher = provider(saying({ role: "assistant", content: "Hi." }));
+    const model = chatCompletionsModel({ url: "http://127.0.0.1:8080/v1", key: "sk-test", model: "m" }, fetcher);
+
+    expect(await model(request)).toEqual({ text: "Hi.", toolCalls: [] });
+    expect(fetcher.sent[0].url).toBe("http://127.0.0.1:8080/v1/chat/completions");
+  });
+
   it("says so when the provider refuses the key", async () => {
     const fetcher = provider({ error: { message: "invalid x-api-key" } }, 401);
     const model = chatCompletionsModel({ url: "https://openrouter.ai/api/v1", key: "sk-bad", model: "m" }, fetcher);
     await expect(model(request)).rejects.toThrow("Your AI provider refused that key.");
+  });
+
+  it("says a balance has run out as that, not as a key refused, in the provider's words where it has some", async () => {
+    // A provider paid from a balance held against the key answers 402, and may say what is short.
+    // A Routstr node says it under `detail` (docs.routstr.com/api/errors, read 2026-12-02).
+    const short = provider(
+      {
+        detail: {
+          error: { message: "Insufficient balance: 1200 msats required, 300 available", code: "insufficient_balance" },
+        },
+      },
+      402,
+    );
+    const at = { url: "https://node.example.com/v1", key: "sk-test", model: "m" };
+    await expect(chatCompletionsModel(at, short)(request)).rejects.toThrow(
+      "The balance on your key won't cover this: Insufficient balance: 1200 msats required, 300 available",
+    );
+    await expect(chatCompletionsModel(at, provider(null, 402))(request)).rejects.toThrow(
+      "The balance on your key won't cover this. Add to it with your AI provider, or pick a model that costs less.",
+    );
+
+    // A limit reached is answered 403 by some, with the reason: the key is good, so it isn't called refused.
+    const spent = provider(
+      { status: 403, message: "Usage limit reached", error: { message: "Usage limit reached" } },
+      403,
+    );
+    await expect(chatCompletionsModel(at, spent)(request)).rejects.toThrow(
+      "Your AI provider turned this down (403): Usage limit reached",
+    );
+    // With no reason given, a 403 is still most likely the key.
+    await expect(chatCompletionsModel(at, provider(null, 403))(request)).rejects.toThrow(
+      "Your AI provider refused that key.",
+    );
   });
 
   it("passes on what the provider says is wrong, for what the person can put right: a model it doesn't have", async () => {

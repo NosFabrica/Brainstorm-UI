@@ -10,6 +10,7 @@
  * version, a limit, and a header saying a web page means to call it directly.
  */
 import type { AgentMessage, Model, ModelReply, ModelRequest, ToolCall } from "@/lib/addAgent";
+import { keySafeAt } from "@/services/modelRoute";
 
 export interface ModelKey {
   /** The provider's API root, as `https://host/v1`. */
@@ -83,7 +84,9 @@ const SAID_AT_MOST = 200;
  * that quotes the key back has it taken out.
  */
 function saidWrong(body: unknown, key: string): string | null {
-  const error = (body as { error?: unknown } | null)?.error;
+  // Under `error`, or under `detail` where the provider wraps it (a Routstr node does).
+  const at = body as { error?: unknown; detail?: { error?: unknown } } | null;
+  const error = at?.error ?? at?.detail?.error;
   const said = typeof error === "string" ? error : (error as { message?: unknown } | null)?.message;
   if (typeof said !== "string" || !said.trim()) return null;
   const clean = (key ? said.split(key).join("your key") : said).replace(/\s+/g, " ").trim();
@@ -96,8 +99,8 @@ export function chatCompletionsModel(
 ): Model {
   return async (request: ModelRequest) => {
     const root = hostOf(url);
-    // A key in cleartext is a key given away.
-    if (root?.protocol !== "https:") throw new Error("Your AI provider's address must start with https://.");
+    // A key in cleartext is a key given away (services/modelRoute).
+    if (!root || !keySafeAt(root)) throw new Error("Your AI provider's address must start with https://.");
     const anthropic = root.host === "api.anthropic.com";
 
     const headers: Record<string, string> = { Authorization: `Bearer ${key}`, "Content-Type": "application/json" };
@@ -128,11 +131,21 @@ export function chatCompletionsModel(
     } catch {
       throw new Error("Couldn't reach your AI provider from this page.");
     }
-    if (response.status === 401 || response.status === 403) throw new Error("Your AI provider refused that key.");
+    if (response.status === 401) throw new Error("Your AI provider refused that key.");
     if (response.status === 429)
       throw new Error("Your AI provider is turning requests away for now. Try again shortly.");
     if (!response.ok) {
       const why = saidWrong(await response.json().catch(() => null), key);
+      // A balance held against the key has run out: the key is good, and is not what to change.
+      if (response.status === 402)
+        throw new Error(
+          why
+            ? `The balance on your key won't cover this: ${why}`
+            : "The balance on your key won't cover this. Add to it with your AI provider, or pick a model that costs less.",
+        );
+      // A 403 with a reason is a limit reached or a model not on the plan; with none, most likely the key.
+      if (response.status === 403)
+        throw new Error(why ? `Your AI provider turned this down (403): ${why}` : "Your AI provider refused that key.");
       throw new Error(`Your AI provider answered with an error (${response.status})${why ? `: ${why}` : "."}`);
     }
     return replyOf(await response.json().catch(() => null));

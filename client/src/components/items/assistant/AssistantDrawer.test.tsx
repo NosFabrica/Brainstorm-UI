@@ -592,6 +592,69 @@ describe("the Brainstorm Assistant", () => {
     expect(JSON.stringify({ ...sessionStorage })).not.toContain("sk-for-openrouter");
   });
 
+  it("connects a route of the person's own: its address, a model as it names it, and its key", async () => {
+    state.replies = [says("Which account do you mean?")];
+    anywhere();
+    const user = await open();
+    // Asked for only where the provider has no address of its own.
+    expect(screen.queryByTestId("assistant-address")).toBeNull();
+    await user.click(screen.getByTestId("add-by-asking-provider-custom"));
+    // Nobody's page to send a person to for a key.
+    expect(screen.queryByText(/Get a key from/)).toBeNull();
+
+    await user.type(screen.getByTestId("add-by-asking-model"), "local-model");
+    await user.type(screen.getByTestId("add-by-asking-key"), "sk-test");
+    expect(screen.getByTestId("assistant-setup-done")).toBeDisabled();
+
+    await user.type(screen.getByTestId("assistant-address"), "https://models.example.com/v1");
+    await user.type(screen.getByTestId("add-by-asking-key"), "sk-test");
+    await user.click(screen.getByTestId("assistant-setup-done"));
+    await say(user, "add someone");
+    await screen.findByText("Which account do you mean?");
+    expect(state.keys).toEqual([{ url: "https://models.example.com/v1", key: "sk-test", model: "local-model" }]);
+  });
+
+  it("says what is wrong with an address a key shouldn't be sent to, and sends it nowhere", async () => {
+    anywhere();
+    const user = await open();
+    await user.click(screen.getByTestId("add-by-asking-provider-custom"));
+    await user.type(screen.getByTestId("add-by-asking-model"), "local-model");
+    expect(screen.queryByTestId("assistant-address-problem")).toBeNull();
+
+    await user.type(screen.getByTestId("assistant-address"), "http://models.example.com/v1");
+    await user.type(screen.getByTestId("add-by-asking-key"), "sk-test");
+    expect(screen.getByTestId("assistant-address-problem")).toHaveTextContent("https://");
+    expect(screen.getByTestId("assistant-setup-done")).toBeDisabled();
+    // Its models are not asked for either: asking carries the key.
+    expect(screen.getByTestId("assistant-model-hint")).toHaveTextContent("once it has an address");
+    await new Promise((r) => setTimeout(r, 700));
+    expect(state.listed.filter((at) => at.key)).toEqual([]);
+  });
+
+  it("says what each provider that is reached at an address of the person's needs of them", async () => {
+    anywhere();
+    const user = await open();
+    const link = () => within(screen.getByTestId("assistant-setup")).getByRole("link");
+
+    // Maple answers through its own proxy on this computer: the address starts there.
+    await user.click(screen.getByTestId("add-by-asking-provider-maple"));
+    expect(screen.getByTestId("assistant-address")).toHaveValue("http://127.0.0.1:8080/v1");
+    expect(screen.getByTestId("assistant-provider-note")).toHaveTextContent("Maple Proxy");
+    expect(link()).toHaveAttribute("href", "https://maple.ai/docs/proxy");
+
+    // Routstr is a node the person picks: none is filled in, and what a key there is gets said.
+    await user.click(screen.getByTestId("add-by-asking-provider-routstr"));
+    expect(screen.getByTestId("assistant-address")).toHaveValue("");
+    expect(screen.getByTestId("assistant-address")).toHaveAttribute("aria-label", "Node address");
+    expect(screen.getByTestId("assistant-provider-note")).toHaveTextContent("Cashu token");
+    expect(link()).toHaveTextContent("Find a Routstr node");
+    expect(link()).toHaveAttribute("href", "https://routstr.com/providers");
+
+    // The others say nothing more than they did.
+    await user.click(screen.getByTestId("add-by-asking-provider-anthropic"));
+    expect(screen.queryByTestId("assistant-provider-note")).toBeNull();
+  });
+
   it("opens on a welcome, not a transcript: what to do, a few ways in, and what it won't do without you", async () => {
     state.replies = [says("Which account do you mean?")];
     anywhere();

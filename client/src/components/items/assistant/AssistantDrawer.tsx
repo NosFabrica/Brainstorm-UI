@@ -46,6 +46,8 @@ import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { DListItemCardPreview } from "@/components/dictionary/DListItemCard";
 import {
   PROVIDERS,
+  providerOf,
+  type AddressProblem,
   useModelSource,
   useProviderModels,
   type ModelSource,
@@ -1554,10 +1556,20 @@ function Reply({ text }: { text: string }) {
 /** How many of a provider's models show at once: it may have hundreds, and typing part of a name finds one. */
 const MODELS_SHOWN = 40;
 
+/** What is said beside an address a key shouldn't be sent to. */
+const ADDRESS_PROBLEMS: Record<AddressProblem, string> = {
+  insecure: "The address must start with https://, so your key isn't sent in the open.",
+  credentials: "Leave the name and password out of the address. Your key goes in its own box.",
+  unreadable: "That isn't an address. One looks like https://host/v1.",
+};
+
 function Setup({ source, onDone }: { source: ModelSource; onDone: () => void }) {
-  const provider = PROVIDERS.find((p) => p.id === source.provider)!;
+  const provider = providerOf(source.provider);
+  // A route of the person's own has no name of ours: it is spoken of as theirs.
+  const who = provider.id === "custom" ? "your provider" : provider.name;
+  const Who = provider.id === "custom" ? "Your provider" : provider.name;
   // The provider's own list, asked for only while this card shows.
-  const listed = useProviderModels({ provider: source.provider, key: source.key });
+  const listed = useProviderModels({ provider: source.provider, key: source.key, address: source.address });
   const [browsing, setBrowsing] = useState(false);
   // What was typed to narrow the list. The model already chosen narrows nothing: the list opens whole.
   const [sought, setSought] = useState("");
@@ -1575,15 +1587,17 @@ function Setup({ source, onDone }: { source: ModelSource; onDone: () => void }) 
   const hint =
     !open || listed.models.length
       ? null
-      : listed.status === "needs-key"
-        ? `${provider.name} lists its models once it has your key.`
-        : listed.status === "loading"
-          ? `Reading ${provider.name}'s models…`
-          : listed.status === "unreachable"
-            ? `${provider.name}'s models couldn't be read just now. A model's name written above works all the same.`
-            : listed.status === "ready"
-              ? `${provider.name} listed no models for this key. A model's name written above works all the same.`
-              : null;
+      : listed.status === "needs-address"
+        ? "Its models are listed once it has an address and your key."
+        : listed.status === "needs-key"
+          ? `${Who} lists its models once it has your key.`
+          : listed.status === "loading"
+            ? `Reading ${who}'s models…`
+            : listed.status === "unreachable"
+              ? `${Who}'s models couldn't be read just now. A model's name written above works all the same.`
+              : listed.status === "ready"
+                ? `${Who} listed no models for this key. A model's name written above works all the same.`
+                : null;
   const close = () => {
     setBrowsing(false);
     setSought("");
@@ -1602,7 +1616,8 @@ function Setup({ source, onDone }: { source: ModelSource; onDone: () => void }) 
           close();
         }}
       >
-        <TabsList className="flex-wrap">
+        {/* More providers than fit on one line of the drawer: the row grows to hold a second. */}
+        <TabsList className="h-auto flex-wrap justify-start rounded-2xl">
           {PROVIDERS.map((p) => (
             <TabsTrigger key={p.id} value={p.id} data-testid={`add-by-asking-provider-${p.id}`}>
               {p.name}
@@ -1610,6 +1625,33 @@ function Setup({ source, onDone }: { source: ModelSource; onDone: () => void }) 
           ))}
         </TabsList>
       </Tabs>
+      {provider.note && (
+        <p className="text-xs text-slate-600 dark:text-slate-300" data-testid="assistant-provider-note">
+          {provider.note}
+        </p>
+      )}
+      {/* Asked for where the provider has no address of ours to know: any service that answers the OpenAI way. */}
+      {provider.url === null && (
+        <Input
+          type="url"
+          inputMode="url"
+          value={source.address}
+          onChange={(e) => source.setAddress(e.target.value)}
+          placeholder={
+            provider.id === "routstr" ? "https://a-routstr-node.example/v1" : "https://your-provider.example/v1"
+          }
+          aria-label={provider.addressSays ?? "Address"}
+          autoComplete="off"
+          autoCapitalize="none"
+          spellCheck={false}
+          data-testid="assistant-address"
+        />
+      )}
+      {source.addressProblem && (
+        <p role="alert" className="text-xs text-red-700 dark:text-red-300" data-testid="assistant-address-problem">
+          {ADDRESS_PROBLEMS[source.addressProblem]}
+        </p>
+      )}
       <Input
         type="password"
         value={source.key}
@@ -1628,7 +1670,7 @@ function Setup({ source, onDone }: { source: ModelSource; onDone: () => void }) 
       {/* Found out from the provider's own list, before anything is said to a model. */}
       {listed.status === "refused" && (
         <p role="alert" className="text-xs text-red-700 dark:text-red-300" data-testid="assistant-key-refused">
-          {provider.name} refused that key. Check all of it was pasted, and that it&apos;s a key from {provider.name}.
+          {Who} refused that key. Check all of it was pasted, and that it&apos;s a key from {who}.
         </p>
       )}
       {listed.key === "accepted" && (
@@ -1636,18 +1678,20 @@ function Setup({ source, onDone }: { source: ModelSource; onDone: () => void }) 
           className="flex items-center gap-1 text-xs text-emerald-700 dark:text-emerald-300"
           data-testid="assistant-key-accepted"
         >
-          <Check className="h-3 w-3" aria-hidden /> {provider.name} took your key.
+          <Check className="h-3 w-3" aria-hidden /> {Who} took your key.
         </p>
       )}
       {/* For someone who has no key yet: the provider's own page, in a tab of its own. */}
-      <a
-        href={provider.keysAt}
-        target="_blank"
-        rel="noopener noreferrer"
-        className="inline-flex items-center gap-1 text-xs text-brand-link hover:underline"
-      >
-        Get a key from {provider.name} <ExternalLink className="h-3 w-3" aria-hidden />
-      </a>
+      {provider.keysAt && (
+        <a
+          href={provider.keysAt}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="inline-flex items-center gap-1 text-xs text-brand-link hover:underline"
+        >
+          {provider.keysSays ?? `Get a key from ${provider.name}`} <ExternalLink className="h-3 w-3" aria-hidden />
+        </a>
+      )}
       {/* The model: one is already chosen where the provider has one, and its own list is there to pick another from. */}
       <div className="flex items-center gap-1">
         <Input
@@ -1668,7 +1712,7 @@ function Setup({ source, onDone }: { source: ModelSource; onDone: () => void }) 
           variant="ghost"
           className="shrink-0"
           aria-expanded={open}
-          aria-label={`${open ? "Hide" : "Show"} ${provider.name}'s models`}
+          aria-label={`${open ? "Hide" : "Show"} ${who}'s models`}
           onClick={() => (browsing ? close() : setBrowsing(true))}
           data-testid="assistant-model-browse"
         >
@@ -1683,7 +1727,7 @@ function Setup({ source, onDone }: { source: ModelSource; onDone: () => void }) 
       {open && matching.length > 0 && (
         <div
           role="group"
-          aria-label={`${provider.name}'s models`}
+          aria-label={`${Who}'s models`}
           className="max-h-48 space-y-0.5 overflow-y-auto rounded-lg border border-border p-1"
           data-testid="assistant-model-list"
         >
@@ -1714,7 +1758,7 @@ function Setup({ source, onDone }: { source: ModelSource; onDone: () => void }) 
       )}
       {unlisted && !(open && matching.length > 0) && (
         <p className="text-xs text-slate-500 dark:text-slate-400" data-testid="assistant-model-unlisted">
-          {chosen} isn&apos;t on {provider.name}&apos;s list. It will be asked for as it&apos;s written here.
+          {chosen} isn&apos;t on {who}&apos;s list. It will be asked for as it&apos;s written here.
         </p>
       )}
       <div className="flex items-start justify-between gap-2">
