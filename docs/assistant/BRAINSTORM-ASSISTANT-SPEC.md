@@ -145,17 +145,38 @@ lists, importing and combining sources) arrive as more things it can do, not as 
   while its turn works still shows it working and takes nothing more until it's done. "Publish
   all" stops when its conversation is left: each card was to be signed seen. What was said to a
   turn the model failed at is kept with the conversation as unheard, and told with the next thing
-  said, across a reload too. A conversation in use is never the oldest one let go.
+  said, across a reload too. A conversation in use is never the oldest one let go. Each
+  conversation has its own signing: one waiting on a signer holds up no other, and a signing that
+  fails after its conversation was left is said where the person is. A turn still shows as
+  working when the assistant is drawn anew while it works (a Session renewed).
 - The list itself unread ends the turn with its error and "Try again" (2026-12-02): one thing's
-  lookup breaking is still the model's to hear of, and the rest of the turn goes on.
+  lookup breaking is still the model's to hear of, and the rest of the turn goes on. A turn that
+  ended this way shows nothing more, whatever its other lists were still looking up.
 - A place the map doesn't have, said again at the same street address, is the same draft put right
   (2026-12-02), whatever town it was first said to be in. Two of one name at different addresses
-  in different towns stay two.
+  in different towns stay two, as do two asked for together in the one reply: only something said
+  later puts a draft right.
 - A thing found already listed can be vouched for from its card (2026-12-02): one button under
   the card, in the list's own word (an account is vouched for, a book or a place recommended),
   that signs the same kind 7 "+" the item's page does, at the person's press. It reads as done
   where they already have. It is not a tool: no model can press it. A card just published has
-  none yet.
+  none yet. The model is told the list's word, so what it says and the button agree. The button
+  waits for its card to come into view, and for the relays to say who has vouched, before it can
+  be pressed.
+- The lists stay in reach as ways in once a conversation is under way (2026-12-02): a small row
+  above the message box, the same chips the welcome offers. A tap asks which, in the list's own
+  words, and asks the model nothing. They wait while a turn works.
+- The assistant's page waits for a Session being renewed only for someone who had the assistant on
+  this visit, and for 20 seconds (2026-12-02). Anyone else with no assistant goes to the dashboard.
+- Another list picked with nothing said for the first is a change of mind (2026-12-02): the
+  question left unanswered gives way to the new one, in what the person reads and what the model
+  hears. The same list picked again asks nothing twice.
+- On a phone the assistant is held to what shows above the keyboard while its message box has
+  focus (2026-12-02), drawer and page both, as Messages is (hooks/useKeyboardViewport): iOS
+  scrolls a one-screen panel off the top otherwise. The drawer's header reads "Assistant" beside
+  the mark at phone width, where the name in full left no room for Chats and New chat, and its
+  message box clears the home indicator. Checked at 390 px in a signed-in browser; the keyboard
+  itself is still to be seen on a real phone.
 - The model is the person's to bring (team, 2026-12-01). There is no house model: one shared by
   everyone was raised as possible, costs us per request, and would hold many people's words in one
   place, so it is not planned for now. Setup says so, and links to the provider's own page where a

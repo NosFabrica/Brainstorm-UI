@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { addTurn, type AddDeps, type AddList, type Model, type ModelReply, type ModelRequest } from "./addAgent";
 import { definitionOf, type HeaderEvent } from "./conceptResolution";
 
@@ -125,6 +125,18 @@ describe("addTurn", () => {
     const told = (model.asked[1].messages.at(-1) as { output: { message: string } }).output.message;
     expect(told).toMatch(/shown to the person/);
     expect(told).toMatch(/Don't guess/);
+    expect(told).toMatch(/they can vouch for it from its card/);
+  });
+
+  it("says it in the list's own word, where a thing on it is recommended and not vouched for", async () => {
+    const there: Listed = { id: "there", tags: [["github-username", "octocat"]] };
+    const model = scripted(drafts({ "github-username": "octocat" }), says(""));
+    const turn = await addTurn([], "add octocat", deps(model, { items: async () => [there], backing: "recommend it" }));
+    const told = (model.asked[1].messages.at(-1) as { output: { message: string } }).output.message;
+    expect(told).toMatch(/they can recommend it from its card/);
+    expect(told).not.toMatch(/vouch/);
+    // And where the model ends without a word, what the person reads says the same.
+    expect(turn.reply).toBe("That's already on the list. You can recommend it from its card.");
   });
 
   it("drafts nothing for a thing the list can say doesn't exist", async () => {
@@ -717,26 +729,46 @@ describe("addTurn, for a list that says which thing is meant", () => {
       description,
       locality,
     });
+    const calls = (...all: Record<string, string>[]): ModelReply => ({
+      text: null,
+      toolCalls: all.map((values, i) => ({
+        id: `call-${i}-${values.locality}`,
+        name: "draft_item",
+        input: { values },
+      })),
+    });
+    const list = {
+      resolve: async (values: Record<string, string>) => ({ found: "one" as const, values }),
+      apart: (values: Record<string, string>) => values.locality ?? null,
+      // The same door is the same place, whatever town it was first said to be in.
+      corrects: (was: Record<string, string>, now: Record<string, string>) =>
+        was.name === now.name && was.description === now.description,
+    };
+    // Put right in a later step of the turn, the draft is the same one.
     const model = scripted(
-      {
-        text: null,
-        toolCalls: [joes("12 Main St", "Austn"), joes("4 Elm St", "Dallas"), joes("12 Main St", "Austin")].map(
-          (values, i) => ({ id: `call-${i}`, name: "draft_item", input: { values } }),
-        ),
-      },
+      calls(joes("12 Main St", "Austn"), joes("4 Elm St", "Dallas")),
+      calls(joes("12 Main St", "Austin")),
       says("Drafted."),
     );
     const turn = await addTurn(
       [],
-      "add joe's at 12 main st in austn, and the one at 4 elm st in dallas. sorry: austin",
-      placeDeps(model, {
-        resolve: async (values) => ({ found: "one", values }),
-        apart: (values) => values.locality ?? null,
-        // The same door is the same place, whatever town it was first said to be in.
-        corrects: (was, now) => was.name === now.name && was.description === now.description,
-      }),
+      "add joe's at 12 main st in austn, and at 4 elm st in dallas",
+      placeDeps(model, list),
     );
     expect(turn.outcomes.map((o) => (o.kind === "draft" ? o.values.locality : null))).toEqual(["Austin", "Dallas"]);
+
+    // Asked for side by side, two of one name at one street number in two towns are two places:
+    // nothing was said in between for either to be putting right.
+    const together = scripted(calls(joes("1 Main St", "Springfield"), joes("1 Main St", "Shelbyville")), says("Both."));
+    const both = await addTurn(
+      [],
+      "add joe's at 1 main st in springfield and in shelbyville",
+      placeDeps(together, list),
+    );
+    expect(both.outcomes.map((o) => (o.kind === "draft" ? o.values.locality : null))).toEqual([
+      "Springfield",
+      "Shelbyville",
+    ]);
   });
 
   it("leaves the choices standing when a thing with no name to go by ends some other way", async () => {
@@ -1043,6 +1075,48 @@ describe("addTurn, with more than one list to add to", () => {
     // The model isn't asked again with a failure it can't put right, and the list isn't read for each thing.
     expect(model.asked).toHaveLength(1);
     expect(reads).toBe(1);
+  });
+
+  it("says nothing more of a turn that ended on a list unread, whatever the other lists were still looking up", async () => {
+    const model = scripted(
+      {
+        text: null,
+        toolCalls: [
+          draftsOn("github-accounts", { "github-username": "octocat" }, "call-1"),
+          draftsOn("food-and-drink-places", { name: "coque" }, "call-2"),
+        ],
+      },
+      says("Never said."),
+    );
+    let answer = () => {};
+    const came = vi.fn();
+    const doing = vi.fn();
+    const turn = addTurn(
+      [],
+      "add octocat and coque",
+      both(model, {
+        lists: [
+          // GitHub is slow to say the account exists; the places list can't be read meanwhile.
+          githubAccounts({ verify: () => new Promise((resolve) => (answer = () => resolve({ ok: true }))) }),
+          foodAndDrink({
+            resolve: async (values) => ({ found: "one", values: { ...values, ...onTheMap } }),
+            find: async () => {
+              throw new Error("The relay dropped");
+            },
+          }),
+        ],
+        came,
+        doing,
+      }),
+    );
+    await expect(turn).rejects.toThrow("The relay dropped");
+    const [cameBy, doingBy] = [came.mock.calls.length, doing.mock.calls.length];
+
+    answer();
+    await new Promise((r) => setTimeout(r, 10));
+    // The person has the error by now, and may have tried again: a card from the turn that failed has no place.
+    expect(came).toHaveBeenCalledTimes(cameBy);
+    expect(doing).toHaveBeenCalledTimes(doingBy);
   });
 
   it("tells the model which list the person has open, for a thing that doesn't say where it goes", async () => {

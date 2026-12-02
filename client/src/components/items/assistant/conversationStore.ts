@@ -112,11 +112,47 @@ export const watchConversation = (pubkey: string, id: string, changed: () => voi
   watch(rowOf(pubkey, id), changed);
 
 /**
- * Says a conversation is in use though nobody may be showing it: a turn is working in it. Until the
- * returned is called, it isn't let go as the oldest (`writeList`), so what the turn comes to has
- * somewhere to be kept.
+ * The conversations a turn is working in, by the row each is kept in, and whoever shows one, to be
+ * told when that changes. Kept here and not by whoever sent the turn: the assistant may be drawn
+ * anew while a turn works (a Session renewed), and what is drawn then still has to show it working.
  */
-export const holdConversation = (pubkey: string, id: string): (() => void) => watch(rowOf(pubkey, id), () => {});
+const working = new Map<string, number>();
+const workWatched = new Map<string, Set<() => void>>();
+
+/**
+ * Says a turn is working in a conversation, though nobody may be showing it. Until the returned is
+ * called, it isn't let go as the oldest (`writeList`), so what the turn comes to has somewhere to
+ * be kept, and it reads as working (`isWorking`) to whoever shows it.
+ */
+export function holdConversation(pubkey: string, id: string): () => void {
+  const row = rowOf(pubkey, id);
+  const told = () => workWatched.get(row)?.forEach((changed) => changed());
+  working.set(row, (working.get(row) ?? 0) + 1);
+  told();
+  let done = false;
+  return () => {
+    if (done) return;
+    done = true;
+    const left = (working.get(row) ?? 1) - 1;
+    if (left > 0) working.set(row, left);
+    else working.delete(row);
+    told();
+  };
+}
+
+/** Whether a turn is working in this conversation, whoever sent it. */
+export const isWorking = (pubkey: string, id: string): boolean => working.has(rowOf(pubkey, id));
+
+/** Hears of a turn starting or ending in a conversation. Returns how to stop. */
+export function watchWorking(pubkey: string, id: string, changed: () => void): () => void {
+  const row = rowOf(pubkey, id);
+  const heard = workWatched.get(row) ?? new Set();
+  workWatched.set(row, heard.add(changed));
+  return () => {
+    heard.delete(changed);
+    if (!heard.size) workWatched.delete(row);
+  };
+}
 
 /** Hears of the Account's conversations changing: one written, named or let go, here or in another tab. */
 export const watchChats = (pubkey: string, changed: () => void): (() => void) => watch(listRow(pubkey), changed);
@@ -168,8 +204,8 @@ function listed(pubkey: string): ChatSummary[] {
 
 function writeList(pubkey: string, chats: ChatSummary[], writing?: string) {
   // Past the number kept, the oldest go: never one a draft waits in, the one being written, or one
-  // somebody is in (shown, or with a turn working in it: both watch its row).
-  const inUse = (id: string) => id === writing || watching.has(rowOf(pubkey, id));
+  // somebody is in (shown, or with a turn working in it).
+  const inUse = (id: string) => id === writing || watching.has(rowOf(pubkey, id)) || working.has(rowOf(pubkey, id));
   const newestFirst = [...chats].sort((a, b) => b.at - a.at);
   const over = newestFirst.length - MAX_CHATS;
   const gone =

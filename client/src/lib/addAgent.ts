@@ -140,6 +140,11 @@ export interface AddList<T extends { tags: string[][] }> extends Pick<
    */
   corrects?: (was: ItemValues, now: ItemValues) => boolean;
   /**
+   * How putting one's name behind a thing on this list is said, for telling the person they can
+   * where it's found listed already: "recommend it", of a book. Without it, "vouch for it".
+   */
+  backing?: string;
+  /**
    * Which thing a draft means, for a list whose things are looked up (a place, on the map) and not
    * taken at their word. Asked before the list is looked on: the thing is looked for as it was found.
    */
@@ -267,6 +272,8 @@ function valuesOf(input: unknown): ItemValues | null {
  * The list couldn't be read. That is no one thing's lookup failing: nothing can be checked against
  * it, whatever is asked next, so the turn ends on it and the person hears why.
  */
+const backingOf = (list: { backing?: string }) => list.backing?.trim() || "vouch for it";
+
 class ListUnread extends Error {
   constructor(readonly why: unknown) {
     super("The list couldn't be read.");
@@ -331,8 +338,7 @@ async function draft<T extends { tags: string[][] }>(
       output: {
         status: "already-listed",
         // Who listed it, and when, is on its card. A model left to explain it makes a reason up.
-        message:
-          "The item that's there is shown to the person as a card, with who listed it and when. Say it's already listed and that they can vouch for it. Don't guess how or when it came to be there.",
+        message: `The item that's there is shown to the person as a card, with who listed it and when. Say it's already listed and that they can ${backingOf(deps)} from its card. Don't guess how or when it came to be there.`,
       },
       outcome: { kind: "listed", list, names, items: listed },
     };
@@ -398,7 +404,7 @@ async function draft<T extends { tags: string[][] }>(
 }
 
 /** How a turn ended, said plainly: what the person reads when the model ends one without a word. */
-function inPlainWords<T>(outcomes: AddOutcome<T>[]): string {
+function inPlainWords<T extends { tags: string[][] }>(outcomes: AddOutcome<T>[], lists: Named<T>[]): string {
   if (!outcomes.length) return "I couldn't get that drafted. Try saying what to add another way.";
   if (outcomes.length > 1) {
     const count = (kind: AddOutcome<T>["kind"]) => outcomes.filter((o) => o.kind === kind).length;
@@ -411,7 +417,10 @@ function inPlainWords<T>(outcomes: AddOutcome<T>[]): string {
     return `${said.join(", ")}. The drafts are yours to look over.`;
   }
   const [outcome] = outcomes;
-  if (outcome.kind === "listed") return "That's already on the list. You can vouch for the item that's there.";
+  if (outcome.kind === "listed") {
+    const list = lists.find((l) => l.brief.list === outcome.list)?.list ?? {};
+    return `That's already on the list. You can ${backingOf(list)} from its card.`;
+  }
   if (outcome.kind === "not-found") return outcome.why;
   if (outcome.kind === "which") return "There's more than one it could be. Which did you mean?";
   return `I've drafted ${outcome.draft.resolved?.title?.trim() || "it"}. It's yours to look over.`;
@@ -447,8 +456,20 @@ export async function addTurn<T extends { tags: string[][] }>(
         : undefined;
   };
   let outcomes: AddOutcome<T>[] = [];
+  // A turn that ended on a list unread says nothing more: whatever its other lists were still
+  // looking up comes back to a turn the person has already been told failed.
+  let ended = false;
+  const doing: AddDeps<T>["doing"] = (step) => {
+    if (!ended) deps.doing?.(step);
+  };
   // One outcome per thing: the same thing asked for again in the turn (a draft put right) takes its place.
-  const settle = (outcomes: AddOutcome<T>[], outcome: AddOutcome<T>, { brief: { sameBy }, list }: Named<T>) => {
+  const settle = (
+    outcomes: AddOutcome<T>[],
+    outcome: AddOutcome<T>,
+    { brief: { sameBy }, list }: Named<T>,
+    /** What stood before this reply of the model's: only a draft from then can be one this puts right. */
+    earlier: ReadonlySet<AddOutcome<T>>,
+  ) => {
     // A thing drafted or found listed was one of the choices, picked: the choosing is over.
     const picked = outcome.names?.toLowerCase();
     // Only a thing that says which it is can have been one of them: one with nothing to go by matches no choice.
@@ -465,24 +486,29 @@ export async function addTurn<T extends { tags: string[][] }>(
     }
     // Two lists' things may be called the same: a thing is one of its own list's.
     const same = outcome.names?.toLowerCase();
-    // The same thing by what it's known by, or an earlier draft of it the list says this one puts right.
+    // The same thing by what it's known by, or an earlier draft of it the list says this one puts
+    // right. Two asked for in the one reply are side by side, neither said after the other: they
+    // stay two, however alike.
     const at = outcomes.findIndex(
       (o) =>
         o.list === outcome.list &&
         ((!!same && o.names?.toLowerCase() === same) ||
-          (o.kind === "draft" && outcome.kind === "draft" && !!list.corrects?.(o.values, outcome.values))),
+          (o.kind === "draft" &&
+            outcome.kind === "draft" &&
+            earlier.has(o) &&
+            !!list.corrects?.(o.values, outcome.values))),
     );
     if (at >= 0) outcomes[at] = outcome;
     else outcomes.push(outcome);
   };
 
   for (let step = 0; step < MAX_STEPS; step++) {
-    deps.doing?.({ at: "model" });
+    doing({ at: "model" });
     const reply = await deps.model({ system, messages, tools });
     if (!reply.toolCalls.length) {
       // What the person is shown is what the conversation holds: a model that ends without a word
       // would otherwise leave an empty message behind, which a provider refuses on every turn after.
-      const ending = reply.text?.trim() || inPlainWords(outcomes);
+      const ending = reply.text?.trim() || inPlainWords(outcomes, lists);
       messages.push({ role: "assistant", text: ending, toolCalls: [] });
       return { messages, reply: ending, outcomes };
     }
@@ -491,13 +517,14 @@ export async function addTurn<T extends { tags: string[][] }>(
     // Each list's service is asked for one thing at a time, and the lists at the same time: a slow
     // map doesn't hold up GitHub. However they come back, they are kept in the order asked.
     const before = outcomes;
+    const earlier = new Set(before);
     const calls = reply.toolCalls.map((call) => ({ call, list: listOf(call.input) }));
     const results: (Awaited<ReturnType<typeof draft<T>>> | undefined)[] = calls.map(() => undefined);
     const soFar = () => {
       const now = [...before];
       results.forEach((result, i) => {
         const list = calls[i].list;
-        if (list && result?.outcome) settle(now, result.outcome, list);
+        if (list && result?.outcome) settle(now, result.outcome, list, earlier);
       });
       return now;
     };
@@ -522,8 +549,12 @@ export async function addTurn<T extends { tags: string[][] }>(
           (queues.get(list.name) ?? Promise.resolve()).then(async () => {
             // A lookup that breaks is the model's to hear of, for this one thing: the others of the
             // turn, this list's next among them, go on. The list itself unread ends the turn.
-            results[i] = await draft(list, call.input, deps).catch((e: unknown) => {
-              if (e instanceof ListUnread) throw e.why;
+            if (ended) return;
+            results[i] = await draft(list, call.input, { tail: deps.tail, doing }).catch((e: unknown) => {
+              if (e instanceof ListUnread) {
+                ended = true;
+                throw e.why;
+              }
               return {
                 output: {
                   status: "error",
@@ -532,7 +563,7 @@ export async function addTurn<T extends { tags: string[][] }>(
                 outcome: null,
               };
             });
-            if (results[i]?.outcome) deps.came?.(soFar());
+            if (!ended && results[i]?.outcome) deps.came?.(soFar());
           }),
         );
       }
@@ -544,7 +575,7 @@ export async function addTurn<T extends { tags: string[][] }>(
     );
   }
   // Stopped, not finished: what the person is told is kept in the conversation here too.
-  const ending = inPlainWords(outcomes);
+  const ending = inPlainWords(outcomes, lists);
   messages.push({ role: "assistant", text: ending, toolCalls: [] });
   return { messages, reply: ending, outcomes };
 }

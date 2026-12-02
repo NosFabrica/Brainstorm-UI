@@ -16,7 +16,7 @@
  * The conversation lives in this component, which stays mounted while the
  * drawer is shut: closing it, or going to another page, loses nothing.
  */
-import { Suspense, useCallback, useEffect, useMemo, useRef, useState, type MouseEvent } from "react";
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { Link } from "wouter";
 import type { NostrEvent } from "nostr-tools";
@@ -55,12 +55,14 @@ import {
   deleteChat,
   hasConversation,
   holdConversation,
+  isWorking,
   listChats,
   loadConversation,
   newChatId,
   saveConversation,
   watchChats,
   watchConversation,
+  watchWorking,
   type ChatSummary,
   type Entry,
   type HeldDraft,
@@ -71,6 +73,9 @@ import { tierThreeFor } from "@/components/items/itemViews";
 import type { Voice } from "@/components/items/WhoStandsBehindIt";
 import { ItemFieldInputs } from "@/components/lists/ItemFieldInputs";
 import { dictionaryRelays } from "@/config/dictionary";
+import { toast } from "@/hooks/use-toast";
+import { useEditingText } from "@/hooks/useEditingText";
+import { useKeyboardViewport } from "@/hooks/useKeyboardViewport";
 import { useEndorseItem, useItemEngagement } from "@/hooks/useItemEngagement";
 import { isReady, useResolvedItemView } from "@/hooks/useItemView";
 import { useListDefinitions } from "@/hooks/useListDefinitions";
@@ -384,7 +389,10 @@ function Conversation({
   // What was changed by hand since the model last heard, by the draft it is, to tell it with the next
   // thing said. By the draft and not by its name: a name is a field too, and changes as it's typed.
   const [edits, setEdits] = useState<Record<string, ItemValues>>({});
-  const [busy, setBusy] = useState(false);
+  // Whether a turn is working in this conversation: whoever sent it, as the assistant may have been
+  // drawn anew since (conversationStore `isWorking`).
+  const [busy, setBusy] = useState(() => isWorking(me, chatId));
+  useEffect(() => watchWorking(me, chatId, () => setBusy(isWorking(me, chatId))), [me, chatId]);
   // What the turn is on, while there is one: the wait says so (lib/addAgent `doing`).
   const [step, setStep] = useState<AddStep | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -392,7 +400,10 @@ function Conversation({
   const [failed, setFailed] = useState<{ text: string; aside?: string } | null>(null);
   // Something to go by where the answer is typed, after a list was picked as the way in (`begin`).
   const [goBy, setGoBy] = useState<string | null>(null);
+  // The draft whose signing is asked for in this conversation. Each conversation has its own
+  // (`signing`): one waiting on a signer holds up no other.
   const [publishing, setPublishing] = useState<string | null>(null);
+  const signing = useRef(new Map<string, string>());
 
   // The newest is kept in sight from when the drawer opens, something is said, or something comes of
   // it, until the person takes hold of the conversation. A card that finishes loading in between
@@ -427,14 +438,18 @@ function Conversation({
     };
   }, [talk]);
 
+  // Typing on a phone: the drawer is held to the space above the keyboard, which iOS scrolls the
+  // page under, so its header and its message box both stay in sight (hooks/useKeyboardViewport).
+  // On its own page, the page is (pages/AssistantPage).
+  const editing = useEditingText();
+  const drawer = useRef<HTMLDivElement>(null);
+  useKeyboardViewport(editing && isOpen && !slot, drawer, { layer: true });
+
   // Which conversation is open, and whether any is on screen: a turn, or a signing, belongs to the
   // conversation it was asked in, and finishes there whichever is open by then.
   const openId = useRef(chatId);
   const shown = useRef(true);
   const onScreen = (id: string) => openId.current === id && shown.current;
-  // The conversations a turn is working in. One gone back to still shows it working, and takes
-  // nothing more until it's done: two turns at once would each put the other's out of the record.
-  const working = useRef(new Set<string>());
   useEffect(() => {
     shown.current = true;
     return () => {
@@ -457,7 +472,10 @@ function Conversation({
     setHeld(now.drafts);
     setAdded(now.added);
     setUnheard(now.unheard ?? null);
-    setBusy(working.current.has(id));
+    // One gone back to still shows its turn working, and takes nothing more until it's done: two
+    // turns at once would each put the other's out of the record.
+    setBusy(isWorking(me, id));
+    setPublishing(signing.current.get(id) ?? null);
     setStep(null);
     setEdits({});
     setError(null);
@@ -479,8 +497,22 @@ function Conversation({
    */
   const begin = (l: ListInHand) => {
     const { says, asks, eg } = l.ready.way;
-    setEntries((e) => [...e, { kind: "you", text: says }, { kind: "assistant", text: asks }]);
-    setMessages((m) => [...m, { role: "user", text: says }, { role: "assistant", text: asks, toolCalls: [] }]);
+    // Another picked with nothing said for the first is a change of mind, not a second thing asked
+    // for: the question left unanswered gives way to this one. The same picked again has asked already.
+    const [was, last] = entries.slice(-2);
+    const unanswered =
+      was?.kind === "you" && last?.kind === "assistant"
+        ? ways.find((w) => w.ready.way.says === was.text && w.ready.way.asks === last.text)
+        : undefined;
+    if (unanswered !== l) {
+      const before = unanswered ? -2 : undefined;
+      setEntries((e) => [...e.slice(0, before), { kind: "you", text: says }, { kind: "assistant", text: asks }]);
+      setMessages((m) => [
+        ...m.slice(0, before),
+        { role: "user", text: says },
+        { role: "assistant", text: asks, toolCalls: [] },
+      ]);
+    }
     setGoBy(eg);
     saying.current?.focus();
   };
@@ -498,8 +530,8 @@ function Conversation({
     const carried = picked?.again ? null : unheard;
     const toModel = carried ? `${carried.text}\n\n${text}` : text;
     const aside = [carried?.aside, picked?.aside].filter(Boolean).join("\n\n");
-    working.current.add(asked);
-    // In use until it's done, though the person may be elsewhere: it isn't let go as the oldest meanwhile.
+    // Working until it's done, though the person may be elsewhere: it isn't let go as the oldest
+    // meanwhile, and whoever shows it then sees it working.
     const done = holdConversation(me, asked);
     setBusy(true);
     setError(null);
@@ -580,10 +612,17 @@ function Conversation({
         fresh.forEach((m) => handed.set(m.key, m.from));
         return fresh.map(({ from: _from, ...draft }): HeldDraft => draft);
       };
-      // A thing drafted again takes its earlier draft's place, as does one its list says puts an
-      // earlier draft right (readyLists `corrects`); a new one joins the others.
+      // A thing drafted again takes its earlier draft's place, as does one its list says puts right
+      // a draft held from before this turn (readyLists `corrects`); a new one joins the others. Two
+      // of this turn stand side by side: which of them the turn kept is its own to say (`givenUp`).
       const takesPlaceOf = (m: HeldDraft, d: HeldDraft) =>
-        m.key === d.key || (m.list === d.list && !!byAt.get(m.list)?.ready.corrects?.(d.values, m.values));
+        m.key === d.key ||
+        (!handed.has(d.key) && m.list === d.list && !!byAt.get(m.list)?.ready.corrects?.(d.values, m.values));
+      /** The drafts handed over that the turn has since thought better of: put right, or dropped. */
+      const givenUp = (made: ReturnType<typeof fileOf>["made"]) => {
+        const kept = new Set(made.map((m) => m.key));
+        return [...handed.keys()].filter((key) => !kept.has(key));
+      };
       const withMade = (fresh: HeldDraft[]) => (was: HeldDraft[]) =>
         fresh.length ? [...was.filter((d) => !fresh.some((m) => takesPlaceOf(m, d))), ...fresh] : was;
       /** The conversation with this turn's part, after what the person said, put in place of what was there of it. */
@@ -606,6 +645,8 @@ function Conversation({
           same: ready.same,
           apart: ready.apart,
           corrects: ready.corrects,
+          // The word its card's button has, so what the model says of it and the button agree.
+          backing: VOUCHING[ready.voice].can,
           also: ready.also,
           address: ready.address,
           tidy: ready.tidy,
@@ -618,13 +659,16 @@ function Conversation({
         came: (outcomes) => {
           if (!onScreen(asked)) return;
           const { made, results, listed } = fileOf(outcomes);
+          const gone = [...givenUp(made), ...listed];
           const fresh = handOver(made);
-          setHeld((was) => withMade(fresh)(listed.length ? was.filter((d) => !listed.includes(d.key)) : was));
+          setHeld((was) => withMade(fresh)(gone.length ? was.filter((d) => !gone.includes(d.key)) : was));
           setEntries((e) => withTurn(e, results));
         },
       });
       const { made, results, choices, listed } = fileOf(turn.outcomes);
       const came: Entry[] = [...results, { kind: "assistant", text: turn.reply }, ...choices];
+      // A draft the turn made and then thought better of goes, as does one found on the list after all.
+      const gone = [...givenUp(made), ...listed];
       if (!onScreen(asked)) {
         // The person is elsewhere as it ends: on another page, or in another conversation. What
         // came of it is kept where its conversation is kept, for when they're back: the model was
@@ -643,7 +687,7 @@ function Conversation({
             entries: withTurn(left.entries, came),
             messages: turn.messages,
             drafts: withMade(still.map(({ from: _from, ...draft }): HeldDraft => draft))(
-              left.drafts.filter((d) => !listed.includes(d.key)),
+              left.drafts.filter((d) => !gone.includes(d.key)),
             ),
           },
           // Shown again since, by another showing of it: that one is handed, and reads what came.
@@ -651,9 +695,7 @@ function Conversation({
         );
         return;
       }
-      // A draft the turn made and then thought better of goes; the rest were handed over as they came.
-      const kept = new Set(made.map((m) => m.key));
-      const gone = [...[...handed.keys()].filter((key) => !kept.has(key)), ...listed];
+      // The rest were handed over as they came.
       const fresh = handOver(made);
       setMessages(turn.messages);
       setUnheard(null);
@@ -673,23 +715,28 @@ function Conversation({
         saveConversation(me, asked, { ...loadConversation(me, asked), unheard: stands }, true);
       }
     } finally {
-      working.current.delete(asked);
+      // Whoever shows the conversation hears it's done (`watchWorking`).
       done();
-      if (onScreen(asked)) {
-        setBusy(false);
-        setStep(null);
-      }
+      if (onScreen(asked)) setStep(null);
     }
   };
 
   /** A draft that is one no longer has no change left to tell the model of. */
   const forget = (key: string) => setEdits(({ [key]: _gone, ...rest }) => rest);
+  // Nor has one a turn put another in the place of: what was changed on it went with it.
+  useEffect(() => {
+    setEdits((now) => {
+      const still = Object.entries(now).filter(([key]) => held.some((d) => d.key === key));
+      return still.length === Object.keys(now).length ? now : Object.fromEntries(still);
+    });
+  }, [held]);
 
   /** Publishes one draft, and says whether it was: a signer that says no leaves it a draft. */
   const publish = async (draft: Draft): Promise<boolean> => {
-    if (!draft.draft.item || publishing) return false;
     // The conversation the draft is in: where it is recorded as published, whichever is open by then.
     const asked = chatId;
+    if (!draft.draft.item || signing.current.has(asked)) return false;
+    signing.current.set(asked, draft.key);
     setPublishing(draft.key);
     // An error put away is one that needn't be read again. What the model never heard is still unheard.
     setError(null);
@@ -716,10 +763,19 @@ function Conversation({
       }
       return true;
     } catch (e) {
-      if (onScreen(asked)) setError(e instanceof Error ? e.message : String(e));
+      const why = e instanceof Error ? e.message : String(e);
+      if (onScreen(asked)) setError(why);
+      // Nobody is in that conversation to read why: it is said where the person is. It is a draft still.
+      else
+        toast({
+          title: `Couldn't publish ${draft.draft.resolved?.title?.trim() || "that draft"}`,
+          description: why,
+          variant: "destructive",
+        });
       return false;
     } finally {
-      setPublishing(null);
+      signing.current.delete(asked);
+      if (onScreen(asked)) setPublishing(null);
     }
   };
   // One after another, each signed for itself. The first that isn't stops the rest: a no is a no to
@@ -771,7 +827,9 @@ function Conversation({
   ) : (
     "Finding the lists to add to…"
   );
-  const quiet = "flex items-center gap-1 text-xs text-slate-500 hover:text-slate-900 dark:hover:text-slate-100";
+  // Small to read, and tall enough for a finger: the room it takes in its row is the text's.
+  const quiet =
+    "-my-1 flex min-h-8 items-center gap-1 whitespace-nowrap text-xs text-slate-500 hover:text-slate-900 dark:hover:text-slate-100";
   const startNew = (
     <button type="button" onClick={newChat} className={quiet} data-testid="assistant-new-chat">
       <MessageSquarePlus className="h-3.5 w-3.5" /> New chat
@@ -944,6 +1002,27 @@ function Conversation({
       </div>
 
       <div className="border-t border-border px-4 pb-2 pt-3" data-testid="assistant-composer">
+        {/* The lists stay in reach once the welcome has gone: the next thing can be started the same way. */}
+        {!settingUp && source.connected && entries.length > 0 && ways.length > 0 && (
+          <div className="mb-2 flex flex-wrap items-center gap-1.5" role="group" aria-label="Add to a list">
+            <span className="text-[11px] text-slate-400 dark:text-slate-500">Add</span>
+            {ways.map((l) => (
+              <Button
+                key={l.at}
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => begin(l)}
+                disabled={busy}
+                className="h-7 gap-1 rounded-full px-2.5 text-xs"
+                data-testid="assistant-way-again"
+              >
+                <Plus aria-hidden />
+                {l.ready.way.chip}
+              </Button>
+            ))}
+          </div>
+        )}
         <form
           className="flex items-end gap-2 rounded-2xl border border-input bg-background py-1.5 pl-3 pr-1.5 focus-within:border-brand-primary focus-within:ring-2 focus-within:ring-brand-primary/20"
           onSubmit={(e) => {
@@ -1045,8 +1124,10 @@ function Conversation({
       <Launcher onOpen={() => onOpenChange(true)} waiting={held.length} />
       <Sheet open={isOpen} onOpenChange={onOpenChange}>
         <SheetContent
+          ref={drawer}
           side="right"
-          className="flex w-full flex-col gap-0 p-0 sm:max-w-md"
+          // At its foot the message box clears a phone's home indicator, until the keyboard covers it.
+          className="flex w-full flex-col gap-0 p-0 sm:max-w-md [&>[data-testid=assistant-composer]]:pb-[max(0.5rem,var(--bs-bottom-inset,env(safe-area-inset-bottom,0px)))]"
           data-testid="assistant"
           onOpenAutoFocus={(e) => {
             if (!cursorToBox.current) return;
@@ -1057,11 +1138,14 @@ function Conversation({
         >
           <SheetHeader className="space-y-2 border-b border-border px-4 py-3 text-left">
             <div className="flex items-center justify-between gap-3 pr-8">
-              <SheetTitle className="flex items-center gap-2 text-base">
+              <SheetTitle className="flex items-center gap-2 whitespace-nowrap text-base">
                 <span aria-hidden className="flex">
                   <BrainLogo size={18} />
                 </span>
-                Brainstorm Assistant
+                {/* On a phone the mark says whose it is: the name in full left no room for what's beside it. */}
+                <span>
+                  <span className="sr-only sm:not-sr-only">Brainstorm </span>Assistant
+                </span>
               </SheetTitle>
               <div className="flex items-center gap-3">
                 {seeChats()}
@@ -1070,7 +1154,7 @@ function Conversation({
                 <Link
                   href="/assistant"
                   onClick={() => onOpenChange(false)}
-                  className={quiet}
+                  className={`${quiet} min-w-8 justify-center`}
                   aria-label="Open the assistant full size"
                   data-testid="assistant-expand"
                 >
@@ -1145,7 +1229,7 @@ function ChatList({
             }}
             onBlur={() => setAsked((was) => (was === chat.id ? null : was))}
             aria-label={asked === chat.id ? `Delete “${chat.title}” for good` : `Delete “${chat.title}”`}
-            className="shrink-0 rounded-md px-1.5 py-1 text-xs text-slate-400 hover:text-red-700 dark:hover:text-red-300"
+            className="flex min-h-9 min-w-9 shrink-0 items-center justify-center rounded-md px-1.5 py-1 text-xs text-slate-400 hover:text-red-700 dark:hover:text-red-300"
             data-testid="assistant-chat-delete"
           >
             {asked === chat.id ? "Delete?" : <Trash2 className="h-3.5 w-3.5" aria-hidden />}
@@ -1239,7 +1323,9 @@ function Results({
                   <DListItemCardPreview event={item as NostrEvent} resolved={list.resolved} />
                 </span>
               </Link>
-              <Vouch item={item as NostrEvent} voice={list.ready.voice} me={me} />
+              <OnceSeen>
+                <Vouch item={item as NostrEvent} voice={list.ready.voice} me={me} />
+              </OnceSeen>
             </div>
           ))}
         </div>
@@ -1307,10 +1393,44 @@ function Results({
 }
 
 /** The words for putting one's name behind a thing, as its own page has them (WhoStandsBehindIt). */
-const VOUCHING: Record<Voice, { invite: string; verb: string; done: string; youDid: string }> = {
-  vouch: { invite: "Vouch for it", verb: "Vouch for it", done: "Vouched", youDid: "You vouched for this" },
-  recommend: { invite: "Recommend it", verb: "Recommend", done: "Recommended", youDid: "You recommended this" },
+const VOUCHING: Record<Voice, { invite: string; verb: string; done: string; youDid: string; can: string }> = {
+  vouch: {
+    invite: "Vouch for it",
+    verb: "Vouch for it",
+    done: "Vouched",
+    youDid: "You vouched for this",
+    can: "vouch for it",
+  },
+  recommend: {
+    invite: "Recommend it",
+    verb: "Recommend",
+    done: "Recommended",
+    youDid: "You recommended this",
+    can: "recommend it",
+  },
 };
+
+/**
+ * What it holds, from when it first comes into view: what that asks of a relay isn't asked for a
+ * card up out of sight in a long conversation. It keeps the room a button takes, so nothing jumps.
+ */
+function OnceSeen({ children }: { children: ReactNode }) {
+  const [seen, setSeen] = useState(() => typeof IntersectionObserver === "undefined");
+  const [place, setPlace] = useState<HTMLDivElement | null>(null);
+  useEffect(() => {
+    if (seen || !place) return;
+    const watching = new IntersectionObserver((entries) => {
+      if (entries.some((entry) => entry.isIntersecting)) setSeen(true);
+    });
+    watching.observe(place);
+    return () => watching.disconnect();
+  }, [place, seen]);
+  return (
+    <div ref={setPlace} className="min-h-8">
+      {seen && children}
+    </div>
+  );
+}
 
 /**
  * Putting one's name behind an item that's on the list already, from its card: the one "+" its
@@ -1318,7 +1438,8 @@ const VOUCHING: Record<Voice, { invite: string; verb: string; done: string; youD
  * assistant found the item; vouching for it is never the assistant's, nor a model's, to do.
  */
 function Vouch({ item, voice, me }: { item: NostrEvent; voice: Voice; me: string }) {
-  const { endorsers } = useItemEngagement(item, null);
+  // Until the relays have said who has, a press could be a second vouch for the same thing.
+  const { endorsers, pending } = useItemEngagement(item, null);
   const endorse = useEndorseItem(item);
   const mine = endorsers.some((e) => e.pubkey === me);
   const words = VOUCHING[voice];
@@ -1328,10 +1449,12 @@ function Vouch({ item, voice, me }: { item: NostrEvent; voice: Voice; me: string
       variant="outline"
       size="sm"
       onClick={() => endorse.mutate()}
-      disabled={mine || endorse.isPending}
+      disabled={mine || pending || endorse.isPending}
       title={mine ? words.youDid : "Public and signed by your account"}
-      className={`h-8 gap-1.5 rounded-full px-3 text-xs disabled:opacity-100 ${
-        mine ? "border-emerald-200 text-emerald-700 dark:border-emerald-900 dark:text-emerald-300" : ""
+      className={`h-8 gap-1.5 rounded-full px-3 text-xs ${
+        mine
+          ? "border-emerald-200 text-emerald-700 disabled:opacity-100 dark:border-emerald-900 dark:text-emerald-300"
+          : ""
       }`}
       data-testid="assistant-vouch"
     >

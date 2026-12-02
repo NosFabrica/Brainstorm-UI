@@ -3,6 +3,8 @@ import { isTouchScreen } from "@/lib/touchScreen";
 
 /** Every property the pin sets, so letting go removes exactly these. */
 const PINNED = ["position", "left", "right", "top", "height", "z-index", "--bs-bottom-inset"];
+/** Of them, what is set on a panel that is a layer of its own (`layer`): where it sits across the screen is its own. */
+const PINNED_LAYER = ["top", "height", "--bs-bottom-inset"];
 
 /**
  * Pins a one-screen page to what is visible above the on-screen keyboard.
@@ -25,8 +27,16 @@ const PINNED = ["position", "left", "right", "top", "height", "z-index", "--bs-b
  * band sat between the composer and the keyboard.
  *
  * Only while `active` (a field has focus) and only on a touch screen.
+ *
+ * `layer`: the target is fixed already and a layer of its own, at its own edge over its own
+ * backdrop (a drawer). It is moved to what is visible and no more: its side, its width and its
+ * place in the stack stay as they were.
  */
-export function useKeyboardViewport(active: boolean, target: RefObject<HTMLElement | null>): void {
+export function useKeyboardViewport(
+  active: boolean,
+  target: RefObject<HTMLElement | null>,
+  { layer = false }: { layer?: boolean } = {},
+): void {
   useLayoutEffect(() => {
     const el = target.current;
     const vv = typeof window !== "undefined" ? window.visualViewport : null;
@@ -41,12 +51,14 @@ export function useKeyboardViewport(active: boolean, target: RefObject<HTMLEleme
       const next = `${vv.offsetTop}|${vv.height}|${covered}`;
       if (next === last) return;
       last = next;
-      el.style.position = "fixed";
-      el.style.left = "0px";
-      el.style.right = "0px";
+      if (!layer) {
+        el.style.position = "fixed";
+        el.style.left = "0px";
+        el.style.right = "0px";
+        el.style.zIndex = "30";
+      }
       el.style.top = `${vv.offsetTop}px`;
       el.style.height = `${vv.height}px`;
-      el.style.zIndex = "30";
       if (covered) el.style.setProperty("--bs-bottom-inset", "0px");
       else el.style.removeProperty("--bs-bottom-inset");
     };
@@ -56,7 +68,7 @@ export function useKeyboardViewport(active: boolean, target: RefObject<HTMLEleme
     return () => {
       vv.removeEventListener("resize", pin);
       vv.removeEventListener("scroll", pin);
-      for (const property of PINNED) el.style.removeProperty(property);
+      for (const property of layer ? PINNED_LAYER : PINNED) el.style.removeProperty(property);
     };
-  }, [active, target]);
+  }, [active, target, layer]);
 }

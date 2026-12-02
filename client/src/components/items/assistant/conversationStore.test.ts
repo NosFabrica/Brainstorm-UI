@@ -10,12 +10,14 @@ import {
   deleteChat,
   hasConversation,
   holdConversation,
+  isWorking,
   listChats,
   loadConversation,
   newChatId,
   saveConversation,
   watchChats,
   watchConversation,
+  watchWorking,
   type SavedConversation,
 } from "./conversationStore";
 
@@ -146,6 +148,30 @@ describe("the conversations kept for an Account", () => {
     expect(hasConversation(ME, "on-screen")).toBe(false);
     expect(hasConversation(ME, "working")).toBe(false);
     expect(listChats(ME)).toHaveLength(30);
+  });
+
+  it("says a turn is working in a conversation until it's done, to whoever shows it then", () => {
+    // Whoever shows the conversation may not be who sent the turn: the assistant can be drawn anew meanwhile.
+    const changed = vi.fn();
+    const stop = watchWorking(ME, "a-chat", changed);
+    expect(isWorking(ME, "a-chat")).toBe(false);
+
+    const done = holdConversation(ME, "a-chat");
+    expect(isWorking(ME, "a-chat")).toBe(true);
+    expect(isWorking(ME, "another")).toBe(false);
+    expect(isWorking(SOMEONE_ELSE, "a-chat")).toBe(false);
+    expect(changed).toHaveBeenCalledTimes(1);
+
+    done();
+    expect(isWorking(ME, "a-chat")).toBe(false);
+    expect(changed).toHaveBeenCalledTimes(2);
+    // Done is done once, however often it's said.
+    done();
+    expect(changed).toHaveBeenCalledTimes(2);
+
+    stop();
+    holdConversation(ME, "a-chat")();
+    expect(changed).toHaveBeenCalledTimes(2);
   });
 
   it("tells whoever lists them when one is written or let go", () => {
