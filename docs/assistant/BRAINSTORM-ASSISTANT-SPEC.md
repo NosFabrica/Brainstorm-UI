@@ -75,7 +75,11 @@ lists, importing and combining sources) arrive as more things it can do, not as 
   A book Open Library doesn't have is not drafted. Open Library merges two records of one book, and
   an item listed before a merge still sits at the id left behind (the list's Dune did, found in the
   first live run): a listed book of the same title and first author at another id is asked about
-  there, and counts as the same book when its id now leads to the draft's. The search is asked through our own origin
+  there, and counts as the same book when its id now leads to the draft's. While Open Library can't
+  be asked whether the two were merged, that book is pointed at and no second copy is drafted (the
+  second live run drafted Dune again on such a day); once it answers that they weren't, they are two
+  books. A busy answer from Open Library (429, 5xx) is asked for once more after a second, not
+  handed to the model as "couldn't be reached". The search is asked through our own origin
   (`/openlibrary/search.json`), with what it may ask fixed in nginx and the whole app held to the
   one request a second Open Library allows a caller it has no contact address for.
 - One conversation for every list that is on (2026-12-02; before that the header picked a list, and
@@ -83,6 +87,21 @@ lists, importing and combining sources) arrive as more things it can do, not as 
   own name, and says with each draft which list it is for; a draft that doesn't say, where there
   is more than one list, is not drafted. A turn may add to several lists: what came of it shows
   list by list. Conversations kept list by list before this are not carried over.
+- A draft shows the moment it is made (2026-12-02). A turn that drafts several things used to show
+  nothing until the model had said its last word; now each card lands as its lookup ends, and can be
+  published while the turn goes on. Lookups for different lists run at the same time, one list's
+  service still asked for one thing at a time. The conversation reads in the order things happen:
+  what was said, the cards, then the model's words, then any choices it asks about. A turn whose
+  model fails at its last word keeps the drafts it made. Where a turn drafted more than one thing,
+  "Publish all" under them publishes each in turn and stops at the first that isn't signed.
+- A link says which thing (2026-12-02). A link to the thing's own page on GitHub, Open Library (a
+  work, one printing, or an ISBN) or OpenStreetMap, in whichever field the model put it, is read
+  for the id in it and is no part of what is published. Other map links aren't read: the place's
+  name and town are asked for.
+- A search that found nothing offers the way in (2026-12-02): "Add “the words” to a list with your
+  assistant", which opens the drawer with "Add the words" in the message box, the person's to send.
+  Shown only to someone who has an assistant; supplied to the search from the app's root, as a list
+  page's line is (ADR 0007).
 - The model is the person's to bring (team, 2026-12-01). There is no house model: one shared by
   everyone was raised as possible, costs us per request, and would hold many people's words in one
   place, so it is not planned for now. Setup says so, and links to the provider's own page where a
@@ -121,6 +140,19 @@ Each slice is a test first, then the code, on `feat/agent-dlist-items`.
 6. Then the lists on hold: Food and Drink Places, Events, Books, each with its own lookups.
 
 ## Open
+
+- Fuller book drafts (subjects, description). Not built. A draft holds one value for a field and the
+  list's books carry several subjects, so subjects need the shared item writer to take several
+  values; one subject alone, the shortest Open Library has, says little. A description is advised
+  against: the book's page already shows Open Library's, the rules page says an item points at a
+  thing and doesn't carry its text, and it is one more request to a service that took 3 to 9 seconds
+  an answer on 2026-12-02.
+- Run against a model on 2026-12-02: three things for three lists in one message took 7.1 s where
+  it had taken 22.1 s (Open Library answered quickly that day, which is part of it), the cards were
+  up before the model's last word, and a link to Open Library and one to OpenStreetMap were each
+  read for the thing they name. Not seen live, only in tests: a card drafted from a link (both
+  things were listed already), pressing "Publish all", and the wait saying "it" for a link.
+- A draft kept from an earlier turn stays a draft when a later turn finds the thing already listed.
 
 - Does an item's `z` always name the community list? Brainstorm says yes; Tapestry's stamping draft
   has it name the author's own header. Unsent note drafted. The team has not taken this up (standup,

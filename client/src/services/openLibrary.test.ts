@@ -5,12 +5,12 @@
  * openlibrary.org from the reader's browser — the link-preview rule. Only
  * for the one book on its page; a search never asks.
  */
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const fetchMock = vi.fn<(input: string, init?: RequestInit) => Promise<Response>>();
 vi.stubGlobal("fetch", (input: string, init?: RequestInit) => fetchMock(input, init));
 
-import { fetchBookFacts, lookupBook, searchBooks, workNow, __resetOpenLibrary } from "./openLibrary";
+import { fetchBookFacts, lookupBook, searchBooks, workNow, workOfEdition, __resetOpenLibrary } from "./openLibrary";
 
 const ok = (body: unknown) =>
   Promise.resolve(new Response(JSON.stringify(body), { status: 200, headers: { "content-type": "application/json" } }));
@@ -50,7 +50,18 @@ const route = (url: string) => {
   return status(404);
 };
 
+/** An answer that may come after the pause before a second ask. */
+const after = async <T>(asked: Promise<T>): Promise<T> => {
+  await vi.runAllTimersAsync();
+  return asked;
+};
+
+afterEach(() => {
+  vi.useRealTimers();
+});
+
 beforeEach(() => {
+  vi.useFakeTimers();
   fetchMock.mockReset();
   __resetOpenLibrary();
   readable = viewapi("noview", "http://openlibrary.org/books/OL26935291M/The_storm_before_the_storm");
@@ -208,9 +219,31 @@ describe("searchBooks", () => {
 
   it("is null when Open Library couldn't be asked: that is not it saying there's no such book", async () => {
     fetchMock.mockImplementation(() => status(503));
-    expect(await searchBooks({ title: "Dune" })).toBeNull();
+    expect(await after(searchBooks({ title: "Dune" }))).toBeNull();
     fetchMock.mockImplementation(() => Promise.reject(new Error("offline")));
     expect(await searchBooks({ title: "Dune" })).toBeNull();
+  });
+
+  it("asks once more, after a pause, when Open Library falters: a busy moment isn't it having no answer", async () => {
+    fetchMock.mockImplementationOnce(() => status(500)).mockImplementation(() => ok({ docs: [] }));
+    const asked = searchBooks({ title: "Dune" });
+    await vi.advanceTimersByTimeAsync(900);
+    // Open Library allows a request a second: the second ask waits for the next one.
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(await after(asked)).toEqual([]);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+
+    // Once more, and no more: faltering twice is not being there.
+    fetchMock.mockClear();
+    fetchMock.mockImplementation(() => status(429));
+    expect(await after(searchBooks({ title: "Emma" }))).toBeNull();
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+
+    // And not for an answer that is one: no such page is no such page.
+    fetchMock.mockClear();
+    fetchMock.mockImplementation(() => status(404));
+    expect(await searchBooks({ title: "Persuasion" })).toBeNull();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 
   it("asks nothing for nothing", async () => {
@@ -250,9 +283,25 @@ describe("workNow", () => {
 
   it("says nothing when Open Library can't be asked, or for what isn't a work id", async () => {
     fetchMock.mockImplementation(() => status(503));
-    expect(await workNow("OL893415W")).toBeNull();
+    expect(await after(workNow("OL893415W"))).toBeNull();
     fetchMock.mockClear();
     expect(await workNow("dune")).toBeNull();
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+});
+
+describe("workOfEdition", () => {
+  it("says which work a printing is of, by the printing's own id", async () => {
+    fetchMock.mockImplementation(() => ok(edition));
+    expect(await workOfEdition("ol26935291m")).toBe("OL19722168W");
+    expect(fetchMock.mock.calls.at(-1)![0]).toBe("/openlibrary/books/OL26935291M.json");
+  });
+
+  it("says nothing for a printing Open Library doesn't have, or for what isn't a printing's id", async () => {
+    fetchMock.mockImplementation(() => status(404));
+    expect(await workOfEdition("OL1M")).toBeNull();
+    fetchMock.mockClear();
+    expect(await workOfEdition("OL893414W")).toBeNull();
     expect(fetchMock).not.toHaveBeenCalled();
   });
 });

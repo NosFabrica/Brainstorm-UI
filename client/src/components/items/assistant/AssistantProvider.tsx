@@ -21,7 +21,11 @@ const AssistantDrawer = lazyWithReload(() =>
 );
 
 interface Assistant {
-  open: () => void;
+  /**
+   * Opens it. With `say`, that is put in the message box for the person to send or change: where
+   * something wasn't found, what to add is already written.
+   */
+  open: (say?: string) => void;
   /** The list whose page is on screen, said by that page for as long as it is. */
   setPageList: (header: HeaderEvent | null) => void;
 }
@@ -35,7 +39,19 @@ export function AssistantProvider({ children }: { children: ReactNode }) {
   const me = useActiveAccountDisplay();
   const [isOpen, setOpen] = useState(false);
   const [pageList, setPageList] = useState<HeaderEvent | null>(null);
-  const api = useMemo<Assistant>(() => ({ open: () => setOpen(true), setPageList }), []);
+  // What it was opened to say. One of these each time it's asked, so the same words asked twice are put again.
+  const [say, setSay] = useState<{ text: string } | null>(null);
+  const api = useMemo<Assistant>(
+    () => ({
+      open: (text) => {
+        // A button may hand its click here: only words are something to say.
+        if (typeof text === "string" && text.trim()) setSay({ text: text.trim() });
+        setOpen(true);
+      },
+      setPageList,
+    }),
+    [],
+  );
   // Signed in, and an admin: nobody else has an assistant yet, and no setting of a browser's says otherwise.
   const mine = !!me?.pubkey && me.isAdmin === true;
   return (
@@ -43,7 +59,13 @@ export function AssistantProvider({ children }: { children: ReactNode }) {
       {children}
       {mine && (
         <Suspense fallback={null}>
-          <AssistantDrawer isOpen={isOpen} onOpenChange={setOpen} pageList={pageList} me={me?.pubkey ?? null} />
+          <AssistantDrawer
+            isOpen={isOpen}
+            onOpenChange={setOpen}
+            pageList={pageList}
+            say={say}
+            me={me?.pubkey ?? null}
+          />
         </Suspense>
       )}
     </AssistantContext.Provider>

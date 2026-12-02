@@ -52,6 +52,9 @@ function placeValues(place: OsmPlace): ItemValues {
   return Object.fromEntries(Object.entries(written).filter((entry): entry is [string, string] => !!entry[1]));
 }
 
+/** A link to a place's own page on OpenStreetMap. */
+const ON_THE_MAP = /openstreetmap\.org\/(node|way|relation)\/(\d+)/i;
+
 /** Enough of a place to tell it from its namesakes. */
 const CHOICE = [FIELDS.name, FIELDS.category, FIELDS.address, FIELDS.locality, FIELDS.region, FIELDS.country, OSM_ID];
 
@@ -60,10 +63,18 @@ const CHOICE = [FIELDS.name, FIELDS.category, FIELDS.address, FIELDS.locality, F
  * whatever was said of where it is. What the map says of the place stands over how it was typed;
  * what the person said that the map doesn't record (a description) stays.
  */
-export async function resolvePlace(values: ItemValues): Promise<Resolved> {
+export async function resolvePlace(given: ItemValues): Promise<Resolved> {
+  // A link to the place on the map, in whichever field it came, says which place as the map's id
+  // does, and is no part of what is written of it.
+  const page = Object.values(given)
+    .map((value) => value?.match(ON_THE_MAP))
+    .find(Boolean);
+  const values = page
+    ? Object.fromEntries(Object.entries(given).filter(([, value]) => !ON_THE_MAP.test(value)))
+    : given;
   const said = (name: string) => values[name]?.trim() || null;
   const name = said(FIELDS.name);
-  const id = said(OSM_ID);
+  const id = said(OSM_ID) ?? (page ? `${page[1].toLowerCase()}:${page[2]}` : null);
   if (!id && !name) return { found: "none", why: "Say the place's name, and the town it's in." };
 
   const words = [name, said(FIELDS.address), said(FIELDS.locality), said(FIELDS.region), said(FIELDS.country)];

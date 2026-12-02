@@ -155,6 +155,11 @@ export interface AddDeps<T extends { tags: string[][] }> {
   tail: () => string;
   /** Told each thing the turn starts on, for whoever is showing the wait. */
   doing?: (step: AddStep) => void;
+  /**
+   * Told how things have ended so far, each time one more has: a draft can be shown while the
+   * model is still to say its last word. In the order asked, as the turn's `outcomes` will be.
+   */
+  came?: (outcomes: AddOutcome<T>[]) => void;
 }
 
 export interface AddTurn<T> {
@@ -414,9 +419,9 @@ export async function addTurn<T extends { tags: string[][] }>(
         ? lists[0]
         : undefined;
   };
-  const outcomes: AddOutcome<T>[] = [];
+  let outcomes: AddOutcome<T>[] = [];
   // One outcome per thing: the same thing asked for again in the turn (a draft put right) takes its place.
-  const settle = (outcome: AddOutcome<T>, sameBy: string | null) => {
+  const settle = (outcomes: AddOutcome<T>[], outcome: AddOutcome<T>, sameBy: string | null) => {
     // A thing drafted or found listed was one of the choices, picked: the choosing is over.
     if (outcome.kind !== "which" && sameBy) {
       const picked = outcome.names?.toLowerCase();
@@ -449,23 +454,49 @@ export async function addTurn<T extends { tags: string[][] }>(
     }
     messages.push({ role: "assistant", text: reply.text, toolCalls: reply.toolCalls });
 
-    for (const call of reply.toolCalls) {
-      const list = listOf(call.input);
-      const result =
-        call.name !== DRAFT_ITEM
-          ? { output: { status: "error", message: `There is no ${call.name}. You can draft_item.` }, outcome: null }
-          : list
-            ? await draft(list, call.input, deps)
-            : {
-                output: {
-                  status: "error",
-                  message: `Say which list the item is for, as "list": one of ${lists.map((l) => `"${l.name}"`).join(", ")}.`,
-                },
-                outcome: null,
-              };
-      if (list && result.outcome) settle(result.outcome, list.brief.sameBy);
-      messages.push({ role: "tool", callId: call.id, name: call.name, output: result.output });
-    }
+    // Each list's service is asked for one thing at a time, and the lists at the same time: a slow
+    // map doesn't hold up GitHub. However they come back, they are kept in the order asked.
+    const before = outcomes;
+    const calls = reply.toolCalls.map((call) => ({ call, list: listOf(call.input) }));
+    const results: (Awaited<ReturnType<typeof draft<T>>> | undefined)[] = calls.map(() => undefined);
+    const soFar = () => {
+      const now = [...before];
+      results.forEach((result, i) => {
+        const list = calls[i].list;
+        if (list && result?.outcome) settle(now, result.outcome, list.brief.sameBy);
+      });
+      return now;
+    };
+    const queues = new Map<string, Promise<void>>();
+    calls.forEach(({ call, list }, i) => {
+      if (call.name !== DRAFT_ITEM) {
+        results[i] = {
+          output: { status: "error", message: `There is no ${call.name}. You can draft_item.` },
+          outcome: null,
+        };
+      } else if (!list) {
+        results[i] = {
+          output: {
+            status: "error",
+            message: `Say which list the item is for, as "list": one of ${lists.map((l) => `"${l.name}"`).join(", ")}.`,
+          },
+          outcome: null,
+        };
+      } else {
+        queues.set(
+          list.name,
+          (queues.get(list.name) ?? Promise.resolve()).then(async () => {
+            results[i] = await draft(list, call.input, deps);
+            if (results[i]?.outcome) deps.came?.(soFar());
+          }),
+        );
+      }
+    });
+    await Promise.all(queues.values());
+    outcomes = soFar();
+    calls.forEach(({ call }, i) =>
+      messages.push({ role: "tool", callId: call.id, name: call.name, output: results[i]!.output }),
+    );
   }
   // Stopped, not finished: what the person is told is kept in the conversation here too.
   const ending = inPlainWords(outcomes);

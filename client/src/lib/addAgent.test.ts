@@ -782,6 +782,103 @@ describe("addTurn, with more than one list to add to", () => {
     ]);
   });
 
+  it("says how each thing ended as soon as it has, without waiting for the model's last word", async () => {
+    const came: [string, string | null][][] = [];
+    let said = 0;
+    const model: Model = async () => {
+      said++;
+      if (said === 1)
+        return {
+          text: null,
+          toolCalls: [
+            draftsOn("github-accounts", { "github-username": "octocat" }, "call-1"),
+            draftsOn("github-accounts", { "github-username": "hubot" }, "call-2"),
+          ],
+        };
+      // By the time the model is asked for its last word, both were already told.
+      expect(came.at(-1)).toEqual([
+        ["draft", "octocat"],
+        ["draft", "hubot"],
+      ]);
+      return says("Both drafted.");
+    };
+    const turn = await addTurn(
+      [],
+      "add octocat and hubot",
+      both(model, { came: (outcomes) => came.push(outcomes.map((o) => [o.kind, o.names])) }),
+    );
+
+    // One at a time, in the order asked.
+    expect(came).toEqual([
+      [["draft", "octocat"]],
+      [
+        ["draft", "octocat"],
+        ["draft", "hubot"],
+      ],
+    ]);
+    expect(turn.outcomes.map((o) => o.names)).toEqual(["octocat", "hubot"]);
+  });
+
+  it("looks things up for different lists at the same time, and keeps them in the order asked", async () => {
+    let answerMap: (found: { found: "one"; values: Record<string, string> }) => void = () => {};
+    const asked: string[] = [];
+    const model = scripted(
+      {
+        text: null,
+        toolCalls: [
+          draftsOn("food-and-drink-places", { name: "coque" }, "call-1"),
+          draftsOn("github-accounts", { "github-username": "octocat" }, "call-2"),
+        ],
+      },
+      says("Both drafted."),
+    );
+    const came: (string | null)[][] = [];
+    const turn = addTurn(
+      [],
+      "add coque and octocat",
+      both(model, {
+        lists: [
+          githubAccounts({ verify: async () => (asked.push("github"), { ok: true }) }),
+          foodAndDrink({
+            // The map is slow to answer: GitHub is asked meanwhile.
+            resolve: () => (asked.push("map"), new Promise((resolve) => (answerMap = resolve))),
+          }),
+        ],
+        came: (outcomes) => came.push(outcomes.map((o) => o.names)),
+      }),
+    );
+    await new Promise((r) => setTimeout(r, 20));
+    expect(asked).toEqual(["map", "github"]);
+    // The account was told while the place was still being looked for.
+    expect(came).toEqual([["octocat"]]);
+
+    answerMap({ found: "one", values: onTheMap });
+    expect((await turn).outcomes.map((o) => o.names)).toEqual(["node:1", "octocat"]);
+  });
+
+  it("asks one list's service for one thing at a time", async () => {
+    let asking = 0;
+    let most = 0;
+    const verify = async () => {
+      most = Math.max(most, ++asking);
+      await new Promise((r) => setTimeout(r, 5));
+      asking--;
+      return { ok: true as const };
+    };
+    const model = scripted(
+      {
+        text: null,
+        toolCalls: [
+          draftsOn("github-accounts", { "github-username": "octocat" }, "call-1"),
+          draftsOn("github-accounts", { "github-username": "hubot" }, "call-2"),
+        ],
+      },
+      says("Both drafted."),
+    );
+    await addTurn([], "add octocat and hubot", both(model, { lists: [githubAccounts({ verify }), foodAndDrink()] }));
+    expect(most).toBe(1);
+  });
+
   it("tells the model which list the person has open, for a thing that doesn't say where it goes", async () => {
     const model = scripted(says("Which place?"));
     await addTurn([], "add coque", both(model, { here: PLACES }));

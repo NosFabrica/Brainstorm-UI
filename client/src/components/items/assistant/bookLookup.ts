@@ -12,7 +12,7 @@ import type { Resolved } from "@/lib/addAgent";
 import { BOOK_FIELDS as FIELDS, isbn13Of } from "@/lib/books";
 import type { ItemValues } from "@/lib/listItem";
 import { loadItemsAt, searchListItems, type DictionaryItem } from "@/services/dictionary";
-import { lookupBook, searchBooks, workNow, type OpenLibraryBook } from "@/services/openLibrary";
+import { lookupBook, searchBooks, workNow, workOfEdition, type OpenLibraryBook } from "@/services/openLibrary";
 
 /** Open Library's id for the work: the field two items are the same book by. */
 export const WORK_ID = FIELDS.workId;
@@ -65,14 +65,35 @@ function meant(found: OpenLibraryBook[], title: string | null): OpenLibraryBook[
 /** Enough of a book to tell it from its namesakes. */
 const CHOICE = [FIELDS.title, FIELDS.author, FIELDS.year, WORK_ID];
 
+/** A link to a book's page on Open Library: the work's, one printing's, or an ISBN's. */
+const PAGE = /openlibrary\.org\/(works|books|isbn)\/([0-9A-Za-z-]+)/i;
+
 /**
  * Which book a draft means: the one its work id names, else the one Open Library finds for its
- * ISBN, else for its title and whoever wrote it. What Open Library says of the book stands over
- * how it was typed; what the person said that the search doesn't record (a subject) stays.
+ * ISBN, else for its title and whoever wrote it. A link to the book's page there, in whichever
+ * field it came, says which as the id or the ISBN in it would, and is no part of what is written.
+ * What Open Library says of the book stands over how it was typed; what the person said that the
+ * search doesn't record (a subject) stays.
  */
-export async function resolveBook(values: ItemValues): Promise<Resolved> {
+export async function resolveBook(given: ItemValues): Promise<Resolved> {
+  const page = Object.values(given)
+    .map((value) => value?.match(PAGE))
+    .find(Boolean);
+  const values = page ? Object.fromEntries(Object.entries(given).filter(([, value]) => !PAGE.test(value))) : given;
+  const linked = (kind: string) => (page?.[1].toLowerCase() === kind ? page[2] : null);
   const said = (name: string) => values[name]?.trim() || null;
-  const [id, isbn, title, author] = [said(WORK_ID), said(FIELDS.isbn), said(FIELDS.title), said(FIELDS.author)];
+  const [title, author] = [said(FIELDS.title), said(FIELDS.author)];
+  const isbn = said(FIELDS.isbn) ?? linked("isbn");
+  let id = said(WORK_ID) ?? linked("works")?.toUpperCase() ?? null;
+  const printing = id ? null : linked("books");
+  if (printing) {
+    id = await workOfEdition(printing);
+    if (!id)
+      return {
+        found: "none",
+        why: "Open Library couldn't say which book that page is of just now. Its title and author may find it.",
+      };
+  }
   if (!id && !isbn && !title) return { found: "none", why: "Say the book's title, and who wrote it." };
 
   const found = id ? await lookupBook(id) : await searchBooks({ title, author, isbn });
@@ -119,16 +140,32 @@ export function bookAddress(values: ItemValues): string | null {
  */
 const mergedInto = new Map<string, string>();
 const now = (id: string): string => mergedInto.get(id.toLowerCase()) ?? id.toLowerCase();
+/**
+ * The ids Open Library couldn't be asked about when the list was last asked: whether one was merged
+ * isn't known. Until it answers, a book of the same title by the same author at such an id is taken
+ * for the book: pointing at the one that's there costs a second ask, a second copy of it stays listed.
+ */
+const unanswered = new Set<string>();
+/** Who is named first of a book's authors, as plain words. */
+const first = (author: string | null | undefined) => plain(author?.split(" & ")[0]);
 
 /**
  * Whether an item of the list is the book a draft means. By the work's id when both have one,
  * read through any merge Open Library has made of them; else by ISBN, ten digits or thirteen.
- * Never by title alone: two books of one name are two books.
+ * Never by title alone: two books of one name are two books. By title and author only for as long
+ * as Open Library can't say whether the two ids are one record (`unanswered`).
  */
 export function sameBook(values: ItemValues, item: { tags: string[][] }): boolean {
   const theirs = (name: string) => item.tags.find((t) => t[0] === name)?.[1]?.trim() || null;
   const [id, theirId] = [values[WORK_ID]?.trim() || null, theirs(WORK_ID)];
-  if (id && theirId) return now(id) === now(theirId);
+  if (id && theirId) {
+    return (
+      now(id) === now(theirId) ||
+      (unanswered.has(theirId.toLowerCase()) &&
+        plain(theirs(FIELDS.title)) === plain(values[FIELDS.title]) &&
+        first(theirs(FIELDS.author)) === first(values[FIELDS.author]))
+    );
+  }
   const isbns = [values[FIELDS.isbn], values[FIELDS.isbn10]].flatMap((one) => isbn13Of(one) ?? []);
   return [theirs(FIELDS.isbn), theirs(FIELDS.isbn10)].some((one) => isbns.includes(isbn13Of(one) ?? ""));
 }
@@ -191,7 +228,6 @@ export async function findBook(headers: string[], values: ItemValues): Promise<D
   const found = [...at, ...named.filter((item) => !at.some((one) => one.id === item.id))];
 
   const id = values[WORK_ID]?.trim().toLowerCase();
-  const first = (author: string | null | undefined) => plain(author?.split(" & ")[0]);
   const namesakes = found.flatMap((item) => {
     const theirs = (name: string) => item.tags.find((t) => t[0] === name)?.[1]?.trim() || null;
     const theirId = theirs(WORK_ID);
@@ -207,8 +243,12 @@ export async function findBook(headers: string[], values: ItemValues): Promise<D
   await Promise.all(
     [...new Set(namesakes)].slice(0, NAMESAKES).map(async (theirId) => {
       const leadsTo = await workNow(theirId);
-      if (leadsTo && leadsTo.toLowerCase() !== theirId.toLowerCase())
-        mergedInto.set(theirId.toLowerCase(), leadsTo.toLowerCase());
+      if (!leadsTo) unanswered.add(theirId.toLowerCase());
+      else {
+        unanswered.delete(theirId.toLowerCase());
+        if (leadsTo.toLowerCase() !== theirId.toLowerCase())
+          mergedInto.set(theirId.toLowerCase(), leadsTo.toLowerCase());
+      }
     }),
   );
   return found;

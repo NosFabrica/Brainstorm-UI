@@ -41,14 +41,24 @@ const str = (v: unknown): string | null => (typeof v === "string" && v.trim() ? 
 const text = (v: unknown): string | null =>
   str(v) ?? (v && typeof v === "object" ? str((v as { value?: unknown }).value) : null);
 
-async function getJson<T>(path: string): Promise<T | null> {
+/**
+ * Open Library allows a caller a request a second and, busy, answers some with an error it would
+ * not give a moment later. Such an answer is asked for once more, after the second is up. Not one
+ * that never came: that was waited for long enough already.
+ */
+const ASK_AGAIN_AFTER_MS = 1100;
+const faltered = (status: number) => status === 429 || status >= 500;
+
+async function getJson<T>(path: string, again = true): Promise<T | null> {
   try {
     const res = await fetch(path, { signal: AbortSignal.timeout(TIMEOUT_MS) });
-    if (!res.ok) return null;
-    return (await res.json()) as T;
+    if (res.ok) return (await res.json()) as T;
+    if (!again || !faltered(res.status)) return null;
   } catch {
     return null;
   }
+  await new Promise((resolve) => setTimeout(resolve, ASK_AGAIN_AFTER_MS));
+  return getJson<T>(path, false);
 }
 
 type Json = Record<string, unknown>;
@@ -215,6 +225,21 @@ export async function searchBooks(said: {
 export async function lookupBook(workId: string): Promise<OpenLibraryBook[] | null> {
   const id = workId.trim().toUpperCase();
   return WORK_ID.test(id) ? search(`key:/works/${id}`) : [];
+}
+
+const EDITION_ID = /^OL\d+M$/;
+
+/**
+ * The work one printing is of ("OL26935291M" is a printing of "OL19722168W"): what a link to a
+ * printing's page says of which book. Null when it couldn't be asked or names no printing.
+ */
+export async function workOfEdition(editionId: string): Promise<string | null> {
+  const id = editionId.trim().toUpperCase();
+  if (!EDITION_ID.test(id)) return null;
+  const edition = await getJson<Json>(`/openlibrary/books/${id}.json`);
+  const works = Array.isArray(edition?.works) ? (edition.works as Json[]) : [];
+  const work = workIdOf(works[0]?.key);
+  return work && WORK_ID.test(work) ? work : null;
 }
 
 /**

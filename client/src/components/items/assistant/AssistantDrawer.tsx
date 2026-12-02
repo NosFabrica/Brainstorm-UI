@@ -46,7 +46,7 @@ import { isReady, useResolvedItemView } from "@/hooks/useItemView";
 import { useListDefinitions } from "@/hooks/useListDefinitions";
 import { useLinkTemplates } from "@/hooks/useLinkTemplates";
 import { useListHeader } from "@/hooks/useListHeader";
-import { addTurn, type AddList, type AddStep, type AgentMessage } from "@/lib/addAgent";
+import { addTurn, type AddList, type AddOutcome, type AddStep, type AgentMessage } from "@/lib/addAgent";
 import type { HeaderEvent, ResolvedConcept } from "@/lib/conceptResolution";
 import { coordinateOf } from "@/lib/dlistFields";
 import { draftItem, listBrief, type ItemDraft, type ListBrief } from "@/lib/itemDraft";
@@ -137,11 +137,14 @@ export function AssistantDrawer({
   isOpen,
   onOpenChange,
   pageList,
+  say = null,
   me,
 }: {
   isOpen: boolean;
   onOpenChange: (open: boolean) => void;
   pageList: HeaderEvent | null;
+  /** What it was opened to say (AssistantProvider `open`): offered in the message box, never sent for the person. */
+  say?: { text: string } | null;
   me: string | null;
 }) {
   // The model is the assistant's: one key, whatever is added to whichever list.
@@ -174,6 +177,7 @@ export function AssistantDrawer({
         key={me}
         lists={lists}
         here={here}
+        say={say}
         source={source}
         me={me ?? "0".repeat(64)}
         isOpen={isOpen}
@@ -182,6 +186,9 @@ export function AssistantDrawer({
     </>
   );
 }
+
+/** A thing as the wait says it: by its name, and a link it was given by is "it". */
+const saidAs = (names: string | null): string => (names && !/^(https?:\/\/|www\.)/i.test(names) ? names : "it");
 
 function Launcher({ onOpen, waiting }: { onOpen: () => void; waiting: number }) {
   return (
@@ -209,6 +216,7 @@ function Launcher({ onOpen, waiting }: { onOpen: () => void; waiting: number }) 
 function Conversation({
   lists,
   here,
+  say,
   source,
   me,
   isOpen,
@@ -218,6 +226,7 @@ function Conversation({
   lists: ListInHand[];
   /** The list whose page is on screen, where it is one of them (its coordinate). */
   here: string | null;
+  say: { text: string } | null;
   source: ModelSource;
   me: string;
   isOpen: boolean;
@@ -250,6 +259,12 @@ function Conversation({
   const [settingUp, setSettingUp] = useState(() => !source.connected);
   const [said, setSaid] = useState("");
   const saying = useRef<HTMLTextAreaElement>(null);
+  // Opened with something to say: it waits in the message box, the person's to send or change.
+  useEffect(() => {
+    if (!say) return;
+    setSaid(say.text);
+    saying.current?.focus();
+  }, [say]);
   // The message box grows with what is typed, to a few lines, then scrolls.
   useEffect(() => {
     const box = saying.current;
@@ -318,11 +333,13 @@ function Conversation({
   // grows it, and the end stays in sight.
   const [talk, setTalk] = useState<HTMLDivElement | null>(null);
   const following = useRef(true);
+  // What was said, by either side: a card that comes while a turn works isn't something said.
+  const spoken = entries.filter((entry) => entry.kind !== "results").length;
   // Not on each step of a turn: someone who scrolled up to read while it works is left there.
   useEffect(() => {
     following.current = true;
     if (talk) talk.scrollTop = talk.scrollHeight;
-  }, [talk, isOpen, entries.length, busy, error]);
+  }, [talk, isOpen, spoken, busy, error]);
   useEffect(() => {
     if (!talk) return;
     const stick = () => {
@@ -396,6 +413,66 @@ function Conversation({
             ]
           : []),
       ].join("\n\n");
+      // What has come of the turn so far, list by list in the order each first had something: the
+      // drafts made and the items found listed, to show while the model is still to say its last word.
+      const order: string[] = [];
+      const fileOf = (outcomes: AddOutcome<DictionaryItem>[]) => {
+        outcomes.forEach((o) => !order.includes(o.list) && order.push(o.list));
+        const made = outcomes.flatMap((o): (HeldDraft & { from: AddOutcome<DictionaryItem> })[] =>
+          o.kind === "draft"
+            ? [
+                {
+                  key: keyOf(o.list, o.names, o.tail),
+                  list: o.list,
+                  values: o.values,
+                  tail: o.tail,
+                  ...(o.note && { note: o.note }),
+                  from: o,
+                },
+              ]
+            : [],
+        );
+        const results = order.flatMap((at): Extract<Entry, { kind: "results" }>[] => {
+          const listed = outcomes.flatMap((o) => (o.list === at && o.kind === "listed" ? o.items : []));
+          const mine = made.filter((m) => m.list === at).map((m) => m.key);
+          return mine.length || listed.length ? [{ kind: "results", list: at, drafts: mine, listed }] : [];
+        });
+        // More than one thing it could be: asked after the model's own words, which say what is asked.
+        const choices = order.flatMap((at): Extract<Entry, { kind: "results" }>[] => {
+          const l = byAt.get(at);
+          const identifies = l?.brief?.identifies;
+          const which = outcomes.flatMap((o) =>
+            o.list === at && o.kind === "which"
+              ? o.choices.map((values) => ({
+                  label:
+                    l?.ready.choice?.(values) ||
+                    (identifies && values[identifies]) ||
+                    Object.values(values)[0] ||
+                    "This one",
+                  values,
+                }))
+              : [],
+          );
+          return which.length ? [{ kind: "results", list: at, drafts: [], listed: [], choices: which }] : [];
+        });
+        return { made, results, choices };
+      };
+      // The drafts already handed over, by what made each: one published or thrown away while the
+      // turn went on isn't handed over again when it ends.
+      const handed = new Map<string, AddOutcome<DictionaryItem>>();
+      const handOver = (made: ReturnType<typeof fileOf>["made"]) => {
+        const fresh = made.filter((m) => handed.get(m.key) !== m.from);
+        fresh.forEach((m) => handed.set(m.key, m.from));
+        return fresh.map(({ from: _from, ...draft }): HeldDraft => draft);
+      };
+      // A thing drafted again takes its earlier draft's place; a new one joins the others.
+      const withMade = (fresh: HeldDraft[]) => (was: HeldDraft[]) =>
+        fresh.length ? [...was.filter((d) => !fresh.some((m) => m.key === d.key)), ...fresh] : was;
+      /** The conversation with this turn's part, after what the person said, put in place of what was there of it. */
+      const withTurn = (was: Entry[], part: Entry[]) => [
+        ...was.slice(0, was.findLastIndex((entry) => entry.kind === "you") + 1),
+        ...part,
+      ];
       const turn = await addTurn(messages, heard, {
         model: chatCompletionsModel(source.connection()),
         lists: lists.map(({ at, header, list, known, templates, ready }): AddList<DictionaryItem> => ({
@@ -418,65 +495,45 @@ function Conversation({
         doing: (at) => {
           if (chat.current === mine) setStep(at);
         },
+        came: (outcomes) => {
+          if (chat.current !== mine || !shown.current) return;
+          const { made, results } = fileOf(outcomes);
+          setHeld(withMade(handOver(made)));
+          setEntries((e) => withTurn(e, results));
+        },
       });
       // Started over while it worked: the turn was the old conversation's, and that is gone.
       if (chat.current !== mine) return;
-      const made = turn.outcomes.flatMap((o): HeldDraft[] =>
-        o.kind === "draft"
-          ? [
-              {
-                key: keyOf(o.list, o.names, o.tail),
-                list: o.list,
-                values: o.values,
-                tail: o.tail,
-                ...(o.note && { note: o.note }),
-              },
-            ]
-          : [],
-      );
-      // A thing drafted again takes its earlier draft's place; a new one joins the others.
-      const withMade = (was: HeldDraft[]) => [...was.filter((d) => !made.some((m) => m.key === d.key)), ...made];
-      // What came of the turn, list by list, in the order each was first added to.
-      const results = [...new Set(turn.outcomes.map((o) => o.list))].flatMap((at): Entry[] => {
-        const l = byAt.get(at);
-        const identifies = l?.brief?.identifies;
-        const theirs = turn.outcomes.filter((o) => o.list === at);
-        const listed = theirs.flatMap((o) => (o.kind === "listed" ? o.items : []));
-        const choices = theirs.flatMap((o) =>
-          o.kind === "which"
-            ? o.choices.map((values) => ({
-                label:
-                  l?.ready.choice?.(values) ||
-                  (identifies && values[identifies]) ||
-                  Object.values(values)[0] ||
-                  "This one",
-                values,
-              }))
-            : [],
-        );
-        const mine = made.filter((m) => m.list === at).map((m) => m.key);
-        return mine.length || listed.length || choices.length
-          ? [{ kind: "results", list: at, drafts: mine, listed, ...(choices.length && { choices }) }]
-          : [];
-      });
-      const came: Entry[] = [{ kind: "assistant", text: turn.reply }, ...results];
+      const { made, results, choices } = fileOf(turn.outcomes);
+      const came: Entry[] = [...results, { kind: "assistant", text: turn.reply }, ...choices];
       if (!shown.current) {
         // The person went elsewhere while it worked. What came of it is kept where the conversation
         // is kept, for when they're back: the model was paid for the answer either way.
         // Nothing kept of it any more means its account signed out: nothing is written back for it.
         if (!hasConversation(me)) return;
         const left = loadConversation(me);
+        // One published while they were still here is no draft again.
+        const still = made.filter((m) => !(handed.has(m.key) && left.added[m.key]));
         saveConversation(
           me,
-          { ...left, entries: [...left.entries, ...came], messages: turn.messages, drafts: withMade(left.drafts) },
-          // Shown again since, by another showing of it: that one is told, and reads what came.
+          {
+            ...left,
+            entries: withTurn(left.entries, came),
+            messages: turn.messages,
+            drafts: withMade(still.map(({ from: _from, ...draft }): HeldDraft => draft))(left.drafts),
+          },
+          // Shown again since, by another showing of it: that one is handed, and reads what came.
           true,
         );
         return;
       }
+      // A draft the turn made and then thought better of goes; the rest were handed over as they came.
+      const kept = new Set(made.map((m) => m.key));
+      const gone = [...handed.keys()].filter((key) => !kept.has(key));
+      const fresh = handOver(made);
       setMessages(turn.messages);
-      setHeld(withMade);
-      setEntries((e) => [...e, ...came]);
+      setHeld((was) => withMade(fresh)(gone.length ? was.filter((d) => !gone.includes(d.key)) : was));
+      setEntries((e) => withTurn(e, came));
       // The model has heard these now. One changed again while it worked is still to be told.
       setEdits((now) => Object.fromEntries(Object.entries(now).filter(([key, values]) => told[key] !== values)));
     } catch (e) {
@@ -489,19 +546,26 @@ function Conversation({
     }
   };
 
-  const publish = async (draft: Draft) => {
-    if (!draft.draft.item || publishing) return;
+  /** Publishes one draft, and says whether it was: a signer that says no leaves it a draft. */
+  const publish = async (draft: Draft): Promise<boolean> => {
+    if (!draft.draft.item || publishing) return false;
     setPublishing(draft.key);
     setError(null);
     try {
       const event = await publishListEvent(draft.draft.item);
       setAdded((a) => ({ ...a, [draft.key]: event }));
       setHeld((was) => was.filter((d) => d.key !== draft.key));
+      return true;
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
+      return false;
     } finally {
       setPublishing(null);
     }
+  };
+  // One after another, each signed for itself. The first that isn't stops the rest: a no is a no to going on.
+  const publishAll = async (all: Draft[]) => {
+    for (const draft of all) if (!(await publish(draft))) return;
   };
 
   const discard = (draft: Draft) => setHeld((was) => was.filter((d) => d.key !== draft.key));
@@ -519,6 +583,16 @@ function Conversation({
   entries.forEach((entry, i) => {
     if (entry.kind === "results") entry.drafts.forEach((key) => lastTurnOf.set(key, i));
   });
+
+  // What the newest turn drafted that can be published as it stands. More than one of them can go at one press.
+  const lastSaid = entries.findLastIndex((entry) => entry.kind === "you");
+  const ready = entries.flatMap((entry, i) =>
+    i > lastSaid && entry.kind === "results"
+      ? entry.drafts.flatMap((key) =>
+          lastTurnOf.get(key) === i ? (drafts.find((d) => d.key === key && d.draft.item) ?? []) : [],
+        )
+      : [],
+  );
 
   return (
     <>
@@ -649,6 +723,25 @@ function Conversation({
               ),
             )}
 
+            {/* Each card was shown, so each is signed seen: this presses their buttons in turn. */}
+            {!busy && ready.length > 1 && (
+              <div className="pl-8">
+                <Button
+                  size="sm"
+                  onClick={() => void publishAll(ready)}
+                  disabled={publishing !== null}
+                  data-testid="add-by-asking-publish-all"
+                >
+                  {publishing !== null ? (
+                    <>
+                      <Loader2 className="mr-1 h-4 w-4 animate-spin" /> Publishing…
+                    </>
+                  ) : (
+                    `Publish all ${ready.length}`
+                  )}
+                </Button>
+              </div>
+            )}
             {busy && (
               <p
                 className="flex items-center gap-2 text-sm text-slate-500 dark:text-slate-400"
@@ -657,9 +750,9 @@ function Conversation({
               >
                 <Mark working />
                 {step?.at === "list"
-                  ? `Looking for ${step.names ?? "it"} on the list…`
+                  ? `Looking for ${saidAs(step.names)} on the list…`
                   : step?.at === "exists"
-                    ? `Asking ${byAt.get(step.list)?.ready.asks ?? "around"} about ${step.names ?? "it"}…`
+                    ? `Asking ${byAt.get(step.list)?.ready.asks ?? "around"} about ${saidAs(step.names)}…`
                     : "Thinking…"}
               </p>
             )}

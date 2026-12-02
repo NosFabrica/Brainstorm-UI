@@ -94,6 +94,7 @@ vi.mock("@/services/osm", async (original) => ({
     state.onTheMap && (state.onTheMap as { osmId: string }[]).filter((p) => p.osmId === id),
 }));
 vi.mock("@/services/openLibrary", () => ({
+  workOfEdition: async () => null,
   searchBooks: async () => state.inTheLibrary,
   workNow: async (id: string) => id,
   lookupBook: async (id: string) =>
@@ -138,7 +139,7 @@ vi.mock("@/hooks/useSiteCard", () => ({
 }));
 
 import { AddByAsking } from "@/components/items/AddByAsking";
-import { AssistantProvider } from "./AssistantProvider";
+import { AssistantProvider, useAssistant } from "./AssistantProvider";
 
 const COMMUNITY = `39998:${CURATOR}:github-accounts`;
 const header = (pubkey: string, d: string, tags: string[][]): HeaderEvent => ({
@@ -282,6 +283,33 @@ describe("the Brainstorm Assistant", () => {
     );
     await open();
     expect(screen.getByTestId("assistant-list")).toHaveTextContent("Adding to GitHub accounts.");
+  });
+
+  it("opens with something to say already in the message box, for the person to send or change", async () => {
+    function ElsewhereInTheApp() {
+      const assistant = useAssistant();
+      return (
+        <button type="button" onClick={() => assistant?.open("Add the sovereign individual")}>
+          Add it
+        </button>
+      );
+    }
+    renderWithProviders(
+      <AssistantProvider>
+        <ElsewhereInTheApp />
+      </AssistantProvider>,
+    );
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole("button", { name: "Add it" }));
+
+    expect(await screen.findByTestId("add-by-asking-input")).toHaveValue("Add the sovereign individual");
+    // Offered, not sent: nothing has gone to a model.
+    expect(state.asked).toEqual([]);
+
+    // Asked again with something else, it is that which waits to be sent.
+    await user.keyboard("{Escape}");
+    await user.click(await screen.findByRole("button", { name: "Add it" }));
+    expect(await screen.findByTestId("add-by-asking-input")).toHaveValue("Add the sovereign individual");
   });
 
   it("has a way in of its own on the page of a list it adds to", async () => {
@@ -483,6 +511,31 @@ describe("the Brainstorm Assistant", () => {
     expect(screen.queryByTestId("add-by-asking-publish")).toBeNull();
   });
 
+  it("shows a draft the moment it's made, to publish while the model is still to say its last word", async () => {
+    let answer: (reply: ModelReply) => void = () => {};
+    state.replies = [drafts("octocat"), new Promise<ModelReply>((resolve) => (answer = resolve))];
+    anywhere();
+    const user = await ask("add octocat");
+
+    // The card is there, and the wait says the turn isn't over.
+    expect(await screen.findByTestId("draft-card")).toHaveTextContent("octocat");
+    expect(screen.getByTestId("add-by-asking-working")).toBeInTheDocument();
+
+    await user.click(screen.getByTestId("add-by-asking-publish"));
+    await waitFor(() => expect(publish).toHaveBeenCalledTimes(1));
+    expect(await screen.findByTestId("add-by-asking-added")).toBeInTheDocument();
+
+    // The model's last word comes after it, and what was published isn't a draft again.
+    answer(says("Here's octocat."));
+    const last = await screen.findByText("Here's octocat.");
+    expect(screen.queryByTestId("add-by-asking-working")).toBeNull();
+    expect(screen.getAllByTestId("add-by-asking-added")).toHaveLength(1);
+    expect(screen.queryByTestId("add-by-asking-publish")).toBeNull();
+    expect(
+      screen.getByTestId("add-by-asking-added").compareDocumentPosition(last) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+  });
+
   it("opens a draft's own page on demand", async () => {
     state.replies = [drafts("octocat"), says("Drafted.")];
     anywhere();
@@ -533,6 +586,40 @@ describe("the Brainstorm Assistant", () => {
     await user.click(screen.getByTestId("add-by-asking-discard"));
     expect(screen.queryByTestId("add-by-asking-draft")).toBeNull();
     expect(publish).toHaveBeenCalledTimes(1);
+  });
+
+  it("publishes everything a turn drafted at one press, and offers that only for more than one", async () => {
+    state.replies = [drafts("octocat", "hubot"), says("Both drafted."), drafts("monalisa"), says("Here's monalisa.")];
+    anywhere();
+    const user = await ask("add octocat and hubot");
+    await screen.findByText("Both drafted.");
+
+    const all = await screen.findByTestId("add-by-asking-publish-all");
+    expect(all).toHaveTextContent("Publish all 2");
+    await user.click(all);
+    await waitFor(() => expect(publish).toHaveBeenCalledTimes(2));
+    expect(publish.mock.calls.map(([t]) => handleOf(t))).toEqual(["octocat", "hubot"]);
+    await waitFor(() => expect(screen.getAllByTestId("add-by-asking-added")).toHaveLength(2));
+    expect(screen.queryByTestId("add-by-asking-publish-all")).toBeNull();
+
+    // One draft has its own button, and that is enough.
+    await say(user, "add monalisa");
+    await screen.findByText("Here's monalisa.");
+    expect(screen.getByTestId("add-by-asking-publish")).toBeInTheDocument();
+    expect(screen.queryByTestId("add-by-asking-publish-all")).toBeNull();
+  });
+
+  it("stops publishing the rest when one isn't signed: a no is a no to going on", async () => {
+    state.replies = [drafts("octocat", "hubot"), says("Both drafted.")];
+    publish.mockRejectedValueOnce(new Error("The signer said no."));
+    anywhere();
+    const user = await ask("add octocat and hubot");
+    await screen.findByText("Both drafted.");
+
+    await user.click(await screen.findByTestId("add-by-asking-publish-all"));
+    expect(await screen.findByTestId("add-by-asking-error")).toHaveTextContent("The signer said no.");
+    expect(publish).toHaveBeenCalledTimes(1);
+    expect(screen.getAllByTestId("add-by-asking-publish")).toHaveLength(2);
   });
 
   it("keeps a draft where it was made while other things are asked", async () => {
@@ -748,6 +835,46 @@ describe("the Brainstorm Assistant", () => {
     found([]);
     await screen.findByText("Here's octocat.");
     tall.mockRestore();
+  });
+
+  it("leaves the person where they scrolled to when a card comes while the turn still works", async () => {
+    const tall = vi.spyOn(HTMLElement.prototype, "scrollHeight", "get").mockReturnValue(900);
+    let answer: (reply: ModelReply) => void = () => {};
+    let last: (reply: ModelReply) => void = () => {};
+    state.replies = [
+      new Promise<ModelReply>((resolve) => (answer = resolve)),
+      new Promise<ModelReply>((resolve) => (last = resolve)),
+    ];
+    anywhere();
+    await ask("add octocat");
+    const conversation = screen.getByTestId("add-by-asking");
+    await waitFor(() => expect(conversation.scrollTop).toBe(900));
+
+    fireEvent.wheel(conversation);
+    conversation.scrollTop = 0;
+    answer(drafts("octocat"));
+    await screen.findByTestId("draft-card");
+    await new Promise((r) => setTimeout(r, 20));
+    expect(conversation.scrollTop).toBe(0);
+    last(says("Here's octocat."));
+    await screen.findByText("Here's octocat.");
+    tall.mockRestore();
+  });
+
+  it("keeps the drafts a turn made when the model fails at its last word", async () => {
+    state.replies = [
+      drafts("octocat"),
+      () => {
+        throw new Error("The model didn't answer.");
+      },
+    ];
+    anywhere();
+    const user = await ask("add octocat");
+
+    expect(await screen.findByTestId("add-by-asking-error")).toHaveTextContent("The model didn't answer.");
+    expect(screen.getByTestId("draft-card")).toHaveTextContent("octocat");
+    await user.click(screen.getByTestId("add-by-asking-publish"));
+    await waitFor(() => expect(publish).toHaveBeenCalledTimes(1));
   });
 
   it("drops a turn whose conversation was started over while it worked", async () => {
@@ -1092,6 +1219,42 @@ describe("the Brainstorm Assistant, adding a place", () => {
     expect(added).toHaveTextContent("Coque");
   });
 
+  it("drafts the place a link to OpenStreetMap points at, and keeps the link out of what is published", async () => {
+    state.onTheMap = [elsewhere, coque];
+    state.replies = [
+      drafts({ name: "https://www.openstreetmap.org/node/13730112185#map=19/-24.17/-65.37" }),
+      says("Here's Coque."),
+    ];
+    // Every line the wait shows, as it shows it.
+    const seen: string[] = [];
+    const watch = new MutationObserver(() => {
+      const line = screen.queryByTestId("add-by-asking-working")?.textContent;
+      if (line && seen.at(-1) !== line) seen.push(line);
+    });
+    watch.observe(document.body, { childList: true, subtree: true, characterData: true });
+    onListPage(placesList);
+    const user = await ask("add https://www.openstreetmap.org/node/13730112185#map=19/-24.17/-65.37");
+
+    // While it's looked up, the wait doesn't read the link out.
+    expect(seen.some((line) => line === "Asking OpenStreetMap about it…")).toBe(true);
+    expect(seen.some((line) => line.includes("openstreetmap.org"))).toBe(false);
+    // The one the link names, with no asking which of the two called Coque.
+    expect(await screen.findByTestId("place-draft-name")).toHaveTextContent("Coque");
+    expect(screen.queryByTestId("assistant-choice")).toBeNull();
+    await user.click(screen.getByTestId("add-by-asking-publish"));
+    await waitFor(() => expect(publish).toHaveBeenCalledTimes(1));
+    const tags = publish.mock.calls[0][0].tags as string[][];
+    expect(tags).toEqual(
+      expect.arrayContaining([
+        ["d", "osm-node-13730112185"],
+        ["name", "Coque"],
+        ["locality", "San Salvador de Jujuy"],
+      ]),
+    );
+    expect(tags.flat().some((value) => value.includes("openstreetmap.org/node"))).toBe(false);
+    watch.disconnect();
+  });
+
   it("shows a drafted place as a place: where it is, what it is, when it's open and how to reach it", async () => {
     state.onTheMap = [{ ...coque, hours: "Mo-Su 12:00-23:00", website: "https://www.coque.example/menu" }];
     state.replies = [drafts({ name: "coque", description: "Best sorrentinos" }), says("Here's Coque.")];
@@ -1282,6 +1445,10 @@ describe("the Brainstorm Assistant, adding a place", () => {
       "Coque · El Pregón · San Salvador de Jujuy",
       "Coque · El Pregón · Salta",
     ]);
+    // What is asked comes first, and what it could be under it.
+    expect(
+      screen.getByText(/There are two/).compareDocumentPosition(choices[0]) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
     // The model was handed the choices, each with the id that says which.
     const told = (
       state.asked[1] as { messages: { role: string; output?: { status: string; choices: unknown[] } }[] }

@@ -27,7 +27,7 @@ export function AddByAsking({ header }: { header: HeaderEvent }) {
   return (
     <button
       type="button"
-      onClick={assistant.open}
+      onClick={() => assistant.open()}
       className="flex items-center gap-2 text-sm text-brand-link hover:underline"
       data-testid="add-by-asking-here"
     >

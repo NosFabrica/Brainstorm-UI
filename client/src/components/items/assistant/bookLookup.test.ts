@@ -7,13 +7,14 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { OpenLibraryBook } from "@/services/openLibrary";
 
-const { searchBooks, lookupBook, workNow } = vi.hoisted(() => ({
+const { searchBooks, lookupBook, workNow, workOfEdition } = vi.hoisted(() => ({
+  workOfEdition: vi.fn<(id: string) => Promise<string | null>>(),
   searchBooks: vi.fn<(said: object) => Promise<OpenLibraryBook[] | null>>(),
   lookupBook: vi.fn<(id: string) => Promise<OpenLibraryBook[] | null>>(),
   workNow: vi.fn<(id: string) => Promise<string | null>>(),
 }));
 // Open Library is asked over the network (services/openLibrary, tested there).
-vi.mock("@/services/openLibrary", () => ({ searchBooks, lookupBook, workNow }));
+vi.mock("@/services/openLibrary", () => ({ searchBooks, lookupBook, workNow, workOfEdition }));
 
 const { loadItemsAt, searchListItems } = vi.hoisted(() => ({
   loadItemsAt: vi.fn<(headers: string[], ds: string[]) => Promise<{ id: string; tags: string[][] }[]>>(),
@@ -44,6 +45,7 @@ beforeEach(() => {
   lookupBook.mockReset();
   workNow.mockReset();
   workNow.mockImplementation(async (id) => id);
+  workOfEdition.mockReset();
 });
 
 describe("resolveBook", () => {
@@ -70,6 +72,44 @@ describe("resolveBook", () => {
         subject: "Science fiction",
       },
     });
+  });
+
+  it("reads which book from a link to its page on Open Library, in whichever field the link came", async () => {
+    lookupBook.mockResolvedValue([dune]);
+    const found = await resolveBook({
+      title: "https://openlibrary.org/works/OL893414W/Dune?edition=key%3A/books/OL1M",
+      subject: "Science fiction",
+    });
+
+    expect(lookupBook).toHaveBeenCalledWith("OL893414W");
+    expect(searchBooks).not.toHaveBeenCalled();
+    expect(found).toMatchObject({
+      found: "one",
+      values: { title: "Dune", "open-library-id": "OL893414W", subject: "Science fiction" },
+    });
+  });
+
+  it("reads the ISBN from a link to one, and asks which work a link to one printing is of", async () => {
+    searchBooks.mockResolvedValue([dune]);
+    await resolveBook({ "open-library-id": "openlibrary.org/isbn/9780441172665" });
+    expect(searchBooks).toHaveBeenCalledWith({ title: null, author: null, isbn: "9780441172665" });
+
+    lookupBook.mockResolvedValue([dune]);
+    workOfEdition.mockResolvedValue("OL893414W");
+    const found = await resolveBook({ title: "https://openlibrary.org/books/OL26242482M/Dune" });
+    expect(workOfEdition).toHaveBeenCalledWith("OL26242482M");
+    expect(lookupBook).toHaveBeenCalledWith("OL893414W");
+    expect(found).toMatchObject({ found: "one", values: { title: "Dune" } });
+  });
+
+  it("says so when a link to a printing doesn't say which book, and takes the link for no title", async () => {
+    workOfEdition.mockResolvedValue(null);
+    const found = await resolveBook({ title: "https://openlibrary.org/books/OL26242482M/Dune" });
+    expect(found).toEqual({
+      found: "none",
+      why: "Open Library couldn't say which book that page is of just now. Its title and author may find it.",
+    });
+    expect(searchBooks).not.toHaveBeenCalled();
   });
 
   it("takes a second record of the same title and author for the same book, entered twice", async () => {
@@ -208,7 +248,7 @@ describe("where a book's item is, and how it is said", () => {
     expect(workNow.mock.calls).toEqual([["OL893415W"]]);
   });
 
-  it("still takes two records for two books when Open Library can't say they were merged", async () => {
+  it("takes two records for two books when Open Library says neither was merged", async () => {
     const listed = {
       id: "old",
       tags: [
@@ -219,9 +259,37 @@ describe("where a book's item is, and how it is said", () => {
     };
     loadItemsAt.mockResolvedValue([]);
     searchListItems.mockResolvedValue([listed]);
-    workNow.mockResolvedValue(null);
 
     const draft = { title: "Emma", author: "Jane Austen", "open-library-id": "OL2W" };
+    expect((await findBook(["h"], draft)).filter((one) => sameBook(draft, one))).toEqual([]);
+  });
+
+  it("points at the namesake by the same author while Open Library can't say whether they were merged, not at a second copy", async () => {
+    const listed = {
+      id: "old",
+      tags: [
+        ["title", "Persuasion"],
+        ["author", "Jane Austen"],
+        ["open-library-id", "OL3W"],
+      ],
+    };
+    const anothers = {
+      id: "other",
+      tags: [
+        ["title", "Persuasion"],
+        ["author", "Robert Cialdini"],
+        ["open-library-id", "OL5W"],
+      ],
+    };
+    loadItemsAt.mockResolvedValue([]);
+    searchListItems.mockResolvedValue([listed, anothers]);
+    workNow.mockResolvedValue(null);
+
+    const draft = { title: "Persuasion", author: "Jane Austen", "open-library-id": "OL4W" };
+    expect((await findBook(["h"], draft)).filter((one) => sameBook(draft, one))).toEqual([listed]);
+
+    // Asked again once Open Library answers: two records it never merged are two books.
+    workNow.mockImplementation(async (id) => id);
     expect((await findBook(["h"], draft)).filter((one) => sameBook(draft, one))).toEqual([]);
   });
 
