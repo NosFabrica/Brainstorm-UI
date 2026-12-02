@@ -1,9 +1,12 @@
 /**
  * One turn of adding something to a list by saying so: what the person said
- * goes to a model with what the list records (itemDraft `listBrief`) and one
- * thing it can do, `draft_item`; what comes back is the model's reply and how
- * the turn ended — an item drafted, the thing found already on the list, the
- * thing found not to exist, or neither yet.
+ * goes to a model with what each list it can add to records (itemDraft
+ * `listBrief`) and one thing it can do, `draft_item`; what comes back is the
+ * model's reply and how the turn ended — an item drafted, the thing found
+ * already on its list, the thing found not to exist, or neither yet.
+ *
+ * Which list a thing goes on is the model's to work out from what the thing
+ * is, and to say with each draft. There is one conversation, not one a list.
  *
  * The rules are held here, not in the prompt. `draft_item` looks for the thing
  * on the list before it drafts, drafts by the list's own rules (itemDraft
@@ -58,11 +61,11 @@ export interface ModelReply {
 export type Model = (request: ModelRequest) => Promise<ModelReply>;
 
 /**
- * How one thing asked for ended. `names` is which thing: its value in the field
- * two items are the same thing by (itemDraft `sameBy`), as the list reads it.
- * For a thing that couldn't be found, what it was called.
+ * How one thing asked for ended. `list` is the list it was for (its coordinate), and `names` is
+ * which thing: its value in the field two items are the same thing by (itemDraft `sameBy`), as
+ * the list reads it. For a thing that couldn't be found, what it was called.
  */
-export type AddOutcome<T> = { names: string | null } &
+export type AddOutcome<T> = { list: string; names: string | null } &
   /** An item ready for the person to look over and publish. `tail` is what its address was made with. */
   (
     | {
@@ -83,9 +86,13 @@ export type AddOutcome<T> = { names: string | null } &
 
 /**
  * What a turn is doing, said as it starts each thing: waiting on the model, looking for a thing
- * on the list, or asking whether it exists. `names` is which thing, where the draft says.
+ * on its list, or asking whether it exists. `list` is which list, and `names` which thing, where
+ * the draft says.
  */
-export type AddStep = { at: "model" } | { at: "list"; names: string | null } | { at: "exists"; names: string | null };
+export type AddStep =
+  | { at: "model" }
+  | { at: "list"; list: string; names: string | null }
+  | { at: "exists"; list: string; names: string | null };
 
 /** Which thing a draft means, as a list that can look it up found it. */
 export type Resolved =
@@ -98,12 +105,12 @@ export type Resolved =
   /** More than one thing it could be, each as its values: the person says which. */
   | { found: "several"; choices: ItemValues[] };
 
-export interface AddDeps<T extends { tags: string[][] }> extends Pick<
+/** One list a turn can add to: where it is, and what it knows of its own things. */
+export interface AddList<T extends { tags: string[][] }> extends Pick<
   DraftOptions,
   "headerAt" | "templates" | "governing" | "known" | "also" | "address"
 > {
-  model: Model;
-  /** The list the person opened. */
+  /** The list's header, as the reader has it. */
   opened: HeaderEvent;
   /** The items on the list, read when a turn first drafts: once a turn, however many things it drafts. */
   items: () => Promise<T[]>;
@@ -133,6 +140,17 @@ export interface AddDeps<T extends { tags: string[][] }> extends Pick<
   verify?: (values: ItemValues) => Promise<{ ok: true; suggests?: ItemValues } | { ok: false; why: string }>;
   /** A draft's values as the list reads them: a handle out of "@handle" or a profile's address. */
   tidy?: (values: ItemValues) => ItemValues;
+}
+
+export interface AddDeps<T extends { tags: string[][] }> {
+  model: Model;
+  /** The lists the turn can add to. One whose community list can't be found is left out. */
+  lists: AddList<T>[];
+  /**
+   * The list on the person's screen, where there is one of these (its coordinate): a thing that
+   * doesn't say where it goes is likelier meant for there.
+   */
+  here?: string | null;
   /** The random tail of a drafted item's `d` (listItem `randomTail`). */
   tail: () => string;
   /** Told each thing the turn starts on, for whoever is showing the wait. */
@@ -153,26 +171,72 @@ export interface AddTurn<T> {
 /** How many times one turn may ask the model: a draft, a fix or two, an answer. */
 const MAX_STEPS = 6;
 
-const DRAFT_ITEM: ToolSpec = {
-  name: "draft_item",
-  description:
-    "Draft one item for the list from a value per field, and check it. Reports one of: drafted; already-listed (the thing is on the list); not-found (the thing doesn't exist); several (more than one thing matches: the choices); problems (what to fix, per field). Drafting publishes nothing.",
-  inputSchema: {
-    type: "object",
-    properties: {
-      values: {
-        type: "object",
-        description: "A value for each field of the list you know: field name to value. Leave out what you don't know.",
-        additionalProperties: { type: "string" },
-      },
-    },
-    required: ["values"],
-    additionalProperties: false,
-  },
-};
+const DRAFT_ITEM = "draft_item";
 
-export function addSystemPrompt(brief: ListBrief): string {
-  return `${ITEM_RULES}\n\nThe list:\n${JSON.stringify(brief, null, 2)}`;
+/** A list as a turn holds it: what the model calls it, what it records, and what it knows of its things. */
+interface Named<T extends { tags: string[][] }> {
+  /** How the model says which list: the list's own `d`, which reads as its name ("books"). */
+  name: string;
+  brief: ListBrief;
+  list: AddList<T>;
+}
+
+/** The lists whose community list could be found, each under a name of its own. */
+function named<T extends { tags: string[][] }>(lists: AddList<T>[]): Named<T>[] {
+  const taken = new Set<string>();
+  return lists.flatMap((list) => {
+    const brief = listBrief(list.opened, {
+      headerAt: list.headerAt,
+      governing: list.governing,
+      known: list.known,
+      sameBy: list.sameBy,
+    });
+    if (!brief) return [];
+    const d = list.opened.tags.find((t) => t[0] === "d")?.[1]?.trim() || "list";
+    // Two lists of one `d` are two curators' lists: the second says so.
+    let name = d;
+    for (let n = 2; taken.has(name); n++) name = `${d}-${n}`;
+    taken.add(name);
+    return [{ name, brief, list }];
+  });
+}
+
+function draftItemTool(names: string[]): ToolSpec {
+  return {
+    name: DRAFT_ITEM,
+    description:
+      "Draft one item for a list from a value per field, and check it. Reports one of: drafted; already-listed (the thing is on the list); not-found (the thing doesn't exist); several (more than one thing matches: the choices); problems (what to fix, per field). Drafting publishes nothing.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        list: { type: "string", enum: names, description: "Which list the item is for, by its name." },
+        values: {
+          type: "object",
+          description:
+            "A value for each field of that list you know: field name to value. Leave out what you don't know.",
+          additionalProperties: { type: "string" },
+        },
+      },
+      // With one list there is nothing to say: the item is for it.
+      required: names.length > 1 ? ["list", "values"] : ["values"],
+      additionalProperties: false,
+    },
+  };
+}
+
+/** What the model is told: the rules, then each list by the name it is said by, and which is on screen. */
+export function addSystemPrompt(lists: { name: string; brief: ListBrief }[], here: string | null = null): string {
+  const briefs = Object.fromEntries(lists.map(({ name, brief }) => [name, brief]));
+  const open = here ? lists.find((l) => l.brief.list === here) : null;
+  return [
+    ITEM_RULES,
+    `The lists, by name:\n${JSON.stringify(briefs, null, 2)}`,
+    ...(open && lists.length > 1
+      ? [
+          `The person has "${open.name}" open on their screen. A thing they name without saying where it goes is likelier meant for that list; one that plainly belongs on another goes there.`,
+        ]
+      : []),
+  ].join("\n\n");
 }
 
 function valuesOf(input: unknown): ItemValues | null {
@@ -183,25 +247,26 @@ function valuesOf(input: unknown): ItemValues | null {
 }
 
 async function draft<T extends { tags: string[][] }>(
-  brief: ListBrief,
+  { brief, list: deps }: Named<T>,
   input: unknown,
-  deps: AddDeps<T>,
+  turn: Pick<AddDeps<T>, "tail" | "doing">,
 ): Promise<{ output: unknown; outcome: AddOutcome<T> | null }> {
   const given = valuesOf(input);
   if (!given)
     return { output: { status: "error", message: 'Pass {"values": {"<field>": "<value>"}}.' }, outcome: null };
+  const list = brief.list;
   let values = deps.tidy ? deps.tidy(given) : given;
   let note: string | undefined;
   // What people call the thing, for saying what is being done; `names` is which thing it is.
   const called = () => (brief.identifies && values[brief.identifies]?.trim()) || null;
 
   if (deps.resolve) {
-    deps.doing?.({ at: "exists", names: called() });
+    turn.doing?.({ at: "exists", list, names: called() });
     const which = await deps.resolve(values);
     if (which.found === "none")
       return {
         output: { status: "not-found", why: which.why },
-        outcome: { kind: "not-found", names: called(), why: which.why },
+        outcome: { kind: "not-found", list, names: called(), why: which.why },
       };
     // Of what was found, the list's own fields; what the draft itself said stays, to be checked as any draft's is.
     const recorded = (found: ItemValues) =>
@@ -216,7 +281,7 @@ async function draft<T extends { tags: string[][] }>(
           message: `More than one thing matches. The choices are shown to the person as buttons to tap, so reply with one short question asking which they mean. When they say which, call draft_item again with its ${brief.sameBy}.`,
           choices: which.choices.map(recorded),
         },
-        outcome: { kind: "which", names: called(), choices: which.choices.map(recorded) },
+        outcome: { kind: "which", list, names: called(), choices: which.choices.map(recorded) },
       };
     values = recorded(which.values);
     note = which.note;
@@ -225,13 +290,22 @@ async function draft<T extends { tags: string[][] }>(
   // Which thing it is: by the field that says so, else by what it's called.
   const names = (brief.sameBy && values[brief.sameBy]?.trim()) || called();
 
-  deps.doing?.({ at: "list", names: called() });
+  turn.doing?.({ at: "list", list, names: called() });
   const candidates = await (deps.find ? deps.find(values) : deps.items());
   const same = deps.same;
   const listed = same ? candidates.filter((item) => same(values, item)) : alreadyListed(brief, values, candidates);
-  if (listed.length) return { output: { status: "already-listed" }, outcome: { kind: "listed", names, items: listed } };
+  if (listed.length)
+    return {
+      output: {
+        status: "already-listed",
+        // Who listed it, and when, is on its card. A model left to explain it makes a reason up.
+        message:
+          "The item that's there is shown to the person as a card, with who listed it and when. Say it's already listed and that they can vouch for it. Don't guess how or when it came to be there.",
+      },
+      outcome: { kind: "listed", list, names, items: listed },
+    };
 
-  const tail = deps.tail();
+  const tail = turn.tail();
   const draftOf = (v: ItemValues) =>
     draftItem(deps.opened, v, {
       tail,
@@ -251,12 +325,12 @@ async function draft<T extends { tags: string[][] }>(
       .map(({ field, message, blocking }) => ({ field, message, blocking }));
   if (!asGiven.item) return { output: { status: "problems", problems: problemsOf(asGiven) }, outcome: null };
 
-  if (deps.verify) deps.doing?.({ at: "exists", names: called() });
+  if (deps.verify) turn.doing?.({ at: "exists", list, names: called() });
   const exists = (await deps.verify?.(values)) ?? { ok: true };
   if (!exists.ok)
     return {
       output: { status: "not-found", why: exists.why },
-      outcome: { kind: "not-found", names, why: exists.why },
+      outcome: { kind: "not-found", list, names, why: exists.why },
     };
 
   // What the list found out for itself fills its own fields the draft left empty. The person's word stands.
@@ -281,6 +355,7 @@ async function draft<T extends { tags: string[][] }>(
     },
     outcome: {
       kind: "draft",
+      list,
       names,
       values: kept,
       tail,
@@ -316,44 +391,55 @@ export async function addTurn<T extends { tags: string[][] }>(
   deps: AddDeps<T>,
 ): Promise<AddTurn<T>> {
   const messages: AgentMessage[] = [...history, { role: "user", text: said }];
-  const brief = listBrief(deps.opened, {
-    headerAt: deps.headerAt,
-    governing: deps.governing,
-    known: deps.known,
-    sameBy: deps.sameBy,
+  // Nothing is published inside a turn, so a list is the same list for every thing the turn drafts.
+  const lists = named(deps.lists).map((one) => {
+    let read: Promise<T[]> | null = null;
+    return { ...one, list: { ...one.list, items: () => (read ??= one.list.items()) } };
   });
-  if (!brief) {
+  if (!lists.length) {
     return {
       messages,
       reply: "This list's community list couldn't be found, so there's nowhere to add to.",
       outcomes: [],
     };
   }
-  const system = addSystemPrompt(brief);
-  // Nothing is published inside a turn, so the list is the same list for every thing the turn drafts.
-  let read: Promise<T[]> | null = null;
-  const within: AddDeps<T> = { ...deps, items: () => (read ??= deps.items()) };
+  const system = addSystemPrompt(lists, deps.here);
+  const tools = [draftItemTool(lists.map((l) => l.name))];
+  /** The list a call is for: the one it names, or the only one there is. */
+  const listOf = (input: unknown) => {
+    const name = (input as { list?: unknown } | null)?.list;
+    return typeof name === "string" && name.trim()
+      ? lists.find((l) => l.name === name.trim())
+      : lists.length === 1
+        ? lists[0]
+        : undefined;
+  };
   const outcomes: AddOutcome<T>[] = [];
   // One outcome per thing: the same thing asked for again in the turn (a draft put right) takes its place.
-  const settle = (outcome: AddOutcome<T>) => {
+  const settle = (outcome: AddOutcome<T>, sameBy: string | null) => {
     // A thing drafted or found listed was one of the choices, picked: the choosing is over.
-    if (outcome.kind !== "which" && brief.sameBy) {
+    if (outcome.kind !== "which" && sameBy) {
       const picked = outcome.names?.toLowerCase();
       for (let i = outcomes.length - 1; i >= 0; i--) {
         const was = outcomes[i];
-        if (was.kind === "which" && was.choices.some((c) => c[brief.sameBy!]?.trim().toLowerCase() === picked))
+        if (
+          was.kind === "which" &&
+          was.list === outcome.list &&
+          was.choices.some((c) => c[sameBy]?.trim().toLowerCase() === picked)
+        )
           outcomes.splice(i, 1);
       }
     }
+    // Two lists' things may be called the same: a thing is one of its own list's.
     const same = outcome.names?.toLowerCase();
-    const at = same ? outcomes.findIndex((o) => o.names?.toLowerCase() === same) : -1;
+    const at = same ? outcomes.findIndex((o) => o.list === outcome.list && o.names?.toLowerCase() === same) : -1;
     if (at >= 0) outcomes[at] = outcome;
     else outcomes.push(outcome);
   };
 
   for (let step = 0; step < MAX_STEPS; step++) {
     deps.doing?.({ at: "model" });
-    const reply = await deps.model({ system, messages, tools: [DRAFT_ITEM] });
+    const reply = await deps.model({ system, messages, tools });
     if (!reply.toolCalls.length) {
       // What the person is shown is what the conversation holds: a model that ends without a word
       // would otherwise leave an empty message behind, which a provider refuses on every turn after.
@@ -364,11 +450,20 @@ export async function addTurn<T extends { tags: string[][] }>(
     messages.push({ role: "assistant", text: reply.text, toolCalls: reply.toolCalls });
 
     for (const call of reply.toolCalls) {
+      const list = listOf(call.input);
       const result =
-        call.name === DRAFT_ITEM.name
-          ? await draft(brief, call.input, within)
-          : { output: { status: "error", message: `There is no ${call.name}. You can draft_item.` }, outcome: null };
-      if (call.name === DRAFT_ITEM.name && result.outcome) settle(result.outcome);
+        call.name !== DRAFT_ITEM
+          ? { output: { status: "error", message: `There is no ${call.name}. You can draft_item.` }, outcome: null }
+          : list
+            ? await draft(list, call.input, deps)
+            : {
+                output: {
+                  status: "error",
+                  message: `Say which list the item is for, as "list": one of ${lists.map((l) => `"${l.name}"`).join(", ")}.`,
+                },
+                outcome: null,
+              };
+      if (list && result.outcome) settle(result.outcome, list.brief.sameBy);
       messages.push({ role: "tool", callId: call.id, name: call.name, output: result.output });
     }
   }

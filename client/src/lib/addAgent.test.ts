@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { addTurn, type AddDeps, type Model, type ModelReply, type ModelRequest } from "./addAgent";
+import { addTurn, type AddDeps, type AddList, type Model, type ModelReply, type ModelRequest } from "./addAgent";
 import { definitionOf, type HeaderEvent } from "./conceptResolution";
 
 const CURATOR = "b83a28b7e4e5d20bd960c5faeb6625f95529166b8bdb045d42634a2f35919450";
@@ -47,13 +47,20 @@ const drafts = (values: Record<string, string>, id = "call-1"): ModelReply => ({
 });
 const says = (text: string): ModelReply => ({ text, toolCalls: [] });
 
-const deps = (model: Model, over: Partial<AddDeps<Listed>> = {}): AddDeps<Listed> => ({
-  model,
+/** What a test says of the one list it adds to, and of the turn. */
+type Over = Partial<AddList<Listed>> & Partial<Pick<AddDeps<Listed>, "doing" | "tail" | "here">>;
+const githubAccounts = (over: Partial<AddList<Listed>> = {}): AddList<Listed> => ({
   opened: community,
   governing: house,
   items: async () => [],
-  tail: () => "a1b2c3d4",
   ...over,
+});
+const deps = (model: Model, { doing, here, tail = () => "a1b2c3d4", ...list }: Over = {}): AddDeps<Listed> => ({
+  model,
+  tail,
+  doing,
+  here,
+  lists: [githubAccounts(list)],
 });
 
 describe("addTurn", () => {
@@ -106,8 +113,18 @@ describe("addTurn", () => {
     const model = scripted(drafts({ "github-username": "octocat" }), says("octocat is already on the list."));
     const turn = await addTurn([], "add octocat", deps(model, { items: async () => [there] }));
 
-    expect(turn.outcomes).toEqual([{ kind: "listed", names: "octocat", items: [there] }]);
+    expect(turn.outcomes).toEqual([{ kind: "listed", list: COMMUNITY, names: "octocat", items: [there] }]);
     expect(model.asked[1].messages.at(-1)).toMatchObject({ role: "tool", output: { status: "already-listed" } });
+  });
+
+  it("tells the model the item that's there is shown to the person, so it doesn't guess how it came to be listed", async () => {
+    const there: Listed = { id: "there", tags: [["github-username", "octocat"]] };
+    const model = scripted(drafts({ "github-username": "octocat" }), says("octocat is already on the list."));
+    await addTurn([], "add octocat", deps(model, { items: async () => [there] }));
+
+    const told = (model.asked[1].messages.at(-1) as { output: { message: string } }).output.message;
+    expect(told).toMatch(/shown to the person/);
+    expect(told).toMatch(/Don't guess/);
   });
 
   it("drafts nothing for a thing the list can say doesn't exist", async () => {
@@ -116,7 +133,12 @@ describe("addTurn", () => {
     const turn = await addTurn([], "add no-such-handle", deps(model, { verify }));
 
     expect(turn.outcomes).toEqual([
-      { kind: "not-found", names: "no-such-handle", why: "GitHub has no account named no-such-handle." },
+      {
+        kind: "not-found",
+        list: COMMUNITY,
+        names: "no-such-handle",
+        why: "GitHub has no account named no-such-handle.",
+      },
     ]);
     expect(model.asked[1].messages.at(-1)).toMatchObject({ role: "tool", output: { status: "not-found" } });
   });
@@ -153,7 +175,7 @@ describe("addTurn", () => {
     });
     const listed = scripted(drafts({ "github-username": "@octocat" }), says("Already there."));
     expect((await addTurn([], "add @octocat", deps(listed, { tidy, items: async () => [there] }))).outcomes).toEqual([
-      { kind: "listed", names: "octocat", items: [there] },
+      { kind: "listed", list: COMMUNITY, names: "octocat", items: [there] },
     ]);
 
     const fresh = scripted(drafts({ "github-username": "@hubot" }), says("Drafted."));
@@ -362,10 +384,10 @@ describe("addTurn", () => {
 
     expect(steps).toEqual([
       { at: "model" },
-      { at: "list", names: "octocat" },
-      { at: "exists", names: "octocat" },
+      { at: "list", list: COMMUNITY, names: "octocat" },
+      { at: "exists", list: COMMUNITY, names: "octocat" },
       // hubot is on the list already: nobody is asked whether it exists.
-      { at: "list", names: "hubot" },
+      { at: "list", list: COMMUNITY, names: "hubot" },
       { at: "model" },
     ]);
   });
@@ -427,16 +449,21 @@ const places: HeaderEvent = {
   ],
 };
 const onTheMap = { name: "Coque", category: "restaurant", locality: "San Salvador de Jujuy", "osm-id": "node:1" };
-const placeDeps = (model: Model, over: Partial<AddDeps<Listed>> = {}): AddDeps<Listed> => ({
-  model,
+const foodAndDrink = (over: Partial<AddList<Listed>> = {}): AddList<Listed> => ({
   opened: places,
   sameBy: "osm-id",
   items: async () => {
     throw new Error("A list asked for by the thing is not read whole.");
   },
   find: async () => [],
-  tail: () => "a1b2c3d4",
   ...over,
+});
+const placeDeps = (model: Model, { doing, here, tail = () => "a1b2c3d4", ...list }: Over = {}): AddDeps<Listed> => ({
+  model,
+  tail,
+  doing,
+  here,
+  lists: [foodAndDrink(list)],
 });
 
 describe("addTurn, for a list that says which thing is meant", () => {
@@ -473,8 +500,8 @@ describe("addTurn, for a list that says which thing is meant", () => {
     // What it's doing is said by what people call the thing, never by its id.
     expect(steps).toEqual([
       { at: "model" },
-      { at: "exists", names: "coque" },
-      { at: "list", names: "Coque" },
+      { at: "exists", list: PLACES, names: "coque" },
+      { at: "list", list: PLACES, names: "Coque" },
       { at: "model" },
     ]);
   });
@@ -514,7 +541,7 @@ describe("addTurn, for a list that says which thing is meant", () => {
       "add coque",
       placeDeps(model, { resolve: async () => ({ found: "several", choices: [onTheMap, other] }) }),
     );
-    expect(turn.outcomes).toEqual([{ kind: "which", names: "coque", choices: [onTheMap, other] }]);
+    expect(turn.outcomes).toEqual([{ kind: "which", list: PLACES, names: "coque", choices: [onTheMap, other] }]);
   });
 
   it("tells the model the choices are shown to the person, so its reply only asks which", async () => {
@@ -539,7 +566,7 @@ describe("addTurn, for a list that says which thing is meant", () => {
     );
 
     expect(turn.outcomes).toEqual([
-      { kind: "not-found", names: "nowhere cafe", why: "The map has no place by that name." },
+      { kind: "not-found", list: PLACES, names: "nowhere cafe", why: "The map has no place by that name." },
     ]);
     expect(model.asked[1].messages.at(-1)).toMatchObject({ output: { status: "not-found" } });
   });
@@ -579,7 +606,7 @@ describe("addTurn, for a list that says which thing is meant", () => {
         find: async () => [namesake, same],
       }),
     );
-    expect(listed.outcomes).toEqual([{ kind: "listed", names: "node:1", items: [same] }]);
+    expect(listed.outcomes).toEqual([{ kind: "listed", list: PLACES, names: "node:1", items: [same] }]);
   });
 
   it("keeps of what was found only what the list records", async () => {
@@ -672,6 +699,96 @@ describe("addTurn, for a list that says which thing is meant", () => {
         same: (values, item) => item.tags.some((t) => t[0] === "website" && t[1] === values.website),
       }),
     );
-    expect(turn.outcomes).toEqual([{ kind: "listed", names: "Osaka", items: [bySite] }]);
+    expect(turn.outcomes).toEqual([{ kind: "listed", list: PLACES, names: "Osaka", items: [bySite] }]);
+  });
+});
+
+describe("addTurn, with more than one list to add to", () => {
+  /** A call that says which list its thing is for. */
+  const draftsOn = (list: string, values: Record<string, string>, id: string) => ({
+    id,
+    name: "draft_item",
+    input: { list, values },
+  });
+  const both = (model: Model, over: Partial<AddDeps<Listed>> = {}): AddDeps<Listed> => ({
+    model,
+    tail: () => "a1b2c3d4",
+    lists: [
+      githubAccounts(),
+      foodAndDrink({ resolve: async (values) => ({ found: "one", values: { ...values, ...onTheMap } }) }),
+    ],
+    ...over,
+  });
+
+  it("drafts each thing for the list the model says it's for, in one turn", async () => {
+    const model = scripted(
+      {
+        text: null,
+        toolCalls: [
+          draftsOn("github-accounts", { "github-username": "octocat" }, "call-1"),
+          draftsOn("food-and-drink-places", { name: "coque" }, "call-2"),
+        ],
+      },
+      says("An account and a place, both drafted."),
+    );
+    const turn = await addTurn([], "add octocat, and coque in jujuy", both(model));
+
+    expect(turn.outcomes.map((o) => [o.kind, o.list, o.names])).toEqual([
+      ["draft", COMMUNITY, "octocat"],
+      ["draft", PLACES, "node:1"],
+    ]);
+    expect(turn.outcomes.map((o) => o.kind === "draft" && o.draft.filedUnder)).toEqual([COMMUNITY, PLACES]);
+    // The model was told what each list records, under the name it says it by.
+    const { system, tools } = model.asked[0];
+    expect(system).toContain('"github-accounts"');
+    expect(system).toContain('"food-and-drink-places"');
+    expect(system).toContain("osm-id");
+    expect(tools[0].inputSchema).toMatchObject({
+      properties: { list: { enum: ["github-accounts", "food-and-drink-places"] } },
+      required: ["list", "values"],
+    });
+  });
+
+  it("drafts nothing for a call that doesn't say which list, and tells the model which there are", async () => {
+    const model = scripted(drafts({ "github-username": "octocat" }), says("Which list is it for?"));
+    const turn = await addTurn([], "add octocat", both(model));
+
+    expect(turn.outcomes).toEqual([]);
+    expect(model.asked[1].messages.at(-1)).toMatchObject({
+      role: "tool",
+      output: { status: "error", message: expect.stringMatching(/github-accounts.*food-and-drink-places/) },
+    });
+  });
+
+  it("keeps two lists' things apart when they are called the same", async () => {
+    const model = scripted(
+      {
+        text: null,
+        toolCalls: [
+          draftsOn("github-accounts", { "github-username": "coque" }, "call-1"),
+          draftsOn("food-and-drink-places", { name: "coque", category: "cafe", "osm-id": "coque" }, "call-2"),
+        ],
+      },
+      says("Both drafted."),
+    );
+    const turn = await addTurn(
+      [],
+      "add coque the account and coque the place",
+      both(model, { lists: [githubAccounts(), foodAndDrink()] }),
+    );
+    expect(turn.outcomes.map((o) => [o.kind, o.list])).toEqual([
+      ["draft", COMMUNITY],
+      ["draft", PLACES],
+    ]);
+  });
+
+  it("tells the model which list the person has open, for a thing that doesn't say where it goes", async () => {
+    const model = scripted(says("Which place?"));
+    await addTurn([], "add coque", both(model, { here: PLACES }));
+    expect(model.asked[0].system).toMatch(/has "food-and-drink-places" open/);
+
+    const nowhere = scripted(says("Which?"));
+    await addTurn([], "add coque", both(nowhere));
+    expect(nowhere.asked[0].system).not.toMatch(/open/);
   });
 });

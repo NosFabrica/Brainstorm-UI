@@ -4,9 +4,9 @@
  * (TierThreeProvider), so the conversation goes with the reader from page to
  * page. Light on purpose: for anyone it isn't for yet, nothing more loads.
  *
- * A list's own page says it's the one on screen (`useAssistant().setPageList`),
- * and the assistant adds there; elsewhere it adds to the list that's on
- * (readyLists `DEFAULT_LIST`).
+ * It adds to every list that's on (readyLists), in the one conversation. A
+ * list's own page says it's the one on screen (`useAssistant().setPageList`),
+ * which the model is told: a thing named there is likelier meant for it.
  *
  * A signed-in admin's for now: nothing of it shows to anyone else, signed in
  * or not.

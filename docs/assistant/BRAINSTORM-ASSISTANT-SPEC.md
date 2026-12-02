@@ -43,8 +43,9 @@ lists, importing and combining sources) arrive as more things it can do, not as 
   development build, nowhere otherwise). When the AI model settings land (PR 378, kind 12000,
   encrypted to the person), the saved key in Settings. The assistant links to Settings and Settings
   remains where a key is managed.
-- Which list: on a list's page, that list. Anywhere else, one of the lists that are switched on,
-  named in the header with a way to change it.
+- Which list: the assistant works it out from what the thing is, among the lists that are switched
+  on, and each draft says which list it is for. The header names the lists. On a list's own page
+  the model is told that list is on screen, for a thing that doesn't say where it goes.
 - The conversation and unpublished drafts are kept in this browser, per account, with "New chat".
   Nothing of it goes to our server.
 - A place is the one the map has (Food and Drink Places, 2026-12-01). The list's items are
@@ -77,8 +78,11 @@ lists, importing and combining sources) arrive as more things it can do, not as 
   there, and counts as the same book when its id now leads to the draft's. The search is asked through our own origin
   (`/openlibrary/search.json`), with what it may ask fixed in nginx and the whole app held to the
   one request a second Open Library allows a caller it has no contact address for.
-- Away from a list's own page, the drawer's header picks among the lists that are on. Each list has
-  its own conversation.
+- One conversation for every list that is on (2026-12-02; before that the header picked a list, and
+  each list had its own conversation). The model is told what each list records, under the list's
+  own name, and says with each draft which list it is for; a draft that doesn't say, where there
+  is more than one list, is not drafted. A turn may add to several lists: what came of it shows
+  list by list. Conversations kept list by list before this are not carried over.
 - The model is the person's to bring (team, 2026-12-01). There is no house model: one shared by
   everyone was raised as possible, costs us per request, and would hold many people's words in one
   place, so it is not planned for now. Setup says so, and links to the provider's own page where a
@@ -111,7 +115,7 @@ Each slice is a test first, then the code, on `feat/agent-dlist-items`.
 2. The shell: launcher and drawer on every page (admins), with the conversation drawn as turns and
    result cards. The existing panel's behaviour moves into it; the panel on the list's page becomes a
    line that opens the drawer with that list.
-3. Which list: the page's list, else the one switched on, shown and changeable.
+3. Which list: worked out by the assistant from the thing, and said on each draft.
 4. Setup in the chat, behind the "where the key comes from" seam.
 5. The conversation and drafts kept per account in the browser; "New chat".
 6. Then the lists on hold: Food and Drink Places, Events, Books, each with its own lookups.

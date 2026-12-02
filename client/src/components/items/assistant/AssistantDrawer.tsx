@@ -1,9 +1,13 @@
 /**
  * Talking to the Brainstorm Assistant: a button in the corner of every page
  * and the drawer it opens. The reader says what to add; a model they bring
- * drafts it (lib/addAgent); what came of each request sits in the turn that
- * made it, as a small card; and the reader publishes what they want, signed
- * by them as List Management's form signs an item (services/lists).
+ * works out which list it is for and drafts it (lib/addAgent); what came of
+ * each request sits in the turn that made it, as a small card that says which
+ * list it is for; and the reader publishes what they want, signed by them as
+ * List Management's form signs an item (services/lists).
+ *
+ * One conversation, for every list the assistant adds to (readyLists): a
+ * book and a place are asked for in the same breath.
  *
  * Nothing is signed or sent to a relay until Publish is pressed. Setting up a
  * model happens here, in the conversation, and where its key comes from is
@@ -12,7 +16,7 @@
  * The conversation lives in this component, which stays mounted while the
  * drawer is shut: closing it, or going to another page, loses nothing.
  */
-import { Suspense, useEffect, useMemo, useRef, useState } from "react";
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "wouter";
 import type { NostrEvent } from "nostr-tools";
 import { ArrowUp, Check, ChevronRight, ExternalLink, Loader2, MessageSquarePlus } from "lucide-react";
@@ -34,7 +38,7 @@ import {
   type Entry,
   type HeldDraft,
 } from "@/components/items/assistant/conversationStore";
-import { DEFAULT_LIST, READY_LISTS, readyFor, type ReadyList } from "@/components/items/assistant/readyLists";
+import { READY_LISTS, readyFor, type ReadyList } from "@/components/items/assistant/readyLists";
 import { tierThreeFor } from "@/components/items/itemViews";
 import { ItemFieldInputs } from "@/components/lists/ItemFieldInputs";
 import { dictionaryRelays } from "@/config/dictionary";
@@ -42,14 +46,14 @@ import { isReady, useResolvedItemView } from "@/hooks/useItemView";
 import { useListDefinitions } from "@/hooks/useListDefinitions";
 import { useLinkTemplates } from "@/hooks/useLinkTemplates";
 import { useListHeader } from "@/hooks/useListHeader";
-import { addTurn, type AddStep, type AgentMessage } from "@/lib/addAgent";
+import { addTurn, type AddList, type AddStep, type AgentMessage } from "@/lib/addAgent";
 import type { HeaderEvent, ResolvedConcept } from "@/lib/conceptResolution";
 import { coordinateOf } from "@/lib/dlistFields";
-import { draftItem, listBrief, type ItemDraft } from "@/lib/itemDraft";
+import { draftItem, listBrief, type ItemDraft, type ListBrief } from "@/lib/itemDraft";
 import { randomTail, type ItemValues } from "@/lib/listItem";
 import { eventPath } from "@/lib/shareId";
 import { chatCompletionsModel } from "@/services/addModel";
-import { loadConceptItems } from "@/services/dictionary";
+import { loadConceptItems, type DictionaryItem } from "@/services/dictionary";
 import { publishListEvent } from "@/services/lists";
 
 /** A draft as it is shown: what is held of it, and the item written from that by the list's rules. */
@@ -57,24 +61,76 @@ interface Draft extends HeldDraft {
   draft: ItemDraft;
 }
 
-const keyOf = (names: string | null, tail: string) => names?.toLowerCase() ?? tail;
-
-/** Which list was last picked here, away from any list's page: a convenience this browser keeps. */
-const PICKED = "brainstorm_assistant_list";
-
-function pickedList(): string | null {
-  try {
-    const kept = localStorage.getItem(PICKED);
-    return READY_LISTS.find((l) => l.list === kept)?.list ?? DEFAULT_LIST;
-  } catch {
-    return DEFAULT_LIST;
-  }
+/** The fields a person changes by hand on a draft, and what is said of the rest of it. */
+interface DraftEditing {
+  fields: ListBrief["fields"];
+  note: string | null;
 }
 
-/** Picking the list to add to, where the page doesn't say: which is picked, and how another is. */
-interface ListPick {
-  picked: string | null;
-  pick: (list: string) => void;
+/** Which draft: the thing, on its list. Two lists' things may be called the same. */
+const keyOf = (list: string, names: string | null, tail: string) => `${list}:${names?.toLowerCase() ?? tail}`;
+
+/** "Books", "Books and Places", "Accounts, Places and Books". */
+const allOf = (names: string[]): string =>
+  names.length < 3 ? names.join(" and ") : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`;
+
+/**
+ * A list the assistant adds to, as it is in hand: its header, what the reader's definitions make
+ * of it, and what the assistant knows of its things (readyLists).
+ */
+interface ListInHand {
+  /** The list's coordinate: what its items are filed under. */
+  at: string;
+  header: HeaderEvent;
+  ready: ReadyList;
+  /** The list as the reader sees it: an item's card and page are drawn by this. */
+  resolved: ResolvedConcept;
+  /** The definition that governs for this reader. */
+  list: ResolvedConcept["governing"];
+  /** Every definition held for the list: an item may carry a field any of them declares (lib/itemDraft). */
+  known: ResolvedConcept["governing"][];
+  /** What an item of the list may carry, and the field that says which thing it is. */
+  brief: ListBrief | null;
+  /** The URL templates the list's links pin: a draft's links are checked against them, as a published item's are. */
+  templates: ReturnType<typeof useLinkTemplates>["data"];
+  /**
+   * Every definition of the list being in hand: until then a draft can't be judged, since a field
+   * it carries may be one the reader's own copy declares and hasn't arrived.
+   */
+  settled: boolean;
+}
+
+type Report = (at: string, list: ListInHand | null) => void;
+
+/**
+ * Reads one list the assistant adds to and says what it found, for as long as it is mounted. It
+ * draws nothing. On the list's own page the header is the page's, which is in hand already.
+ */
+function ListReader({ at, onPage, report }: { at: string; onPage: HeaderEvent | null; report: Report }) {
+  const read = useListHeader(at);
+  const header = onPage ?? read;
+  const ready = header ? readyFor(header) : null;
+  return header && ready ? <ListDefined header={header} ready={ready} report={report} /> : null;
+}
+
+function ListDefined({ header, ready, report }: { header: HeaderEvent; ready: ReadyList; report: Report }) {
+  const { definitions, governing, settled } = useListDefinitions(header as NostrEvent);
+  const resolved = (definitions.find((d) => d.source === governing) ?? definitions[0]).resolved;
+  const list = resolved.governing;
+  const known = useMemo(() => definitions.map((d) => d.resolved.governing), [definitions]);
+  const brief = useMemo(
+    () => listBrief(header, { governing: list, known, sameBy: ready.sameBy }),
+    [header, list, known, ready],
+  );
+  const templates = useLinkTemplates(list.links).data;
+  const at = coordinateOf(header) ?? header.id;
+  const inHand = useMemo<ListInHand>(
+    () => ({ at, header, ready, resolved, list, known, brief, templates, settled }),
+    [at, header, ready, resolved, list, known, brief, templates, settled],
+  );
+  useEffect(() => report(at, inHand), [at, inHand, report]);
+  useEffect(() => () => report(at, null), [at, report]);
+  return null;
 }
 
 export function AssistantDrawer({
@@ -88,51 +144,42 @@ export function AssistantDrawer({
   pageList: HeaderEvent | null;
   me: string | null;
 }) {
-  // On a list's own page it adds there; anywhere else, to the list that's picked.
-  const onPage = pageList && readyFor(pageList) ? pageList : null;
-  const [picked, setPicked] = useState(pickedList);
-  const pick = (list: string) => {
-    setPicked(list);
-    try {
-      localStorage.setItem(PICKED, list);
-    } catch {
-      // A browser that keeps nothing starts on the first list next time.
-    }
-  };
-  const elsewhere = useListHeader(onPage ? null : picked);
-  // The model is the assistant's, not a conversation's: picking another list keeps it connected.
+  // The model is the assistant's: one key, whatever is added to whichever list.
   const source = useModelSource(me);
-  const header = onPage ?? elsewhere;
-  const ready = header ? readyFor(header) : null;
+  const [inHand, setInHand] = useState<Record<string, ListInHand>>({});
+  const report = useCallback<Report>(
+    (at, list) =>
+      setInHand((was) => {
+        if (!list) return at in was ? Object.fromEntries(Object.entries(was).filter(([a]) => a !== at)) : was;
+        const had = was[at] as ListInHand | undefined;
+        // Told the same again is told nothing: no one is drawn again for it.
+        const same = had && (Object.keys(list) as (keyof ListInHand)[]).every((k) => had[k] === list[k]);
+        return same ? was : { ...was, [at]: list };
+      }),
+    [],
+  );
+  // The list whose page is on screen, where it is one of these.
+  const page = pageList && readyFor(pageList) ? pageList : null;
+  const here = page ? (coordinateOf(page) ?? page.id) : null;
+  // In the order they came on, whichever was read first.
+  const lists = useMemo(() => READY_LISTS.flatMap(({ list }) => inHand[list] ?? []), [inHand]);
 
-  if (!header || !ready) {
-    return (
-      <>
-        <Launcher onOpen={() => onOpenChange(true)} waiting={0} />
-        <Sheet open={isOpen} onOpenChange={onOpenChange}>
-          <SheetContent side="right" className="sm:max-w-md" data-testid="assistant">
-            <SheetHeader className="text-left">
-              <SheetTitle>Brainstorm Assistant</SheetTitle>
-              <SheetDescription>Finding the list to add to…</SheetDescription>
-            </SheetHeader>
-          </SheetContent>
-        </Sheet>
-      </>
-    );
-  }
   return (
-    <Conversation
-      // One conversation per Account and list: the same list, reached from its page or from anywhere, is the same one.
-      key={`${me}:${coordinateOf(header) ?? header.id}`}
-      header={header}
-      here={!!onPage}
-      lists={onPage ? null : { picked, pick }}
-      source={source}
-      ready={ready}
-      me={me ?? "0".repeat(64)}
-      isOpen={isOpen}
-      onOpenChange={onOpenChange}
-    />
+    <>
+      {READY_LISTS.map(({ list }) => (
+        <ListReader key={list} at={list} onPage={here === list ? page : null} report={report} />
+      ))}
+      <Conversation
+        // One conversation an Account, from whatever page it is reached.
+        key={me}
+        lists={lists}
+        here={here}
+        source={source}
+        me={me ?? "0".repeat(64)}
+        isOpen={isOpen}
+        onOpenChange={onOpenChange}
+      />
+    </>
   );
 }
 
@@ -160,53 +207,44 @@ function Launcher({ onOpen, waiting }: { onOpen: () => void; waiting: number }) 
 }
 
 function Conversation({
-  header,
-  here,
   lists,
+  here,
   source,
-  ready,
   me,
   isOpen,
   onOpenChange,
 }: {
-  header: HeaderEvent;
-  here: boolean;
-  /** Null on a list's own page: that list is the one. */
-  lists: ListPick | null;
+  /** The lists it adds to, as far as they are in hand: none yet while the first is read. */
+  lists: ListInHand[];
+  /** The list whose page is on screen, where it is one of them (its coordinate). */
+  here: string | null;
   source: ModelSource;
-  ready: ReadyList;
   me: string;
   isOpen: boolean;
   onOpenChange: (open: boolean) => void;
 }) {
-  // `settled` is every definition of the list being in hand: until then a draft can't be judged, since
-  // a field it carries may be one the reader's own copy declares and hasn't arrived.
-  const { definitions, governing, settled } = useListDefinitions(header as NostrEvent);
-  const resolved = (definitions.find((d) => d.source === governing) ?? definitions[0]).resolved;
-  const list = resolved.governing;
-  // Every definition held for the list: an item may carry a field any of them declares (lib/itemDraft).
-  const known = useMemo(() => definitions.map((d) => d.resolved.governing), [definitions]);
-  // What an item of the list may carry, and the field that says which thing it is.
-  const brief = useMemo(
-    () => listBrief(header, { governing: list, known, sameBy: ready.sameBy }),
-    [header, list, known, ready],
-  );
-  const identifies = brief?.identifies ?? null;
-  // The URL templates the list's links pin: a draft's links are checked against them, as a published item's are.
-  const templates = useLinkTemplates(list.links).data;
+  const byAt = useMemo(() => new Map(lists.map((l) => [l.at, l])), [lists]);
+  // A draft is judged by its list's definitions, so nothing is sent until every list's are in hand.
+  const settled = lists.length > 0 && lists.every((l) => l.settled);
+  const adding = allOf(lists.map((l) => l.list.plural));
   // A draft's fields are changed by hand here; which thing it is, is asked for again. A list whose
   // things are looked up says, draft by draft, which fields are a person's to change and what is
   // said of the rest (readyLists `editing`).
-  const editingOf = useMemo(() => {
-    const fields = brief?.fields ?? [];
-    const all = fields.filter((f) => f.name !== identifies && f.name !== brief?.sameBy);
-    return (values: ItemValues) => {
-      const theirs = ready.editing?.(values);
-      return theirs
-        ? { fields: theirs.fields.flatMap((name) => fields.find((f) => f.name === name) ?? []), note: theirs.note }
-        : { fields: all, note: null };
-    };
-  }, [brief, identifies, ready]);
+  const editingOf = (l: ListInHand, values: ItemValues) => {
+    const fields = l.brief?.fields ?? [];
+    const theirs = l.ready.editing?.(values);
+    return theirs
+      ? { fields: theirs.fields.flatMap((name) => fields.find((f) => f.name === name) ?? []), note: theirs.note }
+      : { fields: fields.filter((f) => f.name !== l.brief?.identifies && f.name !== l.brief?.sameBy), note: null };
+  };
+  // Something to say for each list, the one on screen first: one a list, then round again, to three.
+  const starters = useMemo(() => {
+    const order = [...lists.filter((l) => l.at === here), ...lists.filter((l) => l.at !== here)];
+    const most = Math.max(0, ...order.map((l) => l.ready.starters.length));
+    return Array.from({ length: most }, (_, i) => order.flatMap((l) => l.ready.starters[i] ?? []))
+      .flat()
+      .slice(0, 3);
+  }, [lists, here]);
 
   // The setup card stays until the person says they're done with it: a key is typed a character at a time.
   const [settingUp, setSettingUp] = useState(() => !source.connected);
@@ -220,8 +258,7 @@ function Conversation({
     box.style.height = `${Math.min(box.scrollHeight, 132)}px`;
   }, [said]);
   // What was kept of this conversation in this browser, picked up where it was left (conversationStore).
-  const listAt = coordinateOf(header) ?? header.id;
-  const [kept] = useState(() => loadConversation(me, listAt));
+  const [kept] = useState(() => loadConversation(me));
   const [entries, setEntries] = useState<Entry[]>(kept.entries);
   const [messages, setMessages] = useState<AgentMessage[]>(kept.messages);
   // Drafts outlive the turn that made them: asking about something else doesn't throw one away.
@@ -229,36 +266,44 @@ function Conversation({
   // What was published, by the draft it was.
   const [added, setAdded] = useState<Record<string, NostrEvent>>(kept.added);
   useEffect(() => {
-    saveConversation(me, listAt, { entries, messages, drafts: held, added });
-  }, [me, listAt, entries, messages, held, added]);
+    saveConversation(me, { entries, messages, drafts: held, added });
+  }, [me, entries, messages, held, added]);
   // A turn sent from an earlier showing of this conversation finishes into what is kept of it
   // (`send`): this showing reads it from there.
   useEffect(
     () =>
-      watchConversation(me, listAt, () => {
-        const now = loadConversation(me, listAt);
+      watchConversation(me, () => {
+        const now = loadConversation(me);
         setEntries(now.entries);
         setMessages(now.messages);
         setHeld(now.drafts);
         setAdded(now.added);
       }),
-    [me, listAt],
+    [me],
   );
-  // Each draft's item, written from what is held of it by the list's rules as they are now.
+  // Each draft's item, written from what is held of it by its list's rules as they are now. One
+  // whose list isn't in hand yet waits for it.
   const drafts = useMemo(
     () =>
-      held.map((h): Draft => ({
-        ...h,
-        draft: draftItem(header, h.values, {
-          tail: h.tail,
-          governing: list,
-          known,
-          also: ready.also,
-          address: ready.address,
-          templates,
-        }),
-      })),
-    [held, header, list, known, ready, templates],
+      held.flatMap((h): Draft[] => {
+        const l = byAt.get(h.list);
+        return l
+          ? [
+              {
+                ...h,
+                draft: draftItem(l.header, h.values, {
+                  tail: h.tail,
+                  governing: l.list,
+                  known: l.known,
+                  also: l.ready.also,
+                  address: l.ready.address,
+                  templates: l.templates,
+                }),
+              },
+            ]
+          : [];
+      }),
+    [held, byAt],
   );
   // What was changed by hand since the model last heard, to tell it with the next thing said.
   const [edits, setEdits] = useState<Record<string, ItemValues>>({});
@@ -353,19 +398,22 @@ function Conversation({
       ].join("\n\n");
       const turn = await addTurn(messages, heard, {
         model: chatCompletionsModel(source.connection()),
-        opened: header,
-        governing: list,
-        known,
-        templates,
-        items: () => loadConceptItems([listAt]),
-        find: ready.find && ((values) => ready.find!([listAt], values)),
-        verify: ready.verify,
-        resolve: ready.resolve,
-        sameBy: ready.sameBy,
-        same: ready.same,
-        also: ready.also,
-        address: ready.address,
-        tidy: ready.tidy,
+        lists: lists.map(({ at, header, list, known, templates, ready }): AddList<DictionaryItem> => ({
+          opened: header,
+          governing: list,
+          known,
+          templates,
+          items: () => loadConceptItems([at]),
+          find: ready.find && ((values) => ready.find!([at], values)),
+          verify: ready.verify,
+          resolve: ready.resolve,
+          sameBy: ready.sameBy,
+          same: ready.same,
+          also: ready.also,
+          address: ready.address,
+          tidy: ready.tidy,
+        })),
+        here,
         tail: randomTail,
         doing: (at) => {
           if (chat.current === mine) setStep(at);
@@ -375,43 +423,51 @@ function Conversation({
       if (chat.current !== mine) return;
       const made = turn.outcomes.flatMap((o): HeldDraft[] =>
         o.kind === "draft"
-          ? [{ key: keyOf(o.names, o.tail), values: o.values, tail: o.tail, ...(o.note && { note: o.note }) }]
+          ? [
+              {
+                key: keyOf(o.list, o.names, o.tail),
+                list: o.list,
+                values: o.values,
+                tail: o.tail,
+                ...(o.note && { note: o.note }),
+              },
+            ]
           : [],
       );
       // A thing drafted again takes its earlier draft's place; a new one joins the others.
       const withMade = (was: HeldDraft[]) => [...was.filter((d) => !made.some((m) => m.key === d.key)), ...made];
-      const listed = turn.outcomes.flatMap((o) => (o.kind === "listed" ? o.items : []));
-      const choices = turn.outcomes.flatMap((o) =>
-        o.kind === "which"
-          ? o.choices.map((values) => ({
-              label:
-                ready.choice?.(values) || (identifies && values[identifies]) || Object.values(values)[0] || "This one",
-              values,
-            }))
-          : [],
-      );
-      const came: Entry[] = [
-        { kind: "assistant", text: turn.reply },
-        ...(made.length || listed.length || choices.length
-          ? [
-              {
-                kind: "results" as const,
-                drafts: made.map((m) => m.key),
-                listed,
-                ...(choices.length && { choices }),
-              },
-            ]
-          : []),
-      ];
+      // What came of the turn, list by list, in the order each was first added to.
+      const results = [...new Set(turn.outcomes.map((o) => o.list))].flatMap((at): Entry[] => {
+        const l = byAt.get(at);
+        const identifies = l?.brief?.identifies;
+        const theirs = turn.outcomes.filter((o) => o.list === at);
+        const listed = theirs.flatMap((o) => (o.kind === "listed" ? o.items : []));
+        const choices = theirs.flatMap((o) =>
+          o.kind === "which"
+            ? o.choices.map((values) => ({
+                label:
+                  l?.ready.choice?.(values) ||
+                  (identifies && values[identifies]) ||
+                  Object.values(values)[0] ||
+                  "This one",
+                values,
+              }))
+            : [],
+        );
+        const mine = made.filter((m) => m.list === at).map((m) => m.key);
+        return mine.length || listed.length || choices.length
+          ? [{ kind: "results", list: at, drafts: mine, listed, ...(choices.length && { choices }) }]
+          : [];
+      });
+      const came: Entry[] = [{ kind: "assistant", text: turn.reply }, ...results];
       if (!shown.current) {
         // The person went elsewhere while it worked. What came of it is kept where the conversation
         // is kept, for when they're back: the model was paid for the answer either way.
         // Nothing kept of it any more means its account signed out: nothing is written back for it.
-        if (!hasConversation(me, listAt)) return;
-        const left = loadConversation(me, listAt);
+        if (!hasConversation(me)) return;
+        const left = loadConversation(me);
         saveConversation(
           me,
-          listAt,
           { ...left, entries: [...left.entries, ...came], messages: turn.messages, drafts: withMade(left.drafts) },
           // Shown again since, by another showing of it: that one is told, and reads what came.
           true,
@@ -453,6 +509,7 @@ function Conversation({
   // A field changed by hand: the same draft, written again by the list's rules, at the same address.
   const edit = (draft: Draft, field: string, value: string) => {
     const values = { ...draft.values, [field]: value };
+    const identifies = byAt.get(draft.list)?.brief?.identifies;
     setHeld((was) => was.map((d) => (d.key === draft.key ? { ...d, values } : d)));
     setEdits((e) => ({ ...e, [(identifies && values[identifies]) || draft.key]: values }));
   };
@@ -465,7 +522,7 @@ function Conversation({
 
   return (
     <>
-      <Launcher onOpen={() => onOpenChange(true)} waiting={drafts.length} />
+      <Launcher onOpen={() => onOpenChange(true)} waiting={held.length} />
       <Sheet open={isOpen} onOpenChange={onOpenChange}>
         <SheetContent side="right" className="flex w-full flex-col gap-0 p-0 sm:max-w-md" data-testid="assistant">
           <SheetHeader className="space-y-2 border-b border-border px-4 py-3 text-left">
@@ -485,39 +542,25 @@ function Conversation({
                 <MessageSquarePlus className="h-3.5 w-3.5" /> New chat
               </button>
             </div>
-            {/* Which list, said once: by the buttons where it can be picked, in words on a list's own page. */}
-            <SheetDescription className={lists ? "sr-only" : "text-xs"} data-testid="assistant-list">
-              Adding to <span className="font-medium text-slate-700 dark:text-slate-200">{list.plural}</span>
-              {here ? ", the list on this page" : ""}.
+            {/* Which lists, said once. Which of them a thing is for, each draft says for itself. */}
+            <SheetDescription className="text-xs" data-testid="assistant-list">
+              {lists.length ? (
+                <>
+                  Adding to <span className="font-medium text-slate-700 dark:text-slate-200">{adding}</span>.
+                </>
+              ) : (
+                "Finding the lists to add to…"
+              )}
             </SheetDescription>
-            {lists && READY_LISTS.length > 1 && (
-              <div role="group" aria-label="Which list to add to" className="flex flex-wrap gap-1.5">
-                {READY_LISTS.map(({ list: at, label }) => (
-                  <button
-                    key={at}
-                    type="button"
-                    aria-pressed={at === lists.picked}
-                    // Not while a turn works: it is this list's conversation the answer comes back to.
-                    disabled={busy}
-                    onClick={() => lists.pick(at)}
-                    className={
-                      at === lists.picked
-                        ? "rounded-full bg-brand-primary px-2.5 py-1 text-xs font-medium text-white"
-                        : "rounded-full border border-border px-2.5 py-1 text-xs text-slate-600 hover:border-brand-primary hover:text-brand-primary dark:text-slate-300"
-                    }
-                    data-testid="assistant-list-option"
-                  >
-                    {label}
-                  </button>
-                ))}
-              </div>
-            )}
           </SheetHeader>
 
           <div ref={setTalk} className="flex-1 space-y-3 overflow-y-auto px-4 py-4" data-testid="add-by-asking">
             {settingUp && (
               <>
-                <Bubble>Hi, I'm your Brainstorm Assistant. I add things to {list.plural} for you to publish.</Bubble>
+                <Bubble>
+                  Hi, I'm your Brainstorm Assistant. I add things to {adding || "Brainstorm's lists"} for you to
+                  publish.
+                </Bubble>
                 {!source.connected && (
                   <Bubble testId="assistant-own-model">
                     First I need an AI model to think with. Brainstorm doesn't run a model of its own, so you bring one:
@@ -547,11 +590,11 @@ function Conversation({
                   What should we add?
                 </h2>
                 <p className="max-w-[18rem] text-sm text-slate-600 dark:text-slate-300">
-                  Name it. I'll find it, check {list.plural} for it, and hand you a draft. Nothing is published until
-                  you press Publish.
+                  Name it. I'll work out which list it's for, find it, check the list for it, and hand you a draft.
+                  Nothing is published until you press Publish.
                 </p>
                 <div className="mt-1 flex w-full flex-col gap-2">
-                  {ready.starters.map((starter) => (
+                  {starters.map((starter) => (
                     <button
                       key={starter}
                       type="button"
@@ -585,108 +628,24 @@ function Conversation({
               ) : entry.kind === "assistant" ? (
                 <Reply key={i} text={entry.text} />
               ) : (
-                <div key={i} className="space-y-2 pl-8">
-                  {entry.choices && entry.choices.length > 0 && (
-                    <div className="flex flex-col gap-1.5" role="group" aria-label="Which one">
-                      {entry.choices.map((choice) => (
-                        <button
-                          key={JSON.stringify(choice.values)}
-                          type="button"
-                          disabled={busy}
-                          // Said as the person would say it; which one exactly goes to the model beside it.
-                          onClick={() =>
-                            void send({
-                              text: choice.label,
-                              aside: `[The person picked this one of the choices you gave them: ${JSON.stringify(choice.values)}. Call draft_item for it, with these values.]`,
-                            })
-                          }
-                          className="flex items-center justify-between gap-2 rounded-xl border border-border bg-card px-3 py-2 text-left text-sm text-slate-800 transition-colors hover:border-brand-primary hover:text-brand-primary disabled:opacity-50 dark:text-slate-100"
-                          data-testid="assistant-choice"
-                        >
-                          {choice.label}
-                          <ChevronRight className="h-4 w-4 shrink-0 text-slate-300" aria-hidden />
-                        </button>
-                      ))}
-                    </div>
-                  )}
-                  {entry.listed.length > 0 && (
-                    <div className="space-y-1.5" data-testid="add-by-asking-listed">
-                      <p className="text-xs text-slate-500 dark:text-slate-400">
-                        Already on the list. Open it to vouch for it:
-                      </p>
-                      {entry.listed.map((item) => (
-                        <Link
-                          key={item.id}
-                          href={eventPath(item as NostrEvent, dictionaryRelays())}
-                          className="block rounded-xl border border-border bg-card p-3 transition-colors hover:border-brand-primary"
-                        >
-                          {/* The item that's there, as it reads on the list: who listed it is part of that. */}
-                          <span className="pointer-events-none block">
-                            <DListItemCardPreview event={item as NostrEvent} resolved={resolved} />
-                          </span>
-                        </Link>
-                      ))}
-                    </div>
-                  )}
-                  {entry.drafts
-                    .filter((key) => lastTurnOf.get(key) === i)
-                    .map((key) => {
-                      const draft = drafts.find((d) => d.key === key);
-                      if (draft && !settled)
-                        return (
-                          <p
-                            key={key}
-                            className="flex items-center gap-2 text-sm text-slate-500 dark:text-slate-400"
-                            data-testid="add-by-asking-draft-waiting"
-                          >
-                            <Loader2 className="h-3.5 w-3.5 animate-spin" /> Reading the list…
-                          </p>
-                        );
-                      if (draft)
-                        return (
-                          <DraftCard
-                            key={key}
-                            draft={draft}
-                            me={me}
-                            resolved={resolved}
-                            plural={list.plural}
-                            Face={ready.Face}
-                            faces={ready.faces}
-                            drawn={ready.drawn}
-                            fields={brief?.fields ?? []}
-                            editing={editingOf(draft.values)}
-                            publishing={publishing}
-                            onPublish={() => void publish(draft)}
-                            onDiscard={() => discard(draft)}
-                            onEdit={(field, value) => edit(draft, field, value)}
-                          />
-                        );
-                      // Published: the draft's place is taken by the item, as it now reads on the list.
-                      return added[key] ? (
-                        <div
-                          key={key}
-                          className="space-y-2 rounded-xl border border-emerald-200 bg-emerald-50/70 p-3 dark:border-emerald-900 dark:bg-emerald-950/40"
-                          data-testid="add-by-asking-added"
-                        >
-                          <p className="flex items-center gap-1.5 text-xs font-semibold text-emerald-700 dark:text-emerald-300">
-                            <span className="flex h-4 w-4 items-center justify-center rounded-full bg-emerald-600 text-white">
-                              <Check className="h-3 w-3" aria-hidden />
-                            </span>
-                            Added to {list.plural}
-                          </p>
-                          <div ref={(el) => el?.setAttribute("inert", "")} className="pointer-events-none select-none">
-                            <DListItemCardPreview event={added[key]} resolved={resolved} />
-                          </div>
-                          <Link
-                            href={eventPath(added[key], dictionaryRelays())}
-                            className="inline-flex items-center gap-1 text-xs font-medium text-brand-link hover:underline"
-                          >
-                            See its page <ChevronRight className="h-3.5 w-3.5" aria-hidden />
-                          </Link>
-                        </div>
-                      ) : null;
-                    })}
-                </div>
+                <Results
+                  key={i}
+                  entry={entry}
+                  list={byAt.get(entry.list) ?? null}
+                  // A thing drafted in more than one turn is shown once, in the last turn that drafted it.
+                  shown={entry.drafts.filter((key) => lastTurnOf.get(key) === i)}
+                  held={held}
+                  drafts={drafts}
+                  added={added}
+                  me={me}
+                  busy={busy}
+                  publishing={publishing}
+                  editingOf={editingOf}
+                  onPick={(picked) => void send(picked)}
+                  onPublish={(draft) => void publish(draft)}
+                  onDiscard={discard}
+                  onEdit={edit}
+                />
               ),
             )}
 
@@ -700,7 +659,7 @@ function Conversation({
                 {step?.at === "list"
                   ? `Looking for ${step.names ?? "it"} on the list…`
                   : step?.at === "exists"
-                    ? `Asking ${ready.asks} about ${step.names ?? "it"}…`
+                    ? `Asking ${byAt.get(step.list)?.ready.asks ?? "around"} about ${step.names ?? "it"}…`
                     : "Thinking…"}
               </p>
             )}
@@ -730,7 +689,7 @@ function Conversation({
                   e.preventDefault();
                   void send();
                 }}
-                placeholder={source.connected ? `Say what to add to ${list.plural}` : "Connect a model to start"}
+                placeholder={source.connected ? "Say what to add" : "Connect a model to start"}
                 aria-label="Message the assistant"
                 className="max-h-[132px] min-h-0 flex-1 resize-none border-0 bg-transparent px-0 py-1.5 shadow-none focus-visible:ring-0 focus-visible:ring-offset-0"
                 data-testid="add-by-asking-input"
@@ -765,6 +724,147 @@ function Conversation({
         </SheetContent>
       </Sheet>
     </>
+  );
+}
+
+/**
+ * What came of a turn for one list: the choices where the thing could be more than one, the items
+ * that were there already, and the drafts, each as its list draws it. Nothing of a list shows
+ * until the list is in hand to draw it by.
+ */
+function Results({
+  entry,
+  list,
+  shown,
+  held,
+  drafts,
+  added,
+  me,
+  busy,
+  publishing,
+  editingOf,
+  onPick,
+  onPublish,
+  onDiscard,
+  onEdit,
+}: {
+  entry: Extract<Entry, { kind: "results" }>;
+  list: ListInHand | null;
+  /** The drafts of this turn that are shown here, by their keys. */
+  shown: string[];
+  held: HeldDraft[];
+  drafts: Draft[];
+  added: Record<string, NostrEvent>;
+  me: string;
+  busy: boolean;
+  publishing: string | null;
+  editingOf: (list: ListInHand, values: ItemValues) => DraftEditing;
+  onPick: (picked: { text: string; aside: string }) => void;
+  onPublish: (draft: Draft) => void;
+  onDiscard: (draft: Draft) => void;
+  onEdit: (draft: Draft, field: string, value: string) => void;
+}) {
+  const plural = list?.list.plural ?? "the list";
+  return (
+    <div className="space-y-2 pl-8">
+      {entry.choices && entry.choices.length > 0 && (
+        <div className="flex flex-col gap-1.5" role="group" aria-label="Which one">
+          {entry.choices.map((choice) => (
+            <button
+              key={JSON.stringify(choice.values)}
+              type="button"
+              disabled={busy}
+              // Said as the person would say it; which one exactly, and for which list, goes to the model beside it.
+              onClick={() =>
+                onPick({
+                  text: choice.label,
+                  aside: `[The person picked this one of the choices you gave them for ${plural}: ${JSON.stringify(choice.values)}. Call draft_item for it, for that list, with these values.]`,
+                })
+              }
+              className="flex items-center justify-between gap-2 rounded-xl border border-border bg-card px-3 py-2 text-left text-sm text-slate-800 transition-colors hover:border-brand-primary hover:text-brand-primary disabled:opacity-50 dark:text-slate-100"
+              data-testid="assistant-choice"
+            >
+              {choice.label}
+              <ChevronRight className="h-4 w-4 shrink-0 text-slate-300" aria-hidden />
+            </button>
+          ))}
+        </div>
+      )}
+      {list && entry.listed.length > 0 && (
+        <div className="space-y-1.5" data-testid="add-by-asking-listed">
+          <p className="text-xs text-slate-500 dark:text-slate-400">Already on {plural}. Open it to vouch for it:</p>
+          {entry.listed.map((item) => (
+            <Link
+              key={item.id}
+              href={eventPath(item as NostrEvent, dictionaryRelays())}
+              className="block rounded-xl border border-border bg-card p-3 transition-colors hover:border-brand-primary"
+            >
+              {/* The item that's there, as it reads on the list: who listed it is part of that. */}
+              <span className="pointer-events-none block">
+                <DListItemCardPreview event={item as NostrEvent} resolved={list.resolved} />
+              </span>
+            </Link>
+          ))}
+        </div>
+      )}
+      {shown.map((key) => {
+        const draft = drafts.find((d) => d.key === key);
+        if (held.some((h) => h.key === key) && (!list || !list.settled || !draft))
+          return (
+            <p
+              key={key}
+              className="flex items-center gap-2 text-sm text-slate-500 dark:text-slate-400"
+              data-testid="add-by-asking-draft-waiting"
+            >
+              <Loader2 className="h-3.5 w-3.5 animate-spin" /> Reading the list…
+            </p>
+          );
+        if (!list) return null;
+        if (draft)
+          return (
+            <DraftCard
+              key={key}
+              draft={draft}
+              me={me}
+              resolved={list.resolved}
+              plural={plural}
+              Face={list.ready.Face}
+              faces={list.ready.faces}
+              drawn={list.ready.drawn}
+              fields={list.brief?.fields ?? []}
+              editing={editingOf(list, draft.values)}
+              publishing={publishing}
+              onPublish={() => onPublish(draft)}
+              onDiscard={() => onDiscard(draft)}
+              onEdit={(field, value) => onEdit(draft, field, value)}
+            />
+          );
+        // Published: the draft's place is taken by the item, as it now reads on the list.
+        return added[key] ? (
+          <div
+            key={key}
+            className="space-y-2 rounded-xl border border-emerald-200 bg-emerald-50/70 p-3 dark:border-emerald-900 dark:bg-emerald-950/40"
+            data-testid="add-by-asking-added"
+          >
+            <p className="flex items-center gap-1.5 text-xs font-semibold text-emerald-700 dark:text-emerald-300">
+              <span className="flex h-4 w-4 items-center justify-center rounded-full bg-emerald-600 text-white">
+                <Check className="h-3 w-3" aria-hidden />
+              </span>
+              Added to {plural}
+            </p>
+            <div ref={(el) => el?.setAttribute("inert", "")} className="pointer-events-none select-none">
+              <DListItemCardPreview event={added[key]} resolved={list.resolved} />
+            </div>
+            <Link
+              href={eventPath(added[key], dictionaryRelays())}
+              className="inline-flex items-center gap-1 text-xs font-medium text-brand-link hover:underline"
+            >
+              See its page <ChevronRight className="h-3.5 w-3.5" aria-hidden />
+            </Link>
+          </div>
+        ) : null;
+      })}
+    </div>
   );
 }
 
@@ -908,9 +1008,8 @@ function DraftCard({
   faces: ReadyList["faces"];
   /** What that face draws of the item (readyLists `drawn`), and every field an item may carry. */
   drawn: ReadyList["drawn"];
-  fields: NonNullable<ReturnType<typeof listBrief>>["fields"];
-  /** The fields changed by hand on this draft, and what is said of the rest of it. */
-  editing: { fields: NonNullable<ReturnType<typeof listBrief>>["fields"]; note: string | null };
+  fields: ListBrief["fields"];
+  editing: DraftEditing;
   publishing: string | null;
   onPublish: () => void;
   onDiscard: () => void;
@@ -941,6 +1040,13 @@ function DraftCard({
 
   return (
     <div className="space-y-2 rounded-xl border border-border bg-card p-3" data-testid="add-by-asking-draft">
+      {/* Which list it would be published to: the conversation adds to several, and only the draft says. */}
+      <p
+        className="text-[11px] font-medium uppercase tracking-wide text-slate-400 dark:text-slate-500"
+        data-testid="add-by-asking-draft-list"
+      >
+        For {plural}
+      </p>
       {event &&
         (Faced ? (
           // The list's own face for its thing: it can be looked around in before publishing.
@@ -993,7 +1099,7 @@ function DraftCard({
           </div>
         </>
       )}
-      {/* One row at the drawer's width: the list is named above the conversation, and to a screen reader here. */}
+      {/* One row at the drawer's width: the list is named at the top of the card, and to a screen reader here. */}
       <div className="flex items-center gap-2">
         <Button
           size="sm"

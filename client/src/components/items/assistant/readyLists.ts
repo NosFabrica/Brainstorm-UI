@@ -6,7 +6,8 @@
  * thing where it isn't by their name (`sameBy`, `find`), and a few things
  * someone might say to add to it (`starters`). A list not here has no adding
  * by asking. Which lists are on is decided here, in code: no prompt switches
- * one on.
+ * one on. The assistant adds to all of them in the one conversation, and
+ * works out from what a thing is which list it is for.
  */
 import { lazy, type ComponentType } from "react";
 import type { NostrEvent } from "nostr-tools";
@@ -34,7 +35,7 @@ import {
 import { BYLINE_FIELD, HANDLE_FIELD, githubHandleOf } from "@/components/items/githubAccount";
 import { placeOf } from "@/components/items/place";
 import { conceptOfView, conceptViewOf, type ConceptViewKey } from "@/config/dictionary";
-import type { AddDeps } from "@/lib/addAgent";
+import type { AddList } from "@/lib/addAgent";
 import { bookOf } from "@/lib/books";
 import type { HeaderEvent, ResolvedConcept } from "@/lib/conceptResolution";
 import type { ItemValues } from "@/lib/listItem";
@@ -42,13 +43,13 @@ import { coordinateOf } from "@/lib/dlistFields";
 import type { DictionaryItem } from "@/services/dictionary";
 import { fetchGitHubAccount, githubAccountExists } from "@/services/github";
 
-export type ReadyList = Pick<AddDeps<DictionaryItem>, "verify" | "resolve" | "sameBy" | "same" | "also" | "address"> & {
-  /** What the list is called where one is picked from the others. */
+export type ReadyList = Pick<AddList<DictionaryItem>, "verify" | "resolve" | "sameBy" | "same" | "also" | "address"> & {
+  /** What the list is called, among the others. */
   label: string;
-  tidy: NonNullable<AddDeps<DictionaryItem>["tidy"]>;
+  tidy: NonNullable<AddList<DictionaryItem>["tidy"]>;
   /** The items filed under these headers that may be this thing, for a list too long to read whole. */
   find?: (headers: string[], values: ItemValues) => Promise<DictionaryItem[]>;
-  /** Things to say, offered while nothing has been said: each shows one thing the list can take. */
+  /** Things to say, offered while nothing has been said: each shows one thing the list can take, the first of them first. */
   starters: readonly string[];
   /** Who `verify` or `resolve` asks, by name, for saying so while it does. */
   asks: string;
@@ -146,6 +147,3 @@ export const READY_LISTS: readonly { list: string; label: string }[] = (Object.k
     return list ? [{ list, label: READY[view]!.label }] : [];
   },
 );
-
-/** The list the assistant adds to away from any list's own page, until another is picked: the first one that's on. */
-export const DEFAULT_LIST: string | null = READY_LISTS[0]?.list ?? null;

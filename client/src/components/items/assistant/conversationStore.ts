@@ -1,9 +1,10 @@
 /**
  * A conversation with the Brainstorm Assistant, kept in this browser so a
  * reload doesn't lose it: what was said, what the model was told, the drafts
- * that wait, and what was published. One per Account and list
- * (lib/accountStorage: it goes when the Account signs out), and nowhere but
- * here: nothing of it is sent to a server. The model's key is no part of it.
+ * that wait, and what was published. One per Account, whatever lists it
+ * added to (lib/accountStorage: it goes when the Account signs out), and
+ * nowhere but here: nothing of it is sent to a server. The model's key is no
+ * part of it.
  */
 import type { NostrEvent } from "nostr-tools";
 import type { AgentMessage } from "@/lib/addAgent";
@@ -17,6 +18,8 @@ export type Entry =
   | { kind: "assistant"; text: string }
   | {
       kind: "results";
+      /** The list these were for (its coordinate): a turn that added to two lists left two of these. */
+      list: string;
       drafts: string[];
       listed: DictionaryItem[];
       /** More than one thing it could have been, each as it is said and as its values: one is picked by a tap. */
@@ -27,6 +30,8 @@ export type Entry =
 export interface HeldDraft {
   /** Which thing it is, for telling drafts apart. */
   key: string;
+  /** The list it is for (its coordinate). */
+  list: string;
   values: ItemValues;
   tail: string;
   /** What the person should know of how it was drafted (lib/addAgent `Resolved` `note`). */
@@ -47,7 +52,7 @@ export const EMPTY: SavedConversation = { entries: [], messages: [], drafts: [],
 /** A conversation this long has outgrown what's worth keeping whole: the oldest of it is let go. */
 const MAX_ENTRIES = 200;
 
-const rowOf = (pubkey: string, list: string) => `${accountKey("brainstorm_assistant_chat", pubkey)}:${list}`;
+const rowOf = (pubkey: string) => accountKey("brainstorm_assistant_chat", pubkey);
 
 /** Whoever shows a conversation, to be told when it was written by someone else: a turn that finished off screen. */
 const watching = new Map<string, Set<() => void>>();
@@ -58,8 +63,8 @@ const watching = new Map<string, Set<() => void>>();
  * to stop. Without the second, a tab left open keeps an older copy, and the next thing it writes
  * puts that copy over what the other tab did: a draft published there is a draft again.
  */
-export function watchConversation(pubkey: string, list: string, changed: () => void): () => void {
-  const row = rowOf(pubkey, list);
+export function watchConversation(pubkey: string, changed: () => void): () => void {
+  const row = rowOf(pubkey);
   const heard = watching.get(row) ?? new Set();
   watching.set(row, heard.add(changed));
   const fromAnotherTab = (e: StorageEvent) => {
@@ -74,17 +79,17 @@ export function watchConversation(pubkey: string, list: string, changed: () => v
 }
 
 /** Whether anything is kept of this conversation: nothing is, once its account signed out or it was started over. */
-export function hasConversation(pubkey: string, list: string): boolean {
+export function hasConversation(pubkey: string): boolean {
   try {
-    return localStorage.getItem(rowOf(pubkey, list)) !== null;
+    return localStorage.getItem(rowOf(pubkey)) !== null;
   } catch {
     return false;
   }
 }
 
-export function loadConversation(pubkey: string, list: string): SavedConversation {
+export function loadConversation(pubkey: string): SavedConversation {
   try {
-    const kept = JSON.parse(localStorage.getItem(rowOf(pubkey, list)) ?? "null") as Partial<SavedConversation> | null;
+    const kept = JSON.parse(localStorage.getItem(rowOf(pubkey)) ?? "null") as Partial<SavedConversation> | null;
     if (!kept || !Array.isArray(kept.entries) || !Array.isArray(kept.messages) || !Array.isArray(kept.drafts)) {
       return EMPTY;
     }
@@ -96,19 +101,18 @@ export function loadConversation(pubkey: string, list: string): SavedConversatio
 
 export function saveConversation(
   pubkey: string,
-  list: string,
   conversation: SavedConversation,
   /** Written from outside whoever shows it now: they are told, and read it again. */
   tell = false,
 ): void {
   try {
     if (!conversation.entries.length && !conversation.drafts.length) {
-      localStorage.removeItem(rowOf(pubkey, list));
+      localStorage.removeItem(rowOf(pubkey));
       return;
     }
     const long = conversation.entries.length > MAX_ENTRIES;
     localStorage.setItem(
-      rowOf(pubkey, list),
+      rowOf(pubkey),
       JSON.stringify({
         ...conversation,
         entries: conversation.entries.slice(-MAX_ENTRIES),
@@ -119,5 +123,5 @@ export function saveConversation(
   } catch {
     // A browser that keeps nothing, or is full: the conversation lasts as long as the page.
   }
-  if (tell) watching.get(rowOf(pubkey, list))?.forEach((changed) => changed());
+  if (tell) watching.get(rowOf(pubkey))?.forEach((changed) => changed());
 }

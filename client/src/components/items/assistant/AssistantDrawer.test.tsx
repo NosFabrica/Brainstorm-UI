@@ -57,7 +57,11 @@ vi.mock("@/hooks/useListDefinitions", () => ({
 vi.mock("@/hooks/useListHeader", () => ({
   useListHeader: (c: string | null) => (c ? (state.lists[c.split(":")[2]]?.header ?? state.header) : null),
 }));
-vi.mock("@/hooks/useLinkTemplates", () => ({ useLinkTemplates: () => ({ data: new Map() }) }));
+// No list here pins a URL template; the same answer each time, as the hook gives.
+vi.mock("@/hooks/useLinkTemplates", () => {
+  const data = new Map();
+  return { useLinkTemplates: () => ({ data }) };
+});
 vi.mock("@/services/lists", () => ({ publishListEvent: (t: unknown) => publish(t) }));
 vi.mock("@/services/addModel", () => ({
   chatCompletionsModel: (key: unknown) => {
@@ -280,12 +284,10 @@ describe("the Brainstorm Assistant", () => {
     expect(screen.getByTestId("assistant-list")).toHaveTextContent("Adding to GitHub accounts.");
   });
 
-  it("adds to the list whose page is open, which has its own way in", async () => {
+  it("has a way in of its own on the page of a list it adds to", async () => {
     onListPage();
     await userEvent.setup().click(await screen.findByTestId("add-by-asking-here"));
-    expect(await screen.findByTestId("assistant-list")).toHaveTextContent(
-      "Adding to GitHub accounts, the list on this page.",
-    );
+    expect(await screen.findByTestId("assistant-list")).toHaveTextContent("Adding to GitHub accounts.");
   });
 
   it("offers no way in on a list it can't add to", async () => {
@@ -899,7 +901,10 @@ describe("the Brainstorm Assistant", () => {
     // This tab shows it published too: no draft left to publish a second time.
     expect(await screen.findByTestId("add-by-asking-added")).toHaveTextContent("Added to GitHub accounts");
     expect(screen.queryByTestId("add-by-asking-publish")).toBeNull();
-    expect(JSON.parse(localStorage.getItem(row)!)).toMatchObject({ drafts: [], added: { octocat: {} } });
+    expect(JSON.parse(localStorage.getItem(row)!)).toMatchObject({
+      drafts: [],
+      added: { [kept.drafts[0].key]: {} },
+    });
   });
 
   it("writes nothing back for an account that signed out while a turn worked", async () => {
@@ -971,43 +976,44 @@ describe("the Brainstorm Assistant", () => {
   });
 });
 
+const PLACES = `39998:${CURATOR}:food-and-drink-places`;
+const placesList: HeaderEvent = {
+  id: "d".repeat(64),
+  pubkey: CURATOR,
+  kind: 39998,
+  created_at: 1,
+  tags: [
+    ["d", "food-and-drink-places"],
+    ["names", "Food and Drink Place", "Food and Drink Places"],
+    ["required", "name"],
+    ["required", "category"],
+    ["recommended", "address"],
+    ["recommended", "locality"],
+    ["recommended", "cuisine"],
+    ["recommended", "osm-id"],
+    ["recommended", "g"],
+    ["optional", "description"],
+    ["optional", "country"],
+    ["optional", "region"],
+    ["optional", "postal-code"],
+    ["optional", "lat"],
+    ["optional", "lon"],
+    ["optional", "phone"],
+    ["optional", "accepts-bitcoin"],
+    ["optional", "website"],
+    ["field-type", "website", "url"],
+    ["optional", "opening-hours"],
+    ["optional", "image"],
+    ["field-type", "image", "url"],
+    ["optional", "source"],
+    ["optional", "license"],
+    ["display", "title", "name"],
+    ["display", "location", "g"],
+    ["b", PLACES, "pointer"],
+  ],
+};
+
 describe("the Brainstorm Assistant, adding a place", () => {
-  const PLACES = `39998:${CURATOR}:food-and-drink-places`;
-  const placesList: HeaderEvent = {
-    id: "d".repeat(64),
-    pubkey: CURATOR,
-    kind: 39998,
-    created_at: 1,
-    tags: [
-      ["d", "food-and-drink-places"],
-      ["names", "Food and Drink Place", "Food and Drink Places"],
-      ["required", "name"],
-      ["required", "category"],
-      ["recommended", "address"],
-      ["recommended", "locality"],
-      ["recommended", "cuisine"],
-      ["recommended", "osm-id"],
-      ["recommended", "g"],
-      ["optional", "description"],
-      ["optional", "country"],
-      ["optional", "region"],
-      ["optional", "postal-code"],
-      ["optional", "lat"],
-      ["optional", "lon"],
-      ["optional", "phone"],
-      ["optional", "accepts-bitcoin"],
-      ["optional", "website"],
-      ["field-type", "website", "url"],
-      ["optional", "opening-hours"],
-      ["optional", "image"],
-      ["field-type", "image", "url"],
-      ["optional", "source"],
-      ["optional", "license"],
-      ["display", "title", "name"],
-      ["display", "location", "g"],
-      ["b", PLACES, "pointer"],
-    ],
-  };
   /** A restaurant as the map has it (services/osm). */
   const coque = {
     osmId: "node:13730112185",
@@ -1331,85 +1337,6 @@ describe("the Brainstorm Assistant, adding a place", () => {
     const down = (state.asked[1] as { messages: { output?: { status: string; why: string } }[] }).messages.at(-1)!;
     expect(down.output).toMatchObject({ status: "not-found", why: expect.stringContaining("couldn't be reached") });
   });
-  it("lets the list be picked away from any list's page, keeps each list's conversation, and remembers the pick", async () => {
-    state.lists = {
-      "github-accounts": {
-        header: community,
-        defs: {
-          governing: "community",
-          settled: true,
-          definitions: [
-            { source: "community", resolved: resolveConcept({ community, communityCoordinate: COMMUNITY })! },
-          ],
-        },
-      },
-      "food-and-drink-places": { header: placesList, defs: state.defs },
-    };
-    state.replies = [says("Which account do you mean?")];
-    const first = anywhere();
-    const user = await ask("add someone");
-    await screen.findByText("Which account do you mean?");
-    expect(screen.getByTestId("assistant-list")).toHaveTextContent("Adding to GitHub accounts.");
-
-    const options = () => screen.getAllByTestId("assistant-list-option");
-    expect(options().map((o) => [o.textContent, o.getAttribute("aria-pressed")])).toEqual([
-      ["GitHub Accounts", "true"],
-      ["Food and Drink Places", "false"],
-      ["Books", "false"],
-    ]);
-    await user.click(options()[1]);
-    expect(await screen.findByTestId("assistant-list")).toHaveTextContent("Adding to Food and Drink Places.");
-    // Another list, another conversation: this one has had nothing said in it.
-    expect(screen.queryByText("Which account do you mean?")).toBeNull();
-    expect(screen.getAllByTestId("assistant-starter")[0]).toHaveTextContent("Add Café de Flore in Paris");
-
-    // The first list's conversation is where it was left.
-    await user.click(options()[0]);
-    expect(await screen.findByText("Which account do you mean?")).toBeInTheDocument();
-    await user.click(options()[1]);
-    first.unmount();
-
-    anywhere();
-    await open();
-    expect(await screen.findByTestId("assistant-list")).toHaveTextContent("Adding to Food and Drink Places.");
-  });
-
-  it("offers no pick on a list's own page: that list is the one", async () => {
-    onListPage(placesList);
-    await userEvent.setup().click(await screen.findByTestId("add-by-asking-here"));
-    expect(await screen.findByTestId("assistant-list")).toHaveTextContent(
-      "Adding to Food and Drink Places, the list on this page.",
-    );
-    expect(screen.queryByTestId("assistant-list-option")).toBeNull();
-  });
-  it("keeps the model connected across lists, as everyone but a developer gets it: the key is typed once", async () => {
-    vi.stubEnv("DEV", false);
-    state.lists = {
-      "github-accounts": {
-        header: community,
-        defs: {
-          governing: "community",
-          settled: true,
-          definitions: [
-            { source: "community", resolved: resolveConcept({ community, communityCoordinate: COMMUNITY })! },
-          ],
-        },
-      },
-      "food-and-drink-places": { header: placesList, defs: state.defs },
-    };
-    state.replies = [says("Which account do you mean?"), says("Which place do you mean?")];
-    anywhere();
-    const user = await ask("add someone");
-    await screen.findByText("Which account do you mean?");
-
-    await user.click(screen.getAllByTestId("assistant-list-option")[1]);
-    await waitFor(() => expect(screen.getByTestId("assistant-list")).toHaveTextContent("Food and Drink Places"));
-    // No setup card again, and what is said goes to the model with the key typed at the start.
-    expect(screen.queryByTestId("assistant-setup")).toBeNull();
-    await say(user, "add somewhere");
-    await screen.findByText("Which place do you mean?");
-    expect(state.keys.at(-1)).toMatchObject({ key: "sk-test", model: "some-model" });
-  });
   describe("when the map doesn't have the place", () => {
     /** A restaurant as someone who knows it would say it, read from its own website. */
     const osaka = {
@@ -1576,35 +1503,36 @@ describe("the Brainstorm Assistant, adding a place", () => {
   });
 });
 
+const LIBRARIAN = "6aca05b812da97601151776d13de04ae71afc9d86da1408f0e72cffef72ece4b";
+const BOOKS = `39998:${LIBRARIAN}:books`;
+// The Books list's header, as it stood on 2026-12-01.
+const booksList: HeaderEvent = {
+  id: "e".repeat(64),
+  pubkey: LIBRARIAN,
+  kind: 39998,
+  created_at: 1,
+  tags: [
+    ["d", "books"],
+    ["names", "Book", "Books"],
+    ["required", "title", "Title"],
+    ["recommended", "author"],
+    ["recommended", "cover"],
+    ["recommended", "isbn"],
+    ["optional", "isbn10"],
+    ["optional", "open-library-id"],
+    ["optional", "year"],
+    ["optional", "pages"],
+    ["optional", "lang"],
+    ["optional", "subject"],
+    ["optional", "format"],
+    ["optional", "source"],
+    ["field-type", "cover", "url"],
+    ["display", "title", "title"],
+    ["b", BOOKS, "pointer"],
+  ],
+};
+
 describe("the Brainstorm Assistant, adding a book", () => {
-  const LIBRARIAN = "6aca05b812da97601151776d13de04ae71afc9d86da1408f0e72cffef72ece4b";
-  const BOOKS = `39998:${LIBRARIAN}:books`;
-  // The Books list's header, as it stood on 2026-12-01.
-  const booksList: HeaderEvent = {
-    id: "e".repeat(64),
-    pubkey: LIBRARIAN,
-    kind: 39998,
-    created_at: 1,
-    tags: [
-      ["d", "books"],
-      ["names", "Book", "Books"],
-      ["required", "title", "Title"],
-      ["recommended", "author"],
-      ["recommended", "cover"],
-      ["recommended", "isbn"],
-      ["optional", "isbn10"],
-      ["optional", "open-library-id"],
-      ["optional", "year"],
-      ["optional", "pages"],
-      ["optional", "lang"],
-      ["optional", "subject"],
-      ["optional", "format"],
-      ["optional", "source"],
-      ["field-type", "cover", "url"],
-      ["display", "title", "title"],
-      ["b", BOOKS, "pointer"],
-    ],
-  };
   /** A book as Open Library's search has it (services/openLibrary). */
   const dune = {
     workId: "OL893414W",
@@ -1717,5 +1645,129 @@ describe("the Brainstorm Assistant, adding a book", () => {
     await screen.findByText("I couldn't find it.");
     expect(screen.queryByTestId("book-draft")).toBeNull();
     expect(screen.queryByTestId("add-by-asking-publish")).toBeNull();
+  });
+});
+
+describe("the Brainstorm Assistant, one conversation for every list", () => {
+  const defsOf = (list: HeaderEvent, at: string) => ({
+    governing: "community",
+    settled: true,
+    definitions: [{ source: "community", resolved: resolveConcept({ community: list, communityCoordinate: at })! }],
+  });
+  /** A call that says which list its thing is for, as the model must when there is more than one. */
+  const draftsOn = (list: string, values: Record<string, string>, id: string) => ({
+    id,
+    name: "draft_item",
+    input: { list, values },
+  });
+  const dune = {
+    workId: "OL893414W",
+    title: "Dune",
+    author: "Frank Herbert",
+    year: "1965",
+    cover: null,
+    isbn: "9780441172665",
+    isbn10: null,
+    pages: "605",
+    lang: "eng",
+  };
+
+  beforeEach(() => {
+    state.lists = {
+      "github-accounts": { header: community, defs: defsOf(community, COMMUNITY) },
+      "food-and-drink-places": { header: placesList, defs: defsOf(placesList, PLACES) },
+      books: { header: booksList, defs: defsOf(booksList, BOOKS) },
+    };
+  });
+
+  it("says which lists it adds to, with none to pick, and offers something to say for each", async () => {
+    anywhere();
+    const user = await open();
+    expect(screen.getByTestId("assistant-list")).toHaveTextContent(
+      "Adding to GitHub accounts, Food and Drink Places and Books.",
+    );
+    expect(screen.queryByTestId("assistant-list-option")).toBeNull();
+
+    await user.type(screen.getByTestId("add-by-asking-model"), "some-model");
+    await user.type(screen.getByTestId("add-by-asking-key"), "sk-test");
+    await user.click(screen.getByTestId("assistant-setup-done"));
+    expect(screen.getAllByTestId("assistant-starter").map((s) => s.textContent)).toEqual([
+      "Add octocat, GitHub's mascot",
+      "Add Café de Flore in Paris",
+      "Add Dune by Frank Herbert",
+    ]);
+  });
+
+  it("takes an account and a book in the one conversation, and publishes each to its own list", async () => {
+    state.inTheLibrary = [dune];
+    state.replies = [
+      {
+        text: null,
+        toolCalls: [
+          draftsOn("github-accounts", { "github-username": "octocat" }, "call-1"),
+          draftsOn("books", { title: "dune", author: "frank herbert" }, "call-2"),
+        ],
+      },
+      says("An account and a book, both drafted."),
+    ];
+    anywhere();
+    const user = await ask("add octocat, and dune by frank herbert");
+
+    // Each draft says which list it is for: there is no other place that does.
+    await screen.findByTestId("book-draft-title");
+    const cards = screen.getAllByTestId("add-by-asking-draft");
+    expect(cards.map((c) => within(c).getByTestId("add-by-asking-draft-list").textContent)).toEqual([
+      "For GitHub accounts",
+      "For Books",
+    ]);
+    // The model was told of every list, each under the name it says it by.
+    const { system } = state.asked[0] as { system: string };
+    for (const name of ['"github-accounts"', '"food-and-drink-places"', '"books"']) expect(system).toContain(name);
+
+    for (const card of cards) await user.click(within(card).getByTestId("add-by-asking-publish"));
+    await waitFor(() => expect(publish).toHaveBeenCalledTimes(2));
+    const filed = publish.mock.calls.map((c) => (c[0].tags as string[][]).find((t) => t[0] === "z")![1]);
+    expect(filed).toEqual([COMMUNITY, BOOKS]);
+    expect((await screen.findAllByTestId("add-by-asking-added")).map((a) => a.textContent)).toEqual([
+      expect.stringContaining("Added to GitHub accounts"),
+      expect.stringContaining("Added to Books"),
+    ]);
+  });
+
+  it("keeps the one conversation from page to page, and tells the model which list's page it's on", async () => {
+    state.replies = [says("Which account do you mean?"), says("Which place do you mean?")];
+    const first = anywhere();
+    await ask("add someone");
+    await screen.findByText("Which account do you mean?");
+    expect((state.asked[0] as { system: string }).system).not.toMatch(/open on their screen/);
+    first.unmount();
+
+    // On the places list's page: what was said elsewhere is still here.
+    onListPage(placesList);
+    const user = userEvent.setup();
+    await user.click(await screen.findByTestId("add-by-asking-here"));
+    expect(await screen.findByText("Which account do you mean?")).toBeInTheDocument();
+    // The key typed at the start is still the tab's, in a development build.
+    await say(user, "add somewhere");
+    await screen.findByText("Which place do you mean?");
+    expect((state.asked[1] as { system: string }).system).toMatch(/has "food-and-drink-places" open on their screen/);
+  });
+
+  it("offers the choices for one list's thing as taps, and says which list the pick was for", async () => {
+    state.inTheLibrary = [dune, { ...dune, workId: "OL7W", author: "Someone Else", year: "2001" }];
+    state.replies = [
+      { text: null, toolCalls: [draftsOn("books", { title: "dune" }, "call-1")] },
+      says("Which Dune?"),
+      { text: null, toolCalls: [draftsOn("books", { "open-library-id": "OL893414W" }, "call-2")] },
+      says("Here's Dune."),
+    ];
+    anywhere();
+    const user = await ask("add dune");
+
+    const choices = await screen.findAllByTestId("assistant-choice");
+    await user.click(choices[0]);
+    await screen.findByTestId("book-draft-title");
+    const told = (state.asked[2] as { messages: { role: string; text?: string }[] }).messages.at(-1)!.text;
+    expect(told).toContain("for Books");
   });
 });
