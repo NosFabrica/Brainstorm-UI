@@ -221,8 +221,29 @@ lists, importing and combining sources) arrive as more things it can do, not as 
     the model and what it was shown vary; one list, Workshop benches, is the house's own and
     can't be known without reading it. It counts drafts for the right list, fields right, model
     calls and tokens. It runs against real models only for whoever sets a key
-    (`npm run eval:assistant`); its own logic is tested without one. **Not yet run against a
-    model.**
+    (`npm run eval:assistant`); its own logic is tested without one.
+  - Run once against two of Anthropic's models, a dear one and a cheap one, on 2026-12-02 (eight
+    things asked, each once, so a showing and not a rate):
+
+    | Model | Definitions | Passed | Right fields | Model calls | Tokens in | Tokens out |
+    | ----- | ----------- | ------ | ------------ | ----------- | --------- | ---------- |
+    | dear  | gated       | 8/8    | 16/16        | 22          | 47,528    | 1,661      |
+    | dear  | upfront     | 8/8    | 16/16        | 15          | 51,480    | 1,271      |
+    | dear  | withheld    | 2/8    | 4/16         | 32          | 66,484    | 4,610      |
+    | cheap | gated       | 8/8    | 16/16        | 22          | 47,510    | 1,905      |
+    | cheap | upfront     | 8/8    | 16/16        | 15          | 51,476    | 1,281      |
+    | cheap | withheld    | 2/8    | 4/16         | 29          | 59,177    | 6,422      |
+    - Shown the definitions, both models drafted everything right, the house's own list
+      included, and the cheap one did as well as the dear one.
+    - Never shown them, both got two of eight, and spent more calls and several times the
+      words trying. A draft that doesn't fit what its list records is not taken, so this says
+      a model can't suppose the house's fields, not that it picked the wrong lists.
+    - Opening lists as they are needed took one more call a thing than having every definition
+      to hand, and slightly fewer tokens in, with four lists. The calls are the cost today; the
+      tokens are what grows with the Dictionary.
+    - Not looked at: the two or three fields a run's drafts carried beyond what was asked for,
+      which may be right or made up. No other provider's models were asked.
+
   - An eighth review's findings, on the gate, put right (2026-12-02):
     - A list counts as read by its definition, not its name: the model has been shown it when
       what it was handed is what the list records now. A definition a curator changed since, or
