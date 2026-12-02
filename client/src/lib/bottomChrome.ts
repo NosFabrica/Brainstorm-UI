@@ -34,6 +34,23 @@ export function registerBottomChrome(key: string, height: string): () => void {
   };
 }
 
+/**
+ * What floats in the bottom corner on every page (the assistant's button) is no part of the stack:
+ * a bar across the foot, and the page's own padding, have nothing to make room for. It says how
+ * much of the corner it takes as `--bs-corner-chrome`, and what else floats down there (back to
+ * top, a page's own button) adds that to its offset and stands over it. Returns the release.
+ */
+let corner: string | null = null;
+export function registerCornerChrome(height: string): () => void {
+  corner = height;
+  if (typeof document !== "undefined") document.documentElement.style.setProperty("--bs-corner-chrome", height);
+  return () => {
+    if (corner !== height) return; // a newer registration owns the corner
+    corner = null;
+    if (typeof document !== "undefined") document.documentElement.style.removeProperty("--bs-corner-chrome");
+  };
+}
+
 /** The stack's total as registered — the same string the page is padded by. */
 export function bottomChromeTotal(): string {
   return parts.size === 0 ? "" : `calc(0px + ${[...parts.values()].join(" + ")})`;
@@ -45,5 +62,7 @@ export function __resetBottomChrome() {
     parts.delete(key);
     if (typeof document !== "undefined") document.documentElement.style.removeProperty(`--bs-chrome-${key}`);
   }
+  corner = null;
+  if (typeof document !== "undefined") document.documentElement.style.removeProperty("--bs-corner-chrome");
   publish();
 }

@@ -1513,7 +1513,7 @@ function PlacesPage({ query, onTabChange }: { query: string; onTabChange?: (tab:
           ref={mapButton}
           type="button"
           onClick={() => setMapOpen(true)}
-          className="fixed bottom-[calc(var(--bs-bottom-chrome,0px)+1rem)] left-1/2 z-40 inline-flex -translate-x-1/2 items-center gap-1.5 rounded-full bg-slate-900 px-4 py-2.5 text-sm font-semibold text-white shadow-lg dark:bg-white dark:text-slate-900"
+          className="fixed bottom-[calc(var(--bs-bottom-chrome,0px)+var(--bs-corner-chrome,0px)+1rem)] left-1/2 z-40 inline-flex -translate-x-1/2 items-center gap-1.5 rounded-full bg-slate-900 px-4 py-2.5 text-sm font-semibold text-white shadow-lg dark:bg-white dark:text-slate-900"
         >
           <MapIcon className="h-4 w-4" aria-hidden />
           Map

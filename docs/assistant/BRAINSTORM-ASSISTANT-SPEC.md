@@ -307,7 +307,7 @@ lists, importing and combining sources) arrive as more things it can do, not as 
   box both stay in sight and the page holds still. That showed the conversation left at its top
   when the keyboard took its room, the newest reply out of sight; it now keeps its end in sight
   when its room shrinks, as when something is said, unless the person has taken hold of it (as
-  messages/ChatView has it). The drawer was then seen the same way, and four more things put
+  messages/ChatView has it). The drawer was then seen the same way, and five more things put
   right from it:
   - While the message box has focus on a phone, what is only said around it steps aside and the
     conversation has the room: the lists' row and the line naming the model go until the keyboard
@@ -319,6 +319,14 @@ lists, importing and combining sources) arrive as more things it can do, not as 
     or whose model is being changed, brought into sight. At the start of a long one it was out of
     sight, under a message box that only said to connect a model. The greeting is for a first
     meeting.
+  - The button shares its corner and gets in nobody's way. It is on every page, where other
+    things float too: it says how much of the corner it takes (lib/bottomChrome, apart from the
+    stack at the foot), and back to top, the legal pages' way up, the Share page's Customize and
+    the Places list's Map pill each stand over it by that. It sat on them. The phone's Buy bar on
+    a listing takes its own place in the stack, so the button, as everything that floats, stands
+    over the way to buy and the page ends above it. Seen on the simulator: back to top, the Map
+    pill and the Buy bar. Left: the scoring and update notices, which pass over the corner at a
+    phone's width for as long as they show, as they did over back to top.
   - A press on a button while the keyboard is up lands where it was aimed. It took focus from the
     message box, the hold over the keyboard let go with it, everything moved under the finger and
     the press did nothing but put the keyboard away: Edit, Preview and Send among them. The box

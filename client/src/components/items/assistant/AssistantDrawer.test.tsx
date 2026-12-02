@@ -1179,6 +1179,16 @@ describe("the Brainstorm Assistant", () => {
     expect((await screen.findByTestId("add-by-asking-open")).className).toContain("var(--bs-bottom-chrome,0px)");
   });
 
+  it("says its button is in the corner, so what else floats there stands over it and not under", async () => {
+    const corner = () => document.documentElement.style.getPropertyValue("--bs-corner-chrome");
+    const { unmount } = anywhere();
+    await screen.findByTestId("add-by-asking-open");
+    // Back to top, a page's own button: each adds this to where it sits (lib/bottomChrome).
+    expect(corner()).toBe("3.5rem");
+    unmount();
+    expect(corner()).toBe("");
+  });
+
   it("keeps what a draft says only to a screen reader inside the conversation's own scroll", async () => {
     anywhere();
     await open();

@@ -1016,6 +1016,19 @@ describe("the Places page, a map app's way", () => {
     }
   });
 
+  it("on a phone: the way to the map stands over a button that floats in the corner beside it", () => {
+    const width = window.innerWidth;
+    window.innerWidth = 390;
+    try {
+      page("places", "");
+      // At a phone's width the pill at the middle and the assistant's button at the corner meet:
+      // the button says how much it takes (lib/bottomChrome), and the pill is lifted by that.
+      expect(screen.getByRole("button", { name: "Map" }).className).toContain("var(--bs-corner-chrome,0px)");
+    } finally {
+      window.innerWidth = width;
+    }
+  });
+
   it("on a phone: the list, with the map one tap away and a card for each place on it", () => {
     const width = window.innerWidth;
     window.innerWidth = 390;

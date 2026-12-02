@@ -93,6 +93,7 @@ import { toast } from "@/hooks/use-toast";
 import { useDictionaryConcepts } from "@/hooks/useDictionaryConcepts";
 import { useEditingText } from "@/hooks/useEditingText";
 import { useKeyboardViewport } from "@/hooks/useKeyboardViewport";
+import { registerCornerChrome } from "@/lib/bottomChrome";
 import { isTouchScreen } from "@/lib/touchScreen";
 import { useEndorseItem, useItemEngagement } from "@/hooks/useItemEngagement";
 import { isReady, useResolvedItemView } from "@/hooks/useItemView";
@@ -274,6 +275,9 @@ export function AssistantDrawer({
 const saidAs = (names: string | null): string => (names && !/^(https?:\/\/|www\.)/i.test(names) ? names : "it");
 
 function Launcher({ onOpen, waiting }: { onOpen: () => void; waiting: number }) {
+  // It is on every page, in the corner other floating buttons use (back to top, a page's own):
+  // it says how much of the corner it takes, its height and a gap, and they stand over it.
+  useEffect(() => registerCornerChrome("3.5rem"), []);
   return (
     <button
       type="button"
