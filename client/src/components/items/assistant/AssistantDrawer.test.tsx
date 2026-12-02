@@ -74,6 +74,11 @@ vi.mock("@/hooks/useLinkTemplates", () => {
   return { useLinkTemplates: () => ({ data }) };
 });
 vi.mock("@/services/lists", () => ({ publishListEvent: (t: unknown) => publish(t) }));
+// Which Account is the active one, asked outside a component (accounts/display).
+vi.mock("@/accounts/display", async (original) => ({
+  ...(await original<typeof import("@/accounts/display")>()),
+  activePubkey: () => (state.signedIn ? state.me : null),
+}));
 // What is said over the page, wherever the person is: listened for, and drawn by nothing here.
 vi.mock("@/hooks/use-toast", () => ({ toast, useToast: () => ({ toast }) }));
 // The vouches an item has, and the signing of one more (services/itemEngagement): asked of no relay here.
@@ -1302,6 +1307,58 @@ describe("the Brainstorm Assistant", () => {
     // And it is a draft still, where it was.
     await user.click(screen.getByTestId("assistant-chats"));
     expect(screen.getByTestId("assistant-chat")).toHaveTextContent("1 draft");
+  });
+
+  it("says nothing over the page of a signing the person cancelled, or of a draft whose conversation is gone", async () => {
+    let refuse: (why: Error) => void = () => {};
+    const asked = () => new Promise((_, reject) => (refuse = reject));
+    publish.mockImplementationOnce(asked).mockImplementationOnce(asked);
+    state.replies = [drafts("octocat"), says("Here's octocat."), drafts("hubot"), says("Here's hubot.")];
+    anywhere();
+    const user = await ask("add octocat");
+    await user.click(await screen.findByTestId("add-by-asking-publish"));
+    await waitFor(() => expect(publish).toHaveBeenCalledTimes(1));
+
+    // Left, and then cancelled in the signer: they know they did.
+    await user.click(screen.getByTestId("assistant-new-chat"));
+    refuse(Object.assign(new Error("Unlock cancelled"), { name: "UnlockCancelled" }));
+    await new Promise((r) => setTimeout(r, 30));
+    expect(toast).not.toHaveBeenCalled();
+
+    // Asked for in another, which is then let go: there is no draft left to speak of.
+    await say(user, "add hubot");
+    await screen.findByText("Here's hubot.");
+    await user.click(screen.getByTestId("add-by-asking-publish"));
+    await waitFor(() => expect(publish).toHaveBeenCalledTimes(2));
+    await user.click(screen.getByTestId("assistant-chats"));
+    const newest = () => screen.getAllByTestId("assistant-chat")[0];
+    await user.click(within(newest()).getByTestId("assistant-chat-delete"));
+    await user.click(within(newest()).getByTestId("assistant-chat-delete"));
+    refuse(new Error("The signer said no"));
+    await new Promise((r) => setTimeout(r, 30));
+    expect(toast).not.toHaveBeenCalled();
+  });
+
+  it("doesn't offer a draft for signing twice when the assistant is drawn anew while its signer is asked", async () => {
+    let sign = () => {};
+    publish.mockImplementationOnce(
+      (t: { tags: string[][] }) =>
+        new Promise((resolve) => (sign = () => resolve({ ...t, id: "f".repeat(64), pubkey: ME, sig: "" }))),
+    );
+    state.replies = [drafts("octocat"), says("Here's octocat.")];
+    const first = anywhere();
+    const user = await ask("add octocat");
+    await user.click(await screen.findByTestId("add-by-asking-publish"));
+    await waitFor(() => expect(publish).toHaveBeenCalledTimes(1));
+    first.unmount();
+
+    // A Session renewed draws it again: the signer is still asking about the same draft.
+    anywhere();
+    await open();
+    expect(await screen.findByTestId("add-by-asking-publish")).toBeDisabled();
+    sign();
+    expect(await screen.findByTestId("add-by-asking-added")).toHaveTextContent("Added to GitHub accounts");
+    expect(publish).toHaveBeenCalledTimes(1);
   });
 
   it("stops publishing the rest of a turn's drafts when its conversation is left", async () => {
@@ -2827,6 +2884,21 @@ describe("the Brainstorm Assistant, one conversation for every list", () => {
       ["assistant", expect.stringMatching(/^Which book\?/)],
       ["user", "dune"],
     ]);
+  });
+
+  it("asks one question where two lists are picked faster than the page draws", async () => {
+    anywhere();
+    const user = await open();
+    await user.type(screen.getByTestId("add-by-asking-key"), "sk-test");
+    await user.click(screen.getByTestId("assistant-setup-done"));
+    const [, places, books] = screen.getAllByTestId("assistant-way");
+    act(() => {
+      places.click();
+      books.click();
+    });
+    expect(screen.getByText(/Which book\?/)).toBeInTheDocument();
+    expect(screen.queryByText(/Which place, and where is it\?/)).toBeNull();
+    expect(screen.queryByText("Add a place")).toBeNull();
   });
 
   it("takes an account and a book in the one conversation, and publishes each to its own list", async () => {

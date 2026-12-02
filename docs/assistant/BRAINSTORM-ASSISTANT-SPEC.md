@@ -147,8 +147,9 @@ lists, importing and combining sources) arrive as more things it can do, not as 
   turn the model failed at is kept with the conversation as unheard, and told with the next thing
   said, across a reload too. A conversation in use is never the oldest one let go. Each
   conversation has its own signing: one waiting on a signer holds up no other, and a signing that
-  fails after its conversation was left is said where the person is. A turn still shows as
-  working when the assistant is drawn anew while it works (a Session renewed).
+  fails after its conversation was left is said where the person is, unless they cancelled it
+  themselves or the conversation is gone. A turn still shows as working, and a draft as being
+  signed, when the assistant is drawn anew meanwhile (a Session renewed).
 - The list itself unread ends the turn with its error and "Try again" (2026-12-02): one thing's
   lookup breaking is still the model's to hear of, and the rest of the turn goes on. A turn that
   ended this way shows nothing more, whatever its other lists were still looking up.
@@ -167,7 +168,8 @@ lists, importing and combining sources) arrive as more things it can do, not as 
   above the message box, the same chips the welcome offers. A tap asks which, in the list's own
   words, and asks the model nothing. They wait while a turn works.
 - The assistant's page waits for a Session being renewed only for someone who had the assistant on
-  this visit, and for 20 seconds (2026-12-02). Anyone else with no assistant goes to the dashboard.
+  this visit, and for as long as a signer has to approve it (2026-12-02). Anyone else with no
+  assistant goes to the dashboard, where a Session that waits on the person is offered.
 - Another list picked with nothing said for the first is a change of mind (2026-12-02): the
   question left unanswered gives way to the new one, in what the person reads and what the model
   hears. The same list picked again asks nothing twice.

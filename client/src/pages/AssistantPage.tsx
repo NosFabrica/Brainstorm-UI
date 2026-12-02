@@ -22,6 +22,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Redirect } from "wouter";
 import { logout } from "@/accounts/login-flow";
+import { SESSION_SIGN_TIMEOUT_MS } from "@/accounts/session";
 import { AppHeader } from "@/components/AppHeader";
 import { RouteFallback } from "@/components/RouteFallback";
 import { useActiveAccountDisplay } from "@/hooks/useActiveAccountDisplay";
@@ -31,8 +32,11 @@ import { useHasSession } from "@/hooks/useHasSession";
 import { useKeyboardViewport } from "@/hooks/useKeyboardViewport";
 import { cn } from "@/lib/utils";
 
-/** How long a Session being renewed is waited for: a signer may be asking the person to approve it. */
-const RENEWAL_WAIT_MS = 20_000;
+/**
+ * How long a Session being renewed is waited for: a signer may be asking the person to approve
+ * it, and has as long as a signing has, so the page isn't given up while they still can.
+ */
+const RENEWAL_WAIT_MS = SESSION_SIGN_TIMEOUT_MS + 5_000;
 
 export default function AssistantPage() {
   const user = useActiveAccountDisplay();
@@ -53,7 +57,8 @@ export default function AssistantPage() {
   // Typing on a phone: held to the space above the keyboard, which iOS scrolls the page under.
   const editing = useEditingText();
   const page = useRef<HTMLDivElement>(null);
-  useKeyboardViewport(editing, page);
+  // Only while the page is drawn: one that comes back under a field that kept its focus is held anew.
+  useKeyboardViewport(editing && !!assistant, page);
   if (!assistant) return renewing && !gaveUp ? <RouteFallback /> : <Redirect to="/dashboard" replace />;
   return (
     <div

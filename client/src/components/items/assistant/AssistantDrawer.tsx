@@ -55,11 +55,13 @@ import {
   deleteChat,
   hasConversation,
   holdConversation,
+  holdSigning,
   isWorking,
   listChats,
   loadConversation,
   newChatId,
   saveConversation,
+  signingIn,
   watchChats,
   watchConversation,
   watchWorking,
@@ -73,6 +75,8 @@ import { tierThreeFor } from "@/components/items/itemViews";
 import type { Voice } from "@/components/items/WhoStandsBehindIt";
 import { ItemFieldInputs } from "@/components/lists/ItemFieldInputs";
 import { dictionaryRelays } from "@/config/dictionary";
+import { activePubkey } from "@/accounts/display";
+import { signingProblem } from "@/accounts/signing";
 import { toast } from "@/hooks/use-toast";
 import { useEditingText } from "@/hooks/useEditingText";
 import { useKeyboardViewport } from "@/hooks/useKeyboardViewport";
@@ -84,6 +88,7 @@ import { useListHeader } from "@/hooks/useListHeader";
 import { addTurn, type AddList, type AddOutcome, type AddStep, type AgentMessage } from "@/lib/addAgent";
 import type { HeaderEvent, ResolvedConcept } from "@/lib/conceptResolution";
 import { coordinateOf } from "@/lib/dlistFields";
+import { cn } from "@/lib/utils";
 import { draftItem, listBrief, type ItemDraft, type ListBrief } from "@/lib/itemDraft";
 import { randomTail, type ItemValues } from "@/lib/listItem";
 import { relativeTime } from "@/lib/relativeTime";
@@ -389,10 +394,19 @@ function Conversation({
   // What was changed by hand since the model last heard, by the draft it is, to tell it with the next
   // thing said. By the draft and not by its name: a name is a field too, and changes as it's typed.
   const [edits, setEdits] = useState<Record<string, ItemValues>>({});
-  // Whether a turn is working in this conversation: whoever sent it, as the assistant may have been
-  // drawn anew since (conversationStore `isWorking`).
+  // Whether a turn is working in this conversation, and the draft whose signing is asked for in
+  // it: whoever sent or asked, as the assistant may have been drawn anew since (conversationStore).
+  // Each conversation has its own: one waiting on a model or a signer holds up no other.
   const [busy, setBusy] = useState(() => isWorking(me, chatId));
-  useEffect(() => watchWorking(me, chatId, () => setBusy(isWorking(me, chatId))), [me, chatId]);
+  const [publishing, setPublishing] = useState<string | null>(() => signingIn(me, chatId));
+  useEffect(
+    () =>
+      watchWorking(me, chatId, () => {
+        setBusy(isWorking(me, chatId));
+        setPublishing(signingIn(me, chatId));
+      }),
+    [me, chatId],
+  );
   // What the turn is on, while there is one: the wait says so (lib/addAgent `doing`).
   const [step, setStep] = useState<AddStep | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -400,10 +414,6 @@ function Conversation({
   const [failed, setFailed] = useState<{ text: string; aside?: string } | null>(null);
   // Something to go by where the answer is typed, after a list was picked as the way in (`begin`).
   const [goBy, setGoBy] = useState<string | null>(null);
-  // The draft whose signing is asked for in this conversation. Each conversation has its own
-  // (`signing`): one waiting on a signer holds up no other.
-  const [publishing, setPublishing] = useState<string | null>(null);
-  const signing = useRef(new Map<string, string>());
 
   // The newest is kept in sight from when the drawer opens, something is said, or something comes of
   // it, until the person takes hold of the conversation. A card that finishes loading in between
@@ -475,7 +485,7 @@ function Conversation({
     // One gone back to still shows its turn working, and takes nothing more until it's done: two
     // turns at once would each put the other's out of the record.
     setBusy(isWorking(me, id));
-    setPublishing(signing.current.get(id) ?? null);
+    setPublishing(signingIn(me, id));
     setStep(null);
     setEdits({});
     setError(null);
@@ -498,21 +508,27 @@ function Conversation({
   const begin = (l: ListInHand) => {
     const { says, asks, eg } = l.ready.way;
     // Another picked with nothing said for the first is a change of mind, not a second thing asked
-    // for: the question left unanswered gives way to this one. The same picked again has asked already.
-    const [was, last] = entries.slice(-2);
-    const unanswered =
-      was?.kind === "you" && last?.kind === "assistant"
-        ? ways.find((w) => w.ready.way.says === was.text && w.ready.way.asks === last.text)
-        : undefined;
-    if (unanswered !== l) {
-      const before = unanswered ? -2 : undefined;
-      setEntries((e) => [...e.slice(0, before), { kind: "you", text: says }, { kind: "assistant", text: asks }]);
-      setMessages((m) => [
-        ...m.slice(0, before),
+    // for: the question left unanswered gives way to this one. The same picked again has asked
+    // already. Judged by what the conversation holds when it's applied, not when the page was last
+    // drawn: two picked faster than that are still one question.
+    const unanswered = (said: string | null | undefined, asked: string | null | undefined) =>
+      ways.find((w) => w.ready.way.says === said && w.ready.way.asks === asked);
+    setEntries((e) => {
+      const [was, last] = e.length > 1 ? e.slice(-2) : [];
+      const waits = was?.kind === "you" && last?.kind === "assistant" ? unanswered(was.text, last.text) : undefined;
+      if (waits === l) return e;
+      return [...e.slice(0, waits ? -2 : undefined), { kind: "you", text: says }, { kind: "assistant", text: asks }];
+    });
+    setMessages((m) => {
+      const [was, last] = m.length > 1 ? m.slice(-2) : [];
+      const waits = was?.role === "user" && last?.role === "assistant" ? unanswered(was.text, last.text) : undefined;
+      if (waits === l) return m;
+      return [
+        ...m.slice(0, waits ? -2 : undefined),
         { role: "user", text: says },
         { role: "assistant", text: asks, toolCalls: [] },
-      ]);
-    }
+      ];
+    });
     setGoBy(eg);
     saying.current?.focus();
   };
@@ -735,9 +751,9 @@ function Conversation({
   const publish = async (draft: Draft): Promise<boolean> => {
     // The conversation the draft is in: where it is recorded as published, whichever is open by then.
     const asked = chatId;
-    if (!draft.draft.item || signing.current.has(asked)) return false;
-    signing.current.set(asked, draft.key);
-    setPublishing(draft.key);
+    // One at a time in a conversation; whoever shows it hears which (`watchWorking`).
+    const done = draft.draft.item ? holdSigning(me, asked, draft.key) : null;
+    if (!draft.draft.item || !done) return false;
     // An error put away is one that needn't be read again. What the model never heard is still unheard.
     setError(null);
     setFailed(null);
@@ -765,17 +781,21 @@ function Conversation({
     } catch (e) {
       const why = e instanceof Error ? e.message : String(e);
       if (onScreen(asked)) setError(why);
-      // Nobody is in that conversation to read why: it is said where the person is. It is a draft still.
-      else
-        toast({
-          title: `Couldn't publish ${draft.draft.resolved?.title?.trim() || "that draft"}`,
-          description: why,
-          variant: "destructive",
-        });
+      // Nobody is in that conversation to read why: it is said where the person is. It is a draft
+      // still. Not of a signing they cancelled themselves, nor of a draft that's gone with its
+      // conversation, nor to another Account than the one whose draft it is.
+      else if (hasConversation(me, asked) && activePubkey() === me) {
+        const description = signingProblem(e, why);
+        if (description)
+          toast({
+            title: `Couldn't publish ${draft.draft.resolved?.title?.trim() || "that draft"}`,
+            description,
+            variant: "destructive",
+          });
+      }
       return false;
     } finally {
-      signing.current.delete(asked);
-      if (onScreen(asked)) setPublishing(null);
+      done();
     }
   };
   // One after another, each signed for itself. The first that isn't stops the rest: a no is a no to
@@ -1111,7 +1131,16 @@ function Conversation({
             </p>
           </header>
           {/* A column to read in. The message box needs no rule over it here: the room around it sets it apart. */}
-          <div className="mx-auto flex min-h-0 w-full max-w-2xl flex-1 flex-col [&>[data-testid=assistant-composer]]:border-t-0">
+          <div
+            className={cn(
+              "mx-auto flex min-h-0 w-full max-w-2xl flex-1 flex-col [&>[data-testid=assistant-composer]]:border-t-0",
+              // While a field has focus the phone's tab bar steps aside and the page takes its room
+              // (pages/AssistantPage): the message box then clears the home indicator itself, until a
+              // keyboard covers it. As messages/Composer has it.
+              editing &&
+                "[&>[data-testid=assistant-composer]]:pb-[max(0.5rem,var(--bs-bottom-inset,env(safe-area-inset-bottom,0px)))]",
+            )}
+          >
             {talking}
           </div>
         </section>
@@ -1438,7 +1467,9 @@ function OnceSeen({ children }: { children: ReactNode }) {
  * assistant found the item; vouching for it is never the assistant's, nor a model's, to do.
  */
 function Vouch({ item, voice, me }: { item: NostrEvent; voice: Voice; me: string }) {
-  // Until the relays have said who has, a press could be a second vouch for the same thing.
+  // Not pressed while the relays are still being asked who has: it may read "Vouched" in a moment.
+  // Where they don't answer the press stays open, as on the item's own page: a second "+" from the
+  // one person is counted once (lib/itemEngagement `endorsersOf`).
   const { endorsers, pending } = useItemEngagement(item, null);
   const endorse = useEndorseItem(item);
   const mine = endorsers.some((e) => e.pubkey === me);

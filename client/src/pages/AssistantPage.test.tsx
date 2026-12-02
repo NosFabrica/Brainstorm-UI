@@ -5,6 +5,7 @@
  */
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { act, render, screen, waitFor } from "@testing-library/react";
+import { SESSION_SIGN_TIMEOUT_MS } from "@/accounts/session";
 import { AssistantPageContext } from "@/hooks/useAssistantPage";
 
 const display = vi.hoisted(() => ({
@@ -92,12 +93,13 @@ describe("AssistantPage", () => {
       );
       display.hasSession = false;
       rerender(withoutAssistant);
-      await act(() => vi.advanceTimersByTimeAsync(19_000));
+      // A signer may be asking the person to approve the renewal: it has as long as a signing has.
+      await act(() => vi.advanceTimersByTimeAsync(SESSION_SIGN_TIMEOUT_MS));
       expect(window.location.pathname).toBe("/assistant");
       expect(screen.getByTestId("route-loading")).toBeInTheDocument();
 
       // Waiting for ever is no answer: the dashboard says what's wrong with the Session.
-      await act(() => vi.advanceTimersByTimeAsync(2_000));
+      await act(() => vi.advanceTimersByTimeAsync(6_000));
       expect(window.location.pathname).toBe("/dashboard");
     } finally {
       vi.useRealTimers();
@@ -132,6 +134,45 @@ describe("AssistantPage", () => {
       // iOS scrolls the document under the keyboard: the page stays where it can be seen.
       expect(page.style).toMatchObject({ position: "fixed", top: "120px", height: "400px" });
     } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("holds above the keyboard again when the page comes back under a field that kept its focus", () => {
+    const moved = new Set<() => void>();
+    const vv = {
+      offsetTop: 120,
+      height: 400,
+      addEventListener: (_: string, fn: () => void) => moved.add(fn),
+      removeEventListener: (_: string, fn: () => void) => moved.delete(fn),
+    };
+    vi.stubGlobal("visualViewport", vv);
+    vi.stubGlobal("matchMedia", (q: string) => ({ matches: q === "(pointer: coarse)" }));
+    // A field that keeps its focus while the Session is renewed under the page.
+    const box = document.createElement("textarea");
+    document.body.appendChild(box);
+    try {
+      const withAssistant = (
+        <AssistantPageContext.Provider value={{ hold: vi.fn() }}>
+          <AssistantPage />
+        </AssistantPageContext.Provider>
+      );
+      const { container, rerender } = render(withAssistant);
+      act(() => box.focus());
+      expect((container.firstElementChild as HTMLElement).style.top).toBe("120px");
+
+      display.hasSession = false;
+      rerender(withoutAssistant);
+      display.hasSession = true;
+      rerender(withAssistant);
+      // The page drawn now is a new one: it is that which is held, not the one that went.
+      expect(screen.getByTestId("page-assistant").parentElement!.style).toMatchObject({
+        position: "fixed",
+        top: "120px",
+        height: "400px",
+      });
+    } finally {
+      box.remove();
       vi.unstubAllGlobals();
     }
   });

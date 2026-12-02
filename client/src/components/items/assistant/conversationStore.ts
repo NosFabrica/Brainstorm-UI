@@ -140,10 +140,34 @@ export function holdConversation(pubkey: string, id: string): () => void {
   };
 }
 
+/** The draft whose signing is asked for in a conversation, by the row it is kept in. Here for the reason `working` is. */
+const signing = new Map<string, string>();
+
+/**
+ * Says a draft's signing is asked for in a conversation. One at a time in each: null where one is
+ * asked for already. Until the returned is called it reads as being signed (`signingIn`) to
+ * whoever shows the conversation, so it isn't offered for signing a second time.
+ */
+export function holdSigning(pubkey: string, id: string, draft: string): (() => void) | null {
+  const row = rowOf(pubkey, id);
+  if (signing.has(row)) return null;
+  const told = () => workWatched.get(row)?.forEach((changed) => changed());
+  signing.set(row, draft);
+  told();
+  return () => {
+    if (signing.get(row) !== draft) return;
+    signing.delete(row);
+    told();
+  };
+}
+
+/** The draft whose signing is asked for in this conversation, or null. */
+export const signingIn = (pubkey: string, id: string): string | null => signing.get(rowOf(pubkey, id)) ?? null;
+
 /** Whether a turn is working in this conversation, whoever sent it. */
 export const isWorking = (pubkey: string, id: string): boolean => working.has(rowOf(pubkey, id));
 
-/** Hears of a turn starting or ending in a conversation. Returns how to stop. */
+/** Hears of a turn, or a signing, starting or ending in a conversation. Returns how to stop. */
 export function watchWorking(pubkey: string, id: string, changed: () => void): () => void {
   const row = rowOf(pubkey, id);
   const heard = workWatched.get(row) ?? new Set();

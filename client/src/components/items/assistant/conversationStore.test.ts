@@ -10,11 +10,13 @@ import {
   deleteChat,
   hasConversation,
   holdConversation,
+  holdSigning,
   isWorking,
   listChats,
   loadConversation,
   newChatId,
   saveConversation,
+  signingIn,
   watchChats,
   watchConversation,
   watchWorking,
@@ -172,6 +174,27 @@ describe("the conversations kept for an Account", () => {
     stop();
     holdConversation(ME, "a-chat")();
     expect(changed).toHaveBeenCalledTimes(2);
+  });
+
+  it("says which draft's signing is asked for in a conversation, one at a time, to whoever shows it", () => {
+    const changed = vi.fn();
+    const stop = watchWorking(ME, "a-chat", changed);
+    expect(signingIn(ME, "a-chat")).toBeNull();
+
+    const done = holdSigning(ME, "a-chat", "octocat");
+    expect(signingIn(ME, "a-chat")).toBe("octocat");
+    expect(changed).toHaveBeenCalledTimes(1);
+    // A second isn't asked for over the first, though another conversation's is its own.
+    expect(holdSigning(ME, "a-chat", "hubot")).toBeNull();
+    const elsewhere = holdSigning(ME, "another", "hubot");
+    expect(elsewhere).not.toBeNull();
+    expect(signingIn(ME, "a-chat")).toBe("octocat");
+
+    done!();
+    expect(signingIn(ME, "a-chat")).toBeNull();
+    expect(changed).toHaveBeenCalledTimes(2);
+    elsewhere!();
+    stop();
   });
 
   it("tells whoever lists them when one is written or let go", () => {
