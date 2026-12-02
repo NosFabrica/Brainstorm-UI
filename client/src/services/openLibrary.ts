@@ -217,6 +217,20 @@ export async function lookupBook(workId: string): Promise<OpenLibraryBook[] | nu
   return WORK_ID.test(id) ? search(`key:/works/${id}`) : [];
 }
 
+/**
+ * The work an id stands for now ("OL893414W"). Open Library merges two records of one book, and the
+ * id left behind answers with where it went; an id that was never merged is itself. Null when it
+ * couldn't be asked or names no work.
+ */
+export async function workNow(workId: string): Promise<string | null> {
+  const id = workId.trim().toUpperCase();
+  if (!WORK_ID.test(id)) return null;
+  const work = await getJson<Json>(`/openlibrary/works/${id}.json`);
+  if (!work) return null;
+  const moved = (work.type as Json | undefined)?.key === "/type/redirect" ? workIdOf(work.location) : null;
+  return moved && WORK_ID.test(moved) ? moved : id;
+}
+
 /** Test seam. */
 export function __resetOpenLibrary(): void {
   cache.clear();

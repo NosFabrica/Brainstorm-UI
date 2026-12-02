@@ -71,7 +71,10 @@ lists, importing and combining sources) arrive as more things it can do, not as 
   second record with the same title and first author is the same book entered twice, and two
   authors' books of one title are offered as a tap. A narrator or translator listed among the
   authors is left out. The item carries one edition's ISBN, the one asked by where there was one.
-  A book Open Library doesn't have is not drafted. The search is asked through our own origin
+  A book Open Library doesn't have is not drafted. Open Library merges two records of one book, and
+  an item listed before a merge still sits at the id left behind (the list's Dune did, found in the
+  first live run): a listed book of the same title and first author at another id is asked about
+  there, and counts as the same book when its id now leads to the draft's. The search is asked through our own origin
   (`/openlibrary/search.json`), with what it may ask fixed in nginx and the whole app held to the
   one request a second Open Library allows a caller it has no contact address for.
 - Away from a list's own page, the drawer's header picks among the lists that are on. Each list has

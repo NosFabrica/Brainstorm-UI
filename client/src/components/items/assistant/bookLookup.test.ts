@@ -7,16 +7,17 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { OpenLibraryBook } from "@/services/openLibrary";
 
-const { searchBooks, lookupBook } = vi.hoisted(() => ({
+const { searchBooks, lookupBook, workNow } = vi.hoisted(() => ({
   searchBooks: vi.fn<(said: object) => Promise<OpenLibraryBook[] | null>>(),
   lookupBook: vi.fn<(id: string) => Promise<OpenLibraryBook[] | null>>(),
+  workNow: vi.fn<(id: string) => Promise<string | null>>(),
 }));
 // Open Library is asked over the network (services/openLibrary, tested there).
-vi.mock("@/services/openLibrary", () => ({ searchBooks, lookupBook }));
+vi.mock("@/services/openLibrary", () => ({ searchBooks, lookupBook, workNow }));
 
 const { loadItemsAt, searchListItems } = vi.hoisted(() => ({
-  loadItemsAt: vi.fn<(headers: string[], ds: string[]) => Promise<{ id: string }[]>>(),
-  searchListItems: vi.fn<(headers: string[], words: string[]) => Promise<{ id: string }[]>>(),
+  loadItemsAt: vi.fn<(headers: string[], ds: string[]) => Promise<{ id: string; tags: string[][] }[]>>(),
+  searchListItems: vi.fn<(headers: string[], words: string[]) => Promise<{ id: string; tags: string[][] }[]>>(),
 }));
 // The list is asked of the relay (services/dictionary).
 vi.mock("@/services/dictionary", () => ({ loadItemsAt, searchListItems }));
@@ -41,6 +42,8 @@ const messiah = book({ workId: "OL893461W", title: "Dune Messiah", year: "1969",
 beforeEach(() => {
   searchBooks.mockReset();
   lookupBook.mockReset();
+  workNow.mockReset();
+  workNow.mockImplementation(async (id) => id);
 });
 
 describe("resolveBook", () => {
@@ -163,14 +166,63 @@ describe("where a book's item is, and how it is said", () => {
   });
 
   it("asks the list for that address and for the title, each item once", async () => {
-    loadItemsAt.mockResolvedValue([{ id: "a" }]);
-    searchListItems.mockResolvedValue([{ id: "a" }, { id: "b" }]);
-    expect(await findBook(["h"], { title: "Dune Messiah", "open-library-id": "OL893461W" })).toEqual([
-      { id: "a" },
-      { id: "b" },
+    loadItemsAt.mockResolvedValue([{ id: "a", tags: [] }]);
+    searchListItems.mockResolvedValue([
+      { id: "a", tags: [] },
+      { id: "b", tags: [] },
     ]);
+    const found = await findBook(["h"], { title: "Dune Messiah", "open-library-id": "OL893461W" });
+    expect(found.map((one) => one.id)).toEqual(["a", "b"]);
     expect(loadItemsAt).toHaveBeenCalledWith(["h"], ["ol-ol893461w"]);
     expect(searchListItems).toHaveBeenCalledWith(["h"], ["Dune", "Messiah"]);
+  });
+
+  it("finds a book the list has under an id Open Library has since merged into the draft's", async () => {
+    // As the list has Dune: at the id of a record Open Library later merged, with another printing's ISBN.
+    const listed = {
+      id: "old",
+      tags: [
+        ["title", "Dune"],
+        ["author", "Frank Herbert"],
+        ["open-library-id", "OL893415W"],
+        ["isbn", "9785237030778"],
+      ],
+    };
+    const anothers = {
+      id: "other",
+      tags: [
+        ["title", "Dune"],
+        ["author", "Brian Herbert"],
+        ["open-library-id", "OL8383298W"],
+      ],
+    };
+    loadItemsAt.mockResolvedValue([]);
+    searchListItems.mockResolvedValue([listed, anothers]);
+    workNow.mockImplementation(async (id) => (id === "OL893415W" ? "OL893414W" : id));
+
+    const draft = { title: "Dune", author: "Frank Herbert", "open-library-id": "OL893414W", isbn: "9780425038918" };
+    const found = await findBook(["h"], draft);
+
+    expect(found.filter((one) => sameBook(draft, one))).toEqual([listed]);
+    // Only the namesake by the same author is asked about: another author's Dune is another book.
+    expect(workNow.mock.calls).toEqual([["OL893415W"]]);
+  });
+
+  it("still takes two records for two books when Open Library can't say they were merged", async () => {
+    const listed = {
+      id: "old",
+      tags: [
+        ["title", "Emma"],
+        ["author", "Jane Austen"],
+        ["open-library-id", "OL1W"],
+      ],
+    };
+    loadItemsAt.mockResolvedValue([]);
+    searchListItems.mockResolvedValue([listed]);
+    workNow.mockResolvedValue(null);
+
+    const draft = { title: "Emma", author: "Jane Austen", "open-library-id": "OL2W" };
+    expect((await findBook(["h"], draft)).filter((one) => sameBook(draft, one))).toEqual([]);
   });
 
   it("says a book among its namesakes by its title, its author and its year", () => {

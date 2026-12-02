@@ -10,7 +10,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const fetchMock = vi.fn<(input: string, init?: RequestInit) => Promise<Response>>();
 vi.stubGlobal("fetch", (input: string, init?: RequestInit) => fetchMock(input, init));
 
-import { fetchBookFacts, lookupBook, searchBooks, __resetOpenLibrary } from "./openLibrary";
+import { fetchBookFacts, lookupBook, searchBooks, workNow, __resetOpenLibrary } from "./openLibrary";
 
 const ok = (body: unknown) =>
   Promise.resolve(new Response(JSON.stringify(body), { status: 200, headers: { "content-type": "application/json" } }));
@@ -229,6 +229,30 @@ describe("lookupBook", () => {
 
   it("asks nothing for what isn't a work id", async () => {
     expect(await lookupBook("dune")).toEqual([]);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+});
+
+describe("workNow", () => {
+  // Open Library merges two records of one book: the id left behind answers with where it went.
+  const merged = { key: "/works/OL893415W", type: { key: "/type/redirect" }, location: "/works/OL893414W" };
+
+  it("says where a merged work's id now leads", async () => {
+    fetchMock.mockImplementation(() => ok(merged));
+    expect(await workNow("ol893415w")).toBe("OL893414W");
+    expect(fetchMock.mock.calls.at(-1)![0]).toBe("/openlibrary/works/OL893415W.json");
+  });
+
+  it("says a work that was never merged is itself", async () => {
+    fetchMock.mockImplementation(() => ok({ key: "/works/OL893414W", type: { key: "/type/work" }, title: "Dune" }));
+    expect(await workNow("OL893414W")).toBe("OL893414W");
+  });
+
+  it("says nothing when Open Library can't be asked, or for what isn't a work id", async () => {
+    fetchMock.mockImplementation(() => status(503));
+    expect(await workNow("OL893415W")).toBeNull();
+    fetchMock.mockClear();
+    expect(await workNow("dune")).toBeNull();
     expect(fetchMock).not.toHaveBeenCalled();
   });
 });

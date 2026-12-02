@@ -91,6 +91,7 @@ vi.mock("@/services/osm", async (original) => ({
 }));
 vi.mock("@/services/openLibrary", () => ({
   searchBooks: async () => state.inTheLibrary,
+  workNow: async (id: string) => id,
   lookupBook: async (id: string) =>
     state.inTheLibrary && (state.inTheLibrary as { workId: string }[]).filter((b) => b.workId === id),
 }));

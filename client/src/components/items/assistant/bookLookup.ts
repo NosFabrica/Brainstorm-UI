@@ -12,7 +12,7 @@ import type { Resolved } from "@/lib/addAgent";
 import { BOOK_FIELDS as FIELDS, isbn13Of } from "@/lib/books";
 import type { ItemValues } from "@/lib/listItem";
 import { loadItemsAt, searchListItems, type DictionaryItem } from "@/services/dictionary";
-import { lookupBook, searchBooks, type OpenLibraryBook } from "@/services/openLibrary";
+import { lookupBook, searchBooks, workNow, type OpenLibraryBook } from "@/services/openLibrary";
 
 /** Open Library's id for the work: the field two items are the same book by. */
 export const WORK_ID = FIELDS.workId;
@@ -113,13 +113,22 @@ export function bookAddress(values: ItemValues): string | null {
 }
 
 /**
- * Whether an item of the list is the book a draft means. By the work's id when both have one;
- * else by ISBN, ten digits or thirteen. Never by title alone: two books of one name are two books.
+ * The ids Open Library has merged away, each with the id it now leads to. It merges two records of
+ * one book, and an item listed before the merge still sits at the id left behind. Learned as the
+ * list is asked (findBook), read as its items are compared (sameBook); a merge is not undone.
+ */
+const mergedInto = new Map<string, string>();
+const now = (id: string): string => mergedInto.get(id.toLowerCase()) ?? id.toLowerCase();
+
+/**
+ * Whether an item of the list is the book a draft means. By the work's id when both have one,
+ * read through any merge Open Library has made of them; else by ISBN, ten digits or thirteen.
+ * Never by title alone: two books of one name are two books.
  */
 export function sameBook(values: ItemValues, item: { tags: string[][] }): boolean {
   const theirs = (name: string) => item.tags.find((t) => t[0] === name)?.[1]?.trim() || null;
   const [id, theirId] = [values[WORK_ID]?.trim() || null, theirs(WORK_ID)];
-  if (id && theirId) return id.toLowerCase() === theirId.toLowerCase();
+  if (id && theirId) return now(id) === now(theirId);
   const isbns = [values[FIELDS.isbn], values[FIELDS.isbn10]].flatMap((one) => isbn13Of(one) ?? []);
   return [theirs(FIELDS.isbn), theirs(FIELDS.isbn10)].some((one) => isbns.includes(isbn13Of(one) ?? ""));
 }
@@ -160,10 +169,17 @@ export const BOOK_DRAWN: readonly string[] = [
   SOURCE,
 ];
 
+/** Open Library is asked about no more namesakes than this for one draft. */
+const NAMESAKES = 3;
+
 /**
  * The list's items that may be this book. The list is thousands long, so it is asked, not read:
  * for the address a book's items sit at (its work id), and for the book's title, which finds one
  * somebody added elsewhere at an address of their own.
+ *
+ * One of those may be this book under an id Open Library has since merged into this one. So an
+ * item of the same title and first author at another id is asked about there, and what it says
+ * is kept for sameBook.
  */
 export async function findBook(headers: string[], values: ItemValues): Promise<DictionaryItem[]> {
   const address = bookAddress(values);
@@ -172,5 +188,28 @@ export async function findBook(headers: string[], values: ItemValues): Promise<D
     address ? loadItemsAt(headers, [address]) : Promise.resolve([]),
     searchListItems(headers, words),
   ]);
-  return [...at, ...named.filter((item) => !at.some((one) => one.id === item.id))];
+  const found = [...at, ...named.filter((item) => !at.some((one) => one.id === item.id))];
+
+  const id = values[WORK_ID]?.trim().toLowerCase();
+  const first = (author: string | null | undefined) => plain(author?.split(" & ")[0]);
+  const namesakes = found.flatMap((item) => {
+    const theirs = (name: string) => item.tags.find((t) => t[0] === name)?.[1]?.trim() || null;
+    const theirId = theirs(WORK_ID);
+    const mayBeIt =
+      !!id &&
+      !!theirId &&
+      theirId.toLowerCase() !== id &&
+      !mergedInto.has(theirId.toLowerCase()) &&
+      plain(theirs(FIELDS.title)) === plain(values[FIELDS.title]) &&
+      first(theirs(FIELDS.author)) === first(values[FIELDS.author]);
+    return mayBeIt ? [theirId] : [];
+  });
+  await Promise.all(
+    [...new Set(namesakes)].slice(0, NAMESAKES).map(async (theirId) => {
+      const leadsTo = await workNow(theirId);
+      if (leadsTo && leadsTo.toLowerCase() !== theirId.toLowerCase())
+        mergedInto.set(theirId.toLowerCase(), leadsTo.toLowerCase());
+    }),
+  );
+  return found;
 }
