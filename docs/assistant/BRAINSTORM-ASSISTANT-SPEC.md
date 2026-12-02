@@ -307,7 +307,23 @@ lists, importing and combining sources) arrive as more things it can do, not as 
   box both stay in sight and the page holds still. That showed the conversation left at its top
   when the keyboard took its room, the newest reply out of sight; it now keeps its end in sight
   when its room shrinks, as when something is said, unless the person has taken hold of it (as
-  messages/ChatView has it). Still to be seen: the drawer with the keyboard up, and a real phone.
+  messages/ChatView has it). The drawer was then seen the same way, and three more things put
+  right from it:
+  - While the message box has focus on a phone, what is only said around it steps aside and the
+    conversation has the room: the lists' row and the line naming the model go until the keyboard
+    does, and which lists it adds to is kept for a screen reader. At a desk nothing moves.
+  - The assistant's button stands above whatever is at the foot of the window (lib/bottomChrome),
+    as the app's other floating buttons do. Under it, it covered two of the phone's tabs.
+  - A model is asked for where the conversation has got to: at its start when nothing is said
+    yet, and after what was last said in one gone back to (a key is typed again after a reload)
+    or whose model is being changed, brought into sight. At the start of a long one it was out of
+    sight, under a message box that only said to connect a model. The greeting is for a first
+    meeting.
+  - Left as it is: with the keyboard up over the drawer, iOS draws its keyboard and bars as
+    glass, and the page behind the drawer shows through them. Nothing fixed to the window reaches
+    under them. Autocorrect is left on in the message box, though it will offer to rewrite a
+    handle: it is what ordinary sentences want, and the draft's card shows what was understood.
+  - Still to be seen: any of it on a real phone.
 - The model is the person's to bring (team, 2026-12-01). There is no house model: one shared by
   everyone was raised as possible, costs us per request, and would hold many people's words in one
   place, so it is not planned for now. Setup says so, and links to the provider's own page where a

@@ -3,7 +3,7 @@
  * what to add, a model drafts it, each draft shows as a card in the
  * conversation, and nothing is signed until the admin presses Publish.
  */
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { renderWithProviders } from "@/test/utils";
@@ -1050,6 +1050,101 @@ describe("the Brainstorm Assistant", () => {
     } finally {
       vi.unstubAllGlobals();
     }
+  });
+
+  describe("on a phone, while the message box has focus", () => {
+    // A finger for a pointer: focusing a field brings up a keyboard that takes half the screen.
+    const phone = (is: boolean) =>
+      vi.stubGlobal("matchMedia", (q: string) => ({
+        matches: is && q === "(pointer: coarse)",
+        addEventListener() {},
+        removeEventListener() {},
+        addListener() {},
+        removeListener() {},
+      }));
+    afterEach(() => vi.unstubAllGlobals());
+    const leave = () => act(() => (document.activeElement as HTMLElement | null)?.blur());
+
+    it("gives the conversation the room the lists' row took, and hands it back after", async () => {
+      phone(true);
+      state.replies = [drafts("octocat"), says("Here's octocat.")];
+      anywhere();
+      const user = await ask("add octocat");
+      await screen.findByText("Here's octocat.");
+      leave();
+      await screen.findAllByTestId("assistant-way-again");
+
+      await user.click(screen.getByTestId("add-by-asking-input"));
+      await waitFor(() => expect(screen.queryByTestId("assistant-way-again")).toBeNull());
+      leave();
+      await screen.findAllByTestId("assistant-way-again");
+    });
+
+    it("says which model is thinking, and where to change it, only once the keyboard has gone", async () => {
+      phone(true);
+      anywhere();
+      const user = await open();
+      await user.type(screen.getByTestId("add-by-asking-key"), "sk-test");
+      await user.click(screen.getByTestId("assistant-setup-done"));
+      leave();
+      await screen.findByTestId("assistant-change-model");
+
+      await user.click(screen.getByTestId("add-by-asking-input"));
+      await waitFor(() => expect(screen.queryByTestId("assistant-change-model")).toBeNull());
+      leave();
+      await screen.findByTestId("assistant-change-model");
+    });
+
+    it("keeps which lists it adds to for a screen reader, out of the room the conversation needs", async () => {
+      phone(true);
+      anywhere();
+      const user = await open();
+      leave();
+      await waitFor(() => expect(screen.getByTestId("assistant-list")).not.toHaveClass("sr-only"));
+
+      await user.click(screen.getByTestId("add-by-asking-input"));
+      await waitFor(() => expect(screen.getByTestId("assistant-list")).toHaveClass("sr-only"));
+      expect(screen.getByTestId("assistant-list")).toHaveTextContent("Adding to");
+    });
+
+    it("leaves the lists' row where it is at a desk, where no keyboard takes the room", async () => {
+      phone(false);
+      state.replies = [drafts("octocat"), says("Here's octocat.")];
+      anywhere();
+      const user = await ask("add octocat");
+      await screen.findByText("Here's octocat.");
+      await user.click(screen.getByTestId("add-by-asking-input"));
+      await new Promise((r) => setTimeout(r, 20));
+      expect(screen.getAllByTestId("assistant-way-again").length).toBeGreaterThan(0);
+    });
+  });
+
+  it("asks for a model where the conversation has got to, not back at its start", async () => {
+    const tall = vi.spyOn(HTMLElement.prototype, "scrollHeight", "get").mockReturnValue(900);
+    state.replies = [drafts("octocat"), says("Here's octocat.")];
+    anywhere();
+    const user = await ask("add octocat");
+    const reply = await screen.findByText("Here's octocat.");
+    const conversation = screen.getByTestId("add-by-asking");
+    // Scrolled up to read, and then the model is to be changed.
+    fireEvent.wheel(conversation);
+    conversation.scrollTop = 0;
+    await user.click(screen.getByTestId("assistant-change-model"));
+
+    // After what was last said, and brought into sight: at the start it was a screen or more away.
+    const setup = await screen.findByTestId("assistant-setup");
+    expect(reply.compareDocumentPosition(setup) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    await waitFor(() => expect(conversation.scrollTop).toBe(900));
+    // The greeting is for a first meeting.
+    expect(screen.queryByText(/Hi, I'm your Brainstorm Assistant/)).toBeNull();
+    tall.mockRestore();
+  });
+
+  it("keeps its button above whatever is at the foot of the window, a phone's tab bar among it", async () => {
+    anywhere();
+    // What stands at the foot of the window says how tall it is (lib/bottomChrome): the button, as
+    // the app's other floating ones, is lifted by it. Under it, it hid two of the phone's tabs.
+    expect((await screen.findByTestId("add-by-asking-open")).className).toContain("var(--bs-bottom-chrome,0px)");
   });
 
   it("keeps what a draft says only to a screen reader inside the conversation's own scroll", async () => {

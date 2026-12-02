@@ -93,6 +93,7 @@ import { toast } from "@/hooks/use-toast";
 import { useDictionaryConcepts } from "@/hooks/useDictionaryConcepts";
 import { useEditingText } from "@/hooks/useEditingText";
 import { useKeyboardViewport } from "@/hooks/useKeyboardViewport";
+import { isTouchScreen } from "@/lib/touchScreen";
 import { useEndorseItem, useItemEngagement } from "@/hooks/useItemEngagement";
 import { isReady, useResolvedItemView } from "@/hooks/useItemView";
 import { useListDefinitions } from "@/hooks/useListDefinitions";
@@ -277,7 +278,8 @@ function Launcher({ onOpen, waiting }: { onOpen: () => void; waiting: number }) 
     <button
       type="button"
       onClick={onOpen}
-      className="fixed bottom-5 right-5 z-40 flex items-center gap-2 rounded-full bg-brand-primary px-4 py-3 text-sm font-semibold text-white shadow-xl"
+      // Over whatever stands at the foot of the window (lib/bottomChrome): a phone's tab bar, a player.
+      className="fixed bottom-[calc(1.25rem+var(--bs-bottom-chrome,0px))] right-5 z-40 flex items-center gap-2 rounded-full bg-brand-primary px-4 py-3 text-sm font-semibold text-white shadow-xl"
       data-testid="add-by-asking-open"
     >
       {/* Brainstorm's mark, in the button's own colour: the two read together as its name. */}
@@ -473,7 +475,7 @@ function Conversation({
   useEffect(() => {
     following.current = true;
     if (talk) talk.scrollTop = talk.scrollHeight;
-  }, [talk, isOpen, spoken, busy, error]);
+  }, [talk, isOpen, spoken, busy, error, settingUp]);
   useEffect(() => {
     if (!talk) return;
     const stick = () => {
@@ -504,6 +506,9 @@ function Conversation({
   // page under, so its header and its message box both stay in sight (hooks/useKeyboardViewport).
   // On its own page, the page is (pages/AssistantPage).
   const editing = useEditingText();
+  // While that keyboard is up there is little room over it, and the conversation has it: what is
+  // only said around the message box steps aside until the keyboard goes.
+  const typing = editing && isTouchScreen();
   const drawer = useRef<HTMLDivElement>(null);
   useKeyboardViewport(editing && isOpen && !slot, drawer, { layer: true });
 
@@ -937,24 +942,31 @@ function Conversation({
     </button>
   );
   const history = <ChatList chats={chats} open={chatId} onOpen={openChat} onLetGo={letGo} />;
+  // Asked for where the conversation has got to: at its start when nothing is said yet, and after
+  // what was last said in one gone back to (a key is typed again after a reload) or whose model is
+  // being changed. At the start of a long one it was a screen or more out of sight.
+  const settingUpHere = settingUp && (
+    <>
+      {/* The greeting is for a first meeting. */}
+      {entries.length === 0 && (
+        <Bubble>
+          Hi, I'm your Brainstorm Assistant. I add things to {adding || "Brainstorm's lists"} for you to publish.
+        </Bubble>
+      )}
+      {!source.connected && (
+        <Bubble testId="assistant-own-model">
+          First I need an AI model to think with. Brainstorm doesn't run a model of its own, so you bring one: your key,
+          your account with the provider.
+        </Bubble>
+      )}
+      <Setup source={source} onDone={() => setSettingUp(false)} />
+    </>
+  );
   const talking = (
     <>
       {/* Placed, so a label a draft keeps for a screen reader alone lies inside this scroll and not against the page. */}
       <div ref={setTalk} className="relative flex-1 space-y-3 overflow-y-auto px-4 py-4" data-testid="add-by-asking">
-        {settingUp && (
-          <>
-            <Bubble>
-              Hi, I'm your Brainstorm Assistant. I add things to {adding || "Brainstorm's lists"} for you to publish.
-            </Bubble>
-            {!source.connected && (
-              <Bubble testId="assistant-own-model">
-                First I need an AI model to think with. Brainstorm doesn't run a model of its own, so you bring one:
-                your key, your account with the provider.
-              </Bubble>
-            )}
-            <Setup source={source} onDone={() => setSettingUp(false)} />
-          </>
-        )}
+        {entries.length === 0 && settingUpHere}
 
         {/* Nothing said yet: not an empty transcript, a way in. */}
         {!settingUp && source.connected && entries.length === 0 && (
@@ -1092,11 +1104,12 @@ function Conversation({
             </AlertDescription>
           </Alert>
         )}
+        {entries.length > 0 && settingUpHere}
       </div>
 
       <div className="border-t border-border px-4 pb-2 pt-3" data-testid="assistant-composer">
         {/* The lists stay in reach once the welcome has gone: the next thing can be started the same way. */}
-        {!settingUp && source.connected && entries.length > 0 && ways.length > 0 && (
+        {!settingUp && source.connected && entries.length > 0 && ways.length > 0 && !typing && (
           <div className="mb-2 flex flex-wrap items-center gap-1.5" role="group" aria-label="Add to a list">
             <span className="text-[11px] text-slate-400 dark:text-slate-500">Add</span>
             {ways.map((l) => (
@@ -1153,7 +1166,7 @@ function Conversation({
           </Button>
         </form>
         {/* Which model is thinking, kept out of the conversation: said small, where it's changed. */}
-        {!settingUp && (
+        {!settingUp && !typing && (
           <p className="flex items-center justify-center gap-1.5 pt-1.5 text-[11px] text-slate-400 dark:text-slate-500">
             {source.model}
             <span aria-hidden>·</span>
@@ -1199,7 +1212,10 @@ function Conversation({
                 {startNew}
               </div>
             </div>
-            <p className="text-xs text-slate-500 dark:text-slate-400" data-testid="assistant-list">
+            <p
+              className={cn("text-xs text-slate-500 dark:text-slate-400", typing && "sr-only")}
+              data-testid="assistant-list"
+            >
               {addingTo}
             </p>
           </header>
@@ -1264,7 +1280,7 @@ function Conversation({
                 </Link>
               </div>
             </div>
-            <SheetDescription className="text-xs" data-testid="assistant-list">
+            <SheetDescription className={cn("text-xs", typing && "sr-only")} data-testid="assistant-list">
               {addingTo}
             </SheetDescription>
           </SheetHeader>
