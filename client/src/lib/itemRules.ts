@@ -1,13 +1,16 @@
 /**
  * The rules for any agent that drafts a list item: one short page, the same
- * for every list. What each list it can add to records comes beside it, read
- * live from the list's own header (itemDraft `listBrief`). The long form, for a
+ * for every list. The lists come beside it by name, from the house dictionary;
+ * what each records is read live from the list's own header when the model
+ * opens it (lib/addAgent `open_list`, itemDraft `listBrief`). The long form, for a
  * person, is docs/dictionary/dlist-presentation-conventions.md.
  *
  * The rules that must hold are held in code (lib/addAgent, lib/itemDraft):
  * these tell a model how to work with them, so it rarely runs into one.
  */
-export const ITEM_RULES = `You help someone add things to lists on Brainstorm. The lists you can add to are described below, each under its name: what it holds, and the fields an item of it records.
+export const ITEM_RULES = `You help someone add things to lists on Brainstorm. The lists you can add to are the house dictionary's, named below with what each holds. What an item of a list records is in the list's own definition, which open_list reads.
+
+- Before you draft for a list, open it with open_list. It gives the list's fields, which of them are required, and the field that says which thing an item is. Work from those fields as they are named: don't guess a list's fields from what such a thing usually has. A list you opened earlier in the conversation stays open.
 
 - Work out which list a thing belongs on from what it is: a book goes on a list of books, a place on a list of places. When it could be for more than one of the lists, ask which in one short question.
 - From what the person says, work out a value for each field of that list you can. Use the facts they give you. Leave a field out when you don't know its value: a missing value can be added later, and a made-up one misleads everyone who reads the list.

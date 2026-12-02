@@ -85,12 +85,13 @@ export type AddOutcome<T> = { list: string; names: string | null } &
   );
 
 /**
- * What a turn is doing, said as it starts each thing: waiting on the model, looking for a thing
- * on its list, or asking whether it exists. `list` is which list, and `names` which thing, where
- * the draft says.
+ * What a turn is doing, said as it starts each thing: waiting on the model, reading a list's
+ * definition from the house dictionary, looking for a thing on its list, or asking whether it
+ * exists. `list` is which list, and `names` which thing, where the draft says.
  */
 export type AddStep =
   | { at: "model" }
+  | { at: "dictionary"; list: string }
   | { at: "list"; list: string; names: string | null }
   | { at: "exists"; list: string; names: string | null };
 
@@ -194,6 +195,7 @@ export interface AddTurn<T> {
 const MAX_STEPS = 6;
 
 const DRAFT_ITEM = "draft_item";
+const OPEN_LIST = "open_list";
 
 /** A list as a turn holds it: what the model calls it, what it records, and what it knows of its things. */
 interface Named<T extends { tags: string[][] }> {
@@ -223,6 +225,27 @@ function named<T extends { tags: string[][] }>(lists: AddList<T>[]): Named<T>[] 
   });
 }
 
+/** Which list a call is for, as its input says it: one of the dictionary's, by name. */
+const whichList = (names: string[], what: string) => ({
+  type: "string",
+  enum: names,
+  description: `Which list ${what}, by its name.`,
+});
+
+function openListTool(names: string[]): ToolSpec {
+  return {
+    name: OPEN_LIST,
+    description:
+      "Open one of the house dictionary's lists to read what an item of it records: its fields, which are required, and the field that says which thing an item is. Open a list before drafting for it. Opening changes nothing.",
+    inputSchema: {
+      type: "object",
+      properties: { list: whichList(names, "to open") },
+      required: names.length > 1 ? ["list"] : [],
+      additionalProperties: false,
+    },
+  };
+}
+
 function draftItemTool(names: string[]): ToolSpec {
   return {
     name: DRAFT_ITEM,
@@ -231,7 +254,7 @@ function draftItemTool(names: string[]): ToolSpec {
     inputSchema: {
       type: "object",
       properties: {
-        list: { type: "string", enum: names, description: "Which list the item is for, by its name." },
+        list: whichList(names, "the item is for"),
         values: {
           type: "object",
           description:
@@ -246,13 +269,23 @@ function draftItemTool(names: string[]): ToolSpec {
   };
 }
 
-/** What the model is told: the rules, then each list by the name it is said by, and which is on screen. */
+/**
+ * What the model is told: the rules, then the house dictionary's lists by the name each is said by
+ * and what it holds, and which is on screen. What a list records isn't here: that is read from the
+ * list's own definition when the model opens it (`open_list`), one list at a time, so what a turn
+ * costs doesn't grow with the dictionary.
+ */
 export function addSystemPrompt(lists: { name: string; brief: ListBrief }[], here: string | null = null): string {
-  const briefs = Object.fromEntries(lists.map(({ name, brief }) => [name, brief]));
+  const index = Object.fromEntries(
+    lists.map(({ name, brief }) => [
+      name,
+      { holds: brief.plural, ...(brief.description && { about: brief.description }) },
+    ]),
+  );
   const open = here ? lists.find((l) => l.brief.list === here) : null;
   return [
     ITEM_RULES,
-    `The lists, by name:\n${JSON.stringify(briefs, null, 2)}`,
+    `The house dictionary's lists you can add to, by name:\n${JSON.stringify(index, null, 2)}`,
     ...(open && lists.length > 1
       ? [
           `The person has "${open.name}" open on their screen. A thing they name without saying where it goes is likelier meant for that list; one that plainly belongs on another goes there.`,
@@ -445,7 +478,8 @@ export async function addTurn<T extends { tags: string[][] }>(
     };
   }
   const system = addSystemPrompt(lists, deps.here);
-  const tools = [draftItemTool(lists.map((l) => l.name))];
+  const names = lists.map((l) => l.name);
+  const tools = [openListTool(names), draftItemTool(names)];
   /** The list a call is for: the one it names, or the only one there is. */
   const listOf = (input: unknown) => {
     const name = (input as { list?: unknown } | null)?.list;
@@ -455,6 +489,15 @@ export async function addTurn<T extends { tags: string[][] }>(
         ? lists[0]
         : undefined;
   };
+  // The lists whose definition the model has been shown in this conversation, by name: a draft is
+  // taken only for one of these. Held here and not in the prompt: a model that skips the
+  // dictionary is handed the definition in place of a draft.
+  const shown = new Set(
+    history.flatMap((m) => {
+      const output = m.role === "tool" ? (m.output as { name?: unknown; records?: unknown } | null) : null;
+      return output?.records && typeof output.name === "string" ? [output.name] : [];
+    }),
+  );
   let outcomes: AddOutcome<T>[] = [];
   // A turn that ended on a list unread says nothing more: whatever its other lists were still
   // looking up comes back to a turn the person has already been told failed.
@@ -518,6 +561,13 @@ export async function addTurn<T extends { tags: string[][] }>(
     // map doesn't hold up GitHub. However they come back, they are kept in the order asked.
     const before = outcomes;
     const earlier = new Set(before);
+    // What the model had been shown when it wrote this reply: a draft sent beside the opening of
+    // its list was written without the definition, as one sent before it.
+    const shownBefore = new Set(shown);
+    const reads = (list: Named<T>) => {
+      shown.add(list.name);
+      doing({ at: "dictionary", list: list.brief.list });
+    };
     const calls = reply.toolCalls.map((call) => ({ call, list: listOf(call.input) }));
     const results: (Awaited<ReturnType<typeof draft<T>>> | undefined)[] = calls.map(() => undefined);
     const soFar = () => {
@@ -530,16 +580,32 @@ export async function addTurn<T extends { tags: string[][] }>(
     };
     const queues = new Map<string, Promise<void>>();
     calls.forEach(({ call, list }, i) => {
-      if (call.name !== DRAFT_ITEM) {
+      if (call.name !== DRAFT_ITEM && call.name !== OPEN_LIST) {
         results[i] = {
-          output: { status: "error", message: `There is no ${call.name}. You can draft_item.` },
+          output: { status: "error", message: `There is no ${call.name}. You can open_list and draft_item.` },
           outcome: null,
         };
       } else if (!list) {
         results[i] = {
           output: {
             status: "error",
-            message: `Say which list the item is for, as "list": one of ${lists.map((l) => `"${l.name}"`).join(", ")}.`,
+            message: `Say which list, as "list": one of ${lists.map((l) => `"${l.name}"`).join(", ")}.`,
+          },
+          outcome: null,
+        };
+      } else if (call.name === OPEN_LIST) {
+        // What the list records, from its own definition as the reader has it.
+        reads(list);
+        results[i] = { output: { status: "opened", name: list.name, records: list.brief }, outcome: null };
+      } else if (!shownBefore.has(list.name)) {
+        reads(list);
+        results[i] = {
+          output: {
+            status: "not-opened",
+            name: list.name,
+            message:
+              "Nothing was drafted: this list hadn't been opened. This is what an item of it records. Draft again from these fields as they are named.",
+            records: list.brief,
           },
           outcome: null,
         };

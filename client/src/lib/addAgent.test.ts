@@ -1,5 +1,13 @@
 import { describe, expect, it, vi } from "vitest";
-import { addTurn, type AddDeps, type AddList, type Model, type ModelReply, type ModelRequest } from "./addAgent";
+import {
+  addTurn,
+  type AddDeps,
+  type AddList,
+  type AgentMessage,
+  type Model,
+  type ModelReply,
+  type ModelRequest,
+} from "./addAgent";
 import { definitionOf, type HeaderEvent } from "./conceptResolution";
 
 const CURATOR = "b83a28b7e4e5d20bd960c5faeb6625f95529166b8bdb045d42634a2f35919450";
@@ -63,13 +71,35 @@ const deps = (model: Model, { doing, here, tail = () => "a1b2c3d4", ...list }: O
   lists: [githubAccounts(list)],
 });
 
+/**
+ * A conversation in which the model has already opened every list it can add to, as it must
+ * before a draft is taken (the tests of that are at the foot): what most of these are about is
+ * what happens after.
+ */
+function opened(d: AddDeps<Listed>): AgentMessage[] {
+  const taken = new Set<string>();
+  return d.lists.flatMap((list, i): AgentMessage[] => {
+    const called = list.opened.tags.find((t) => t[0] === "d")?.[1] ?? "list";
+    let name = called;
+    for (let n = 2; taken.has(name); n++) name = `${called}-${n}`;
+    taken.add(name);
+    const id = `seen-${i}`;
+    return [
+      { role: "assistant", text: null, toolCalls: [{ id, name: "open_list", input: { list: name } }] },
+      { role: "tool", callId: id, name: "open_list", output: { status: "opened", name, records: {} } },
+    ];
+  });
+}
+/** One turn of such a conversation: the first thing said in it, after the lists were opened. */
+const add = (said: string, d: AddDeps<Listed>) => addTurn(opened(d), said, d);
+
 describe("addTurn", () => {
   it("turns what someone says into a drafted item for the list, and publishes nothing", async () => {
     const model = scripted(
       drafts({ "github-username": "octocat", description: "GitHub's mascot" }),
       says("Here's octocat, ready for you to look over."),
     );
-    const turn = await addTurn([], "add octocat, GitHub's mascot", deps(model));
+    const turn = await add("add octocat, GitHub's mascot", deps(model));
 
     expect(turn.reply).toBe("Here's octocat, ready for you to look over.");
     expect(turn.outcomes[0]).toMatchObject({
@@ -88,10 +118,9 @@ describe("addTurn", () => {
         },
       },
     });
-    // The model was told what the list records, and given one thing it can do: draft.
-    expect(model.asked[0].system).toContain("github-username");
-    expect(model.asked[0].system).toContain(COMMUNITY);
-    expect(model.asked[0].tools.map((t) => t.name)).toEqual(["draft_item"]);
+    // The model was told which list there is, and given two things it can do: open a list, and draft.
+    expect(model.asked[0].system).toContain('"github-accounts"');
+    expect(model.asked[0].tools.map((t) => t.name)).toEqual(["open_list", "draft_item"]);
     // What it drafted came back to it before it answered.
     expect(model.asked[1].messages.at(-1)).toMatchObject({
       role: "tool",
@@ -99,7 +128,12 @@ describe("addTurn", () => {
       output: { status: "drafted" },
     });
     // The conversation so far is handed back, to carry into the next turn.
-    expect(turn.messages.map((m) => m.role)).toEqual(["user", "assistant", "tool", "assistant"]);
+    expect(turn.messages.slice(opened(deps(model)).length).map((m) => m.role)).toEqual([
+      "user",
+      "assistant",
+      "tool",
+      "assistant",
+    ]);
   });
 
   it("drafts nothing for a thing already on the list: it hands back the items that are there", async () => {
@@ -111,7 +145,7 @@ describe("addTurn", () => {
       ],
     };
     const model = scripted(drafts({ "github-username": "octocat" }), says("octocat is already on the list."));
-    const turn = await addTurn([], "add octocat", deps(model, { items: async () => [there] }));
+    const turn = await add("add octocat", deps(model, { items: async () => [there] }));
 
     expect(turn.outcomes).toEqual([{ kind: "listed", list: COMMUNITY, names: "octocat", items: [there] }]);
     expect(model.asked[1].messages.at(-1)).toMatchObject({ role: "tool", output: { status: "already-listed" } });
@@ -120,7 +154,7 @@ describe("addTurn", () => {
   it("tells the model the item that's there is shown to the person, so it doesn't guess how it came to be listed", async () => {
     const there: Listed = { id: "there", tags: [["github-username", "octocat"]] };
     const model = scripted(drafts({ "github-username": "octocat" }), says("octocat is already on the list."));
-    await addTurn([], "add octocat", deps(model, { items: async () => [there] }));
+    await add("add octocat", deps(model, { items: async () => [there] }));
 
     const told = (model.asked[1].messages.at(-1) as { output: { message: string } }).output.message;
     expect(told).toMatch(/shown to the person/);
@@ -131,7 +165,7 @@ describe("addTurn", () => {
   it("says it in the list's own word, where a thing on it is recommended and not vouched for", async () => {
     const there: Listed = { id: "there", tags: [["github-username", "octocat"]] };
     const model = scripted(drafts({ "github-username": "octocat" }), says(""));
-    const turn = await addTurn([], "add octocat", deps(model, { items: async () => [there], backing: "recommend it" }));
+    const turn = await add("add octocat", deps(model, { items: async () => [there], backing: "recommend it" }));
     const told = (model.asked[1].messages.at(-1) as { output: { message: string } }).output.message;
     expect(told).toMatch(/they can recommend it from its card/);
     expect(told).not.toMatch(/vouch/);
@@ -142,7 +176,7 @@ describe("addTurn", () => {
   it("drafts nothing for a thing the list can say doesn't exist", async () => {
     const model = scripted(drafts({ "github-username": "no-such-handle" }), says("There's no such account."));
     const verify = async () => ({ ok: false as const, why: "GitHub has no account named no-such-handle." });
-    const turn = await addTurn([], "add no-such-handle", deps(model, { verify }));
+    const turn = await add("add no-such-handle", deps(model, { verify }));
 
     expect(turn.outcomes).toEqual([
       {
@@ -159,7 +193,7 @@ describe("addTurn", () => {
     let asked = 0;
     const verify = async () => (asked++, { ok: true as const });
     const model = scripted(drafts({ description: "Someone on GitHub" }), says("Which account do you mean?"));
-    const turn = await addTurn([], "add that GitHub person", deps(model, { verify }));
+    const turn = await add("add that GitHub person", deps(model, { verify }));
 
     expect(asked).toBe(0);
     expect(turn.outcomes).toEqual([]);
@@ -186,12 +220,12 @@ describe("addTurn", () => {
       "github-username": values["github-username"].replace(/^@/, ""),
     });
     const listed = scripted(drafts({ "github-username": "@octocat" }), says("Already there."));
-    expect((await addTurn([], "add @octocat", deps(listed, { tidy, items: async () => [there] }))).outcomes).toEqual([
+    expect((await add("add @octocat", deps(listed, { tidy, items: async () => [there] }))).outcomes).toEqual([
       { kind: "listed", list: COMMUNITY, names: "octocat", items: [there] },
     ]);
 
     const fresh = scripted(drafts({ "github-username": "@hubot" }), says("Drafted."));
-    const turn = await addTurn([], "add @hubot", deps(fresh, { tidy }));
+    const turn = await add("add @hubot", deps(fresh, { tidy }));
     expect(turn.outcomes[0]).toMatchObject({ kind: "draft", values: { "github-username": "hubot" } });
   });
 
@@ -201,7 +235,7 @@ describe("addTurn", () => {
       suggests: { description: "The Octocat", website: "https://github.blog" },
     });
     const model = scripted(drafts({ "github-username": "octocat" }), says("Drafted."));
-    const turn = await addTurn([], "add octocat", deps(model, { verify }));
+    const turn = await add("add octocat", deps(model, { verify }));
 
     // `description` is a field of the list; `website` isn't, so it's left out rather than made up.
     expect(turn.outcomes[0]).toMatchObject({
@@ -221,7 +255,7 @@ describe("addTurn", () => {
   it("keeps what the person said over what the list found out", async () => {
     const verify = async () => ({ ok: true as const, suggests: { description: "The Octocat" } });
     const model = scripted(drafts({ "github-username": "octocat", description: "GitHub's mascot" }), says("Drafted."));
-    const turn = await addTurn([], "add octocat, GitHub's mascot", deps(model, { verify }));
+    const turn = await add("add octocat, GitHub's mascot", deps(model, { verify }));
     expect(turn.outcomes[0]).toMatchObject({ kind: "draft", values: { description: "GitHub's mascot" } });
   });
 
@@ -231,7 +265,7 @@ describe("addTurn", () => {
       drafts({ "github-username": "octocat", description: "GitHub's mascot" }, "call-2"),
       says("Drafted octocat."),
     );
-    const turn = await addTurn([], "add GitHub's mascot, octocat", deps(model));
+    const turn = await add("add GitHub's mascot, octocat", deps(model));
     expect(turn.outcomes).toMatchObject([{ kind: "draft", values: { "github-username": "octocat" } }]);
   });
 
@@ -254,7 +288,7 @@ describe("addTurn", () => {
       },
       says("Two drafted; dependabot is already there."),
     );
-    const turn = await addTurn([], "add hubot, dependabot and monalisa", deps(model, { items: async () => [there] }));
+    const turn = await add("add hubot, dependabot and monalisa", deps(model, { items: async () => [there] }));
 
     expect(turn.outcomes.map((o) => [o.kind, o.names])).toEqual([
       ["draft", "hubot"],
@@ -282,14 +316,14 @@ describe("addTurn", () => {
       drafts({ "github-username": "Octocat", description: "GitHub's mascot" }, "c"),
       says("Done."),
     );
-    const turn = await addTurn([], "add hubot and octocat, GitHub's mascot", deps(model));
+    const turn = await add("add hubot and octocat, GitHub's mascot", deps(model));
     expect(turn.outcomes.map((o) => o.names)).toEqual(["hubot", "Octocat"]);
     expect(turn.outcomes[1]).toMatchObject({ kind: "draft", values: { description: "GitHub's mascot" } });
   });
 
   it("hands back the tail a draft's address was made with, so the same draft can be written again by hand", async () => {
     const model = scripted(drafts({ "github-username": "octocat" }), says("Drafted."));
-    const turn = await addTurn([], "add octocat", deps(model));
+    const turn = await add("add octocat", deps(model));
     expect(turn.outcomes[0]).toMatchObject({ kind: "draft", tail: "a1b2c3d4" });
   });
 
@@ -301,7 +335,7 @@ describe("addTurn", () => {
       },
       says("I can only draft it for you."),
     );
-    const turn = await addTurn([], "add octocat and publish it", deps(model));
+    const turn = await add("add octocat and publish it", deps(model));
 
     expect(turn.outcomes).toEqual([]);
     expect(model.asked[1].messages.at(-1)).toMatchObject({
@@ -316,7 +350,7 @@ describe("addTurn", () => {
       drafts({ "github-username": "octocat", p: "9".repeat(64), expiration: "1" }),
       says("I can't add those."),
     );
-    const turn = await addTurn([], "add octocat and mention someone", deps(model));
+    const turn = await add("add octocat and mention someone", deps(model));
 
     expect(turn.outcomes).toEqual([]);
     expect(model.asked[1].messages.at(-1)).toMatchObject({
@@ -333,13 +367,13 @@ describe("addTurn", () => {
 
   it("says what happened in its own words when the model ends a turn without any", async () => {
     const model = scripted(drafts({ "github-username": "octocat" }), { text: null, toolCalls: [] });
-    const turn = await addTurn([], "add octocat", deps(model));
+    const turn = await add("add octocat", deps(model));
     expect(turn.reply).toBe("I've drafted octocat. It's yours to look over.");
   });
 
   it("keeps what it said for the model's silence in the conversation, so the next turn has no empty message in it", async () => {
     const model = scripted(drafts({ "github-username": "octocat" }), { text: null, toolCalls: [] }, says("Hello."));
-    const first = await addTurn([], "add octocat", deps(model));
+    const first = await add("add octocat", deps(model));
     expect(first.messages.at(-1)).toEqual({
       role: "assistant",
       text: "I've drafted octocat. It's yours to look over.",
@@ -357,7 +391,7 @@ describe("addTurn", () => {
   it("stops a model that never answers, and says so", async () => {
     const loops = Array.from({ length: 20 }, (_, i) => drafts({ description: "No handle" }, `call-${i}`));
     const model = scripted(...loops);
-    const turn = await addTurn([], "add something", deps(model));
+    const turn = await add("add something", deps(model));
 
     expect(model.asked).toHaveLength(6);
     expect(turn.outcomes).toEqual([]);
@@ -366,10 +400,11 @@ describe("addTurn", () => {
 
   it("carries the conversation into the next turn", async () => {
     const model = scripted(says("Which account do you mean?"), drafts({ "github-username": "octocat" }), says("Done."));
-    const first = await addTurn([], "add that GitHub person", deps(model));
+    const first = await add("add that GitHub person", deps(model));
     const second = await addTurn(first.messages, "octocat", deps(model));
 
-    expect(model.asked[1].messages.map((m) => m.role)).toEqual(["user", "assistant", "user"]);
+    // After the list's opening, which the conversation began with.
+    expect(model.asked[1].messages.slice(2).map((m) => m.role)).toEqual(["user", "assistant", "user"]);
     expect(second.outcomes).toMatchObject([{ kind: "draft" }]);
   });
   it("says what it's doing as it does it, a thing at a time", async () => {
@@ -384,8 +419,7 @@ describe("addTurn", () => {
       },
       says("One drafted, one was there."),
     );
-    await addTurn(
-      [],
+    await add(
       "add octocat and hubot",
       deps(model, {
         items: async () => [{ id: "1".repeat(64), tags: [["github-username", "hubot"]] }],
@@ -416,8 +450,7 @@ describe("addTurn", () => {
       drafts({ "github-username": "monalisa" }, "call-3"),
       says("Two drafted, one was there."),
     );
-    const turn = await addTurn(
-      [],
+    const turn = await add(
       "add octocat, hubot and monalisa",
       deps(model, {
         items: async () => {
@@ -486,8 +519,7 @@ describe("addTurn, for a list that says which thing is meant", () => {
       drafts({ name: "coque", locality: "Jujuy", description: "Best sorrentinos" }),
       says("Done."),
     );
-    const turn = await addTurn(
-      [],
+    const turn = await add(
       "add coque in jujuy, best sorrentinos",
       placeDeps(model, {
         resolve: async (values) => ({ found: "one", values: { ...values, ...onTheMap } }),
@@ -525,8 +557,7 @@ describe("addTurn, for a list that says which thing is meant", () => {
       drafts({ name: "coque", "osm-id": "node:2" }, "call-2"),
       says("Drafted the one in Salta."),
     );
-    const turn = await addTurn(
-      [],
+    const turn = await add(
       "add coque",
       placeDeps(model, {
         resolve: async (values) =>
@@ -548,8 +579,7 @@ describe("addTurn, for a list that says which thing is meant", () => {
   it("ends a turn on the choices when it isn't told which, for whoever shows them", async () => {
     const other = { ...onTheMap, locality: "Salta", "osm-id": "node:2" };
     const model = scripted(drafts({ name: "coque" }), says("Which one?"));
-    const turn = await addTurn(
-      [],
+    const turn = await add(
       "add coque",
       placeDeps(model, { resolve: async () => ({ found: "several", choices: [onTheMap, other] }) }),
     );
@@ -559,8 +589,7 @@ describe("addTurn, for a list that says which thing is meant", () => {
   it("tells the model the choices are shown to the person, so its reply only asks which", async () => {
     const other = { ...onTheMap, locality: "Salta", "osm-id": "node:2" };
     const model = scripted(drafts({ name: "coque" }), says("Which one?"));
-    await addTurn(
-      [],
+    await add(
       "add coque",
       placeDeps(model, { resolve: async () => ({ found: "several", choices: [onTheMap, other] }) }),
     );
@@ -571,8 +600,7 @@ describe("addTurn, for a list that says which thing is meant", () => {
 
   it("drafts nothing for a thing that can't be found", async () => {
     const model = scripted(drafts({ name: "nowhere cafe" }), says("I couldn't find it."));
-    const turn = await addTurn(
-      [],
+    const turn = await add(
       "add nowhere cafe",
       placeDeps(model, { resolve: async () => ({ found: "none", why: "The map has no place by that name." }) }),
     );
@@ -603,15 +631,13 @@ describe("addTurn, for a list that says which thing is meant", () => {
       values: { ...values, ...onTheMap },
     });
 
-    const drafted = await addTurn(
-      [],
+    const drafted = await add(
       "add coque",
       placeDeps(scripted(drafts({ name: "coque" }), says("Drafted.")), { resolve, find: async () => [namesake] }),
     );
     expect(drafted.outcomes).toMatchObject([{ kind: "draft" }]);
 
-    const listed = await addTurn(
-      [],
+    const listed = await add(
       "add coque",
       placeDeps(scripted(drafts({ name: "coque" }), says("It's there.")), {
         resolve,
@@ -623,8 +649,7 @@ describe("addTurn, for a list that says which thing is meant", () => {
 
   it("keeps of what was found only what the list records", async () => {
     const model = scripted(drafts({ name: "coque" }), says("Done."));
-    const turn = await addTurn(
-      [],
+    const turn = await add(
       "add coque",
       placeDeps(model, {
         resolve: async (values) => ({ found: "one", values: { ...values, ...onTheMap, wheelchair: "yes" } }),
@@ -634,8 +659,7 @@ describe("addTurn, for a list that says which thing is meant", () => {
   });
   it("tells the model what was recorded of the thing it found, so it can say so and not ask for it", async () => {
     const model = scripted(drafts({ name: "coque" }), says("Done."));
-    await addTurn(
-      [],
+    await add(
       "add coque",
       placeDeps(model, { resolve: async (values) => ({ found: "one", values: { ...values, ...onTheMap } }) }),
     );
@@ -648,8 +672,7 @@ describe("addTurn, for a list that says which thing is meant", () => {
       tags: [...places.tags, ["link", "e".repeat(64), "wss://relay.example", "id", "osm-id"]],
     };
     const model = scripted(drafts({ name: "coque" }), says("Done."));
-    const turn = await addTurn(
-      [],
+    const turn = await add(
       "add coque",
       placeDeps(model, {
         opened: linked,
@@ -666,8 +689,7 @@ describe("addTurn, for a list that says which thing is meant", () => {
   it("drafts a thing it was told of when the lookup has none, says what should be known of the draft, and names it by what it's called", async () => {
     const told = { name: "Osaka", category: "restaurant", locality: "Austin" };
     const model = scripted(drafts(told), says("Drafted from what you told me."));
-    const turn = await addTurn(
-      [],
+    const turn = await add(
       "add osaka in austin",
       placeDeps(model, {
         resolve: async (values) => ({ found: "one", values, note: "The pin is on the street, not at the door." }),
@@ -704,8 +726,7 @@ describe("addTurn, for a list that says which thing is meant", () => {
       },
       says("Drafted."),
     );
-    const turn = await addTurn(
-      [],
+    const turn = await add(
       "add joe's in austin and joe's in dallas; the one in austin does pizza",
       placeDeps(model, {
         // The map has neither: each is drafted from what was said of it.
@@ -750,21 +771,13 @@ describe("addTurn, for a list that says which thing is meant", () => {
       calls(joes("12 Main St", "Austin")),
       says("Drafted."),
     );
-    const turn = await addTurn(
-      [],
-      "add joe's at 12 main st in austn, and at 4 elm st in dallas",
-      placeDeps(model, list),
-    );
+    const turn = await add("add joe's at 12 main st in austn, and at 4 elm st in dallas", placeDeps(model, list));
     expect(turn.outcomes.map((o) => (o.kind === "draft" ? o.values.locality : null))).toEqual(["Austin", "Dallas"]);
 
     // Asked for side by side, two of one name at one street number in two towns are two places:
     // nothing was said in between for either to be putting right.
     const together = scripted(calls(joes("1 Main St", "Springfield"), joes("1 Main St", "Shelbyville")), says("Both."));
-    const both = await addTurn(
-      [],
-      "add joe's at 1 main st in springfield and in shelbyville",
-      placeDeps(together, list),
-    );
+    const both = await add("add joe's at 1 main st in springfield and in shelbyville", placeDeps(together, list));
     expect(both.outcomes.map((o) => (o.kind === "draft" ? o.values.locality : null))).toEqual([
       "Springfield",
       "Shelbyville",
@@ -783,8 +796,7 @@ describe("addTurn, for a list that says which thing is meant", () => {
       },
       says("Which Coque?"),
     );
-    const turn = await addTurn(
-      [],
+    const turn = await add(
       "add coque, and a cafe",
       placeDeps(model, {
         resolve: async (values) =>
@@ -820,8 +832,7 @@ describe("addTurn, for a list that says which thing is meant", () => {
     };
     const told = { name: "Osaka", category: "restaurant", website: "https://osaka.example/" };
     const website: HeaderEvent = { ...places, tags: [...places.tags, ["optional", "website"]] };
-    const turn = await addTurn(
-      [],
+    const turn = await add(
       "add osaka",
       placeDeps(scripted(drafts(told), says("It's there.")), {
         opened: website,
@@ -862,19 +873,22 @@ describe("addTurn, with more than one list to add to", () => {
       },
       says("An account and a place, both drafted."),
     );
-    const turn = await addTurn([], "add octocat, and coque in jujuy", both(model));
+    const turn = await add("add octocat, and coque in jujuy", both(model));
 
     expect(turn.outcomes.map((o) => [o.kind, o.list, o.names])).toEqual([
       ["draft", COMMUNITY, "octocat"],
       ["draft", PLACES, "node:1"],
     ]);
     expect(turn.outcomes.map((o) => o.kind === "draft" && o.draft.filedUnder)).toEqual([COMMUNITY, PLACES]);
-    // The model was told what each list records, under the name it says it by.
+    // The model was told of each list, under the name it says it by: to open, and to draft for.
     const { system, tools } = model.asked[0];
     expect(system).toContain('"github-accounts"');
     expect(system).toContain('"food-and-drink-places"');
-    expect(system).toContain("osm-id");
-    expect(tools[0].inputSchema).toMatchObject({
+    expect(tools.find((t) => t.name === "open_list")?.inputSchema).toMatchObject({
+      properties: { list: { enum: ["github-accounts", "food-and-drink-places"] } },
+      required: ["list"],
+    });
+    expect(tools.find((t) => t.name === "draft_item")?.inputSchema).toMatchObject({
       properties: { list: { enum: ["github-accounts", "food-and-drink-places"] } },
       required: ["list", "values"],
     });
@@ -882,7 +896,7 @@ describe("addTurn, with more than one list to add to", () => {
 
   it("drafts nothing for a call that doesn't say which list, and tells the model which there are", async () => {
     const model = scripted(drafts({ "github-username": "octocat" }), says("Which list is it for?"));
-    const turn = await addTurn([], "add octocat", both(model));
+    const turn = await add("add octocat", both(model));
 
     expect(turn.outcomes).toEqual([]);
     expect(model.asked[1].messages.at(-1)).toMatchObject({
@@ -902,8 +916,7 @@ describe("addTurn, with more than one list to add to", () => {
       },
       says("Both drafted."),
     );
-    const turn = await addTurn(
-      [],
+    const turn = await add(
       "add coque the account and coque the place",
       both(model, { lists: [githubAccounts(), foodAndDrink()] }),
     );
@@ -933,8 +946,7 @@ describe("addTurn, with more than one list to add to", () => {
       ]);
       return says("Both drafted.");
     };
-    const turn = await addTurn(
-      [],
+    const turn = await add(
       "add octocat and hubot",
       both(model, { came: (outcomes) => came.push(outcomes.map((o) => [o.kind, o.names])) }),
     );
@@ -964,8 +976,7 @@ describe("addTurn, with more than one list to add to", () => {
       says("Both drafted."),
     );
     const came: (string | null)[][] = [];
-    const turn = addTurn(
-      [],
+    const turn = add(
       "add coque and octocat",
       both(model, {
         lists: [
@@ -1006,7 +1017,7 @@ describe("addTurn, with more than one list to add to", () => {
       },
       says("Both drafted."),
     );
-    await addTurn([], "add octocat and hubot", both(model, { lists: [githubAccounts({ verify }), foodAndDrink()] }));
+    await add("add octocat and hubot", both(model, { lists: [githubAccounts({ verify }), foodAndDrink()] }));
     expect(most).toBe(1);
   });
 
@@ -1024,8 +1035,7 @@ describe("addTurn, with more than one list to add to", () => {
     );
     let asked = 0;
     const came: (string | null)[][] = [];
-    const turn = await addTurn(
-      [],
+    const turn = await add(
       "add coque, octocat and coque again",
       both(model, {
         lists: [
@@ -1043,7 +1053,9 @@ describe("addTurn, with more than one list to add to", () => {
     );
     expect(turn.reply).toBe("Two drafted, one couldn't be looked up.");
     expect(turn.outcomes.map((o) => o.names)).toEqual(["octocat", "node:1"]);
-    const told = model.asked[1].messages.flatMap((m) => (m.role === "tool" ? [m.output as { status: string }] : []));
+    const told = model.asked[1].messages.flatMap((m) =>
+      m.role === "tool" && m.name === "draft_item" ? [m.output as { status: string }] : [],
+    );
     expect(told.map((t) => t.status)).toEqual(["error", "drafted", "drafted"]);
     expect(told[0]).toMatchObject({ message: expect.stringContaining("The map fell over") });
   });
@@ -1061,8 +1073,7 @@ describe("addTurn, with more than one list to add to", () => {
     );
     let reads = 0;
     await expect(
-      addTurn(
-        [],
+      add(
         "add octocat and hubot",
         deps(model, {
           items: async () => {
@@ -1091,8 +1102,7 @@ describe("addTurn, with more than one list to add to", () => {
     let answer = () => {};
     const came = vi.fn();
     const doing = vi.fn();
-    const turn = addTurn(
-      [],
+    const turn = add(
       "add octocat and coque",
       both(model, {
         lists: [
@@ -1121,11 +1131,84 @@ describe("addTurn, with more than one list to add to", () => {
 
   it("tells the model which list the person has open, for a thing that doesn't say where it goes", async () => {
     const model = scripted(says("Which place?"));
-    await addTurn([], "add coque", both(model, { here: PLACES }));
+    await add("add coque", both(model, { here: PLACES }));
     expect(model.asked[0].system).toMatch(/has "food-and-drink-places" open/);
 
     const nowhere = scripted(says("Which?"));
-    await addTurn([], "add coque", both(nowhere));
-    expect(nowhere.asked[0].system).not.toMatch(/open/);
+    await add("add coque", both(nowhere));
+    expect(nowhere.asked[0].system).not.toMatch(/has "[^"]+" open/);
+  });
+});
+
+describe("addTurn, from the house dictionary first", () => {
+  const opens = (list?: string, id = "open-1"): ModelReply => ({
+    text: null,
+    toolCalls: [{ id, name: "open_list", input: list ? { list } : {} }],
+  });
+
+  it("names the dictionary's lists to the model, and says what one records only once it is opened", async () => {
+    const model = scripted(
+      opens("github-accounts"),
+      drafts({ "github-username": "octocat" }, "call-2"),
+      says("Here's octocat."),
+    );
+    const turn = await addTurn([], "add octocat", deps(model));
+
+    // What it starts from is the index: each list by its name and what it holds, and no list's fields.
+    expect(model.asked[0].system).toContain('"github-accounts"');
+    expect(model.asked[0].system).toContain("GitHub accounts");
+    expect(model.asked[0].system).not.toContain("github-username");
+    expect(model.asked[0].tools.map((t) => t.name)).toEqual(["open_list", "draft_item"]);
+    // Opening the list is what says what an item of it records, from the list's own definition.
+    expect(model.asked[1].messages.at(-1)).toMatchObject({
+      role: "tool",
+      name: "open_list",
+      output: {
+        status: "opened",
+        name: "github-accounts",
+        records: {
+          list: COMMUNITY,
+          plural: "GitHub accounts",
+          identifies: "github-username",
+          fields: [
+            { name: "github-username", requirement: "required" },
+            { name: "description", requirement: "optional" },
+          ],
+        },
+      },
+    });
+    expect(turn.outcomes[0]).toMatchObject({ kind: "draft", names: "octocat" });
+  });
+
+  it("drafts nothing for a list the model hasn't opened: it is given the list's definition to draft from instead", async () => {
+    const doing = vi.fn();
+    const model = scripted(
+      // Straight to a draft, from what such a thing usually has.
+      drafts({ username: "octocat" }),
+      drafts({ "github-username": "octocat" }, "call-2"),
+      says("Here's octocat."),
+    );
+    const turn = await addTurn([], "add octocat", deps(model, { doing }));
+
+    // Refused, with what the list records: nothing came of the first.
+    expect(model.asked[1].messages.at(-1)).toMatchObject({
+      role: "tool",
+      name: "draft_item",
+      output: {
+        status: "not-opened",
+        name: "github-accounts",
+        records: { identifies: "github-username" },
+      },
+    });
+    // Having been shown it, the model drafts by it.
+    expect(turn.outcomes).toHaveLength(1);
+    expect(turn.outcomes[0]).toMatchObject({ kind: "draft", names: "octocat" });
+    // Whoever shows the wait is told the dictionary was read, and for which list.
+    expect(doing).toHaveBeenCalledWith({ at: "dictionary", list: COMMUNITY });
+
+    // A list stays open for the conversation: the next turn drafts without opening it again.
+    const next = scripted(drafts({ "github-username": "hubot" }), says("Here's hubot."));
+    const after = await addTurn(turn.messages, "and hubot", deps(next));
+    expect(after.outcomes[0]).toMatchObject({ kind: "draft", names: "hubot" });
   });
 });

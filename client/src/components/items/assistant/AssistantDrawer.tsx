@@ -80,6 +80,7 @@ import { dictionaryRelays } from "@/config/dictionary";
 import { activePubkey } from "@/accounts/display";
 import { signingProblem } from "@/accounts/signing";
 import { toast } from "@/hooks/use-toast";
+import { useDictionaryConcepts } from "@/hooks/useDictionaryConcepts";
 import { useEditingText } from "@/hooks/useEditingText";
 import { useKeyboardViewport } from "@/hooks/useKeyboardViewport";
 import { useEndorseItem, useItemEngagement } from "@/hooks/useItemEngagement";
@@ -210,21 +211,31 @@ export function AssistantDrawer({
       }),
     [],
   );
+  // Which lists it adds to is the house dictionary's to say: of the lists it knows how to look
+  // things up for (readyLists), the ones the Dictionary holds. One a curator takes out is no longer
+  // added to, with no deploy.
+  const dictionary = useDictionaryConcepts();
+  const on = useMemo(() => READY_LISTS.filter(({ list }) => dictionary.shown.includes(list)), [dictionary.shown]);
   // The list whose page is on screen, where it is one of these.
-  const page = pageList && readyFor(pageList) ? pageList : null;
-  const here = page ? (coordinateOf(page) ?? page.id) : null;
+  const onPage = pageList && readyFor(pageList) ? pageList : null;
+  const pageAt = onPage ? (coordinateOf(onPage) ?? onPage.id) : null;
+  const page = on.some(({ list }) => list === pageAt) ? onPage : null;
+  const here = page ? pageAt : null;
   // In the order they came on, whichever was read first.
-  const lists = useMemo(() => READY_LISTS.flatMap(({ list }) => inHand[list] ?? []), [inHand]);
+  const lists = useMemo(() => on.flatMap(({ list }) => inHand[list] ?? []), [on, inHand]);
+  // Why there is nothing to add to, where there isn't: the Dictionary still being read, or holding none of them.
+  const without = on.length ? null : dictionary.known ? "none" : "reading";
 
   return (
     <>
-      {READY_LISTS.map(({ list }) => (
+      {on.map(({ list }) => (
         <ListReader key={list} at={list} onPage={here === list ? page : null} report={report} />
       ))}
       <Conversation
         // One conversation an Account, from whatever page it is reached.
         key={me}
         lists={lists}
+        without={without}
         here={here}
         say={say}
         source={source}
@@ -265,6 +276,7 @@ function Launcher({ onOpen, waiting }: { onOpen: () => void; waiting: number }) 
 
 function Conversation({
   lists,
+  without,
   here,
   say,
   source,
@@ -275,6 +287,8 @@ function Conversation({
 }: {
   /** The lists it adds to, as far as they are in hand: none yet while the first is read. */
   lists: ListInHand[];
+  /** Why there are none to read, where the Dictionary gives none: it is still being read, or holds none of them. */
+  without: "reading" | "none" | null;
   /** The list whose page is on screen, where it is one of them (its coordinate). */
   here: string | null;
   say: { text: string } | null;
@@ -410,7 +424,11 @@ function Conversation({
     [me, chatId],
   );
   // What the turn is on, while there is one: the wait says so (lib/addAgent `doing`).
-  const [step, setStep] = useState<AddStep | null>(null);
+  // A list's definition is read in no time, and the model then works from it: the wait goes on
+  // saying which lists were read, all of them where several were, until the turn moves on.
+  const [step, setStep] = useState<
+    Exclude<AddStep, { at: "dictionary" }> | { at: "dictionary"; lists: string[] } | null
+  >(null);
   const [error, setError] = useState<string | null>(null);
   // The turn the model failed at, while its error shows: what was said, to try again without saying it twice.
   const [failed, setFailed] = useState<{ text: string; aside?: string } | null>(null);
@@ -648,6 +666,7 @@ function Conversation({
         ...was.slice(0, was.findLastIndex((entry) => entry.kind === "you") + 1),
         ...part,
       ];
+      const read: string[] = [];
       const turn = await addTurn(messages, heard, {
         model: chatCompletionsModel(source.connection()),
         lists: lists.map(({ at, header, list, known, templates, ready }): AddList<DictionaryItem> => ({
@@ -672,7 +691,15 @@ function Conversation({
         here,
         tail: randomTail,
         doing: (at) => {
-          if (onScreen(asked)) setStep(at);
+          // Lists read since the model was last asked: when it is asked again, reading them is
+          // what it is doing, whatever was looked up for another list meanwhile.
+          if (at.at === "dictionary" && !read.includes(at.list)) read.push(at.list);
+          const now =
+            at.at === "dictionary" || (at.at === "model" && read.length)
+              ? { at: "dictionary" as const, lists: [...read] }
+              : at;
+          if (at.at === "model") read.length = 0;
+          if (onScreen(asked)) setStep(now);
         },
         came: (outcomes) => {
           if (!onScreen(asked)) return;
@@ -846,6 +873,10 @@ function Conversation({
     <>
       Adding to <span className="font-medium text-slate-700 dark:text-slate-200">{adding}</span>.
     </>
+  ) : without === "none" ? (
+    "The Dictionary holds none of the lists I can add to yet."
+  ) : without === "reading" ? (
+    "Checking the Dictionary for lists to add to…"
   ) : (
     "Finding the lists to add to…"
   );
@@ -990,7 +1021,9 @@ function Conversation({
               ? `Looking for ${saidAs(step.names)} on the list…`
               : step?.at === "exists"
                 ? `Asking ${byAt.get(step.list)?.ready.asks ?? "around"} about ${saidAs(step.names)}…`
-                : "Thinking…"}
+                : step?.at === "dictionary"
+                  ? `Reading ${allOf(step.lists.flatMap((at) => byAt.get(at)?.list.plural ?? [])) || "the list"} in the Dictionary…`
+                  : "Thinking…"}
           </p>
         )}
         {error && (
@@ -1838,12 +1871,13 @@ function DraftCard({
   return (
     <Card className="space-y-2 p-3" data-testid="add-by-asking-draft">
       {/* Which list it would be published to: the conversation adds to several, and only the draft says. */}
-      <p
-        className="text-[11px] font-medium uppercase tracking-wide text-slate-400 dark:text-slate-500"
-        data-testid="add-by-asking-draft-list"
-      >
-        For {plural}
-      </p>
+      <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5 text-[11px] text-slate-400 dark:text-slate-500">
+        <p className="font-medium uppercase tracking-wide" data-testid="add-by-asking-draft-list">
+          For {plural}
+        </p>
+        {/* What the item records is the list's own definition, as the Dictionary has it: nothing the model supposed. */}
+        <p data-testid="add-by-asking-draft-source">Fields from the Dictionary</p>
+      </div>
       {event &&
         (Faced ? (
           // The list's own face for its thing: it can be looked around in before publishing.

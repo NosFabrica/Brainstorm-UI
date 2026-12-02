@@ -5,7 +5,8 @@
  * that is looked up and not taken at its word), how two items are the same
  * thing where it isn't by their name (`sameBy`, `find`), and how it is offered
  * as a way in before anything is said (`way`). A list not here has no adding
- * by asking. Which lists are on is decided here, in code: no prompt switches
+ * by asking. Which of these are on is the house dictionary's to say: the ones
+ * it holds (AssistantDrawer, hooks/useDictionaryConcepts). No prompt switches
  * one on. The assistant adds to all of them in the one conversation, and
  * works out from what a thing is which list it is for.
  */

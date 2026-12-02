@@ -50,6 +50,9 @@ const { CURATOR, HOUSE, ME, state, publish, endorse, toast } = vi.hoisted(() => 
     vouched: [] as { pubkey: string; at: number }[] | Promise<{ pubkey: string; at: number }[]>,
     // How often the relays were asked who has.
     vouchReads: 0,
+    // The concepts the house dictionary holds, where a test says; whether it has been read yet.
+    dictionary: null as string[] | null,
+    dictionaryKnown: true,
   },
   publish: vi.fn(),
   endorse: vi.fn(),
@@ -90,17 +93,62 @@ vi.mock("@/services/itemEngagement", async (original) => ({
   },
   publishEndorsement: (item: unknown) => endorse(item),
 }));
-vi.mock("@/services/addModel", () => ({
-  chatCompletionsModel: (key: unknown) => {
-    state.keys.push(key);
-    return async (request: unknown) => {
-      state.asked.push(structuredClone(request));
-      // A reply, or a way to make one when it's asked for: a failure made ahead of time fails the run.
-      const next = state.replies.shift();
-      return typeof next === "function" ? (next as () => unknown)() : next;
-    };
-  },
-}));
+vi.mock("@/services/addModel", () => {
+  type Call = { id: string; name: string; input: { list?: unknown } };
+  type Asked = {
+    messages: { role: string; output?: { name?: unknown; records?: unknown } | null }[];
+    tools: { name: string; inputSchema: { properties?: { list?: { enum?: string[] } } } }[];
+  };
+  /** The lists a reply drafts for that the conversation hasn't opened yet (lib/addAgent: a draft is taken only for a list that was). */
+  const unopened = (request: Asked, reply: { toolCalls?: Call[] } | undefined): string[] => {
+    const shown = new Set(
+      request.messages.flatMap((m) =>
+        m.role === "tool" && m.output?.records && typeof m.output.name === "string" ? [m.output.name] : [],
+      ),
+    );
+    const names = request.tools.find((t) => t.name === "draft_item")?.inputSchema.properties?.list?.enum ?? [];
+    const meant = (reply?.toolCalls ?? []).flatMap((c) => {
+      if (c.name !== "draft_item") return [];
+      const list = typeof c.input.list === "string" ? c.input.list : names.length === 1 ? names[0] : null;
+      return list && names.includes(list) && !shown.has(list) ? [list] : [];
+    });
+    return [...new Set(meant)];
+  };
+  // The scripted replies that are waiting on a list's opening: asked for once, however often they are reached.
+  const waiting = new WeakSet<object>();
+  let opens = 0;
+  return {
+    chatCompletionsModel: (key: unknown) => {
+      state.keys.push(key);
+      return async (request: Asked) => {
+        // A reply, or a way to make one when it's asked for: a failure made ahead of time fails the run.
+        const next = state.replies.shift();
+        if (!(typeof next === "object" && next && waiting.has(next))) state.asked.push(structuredClone(request));
+        const reply = (await (typeof next === "function" ? (next as () => unknown)() : next)) as
+          { toolCalls?: Call[] } | undefined;
+        // A model that keeps the house rule: it opens a list before it drafts for it, then says
+        // what the test scripted. A test scripts the drafting, and reads `asked` as what was heard.
+        const lists = unopened(request, reply);
+        if (!reply || !lists.length) return reply;
+        waiting.add(reply);
+        state.replies.unshift(reply);
+        return {
+          text: null,
+          toolCalls: lists.map((list) => ({ id: `open-${opens++}`, name: "open_list", input: { list } })),
+        };
+      };
+    },
+  };
+});
+// The house dictionary's concepts (hooks/useDictionaryConcepts): every list the assistant can add
+// to, unless a test says which it holds.
+vi.mock("@/hooks/useDictionaryConcepts", async () => {
+  const { READY_LISTS } = await import("@/components/items/assistant/readyLists");
+  const all = READY_LISTS.map((l) => l.list);
+  return {
+    useDictionaryConcepts: () => ({ shown: state.dictionary ?? all, rendered: [], known: state.dictionaryKnown }),
+  };
+});
 // The provider's own list of its models, and whether it takes the key (services/modelCatalog).
 vi.mock("@/services/modelCatalog", () => ({
   listModels: async (at: { url: string; key: string }) => {
@@ -302,6 +350,8 @@ beforeEach(() => {
     inTheLibrary: [],
     vouched: [],
     vouchReads: 0,
+    dictionary: null,
+    dictionaryKnown: true,
   });
   // A card in the conversation is in view, as one just shown is: what waits to be seen is asked for.
   stubVisibleIntersectionObserver();
@@ -2638,8 +2688,10 @@ describe("the Brainstorm Assistant, adding a place", () => {
 
       expect(screen.queryByTestId("place-draft")).toBeNull();
       const told = // The third time the model is asked, it has heard back about both.
-        (state.asked[2] as { messages: { role: string; output?: { status: string; why: string } }[] }).messages
-          .filter((m) => m.role === "tool")
+        (
+          state.asked[2] as { messages: { role: string; name?: string; output?: { status: string; why: string } }[] }
+        ).messages
+          .filter((m) => m.role === "tool" && m.name === "draft_item")
           .map((m) => m.output!);
       expect(told[0]).toMatchObject({ status: "not-found", why: expect.stringContaining("street address and town") });
       expect(told[1]).toMatchObject({
@@ -3081,5 +3133,124 @@ describe("the Brainstorm Assistant, one conversation for every list", () => {
     await screen.findByTestId("book-draft-title");
     const told = (state.asked[2] as { messages: { role: string; text?: string }[] }).messages.at(-1)!.text;
     expect(told).toContain("for Books");
+  });
+
+  describe("from the house dictionary", () => {
+    it("adds only to the lists the Dictionary holds", async () => {
+      state.dictionary = [PLACES, BOOKS];
+      state.replies = [says("Which place?")];
+      anywhere();
+      const user = await ask("add coque");
+      await screen.findByText("Which place?");
+
+      expect(screen.getByTestId("assistant-list")).toHaveTextContent("Adding to Food and Drink Places and Books.");
+      expect(screen.getAllByTestId("assistant-way-again").map((s) => s.textContent)).toEqual(["Places", "Books"]);
+      // The model is told of those, and can draft for no other.
+      const { system, tools } = state.asked[0] as {
+        system: string;
+        tools: { name: string; inputSchema: { properties: { list: { enum: string[] } } } }[];
+      };
+      expect(system).not.toContain("github-accounts");
+      expect(tools.map((t) => t.inputSchema.properties.list.enum)).toEqual([
+        ["food-and-drink-places", "books"],
+        ["food-and-drink-places", "books"],
+      ]);
+      void user;
+    });
+
+    it("leaves out the list on screen where the Dictionary doesn't hold it", async () => {
+      state.dictionary = [PLACES, BOOKS];
+      onListPage(community);
+      await open();
+      expect(screen.getByTestId("assistant-list")).toHaveTextContent("Adding to Food and Drink Places and Books.");
+    });
+
+    it("waits for the Dictionary to be read before it says what it adds to", async () => {
+      state.dictionary = [];
+      state.dictionaryKnown = false;
+      anywhere();
+      const user = await open();
+      expect(screen.getByTestId("assistant-list")).toHaveTextContent("Checking the Dictionary for lists to add to…");
+      await user.type(screen.getByTestId("add-by-asking-key"), "sk-test");
+      await user.click(screen.getByTestId("assistant-setup-done"));
+      await user.type(screen.getByTestId("add-by-asking-input"), "add octocat");
+      expect(screen.getByTestId("add-by-asking-send")).toBeDisabled();
+    });
+
+    it("says so where the Dictionary holds none of the lists it can add to", async () => {
+      state.dictionary = [`39998:${CURATOR}:divine-videos`];
+      anywhere();
+      const user = await open();
+      expect(screen.getByTestId("assistant-list")).toHaveTextContent(
+        "The Dictionary holds none of the lists I can add to yet.",
+      );
+      await user.type(screen.getByTestId("add-by-asking-key"), "sk-test");
+      await user.click(screen.getByTestId("assistant-setup-done"));
+      expect(screen.queryByTestId("assistant-way")).toBeNull();
+      await user.type(screen.getByTestId("add-by-asking-input"), "add octocat");
+      expect(screen.getByTestId("add-by-asking-send")).toBeDisabled();
+    });
+
+    it("still says which list it read where the model opened it beside a draft for another", async () => {
+      let answer: (reply: ModelReply) => void = () => {};
+      state.replies = [
+        {
+          text: null,
+          toolCalls: [
+            { id: "open-b", name: "open_list", input: { list: "books" } },
+            draftsOn("github-accounts", { "github-username": "octocat" }, "call-1"),
+          ],
+        },
+        new Promise<ModelReply>((resolve) => (answer = resolve)),
+      ];
+      anywhere();
+      await ask("add octocat and dune");
+
+      // The account's lookup said its own steps meanwhile: the wait that follows is the model reading Books.
+      await screen.findByTestId("add-by-asking-draft");
+      await waitFor(() =>
+        expect(screen.getByTestId("add-by-asking-working")).toHaveTextContent("Reading Books in the Dictionary…"),
+      );
+      answer(says("Which Dune?"));
+      await screen.findByText("Which Dune?");
+    });
+
+    it("says which lists it is reading in the Dictionary, while the model works from them", async () => {
+      state.inTheLibrary = [dune];
+      let answer: (reply: ModelReply) => void = () => {};
+      state.replies = [
+        {
+          text: null,
+          toolCalls: [
+            { id: "open-a", name: "open_list", input: { list: "github-accounts" } },
+            { id: "open-b", name: "open_list", input: { list: "books" } },
+          ],
+        },
+        new Promise<ModelReply>((resolve) => (answer = resolve)),
+        says("An account and a book, both drafted."),
+      ];
+      anywhere();
+      await ask("add octocat and dune");
+
+      await waitFor(() =>
+        expect(screen.getByTestId("add-by-asking-working")).toHaveTextContent(
+          "Reading GitHub accounts and Books in the Dictionary…",
+        ),
+      );
+      answer({
+        text: null,
+        toolCalls: [
+          draftsOn("github-accounts", { "github-username": "octocat" }, "call-1"),
+          draftsOn("books", { title: "dune" }, "call-2"),
+        ],
+      });
+      await screen.findByText("An account and a book, both drafted.");
+      // Each draft says where its fields came from.
+      const cards = screen.getAllByTestId("add-by-asking-draft");
+      expect(cards.map((c) => within(c).getByTestId("add-by-asking-draft-source").textContent)).toEqual([
+        "Fields from the Dictionary",
+        "Fields from the Dictionary",
+      ]);
+    });
   });
 });

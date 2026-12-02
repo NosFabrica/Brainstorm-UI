@@ -30,7 +30,8 @@ lists, importing and combining sources) arrive as more things it can do, not as 
   thing it is goes back through the assistant.
 - Admins only for now. Existing lists only: no new lists.
 - GitHub Accounts first, then Food and Drink Places and Events, then Books; Music and Movies wait for
-  the copyright measures. Which lists are on is decided in code (a registry), not by the prompt.
+  the copyright measures. Which lists are on is decided in code (a registry), not by the prompt
+  (since 2026-12-02 the house dictionary decides among them: see "The house dictionary comes first").
 
 **The assistant shell** (2026-12-01, after the UX prototype)
 
@@ -170,7 +171,41 @@ lists, importing and combining sources) arrive as more things it can do, not as 
   the plan) passes the reason on; with none it is still read as the key.
 - An item opened from the conversation is what the person asked to see (2026-12-02): the drawer
   shuts for its page, and the conversation waits behind its button with its drafts counted on it.
-  Opened in another tab, the drawer stays.
+- The house dictionary comes first (2026-12-02, from the team's review of the demo: the assistant
+  looked as if it drafted from what the model supposes a restaurant or a book records, not from
+  the house's own definitions).
+  - Which lists it adds to is the Dictionary's to say: of the lists the code has a lookup for
+    (`readyLists`), the ones the house dictionary holds (`hooks/useDictionaryConcepts`). A list a
+    curator takes out is no longer added to, with no deploy; one on screen that the Dictionary
+    doesn't hold is left out too. While the Dictionary is being read the header says so, and where
+    it holds none of them it says that, and nothing can be sent.
+  - The model is told only which lists there are: each by its name, with what it holds and its
+    description. What an item of a list records is not in the prompt. The model reads it by
+    opening the list (`open_list`), which hands back the list's definition as the reader has it,
+    so what a turn costs follows the lists it touches and not the size of the Dictionary.
+  - Opening is a gate, held in code and not in the prompt (`lib/addAgent`): a draft for a list
+    whose definition the model had not been shown before that reply is not taken. It is handed the
+    definition in its place and told to draft again from the fields as they are named. A list
+    opened earlier in the conversation stays open.
+  - The person sees it twice. The wait says "Reading GitHub accounts and Books in the
+    Dictionary…" while the model works from what it read, and each draft's card says "Fields from
+    the Dictionary" beside the list it is for. Nothing else of the conversation changed.
+  - Seen against a model on 2026-12-02 (Anthropic's, on a local build): asked for an account and
+    a book, it opened both lists and then drafted; asked next for another account and a place, it
+    drafted the account without opening its list again and opened the places list only then. The
+    wait said which lists were read and the draft's card said where its fields came from. Not
+    seen live, only in tests: a draft refused for a list that wasn't opened, since the model
+    opened each one first.
+  - A comparison to check it by (`client/src/test/assistantEval/`): the same things asked of a
+    dear model and a cheap one, as the app runs (`gated`), with every definition handed over
+    before anything is asked (`upfront`, as a build with them all in the prompt would have it),
+    and with the definitions never shown (`withheld`). No list in it looks anything up, so only
+    the model and what it was shown vary; one list, Workshop benches, is the house's own and
+    can't be known without reading it. It counts drafts for the right list, fields right, model
+    calls and tokens. It runs against real models only for whoever sets a key
+    (`npm run eval:assistant`); its own logic is tested without one. **Not yet run against a
+    model.**
+    Opened in another tab, the drawer stays.
 - A turn, and a signing, belong to the conversation they were asked in (2026-12-02). Whichever is
   open when one ends, what came of it is recorded where it was asked. A conversation gone back to
   while its turn works still shows it working and takes nothing more until it's done. "Publish
@@ -222,16 +257,16 @@ lists, importing and combining sources) arrive as more things it can do, not as 
 ## The assistant's instructions
 
 `client/src/lib/itemRules.ts` is the page every drafting agent works by; the list's own definition is
-handed to it beside that page (`listBrief`). From the team's proposed instruction set:
+read by it when it opens the list (`listBrief`, through `open_list`). From the team's proposed instruction set:
 
 | Proposed                                                                | Where it lives                                                                                                                                              |
 | ----------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Conversation, not forms                                                 | The rules page and the flow itself.                                                                                                                         |
-| Knows each list's schema                                                | Read live from the list's definition. Never written into the prompt by hand.                                                                                |
+| Knows each list's schema                                                | Read live from the list's definition when the list is opened, which a draft waits on. Never written into the prompt by hand.                                |
 | Resolves details itself (ISBN and cover, a map link, an event's fields) | Code per list (`tidy`, `verify`, `suggests`), added with each list.                                                                                         |
 | No help with copyright violations                                       | The rules page: an item points at a thing and never carries it. **To add:** an explicit line to decline. The lists that carry the risk are not switched on. |
 | The person's own agent, no leaks between people                         | True by construction: the browser calls the provider with the person's key, and nothing is shared on our side. A prompt line would add nothing.             |
-| Start with low-risk lists                                               | The registry of lists that are on.                                                                                                                          |
+| Start with low-risk lists                                               | The registry of lists the code can look things up for, of which the house dictionary's are on.                                                              |
 | Combining sources into a new personal list                              | **Left out for now.** It needs creating lists, which is not allowed yet; an assistant told it can do this would promise what the app refuses.               |
 
 ## Build order

@@ -13,6 +13,7 @@
     "check": "tsc",
     "test": "LC_ALL=en-US vitest run",
     "test:watch": "LC_ALL=en-US vitest",
+    "eval:assistant": "vitest run client/src/test/assistantEval/live.test.ts",
     "e2e": "playwright test -c e2e/playwright.config.ts",
     "e2e:local": "bash scripts/passkeys-local.sh",
     "lint": "eslint client/src",
