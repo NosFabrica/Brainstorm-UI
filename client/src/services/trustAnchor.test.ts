@@ -4,8 +4,10 @@
  * decides whether we ever sign under the user's key without them clicking a
  * publish button, so an explicit decline must beat every implicit yes.
  */
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type * as Nostr from "./nostr";
+import { ApiError } from "@/services/api";
+import { scoringNotice } from "@/lib/scoringStart";
 
 const triggerGrapeRank = vi.fn(async () => ({}));
 const getUserHistory = vi.fn(async () => ({ data: {} }));
@@ -33,7 +35,8 @@ const checkUserLists = vi.fn(async (..._a: unknown[]) => ({
 }));
 const listsToName = vi.fn(async (..._a: unknown[]) => null as null | { key: string; relay: string });
 
-vi.mock("./api", () => ({
+vi.mock("./api", async () => ({
+  ApiError: (await import("./api/error")).ApiError,
   apiClient: {
     triggerGrapeRank: () => triggerGrapeRank(),
     getUserHistory: () => getUserHistory(),
@@ -131,6 +134,93 @@ describe("triggerScoringAndAnchor", () => {
     await triggerScoringAndAnchor(ME);
     expect(localStorage.getItem(`brainstorm_nip85_consent:${ME}`)).toBeNull();
     expect(triggerGrapeRank).toHaveBeenCalledTimes(1);
+  });
+
+  it("a queued run says so", async () => {
+    expect(await triggerScoringAndAnchor(ME)).toEqual({ status: "queued" });
+  });
+});
+
+/**
+ * The server answers 409 FOLLOWS_NOT_READY while it hasn't the follow list yet.
+ * The UI asks again after 5, 10 and 15 s, then leaves it to the Scheduler.
+ */
+describe("triggerScoringAndAnchor — follows not on the server yet", () => {
+  const notReady = () => new ApiError("not ready", 409, "FOLLOWS_NOT_READY");
+
+  beforeEach(() => vi.useFakeTimers());
+  afterEach(() => vi.useRealTimers());
+
+  it("retries after 5 s and queues one run once the follows land", async () => {
+    triggerGrapeRank.mockRejectedValueOnce(notReady());
+    const out = triggerScoringAndAnchor(ME);
+    await vi.advanceTimersByTimeAsync(4999);
+    expect(triggerGrapeRank).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(await out).toEqual({ status: "queued" });
+    expect(triggerGrapeRank).toHaveBeenCalledTimes(2);
+  });
+
+  it("still not ready after 5, 10 and 15 s: hands over to the Scheduler, no fourth retry", async () => {
+    triggerGrapeRank.mockRejectedValue(notReady());
+    const out = triggerScoringAndAnchor(ME);
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(await out).toEqual({ status: "followsNotReady" });
+    expect(triggerGrapeRank).toHaveBeenCalledTimes(4);
+    await vi.advanceTimersByTimeAsync(120_000);
+    expect(triggerGrapeRank).toHaveBeenCalledTimes(4);
+    expect(localStorage.getItem(`brainstorm_calc_triggered_at:${ME}`)).toBeNull();
+  });
+});
+
+describe("triggerScoringAndAnchor — other refusals are told apart, not retried", () => {
+  it.each([
+    [403, "tooRecent"],
+    [429, "rateLimited"],
+  ] as const)("%s → %s", async (status, outcome) => {
+    triggerGrapeRank.mockRejectedValueOnce(new ApiError("no", status));
+    expect(await triggerScoringAndAnchor(ME)).toMatchObject({ status: outcome });
+    expect(triggerGrapeRank).toHaveBeenCalledTimes(1);
+  });
+
+  it("a 429 for the manual quota is told apart from the short-wait limiter, with its reset", async () => {
+    triggerGrapeRank.mockRejectedValueOnce(
+      new ApiError(
+        "Manual recalculation quota reached for tier 'Free': 3 per 7 days. Resets at 2026-12-09T12:00:00+00:00.",
+        429,
+      ),
+    );
+    const start = await triggerScoringAndAnchor(ME);
+    expect(start).toMatchObject({ status: "quotaReached" });
+    const notice = scoringNotice(start);
+    expect(notice.description).toMatch(/Dec 9, 2026/);
+    expect(notice.description).not.toMatch(/few minutes/);
+    expect(notice.variant).toBeUndefined();
+  });
+
+  it("a limiter 429 keeps the short-wait copy", async () => {
+    triggerGrapeRank.mockRejectedValueOnce(new ApiError("Please wait a few minutes before recalculating.", 429));
+    expect(scoringNotice(await triggerScoringAndAnchor(ME)).description).toMatch(/few minutes/);
+  });
+
+  it("a 409 without FOLLOWS_NOT_READY is not taken for unready follows", async () => {
+    triggerGrapeRank.mockRejectedValueOnce(new ApiError("conflict", 409, "OTHER"));
+    expect(await triggerScoringAndAnchor(ME)).toMatchObject({ status: "failed" });
+    expect(triggerGrapeRank).toHaveBeenCalledTimes(1);
+  });
+
+  it("FOLLOWS_NOT_READY on another status is not taken for unready follows", async () => {
+    triggerGrapeRank.mockRejectedValueOnce(new ApiError("odd", 400, "FOLLOWS_NOT_READY"));
+    expect(await triggerScoringAndAnchor(ME)).toMatchObject({ status: "failed" });
+    expect(triggerGrapeRank).toHaveBeenCalledTimes(1);
+  });
+
+  it("anything else fails with the server's message", async () => {
+    triggerGrapeRank.mockRejectedValueOnce(new Error("Brainstorm is temporarily unavailable."));
+    expect(await triggerScoringAndAnchor(ME)).toEqual({
+      status: "failed",
+      message: "Brainstorm is temporarily unavailable.",
+    });
   });
 });
 

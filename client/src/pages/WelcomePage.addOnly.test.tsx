@@ -4,7 +4,7 @@
  * "Find people" or Settings — only adds. It says so ("nobody is removed"),
  * ticks nobody in advance (NosFabrica included), counts what it will add, and
  * publishes just those people through the merge that never shrinks a list.
- * A brand-new account keeps "Follow a few accounts to begin" (WelcomePage.test).
+ * A new Account keeps "Follow a few accounts to begin" (WelcomePage.test).
  */
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { fireEvent, screen, waitFor } from "@testing-library/react";
@@ -38,7 +38,7 @@ vi.mock("@/lib/followStore", async (orig) => ({
 const stable = vi.hoisted(() => ({ profiles: new Map() }));
 vi.mock("@/hooks/useLiveProfile", () => ({ useLiveProfiles: () => stable.profiles }));
 vi.mock("@/services/search", () => ({ HOUSE_POV: "nosfabrica", suggestProfiles: vi.fn(async () => []) }));
-vi.mock("@/services/trustAnchor", () => ({ triggerScoringAndAnchor: vi.fn(async () => {}) }));
+vi.mock("@/services/trustAnchor", () => ({ triggerScoringAndAnchor: vi.fn(async () => ({ status: "queued" })) }));
 vi.mock("@/services/socialActions", () => ({
   followPubkeys: (...a: unknown[]) => h.followPubkeys(...a),
   recoverFollowListFromRelay: vi.fn(),
@@ -48,7 +48,7 @@ import WelcomePage from "./WelcomePage";
 
 beforeEach(() => {
   vi.clearAllMocks();
-  h.followPubkeys.mockResolvedValue({ success: true });
+  h.followPubkeys.mockResolvedValue({ success: true, followList: "ingested" });
   h.verdict = "has-follows";
   h.known = 416;
   h.followDone = true;

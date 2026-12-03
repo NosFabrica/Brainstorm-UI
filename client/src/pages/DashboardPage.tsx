@@ -52,7 +52,9 @@ import { DeferredSessionNotice } from "@/components/DeferredSession";
 import { isNip85Activated, markNip85Activated } from "@/lib/nip85Activation";
 import { hasDeclinedNip85 } from "@/lib/nip85Consent";
 import { useVerifiedNoFollows } from "@/hooks/useVerifiedNoFollows";
-import { apiClient, isAuthRedirecting } from "@/services/api";
+import { isAuthRedirecting } from "@/services/api";
+import { startScoringOrThrow } from "@/services/trustAnchor";
+import { scoringErrorToast, type ScoringStart } from "@/lib/scoringStart";
 import { useSelfOverview, useSelfHistory } from "@/hooks/useSelf";
 import {
   GRAPERANK_RESULT_KEY,
@@ -258,7 +260,7 @@ export default function DashboardPage() {
   const wasAutoTriggeredRef = useRef(false);
 
   const triggerGrapeRankMutation = useMutation({
-    mutationFn: () => apiClient.triggerGrapeRank(),
+    mutationFn: startScoringOrThrow,
     onSuccess: (data) => {
       // Keeps the pill asking until the new run shows up, in case the answer
       // below doesn't carry it and the cached run is the previous, finished one.
@@ -281,13 +283,7 @@ export default function DashboardPage() {
       setTimeout(() => triggerGrapeRankMutation.reset(), 5000);
     },
     onError: (error) => {
-      toast({
-        variant: "destructive",
-        title: "Calculation failed",
-        description:
-          error instanceof Error ? error.message : "Something went wrong. Please wait a moment and try again.",
-        duration: 8000,
-      });
+      toast({ ...scoringErrorToast(error, "Calculation failed"), duration: 8000 });
       setTimeout(() => triggerGrapeRankMutation.reset(), 8000);
     },
   });
@@ -391,12 +387,12 @@ export default function DashboardPage() {
     }
   })();
 
-  // The no-follows user just used the inline follow-picker → bridge to the
-  // "calculating" state and suppress any stale "failed" status until the fresh
+  // The no-follows user just used the inline follow-picker and a run was
+  // queued → bridge to the "calculating" state and suppress any stale "failed" status until the fresh
   // GrapeRank result replaces it.
   const [justFollowed, setJustFollowed] = useState(false);
-  const handleFollowDone = () => {
-    setJustFollowed(true);
+  const handleFollowDone = (start: ScoringStart) => {
+    if (start.status === "queued") setJustFollowed(true);
     // Their own reads only: other people's cached overviews didn't move.
     if (user?.pubkey) invalidateOwnScoreReads(queryClient, user.pubkey);
     void queryClient.invalidateQueries({ queryKey: GRAPERANK_RESULT_KEY });

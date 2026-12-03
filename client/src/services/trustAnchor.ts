@@ -8,7 +8,7 @@
  * both, and it is what the dashboard CTA, Settings and the self-healing app-load
  * effect all call.
  */
-import { apiClient } from "./api";
+import { ApiError, apiClient } from "@/services/api";
 import {
   fetchOutboxRelayList,
   fetchTrustProviderList,
@@ -29,6 +29,7 @@ import type { MapCategory } from "@/lib/treasureMapCards";
 import { checkUserLists, listsToName } from "./trustLists";
 import { queryClient } from "@/lib/queryClient";
 import { historyKey } from "@/services/queries/userReads";
+import { isManualQuota, quotaReached, ScoringNotStartedError, type ScoringStart } from "@/lib/scoringStart";
 
 /**
  * Whether the automatic (non-user-initiated) NIP-85 publish paths may run for
@@ -57,18 +58,62 @@ export function shouldAutoPublishNip85(pubkey: string): boolean {
  * The poll here is only the fallback for when the caller couldn't publish
  * immediately (ta_pubkey not fetched yet); the calculate surfaces try
  * `publishBrainstormTrustAnchor` first, while the user is present to sign.
+ * Never throws: resolves with `startScoring`'s outcome.
  */
-export async function triggerScoringAndAnchor(pubkey: string, opts?: { nip85Consent?: boolean }): Promise<void> {
+export async function triggerScoringAndAnchor(
+  pubkey: string,
+  opts?: { nip85Consent?: boolean },
+): Promise<ScoringStart> {
   if (opts?.nip85Consent !== undefined) recordNip85Consent(pubkey, opts.nip85Consent);
-  // Mark the start so the global status chip can show "Calculating…" immediately,
-  // before the backend's graperankResult reflects an in-progress record.
-  try {
-    localStorage.setItem(accountKey("brainstorm_calc_triggered_at", pubkey), String(Date.now()));
-  } catch {}
-  try {
-    await apiClient.triggerGrapeRank();
-  } catch {}
-  if (shouldAutoPublishNip85(pubkey)) void pollAndPublishTrustAnchor(pubkey);
+  const { start } = await startScoring();
+  if (start.status === "queued") {
+    // Lets the global status chip show "Calculating…" before the backend's
+    // graperankResult reflects the new run.
+    try {
+      localStorage.setItem(accountKey("brainstorm_calc_triggered_at", pubkey), String(Date.now()));
+    } catch {}
+  }
+  if ((start.status === "queued" || start.status === "tooRecent") && shouldAutoPublishNip85(pubkey)) {
+    void pollAndPublishTrustAnchor(pubkey);
+  }
+  return start;
+}
+
+/** Waits before asking again while the server hasn't the follow list (409). */
+const FOLLOWS_NOT_READY_RETRY_MS = [5000, 10000, 15000];
+
+type QueuedRun = Awaited<ReturnType<typeof apiClient.triggerGrapeRank>>;
+
+const followsNotReady = (e: unknown) => e instanceof ApiError && e.status === 409 && e.code === "FOLLOWS_NOT_READY";
+
+/** `POST /user/graperank`, told apart by answer; unready follows are asked again a few times, then left to the Scheduler. */
+export async function startScoring(): Promise<{ start: ScoringStart; response?: QueuedRun }> {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      return { start: { status: "queued" }, response: await apiClient.triggerGrapeRank() };
+    } catch (e) {
+      if (followsNotReady(e)) {
+        if (attempt === FOLLOWS_NOT_READY_RETRY_MS.length) return { start: { status: "followsNotReady" } };
+        await new Promise((r) => setTimeout(r, FOLLOWS_NOT_READY_RETRY_MS[attempt]));
+        continue;
+      }
+      const status = e instanceof ApiError ? e.status : undefined;
+      if (status === 403) return { start: { status: "tooRecent" } };
+      if (status === 429) {
+        const message = e instanceof Error ? e.message : "";
+        return { start: isManualQuota(message) ? quotaReached(message) : { status: "rateLimited" } };
+      }
+      const message = (e instanceof Error && e.message) || "Something went wrong. Please wait a moment and try again.";
+      return { start: { status: "failed", message } };
+    }
+  }
+}
+
+/** `startScoring` for react-query mutations: resolves with the queued run's body, throws `ScoringNotStartedError` otherwise. */
+export async function startScoringOrThrow(): Promise<QueuedRun> {
+  const { start, response } = await startScoring();
+  if (start.status !== "queued") throw new ScoringNotStartedError(start);
+  return response;
 }
 
 /**
