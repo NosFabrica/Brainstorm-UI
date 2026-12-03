@@ -29,7 +29,7 @@
 
 /** The build this worker belongs to; the page carries the same id (lib/serviceWorker). */
 declare const __SW_BUILD_ID__: string;
-/** The app shell's assets: the entry and everything it imports, CSS and fonts included. */
+/** The app shell's assets: the entry and everything it imports, CSS and fonts included, and the app-wide parts it loads lazily (sw/precache SHELL_PARTS). */
 declare const __SW_PRECACHE__: string[];
 /** This build's entry script: a page whose HTML names it belongs to this build. */
 declare const __SW_ENTRY__: string;

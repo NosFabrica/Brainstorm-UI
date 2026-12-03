@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 // Ported from NosFabrica/the-nostr-observer @ 0901b92 (MIT, see ./LICENSE.observer):
 // `.claude/skills/nostr-observer/test/validate.test.mjs` — the boundary from both
 // sides, and resolve. Adversarial cases answer "does it stop the bad things"; the

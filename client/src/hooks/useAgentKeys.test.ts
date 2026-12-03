@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 /**
  * The AI keys belong to one account: after a switch, the last account's keys must
  * never read as this one's, and an unlock asked for one account isn't the next one's.

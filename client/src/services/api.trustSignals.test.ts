@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 /** Trust signals for many authors in one unauthenticated POST; never throws. */
 import { describe, it, expect, vi, afterEach } from "vitest";
 import { stubAccount } from "@/test/accountStub";

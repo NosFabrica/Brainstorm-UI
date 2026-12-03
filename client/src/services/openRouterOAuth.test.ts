@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { keepPending } from "@/lib/openRouterOAuth";
 import { completeOpenRouterConnect, startOpenRouterConnect } from "./openRouterOAuth";
