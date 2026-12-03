@@ -43,7 +43,8 @@ function serviceWorkerPlugin(): Plugin {
     apply: "build",
     async generateBundle(_options, bundle) {
       const { entry, shell, routes, missing } = precacheLists(bundle as unknown as Record<string, BuiltFile>);
-      if (missing.length) this.warn(`sw: no chunk for ${missing.join(", ")} — rename in sw/precache APP_SCREENS`);
+      if (missing.length)
+        this.warn(`sw: no chunk for ${missing.join(", ")} — rename in sw/precache APP_SCREENS or SHELL_PARTS`);
       const source = fs.readFileSync(path.resolve(__dirname, "client", "src", "sw", "sw.ts"), "utf8");
       const { code } = await transformWithEsbuild(source, "sw.ts", {
         loader: "ts",
