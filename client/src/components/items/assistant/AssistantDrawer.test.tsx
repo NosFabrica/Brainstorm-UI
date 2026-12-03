@@ -449,8 +449,11 @@ describe("the Brainstorm Assistant", () => {
 
   it("opens from any page, and adds to the list that's on", async () => {
     anywhere();
-    // The way in carries Brainstorm's own mark, and is named for what it does.
-    expect(await screen.findByRole("button", { name: "Add by asking" })).toBe(screen.getByTestId("add-by-asking-open"));
+    // The way in is Brainstorm's own mark and nothing to read: its name is for a screen reader and a pointer's rest.
+    const wayIn = await screen.findByRole("button", { name: "Brainstorm" });
+    expect(wayIn).toBe(screen.getByTestId("add-by-asking-open"));
+    expect(within(wayIn).getByText("Brainstorm")).toHaveClass("sr-only");
+    expect(wayIn).toHaveAttribute("title", "Brainstorm");
     await open();
     expect(screen.getByTestId("assistant-list")).toHaveTextContent("Adding to GitHub accounts.");
   });
@@ -519,7 +522,7 @@ describe("the Brainstorm Assistant", () => {
   it("has a way in of its own on the page of a list it adds to", async () => {
     onListPage();
     const wayIn = await screen.findByTestId("add-by-asking-here");
-    expect(wayIn).toHaveTextContent("Add to GitHub accounts by asking");
+    expect(wayIn).toHaveTextContent("Add to GitHub accounts with Brainstorm");
     await userEvent.setup().click(wayIn);
     expect(await screen.findByTestId("assistant-list")).toHaveTextContent("Adding to GitHub accounts.");
   });
@@ -3726,6 +3729,19 @@ describe("the Brainstorm Assistant, with a saved AI model key", () => {
     );
     const box = within(card).getByTestId("add-by-asking-key");
     expect(add.compareDocumentPosition(box) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+
+    // Followed, the drawer steps aside: Settings is what the person asked to see, not what's behind it.
+    await userEvent.setup().click(add);
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  });
+
+  it("steps aside when the person goes to manage the saved key in Settings", async () => {
+    state.saved = { status: "ready", keys: [OPENROUTER_KEY] };
+    anywhere();
+    const user = await open();
+    await user.click(screen.getByTestId("assistant-change-model"));
+    await user.click(screen.getByTestId("assistant-saved-manage"));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   });
 
   it("unlocks a locked saved key only when asked, and takes a session's key meanwhile", async () => {
@@ -3785,14 +3801,14 @@ describe("the Brainstorm Assistant, with a saved AI model key", () => {
  * while they're away. This chat is the other thing: it runs as the person, in their tab, on their
  * key. So it isn't called an Assistant, and it says who runs it.
  */
-describe("Add by asking: its name, and who runs it", () => {
+describe("The chat, named Brainstorm: its name, and who runs it", () => {
   const OPENROUTER_KEY = { key: "saved-key-0001", url: "https://openrouter.ai/api/v1" };
 
   it("is named for what it does, and nowhere calls itself an Assistant", async () => {
     anywhere();
     await open();
     const chat = screen.getByRole("dialog");
-    expect(chat).toHaveAccessibleName("Add by asking");
+    expect(chat).toHaveAccessibleName("Brainstorm");
     expect(screen.getByText(/Hi\. I add things to/)).toBeInTheDocument();
     expect(chat).not.toHaveTextContent(/assistant/i);
   });
@@ -3833,5 +3849,19 @@ describe("Add by asking: its name, and who runs it", () => {
     expect(within(card).getByTestId("assistant-who-pays")).toHaveTextContent("Your OpenRouter key");
     expect(within(card).getByTestId("assistant-who-signs")).toHaveTextContent("You, when you press Publish");
     expect(within(card).getByTestId("assistant-where-runs")).toHaveTextContent("In this tab, while it's open");
+  });
+
+  it("leads from there to where the key is kept, and steps aside for it", async () => {
+    state.saved = { status: "ready", keys: [OPENROUTER_KEY] };
+    anywhere();
+    const user = await open();
+    await user.click(screen.getByTestId("assistant-who-runs"));
+    const card = await screen.findByTestId("assistant-who-does-what");
+    const manage = within(card).getByTestId("assistant-who-manage");
+    expect(manage).toHaveTextContent("Manage your AI model keys");
+    expect(manage).toHaveAttribute("href", "/settings?tab=assistants&view=ai");
+
+    await user.click(manage);
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   });
 });

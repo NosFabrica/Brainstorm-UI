@@ -6,11 +6,17 @@
  * whether it needs this tab open. Here the answer is always the person, so the line says it in
  * view, and a press spells each fact out for whoever wants it.
  */
+import type { MouseEvent } from "react";
 import { Info, MonitorSmartphone, PenLine, Wallet } from "lucide-react";
+import { Link } from "wouter";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { AI_MODEL_SETTINGS_PATH } from "@/lib/openRouterOAuth";
 
-/** `provider`: whose key it thinks with, by its provider's name. None until one is connected. */
-export function WhoRuns({ provider }: { provider?: string }) {
+/**
+ * `provider`: whose key it thinks with, by its provider's name. None until one is connected.
+ * `onManage`: the person is leaving for where their keys are kept, so whatever holds this can step aside.
+ */
+export function WhoRuns({ provider, onManage }: { provider?: string; onManage?: (e: MouseEvent) => void }) {
   const key = `${provider ?? "AI model"} key`;
   const rows = [
     { id: "assistant-who-pays", label: "Pays", says: `Your ${key}`, Icon: Wallet },
@@ -38,6 +44,15 @@ export function WhoRuns({ provider }: { provider?: string }) {
             </div>
           ))}
         </dl>
+        {/* The key that pays is kept in one place, a press away: to change it, add one or take it back. */}
+        <Link
+          href={AI_MODEL_SETTINGS_PATH}
+          onClick={onManage}
+          className="mt-3 block border-t border-border pt-2 text-xs text-brand-link hover:underline"
+          data-testid="assistant-who-manage"
+        >
+          Manage your AI model keys
+        </Link>
       </PopoverContent>
     </Popover>
   );

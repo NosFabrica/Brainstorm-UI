@@ -232,14 +232,19 @@ lists, importing and combining sources) arrive as more things it can do, not as 
   person, which signs for itself and can run an AI while they're away. This chat is the other
   thing: it runs in the person's tab, on their key, and what it drafts they sign. One name for
   both was the confusion, so:
-  - The chat is called **Add by asking** wherever it names itself: its button, its title, its
-    greeting, and the ways in from a list's page and from a search ("… by asking"). The name is
-    one constant (`assistant/chatName.ts`), so a different choice is one line. Code and test ids
-    keep "assistant" until the name is settled.
+  - The chat goes by **Brainstorm**, beside Brainstorm's mark, wherever it names itself: its
+    title and the ways in from a list's page and from a search ("Add to … with Brainstorm"). The
+    button in the corner of every page is the mark alone, the name kept for a screen reader and a
+    pointer at rest. "Add by asking" and "Ask Brainstorm" were tried first: the one read as a
+    description, the other promised answers to anything. The name and the ways in worded around
+    it are one file (`assistant/chatName.ts`). Code and test ids keep "assistant" until the name
+    is settled.
   - Under what it adds to, a line says who runs it: "Runs in this tab · your OpenRouter key · you
     sign" (the provider of the key in use; "your AI model key" before one is connected). Pressing
-    it spells out who pays, who signs and where it runs (`assistant/WhoRuns.tsx`). On a phone it
-    steps aside with the line over it while the keyboard is up.
+    it spells out who pays, who signs and where it runs, with a link to the AI model settings where
+    the key is kept (`assistant/WhoRuns.tsx`). On a phone it steps aside with the line over it
+    while the keyboard is up. Every link from the chat to Settings closes the drawer: Settings is
+    what the person asked to see.
   - Not done here: the same three facts as an open card where a person chooses who runs, at the
     Observer's "Who prints" and beside "Give to Assistant" in the AI model settings. Those are
     mock-ups on /dev/who-runs (development builds only), with the other markers and names that

@@ -8,6 +8,7 @@
  */
 import { BrainLogo } from "@/components/BrainLogo";
 import { useAssistant } from "@/components/items/assistant/AssistantProvider";
+import { wayInFromSearch } from "@/components/items/assistant/chatName";
 
 export function AddWithAssistant({ words }: { words: string }) {
   const assistant = useAssistant();
@@ -23,7 +24,7 @@ export function AddWithAssistant({ words }: { words: string }) {
       <span aria-hidden className="flex">
         <BrainLogo size={16} mono />
       </span>
-      Add “{what}” to a list by asking
+      {wayInFromSearch(what)}
     </button>
   );
 }

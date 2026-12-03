@@ -148,7 +148,7 @@ function SettingsMock({ variant }: { variant: Variant }) {
 export default function WhoRunsPrototype() {
   const asked = new URLSearchParams(useSearch());
   const variant = VARIANTS.find((v) => v.id === asked.get("variant")?.toUpperCase())?.id ?? "A";
-  const name = NAMES[Number(asked.get("name")) - 1] ?? NAMES[1];
+  const name = NAMES[Number(asked.get("name")) - 1] ?? "Brainstorm";
   const says = VARIANTS.find((v) => v.id === variant)!.says;
   return (
     <main className="mx-auto max-w-6xl space-y-6 px-4 pb-28 pt-8">

@@ -316,18 +316,19 @@ function Launcher({ onOpen, waiting }: { onOpen: () => void; waiting: number }) 
     <button
       type="button"
       onClick={onOpen}
+      title={CHAT_NAME}
       // Over whatever stands at the foot of the window (lib/bottomChrome): a phone's tab bar, a player.
-      className="fixed bottom-[calc(1.25rem+var(--bs-bottom-chrome,0px))] right-5 z-40 flex items-center gap-2 rounded-full bg-brand-primary px-4 py-3 text-sm font-semibold text-white shadow-xl"
+      className="fixed bottom-[calc(1.25rem+var(--bs-bottom-chrome,0px))] right-5 z-40 flex h-12 w-12 items-center justify-center rounded-full bg-brand-primary text-white shadow-xl"
       data-testid="add-by-asking-open"
     >
-      {/* Brainstorm's mark, in the button's own colour, beside what the chat is called. */}
+      {/* Brainstorm's mark alone, in the button's own colour: the name is there to be read out, not read. */}
       <span aria-hidden className="flex">
-        <BrainLogo size={16} mono />
+        <BrainLogo size={24} mono />
       </span>
-      {CHAT_NAME}
+      <span className="sr-only">{CHAT_NAME}</span>
       {waiting > 0 && (
         <span
-          className="rounded-full bg-white px-1.5 text-xs text-brand-primary"
+          className="absolute -right-1 -top-1 min-w-5 rounded-full bg-white px-1.5 text-center text-xs font-semibold text-brand-primary shadow ring-1 ring-brand-primary/20"
           aria-label={`${waiting} ${waiting === 1 ? "draft" : "drafts"} ready to publish`}
           data-testid="assistant-waiting"
         >
@@ -555,6 +556,13 @@ function Conversation({
   // While that keyboard is up there is little room over it, and the conversation has it: what is
   // only said around the message box steps aside until the keyboard goes.
   const typing = editing && isTouchScreen();
+  // An item opened from the conversation is what the person asked to see, and so is Settings from
+  // a link to it: the drawer steps aside for the page, and the conversation waits behind its
+  // button. Opened in another tab, it stays.
+  const stepAside = (e: MouseEvent) => {
+    if (e.button === 0 && !e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey) onOpenChange(false);
+  };
+
   // Whose key it thinks with, by its provider's name: none until one is connected.
   const thinksWith =
     source.using.from === "saved"
@@ -568,7 +576,9 @@ function Conversation({
   // C sits in the title row, beside the name; the others under what the chat adds to.
   const whoRunsInTitle = proto?.variant === "C" && tried;
   // Who runs it (WhoRuns), which steps aside with the line over it while a phone's keyboard is up.
-  const whoRunsBelow = proto ? proto.variant !== "C" && tried : !typing && <WhoRuns provider={thinksWith} />;
+  const whoRunsBelow = proto
+    ? proto.variant !== "C" && tried
+    : !typing && <WhoRuns provider={thinksWith} onManage={stepAside} />;
   // A press on a button would take focus from the box, and the hold over the keyboard lets go with
   // it: everything moves under the finger and the press lands on nothing. The box keeps focus, as
   // messages/Composer has it. What was said is no button: a press there still puts the keyboard away.
@@ -950,12 +960,6 @@ function Conversation({
     setEdits((e) => ({ ...e, [draft.key]: values }));
   };
 
-  // An item opened from the conversation is what the person asked to see: the drawer steps aside
-  // for its page, and the conversation waits behind its button. Opened in another tab, it stays.
-  const stepAside = (e: MouseEvent) => {
-    if (e.button === 0 && !e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey) onOpenChange(false);
-  };
-
   // A thing drafted in more than one turn is shown once, in the last turn that drafted it.
   const lastTurnOf = new Map<string, number>();
   entries.forEach((entry, i) => {
@@ -1050,6 +1054,8 @@ function Conversation({
           // Once the card is in use it stays until the person says they're done: a saved key that
           // becomes whole at the first letter of a model's name doesn't take it away.
           onTouched={() => setSetup((was) => (was === "unasked" ? "open" : was))}
+          // Settings is what the person asked to see: the drawer steps aside for it, as for an item's page.
+          onLeave={stepAside}
         />
       )}
     </>
@@ -1763,7 +1769,18 @@ const ADDRESS_PROBLEMS: Record<AddressProblem, string> = {
   unreadable: "That isn't an address. One looks like https://host/v1.",
 };
 
-function Setup({ source, onDone, onTouched }: { source: ModelSource; onDone: () => void; onTouched: () => void }) {
+function Setup({
+  source,
+  onDone,
+  onTouched,
+  onLeave,
+}: {
+  source: ModelSource;
+  onDone: () => void;
+  onTouched: () => void;
+  /** A link to Settings was followed. */
+  onLeave: (e: MouseEvent) => void;
+}) {
   const hasSaved = source.saved.keys.length > 0;
   // The box for a key of this session only: there where no saved key is, and where one is, once asked for.
   const typed = !hasSaved || source.own;
@@ -1776,7 +1793,12 @@ function Setup({ source, onDone, onTouched }: { source: ModelSource; onDone: () 
     >
       <Label>Connect a model</Label>
       {hasSaved && source.using.from === "saved" && !source.own && (
-        <SavedKeySetup source={source} saved={source.using.key} onOwnKey={() => source.setOwn(true)} />
+        <SavedKeySetup
+          source={source}
+          saved={source.using.key}
+          onOwnKey={() => source.setOwn(true)}
+          onLeave={onLeave}
+        />
       )}
       {hasSaved && source.own && source.saved.key && (
         <p className="text-xs text-slate-600 dark:text-slate-300">
@@ -1793,7 +1815,7 @@ function Setup({ source, onDone, onTouched }: { source: ModelSource; onDone: () 
           </button>
         </p>
       )}
-      {!hasSaved && <SavedStatus saved={source.saved} />}
+      {!hasSaved && <SavedStatus saved={source.saved} onLeave={onLeave} />}
       {typed && <TypedKeySetup source={source} />}
       <div className="flex items-start justify-between gap-2">
         <p className="text-xs text-slate-500 dark:text-slate-400">
@@ -1815,7 +1837,7 @@ function Setup({ source, onDone, onTouched }: { source: ModelSource; onDone: () 
  * Why no saved key answers, and what there is to do about it: Settings is where one is saved, by
  * this app or any other that keeps them, and the box beneath takes one for this session.
  */
-function SavedStatus({ saved }: { saved: ModelSource["saved"] }) {
+function SavedStatus({ saved, onLeave }: { saved: ModelSource["saved"]; onLeave: (e: MouseEvent) => void }) {
   const says =
     saved.status === "locked"
       ? "Your saved AI model is locked."
@@ -1843,6 +1865,7 @@ function SavedStatus({ saved }: { saved: ModelSource["saved"] }) {
         saved.status !== "loading" && (
           <Link
             href={AI_MODEL_SETTINGS_PATH}
+            onClick={onLeave}
             className="text-brand-link hover:underline"
             data-testid="assistant-saved-add"
           >
@@ -1856,7 +1879,17 @@ function SavedStatus({ saved }: { saved: ModelSource["saved"] }) {
 }
 
 /** The saved key the chat thinks with, by its provider and how it ends, and the model asked of it. */
-function SavedKeySetup({ source, saved, onOwnKey }: { source: ModelSource; saved: AgentKey; onOwnKey: () => void }) {
+function SavedKeySetup({
+  source,
+  saved,
+  onOwnKey,
+  onLeave,
+}: {
+  source: ModelSource;
+  saved: AgentKey;
+  onOwnKey: () => void;
+  onLeave: (e: MouseEvent) => void;
+}) {
   const listed = useSavedKeyModels(saved);
   const name = providerName(saved.url);
   return (
@@ -1905,6 +1938,7 @@ function SavedKeySetup({ source, saved, onOwnKey }: { source: ModelSource; saved
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs">
         <Link
           href={AI_MODEL_SETTINGS_PATH}
+          onClick={onLeave}
           className="text-brand-link hover:underline"
           data-testid="assistant-saved-manage"
         >
