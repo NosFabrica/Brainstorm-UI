@@ -88,7 +88,7 @@ function scheduleEvent(
 }
 
 const published = () =>
-  publish.mock.calls[0][1] as { kind: number; tags: string[][]; content: string; created_at: number };
+  publish.mock.calls[0][1] as { id: string; kind: number; tags: string[][]; content: string; created_at: number };
 const decrypted = () => JSON.parse(nip44.decrypt(published().content, toSelf)) as string[][];
 
 let service: typeof import("./observerSchedule");
@@ -152,10 +152,10 @@ describe("no write without a read", () => {
     const event = scheduleEvent(amethystPrivate);
     await service.readSchedule(account as never, event);
     expect(service.heldSchedule(event.id)).toBeDefined();
-    const { forgetHeldSchedules, heldScheduleTask } = await import("@/lib/frontPage/heldSchedule");
+    const { forgetHeldSchedules, heldScheduleTags } = await import("@/lib/frontPage/heldSchedule");
     forgetHeldSchedules();
     expect(service.heldSchedule(event.id)).toBeUndefined();
-    expect(heldScheduleTask(event.pubkey)).toBeNull();
+    expect(heldScheduleTags(event.pubkey)).toBeNull();
   });
 
   it("writes nothing when only half of the relays answered", async () => {
@@ -767,7 +767,10 @@ describe("the runner: params and the Assistant (NIP-FB `param`, Runner)", () => 
     );
     const read = await service.readSchedule(account as never, conflict as never);
     expect(read.status).toBe("ready");
-    expect(tasks.readTask((read as { tags: never }).tags)).toMatchObject({ runnerConflict: true, runner: null });
+    expect(tasks.readTask((read as Extract<typeof read, { status: "ready" }>).tags)).toMatchObject({
+      runnerConflict: true,
+      runner: null,
+    });
 
     requestNewestWithReach.mockResolvedValue({ newest: conflict, reach: reachAll });
     const res = await service.updateObserverSchedule((d) => tasks.setEnabled(d, false, NOW));

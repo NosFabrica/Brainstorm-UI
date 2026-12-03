@@ -32,8 +32,6 @@ import { NowPlayingBar } from "@/components/search/NowPlayingBar";
 import { CommandPalette } from "@/components/CommandPalette";
 import { DmNotifications } from "@/components/messages/DmNotifications";
 import { AppUpdatePrompt } from "@/components/AppUpdatePrompt";
-import { PrintJobHost } from "@/components/frontPage/PrintJobHost";
-import { RoutstrPurchaseHost } from "@/components/settings/RoutstrPurchaseHost";
 import { InstallAppDialog } from "@/components/InstallApp";
 import { openTarget } from "@/lib/openTarget";
 import { entityPathForSegment } from "@/lib/resolveNostrEntity";
@@ -50,6 +48,14 @@ import { TierThreeProvider } from "@/components/items/TierThreeProvider";
 // Every route but the search home, a shared profile, the 404 and the admin
 // guard is its own download.
 const AboutPage = lazyWithReload(() => import("@/pages/AboutPage"));
+// App-wide, but kept out of the entry chunk (ENTRY_BUDGET_GZ): the Observer's print job and
+// the Routstr purchase poller carry the schedule, print and Routstr code with them.
+const PrintJobHost = lazyWithReload(() =>
+  import("@/components/frontPage/PrintJobHost").then((m) => ({ default: m.PrintJobHost })),
+);
+const RoutstrPurchaseHost = lazyWithReload(() =>
+  import("@/components/settings/RoutstrPurchaseHost").then((m) => ({ default: m.RoutstrPurchaseHost })),
+);
 const ActivateBrainstormPage = lazyWithReload(() => import("@/pages/ActivateBrainstormPage"));
 const DutyMenuSetupPage = lazyWithReload(() => import("@/pages/DutyMenuSetupPage"));
 const OpenRouterCallbackPage = lazyWithReload(() => import("@/pages/OpenRouterCallbackPage"));
@@ -336,8 +342,10 @@ function App() {
                 <NowPlayingBar />
                 <CommandPalette />
                 <DmNotifications />
-                <PrintJobHost />
-                <RoutstrPurchaseHost />
+                <Suspense fallback={null}>
+                  <PrintJobHost />
+                  <RoutstrPurchaseHost />
+                </Suspense>
                 <AppUpdatePrompt />
                 <InstallAppDialog />
                 <MobileSearchOverlay />

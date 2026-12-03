@@ -11,7 +11,7 @@ import {
   type ObserverPublishing,
   type WritingEffort,
 } from "@/lib/frontPage/observerSchedule";
-import { heldScheduleAt, heldScheduleTask, onForgetSchedules } from "@/lib/frontPage/heldSchedule";
+import { heldScheduleAt, heldScheduleTags, onForgetSchedules } from "@/lib/frontPage/heldSchedule";
 import { eventStore } from "@/lib/eventStore";
 import { readTask, type TaskTags } from "@/lib/scheduledTasks";
 import { activeAccount } from "@/accounts/signing";
@@ -158,8 +158,8 @@ function localChoice(pubkey: string): ObserverPublishing {
 
 /** The account's schedule, as far as this session can read it; null when it hasn't opened one. */
 function scheduleChoice(pubkey: string): ObserverPublishing | null {
-  const task = heldScheduleTask(pubkey);
-  return task ? observerPublishing(task) : null;
+  const tags = heldScheduleTags(pubkey);
+  return tags ? observerPublishing(readTask(tags, pubkey)) : null;
 }
 
 /**

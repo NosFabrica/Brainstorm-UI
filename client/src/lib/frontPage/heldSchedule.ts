@@ -1,4 +1,6 @@
-import { readTask, type ScheduledTask, type TaskTags } from "@/lib/scheduledTasks";
+// Types only: sign-out (services/storeHydration, in the entry chunk) forgets these, and the
+// schedule parser stays in the print job's chunk.
+import type { TaskTags } from "@/lib/scheduledTasks";
 
 /**
  * The newest Observer schedule this session has opened for each account, its private tags
@@ -21,10 +23,9 @@ export function heldScheduleAt(pubkey: string): number | null {
   return held.get(pubkey)?.createdAt ?? null;
 }
 
-/** The newest schedule opened for `pubkey`, or null when none has been. */
-export function heldScheduleTask(pubkey: string): ScheduledTask | null {
-  const known = held.get(pubkey);
-  return known ? readTask(known.tags, pubkey) : null;
+/** The tags of the newest schedule opened for `pubkey`, or null when none has been. */
+export function heldScheduleTags(pubkey: string): TaskTags | null {
+  return held.get(pubkey)?.tags ?? null;
 }
 
 /** What else holds a decrypted schedule, or a choice read from one, and must forget it with these. */

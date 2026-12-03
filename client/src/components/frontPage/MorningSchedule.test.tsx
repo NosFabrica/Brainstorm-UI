@@ -68,7 +68,17 @@ const HOUR = 3_600_000;
 
 function ready(cron: string, extra: string[][] = [], id = "e1", createdAt = 1000, checkedAt = Date.now()) {
   const doc: TaskTags = { public: [], private: [["task", "observer"], ["cron", cron, tz], ...extra] };
-  return { status: "ready", doc, schedule: readTask(doc), eventId: id, createdAt, reveal, refresh, checkedAt } as const;
+  return {
+    status: "ready",
+    doc,
+    schedule: readTask(doc),
+    eventId: id,
+    createdAt,
+    reveal,
+    refresh,
+    checkedAt,
+    runners: [],
+  } as const;
 }
 
 const switchEl = () => screen.getByTestId("front-page-schedule-switch") as HTMLButtonElement;
@@ -289,7 +299,7 @@ describe("what it says", () => {
   });
 
   it("offers a retry when the signer failed", () => {
-    state = { status: "failed", error: "Your signer didn't answer.", reveal, refresh, checkedAt: null };
+    state = { status: "failed", error: "Your signer didn't answer.", reveal, refresh, checkedAt: null, runners: [] };
     render(<Card />);
     expect(screen.getByTestId("front-page-schedule-status")).toHaveTextContent("Couldn't open your schedule");
     fireEvent.click(screen.getByTestId("front-page-schedule-retry"));
