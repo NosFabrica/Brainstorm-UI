@@ -7,7 +7,10 @@ import { grapeRankApi } from "./graperank";
 import { adminApi } from "./admin";
 import { passkeyVaultApi } from "./passkeyVault";
 import { compromisedApi } from "./compromised";
-import { oauthApi } from "./oauth";
+// Not here: ./oauth, the `/connect` consent page's calls. Only that page and
+// Settings › Connected apps load them, so they import the module itself; through
+// this barrel they would ship to every visitor in the entry chunk
+// (buildChecks/bundleBudget LAZY_ONLY).
 
 // Only the two session facts callers outside this folder read; the transport
 // helpers stay internal to the folder rather than becoming public surface.
@@ -22,7 +25,6 @@ export * from "./graperank";
 export * from "./admin";
 export * from "./passkeyVault";
 export * from "./compromised";
-export * from "./oauth";
 
 /**
  * Every domain's calls under the one name 90-odd modules already import.
@@ -39,5 +41,4 @@ export const apiClient = {
   ...adminApi,
   ...passkeyVaultApi,
   ...compromisedApi,
-  ...oauthApi,
 };

@@ -2,16 +2,17 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 
 import { renderWithProviders } from "@/test/utils";
-import { apiClient, type OAuthGrant } from "@/services/api";
+import { oauthApi, type OAuthGrant } from "@/services/api/oauth";
 import { ConnectedApps, DEFAULT_MCP_URL, mcpUrl } from "./ConnectedApps";
 
-vi.mock("@/services/api", () => ({
-  apiClient: { listOAuthGrants: vi.fn(), disconnectOAuthGrant: vi.fn() },
+vi.mock("@/services/api/oauth", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/services/api/oauth")>()),
+  oauthApi: { listOAuthGrants: vi.fn(), disconnectOAuthGrant: vi.fn() },
 }));
 const toast = vi.hoisted(() => vi.fn());
 vi.mock("@/hooks/use-toast", () => ({ useToast: () => ({ toast }) }));
 
-const api = apiClient as unknown as {
+const api = oauthApi as unknown as {
   listOAuthGrants: ReturnType<typeof vi.fn>;
   disconnectOAuthGrant: ReturnType<typeof vi.fn>;
 };

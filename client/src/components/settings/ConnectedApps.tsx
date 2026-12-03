@@ -17,7 +17,7 @@ import { useToast } from "@/hooks/use-toast";
 import { serverTime, shownText } from "@/lib/oauthConsent";
 import { relativeTime } from "@/lib/relativeTime";
 import { tone } from "@/lib/tones";
-import { apiClient, type OAuthGrant } from "@/services/api";
+import { oauthApi, type OAuthGrant } from "@/services/api/oauth";
 import { env } from "@/lib/runtimeEnv";
 
 /** Production's Brainstorm MCP: the address when the deployment names none. */
@@ -67,7 +67,7 @@ export function ConnectedApps({ pubkey, highlight = false }: { pubkey: string; h
 
   const grants = useQuery({
     queryKey: connectedAppsKey(pubkey),
-    queryFn: () => apiClient.listOAuthGrants(),
+    queryFn: () => oauthApi.listOAuthGrants(),
     retry: false,
     staleTime: 30_000,
   });
@@ -78,7 +78,7 @@ export function ConnectedApps({ pubkey, highlight = false }: { pubkey: string; h
   async function disconnect() {
     const grant = disconnecting;
     if (!grant) return;
-    await apiClient.disconnectOAuthGrant(grant.id);
+    await oauthApi.disconnectOAuthGrant(grant.id);
     await queryClient.invalidateQueries({ queryKey: connectedAppsKey(pubkey) });
     setConfirmOpen(false);
     toast({

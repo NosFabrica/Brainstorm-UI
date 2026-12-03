@@ -38,7 +38,7 @@ import {
   shownScheme,
 } from "@/lib/oauthConsent";
 import { tone } from "@/lib/tones";
-import { apiClient, type OAuthRequest } from "@/services/api";
+import { oauthApi, type OAuthRequest } from "@/services/api/oauth";
 
 /** What the server's `/oauth/authorize` mints: 32 random bytes, url-safe. Anything else isn't one of its ids. */
 const REQUEST_ID = /^[A-Za-z0-9_-]{16,256}$/;
@@ -99,13 +99,13 @@ export default function ConnectPage() {
 
   const request = useQuery({
     queryKey: ["/oauth/requests", id],
-    queryFn: () => apiClient.getOAuthRequest(id),
+    queryFn: () => oauthApi.getOAuthRequest(id),
     enabled: validId && !framed,
     retry: false,
   });
 
   const decide = useMutation({
-    mutationFn: (approve: boolean) => apiClient.decideOAuthRequest(id, approve),
+    mutationFn: (approve: boolean) => oauthApi.decideOAuthRequest(id, approve),
     onSuccess: ({ redirect_to }, approve) => {
       // Handing a refusal to whatever holds the scheme would only open an app for
       // nothing (or for something that isn't the app at all); the server has

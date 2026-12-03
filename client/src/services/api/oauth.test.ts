@@ -8,7 +8,7 @@ vi.mock("./core", async (importOriginal) => ({
   authenticatedFetch: (url: string, init?: RequestInit) => session.fetch(url, init),
 }));
 
-import { apiClient } from "@/services/api";
+import { oauthApi } from "./oauth";
 
 const ID = "Zk3v9QpL0mXa_7-bYc2dEfGhIjKlMnOpQrStUvWxYz0";
 const REQUEST = {
@@ -29,7 +29,7 @@ describe("getOAuthRequest", () => {
     const fetchMock = vi.fn(async () => json(200, REQUEST));
     vi.stubGlobal("fetch", fetchMock);
 
-    const request = await apiClient.getOAuthRequest(ID);
+    const request = await oauthApi.getOAuthRequest(ID);
 
     const [url, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
     expect(url).toMatch(new RegExp(`/oauth/requests/${ID}$`));
@@ -51,7 +51,7 @@ describe("getOAuthRequest", () => {
         }),
       ),
     );
-    await expect(apiClient.getOAuthRequest(ID)).resolves.toMatchObject({
+    await expect(oauthApi.getOAuthRequest(ID)).resolves.toMatchObject({
       redirect_kind: "app",
       redirect_uri: "cursor://anysphere.cursor-retrieval/oauth/callback",
       redirect_host: "cursor://anysphere.cursor-retrieval",
@@ -63,7 +63,7 @@ describe("getOAuthRequest", () => {
       "fetch",
       vi.fn(async () => json(200, { ...REQUEST, redirect_kind: "telepathy", redirect_uri: "x://y" })),
     );
-    await expect(apiClient.getOAuthRequest(ID)).resolves.toMatchObject({ redirect_kind: null });
+    await expect(oauthApi.getOAuthRequest(ID)).resolves.toMatchObject({ redirect_kind: null });
   });
 
   it("also reads an answer wrapped in { data }", async () => {
@@ -71,7 +71,7 @@ describe("getOAuthRequest", () => {
       "fetch",
       vi.fn(async () => json(200, { code: 200, data: REQUEST, message: "ok" })),
     );
-    await expect(apiClient.getOAuthRequest(ID)).resolves.toMatchObject({ client_name: "Claude" });
+    await expect(oauthApi.getOAuthRequest(ID)).resolves.toMatchObject({ client_name: "Claude" });
   });
 
   it("fails with the status, so an expired request is told apart", async () => {
@@ -79,7 +79,7 @@ describe("getOAuthRequest", () => {
       "fetch",
       vi.fn(async () => json(404, { detail: "Unknown or expired request" })),
     );
-    await expect(apiClient.getOAuthRequest(ID)).rejects.toMatchObject({
+    await expect(oauthApi.getOAuthRequest(ID)).rejects.toMatchObject({
       status: 404,
       message: "Unknown or expired request",
     });
@@ -90,7 +90,7 @@ describe("getOAuthRequest", () => {
       "fetch",
       vi.fn(async () => json(200, { ...REQUEST, redirect_host: "" })),
     );
-    await expect(apiClient.getOAuthRequest(ID)).rejects.toThrow(/name or address/);
+    await expect(oauthApi.getOAuthRequest(ID)).rejects.toThrow(/name or address/);
   });
 });
 
@@ -98,7 +98,7 @@ describe("decideOAuthRequest", () => {
   it("posts the answer with the Session and reads back where to go", async () => {
     session.fetch.mockResolvedValue(json(200, { redirect_to: "https://claude.ai/cb?code=c&state=s" }));
 
-    const decision = await apiClient.decideOAuthRequest(ID, true);
+    const decision = await oauthApi.decideOAuthRequest(ID, true);
 
     const [url, init] = session.fetch.mock.calls[0] as [string, RequestInit];
     expect(url).toMatch(/\/oauth\/decide$/);
@@ -109,7 +109,7 @@ describe("decideOAuthRequest", () => {
 
   it("sends a refusal as approve: false", async () => {
     session.fetch.mockResolvedValue(json(200, { redirect_to: "https://claude.ai/cb?error=access_denied" }));
-    await apiClient.decideOAuthRequest(ID, false);
+    await oauthApi.decideOAuthRequest(ID, false);
     expect(JSON.parse((session.fetch.mock.calls[0][1] as RequestInit).body as string)).toEqual({
       request: ID,
       approve: false,
@@ -118,7 +118,7 @@ describe("decideOAuthRequest", () => {
 
   it("fails with the status and the server's sentence", async () => {
     session.fetch.mockResolvedValue(json(400, { error: "invalid_request", error_description: "Request already used" }));
-    await expect(apiClient.decideOAuthRequest(ID, true)).rejects.toMatchObject({
+    await expect(oauthApi.decideOAuthRequest(ID, true)).rejects.toMatchObject({
       status: 400,
       message: "Request already used",
     });
@@ -126,7 +126,7 @@ describe("decideOAuthRequest", () => {
 
   it("refuses an answer with nowhere to go", async () => {
     session.fetch.mockResolvedValue(json(200, {}));
-    await expect(apiClient.decideOAuthRequest(ID, true)).rejects.toThrow(/way back/);
+    await expect(oauthApi.decideOAuthRequest(ID, true)).rejects.toThrow(/way back/);
   });
 });
 
@@ -144,7 +144,7 @@ const GRANT = {
 describe("listOAuthGrants", () => {
   it("lists the signed-in person's grants with the Session, answered bare", async () => {
     session.fetch.mockResolvedValue(json(200, { grants: [GRANT] }));
-    const grants = await apiClient.listOAuthGrants();
+    const grants = await oauthApi.listOAuthGrants();
     const [url, init] = session.fetch.mock.calls[0] as [string, RequestInit | undefined];
     expect(url).toMatch(/\/oauth\/grants$/);
     expect(init?.method ?? "GET").toBe("GET");
@@ -153,14 +153,14 @@ describe("listOAuthGrants", () => {
 
   it("also reads an answer wrapped in { data }", async () => {
     session.fetch.mockResolvedValue(json(200, { code: 200, data: { grants: [GRANT] }, message: "ok" }));
-    await expect(apiClient.listOAuthGrants()).resolves.toEqual([GRANT]);
+    await expect(oauthApi.listOAuthGrants()).resolves.toEqual([GRANT]);
     session.fetch.mockResolvedValue(json(200, { data: [GRANT] }));
-    await expect(apiClient.listOAuthGrants()).resolves.toEqual([GRANT]);
+    await expect(oauthApi.listOAuthGrants()).resolves.toEqual([GRANT]);
   });
 
   it("is null when the deployment has no MCP (404)", async () => {
     session.fetch.mockResolvedValue(json(404, { detail: "Not Found" }));
-    await expect(apiClient.listOAuthGrants()).resolves.toBeNull();
+    await expect(oauthApi.listOAuthGrants()).resolves.toBeNull();
   });
 
   it("drops a row without an id or a name, and names an unnamed app by its client id", async () => {
@@ -174,7 +174,7 @@ describe("listOAuthGrants", () => {
         ],
       }),
     );
-    const grants = await apiClient.listOAuthGrants();
+    const grants = await oauthApi.listOAuthGrants();
     expect(grants?.map((g) => [g.id, g.client_name, g.redirect_kind])).toEqual([
       ["7", "cli-1", null],
       ["g1", "Claude", null],
@@ -183,19 +183,19 @@ describe("listOAuthGrants", () => {
 
   it("fails with the status and the server's sentence", async () => {
     session.fetch.mockResolvedValue(json(500, { detail: "Database unavailable" }));
-    await expect(apiClient.listOAuthGrants()).rejects.toMatchObject({ status: 500, message: "Database unavailable" });
+    await expect(oauthApi.listOAuthGrants()).rejects.toMatchObject({ status: 500, message: "Database unavailable" });
   });
 
   it("fails on a body that isn't a list", async () => {
     session.fetch.mockResolvedValue(json(200, { nope: true }));
-    await expect(apiClient.listOAuthGrants()).rejects.toThrow();
+    await expect(oauthApi.listOAuthGrants()).rejects.toThrow();
   });
 });
 
 describe("disconnectOAuthGrant", () => {
   it("deletes the grant by its id with the Session", async () => {
     session.fetch.mockResolvedValue(new Response(null, { status: 204 }));
-    await apiClient.disconnectOAuthGrant("g/1");
+    await oauthApi.disconnectOAuthGrant("g/1");
     const [url, init] = session.fetch.mock.calls[0] as [string, RequestInit];
     expect(url).toMatch(/\/oauth\/grants\/g%2F1$/);
     expect(init.method).toBe("DELETE");
@@ -203,11 +203,11 @@ describe("disconnectOAuthGrant", () => {
 
   it("takes a 404 as already gone", async () => {
     session.fetch.mockResolvedValue(json(404, { detail: "Not found" }));
-    await expect(apiClient.disconnectOAuthGrant("g1")).resolves.toBeUndefined();
+    await expect(oauthApi.disconnectOAuthGrant("g1")).resolves.toBeUndefined();
   });
 
   it("fails with the server's sentence otherwise", async () => {
     session.fetch.mockResolvedValue(json(500, { detail: "Try later" }));
-    await expect(apiClient.disconnectOAuthGrant("g1")).rejects.toMatchObject({ status: 500, message: "Try later" });
+    await expect(oauthApi.disconnectOAuthGrant("g1")).rejects.toMatchObject({ status: 500, message: "Try later" });
   });
 });

@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import ConnectPage, { APP_OPEN_GRACE_MS } from "./ConnectPage";
-import { apiClient } from "@/services/api";
+import { oauthApi } from "@/services/api/oauth";
 
 const who = vi.hoisted(() => ({ session: true, account: true }));
 vi.mock("@/hooks/useHasSession", () => ({ useHasSession: () => who.session }));
@@ -20,11 +20,12 @@ vi.mock("@/hooks/useActiveAccountDisplay", () => ({
 }));
 const resume = vi.fn(async () => {});
 vi.mock("@/hooks/useResumeSession", () => ({ useResumeSession: () => ({ resume, busy: false }) }));
-vi.mock("@/services/api", () => ({
-  apiClient: { getOAuthRequest: vi.fn(), decideOAuthRequest: vi.fn() },
+vi.mock("@/services/api/oauth", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/services/api/oauth")>()),
+  oauthApi: { getOAuthRequest: vi.fn(), decideOAuthRequest: vi.fn() },
 }));
 
-const api = apiClient as unknown as {
+const api = oauthApi as unknown as {
   getOAuthRequest: ReturnType<typeof vi.fn>;
   decideOAuthRequest: ReturnType<typeof vi.fn>;
 };
