@@ -240,15 +240,25 @@ lists, importing and combining sources) arrive as more things it can do, not as 
     it are one file (`assistant/chatName.ts`). Code and test ids keep "assistant" until the name
     is settled.
   - Under what it adds to, a line says who runs it: "Runs in this tab · your OpenRouter key · you
-    sign" (the provider of the key in use; "your AI model key" before one is connected). Pressing
+    sign" (the provider of the key in use; "your AI model key" before one is connected or for a
+    route of the person's own; "Ollama, on this computer" for a model that takes no key). Pressing
     it spells out who pays, who signs and where it runs, with a link to the AI model settings where
     the key is kept (`assistant/WhoRuns.tsx`). On a phone it steps aside with the line over it
     while the keyboard is up. Every link from the chat to Settings closes the drawer: Settings is
     what the person asked to see.
-  - Not done here: the same three facts as an open card where a person chooses who runs, at the
-    Observer's "Who prints" and beside "Give to Assistant" in the AI model settings. Those are
-    mock-ups on /dev/who-runs (development builds only), with the other markers and names that
-    were weighed (`prototype/whoRuns`, throwaway).
+  - The same three rows, answered for the other runner, are in the confirmation that "Give to
+    Assistant" raises in the AI model settings: "Pays: This key. Signs: Your Brainstorm Assistant,
+    never as you. Runs: At Brainstorm, even when your devices are off." That is where a person
+    lets an AI spend a key while they're away, so it is said before they agree. One component
+    draws the rows in both places (`components/WhoDoesWhat.tsx`).
+  - A saved key leads. With none saved, the chat's setup card says where to save one and offers
+    that first ("Add your key in Settings"); the box for a key of this session alone is folded
+    behind "Use a key just for this session". Where what is saved can't be read in this browser,
+    a session's key is the only way in and its box is open from the start.
+  - Not done here: the open card at the Observer's "Who prints", which is a mock-up on
+    /dev/who-runs (development builds only) with the other markers and names that were weighed
+    (`prototype/whoRuns`, throwaway). Raised for the team and not built: what a message costs, and
+    browsers offering to save a key typed in the AI model settings as a password.
 - An item opened from the conversation is what the person asked to see (2026-12-02): the drawer
   shuts for its page, and the conversation waits behind its button with its drafts counted on it.
   Opened in another tab, the drawer stays.

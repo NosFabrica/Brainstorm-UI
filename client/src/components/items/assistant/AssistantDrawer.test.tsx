@@ -335,9 +335,15 @@ const onListPage = (list: HeaderEvent = community) =>
     </AssistantProvider>,
   );
 
-async function open() {
+/**
+ * Opens the chat from the corner. With no key saved, the box for a session's key is folded away
+ * behind a quiet button: most tests here type one, so it is asked for unless `ownKey` is false.
+ */
+async function open({ ownKey = true }: { ownKey?: boolean } = {}) {
   const user = userEvent.setup();
   await user.click(await screen.findByTestId("add-by-asking-open"));
+  const asksForOwn = ownKey ? screen.queryByTestId("assistant-session-key") : null;
+  if (asksForOwn) await user.click(asksForOwn);
   return user;
 }
 
@@ -1809,7 +1815,8 @@ describe("the Brainstorm Assistant", () => {
       onItsPage();
       const page = within(await screen.findByTestId("its-page"));
       const user = userEvent.setup();
-      await user.type(await page.findByTestId("add-by-asking-key"), "sk-test");
+      await user.click(await page.findByTestId("assistant-session-key"));
+      await user.type(page.getByTestId("add-by-asking-key"), "sk-test");
       await user.click(page.getByTestId("assistant-setup-done"));
       // It is the page: nothing to open, and nowhere bigger to take it.
       expect(screen.queryByTestId("add-by-asking-open")).toBeNull();
@@ -1826,7 +1833,8 @@ describe("the Brainstorm Assistant", () => {
       const first = onItsPage();
       const page = within(await screen.findByTestId("its-page"));
       const user = userEvent.setup();
-      await user.type(await page.findByTestId("add-by-asking-key"), "sk-test");
+      await user.click(await page.findByTestId("assistant-session-key"));
+      await user.type(page.getByTestId("add-by-asking-key"), "sk-test");
       await user.click(page.getByTestId("assistant-setup-done"));
       await say(user, "add someone");
       await page.findByText("Which account do you mean?");
@@ -2188,6 +2196,7 @@ describe("the Brainstorm Assistant", () => {
     const first = onListPage();
     await userEvent.setup().click(await screen.findByTestId("add-by-asking-here"));
     const user = userEvent.setup();
+    await user.click(screen.getByTestId("assistant-session-key"));
     await user.type(screen.getByTestId("add-by-asking-key"), "sk-test");
     await user.click(screen.getByTestId("assistant-setup-done"));
     await say(user, "add octocat");
@@ -2376,6 +2385,8 @@ describe("the Brainstorm Assistant", () => {
       </AssistantProvider>,
     );
     expect(await screen.findByTestId("assistant-setup")).toBeInTheDocument();
+    // Nothing of the first person's is left: not their key, nor their having asked to type one.
+    await userEvent.setup().click(screen.getByTestId("assistant-session-key"));
     expect(screen.getByTestId("add-by-asking-key")).toHaveValue("");
   });
 
@@ -3718,20 +3729,51 @@ describe("the Brainstorm Assistant, with a saved AI model key", () => {
     ]);
   });
 
-  it("points to Settings first when no key is saved, with the box for a session's key beneath", async () => {
+  it("leads with Settings when no key is saved: the box for a session's key waits to be asked for", async () => {
     anywhere();
-    await open();
+    const user = await open({ ownKey: false });
     const card = screen.getByTestId("assistant-setup");
     const add = within(card).getByTestId("assistant-saved-add");
+    expect(add).toHaveTextContent("Add your key in Settings");
     expect(add).toHaveAttribute("href", "/settings?tab=assistants&view=ai");
     expect(within(card).getByTestId("assistant-saved-status")).toHaveTextContent(
       "Save a key once in your AI model settings and it's used here without asking.",
     );
-    const box = within(card).getByTestId("add-by-asking-key");
-    expect(add.compareDocumentPosition(box) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    // Nothing to type into, and nothing to connect, until a key for this session is asked for.
+    expect(within(card).queryByTestId("add-by-asking-key")).toBeNull();
+    expect(within(card).queryByTestId("assistant-setup-done")).toBeNull();
 
+    const own = within(card).getByTestId("assistant-session-key");
+    expect(own).toHaveTextContent("Use a key just for this session");
+    await user.click(own);
+    expect(within(card).getByTestId("add-by-asking-key")).toBeInTheDocument();
+    expect(within(card).getByTestId("assistant-setup-done")).toHaveTextContent("Connect");
+    expect(within(card).queryByTestId("assistant-session-key")).toBeNull();
+    // Settings is still the first thing said.
+    expect(
+      within(card).getByTestId("assistant-saved-add").compareDocumentPosition(screen.getByTestId("add-by-asking-key")) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+  });
+
+  it("keeps the card of a model already in use open to be changed and closed, with no key saved", async () => {
+    // A model on this computer takes no key, and is remembered: it is in use without one being asked for.
+    localStorage.setItem("brainstorm_add_by_asking_model", JSON.stringify({ provider: "ollama", model: "llama3" }));
+    anywhere();
+    const user = await open({ ownKey: false });
+    await user.click(await screen.findByTestId("assistant-change-model"));
+    const card = screen.getByTestId("assistant-setup");
+    // What is in use is shown, with the way to be done with the card.
+    expect(within(card).getByTestId("add-by-asking-provider")).toHaveTextContent("Ollama");
+    expect(within(card).getByTestId("assistant-setup-done")).toBeEnabled();
+    expect(within(card).queryByTestId("assistant-session-key")).toBeNull();
+  });
+
+  it("steps aside when the person goes to add a key in Settings", async () => {
+    anywhere();
+    const user = await open({ ownKey: false });
     // Followed, the drawer steps aside: Settings is what the person asked to see, not what's behind it.
-    await userEvent.setup().click(add);
+    await user.click(screen.getByTestId("assistant-saved-add"));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   });
 
@@ -3748,14 +3790,18 @@ describe("the Brainstorm Assistant, with a saved AI model key", () => {
     const unlock = vi.fn();
     Object.assign(state, { saved: { status: "locked" }, unlock });
     anywhere();
-    const user = await open();
+    const user = await open({ ownKey: false });
     const card = screen.getByTestId("assistant-setup");
     expect(within(card).getByTestId("assistant-saved-status")).toHaveTextContent("Your saved AI model is locked.");
     expect(unlock).not.toHaveBeenCalled();
-    expect(within(card).getByTestId("add-by-asking-key")).toBeInTheDocument();
+    // Unlocking leads; a key for the session is there for the asking.
+    expect(within(card).queryByTestId("add-by-asking-key")).toBeNull();
 
     await user.click(within(card).getByTestId("assistant-saved-unlock"));
     expect(unlock).toHaveBeenCalledTimes(1);
+
+    await user.click(within(card).getByTestId("assistant-session-key"));
+    expect(within(card).getByTestId("add-by-asking-key")).toBeInTheDocument();
   });
 
   it("says when the saved keys couldn't be read, with the signer's own words, and asks again on request", async () => {
@@ -3771,7 +3817,8 @@ describe("the Brainstorm Assistant, with a saved AI model key", () => {
   it("says so when this account can't read what it saved here, with nothing to press for it", async () => {
     state.saved = { status: "unreadable" };
     anywhere();
-    await open();
+    // Nothing saved can be read here, so a key for the session is the only way in: its box is already open.
+    await open({ ownKey: false });
     expect(screen.getByTestId("assistant-saved-status")).toHaveTextContent(
       "This account can't read its saved AI model in this browser.",
     );
@@ -3835,6 +3882,31 @@ describe("The chat, named Brainstorm: its name, and who runs it", () => {
     await user.type(screen.getByTestId("add-by-asking-key"), "sk-test");
     expect(screen.getByTestId("assistant-who-runs")).toHaveTextContent(
       "Runs in this tab · your Anthropic key · you sign",
+    );
+  });
+
+  it("names no key where the model takes none: one that runs on this computer", async () => {
+    localStorage.setItem("brainstorm_add_by_asking_model", JSON.stringify({ provider: "ollama", model: "llama3" }));
+    anywhere();
+    const user = await open({ ownKey: false });
+    expect(screen.getByTestId("assistant-who-runs")).toHaveTextContent(
+      "Runs in this tab · Ollama, on this computer · you sign",
+    );
+    expect(screen.getByTestId("assistant-key-in-use")).toHaveTextContent("no key needed");
+    await user.click(screen.getByTestId("assistant-who-runs"));
+    expect(screen.getByTestId("assistant-who-pays")).toHaveTextContent("PaysNo one: Ollama runs on this computer");
+  });
+
+  it("calls a key for a route of the person's own their AI model key, not by a name of ours", async () => {
+    localStorage.setItem(
+      "brainstorm_add_by_asking_model",
+      JSON.stringify({ provider: "custom", model: "my-model", address: "https://llm.example/v1" }),
+    );
+    anywhere();
+    const user = await open();
+    await user.type(screen.getByTestId("add-by-asking-key"), "sk-test");
+    expect(screen.getByTestId("assistant-who-runs")).toHaveTextContent(
+      "Runs in this tab · your AI model key · you sign",
     );
   });
 

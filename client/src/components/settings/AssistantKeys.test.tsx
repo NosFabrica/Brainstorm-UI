@@ -113,6 +113,24 @@ describe("the two lists", () => {
 });
 
 describe("Give to Assistant", () => {
+  it("says, before it is given, who pays, who signs and where it runs", () => {
+    render(<AssistantKeys mine={mine([MINE])} assistant={ready([])} />);
+    fireEvent.click(screen.getByTestId("ai-model-assistant-give"));
+
+    const asked = screen.getByTestId("ai-model-assistant-give-dialog");
+    // The same three rows the chat shows for an AI the person runs themselves, answered for the other runner.
+    expect(within(asked).getByTestId("ai-model-assistant-give-who-pays")).toHaveTextContent("PaysThis key");
+    expect(within(asked).getByTestId("ai-model-assistant-give-who-signs")).toHaveTextContent(
+      "SignsYour Brainstorm Assistant, never as you",
+    );
+    expect(within(asked).getByTestId("ai-model-assistant-give-where-runs")).toHaveTextContent(
+      "RunsAt Brainstorm, even when your devices are off",
+    );
+    // What it is for, and the advice that was there, are still said.
+    expect(asked).toHaveTextContent("It prints your Observer with it.");
+    expect(asked).toHaveTextContent("Use one with a spending limit.");
+  });
+
   it("adds the key to the Assistant's list and keeps it in the reader's", async () => {
     render(<AssistantKeys mine={mine([MINE])} assistant={ready([])} />);
     fireEvent.click(screen.getByTestId("ai-model-assistant-give"));

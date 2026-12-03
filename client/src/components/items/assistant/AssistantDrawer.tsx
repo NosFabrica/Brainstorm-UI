@@ -564,12 +564,16 @@ function Conversation({
   };
 
   // Whose key it thinks with, by its provider's name: none until one is connected.
+  // A route of the person's own has no name of ours: its key is spoken of as their AI model key.
   const thinksWith =
     source.using.from === "saved"
       ? providerName(source.using.key.url)
-      : source.connected
+      : source.connected && source.provider !== "custom"
         ? providerOf(source.provider).name
         : undefined;
+  // A model that runs on this computer takes no key: nobody pays, and no key is named.
+  const noKey =
+    source.using.from === "saved" ? !source.using.key.key : source.connected && providerOf(source.provider).keyless;
   // PROTOTYPE: another marker or name to try in place of the chat's own, asked for in the address.
   const proto = usePrototype();
   const tried = proto && <TriedWhoRuns variant={proto.variant} runner="you" provider={thinksWith} />;
@@ -578,7 +582,7 @@ function Conversation({
   // Who runs it (WhoRuns), which steps aside with the line over it while a phone's keyboard is up.
   const whoRunsBelow = proto
     ? proto.variant !== "C" && tried
-    : !typing && <WhoRuns provider={thinksWith} onManage={stepAside} />;
+    : !typing && <WhoRuns provider={thinksWith} keyless={noKey} onManage={stepAside} />;
   // A press on a button would take focus from the box, and the hold over the keyboard lets go with
   // it: everything moves under the finger and the press lands on nothing. The box keeps focus, as
   // messages/Composer has it. What was said is no button: a press there still puts the keyboard away.
@@ -1027,7 +1031,11 @@ function Conversation({
           Looking for your saved AI model…{" "}
           <button
             type="button"
-            onClick={() => setSettingUp(true)}
+            // Asked for by name: the box for a session's key opens with the card, not a press later.
+            onClick={() => {
+              source.setOwn(true);
+              setSettingUp(true);
+            }}
             className="text-brand-link hover:underline"
             data-testid="assistant-saved-skip"
           >
@@ -1272,9 +1280,11 @@ function Conversation({
             {source.connected && (
               <>
                 <span data-testid="assistant-key-in-use">
-                  {source.using.from === "saved"
-                    ? `your saved ${providerName(source.using.key.url)} key`
-                    : "a key for this session"}
+                  {noKey
+                    ? "no key needed"
+                    : source.using.from === "saved"
+                      ? `your saved ${providerName(source.using.key.url)} key`
+                      : "a key for this session"}
                 </span>
                 <span aria-hidden>·</span>
               </>
@@ -1782,8 +1792,11 @@ function Setup({
   onLeave: (e: MouseEvent) => void;
 }) {
   const hasSaved = source.saved.keys.length > 0;
-  // The box for a key of this session only: there where no saved key is, and where one is, once asked for.
-  const typed = !hasSaved || source.own;
+  // The box for a key of this session only: there once asked for. A saved key leads, so with none
+  // saved the card says where to save one first. It is open from the start where there is no other
+  // way in or it is already the way in: what is saved can't be read in this browser, or a model is
+  // in use with nothing saved (one on this computer takes no key, and is remembered).
+  const typed = source.own || (!hasSaved && (source.connected || source.saved.status === "unreadable"));
   return (
     <Card
       className="space-y-2 p-3"
@@ -1815,29 +1828,52 @@ function Setup({
           </button>
         </p>
       )}
-      {!hasSaved && <SavedStatus saved={source.saved} onLeave={onLeave} />}
+      {!hasSaved && <SavedStatus saved={source.saved} leading={!typed} onLeave={onLeave} />}
+      {!hasSaved && !typed && (
+        <button
+          type="button"
+          onClick={() => source.setOwn(true)}
+          className="block text-xs text-slate-500 hover:text-brand-link hover:underline dark:text-slate-400"
+          data-testid="assistant-session-key"
+        >
+          Use a key just for this session
+        </button>
+      )}
       {typed && <TypedKeySetup source={source} />}
-      <div className="flex items-start justify-between gap-2">
-        <p className="text-xs text-slate-500 dark:text-slate-400">
-          {!typed
-            ? "Your saved key is read from your AI model settings, and goes only to your provider."
-            : import.meta.env.DEV
-              ? "Development build: your key is kept in this tab until you close it, and goes only to your provider."
-              : "Your key stays in this tab and goes only to your provider. It isn't saved: reload and it's gone."}
-        </p>
-        <Button size="sm" onClick={onDone} disabled={!source.connected} data-testid="assistant-setup-done">
-          {typed ? "Connect" : "Done"}
-        </Button>
-      </div>
+      {/* With nothing saved and no box open there is nothing yet to connect. */}
+      {(hasSaved || typed) && (
+        <div className="flex items-start justify-between gap-2">
+          <p className="text-xs text-slate-500 dark:text-slate-400">
+            {!typed
+              ? "Your saved key is read from your AI model settings, and goes only to your provider."
+              : import.meta.env.DEV
+                ? "Development build: your key is kept in this tab until you close it, and goes only to your provider."
+                : "Your key stays in this tab and goes only to your provider. It isn't saved: reload and it's gone."}
+          </p>
+          <Button size="sm" onClick={onDone} disabled={!source.connected} data-testid="assistant-setup-done">
+            {typed ? "Connect" : "Done"}
+          </Button>
+        </div>
+      )}
     </Card>
   );
 }
 
 /**
- * Why no saved key answers, and what there is to do about it: Settings is where one is saved, by
- * this app or any other that keeps them, and the box beneath takes one for this session.
+ * Why no saved key answers, and what there is to do about it, as the card's first thing to press:
+ * Settings is where one is saved, by this app or any other that keeps them. A key for this session
+ * alone is the card's own quieter button, beneath.
  */
-function SavedStatus({ saved, onLeave }: { saved: ModelSource["saved"]; onLeave: (e: MouseEvent) => void }) {
+function SavedStatus({
+  saved,
+  leading,
+  onLeave,
+}: {
+  saved: ModelSource["saved"];
+  /** Nothing else on the card is to be pressed first: once a session's key is being typed, Connect is. */
+  leading: boolean;
+  onLeave: (e: MouseEvent) => void;
+}) {
   const says =
     saved.status === "locked"
       ? "Your saved AI model is locked."
@@ -1850,31 +1886,29 @@ function SavedStatus({ saved, onLeave }: { saved: ModelSource["saved"]; onLeave:
             : "Save a key once in your AI model settings and it's used here without asking.";
   const asks = saved.status === "locked" || saved.status === "failed";
   return (
-    <p className="text-xs text-slate-600 dark:text-slate-300" data-testid="assistant-saved-status">
-      {says}{" "}
+    <div className="space-y-2">
+      <p className="text-xs text-slate-600 dark:text-slate-300" data-testid="assistant-saved-status">
+        {says}
+      </p>
       {asks ? (
-        <button
-          type="button"
+        <Button
+          size="sm"
+          variant={leading ? "primary" : "outline"}
           onClick={saved.unlock}
-          className="text-brand-link hover:underline"
           data-testid="assistant-saved-unlock"
         >
           {saved.status === "locked" ? "Unlock my saved AI model" : "Try again"}
-        </button>
+        </Button>
       ) : (
         saved.status !== "loading" && (
-          <Link
-            href={AI_MODEL_SETTINGS_PATH}
-            onClick={onLeave}
-            className="text-brand-link hover:underline"
-            data-testid="assistant-saved-add"
-          >
-            Open AI model settings
-          </Link>
+          <Button asChild size="sm" variant={leading ? "primary" : "outline"}>
+            <Link href={AI_MODEL_SETTINGS_PATH} onClick={onLeave} data-testid="assistant-saved-add">
+              {saved.status === "unreadable" ? "Open AI model settings" : "Add your key in Settings"}
+            </Link>
+          </Button>
         )
       )}
-      <span className="block pt-1">Or paste a key below, for this session only.</span>
-    </p>
+    </div>
   );
 }
 
