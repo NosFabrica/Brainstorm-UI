@@ -69,6 +69,8 @@ import {
 import { useAgentKeys } from "@/hooks/useAgentKeys";
 import { maskKey, providerName, type AgentKey } from "@/lib/agentKeys";
 import { AI_MODEL_SETTINGS_PATH } from "@/lib/openRouterOAuth";
+// PROTOTYPE, throwaway (prototype/whoRuns): nothing of it runs outside a development build.
+import { PrototypeSwitcher, WhoRuns, usePrototype } from "@/prototype/whoRuns/WhoRuns";
 import {
   deleteChat,
   hasConversation,
@@ -548,6 +550,24 @@ function Conversation({
   // While that keyboard is up there is little room over it, and the conversation has it: what is
   // only said around the message box steps aside until the keyboard goes.
   const typing = editing && isTouchScreen();
+  // PROTOTYPE: the "who is running this" marker and a name to try, asked for in the address.
+  const proto = usePrototype();
+  const whoRuns = proto && (
+    <WhoRuns
+      variant={proto.variant}
+      runner="you"
+      provider={
+        source.using.from === "saved"
+          ? providerName(source.using.key.url)
+          : source.connected
+            ? providerOf(source.provider).name
+            : undefined
+      }
+    />
+  );
+  // C sits in the title row, beside the name; A and B under what the chat adds to.
+  const whoRunsInTitle = proto?.variant === "C" && whoRuns;
+  const whoRunsBelow = proto?.variant !== "C" && whoRuns;
   // A press on a button would take focus from the box, and the hold over the keyboard lets go with
   // it: everything moves under the finger and the press lands on nothing. The box keeps focus, as
   // messages/Composer has it. What was said is no button: a press there still puts the keyboard away.
@@ -1289,9 +1309,10 @@ function Conversation({
                 <span aria-hidden className="flex">
                   <BrainLogo size={18} />
                 </span>
-                Brainstorm Assistant
+                {proto?.name ?? "Brainstorm Assistant"}
               </h1>
               <div className="flex items-center gap-3">
+                {whoRunsInTitle}
                 {seeChats("md:hidden")}
                 {startNew}
               </div>
@@ -1302,6 +1323,8 @@ function Conversation({
             >
               {addingTo}
             </p>
+            {whoRunsBelow}
+            {proto && <PrototypeSwitcher fixed={false} />}
           </header>
           {/* A column to read in. The message box needs no rule over it here: the room around it sets it apart. */}
           <div
@@ -1346,11 +1369,16 @@ function Conversation({
                   <BrainLogo size={18} />
                 </span>
                 {/* On a phone the mark says whose it is: the name in full left no room for what's beside it. */}
-                <span>
-                  <span className="sr-only sm:not-sr-only">Brainstorm </span>Assistant
-                </span>
+                {proto?.name ? (
+                  <span>{proto.name}</span>
+                ) : (
+                  <span>
+                    <span className="sr-only sm:not-sr-only">Brainstorm </span>Assistant
+                  </span>
+                )}
               </SheetTitle>
               <div className="flex items-center gap-3">
+                {whoRunsInTitle}
                 {seeChats()}
                 {startNew}
                 {/* The same conversation with room around it, and the others beside it. */}
@@ -1368,8 +1396,10 @@ function Conversation({
             <SheetDescription className={cn("text-xs", typing && "sr-only")} data-testid="assistant-list">
               {addingTo}
             </SheetDescription>
+            {whoRunsBelow}
           </SheetHeader>
           {browsing ? history : talking}
+          {proto && <PrototypeSwitcher fixed={false} />}
         </SheetContent>
       </Sheet>
     </>
