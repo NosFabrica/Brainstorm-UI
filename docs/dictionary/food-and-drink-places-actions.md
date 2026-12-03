@@ -201,6 +201,10 @@ set, dates an edit after the version it replaces, honours removals as section 6 
 section 8, and links a place by its address. Checks A to I pass in `client/src/lib/placeReviews.test.ts`. The kind 1111
 reviews written on staging before it are comments now.
 
+Steps 5 and 6 of section 4 hold even for a review the app no longer holds: the event store drops a removed record, so
+it keeps aside the records a removal takes down (`removedRecords` in `client/src/lib/eventStore.ts`), and when one was
+the person's newest, none of theirs is shown (#387).
+
 Small points added since, for Brainstorm to take up:
 
 1. **A removal dated more than a day ahead** is ignored (section 6). `standingReviews` honours every removal it is given.

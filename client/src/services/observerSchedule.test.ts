@@ -970,7 +970,7 @@ describe("ported: Quartz ScheduledTaskRunnerTest, fae3e873 (the decrypt asks onc
   });
 
   it("aRejectedDecryptionIsAskedOnceNotOncePerPeer: an extension's own no, or a signer gone quiet", async () => {
-    const { RemoteSignerTimeoutError } = await import("@/accounts/remote-signer");
+    const { RemoteSignerTimeoutError } = await import("@/accounts/signer-timeout");
     const cases: [string, unknown][] = [
       ["extension", new Error("User rejected the request")],
       ["nostr-connect", new RemoteSignerTimeoutError()],
