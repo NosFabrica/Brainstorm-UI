@@ -238,7 +238,7 @@ function ListItemAllRow({
   event,
   summary,
   ...row
-}: Omit<Parameters<typeof AllResultRow>[0], "kindName" | "portrait"> & { summary: ResultSummary }) {
+}: Omit<Parameters<typeof AllResultRow>[0], "kindName" | "portrait" | "wide"> & { summary: ResultSummary }) {
   const view = useItemView(event);
   if (!isReady(view)) return <AllResultRow event={event} summary={summary} {...row} />;
   const { shown } = view;
@@ -255,6 +255,7 @@ function ListItemAllRow({
       summary={read}
       kindName={view.resolved.governing.singular}
       portrait={!!shown.image && shown.imageShape === "portrait"}
+      wide={!!shown.image && shown.imageShape === "wide"}
       {...row}
     />
   );

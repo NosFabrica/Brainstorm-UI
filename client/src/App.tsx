@@ -90,6 +90,7 @@ const RendererPlayground = import.meta.env.DEV ? lazyWithReload(() => import("@/
 const MessagesPlayground = import.meta.env.DEV ? lazyWithReload(() => import("@/pages/dev/MessagesPlayground")) : null;
 // PROTOTYPE, throwaway: the "who is running this AI" marker's variants side by side.
 const WhoRunsPrototype = import.meta.env.DEV ? lazyWithReload(() => import("@/pages/dev/WhoRunsPrototype")) : null;
+const LinkGallery = import.meta.env.DEV ? lazyWithReload(() => import("@/pages/dev/LinkGallery")) : null;
 const NetworkPage = lazyWithReload(() => import("@/pages/NetworkPage"));
 const NostrPage = lazyWithReload(() => import("@/pages/NostrPage"));
 const OnboardingPage = lazyWithReload(() => import("@/pages/OnboardingPage"));
@@ -303,6 +304,7 @@ function Router() {
             {RendererPlayground && <Route path="/dev/renderers" component={RendererPlayground} />}
             {MessagesPlayground && <Route path="/dev/messages" component={MessagesPlayground} />}
             {WhoRunsPrototype && <Route path="/dev/who-runs" component={WhoRunsPrototype} />}
+            {LinkGallery && <Route path="/dev/links" component={LinkGallery} />}
             {/* Last before NotFound: any single segment matches, and only an entity redirects. */}
             <Route path="/:entity" component={RootEntityRedirect} />
             <Route component={NotFound} />

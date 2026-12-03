@@ -8,6 +8,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { screen } from "@testing-library/react";
 import { renderWithProviders } from "@/test/utils";
 import { resolveConcept, type HeaderEvent, type ResolvedConcept } from "@/lib/conceptResolution";
+import { bridgeStory, urlItem, urlsHeader, URLS_COMMUNITY } from "@/test/urlListFixtures";
 import { ItemPage } from "./ItemPage";
 
 const { GITHUB } = vi.hoisted(() => ({
@@ -26,6 +27,8 @@ vi.mock("@/components/items/GitHubAccountView", async (original) => ({
   ...(await original<typeof import("@/components/items/GitHubAccountView")>()),
   GitHubAccountView: () => <div data-testid="tier-three-github" />,
 }));
+
+vi.mock("@/components/items/UrlView", () => ({ UrlView: () => <div data-testid="tier-three-url" /> }));
 
 const header = (pubkey: string, d: string, tags: string[][]): HeaderEvent => ({
   id: "h".repeat(64),
@@ -87,6 +90,25 @@ describe("ItemPage", () => {
       isPending: false,
     };
     renderWithProviders(<ItemPage event={item} />);
+    expect(screen.getByTestId("tier-two")).toBeInTheDocument();
+  });
+
+  it("draws a link from the URLs list as the page it names", async () => {
+    concept = {
+      data: resolveConcept({ community: urlsHeader, communityCoordinate: URLS_COMMUNITY }),
+      isPending: false,
+    };
+    renderWithProviders(<ItemPage event={bridgeStory} />);
+    expect(await screen.findByTestId("tier-three-url")).toBeInTheDocument();
+    expect(screen.queryByTestId("tier-two")).toBeNull();
+  });
+
+  it("leaves a URLs item without an address to the tier-two page", () => {
+    concept = {
+      data: resolveConcept({ community: urlsHeader, communityCoordinate: URLS_COMMUNITY }),
+      isPending: false,
+    };
+    renderWithProviders(<ItemPage event={urlItem("no-address", [["title", "Nowhere"]])} />);
     expect(screen.getByTestId("tier-two")).toBeInTheDocument();
   });
 
