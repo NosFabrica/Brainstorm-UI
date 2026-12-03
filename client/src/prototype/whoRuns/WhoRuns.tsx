@@ -6,7 +6,7 @@
  * running "as you" (the chat, a print from your own device) and one running "as your Brainstorm
  * Assistant" (a print while you're away) answer all three differently.
  *
- * Four variants of one marker, switchable with `?variant=A|B|C|D` (and `?name=1|2|3` for what the
+ * Four variants of one marker, switchable with `?variant=A|B|C|D` (and `?name=1|2|3|4` for what the
  * chat is called), on the chat itself and on /dev/who-runs, which shows each beside mock-ups of
  * the Observer's "Who prints" and the AI model settings.
  *
@@ -32,8 +32,11 @@ export const VARIANTS: { id: Variant; says: string }[] = [
   { id: "D", says: "Line that opens the card" },
 ];
 
-/** What the chat could be called, none of them a word that already means something else here. */
-export const NAMES = ["Ask Brainstorm", "Add by asking", "Add to lists"] as const;
+/**
+ * What the chat could be called. The first three use no word that already means something else
+ * here; the fourth is what it was called before, kept to compare against.
+ */
+export const NAMES = ["Ask Brainstorm", "Add by asking", "Add to lists", "Brainstorm Assistant"] as const;
 
 /** Who an AI is running as. */
 export type Runner = "you" | "assistant";
@@ -237,7 +240,7 @@ export function PrototypeSwitcher({ fixed = true }: { fixed?: boolean }) {
       </span>
       <span className="flex flex-wrap items-center justify-center gap-1">
         <button type="button" onClick={() => go("name", "")} className={pill(!name)}>
-          Today's name
+          Built-in name
         </button>
         {NAMES.map((n, i) => (
           <button

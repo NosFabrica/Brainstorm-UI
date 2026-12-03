@@ -449,10 +449,8 @@ describe("the Brainstorm Assistant", () => {
 
   it("opens from any page, and adds to the list that's on", async () => {
     anywhere();
-    // The way in carries Brainstorm's own mark, and is named for it.
-    expect(await screen.findByRole("button", { name: "Brainstorm Assistant" })).toBe(
-      screen.getByTestId("add-by-asking-open"),
-    );
+    // The way in carries Brainstorm's own mark, and is named for what it does.
+    expect(await screen.findByRole("button", { name: "Add by asking" })).toBe(screen.getByTestId("add-by-asking-open"));
     await open();
     expect(screen.getByTestId("assistant-list")).toHaveTextContent("Adding to GitHub accounts.");
   });
@@ -520,7 +518,9 @@ describe("the Brainstorm Assistant", () => {
 
   it("has a way in of its own on the page of a list it adds to", async () => {
     onListPage();
-    await userEvent.setup().click(await screen.findByTestId("add-by-asking-here"));
+    const wayIn = await screen.findByTestId("add-by-asking-here");
+    expect(wayIn).toHaveTextContent("Add to GitHub accounts by asking");
+    await userEvent.setup().click(wayIn);
     expect(await screen.findByTestId("assistant-list")).toHaveTextContent("Adding to GitHub accounts.");
   });
 
@@ -1171,6 +1171,10 @@ describe("the Brainstorm Assistant", () => {
       await user.click(screen.getByTestId("add-by-asking-input"));
       await waitFor(() => expect(screen.getByTestId("assistant-list")).toHaveClass("sr-only"));
       expect(screen.getByTestId("assistant-list")).toHaveTextContent("Adding to");
+      // And who runs it steps aside with it: the line is for reading, not for the room over a keyboard.
+      expect(screen.queryByTestId("assistant-who-runs")).toBeNull();
+      leave();
+      await screen.findByTestId("assistant-who-runs");
     });
 
     it("keeps the keyboard up for a press on a button, so the press lands where it was aimed", async () => {
@@ -1234,7 +1238,7 @@ describe("the Brainstorm Assistant", () => {
     expect(reply.compareDocumentPosition(setup) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     await waitFor(() => expect(conversation.scrollTop).toBe(900));
     // The greeting is for a first meeting.
-    expect(screen.queryByText(/Hi, I'm your Brainstorm Assistant/)).toBeNull();
+    expect(screen.queryByText(/Hi\. I add things to/)).toBeNull();
     tall.mockRestore();
   });
 
@@ -3773,5 +3777,61 @@ describe("the Brainstorm Assistant, with a saved AI model key", () => {
     // Not kept waiting on a relay: a key for this session is a press away.
     await user.click(screen.getByTestId("assistant-saved-skip"));
     expect(screen.getByTestId("add-by-asking-key")).toBeInTheDocument();
+  });
+});
+
+/**
+ * A person's Brainstorm Assistant is the identity Brainstorm holds for them, and it can run an AI
+ * while they're away. This chat is the other thing: it runs as the person, in their tab, on their
+ * key. So it isn't called an Assistant, and it says who runs it.
+ */
+describe("Add by asking: its name, and who runs it", () => {
+  const OPENROUTER_KEY = { key: "saved-key-0001", url: "https://openrouter.ai/api/v1" };
+
+  it("is named for what it does, and nowhere calls itself an Assistant", async () => {
+    anywhere();
+    await open();
+    const chat = screen.getByRole("dialog");
+    expect(chat).toHaveAccessibleName("Add by asking");
+    expect(screen.getByText(/Hi\. I add things to/)).toBeInTheDocument();
+    expect(chat).not.toHaveTextContent(/assistant/i);
+  });
+
+  it("says in view that it runs as the person: in this tab, on their key, signed by them", async () => {
+    anywhere();
+    await open();
+    expect(screen.getByTestId("assistant-who-runs")).toHaveTextContent(
+      "Runs in this tab · your AI model key · you sign",
+    );
+  });
+
+  it("names the provider of the key it thinks with, saved or typed for this session", async () => {
+    state.saved = { status: "ready", keys: [OPENROUTER_KEY] };
+    anywhere();
+    const user = await open();
+    expect(screen.getByTestId("assistant-who-runs")).toHaveTextContent(
+      "Runs in this tab · your OpenRouter key · you sign",
+    );
+
+    await user.click(screen.getByTestId("assistant-change-model"));
+    await user.click(screen.getByTestId("assistant-own-key"));
+    await pickProvider(user, "anthropic");
+    await user.type(screen.getByTestId("add-by-asking-key"), "sk-test");
+    expect(screen.getByTestId("assistant-who-runs")).toHaveTextContent(
+      "Runs in this tab · your Anthropic key · you sign",
+    );
+  });
+
+  it("spells out who pays, who signs and where it runs when the line is pressed", async () => {
+    state.saved = { status: "ready", keys: [OPENROUTER_KEY] };
+    anywhere();
+    const user = await open();
+    expect(screen.queryByTestId("assistant-who-does-what")).toBeNull();
+
+    await user.click(screen.getByTestId("assistant-who-runs"));
+    const card = await screen.findByTestId("assistant-who-does-what");
+    expect(within(card).getByTestId("assistant-who-pays")).toHaveTextContent("Your OpenRouter key");
+    expect(within(card).getByTestId("assistant-who-signs")).toHaveTextContent("You, when you press Publish");
+    expect(within(card).getByTestId("assistant-where-runs")).toHaveTextContent("In this tab, while it's open");
   });
 });

@@ -227,6 +227,23 @@ lists, importing and combining sources) arrive as more things it can do, not as 
     the keys would serve both.
   - Still to be seen: a real saved key end to end (the person saves one in Settings themselves);
     a signer that prompts; a saved key at a provider with no tool calls.
+- **Its name, and who runs it** (2026-12-03, on `feat/assistant-saved-ai-key`, local, for the
+  team to decide on). "Brainstorm Assistant" also names the identity Brainstorm holds for a
+  person, which signs for itself and can run an AI while they're away. This chat is the other
+  thing: it runs in the person's tab, on their key, and what it drafts they sign. One name for
+  both was the confusion, so:
+  - The chat is called **Add by asking** wherever it names itself: its button, its title, its
+    greeting, and the ways in from a list's page and from a search ("… by asking"). The name is
+    one constant (`assistant/chatName.ts`), so a different choice is one line. Code and test ids
+    keep "assistant" until the name is settled.
+  - Under what it adds to, a line says who runs it: "Runs in this tab · your OpenRouter key · you
+    sign" (the provider of the key in use; "your AI model key" before one is connected). Pressing
+    it spells out who pays, who signs and where it runs (`assistant/WhoRuns.tsx`). On a phone it
+    steps aside with the line over it while the keyboard is up.
+  - Not done here: the same three facts as an open card where a person chooses who runs, at the
+    Observer's "Who prints" and beside "Give to Assistant" in the AI model settings. Those are
+    mock-ups on /dev/who-runs (development builds only), with the other markers and names that
+    were weighed (`prototype/whoRuns`, throwaway).
 - An item opened from the conversation is what the person asked to see (2026-12-02): the drawer
   shuts for its page, and the conversation waits behind its button with its drafts counted on it.
   Opened in another tab, the drawer stays.

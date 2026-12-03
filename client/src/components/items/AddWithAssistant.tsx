@@ -23,7 +23,7 @@ export function AddWithAssistant({ words }: { words: string }) {
       <span aria-hidden className="flex">
         <BrainLogo size={16} mono />
       </span>
-      Add “{what}” to a list with your assistant
+      Add “{what}” to a list by asking
     </button>
   );
 }

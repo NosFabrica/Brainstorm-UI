@@ -24,7 +24,7 @@ describe("AddWithAssistant", () => {
     render(<AddWithAssistant words="  the sovereign   individual " />);
 
     const way = screen.getByTestId("add-with-assistant");
-    expect(way).toHaveTextContent("Add “the sovereign individual” to a list with your assistant");
+    expect(way).toHaveTextContent("Add “the sovereign individual” to a list by asking");
     await userEvent.setup().click(way);
     expect(open).toHaveBeenCalledWith("Add the sovereign individual");
   });

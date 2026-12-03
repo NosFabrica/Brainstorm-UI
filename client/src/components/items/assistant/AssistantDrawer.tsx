@@ -70,7 +70,9 @@ import { useAgentKeys } from "@/hooks/useAgentKeys";
 import { maskKey, providerName, type AgentKey } from "@/lib/agentKeys";
 import { AI_MODEL_SETTINGS_PATH } from "@/lib/openRouterOAuth";
 // PROTOTYPE, throwaway (prototype/whoRuns): nothing of it runs outside a development build.
-import { PrototypeSwitcher, WhoRuns, usePrototype } from "@/prototype/whoRuns/WhoRuns";
+import { PrototypeSwitcher, WhoRuns as TriedWhoRuns, usePrototype } from "@/prototype/whoRuns/WhoRuns";
+import { CHAT_NAME } from "./chatName";
+import { WhoRuns } from "./WhoRuns";
 import {
   deleteChat,
   hasConversation,
@@ -318,8 +320,11 @@ function Launcher({ onOpen, waiting }: { onOpen: () => void; waiting: number }) 
       className="fixed bottom-[calc(1.25rem+var(--bs-bottom-chrome,0px))] right-5 z-40 flex items-center gap-2 rounded-full bg-brand-primary px-4 py-3 text-sm font-semibold text-white shadow-xl"
       data-testid="add-by-asking-open"
     >
-      {/* Brainstorm's mark, in the button's own colour: the two read together as its name. */}
-      <BrainLogo size={16} mono /> Assistant
+      {/* Brainstorm's mark, in the button's own colour, beside what the chat is called. */}
+      <span aria-hidden className="flex">
+        <BrainLogo size={16} mono />
+      </span>
+      {CHAT_NAME}
       {waiting > 0 && (
         <span
           className="rounded-full bg-white px-1.5 text-xs text-brand-primary"
@@ -550,24 +555,20 @@ function Conversation({
   // While that keyboard is up there is little room over it, and the conversation has it: what is
   // only said around the message box steps aside until the keyboard goes.
   const typing = editing && isTouchScreen();
-  // PROTOTYPE: the "who is running this" marker and a name to try, asked for in the address.
+  // Whose key it thinks with, by its provider's name: none until one is connected.
+  const thinksWith =
+    source.using.from === "saved"
+      ? providerName(source.using.key.url)
+      : source.connected
+        ? providerOf(source.provider).name
+        : undefined;
+  // PROTOTYPE: another marker or name to try in place of the chat's own, asked for in the address.
   const proto = usePrototype();
-  const whoRuns = proto && (
-    <WhoRuns
-      variant={proto.variant}
-      runner="you"
-      provider={
-        source.using.from === "saved"
-          ? providerName(source.using.key.url)
-          : source.connected
-            ? providerOf(source.provider).name
-            : undefined
-      }
-    />
-  );
-  // C sits in the title row, beside the name; A and B under what the chat adds to.
-  const whoRunsInTitle = proto?.variant === "C" && whoRuns;
-  const whoRunsBelow = proto?.variant !== "C" && whoRuns;
+  const tried = proto && <TriedWhoRuns variant={proto.variant} runner="you" provider={thinksWith} />;
+  // C sits in the title row, beside the name; the others under what the chat adds to.
+  const whoRunsInTitle = proto?.variant === "C" && tried;
+  // Who runs it (WhoRuns), which steps aside with the line over it while a phone's keyboard is up.
+  const whoRunsBelow = proto ? proto.variant !== "C" && tried : !typing && <WhoRuns provider={thinksWith} />;
   // A press on a button would take focus from the box, and the hold over the keyboard lets go with
   // it: everything moves under the finger and the press lands on nothing. The box keeps focus, as
   // messages/Composer has it. What was said is no button: a press there still puts the keyboard away.
@@ -1015,9 +1016,7 @@ function Conversation({
     <>
       {/* The greeting is for a first meeting. */}
       {entries.length === 0 && (
-        <Bubble>
-          Hi, I'm your Brainstorm Assistant. I add things to {adding || "Brainstorm's lists"} for you to publish.
-        </Bubble>
+        <Bubble>Hi. I add things to {adding || "Brainstorm's lists"} for you to publish.</Bubble>
       )}
       {readingSaved && (
         <p className="px-1 text-xs text-slate-500 dark:text-slate-400" data-testid="assistant-saved-reading">
@@ -1243,7 +1242,7 @@ function Conversation({
             placeholder={
               !source.connected ? "Connect a model to start" : goBy ? `For example: ${goBy}` : "Say what to add"
             }
-            aria-label="Message the assistant"
+            aria-label="Say what to add"
             className="max-h-[132px] min-h-0 flex-1 resize-none border-0 bg-transparent px-0 py-1.5 shadow-none focus-visible:ring-0 focus-visible:ring-offset-0"
             data-testid="add-by-asking-input"
           />
@@ -1309,7 +1308,7 @@ function Conversation({
                 <span aria-hidden className="flex">
                   <BrainLogo size={18} />
                 </span>
-                {proto?.name ?? "Brainstorm Assistant"}
+                {proto?.name ?? CHAT_NAME}
               </h1>
               <div className="flex items-center gap-3">
                 {whoRunsInTitle}
@@ -1368,14 +1367,7 @@ function Conversation({
                 <span aria-hidden className="flex">
                   <BrainLogo size={18} />
                 </span>
-                {/* On a phone the mark says whose it is: the name in full left no room for what's beside it. */}
-                {proto?.name ? (
-                  <span>{proto.name}</span>
-                ) : (
-                  <span>
-                    <span className="sr-only sm:not-sr-only">Brainstorm </span>Assistant
-                  </span>
-                )}
+                <span>{proto?.name ?? CHAT_NAME}</span>
               </SheetTitle>
               <div className="flex items-center gap-3">
                 {whoRunsInTitle}
@@ -1386,7 +1378,7 @@ function Conversation({
                   href="/assistant"
                   onClick={() => onOpenChange(false)}
                   className={`${quiet} min-w-8 justify-center`}
-                  aria-label="Open the assistant full size"
+                  aria-label={`Open ${CHAT_NAME} full size`}
                   data-testid="assistant-expand"
                 >
                   <Maximize2 className="h-3.5 w-3.5" />

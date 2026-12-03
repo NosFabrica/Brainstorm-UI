@@ -37,7 +37,7 @@ export function AddByAsking({ header }: { header: HeaderEvent }) {
       <span aria-hidden className="flex">
         <BrainLogo size={16} mono />
       </span>
-      Add to {headerNames(header).plural || "this list"} with your assistant
+      Add to {headerNames(header).plural || "this list"} by asking
     </button>
   );
 }
