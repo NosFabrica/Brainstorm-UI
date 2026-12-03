@@ -18,6 +18,7 @@ import { EXTENSION_COLD_BOOT_WAIT_MS, waitForExtension } from "@/accounts/login"
 import { accountManager } from "@/accounts";
 import { activeAccount } from "@/accounts/signing";
 import { observeApiFetch } from "@/lib/serverStatus";
+import { ApiError } from "./error";
 
 const RAW_API_URL = env.VITE_API_URL;
 const API_BASE_URL = RAW_API_URL.replace(/\/+$/, "");
@@ -228,8 +229,8 @@ async function fetchWithSession(url: string, options: RequestInit, onLost: LostS
 async function refuseForbidden(response: Response): Promise<Response> {
   if (response.status !== 403) return response;
   const data = await response.json().catch(() => null);
-  const detail = data?.detail || data?.message || "";
-  throw Object.assign(new Error(detail || `Request forbidden (${response.status})`), { status: 403 });
+  const detail = data?.detail?.message || data?.detail || data?.message || "";
+  throw new ApiError(typeof detail === "string" && detail ? detail : `Request forbidden (${response.status})`, 403);
 }
 
 /**

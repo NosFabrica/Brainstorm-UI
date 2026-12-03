@@ -54,7 +54,7 @@ import { hasDeclinedNip85 } from "@/lib/nip85Consent";
 import { useVerifiedNoFollows } from "@/hooks/useVerifiedNoFollows";
 import { isAuthRedirecting } from "@/services/api";
 import { startScoringOrThrow } from "@/services/trustAnchor";
-import { ScoringNotStartedError, scoringNotice } from "@/lib/scoringStart";
+import { notStartedNotice } from "@/lib/scoringStart";
 import { useSelfOverview, useSelfHistory } from "@/hooks/useSelf";
 import {
   GRAPERANK_RESULT_KEY,
@@ -283,8 +283,9 @@ export default function DashboardPage() {
       setTimeout(() => triggerGrapeRankMutation.reset(), 5000);
     },
     onError: (error) => {
-      if (error instanceof ScoringNotStartedError) {
-        toast({ ...scoringNotice(error.start), duration: 8000 });
+      const notice = notStartedNotice(error);
+      if (notice) {
+        toast({ ...notice, duration: 8000 });
         setTimeout(() => triggerGrapeRankMutation.reset(), 8000);
         return;
       }

@@ -15,19 +15,12 @@ import { identityHas } from "@/accounts/display";
 import { activeAccount, signAs, signingFailure, type PublishOutcome } from "@/accounts/signing";
 import type { BrainstormAccount } from "@/accounts/metadata";
 import { apiClient } from "./api";
+import { ApiError } from "./api/error";
 import { loadKnownFollowList, recordFollowList, knownFollowCount, countFollows } from "@/lib/followStore";
 import { activeHasSession } from "@/accounts/session";
 import { toast } from "@/hooks/use-toast";
 
-/**
- * Ingest a freshly-signed kind-3 follow list into the backend synchronously, so
- * scoring runs against the real follows instead of waiting on relay propagation.
- * Awaited by the follow flow so it completes BEFORE the caller triggers GrapeRank.
- * Policy: requires a session token; a 429 is a failed ingest, never retried;
- * other transient errors are retried a few times. Failure never blocks the
- * follow (relays remain the source of truth); the caller learns whether the
- * server has the list, and only then triggers scoring.
- */
+/** POSTs the signed kind-3 so scoring sees it; true once the server has it. 429 is never retried. */
 async function ingestFollowList(signed: Record<string, unknown>): Promise<boolean> {
   if (!activeHasSession()) return false;
   const backoffMs = [600, 1500, 3000];
@@ -36,7 +29,7 @@ async function ingestFollowList(signed: Record<string, unknown>): Promise<boolea
       await apiClient.submitFollowList(signed);
       return true;
     } catch (e) {
-      if ((e as { status?: number } | null)?.status === 429) return false;
+      if (e instanceof ApiError && e.status === 429) return false;
       if (attempt === backoffMs.length) return false;
       await new Promise((r) => setTimeout(r, backoffMs[attempt]));
     }

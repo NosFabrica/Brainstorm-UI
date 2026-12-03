@@ -9,6 +9,7 @@
  * effect all call.
  */
 import { apiClient } from "./api";
+import { ApiError } from "./api/error";
 import {
   fetchOutboxRelayList,
   fetchTrustProviderList,
@@ -58,9 +59,7 @@ export function shouldAutoPublishNip85(pubkey: string): boolean {
  * The poll here is only the fallback for when the caller couldn't publish
  * immediately (ta_pubkey not fetched yet); the calculate surfaces try
  * `publishBrainstormTrustAnchor` first, while the user is present to sign.
- *
- * Never throws: resolves with what the server said (`startScoring`), so the
- * caller tells the user the truth — `scoringNotice` has the words.
+ * Never throws: resolves with `startScoring`'s outcome.
  */
 export async function triggerScoringAndAnchor(
   pubkey: string,
@@ -84,28 +83,25 @@ export async function triggerScoringAndAnchor(
 /** Waits before asking again while the server hasn't the follow list (409). */
 const FOLLOWS_NOT_READY_RETRY_MS = [5000, 10000, 15000];
 
-/**
- * `POST /user/graperank`, told apart by answer. A 409 means the server hasn't
- * the follow list yet: asked again after 5, 10 and 15 s, then left to the
- * Scheduler, which admits the Observer once it has follows. `response` is the
- * queued run's body.
- */
 type QueuedRun = Awaited<ReturnType<typeof apiClient.triggerGrapeRank>>;
 
+const followsNotReady = (e: unknown) => e instanceof ApiError && e.status === 409 && e.code === "FOLLOWS_NOT_READY";
+
+/** `POST /user/graperank`, told apart by answer; unready follows are asked again after 5, 10 and 15 s, then left to the Scheduler. */
 export async function startScoring(): Promise<{ start: ScoringStart; response?: QueuedRun }> {
   for (let attempt = 0; ; attempt++) {
     try {
       return { start: { status: "queued" }, response: await apiClient.triggerGrapeRank() };
     } catch (e) {
-      const status = (e as { status?: number } | null)?.status;
-      if (status === 409 || (e as { code?: unknown } | null)?.code === "FOLLOWS_NOT_READY") {
+      if (followsNotReady(e)) {
         if (attempt === FOLLOWS_NOT_READY_RETRY_MS.length) return { start: { status: "followsNotReady" } };
         await new Promise((r) => setTimeout(r, FOLLOWS_NOT_READY_RETRY_MS[attempt]));
         continue;
       }
+      const status = e instanceof ApiError ? e.status : undefined;
       if (status === 403) return { start: { status: "tooRecent" } };
       if (status === 429) return { start: { status: "rateLimited" } };
-      const message = (e as Error | null)?.message || "Something went wrong. Please wait a moment and try again.";
+      const message = (e instanceof Error && e.message) || "Something went wrong. Please wait a moment and try again.";
       return { start: { status: "failed", message } };
     }
   }

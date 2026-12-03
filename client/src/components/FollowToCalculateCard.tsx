@@ -8,13 +8,12 @@ import { SUGGESTED_ACCOUNTS } from "@/lib/suggestedAccounts";
 import { SEED_FOLLOW_HEX } from "@/services/nostr";
 import { HOUSE_POV, suggestProfiles } from "@/services/search";
 import { triggerScoringAndAnchor } from "@/services/trustAnchor";
-import { scoringNotice } from "@/lib/scoringStart";
+import { scoringNotice, scoringToast } from "@/lib/scoringStart";
 import { useActiveAccountDisplay } from "@/hooks/useActiveAccountDisplay";
 import { followPubkeys, recoverFollowListFromRelay, type FollowOptions } from "@/services/socialActions";
 import type { SearchResult } from "@/lib/profileSearch";
 import { DefaultAvatarImg } from "@/components/share/DefaultAvatarImg";
 import { useToast } from "@/hooks/use-toast";
-import { accountKey } from "@/lib/accountStorage";
 import { nameIn, resultName } from "@/lib/displayName";
 
 /**
@@ -131,24 +130,14 @@ export function FollowToCalculateCard({ onDone, className = "" }: { onDone?: () 
   const confirmPksRef = useRef<string[] | null>(null);
   confirmPksRef.current = confirmPks;
 
-  const afterPublish = () => {
+  const afterPublish = (ingested: boolean | undefined) => {
     if (identity?.pubkey) {
       const pk = identity.pubkey;
-      try {
-        localStorage.setItem(accountKey("brainstorm_calc_triggered_at", pk), String(Date.now()));
-      } catch {
-        /* ignore */
-      }
       // The kind-10040 no longer rides along: activation is its own step on
       // the /setup checklist, nudged by the header banner and setup card.
-      void triggerScoringAndAnchor(pk).then((start) => {
-        const notice = scoringNotice(start);
-        toast(
-          start.status === "queued"
-            ? { title: "Calculating your trust network", description: notice.description }
-            : notice,
-        );
-      });
+      if (ingested === false) toast(scoringNotice({ status: "followsNotReady" }));
+      else
+        void triggerScoringAndAnchor(pk).then((start) => toast(scoringToast(start, "Calculating your trust network")));
     }
     onDone?.();
     // leave `busy` true: the card is about to be replaced by the calculating state.
@@ -175,7 +164,7 @@ export function FollowToCalculateCard({ onDone, className = "" }: { onDone?: () 
       });
       return;
     }
-    afterPublish();
+    afterPublish(res.ingested);
   };
 
   const commit = () => {

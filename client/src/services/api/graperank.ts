@@ -4,6 +4,7 @@
  */
 
 import { authenticatedFetch, fetch, getBrainstormApi, optionalAuthFetch } from "./core";
+import { ApiError } from "./error";
 
 /** An author's Influence and Flagged verdict, as a ring and a flag chip draw them. */
 export interface TrustSignals {
@@ -51,13 +52,13 @@ export const grapeRankApi = {
     });
     if (!response.ok) {
       const errorData = await response.json().catch(() => null);
-      let detail = errorData?.detail || errorData?.message || "";
-      if (typeof detail === "object") detail = JSON.stringify(detail);
+      const raw = errorData?.detail || errorData?.message || "";
+      const detail: string = typeof raw === "object" ? (raw?.message ?? "") : String(raw);
       const status = response.status;
       const lowerDetail = detail.toLowerCase();
       let friendlyMessage: string;
       if (status === 502 || status === 503 || status === 504) {
-        friendlyMessage = "The Brainstorm server is temporarily unavailable. Please wait a few minutes and try again.";
+        friendlyMessage = "Brainstorm is temporarily unavailable. Please wait a few minutes and try again.";
       } else if (
         status === 429 ||
         lowerDetail.includes("rate") ||
@@ -65,12 +66,11 @@ export const grapeRankApi = {
         lowerDetail.includes("wait") ||
         lowerDetail.includes("cooldown")
       ) {
-        friendlyMessage = "Please wait a few minutes before recalculating. The server needs time between requests.";
+        friendlyMessage = "Please wait a few minutes before recalculating.";
       } else {
         friendlyMessage = "Something went wrong. Please wait a moment and try again.";
       }
-      const code = errorData?.code ?? errorData?.detail?.code;
-      throw Object.assign(new Error(friendlyMessage), { status, code });
+      throw new ApiError(friendlyMessage, status, errorData?.detail?.code ?? errorData?.code);
     }
     return await response.json();
   },
@@ -159,8 +159,8 @@ export const grapeRankApi = {
     );
     if (!response.ok) {
       const errorData = await response.json().catch(() => null);
-      let detail = errorData?.detail || errorData?.message || "";
-      if (typeof detail === "object") detail = JSON.stringify(detail);
+      const raw = errorData?.detail || errorData?.message || "";
+      const detail: string = typeof raw === "object" ? (raw?.message ?? "") : String(raw);
       throw new Error(detail || `Failed to trigger GrapeRank (${response.status})`);
     }
     return await response.json();

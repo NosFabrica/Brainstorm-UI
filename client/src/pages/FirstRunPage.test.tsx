@@ -299,7 +299,7 @@ describe("FirstRunPage", () => {
       );
     });
 
-    it("saved but not yet on the server: no trigger, and says scores start once it has them", async () => {
+    it("saved but not ingested: no trigger, and says scores start automatically", async () => {
       h.followPubkeys.mockResolvedValue({ success: true, ingested: false });
       render(<FirstRunPage />);
       finish();
@@ -307,7 +307,7 @@ describe("FirstRunPage", () => {
         expect(h.toast).toHaveBeenCalledWith(
           expect.objectContaining({
             title: "You're following 3 people",
-            description: "Your follows are saved. Your scores will start once the server has them.",
+            description: "Your follows are saved. Your scores will start automatically.",
           }),
         ),
       );
@@ -360,7 +360,7 @@ describe("FirstRunPage", () => {
   });
   /**
    * Nobody signed in: /start sends them to sign in, and keeps where they were
-   * headed. A new account comes back through /start with it (LoginPage); a
+   * headed. A new Observer comes back through /start with it (LoginPage); a
    * returning one lands there directly.
    */
   describe("signed out", () => {

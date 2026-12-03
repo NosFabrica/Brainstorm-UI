@@ -9,6 +9,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { renderWithProviders } from "@/test/utils";
+import { ApiError } from "@/services/api/error";
 
 const PUBKEY = "a".repeat(64);
 const runMock = vi.fn<() => Promise<unknown>>();
@@ -172,11 +173,23 @@ describe("Insights → Recalculate", () => {
     expect(screen.getByTestId("insights-recalculate")).toBeDisabled();
   });
 
-  it("says the server's own words when it is too soon, and leaves the status alone", async () => {
+  it("too soon is a notice, not an error, and leaves the status alone", async () => {
     runMock.mockResolvedValue(envelope(run()));
-    triggerMock.mockRejectedValue(
-      new Error("Please wait a few minutes before recalculating. The server needs time between requests."),
+    triggerMock.mockRejectedValue(new ApiError("The last triggered Graperank was too recent", 403));
+    renderWithProviders(<InsightsPage />);
+    await waitFor(() => expect(cell("Status")).toHaveTextContent("Complete"));
+    fireEvent.click(screen.getByTestId("insights-recalculate"));
+    expect(await screen.findByTestId("insights-recalculate-notice")).toHaveTextContent(
+      /calculation started a short while ago/,
     );
+    expect(screen.queryByTestId("insights-recalculate-error")).toBeNull();
+    expect(cell("Status")).toHaveTextContent("Complete");
+    expect(screen.getByTestId("insights-recalculate")).not.toBeDisabled();
+  });
+
+  it("says the server's own words when it fails", async () => {
+    runMock.mockResolvedValue(envelope(run()));
+    triggerMock.mockRejectedValue(new Error("Please wait a few minutes before recalculating."));
     renderWithProviders(<InsightsPage />);
     await waitFor(() => expect(cell("Status")).toHaveTextContent("Complete"));
     fireEvent.click(screen.getByTestId("insights-recalculate"));

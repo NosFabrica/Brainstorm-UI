@@ -5,7 +5,7 @@ import { stubAccount } from "@/test/accountStub";
 const active = vi.hoisted(() => ({ account: undefined as unknown }));
 vi.mock("@/accounts/signing", () => ({ activeAccount: () => active.account }));
 
-import { apiClient } from "@/services/api";
+import { ApiError, apiClient } from "@/services/api";
 
 function answer(status: number, body: unknown) {
   vi.stubGlobal(
@@ -23,6 +23,14 @@ describe("apiClient.triggerGrapeRank refusals", () => {
   it("409 FOLLOWS_NOT_READY carries status and code", async () => {
     answer(409, { code: "FOLLOWS_NOT_READY", message: "follows not ready" });
     await expect(apiClient.triggerGrapeRank()).rejects.toMatchObject({ status: 409, code: "FOLLOWS_NOT_READY" });
+  });
+
+  it("409 in the detail envelope carries the code and a readable message", async () => {
+    answer(409, { detail: { code: "FOLLOWS_NOT_READY", message: "Follows not ingested yet" } });
+    const err = await apiClient.triggerGrapeRank().catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(ApiError);
+    expect(err).toMatchObject({ status: 409, code: "FOLLOWS_NOT_READY" });
+    expect((err as Error).message).not.toContain("[object Object]");
   });
 
   it("403 too recent carries status 403", async () => {

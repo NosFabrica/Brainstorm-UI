@@ -35,9 +35,25 @@ export function scoringNotice(start: ScoringStart): ScoringNotice {
   }
 }
 
+/** The toast for a start: a queued run under the caller's title, anything else in `scoringNotice`'s words. */
+export function scoringToast(start: ScoringStart, queuedTitle: string): ScoringNotice {
+  const notice = scoringNotice(start);
+  return start.status === "queued" ? { title: queuedTitle, description: notice.description } : notice;
+}
+
 /** For react-query mutations: anything but a queued run is the mutation's error, carrying its notice. */
 export class ScoringNotStartedError extends Error {
   constructor(readonly start: Exclude<ScoringStart, { status: "queued" }>) {
     super(scoringNotice(start).description);
   }
+}
+
+/** A mutation error's notice when the run simply didn't start; null for any other error. */
+export function notStartedNotice(error: unknown): ScoringNotice | null {
+  return error instanceof ScoringNotStartedError ? scoringNotice(error.start) : null;
+}
+
+/** Whether a mutation error is a real failure, not a run that only didn't start. */
+export function isScoringFailure(error: unknown): boolean {
+  return !(error instanceof ScoringNotStartedError) || error.start.status === "failed";
 }

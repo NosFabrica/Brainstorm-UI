@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 /**
- * The screen in issue #72: a new account picks who to follow and presses
+ * The screen in issue #72: a new Observer picks who to follow and presses
  * "Follow & calculate my scores". It had no tests at all, which is why the
  * dead end behind that button went unnoticed — the equivalent branches were
  * only covered through the dashboard card.
@@ -80,7 +80,7 @@ describe("finishing the welcome screen", () => {
     expect(header.textContent).not.toMatch(/Brainstorm/);
   });
 
-  it("publishes and moves on, asking a new account nothing", async () => {
+  it("publishes and moves on, asking a new Observer nothing", async () => {
     await pressFollow();
 
     expect(followPubkeys).toHaveBeenCalledWith([THEM], undefined);
@@ -111,6 +111,29 @@ describe("finishing the welcome screen", () => {
       }),
     );
     expect(JSON.stringify(toast.mock.calls)).not.toMatch(/calculating/i);
+  });
+
+  it("follows the server didn't take in: no trigger, scores left to start on their own", async () => {
+    followPubkeys.mockResolvedValue({ success: true, ingested: false });
+
+    await pressFollow();
+
+    await waitFor(() =>
+      expect(toast).toHaveBeenCalledWith(
+        expect.objectContaining({ description: "Your scores will start automatically." }),
+      ),
+    );
+    expect(triggerScoringAndAnchor).not.toHaveBeenCalled();
+  });
+
+  it("never marks a calculation itself; a refused run leaves no Calculating behind", async () => {
+    localStorage.clear();
+    triggerScoringAndAnchor.mockResolvedValue({ status: "tooRecent" });
+
+    await pressFollow();
+
+    await waitFor(() => expect(triggerScoringAndAnchor).toHaveBeenCalled());
+    expect(localStorage.getItem(`brainstorm_calc_triggered_at:${ME}`)).toBeNull();
   });
 
   it("asks only when the publish came back unproven", async () => {

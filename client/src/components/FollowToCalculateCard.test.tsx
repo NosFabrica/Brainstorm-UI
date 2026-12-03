@@ -65,6 +65,28 @@ describe("after the follows are saved", () => {
     );
   });
 
+  it("follows the server didn't take in: no trigger, scores left to start on their own", async () => {
+    followPubkeys.mockResolvedValue({ success: true, ingested: false });
+    renderWithProviders(<FollowToCalculateCard onDone={vi.fn()} />);
+    fireEvent.click(screen.getByTestId("follow-card-commit"));
+
+    await waitFor(() =>
+      expect(toast).toHaveBeenCalledWith(
+        expect.objectContaining({ description: "Your scores will start automatically." }),
+      ),
+    );
+    expect(trigger).not.toHaveBeenCalled();
+  });
+
+  it("never marks a calculation itself; a refused run leaves no Calculating behind", async () => {
+    trigger.mockResolvedValue({ status: "tooRecent" });
+    renderWithProviders(<FollowToCalculateCard onDone={vi.fn()} />);
+    fireEvent.click(screen.getByTestId("follow-card-commit"));
+
+    await waitFor(() => expect(trigger).toHaveBeenCalled());
+    expect(localStorage.getItem(`brainstorm_calc_triggered_at:${PUBKEY}`)).toBeNull();
+  });
+
   it("a run the server can't start yet says the scores will start on their own", async () => {
     trigger.mockResolvedValue({ status: "followsNotReady" });
     renderWithProviders(<FollowToCalculateCard onDone={vi.fn()} />);

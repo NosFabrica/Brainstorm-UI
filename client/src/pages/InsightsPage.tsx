@@ -17,6 +17,7 @@ import { DeferredSessionNotice } from "@/components/DeferredSession";
 import { useSelfOverview, useSelfHistory, useSelfStats } from "@/hooks/useSelf";
 import { logout } from "@/accounts/login-flow";
 import { startScoringOrThrow } from "@/services/trustAnchor";
+import { isScoringFailure } from "@/lib/scoringStart";
 import { networkOfRun, runOf } from "@/lib/graperankRun";
 import { GRAPERANK_RESULT_KEY, grapeRankResultOptions, noteGrapeRankTriggered } from "@/services/queries/graperank";
 import { influenceOptions } from "@/services/queries/userReads";
@@ -371,11 +372,18 @@ export default function InsightsPage() {
               Change preset in settings <ArrowRight className="h-3 w-3" />
             </button>
           </div>
-          {recalc.isError && (
-            <Alert className="mt-3" data-testid="insights-recalculate-error">
-              <AlertDescription>{recalc.error?.message || "Something went wrong. Please try again."}</AlertDescription>
-            </Alert>
-          )}
+          {recalc.isError &&
+            (isScoringFailure(recalc.error) ? (
+              <Alert variant="destructive" className="mt-3" data-testid="insights-recalculate-error">
+                <AlertDescription>
+                  {recalc.error?.message || "Something went wrong. Please try again."}
+                </AlertDescription>
+              </Alert>
+            ) : (
+              <Alert className="mt-3" data-testid="insights-recalculate-notice">
+                <AlertDescription>{recalc.error.message}</AlertDescription>
+              </Alert>
+            ))}
         </Card>
 
         {/* Calculation history (self-scoped; renders when the endpoint returns records) */}

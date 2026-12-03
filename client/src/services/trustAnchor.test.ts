@@ -6,6 +6,7 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type * as Nostr from "./nostr";
+import { ApiError } from "./api/error";
 
 const triggerGrapeRank = vi.fn(async () => ({}));
 const getUserHistory = vi.fn(async () => ({ data: {} }));
@@ -143,7 +144,7 @@ describe("triggerScoringAndAnchor", () => {
  * The UI asks again after 5, 10 and 15 s, then leaves it to the Scheduler.
  */
 describe("triggerScoringAndAnchor — follows not on the server yet", () => {
-  const notReady = () => Object.assign(new Error("not ready"), { status: 409, code: "FOLLOWS_NOT_READY" });
+  const notReady = () => new ApiError("not ready", 409, "FOLLOWS_NOT_READY");
 
   beforeEach(() => vi.useFakeTimers());
   afterEach(() => vi.useRealTimers());
@@ -175,16 +176,28 @@ describe("triggerScoringAndAnchor — other refusals are told apart, not retried
     [403, "tooRecent"],
     [429, "rateLimited"],
   ] as const)("%s → %s", async (status, outcome) => {
-    triggerGrapeRank.mockRejectedValueOnce(Object.assign(new Error("no"), { status }));
+    triggerGrapeRank.mockRejectedValueOnce(new ApiError("no", status));
     expect(await triggerScoringAndAnchor(ME)).toMatchObject({ status: outcome });
     expect(triggerGrapeRank).toHaveBeenCalledTimes(1);
   });
 
+  it("a 409 without FOLLOWS_NOT_READY is not taken for unready follows", async () => {
+    triggerGrapeRank.mockRejectedValueOnce(new ApiError("conflict", 409, "OTHER"));
+    expect(await triggerScoringAndAnchor(ME)).toMatchObject({ status: "failed" });
+    expect(triggerGrapeRank).toHaveBeenCalledTimes(1);
+  });
+
+  it("FOLLOWS_NOT_READY on another status is not taken for unready follows", async () => {
+    triggerGrapeRank.mockRejectedValueOnce(new ApiError("odd", 400, "FOLLOWS_NOT_READY"));
+    expect(await triggerScoringAndAnchor(ME)).toMatchObject({ status: "failed" });
+    expect(triggerGrapeRank).toHaveBeenCalledTimes(1);
+  });
+
   it("anything else fails with the server's message", async () => {
-    triggerGrapeRank.mockRejectedValueOnce(new Error("The Brainstorm server is temporarily unavailable."));
+    triggerGrapeRank.mockRejectedValueOnce(new Error("Brainstorm is temporarily unavailable."));
     expect(await triggerScoringAndAnchor(ME)).toEqual({
       status: "failed",
-      message: "The Brainstorm server is temporarily unavailable.",
+      message: "Brainstorm is temporarily unavailable.",
     });
   });
 });

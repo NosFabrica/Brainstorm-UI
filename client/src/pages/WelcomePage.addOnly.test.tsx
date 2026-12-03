@@ -4,7 +4,7 @@
  * "Find people" or Settings — only adds. It says so ("nobody is removed"),
  * ticks nobody in advance (NosFabrica included), counts what it will add, and
  * publishes just those people through the merge that never shrinks a list.
- * A brand-new account keeps "Follow a few accounts to begin" (WelcomePage.test).
+ * A new Observer keeps "Follow a few accounts to begin" (WelcomePage.test).
  */
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { fireEvent, screen, waitFor } from "@testing-library/react";

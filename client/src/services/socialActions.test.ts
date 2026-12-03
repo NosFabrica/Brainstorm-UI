@@ -512,7 +512,8 @@ describe("following several at once", () => {
 
   it("a rate-limited ingest is a failed one, tried once", async () => {
     relayHas.set(3, [listEvent(3, [OTHER])]);
-    submitFollowList.mockRejectedValueOnce(Object.assign(new Error("slow down"), { status: 429 }));
+    const { ApiError } = await import("./api/error"); // the fresh instance after resetModules
+    submitFollowList.mockRejectedValueOnce(new ApiError("slow down", 429));
 
     const res = await social.followPubkeys([THEM]);
 

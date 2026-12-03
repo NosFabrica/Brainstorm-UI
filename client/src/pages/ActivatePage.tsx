@@ -5,7 +5,7 @@ import { ArrowRight, Search as SearchIcon, Network as NetworkIcon, Gauge } from 
 import { Avatar, AvatarImage, AvatarFallback } from "@/components/ui/avatar";
 import { useLiveProfile } from "@/hooks/useLiveProfile";
 import { triggerScoringAndAnchor } from "@/services/trustAnchor";
-import { scoringNotice } from "@/lib/scoringStart";
+import { scoringToast } from "@/lib/scoringStart";
 import { useActiveAccountDisplay } from "@/hooks/useActiveAccountDisplay";
 import { overviewOptions, selectOverview } from "@/services/queries/userReads";
 import { knownFollowCount } from "@/lib/followStore";
@@ -66,19 +66,9 @@ export default function ActivatePage() {
   // never waits on the POST. The global ScoringStatusBar shows the calculating state.
   const calc = () => {
     markSeen();
-    if (pubkey) {
-      try {
-        localStorage.setItem(accountKey("brainstorm_calc_triggered_at", pubkey), String(Date.now()));
-      } catch {}
-    }
     navigate("/", { replace: true });
     if (!pubkey) return;
-    void triggerScoringAndAnchor(pubkey).then((start) => {
-      const notice = scoringNotice(start);
-      toast(
-        start.status === "queued" ? { title: "Calculating your network", description: notice.description } : notice,
-      );
-    });
+    void triggerScoringAndAnchor(pubkey).then((start) => toast(scoringToast(start, "Calculating your network")));
   };
 
   const VALUE = [

@@ -138,7 +138,7 @@ export function EventThread({
   const loginHref = `/login?${[authorNpub ? `invite=${authorNpub}` : "", nextQ].filter(Boolean).join("&")}`;
   const buildWotHref = `/welcome${nextQ ? `?${nextQ}` : ""}`;
 
-  // Existing users with follows just need to CALCULATE; brand-new accounts need to
+  // Existing users with follows just need to CALCULATE; a new Observer needs to
   // build a network first. Relay-verified rather than the raw local floor (which
   // is 0 whenever the login-time fetch failed); while the check runs, offer the
   // calculate CTA — /welcome is guarded now anyway, so misrouting there is the
@@ -449,8 +449,9 @@ export function EventThread({
                 ev.preventDefault();
                 setConfirmCalc(false);
                 if (myPubkey) {
-                  void triggerScoringAndAnchor(myPubkey);
-                  setCalcTriggered(true);
+                  void triggerScoringAndAnchor(myPubkey).then((start) => {
+                    if (start.status === "queued") setCalcTriggered(true);
+                  });
                 }
               }}
               data-testid="button-thread-calc-confirm"

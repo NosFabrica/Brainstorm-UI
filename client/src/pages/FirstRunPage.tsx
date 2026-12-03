@@ -36,7 +36,7 @@ import { ONBOARDING_TOPICS, type OnboardingTopicKey } from "@/lib/onboardingTopi
 import { cn } from "@/lib/utils";
 import { followPubkeys, type FollowOutcome } from "@/services/socialActions";
 import { triggerScoringAndAnchor } from "@/services/trustAnchor";
-import { scoringNotice } from "@/lib/scoringStart";
+import { scoringToast } from "@/lib/scoringStart";
 import { pageWidth } from "@/lib/pageWidth";
 import { sameOriginPath } from "@/lib/safeHref";
 
@@ -95,7 +95,7 @@ export default function FirstRunPage() {
   const user = useActiveAccountDisplay();
   const pubkey = user?.pubkey;
 
-  // Signed out: sign in first, keeping where they were headed. A new account
+  // Signed out: sign in first, keeping where they were headed. A new Observer
   // comes back through /start with it (LoginPage); a returning one lands there.
   useEffect(() => {
     if (user) return;
@@ -193,15 +193,14 @@ export default function FirstRunPage() {
       const res: FollowOutcome = await followPubkeys(pks).catch(() => ({ success: false }));
       if (res.success && !res.cancelled && !res.needsBaseConfirmation) {
         const title = `You're following ${people}`;
-        // Not on the server yet: the Scheduler starts their scores once it is.
+        // Not ingested: the Scheduler starts their scores once it is.
         if (res.ingested === false) {
           recordNip85Consent(pubkey, true);
-          toast({ title, description: "Your follows are saved. Your scores will start once the server has them." });
+          toast({ title, description: "Your follows are saved. Your scores will start automatically." });
           return;
         }
         const start = await triggerScoringAndAnchor(pubkey, { nip85Consent: true });
-        const notice = scoringNotice(start);
-        toast(start.status === "queued" ? { title, description: notice.description } : notice);
+        toast(scoringToast(start, title));
         return;
       }
       // Declined, failed, or a list on the relays to confirm before changing it
