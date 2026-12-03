@@ -66,6 +66,7 @@ const BillingReturnPage = lazyWithReload(() => import("@/pages/BillingReturnPage
 const ConnectionListPage = lazyWithReload(() => import("@/pages/ConnectionListPage"));
 const DashboardPage = lazyWithReload(() => import("@/pages/DashboardPage"));
 const MessagesPage = lazyWithReload(() => import("@/pages/MessagesPage"));
+const AssistantPage = lazyWithReload(() => import("@/pages/AssistantPage"));
 const DeveloperNip50Page = lazyWithReload(() => import("@/pages/DeveloperNip50Page"));
 const DeveloperOpenRankingPage = lazyWithReload(() => import("@/pages/DeveloperOpenRankingPage"));
 const DeveloperTrustedAssertionsPage = lazyWithReload(() => import("@/pages/DeveloperTrustedAssertionsPage"));
@@ -240,6 +241,7 @@ function Router() {
             <Route path="/support">{() => <RequireAuth component={SupportPage} />}</Route>
             <Route path="/messages">{() => <RequireAuth component={MessagesPage} />}</Route>
             <Route path="/messages/:slug">{() => <RequireAuth component={MessagesPage} />}</Route>
+            <Route path="/assistant">{() => <RequireAuth component={AssistantPage} />}</Route>
             <Route path="/search" component={SearchRedirect} />
             <Route path="/open" component={OpenRedirect} />
             {/* Deprecated for users — see ProfileRoute. /p/:id is THE profile page. */}

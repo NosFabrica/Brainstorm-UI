@@ -297,6 +297,15 @@ export default defineConfig({
         followRedirects: true,
         headers: { "User-Agent": "Brainstorm-UI-dev" },
       },
+      // OpenStreetMap's search, the same way (services/osm): the assistant asks our
+      // origin for the place someone named. Its usage policy wants an application
+      // to say who it is, and no more than a request a second.
+      "/osm": {
+        target: "https://nominatim.openstreetmap.org",
+        changeOrigin: true,
+        rewrite: (path) => path.replace(/^\/osm/, ""),
+        headers: { "User-Agent": "Brainstorm-UI-dev" },
+      },
       "/link-preview": {
         target: `http://${process.env.OG_UPSTREAM ?? "127.0.0.1:8080"}`,
         // One hop, so a local service wanting real per-client keys needs

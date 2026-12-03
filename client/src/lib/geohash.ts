@@ -4,8 +4,9 @@
  * longitude first, so a longer hash is a smaller cell (6 characters ≈ 1 km,
  * 9 ≈ 5 m). Nostr carries places this way — NIP-52's `g` tags, often one per
  * precision on the same event — and the `location` display role reads it
- * (lib/itemPresentation). It encodes only to ask for an area: the cells that
- * cover a map's view (cellsCovering), for a relay's `#g` filter.
+ * (lib/itemPresentation). It encodes to ask for an area, the cells that cover
+ * a map's view (cellsCovering) for a relay's `#g` filter, and to say where a
+ * drafted place is.
  */
 const BASE32 = "0123456789bcdefghjkmnpqrstuvwxyz";
 
@@ -78,7 +79,7 @@ export function osmPageUrl(c: GeohashCell): string {
 }
 
 /** The geohash of a point, to `precision` characters. */
-function encodeGeohash(lat: number, lon: number, precision: number): string {
+export function encodeGeohash(lat: number, lon: number, precision: number): string {
   let [south, north, west, east] = [-90, 90, -180, 180];
   let hash = "";
   let bits = 0;

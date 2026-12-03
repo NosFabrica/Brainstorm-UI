@@ -330,8 +330,12 @@ Real-device checks before shipping a change here: `docs/agents/pwa-checklist.md`
   `add_header` inherits none of the server's, so each one includes the file again
   (`client/src/test/securityHeaders.test.ts`). Dev and the APK send no CSP.
 - **Third-party JSON**: `/github/*` and `/openlibrary/*` are proxied and cached by
-  nginx (1 day, stale on error or rate limit), and in dev by Vite. The APK has no
-  such proxy.
+  nginx (1 day, stale on error or rate limit), and in dev by Vite. `/osm/search` and
+  `/osm/lookup` go to OpenStreetMap's search the same way, for the assistant's Food and
+  Drink Places: the query is rewritten to the one question asked, and the whole app is
+  held to one request a second, which is that service's limit for an application.
+  `/openlibrary/search.json` is Open Library's search, for the assistant's Books, held
+  the same way. The APK has no such proxy.
 
 ## Accounts at rest
 
