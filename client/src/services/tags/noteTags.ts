@@ -52,6 +52,11 @@ export interface NoteTag extends TagIdentity {
   counted: boolean;
   /** The viewer's own stance, shown regardless of whether the POV counts them. */
   myStance?: "apply" | "dispute";
+  /**
+   * The areas its applications name, as geohashes, each once: a tagging may say
+   * where (News does: the areas the news affects). Absent when none does.
+   */
+  areas?: string[];
 }
 
 export interface NoteTagsResult {
@@ -84,6 +89,16 @@ export function latestByReplaceableKey(events: NostrEvent[]): NostrEvent[] {
     if (!prev || ev.created_at > prev.created_at) latest.set(key, ev);
   }
   return Array.from(latest.values());
+}
+
+/**
+ * The areas a tagging names: each as NIP-73 external content, `["i", "geo:<geohash>"]`.
+ * Its `g` tags repeat every prefix of them for a relay's filter, so they aren't read here.
+ */
+export function areasOf(ev: NostrEvent): string[] {
+  return (ev.tags || [])
+    .filter((t) => t[0] === "i" && /^geo:[0-9b-hjkmnp-z]+$/i.test(t[1] || ""))
+    .map((t) => t[1].slice(4).toLowerCase());
 }
 
 /** The descriptor coordinate a candidate assertion points at, if it has one. */
@@ -241,6 +256,7 @@ export async function fetchEventTagsBatch(
   const names = await resolveTagNames(Array.from(refs.values()));
 
   for (const [target, classified] of classifiedByTarget) {
+    const taggings = new Map((byTarget.get(target) ?? []).map((ev) => [ev.id, ev]));
     const mine = new Map(
       classified.mine.map((m) => [`${m.tag.authorPubkey}|${m.tag.slug}`, m.stance as "apply" | "dispute"]),
     );
@@ -265,6 +281,9 @@ export async function fetchEventTagsBatch(
         // profile read, and the only reading that matches the kit's rule.
         const applied = new Set(t.applications.map((a) => a.authorPubkey));
         const disputed = new Set(t.disputes.map((d) => d.authorPubkey));
+        const areas = Array.from(
+          new Set(t.applications.flatMap((a) => areasOf(taggings.get(a.eventId) ?? ({ tags: [] } as never)))),
+        );
         return {
           key,
           authorPubkey: t.tag.authorPubkey,
@@ -276,6 +295,7 @@ export async function fetchEventTagsBatch(
           asserters: Array.from(applied),
           counted: netPositive(applied.size, disputed.size),
           myStance: mine.get(key),
+          ...(areas.length ? { areas } : {}),
         };
       })
       // Same rule as the profile chips: carried by the network, or the viewer

@@ -298,7 +298,8 @@ const HAND_WRITTEN_NAMES = [
  * components/items/ reaches into it, and only it asks which concept has a
  * view of its own. Tier three plugs in from above, in three places: the app's
  * root (TierThreeProvider), and an item's page (ItemPage, in EventScreen and
- * the renderer playground). `allow` names the one module a wiring site may import.
+ * the two dev pages that draw one: the renderer playground and the links
+ * gallery). `allow` names the one module a wiring site may import.
  */
 const TIER_THREE = "^(@/|(\\.\\./)+)(components/)?items/";
 const tierTwoImports = (allow) => [
@@ -399,7 +400,11 @@ export default tseslint.config(
   },
   { files: ["client/src/App.tsx"], rules: { "no-restricted-imports": tierTwoImports("TierThreeProvider") } },
   {
-    files: ["client/src/components/share/EventScreen.tsx", "client/src/pages/dev/RendererPlayground.tsx"],
+    files: [
+      "client/src/components/share/EventScreen.tsx",
+      "client/src/pages/dev/RendererPlayground.tsx",
+      "client/src/pages/dev/LinkGallery.tsx",
+    ],
     rules: { "no-restricted-imports": tierTwoImports("ItemPage") },
   },
   prettier,

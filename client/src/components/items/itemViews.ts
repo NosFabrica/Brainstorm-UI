@@ -23,6 +23,7 @@ import type { ReadyItemView } from "@/hooks/useItemView";
 import type { ItemEvent } from "@/components/share/DListItemParts";
 import { githubAccountOf, githubPresentation } from "@/components/items/githubAccount";
 import { placeOf, placePresentation } from "@/components/items/place";
+import { urlItemOf, urlPresentation } from "@/components/items/urlItem";
 import { bookOf, bookPresentation } from "@/lib/books";
 import { lazyWithReload } from "@/lib/lazyWithReload";
 import type { ConceptDefinition, ResolvedConcept } from "@/lib/conceptResolution";
@@ -50,6 +51,7 @@ const GitHubAccountView = lazyWithReload(() =>
 );
 const PlaceView = lazyWithReload(() => import("@/components/items/PlaceView").then((m) => ({ default: m.PlaceView })));
 const BookView = lazyWithReload(() => import("@/components/items/BookView").then((m) => ({ default: m.BookView })));
+const UrlView = lazyWithReload(() => import("@/components/items/UrlView").then((m) => ({ default: m.UrlView })));
 
 // Partial: a view taken out leaves its config key behind, and its items to tier two.
 const VIEWS: Partial<Record<ConceptViewKey, TierThreeView>> = {
@@ -67,6 +69,11 @@ const VIEWS: Partial<Record<ConceptViewKey, TierThreeView>> = {
     applies: (event, view) => bookOf(event, view.resolved.governing) !== null,
     View: BookView,
     present: bookPresentation,
+  },
+  url: {
+    applies: (event, view) => urlItemOf(event, view.resolved.governing) !== null,
+    View: UrlView,
+    present: urlPresentation,
   },
 };
 

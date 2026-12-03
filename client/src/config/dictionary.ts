@@ -26,16 +26,23 @@ import { tagRelays } from "@/config/tagging";
 export type ConceptRole = "url-templates";
 
 /** A community concept the app draws with a page of its own (ADR 0007): a tier-three view. */
-export type ConceptViewKey = "github-account" | "place" | "book";
+export type ConceptViewKey = "github-account" | "place" | "book" | "url";
 
 const config = raw as {
   curatorTag: string;
+  newsTag?: string;
   roles: Partial<Record<ConceptRole, string>>;
   views?: Partial<Record<ConceptViewKey, string>>;
 };
 
 /** The tag the house applies to make someone a curator, by its address (`#a` on a person tagging). */
 export const CURATOR_TAG: string = config.curatorTag;
+
+/** The News tag, by who made it and its slug, as a tag on an event is told apart (services/tags); null when none is configured. */
+export const NEWS_TAG: { authorPubkey: string; slug: string } | null = (() => {
+  const at = config.newsTag ? parseCoordinate(config.newsTag) : null;
+  return at?.kind === 39999 ? { authorPubkey: at.pubkey, slug: at.d } : null;
+})();
 
 /** The concept that plays a role, if one is configured — resolved per reader like any other. */
 export function conceptForRole(role: ConceptRole): string | null {

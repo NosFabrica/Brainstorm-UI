@@ -300,6 +300,17 @@ describe("a list item on the All tab", () => {
     expect(row).not.toHaveTextContent("9780441172719");
   });
 
+  it("runs a lead picture wide, as its card and its list row do", () => {
+    itemViews.set(dune.id, {
+      resolved: { governing: { singular: "URL" } },
+      shown: { title: "Harbour bridge reopens", summary: "Example Times", image: COVER, imageShape: "wide" },
+      pending: false,
+    });
+    render(<AllResults hits={[hit(dune)]} settled scoreOf={() => null} query="bridge" />);
+    const thumb = screen.getByTestId(`all-row-${dune.id}`).querySelector('[data-testid="all-row-thumb"]');
+    expect(thumb).toHaveAttribute("data-shape", "wide");
+  });
+
   it("reads as its tags say while its definition is looked up", () => {
     render(<AllResults hits={[hit(dune)]} settled scoreOf={() => null} query="dune" />);
     expect(screen.getByTestId(`all-row-${dune.id}`).querySelector('[data-testid="all-row-kind"]')).toHaveTextContent(
