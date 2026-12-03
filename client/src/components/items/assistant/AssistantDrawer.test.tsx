@@ -345,8 +345,11 @@ async function say(user: ReturnType<typeof userEvent.setup>, text: string) {
 
 // The vouches put in the store here are signed by nobody: the store is not to check them.
 const realVerify = eventStore.verifyEvent;
-beforeAll(() => {
+beforeAll(async () => {
   eventStore.verifyEvent = undefined;
+  // The provider brings the drawer in when it's first wanted (AssistantProvider). Brought in here,
+  // the first test to look for it isn't the one that waits for it to be read off the disk.
+  await import("@/components/items/assistant/AssistantDrawer");
 });
 afterAll(() => {
   eventStore.verifyEvent = realVerify;
