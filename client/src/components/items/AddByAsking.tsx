@@ -10,6 +10,7 @@
 import { useEffect } from "react";
 import { BrainLogo } from "@/components/BrainLogo";
 import { useAssistant } from "@/components/items/assistant/AssistantProvider";
+import { wayInToList } from "@/components/items/assistant/chatName";
 import { readyFor } from "@/components/items/assistant/readyLists";
 import { useDictionaryConcepts } from "@/hooks/useDictionaryConcepts";
 import type { HeaderEvent } from "@/lib/conceptResolution";
@@ -37,7 +38,7 @@ export function AddByAsking({ header }: { header: HeaderEvent }) {
       <span aria-hidden className="flex">
         <BrainLogo size={16} mono />
       </span>
-      Add to {headerNames(header).plural || "this list"} with your assistant
+      {wayInToList(headerNames(header).plural || "this list")}
     </button>
   );
 }

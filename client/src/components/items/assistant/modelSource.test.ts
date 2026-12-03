@@ -6,15 +6,17 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, renderHook } from "@testing-library/react";
+import type { AgentKey } from "@/lib/agentKeys";
 import type { ModelList } from "@/services/modelCatalog";
 
 const { listModels } = vi.hoisted(() => ({
-  listModels: vi.fn<(at: { url: string; key: string; as?: "routstr" }) => Promise<ModelList>>(),
+  listModels: vi.fn<(at: { url: string; key: string; as?: "routstr"; keyless?: boolean }) => Promise<ModelList>>(),
 }));
 // The provider is asked over the network (services/modelCatalog, tested there).
 vi.mock("@/services/modelCatalog", () => ({ listModels }));
 
-import { useModelSource, useProviderModels } from "./modelSource";
+import { AGENT_PRESETS } from "@/lib/agentKeys";
+import { PROVIDERS, providerOf, useModelSource, useProviderModels, useSavedKeyModels } from "./modelSource";
 
 beforeEach(() => {
   localStorage.clear();
@@ -58,6 +60,204 @@ describe("useModelSource", () => {
     const { result } = renderHook(() => useModelSource("me"));
     expect(result.current.provider).toBe("anthropic");
     expect(result.current.model).toBe("claude-haiku-5-5");
+  });
+});
+
+/** The person's AI model keys as hooks/useAgentKeys hands them over, read and decrypted. */
+const savedKeys = (...keys: AgentKey[]) => ({ status: "ready" as const, keys, reveal: vi.fn() });
+
+describe("a saved AI model key", () => {
+  it("is what the chat uses when nothing is pasted: a key saved once is not asked for again", () => {
+    const saved = savedKeys({ key: "saved-key-0001", url: "https://openrouter.ai/api/v1" });
+    const { result } = renderHook(() => useModelSource("me", saved));
+    expect(result.current.using).toEqual({
+      from: "saved",
+      key: { key: "saved-key-0001", url: "https://openrouter.ai/api/v1" },
+    });
+    expect(result.current.connected).toBe(true);
+    expect(result.current.connection()).toEqual({
+      url: "https://openrouter.ai/api/v1",
+      key: "saved-key-0001",
+      model: "anthropic/claude-opus-5.5",
+    });
+  });
+
+  it("keeps the model picked for it in this browser, for that account and that provider", () => {
+    const saved = savedKeys({ key: "saved-key-0001", url: "https://api.mistral.ai/v1" });
+    const first = renderHook(() => useModelSource("me", saved));
+    // No model of ours is chosen for this provider: one is picked, as for a key that's typed.
+    expect(first.result.current.model).toBe("");
+    expect(first.result.current.connected).toBe(false);
+
+    act(() => first.result.current.setModel("mistral-large-latest"));
+    expect(first.result.current.connected).toBe(true);
+    expect(first.result.current.connection().model).toBe("mistral-large-latest");
+    first.unmount();
+
+    expect(renderHook(() => useModelSource("me", saved)).result.current.model).toBe("mistral-large-latest");
+    // Another account's choice is its own, and so is another provider's.
+    expect(renderHook(() => useModelSource("someone-else", saved)).result.current.model).toBe("");
+    const elsewhere = savedKeys({ key: "saved-key-0001", url: "https://api.groq.com/openai/v1" });
+    expect(renderHook(() => useModelSource("me", elsewhere)).result.current.model).toBe("");
+  });
+
+  it("passes on that the saved keys are found and waiting on the signer, apart from still looked for", () => {
+    const looking = { status: "loading" as const, reveal: vi.fn() };
+    expect(renderHook(() => useModelSource("me", looking)).result.current.saved.opening).toBe(false);
+    const waiting = { status: "loading" as const, opening: true, reveal: vi.fn() };
+    expect(renderHook(() => useModelSource("me", waiting)).result.current.saved.opening).toBe(true);
+  });
+
+  it("keeps none of a short saved key: four characters would be a good part of it", () => {
+    const cheap = { key: "saved-key-cheap-0001", url: "https://api.groq.com/openai/v1" };
+    const short = { key: "pin-4821", url: "https://llm.example.com/v1" };
+    const first = renderHook(() => useModelSource("me", savedKeys(cheap, short)));
+    act(() => first.result.current.pickSaved(short));
+    first.unmount();
+
+    expect(JSON.stringify({ ...localStorage })).not.toContain("4821");
+    // Remembered by where it's for alone, which is enough to find it again.
+    const again = renderHook(() => useModelSource("me", savedKeys(cheap, short)));
+    expect(again.result.current.using).toEqual({ from: "saved", key: short });
+  });
+
+  it("starts on the first of several, as other apps do, and goes on with another once the person picks it", () => {
+    const cheap = { key: "saved-key-cheap-0001", url: "https://api.groq.com/openai/v1" };
+    const strong = { key: "saved-key-strong-0002", url: "https://openrouter.ai/api/v1" };
+    const first = renderHook(() => useModelSource("me", savedKeys(cheap, strong)));
+    expect(first.result.current.using).toEqual({ from: "saved", key: cheap });
+
+    act(() => first.result.current.pickSaved(strong));
+    expect(first.result.current.using).toEqual({ from: "saved", key: strong });
+    expect(first.result.current.connection().key).toBe("saved-key-strong-0002");
+    first.unmount();
+
+    // Remembered in this browser by where it's for and how it ends: the key itself is kept nowhere.
+    const again = renderHook(() => useModelSource("me", savedKeys(cheap, strong)));
+    expect(again.result.current.using).toEqual({ from: "saved", key: strong });
+    const kept = Array.from({ length: localStorage.length }, (_, i) => localStorage.getItem(localStorage.key(i)!));
+    expect(kept.join()).not.toContain("saved-key-strong");
+    // Taken off the list since, in Settings or another app: the first again.
+    expect(renderHook(() => useModelSource("me", savedKeys(cheap))).result.current.using).toEqual({
+      from: "saved",
+      key: cheap,
+    });
+  });
+});
+
+describe("two saved keys that look alike", () => {
+  it("are each the one picked: told apart by the key itself while both are in hand", () => {
+    // Two at one provider that end the same, as two made the same day may. What this browser keeps
+    // of a pick (where it's for and its last four) can't tell them apart; the pick just made can.
+    const first = { key: "saved-key-first-a1b2", url: "https://openrouter.ai/api/v1" };
+    const second = { key: "saved-key-second-a1b2", url: "https://openrouter.ai/api/v1" };
+    const { result } = renderHook(() => useModelSource("me", savedKeys(first, second)));
+    expect(result.current.using).toEqual({ from: "saved", key: first });
+
+    act(() => result.current.pickSaved(second));
+    expect(result.current.using).toEqual({ from: "saved", key: second });
+    expect(result.current.connection().key).toBe("saved-key-second-a1b2");
+  });
+});
+
+describe("a saved key beside one typed for this session", () => {
+  it("gives way to the typed one while that box is filled, and answers again once it's empty", () => {
+    const saved = savedKeys({ key: "saved-key-0001", url: "https://openrouter.ai/api/v1" });
+    const { result } = renderHook(() => useModelSource("me", saved));
+    act(() => result.current.setProvider("anthropic"));
+    act(() => result.current.setKey("typed-for-now"));
+    expect(result.current.using).toEqual({ from: "typed" });
+    expect(result.current.connection()).toEqual({
+      url: "https://api.anthropic.com/v1",
+      key: "typed-for-now",
+      model: "claude-opus-5-5",
+    });
+
+    act(() => result.current.setKey(""));
+    expect(result.current.using.from).toBe("saved");
+    expect(result.current.connection()).toEqual({
+      url: "https://openrouter.ai/api/v1",
+      key: "saved-key-0001",
+      model: "anthropic/claude-opus-5.5",
+    });
+  });
+
+  it("keeps a model named for a session's key apart from the saved key's, before that key is typed", () => {
+    const saved = savedKeys({ key: "saved-key-0001", url: "https://openrouter.ai/api/v1" });
+    const { result } = renderHook(() => useModelSource("me", saved));
+    act(() => result.current.setOwn(true));
+    act(() => result.current.setProvider("openai"));
+    act(() => result.current.setModel("gpt-5"));
+    // The card for the session's key shows what was named on it.
+    expect(result.current.modelOnCard).toBe("gpt-5");
+    // The saved key answers until the other is whole, and with its own model still.
+    expect(result.current.using.from).toBe("saved");
+    expect(result.current.model).toBe("anthropic/claude-opus-5.5");
+    expect(result.current.connection().model).toBe("anthropic/claude-opus-5.5");
+
+    act(() => result.current.setKey("typed-for-now"));
+    expect(result.current.connection()).toEqual({
+      url: "https://api.openai.com/v1",
+      key: "typed-for-now",
+      model: "gpt-5",
+    });
+    // Let go, the saved key answers again as it did.
+    act(() => result.current.setOwn(false));
+    expect(result.current.modelOnCard).toBe("anthropic/claude-opus-5.5");
+    expect(result.current.connection().model).toBe("anthropic/claude-opus-5.5");
+  });
+
+  it("says where the saved keys stand, and unlocks them only when the person asks", () => {
+    const reveal = vi.fn();
+    const { result } = renderHook(() => useModelSource("me", { status: "locked", reveal }));
+    expect(result.current.saved.status).toBe("locked");
+    expect(result.current.saved.keys).toEqual([]);
+    expect(result.current.using).toEqual({ from: "typed" });
+    expect(reveal).not.toHaveBeenCalled();
+
+    act(() => result.current.saved.unlock());
+    expect(reveal).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("useSavedKeyModels", () => {
+  it("reads a saved key's models where the key is for, at once: nothing is being typed", async () => {
+    vi.useFakeTimers();
+    listModels.mockResolvedValue({
+      status: "ready",
+      models: [{ id: "mistral-large-latest", name: "Mistral Large" }],
+      key: "accepted",
+    });
+    const { result } = renderHook(() =>
+      useSavedKeyModels({ key: "saved-key-0001", url: "https://api.mistral.ai/v1/" }),
+    );
+    expect(result.current.status).toBe("loading");
+    await act(() => vi.advanceTimersByTimeAsync(0));
+
+    expect(listModels.mock.calls).toEqual([[{ url: "https://api.mistral.ai/v1", key: "saved-key-0001" }]]);
+    expect(result.current).toEqual({
+      status: "ready",
+      models: [{ id: "mistral-large-latest", name: "Mistral Large" }],
+      key: "accepted",
+    });
+  });
+
+  it("asks a Routstr node as a node answers", async () => {
+    vi.useFakeTimers();
+    listModels.mockResolvedValue({ status: "ready", models: [], key: "unchecked" });
+    renderHook(() => useSavedKeyModels({ key: "saved-key-0001", url: "https://api.routstr.com/v1" }));
+    await act(() => vi.advanceTimersByTimeAsync(0));
+    expect(listModels.mock.calls).toEqual([
+      [{ url: "https://api.routstr.com/v1", key: "saved-key-0001", as: "routstr" }],
+    ]);
+  });
+
+  it("asks nothing while there is no saved key in use", async () => {
+    vi.useFakeTimers();
+    const { result } = renderHook(() => useSavedKeyModels(null));
+    await act(() => vi.advanceTimersByTimeAsync(1000));
+    expect(listModels).not.toHaveBeenCalled();
+    expect(result.current).toEqual({ status: "needs-key", models: [], key: "unchecked" });
   });
 });
 
@@ -192,17 +392,47 @@ describe("a route of the person's own", () => {
     expect(connects("http://127.0.0.1:8080/v1")).toBe(true);
     expect(connects("http://localhost:11434/v1")).toBe(true);
     expect(connects("http://[::1]:8080/v1")).toBe(true);
+    // A name under .localhost is this computer too: a proxy given a name of its own there.
+    expect(connects("http://llm.localhost:8080/v1")).toBe(true);
     // A name that only looks like this computer's is somewhere else.
     expect(connects("http://localhost.example.com/v1")).toBe(false);
     expect(connects("http://127.0.0.1.example.com/v1")).toBe(false);
   });
 });
 
+describe("an address kept from when a provider took one of the person's choosing", () => {
+  const keep = (kept: object) => localStorage.setItem("brainstorm_add_by_asking_model", JSON.stringify(kept));
+
+  it("stays the person's own route: their key is never sent to our address in place of theirs", () => {
+    // Routstr and Maple were once reached at an address the person gave. Each now has one of its own.
+    keep({ provider: "routstr", model: "some-model", address: "https://my-node.example/v1" });
+    const { result } = renderHook(() => useModelSource("me"));
+    expect(result.current.provider).toBe("custom");
+    expect(result.current.address).toBe("https://my-node.example/v1");
+    expect(result.current.model).toBe("some-model");
+    act(() => result.current.setKey("sk-test"));
+    expect(result.current.connection().url).toBe("https://my-node.example/v1");
+  });
+
+  it("is the provider still where the address kept is the provider's own", () => {
+    keep({ provider: "routstr", model: "some-model", address: "https://api.routstr.com/v1/" });
+    const { result } = renderHook(() => useModelSource("me"));
+    expect(result.current.provider).toBe("routstr");
+    expect(result.current.address).toBe("");
+  });
+});
+
+describe("the providers offered for a session's key", () => {
+  it("are the ones the AI model settings offer, in their order: one list, kept in one place", () => {
+    expect(PROVIDERS.map((p) => p.id)).toEqual(AGENT_PRESETS.map((p) => p.id));
+    expect(PROVIDERS.map((p) => p.name)).toEqual(AGENT_PRESETS.map((p) => p.name));
+  });
+});
+
 describe("Maple", () => {
-  it("is reached through its own proxy on this computer: the address starts there, and is the person's to change", () => {
+  it("is reached through its own proxy on this computer, at the proxy's usual address", () => {
     const { result } = renderHook(() => useModelSource("me"));
     act(() => result.current.setProvider("maple"));
-    expect(result.current.address).toBe("http://127.0.0.1:8080/v1");
     act(() => result.current.setModel("gpt-oss-120b"));
     act(() => result.current.setKey("maple-key"));
     expect(result.current.connection()).toEqual({
@@ -210,45 +440,62 @@ describe("Maple", () => {
       key: "maple-key",
       model: "gpt-oss-120b",
     });
-
-    // The proxy on another port.
-    act(() => result.current.setAddress("http://127.0.0.1:9090/v1"));
-    act(() => result.current.setKey("maple-key"));
-    expect(result.current.connection().url).toBe("http://127.0.0.1:9090/v1");
-
-    // Another provider's address is its own: the last one's isn't carried over.
-    act(() => result.current.setProvider("custom"));
-    expect(result.current.address).toBe("");
+    // The proxy at another address is a route of the person's own.
+    expect(providerOf("maple").note).toContain("choose Custom");
   });
 });
 
 describe("Routstr", () => {
-  it("is a node the person names: nothing is connected, and nothing asked, until there is one", async () => {
+  it("is the node the AI model settings name, its list read as a node answers, before a key is typed", async () => {
     vi.useFakeTimers();
     listModels.mockResolvedValue({ status: "ready", models: [{ id: "glm-5.3", name: "GLM 5.3" }], key: "unchecked" });
     const source = renderHook(() => useModelSource("me"));
     act(() => source.result.current.setProvider("routstr"));
-    // No node is ours to choose for a person: each holds its own balances.
-    expect(source.result.current.address).toBe("");
+    // A node names its models as it likes: none is chosen for a person.
     expect(source.result.current.model).toBe("");
 
-    const { result, rerender } = renderHook(
-      ({ address }) => useProviderModels({ provider: "routstr", key: "", address }),
-      { initialProps: { address: "" } },
-    );
-    await act(() => vi.advanceTimersByTimeAsync(1000));
-    expect(listModels).not.toHaveBeenCalled();
-
-    // A node's list is anyone's to read, and read the way a node answers: before a key is typed.
-    // Once the address has stopped being typed: each letter of one is some other host's name.
-    rerender({ address: "https://node.example.co" });
-    await act(() => vi.advanceTimersByTimeAsync(200));
-    rerender({ address: "https://node.example.com/v1" });
+    const { result } = renderHook(() => useProviderModels({ provider: "routstr", key: "" }));
     await act(() => vi.advanceTimersByTimeAsync(0));
-    expect(listModels).not.toHaveBeenCalled();
-    await act(() => vi.advanceTimersByTimeAsync(1000));
-    expect(listModels.mock.calls).toEqual([[{ url: "https://node.example.com/v1", key: "", as: "routstr" }]]);
+    expect(listModels.mock.calls).toEqual([[{ url: "https://api.routstr.com/v1", key: "", as: "routstr" }]]);
     expect(result.current.models).toEqual([{ id: "glm-5.3", name: "GLM 5.3" }]);
+    // Another node is a route of the person's own.
+    expect(providerOf("routstr").note).toContain("choose Custom");
+  });
+});
+
+describe("a model run on this computer", () => {
+  it("needs no key: with a model named it is connected, and no key is sent", () => {
+    const { result } = renderHook(() => useModelSource("me"));
+    act(() => result.current.setProvider("ollama"));
+    expect(providerOf("ollama").keyless).toBe(true);
+    expect(result.current.connected).toBe(false);
+    act(() => result.current.setModel("qwen4"));
+    expect(result.current.connected).toBe(true);
+    expect(result.current.connection()).toEqual({ url: "http://localhost:11434/v1", key: "", model: "qwen4" });
+  });
+
+  it("is used over a saved key once it is asked for, having no key to be filled", () => {
+    const saved = savedKeys({ key: "saved-key-0001", url: "https://openrouter.ai/api/v1" });
+    const { result } = renderHook(() => useModelSource("me", saved));
+    act(() => result.current.setProvider("ollama"));
+    // Picked, and not yet asked for: the saved key goes on answering.
+    expect(result.current.using.from).toBe("saved");
+
+    act(() => result.current.setOwn(true));
+    expect(result.current.using).toEqual({ from: "typed" });
+    act(() => result.current.setModel("qwen4"));
+    expect(result.current.connection()).toEqual({ url: "http://localhost:11434/v1", key: "", model: "qwen4" });
+    act(() => result.current.setOwn(false));
+    expect(result.current.using.from).toBe("saved");
+  });
+
+  it("has its models read with no key", async () => {
+    vi.useFakeTimers();
+    listModels.mockResolvedValue({ status: "ready", models: [{ id: "qwen4", name: "qwen4" }], key: "unchecked" });
+    const { result } = renderHook(() => useProviderModels({ provider: "ollama", key: "" }));
+    await act(() => vi.advanceTimersByTimeAsync(0));
+    expect(listModels.mock.calls).toEqual([[{ url: "http://localhost:11434/v1", key: "", keyless: true }]]);
+    expect(result.current.models).toEqual([{ id: "qwen4", name: "qwen4" }]);
   });
 });
 

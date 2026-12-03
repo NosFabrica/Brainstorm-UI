@@ -5,9 +5,9 @@ import {
   AlertTriangle,
   ArrowLeft,
   Check,
+  ChevronRight,
   Copy,
   Download,
-  ChevronRight,
   ExternalLink,
   Globe,
   History,
@@ -16,11 +16,12 @@ import {
   Loader2,
   Lock,
   Newspaper,
+  Printer,
   RotateCcw,
   Share2,
-  Sparkles,
   X,
 } from "lucide-react";
+import { BrainLogo } from "@/components/BrainLogo";
 import { AppHeader } from "@/components/AppHeader";
 import { Footer } from "@/components/Footer";
 import { Card } from "@/components/ui/card";
@@ -928,7 +929,14 @@ function PrintControls({
         disabled={busy || !canPrint}
         data-testid="front-page-print"
       >
-        {busy ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Sparkles className="mr-2 h-4 w-4" />}
+        {busy ? (
+          <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+        ) : (
+          // Brainstorm's own mark, not a generic "AI" sparkle.
+          <span aria-hidden className="mr-2 flex">
+            <BrainLogo size={16} mono />
+          </span>
+        )}
         {again ? "Print" : "Print today's paper"}
       </Button>
       {publishSwitch}
@@ -1337,7 +1345,8 @@ function PaperHeader({
       <div className="flex shrink-0 items-center">
         {!past && (
           <IconAction label="Print again" onClick={onPrintAgain} disabled={busy} testId="front-page-print-again">
-            {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Sparkles className="h-4 w-4" />}
+            {/* A printer, not Brainstorm's mark: alone in a toolbar the mark reads as "home". */}
+            {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Printer className="h-4 w-4" />}
           </IconAction>
         )}
         {hasPast && (

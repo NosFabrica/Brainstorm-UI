@@ -19,16 +19,18 @@ import {
   EyeOff,
   HelpCircle,
   Info,
+  KeyRound,
   Laptop,
   Loader2,
   Lock,
+  Plug,
   Plus,
-  Sparkles,
   Star,
   Trash2,
   X,
   XCircle,
 } from "lucide-react";
+import { BrainLogo } from "@/components/BrainLogo";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -192,7 +194,7 @@ function ConnectButton({
       onClick={onClick}
       data-testid="ai-model-openrouter-connect"
     >
-      {connecting ? <Loader2 className="animate-spin" /> : <Sparkles />}
+      {connecting ? <Loader2 className="animate-spin" /> : <Plug />}
       Connect OpenRouter
     </Button>
   );
@@ -213,7 +215,10 @@ function Hero({ connectedTo, children }: { connectedTo: string | null; children?
       />
       <div className="relative flex items-start gap-4">
         <span className="grid h-14 w-14 shrink-0 place-items-center rounded-2xl bg-gradient-to-br from-brand-primary to-brand-accent text-white shadow-lg shadow-brand-primary/30">
-          <Sparkles className="h-7 w-7" />
+          {/* Brainstorm's own mark, not a generic "AI" sparkle: the page is ours, the model is the person's. */}
+          <span aria-hidden className="flex">
+            <BrainLogo size={28} mono />
+          </span>
         </span>
         <div className="min-w-0 flex-1">
           <div className="flex items-center gap-1.5">
@@ -239,7 +244,7 @@ function Hero({ connectedTo, children }: { connectedTo: string | null; children?
             {/* "Using", not "Connected": saving a key says which one apps use, not that it
                 answers. A key that can't be reached would otherwise wear a green check. */}
             {connectedTo ? (
-              <Chip tone="neutral" icon={Sparkles}>
+              <Chip tone="neutral" icon={KeyRound}>
                 Using {connectedTo}
               </Chip>
             ) : (

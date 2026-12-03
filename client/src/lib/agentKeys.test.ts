@@ -92,6 +92,9 @@ describe("reading the private tags", () => {
       ]).map((k) => k.key),
     ).toEqual(["sk-local", "sk-local6", ""]);
     expect(isSecureAgentUrl("http://localhost.evil.example/v1", "sk")).toBe(false);
+    // A name under .localhost is this computer; one that merely ends in the letters is not.
+    expect(isSecureAgentUrl("http://llm.localhost:8080/v1", "sk")).toBe(true);
+    expect(isSecureAgentUrl("http://notlocalhost/v1", "sk")).toBe(false);
   });
 
   it("refuses content that isn't a list of string tags", () => {

@@ -40,6 +40,7 @@ import {
   Loader2,
   Maximize2,
   MessageSquarePlus,
+  Newspaper,
   Plus,
   ThumbsUp,
   Trash2,
@@ -60,9 +61,20 @@ import {
   type AddressProblem,
   useModelSource,
   useProviderModels,
+  useSavedKeyModels,
   type ModelSource,
   type ProviderId,
+  type ProviderModels,
+  type SavedKeys,
 } from "@/components/items/assistant/modelSource";
+import { useAgentKeys } from "@/hooks/useAgentKeys";
+import { maskKey, providerName, type AgentKey } from "@/lib/agentKeys";
+import { AI_MODEL_SETTINGS_PATH } from "@/lib/openRouterOAuth";
+// PROTOTYPE, throwaway (prototype/whoRuns): nothing of it runs outside a development build.
+import { PrototypeSwitcher, WhoRuns as TriedWhoRuns, usePrototype } from "@/prototype/whoRuns/WhoRuns";
+import { CHAT_NAME } from "./chatName";
+import { SavedReading } from "./SavedReading";
+import { WhoRuns } from "./WhoRuns";
 import {
   deleteChat,
   hasConversation,
@@ -209,8 +221,18 @@ export function AssistantDrawer({
    */
   slot?: HTMLElement | null;
 }) {
+  // The person's saved AI model keys are read once they have opened this, never before: a page that
+  // only carries the button asks no relay and no signer for them. Opened by one account is not
+  // opened by the next, whose keys wait for their own opening.
+  const [openedBy, setOpenedBy] = useState<string | null | undefined>(undefined);
+  if ((isOpen || !!slot) && openedBy !== me) setOpenedBy(me);
+  const opened = openedBy === me;
+  const [read, setRead] = useState<{ whose: string | null; keys: SavedKeys } | null>(null);
+  const onRead = useCallback((whose: string | null, keys: SavedKeys) => setRead({ whose, keys }), []);
+  // One account's saved keys are never the next one's: until this account's are read, they're being read.
+  const saved = read && read.whose === me ? read.keys : SAVED_UNREAD;
   // The model is the assistant's: one key, whatever is added to whichever list.
-  const source = useModelSource(me);
+  const source = useModelSource(me, saved);
   const [inHand, setInHand] = useState<Record<string, ListInHand>>({});
   const report = useCallback<Report>(
     (at, list) =>
@@ -252,6 +274,7 @@ export function AssistantDrawer({
       {READY_LISTS.map(({ list }) => (
         <ListReader key={list} at={list} onPage={pageAt === list ? onPage : null} report={report} />
       ))}
+      {opened && <SavedKeysReader whose={me} onRead={onRead} />}
       <Conversation
         // One conversation an Account, from whatever page it is reached.
         key={me}
@@ -271,8 +294,26 @@ export function AssistantDrawer({
   );
 }
 
+const SAVED_UNREAD: SavedKeys = { status: "loading", reveal: () => {} };
+
+/** Reads the Active Account's saved AI model keys (hooks/useAgentKeys) for as long as it is drawn. */
+function SavedKeysReader({
+  whose,
+  onRead,
+}: {
+  whose: string | null;
+  onRead: (whose: string | null, keys: SavedKeys) => void;
+}) {
+  const keys = useAgentKeys();
+  useEffect(() => onRead(whose, keys), [whose, keys, onRead]);
+  return null;
+}
+
 /** A thing as the wait says it: by its name, and a link it was given by is "it". */
 const saidAs = (names: string | null): string => (names && !/^(https?:\/\/|www\.)/i.test(names) ? names : "it");
+
+/** The Observer's own page (pages/FrontPagePage), as the account menu reaches it. */
+const OBSERVER_PATH = "/front-page";
 
 function Launcher({ onOpen, waiting }: { onOpen: () => void; waiting: number }) {
   // It is on every page, in the corner other floating buttons use (back to top, a page's own):
@@ -282,15 +323,19 @@ function Launcher({ onOpen, waiting }: { onOpen: () => void; waiting: number }) 
     <button
       type="button"
       onClick={onOpen}
+      title={CHAT_NAME}
       // Over whatever stands at the foot of the window (lib/bottomChrome): a phone's tab bar, a player.
-      className="fixed bottom-[calc(1.25rem+var(--bs-bottom-chrome,0px))] right-5 z-40 flex items-center gap-2 rounded-full bg-brand-primary px-4 py-3 text-sm font-semibold text-white shadow-xl"
+      className="fixed bottom-[calc(1.25rem+var(--bs-bottom-chrome,0px))] right-5 z-40 flex h-12 w-12 items-center justify-center rounded-full bg-brand-primary text-white shadow-xl"
       data-testid="add-by-asking-open"
     >
-      {/* Brainstorm's mark, in the button's own colour: the two read together as its name. */}
-      <BrainLogo size={16} mono /> Assistant
+      {/* Brainstorm's mark alone, in the button's own colour: the name is there to be read out, not read. */}
+      <span aria-hidden className="flex">
+        <BrainLogo size={24} mono />
+      </span>
+      <span className="sr-only">{CHAT_NAME}</span>
       {waiting > 0 && (
         <span
-          className="rounded-full bg-white px-1.5 text-xs text-brand-primary"
+          className="absolute -right-1 -top-1 min-w-5 rounded-full bg-white px-1.5 text-center text-xs font-semibold text-brand-primary shadow ring-1 ring-brand-primary/20"
           aria-label={`${waiting} ${waiting === 1 ? "draft" : "drafts"} ready to publish`}
           data-testid="assistant-waiting"
         >
@@ -351,8 +396,13 @@ function Conversation({
     [lists, here],
   );
 
-  // The setup card stays until the person says they're done with it: a key is typed a character at a time.
-  const [settingUp, setSettingUp] = useState(() => !source.connected);
+  // The setup card stays until the person says they're done with it: a key is typed a character at a
+  // time. A saved key is whole when it comes: with one, and a model for it, there is nothing to set up.
+  const [setup, setSetup] = useState<"unasked" | "open" | "done">(() => (source.connected ? "done" : "unasked"));
+  const settingUp = setup === "open" || (setup === "unasked" && !(source.connected && source.using.from === "saved"));
+  const setSettingUp = (open: boolean) => setSetup(open ? "open" : "done");
+  // The saved keys are on their way: nothing is asked for that they may be about to answer.
+  const readingSaved = source.saved.status === "loading" && setup === "unasked" && !source.connected;
   const [said, setSaid] = useState("");
   const saying = useRef<HTMLTextAreaElement>(null);
   // Opened with something to say: it waits in the message box, the person's to send or change.
@@ -513,6 +563,33 @@ function Conversation({
   // While that keyboard is up there is little room over it, and the conversation has it: what is
   // only said around the message box steps aside until the keyboard goes.
   const typing = editing && isTouchScreen();
+  // An item opened from the conversation is what the person asked to see, and so is Settings from
+  // a link to it: the drawer steps aside for the page, and the conversation waits behind its
+  // button. Opened in another tab, it stays.
+  const stepAside = (e: MouseEvent) => {
+    if (e.button === 0 && !e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey) onOpenChange(false);
+  };
+
+  // Whose key it thinks with, by its provider's name: none until one is connected.
+  // A route of the person's own has no name of ours: its key is spoken of as their AI model key.
+  const thinksWith =
+    source.using.from === "saved"
+      ? providerName(source.using.key.url)
+      : source.connected && source.provider !== "custom"
+        ? providerOf(source.provider).name
+        : undefined;
+  // A model that runs on this computer takes no key: nobody pays, and no key is named.
+  const noKey =
+    source.using.from === "saved" ? !source.using.key.key : source.connected && providerOf(source.provider).keyless;
+  // PROTOTYPE: another marker or name to try in place of the chat's own, asked for in the address.
+  const proto = usePrototype();
+  const tried = proto && <TriedWhoRuns variant={proto.variant} runner="you" provider={thinksWith} />;
+  // C sits in the title row, beside the name; the others under what the chat adds to.
+  const whoRunsInTitle = proto?.variant === "C" && tried;
+  // Who runs it (WhoRuns), which steps aside with the line over it while a phone's keyboard is up.
+  const whoRunsBelow = proto
+    ? proto.variant !== "C" && tried
+    : !typing && <WhoRuns provider={thinksWith} keyless={noKey} onManage={stepAside} />;
   // A press on a button would take focus from the box, and the hold over the keyboard lets go with
   // it: everything moves under the finger and the press lands on nothing. The box keeps focus, as
   // messages/Composer has it. What was said is no button: a press there still puts the keyboard away.
@@ -894,12 +971,6 @@ function Conversation({
     setEdits((e) => ({ ...e, [draft.key]: values }));
   };
 
-  // An item opened from the conversation is what the person asked to see: the drawer steps aside
-  // for its page, and the conversation waits behind its button. Opened in another tab, it stays.
-  const stepAside = (e: MouseEvent) => {
-    if (e.button === 0 && !e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey) onOpenChange(false);
-  };
-
   // A thing drafted in more than one turn is shown once, in the last turn that drafted it.
   const lastTurnOf = new Map<string, number>();
   entries.forEach((entry, i) => {
@@ -960,17 +1031,42 @@ function Conversation({
     <>
       {/* The greeting is for a first meeting. */}
       {entries.length === 0 && (
-        <Bubble>
-          Hi, I'm your Brainstorm Assistant. I add things to {adding || "Brainstorm's lists"} for you to publish.
-        </Bubble>
+        <Bubble>Hi. I add things to {adding || "Brainstorm's lists"} for you to publish.</Bubble>
       )}
-      {!source.connected && (
+      {readingSaved && (
+        <SavedReading
+          opening={source.saved.opening}
+          // Asked for by name: the box for a session's key opens with the card, not a press later.
+          onSkip={() => {
+            source.setOwn(true);
+            setSettingUp(true);
+          }}
+        />
+      )}
+      {!readingSaved && !source.connected && source.saved.keys.length === 0 && (
         <Bubble testId="assistant-own-model">
           First I need an AI model to think with. Brainstorm doesn't run a model of its own, so you bring one: your key,
           your account with the provider.
         </Bubble>
       )}
-      <Setup source={source} onDone={() => setSettingUp(false)} />
+      {/* Said only while the saved key is the one that will answer: not while another is being connected in its place. */}
+      {!source.connected && source.using.from === "saved" && (
+        <Bubble testId="assistant-saved-needs-model">
+          I&apos;ll think with your saved {providerName(source.using.key.url)} key. Pick a model for it and we can
+          start.
+        </Bubble>
+      )}
+      {!readingSaved && (
+        <Setup
+          source={source}
+          onDone={() => setSettingUp(false)}
+          // Once the card is in use it stays until the person says they're done: a saved key that
+          // becomes whole at the first letter of a model's name doesn't take it away.
+          onTouched={() => setSetup((was) => (was === "unasked" ? "open" : was))}
+          // Settings is what the person asked to see: the drawer steps aside for it, as for an item's page.
+          onLeave={stepAside}
+        />
+      )}
     </>
   );
   const talking = (
@@ -1014,6 +1110,23 @@ function Conversation({
                 </Button>
               ))}
             </div>
+            {/* The other thing an AI does here has a page of its own, with one way in from the account
+                menu: said once, quietly, where a person is looking for what an AI can do. */}
+            <p className="mt-4 flex items-center gap-1.5 text-xs text-slate-500 dark:text-slate-400">
+              <Newspaper className="h-3.5 w-3.5 shrink-0" aria-hidden />
+              <span>
+                For today&apos;s paper from your web of trust, open{" "}
+                <Link
+                  href={OBSERVER_PATH}
+                  onClick={stepAside}
+                  className="text-brand-link hover:underline"
+                  data-testid="assistant-observer-link"
+                >
+                  The Observer
+                </Link>
+                .
+              </span>
+            </p>
           </div>
         )}
 
@@ -1161,7 +1274,7 @@ function Conversation({
             placeholder={
               !source.connected ? "Connect a model to start" : goBy ? `For example: ${goBy}` : "Say what to add"
             }
-            aria-label="Message the assistant"
+            aria-label="Say what to add"
             className="max-h-[132px] min-h-0 flex-1 resize-none border-0 bg-transparent px-0 py-1.5 shadow-none focus-visible:ring-0 focus-visible:ring-offset-0"
             data-testid="add-by-asking-input"
           />
@@ -1181,6 +1294,19 @@ function Conversation({
           <p className="flex items-center justify-center gap-1.5 pt-1.5 text-[11px] text-slate-400 dark:text-slate-500">
             {source.model}
             <span aria-hidden>·</span>
+            {/* Whose key pays for what is said: never left to be guessed. */}
+            {source.connected && (
+              <>
+                <span data-testid="assistant-key-in-use">
+                  {noKey
+                    ? "no key needed"
+                    : source.using.from === "saved"
+                      ? `your saved ${providerName(source.using.key.url)} key`
+                      : "a key for this session"}
+                </span>
+                <span aria-hidden>·</span>
+              </>
+            )}
             <button
               type="button"
               onClick={() => setSettingUp(true)}
@@ -1216,9 +1342,10 @@ function Conversation({
                 <span aria-hidden className="flex">
                   <BrainLogo size={18} />
                 </span>
-                Brainstorm Assistant
+                {proto?.name ?? CHAT_NAME}
               </h1>
               <div className="flex items-center gap-3">
+                {whoRunsInTitle}
                 {seeChats("md:hidden")}
                 {startNew}
               </div>
@@ -1229,6 +1356,8 @@ function Conversation({
             >
               {addingTo}
             </p>
+            {whoRunsBelow}
+            {proto && <PrototypeSwitcher fixed={false} />}
           </header>
           {/* A column to read in. The message box needs no rule over it here: the room around it sets it apart. */}
           <div
@@ -1272,12 +1401,10 @@ function Conversation({
                 <span aria-hidden className="flex">
                   <BrainLogo size={18} />
                 </span>
-                {/* On a phone the mark says whose it is: the name in full left no room for what's beside it. */}
-                <span>
-                  <span className="sr-only sm:not-sr-only">Brainstorm </span>Assistant
-                </span>
+                <span>{proto?.name ?? CHAT_NAME}</span>
               </SheetTitle>
               <div className="flex items-center gap-3">
+                {whoRunsInTitle}
                 {seeChats()}
                 {startNew}
                 {/* The same conversation with room around it, and the others beside it. */}
@@ -1285,7 +1412,7 @@ function Conversation({
                   href="/assistant"
                   onClick={() => onOpenChange(false)}
                   className={`${quiet} min-w-8 justify-center`}
-                  aria-label="Open the assistant full size"
+                  aria-label={`Open ${CHAT_NAME} full size`}
                   data-testid="assistant-expand"
                 >
                   <Maximize2 className="h-3.5 w-3.5" />
@@ -1295,8 +1422,10 @@ function Conversation({
             <SheetDescription className={cn("text-xs", typing && "sr-only")} data-testid="assistant-list">
               {addingTo}
             </SheetDescription>
+            {whoRunsBelow}
           </SheetHeader>
           {browsing ? history : talking}
+          {proto && <PrototypeSwitcher fixed={false} />}
         </SheetContent>
       </Sheet>
     </>
@@ -1668,16 +1797,226 @@ const ADDRESS_PROBLEMS: Record<AddressProblem, string> = {
   unreadable: "That isn't an address. One looks like https://host/v1.",
 };
 
-function Setup({ source, onDone }: { source: ModelSource; onDone: () => void }) {
+function Setup({
+  source,
+  onDone,
+  onTouched,
+  onLeave,
+}: {
+  source: ModelSource;
+  onDone: () => void;
+  onTouched: () => void;
+  /** A link to Settings was followed. */
+  onLeave: (e: MouseEvent) => void;
+}) {
+  const hasSaved = source.saved.keys.length > 0;
+  // The box for a key of this session only: there once asked for. A saved key leads, so with none
+  // saved the card says where to save one first. It is open from the start where there is no other
+  // way in or it is already the way in: what is saved can't be read in this browser, or a model is
+  // in use with nothing saved (one on this computer takes no key, and is remembered).
+  const typed = source.own || (!hasSaved && (source.connected || source.saved.status === "unreadable"));
+  return (
+    <Card
+      className="space-y-2 p-3"
+      onClickCapture={onTouched}
+      onKeyDownCapture={onTouched}
+      data-testid="assistant-setup"
+    >
+      <Label>Connect a model</Label>
+      {hasSaved && source.using.from === "saved" && !source.own && (
+        <SavedKeySetup
+          source={source}
+          saved={source.using.key}
+          onOwnKey={() => source.setOwn(true)}
+          onLeave={onLeave}
+        />
+      )}
+      {hasSaved && source.own && source.saved.key && (
+        <p className="text-xs text-slate-600 dark:text-slate-300">
+          {source.using.from === "saved" &&
+            `Your saved ${providerName(source.saved.key.url)} key is used while this is empty. `}
+          <button
+            type="button"
+            // The key typed for this session is let go with it: it was for this session, and this ends its use.
+            onClick={() => source.setOwn(false)}
+            className="text-brand-link hover:underline"
+            data-testid="assistant-use-saved"
+          >
+            Use my saved key
+          </button>
+        </p>
+      )}
+      {!hasSaved && <SavedStatus saved={source.saved} leading={!typed} onLeave={onLeave} />}
+      {!hasSaved && !typed && (
+        <button
+          type="button"
+          onClick={() => source.setOwn(true)}
+          className="block text-xs text-slate-500 hover:text-brand-link hover:underline dark:text-slate-400"
+          data-testid="assistant-session-key"
+        >
+          Use a key just for this session
+        </button>
+      )}
+      {typed && <TypedKeySetup source={source} />}
+      {/* With nothing saved and no box open there is nothing yet to connect. */}
+      {(hasSaved || typed) && (
+        <div className="flex items-start justify-between gap-2">
+          <p className="text-xs text-slate-500 dark:text-slate-400">
+            {!typed
+              ? "Your saved key is read from your AI model settings, and goes only to your provider."
+              : import.meta.env.DEV
+                ? "Development build: your key is kept in this tab until you close it, and goes only to your provider."
+                : "Your key stays in this tab and goes only to your provider. It isn't saved: reload and it's gone."}
+          </p>
+          <Button size="sm" onClick={onDone} disabled={!source.connected} data-testid="assistant-setup-done">
+            {typed ? "Connect" : "Done"}
+          </Button>
+        </div>
+      )}
+    </Card>
+  );
+}
+
+/**
+ * Why no saved key answers, and what there is to do about it, as the card's first thing to press:
+ * Settings is where one is saved, by this app or any other that keeps them. A key for this session
+ * alone is the card's own quieter button, beneath.
+ */
+function SavedStatus({
+  saved,
+  leading,
+  onLeave,
+}: {
+  saved: ModelSource["saved"];
+  /** Nothing else on the card is to be pressed first: once a session's key is being typed, Connect is. */
+  leading: boolean;
+  onLeave: (e: MouseEvent) => void;
+}) {
+  const says =
+    saved.status === "locked"
+      ? "Your saved AI model is locked."
+      : saved.status === "failed"
+        ? `Your saved AI model couldn't be read. ${saved.error ?? ""}`.trim()
+        : saved.status === "unreadable"
+          ? "This account can't read its saved AI model in this browser."
+          : saved.status === "loading"
+            ? "Looking for your saved AI model…"
+            : "Save a key once in your AI model settings and it's used here without asking.";
+  const asks = saved.status === "locked" || saved.status === "failed";
+  return (
+    <div className="space-y-2">
+      <p className="text-xs text-slate-600 dark:text-slate-300" data-testid="assistant-saved-status">
+        {says}
+      </p>
+      {asks ? (
+        <Button
+          size="sm"
+          variant={leading ? "primary" : "outline"}
+          onClick={saved.unlock}
+          data-testid="assistant-saved-unlock"
+        >
+          {saved.status === "locked" ? "Unlock my saved AI model" : "Try again"}
+        </Button>
+      ) : (
+        saved.status !== "loading" && (
+          <Button asChild size="sm" variant={leading ? "primary" : "outline"}>
+            <Link href={AI_MODEL_SETTINGS_PATH} onClick={onLeave} data-testid="assistant-saved-add">
+              {saved.status === "unreadable" ? "Open AI model settings" : "Add your key in Settings"}
+            </Link>
+          </Button>
+        )
+      )}
+    </div>
+  );
+}
+
+/** The saved key the chat thinks with, by its provider and how it ends, and the model asked of it. */
+function SavedKeySetup({
+  source,
+  saved,
+  onOwnKey,
+  onLeave,
+}: {
+  source: ModelSource;
+  saved: AgentKey;
+  onOwnKey: () => void;
+  onLeave: (e: MouseEvent) => void;
+}) {
+  const listed = useSavedKeyModels(saved);
+  const name = providerName(saved.url);
+  return (
+    <>
+      {source.saved.keys.length > 1 ? (
+        // Several saved: each told by its provider and how it ends, the one in use pressed.
+        <div
+          role="group"
+          aria-label="Your saved AI model keys"
+          className="space-y-0.5"
+          data-testid="assistant-saved-key"
+        >
+          {source.saved.keys.map((k) => (
+            <button
+              key={`${k.url} ${k.key}`}
+              type="button"
+              aria-pressed={k === saved}
+              onClick={() => source.pickSaved(k)}
+              className="flex w-full items-center justify-between gap-2 rounded-md px-2 py-1.5 text-left text-sm hover:bg-muted aria-pressed:bg-muted"
+              data-testid="assistant-saved-option"
+            >
+              <span>
+                <span className="font-medium">{providerName(k.url)}</span>{" "}
+                <span className="font-mono text-xs text-slate-500 dark:text-slate-400">{maskKey(k.key)}</span>
+              </span>
+              {k === saved && <Check className="h-4 w-4 shrink-0" aria-hidden />}
+            </button>
+          ))}
+        </div>
+      ) : (
+        <p className="text-sm" data-testid="assistant-saved-key">
+          <span className="font-medium">{name}</span>{" "}
+          <span className="font-mono text-xs text-slate-500 dark:text-slate-400">{maskKey(saved.key)}</span>
+          <span className="block text-xs text-slate-500 dark:text-slate-400">Your saved AI model key.</span>
+        </p>
+      )}
+      <ModelPicker
+        // Another key is another provider's models: what was typed to narrow the last list goes with it.
+        key={`${saved.url} ${saved.key}`}
+        source={source}
+        listed={listed}
+        who={name}
+        Who={name}
+        listsFor={saved.key ? "your key" : null}
+      />
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs">
+        <Link
+          href={AI_MODEL_SETTINGS_PATH}
+          onClick={onLeave}
+          className="text-brand-link hover:underline"
+          data-testid="assistant-saved-manage"
+        >
+          Manage in Settings
+        </Link>
+        <button
+          type="button"
+          onClick={onOwnKey}
+          className="text-brand-link hover:underline"
+          data-testid="assistant-own-key"
+        >
+          Use a different key for this session
+        </button>
+      </div>
+    </>
+  );
+}
+
+/** A provider, an address where it has none of ours, and a key typed for this session. */
+function TypedKeySetup({ source }: { source: ModelSource }) {
   const provider = providerOf(source.provider);
   // A route of the person's own has no name of ours: it is spoken of as theirs.
   const who = provider.id === "custom" ? "your provider" : provider.name;
   const Who = provider.id === "custom" ? "Your provider" : provider.name;
   // The provider's own list, asked for only while this card shows.
   const listed = useProviderModels({ provider: source.provider, key: source.key, address: source.address });
-  const [browsing, setBrowsing] = useState(false);
-  // What was typed to narrow the list. The model already chosen narrows nothing: the list opens whole.
-  const [sought, setSought] = useState("");
   // An address is wrong at most letters on the way to being right: what is wrong with it is said
   // once it has stopped being typed, and unsaid the moment it is put right.
   const [settledOn, setSettledOn] = useState<string | null>(null);
@@ -1687,51 +2026,10 @@ function Setup({ source, onDone }: { source: ModelSource; onDone: () => void }) 
   }, [source.address]);
   const addressProblem = settledOn === source.address ? source.addressProblem : null;
   const addressProblemId = useId();
-  const chosen = source.model.trim();
-  const words = sought.toLowerCase().split(/\s+/).filter(Boolean);
-  const matching = listed.models.filter((m) => {
-    const said = `${m.name} ${m.id}`.toLowerCase();
-    return words.every((word) => said.includes(word));
-  });
-  // A name the provider's list doesn't have is the person's to use: said, not stopped.
-  const unlisted = !!chosen && listed.models.length > 0 && !listed.models.some((m) => m.id === chosen);
-  // With no model chosen there is one to pick: the list is open without being asked for.
-  const open = browsing || !chosen;
-  // What is said where the list would be, while there's nothing in it to pick from.
-  const hint =
-    !open || listed.models.length
-      ? null
-      : listed.status === "needs-address"
-        ? // A list anyone may read needs only somewhere to read it.
-          `Its models are listed once it has an address${provider.open ? "" : " and your key"}.`
-        : listed.status === "needs-key"
-          ? `${Who} lists its models once it has your key.`
-          : listed.status === "loading"
-            ? `Reading ${who}'s models…`
-            : listed.status === "unreachable"
-              ? `${Who}'s models couldn't be read just now. A model's name written above works all the same.`
-              : listed.status === "ready"
-                ? `${Who} listed no models${source.key.trim() ? " for this key" : ""}. A model's name written above works all the same.`
-                : null;
-  const close = () => {
-    setBrowsing(false);
-    setSought("");
-  };
-  const pick = (id: string) => {
-    source.setModel(id);
-    close();
-  };
   return (
-    <Card className="space-y-2 p-3" data-testid="assistant-setup">
-      <Label>Connect a model</Label>
+    <>
       {/* One line shut, on the provider chosen; open, each with what it is: more of them than a row of names holds. */}
-      <Select
-        value={source.provider}
-        onValueChange={(v) => {
-          source.setProvider(v as ProviderId);
-          close();
-        }}
-      >
+      <Select value={source.provider} onValueChange={(v) => source.setProvider(v as ProviderId)}>
         <SelectTrigger aria-label="Provider" data-testid="add-by-asking-provider">
           <SelectValue>{provider.name}</SelectValue>
         </SelectTrigger>
@@ -1740,7 +2038,7 @@ function Setup({ source, onDone }: { source: ModelSource; onDone: () => void }) 
             <SelectItem key={p.id} value={p.id} textValue={p.name} data-testid={`add-by-asking-provider-${p.id}`}>
               <span className="block font-medium">{p.name}</span>
               {/* Dimmed from the option's own colour, so it reads on the highlight as on the plain ground. */}
-              <span className="block text-xs opacity-75">{p.hint}</span>
+              {p.hint && <span className="block text-xs opacity-75">{p.hint}</span>}
             </SelectItem>
           ))}
         </SelectContent>
@@ -1757,10 +2055,8 @@ function Setup({ source, onDone }: { source: ModelSource; onDone: () => void }) 
           inputMode="url"
           value={source.address}
           onChange={(e) => source.setAddress(e.target.value)}
-          placeholder={
-            provider.id === "routstr" ? "https://a-routstr-node.example/v1" : "https://your-provider.example/v1"
-          }
-          aria-label={provider.addressSays ?? "Address"}
+          placeholder="https://your-provider.example/v1"
+          aria-label="Address"
           aria-invalid={addressProblem ? true : undefined}
           aria-describedby={addressProblem ? addressProblemId : undefined}
           autoComplete="off"
@@ -1779,21 +2075,24 @@ function Setup({ source, onDone }: { source: ModelSource; onDone: () => void }) 
           {ADDRESS_PROBLEMS[addressProblem]}
         </p>
       )}
-      <Input
-        type="password"
-        value={source.key}
-        onChange={(e) => source.setKey(e.target.value)}
-        placeholder="Your API key"
-        aria-label="API key"
-        // Not a password of this site's: a password manager shouldn't fill the account's in, or offer
-        // to save this over it. `off` is ignored on a password box; these are what the managers heed.
-        name="model-api-key"
-        autoComplete="new-password"
-        data-1p-ignore
-        data-lpignore="true"
-        data-bwignore
-        data-testid="add-by-asking-key"
-      />
+      {/* A model run on this computer takes no key: none is asked for. */}
+      {!provider.keyless && (
+        <Input
+          type="password"
+          value={source.key}
+          onChange={(e) => source.setKey(e.target.value)}
+          placeholder="Your API key"
+          aria-label="API key"
+          // Not a password of this site's: a password manager shouldn't fill the account's in, or offer
+          // to save this over it. `off` is ignored on a password box; these are what the managers heed.
+          name="model-api-key"
+          autoComplete="new-password"
+          data-1p-ignore
+          data-lpignore="true"
+          data-bwignore
+          data-testid="add-by-asking-key"
+        />
+      )}
       {/* Found out from the provider's own list, before anything is said to a model. */}
       {listed.status === "refused" && (
         <p role="alert" className="text-xs text-red-700 dark:text-red-300" data-testid="assistant-key-refused">
@@ -1819,10 +2118,81 @@ function Setup({ source, onDone }: { source: ModelSource; onDone: () => void }) 
           {provider.keysSays ?? `Get a key from ${provider.name}`} <ExternalLink className="h-3 w-3" aria-hidden />
         </a>
       )}
-      {/* The model: one is already chosen where the provider has one, and its own list is there to pick another from. */}
+      <ModelPicker
+        // Another provider's models are another list: what was typed to narrow the last one goes with it.
+        key={source.provider}
+        source={source}
+        listed={listed}
+        who={who}
+        Who={Who}
+        listsFor={provider.open ? null : "your key"}
+        hasKey={!!source.key.trim()}
+      />
+    </>
+  );
+}
+
+/**
+ * The model: one is already chosen where the provider has one, and its own list is there to pick
+ * another from. `listsFor`: what the provider wants before it lists its models, where it wants anything.
+ */
+function ModelPicker({
+  source,
+  listed,
+  who,
+  Who,
+  listsFor,
+  hasKey = true,
+}: {
+  source: ModelSource;
+  listed: ProviderModels;
+  who: string;
+  Who: string;
+  listsFor: string | null;
+  hasKey?: boolean;
+}) {
+  const [browsing, setBrowsing] = useState(false);
+  // What was typed to narrow the list. The model already chosen narrows nothing: the list opens whole.
+  const [sought, setSought] = useState("");
+  const chosen = source.modelOnCard.trim();
+  const words = sought.toLowerCase().split(/\s+/).filter(Boolean);
+  const matching = listed.models.filter((m) => {
+    const said = `${m.name} ${m.id}`.toLowerCase();
+    return words.every((word) => said.includes(word));
+  });
+  // A name the provider's list doesn't have is the person's to use: said, not stopped.
+  const unlisted = !!chosen && listed.models.length > 0 && !listed.models.some((m) => m.id === chosen);
+  // With no model chosen there is one to pick: the list is open without being asked for.
+  const open = browsing || !chosen;
+  // What is said where the list would be, while there's nothing in it to pick from.
+  const hint =
+    !open || listed.models.length
+      ? null
+      : listed.status === "needs-address"
+        ? // A list anyone may read needs only somewhere to read it.
+          `Its models are listed once it has an address${listsFor ? ` and ${listsFor}` : ""}.`
+        : listed.status === "needs-key"
+          ? `${Who} lists its models once it has your key.`
+          : listed.status === "loading"
+            ? `Reading ${who}'s models…`
+            : listed.status === "unreachable"
+              ? `${Who}'s models couldn't be read just now. A model's name written above works all the same.`
+              : listed.status === "ready"
+                ? `${Who} listed no models${hasKey ? " for this key" : ""}. A model's name written above works all the same.`
+                : null;
+  const close = () => {
+    setBrowsing(false);
+    setSought("");
+  };
+  const pick = (id: string) => {
+    source.setModel(id);
+    close();
+  };
+  return (
+    <>
       <div className="flex items-center gap-1">
         <Input
-          value={source.model}
+          value={source.modelOnCard}
           onChange={(e) => {
             source.setModel(e.target.value);
             setSought(e.target.value);
@@ -1888,17 +2258,7 @@ function Setup({ source, onDone }: { source: ModelSource; onDone: () => void }) 
           {chosen} isn&apos;t on {who}&apos;s list. It will be asked for as it&apos;s written here.
         </p>
       )}
-      <div className="flex items-start justify-between gap-2">
-        <p className="text-xs text-slate-500 dark:text-slate-400">
-          {import.meta.env.DEV
-            ? "Development build: your key is kept in this tab until you close it, and goes only to your provider."
-            : "Your key stays in this tab and goes only to your provider. It isn't saved: reload and it's gone."}
-        </p>
-        <Button size="sm" onClick={onDone} disabled={!source.connected} data-testid="assistant-setup-done">
-          Connect
-        </Button>
-      </div>
-    </Card>
+    </>
   );
 }
 

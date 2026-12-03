@@ -27,6 +27,7 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
+import { WhoDoesWhat } from "@/components/WhoDoesWhat";
 import { useToast } from "@/hooks/use-toast";
 import type { AssistantKeys } from "@/hooks/useAssistantAgentKeys";
 import type { AgentKeysState } from "@/hooks/useAgentKeys";
@@ -306,10 +307,13 @@ export function AssistantKeys({ mine, assistant }: { mine: AgentKeysState; assis
         <AlertDialogContent data-testid="ai-model-assistant-give-dialog">
           <AlertDialogHeader>
             <AlertDialogTitle>Give {giving ? keyName(giving) : "this key"} to your Assistant?</AlertDialogTitle>
-            <AlertDialogDescription>
-              It prints your Observer with it, billed to this key. Use one with a spending limit.
-            </AlertDialogDescription>
+            <AlertDialogDescription>It prints your Observer with it.</AlertDialogDescription>
           </AlertDialogHeader>
+          {/* The moment of consent: who runs an AI with this key once it's given, in the chat's own three rows. */}
+          <div className="rounded-lg border border-border p-3">
+            <WhoDoesWhat runner="assistant" pays="This key" prefix="ai-model-assistant-give" />
+          </div>
+          <p className="text-sm text-muted-foreground">Use one with a spending limit.</p>
           {giving && <SharedBalanceNote entry={giving} />}
           <label className="flex items-center gap-2 text-sm text-foreground">
             <Checkbox

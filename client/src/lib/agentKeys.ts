@@ -31,7 +31,9 @@ function parseKeyTag(tag: string[]): AgentKey | null {
   return tag.length > 3 ? { key: tag[1], url: tag[2], extra: tag.slice(3) } : { key: tag[1], url: tag[2] };
 }
 
-const LOOPBACK = /^(localhost|127(?:\.\d{1,3}){3}|\[::1\])$/i;
+// A name under `.localhost` is this computer too (RFC 6761), as browsers resolve it: a proxy given
+// a name of its own there. One that only starts with "localhost" is somewhere else.
+const LOOPBACK = /^((?:[a-z0-9-]+\.)*localhost|127(?:\.\d{1,3}){3}|\[::1\])$/i;
 
 /**
  * NIP-FA: the URL is `https`, except for a loopback host or when there is no key to
@@ -196,6 +198,17 @@ export const AGENT_PRESETS: AgentPreset[] = [
     keyPage: "https://fireworks.ai/account/api-keys",
   },
   { id: "cerebras", name: "Cerebras", url: "https://api.cerebras.ai/v1", keyPage: "https://cloud.cerebras.ai" },
+  // Maple answers only inside an attested, encrypted session, which its own proxy holds: there is
+  // no address of Maple's a web page can call. The proxy runs on the user's computer (Maple's
+  // "Local Proxy", or the standalone one) and answers the OpenAI way there, with a key of Maple's,
+  // once its setting for browser clients (CORS) is on. This is the proxy's usual address.
+  {
+    id: "maple",
+    name: "Maple",
+    url: "http://127.0.0.1:8080/v1",
+    hint: "Private, via Maple Proxy",
+    keyPage: "https://maple.ai/docs/proxy",
+  },
   // A page only reaches a local runner once the runner lets this site in
   // (OLLAMA_ORIGINS, LM Studio's CORS switch); the form says so in a tooltip.
   { id: "ollama", name: "Ollama", url: "http://localhost:11434/v1", keyless: true },
@@ -237,8 +250,16 @@ export function providerName(url: string): string {
 /** `sk-or-…a1b2`: enough to tell two keys apart, never enough to use one. */
 export function maskKey(key: string): string {
   if (!key) return "No key";
-  if (key.length < 14) return "••••";
-  return `${key.slice(0, 6)}…${key.slice(-4)}`;
+  const ending = keyEnding(key);
+  return ending ? `${key.slice(0, 6)}…${ending}` : "••••";
+}
+
+/**
+ * How a key ends, for telling one of a person's keys from another: its last four characters,
+ * and nothing of a key so short that four would be a good part of it.
+ */
+export function keyEnding(key: string): string {
+  return key.length < 14 ? "" : key.slice(-4);
 }
 
 /**

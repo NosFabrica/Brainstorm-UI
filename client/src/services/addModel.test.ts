@@ -138,6 +138,14 @@ describe("chatCompletionsModel", () => {
     expect(fetcher.sent[0].url).toBe("http://127.0.0.1:8080/v1/chat/completions");
   });
 
+  it("sends no key at all to a runner on this computer that needs none", async () => {
+    const fetcher = provider(saying({ role: "assistant", content: "Hi." }));
+    const model = chatCompletionsModel({ url: "http://localhost:11434/v1", key: "", model: "m" }, fetcher);
+
+    expect(await model(request)).toEqual({ text: "Hi.", toolCalls: [] });
+    expect(fetcher.sent[0].headers).not.toHaveProperty("Authorization");
+  });
+
   it("says so when the provider refuses the key", async () => {
     const fetcher = provider({ error: { message: "invalid x-api-key" } }, 401);
     const model = chatCompletionsModel({ url: "https://openrouter.ai/api/v1", key: "sk-bad", model: "m" }, fetcher);
@@ -211,6 +219,58 @@ describe("chatCompletionsModel", () => {
     await expect(
       chatCompletionsModel({ url: "https://openrouter.ai/api/v1", key: "sk-test", model: "m" }, silent)(request),
     ).rejects.toThrow("Your AI provider answered with an error (500).");
+  });
+
+  it("says a model that can't use tools is that, and what to do, with the provider's words kept", async () => {
+    const at = { url: "https://openrouter.ai/api/v1", key: "sk-test", model: "m" };
+    // Adding to a list is done by tool calls, and not every model or provider takes them. Two ways
+    // it is said: by a router with no host for the model that does, and by a runner on this computer.
+    const noHost = provider({ error: { message: "No endpoints found that support tool use.", code: 404 } }, 404);
+    await expect(chatCompletionsModel(at, noHost)(request)).rejects.toThrow(
+      "This model can't use tools, and adding to a list needs them. Pick another model, or use another key. Your AI provider said: No endpoints found that support tool use.",
+    );
+    const local = { url: "http://localhost:11434/v1", key: "", model: "small" };
+    const noTools = provider({ error: { message: "registry.example/library/small does not support tools" } }, 400);
+    await expect(chatCompletionsModel(local, noTools)(request)).rejects.toThrow(
+      "This model can't use tools, and adding to a list needs them.",
+    );
+    // An error that only mentions a tool is not that: it is passed on as it was.
+    const other = provider({ error: { message: "Invalid schema for function 'draft_item'" } }, 400);
+    await expect(chatCompletionsModel(at, other)(request)).rejects.toThrow(
+      "Your AI provider answered with an error (400): Invalid schema for function 'draft_item'",
+    );
+  });
+
+  it("passes on a refusal that isn't the model's, though it names tools and something unsupported", async () => {
+    const at = { url: "https://openrouter.ai/api/v1", key: "sk-test", model: "m" };
+    // The model takes tools; it is one keyword of a tool's description the provider won't have.
+    const schema = provider(
+      { error: { message: "'format' keyword is not supported in tools[0].function.parameters" } },
+      400,
+    );
+    await expect(chatCompletionsModel(at, schema)(request)).rejects.toThrow(
+      "Your AI provider answered with an error (400): 'format' keyword is not supported in tools[0].function.parameters",
+    );
+    // The model takes tools; the plan doesn't. Another model wouldn't help, so it isn't offered.
+    const plan = provider({ error: { message: "Function calling is not supported on the free plan." } }, 403);
+    await expect(chatCompletionsModel(at, plan)(request)).rejects.toThrow(
+      "Your AI provider turned this down (403): Function calling is not supported on the free plan.",
+    );
+  });
+
+  it("knows a model that can't use tools by each way providers say it", async () => {
+    const at = { url: "https://openrouter.ai/api/v1", key: "sk-test", model: "m" };
+    for (const [said, status] of [
+      ["`tool_choice` is not supported with this model", 400],
+      ["tools is not supported in this model", 400],
+      ["This model doesn't support tool use.", 422],
+      ["m does not support function calling", 400],
+    ] as const) {
+      await expect(
+        chatCompletionsModel(at, provider({ error: { message: said } }, status))(request),
+        said,
+      ).rejects.toThrow("This model can't use tools, and adding to a list needs them.");
+    }
   });
 
   it("says so when the provider can't be reached", async () => {

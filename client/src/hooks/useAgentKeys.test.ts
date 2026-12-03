@@ -74,6 +74,28 @@ describe("useAgentKeys", () => {
     expect(JSON.stringify(result.current)).not.toContain("sk-a-secret");
   });
 
+  it("tells keys found and still being opened by the signer from keys still being looked for", async () => {
+    // Nothing found yet, and the relays haven't answered: looking.
+    current.account = undefined;
+    current.settled = false;
+    const { result, rerender } = renderHook(() => useAgentKeys());
+    expect(result.current).toMatchObject({ status: "loading" });
+    expect("opening" in result.current && result.current.opening).toBeFalsy();
+    current.settled = true;
+
+    // Found, and the signer hasn't answered: an extension queues its requests, and may be asking.
+    silently.mockResolvedValue(true);
+    decrypt.mockImplementation(() => new Promise(() => {}));
+    current.account = B;
+    rerender();
+    await act(async () => {});
+    expect(result.current).toMatchObject({ status: "loading", opening: true });
+    // The same answer while it waits, as for every other state.
+    const waiting = result.current;
+    rerender();
+    expect(result.current).toBe(waiting);
+  });
+
   it("doesn't carry one account's unlock to the next", async () => {
     silently.mockResolvedValue(false);
     decrypt.mockResolvedValue([]);
