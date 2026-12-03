@@ -1,0 +1,383 @@
+import { useState, type ReactNode } from "react";
+import { Link, useSearch } from "wouter";
+import { useMutation, useQuery } from "@tanstack/react-query";
+import { AlertCircle, ArrowRight, Check, Clock, ExternalLink, Loader2, RefreshCw, ShieldCheck } from "lucide-react";
+
+import { isSessionDeferredError } from "@/accounts/session";
+import { BrainLogo } from "@/components/BrainLogo";
+import { DefaultAvatarImg } from "@/components/share/DefaultAvatarImg";
+import { Alert, AlertDescription } from "@/components/ui/alert";
+import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
+import { Button } from "@/components/ui/button";
+import { Card } from "@/components/ui/card";
+import { useActiveAccountDisplay } from "@/hooks/useActiveAccountDisplay";
+import { useHasAccount } from "@/hooks/useHasAccount";
+import { useHasSession } from "@/hooks/useHasSession";
+import { useLoginHref } from "@/hooks/useLoginHref";
+import { useResumeSession } from "@/hooks/useResumeSession";
+import { appWebsite, isLoopbackHost, isRequestGone, leaveTo, returnUrl, shortNpub } from "@/lib/oauthConsent";
+import { apiClient, type OAuthRequest } from "@/services/api";
+
+/** What the server's `/oauth/authorize` mints: 32 random bytes, url-safe. Anything else isn't one of its ids. */
+const REQUEST_ID = /^[A-Za-z0-9_-]{16,256}$/;
+
+/**
+ * `/connect?request=<id>`: where a person lets an AI app (Claude, ChatGPT, …)
+ * use the Brainstorm MCP as them (docs/adr/0012-connect-is-the-mcp-consent-page.md).
+ *
+ * brainstorm_server's `/oauth/authorize` checks the app and its return address,
+ * parks the request for ten minutes and sends the browser here. This page shows
+ * who is asking and who would answer, and posts Allow or Deny with the Active
+ * Account's Session; the server answers with where to send the browser, and the
+ * request is used up either way.
+ *
+ * A public route, not `RequireAuth`: someone arriving signed out should see
+ * which app is asking before being asked to sign in, and a lost Session here
+ * must not bounce them home and lose the request (services/api/core
+ * `handleUnauthorized`). Signing in comes back to this URL (`next`).
+ *
+ * What the person checks is the return address (`redirect_host`): the app's
+ * name and website are what it says about itself. Its logo is never drawn —
+ * a picture can be anyone's logo.
+ */
+export default function ConnectPage() {
+  const id = (new URLSearchParams(useSearch()).get("request") ?? "").trim();
+  const validId = REQUEST_ID.test(id);
+  const signedIn = useHasSession();
+  const hasAccount = useHasAccount();
+  const me = useActiveAccountDisplay();
+  const loginHref = useLoginHref();
+  const { resume, busy: resuming } = useResumeSession();
+  // The Session lapsed mid-answer and the key needs the person to unlock it:
+  // the account is fine, it just has to be asked (services/api/core).
+  const [asleep, setAsleep] = useState(false);
+  // The server answered with somewhere other than the address the person saw.
+  const [badReturn, setBadReturn] = useState(false);
+  const [leaving, setLeaving] = useState<"allow" | "deny" | null>(null);
+
+  const request = useQuery({
+    queryKey: ["/oauth/requests", id],
+    queryFn: () => apiClient.getOAuthRequest(id),
+    enabled: validId,
+    retry: false,
+  });
+
+  const decide = useMutation({
+    mutationFn: (approve: boolean) => apiClient.decideOAuthRequest(id, approve),
+    onSuccess: ({ redirect_to }, approve) => {
+      const to = request.data ? returnUrl(redirect_to, request.data.redirect_host) : null;
+      if (!to) {
+        setBadReturn(true);
+        return;
+      }
+      setLeaving(approve ? "allow" : "deny");
+      leaveTo(to);
+    },
+    onError: (err) => {
+      if (isSessionDeferredError(err)) setAsleep(true);
+    },
+  });
+
+  const reconnect = async () => {
+    await resume();
+    setAsleep(false);
+    decide.reset();
+  };
+
+  let body: ReactNode;
+  if (!validId) {
+    body = (
+      <Problem testId="connect-error" title="This link is incomplete">
+        It's missing the request from your app. Go back to the app and start connecting again.
+      </Problem>
+    );
+  } else if (request.isPending) {
+    body = (
+      <div role="status" className="flex items-center gap-2.5 text-sm text-slate-600 dark:text-slate-300">
+        <Loader2 className="h-5 w-5 animate-spin text-slate-400" aria-hidden />
+        Loading the request…
+      </div>
+    );
+  } else if (request.isError) {
+    body = isRequestGone(request.error) ? (
+      <Expired />
+    ) : (
+      <Problem
+        testId="connect-error"
+        title="We couldn't load this request"
+        action={
+          <Button
+            variant="outline"
+            className="gap-1.5"
+            onClick={() => void request.refetch()}
+            data-testid="connect-retry"
+          >
+            <RefreshCw className="h-4 w-4" aria-hidden /> Try again
+          </Button>
+        }
+      >
+        {request.error.message || "Brainstorm didn't answer."} Check your connection and try again.
+      </Problem>
+    );
+  } else if (isRequestGone(decide.error)) {
+    body = <Expired />;
+  } else if (badReturn) {
+    body = (
+      <Problem testId="connect-error" title={`We stopped before going back to ${request.data.client_name}`}>
+        Brainstorm answered with an address other than {request.data.redirect_host}, so this page didn't follow it and
+        the app received nothing. Go back to the app and start connecting again.
+      </Problem>
+    );
+  } else if (leaving) {
+    body = (
+      <div role="status" data-testid="connect-redirecting">
+        <div className="flex items-center gap-2.5">
+          <Loader2 className="h-5 w-5 animate-spin text-slate-400" aria-hidden />
+          <h1 className="text-lg font-bold text-slate-900 dark:text-slate-100">
+            Taking you back to {request.data.client_name}
+          </h1>
+        </div>
+        <p className="mt-2 text-sm text-slate-600 dark:text-slate-300">
+          {leaving === "allow"
+            ? "It can now use Brainstorm as you."
+            : "It wasn't given access. You can close this page if the app has opened."}
+        </p>
+      </div>
+    );
+  } else {
+    const app = request.data;
+    const needsSession = hasAccount && (!signedIn || asleep);
+    const pending = decide.isPending;
+    body = (
+      <>
+        <AppRequest app={app} />
+
+        {hasAccount && me && <SignedInAs display={me} requestId={id} />}
+
+        {!hasAccount ? (
+          <div className="mt-6">
+            <p className="text-sm text-slate-600 dark:text-slate-300">
+              Sign in to Brainstorm to answer, and you'll come straight back here. Or close this page: the app gets
+              nothing.
+            </p>
+            <Button className="mt-3 w-full gap-1.5" asChild data-testid="connect-signin">
+              <Link href={loginHref}>
+                Sign in <ArrowRight className="h-4 w-4" aria-hidden />
+              </Link>
+            </Button>
+          </div>
+        ) : needsSession ? (
+          <div className="mt-6">
+            <p className="text-sm text-slate-600 dark:text-slate-300" data-testid="connect-needs-session">
+              Your account is here, but its sign-in to Brainstorm has lapsed. Reconnect to answer.
+            </p>
+            <Button
+              variant="outline"
+              className="mt-3 w-full gap-1.5"
+              onClick={() => void reconnect()}
+              disabled={resuming}
+              data-testid="connect-reconnect"
+            >
+              <RefreshCw className="h-4 w-4" aria-hidden /> {resuming ? "Reconnecting…" : "Reconnect"}
+            </Button>
+          </div>
+        ) : (
+          <>
+            {decide.isError && (
+              <Alert variant="destructive" className="mt-5" data-testid="connect-error">
+                <AlertCircle className="h-4 w-4" aria-hidden />
+                <AlertDescription>
+                  {decide.error.message || "Your answer didn't reach Brainstorm."} Nothing was sent to the app; try
+                  again.
+                </AlertDescription>
+              </Alert>
+            )}
+            <div className="mt-6 flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+              <Button
+                variant="outline"
+                className="gap-1.5"
+                onClick={() => decide.mutate(false)}
+                disabled={pending}
+                aria-busy={pending && decide.variables === false}
+                data-testid="connect-deny"
+              >
+                {pending && decide.variables === false && <Loader2 className="h-4 w-4 animate-spin" aria-hidden />}
+                Deny
+              </Button>
+              <Button
+                className="gap-1.5"
+                onClick={() => decide.mutate(true)}
+                disabled={pending}
+                aria-busy={pending && decide.variables === true}
+                data-testid="connect-allow"
+              >
+                {pending && decide.variables === true && <Loader2 className="h-4 w-4 animate-spin" aria-hidden />}
+                Allow
+              </Button>
+            </div>
+            <p className="mt-5 border-t border-slate-100 pt-4 text-xs text-slate-500 dark:border-slate-800/60 dark:text-slate-400">
+              To take access back later, sign out everywhere in{" "}
+              <Link href="/settings" className="font-semibold text-brand-link hover:underline">
+                Settings
+              </Link>
+              : that ends every connected app's access.
+            </p>
+          </>
+        )}
+      </>
+    );
+  }
+
+  return (
+    <main
+      className="flex min-h-page items-start justify-center bg-slate-50 px-4 pb-16 pt-12 dark:bg-slate-950 sm:pt-24"
+      data-testid="page-connect"
+    >
+      <Card className="w-full max-w-md p-6 sm:p-7">
+        <div className="mb-5 flex items-center gap-2.5">
+          <BrainLogo size={24} />
+          <span className="text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+            Connect an app
+          </span>
+        </div>
+        {body}
+      </Card>
+    </main>
+  );
+}
+
+/** Who is asking, where the answer goes, and what it would be allowed. */
+function AppRequest({ app }: { app: OAuthRequest }) {
+  const website = appWebsite(app.client_uri);
+  const local = isLoopbackHost(app.redirect_host);
+  return (
+    <>
+      <h1 className="text-lg font-bold text-slate-900 dark:text-slate-100">
+        <span data-testid="connect-app-name">{app.client_name}</span> wants to use Brainstorm as you
+      </h1>
+
+      <div className="mt-4 rounded-xl border border-border bg-slate-50 p-4 dark:bg-slate-900/60">
+        <p className="text-xs font-medium text-slate-500 dark:text-slate-400">Access goes to</p>
+        <p
+          className="mt-1 break-all font-mono text-base font-semibold text-slate-900 dark:text-slate-100"
+          data-testid="connect-redirect-host"
+        >
+          {app.redirect_host}
+        </p>
+        <p className="mt-1.5 text-xs text-slate-600 dark:text-slate-300">
+          {local
+            ? "An app running on this device. Continue only if you just started connecting from it."
+            : "The name above is what the app calls itself. Continue only if you recognise this address."}
+        </p>
+        {website && (
+          <p className="mt-2 text-xs text-slate-600 dark:text-slate-300" data-testid="connect-app-website">
+            The app's website:{" "}
+            <a
+              href={website.href}
+              target="_blank"
+              rel="noopener noreferrer nofollow"
+              className="inline-flex items-center gap-0.5 font-semibold text-brand-link hover:underline"
+            >
+              {website.host}
+              <ExternalLink className="h-3 w-3" aria-hidden />
+              <span className="sr-only">(opens in a new tab)</span>
+            </a>
+          </p>
+        )}
+      </div>
+
+      <h2 className="mt-5 text-sm font-semibold text-slate-900 dark:text-slate-100">If you allow it, it can</h2>
+      <ul className="mt-2 space-y-2 text-sm text-slate-700 dark:text-slate-300">
+        <li className="flex gap-2">
+          <Check className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600 dark:text-emerald-400" aria-hidden />
+          Read your trust graph and Brainstorm account as you.
+        </li>
+        <li className="flex gap-2">
+          <Check className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600 dark:text-emerald-400" aria-hidden />
+          Change your trust preset (Relax, Default or Strict).
+        </li>
+        <li className="flex gap-2">
+          <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-slate-500 dark:text-slate-400" aria-hidden />
+          Nothing is published or signed with your keys.
+        </li>
+      </ul>
+    </>
+  );
+}
+
+/** The Account that would answer, and the way to answer as another. */
+function SignedInAs({
+  display,
+  requestId,
+}: {
+  display: NonNullable<ReturnType<typeof useActiveAccountDisplay>>;
+  requestId: string;
+}) {
+  // `add=1` keeps the login page from bouncing a signed-in arrival straight back (pages/LoginPage).
+  const another = `/login?add=1&next=${encodeURIComponent(`/connect?request=${requestId}`)}`;
+  const npub = shortNpub(display.npub);
+  return (
+    <div className="mt-5 flex items-center gap-3 rounded-xl border border-border p-3" data-testid="connect-account">
+      <Avatar className="h-10 w-10">
+        <AvatarImage src={display.picture} alt="" className="object-cover" />
+        <AvatarFallback>
+          <DefaultAvatarImg />
+        </AvatarFallback>
+      </Avatar>
+      <div className="min-w-0 flex-1">
+        <p className="text-xs text-slate-500 dark:text-slate-400">Answering as</p>
+        <p
+          className="truncate text-sm font-semibold text-slate-900 dark:text-slate-100"
+          data-testid="connect-account-name"
+        >
+          {display.displayName || npub}
+        </p>
+        <p className="truncate font-mono text-xs text-slate-500 dark:text-slate-400" title={display.npub}>
+          {npub}
+        </p>
+      </div>
+      <Link
+        href={another}
+        className="shrink-0 text-xs font-semibold text-brand-link hover:underline"
+        data-testid="connect-switch-account"
+      >
+        Not you?
+      </Link>
+    </div>
+  );
+}
+
+function Expired() {
+  return (
+    <Problem testId="connect-expired" title="This request has expired" icon={<Clock className="h-5 w-5" aria-hidden />}>
+      A request to connect lasts ten minutes and can be answered once. Go back to your app and start connecting again.
+    </Problem>
+  );
+}
+
+function Problem({
+  testId,
+  title,
+  icon = <AlertCircle className="h-5 w-5" aria-hidden />,
+  action,
+  children,
+}: {
+  testId: string;
+  title: string;
+  icon?: ReactNode;
+  action?: ReactNode;
+  children: ReactNode;
+}) {
+  return (
+    <div data-testid={testId}>
+      <div className="flex items-center gap-2.5 text-slate-500 dark:text-slate-400">
+        {icon}
+        <h1 className="text-lg font-bold text-slate-900 dark:text-slate-100">{title}</h1>
+      </div>
+      <p role="alert" className="mt-2 text-sm text-slate-600 dark:text-slate-300">
+        {children}
+      </p>
+      {action && <div className="mt-4">{action}</div>}
+    </div>
+  );
+}
