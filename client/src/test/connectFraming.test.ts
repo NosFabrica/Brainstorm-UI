@@ -31,6 +31,12 @@ describe("nginx /connect", () => {
     expect(body).toContain('add_header Cache-Control "no-cache";');
   });
 
+  // The server sends the browser to /connect?request=<id>; that id is the request's
+  // only secret until it is answered, so it stays out of the access log.
+  it("keeps the request id out of the access log", () => {
+    expect(body).toMatch(/^\s*access_log off;$/m);
+  });
+
   it("matches the paths the SPA routes as /connect (wouter: any case, one optional trailing slash)", () => {
     const re = /^\/connect\/?$/i;
     for (const path of ["/connect", "/connect/", "/Connect"]) expect(re.test(path)).toBe(true);
