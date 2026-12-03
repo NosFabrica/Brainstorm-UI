@@ -308,7 +308,7 @@ export async function pullCorpus({
   ).flat();
   signal?.throwIfAborted();
 
-  const corpus = assemble({
+  const corpus = await assemble({
     observer,
     relay: relay.url,
     floor,

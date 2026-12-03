@@ -278,6 +278,10 @@ describe("pullCorpus when the relay fails", () => {
     const corpus = await pullCorpus({ relay: relay as never, observer: OBSERVER, until: 1_786_900_000 });
     expect(corpus.unanswered?.length).toBeGreaterThan(0);
     expect(corpus.unanswered!.length).toBeLessThan(7);
+    // …and is still the whole corpus beside that list, not just the list.
+    expect(corpus.observer).toBe(OBSERVER);
+    expect(corpus.desks).toBeDefined();
+    expect(corpus.until - corpus.since).toBe(24 * 60 * 60);
   });
 });
 
