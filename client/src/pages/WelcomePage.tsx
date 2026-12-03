@@ -5,12 +5,17 @@ import { ConfirmNewFollowListDialog } from "@/components/ConfirmNewFollowListDia
 import { FollowPicker } from "@/components/FollowPicker";
 import { OnboardingHeader } from "@/components/OnboardingHeader";
 import { triggerScoringAndAnchor } from "@/services/trustAnchor";
+import { scoringNotice, scoringToast } from "@/lib/scoringStart";
 import { useActiveAccountDisplay } from "@/hooks/useActiveAccountDisplay";
 import { useVerifiedNoFollows } from "@/hooks/useVerifiedNoFollows";
-import { followPubkeys, recoverFollowListFromRelay, type FollowOptions } from "@/services/socialActions";
+import {
+  followPubkeys,
+  recoverFollowListFromRelay,
+  type FollowListDelivery,
+  type FollowOptions,
+} from "@/services/socialActions";
 import { useFinishSetup } from "@/hooks/useFinishSetup";
 import { useToast } from "@/hooks/use-toast";
-import { accountKey } from "@/lib/accountStorage";
 import { knownFollowCount } from "@/lib/followStore";
 import { pageWidth } from "@/lib/pageWidth";
 import { cn } from "@/lib/utils";
@@ -74,30 +79,26 @@ export default function WelcomePage() {
 
   // Fire the toast + navigation + background scoring/NIP-85 chain — everything
   // that happens after the kind-3 has been published and acked.
-  const proceedHome = () => {
-    if (user?.pubkey) {
-      try {
-        localStorage.setItem(accountKey("brainstorm_calc_triggered_at", user.pubkey), String(Date.now()));
-      } catch {}
+  const proceedHome = (followList: FollowListDelivery | undefined) => {
+    if (alreadyCommitted) {
+      toast({
+        title: "Follow list updated",
+        description: "Your scores will reflect the change on the next calculation.",
+      });
     }
-    toast(
-      alreadyCommitted
-        ? { title: "Follow list updated", description: "Your scores will reflect the change on the next calculation." }
-        : {
-            title: "Follow list published",
-            description: "Your trust network is calculating — usually about 5 minutes.",
-          },
-    );
     navigate(returnPath, { replace: true });
     // The kind-10040 no longer rides along here: activation is its own step on
     // the /setup checklist (→ /setup/activate), which the returnPath lands on.
+    if (!user?.pubkey) return;
+    if (followList !== "ingested") {
+      toast(scoringNotice({ status: "followsNotReady" }));
+      return;
+    }
+    const pubkey = user.pubkey;
     void (async () => {
-      try {
-        if (!user?.pubkey) return;
-        await triggerScoringAndAnchor(user.pubkey);
-      } catch {
-        /* the status chip + dashboard reflect the outcome */
-      }
+      const start = await triggerScoringAndAnchor(pubkey);
+      if (alreadyCommitted && start.status === "queued") return;
+      toast(scoringToast(start, "Follow list published"));
     })();
   };
 
@@ -129,7 +130,7 @@ export default function WelcomePage() {
       });
       return;
     }
-    proceedHome(); // published and acked
+    proceedHome(res.followList); // published and acked
   };
 
   const finish = (pks: string[]) => {

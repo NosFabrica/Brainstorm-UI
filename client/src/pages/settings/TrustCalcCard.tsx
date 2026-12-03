@@ -16,6 +16,7 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
+import { ScoringStartAlert } from "@/components/ScoringStartAlert";
 import { formatCalcTime } from "./calcStatus";
 import type { RecalculateGrapeRank } from "./useRecalculateGrapeRank";
 
@@ -218,11 +219,11 @@ export function TrustCalcCard({
               )}
 
             {triggerGrapeRankMutation.isError && (
-              <div className="rounded-xl border border-red-200 bg-red-50 px-3 py-2" data-testid="alert-gr-error">
-                <p className="text-xs font-medium text-red-700">
-                  {triggerGrapeRankMutation.error?.message || "Something went wrong."}
-                </p>
-              </div>
+              <ScoringStartAlert
+                error={triggerGrapeRankMutation.error}
+                testId="alert-gr"
+                className="rounded-xl px-3 py-2 text-xs font-medium"
+              />
             )}
 
             {triggerGrapeRankMutation.isSuccess && (

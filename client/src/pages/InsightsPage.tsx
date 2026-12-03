@@ -6,7 +6,6 @@ import { ArrowLeft, Clock, Gauge, ShieldCheck, RefreshCw, CheckCircle2, Loader2,
 import { AppHeader } from "@/components/AppHeader";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
-import { Alert, AlertDescription } from "@/components/ui/alert";
 import { PresetBadge } from "@/components/PresetBadge";
 import { VerificationCoin } from "@/components/score/VerificationCoin";
 import { tierForScore01, type VerificationTier } from "@/lib/verificationTier";
@@ -16,7 +15,8 @@ import { useActiveAccountDisplay } from "@/hooks/useActiveAccountDisplay";
 import { DeferredSessionNotice } from "@/components/DeferredSession";
 import { useSelfOverview, useSelfHistory, useSelfStats } from "@/hooks/useSelf";
 import { logout } from "@/accounts/login-flow";
-import { apiClient } from "@/services/api";
+import { startScoringOrThrow } from "@/services/trustAnchor";
+import { ScoringStartAlert } from "@/components/ScoringStartAlert";
 import { networkOfRun, runOf } from "@/lib/graperankRun";
 import { GRAPERANK_RESULT_KEY, grapeRankResultOptions, noteGrapeRankTriggered } from "@/services/queries/graperank";
 import { influenceOptions } from "@/services/queries/userReads";
@@ -177,7 +177,7 @@ export default function InsightsPage() {
   // toast elsewhere and a card that looked stuck; here the server's own answer
   // sits under the button, and a run that did start shows as In progress at once.
   const recalc = useMutation({
-    mutationFn: () => apiClient.triggerGrapeRank(),
+    mutationFn: startScoringOrThrow,
     onSuccess: (data) => {
       noteGrapeRankTriggered();
       if (runOf<GrapeRankRun>(data)) qc.setQueryData(GRAPERANK_RESULT_KEY, data);
@@ -371,11 +371,7 @@ export default function InsightsPage() {
               Change preset in settings <ArrowRight className="h-3 w-3" />
             </button>
           </div>
-          {recalc.isError && (
-            <Alert className="mt-3" data-testid="insights-recalculate-error">
-              <AlertDescription>{recalc.error?.message || "Something went wrong. Please try again."}</AlertDescription>
-            </Alert>
-          )}
+          {recalc.isError && <ScoringStartAlert error={recalc.error} testId="insights-recalculate" className="mt-3" />}
         </Card>
 
         {/* Calculation history (self-scoped; renders when the endpoint returns records) */}

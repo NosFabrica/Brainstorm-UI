@@ -5,7 +5,13 @@ import { AccountMenu } from "@/components/AccountMenu";
 import { FinishSetupBanner } from "@/components/FinishSetupBanner";
 import { MessagesNavButton } from "@/components/messages/MessagesNavButton";
 import { type AccountDisplay } from "@/accounts/display";
-import { type ReactNode } from "react";
+import { Suspense, type ReactNode } from "react";
+import { lazyWithReload } from "@/lib/lazyWithReload";
+
+// The print job's code stays out of the entry chunk (App.tsx mounts its host the same way).
+const PrintingIndicator = lazyWithReload(() =>
+  import("@/components/frontPage/PrintJobHost").then((m) => ({ default: m.PrintingIndicator })),
+);
 
 interface AppHeaderProps {
   user: AccountDisplay;
@@ -42,6 +48,9 @@ export function AppHeader({ user, onLogout, active, actions, search, layout = "p
       <FinishSetupBanner labelFrom="chip" />
       {actions && <div className="mr-1 hidden items-center lg:flex">{actions}</div>}
       {user.isAdmin && <AdminBadge />}
+      <Suspense fallback={null}>
+        <PrintingIndicator />
+      </Suspense>
       <MessagesNavButton />
       <AccountMenu user={user} onLogout={onLogout} active={active} />
     </HeaderBar>
