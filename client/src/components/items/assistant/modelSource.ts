@@ -17,7 +17,7 @@
 import { useEffect, useState } from "react";
 import type { AgentKeysState } from "@/hooks/useAgentKeys";
 import { accountKey } from "@/lib/accountStorage";
-import { AGENT_PRESETS, apiRoot, isSecureAgentUrl, presetForUrl, type AgentKey } from "@/lib/agentKeys";
+import { AGENT_PRESETS, apiRoot, isSecureAgentUrl, keyEnding, presetForUrl, type AgentKey } from "@/lib/agentKeys";
 import type { ModelKey } from "@/services/addModel";
 import { listModels, type ListedModel, type ModelList } from "@/services/modelCatalog";
 
@@ -201,7 +201,8 @@ const chosenAt = (url: string): string => {
 
 /**
  * What this browser keeps of an account's saved keys as the chat uses them: which one, told by
- * where it is for and its last four characters, and the model picked at each provider's address.
+ * where it is for and its last four characters (none of a short one: lib/agentKeys `keyEnding`),
+ * and the model picked at each provider's address.
  * Never a key. The model isn't in the saved event, which holds keys only.
  */
 interface SavedChoices {
@@ -209,7 +210,7 @@ interface SavedChoices {
   models: Record<string, string>;
 }
 
-const markOf = (key: AgentKey) => ({ at: apiRoot(key.url), ends: key.key.slice(-4) });
+const markOf = (key: AgentKey) => ({ at: apiRoot(key.url), ends: keyEnding(key.key) });
 
 function savedChoices(owner: string | null): SavedChoices {
   try {

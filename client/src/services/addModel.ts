@@ -96,9 +96,23 @@ function saidWrong(body: unknown, key: string): string | null {
   return clean.length > SAID_AT_MOST ? `${clean.slice(0, SAID_AT_MOST)}…` : clean;
 }
 
-/** How a provider says a model takes no tool calls: tools, or calling functions, named with their not being supported. */
-const NO_TOOLS =
-  /(tools?|tool use|tool_choice|function[ _-]?calling)\b.*(not|n't|un)\s?support|(not|n't|un)\s?support\w*.*\b(tools?|tool use|tool_choice|function[ _-]?calling)|no endpoints found that support tool/i;
+/** What a provider calls tool calls, when it names them as a thing a model does or a setting it is sent. */
+const TOOLS = "(?:tools?(?:[ _-](?:use|calls?|calling|choice))?|function[ _-]?calling)";
+/**
+ * How a provider says a model takes no tool calls: tools are the very thing not supported ("does
+ * not support tools", "`tool_choice` is not supported"), or no host for the model takes them.
+ * Tools named beside something else unsupported (a keyword in a tool's description) is not that.
+ */
+const NO_TOOLS = new RegExp(
+  [
+    `(?:not|n't)\\s+support\\w*\\s+(?:the\\s+)?['"\`]?${TOOLS}\\b(?!\\[)`,
+    `\\b${TOOLS}['"\`]?(?:\\s+parameter)?\\s+(?:is|are)\\s*(?:not|n't)\\s+supported`,
+    "no endpoints found that support tool",
+  ].join("|"),
+  "i",
+);
+/** The answers a provider gives a request it can't run as asked. A 403 is about the account, not the model. */
+const NOT_AS_ASKED = [400, 404, 422];
 
 export function chatCompletionsModel(
   { url, key, model }: ModelKey,
@@ -153,7 +167,7 @@ export function chatCompletionsModel(
       // The model, or whoever hosts it, takes no tool calls: said as that, since the key and the
       // address are good and another model is the way on. The provider's words are kept beside it,
       // in case they meant something else.
-      if (why && NO_TOOLS.test(why))
+      if (why && NOT_AS_ASKED.includes(response.status) && NO_TOOLS.test(why))
         throw new Error(
           `This model can't use tools, and adding to a list needs them. Pick another model, or use another key. Your AI provider said: ${why}`,
         );

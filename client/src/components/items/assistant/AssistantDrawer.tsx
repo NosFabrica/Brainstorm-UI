@@ -220,10 +220,12 @@ export function AssistantDrawer({
    */
   slot?: HTMLElement | null;
 }) {
-  // The person's saved AI model keys are read once this has been opened, never before: a page that
-  // only carries the button asks no relay and no signer for them.
-  const [opened, setOpened] = useState(false);
-  if ((isOpen || !!slot) && !opened) setOpened(true);
+  // The person's saved AI model keys are read once they have opened this, never before: a page that
+  // only carries the button asks no relay and no signer for them. Opened by one account is not
+  // opened by the next, whose keys wait for their own opening.
+  const [openedBy, setOpenedBy] = useState<string | null | undefined>(undefined);
+  if ((isOpen || !!slot) && openedBy !== me) setOpenedBy(me);
+  const opened = openedBy === me;
   const [read, setRead] = useState<{ whose: string | null; keys: SavedKeys } | null>(null);
   const onRead = useCallback((whose: string | null, keys: SavedKeys) => setRead({ whose, keys }), []);
   // One account's saved keys are never the next one's: until this account's are read, they're being read.

@@ -369,8 +369,11 @@ async function say(user: ReturnType<typeof userEvent.setup>, text: string) {
 
 // The vouches put in the store here are signed by nobody: the store is not to check them.
 const realVerify = eventStore.verifyEvent;
-beforeAll(() => {
+beforeAll(async () => {
   eventStore.verifyEvent = undefined;
+  // The provider brings the drawer in when it's first wanted (AssistantProvider). Brought in here,
+  // the first test to look for it isn't the one that waits for it to be read off the disk.
+  await import("@/components/items/assistant/AssistantDrawer");
 });
 afterAll(() => {
   eventStore.verifyEvent = realVerify;
@@ -3851,6 +3854,27 @@ describe("the Brainstorm Assistant, with a saved AI model key", () => {
     );
     expect(screen.queryByTestId("assistant-saved-unlock")).toBeNull();
     expect(screen.getByTestId("add-by-asking-key")).toBeInTheDocument();
+  });
+
+  it("asks for nothing of the next account until that account opens it", async () => {
+    const first = anywhere();
+    const user = await open({ ownKey: false });
+    await user.keyboard("{Escape}");
+    await waitFor(() => expect(screen.queryByTestId("assistant-setup")).toBeNull());
+
+    // Another account, with the chat shut: its saved keys are its own to have read, by opening it.
+    const before = state.savedReads;
+    state.me = "2".repeat(64);
+    first.rerender(
+      <AssistantProvider>
+        <main>Some page</main>
+      </AssistantProvider>,
+    );
+    await screen.findByTestId("add-by-asking-open");
+    expect(state.savedReads).toBe(before);
+
+    await open({ ownKey: false });
+    expect(state.savedReads).toBeGreaterThan(before);
   });
 
   it("waits quietly while the saved keys are being read, and asks for nothing before it's opened", async () => {

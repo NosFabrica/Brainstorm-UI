@@ -100,6 +100,19 @@ describe("a saved AI model key", () => {
     expect(renderHook(() => useModelSource("me", elsewhere)).result.current.model).toBe("");
   });
 
+  it("keeps none of a short saved key: four characters would be a good part of it", () => {
+    const cheap = { key: "saved-key-cheap-0001", url: "https://api.groq.com/openai/v1" };
+    const short = { key: "pin-4821", url: "https://llm.example.com/v1" };
+    const first = renderHook(() => useModelSource("me", savedKeys(cheap, short)));
+    act(() => first.result.current.pickSaved(short));
+    first.unmount();
+
+    expect(JSON.stringify({ ...localStorage })).not.toContain("4821");
+    // Remembered by where it's for alone, which is enough to find it again.
+    const again = renderHook(() => useModelSource("me", savedKeys(cheap, short)));
+    expect(again.result.current.using).toEqual({ from: "saved", key: short });
+  });
+
   it("starts on the first of several, as other apps do, and goes on with another once the person picks it", () => {
     const cheap = { key: "saved-key-cheap-0001", url: "https://api.groq.com/openai/v1" };
     const strong = { key: "saved-key-strong-0002", url: "https://openrouter.ai/api/v1" };

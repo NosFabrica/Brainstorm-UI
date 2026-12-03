@@ -241,6 +241,38 @@ describe("chatCompletionsModel", () => {
     );
   });
 
+  it("passes on a refusal that isn't the model's, though it names tools and something unsupported", async () => {
+    const at = { url: "https://openrouter.ai/api/v1", key: "sk-test", model: "m" };
+    // The model takes tools; it is one keyword of a tool's description the provider won't have.
+    const schema = provider(
+      { error: { message: "'format' keyword is not supported in tools[0].function.parameters" } },
+      400,
+    );
+    await expect(chatCompletionsModel(at, schema)(request)).rejects.toThrow(
+      "Your AI provider answered with an error (400): 'format' keyword is not supported in tools[0].function.parameters",
+    );
+    // The model takes tools; the plan doesn't. Another model wouldn't help, so it isn't offered.
+    const plan = provider({ error: { message: "Function calling is not supported on the free plan." } }, 403);
+    await expect(chatCompletionsModel(at, plan)(request)).rejects.toThrow(
+      "Your AI provider turned this down (403): Function calling is not supported on the free plan.",
+    );
+  });
+
+  it("knows a model that can't use tools by each way providers say it", async () => {
+    const at = { url: "https://openrouter.ai/api/v1", key: "sk-test", model: "m" };
+    for (const [said, status] of [
+      ["`tool_choice` is not supported with this model", 400],
+      ["tools is not supported in this model", 400],
+      ["This model doesn't support tool use.", 422],
+      ["m does not support function calling", 400],
+    ] as const) {
+      await expect(
+        chatCompletionsModel(at, provider({ error: { message: said } }, status))(request),
+        said,
+      ).rejects.toThrow("This model can't use tools, and adding to a list needs them.");
+    }
+  });
+
   it("says so when the provider can't be reached", async () => {
     const down = async () => {
       throw new TypeError("Failed to fetch");

@@ -250,8 +250,16 @@ export function providerName(url: string): string {
 /** `sk-or-…a1b2`: enough to tell two keys apart, never enough to use one. */
 export function maskKey(key: string): string {
   if (!key) return "No key";
-  if (key.length < 14) return "••••";
-  return `${key.slice(0, 6)}…${key.slice(-4)}`;
+  const ending = keyEnding(key);
+  return ending ? `${key.slice(0, 6)}…${ending}` : "••••";
+}
+
+/**
+ * How a key ends, for telling one of a person's keys from another: its last four characters,
+ * and nothing of a key so short that four would be a good part of it.
+ */
+export function keyEnding(key: string): string {
+  return key.length < 14 ? "" : key.slice(-4);
 }
 
 /**
