@@ -138,7 +138,7 @@ export function EventThread({
   const loginHref = `/login?${[authorNpub ? `invite=${authorNpub}` : "", nextQ].filter(Boolean).join("&")}`;
   const buildWotHref = `/welcome${nextQ ? `?${nextQ}` : ""}`;
 
-  // Existing users with follows just need to CALCULATE; a new Account needs to
+  // Existing users with follows just need to CALCULATE; an Account with no follows yet needs to
   // build a network first. Relay-verified rather than the raw local floor (which
   // is 0 whenever the login-time fetch failed); while the check runs, offer the
   // calculate CTA — /welcome is guarded now anyway, so misrouting there is the

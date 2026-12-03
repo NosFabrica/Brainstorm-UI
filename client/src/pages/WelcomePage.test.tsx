@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 /**
- * The screen in issue #72: a new Account picks who to follow and presses
+ * The screen in issue #72: an Account with no follows yet picks who to follow and presses
  * "Follow & calculate my scores". It had no tests at all, which is why the
  * dead end behind that button went unnoticed — the equivalent branches were
  * only covered through the dashboard card.
@@ -80,7 +80,7 @@ describe("finishing the welcome screen", () => {
     expect(header.textContent).not.toMatch(/Brainstorm/);
   });
 
-  it("publishes and moves on, asking a new Account nothing", async () => {
+  it("publishes and moves on, asking an Account with no follows yet nothing", async () => {
     await pressFollow();
 
     expect(followPubkeys).toHaveBeenCalledWith([THEM], undefined);
