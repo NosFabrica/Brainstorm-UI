@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 /**
  * The consent gate and the user-initiated NIP-85 publish, introduced when the
  * 10040 ask moved to the calculate step. The stakes: `shouldAutoPublishNip85`

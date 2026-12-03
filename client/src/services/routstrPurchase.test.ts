@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 /**
  * A Routstr purchase end to end against a mocked node: the record is kept before the
  * invoice is shown, a reload resumes it, a lost invoice id is recovered by the bolt11, a

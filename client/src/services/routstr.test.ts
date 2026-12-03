@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 /**
  * Which URL a saved key's calls go to, and what makes a key a Routstr key (round-2 audit,
  * from Amethyst's): anyone can announce any URL as kind 38421, so an announcement must never

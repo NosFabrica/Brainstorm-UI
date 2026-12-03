@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 /**
  * The production wiring, over real browser storage rather than the seam — the
  * automated half of "sign in on the old build, reload, still signed in". The

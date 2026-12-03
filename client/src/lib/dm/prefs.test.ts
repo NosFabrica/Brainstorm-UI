@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 import { beforeEach, describe, expect, it } from "vitest";
 import { __resetDmPrefs, forgetDmPrefs, readDmPrefs, updateDmPrefs } from "./prefs";
 

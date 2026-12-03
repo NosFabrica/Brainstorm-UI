@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { readTask, type TaskTags } from "@/lib/scheduledTasks";
 import { forgetHeldSchedules, holdSchedule } from "@/lib/frontPage/heldSchedule";
