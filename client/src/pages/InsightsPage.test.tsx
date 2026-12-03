@@ -9,14 +9,15 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { renderWithProviders } from "@/test/utils";
-import { ApiError } from "@/services/api/error";
+import { ApiError } from "@/services/api";
 
 const PUBKEY = "a".repeat(64);
 const runMock = vi.fn<() => Promise<unknown>>();
 const triggerMock = vi.fn<() => Promise<unknown>>();
 /** What /user/history answers. */
 let selfHistory: Record<string, unknown> = {};
-vi.mock("@/services/api", () => ({
+vi.mock("@/services/api", async () => ({
+  ApiError: (await import("@/services/api/error")).ApiError,
   apiClient: new Proxy(
     {},
     {

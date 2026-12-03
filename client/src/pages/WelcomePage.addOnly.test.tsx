@@ -4,7 +4,7 @@
  * "Find people" or Settings — only adds. It says so ("nobody is removed"),
  * ticks nobody in advance (NosFabrica included), counts what it will add, and
  * publishes just those people through the merge that never shrinks a list.
- * A new Observer keeps "Follow a few accounts to begin" (WelcomePage.test).
+ * A new Account keeps "Follow a few accounts to begin" (WelcomePage.test).
  */
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { fireEvent, screen, waitFor } from "@testing-library/react";
@@ -48,7 +48,7 @@ import WelcomePage from "./WelcomePage";
 
 beforeEach(() => {
   vi.clearAllMocks();
-  h.followPubkeys.mockResolvedValue({ success: true });
+  h.followPubkeys.mockResolvedValue({ success: true, followList: "ingested" });
   h.verdict = "has-follows";
   h.known = 416;
   h.followDone = true;

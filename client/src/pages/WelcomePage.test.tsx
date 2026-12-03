@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 /**
- * The screen in issue #72: a new Observer picks who to follow and presses
+ * The screen in issue #72: a new Account picks who to follow and presses
  * "Follow & calculate my scores". It had no tests at all, which is why the
  * dead end behind that button went unnoticed — the equivalent branches were
  * only covered through the dashboard card.
@@ -68,7 +68,7 @@ const dialog = () => screen.queryByTestId("dialog-confirm-new-follow-list");
 describe("finishing the welcome screen", () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    followPubkeys.mockResolvedValue({ success: true });
+    followPubkeys.mockResolvedValue({ success: true, followList: "ingested" });
     triggerScoringAndAnchor.mockResolvedValue({ status: "queued" });
   });
 
@@ -80,7 +80,7 @@ describe("finishing the welcome screen", () => {
     expect(header.textContent).not.toMatch(/Brainstorm/);
   });
 
-  it("publishes and moves on, asking a new Observer nothing", async () => {
+  it("publishes and moves on, asking a new Account nothing", async () => {
     await pressFollow();
 
     expect(followPubkeys).toHaveBeenCalledWith([THEM], undefined);
@@ -114,7 +114,7 @@ describe("finishing the welcome screen", () => {
   });
 
   it("follows the server didn't take in: no trigger, scores left to start on their own", async () => {
-    followPubkeys.mockResolvedValue({ success: true, ingested: false });
+    followPubkeys.mockResolvedValue({ success: true, followList: "notIngested" });
 
     await pressFollow();
 
@@ -122,6 +122,20 @@ describe("finishing the welcome screen", () => {
       expect(toast).toHaveBeenCalledWith(
         expect.objectContaining({ description: "Your scores will start automatically." }),
       ),
+    );
+    expect(triggerScoringAndAnchor).not.toHaveBeenCalled();
+  });
+
+  it("picks all already followed: nothing new reached the server, so no trigger", async () => {
+    followPubkeys.mockResolvedValue({ success: true, followList: "unchanged" });
+
+    await pressFollow();
+
+    await waitFor(() =>
+      expect(toast).toHaveBeenCalledWith({
+        title: "Your follows are on their way",
+        description: "Your scores will start automatically.",
+      }),
     );
     expect(triggerScoringAndAnchor).not.toHaveBeenCalled();
   });

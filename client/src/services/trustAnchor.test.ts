@@ -6,7 +6,8 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type * as Nostr from "./nostr";
-import { ApiError } from "./api/error";
+import { ApiError } from "@/services/api";
+import { scoringNotice } from "@/lib/scoringStart";
 
 const triggerGrapeRank = vi.fn(async () => ({}));
 const getUserHistory = vi.fn(async () => ({ data: {} }));
@@ -34,7 +35,8 @@ const checkUserLists = vi.fn(async (..._a: unknown[]) => ({
 }));
 const listsToName = vi.fn(async (..._a: unknown[]) => null as null | { key: string; relay: string });
 
-vi.mock("./api", () => ({
+vi.mock("./api", async () => ({
+  ApiError: (await import("./api/error")).ApiError,
   apiClient: {
     triggerGrapeRank: () => triggerGrapeRank(),
     getUserHistory: () => getUserHistory(),
@@ -179,6 +181,26 @@ describe("triggerScoringAndAnchor — other refusals are told apart, not retried
     triggerGrapeRank.mockRejectedValueOnce(new ApiError("no", status));
     expect(await triggerScoringAndAnchor(ME)).toMatchObject({ status: outcome });
     expect(triggerGrapeRank).toHaveBeenCalledTimes(1);
+  });
+
+  it("a 429 for the manual quota is told apart from the short-wait limiter, with its reset", async () => {
+    triggerGrapeRank.mockRejectedValueOnce(
+      new ApiError(
+        "Manual recalculation quota reached for tier 'Free': 3 per 7 days. Resets at 2026-12-09T12:00:00+00:00.",
+        429,
+      ),
+    );
+    const start = await triggerScoringAndAnchor(ME);
+    expect(start).toMatchObject({ status: "quotaReached" });
+    const notice = scoringNotice(start);
+    expect(notice.description).toMatch(/Dec 9, 2026/);
+    expect(notice.description).not.toMatch(/few minutes/);
+    expect(notice.variant).toBeUndefined();
+  });
+
+  it("a limiter 429 keeps the short-wait copy", async () => {
+    triggerGrapeRank.mockRejectedValueOnce(new ApiError("Please wait a few minutes before recalculating.", 429));
+    expect(scoringNotice(await triggerScoringAndAnchor(ME)).description).toMatch(/few minutes/);
   });
 
   it("a 409 without FOLLOWS_NOT_READY is not taken for unready follows", async () => {

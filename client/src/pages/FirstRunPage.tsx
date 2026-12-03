@@ -36,7 +36,7 @@ import { ONBOARDING_TOPICS, type OnboardingTopicKey } from "@/lib/onboardingTopi
 import { cn } from "@/lib/utils";
 import { followPubkeys, type FollowOutcome } from "@/services/socialActions";
 import { triggerScoringAndAnchor } from "@/services/trustAnchor";
-import { scoringToast } from "@/lib/scoringStart";
+import { scoringNotice, scoringToast } from "@/lib/scoringStart";
 import { pageWidth } from "@/lib/pageWidth";
 import { sameOriginPath } from "@/lib/safeHref";
 
@@ -95,7 +95,7 @@ export default function FirstRunPage() {
   const user = useActiveAccountDisplay();
   const pubkey = user?.pubkey;
 
-  // Signed out: sign in first, keeping where they were headed. A new Observer
+  // Signed out: sign in first, keeping where they were headed. A new Account
   // comes back through /start with it (LoginPage); a returning one lands there.
   useEffect(() => {
     if (user) return;
@@ -192,15 +192,14 @@ export default function FirstRunPage() {
     void (async () => {
       const res: FollowOutcome = await followPubkeys(pks).catch(() => ({ success: false }));
       if (res.success && !res.cancelled && !res.needsBaseConfirmation) {
-        const title = `You're following ${people}`;
         // Not ingested: the Scheduler starts their scores once it is.
-        if (res.ingested === false) {
+        if (res.followList !== "ingested") {
           recordNip85Consent(pubkey, true);
-          toast({ title, description: "Your follows are saved. Your scores will start automatically." });
+          toast(scoringNotice({ status: "followsNotReady" }));
           return;
         }
         const start = await triggerScoringAndAnchor(pubkey, { nip85Consent: true });
-        toast(scoringToast(start, title));
+        toast(scoringToast(start, `You're following ${people}`));
         return;
       }
       // Declined, failed, or a list on the relays to confirm before changing it
@@ -226,7 +225,7 @@ export default function FirstRunPage() {
     } else if (pubkey) {
       // A returning key keeps the network it has: start its scores. Nobody
       // picked: nothing to score yet, so sharing is only noted for when there is.
-      if (returning) void triggerScoringAndAnchor(pubkey, { nip85Consent: true });
+      if (returning) void triggerScoringAndAnchor(pubkey, { nip85Consent: true }).then((s) => toast(scoringNotice(s)));
       else recordNip85Consent(pubkey, true);
     }
     leave();

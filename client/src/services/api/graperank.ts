@@ -3,7 +3,8 @@
  * house-perspective trust signals every ring and flag chip reads.
  */
 
-import { authenticatedFetch, fetch, getBrainstormApi, optionalAuthFetch } from "./core";
+import { authenticatedFetch, extractApiError, fetch, getBrainstormApi, optionalAuthFetch, readApiError } from "./core";
+import { isManualQuota } from "@/lib/scoringStart";
 import { ApiError } from "./error";
 
 /** An author's Influence and Flagged verdict, as a ring and a flag chip draw them. */
@@ -51,14 +52,14 @@ export const grapeRankApi = {
       method: "POST",
     });
     if (!response.ok) {
-      const errorData = await response.json().catch(() => null);
-      const raw = errorData?.detail || errorData?.message || "";
-      const detail: string = typeof raw === "object" ? (raw?.message ?? "") : String(raw);
+      const { message: detail, code } = await readApiError(response);
       const status = response.status;
       const lowerDetail = detail.toLowerCase();
       let friendlyMessage: string;
       if (status === 502 || status === 503 || status === 504) {
         friendlyMessage = "Brainstorm is temporarily unavailable. Please wait a few minutes and try again.";
+      } else if (status === 429 && isManualQuota(detail)) {
+        friendlyMessage = detail;
       } else if (
         status === 429 ||
         lowerDetail.includes("rate") ||
@@ -70,7 +71,7 @@ export const grapeRankApi = {
       } else {
         friendlyMessage = "Something went wrong. Please wait a moment and try again.";
       }
-      throw new ApiError(friendlyMessage, status, errorData?.detail?.code ?? errorData?.code);
+      throw new ApiError(friendlyMessage, status, code);
     }
     return await response.json();
   },
@@ -158,10 +159,7 @@ export const grapeRankApi = {
       { method: "POST", signal: AbortSignal.timeout(15000) },
     );
     if (!response.ok) {
-      const errorData = await response.json().catch(() => null);
-      const raw = errorData?.detail || errorData?.message || "";
-      const detail: string = typeof raw === "object" ? (raw?.message ?? "") : String(raw);
-      throw new Error(detail || `Failed to trigger GrapeRank (${response.status})`);
+      throw new Error((await extractApiError(response)) || `Failed to trigger GrapeRank (${response.status})`);
     }
     return await response.json();
   },

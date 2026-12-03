@@ -8,8 +8,7 @@
  * both, and it is what the dashboard CTA, Settings and the self-healing app-load
  * effect all call.
  */
-import { apiClient } from "./api";
-import { ApiError } from "./api/error";
+import { ApiError, apiClient } from "@/services/api";
 import {
   fetchOutboxRelayList,
   fetchTrustProviderList,
@@ -30,7 +29,7 @@ import type { MapCategory } from "@/lib/treasureMapCards";
 import { checkUserLists, listsToName } from "./trustLists";
 import { queryClient } from "@/lib/queryClient";
 import { historyKey } from "@/services/queries/userReads";
-import { ScoringNotStartedError, type ScoringStart } from "@/lib/scoringStart";
+import { isManualQuota, quotaReached, ScoringNotStartedError, type ScoringStart } from "@/lib/scoringStart";
 
 /**
  * Whether the automatic (non-user-initiated) NIP-85 publish paths may run for
@@ -87,7 +86,7 @@ type QueuedRun = Awaited<ReturnType<typeof apiClient.triggerGrapeRank>>;
 
 const followsNotReady = (e: unknown) => e instanceof ApiError && e.status === 409 && e.code === "FOLLOWS_NOT_READY";
 
-/** `POST /user/graperank`, told apart by answer; unready follows are asked again after 5, 10 and 15 s, then left to the Scheduler. */
+/** `POST /user/graperank`, told apart by answer; unready follows are asked again a few times, then left to the Scheduler. */
 export async function startScoring(): Promise<{ start: ScoringStart; response?: QueuedRun }> {
   for (let attempt = 0; ; attempt++) {
     try {
@@ -100,7 +99,10 @@ export async function startScoring(): Promise<{ start: ScoringStart; response?: 
       }
       const status = e instanceof ApiError ? e.status : undefined;
       if (status === 403) return { start: { status: "tooRecent" } };
-      if (status === 429) return { start: { status: "rateLimited" } };
+      if (status === 429) {
+        const message = e instanceof Error ? e.message : "";
+        return { start: isManualQuota(message) ? quotaReached(message) : { status: "rateLimited" } };
+      }
       const message = (e instanceof Error && e.message) || "Something went wrong. Please wait a moment and try again.";
       return { start: { status: "failed", message } };
     }

@@ -8,7 +8,12 @@ import { triggerScoringAndAnchor } from "@/services/trustAnchor";
 import { scoringNotice, scoringToast } from "@/lib/scoringStart";
 import { useActiveAccountDisplay } from "@/hooks/useActiveAccountDisplay";
 import { useVerifiedNoFollows } from "@/hooks/useVerifiedNoFollows";
-import { followPubkeys, recoverFollowListFromRelay, type FollowOptions } from "@/services/socialActions";
+import {
+  followPubkeys,
+  recoverFollowListFromRelay,
+  type FollowListDelivery,
+  type FollowOptions,
+} from "@/services/socialActions";
 import { useFinishSetup } from "@/hooks/useFinishSetup";
 import { useToast } from "@/hooks/use-toast";
 import { knownFollowCount } from "@/lib/followStore";
@@ -74,7 +79,7 @@ export default function WelcomePage() {
 
   // Fire the toast + navigation + background scoring/NIP-85 chain — everything
   // that happens after the kind-3 has been published and acked.
-  const proceedHome = (ingested: boolean | undefined) => {
+  const proceedHome = (followList: FollowListDelivery | undefined) => {
     if (alreadyCommitted) {
       toast({
         title: "Follow list updated",
@@ -85,7 +90,7 @@ export default function WelcomePage() {
     // The kind-10040 no longer rides along here: activation is its own step on
     // the /setup checklist (→ /setup/activate), which the returnPath lands on.
     if (!user?.pubkey) return;
-    if (ingested === false) {
+    if (followList !== "ingested") {
       toast(scoringNotice({ status: "followsNotReady" }));
       return;
     }
@@ -125,7 +130,7 @@ export default function WelcomePage() {
       });
       return;
     }
-    proceedHome(res.ingested); // published and acked
+    proceedHome(res.followList); // published and acked
   };
 
   const finish = (pks: string[]) => {

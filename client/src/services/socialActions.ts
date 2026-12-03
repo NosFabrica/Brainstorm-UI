@@ -14,8 +14,7 @@ import { allowLocalRelay } from "@/lib/localNetwork";
 import { identityHas } from "@/accounts/display";
 import { activeAccount, signAs, signingFailure, type PublishOutcome } from "@/accounts/signing";
 import type { BrainstormAccount } from "@/accounts/metadata";
-import { apiClient } from "./api";
-import { ApiError } from "./api/error";
+import { ApiError, apiClient } from "@/services/api";
 import { loadKnownFollowList, recordFollowList, knownFollowCount, countFollows } from "@/lib/followStore";
 import { activeHasSession } from "@/accounts/session";
 import { toast } from "@/hooks/use-toast";
@@ -226,9 +225,12 @@ const NOT_LOGGED_IN: PublishOutcome = { success: false, error: "Not logged in" }
  */
 export type FollowOutcome = PublishOutcome & {
   needsBaseConfirmation?: boolean;
-  /** Whether the server took the published list in; absent when nothing was published. */
-  ingested?: boolean;
+  /** On success, what reached the server: only `ingested` means it holds this list now. */
+  followList?: FollowListDelivery;
 };
+
+/** `unchanged`: nothing new to publish, so nothing was sent and whether the server has the list is unknown. */
+export type FollowListDelivery = "ingested" | "notIngested" | "unchanged";
 
 export interface FollowOptions {
   /** The user explicitly confirmed this key has no prior follow list. */
@@ -293,11 +295,11 @@ async function publishContactList(
       recordFollowList(account.pubkey, signed, { authoritative: true });
       // GATE: ingest the follows server-side and WAIT for it before returning, so
       // the caller triggers GrapeRank only once the server has them.
-      const ingested = await ingestFollowList(signed);
+      const followList: FollowListDelivery = (await ingestFollowList(signed)) ? "ingested" : "notIngested";
       // "Accepted" is a relay's OK frame, not proof our event is now the newest
       // kind-3 out there. Verify in the background and warn if it isn't.
       void verifyPublishedContactList(signed as unknown as NostrEvent);
-      return { ...res, ingested };
+      return { ...res, followList };
     }
     return res;
   } catch (e) {
@@ -416,7 +418,7 @@ async function followManyNow(
   const baseTags = base?.tags ?? [];
   const have = new Set(baseTags.filter((t) => t[0] === "p").map((t) => t[1]));
   const additions = wanted.filter((pk) => !have.has(pk));
-  if (!additions.length) return { success: true };
+  if (!additions.length) return { success: true, followList: "unchanged" };
 
   return publishContactList(account, base, (f) => additions.reduce((acc, pk) => acc.addContact(contact(pk)), f));
 }

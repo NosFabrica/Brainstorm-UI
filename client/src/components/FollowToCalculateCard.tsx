@@ -8,9 +8,14 @@ import { SUGGESTED_ACCOUNTS } from "@/lib/suggestedAccounts";
 import { SEED_FOLLOW_HEX } from "@/services/nostr";
 import { HOUSE_POV, suggestProfiles } from "@/services/search";
 import { triggerScoringAndAnchor } from "@/services/trustAnchor";
-import { scoringNotice, scoringToast } from "@/lib/scoringStart";
+import { scoringNotice, scoringToast, type ScoringStart } from "@/lib/scoringStart";
 import { useActiveAccountDisplay } from "@/hooks/useActiveAccountDisplay";
-import { followPubkeys, recoverFollowListFromRelay, type FollowOptions } from "@/services/socialActions";
+import {
+  followPubkeys,
+  recoverFollowListFromRelay,
+  type FollowListDelivery,
+  type FollowOptions,
+} from "@/services/socialActions";
 import type { SearchResult } from "@/lib/profileSearch";
 import { DefaultAvatarImg } from "@/components/share/DefaultAvatarImg";
 import { useToast } from "@/hooks/use-toast";
@@ -20,10 +25,17 @@ import { nameIn, resultName } from "@/lib/displayName";
  * Compact "follow a few accounts → calculate" card for the dashboard's no-follows
  * state. Reuses the same suggested list + PersonRow + follow/scoring primitives as
  * the /welcome onboarding, so a brand-new user can start their Web of Trust without
- * leaving the dashboard. On commit it publishes the follows, triggers GrapeRank,
- * and calls onDone so the dashboard can flip to its "Calculating…" state.
+ * leaving the dashboard. On commit it publishes the follows, triggers GrapeRank
+ * once the server has them, and hands onDone what the trigger came to: only a
+ * queued run is the dashboard's "Calculating…" state.
  */
-export function FollowToCalculateCard({ onDone, className = "" }: { onDone?: () => void; className?: string }) {
+export function FollowToCalculateCard({
+  onDone,
+  className = "",
+}: {
+  onDone?: (start: ScoringStart) => void;
+  className?: string;
+}) {
   const identity = useActiveAccountDisplay();
   const { toast } = useToast();
 
@@ -130,17 +142,18 @@ export function FollowToCalculateCard({ onDone, className = "" }: { onDone?: () 
   const confirmPksRef = useRef<string[] | null>(null);
   confirmPksRef.current = confirmPks;
 
-  const afterPublish = (ingested: boolean | undefined) => {
-    if (identity?.pubkey) {
-      const pk = identity.pubkey;
-      // The kind-10040 no longer rides along: activation is its own step on
-      // the /setup checklist, nudged by the header banner and setup card.
-      if (ingested === false) toast(scoringNotice({ status: "followsNotReady" }));
-      else
-        void triggerScoringAndAnchor(pk).then((start) => toast(scoringToast(start, "Calculating your trust network")));
-    }
-    onDone?.();
-    // leave `busy` true: the card is about to be replaced by the calculating state.
+  const afterPublish = async (followList: FollowListDelivery | undefined) => {
+    if (!identity?.pubkey) return setBusy(false);
+    // The kind-10040 no longer rides along: activation is its own step on
+    // the /setup checklist, nudged by the header banner and setup card.
+    let start: ScoringStart = { status: "followsNotReady" };
+    if (followList === "ingested") {
+      start = await triggerScoringAndAnchor(identity.pubkey);
+      toast(scoringToast(start, "Calculating your trust network"));
+    } else toast(scoringNotice(start));
+    onDone?.(start);
+    // A queued run replaces the card with the calculating state; anything else leaves it usable.
+    if (start.status !== "queued") setBusy(false);
   };
 
   const runCommit = async (pks: string[], opts?: FollowOptions) => {
@@ -164,7 +177,7 @@ export function FollowToCalculateCard({ onDone, className = "" }: { onDone?: () 
       });
       return;
     }
-    afterPublish(res.ingested);
+    await afterPublish(res.followList);
   };
 
   const commit = () => {

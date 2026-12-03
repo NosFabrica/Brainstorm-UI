@@ -140,7 +140,10 @@ vi.mock("@/accounts/signing", () => ({
   signingFailure: (e: unknown) => ({ success: false, error: String(e) }),
 }));
 
-vi.mock("./api", () => ({ apiClient: { submitFollowList: () => submitFollowList() } }));
+vi.mock("./api", async () => ({
+  ApiError: (await import("./api/error")).ApiError,
+  apiClient: { submitFollowList: () => submitFollowList() },
+}));
 vi.mock("@/accounts/session", () => ({ activeHasSession: () => true }));
 
 const ME = "a".repeat(64);
@@ -507,18 +510,28 @@ describe("following several at once", () => {
 
     const res = await social.followPubkeys([THEM]);
 
-    expect(res.ingested).toBe(true);
+    expect(res.followList).toBe("ingested");
+  });
+
+  it("says nothing new reached the server when every pick is already followed", async () => {
+    relayHas.set(3, [listEvent(3, [OTHER, THEM])]);
+
+    const res = await social.followPubkeys([THEM]);
+
+    expect(res).toMatchObject({ success: true, followList: "unchanged" });
+    expect(signAs).not.toHaveBeenCalled();
+    expect(submitFollowList).not.toHaveBeenCalled();
   });
 
   it("a rate-limited ingest is a failed one, tried once", async () => {
     relayHas.set(3, [listEvent(3, [OTHER])]);
-    const { ApiError } = await import("./api/error"); // the fresh instance after resetModules
+    const { ApiError } = await import("@/services/api"); // the fresh instance after resetModules
     submitFollowList.mockRejectedValueOnce(new ApiError("slow down", 429));
 
     const res = await social.followPubkeys([THEM]);
 
     expect(res.success).toBe(true);
-    expect(res.ingested).toBe(false);
+    expect(res.followList).toBe("notIngested");
     expect(submitFollowList).toHaveBeenCalledTimes(1);
   });
 });

@@ -5,8 +5,21 @@ export type ScoringStart =
   | { status: "followsNotReady" }
   /** A run was started recently (403). */
   | { status: "tooRecent" }
+  /** The per-IP limiter (429): a few minutes' wait. */
   | { status: "rateLimited" }
+  /** The tier's manual-run quota (429): resets in days, at `resetsAt` when the server said. */
+  | { status: "quotaReached"; message: string; resetsAt: Date | null }
   | { status: "failed"; message: string };
+
+/** Whether a 429's server message is the manual-run quota rather than the limiter. */
+export const isManualQuota = (message: string) => /quota/i.test(message);
+
+/** A manual-quota 429's start, its reset read off the server's "Resets at <ISO>". */
+export function quotaReached(message: string): ScoringStart {
+  const at = /Resets at (\S+?)\.?$/.exec(message)?.[1];
+  const resetsAt = at ? new Date(at) : null;
+  return { status: "quotaReached", message, resetsAt: resetsAt && !isNaN(resetsAt.getTime()) ? resetsAt : null };
+}
 
 export interface ScoringNotice {
   title: string;
@@ -30,6 +43,13 @@ export function scoringNotice(start: ScoringStart): ScoringNotice {
         title: "Too many requests",
         description: "Please wait a few minutes before recalculating.",
       };
+    case "quotaReached":
+      return {
+        title: "Recalculation limit reached",
+        description: start.resetsAt
+          ? `You can recalculate again on ${start.resetsAt.toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })}.`
+          : start.message,
+      };
     case "failed":
       return { variant: "destructive", title: "Couldn't start your scores", description: start.message };
   }
@@ -51,6 +71,18 @@ export class ScoringNotStartedError extends Error {
 /** A mutation error's notice when the run simply didn't start; null for any other error. */
 export function notStartedNotice(error: unknown): ScoringNotice | null {
   return error instanceof ScoringNotStartedError ? scoringNotice(error.start) : null;
+}
+
+/** A start mutation's error toast: a run that only didn't start in its notice's words, anything else under `failedTitle`. */
+export function scoringErrorToast(error: unknown, failedTitle: string): ScoringNotice {
+  return (
+    notStartedNotice(error) ?? {
+      variant: "destructive",
+      title: failedTitle,
+      description:
+        (error instanceof Error && error.message) || "Something went wrong. Please wait a moment and try again.",
+    }
+  );
 }
 
 /** Whether a mutation error is a real failure, not a run that only didn't start. */

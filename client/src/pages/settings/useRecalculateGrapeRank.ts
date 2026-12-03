@@ -4,7 +4,7 @@ import { useToast } from "@/hooks/use-toast";
 import { queryClient } from "@/lib/queryClient";
 import { GRAPERANK_RESULT_KEY, noteGrapeRankTriggered } from "@/services/queries/graperank";
 import { startScoringOrThrow } from "@/services/trustAnchor";
-import { notStartedNotice } from "@/lib/scoringStart";
+import { scoringErrorToast } from "@/lib/scoringStart";
 
 /**
  * Settings' "Recalculate GrapeRank" (and the preset toast's "Recalculate now"):
@@ -29,19 +29,7 @@ export function useRecalculateGrapeRank() {
       });
       setTimeout(() => navigate("/dashboard"), 600);
     },
-    onError: (error) => {
-      const notice = notStartedNotice(error);
-      if (notice) {
-        toast({ ...notice, duration: 5000 });
-        return;
-      }
-      toast({
-        title: "Recalculation failed",
-        description: "Something went wrong triggering the recalculation. Please try again.",
-        variant: "destructive",
-        duration: 5000,
-      });
-    },
+    onError: (error) => toast({ ...scoringErrorToast(error, "Recalculation failed"), duration: 5000 }),
   });
 }
 

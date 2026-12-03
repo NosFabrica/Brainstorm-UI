@@ -54,7 +54,7 @@ import { hasDeclinedNip85 } from "@/lib/nip85Consent";
 import { useVerifiedNoFollows } from "@/hooks/useVerifiedNoFollows";
 import { isAuthRedirecting } from "@/services/api";
 import { startScoringOrThrow } from "@/services/trustAnchor";
-import { notStartedNotice } from "@/lib/scoringStart";
+import { scoringErrorToast, type ScoringStart } from "@/lib/scoringStart";
 import { useSelfOverview, useSelfHistory } from "@/hooks/useSelf";
 import {
   GRAPERANK_RESULT_KEY,
@@ -283,19 +283,7 @@ export default function DashboardPage() {
       setTimeout(() => triggerGrapeRankMutation.reset(), 5000);
     },
     onError: (error) => {
-      const notice = notStartedNotice(error);
-      if (notice) {
-        toast({ ...notice, duration: 8000 });
-        setTimeout(() => triggerGrapeRankMutation.reset(), 8000);
-        return;
-      }
-      toast({
-        variant: "destructive",
-        title: "Calculation failed",
-        description:
-          error instanceof Error ? error.message : "Something went wrong. Please wait a moment and try again.",
-        duration: 8000,
-      });
+      toast({ ...scoringErrorToast(error, "Calculation failed"), duration: 8000 });
       setTimeout(() => triggerGrapeRankMutation.reset(), 8000);
     },
   });
@@ -399,12 +387,12 @@ export default function DashboardPage() {
     }
   })();
 
-  // The no-follows user just used the inline follow-picker → bridge to the
-  // "calculating" state and suppress any stale "failed" status until the fresh
+  // The no-follows user just used the inline follow-picker and a run was
+  // queued → bridge to the "calculating" state and suppress any stale "failed" status until the fresh
   // GrapeRank result replaces it.
   const [justFollowed, setJustFollowed] = useState(false);
-  const handleFollowDone = () => {
-    setJustFollowed(true);
+  const handleFollowDone = (start: ScoringStart) => {
+    if (start.status === "queued") setJustFollowed(true);
     // Their own reads only: other people's cached overviews didn't move.
     if (user?.pubkey) invalidateOwnScoreReads(queryClient, user.pubkey);
     void queryClient.invalidateQueries({ queryKey: GRAPERANK_RESULT_KEY });

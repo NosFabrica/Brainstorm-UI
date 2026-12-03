@@ -70,7 +70,7 @@ beforeEach(() => {
   h.follows = 0;
   h.verdict = undefined;
   h.byTopic = { music: MUSIC, news: NEWS };
-  h.followPubkeys.mockResolvedValue({ success: true });
+  h.followPubkeys.mockResolvedValue({ success: true, followList: "ingested" });
   h.trigger.mockResolvedValue({ status: "queued" });
   h.assistant = { live: true, publishing: false };
   h.menuPublishing = false;
@@ -175,6 +175,20 @@ describe("FirstRunPage", () => {
     await waitFor(() => expect(h.navigate).toHaveBeenCalledWith("/", { replace: true }));
     expect(h.followPubkeys).not.toHaveBeenCalled();
     expect(h.trigger).toHaveBeenCalledWith(ME, { nip85Consent: true });
+    await waitFor(() =>
+      expect(h.toast).toHaveBeenCalledWith(expect.objectContaining({ description: "Calculating — about 5 minutes." })),
+    );
+  });
+
+  it("a returning key whose run didn't start is told so", async () => {
+    h.follows = 416;
+    h.trigger.mockResolvedValue({ status: "tooRecent" });
+    render(<FirstRunPage />);
+    next();
+    fireEvent.click(screen.getByTestId("first-run-next"));
+    await waitFor(() =>
+      expect(h.toast).toHaveBeenCalledWith(expect.objectContaining({ title: "Your scores were calculated recently" })),
+    );
   });
 
   it("skipping publishes nothing, and isn't asked again", () => {
@@ -299,21 +313,22 @@ describe("FirstRunPage", () => {
       );
     });
 
-    it("saved but not ingested: no trigger, and says scores start automatically", async () => {
-      h.followPubkeys.mockResolvedValue({ success: true, ingested: false });
-      render(<FirstRunPage />);
-      finish();
-      await waitFor(() =>
-        expect(h.toast).toHaveBeenCalledWith(
-          expect.objectContaining({
-            title: "You're following 3 people",
-            description: "Your follows are saved. Your scores will start automatically.",
+    it.each(["notIngested", "unchanged"])(
+      "follow list %s: no trigger, and says scores start automatically",
+      async (followList) => {
+        h.followPubkeys.mockResolvedValue({ success: true, followList });
+        render(<FirstRunPage />);
+        finish();
+        await waitFor(() =>
+          expect(h.toast).toHaveBeenCalledWith({
+            title: "Your follows are on their way",
+            description: "Your scores will start automatically.",
           }),
-        ),
-      );
-      expect(h.trigger).not.toHaveBeenCalled();
-      expect(hasNip85Consent(ME)).toBe(true);
-    });
+        );
+        expect(h.trigger).not.toHaveBeenCalled();
+        expect(hasNip85Consent(ME)).toBe(true);
+      },
+    );
 
     it.each([
       ["a declined signature", { cancelled: true }],
@@ -360,7 +375,7 @@ describe("FirstRunPage", () => {
   });
   /**
    * Nobody signed in: /start sends them to sign in, and keeps where they were
-   * headed. A new Observer comes back through /start with it (LoginPage); a
+   * headed. A new Account comes back through /start with it (LoginPage); a
    * returning one lands there directly.
    */
   describe("signed out", () => {

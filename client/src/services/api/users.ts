@@ -6,7 +6,7 @@
 import type { NostrEvent } from "nostr-tools";
 import { parseTreasureMapCheck, type TreasureMapCheck } from "@/lib/assistantTreasureMap";
 import { parseDutyMenuOffer } from "@/lib/dutyMenu";
-import { authenticatedFetch, extractApiError, fetch, getBrainstormApi, optionalAuthFetch } from "./core";
+import { authenticatedFetch, extractApiError, fetch, getBrainstormApi, optionalAuthFetch, readApiError } from "./core";
 import { ApiError } from "./error";
 
 /**
@@ -315,10 +315,8 @@ export const usersApi = {
       body: JSON.stringify({ signed_event: signedEvent }),
     });
     if (!response.ok) {
-      const body = await response.json().catch(() => null);
-      let detail = body?.detail || body?.message || `Failed to ingest follow list (${response.status})`;
-      if (typeof detail === "object") detail = JSON.stringify(detail);
-      throw new ApiError(detail, response.status);
+      const { message, code } = await readApiError(response);
+      throw new ApiError(message || `Failed to ingest follow list (${response.status})`, response.status, code);
     }
     return await response.json(); // { code, message, data: { followCount } }
   },

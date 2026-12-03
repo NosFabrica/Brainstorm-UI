@@ -42,4 +42,11 @@ describe("apiClient.triggerGrapeRank refusals", () => {
     answer(429, { detail: "Too many requests" });
     await expect(apiClient.triggerGrapeRank()).rejects.toMatchObject({ status: 429 });
   });
+
+  it("a manual-quota 429 carries the server's message, reset time included", async () => {
+    const detail =
+      "Manual recalculation quota reached for tier 'Free': 3 per 7 days. Resets at 2026-12-09T12:00:00+00:00.";
+    answer(429, { detail });
+    await expect(apiClient.triggerGrapeRank()).rejects.toMatchObject({ status: 429, message: detail });
+  });
 });
