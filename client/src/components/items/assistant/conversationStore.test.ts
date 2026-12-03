@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 /**
  * The conversations an Account has had with its Brainstorm Assistant, kept in
  * this browser: several of them, each to go back to, and none of them

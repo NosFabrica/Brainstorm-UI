@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 /**
  * Where the assistant's model comes from: a provider, a model already chosen
  * for it so a key is all a person must bring, and the provider's own list to
