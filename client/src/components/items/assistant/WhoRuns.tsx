@@ -20,7 +20,8 @@ export function WhoRuns({ provider }: { provider?: string }) {
   return (
     <Popover>
       <PopoverTrigger
-        className="inline-flex items-center gap-1 text-left text-xs text-slate-500 hover:text-brand-link dark:text-slate-400"
+        // No wider than its words: in the drawer's header a button would stretch, and its focus ring with it.
+        className="inline-flex items-center gap-1 self-start text-left text-xs text-slate-500 hover:text-brand-link dark:text-slate-400"
         data-testid="assistant-who-runs"
       >
         Runs in this tab · your {key} · you sign
