@@ -143,13 +143,16 @@ lists, importing and combining sources) arrive as more things it can do, not as 
   two lines of the drawer and said nothing of the difference between them.
 - A model can be reached at an address the person gives (2026-12-02): **Custom** is any service
   that answers the OpenAI way, named by its address (`https://host/v1`), a model as it names it,
-  and its key. One rule says where a key may be sent (`services/modelRoute`), for the address box
+  and its key. One rule says where a key may be sent (since 2026-12-03 the saved keys' own,
+  `lib/agentKeys` `isSecureAgentUrl`), for the address box
   and for everything that sends: over https, or to this computer itself (`localhost`, `127.0.0.1`),
   which is how a model run locally is reached. An address in cleartext to anywhere else, or one
   carrying a name and password, is said to be wrong beside the box and nothing is sent to it.
   Another address is another place: changing it drops the key, as changing provider does. The
   address is remembered in the browser with the provider and model; the key never is.
-- **Routstr** is a node the person names, not a service of one address (2026-12-02). It is a
+- **Routstr** is a node the person names, not a service of one address (2026-12-02; since
+  2026-12-03 the one node the AI model settings name, another through Custom: see "The saved AI
+  model key" below). It is a
   network of nodes run by others, each holding its own balances against keys it made, so none is
   filled in and none is ours to choose; setup links to Routstr's list of nodes. A node's list of
   models is anyone's to read, so it shows as soon as there is an address, read without the key.
@@ -158,7 +161,8 @@ lists, importing and combining sources) arrive as more things it can do, not as 
   never sent just to be checked. Setup says so, and to keep the balance small. A node doesn't say
   which models can call a tool, so none is left out for it. Checked against two live nodes'
   public routes; not yet run end to end with a funded key.
-- **Maple** is reached through its own proxy on the person's computer (2026-12-02). Maple answers
+- **Maple** is reached through its own proxy on the person's computer (2026-12-02; since
+  2026-12-03 at the proxy's usual address only, another through Custom). Maple answers
   only inside an attested, encrypted session, so there is no address of Maple's a web page can
   call as it calls the others. The address box starts on the proxy's usual one
   (`http://127.0.0.1:8080/v1`) and setup says the proxy must be running with its setting for
@@ -186,6 +190,43 @@ lists, importing and combining sources) arrive as more things it can do, not as 
   - Left as they are: an address remembered per browser and not per account (never the key); a
     route of the person's own that wants no key still asks for something in the key box; a
     refused Routstr key shows no list until the key is put right.
+- **The saved AI model key** (2026-12-03, on `feat/assistant-saved-ai-key`, a follow-up to the
+  first PR, from the team's ask once the AI model settings merged). A person's keys are saved once
+  in Settings › Assistants › AI model as kind 12000, encrypted to themselves, by this app or any
+  other that keeps them. The chat reads them (`hooks/useAgentKeys`) and never writes them.
+  - Read when the chat is first opened, never before: a page that only carries the button asks no
+    relay and no signer. A signer that would prompt isn't asked: setup says the saved model is
+    locked and offers "Unlock my saved AI model".
+  - With a saved key and a model for it, the chat is ready when opened: no setup card. Beside the
+    model it always says whose key is in use ("your saved OpenRouter key", or "a key for this
+    session").
+  - Of several saved, the first is used, as every app does, until the person picks another in
+    setup. The pick is remembered in this browser per account by where the key is for and its last
+    four characters, never the key. The model picked for each provider is remembered the same way:
+    the saved event holds keys only, and a place on Nostr for a model choice would be a new format
+    to propose, not something to make up here.
+  - No saved key: setup points to the AI model settings first, and keeps the box for a key of this
+    session beneath. With a saved key, that box is behind "Use a different key for this session";
+    it answers while it is filled and the saved key answers again once it is empty.
+  - A model that can't use tools is found out when a message fails, and said as that with the
+    provider's words kept (`services/addModel`). No test call is made: it would spend the person's
+    credit before they asked for anything.
+  - One list of providers: setup offers the AI model settings' own (`AGENT_PRESETS`), and adds
+    only what the chat alone knows of some (a model already chosen, a list anyone may read, how a
+    Routstr node answers, a note). The headers a key travels in and the rule for where it may go
+    are the saved keys' own too. The chat keeps its own model client: the Observer's has no tool
+    calls.
+  - What changed for it: Routstr is the node the settings name and Maple the proxy's usual
+    address, each with another address reached through Custom; a name under `.localhost` is no
+    longer taken as this computer (the shared rule knows `localhost`, `127.0.0.1` and `[::1]`);
+    a model run on this computer that takes no key (Ollama, LM Studio) asks for none and sends
+    none.
+  - Proposed to the team, and on this branch: **Maple as a preset in the shared list**, which
+    also shows it in the AI model settings. Worth their look too: `authHeaders` lives with the
+    Observer's writer, so the chat takes the same headers from `modelsRequest`; one helper beside
+    the keys would serve both.
+  - Still to be seen: a real saved key end to end (the person saves one in Settings themselves);
+    a signer that prompts; a saved key at a provider with no tool calls.
 - An item opened from the conversation is what the person asked to see (2026-12-02): the drawer
   shuts for its page, and the conversation waits behind its button with its drafts counted on it.
   Opened in another tab, the drawer stays.

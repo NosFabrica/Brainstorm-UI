@@ -5,10 +5,10 @@
  * provider takes the person's key, before the first thing is said to a model.
  *
  * The key goes only to the provider it is for, only over https or to this
- * computer (services/modelRoute), and only where the provider needs it: a
+ * computer (lib/agentKeys `isSecureAgentUrl`), and only where the provider needs it: a
  * list anyone may read is read without it. Nothing here stores the key.
  */
-import { keySafeAt } from "@/services/modelRoute";
+import { isSecureAgentUrl } from "@/lib/agentKeys";
 
 export interface ListedModel {
   /** As the provider names it, and as it is asked for: "claude-opus-5-5". */
@@ -164,9 +164,12 @@ async function routstrNode(root: string, key: string, fetcher: Fetcher): Promise
   return { status: "ready", models, key: held?.status === 200 ? "accepted" : "unchecked" };
 }
 
-/** `as`: how a provider that can be at any address answers, where it isn't the OpenAI way. */
+/**
+ * `as`: how a provider that can be at any address answers, where it isn't the OpenAI way.
+ * `keyless`: it takes no key (a runner on the person's computer), and is asked with none.
+ */
 export async function listModels(
-  { url, key, as }: { url: string; key: string; as?: "routstr" },
+  { url, key, as, keyless }: { url: string; key: string; as?: "routstr"; keyless?: boolean },
   fetcher: Fetcher = (u, init) => fetch(u, init),
 ): Promise<ModelList> {
   let host: URL;
@@ -175,12 +178,13 @@ export async function listModels(
   } catch {
     return { status: "unreachable" };
   }
-  // A key in cleartext is a key given away (services/modelRoute).
-  if (!keySafeAt(host)) return { status: "unreachable" };
   const root = url.replace(/\/+$/, "");
   const given = key.trim();
+  // A key in cleartext is a key given away (lib/agentKeys).
+  if (!isSecureAgentUrl(url, given)) return { status: "unreachable" };
   if (host.host === "openrouter.ai") return openRouter(root, given, fetcher);
   if (as === "routstr") return routstrNode(root, given, fetcher);
+  if (!given && keyless) return keyed(`${root}/models`, {}, fetcher, openAiNames, false);
   if (!given) return { status: "needs-key" };
   return host.host === "api.anthropic.com"
     ? anthropic(root, given, fetcher)

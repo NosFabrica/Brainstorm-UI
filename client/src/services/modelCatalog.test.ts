@@ -150,6 +150,15 @@ describe("listModels, OpenAI and any provider that answers as it does", () => {
     ]);
   });
 
+  it("asks a runner that takes no key with none, and says nothing of a key", async () => {
+    const fetcher = provider({ "/v1/models": { body: models } });
+    const list = await listModels({ url: "http://localhost:11434/v1", key: "", keyless: true }, fetcher);
+    expect(list).toMatchObject({ status: "ready", key: "unchecked" });
+    expect(fetcher.sent).toEqual([{ url: "http://localhost:11434/v1/models", headers: {} }]);
+    // Without being told it takes none, a provider asked with no key is one that needs it.
+    expect(await listModels({ url: "http://localhost:11434/v1", key: "" }, fetcher)).toEqual({ status: "needs-key" });
+  });
+
   it("doesn't say a key was taken at an address that may list its models for anyone", async () => {
     // Only the provider's own address is known to list for a key alone: anywhere else, a list proves nothing of the key.
     const fetcher = provider({ "/v1/models": { body: models } });

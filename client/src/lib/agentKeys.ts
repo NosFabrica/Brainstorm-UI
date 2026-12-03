@@ -196,6 +196,17 @@ export const AGENT_PRESETS: AgentPreset[] = [
     keyPage: "https://fireworks.ai/account/api-keys",
   },
   { id: "cerebras", name: "Cerebras", url: "https://api.cerebras.ai/v1", keyPage: "https://cloud.cerebras.ai" },
+  // Maple answers only inside an attested, encrypted session, which its own proxy holds: there is
+  // no address of Maple's a web page can call. The proxy runs on the user's computer (Maple's
+  // "Local Proxy", or the standalone one) and answers the OpenAI way there, with a key of Maple's,
+  // once its setting for browser clients (CORS) is on. This is the proxy's usual address.
+  {
+    id: "maple",
+    name: "Maple",
+    url: "http://127.0.0.1:8080/v1",
+    hint: "Private, via Maple Proxy",
+    keyPage: "https://maple.ai/docs/proxy",
+  },
   // A page only reaches a local runner once the runner lets this site in
   // (OLLAMA_ORIGINS, LM Studio's CORS switch); the form says so in a tooltip.
   { id: "ollama", name: "Ollama", url: "http://localhost:11434/v1", keyless: true },

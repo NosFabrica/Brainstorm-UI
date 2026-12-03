@@ -1,16 +1,16 @@
 /**
  * A model reached as an OpenAI-style chat completion, for the add-by-asking
- * loop (lib/addAgent): the way the AI model settings call any provider (the
- * key manager, when it lands, hands its key and URL straight to this), from
- * the reader's browser to the provider, with the reader's own key. Nothing
- * here stores the key.
+ * loop (lib/addAgent): the way the AI model settings call any provider (a
+ * saved key and its URL are handed straight to this), from the reader's
+ * browser to the provider, with the reader's own key. Nothing here stores
+ * the key.
  *
  * Anthropic answers this format through its compatibility endpoint, which it
  * offers for comparing models rather than as its main way in; it wants a
  * version, a limit, and a header saying a web page means to call it directly.
  */
 import type { AgentMessage, Model, ModelReply, ModelRequest, ToolCall } from "@/lib/addAgent";
-import { keySafeAt } from "@/services/modelRoute";
+import { isSecureAgentUrl, modelsRequest } from "@/lib/agentKeys";
 
 export interface ModelKey {
   /** The provider's API root, as `https://host/v1`. */
@@ -96,22 +96,26 @@ function saidWrong(body: unknown, key: string): string | null {
   return clean.length > SAID_AT_MOST ? `${clean.slice(0, SAID_AT_MOST)}…` : clean;
 }
 
+/** How a provider says a model takes no tool calls: tools, or calling functions, named with their not being supported. */
+const NO_TOOLS =
+  /(tools?|tool use|tool_choice|function[ _-]?calling)\b.*(not|n't|un)\s?support|(not|n't|un)\s?support\w*.*\b(tools?|tool use|tool_choice|function[ _-]?calling)|no endpoints found that support tool/i;
+
 export function chatCompletionsModel(
   { url, key, model }: ModelKey,
   fetcher: Fetcher = (u, init) => fetch(u, init),
 ): Model {
   return async (request: ModelRequest) => {
     const root = hostOf(url);
-    // A key in cleartext is a key given away (services/modelRoute).
-    if (!root || !keySafeAt(root)) throw new Error("Your AI provider's address must start with https://.");
+    // A key in cleartext is a key given away: the one rule for a saved key's address (lib/agentKeys).
+    if (!root || !isSecureAgentUrl(url, key)) throw new Error("Your AI provider's address must start with https://.");
     const anthropic = root.host === "api.anthropic.com";
 
-    const headers: Record<string, string> = { Authorization: `Bearer ${key}`, "Content-Type": "application/json" };
-    if (anthropic) {
-      headers["x-api-key"] = key;
-      headers["anthropic-version"] = "2023-06-01";
-      headers["anthropic-dangerous-direct-browser-access"] = "true";
-    }
+    // The key as every call with a saved key carries it, Anthropic's own headers among them, and
+    // none at all where there is no key (a runner on this computer).
+    const headers: Record<string, string> = {
+      ...modelsRequest({ key, url }).headers,
+      "Content-Type": "application/json",
+    };
     const body = {
       model,
       messages: [{ role: "system", content: request.system }, ...request.messages.map(wireMessage)],
@@ -145,6 +149,13 @@ export function chatCompletionsModel(
           why
             ? `The balance on your key won't cover this: ${why}`
             : "The balance on your key won't cover this. Add to it with your AI provider, or pick a model that costs less.",
+        );
+      // The model, or whoever hosts it, takes no tool calls: said as that, since the key and the
+      // address are good and another model is the way on. The provider's words are kept beside it,
+      // in case they meant something else.
+      if (why && NO_TOOLS.test(why))
+        throw new Error(
+          `This model can't use tools, and adding to a list needs them. Pick another model, or use another key. Your AI provider said: ${why}`,
         );
       // A 403 with a reason is a limit reached or a model not on the plan; with none, most likely the key.
       if (response.status === 403)
