@@ -274,11 +274,18 @@ people in with OAuth 2.1, and its consent page is ours: the server's
 its access goes to, and posts Allow or Deny to `POST /oauth/decide` with the
 Active Account's Session (`services/api/oauth.ts`); it then follows the server's
 `redirect_to`, but only to the registered `redirect_uri` with the answer appended,
-and for a website or loopback address only http(s) on the host it showed
-(`lib/oauthConsent.ts` `followUrl`; an older server without `redirect_kind` gets
-the http(s)-on-the-host check alone). A native app's own scheme (`redirect_kind:
-"app"`, `cursor://…`) gets a warning naming the scheme, is handed to the OS with
-`location.assign`, and after 3 s the page says what to do if the app didn't open.
+printable ASCII only, and for a website only https on the host it showed (a loopback
+address may be http) (`lib/oauthConsent.ts` `followUrl`; an older server without
+`redirect_kind` gets the on-the-host check alone). A native app's own scheme
+(`redirect_kind: "app"`, `cursor://…`) gets a warning naming the scheme, must sit
+under the address shown and off the blocklist (OS handlers like `ms-word:` and
+`itms-services:` included), is handed to the OS with `location.assign` on Allow,
+and after 3 s the page says what to do if the app didn't open; on Deny no app is
+opened. The page can't be framed: nginx sends `frame-ancestors 'none'` and
+`X-Frame-Options: DENY` for `/connect` (the service worker leaves that load to
+nginx), and the page shows no request when `window.top !== window.self`. What the
+app says about itself is printed in `<bdi>`, without Unicode format characters,
+and its website is linked only when it is the return address's own site.
 It is a public route, like `/billing/return`: signed out → sign in with `next` back
 to the request; an Account without a Session → Reconnect. Settings › Account ›
 Connected apps (`components/settings/ConnectedApps.tsx`, `?focus=connected-apps`)
