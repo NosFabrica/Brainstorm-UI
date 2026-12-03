@@ -87,6 +87,13 @@ by a refresh token. Not the same as being signed in — the app can know its Act
 Account while holding no valid Session.
 _Avoid_: token, login, auth
 
+**Connected app**:
+An AI app — Claude, ChatGPT, an agent on the User's own computer — that the User
+allowed, on `/connect`, to use the Brainstorm MCP as one of their Accounts. It
+holds the server's grant for that Account, not its Session and never its key: it
+reads as the Account and signs nothing. Signing out everywhere ends every one.
+_Avoid_: integration, connector, OAuth client, authorized app
+
 ### Trust signals
 
 **Endorsement**:
