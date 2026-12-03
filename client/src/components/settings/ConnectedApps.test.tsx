@@ -1,0 +1,132 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+
+import { renderWithProviders } from "@/test/utils";
+import { apiClient, type OAuthGrant } from "@/services/api";
+import { ConnectedApps } from "./ConnectedApps";
+
+vi.mock("@/services/api", () => ({
+  apiClient: { listOAuthGrants: vi.fn(), disconnectOAuthGrant: vi.fn() },
+}));
+const toast = vi.hoisted(() => vi.fn());
+vi.mock("@/hooks/use-toast", () => ({ useToast: () => ({ toast }) }));
+
+const api = apiClient as unknown as {
+  listOAuthGrants: ReturnType<typeof vi.fn>;
+  disconnectOAuthGrant: ReturnType<typeof vi.fn>;
+};
+
+const PUBKEY = "f".repeat(64);
+const CLAUDE: OAuthGrant = {
+  id: "g1",
+  client_id: "https://claude.ai/oauth/mcp-client-metadata",
+  client_name: "Claude",
+  client_uri: "https://claude.ai",
+  redirect_kind: "web",
+  redirect_host: "claude.ai",
+  created_at: "2026-12-01T10:00:00",
+  last_used_at: new Date(Date.now() - 2 * 3600_000).toISOString(),
+};
+const CURSOR: OAuthGrant = {
+  id: "g2",
+  client_id: "cursor-client",
+  client_name: "Cursor",
+  client_uri: null,
+  redirect_kind: "app",
+  redirect_host: "cursor://anysphere.cursor-retrieval",
+  created_at: "2026-11-20T08:00:00Z",
+  last_used_at: null,
+};
+
+beforeEach(() => {
+  vi.resetAllMocks();
+});
+
+describe("Connected apps", () => {
+  it("lists each app with where its access goes and when it was connected and used", async () => {
+    api.listOAuthGrants.mockResolvedValue([CLAUDE, CURSOR]);
+    renderWithProviders(<ConnectedApps pubkey={PUBKEY} />);
+
+    const claude = await screen.findByTestId("connected-app-g1");
+    expect(claude).toHaveTextContent("Claude");
+    expect(claude).toHaveTextContent("claude.ai");
+    expect(claude).toHaveTextContent(/Connected Dec 1, 2026/);
+    expect(claude).toHaveTextContent("last used 2h ago");
+
+    const cursor = screen.getByTestId("connected-app-g2");
+    expect(cursor).toHaveTextContent("On this device · cursor://anysphere.cursor-retrieval");
+    expect(cursor).toHaveTextContent("not used yet");
+    expect(screen.getByTestId("connected-apps")).toHaveAttribute("id", "connected-apps");
+  });
+
+  it("says how to connect one when there are none", async () => {
+    api.listOAuthGrants.mockResolvedValue([]);
+    renderWithProviders(<ConnectedApps pubkey={PUBKEY} />);
+    expect(await screen.findByTestId("connected-apps-empty")).toHaveTextContent(
+      "No apps are connected. Connect one from Claude, ChatGPT or any MCP client with https://mcp.brainstorm.world",
+    );
+  });
+
+  it("shows that it's loading", () => {
+    api.listOAuthGrants.mockReturnValue(new Promise(() => {}));
+    renderWithProviders(<ConnectedApps pubkey={PUBKEY} />);
+    expect(within(screen.getByTestId("connected-apps")).getByRole("status")).toHaveTextContent(
+      "Loading connected apps…",
+    );
+  });
+
+  it("isn't drawn at all where the deployment has no MCP", async () => {
+    api.listOAuthGrants.mockResolvedValue(null);
+    renderWithProviders(<ConnectedApps pubkey={PUBKEY} />);
+    await waitFor(() => expect(screen.queryByTestId("connected-apps")).toBeNull());
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("says when the list couldn't load, and tries again", async () => {
+    api.listOAuthGrants.mockRejectedValueOnce(new Error("Database unavailable")).mockResolvedValueOnce([CLAUDE]);
+    renderWithProviders(<ConnectedApps pubkey={PUBKEY} />);
+    expect(await screen.findByTestId("connected-apps-error")).toHaveTextContent("Database unavailable");
+    fireEvent.click(screen.getByTestId("connected-apps-retry"));
+    expect(await screen.findByTestId("connected-app-g1")).toBeInTheDocument();
+  });
+
+  it("asks before disconnecting, then ends the grant and refreshes the list", async () => {
+    api.listOAuthGrants.mockResolvedValueOnce([CLAUDE, CURSOR]).mockResolvedValueOnce([CURSOR]);
+    api.disconnectOAuthGrant.mockResolvedValue(undefined);
+    renderWithProviders(<ConnectedApps pubkey={PUBKEY} />);
+
+    fireEvent.click(await screen.findByTestId("connected-app-disconnect-g1"));
+    const dialog = await screen.findByTestId("connected-app-disconnect-confirm");
+    expect(dialog).toHaveTextContent("Disconnect Claude?");
+    expect(api.disconnectOAuthGrant).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByTestId("connected-app-disconnect-confirm-button"));
+    await waitFor(() => expect(screen.queryByTestId("connected-app-g1")).toBeNull());
+    expect(api.disconnectOAuthGrant).toHaveBeenCalledWith("g1");
+    expect(api.listOAuthGrants).toHaveBeenCalledTimes(2);
+    expect(screen.getByTestId("connected-app-g2")).toBeInTheDocument();
+    await waitFor(() => expect(screen.queryByTestId("connected-app-disconnect-confirm")).toBeNull());
+    expect(toast).toHaveBeenCalledWith(expect.objectContaining({ title: "Claude disconnected" }));
+  });
+
+  it("Cancel keeps the app connected", async () => {
+    api.listOAuthGrants.mockResolvedValue([CLAUDE]);
+    renderWithProviders(<ConnectedApps pubkey={PUBKEY} />);
+    fireEvent.click(await screen.findByTestId("connected-app-disconnect-g1"));
+    fireEvent.click(within(await screen.findByTestId("connected-app-disconnect-confirm")).getByText("Cancel"));
+    await waitFor(() => expect(screen.queryByTestId("connected-app-disconnect-confirm")).toBeNull());
+    expect(api.disconnectOAuthGrant).not.toHaveBeenCalled();
+    expect(screen.getByTestId("connected-app-g1")).toBeInTheDocument();
+  });
+
+  it("a refused disconnect stays in the dialog, and the app stays listed", async () => {
+    api.listOAuthGrants.mockResolvedValue([CLAUDE]);
+    api.disconnectOAuthGrant.mockRejectedValue(new Error("Try later"));
+    renderWithProviders(<ConnectedApps pubkey={PUBKEY} />);
+    fireEvent.click(await screen.findByTestId("connected-app-disconnect-g1"));
+    fireEvent.click(await screen.findByTestId("connected-app-disconnect-confirm-button"));
+    expect(await within(screen.getByTestId("connected-app-disconnect-confirm")).findByText("Try later")).toBeVisible();
+    expect(screen.getByTestId("connected-app-g1")).toBeInTheDocument();
+    expect(toast).not.toHaveBeenCalled();
+  });
+});

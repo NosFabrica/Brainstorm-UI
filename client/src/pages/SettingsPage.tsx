@@ -111,6 +111,7 @@ import {
 } from "@/lib/settingsTab";
 import { TechnicalViewCard } from "@/components/settings/TechnicalViewCard";
 import { SignOutEverywhereRow } from "@/components/settings/SignOutEverywhereRow";
+import { CONNECTED_APPS_ID, ConnectedApps } from "@/components/settings/ConnectedApps";
 import { DictionaryTab } from "@/components/settings/DictionaryTab";
 import { AssistantsTab } from "@/components/settings/AssistantsTab";
 import { TreasureMapTab } from "@/components/settings/TreasureMapTab";
@@ -179,6 +180,7 @@ export default function SettingsPage() {
   // Deep links into a specific control, so a "you can change this in Settings"
   // sentence elsewhere lands ON the thing rather than at the top of a tab:
   //   ?focus=backup      → Account > Back up
+  //   ?focus=connected-apps → Account > Connected apps (the /connect page's revoke hint)
   //   ?tab=trust&focus=tag-relays → Trust > Advanced > Where tags come from
   const focusParam = new URLSearchParams(search).get("focus");
   const [highlighted, setHighlighted] = useState<string | null>(null);
@@ -194,7 +196,9 @@ export default function SettingsPage() {
           ? "tag-relays-section"
           : focusParam === "messages"
             ? "messages-section"
-            : null;
+            : focusParam === "connected-apps"
+              ? CONNECTED_APPS_ID
+              : null;
     if (!target) return;
     const t = setTimeout(() => {
       document.getElementById(target)?.scrollIntoView({ behavior: "smooth", block: "center" });
@@ -806,6 +810,8 @@ export default function SettingsPage() {
             <User className="h-4 w-4" /> View profile
           </button>
         </div>
+
+        <ConnectedApps pubkey={user.pubkey} highlight={highlighted === "connected-apps"} />
 
         <SignOutEverywhereRow onSignedOut={handleLogout} />
       </div>
