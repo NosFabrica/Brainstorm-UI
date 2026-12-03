@@ -7,6 +7,9 @@
  * saved key in the AI model settings. The chat is wired to the same marker for real (open it with
  * `?variant=` in the address); the other two are mock-ups, drawn to be looked at. The screens
  * themselves are not changed.
+ *
+ * Beneath them, The Observer's own page before a first print, as it is and with three things
+ * proposed for someone meeting it for the first time (prototype/whoRuns/ObserverMock).
  */
 import { useState } from "react";
 import { ArrowUp } from "lucide-react";
@@ -15,6 +18,7 @@ import { BrainLogo } from "@/components/BrainLogo";
 import { Button } from "@/components/ui/button";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { cn } from "@/lib/utils";
+import { ObserverPageMock } from "@/prototype/whoRuns/ObserverMock";
 import {
   Identity,
   NAMES,
@@ -178,6 +182,28 @@ export default function WhoRunsPrototype() {
           <SettingsMock variant={variant} />
         </Frame>
       </div>
+      <section className="space-y-4 border-t border-border pt-6">
+        <header className="space-y-1">
+          <h2 className="text-lg font-semibold">The Observer, met for the first time</h2>
+          <p className="max-w-3xl text-sm text-slate-600 dark:text-slate-300">
+            The page before a first print, as it is and with three things proposed: <b>1</b> who runs it, beside the
+            Print button; <b>2</b> a first-time state that shows what a paper is and how long it takes; <b>3</b> one
+            plain sentence under the publish switch and on the locked schedule. The same whatever variant is chosen
+            below. Nothing here prints or publishes.
+          </p>
+        </header>
+        <div className="grid gap-6 lg:grid-cols-2">
+          <Frame title="Today" note="Drawn from the real page. Print starts at once, with nothing said of who pays.">
+            <ObserverPageMock proposed={false} />
+          </Frame>
+          <Frame
+            title="Proposed"
+            note="Mock-up. Flip the publish switch: the line and the sentence follow it. Press the line for the three rows."
+          >
+            <ObserverPageMock proposed />
+          </Frame>
+        </div>
+      </section>
       <PrototypeSwitcher />
     </main>
   );
