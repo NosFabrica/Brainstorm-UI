@@ -70,8 +70,8 @@ beforeEach(() => {
   h.follows = 0;
   h.verdict = undefined;
   h.byTopic = { music: MUSIC, news: NEWS };
-  h.followPubkeys.mockResolvedValue({ success: true });
-  h.trigger.mockResolvedValue(undefined);
+  h.followPubkeys.mockResolvedValue({ success: true, followList: "ingested" });
+  h.trigger.mockResolvedValue({ status: "queued" });
   h.assistant = { live: true, publishing: false };
   h.menuPublishing = false;
   h.mapPublishing = false;
@@ -175,6 +175,20 @@ describe("FirstRunPage", () => {
     await waitFor(() => expect(h.navigate).toHaveBeenCalledWith("/", { replace: true }));
     expect(h.followPubkeys).not.toHaveBeenCalled();
     expect(h.trigger).toHaveBeenCalledWith(ME, { nip85Consent: true });
+    await waitFor(() =>
+      expect(h.toast).toHaveBeenCalledWith(expect.objectContaining({ description: "Calculating — about 5 minutes." })),
+    );
+  });
+
+  it("a returning key whose run didn't start is told so", async () => {
+    h.follows = 416;
+    h.trigger.mockResolvedValue({ status: "tooRecent" });
+    render(<FirstRunPage />);
+    next();
+    fireEvent.click(screen.getByTestId("first-run-next"));
+    await waitFor(() =>
+      expect(h.toast).toHaveBeenCalledWith(expect.objectContaining({ title: "Your scores were calculated recently" })),
+    );
   });
 
   it("skipping publishes nothing, and isn't asked again", () => {
@@ -281,8 +295,40 @@ describe("FirstRunPage", () => {
       render(<FirstRunPage />);
       finish();
       await waitFor(() => expect(h.trigger).toHaveBeenCalledWith(ME, { nip85Consent: true }));
-      expect(h.toast).toHaveBeenCalledWith(expect.objectContaining({ title: "You're following 3 people" }));
+      expect(h.toast).toHaveBeenCalledWith({
+        title: "You're following 3 people",
+        description: "Calculating — about 5 minutes.",
+      });
     });
+
+    it("follows the server hasn't taken in yet: no 'calculating' promise", async () => {
+      h.trigger.mockResolvedValue({ status: "followsNotReady" });
+      render(<FirstRunPage />);
+      finish();
+      await waitFor(() =>
+        expect(h.toast).toHaveBeenCalledWith({
+          title: "Your follows are on their way",
+          description: "Your scores will start automatically.",
+        }),
+      );
+    });
+
+    it.each(["notIngested", "unchanged"])(
+      "follow list %s: no trigger, and says scores start automatically",
+      async (followList) => {
+        h.followPubkeys.mockResolvedValue({ success: true, followList });
+        render(<FirstRunPage />);
+        finish();
+        await waitFor(() =>
+          expect(h.toast).toHaveBeenCalledWith({
+            title: "Your follows are on their way",
+            description: "Your scores will start automatically.",
+          }),
+        );
+        expect(h.trigger).not.toHaveBeenCalled();
+        expect(hasNip85Consent(ME)).toBe(true);
+      },
+    );
 
     it.each([
       ["a declined signature", { cancelled: true }],
@@ -295,7 +341,7 @@ describe("FirstRunPage", () => {
       await waitFor(() =>
         expect(h.toast).toHaveBeenCalledWith(expect.objectContaining({ title: "Your follows weren't saved" })),
       );
-      expect(h.toast.mock.calls.at(-1)[0].action).toBeTruthy();
+      expect(h.toast.mock.calls.at(-1)?.[0].action).toBeTruthy();
       expect(h.trigger).not.toHaveBeenCalled();
     });
   });
@@ -329,7 +375,7 @@ describe("FirstRunPage", () => {
   });
   /**
    * Nobody signed in: /start sends them to sign in, and keeps where they were
-   * headed. A new account comes back through /start with it (LoginPage); a
+   * headed. A new Account comes back through /start with it (LoginPage); a
    * returning one lands there directly.
    */
   describe("signed out", () => {
@@ -341,6 +387,13 @@ describe("FirstRunPage", () => {
       window.history.replaceState({}, "", "/start?next=%2Fp%2Fabc");
       render(<FirstRunPage />);
       await waitFor(() => expect(h.navigate).toHaveBeenCalledWith("/login?next=%2Fp%2Fabc", { replace: true }));
+    });
+
+    it("drops a next that would leave the site, however it is spelled", async () => {
+      // `/\evil.example` passes startsWith("/") && !startsWith("//"); the URL parser reads it as //evil.example.
+      window.history.replaceState({}, "", "/start?next=%2F%5Cevil.example");
+      render(<FirstRunPage />);
+      await waitFor(() => expect(h.navigate).toHaveBeenCalledWith("/login", { replace: true }));
     });
 
     it("goes to plain sign in when they were headed nowhere in particular", async () => {

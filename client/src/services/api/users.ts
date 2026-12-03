@@ -6,7 +6,8 @@
 import type { NostrEvent } from "nostr-tools";
 import { parseTreasureMapCheck, type TreasureMapCheck } from "@/lib/assistantTreasureMap";
 import { parseDutyMenuOffer } from "@/lib/dutyMenu";
-import { authenticatedFetch, extractApiError, fetch, getBrainstormApi, optionalAuthFetch } from "./core";
+import { authenticatedFetch, extractApiError, fetch, getBrainstormApi, optionalAuthFetch, readApiError } from "./core";
+import { ApiError } from "./error";
 
 /**
  * The Path network from `GET /shortestPath`: every Connector on any shortest
@@ -306,8 +307,7 @@ export const usersApi = {
 
   // Ingest a freshly-signed onboarding kind-3 follow list synchronously, so the
   // backend has the user's follows BEFORE GrapeRank is triggered (no relay-
-  // propagation wait). Throws an Error carrying `.status` so the caller can
-  // branch on 429 (rate-limit — don't retry) vs transient errors (retry).
+  // propagation wait). Throws an ApiError so the caller can tell a 429 apart.
   async submitFollowList(signedEvent: Record<string, unknown>) {
     const response = await authenticatedFetch(`${getBrainstormApi()}/user/followList`, {
       method: "POST",
@@ -315,12 +315,8 @@ export const usersApi = {
       body: JSON.stringify({ signed_event: signedEvent }),
     });
     if (!response.ok) {
-      const body = await response.json().catch(() => null);
-      let detail = body?.detail || body?.message || `Failed to ingest follow list (${response.status})`;
-      if (typeof detail === "object") detail = JSON.stringify(detail);
-      const err = new Error(detail) as Error & { status?: number };
-      err.status = response.status;
-      throw err;
+      const { message, code } = await readApiError(response);
+      throw new ApiError(message || `Failed to ingest follow list (${response.status})`, response.status, code);
     }
     return await response.json(); // { code, message, data: { followCount } }
   },

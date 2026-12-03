@@ -36,7 +36,9 @@ import { ONBOARDING_TOPICS, type OnboardingTopicKey } from "@/lib/onboardingTopi
 import { cn } from "@/lib/utils";
 import { followPubkeys, type FollowOutcome } from "@/services/socialActions";
 import { triggerScoringAndAnchor } from "@/services/trustAnchor";
+import { scoringNotice, scoringToast } from "@/lib/scoringStart";
 import { pageWidth } from "@/lib/pageWidth";
+import { sameOriginPath } from "@/lib/safeHref";
 
 const TOPIC_ICONS: Record<OnboardingTopicKey, ComponentType<{ className?: string }>> = {
   news: Newspaper,
@@ -57,8 +59,11 @@ type Step = "topics" | "people" | "found" | "done";
 /** Where finishing lands: a threaded ?next=, else search. */
 function nextPath(): string {
   try {
-    const n = new URLSearchParams(window.location.search).get("next");
-    if (n && n.startsWith("/") && !n.startsWith("//") && n !== "/login" && n !== "/start") return n;
+    const n = sameOriginPath(new URLSearchParams(window.location.search).get("next"), window.location.origin, [
+      "/login",
+      "/start",
+    ]);
+    if (n) return n;
   } catch {
     /* ignore */
   }
@@ -90,7 +95,7 @@ export default function FirstRunPage() {
   const user = useActiveAccountDisplay();
   const pubkey = user?.pubkey;
 
-  // Signed out: sign in first, keeping where they were headed. A new account
+  // Signed out: sign in first, keeping where they were headed. A new Account
   // comes back through /start with it (LoginPage); a returning one lands there.
   useEffect(() => {
     if (user) return;
@@ -187,11 +192,14 @@ export default function FirstRunPage() {
     void (async () => {
       const res: FollowOutcome = await followPubkeys(pks).catch(() => ({ success: false }));
       if (res.success && !res.cancelled && !res.needsBaseConfirmation) {
-        void triggerScoringAndAnchor(pubkey, { nip85Consent: true }).catch(() => {});
-        toast({
-          title: `You're following ${people}`,
-          description: "Your trust scores are calculating — about 5 minutes.",
-        });
+        // Not ingested: the Scheduler starts their scores once it is.
+        if (res.followList !== "ingested") {
+          recordNip85Consent(pubkey, true);
+          toast(scoringNotice({ status: "followsNotReady" }));
+          return;
+        }
+        const start = await triggerScoringAndAnchor(pubkey, { nip85Consent: true });
+        toast(scoringToast(start, `You're following ${people}`));
         return;
       }
       // Declined, failed, or a list on the relays to confirm before changing it
@@ -217,7 +225,7 @@ export default function FirstRunPage() {
     } else if (pubkey) {
       // A returning key keeps the network it has: start its scores. Nobody
       // picked: nothing to score yet, so sharing is only noted for when there is.
-      if (returning) void triggerScoringAndAnchor(pubkey, { nip85Consent: true }).catch(() => {});
+      if (returning) void triggerScoringAndAnchor(pubkey, { nip85Consent: true }).then((s) => toast(scoringNotice(s)));
       else recordNip85Consent(pubkey, true);
     }
     leave();

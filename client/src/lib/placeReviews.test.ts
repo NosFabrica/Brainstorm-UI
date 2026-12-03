@@ -60,6 +60,21 @@ const full = (e: Partial<Ev> = {}) =>
     ...e,
   });
 
+describe("a review's photos", () => {
+  it("are web addresses only: an imeta url someone wrote as javascript: or data: is no photo", () => {
+    const hostile = full({
+      tags: [
+        ...regulars().tags,
+        ["imeta", "url javascript:alert(document.domain)"],
+        ["imeta", "url data:text/html,<script>alert(1)</script>"],
+        ["imeta", `url ${PHOTO}`],
+      ],
+    });
+    const [r] = standingReviews([hostile], PLACE, NOW);
+    expect(r.photos).toEqual([PHOTO]);
+  });
+});
+
 describe("the checks both apps hold (section 11)", () => {
   it("A: the record as Regulars writes it is one review, 4 stars, the words", () => {
     const out = standingReviews([regulars()], PLACE, NOW);
@@ -106,6 +121,23 @@ describe("the checks both apps hold (section 11)", () => {
     const out = standingReviews([newer, older], PLACE, NOW);
     expect(out.map((r) => r.text)).toEqual(["Newer."]);
     expect(standingReviews([older, newer], PLACE, NOW).map((r) => r.text)).toEqual(["Newer."]);
+  });
+
+  it("D, with the newer one removed (section 4, steps 5 and 6): no review, even though only the older is held", () => {
+    const older = ev({
+      content: "Older.",
+      created_at: NOW - 2 * 86_400,
+      tags: [
+        ["d", PLACE],
+        ["s", "2"],
+      ],
+    });
+    const newer = regulars({ content: "Newer.", created_at: NOW - 86_400 });
+    // The store dropped the newer record for its removal and kept it aside.
+    expect(standingReviews([older], PLACE, NOW, "place", [newer])).toEqual([]);
+    // A removed record older than the one held takes nothing down.
+    const removedOlder = { ...older, created_at: NOW - 3 * 86_400 };
+    expect(standingReviews([newer], PLACE, NOW, "place", [removedOlder]).map((r) => r.text)).toEqual(["Newer."]);
   });
 
   it("E: a record dated a year ahead is ignored, and the real one stands", () => {

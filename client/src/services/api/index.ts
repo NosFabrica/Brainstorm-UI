@@ -12,6 +12,7 @@ import { oauthApi } from "./oauth";
 // Only the two session facts callers outside this folder read; the transport
 // helpers stay internal to the folder rather than becoming public surface.
 export { isAuthRedirecting, resumeSession, setRouteRequiresSession } from "./core";
+export { ApiError } from "./error";
 export * from "./auth";
 export * from "./users";
 export * from "./share";

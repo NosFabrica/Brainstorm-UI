@@ -5,6 +5,7 @@ import { ArrowRight, Search as SearchIcon, Network as NetworkIcon, Gauge } from 
 import { Avatar, AvatarImage, AvatarFallback } from "@/components/ui/avatar";
 import { useLiveProfile } from "@/hooks/useLiveProfile";
 import { triggerScoringAndAnchor } from "@/services/trustAnchor";
+import { scoringToast } from "@/lib/scoringStart";
 import { useActiveAccountDisplay } from "@/hooks/useActiveAccountDisplay";
 import { overviewOptions, selectOverview } from "@/services/queries/userReads";
 import { knownFollowCount } from "@/lib/followStore";
@@ -16,6 +17,7 @@ import { OnboardingHeader } from "@/components/OnboardingHeader";
 import { Nip05Check } from "@/components/Nip05Check";
 import { pageWidth } from "@/lib/pageWidth";
 import { cn } from "@/lib/utils";
+import { nameIn } from "@/lib/displayName";
 
 /**
  * First-run for EXISTING Nostr users (logged in via extension/nsec) who already
@@ -57,22 +59,16 @@ export default function ActivatePage() {
   const counts = (overviewQuery.data as { counts?: Record<string, number> } | null)?.counts ?? {};
   const followingCount = counts.following ?? knownFollowCount(pubkey);
   const followersCount = counts.followed_by ?? 0;
-  const name =
-    prof?.display_name || prof?.name || user?.displayName || (user?.npub ? user.npub.slice(0, 12) + "…" : "there");
+  const name = nameIn(prof) || user?.displayName || (user?.npub ? user.npub.slice(0, 12) + "…" : "there");
   const picture = prof?.picture || user?.picture;
 
   // Navigate to search immediately; trigger scoring in the background so the user
   // never waits on the POST. The global ScoringStatusBar shows the calculating state.
   const calc = () => {
     markSeen();
-    if (pubkey) {
-      try {
-        localStorage.setItem(accountKey("brainstorm_calc_triggered_at", pubkey), String(Date.now()));
-      } catch {}
-    }
-    toast({ title: "Calculating your network", description: "We're scoring it now — explore while it runs." });
     navigate("/", { replace: true });
-    if (pubkey) void triggerScoringAndAnchor(pubkey).catch(() => {});
+    if (!pubkey) return;
+    void triggerScoringAndAnchor(pubkey).then((start) => toast(scoringToast(start, "Calculating your network")));
   };
 
   const VALUE = [

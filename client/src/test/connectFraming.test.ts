@@ -4,7 +4,8 @@
  * that frames it could lay its own page over Allow and steer a click onto it.
  * The headers are scoped to that page alone — nothing else is known to be
  * safe to forbid — so the location must exist, match what the SPA routes as
- * `/connect`, and send both headers on every answer.
+ * `/connect`, keep the site-wide security headers (X-Frame-Options DENY among
+ * them) and enforce `frame-ancestors 'none'` on every answer.
  */
 import { describe, expect, it } from "vitest";
 import { locationBody, nginxConf } from "./nginxConf";
@@ -14,9 +15,14 @@ const MATCHER = "~* ^/connect/?$";
 describe("nginx /connect", () => {
   const body = locationBody(MATCHER);
 
-  it("forbids every frame, with the header old browsers read too", () => {
+  it("forbids every frame, enforced even while the site-wide CSP only reports", () => {
     expect(body).toContain(`add_header Content-Security-Policy "frame-ancestors 'none'" always;`);
-    expect(body).toContain('add_header X-Frame-Options "DENY" always;');
+  });
+
+  it("keeps the site-wide security headers, X-Frame-Options DENY and HSTS among them", () => {
+    // A location's own add_header drops every inherited one, so the set is included again.
+    expect(body).toContain("include /etc/nginx/security-headers.conf;");
+    expect(body).not.toMatch(/add_header X-Frame-Options/); // sent once, by the include
   });
 
   it("serves the SPA from this location, revalidated like index.html", () => {
