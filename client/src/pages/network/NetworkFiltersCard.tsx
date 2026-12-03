@@ -23,7 +23,7 @@ import { Switch } from "@/components/ui/switch";
 import { Tooltip as UITooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import type { TrustFilterChoice, TrustTier } from "./networkFilters";
 
-export function NetworkFilters({
+export function NetworkFiltersCard({
   verifiedOnly,
   setVerifiedOnly,
   setCurrentPage,
