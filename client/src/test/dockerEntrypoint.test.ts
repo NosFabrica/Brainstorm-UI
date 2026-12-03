@@ -23,6 +23,7 @@ const ENV = {
   VITE_NIP85_RELAY_URL: "wss://scores.example.test",
   // Everything an HTML parser could take for the end of the script, or a comment.
   VITE_HOUSE_OBSERVER: "</script><script>window.pwned=1</script><!-- & | /",
+  VITE_MCP_URL: "https://mcp-staging.example.test",
 };
 
 let dir: string;
@@ -70,6 +71,8 @@ describe("docker-entrypoint.sh's inline config", () => {
     const env = inlineEnv(html);
     expect(env.VITE_API_URL).toBe(ENV.VITE_API_URL);
     expect(env.VITE_SEARCH_RELAY_URL).toBe(ENV.VITE_SEARCH_RELAY_URL);
+    // Staging names its own Brainstorm MCP (Settings › Connected apps says where to connect).
+    expect(env.VITE_MCP_URL).toBe(ENV.VITE_MCP_URL);
     // Every page the SPA can be served as, not only index.html.
     expect(fs.readFileSync(path.join(dir, "200.html"), "utf8")).toBe(html);
   });

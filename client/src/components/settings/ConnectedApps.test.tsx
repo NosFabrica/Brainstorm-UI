@@ -3,7 +3,7 @@ import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 
 import { renderWithProviders } from "@/test/utils";
 import { apiClient, type OAuthGrant } from "@/services/api";
-import { ConnectedApps } from "./ConnectedApps";
+import { ConnectedApps, DEFAULT_MCP_URL, mcpUrl } from "./ConnectedApps";
 
 vi.mock("@/services/api", () => ({
   apiClient: { listOAuthGrants: vi.fn(), disconnectOAuthGrant: vi.fn() },
@@ -141,5 +141,26 @@ describe("Connected apps", () => {
     expect(await within(screen.getByTestId("connected-app-disconnect-confirm")).findByText("Try later")).toBeVisible();
     expect(screen.getByTestId("connected-app-g1")).toBeInTheDocument();
     expect(toast).not.toHaveBeenCalled();
+  });
+});
+
+describe("the MCP address Connected apps names", () => {
+  it("is the deployment's own when it names one, so staging points at staging", () => {
+    expect(mcpUrl("https://mcp-staging.brainstorm.world")).toBe("https://mcp-staging.brainstorm.world");
+    expect(mcpUrl(" https://mcp-staging.brainstorm.world/ ")).toBe("https://mcp-staging.brainstorm.world");
+  });
+
+  it("is production's when the deployment names none, or something that isn't an https address", () => {
+    for (const configured of [
+      "",
+      "__VITE_MCP_URL__",
+      "http://mcp.example.test",
+      "javascript:alert(1)",
+      "https://u:p@mcp.example.test",
+      "mcp.example.test",
+    ]) {
+      expect(mcpUrl(configured)).toBe(DEFAULT_MCP_URL);
+    }
+    expect(DEFAULT_MCP_URL).toBe("https://mcp.brainstorm.world");
   });
 });

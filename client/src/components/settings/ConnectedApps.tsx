@@ -18,9 +18,25 @@ import { serverTime, shownText } from "@/lib/oauthConsent";
 import { relativeTime } from "@/lib/relativeTime";
 import { tone } from "@/lib/tones";
 import { apiClient, type OAuthGrant } from "@/services/api";
+import { env } from "@/lib/runtimeEnv";
 
-/** Where an MCP client connects; named in the empty state. */
-export const MCP_URL = "https://mcp.brainstorm.world";
+/** Production's Brainstorm MCP: the address when the deployment names none. */
+export const DEFAULT_MCP_URL = "https://mcp.brainstorm.world";
+
+/**
+ * Where an MCP client connects to this deployment's server, named in the empty state:
+ * `VITE_MCP_URL` when it is an https address (staging names its own), else production's.
+ */
+export function mcpUrl(configured: string = env.VITE_MCP_URL): string {
+  const value = configured.trim();
+  try {
+    const url = new URL(value);
+    if (url.protocol === "https:" && !url.username && !url.password) return value.replace(/\/+$/, "");
+  } catch {
+    // not a URL: fall through to production's
+  }
+  return DEFAULT_MCP_URL;
+}
 
 /** The section's anchor: `/settings?focus=connected-apps` scrolls here (pages/SettingsPage). */
 export const CONNECTED_APPS_ID = "connected-apps";
@@ -119,7 +135,7 @@ export function ConnectedApps({ pubkey, highlight = false }: { pubkey: string; h
         >
           No apps are connected. Connect one from Claude, ChatGPT or any MCP client with{" "}
           <code className="break-words font-mono font-semibold text-slate-900 dark:text-slate-100">
-            <AddressText value={MCP_URL} />
+            <AddressText value={mcpUrl()} />
           </code>
         </div>
       ) : (
