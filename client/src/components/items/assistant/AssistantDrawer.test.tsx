@@ -3,7 +3,8 @@
  * what to add, a model drafts it, each draft shows as a card in the
  * conversation, and nothing is signed until the admin presses Publish.
  */
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import type { NostrEvent } from "nostr-tools";
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { renderWithProviders } from "@/test/utils";
@@ -11,6 +12,7 @@ import { stubControllableIntersectionObserver } from "@/test/controllableInterse
 import { stubVisibleIntersectionObserver } from "@/test/visibleIntersectionObserver";
 import { resolveConcept, type HeaderEvent } from "@/lib/conceptResolution";
 import type { ModelReply } from "@/lib/addAgent";
+import { eventStore } from "@/lib/eventStore";
 
 const { CURATOR, HOUSE, ME, state, publish, endorse, toast } = vi.hoisted(() => ({
   CURATOR: "b83a28b7e4e5d20bd960c5faeb6625f95529166b8bdb045d42634a2f35919450",
@@ -86,15 +88,37 @@ vi.mock("@/accounts/display", async (original) => ({
 }));
 // What is said over the page, wherever the person is: listened for, and drawn by nothing here.
 vi.mock("@/hooks/use-toast", () => ({ toast, useToast: () => ({ toast }) }));
-// The vouches an item has, and the signing of one more (services/itemEngagement): asked of no relay here.
-vi.mock("@/services/itemEngagement", async (original) => ({
-  ...(await original<typeof import("@/services/itemEngagement")>()),
-  fetchItemReactions: async () => {
-    state.vouchReads++;
-    return state.vouched;
-  },
-  publishEndorsement: (item: unknown) => endorse(item),
-}));
+// The vouches an item has, and the signing of one more (services/itemEngagement): asked of no relay
+// here. They are read from the EventStore (docs/adr/0005), so what the relays would hand over, and a
+// vouch a relay took, are put there.
+vi.mock("@/services/itemEngagement", async (original) => {
+  const { eventStore } = await import("@/lib/eventStore");
+  let n = 0;
+  const vouchOf = (item: string, who: { pubkey: string; at: number }) =>
+    ({
+      id: (++n).toString(16).padStart(64, "7"),
+      kind: 7,
+      pubkey: who.pubkey,
+      created_at: who.at,
+      content: "+",
+      sig: "",
+      tags: [["e", item]],
+    }) as NostrEvent;
+  return {
+    ...(await original<typeof import("@/services/itemEngagement")>()),
+    readItemReactions: async (item: { id: string }) => {
+      state.vouchReads++;
+      const events = (await state.vouched).map((who) => vouchOf(item.id, who));
+      for (const event of events) eventStore.add(event);
+      return events;
+    },
+    publishEndorsement: async (item: { id: string }) => {
+      const who = (await endorse(item)) as { pubkey: string; at: number };
+      eventStore.add(vouchOf(item.id, who));
+      return who;
+    },
+  };
+});
 vi.mock("@/services/addModel", () => {
   type Call = { id: string; name: string; input: { list?: unknown } };
   type Asked = {
@@ -318,6 +342,15 @@ async function say(user: ReturnType<typeof userEvent.setup>, text: string) {
   await user.type(screen.getByTestId("add-by-asking-input"), text);
   await user.click(screen.getByTestId("add-by-asking-send"));
 }
+
+// The vouches put in the store here are signed by nobody: the store is not to check them.
+const realVerify = eventStore.verifyEvent;
+beforeAll(() => {
+  eventStore.verifyEvent = undefined;
+});
+afterAll(() => {
+  eventStore.verifyEvent = realVerify;
+});
 
 beforeEach(() => {
   vi.unstubAllEnvs();

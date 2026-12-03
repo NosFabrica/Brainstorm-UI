@@ -721,6 +721,7 @@ function Conversation({
           governing: list,
           known,
           templates,
+          // eslint-disable-next-line no-restricted-syntax -- relay probe: is it on the list now, asked before a draft the person signs
           items: () => loadConceptItems([at]),
           find: ready.find && ((values) => ready.find!([at], values)),
           verify: ready.verify,

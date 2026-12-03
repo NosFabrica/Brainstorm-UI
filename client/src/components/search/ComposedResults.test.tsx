@@ -11,11 +11,14 @@ beforeEach(() => localStorage.setItem("brainstorm_active_account", "acct-1"));
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { SearchEmptyAddOnContext } from "@/hooks/useSearchEmptyAddOn";
 import type { NostrEvent } from "nostr-tools";
-import type { SearchSnapshot, SearchParams } from "@/services/search";
+import type { SearchHit, SearchSnapshot, SearchParams } from "@/services/search";
 import { __resetHeadStart } from "@/lib/headStart";
 
 // The store verifies signatures; these events are fixtures, not signed ones.
 vi.mock("@/lib/eventStore", async () => ({
+  // lib/eventStore's verified-deletion seam (useStoreEvents reads it): nothing deleted here.
+  isDeleted: () => false,
+  deletions$: { subscribe: () => ({ unsubscribe: () => {} }) },
   eventStore: {
     ...(await import("@/test/fakeEventStore")).eventStoreDefaults,
     add: (e: unknown) => e,
@@ -136,9 +139,10 @@ vi.mock("@/lib/wavlake", async (importOriginal) => ({
   searchWavlakeTracks: (term: string) => wavlakeSearchMock(term),
 }));
 
-const hitOf = (event: NostrEvent, name = "someone") => ({
+/** `name` null: a hit whose author is not known yet. */
+const hitOf = (event: NostrEvent, name: string | null = "someone"): SearchHit => ({
   event,
-  author: author(event.pubkey, name),
+  author: name === null ? null : author(event.pubkey, name),
   rank: null,
 });
 

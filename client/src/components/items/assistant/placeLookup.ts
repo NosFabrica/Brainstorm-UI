@@ -288,7 +288,9 @@ export async function findPlace(headers: string[], values: ItemValues): Promise<
   const address = placeAddress(values);
   const words = (values[FIELDS.name] ?? "").split(/\s+/).filter(Boolean);
   const [at, named] = await Promise.all([
+    // eslint-disable-next-line no-restricted-syntax -- relay probe: is it on the list now, asked before a draft the person signs
     address ? loadItemsAt(headers, [address]) : Promise.resolve([]),
+    // eslint-disable-next-line no-restricted-syntax -- relay probe: is it on the list now, asked before a draft the person signs
     searchListItems(headers, words),
   ]);
   return [...at, ...named.filter((item) => !at.some((one) => one.id === item.id))];

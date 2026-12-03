@@ -231,7 +231,9 @@ export async function findBook(headers: string[], values: ItemValues): Promise<D
   const address = bookAddress(values);
   const words = (values[FIELDS.title] ?? "").split(/\s+/).filter(Boolean);
   const [at, named] = await Promise.all([
+    // eslint-disable-next-line no-restricted-syntax -- relay probe: is it on the list now, asked before a draft the person signs
     address ? loadItemsAt(headers, [address]) : Promise.resolve([]),
+    // eslint-disable-next-line no-restricted-syntax -- relay probe: is it on the list now, asked before a draft the person signs
     searchListItems(headers, words),
   ]);
   const found = [...at, ...named.filter((item) => !at.some((one) => one.id === item.id))];

@@ -204,7 +204,7 @@ describe("chatCompletionsModel", () => {
       leaky,
     )(request).catch((e: Error) => e.message);
     expect(said).not.toContain("sk-test");
-    expect(said.length).toBeLessThan(260);
+    expect(String(said).length).toBeLessThan(260);
 
     // And with nothing said, the number alone.
     const silent = provider(null, 500);

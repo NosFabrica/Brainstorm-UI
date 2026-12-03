@@ -627,7 +627,7 @@ describe("addTurn, for a list that says which thing is meant", () => {
         ["osm-id", "node:1"],
       ],
     };
-    const resolve: AddDeps<Listed>["resolve"] = async (values) => ({
+    const resolve: AddList<Listed>["resolve"] = async (values) => ({
       found: "one",
       values: { ...values, ...onTheMap },
     });
