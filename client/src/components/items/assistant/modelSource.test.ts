@@ -124,6 +124,21 @@ describe("a saved AI model key", () => {
   });
 });
 
+describe("two saved keys that look alike", () => {
+  it("are each the one picked: told apart by the key itself while both are in hand", () => {
+    // Two at one provider that end the same, as two made the same day may. What this browser keeps
+    // of a pick (where it's for and its last four) can't tell them apart; the pick just made can.
+    const first = { key: "saved-key-first-a1b2", url: "https://openrouter.ai/api/v1" };
+    const second = { key: "saved-key-second-a1b2", url: "https://openrouter.ai/api/v1" };
+    const { result } = renderHook(() => useModelSource("me", savedKeys(first, second)));
+    expect(result.current.using).toEqual({ from: "saved", key: first });
+
+    act(() => result.current.pickSaved(second));
+    expect(result.current.using).toEqual({ from: "saved", key: second });
+    expect(result.current.connection().key).toBe("saved-key-second-a1b2");
+  });
+});
+
 describe("a saved key beside one typed for this session", () => {
   it("gives way to the typed one while that box is filled, and answers again once it's empty", () => {
     const saved = savedKeys({ key: "saved-key-0001", url: "https://openrouter.ai/api/v1" });
@@ -144,6 +159,31 @@ describe("a saved key beside one typed for this session", () => {
       key: "saved-key-0001",
       model: "anthropic/claude-opus-5.5",
     });
+  });
+
+  it("keeps a model named for a session's key apart from the saved key's, before that key is typed", () => {
+    const saved = savedKeys({ key: "saved-key-0001", url: "https://openrouter.ai/api/v1" });
+    const { result } = renderHook(() => useModelSource("me", saved));
+    act(() => result.current.setOwn(true));
+    act(() => result.current.setProvider("openai"));
+    act(() => result.current.setModel("gpt-5"));
+    // The card for the session's key shows what was named on it.
+    expect(result.current.modelOnCard).toBe("gpt-5");
+    // The saved key answers until the other is whole, and with its own model still.
+    expect(result.current.using.from).toBe("saved");
+    expect(result.current.model).toBe("anthropic/claude-opus-5.5");
+    expect(result.current.connection().model).toBe("anthropic/claude-opus-5.5");
+
+    act(() => result.current.setKey("typed-for-now"));
+    expect(result.current.connection()).toEqual({
+      url: "https://api.openai.com/v1",
+      key: "typed-for-now",
+      model: "gpt-5",
+    });
+    // Let go, the saved key answers again as it did.
+    act(() => result.current.setOwn(false));
+    expect(result.current.modelOnCard).toBe("anthropic/claude-opus-5.5");
+    expect(result.current.connection().model).toBe("anthropic/claude-opus-5.5");
   });
 
   it("says where the saved keys stand, and unlocks them only when the person asks", () => {
@@ -331,9 +371,33 @@ describe("a route of the person's own", () => {
     expect(connects("http://127.0.0.1:8080/v1")).toBe(true);
     expect(connects("http://localhost:11434/v1")).toBe(true);
     expect(connects("http://[::1]:8080/v1")).toBe(true);
+    // A name under .localhost is this computer too: a proxy given a name of its own there.
+    expect(connects("http://llm.localhost:8080/v1")).toBe(true);
     // A name that only looks like this computer's is somewhere else.
     expect(connects("http://localhost.example.com/v1")).toBe(false);
     expect(connects("http://127.0.0.1.example.com/v1")).toBe(false);
+  });
+});
+
+describe("an address kept from when a provider took one of the person's choosing", () => {
+  const keep = (kept: object) => localStorage.setItem("brainstorm_add_by_asking_model", JSON.stringify(kept));
+
+  it("stays the person's own route: their key is never sent to our address in place of theirs", () => {
+    // Routstr and Maple were once reached at an address the person gave. Each now has one of its own.
+    keep({ provider: "routstr", model: "some-model", address: "https://my-node.example/v1" });
+    const { result } = renderHook(() => useModelSource("me"));
+    expect(result.current.provider).toBe("custom");
+    expect(result.current.address).toBe("https://my-node.example/v1");
+    expect(result.current.model).toBe("some-model");
+    act(() => result.current.setKey("sk-test"));
+    expect(result.current.connection().url).toBe("https://my-node.example/v1");
+  });
+
+  it("is the provider still where the address kept is the provider's own", () => {
+    keep({ provider: "routstr", model: "some-model", address: "https://api.routstr.com/v1/" });
+    const { result } = renderHook(() => useModelSource("me"));
+    expect(result.current.provider).toBe("routstr");
+    expect(result.current.address).toBe("");
   });
 });
 

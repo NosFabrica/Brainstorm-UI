@@ -88,6 +88,8 @@ export const PROVIDERS: readonly Provider[] = AGENT_PRESETS.map((preset) => ({
 }));
 export type ProviderId = string;
 const FIRST = PROVIDERS[0].id;
+/** A route of the person's own, reached at an address they give. */
+const OWN_ROUTE = "custom";
 export const providerOf = (id: ProviderId): Provider => PROVIDERS.find((p) => p.id === id) ?? PROVIDERS[0];
 const chosenFor = (provider: ProviderId): string => providerOf(provider).model ?? "";
 
@@ -104,10 +106,16 @@ function remembered(): { provider: ProviderId; model: string; address: string } 
       model?: unknown;
       address?: unknown;
     } | null;
-    const provider = PROVIDERS.find((p) => p.id === kept?.provider)?.id ?? FIRST;
+    const known = PROVIDERS.find((p) => p.id === kept?.provider) ?? PROVIDERS[0];
     const model = typeof kept?.model === "string" ? kept.model.trim() : "";
+    const keptAddress = typeof kept?.address === "string" ? kept.address.trim() : "";
+    // A provider that once took an address of the person's choosing may since have one of its own
+    // (Routstr, Maple). The address they chose is theirs still, as a route of their own: a key meant
+    // for it is never sent to ours in its place.
+    const theirs = !!known.url && !!keptAddress && apiRoot(keptAddress) !== apiRoot(known.url);
+    const provider = theirs ? OWN_ROUTE : known.id;
     // Kept only for a route of the person's own: a provider with an address of its own has no other.
-    const address = providerOf(provider).url === null && typeof kept?.address === "string" ? kept.address.trim() : "";
+    const address = providerOf(provider).url === null ? keptAddress : "";
     return { provider, model: model || chosenFor(provider), address };
   } catch {
     return { provider: FIRST, model: chosenFor(FIRST), address: "" };
@@ -261,10 +269,17 @@ export function useModelSource(owner: string | null, saved: SavedKeys = NONE_SAV
   // the one every app uses. A pick that is no longer on the list is no pick.
   const [pickedKey, setPickedKey] = useState<{ owner: string | null; key: AgentKey } | null>(null);
   const savedKeys = saved.status === "ready" ? saved.keys : [];
+  // A pick made now is told by the key itself, which is in hand: two at one provider can end the
+  // same. One from last time is told by what this browser kept of it, which is never the key.
+  const pickedHere =
+    pickedKey?.owner === owner
+      ? savedKeys.find((k) => k.url === pickedKey.key.url && k.key === pickedKey.key.key)
+      : undefined;
   const marked = pickedKey?.owner === owner ? markOf(pickedKey.key) : savedChoices(owner).key;
   const savedKey: AgentKey | null =
-    (marked && savedKeys.find((k) => markOf(k).at === marked.at && markOf(k).ends === marked.ends)) ||
-    (savedKeys[0] ?? null);
+    pickedHere ??
+    ((marked && savedKeys.find((k) => markOf(k).at === marked.at && markOf(k).ends === marked.ends)) ||
+      (savedKeys[0] ?? null));
   const using: { from: "saved"; key: AgentKey } | { from: "typed" } =
     savedKey && !(own && typedWhole) ? { from: "saved", key: savedKey } : { from: "typed" };
   // The model picked for a saved key, by where the key is for: what was picked now, or last time here.
@@ -278,10 +293,16 @@ export function useModelSource(owner: string | null, saved: SavedKeys = NONE_SAV
     ? (pickedNow[savedAt] ?? savedChoices(owner).models[savedAt] ?? chosenAt(savedKey.url))
     : "";
   const connected = using.from === "saved" ? !!savedModel.trim() : !!url && !!model.trim() && typedWhole;
+  // Whose model the setup card shows and changes: the session key's from the moment one is asked
+  // for, though the saved key answers until that one is whole. A model named for the one is never
+  // written over the other's.
+  const cardIsTyped = own || !savedKey;
   return {
     provider,
     /** The model that will be asked: the one picked for whichever key answers. */
     model: using.from === "saved" ? savedModel : model,
+    /** The model on the setup card, which is the session key's once one is asked for. */
+    modelOnCard: cardIsTyped ? model : savedModel,
     key,
     /** Whose key answers: one saved in the person's AI model settings, or one typed for this session. */
     using,
@@ -330,9 +351,10 @@ export function useModelSource(owner: string | null, saved: SavedKeys = NONE_SAV
       setKeyState("");
       keepKey("");
     },
+    /** Names the model on the setup card: for the session's key where that card is up, else the saved key's. */
     setModel: (next: string) => {
-      if (using.from === "saved") setPickedModels({ owner, at: { ...pickedNow, [savedAt]: next } });
-      else setModel(next);
+      if (cardIsTyped) setModel(next);
+      else setPickedModels({ owner, at: { ...pickedNow, [savedAt]: next } });
     },
     /** Another of the person's saved keys, from now on in this browser. */
     pickSaved: (next: AgentKey) => {

@@ -1049,9 +1049,10 @@ function Conversation({
           your account with the provider.
         </Bubble>
       )}
-      {!source.connected && source.saved.key && (
+      {/* Said only while the saved key is the one that will answer: not while another is being connected in its place. */}
+      {!source.connected && source.using.from === "saved" && (
         <Bubble testId="assistant-saved-needs-model">
-          I&apos;ll think with your saved {providerName(source.saved.key.url)} key. Pick a model for it and we can
+          I&apos;ll think with your saved {providerName(source.using.key.url)} key. Pick a model for it and we can
           start.
         </Bubble>
       )}
@@ -2136,7 +2137,7 @@ function ModelPicker({
   const [browsing, setBrowsing] = useState(false);
   // What was typed to narrow the list. The model already chosen narrows nothing: the list opens whole.
   const [sought, setSought] = useState("");
-  const chosen = source.model.trim();
+  const chosen = source.modelOnCard.trim();
   const words = sought.toLowerCase().split(/\s+/).filter(Boolean);
   const matching = listed.models.filter((m) => {
     const said = `${m.name} ${m.id}`.toLowerCase();
@@ -2174,7 +2175,7 @@ function ModelPicker({
     <>
       <div className="flex items-center gap-1">
         <Input
-          value={source.model}
+          value={source.modelOnCard}
           onChange={(e) => {
             source.setModel(e.target.value);
             setSought(e.target.value);

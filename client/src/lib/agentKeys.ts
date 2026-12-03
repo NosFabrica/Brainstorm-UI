@@ -31,7 +31,9 @@ function parseKeyTag(tag: string[]): AgentKey | null {
   return tag.length > 3 ? { key: tag[1], url: tag[2], extra: tag.slice(3) } : { key: tag[1], url: tag[2] };
 }
 
-const LOOPBACK = /^(localhost|127(?:\.\d{1,3}){3}|\[::1\])$/i;
+// A name under `.localhost` is this computer too (RFC 6761), as browsers resolve it: a proxy given
+// a name of its own there. One that only starts with "localhost" is somewhere else.
+const LOOPBACK = /^((?:[a-z0-9-]+\.)*localhost|127(?:\.\d{1,3}){3}|\[::1\])$/i;
 
 /**
  * NIP-FA: the URL is `https`, except for a loopback host or when there is no key to

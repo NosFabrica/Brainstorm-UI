@@ -3777,6 +3777,18 @@ describe("the Brainstorm Assistant, with a saved AI model key", () => {
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   });
 
+  it("doesn't say it will think with the saved key while another is being connected in its place", async () => {
+    state.saved = { status: "ready", keys: [OPENROUTER_KEY] };
+    anywhere();
+    const user = await open();
+    await user.click(screen.getByTestId("assistant-change-model"));
+    await user.click(screen.getByTestId("assistant-own-key"));
+    // A model on this computer takes no key, so it answers at once, with no model picked yet.
+    await pickProvider(user, "ollama");
+    expect(screen.getByTestId("assistant-setup-done")).toBeDisabled();
+    expect(screen.queryByTestId("assistant-saved-needs-model")).toBeNull();
+  });
+
   it("steps aside when the person goes to manage the saved key in Settings", async () => {
     state.saved = { status: "ready", keys: [OPENROUTER_KEY] };
     anywhere();
