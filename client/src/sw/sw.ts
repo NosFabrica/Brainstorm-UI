@@ -36,7 +36,7 @@ declare const __SW_ENTRY__: string;
 /** The main screens' chunks, cached only when the page asks — an installed app does. */
 declare const __SW_ROUTES__: string[];
 
-export type Strategy = "shell" | "cache-first" | "network-first" | "stale-while-revalidate" | "thumbnail";
+export type Strategy = "shell" | "network" | "cache-first" | "network-first" | "stale-while-revalidate" | "thumbnail";
 
 /** Paths nginx answers itself (crawler cards, proxies, files with no SPA behind them). */
 const PASSTHROUGH = [
@@ -52,6 +52,19 @@ const PASSTHROUGH = [
 
 /** `/connect` as the SPA routes it (any case, one trailing slash): nginx forbids framing it (nginx.conf). */
 const CONSENT_PAGE = /^\/connect\/?$/i;
+
+/**
+ * A path as the router reads it: wouter runs `decodeURI` over it before
+ * matching (and keeps it as written when that throws), and nginx decodes it
+ * before matching its locations, so `/%63onnect` is `/connect` to both.
+ */
+function routedPath(path: string): string {
+  try {
+    return decodeURI(path);
+  } catch {
+    return path;
+  }
+}
 
 /** Hashed asset types worth keeping; video is left to the network (range requests). */
 const CACHEABLE_ASSET = /\.(?:js|css|woff2?|webp|png|jpe?g|gif|svg|avif)$/i;
@@ -95,8 +108,11 @@ export function strategyFor(url: URL, request: { method: string; mode: string },
   // A thumbnail an <img> asks for. Opened as a page, it is nginx's to answer.
   if (path.startsWith("/img/")) return request.mode === "navigate" ? null : "thumbnail";
   // The consent page: nginx's answer forbids framing it, and the kept shell
-  // (another path's answer) doesn't, so it is never answered from here.
-  if (CONSENT_PAGE.test(path)) return null;
+  // (another path's answer) doesn't, so its load is always nginx's answer. The
+  // worker passes that answer on itself rather than stepping aside: navigation
+  // preload has already asked nginx for it, and a worker that doesn't respond
+  // leaves the browser to ask a second time.
+  if (CONSENT_PAGE.test(routedPath(path))) return request.mode === "navigate" ? "network" : null;
   if (request.mode === "navigate") return "shell";
   if (path.startsWith("/assets/")) return CACHEABLE_ASSET.test(path) ? "cache-first" : null;
   if (path === "/config.js" || path === "/site.webmanifest") return "network-first";
@@ -148,6 +164,18 @@ export const INSTALL_EXTRAS = [
   "/brand/wordmark-white.svg",
   "/brand/wordmark-black.svg",
 ];
+
+/**
+ * A page load's answer from the network: the navigation preload's when the
+ * browser made one (it resolves to undefined when it didn't), else a fetch.
+ * Either way nginx's answer, headers and all.
+ */
+export async function fromNetwork(event: {
+  request: Request;
+  preloadResponse: Promise<Response | undefined>;
+}): Promise<Response> {
+  return (await event.preloadResponse) ?? fetch(event.request);
+}
 
 // --- The worker -------------------------------------------------------------
 // Typed by hand: the project's tsconfig carries the DOM library, and the
@@ -336,7 +364,7 @@ function startWorker(scope: WorkerScope): void {
     const cache = await caches.open(CACHE);
     const cached = await cache.match(SHELL_KEY, { ignoreVary: true });
     const network = (async () => {
-      const response = (await event.preloadResponse) ?? (await fetch(event.request));
+      const response = await fromNetwork(event);
       // Kept beside the answer, not before it: the page streams in meanwhile.
       event.waitUntil(keepShell(cache, response.clone()));
       return response;
@@ -442,6 +470,7 @@ function startWorker(scope: WorkerScope): void {
 
   const handlers: Record<Strategy, (event: FetchEvent) => Promise<Response>> = {
     shell,
+    network: fromNetwork,
     "cache-first": cacheFirst,
     "network-first": networkFirst,
     "stale-while-revalidate": staleWhileRevalidate,
