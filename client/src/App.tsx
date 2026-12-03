@@ -48,8 +48,17 @@ import { TierThreeProvider } from "@/components/items/TierThreeProvider";
 // Every route but the search home, a shared profile, the 404 and the admin
 // guard is its own download.
 const AboutPage = lazyWithReload(() => import("@/pages/AboutPage"));
+// App-wide, but kept out of the entry chunk (ENTRY_BUDGET_GZ): the Observer's print job and
+// the Routstr purchase poller carry the schedule, print and Routstr code with them.
+const PrintJobHost = lazyWithReload(() =>
+  import("@/components/frontPage/PrintJobHost").then((m) => ({ default: m.PrintJobHost })),
+);
+const RoutstrPurchaseHost = lazyWithReload(() =>
+  import("@/components/settings/RoutstrPurchaseHost").then((m) => ({ default: m.RoutstrPurchaseHost })),
+);
 const ActivateBrainstormPage = lazyWithReload(() => import("@/pages/ActivateBrainstormPage"));
 const DutyMenuSetupPage = lazyWithReload(() => import("@/pages/DutyMenuSetupPage"));
+const OpenRouterCallbackPage = lazyWithReload(() => import("@/pages/OpenRouterCallbackPage"));
 const TreasureMapSetupPage = lazyWithReload(() => import("@/pages/TreasureMapSetupPage"));
 const ActivatePage = lazyWithReload(() => import("@/pages/ActivatePage"));
 const AlertsPage = lazyWithReload(() => import("@/pages/AlertsPage"));
@@ -72,6 +81,7 @@ const HopsPathPage = lazyWithReload(() => import("@/pages/HopsPathPage"));
 const HowSearchWorksPage = lazyWithReload(() => import("@/pages/HowSearchWorksPage"));
 const HowTagsWorkPage = lazyWithReload(() => import("@/pages/HowTagsWorkPage"));
 const InsightsPage = lazyWithReload(() => import("@/pages/InsightsPage"));
+const FrontPagePage = lazyWithReload(() => import("@/pages/FrontPagePage"));
 const LoginPage = lazyWithReload(() => import("@/pages/LoginPage"));
 const MyTagsPage = lazyWithReload(() => import("@/pages/MyTagsPage"));
 // Dev only: `import.meta.env.DEV` is false in a production build, so this and its chunk drop out.
@@ -226,6 +236,7 @@ function Router() {
             <Route path="/alerts">{() => <RequireAuth component={AlertsPage} />}</Route>
             <Route path="/reading">{() => <RequireAuth component={ReadingPage} />}</Route>
             <Route path="/insights">{() => <RequireAuth component={InsightsPage} />}</Route>
+            <Route path="/front-page">{() => <RequireAuth component={FrontPagePage} />}</Route>
             <Route path="/support">{() => <RequireAuth component={SupportPage} />}</Route>
             <Route path="/messages">{() => <RequireAuth component={MessagesPage} />}</Route>
             <Route path="/messages/:slug">{() => <RequireAuth component={MessagesPage} />}</Route>
@@ -259,6 +270,8 @@ function Router() {
             <Route path="/setup/treasure-map">{() => <RequireAuth component={TreasureMapSetupPage} />}</Route>
             <Route path="/setup">{() => <RequireAuth component={FinishSetupPage} />}</Route>
             <Route path="/activate" component={ActivatePage} />
+            {/* "Connect with OpenRouter" comes back here (lib/openRouterOAuth). Before /settings. */}
+            <Route path="/settings/openrouter">{() => <RequireAuth component={OpenRouterCallbackPage} />}</Route>
             <Route path="/settings">{() => <RequireAuth component={SettingsRoute} />}</Route>
             <Route path="/network">{() => <RequireAuth component={NetworkPage} />}</Route>
             <Route path="/what-is-wot" component={WhatIsWotPage} />
@@ -329,6 +342,10 @@ function App() {
                 <NowPlayingBar />
                 <CommandPalette />
                 <DmNotifications />
+                <Suspense fallback={null}>
+                  <PrintJobHost />
+                  <RoutstrPurchaseHost />
+                </Suspense>
                 <AppUpdatePrompt />
                 <InstallAppDialog />
                 <MobileSearchOverlay />
