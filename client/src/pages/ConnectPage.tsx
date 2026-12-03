@@ -38,7 +38,7 @@ import {
   shownScheme,
 } from "@/lib/oauthConsent";
 import { tone } from "@/lib/tones";
-import { oauthApi, type OAuthRequest } from "@/services/api/oauth";
+import { failureReason, oauthApi, type OAuthRequest } from "@/services/api/oauth";
 
 /** What the server's `/oauth/authorize` mints: 32 random bytes, url-safe. Anything else isn't one of its ids. */
 const REQUEST_ID = /^[A-Za-z0-9_-]{16,256}$/;
@@ -48,6 +48,20 @@ export const APP_OPEN_GRACE_MS = 3000;
 
 /** Settings › Account › Connected apps, where one app's access is taken back. */
 const CONNECTED_APPS_HREF = "/settings?focus=connected-apps";
+
+/**
+ * What became of the answer, with the request as it was when the person
+ * answered: from then on the page draws from this, not from the query, which
+ * another tab's account switch can clear (CrossTabIdentity) after the server
+ * has already used the request up.
+ */
+type Answered =
+  /** Denied an app on this device: nothing to hand it, so the page says no itself. */
+  | { what: "said-no"; app: OAuthRequest }
+  /** The server answered with somewhere other than the address the person saw. */
+  | { what: "bad-return"; app: OAuthRequest }
+  /** Sent on to `to`: the app's website or loopback port, or handed to the app's own scheme. */
+  | { what: "leaving"; app: OAuthRequest; approve: boolean; to: string };
 
 /**
  * `/connect?request=<id>`: where a person lets an AI app (Claude, ChatGPT, …)
@@ -88,14 +102,13 @@ export default function ConnectPage() {
   // The Session lapsed mid-answer and the key needs the person to unlock it:
   // the account is fine, it just has to be asked (services/api/core).
   const [asleep, setAsleep] = useState(false);
-  // The server answered with somewhere other than the address the person saw.
-  const [badReturn, setBadReturn] = useState(false);
-  const [leaving, setLeaving] = useState<"allow" | "deny" | null>(null);
-  // Denied an app on this device: nothing to hand it, so the page says no itself.
-  const [saidNo, setSaidNo] = useState(false);
+  const [answered, setAnswered] = useState<Answered | null>(null);
   // Handed to an app on this device and nothing visibly happened: the browser
   // can't tell whether the app opened, so after a moment the page says what to do.
   const [appSlow, setAppSlow] = useState(false);
+  // Back to this page after it left, restored by the browser as it was left
+  // (the back/forward cache): the request is used up, and nothing is on its way.
+  const [cameBack, setCameBack] = useState(false);
 
   const request = useQuery({
     queryKey: ["/oauth/requests", id],
@@ -105,21 +118,21 @@ export default function ConnectPage() {
   });
 
   const decide = useMutation({
-    mutationFn: (approve: boolean) => oauthApi.decideOAuthRequest(id, approve),
-    onSuccess: ({ redirect_to }, approve) => {
+    mutationFn: ({ approve }: { approve: boolean; app: OAuthRequest }) => oauthApi.decideOAuthRequest(id, approve),
+    onSuccess: ({ redirect_to }, { approve, app }) => {
       // Handing a refusal to whatever holds the scheme would only open an app for
       // nothing (or for something that isn't the app at all); the server has
       // already used the request up.
-      if (!approve && request.data && redirectKind(request.data) === "app") {
-        setSaidNo(true);
+      if (!approve && redirectKind(app) === "app") {
+        setAnswered({ what: "said-no", app });
         return;
       }
-      const to = request.data ? followUrl(redirect_to, request.data) : null;
+      const to = followUrl(redirect_to, app);
       if (!to) {
-        setBadReturn(true);
+        setAnswered({ what: "bad-return", app });
         return;
       }
-      setLeaving(approve ? "allow" : "deny");
+      setAnswered({ what: "leaving", app, approve, to });
       leaveTo(to);
     },
     onError: (err) => {
@@ -127,12 +140,23 @@ export default function ConnectPage() {
     },
   });
 
-  const toApp = !!leaving && !!request.data && redirectKind(request.data) === "app";
+  const leaving = answered?.what === "leaving" ? answered : null;
+  const toApp = !!leaving && redirectKind(leaving.app) === "app";
   useEffect(() => {
     if (!toApp) return;
     const t = setTimeout(() => setAppSlow(true), APP_OPEN_GRACE_MS);
     return () => clearTimeout(t);
   }, [toApp]);
+
+  // `Cache-Control: no-cache` doesn't keep a page out of the back/forward cache.
+  useEffect(() => {
+    if (!leaving) return;
+    const onShow = (event: PageTransitionEvent) => {
+      if (event.persisted) setCameBack(true);
+    };
+    window.addEventListener("pageshow", onShow);
+    return () => window.removeEventListener("pageshow", onShow);
+  }, [leaving]);
 
   const reconnect = async () => {
     await resume();
@@ -140,7 +164,8 @@ export default function ConnectPage() {
     decide.reset();
   };
 
-  const name = request.data ? <Claimed value={request.data.client_name} /> : null;
+  const shown = answered?.app ?? request.data;
+  const name = shown ? <Claimed value={shown.client_name} /> : null;
   // Said in a region that was on the page all along, so a screen reader hears it;
   // the heading that replaced the clicked button takes focus.
   let announce: ReactNode = null;
@@ -165,6 +190,87 @@ export default function ConnectPage() {
       <Problem testId="connect-error" title="This link is incomplete">
         It's missing the request from your app. Go back to the app and start connecting again.
       </Problem>
+    );
+  } else if (cameBack) {
+    body = <Expired />;
+  } else if (answered?.what === "bad-return") {
+    body = (
+      <Problem testId="connect-error" title={<>We stopped before going back to {name}</>} focus>
+        Brainstorm answered with an address other than <Claimed value={answered.app.redirect_host} />, so this page
+        didn't follow it and the app received nothing. Go back to the app and start connecting again.
+      </Problem>
+    );
+  } else if (answered?.what === "said-no") {
+    announce = <>{name} wasn't given access.</>;
+    body = (
+      <div data-testid="connect-denied">
+        <div className="flex items-center gap-2.5">
+          <X className="h-5 w-5 shrink-0 text-slate-400" aria-hidden />
+          <FocusedHeading>You said no. You can close this page.</FocusedHeading>
+        </div>
+        <p className="mt-2 text-sm text-slate-600 dark:text-slate-300">
+          {name} wasn't given access. No app was opened.
+        </p>
+      </div>
+    );
+  } else if (leaving && toApp) {
+    const scheme = shownScheme(leaving.app);
+    const outcome = <>{name} can now use Brainstorm as you.</>;
+    const fallback =
+      "If the app didn't open, open it again. If it still doesn't, return to it and start connecting again.";
+    announce = (
+      <>
+        {outcome}
+        {appSlow && ` ${fallback}`}
+      </>
+    );
+    body = (
+      <div data-testid="connect-redirecting">
+        <div className="flex items-center gap-2.5">
+          {appSlow ? (
+            <ExternalLink className="h-5 w-5 shrink-0 text-slate-400" aria-hidden />
+          ) : (
+            <Loader2 className="h-5 w-5 shrink-0 animate-spin text-slate-400" aria-hidden />
+          )}
+          <FocusedHeading>
+            Opening <span className="font-mono">{scheme ?? <Claimed value={leaving.app.redirect_host} />}</span> on this
+            device…
+          </FocusedHeading>
+        </div>
+        <p className="mt-2 text-sm text-slate-600 dark:text-slate-300">
+          {outcome} Your browser may ask before it opens the app.
+        </p>
+        {appSlow && (
+          <div className="mt-4 border-t border-slate-100 pt-4 dark:border-slate-800/60">
+            <p className="text-sm text-slate-600 dark:text-slate-300" data-testid="connect-app-fallback">
+              {fallback}
+            </p>
+            {/* The same answer: a dismissed "Open the app?" prompt left its code unredeemed. */}
+            <Button
+              variant="outline"
+              className="mt-3 w-full gap-1.5"
+              onClick={() => leaveTo(leaving.to)}
+              data-testid="connect-app-reopen"
+            >
+              <ExternalLink className="h-4 w-4" aria-hidden /> Open the app again
+            </Button>
+          </div>
+        )}
+      </div>
+    );
+  } else if (leaving) {
+    const outcome = leaving.approve
+      ? "It can now use Brainstorm as you."
+      : "It wasn't given access. You can close this page if the app has opened.";
+    announce = outcome;
+    body = (
+      <div data-testid="connect-redirecting">
+        <div className="flex items-center gap-2.5">
+          <Loader2 className="h-5 w-5 shrink-0 animate-spin text-slate-400" aria-hidden />
+          <FocusedHeading>Taking you back to {name}</FocusedHeading>
+        </div>
+        <p className="mt-2 text-sm text-slate-600 dark:text-slate-300">{outcome}</p>
+      </div>
     );
   } else if (request.isPending) {
     body = (
@@ -191,82 +297,11 @@ export default function ConnectPage() {
           </Button>
         }
       >
-        {request.error.message || "Brainstorm didn't answer."} Check your connection and try again.
+        {failureReason(request.error) ?? "Brainstorm didn't answer."} Check your connection and try again.
       </Problem>
     );
   } else if (isRequestGone(decide.error)) {
     body = <Expired focus />;
-  } else if (badReturn) {
-    body = (
-      <Problem testId="connect-error" title={<>We stopped before going back to {name}</>} focus>
-        Brainstorm answered with an address other than <Claimed value={request.data.redirect_host} />, so this page
-        didn't follow it and the app received nothing. Go back to the app and start connecting again.
-      </Problem>
-    );
-  } else if (saidNo) {
-    announce = <>{name} wasn't given access.</>;
-    body = (
-      <div data-testid="connect-denied">
-        <div className="flex items-center gap-2.5">
-          <X className="h-5 w-5 shrink-0 text-slate-400" aria-hidden />
-          <FocusedHeading>You said no. You can close this page.</FocusedHeading>
-        </div>
-        <p className="mt-2 text-sm text-slate-600 dark:text-slate-300">
-          {name} wasn't given access. No app was opened.
-        </p>
-      </div>
-    );
-  } else if (leaving && toApp) {
-    const scheme = shownScheme(request.data);
-    const outcome = <>{name} can now use Brainstorm as you.</>;
-    const fallback = "If the app didn't open, return to it and try connecting again.";
-    announce = (
-      <>
-        {outcome}
-        {appSlow && ` ${fallback}`}
-      </>
-    );
-    body = (
-      <div data-testid="connect-redirecting">
-        <div className="flex items-center gap-2.5">
-          {appSlow ? (
-            <ExternalLink className="h-5 w-5 shrink-0 text-slate-400" aria-hidden />
-          ) : (
-            <Loader2 className="h-5 w-5 shrink-0 animate-spin text-slate-400" aria-hidden />
-          )}
-          <FocusedHeading>
-            Opening <span className="font-mono">{scheme ?? <Claimed value={request.data.redirect_host} />}</span> on
-            this device…
-          </FocusedHeading>
-        </div>
-        <p className="mt-2 text-sm text-slate-600 dark:text-slate-300">
-          {outcome} Your browser may ask before it opens the app.
-        </p>
-        {appSlow && (
-          <p
-            className="mt-4 border-t border-slate-100 pt-4 text-sm text-slate-600 dark:border-slate-800/60 dark:text-slate-300"
-            data-testid="connect-app-fallback"
-          >
-            {fallback}
-          </p>
-        )}
-      </div>
-    );
-  } else if (leaving) {
-    const outcome =
-      leaving === "allow"
-        ? "It can now use Brainstorm as you."
-        : "It wasn't given access. You can close this page if the app has opened.";
-    announce = outcome;
-    body = (
-      <div data-testid="connect-redirecting">
-        <div className="flex items-center gap-2.5">
-          <Loader2 className="h-5 w-5 shrink-0 animate-spin text-slate-400" aria-hidden />
-          <FocusedHeading>Taking you back to {name}</FocusedHeading>
-        </div>
-        <p className="mt-2 text-sm text-slate-600 dark:text-slate-300">{outcome}</p>
-      </div>
-    );
   } else {
     const app = request.data;
     const needsSession = hasAccount && (!signedIn || asleep);
@@ -310,8 +345,8 @@ export default function ConnectPage() {
               <Alert variant="destructive" className="mt-5" data-testid="connect-error">
                 <AlertCircle className="h-4 w-4" aria-hidden />
                 <AlertDescription>
-                  {decide.error.message || "Your answer didn't reach Brainstorm."} Nothing was sent to the app; try
-                  again.
+                  {failureReason(decide.error) ?? "Your answer didn't reach Brainstorm."} Nothing was sent to the app;
+                  try again.
                 </AlertDescription>
               </Alert>
             )}
@@ -319,22 +354,26 @@ export default function ConnectPage() {
               <Button
                 variant="outline"
                 className="gap-1.5"
-                onClick={() => decide.mutate(false)}
+                onClick={() => decide.mutate({ approve: false, app })}
                 disabled={pending}
-                aria-busy={pending && decide.variables === false}
+                aria-busy={pending && decide.variables?.approve === false}
                 data-testid="connect-deny"
               >
-                {pending && decide.variables === false && <Loader2 className="h-4 w-4 animate-spin" aria-hidden />}
+                {pending && decide.variables?.approve === false && (
+                  <Loader2 className="h-4 w-4 animate-spin" aria-hidden />
+                )}
                 Deny
               </Button>
               <Button
                 className="gap-1.5"
-                onClick={() => decide.mutate(true)}
+                onClick={() => decide.mutate({ approve: true, app })}
                 disabled={pending}
-                aria-busy={pending && decide.variables === true}
+                aria-busy={pending && decide.variables?.approve === true}
                 data-testid="connect-allow"
               >
-                {pending && decide.variables === true && <Loader2 className="h-4 w-4 animate-spin" aria-hidden />}
+                {pending && decide.variables?.approve === true && (
+                  <Loader2 className="h-4 w-4 animate-spin" aria-hidden />
+                )}
                 Allow
               </Button>
             </div>

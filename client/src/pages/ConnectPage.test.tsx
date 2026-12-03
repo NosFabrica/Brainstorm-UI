@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import ConnectPage, { APP_OPEN_GRACE_MS } from "./ConnectPage";
-import { oauthApi } from "@/services/api/oauth";
+import { oauthApi, OAuthRequestError } from "@/services/api/oauth";
 
 const who = vi.hoisted(() => ({ session: true, account: true }));
 vi.mock("@/hooks/useHasSession", () => ({ useHasSession: () => who.session }));
@@ -53,11 +53,19 @@ vi.mock("@/lib/oauthConsent", async (importOriginal) => ({
 function renderAt(query: string) {
   window.history.pushState({}, "", `/connect${query}`);
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  return render(
+  const view = render(
     <QueryClientProvider client={qc}>
       <ConnectPage />
     </QueryClientProvider>,
   );
+  return { ...view, qc };
+}
+
+/** Back to a page the browser kept whole (the back/forward cache), as `pageshow` says. */
+function restoreFromBackForwardCache() {
+  const event = new Event("pageshow") as Event & { persisted: boolean };
+  Object.defineProperty(event, "persisted", { value: true });
+  act(() => void window.dispatchEvent(event));
 }
 
 beforeEach(() => {
@@ -161,12 +169,42 @@ describe("ConnectPage: the request", () => {
   });
 
   it("any other failure to load offers to try again", async () => {
-    api.getOAuthRequest.mockRejectedValueOnce(status(502, "Bad gateway"));
+    api.getOAuthRequest.mockRejectedValueOnce(new OAuthRequestError("Bad gateway", 502));
     renderAt(`?request=${ID}`);
-    expect(await screen.findByTestId("connect-error")).toHaveTextContent("Bad gateway");
+    expect(await screen.findByTestId("connect-error")).toHaveTextContent(
+      "Bad gateway. Check your connection and try again.",
+    );
     fireEvent.click(screen.getByTestId("connect-retry"));
     expect(await screen.findByTestId("connect-allow")).toBeInTheDocument();
     expect(api.getOAuthRequest).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe("ConnectPage: what a failure says", () => {
+  // The browser's own words ("signal timed out", "Failed to fetch") aren't sentences for people.
+  it("a load that timed out says Brainstorm didn't answer", async () => {
+    api.getOAuthRequest.mockRejectedValue(new DOMException("signal timed out", "TimeoutError"));
+    renderAt(`?request=${ID}`);
+    const error = await screen.findByTestId("connect-error");
+    expect(error).toHaveTextContent("Brainstorm didn't answer. Check your connection and try again.");
+    expect(error).not.toHaveTextContent("signal timed out");
+  });
+
+  it("a refusal without a reason says the same, not the status", async () => {
+    api.getOAuthRequest.mockRejectedValue(new OAuthRequestError("Couldn't load the request (502)", 502, true));
+    renderAt(`?request=${ID}`);
+    const error = await screen.findByTestId("connect-error");
+    expect(error).toHaveTextContent("Brainstorm didn't answer. Check your connection and try again.");
+    expect(error).not.toHaveTextContent("(502)");
+  });
+
+  it("an answer lost on the way says it didn't reach Brainstorm", async () => {
+    api.decideOAuthRequest.mockRejectedValue(new TypeError("Failed to fetch"));
+    renderAt(`?request=${ID}`);
+    fireEvent.click(await screen.findByTestId("connect-allow"));
+    const error = await screen.findByTestId("connect-error");
+    expect(error).toHaveTextContent("Your answer didn't reach Brainstorm. Nothing was sent to the app; try again.");
+    expect(error).not.toHaveTextContent("Failed to fetch");
   });
 });
 
@@ -270,14 +308,50 @@ describe("ConnectPage: the answer", () => {
   });
 
   it("any other failure keeps the choice open to try again", async () => {
-    api.decideOAuthRequest.mockRejectedValueOnce(status(500, "Something broke"));
+    api.decideOAuthRequest.mockRejectedValueOnce(new OAuthRequestError("Something broke", 500));
     api.decideOAuthRequest.mockResolvedValueOnce({ redirect_to: "https://claude.ai/cb?code=c" });
     renderAt(`?request=${ID}`);
     fireEvent.click(await screen.findByTestId("connect-allow"));
-    expect(await screen.findByTestId("connect-error")).toHaveTextContent("Something broke");
+    expect(await screen.findByTestId("connect-error")).toHaveTextContent(
+      "Something broke. Nothing was sent to the app; try again.",
+    );
     expect(screen.getByTestId("connect-allow")).toBeEnabled();
     fireEvent.click(screen.getByTestId("connect-allow"));
     await waitFor(() => expect(assign).toHaveBeenCalledWith("https://claude.ai/cb?code=c"));
+  });
+
+  // Another tab switching account clears the query cache (CrossTabIdentity) while the answer is on its way:
+  // the server has issued the code by then, so the page still follows it.
+  it("an account switch in another tab during the answer still sends the browser back", async () => {
+    let answer: (v: { redirect_to: string }) => void = () => {};
+    api.decideOAuthRequest.mockReturnValue(new Promise((r) => (answer = r)));
+    const { qc } = renderAt(`?request=${ID}`);
+    fireEvent.click(await screen.findByTestId("connect-allow"));
+    api.getOAuthRequest.mockRejectedValue(status(404)); // used up, if asked again
+    act(() => qc.clear());
+    await act(async () => answer({ redirect_to: "https://claude.ai/cb?code=c" }));
+    await waitFor(() => expect(assign).toHaveBeenCalledWith("https://claude.ai/cb?code=c"));
+    expect(screen.getByTestId("connect-redirecting")).toHaveTextContent("Taking you back to Claude");
+    expect(screen.queryByTestId("connect-error")).toBeNull();
+    expect(screen.queryByTestId("connect-expired")).toBeNull();
+  });
+
+  // Back from the app, the browser may show this page as it was left, spinning for good.
+  it("restored from the back/forward cache after leaving, says the request is used up", async () => {
+    api.decideOAuthRequest.mockResolvedValue({ redirect_to: "https://claude.ai/cb?code=c" });
+    renderAt(`?request=${ID}`);
+    fireEvent.click(await screen.findByTestId("connect-allow"));
+    await waitFor(() => expect(assign).toHaveBeenCalled());
+    restoreFromBackForwardCache();
+    expect(screen.getByTestId("connect-expired")).toBeInTheDocument();
+    expect(screen.queryByTestId("connect-redirecting")).toBeNull();
+  });
+
+  it("a page restored before any answer is left as it was", async () => {
+    renderAt(`?request=${ID}`);
+    await screen.findByTestId("connect-allow");
+    restoreFromBackForwardCache();
+    expect(screen.getByTestId("connect-allow")).toBeInTheDocument();
   });
 
   // The key needs unlocking to renew the Session: the account is fine, it has to be asked.
@@ -352,8 +426,38 @@ describe("ConnectPage: an app on this device with a scheme of its own", () => {
     expect(screen.queryByTestId("connect-app-fallback")).toBeNull();
     act(() => vi.advanceTimersByTime(1000));
     expect(screen.getByTestId("connect-app-fallback")).toHaveTextContent(
-      "If the app didn't open, return to it and try connecting again",
+      "If the app didn't open, open it again. If it still doesn't, return to it and start connecting again.",
     );
+  });
+
+  // The browser's "Open Cursor?" prompt dismissed: the code is still unredeemed, so try once more.
+  it("offers to open the app again with the same answer once it may not have opened", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    api.getOAuthRequest.mockResolvedValue(CURSOR);
+    api.decideOAuthRequest.mockResolvedValue({ redirect_to: `${CURSOR_CB}?code=c&state=s` });
+    renderAt(`?request=${ID}`);
+    fireEvent.click(await screen.findByTestId("connect-allow"));
+    await waitFor(() => expect(assign).toHaveBeenCalledTimes(1));
+    expect(screen.queryByTestId("connect-app-reopen")).toBeNull();
+    act(() => vi.advanceTimersByTime(APP_OPEN_GRACE_MS));
+    fireEvent.click(screen.getByTestId("connect-app-reopen"));
+    expect(assign).toHaveBeenCalledTimes(2);
+    expect(assign).toHaveBeenLastCalledWith(`${CURSOR_CB}?code=c&state=s`);
+    expect(api.decideOAuthRequest).toHaveBeenCalledTimes(1);
+  });
+
+  it("an account switch in another tab while handing it to the app still says it opened", async () => {
+    let answer: (v: { redirect_to: string }) => void = () => {};
+    api.getOAuthRequest.mockResolvedValue(CURSOR);
+    api.decideOAuthRequest.mockReturnValue(new Promise((r) => (answer = r)));
+    const { qc } = renderAt(`?request=${ID}`);
+    fireEvent.click(await screen.findByTestId("connect-allow"));
+    api.getOAuthRequest.mockRejectedValue(status(404));
+    act(() => qc.clear());
+    await act(async () => answer({ redirect_to: `${CURSOR_CB}?code=c` }));
+    await waitFor(() => expect(assign).toHaveBeenCalledWith(`${CURSOR_CB}?code=c`));
+    await act(async () => {});
+    expect(screen.getByTestId("connect-redirecting")).toHaveTextContent("Opening cursor on this device…");
   });
 
   // A refusal is no reason to open whatever app holds the scheme: the page just says no, here.
@@ -544,7 +648,7 @@ describe("ConnectPage: what a screen reader hears", () => {
     expect(document.activeElement).toHaveTextContent("Opening cursor on this device…");
     act(() => vi.advanceTimersByTime(APP_OPEN_GRACE_MS));
     expect(screen.getByTestId("connect-announce")).toHaveTextContent(
-      "If the app didn't open, return to it and try connecting again.",
+      "If the app didn't open, open it again. If it still doesn't, return to it and start connecting again.",
     );
   });
 
