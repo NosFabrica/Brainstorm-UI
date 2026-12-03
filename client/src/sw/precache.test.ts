@@ -25,6 +25,12 @@ const BUILD = bundle([
   chunk("assets/chat.js"),
   asset("assets/MessagesPage.css"),
   chunk("assets/AdminPage.js", { isDynamicEntry: true, facadeModuleId: "/app/client/src/pages/AdminPage.tsx" }),
+  chunk("assets/PrintJobHost.js", {
+    isDynamicEntry: true,
+    facadeModuleId: "/app/client/src/components/frontPage/PrintJobHost.tsx",
+    imports: ["assets/vendor.js", "assets/schedule.js"],
+  }),
+  chunk("assets/schedule.js"),
   asset("assets/figtree-latin-wght-normal-abc.woff2"),
   asset("assets/figtree-latin-ext-wght-normal-abc.woff2"),
   asset("assets/ibm-plex-mono-cyrillic-400-normal-abc.woff2"),
@@ -37,12 +43,18 @@ describe("precacheLists", () => {
   });
 
   it("keeps the entry with everything it imports, its CSS and the Latin fonts as the shell", () => {
-    expect(precacheLists(BUILD, ["MessagesPage"]).shell).toEqual([
+    expect(precacheLists(BUILD, ["MessagesPage"], []).shell).toEqual([
       "assets/figtree-latin-wght-normal-abc.woff2",
       "assets/index.css",
       "assets/index.js",
       "assets/vendor.js",
     ]);
+  });
+
+  it("keeps an app-wide part loaded apart from the entry in the shell: every page mounts it, offline too", () => {
+    const { shell, routes } = precacheLists(BUILD, ["MessagesPage"], ["PrintJobHost"]);
+    expect(shell).toEqual(expect.arrayContaining(["assets/PrintJobHost.js", "assets/schedule.js"]));
+    expect(routes).not.toContain("assets/PrintJobHost.js");
   });
 
   it("keeps the named screens apart, without what the shell already holds", () => {
@@ -52,6 +64,9 @@ describe("precacheLists", () => {
   });
 
   it("names a screen the build has no chunk for, so a rename can't drop it silently", () => {
-    expect(precacheLists(BUILD, ["MessagesPage", "GonePage"]).missing).toEqual(["GonePage"]);
+    expect(precacheLists(BUILD, ["MessagesPage", "GonePage"], ["PrintJobHost", "GoneHost"]).missing).toEqual([
+      "GonePage",
+      "GoneHost",
+    ]);
   });
 });
