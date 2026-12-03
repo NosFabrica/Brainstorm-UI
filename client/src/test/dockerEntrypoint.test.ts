@@ -107,3 +107,16 @@ describe("docker-entrypoint.sh's inline config", () => {
     expect(inlineEnv(html).VITE_API_URL).toBe(ENV.VITE_API_URL);
   });
 });
+
+describe("docker-entrypoint.sh, wherever it is run", () => {
+  it("edits no file with sed's in-place flag, which a Mac's sed reads another way", () => {
+    // The image's sed (BusyBox) and CI's (GNU) take `-i` bare. BSD sed takes the next word as a
+    // backup suffix, so on a Mac every test that runs the script fails, and CI can't see it.
+    const code = fs
+      .readFileSync(ENTRYPOINT, "utf8")
+      .split("\n")
+      .filter((line) => !line.trim().startsWith("#"))
+      .join("\n");
+    expect(code).not.toMatch(/\bsed\b[^|\n]*\s-[A-Za-z]*i\b/);
+  });
+});
