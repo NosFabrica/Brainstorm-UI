@@ -44,11 +44,11 @@ export function warmOwnAccount(pubkey: string): Promise<unknown> | undefined {
   // Claimed only when due: an ask already made for either stands, and isn't doubled.
   if (isDue(profileKey)) {
     claim(profileKey, PROFILE_ASK_WINDOW);
-    track([profileKey], ask);
+    void track([profileKey], ask);
   }
   if (isDue(keysKey)) {
     claim(keysKey, STORE_ASK_WINDOW);
-    track([keysKey], ask);
+    void track([keysKey], ask);
   }
   return ask;
 }

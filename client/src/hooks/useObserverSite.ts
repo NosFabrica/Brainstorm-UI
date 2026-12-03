@@ -35,6 +35,7 @@ export function useObserverSite(pubkey: string | null): SiteView | null {
     if (!event || !pubkey) return;
     const controller = new AbortController();
     const id = event.id;
+    // eslint-disable-next-line no-restricted-syntax -- relay probe: the site's index, read from its Blossom servers
     readObserverSite(event, pubkey, { signal: controller.signal })
       .then((view) => {
         if (!controller.signal.aborted) setRead({ id, view });
@@ -47,6 +48,7 @@ export function useObserverSite(pubkey: string | null): SiteView | null {
   useEffect(() => {
     if (!pubkey) return;
     return onAppResume((away) => {
+      // eslint-disable-next-line no-restricted-syntax -- relay probe: asked again after a night away; the copy lands in the store
       if (away >= REASK_AWAY_MS) void askObserverSite(pubkey).catch(() => undefined);
     });
   }, [pubkey]);

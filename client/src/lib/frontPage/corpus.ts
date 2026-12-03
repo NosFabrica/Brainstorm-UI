@@ -8,6 +8,7 @@
  * against what people ACTUALLY said, so it reads the untrimmed corpus.
  */
 import type { NostrEvent } from "nostr-tools";
+import { nameIn } from "@/lib/displayName";
 import { DESKS, WINDOW_SECONDS, isEventIdHex, lookbackOf, shortNpub, tagValue, tagsNamed, toNpub } from "./desks";
 import { EditionClock } from "./edition";
 import { BRAINSTORM_LINKS, type PaperLinkSet } from "./links";
@@ -168,8 +169,8 @@ export function profilesFrom(events: NostrEvent[]): Record<string, Profile> {
     } catch {
       // not JSON
     }
-    const raw = meta.display_name || meta.displayName || meta.name || null;
-    const name = raw && String(raw).trim() ? String(raw).trim() : null;
+    // `displayName` is NIP-24's deprecated spelling, read here as it always was.
+    const name = nameIn(meta, { legacy: true }) ?? null;
     profiles[event.pubkey] = { name, nip05: typeof meta.nip05 === "string" ? meta.nip05 : null };
   }
   return profiles;

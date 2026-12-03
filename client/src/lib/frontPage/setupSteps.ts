@@ -42,6 +42,7 @@ export function wotStepOf({
       return activated === false ? { state: "todo", why: "activate" } : { state: "pending", phase: "indexing" };
     case "failed":
       return { state: "todo", why: "failed" };
+    case "idle":
     default:
       return { state: "todo", why: "uncalculated" };
   }

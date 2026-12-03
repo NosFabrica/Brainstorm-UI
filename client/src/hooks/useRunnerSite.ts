@@ -45,6 +45,7 @@ export function useRunnerSite(runner: string | null, reader: string | null): Run
     if (!event || !reader) return;
     const controller = new AbortController();
     const id = event.id;
+    // eslint-disable-next-line no-restricted-syntax -- relay probe: the site's index, read from its Blossom servers
     readObserverSite(event, reader, { signal: controller.signal })
       .then((view) => {
         if (!controller.signal.aborted) setRead({ id, view });
@@ -60,6 +61,7 @@ export function useRunnerSite(runner: string | null, reader: string | null): Run
     if (!runner || !reader) return;
     return onAppResume((away) => {
       if (away < REASK_AWAY_MS) return;
+      // eslint-disable-next-line no-restricted-syntax -- relay probe: asked again after a night away; the copy lands in the store
       void askRunnerSite(runner, reader)
         .catch(() => undefined)
         .then(() => setAsked((n) => n + 1));

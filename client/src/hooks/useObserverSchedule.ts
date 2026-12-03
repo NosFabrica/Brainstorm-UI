@@ -161,6 +161,7 @@ export function useObserverSchedule(): ObserverSchedule {
     const last = refreshing.current;
     if (last && last.pubkey === pubkey && Date.now() - last.at < REFRESH_MIN_MS) return;
     refreshing.current = { pubkey, at: Date.now() };
+    // eslint-disable-next-line no-restricted-syntax -- relay probe: is the schedule on their relays now; the copy lands in the store
     loadObserverSchedule(pubkey).then(recordCheck, () => undefined);
   }, [pubkey, recordCheck]);
 

@@ -807,7 +807,7 @@ function useEditionHtml(
   useEffect(() => {
     if (!sha || known || !serversKey) return;
     const controller = new AbortController();
-    fetchBlob(sha, serversKey.split("\n"), { signal: controller.signal })
+    void fetchBlob(sha, serversKey.split("\n"), { signal: controller.signal })
       .catch(() => null)
       .then((html) => {
         if (controller.signal.aborted) return;
@@ -1423,11 +1423,12 @@ function ObserverLinks({ pubkey }: { pubkey: string }) {
           size="sm"
           variant="ghost"
           className="flex-1 justify-start"
-          onClick={async () => {
-            if (await copyToClipboard(observerNaddr(pubkey))) {
+          onClick={() => {
+            void copyToClipboard(observerNaddr(pubkey)).then((copiedNow) => {
+              if (!copiedNow) return;
               setCopied(true);
               setTimeout(() => setCopied(false), 1500);
-            }
+            });
           }}
           data-testid="front-page-observer-copy"
         >

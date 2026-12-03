@@ -48,7 +48,7 @@ function hydrateFor(pubkey: string | null): void {
   void hydrateEventStore(pubkey)
     .catch(() => 0)
     .then(() => {
-      if (hydratedFor === pubkey) warmOwnAccount(pubkey);
+      if (hydratedFor === pubkey) void warmOwnAccount(pubkey);
     });
 }
 
