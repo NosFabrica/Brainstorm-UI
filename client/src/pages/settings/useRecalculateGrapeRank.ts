@@ -3,7 +3,8 @@ import { useLocation } from "wouter";
 import { useToast } from "@/hooks/use-toast";
 import { queryClient } from "@/lib/queryClient";
 import { GRAPERANK_RESULT_KEY, noteGrapeRankTriggered } from "@/services/queries/graperank";
-import { apiClient } from "@/services/api";
+import { startScoringOrThrow } from "@/services/trustAnchor";
+import { ScoringNotStartedError, scoringNotice } from "@/lib/scoringStart";
 
 /**
  * Settings' "Recalculate GrapeRank" (and the preset toast's "Recalculate now"):
@@ -14,7 +15,7 @@ export function useRecalculateGrapeRank() {
   const [, navigate] = useLocation();
   const { toast } = useToast();
   return useMutation({
-    mutationFn: () => apiClient.triggerGrapeRank(),
+    mutationFn: startScoringOrThrow,
     onSuccess: (data) => {
       noteGrapeRankTriggered();
       if (data?.data && typeof data.data === "object") {
@@ -28,7 +29,11 @@ export function useRecalculateGrapeRank() {
       });
       setTimeout(() => navigate("/dashboard"), 600);
     },
-    onError: () => {
+    onError: (error) => {
+      if (error instanceof ScoringNotStartedError) {
+        toast({ ...scoringNotice(error.start), duration: 5000 });
+        return;
+      }
       toast({
         title: "Recalculation failed",
         description: "Something went wrong triggering the recalculation. Please try again.",

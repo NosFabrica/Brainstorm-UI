@@ -29,6 +29,7 @@ import type { MapCategory } from "@/lib/treasureMapCards";
 import { checkUserLists, listsToName } from "./trustLists";
 import { queryClient } from "@/lib/queryClient";
 import { historyKey } from "@/services/queries/userReads";
+import { ScoringNotStartedError, type ScoringStart } from "@/lib/scoringStart";
 
 /**
  * Whether the automatic (non-user-initiated) NIP-85 publish paths may run for
@@ -57,18 +58,64 @@ export function shouldAutoPublishNip85(pubkey: string): boolean {
  * The poll here is only the fallback for when the caller couldn't publish
  * immediately (ta_pubkey not fetched yet); the calculate surfaces try
  * `publishBrainstormTrustAnchor` first, while the user is present to sign.
+ *
+ * Never throws: resolves with what the server said (`startScoring`), so the
+ * caller tells the user the truth — `scoringNotice` has the words.
  */
-export async function triggerScoringAndAnchor(pubkey: string, opts?: { nip85Consent?: boolean }): Promise<void> {
+export async function triggerScoringAndAnchor(
+  pubkey: string,
+  opts?: { nip85Consent?: boolean },
+): Promise<ScoringStart> {
   if (opts?.nip85Consent !== undefined) recordNip85Consent(pubkey, opts.nip85Consent);
-  // Mark the start so the global status chip can show "Calculating…" immediately,
-  // before the backend's graperankResult reflects an in-progress record.
-  try {
-    localStorage.setItem(accountKey("brainstorm_calc_triggered_at", pubkey), String(Date.now()));
-  } catch {}
-  try {
-    await apiClient.triggerGrapeRank();
-  } catch {}
-  if (shouldAutoPublishNip85(pubkey)) void pollAndPublishTrustAnchor(pubkey);
+  const { start } = await startScoring();
+  if (start.status === "queued") {
+    // Lets the global status chip show "Calculating…" before the backend's
+    // graperankResult reflects the new run.
+    try {
+      localStorage.setItem(accountKey("brainstorm_calc_triggered_at", pubkey), String(Date.now()));
+    } catch {}
+  }
+  if ((start.status === "queued" || start.status === "tooRecent") && shouldAutoPublishNip85(pubkey)) {
+    void pollAndPublishTrustAnchor(pubkey);
+  }
+  return start;
+}
+
+/** Waits before asking again while the server hasn't the follow list (409). */
+const FOLLOWS_NOT_READY_RETRY_MS = [5000, 10000, 15000];
+
+/**
+ * `POST /user/graperank`, told apart by answer. A 409 means the server hasn't
+ * the follow list yet: asked again after 5, 10 and 15 s, then left to the
+ * Scheduler, which admits the Observer once it has follows. `response` is the
+ * queued run's body.
+ */
+type QueuedRun = Awaited<ReturnType<typeof apiClient.triggerGrapeRank>>;
+
+export async function startScoring(): Promise<{ start: ScoringStart; response?: QueuedRun }> {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      return { start: { status: "queued" }, response: await apiClient.triggerGrapeRank() };
+    } catch (e) {
+      const status = (e as { status?: number } | null)?.status;
+      if (status === 409 || (e as { code?: unknown } | null)?.code === "FOLLOWS_NOT_READY") {
+        if (attempt === FOLLOWS_NOT_READY_RETRY_MS.length) return { start: { status: "followsNotReady" } };
+        await new Promise((r) => setTimeout(r, FOLLOWS_NOT_READY_RETRY_MS[attempt]));
+        continue;
+      }
+      if (status === 403) return { start: { status: "tooRecent" } };
+      if (status === 429) return { start: { status: "rateLimited" } };
+      const message = (e as Error | null)?.message || "Something went wrong. Please wait a moment and try again.";
+      return { start: { status: "failed", message } };
+    }
+  }
+}
+
+/** `startScoring` for react-query mutations: resolves with the queued run's body, throws `ScoringNotStartedError` otherwise. */
+export async function startScoringOrThrow(): Promise<QueuedRun> {
+  const { start, response } = await startScoring();
+  if (start.status !== "queued") throw new ScoringNotStartedError(start);
+  return response;
 }
 
 /**

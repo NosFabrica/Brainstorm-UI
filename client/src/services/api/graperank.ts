@@ -69,7 +69,8 @@ export const grapeRankApi = {
       } else {
         friendlyMessage = "Something went wrong. Please wait a moment and try again.";
       }
-      throw new Error(friendlyMessage);
+      const code = errorData?.code ?? errorData?.detail?.code;
+      throw Object.assign(new Error(friendlyMessage), { status, code });
     }
     return await response.json();
   },

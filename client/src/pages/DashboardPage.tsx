@@ -52,7 +52,9 @@ import { DeferredSessionNotice } from "@/components/DeferredSession";
 import { isNip85Activated, markNip85Activated } from "@/lib/nip85Activation";
 import { hasDeclinedNip85 } from "@/lib/nip85Consent";
 import { useVerifiedNoFollows } from "@/hooks/useVerifiedNoFollows";
-import { apiClient, isAuthRedirecting } from "@/services/api";
+import { isAuthRedirecting } from "@/services/api";
+import { startScoringOrThrow } from "@/services/trustAnchor";
+import { ScoringNotStartedError, scoringNotice } from "@/lib/scoringStart";
 import { useSelfOverview, useSelfHistory } from "@/hooks/useSelf";
 import {
   GRAPERANK_RESULT_KEY,
@@ -258,7 +260,7 @@ export default function DashboardPage() {
   const wasAutoTriggeredRef = useRef(false);
 
   const triggerGrapeRankMutation = useMutation({
-    mutationFn: () => apiClient.triggerGrapeRank(),
+    mutationFn: startScoringOrThrow,
     onSuccess: (data) => {
       // Keeps the pill asking until the new run shows up, in case the answer
       // below doesn't carry it and the cached run is the previous, finished one.
@@ -281,6 +283,11 @@ export default function DashboardPage() {
       setTimeout(() => triggerGrapeRankMutation.reset(), 5000);
     },
     onError: (error) => {
+      if (error instanceof ScoringNotStartedError) {
+        toast({ ...scoringNotice(error.start), duration: 8000 });
+        setTimeout(() => triggerGrapeRankMutation.reset(), 8000);
+        return;
+      }
       toast({
         variant: "destructive",
         title: "Calculation failed",

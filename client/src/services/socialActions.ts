@@ -23,23 +23,25 @@ import { toast } from "@/hooks/use-toast";
  * Ingest a freshly-signed kind-3 follow list into the backend synchronously, so
  * scoring runs against the real follows instead of waiting on relay propagation.
  * Awaited by the follow flow so it completes BEFORE the caller triggers GrapeRank.
- * Policy: requires a session token; respects 429 (rate-limit — never retry to
- * avoid spamming); retries other transient errors a few times, then gives up.
- * Best-effort — failure never blocks the follow (relays remain the source of truth).
+ * Policy: requires a session token; a 429 is a failed ingest, never retried;
+ * other transient errors are retried a few times. Failure never blocks the
+ * follow (relays remain the source of truth); the caller learns whether the
+ * server has the list, and only then triggers scoring.
  */
-async function ingestFollowList(signed: Record<string, unknown>): Promise<void> {
-  if (!activeHasSession()) return; // must be logged in
+async function ingestFollowList(signed: Record<string, unknown>): Promise<boolean> {
+  if (!activeHasSession()) return false;
   const backoffMs = [600, 1500, 3000];
   for (let attempt = 0; attempt <= backoffMs.length; attempt++) {
     try {
       await apiClient.submitFollowList(signed);
-      return;
+      return true;
     } catch (e) {
-      if ((e as { status?: number } | null)?.status === 429) return; // intentional rate-limit — respect it, stop
-      if (attempt === backoffMs.length) return; // transient: gave up after retries
+      if ((e as { status?: number } | null)?.status === 429) return false;
+      if (attempt === backoffMs.length) return false;
       await new Promise((r) => setTimeout(r, backoffMs[attempt]));
     }
   }
+  return false;
 }
 
 export interface NostrEvent {
@@ -229,7 +231,11 @@ const NOT_LOGGED_IN: PublishOutcome = { success: false, error: "Not logged in" }
  * user the one question only they can answer — "have you ever followed anyone
  * with this key?" — and re-call with `allowFromScratch: true`.
  */
-export type FollowOutcome = PublishOutcome & { needsBaseConfirmation?: boolean };
+export type FollowOutcome = PublishOutcome & {
+  needsBaseConfirmation?: boolean;
+  /** Whether the server took the published list in; absent when nothing was published. */
+  ingested?: boolean;
+};
 
 export interface FollowOptions {
   /** The user explicitly confirmed this key has no prior follow list. */
@@ -279,7 +285,7 @@ async function publishContactList(
   account: BrainstormAccount,
   base: NostrEvent | null,
   build: (factory: ContactsFactory) => ContactsFactory,
-): Promise<PublishOutcome> {
+): Promise<FollowOutcome> {
   try {
     const draft = await build(base ? ContactsFactory.modify(base as never) : ContactsFactory.create());
     const signed = await signAs(account, {
@@ -293,12 +299,12 @@ async function publishContactList(
       lastPublished.set(publishedKey(3, account.pubkey), signed as unknown as NostrEvent);
       recordFollowList(account.pubkey, signed, { authoritative: true });
       // GATE: ingest the follows server-side and WAIT for it before returning, so
-      // the caller's subsequent GrapeRank trigger scores fresh follows (not stale
-      // relay-propagation state). Best-effort — never fails the follow.
-      await ingestFollowList(signed);
+      // the caller triggers GrapeRank only once the server has them.
+      const ingested = await ingestFollowList(signed);
       // "Accepted" is a relay's OK frame, not proof our event is now the newest
       // kind-3 out there. Verify in the background and warn if it isn't.
       void verifyPublishedContactList(signed as unknown as NostrEvent);
+      return { ...res, ingested };
     }
     return res;
   } catch (e) {
@@ -500,7 +506,7 @@ async function publishMuteList(
   account: BrainstormAccount,
   base: NostrEvent,
   build: (factory: MuteListFactory) => MuteListFactory,
-): Promise<PublishOutcome> {
+): Promise<FollowOutcome> {
   try {
     const draft = await build(MuteListFactory.modify(base as never));
     const signed = await signAs(account, {

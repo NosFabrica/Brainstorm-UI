@@ -22,7 +22,7 @@ const followPubkeys = vi.fn(
   async (_pks: string[], _opts?: Record<string, unknown>): Promise<Record<string, unknown>> => ({ success: true }),
 );
 const recoverFollowListFromRelay = vi.fn(async () => ({ found: false }));
-const triggerScoringAndAnchor = vi.fn(async () => {});
+const triggerScoringAndAnchor = vi.fn(async (): Promise<{ status: string }> => ({ status: "queued" }));
 
 vi.mock("wouter", () => ({ useLocation: () => ["/welcome", navigate] }));
 vi.mock("@/hooks/use-toast", () => ({ useToast: () => ({ toast }) }));
@@ -69,6 +69,7 @@ describe("finishing the welcome screen", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     followPubkeys.mockResolvedValue({ success: true });
+    triggerScoringAndAnchor.mockResolvedValue({ status: "queued" });
   });
 
   it("wears the B mark, not the brand name in a typeface", () => {
@@ -85,6 +86,31 @@ describe("finishing the welcome screen", () => {
     expect(followPubkeys).toHaveBeenCalledWith([THEM], undefined);
     await waitFor(() => expect(navigate).toHaveBeenCalled());
     expect(dialog()).toBeNull();
+  });
+
+  it("a queued run is the only one promised in about 5 minutes", async () => {
+    await pressFollow();
+
+    await waitFor(() =>
+      expect(toast).toHaveBeenCalledWith({
+        title: "Follow list published",
+        description: "Calculating — about 5 minutes.",
+      }),
+    );
+  });
+
+  it("follows the server hasn't got yet: says they're on their way, promises no calculation", async () => {
+    triggerScoringAndAnchor.mockResolvedValue({ status: "followsNotReady" });
+
+    await pressFollow();
+
+    await waitFor(() =>
+      expect(toast).toHaveBeenCalledWith({
+        title: "Your follows are on their way",
+        description: "Your scores will start automatically.",
+      }),
+    );
+    expect(JSON.stringify(toast.mock.calls)).not.toMatch(/calculating/i);
   });
 
   it("asks only when the publish came back unproven", async () => {

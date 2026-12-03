@@ -4,7 +4,7 @@
  * decides whether we ever sign under the user's key without them clicking a
  * publish button, so an explicit decline must beat every implicit yes.
  */
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type * as Nostr from "./nostr";
 
 const triggerGrapeRank = vi.fn(async () => ({}));
@@ -131,6 +131,61 @@ describe("triggerScoringAndAnchor", () => {
     await triggerScoringAndAnchor(ME);
     expect(localStorage.getItem(`brainstorm_nip85_consent:${ME}`)).toBeNull();
     expect(triggerGrapeRank).toHaveBeenCalledTimes(1);
+  });
+
+  it("a queued run says so", async () => {
+    expect(await triggerScoringAndAnchor(ME)).toEqual({ status: "queued" });
+  });
+});
+
+/**
+ * The server answers 409 FOLLOWS_NOT_READY while it hasn't the follow list yet.
+ * The UI asks again after 5, 10 and 15 s, then leaves it to the Scheduler.
+ */
+describe("triggerScoringAndAnchor — follows not on the server yet", () => {
+  const notReady = () => Object.assign(new Error("not ready"), { status: 409, code: "FOLLOWS_NOT_READY" });
+
+  beforeEach(() => vi.useFakeTimers());
+  afterEach(() => vi.useRealTimers());
+
+  it("retries after 5 s and queues one run once the follows land", async () => {
+    triggerGrapeRank.mockRejectedValueOnce(notReady());
+    const out = triggerScoringAndAnchor(ME);
+    await vi.advanceTimersByTimeAsync(4999);
+    expect(triggerGrapeRank).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(await out).toEqual({ status: "queued" });
+    expect(triggerGrapeRank).toHaveBeenCalledTimes(2);
+  });
+
+  it("still not ready after 5, 10 and 15 s: hands over to the Scheduler, no fourth retry", async () => {
+    triggerGrapeRank.mockRejectedValue(notReady());
+    const out = triggerScoringAndAnchor(ME);
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(await out).toEqual({ status: "followsNotReady" });
+    expect(triggerGrapeRank).toHaveBeenCalledTimes(4);
+    await vi.advanceTimersByTimeAsync(120_000);
+    expect(triggerGrapeRank).toHaveBeenCalledTimes(4);
+    expect(localStorage.getItem(`brainstorm_calc_triggered_at:${ME}`)).toBeNull();
+  });
+});
+
+describe("triggerScoringAndAnchor — other refusals are told apart, not retried", () => {
+  it.each([
+    [403, "tooRecent"],
+    [429, "rateLimited"],
+  ] as const)("%s → %s", async (status, outcome) => {
+    triggerGrapeRank.mockRejectedValueOnce(Object.assign(new Error("no"), { status }));
+    expect(await triggerScoringAndAnchor(ME)).toMatchObject({ status: outcome });
+    expect(triggerGrapeRank).toHaveBeenCalledTimes(1);
+  });
+
+  it("anything else fails with the server's message", async () => {
+    triggerGrapeRank.mockRejectedValueOnce(new Error("The Brainstorm server is temporarily unavailable."));
+    expect(await triggerScoringAndAnchor(ME)).toEqual({
+      status: "failed",
+      message: "The Brainstorm server is temporarily unavailable.",
+    });
   });
 });
 

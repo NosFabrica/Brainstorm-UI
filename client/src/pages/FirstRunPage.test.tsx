@@ -71,7 +71,7 @@ beforeEach(() => {
   h.verdict = undefined;
   h.byTopic = { music: MUSIC, news: NEWS };
   h.followPubkeys.mockResolvedValue({ success: true });
-  h.trigger.mockResolvedValue(undefined);
+  h.trigger.mockResolvedValue({ status: "queued" });
   h.assistant = { live: true, publishing: false };
   h.menuPublishing = false;
   h.mapPublishing = false;
@@ -281,7 +281,38 @@ describe("FirstRunPage", () => {
       render(<FirstRunPage />);
       finish();
       await waitFor(() => expect(h.trigger).toHaveBeenCalledWith(ME, { nip85Consent: true }));
-      expect(h.toast).toHaveBeenCalledWith(expect.objectContaining({ title: "You're following 3 people" }));
+      expect(h.toast).toHaveBeenCalledWith({
+        title: "You're following 3 people",
+        description: "Calculating — about 5 minutes.",
+      });
+    });
+
+    it("follows the server hasn't taken in yet: no 'calculating' promise", async () => {
+      h.trigger.mockResolvedValue({ status: "followsNotReady" });
+      render(<FirstRunPage />);
+      finish();
+      await waitFor(() =>
+        expect(h.toast).toHaveBeenCalledWith({
+          title: "Your follows are on their way",
+          description: "Your scores will start automatically.",
+        }),
+      );
+    });
+
+    it("saved but not yet on the server: no trigger, and says scores start once it has them", async () => {
+      h.followPubkeys.mockResolvedValue({ success: true, ingested: false });
+      render(<FirstRunPage />);
+      finish();
+      await waitFor(() =>
+        expect(h.toast).toHaveBeenCalledWith(
+          expect.objectContaining({
+            title: "You're following 3 people",
+            description: "Your follows are saved. Your scores will start once the server has them.",
+          }),
+        ),
+      );
+      expect(h.trigger).not.toHaveBeenCalled();
+      expect(hasNip85Consent(ME)).toBe(true);
     });
 
     it.each([

@@ -229,7 +229,7 @@ async function refuseForbidden(response: Response): Promise<Response> {
   if (response.status !== 403) return response;
   const data = await response.json().catch(() => null);
   const detail = data?.detail || data?.message || "";
-  throw new Error(detail || `Request forbidden (${response.status})`);
+  throw Object.assign(new Error(detail || `Request forbidden (${response.status})`), { status: 403 });
 }
 
 /**

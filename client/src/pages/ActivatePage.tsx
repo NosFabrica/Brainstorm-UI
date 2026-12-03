@@ -5,6 +5,7 @@ import { ArrowRight, Search as SearchIcon, Network as NetworkIcon, Gauge } from 
 import { Avatar, AvatarImage, AvatarFallback } from "@/components/ui/avatar";
 import { useLiveProfile } from "@/hooks/useLiveProfile";
 import { triggerScoringAndAnchor } from "@/services/trustAnchor";
+import { scoringNotice } from "@/lib/scoringStart";
 import { useActiveAccountDisplay } from "@/hooks/useActiveAccountDisplay";
 import { overviewOptions, selectOverview } from "@/services/queries/userReads";
 import { knownFollowCount } from "@/lib/followStore";
@@ -70,9 +71,14 @@ export default function ActivatePage() {
         localStorage.setItem(accountKey("brainstorm_calc_triggered_at", pubkey), String(Date.now()));
       } catch {}
     }
-    toast({ title: "Calculating your network", description: "We're scoring it now — explore while it runs." });
     navigate("/", { replace: true });
-    if (pubkey) void triggerScoringAndAnchor(pubkey).catch(() => {});
+    if (!pubkey) return;
+    void triggerScoringAndAnchor(pubkey).then((start) => {
+      const notice = scoringNotice(start);
+      toast(
+        start.status === "queued" ? { title: "Calculating your network", description: notice.description } : notice,
+      );
+    });
   };
 
   const VALUE = [

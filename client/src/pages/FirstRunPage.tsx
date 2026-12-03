@@ -36,6 +36,7 @@ import { ONBOARDING_TOPICS, type OnboardingTopicKey } from "@/lib/onboardingTopi
 import { cn } from "@/lib/utils";
 import { followPubkeys, type FollowOutcome } from "@/services/socialActions";
 import { triggerScoringAndAnchor } from "@/services/trustAnchor";
+import { scoringNotice } from "@/lib/scoringStart";
 import { pageWidth } from "@/lib/pageWidth";
 import { sameOriginPath } from "@/lib/safeHref";
 
@@ -191,11 +192,16 @@ export default function FirstRunPage() {
     void (async () => {
       const res: FollowOutcome = await followPubkeys(pks).catch(() => ({ success: false }));
       if (res.success && !res.cancelled && !res.needsBaseConfirmation) {
-        void triggerScoringAndAnchor(pubkey, { nip85Consent: true }).catch(() => {});
-        toast({
-          title: `You're following ${people}`,
-          description: "Your trust scores are calculating — about 5 minutes.",
-        });
+        const title = `You're following ${people}`;
+        // Not on the server yet: the Scheduler starts their scores once it is.
+        if (res.ingested === false) {
+          recordNip85Consent(pubkey, true);
+          toast({ title, description: "Your follows are saved. Your scores will start once the server has them." });
+          return;
+        }
+        const start = await triggerScoringAndAnchor(pubkey, { nip85Consent: true });
+        const notice = scoringNotice(start);
+        toast(start.status === "queued" ? { title, description: notice.description } : notice);
         return;
       }
       // Declined, failed, or a list on the relays to confirm before changing it
@@ -221,7 +227,7 @@ export default function FirstRunPage() {
     } else if (pubkey) {
       // A returning key keeps the network it has: start its scores. Nobody
       // picked: nothing to score yet, so sharing is only noted for when there is.
-      if (returning) void triggerScoringAndAnchor(pubkey, { nip85Consent: true }).catch(() => {});
+      if (returning) void triggerScoringAndAnchor(pubkey, { nip85Consent: true });
       else recordNip85Consent(pubkey, true);
     }
     leave();

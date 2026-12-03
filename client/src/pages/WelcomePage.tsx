@@ -5,6 +5,7 @@ import { ConfirmNewFollowListDialog } from "@/components/ConfirmNewFollowListDia
 import { FollowPicker } from "@/components/FollowPicker";
 import { OnboardingHeader } from "@/components/OnboardingHeader";
 import { triggerScoringAndAnchor } from "@/services/trustAnchor";
+import { scoringNotice } from "@/lib/scoringStart";
 import { useActiveAccountDisplay } from "@/hooks/useActiveAccountDisplay";
 import { useVerifiedNoFollows } from "@/hooks/useVerifiedNoFollows";
 import { followPubkeys, recoverFollowListFromRelay, type FollowOptions } from "@/services/socialActions";
@@ -80,24 +81,22 @@ export default function WelcomePage() {
         localStorage.setItem(accountKey("brainstorm_calc_triggered_at", user.pubkey), String(Date.now()));
       } catch {}
     }
-    toast(
-      alreadyCommitted
-        ? { title: "Follow list updated", description: "Your scores will reflect the change on the next calculation." }
-        : {
-            title: "Follow list published",
-            description: "Your trust network is calculating — usually about 5 minutes.",
-          },
-    );
+    if (alreadyCommitted) {
+      toast({
+        title: "Follow list updated",
+        description: "Your scores will reflect the change on the next calculation.",
+      });
+    }
     navigate(returnPath, { replace: true });
     // The kind-10040 no longer rides along here: activation is its own step on
     // the /setup checklist (→ /setup/activate), which the returnPath lands on.
+    if (!user?.pubkey) return;
+    const pubkey = user.pubkey;
     void (async () => {
-      try {
-        if (!user?.pubkey) return;
-        await triggerScoringAndAnchor(user.pubkey);
-      } catch {
-        /* the status chip + dashboard reflect the outcome */
-      }
+      const start = await triggerScoringAndAnchor(pubkey);
+      if (alreadyCommitted && start.status === "queued") return;
+      const notice = scoringNotice(start);
+      toast(start.status === "queued" ? { title: "Follow list published", description: notice.description } : notice);
     })();
   };
 

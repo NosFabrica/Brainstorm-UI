@@ -501,6 +501,25 @@ describe("following several at once", () => {
 
     expect(signedPubkeys()).toEqual([OTHER, THEM, "d".repeat(64)]);
   });
+
+  it("reports that the server took the list in", async () => {
+    relayHas.set(3, [listEvent(3, [OTHER])]);
+
+    const res = await social.followPubkeys([THEM]);
+
+    expect(res.ingested).toBe(true);
+  });
+
+  it("a rate-limited ingest is a failed one, tried once", async () => {
+    relayHas.set(3, [listEvent(3, [OTHER])]);
+    submitFollowList.mockRejectedValueOnce(Object.assign(new Error("slow down"), { status: 429 }));
+
+    const res = await social.followPubkeys([THEM]);
+
+    expect(res.success).toBe(true);
+    expect(res.ingested).toBe(false);
+    expect(submitFollowList).toHaveBeenCalledTimes(1);
+  });
 });
 
 /**

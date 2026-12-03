@@ -16,7 +16,7 @@ import { useActiveAccountDisplay } from "@/hooks/useActiveAccountDisplay";
 import { DeferredSessionNotice } from "@/components/DeferredSession";
 import { useSelfOverview, useSelfHistory, useSelfStats } from "@/hooks/useSelf";
 import { logout } from "@/accounts/login-flow";
-import { apiClient } from "@/services/api";
+import { startScoringOrThrow } from "@/services/trustAnchor";
 import { networkOfRun, runOf } from "@/lib/graperankRun";
 import { GRAPERANK_RESULT_KEY, grapeRankResultOptions, noteGrapeRankTriggered } from "@/services/queries/graperank";
 import { influenceOptions } from "@/services/queries/userReads";
@@ -177,7 +177,7 @@ export default function InsightsPage() {
   // toast elsewhere and a card that looked stuck; here the server's own answer
   // sits under the button, and a run that did start shows as In progress at once.
   const recalc = useMutation({
-    mutationFn: () => apiClient.triggerGrapeRank(),
+    mutationFn: startScoringOrThrow,
     onSuccess: (data) => {
       noteGrapeRankTriggered();
       if (runOf<GrapeRankRun>(data)) qc.setQueryData(GRAPERANK_RESULT_KEY, data);

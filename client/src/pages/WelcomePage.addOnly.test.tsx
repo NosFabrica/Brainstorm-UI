@@ -38,7 +38,7 @@ vi.mock("@/lib/followStore", async (orig) => ({
 const stable = vi.hoisted(() => ({ profiles: new Map() }));
 vi.mock("@/hooks/useLiveProfile", () => ({ useLiveProfiles: () => stable.profiles }));
 vi.mock("@/services/search", () => ({ HOUSE_POV: "nosfabrica", suggestProfiles: vi.fn(async () => []) }));
-vi.mock("@/services/trustAnchor", () => ({ triggerScoringAndAnchor: vi.fn(async () => {}) }));
+vi.mock("@/services/trustAnchor", () => ({ triggerScoringAndAnchor: vi.fn(async () => ({ status: "queued" })) }));
 vi.mock("@/services/socialActions", () => ({
   followPubkeys: (...a: unknown[]) => h.followPubkeys(...a),
   recoverFollowListFromRelay: vi.fn(),
