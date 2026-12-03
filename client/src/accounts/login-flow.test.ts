@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 /**
  * The three acts that decide who is signed in: switching, signing out, and letting
  * an Account go for good. Sign-out used to be the last of those; ticket 15 split

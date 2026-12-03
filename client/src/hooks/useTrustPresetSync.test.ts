@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 /**
  * Changing the trust preset is a server-side write, so the reads it reshapes
  * have to be invalidated by hand — nothing about the preset is in their query

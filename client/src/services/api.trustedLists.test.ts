@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 /**
  * Trusted Lists (server PR #86): an admin publishes one observer's lists —
  * kind-30392 events computed from that observer's web of trust and signed by

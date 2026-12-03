@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 /**
  * useResolvedItemView runs for every DList card, row and tile on a page, and those re-render
  * whenever their parents do: the item's reading (lib/itemPresentation) and its links are made once

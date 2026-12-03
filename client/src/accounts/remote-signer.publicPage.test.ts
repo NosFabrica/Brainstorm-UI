@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 // @vitest-environment-options {"url": "https://brainstorm.world/"}
 /**
  * A remote signer's relays are the reader's choice — pasted in a bunker://

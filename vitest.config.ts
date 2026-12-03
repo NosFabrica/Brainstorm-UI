@@ -14,10 +14,16 @@ export default defineConfig({
     },
   },
   test: {
-    environment: "jsdom",
     globals: false,
     setupFiles: ["./client/src/test/setup.ts"],
-    include: ["client/src/**/*.test.{ts,tsx}", "scripts/**/*.test.mjs"],
+    // A `.ts` suite that needs a DOM says so: `// @vitest-environment jsdom`.
+    projects: [
+      {
+        extends: true,
+        test: { name: "node", environment: "node", include: ["client/src/**/*.test.ts", "scripts/**/*.test.mjs"] },
+      },
+      { extends: true, test: { name: "dom", environment: "jsdom", include: ["client/src/**/*.test.tsx"] } },
+    ],
     // CSS is empty in tests, but the paper's house stylesheet: it is text the engine sends and inserts.
     css: { include: [/house\.css/] },
     pool: "forks",

@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 /**
  * Signing in with a passkey: on a device that holds the account, and on one that
  * holds nothing. The ceremony and the server are faked; the seal is real.

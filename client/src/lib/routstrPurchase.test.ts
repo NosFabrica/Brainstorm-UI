@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 /**
  * The purchase machine's rules, one node answer at a time: a paid purchase is never
  * dropped, a paid `create` with no key keeps recovering, an invoice goes only when it
