@@ -46,7 +46,7 @@ import {
   type TrustTier,
 } from "./network/networkFilters";
 import { NetworkHeader } from "./network/NetworkHeader";
-import { NetworkFilters } from "./network/NetworkFilters";
+import { NetworkFiltersCard } from "./network/NetworkFiltersCard";
 import { NetworkEmpty, NetworkGrid, NetworkPager, NetworkSkeleton } from "./network/NetworkResults";
 import { useToast } from "@/hooks/use-toast";
 
@@ -742,7 +742,7 @@ export default function NetworkPage() {
             grapeRankLoading={grapeRankLoading}
           />
 
-          <NetworkFilters
+          <NetworkFiltersCard
             verifiedOnly={verifiedOnly}
             setVerifiedOnly={setVerifiedOnly}
             setCurrentPage={setCurrentPage}
