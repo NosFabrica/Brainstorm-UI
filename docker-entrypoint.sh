@@ -8,12 +8,23 @@ UI_NGINX_ETC="${UI_NGINX_ETC:-/etc/nginx}"
 
 CONFIG_FILE="$UI_HTML_ROOT/config.js"
 
+# sed's in-place flag isn't one flag: GNU and BusyBox (the image) take `-i` bare,
+# BSD (a Mac, where the tests run this script) reads the next word as a backup
+# suffix. So an edit is written beside the file and moved over it, which every
+# sed does the same way, and which the inline config below already does.
+sed_in_place() {
+  target=$1
+  shift
+  sed "$@" "$target" > "$target.tmp"
+  mv "$target.tmp" "$target"
+}
+
 if [ -f "$CONFIG_FILE" ]; then
   for var in VITE_API_URL VITE_NIP85_RELAY_URL VITE_SEARCH_RELAY_URL VITE_TAG_RELAY_URLS VITE_FEATURE_AGENT_SUITE VITE_FEATURE_ASSISTANTS_ADMIN VITE_IMG_PROXY VITE_PUBLIC_ORIGIN VITE_HOUSE_OBSERVER; do
     eval value=\"\$$var\"
     # Escape sed delimiters in value
     escaped=$(printf '%s' "$value" | sed -e 's/[\/&|]/\\&/g')
-    sed -i "s|__${var}__|${escaped}|g" "$CONFIG_FILE"
+    sed_in_place "$CONFIG_FILE" "s|__${var}__|${escaped}|g"
   done
 fi
 
@@ -33,7 +44,7 @@ if [ -n "$PRECONNECT" ]; then
   escaped=$(printf '%s' "$PRECONNECT" | sed -e 's/[\/&|]/\\&/g')
   for page in index 200 404; do
     file="$UI_HTML_ROOT/${page}.html"
-    [ -f "$file" ] && sed -i "s|<!--PRECONNECT-->|${escaped}|" "$file"
+    [ -f "$file" ] && sed_in_place "$file" "s|<!--PRECONNECT-->|${escaped}|"
   done
 fi
 
@@ -232,7 +243,7 @@ if [ -f "$SECURITY_FILE" ]; then
   # Strip first, then append. A container RESTART re-runs this entrypoint
   # against the same writable layer, so appending unconditionally would add a
   # duplicate set of Canonical lines on every restart.
-  sed -i '/^Canonical: /d' "$SECURITY_FILE"
+  sed_in_place "$SECURITY_FILE" '/^Canonical: /d'
 fi
 if [ -f "$SECURITY_FILE" ] && [ -n "${CANONICAL_HOSTS}" ]; then
   for host in $(printf '%s' "${CANONICAL_HOSTS}" | tr ',' ' '); do
