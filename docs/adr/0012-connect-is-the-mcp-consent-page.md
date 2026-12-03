@@ -35,16 +35,20 @@ Code: `pages/ConnectPage.tsx`, `services/api/oauth.ts`, `lib/oauthConsent.ts`.
   fact, so it is printed large, and an app on this device (`localhost`, `127.0.0.1`) is said to be one. The logo is
   never drawn: a picture can be anyone's logo.
 - **The page follows only what it showed.** It leaves for `redirect_to` only when that is an http(s) URL on the host
-  the person saw. Anything else stops the page with an error, and the app receives nothing.
+  the person saw — and, from a server that names the exact `redirect_uri`, only that URI with the answer appended.
+  Anything else stops the page with an error, and the app receives nothing. An app on this device with a scheme of
+  its own (`cursor://…`) is [ADR 0013](0013-native-app-callbacks-on-connect.md).
 - **No autofocus on Allow.** Saying yes is a click the person makes on purpose.
 - **What it gets, in plain words.** It reads their trust graph and Brainstorm account as them, can change their trust
   preset, and publishes or signs nothing with their keys — the MCP's tools have no key.
-- **Revoking is signing out everywhere, for now.** Bumping the Session version ends every MCP grant, so the page
-  points at Settings › Sign out everywhere. A "Connected apps" list in Settings that ends one grant at a time is the
-  epic's later step.
+- **Revoking is per app, in Settings › Connected apps.** The Account card lists the person's grants
+  (`GET /oauth/grants`: app name, where its access goes, when it was connected and last used) with Disconnect per
+  app behind a confirm (`DELETE /oauth/grants/{id}`; a 404 is already gone, and the list refreshes). The consent
+  page's hint links there (`/settings?focus=connected-apps`). Signing out everywhere still ends every grant at once.
+  A deployment without the MCP answers 404 for the list, and the section isn't drawn
+  (`components/settings/ConnectedApps.tsx`).
 
-## Not done here
+## Since
 
-- **Private-use redirect schemes** (`cursor://…`), which OAuth allows native apps. The page follows http(s) only; an
-  app that registers another scheme needs this page and the server's checks extended together.
-- **Connected apps in Settings.** Waits for the server to list and end grants.
+- **Private-use redirect schemes** (`cursor://…`): [ADR 0013](0013-native-app-callbacks-on-connect.md).
+- **Connected apps in Settings**: above, under revoking.

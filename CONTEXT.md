@@ -88,10 +88,13 @@ Account while holding no valid Session.
 _Avoid_: token, login, auth
 
 **Connected app**:
-An AI app — Claude, ChatGPT, an agent on the User's own computer — that the User
-allowed, on `/connect`, to use the Brainstorm MCP as one of their Accounts. It
+An AI app — Claude, ChatGPT, Cursor, an agent on the User's own computer — that the
+User allowed, on `/connect`, to use the Brainstorm MCP as one of their Accounts. It
 holds the server's grant for that Account, not its Session and never its key: it
-reads as the Account and signs nothing. Signing out everywhere ends every one.
+reads as the Account and signs nothing. Its access goes back to a website, to an
+app listening on this device, or to an app on this device that registered a scheme
+of its own (`cursor:`). Settings › Connected apps lists them and disconnects one;
+signing out everywhere ends every one.
 _Avoid_: integration, connector, OAuth client, authorized app
 
 ### Trust signals

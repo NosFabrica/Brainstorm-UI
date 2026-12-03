@@ -273,11 +273,20 @@ people in with OAuth 2.1, and its consent page is ours: the server's
 `GET /oauth/requests/{id}` anonymously, shows the app's name and, large, the host
 its access goes to, and posts Allow or Deny to `POST /oauth/decide` with the
 Active Account's Session (`services/api/oauth.ts`); it then follows the server's
-`redirect_to`, but only to an http(s) URL on the host it showed
-(`lib/oauthConsent.ts`). It is a public route, like `/billing/return`: signed out
-→ sign in with `next` back to the request; an Account without a Session →
-Reconnect. Revoking is Settings › Sign out everywhere until Settings lists
-Connected apps. Rationale: [docs/adr/0012](docs/adr/0012-connect-is-the-mcp-consent-page.md).
+`redirect_to`, but only to the registered `redirect_uri` with the answer appended,
+and for a website or loopback address only http(s) on the host it showed
+(`lib/oauthConsent.ts` `followUrl`; an older server without `redirect_kind` gets
+the http(s)-on-the-host check alone). A native app's own scheme (`redirect_kind:
+"app"`, `cursor://…`) gets a warning naming the scheme, is handed to the OS with
+`location.assign`, and after 3 s the page says what to do if the app didn't open.
+It is a public route, like `/billing/return`: signed out → sign in with `next` back
+to the request; an Account without a Session → Reconnect. Settings › Account ›
+Connected apps (`components/settings/ConnectedApps.tsx`, `?focus=connected-apps`)
+lists the grants (`GET /oauth/grants`) and disconnects one (`DELETE
+/oauth/grants/{id}`); it isn't drawn where the server answers 404 (no MCP there).
+Signing out everywhere ends every grant. Rationale:
+[docs/adr/0012](docs/adr/0012-connect-is-the-mcp-consent-page.md),
+[0013](docs/adr/0013-native-app-callbacks-on-connect.md).
 
 ## External Dependencies
 
