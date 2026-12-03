@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { EDITIONS_PATH, INDEX_PATH, serializeEditions, sha256Text } from "@/lib/frontPage/observerSite";
 import { withPaperCsp } from "@/lib/frontPage/validate";

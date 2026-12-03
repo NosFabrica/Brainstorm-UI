@@ -67,6 +67,7 @@ const ConnectPage = lazyWithReload(() => import("@/pages/ConnectPage"));
 const ConnectionListPage = lazyWithReload(() => import("@/pages/ConnectionListPage"));
 const DashboardPage = lazyWithReload(() => import("@/pages/DashboardPage"));
 const MessagesPage = lazyWithReload(() => import("@/pages/MessagesPage"));
+const AssistantPage = lazyWithReload(() => import("@/pages/AssistantPage"));
 const DeveloperNip50Page = lazyWithReload(() => import("@/pages/DeveloperNip50Page"));
 const DeveloperOpenRankingPage = lazyWithReload(() => import("@/pages/DeveloperOpenRankingPage"));
 const DeveloperTrustedAssertionsPage = lazyWithReload(() => import("@/pages/DeveloperTrustedAssertionsPage"));
@@ -88,6 +89,9 @@ const MyTagsPage = lazyWithReload(() => import("@/pages/MyTagsPage"));
 // Dev only: `import.meta.env.DEV` is false in a production build, so this and its chunk drop out.
 const RendererPlayground = import.meta.env.DEV ? lazyWithReload(() => import("@/pages/dev/RendererPlayground")) : null;
 const MessagesPlayground = import.meta.env.DEV ? lazyWithReload(() => import("@/pages/dev/MessagesPlayground")) : null;
+// PROTOTYPE, throwaway: the "who is running this AI" marker's variants side by side.
+const WhoRunsPrototype = import.meta.env.DEV ? lazyWithReload(() => import("@/pages/dev/WhoRunsPrototype")) : null;
+const LinkGallery = import.meta.env.DEV ? lazyWithReload(() => import("@/pages/dev/LinkGallery")) : null;
 const NetworkPage = lazyWithReload(() => import("@/pages/NetworkPage"));
 const NostrPage = lazyWithReload(() => import("@/pages/NostrPage"));
 const OnboardingPage = lazyWithReload(() => import("@/pages/OnboardingPage"));
@@ -241,6 +245,7 @@ function Router() {
             <Route path="/support">{() => <RequireAuth component={SupportPage} />}</Route>
             <Route path="/messages">{() => <RequireAuth component={MessagesPage} />}</Route>
             <Route path="/messages/:slug">{() => <RequireAuth component={MessagesPage} />}</Route>
+            <Route path="/assistant">{() => <RequireAuth component={AssistantPage} />}</Route>
             <Route path="/search" component={SearchRedirect} />
             <Route path="/open" component={OpenRedirect} />
             {/* Deprecated for users — see ProfileRoute. /p/:id is THE profile page. */}
@@ -302,6 +307,8 @@ function Router() {
             <Route path="/admin">{() => <RequireAuth component={AdminRoute} />}</Route>
             {RendererPlayground && <Route path="/dev/renderers" component={RendererPlayground} />}
             {MessagesPlayground && <Route path="/dev/messages" component={MessagesPlayground} />}
+            {WhoRunsPrototype && <Route path="/dev/who-runs" component={WhoRunsPrototype} />}
+            {LinkGallery && <Route path="/dev/links" component={LinkGallery} />}
             {/* Last before NotFound: any single segment matches, and only an entity redirects. */}
             <Route path="/:entity" component={RootEntityRedirect} />
             <Route component={NotFound} />

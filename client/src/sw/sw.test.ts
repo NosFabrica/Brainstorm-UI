@@ -25,6 +25,7 @@ describe("what the worker does with a request", () => {
       "/built-on/",
       "/github/users/octocat",
       "/openlibrary/isbn/9780140328721.json",
+      "/osm/search?q=Coque",
     ]) {
       expect(strategyFor(at(path), page, ORIGIN)).toBeNull();
       expect(strategyFor(at(path), fetch, ORIGIN)).toBeNull();

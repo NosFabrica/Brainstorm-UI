@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 // @vitest-environment-options {"url": "https://brainstorm.world/"}
 /**
  * On brainstorm.world, a relay list naming `ws://localhost:4869` (Citrine, a

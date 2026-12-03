@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { Observable } from "rxjs";
 import type { NostrEvent } from "nostr-tools";

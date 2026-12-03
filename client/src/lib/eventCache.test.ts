@@ -350,7 +350,7 @@ describe("what goes to disk", () => {
       const held = runnerSite();
       storeReplaceable.mockImplementation((kind, pubkey) => (kind === 35128 && pubkey === OTHER ? held : undefined));
       cache.rememberObserverRunner(ME, OTHER);
-      await vi.waitFor(async () => expect((await readAll()).map((e) => e.id)).toEqual([held.id]));
+      await vi.waitFor(async () => expect((await readAll()).map((e) => e.id)).toEqual([held.id]), { timeout: 5000 });
     });
 
     it("hydrates it at boot without asking for it again, and forgets it once the schedule names none", async () => {

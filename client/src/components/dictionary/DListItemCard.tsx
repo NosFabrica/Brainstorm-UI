@@ -8,6 +8,7 @@
  * it below a hairline; the item's first link is its site's favicon in the
  * corner, outside the card's own link, its name on hover.
  */
+import { useState } from "react";
 import { BookOpen } from "lucide-react";
 import type { NostrEvent } from "nostr-tools";
 import { CardShell, CuratorFooter } from "@/components/search/cards";
@@ -15,6 +16,7 @@ import { useAuthors } from "@/components/share/things/shared";
 import { isReady, useItemView, useResolvedItemView, type ItemView } from "@/hooks/useItemView";
 import type { ResolvedConcept } from "@/lib/conceptResolution";
 import { avatarSrc } from "@/lib/avatarSrc";
+import { proxiedSrc } from "@/lib/imageProxy";
 import { eventPath } from "@/lib/shareId";
 import { dictionaryRelays } from "@/config/dictionary";
 import type { SearchResult } from "@/lib/profileSearch";
@@ -53,6 +55,8 @@ function CardBody({
   const fetched = useAuthors(author === undefined ? [event.pubkey] : []);
   const who = author ?? fetched.get(event.pubkey) ?? null;
   const href = eventPath(event, dictionaryRelays());
+  // A picture that didn't load: the item is drawn as one without it.
+  const [broken, setBroken] = useState<string | null>(null);
 
   if (!isReady(view)) {
     return (
@@ -66,9 +70,11 @@ function CardBody({
 
   const { resolved: r, shown, links } = view;
   const link = links[0];
-  const picture = shown.image ?? shown.listImage;
-  // A cover is a portrait tile, as on a shelf; a face or a logo is round.
-  const portrait = !!shown.image && shown.imageShape === "portrait";
+  const image = shown.image && shown.image !== broken ? shown.image : null;
+  const picture = image ?? shown.listImage;
+  // A cover is a portrait tile, as on a shelf; a lead picture runs wide; a face or a logo is round.
+  const portrait = !!image && shown.imageShape === "portrait";
+  const wide = !!image && shown.imageShape === "wide";
   return (
     <CardShell
       event={event}
@@ -83,15 +89,21 @@ function CardBody({
       <div className="flex items-start gap-3">
         <span
           className={`flex shrink-0 items-center justify-center overflow-hidden border border-slate-100 bg-white dark:border-slate-800 dark:bg-slate-900 ${
-            portrait ? "h-14 w-10 rounded-sm shadow-sm" : `h-10 w-10 ${shown.image ? "rounded-full" : "rounded-lg"}`
+            portrait
+              ? "h-14 w-10 rounded-sm shadow-sm"
+              : wide
+                ? "h-12 w-20 rounded-md"
+                : `h-10 w-10 ${image ? "rounded-full" : "rounded-lg"}`
           }`}
-          data-shape={portrait ? "portrait" : undefined}
+          data-shape={portrait ? "portrait" : wide ? "wide" : undefined}
         >
           {picture ? (
             <img
-              src={avatarSrc(picture, "sm")}
+              // A wide tile is cut from the picture as it is; the avatar size is a square crop.
+              src={wide ? proxiedSrc(picture, "media_320") : avatarSrc(picture, "sm")}
               alt=""
-              className={shown.image ? "h-full w-full object-cover" : "h-6 w-6 object-contain"}
+              className={image ? "h-full w-full object-cover" : "h-6 w-6 object-contain"}
+              onError={image ? () => setBroken(image) : undefined}
               data-testid="dlist-item-card-image"
             />
           ) : (

@@ -57,6 +57,11 @@ const NAMESPACES = {
   brainstorm_nip85_dismissed_at: "device",
   brainstorm_nip85_consent: "device",
   brainstorm_assistant: "device",
+  // What was said to the Brainstorm Assistant, and the drafts it holds (components/items/assistant).
+  brainstorm_assistant_chat: "session",
+  // Which of the account's saved AI model keys it last used there, and the model picked for each
+  // provider (components/items/assistant/modelSource). Never a key.
+  brainstorm_assistant_model: "device",
   brainstorm_relay_auth: "device",
   // What the reader read, accepted, pinned and hid in Messages, and their timers.
   // Keyed by the people they talk to, so it goes at sign-out with the sealed

@@ -1689,7 +1689,7 @@ export default function SharePage() {
             onClick={startCustomize}
             onPointerEnter={preload(loadCustomizer)}
             onFocus={preload(loadCustomizer)}
-            className="fixed bottom-[calc(1rem+var(--bs-bottom-chrome,0px))] right-4 z-40 inline-flex items-center gap-1.5 rounded-full bg-brand-primary px-4 py-2.5 text-sm font-semibold text-white shadow-lg transition-colors hover:bg-brand-primary-hover"
+            className="fixed bottom-[calc(1rem+var(--bs-bottom-chrome,0px)+var(--bs-corner-chrome,0px))] right-4 z-40 inline-flex items-center gap-1.5 rounded-full bg-brand-primary px-4 py-2.5 text-sm font-semibold text-white shadow-lg transition-colors hover:bg-brand-primary-hover"
             data-testid="customize-open"
           >
             <SlidersHorizontal className="h-4 w-4" /> Customize

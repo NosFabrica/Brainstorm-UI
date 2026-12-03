@@ -21,6 +21,8 @@ const HOUSE = "3".repeat(64);
 
 let concept: { data: ResolvedConcept | null; isPending: boolean } = { data: null, isPending: true };
 vi.mock("@/hooks/useItemConcept", () => ({ useItemConcept: () => concept }));
+// TierThreeProvider also mounts the Brainstorm Assistant, which asks who is signed in: nobody, here.
+vi.mock("@/hooks/useActiveAccountDisplay", () => ({ useActiveAccountDisplay: () => null }));
 vi.mock("@/hooks/useLinkTemplates", () => ({
   useLinkTemplates: () => ({
     data: new Map([

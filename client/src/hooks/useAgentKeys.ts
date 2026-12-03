@@ -7,7 +7,12 @@ import { useStoreReplaceable } from "@/hooks/useStoreReplaceable";
 import { loadAgentKeys, readAgentKeyTags } from "@/services/agentKeys";
 
 export type AgentKeysState =
-  | { status: "loading" }
+  /**
+   * Not known yet. `opening`: the saved event is here and the signer hasn't opened it. An
+   * extension takes one request at a time across every tab (accounts/extension), and may be
+   * asking its user, so this can last where looking on the relays can't.
+   */
+  | { status: "loading"; opening?: boolean }
   /** Asked, and there is no event: nothing saved yet. */
   | { status: "none" }
   /** There is one, but reading it would raise the unlock prompt: wait for the user to ask. */
@@ -73,7 +78,8 @@ export function useAgentKeys(): AgentKeysState & { reveal: () => void } {
   const reveal = useCallback(() => setAsks((a) => ({ pubkey, n: (a.pubkey === pubkey ? a.n : 0) + 1 })), [pubkey]);
   let value: AgentKeysState;
   if (!own) value = list.settled ? NONE : LOADING;
-  else value = state.pubkey === pubkey ? state.value : LOADING;
+  else if (state.pubkey !== pubkey || state.value.status === "loading") value = OPENING;
+  else value = state.value;
   // The same object until something in it changes: the page hands it to `allKeys`, the
   // schedule's migration and the memoized schedule card, which re-render on a new one.
   return useMemo(() => ({ ...value, reveal }), [value, reveal]);
@@ -81,3 +87,4 @@ export function useAgentKeys(): AgentKeysState & { reveal: () => void } {
 
 const NONE: AgentKeysState = { status: "none" };
 const LOADING: AgentKeysState = { status: "loading" };
+const OPENING: AgentKeysState = { status: "loading", opening: true };

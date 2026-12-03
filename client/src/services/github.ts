@@ -114,6 +114,21 @@ export function fetchGitHubAccount(handle: string): Promise<GitHubAccountFacts |
   return p;
 }
 
+/**
+ * Whether GitHub has an account by this handle, asked through the same path:
+ * true, false when GitHub says it has none, and null when it couldn't be
+ * asked — a limit or an outage is not a missing account.
+ */
+export async function githubAccountExists(handle: string): Promise<boolean | null> {
+  try {
+    const res = await fetch(`/github/users/${encodeURIComponent(handle)}`, { signal: AbortSignal.timeout(TIMEOUT_MS) });
+    if (res.ok) return true;
+    return res.status === 404 ? false : null;
+  } catch {
+    return null;
+  }
+}
+
 /** The account's own work, best first: by stars, then by last push. A fork is someone else's. */
 export function topRepos(repos: GitHubRepo[], n: number): GitHubRepo[] {
   return repos

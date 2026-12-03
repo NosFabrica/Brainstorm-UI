@@ -23,6 +23,7 @@ import { StructuralHero } from "@/components/share/StructuralHero";
 import { EmojiText } from "@/components/ui/custom-emoji";
 import { avatarSrc } from "@/lib/avatarSrc";
 import { headerReference } from "@/lib/dlistFields";
+import { useListPageAddOn } from "@/hooks/useListPageAddOn";
 import { useListItems } from "@/hooks/useConceptItems";
 import { presentItem } from "@/lib/itemPresentation";
 import { bLinksOf, resolveConcept, type HeaderEvent, type ResolvedConcept } from "@/lib/conceptResolution";
@@ -83,6 +84,9 @@ export function DListHeaderHero({ event }: { event: HeaderLike }) {
 }
 
 function ListView({ resolved, toggle }: { resolved: ResolvedConcept; toggle: ReactNode }) {
+  // Whatever the app's root has to add to a list's page (hooks/useListPageAddOn): above the items,
+  // so a long list doesn't bury it.
+  const AddOn = useListPageAddOn();
   const def = resolved.governing;
   const plural = def.plural.toLowerCase() || "items";
   const items = useListItems(resolved.chain);
@@ -134,6 +138,8 @@ function ListView({ resolved, toggle }: { resolved: ResolvedConcept; toggle: Rea
           </p>
         )}
       </div>
+
+      {AddOn && <AddOn header={def.event} />}
 
       {items.isPending ? (
         <p

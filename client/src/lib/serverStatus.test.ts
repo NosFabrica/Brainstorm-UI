@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 /**
  * The UI is a JavaScript payload that never goes down; the servers behind it
  * do. This store notices — the API over HTTP, the search relay over its

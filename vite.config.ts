@@ -43,7 +43,8 @@ function serviceWorkerPlugin(): Plugin {
     apply: "build",
     async generateBundle(_options, bundle) {
       const { entry, shell, routes, missing } = precacheLists(bundle as unknown as Record<string, BuiltFile>);
-      if (missing.length) this.warn(`sw: no chunk for ${missing.join(", ")} — rename in sw/precache APP_SCREENS`);
+      if (missing.length)
+        this.warn(`sw: no chunk for ${missing.join(", ")} — rename in sw/precache APP_SCREENS or SHELL_PARTS`);
       const source = fs.readFileSync(path.resolve(__dirname, "client", "src", "sw", "sw.ts"), "utf8");
       const { code } = await transformWithEsbuild(source, "sw.ts", {
         loader: "ts",
@@ -294,6 +295,15 @@ export default defineConfig({
         // The ISBN path answers with a redirect to the edition; follow it here, so the
         // browser never contacts openlibrary.org itself.
         followRedirects: true,
+        headers: { "User-Agent": "Brainstorm-UI-dev" },
+      },
+      // OpenStreetMap's search, the same way (services/osm): the assistant asks our
+      // origin for the place someone named. Its usage policy wants an application
+      // to say who it is, and no more than a request a second.
+      "/osm": {
+        target: "https://nominatim.openstreetmap.org",
+        changeOrigin: true,
+        rewrite: (path) => path.replace(/^\/osm/, ""),
         headers: { "User-Agent": "Brainstorm-UI-dev" },
       },
       "/link-preview": {

@@ -220,6 +220,22 @@ export async function loadConceptItems(
   return (await loadListItems(headers, hubRelays, onFirst)).items;
 }
 
+/**
+ * The items filed under these headers that sit at these addresses (`d`), whoever wrote them: for
+ * asking whether one thing is on a list too long to read whole. Food and Drink Places' items are
+ * addressed by the map's id for the place, so one place is one question.
+ */
+export async function loadItemsAt(
+  headers: string[],
+  ds: readonly string[],
+  hubRelays: string[] = dictionaryRelays(),
+): Promise<DictionaryItem[]> {
+  if (!headers.length || !ds.length) return [];
+  const filters = itemFilters(headers).map((filter) => ({ ...filter, "#d": [...ds] }));
+  const events = (await readListEvents(filters, TIMEOUT_MS, hubRelays)) as DictionaryItem[];
+  return filedItems(events, headers);
+}
+
 /** How many items a word search of one list asks the search relay for. */
 const MATCH_LIMIT = 200;
 

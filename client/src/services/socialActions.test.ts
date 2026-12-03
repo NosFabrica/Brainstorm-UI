@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 /**
  * The follow list is the most dangerous event this app publishes: kind 3 is
  * replaceable, so a short one overwrites a long one and the follows are gone.

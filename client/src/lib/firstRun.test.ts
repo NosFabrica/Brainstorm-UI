@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 /**
  * Who the first run is offered to: an account new to Brainstorm — its scores
  * never calculated, however it signed in — once. An account already using

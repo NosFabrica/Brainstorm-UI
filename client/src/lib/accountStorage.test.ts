@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 /**
  * The per-Account storage registry. v1 kept a hand-written list of keys inside
  * `logout()`; these are the two things that list got wrong — rows it forgot, and

@@ -99,4 +99,24 @@ describe("useKeyboardViewport", () => {
     expect(target.current.getAttribute("style") ?? "").toBe("");
     expect(listeners.get("resize")?.size).toBe(0);
   });
+
+  it("moves a panel that is its own layer to what is visible, and leaves where it sits across the screen to it", () => {
+    // A drawer: fixed already, at its own edge, over its own backdrop.
+    const { keyboard } = phone();
+    const drawer = page();
+    drawer.current.style.zIndex = "50";
+    const { rerender } = renderHook(({ on }) => useKeyboardViewport(on, drawer, { layer: true }), {
+      initialProps: { on: true },
+    });
+    keyboard(400, 120);
+    expect(drawer.current.style).toMatchObject({ top: "120px", height: "400px", zIndex: "50" });
+    expect(drawer.current.style.position).toBe("");
+    expect(drawer.current.style.left).toBe("");
+    expect(drawer.current.style.getPropertyValue("--bs-bottom-inset")).toBe("0px");
+
+    act(() => rerender({ on: false }));
+    expect(drawer.current.style.top).toBe("");
+    expect(drawer.current.style.height).toBe("");
+    expect(drawer.current.style.zIndex).toBe("50");
+  });
 });

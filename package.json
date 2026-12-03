@@ -14,6 +14,7 @@
     "check:tests": "tsc -p tsconfig.test.json",
     "test": "LC_ALL=en-US vitest run",
     "test:watch": "LC_ALL=en-US vitest",
+    "eval:assistant": "ASSISTANT_EVAL=run vitest run client/src/test/assistantEval/live.test.ts",
     "e2e": "playwright test -c e2e/playwright.config.ts",
     "e2e:local": "bash scripts/passkeys-local.sh",
     "lint": "eslint client/src",
