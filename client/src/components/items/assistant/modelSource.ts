@@ -326,9 +326,18 @@ export function useModelSource(owner: string | null, saved: SavedKeys = NONE_SAV
       keys: savedKeys,
       key: savedKey,
       unlock: saved.reveal,
+      /** Found, and the signer hasn't opened them yet: the wait that can last (hooks/useAgentKeys). */
+      opening: saved.status === "loading" && !!saved.opening,
       /** What the signer said, where it couldn't read them. */
       ...(saved.status === "failed" && { error: saved.error }),
-    } as { status: SavedKeys["status"]; keys: AgentKey[]; key: AgentKey | null; unlock: () => void; error?: string },
+    } as {
+      status: SavedKeys["status"];
+      keys: AgentKey[];
+      key: AgentKey | null;
+      unlock: () => void;
+      opening: boolean;
+      error?: string;
+    },
     address,
     /** What is wrong with the address as it stands, for saying so beside it. */
     addressProblem,

@@ -100,6 +100,13 @@ describe("a saved AI model key", () => {
     expect(renderHook(() => useModelSource("me", elsewhere)).result.current.model).toBe("");
   });
 
+  it("passes on that the saved keys are found and waiting on the signer, apart from still looked for", () => {
+    const looking = { status: "loading" as const, reveal: vi.fn() };
+    expect(renderHook(() => useModelSource("me", looking)).result.current.saved.opening).toBe(false);
+    const waiting = { status: "loading" as const, opening: true, reveal: vi.fn() };
+    expect(renderHook(() => useModelSource("me", waiting)).result.current.saved.opening).toBe(true);
+  });
+
   it("keeps none of a short saved key: four characters would be a good part of it", () => {
     const cheap = { key: "saved-key-cheap-0001", url: "https://api.groq.com/openai/v1" };
     const short = { key: "pin-4821", url: "https://llm.example.com/v1" };

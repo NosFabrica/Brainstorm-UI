@@ -59,7 +59,12 @@ const { CURATOR, HOUSE, ME, state, publish, endorse, toast } = vi.hoisted(() => 
     // A model that says only what the test scripted: it opens no list unless the script does.
     rude: false,
     // The person's saved AI model keys as hooks/useAgentKeys has them, and how often they were read.
-    saved: { status: "none" } as { status: string; keys?: { key: string; url: string }[]; error?: string },
+    saved: { status: "none" } as {
+      status: string;
+      keys?: { key: string; url: string }[];
+      error?: string;
+      opening?: boolean;
+    },
     savedReads: 0,
     unlock: (() => {}) as () => void,
   },
@@ -3854,6 +3859,25 @@ describe("the Brainstorm Assistant, with a saved AI model key", () => {
     );
     expect(screen.queryByTestId("assistant-saved-unlock")).toBeNull();
     expect(screen.getByTestId("add-by-asking-key")).toBeInTheDocument();
+  });
+
+  it("names the signer once a saved model that was found has waited on it a few seconds", async () => {
+    // Found on the relays, and the signer hasn't opened it: an extension busy with another
+    // request, or asking its person to approve.
+    state.saved = { status: "loading", opening: true };
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      anywhere();
+      await open();
+      expect(screen.getByTestId("assistant-saved-reading")).toHaveTextContent("Looking for your saved AI model…");
+      await act(async () => void (await vi.advanceTimersByTimeAsync(4_000)));
+      expect(screen.getByTestId("assistant-saved-reading")).toHaveTextContent(
+        "Waiting for your signer to open your saved AI model.",
+      );
+      expect(screen.getByTestId("assistant-saved-skip")).toBeInTheDocument();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("asks for nothing of the next account until that account opens it", async () => {

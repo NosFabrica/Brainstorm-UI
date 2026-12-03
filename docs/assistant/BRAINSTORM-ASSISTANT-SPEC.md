@@ -195,8 +195,13 @@ lists, importing and combining sources) arrive as more things it can do, not as 
   in Settings › Assistants › AI model as kind 12000, encrypted to themselves, by this app or any
   other that keeps them. The chat reads them (`hooks/useAgentKeys`) and never writes them.
   - Read when the chat is first opened, never before: a page that only carries the button asks no
-    relay and no signer. A signer that would prompt isn't asked: setup says the saved model is
-    locked and offers "Unlock my saved AI model".
+    relay and no signer. A key held in this browser that is locked isn't opened unasked: setup
+    says the saved model is locked and offers "Unlock my saved AI model".
+  - While they are read the chat says "Looking for your saved AI model…", with a key for this
+    session a press away. An extension or a bunker is asked to open what was found, and that can
+    last: an extension takes one request at a time across every Brainstorm tab, and either may be
+    asking its person to approve. Once what was found has gone unopened four seconds, the chat
+    says it is the signer it is waiting on (`SavedReading`; `opening` in `hooks/useAgentKeys`).
   - With a saved key and a model for it, the chat is ready when opened: no setup card. Beside the
     model it always says whose key is in use ("your saved OpenRouter key", or "a key for this
     session").

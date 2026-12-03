@@ -73,6 +73,7 @@ import { AI_MODEL_SETTINGS_PATH } from "@/lib/openRouterOAuth";
 // PROTOTYPE, throwaway (prototype/whoRuns): nothing of it runs outside a development build.
 import { PrototypeSwitcher, WhoRuns as TriedWhoRuns, usePrototype } from "@/prototype/whoRuns/WhoRuns";
 import { CHAT_NAME } from "./chatName";
+import { SavedReading } from "./SavedReading";
 import { WhoRuns } from "./WhoRuns";
 import {
   deleteChat,
@@ -1033,21 +1034,14 @@ function Conversation({
         <Bubble>Hi. I add things to {adding || "Brainstorm's lists"} for you to publish.</Bubble>
       )}
       {readingSaved && (
-        <p className="px-1 text-xs text-slate-500 dark:text-slate-400" data-testid="assistant-saved-reading">
-          Looking for your saved AI model…{" "}
-          <button
-            type="button"
-            // Asked for by name: the box for a session's key opens with the card, not a press later.
-            onClick={() => {
-              source.setOwn(true);
-              setSettingUp(true);
-            }}
-            className="text-brand-link hover:underline"
-            data-testid="assistant-saved-skip"
-          >
-            Use a key for this session instead
-          </button>
-        </p>
+        <SavedReading
+          opening={source.saved.opening}
+          // Asked for by name: the box for a session's key opens with the card, not a press later.
+          onSkip={() => {
+            source.setOwn(true);
+            setSettingUp(true);
+          }}
+        />
       )}
       {!readingSaved && !source.connected && source.saved.keys.length === 0 && (
         <Bubble testId="assistant-own-model">
