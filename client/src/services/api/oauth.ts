@@ -11,6 +11,7 @@
 
 import { REDIRECT_KINDS, type RedirectKind } from "@/lib/oauthConsent";
 import { authenticatedFetch, fetch, getBrainstormApi, jsonBody } from "./core";
+import { ApiError } from "./error";
 
 /** `GET /oauth/requests/{id}`: what the app asking is, as the server registered it. */
 export interface OAuthRequest {
@@ -45,10 +46,26 @@ export class OAuthRequestError extends Error {
   constructor(
     message: string,
     readonly status: number,
+    /** The server gave no reason: the message is only what was being done, and the status. */
+    readonly unexplained = false,
   ) {
     super(message);
     this.name = "OAuthRequestError";
   }
+}
+
+/**
+ * Why a call failed, as a sentence to print after the page's own: what the
+ * server said, or what was wrong with its answer. Null when there is nothing
+ * to add — a refusal without a reason, and anything thrown on the way there (a
+ * lost connection's `TypeError: Failed to fetch`, a timeout's "signal timed
+ * out"), whose words are the browser's, not for people.
+ */
+export function failureReason(err: unknown): string | null {
+  const known = (err instanceof OAuthRequestError && !err.unexplained) || err instanceof ApiError;
+  const said = known ? err.message.trim() : "";
+  if (!said) return null;
+  return /[.!?…]$/.test(said) ? said : `${said}.`;
 }
 
 function unwrap(json: unknown): Record<string, unknown> | null {
@@ -63,7 +80,7 @@ async function refusal(response: Response, fallback: string): Promise<OAuthReque
   const said = [body?.detail, body?.error_description, body?.message].find(
     (v): v is string => typeof v === "string" && v.trim() !== "",
   );
-  return new OAuthRequestError(said ?? `${fallback} (${response.status})`, response.status);
+  return new OAuthRequestError(said ?? `${fallback} (${response.status})`, response.status, !said);
 }
 
 const text = (v: unknown): string | null => (typeof v === "string" && v.trim() !== "" ? v.trim() : null);

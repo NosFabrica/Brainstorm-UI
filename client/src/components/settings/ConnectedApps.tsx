@@ -4,20 +4,26 @@
  * app's access back (docs/adr/0012-connect-is-the-mcp-consent-page.md).
  *
  * A deployment without the MCP answers 404 for the list: the section isn't
- * drawn at all there, as there is nothing to connect.
+ * drawn at all there, as there is nothing to connect. Nor is it drawn before
+ * that first answer, so it never appears only to vanish, nor while the account
+ * is locked: Settings says so above everything, with the Unlock that helps
+ * (DeferredSessionNotice), and the unlock refetches.
  */
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { AlertCircle, Loader2, Plug, RefreshCw } from "lucide-react";
+import { AlertCircle, Plug, RefreshCw } from "lucide-react";
 
+import { isSessionDeferredError } from "@/accounts/session";
 import { AddressText } from "@/components/AddressText";
 import { BusyConfirmDialog } from "@/components/BusyConfirmDialog";
 import { Claimed } from "@/components/Claimed";
+import { Alert, AlertDescription } from "@/components/ui/alert";
+import { Button } from "@/components/ui/button";
 import { useToast } from "@/hooks/use-toast";
 import { serverTime, shownText } from "@/lib/oauthConsent";
 import { relativeTime } from "@/lib/relativeTime";
 import { tone } from "@/lib/tones";
-import { oauthApi, type OAuthGrant } from "@/services/api/oauth";
+import { failureReason, oauthApi, OAuthRequestError, type OAuthGrant } from "@/services/api/oauth";
 import { env } from "@/lib/runtimeEnv";
 
 /** Production's Brainstorm MCP: the address when the deployment names none. */
@@ -59,35 +65,68 @@ function whenLine(grant: OAuthGrant): string {
     .join(" · ");
 }
 
+/** What to add after "Couldn't disconnect X." when the server gave no reason of its own. */
+const retryHint = (err: unknown) =>
+  err instanceof OAuthRequestError ? "Try again in a moment." : "Check your connection and try again.";
+
 export function ConnectedApps({ pubkey, highlight = false }: { pubkey: string; highlight?: boolean }) {
   const queryClient = useQueryClient();
   const { toast } = useToast();
   const [disconnecting, setDisconnecting] = useState<OAuthGrant | null>(null);
   const [confirmOpen, setConfirmOpen] = useState(false);
+  const heading = useRef<HTMLHeadingElement>(null);
+  const buttons = useRef(new Map<string, HTMLButtonElement>());
+  // The row a disconnect took away, while its dialog closes: the button that
+  // opened the dialog went with it, so focus goes to the row now in its place.
+  const removedAt = useRef<number | null>(null);
 
   const grants = useQuery({
     queryKey: connectedAppsKey(pubkey),
     queryFn: () => oauthApi.listOAuthGrants(),
     retry: false,
-    staleTime: 30_000,
+    // A deployment without the MCP (null) won't grow one between two visits.
+    staleTime: (query) => (query.state.data === null ? Infinity : 30_000),
+    // Connected or disconnected in another tab, the list catches up on return.
+    refetchOnWindowFocus: true,
   });
 
+  // Before the first answer, only the anchor a `?focus=connected-apps` link scrolls to.
+  if (grants.isPending) return <div id={CONNECTED_APPS_ID} />;
   // No MCP on this deployment: nothing to list, and nothing to explain.
   if (grants.data === null) return null;
+  // Locked before the first list: Settings says so, above (the file's header).
+  if (!grants.data && isSessionDeferredError(grants.error)) return null;
 
   async function disconnect() {
     const grant = disconnecting;
     if (!grant) return;
-    await oauthApi.disconnectOAuthGrant(grant.id);
+    const name = shownText(grant.client_name);
+    try {
+      await oauthApi.disconnectOAuthGrant(grant.id);
+    } catch (err) {
+      throw new Error(`Couldn't disconnect ${name}. ${failureReason(err) ?? retryHint(err)}`);
+    }
+    const index = grants.data?.findIndex((g) => g.id === grant.id) ?? -1;
     await queryClient.invalidateQueries({ queryKey: connectedAppsKey(pubkey) });
+    removedAt.current = index;
     setConfirmOpen(false);
-    toast({
-      title: `${shownText(grant.client_name)} disconnected`,
-      description: "It can't use Brainstorm as you anymore.",
-    });
+    toast({ title: `${name} disconnected`, description: "It can't use Brainstorm as you anymore." });
+  }
+
+  function focusAfterClose(event: Event) {
+    const index = removedAt.current;
+    removedAt.current = null;
+    if (index === null || index < 0) return;
+    event.preventDefault();
+    const list = queryClient.getQueryData<OAuthGrant[] | null>(connectedAppsKey(pubkey)) ?? [];
+    const next = list[Math.min(index, list.length - 1)];
+    const target = (next && buttons.current.get(next.id)) ?? heading.current;
+    target?.focus();
   }
 
   const ring = highlight ? "animate-attention-ring rounded-xl" : "";
+  // A refetch that fails (on focus, say) keeps the list it had; only a first load shows the error.
+  const reason = grants.data ? null : failureReason(grants.error);
 
   return (
     <div
@@ -96,7 +135,11 @@ export function ConnectedApps({ pubkey, highlight = false }: { pubkey: string; h
       data-testid="connected-apps"
     >
       <div className="mb-3 min-w-0">
-        <h3 className="mb-0.5 text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+        <h3
+          ref={heading}
+          tabIndex={-1}
+          className="mb-0.5 text-xs font-semibold uppercase tracking-wider text-slate-500 focus:outline-none dark:text-slate-400"
+        >
           Connected apps
         </h3>
         <p className="text-xs text-slate-500 dark:text-slate-400">
@@ -104,30 +147,24 @@ export function ConnectedApps({ pubkey, highlight = false }: { pubkey: string; h
         </p>
       </div>
 
-      {grants.isPending ? (
-        <div role="status" className="flex items-center gap-2 py-1 text-xs text-slate-500 dark:text-slate-400">
-          <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> Loading connected apps…
-        </div>
-      ) : grants.isError ? (
-        <div
-          role="alert"
-          className={`flex flex-wrap items-center gap-x-3 gap-y-2 rounded-xl border p-3 text-xs ${tone("danger").bg} ${tone("danger").border} ${tone("danger").text}`}
-          data-testid="connected-apps-error"
-        >
-          <span className="flex min-w-0 flex-1 items-start gap-2">
-            <AlertCircle className="mt-px h-4 w-4 shrink-0" aria-hidden />
-            <span>Couldn't load your connected apps. {grants.error instanceof Error ? grants.error.message : ""}</span>
-          </span>
-          <button
-            type="button"
-            onClick={() => void grants.refetch()}
-            disabled={grants.isFetching}
-            className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-60 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800"
-            data-testid="connected-apps-retry"
-          >
-            <RefreshCw className={`h-3.5 w-3.5 ${grants.isFetching ? "animate-spin" : ""}`} aria-hidden /> Try again
-          </button>
-        </div>
+      {!grants.data ? (
+        <Alert variant="destructive" data-testid="connected-apps-error">
+          <AlertCircle className="h-4 w-4" aria-hidden />
+          <AlertDescription className="flex flex-wrap items-center gap-x-3 gap-y-2 text-xs">
+            <span className="min-w-0 flex-1">Couldn't load your connected apps.{reason && ` ${reason}`}</span>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              className="shrink-0 gap-1.5"
+              onClick={() => void grants.refetch()}
+              disabled={grants.isFetching}
+              data-testid="connected-apps-retry"
+            >
+              <RefreshCw className={`h-3.5 w-3.5 ${grants.isFetching ? "animate-spin" : ""}`} aria-hidden /> Try again
+            </Button>
+          </AlertDescription>
+        </Alert>
       ) : grants.data.length === 0 ? (
         <div
           className={`rounded-xl border border-dashed border-slate-300 p-3 text-xs leading-relaxed text-slate-600 dark:border-slate-700 dark:text-slate-300 ${ring}`}
@@ -170,6 +207,10 @@ export function ConnectedApps({ pubkey, highlight = false }: { pubkey: string; h
                 </div>
                 <button
                   type="button"
+                  ref={(el) => {
+                    if (el) buttons.current.set(grant.id, el);
+                    else buttons.current.delete(grant.id);
+                  }}
                   onClick={() => {
                     setDisconnecting(grant);
                     setConfirmOpen(true);
@@ -198,6 +239,7 @@ export function ConnectedApps({ pubkey, highlight = false }: { pubkey: string; h
         }
         confirmLabel="Disconnect"
         onConfirm={disconnect}
+        onCloseAutoFocus={focusAfterClose}
         destructive
         testId="connected-app-disconnect-confirm"
       />

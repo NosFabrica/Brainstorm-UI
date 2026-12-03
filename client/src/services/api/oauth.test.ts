@@ -8,7 +8,8 @@ vi.mock("./core", async (importOriginal) => ({
   authenticatedFetch: (url: string, init?: RequestInit) => session.fetch(url, init),
 }));
 
-import { oauthApi } from "./oauth";
+import { ApiError } from "./error";
+import { failureReason, oauthApi, OAuthRequestError } from "./oauth";
 
 const ID = "Zk3v9QpL0mXa_7-bYc2dEfGhIjKlMnOpQrStUvWxYz0";
 const REQUEST = {
@@ -209,5 +210,35 @@ describe("disconnectOAuthGrant", () => {
   it("fails with the server's sentence otherwise", async () => {
     session.fetch.mockResolvedValue(json(500, { detail: "Try later" }));
     await expect(oauthApi.disconnectOAuthGrant("g1")).rejects.toMatchObject({ status: 500, message: "Try later" });
+  });
+});
+
+describe("failureReason", () => {
+  it("is the server's own sentence, punctuated", async () => {
+    session.fetch.mockResolvedValue(json(503, { detail: "Database unavailable" }));
+    const err = await oauthApi.listOAuthGrants().catch((e: unknown) => e);
+    expect(failureReason(err)).toBe("Database unavailable.");
+    expect(failureReason(new ApiError("You may not.", 403))).toBe("You may not.");
+  });
+
+  // "Couldn't load your connected apps. Couldn't load your connected apps (500)": the review's case.
+  it("is nothing for a refusal the server gave no reason for", async () => {
+    session.fetch.mockResolvedValue(new Response("{}", { status: 500 }));
+    const err = await oauthApi.listOAuthGrants().catch((e: unknown) => e);
+    expect(err).toMatchObject({ status: 500, unexplained: true, message: "Couldn't load your connected apps (500)" });
+    expect(failureReason(err)).toBeNull();
+  });
+
+  it("is what was wrong with an answer the page couldn't use", () => {
+    expect(failureReason(new OAuthRequestError("The answer came back without a way back to the app", 200))).toBe(
+      "The answer came back without a way back to the app.",
+    );
+  });
+
+  it("is nothing for what the browser threw on the way", () => {
+    expect(failureReason(new TypeError("Failed to fetch"))).toBeNull();
+    expect(failureReason(new DOMException("signal timed out", "TimeoutError"))).toBeNull();
+    expect(failureReason(new Error("Session expired. Please log in again."))).toBeNull();
+    expect(failureReason(null)).toBeNull();
   });
 });
