@@ -37,6 +37,15 @@ describe("nginx /connect", () => {
     expect(body).toMatch(/^\s*access_log off;$/m);
   });
 
+  // The page's own asset requests would carry /connect?request=<id> as their Referer, and
+  // nginx's log format records referers: the page sends none. The include's
+  // strict-origin-when-cross-origin comes first, and the last policy a browser recognises wins.
+  it("sends no Referer from the consent page, so the id doesn't reach a log that way", () => {
+    const include = body.indexOf("include /etc/nginx/security-headers.conf;");
+    const noReferrer = body.indexOf('add_header Referrer-Policy "no-referrer" always;');
+    expect(noReferrer).toBeGreaterThan(include);
+  });
+
   it("matches the paths the SPA routes as /connect (wouter: any case, one optional trailing slash)", () => {
     const re = /^\/connect\/?$/i;
     for (const path of ["/connect", "/connect/", "/Connect"]) expect(re.test(path)).toBe(true);
