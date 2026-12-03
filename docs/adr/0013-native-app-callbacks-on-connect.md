@@ -44,8 +44,11 @@ register a scheme of their own and receive the answer there (RFC 8252 §7.1: `cu
   You can close this page." The app's own wait times out, as it would if the person closed the tab.
 - **`window.location.assign` on Allow, then say what happened.** The browser hands the URL to the OS, which opens the
   app (often after asking). The page can't tell whether it did, so it shows "Opening `<scheme>` on this device…" and,
-  after three seconds, "If the app didn't open, return to it and try connecting again". The request is used up by
-  then, so starting again is the only way.
+  after three seconds, "If the app didn't open, open it again. If it still doesn't, return to it and start connecting
+  again", with **Open the app again**. That hands the same URL to the OS once more: the request is used up, but if
+  the browser's "Open Cursor?" prompt was dismissed the code in it was never redeemed, so this is the way back
+  without starting over. If the app did open, it has redeemed the code already, and the second copy is worth
+  nothing: a code is redeemed once.
 - **An older server still works.** Without `redirect_kind` and `redirect_uri` the page behaves as ADR 0012 said:
   http(s) on the host shown, nothing else. An unknown `redirect_kind` is read as not said. So the UI can ship before
   or after the server.

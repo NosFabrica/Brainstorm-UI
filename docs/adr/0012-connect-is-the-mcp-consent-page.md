@@ -23,7 +23,9 @@ has both. So the consent page is ours: `/connect`.
    either way, and the page sends the browser there — except a Deny for an app on this device with a scheme of its
    own, which opens nothing ([ADR 0013](0013-native-app-callbacks-on-connect.md)).
 
-Code: `pages/ConnectPage.tsx`, `services/api/oauth.ts`, `lib/oauthConsent.ts`.
+Code: `pages/ConnectPage.tsx`, `services/api/oauth.ts`, `lib/oauthConsent.ts`. The last two stay out of the
+`services/api` barrel and so out of the entry chunk: only `/connect` and Settings load them, and the build fails if
+a chunk the first page loads carries either (`buildChecks/bundleBudget.ts` `LAZY_ONLY`).
 
 ## Decisions
 
@@ -54,12 +56,21 @@ Code: `pages/ConnectPage.tsx`, `services/api/oauth.ts`, `lib/oauthConsent.ts`.
   onto it. nginx answers `/connect` (any case, one trailing slash, as the SPA routes it) with
   `Content-Security-Policy: frame-ancestors 'none'` and `X-Frame-Options: DENY`. Only that page: nothing else is
   known to be safe to forbid, and an nginx `add_header` at server level is dropped by every location that sets its
-  own. The service worker leaves that page load to nginx, since the shell it keeps is another path's answer without
-  the headers. And the page checks for itself: inside a frame (`window.top !== window.self`) it doesn't load the
+  own. The service worker answers that page load with nginx's own answer (the navigation preload it already asked
+  for, else a fetch: one request, not two), never the shell it keeps, which is another path's answer without the
+  headers; it knows the page by its path as the router reads it, so `/%63onnect` counts. And the page checks for itself: inside a frame (`window.top !== window.self`) it doesn't load the
   request or show Allow, and offers to open itself in a new tab.
 - **A screen reader hears the outcome.** After Allow or Deny the clicked button is gone, so the new heading takes
   focus, and the outcome (and, for an app, the note when it may not have opened) is said in a status region that
   was on the page from the start. A problem is announced whole, its title included.
+- **The request id stays out of the access log.** Until it is answered, the id in `/connect?request=<id>` is all it
+  takes to read the request and answer it as whoever is signed in, so nginx's `/connect` location logs nothing.
+- **Once answered, the page keeps to its answer.** The answer carries the request it answered, and the page draws
+  from that from then on: another tab's account switch clears the query cache while the server is already issuing
+  the code, and the page still follows it. Back to the page from the back/forward cache after leaving, it says the
+  request is used up, not "Taking you back…" for good.
+- **A failure says what happened in the page's words.** The server's reason is printed when it gave one; a refusal
+  without one, a lost connection or a timeout gets the page's own sentence, never the browser's ("Failed to fetch").
 - **No autofocus on Allow.** Saying yes is a click the person makes on purpose.
 - **What it gets, in plain words.** It reads their trust graph and Brainstorm account as them, can change their trust
   preset, and publishes or signs nothing with their keys — the MCP's tools have no key.
@@ -68,7 +79,11 @@ Code: `pages/ConnectPage.tsx`, `services/api/oauth.ts`, `lib/oauthConsent.ts`.
   app behind a confirm (`DELETE /oauth/grants/{id}`; a 404 is already gone, and the list refreshes). The consent
   page's hint links there (`/settings?focus=connected-apps`). Signing out everywhere still ends every grant at once.
   A deployment without the MCP answers 404 for the list, and the section isn't drawn
-  (`components/settings/ConnectedApps.tsx`).
+  (`components/settings/ConnectedApps.tsx`); nor is it before that first answer, so it never appears only to vanish,
+  and the 404 isn't asked again on later visits. A locked account draws nothing either: Settings says so above
+  everything, and its Unlock refetches. The list refreshes on window focus once it is half a minute old, so a
+  connect or disconnect in another tab shows. After a disconnect, focus goes to the next app's Disconnect (the row
+  that held the dialog's opener is gone), else the section's heading.
 
 ## Since
 
@@ -77,3 +92,6 @@ Code: `pages/ConnectPage.tsx`, `services/api/oauth.ts`, `lib/oauthConsent.ts`.
   text in `<bdi>` without format characters, https for websites, printable ASCII only, focus and announcements
   after an answer.
 - **Connected apps in Settings**: above, under revoking.
+- **Audit fixes** (2026-12-03): the oauth module out of the entry chunk, the request id out of the access log, the
+  service worker's decoded path and single request, the answer kept through a cache clear and the back/forward
+  cache, failure text, and Connected apps' first load, lock, focus and refresh.

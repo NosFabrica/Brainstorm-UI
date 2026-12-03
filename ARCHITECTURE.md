@@ -380,17 +380,23 @@ address may be http) (`lib/oauthConsent.ts` `followUrl`; an older server without
 (`redirect_kind: "app"`, `cursor://…`) gets a warning naming the scheme, must sit
 under the address shown and off the blocklist (OS handlers like `ms-word:` and
 `itms-services:` included), is handed to the OS with `location.assign` on Allow,
-and after 3 s the page says what to do if the app didn't open; on Deny no app is
-opened. The page can't be framed: its nginx location keeps the site-wide security headers
+and after 3 s the page says what to do if the app didn't open and offers to open it
+again with the same answer; on Deny no app is opened. Once answered, the page draws
+from the request it answered, not the query (another tab's account switch clears
+the cache), and a return from the back/forward cache says the request is used up. The page can't be framed: its nginx location keeps the site-wide security headers
 (`X-Frame-Options: DENY` among them) and adds an enforced `frame-ancestors 'none'`,
-whatever `CSP_MODE` is (the service worker leaves that load to nginx), and the page shows no request when `window.top !== window.self`. What the
+whatever `CSP_MODE` is (the service worker answers that load with nginx's own answer, by the decoded path), and logs
+no access, since the request id is in the URL; the page shows no request when `window.top !== window.self`. What the
 app says about itself is printed in `<bdi>`, without Unicode format characters,
 and its website is linked only when it is the return address's own site.
 It is a public route, like `/billing/return`: signed out → sign in with `next` back
 to the request; an Account without a Session → Reconnect. Settings › Account ›
 Connected apps (`components/settings/ConnectedApps.tsx`, `?focus=connected-apps`)
 lists the grants (`GET /oauth/grants`) and disconnects one (`DELETE
-/oauth/grants/{id}`); it isn't drawn where the server answers 404 (no MCP there). With none connected it
+/oauth/grants/{id}`); it isn't drawn where the server answers 404 (no MCP there), before that first answer, or
+while the account is locked. `services/api/oauth.ts` and `lib/oauthConsent.ts` are imported directly, never
+through the `services/api` barrel, so they stay out of the entry chunk (`buildChecks/bundleBudget.ts` `LAZY_ONLY`
+fails the build otherwise). With none connected it
 says where to connect one: `VITE_MCP_URL`, the deployment's own Brainstorm MCP
 (brainstorm-k8s sets it from `domains.mcp`, so staging names staging's), else
 production's `https://mcp.brainstorm.world`.
