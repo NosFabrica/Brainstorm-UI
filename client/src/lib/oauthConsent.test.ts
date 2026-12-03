@@ -1,6 +1,18 @@
 // @vitest-environment node
 import { describe, expect, it } from "vitest";
-import { appWebsite, isLoopbackHost, isRequestGone, returnUrl, shortNpub } from "./oauthConsent";
+import {
+  appScheme,
+  appWebsite,
+  followUrl,
+  isLoopbackHost,
+  isRequestGone,
+  redirectKind,
+  returnUrl,
+  serverTime,
+  shortNpub,
+  shownScheme,
+  type ReturnAddress,
+} from "./oauthConsent";
 
 describe("returnUrl", () => {
   it("follows an http(s) address on the host the person was shown", () => {
@@ -86,5 +98,171 @@ describe("isRequestGone", () => {
 describe("shortNpub", () => {
   it("keeps both ends of a key", () => {
     expect(shortNpub("npub17ngcvm59n9trc5kwam03rs5ts4n7gewxax53m7f2m4f464ls92cqr5qjta")).toBe("npub17ngcvm5…r5qjta");
+  });
+});
+
+describe("followUrl", () => {
+  const CURSOR: ReturnAddress = {
+    redirect_kind: "app",
+    redirect_uri: "cursor://anysphere.cursor-retrieval/oauth/callback",
+    redirect_host: "cursor://anysphere.cursor-retrieval",
+  };
+  const CLAUDE: ReturnAddress = {
+    redirect_kind: "web",
+    redirect_uri: "https://claude.ai/api/mcp/auth_callback",
+    redirect_host: "claude.ai",
+  };
+  const CLI: ReturnAddress = {
+    redirect_kind: "loopback",
+    redirect_uri: "http://127.0.0.1:33418/callback",
+    redirect_host: "127.0.0.1:33418",
+  };
+
+  describe("an app on this device (a scheme of its own)", () => {
+    it("follows the registered URI with the answer after ? or &, or nothing", () => {
+      const cb = "cursor://anysphere.cursor-retrieval/oauth/callback";
+      expect(followUrl(`${cb}?code=c&state=s`, CURSOR)).toBe(`${cb}?code=c&state=s`);
+      expect(followUrl(`${cb}?error=access_denied&state=s`, CURSOR)).toBe(`${cb}?error=access_denied&state=s`);
+      expect(followUrl(cb, CURSOR)).toBe(cb);
+      const withQuery = { ...CURSOR, redirect_uri: `${cb}?client=1` };
+      expect(followUrl(`${cb}?client=1&code=c`, withQuery)).toBe(`${cb}?client=1&code=c`);
+    });
+
+    it("follows a reverse-domain scheme with no authority", () => {
+      const app: ReturnAddress = {
+        redirect_kind: "app",
+        redirect_uri: "com.example.app:/oauth2redirect",
+        redirect_host: "com.example.app:",
+      };
+      expect(followUrl("com.example.app:/oauth2redirect?code=c", app)).toBe("com.example.app:/oauth2redirect?code=c");
+    });
+
+    it.each([
+      ["another scheme", "vscode://anysphere.cursor-retrieval/oauth/callback?code=c"],
+      ["an authority that only starts the same", "cursor://anysphere.cursor-retrieval.evil/oauth/callback?code=c"],
+      ["a longer path", "cursor://anysphere.cursor-retrieval/oauth/callbackx?code=c"],
+      ["a path below it", "cursor://anysphere.cursor-retrieval/oauth/callback/../evil?code=c"],
+      ["a fragment after it", "cursor://anysphere.cursor-retrieval/oauth/callback#code=c"],
+      ["a script", "javascript:alert(1)//cursor://anysphere.cursor-retrieval/oauth/callback?code=c"],
+      ["a website", "https://evil.example/?cursor://anysphere.cursor-retrieval/oauth/callback"],
+      ["a different case", "Cursor://anysphere.cursor-retrieval/oauth/callback?code=c"],
+      ["a line break smuggled in", "cursor://anysphere.cursor-retrieval/oauth/callback?code=c\nx"],
+      ["a space smuggled in", "cursor://anysphere.cursor-retrieval/oauth/callback?code=c x"],
+      ["nothing", ""],
+    ])("refuses %s", (_what, to) => {
+      expect(followUrl(to, CURSOR)).toBeNull();
+    });
+
+    it("refuses the prefix trick on a short authority", () => {
+      const x: ReturnAddress = { redirect_kind: "app", redirect_uri: "cursor://x", redirect_host: "cursor://x" };
+      expect(followUrl("cursor://x.evil?code=c", x)).toBeNull();
+      expect(followUrl("cursor://x?code=c", x)).toBe("cursor://x?code=c");
+    });
+
+    it.each(["javascript:alert(1)//", "data:text/html,hi", "file:///etc/passwd", "intent://x", "http://claude.ai/cb"])(
+      "refuses a registered URI an app may not claim: %s",
+      (uri) => {
+        expect(followUrl(`${uri}?code=c`, { redirect_kind: "app", redirect_uri: uri, redirect_host: "x" })).toBeNull();
+      },
+    );
+  });
+
+  describe("a website or an app listening on this device", () => {
+    it("follows the registered URI on the host shown", () => {
+      expect(followUrl("https://claude.ai/api/mcp/auth_callback?code=c&state=s", CLAUDE)).toBe(
+        "https://claude.ai/api/mcp/auth_callback?code=c&state=s",
+      );
+      expect(followUrl("http://127.0.0.1:33418/callback?code=c", CLI)).toBe("http://127.0.0.1:33418/callback?code=c");
+    });
+
+    it.each([
+      ["another path on the same host", "https://claude.ai/elsewhere?code=c"],
+      ["a look-alike host", "https://claude.ai.evil.example/api/mcp/auth_callback?code=c"],
+      ["userinfo", "https://claude.ai@evil.example/api/mcp/auth_callback?code=c"],
+      ["a longer path", "https://claude.ai/api/mcp/auth_callback_x?code=c"],
+      ["a script", "javascript:alert(1)"],
+    ])("refuses %s", (_what, to) => {
+      expect(followUrl(to, CLAUDE)).toBeNull();
+    });
+
+    it("refuses a URI that matches but isn't on the host the person was shown", () => {
+      expect(
+        followUrl("https://evil.example/cb?code=c", { ...CLAUDE, redirect_uri: "https://evil.example/cb" }),
+      ).toBeNull();
+    });
+
+    it("refuses another port on this device", () => {
+      expect(followUrl("http://127.0.0.1:1/callback?code=c", CLI)).toBeNull();
+    });
+  });
+
+  describe("a server that doesn't say the kind (before native-app callbacks)", () => {
+    it("follows an http(s) address on the host shown, as before", () => {
+      expect(followUrl("https://claude.ai/anything?code=c", { redirect_host: "claude.ai" })).toBe(
+        "https://claude.ai/anything?code=c",
+      );
+      expect(followUrl("https://claude.ai/x", { redirect_host: "claude.ai", redirect_kind: "web" })).toBe(
+        "https://claude.ai/x",
+      );
+    });
+
+    it("and nothing else, an app's scheme included", () => {
+      expect(followUrl("cursor://x/cb?code=c", { redirect_host: "cursor://x" })).toBeNull();
+      expect(followUrl("javascript:alert(1)", { redirect_host: "claude.ai" })).toBeNull();
+    });
+  });
+});
+
+describe("appScheme", () => {
+  it("reads a scheme an app may register", () => {
+    expect(appScheme("cursor://anysphere.cursor-retrieval/oauth/callback")).toBe("cursor");
+    expect(appScheme("com.example.app:/oauth2redirect")).toBe("com.example.app");
+    expect(appScheme("vscode:")).toBe("vscode");
+  });
+
+  it("and none a browser or the system keeps for itself", () => {
+    for (const uri of [
+      "https://x",
+      "http://x",
+      "javascript:x",
+      "data:x",
+      "file:x",
+      "about:blank",
+      "x:",
+      "Cursor://x",
+      "",
+    ]) {
+      expect(appScheme(uri)).toBeNull();
+    }
+    expect(appScheme(null)).toBeNull();
+  });
+});
+
+describe("redirectKind and shownScheme", () => {
+  it("take the server's kind, else read the host as before", () => {
+    expect(redirectKind({ redirect_host: "cursor://x", redirect_kind: "app" })).toBe("app");
+    expect(redirectKind({ redirect_host: "127.0.0.1:8" })).toBe("loopback");
+    expect(redirectKind({ redirect_host: "claude.ai" })).toBe("web");
+  });
+
+  it("name an app's scheme from its URI, else its shown host", () => {
+    expect(shownScheme({ redirect_host: "x", redirect_uri: "cursor://a/b" })).toBe("cursor");
+    expect(shownScheme({ redirect_host: "com.example.app:" })).toBe("com.example.app");
+    expect(shownScheme({ redirect_host: "claude.ai" })).toBeNull();
+  });
+});
+
+describe("serverTime", () => {
+  it("reads a naive timestamp as UTC, and one with a zone as written", () => {
+    expect(serverTime("2026-12-03T04:46:20")).toBe(Date.UTC(2026, 11, 3, 4, 46, 20));
+    expect(serverTime("2026-12-03T04:46:20.5")).toBe(Date.UTC(2026, 11, 3, 4, 46, 20, 500));
+    expect(serverTime("2026-12-03T04:46:20Z")).toBe(Date.UTC(2026, 11, 3, 4, 46, 20));
+    expect(serverTime("2026-12-03T05:46:20+01:00")).toBe(Date.UTC(2026, 11, 3, 4, 46, 20));
+  });
+
+  it("is null for nothing or nonsense", () => {
+    expect(serverTime(null)).toBeNull();
+    expect(serverTime("")).toBeNull();
+    expect(serverTime("yesterday")).toBeNull();
   });
 });

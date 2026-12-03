@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import ConnectPage from "./ConnectPage";
+import ConnectPage, { APP_OPEN_GRACE_MS } from "./ConnectPage";
 import { apiClient } from "@/services/api";
 
 const who = vi.hoisted(() => ({ session: true, account: true }));
@@ -68,6 +68,7 @@ beforeEach(() => {
 afterEach(() => {
   who.session = true;
   who.account = true;
+  vi.useRealTimers();
 });
 
 describe("ConnectPage: the request", () => {
@@ -160,7 +161,8 @@ describe("ConnectPage: who answers", () => {
     const account = await screen.findByTestId("connect-account");
     expect(account).toHaveTextContent("Ana");
     expect(account).toHaveTextContent("npub17ngcvm5…r5qjta");
-    expect(screen.getByRole("link", { name: "Settings" })).toHaveAttribute("href", "/settings");
+    expect(screen.getByTestId("connect-revoke-hint")).toHaveAttribute("href", "/settings?focus=connected-apps");
+    expect(screen.getByTestId("connect-revoke-hint")).toHaveTextContent("Settings › Connected apps");
     expect(screen.getByTestId("connect-switch-account")).toHaveAttribute(
       "href",
       `/login?add=1&next=${encodeURIComponent(`/connect?request=${ID}`)}`,
@@ -264,5 +266,153 @@ describe("ConnectPage: the answer", () => {
     fireEvent.click(await screen.findByTestId("connect-allow"));
     expect(await screen.findByTestId("connect-reconnect")).toBeInTheDocument();
     expect(screen.queryByTestId("connect-allow")).toBeNull();
+  });
+});
+
+const CURSOR_CB = "cursor://anysphere.cursor-retrieval/oauth/callback";
+const CURSOR = {
+  client_name: "Cursor",
+  client_uri: "https://cursor.com",
+  redirect_kind: "app",
+  redirect_uri: CURSOR_CB,
+  redirect_host: "cursor://anysphere.cursor-retrieval",
+  resource: "https://mcp.brainstorm.world",
+  expires_at: "2026-12-03T12:10:00Z",
+};
+
+describe("ConnectPage: an app on this device with a scheme of its own", () => {
+  it("warns, with the scheme, that access goes to an app on this device", async () => {
+    api.getOAuthRequest.mockResolvedValue(CURSOR);
+    renderAt(`?request=${ID}`);
+    const warning = await screen.findByTestId("connect-app-warning");
+    expect(warning).toHaveTextContent(
+      "This hands access to an app on this device that registered cursor:. Only allow it if you just started connecting from that app.",
+    );
+    expect(screen.getByTestId("connect-redirect-host")).toHaveTextContent("cursor://anysphere.cursor-retrieval");
+    expect(screen.queryByText(/Continue only if you recognise this address/)).toBeNull();
+  });
+
+  it("signed out, the warning is there before signing in", async () => {
+    who.account = false;
+    who.session = false;
+    api.getOAuthRequest.mockResolvedValue(CURSOR);
+    renderAt(`?request=${ID}`);
+    expect(await screen.findByTestId("connect-app-warning")).toHaveTextContent("cursor:");
+    expect(screen.getByTestId("connect-signin")).toBeInTheDocument();
+  });
+
+  it("Allow hands the answer to the app, says so, and after a moment what to do if it didn't open", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    api.getOAuthRequest.mockResolvedValue(CURSOR);
+    api.decideOAuthRequest.mockResolvedValue({ redirect_to: `${CURSOR_CB}?code=c&state=s` });
+    renderAt(`?request=${ID}`);
+    fireEvent.click(await screen.findByTestId("connect-allow"));
+    await waitFor(() => expect(assign).toHaveBeenCalledWith(`${CURSOR_CB}?code=c&state=s`));
+    const leaving = screen.getByTestId("connect-redirecting");
+    expect(leaving).toHaveTextContent("Opening cursor on this device…");
+    expect(leaving).toHaveTextContent("Cursor can now use Brainstorm as you.");
+    expect(screen.queryByTestId("connect-app-fallback")).toBeNull();
+
+    act(() => vi.advanceTimersByTime(APP_OPEN_GRACE_MS - 1000));
+    expect(screen.queryByTestId("connect-app-fallback")).toBeNull();
+    act(() => vi.advanceTimersByTime(1000));
+    expect(screen.getByTestId("connect-app-fallback")).toHaveTextContent(
+      "If the app didn't open, return to it and try connecting again",
+    );
+  });
+
+  it("Deny hands the refusal to the app the same way", async () => {
+    api.getOAuthRequest.mockResolvedValue(CURSOR);
+    api.decideOAuthRequest.mockResolvedValue({ redirect_to: `${CURSOR_CB}?error=access_denied&state=s` });
+    renderAt(`?request=${ID}`);
+    fireEvent.click(await screen.findByTestId("connect-deny"));
+    await waitFor(() => expect(assign).toHaveBeenCalledWith(`${CURSOR_CB}?error=access_denied&state=s`));
+    expect(screen.getByTestId("connect-redirecting")).toHaveTextContent("Cursor wasn't given access.");
+  });
+
+  it("a reverse-domain scheme without an authority works too", async () => {
+    api.getOAuthRequest.mockResolvedValue({
+      ...CURSOR,
+      client_name: "Example",
+      redirect_uri: "com.example.app:/oauth2redirect",
+      redirect_host: "com.example.app:",
+    });
+    api.decideOAuthRequest.mockResolvedValue({ redirect_to: "com.example.app:/oauth2redirect?code=c" });
+    renderAt(`?request=${ID}`);
+    expect(await screen.findByTestId("connect-app-warning")).toHaveTextContent("registered com.example.app:.");
+    fireEvent.click(screen.getByTestId("connect-allow"));
+    await waitFor(() => expect(assign).toHaveBeenCalledWith("com.example.app:/oauth2redirect?code=c"));
+    expect(screen.getByTestId("connect-redirecting")).toHaveTextContent("Opening com.example.app on this device…");
+  });
+
+  it.each([
+    ["another scheme", "vscode://anysphere.cursor-retrieval/oauth/callback?code=c"],
+    ["a look-alike authority", "cursor://anysphere.cursor-retrieval.evil/oauth/callback?code=c"],
+    ["a script", "javascript:alert(document.cookie)"],
+    ["a website", "https://evil.example/cb?code=c"],
+  ])("refuses to follow %s", async (_what, redirect_to) => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    api.getOAuthRequest.mockResolvedValue(CURSOR);
+    api.decideOAuthRequest.mockResolvedValue({ redirect_to });
+    renderAt(`?request=${ID}`);
+    fireEvent.click(await screen.findByTestId("connect-allow"));
+    expect(await screen.findByTestId("connect-error")).toHaveTextContent(/didn't follow it/);
+    expect(assign).not.toHaveBeenCalled();
+    act(() => vi.advanceTimersByTime(APP_OPEN_GRACE_MS));
+    expect(screen.queryByTestId("connect-app-fallback")).toBeNull();
+  });
+
+  it("the prefix trick on a short authority is refused", async () => {
+    api.getOAuthRequest.mockResolvedValue({ ...CURSOR, redirect_uri: "cursor://x", redirect_host: "cursor://x" });
+    api.decideOAuthRequest.mockResolvedValue({ redirect_to: "cursor://x.evil?code=c" });
+    renderAt(`?request=${ID}`);
+    fireEvent.click(await screen.findByTestId("connect-allow"));
+    expect(await screen.findByTestId("connect-error")).toBeInTheDocument();
+    expect(assign).not.toHaveBeenCalled();
+  });
+});
+
+describe("ConnectPage: a website or an app listening on this device, from a server that says the kind", () => {
+  it("follows the registered URI and shows no app warning", async () => {
+    api.getOAuthRequest.mockResolvedValue({
+      ...CLAUDE,
+      redirect_kind: "web",
+      redirect_uri: "https://claude.ai/api/mcp/auth_callback",
+    });
+    api.decideOAuthRequest.mockResolvedValue({ redirect_to: "https://claude.ai/api/mcp/auth_callback?code=c&state=s" });
+    renderAt(`?request=${ID}`);
+    fireEvent.click(await screen.findByTestId("connect-allow"));
+    expect(screen.queryByTestId("connect-app-warning")).toBeNull();
+    await waitFor(() => expect(assign).toHaveBeenCalledWith("https://claude.ai/api/mcp/auth_callback?code=c&state=s"));
+    expect(screen.getByTestId("connect-redirecting")).toHaveTextContent("Taking you back to Claude");
+  });
+
+  it("refuses another path on the same host", async () => {
+    api.getOAuthRequest.mockResolvedValue({
+      ...CLAUDE,
+      redirect_kind: "web",
+      redirect_uri: "https://claude.ai/api/mcp/auth_callback",
+    });
+    api.decideOAuthRequest.mockResolvedValue({ redirect_to: "https://claude.ai/somewhere-else?code=c" });
+    renderAt(`?request=${ID}`);
+    fireEvent.click(await screen.findByTestId("connect-allow"));
+    expect(await screen.findByTestId("connect-error")).toHaveTextContent(/didn't follow it/);
+    expect(assign).not.toHaveBeenCalled();
+  });
+
+  it("says a loopback address is an app on this device, from the kind", async () => {
+    api.getOAuthRequest.mockResolvedValue({
+      ...CLAUDE,
+      client_name: "Claude Code",
+      redirect_kind: "loopback",
+      redirect_uri: "http://localhost:33418/callback",
+      redirect_host: "localhost:33418",
+    });
+    api.decideOAuthRequest.mockResolvedValue({ redirect_to: "http://localhost:33418/callback?code=c" });
+    renderAt(`?request=${ID}`);
+    expect(await screen.findByText(/An app running on this device/)).toBeInTheDocument();
+    expect(screen.queryByTestId("connect-app-warning")).toBeNull();
+    fireEvent.click(screen.getByTestId("connect-allow"));
+    await waitFor(() => expect(assign).toHaveBeenCalledWith("http://localhost:33418/callback?code=c"));
   });
 });

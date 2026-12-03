@@ -9,6 +9,7 @@
  * answer bare, as the spec they follow does. A wrapped answer is read too.
  */
 
+import { REDIRECT_KINDS, type RedirectKind } from "@/lib/oauthConsent";
 import { authenticatedFetch, fetch, getBrainstormApi, jsonBody } from "./core";
 
 /** `GET /oauth/requests/{id}`: what the app asking is, as the server registered it. */
@@ -19,8 +20,16 @@ export interface OAuthRequest {
   client_uri?: string | null;
   /** Sent by the server, never drawn: a picture from the app could be anyone's logo. */
   logo_uri?: string | null;
-  /** Where the browser goes back to with the answer: the thing to check. */
+  /**
+   * Where the browser goes back to with the answer: the thing to check. Host or
+   * host:port for a website or loopback address; for an app on this device,
+   * `<scheme>://<authority>` or `<scheme>:`.
+   */
   redirect_host: string;
+  /** `web`, `loopback` or `app`; null from a server that predates native-app callbacks. */
+  redirect_kind?: RedirectKind | null;
+  /** The exact registered URI the answer is appended to (not secret); null from an older server. */
+  redirect_uri?: string | null;
   /** The MCP the app will reach (the server's `MCP_PUBLIC_URL`). */
   resource?: string | null;
   expires_at?: string | number | null;
@@ -59,6 +68,42 @@ async function refusal(response: Response, fallback: string): Promise<OAuthReque
 
 const text = (v: unknown): string | null => (typeof v === "string" && v.trim() !== "" ? v.trim() : null);
 
+/** A kind this page knows; anything else is read as not said, and the page checks as it always has. */
+const kindOf = (v: unknown): RedirectKind | null => REDIRECT_KINDS.find((k) => k === v) ?? null;
+
+/** `GET /oauth/grants`: one app the signed-in person allowed, and hasn't disconnected. */
+export interface OAuthGrant {
+  id: string;
+  client_id: string;
+  /** The app's own name for itself, as it was when the person allowed it. */
+  client_name: string;
+  client_uri: string | null;
+  redirect_kind: RedirectKind | null;
+  /** Where its access went: a host, host:port, or an app's `<scheme>:` (display only). */
+  redirect_host: string | null;
+  created_at: string | null;
+  last_used_at: string | null;
+}
+
+function grantOf(raw: unknown): OAuthGrant | null {
+  if (!raw || typeof raw !== "object") return null;
+  const g = raw as Record<string, unknown>;
+  const id = typeof g.id === "number" ? String(g.id) : text(g.id);
+  const clientId = text(g.client_id) ?? "";
+  const name = text(g.client_name) ?? (clientId || null);
+  if (!id || !name) return null;
+  return {
+    id,
+    client_id: clientId,
+    client_name: name,
+    client_uri: text(g.client_uri),
+    redirect_kind: kindOf(g.redirect_kind),
+    redirect_host: text(g.redirect_host),
+    created_at: text(g.created_at),
+    last_used_at: text(g.last_used_at),
+  };
+}
+
 export const oauthApi = {
   /** Public: the id is the secret, and someone not yet signed in sees which app is asking. */
   async getOAuthRequest(id: string): Promise<OAuthRequest> {
@@ -77,6 +122,8 @@ export const oauthApi = {
       client_uri: text(data.client_uri),
       logo_uri: text(data.logo_uri),
       redirect_host: redirectHost,
+      redirect_kind: kindOf(data.redirect_kind),
+      redirect_uri: text(data.redirect_uri),
       resource: text(data.resource),
       expires_at: (data.expires_at as string | number | null | undefined) ?? null,
     };
@@ -97,5 +144,37 @@ export const oauthApi = {
     const redirectTo = text(data?.redirect_to);
     if (!redirectTo) throw new OAuthRequestError("The answer came back without a way back to the app", response.status);
     return { redirect_to: redirectTo };
+  },
+
+  /**
+   * The signed-in person's Connected apps, newest first — or null when this
+   * deployment answers 404: the MCP isn't switched on there, so there is
+   * nothing to list and nothing to say about it.
+   */
+  async listOAuthGrants(): Promise<OAuthGrant[] | null> {
+    const response = await authenticatedFetch(`${getBrainstormApi()}/oauth/grants`, {
+      signal: AbortSignal.timeout(10000),
+    });
+    if (response.status === 404) return null;
+    if (!response.ok) throw await refusal(response, "Couldn't load your connected apps");
+    const body = unwrap(await response.json().catch(() => null));
+    const list = Array.isArray(body) ? body : body?.grants;
+    if (!Array.isArray(list)) throw new OAuthRequestError("The list of connected apps came back empty-handed", 200);
+    return list.map(grantOf).filter((g): g is OAuthGrant => g !== null);
+  },
+
+  /**
+   * End one Connected app's access: its refresh token stops working and its
+   * next MCP call is refused. A 404 means it's not there to end — disconnected
+   * already, from another tab or by signing out everywhere — which is what was
+   * asked, so it resolves too.
+   */
+  async disconnectOAuthGrant(id: string): Promise<void> {
+    const response = await authenticatedFetch(`${getBrainstormApi()}/oauth/grants/${encodeURIComponent(id)}`, {
+      method: "DELETE",
+      signal: AbortSignal.timeout(15000),
+    });
+    if (response.ok || response.status === 404) return;
+    throw await refusal(response, "Couldn't disconnect the app");
   },
 };

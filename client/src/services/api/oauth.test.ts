@@ -35,7 +35,35 @@ describe("getOAuthRequest", () => {
     expect(url).toMatch(new RegExp(`/oauth/requests/${ID}$`));
     expect(new Headers(init?.headers).has("access_token")).toBe(false);
     expect(session.fetch).not.toHaveBeenCalled();
-    expect(request).toEqual({ ...REQUEST, logo_uri: null });
+    expect(request).toEqual({ ...REQUEST, logo_uri: null, redirect_kind: null, redirect_uri: null });
+  });
+
+  it("reads the kind of return address and its exact URI", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () =>
+        json(200, {
+          ...REQUEST,
+          client_name: "Cursor",
+          redirect_kind: "app",
+          redirect_uri: "cursor://anysphere.cursor-retrieval/oauth/callback",
+          redirect_host: "cursor://anysphere.cursor-retrieval",
+        }),
+      ),
+    );
+    await expect(apiClient.getOAuthRequest(ID)).resolves.toMatchObject({
+      redirect_kind: "app",
+      redirect_uri: "cursor://anysphere.cursor-retrieval/oauth/callback",
+      redirect_host: "cursor://anysphere.cursor-retrieval",
+    });
+  });
+
+  it("reads a kind it doesn't know as not said", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => json(200, { ...REQUEST, redirect_kind: "telepathy", redirect_uri: "x://y" })),
+    );
+    await expect(apiClient.getOAuthRequest(ID)).resolves.toMatchObject({ redirect_kind: null });
   });
 
   it("also reads an answer wrapped in { data }", async () => {
@@ -99,5 +127,87 @@ describe("decideOAuthRequest", () => {
   it("refuses an answer with nowhere to go", async () => {
     session.fetch.mockResolvedValue(json(200, {}));
     await expect(apiClient.decideOAuthRequest(ID, true)).rejects.toThrow(/way back/);
+  });
+});
+
+const GRANT = {
+  id: "g1",
+  client_id: "https://claude.ai/oauth/mcp-client-metadata",
+  client_name: "Claude",
+  client_uri: "https://claude.ai",
+  redirect_kind: "web",
+  redirect_host: "claude.ai",
+  created_at: "2026-12-01T10:00:00",
+  last_used_at: null,
+};
+
+describe("listOAuthGrants", () => {
+  it("lists the signed-in person's grants with the Session, answered bare", async () => {
+    session.fetch.mockResolvedValue(json(200, { grants: [GRANT] }));
+    const grants = await apiClient.listOAuthGrants();
+    const [url, init] = session.fetch.mock.calls[0] as [string, RequestInit | undefined];
+    expect(url).toMatch(/\/oauth\/grants$/);
+    expect(init?.method ?? "GET").toBe("GET");
+    expect(grants).toEqual([GRANT]);
+  });
+
+  it("also reads an answer wrapped in { data }", async () => {
+    session.fetch.mockResolvedValue(json(200, { code: 200, data: { grants: [GRANT] }, message: "ok" }));
+    await expect(apiClient.listOAuthGrants()).resolves.toEqual([GRANT]);
+    session.fetch.mockResolvedValue(json(200, { data: [GRANT] }));
+    await expect(apiClient.listOAuthGrants()).resolves.toEqual([GRANT]);
+  });
+
+  it("is null when the deployment has no MCP (404)", async () => {
+    session.fetch.mockResolvedValue(json(404, { detail: "Not Found" }));
+    await expect(apiClient.listOAuthGrants()).resolves.toBeNull();
+  });
+
+  it("drops a row without an id or a name, and names an unnamed app by its client id", async () => {
+    session.fetch.mockResolvedValue(
+      json(200, {
+        grants: [
+          { client_name: "No id" },
+          { id: 7, client_id: "cli-1" },
+          { id: "x" },
+          { ...GRANT, redirect_kind: "?" },
+        ],
+      }),
+    );
+    const grants = await apiClient.listOAuthGrants();
+    expect(grants?.map((g) => [g.id, g.client_name, g.redirect_kind])).toEqual([
+      ["7", "cli-1", null],
+      ["g1", "Claude", null],
+    ]);
+  });
+
+  it("fails with the status and the server's sentence", async () => {
+    session.fetch.mockResolvedValue(json(500, { detail: "Database unavailable" }));
+    await expect(apiClient.listOAuthGrants()).rejects.toMatchObject({ status: 500, message: "Database unavailable" });
+  });
+
+  it("fails on a body that isn't a list", async () => {
+    session.fetch.mockResolvedValue(json(200, { nope: true }));
+    await expect(apiClient.listOAuthGrants()).rejects.toThrow();
+  });
+});
+
+describe("disconnectOAuthGrant", () => {
+  it("deletes the grant by its id with the Session", async () => {
+    session.fetch.mockResolvedValue(new Response(null, { status: 204 }));
+    await apiClient.disconnectOAuthGrant("g/1");
+    const [url, init] = session.fetch.mock.calls[0] as [string, RequestInit];
+    expect(url).toMatch(/\/oauth\/grants\/g%2F1$/);
+    expect(init.method).toBe("DELETE");
+  });
+
+  it("takes a 404 as already gone", async () => {
+    session.fetch.mockResolvedValue(json(404, { detail: "Not found" }));
+    await expect(apiClient.disconnectOAuthGrant("g1")).resolves.toBeUndefined();
+  });
+
+  it("fails with the server's sentence otherwise", async () => {
+    session.fetch.mockResolvedValue(json(500, { detail: "Try later" }));
+    await expect(apiClient.disconnectOAuthGrant("g1")).rejects.toMatchObject({ status: 500, message: "Try later" });
   });
 });

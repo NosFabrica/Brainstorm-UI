@@ -1,9 +1,20 @@
-import { useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { Link, useSearch } from "wouter";
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { AlertCircle, ArrowRight, Check, Clock, ExternalLink, Loader2, RefreshCw, ShieldCheck } from "lucide-react";
+import {
+  AlertCircle,
+  AlertTriangle,
+  ArrowRight,
+  Check,
+  Clock,
+  ExternalLink,
+  Loader2,
+  RefreshCw,
+  ShieldCheck,
+} from "lucide-react";
 
 import { isSessionDeferredError } from "@/accounts/session";
+import { AddressText } from "@/components/AddressText";
 import { BrainLogo } from "@/components/BrainLogo";
 import { DefaultAvatarImg } from "@/components/share/DefaultAvatarImg";
 import { Alert, AlertDescription } from "@/components/ui/alert";
@@ -15,11 +26,26 @@ import { useHasAccount } from "@/hooks/useHasAccount";
 import { useHasSession } from "@/hooks/useHasSession";
 import { useLoginHref } from "@/hooks/useLoginHref";
 import { useResumeSession } from "@/hooks/useResumeSession";
-import { appWebsite, isLoopbackHost, isRequestGone, leaveTo, returnUrl, shortNpub } from "@/lib/oauthConsent";
+import {
+  appWebsite,
+  followUrl,
+  isRequestGone,
+  leaveTo,
+  redirectKind,
+  shortNpub,
+  shownScheme,
+} from "@/lib/oauthConsent";
+import { tone } from "@/lib/tones";
 import { apiClient, type OAuthRequest } from "@/services/api";
 
 /** What the server's `/oauth/authorize` mints: 32 random bytes, url-safe. Anything else isn't one of its ids. */
 const REQUEST_ID = /^[A-Za-z0-9_-]{16,256}$/;
+
+/** How long an app on this device gets to open before the page says what to do if it didn't. */
+export const APP_OPEN_GRACE_MS = 3000;
+
+/** Settings › Account › Connected apps, where one app's access is taken back. */
+const CONNECTED_APPS_HREF = "/settings?focus=connected-apps";
 
 /**
  * `/connect?request=<id>`: where a person lets an AI app (Claude, ChatGPT, …)
@@ -38,7 +64,10 @@ const REQUEST_ID = /^[A-Za-z0-9_-]{16,256}$/;
  *
  * What the person checks is the return address (`redirect_host`): the app's
  * name and website are what it says about itself. Its logo is never drawn —
- * a picture can be anyone's logo.
+ * a picture can be anyone's logo. An app on this device that registered a
+ * scheme of its own (`cursor://…`, RFC 8252) gets a warning saying so: any app
+ * can register a scheme, so only the person knows whether they just started
+ * connecting from it (docs/adr/0013-native-app-callbacks-on-connect.md).
  */
 export default function ConnectPage() {
   const id = (new URLSearchParams(useSearch()).get("request") ?? "").trim();
@@ -54,6 +83,9 @@ export default function ConnectPage() {
   // The server answered with somewhere other than the address the person saw.
   const [badReturn, setBadReturn] = useState(false);
   const [leaving, setLeaving] = useState<"allow" | "deny" | null>(null);
+  // Handed to an app on this device and nothing visibly happened: the browser
+  // can't tell whether the app opened, so after a moment the page says what to do.
+  const [appSlow, setAppSlow] = useState(false);
 
   const request = useQuery({
     queryKey: ["/oauth/requests", id],
@@ -65,7 +97,7 @@ export default function ConnectPage() {
   const decide = useMutation({
     mutationFn: (approve: boolean) => apiClient.decideOAuthRequest(id, approve),
     onSuccess: ({ redirect_to }, approve) => {
-      const to = request.data ? returnUrl(redirect_to, request.data.redirect_host) : null;
+      const to = request.data ? followUrl(redirect_to, request.data) : null;
       if (!to) {
         setBadReturn(true);
         return;
@@ -77,6 +109,13 @@ export default function ConnectPage() {
       if (isSessionDeferredError(err)) setAsleep(true);
     },
   });
+
+  const toApp = !!leaving && !!request.data && redirectKind(request.data) === "app";
+  useEffect(() => {
+    if (!toApp) return;
+    const t = setTimeout(() => setAppSlow(true), APP_OPEN_GRACE_MS);
+    return () => clearTimeout(t);
+  }, [toApp]);
 
   const reconnect = async () => {
     await resume();
@@ -127,6 +166,36 @@ export default function ConnectPage() {
         Brainstorm answered with an address other than {request.data.redirect_host}, so this page didn't follow it and
         the app received nothing. Go back to the app and start connecting again.
       </Problem>
+    );
+  } else if (leaving && toApp) {
+    const scheme = shownScheme(request.data) ?? request.data.redirect_host;
+    body = (
+      <div role="status" data-testid="connect-redirecting">
+        <div className="flex items-center gap-2.5">
+          {appSlow ? (
+            <ExternalLink className="h-5 w-5 shrink-0 text-slate-400" aria-hidden />
+          ) : (
+            <Loader2 className="h-5 w-5 shrink-0 animate-spin text-slate-400" aria-hidden />
+          )}
+          <h1 className="min-w-0 break-words text-lg font-bold text-slate-900 dark:text-slate-100">
+            Opening <span className="font-mono">{scheme}</span> on this device…
+          </h1>
+        </div>
+        <p className="mt-2 text-sm text-slate-600 dark:text-slate-300">
+          {leaving === "allow"
+            ? `${request.data.client_name} can now use Brainstorm as you.`
+            : `${request.data.client_name} wasn't given access.`}{" "}
+          Your browser may ask before it opens the app.
+        </p>
+        {appSlow && (
+          <p
+            className="mt-4 border-t border-slate-100 pt-4 text-sm text-slate-600 dark:border-slate-800/60 dark:text-slate-300"
+            data-testid="connect-app-fallback"
+          >
+            If the app didn't open, return to it and try connecting again.
+          </p>
+        )}
+      </div>
     );
   } else if (leaving) {
     body = (
@@ -216,11 +285,15 @@ export default function ConnectPage() {
               </Button>
             </div>
             <p className="mt-5 border-t border-slate-100 pt-4 text-xs text-slate-500 dark:border-slate-800/60 dark:text-slate-400">
-              To take access back later, sign out everywhere in{" "}
-              <Link href="/settings" className="font-semibold text-brand-link hover:underline">
-                Settings
+              To take access back later, disconnect it in{" "}
+              <Link
+                href={CONNECTED_APPS_HREF}
+                className="font-semibold text-brand-link hover:underline"
+                data-testid="connect-revoke-hint"
+              >
+                Settings › Connected apps
               </Link>
-              : that ends every connected app's access.
+              .
             </p>
           </>
         )}
@@ -249,7 +322,8 @@ export default function ConnectPage() {
 /** Who is asking, where the answer goes, and what it would be allowed. */
 function AppRequest({ app }: { app: OAuthRequest }) {
   const website = appWebsite(app.client_uri);
-  const local = isLoopbackHost(app.redirect_host);
+  const kind = redirectKind(app);
+  const scheme = kind === "app" ? shownScheme(app) : null;
   return (
     <>
       <h1 className="text-lg font-bold text-slate-900 dark:text-slate-100">
@@ -259,16 +333,18 @@ function AppRequest({ app }: { app: OAuthRequest }) {
       <div className="mt-4 rounded-xl border border-border bg-slate-50 p-4 dark:bg-slate-900/60">
         <p className="text-xs font-medium text-slate-500 dark:text-slate-400">Access goes to</p>
         <p
-          className="mt-1 break-all font-mono text-base font-semibold text-slate-900 dark:text-slate-100"
+          className="mt-1 break-words font-mono text-base font-semibold text-slate-900 dark:text-slate-100"
           data-testid="connect-redirect-host"
         >
-          {app.redirect_host}
+          <AddressText value={app.redirect_host} />
         </p>
-        <p className="mt-1.5 text-xs text-slate-600 dark:text-slate-300">
-          {local
-            ? "An app running on this device. Continue only if you just started connecting from it."
-            : "The name above is what the app calls itself. Continue only if you recognise this address."}
-        </p>
+        {kind !== "app" && (
+          <p className="mt-1.5 text-xs text-slate-600 dark:text-slate-300">
+            {kind === "loopback"
+              ? "An app running on this device. Continue only if you just started connecting from it."
+              : "The name above is what the app calls itself. Continue only if you recognise this address."}
+          </p>
+        )}
         {website && (
           <p className="mt-2 text-xs text-slate-600 dark:text-slate-300" data-testid="connect-app-website">
             The app's website:{" "}
@@ -285,6 +361,21 @@ function AppRequest({ app }: { app: OAuthRequest }) {
           </p>
         )}
       </div>
+
+      {kind === "app" && (
+        <div
+          role="note"
+          className={`mt-3 flex gap-2.5 rounded-xl border p-3.5 text-sm ${tone("warning").bg} ${tone("warning").border} ${tone("warning").text}`}
+          data-testid="connect-app-warning"
+        >
+          <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />
+          <p className="min-w-0">
+            This hands access to an app on this device that registered{" "}
+            <code className="break-words font-mono font-semibold">{scheme ? `${scheme}:` : app.redirect_host}</code>.
+            Only allow it if you just started connecting from that app.
+          </p>
+        </div>
+      )}
 
       <h2 className="mt-5 text-sm font-semibold text-slate-900 dark:text-slate-100">If you allow it, it can</h2>
       <ul className="mt-2 space-y-2 text-sm text-slate-700 dark:text-slate-300">
