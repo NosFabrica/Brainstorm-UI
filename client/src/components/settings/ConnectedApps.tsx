@@ -12,8 +12,9 @@ import { AlertCircle, Loader2, Plug, RefreshCw } from "lucide-react";
 
 import { AddressText } from "@/components/AddressText";
 import { BusyConfirmDialog } from "@/components/BusyConfirmDialog";
+import { Claimed } from "@/components/Claimed";
 import { useToast } from "@/hooks/use-toast";
-import { serverTime } from "@/lib/oauthConsent";
+import { serverTime, shownText } from "@/lib/oauthConsent";
 import { relativeTime } from "@/lib/relativeTime";
 import { tone } from "@/lib/tones";
 import { apiClient, type OAuthGrant } from "@/services/api";
@@ -64,7 +65,10 @@ export function ConnectedApps({ pubkey, highlight = false }: { pubkey: string; h
     await apiClient.disconnectOAuthGrant(grant.id);
     await queryClient.invalidateQueries({ queryKey: connectedAppsKey(pubkey) });
     setConfirmOpen(false);
-    toast({ title: `${grant.client_name} disconnected`, description: "It can't use Brainstorm as you anymore." });
+    toast({
+      title: `${shownText(grant.client_name)} disconnected`,
+      description: "It can't use Brainstorm as you anymore.",
+    });
   }
 
   const ring = highlight ? "animate-attention-ring rounded-xl" : "";
@@ -136,13 +140,13 @@ export function ConnectedApps({ pubkey, highlight = false }: { pubkey: string; h
                 </span>
                 <div className="min-w-0 flex-1">
                   <p className="line-clamp-2 break-words text-sm font-semibold text-slate-900 dark:text-slate-100">
-                    {grant.client_name}
+                    <Claimed value={grant.client_name} />
                   </p>
                   {grant.redirect_host && (
                     <p className="break-words text-xs text-slate-600 dark:text-slate-300">
                       {onThisDevice(grant) && "On this device · "}
                       <span className="font-mono">
-                        <AddressText value={grant.redirect_host} />
+                        <Claimed value={grant.redirect_host} address />
                       </span>
                     </p>
                   )}
@@ -154,7 +158,7 @@ export function ConnectedApps({ pubkey, highlight = false }: { pubkey: string; h
                     setDisconnecting(grant);
                     setConfirmOpen(true);
                   }}
-                  aria-label={`Disconnect ${grant.client_name}`}
+                  aria-label={`Disconnect ${shownText(grant.client_name)}`}
                   className="shrink-0 rounded-lg px-2.5 py-1.5 text-xs font-semibold text-red-700 hover:bg-red-50 dark:text-red-400 dark:hover:bg-red-500/10"
                   data-testid={`connected-app-disconnect-${grant.id}`}
                 >
@@ -169,7 +173,7 @@ export function ConnectedApps({ pubkey, highlight = false }: { pubkey: string; h
       <BusyConfirmDialog
         open={confirmOpen}
         onOpenChange={setConfirmOpen}
-        title={`Disconnect ${disconnecting?.client_name ?? "this app"}?`}
+        title={`Disconnect ${disconnecting ? shownText(disconnecting.client_name) : "this app"}?`}
         description={
           <>
             It can't use Brainstorm as you from its next call. Nothing it read is taken back. To use it again, connect

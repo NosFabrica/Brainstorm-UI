@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Link, useSearch } from "wouter";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import {
@@ -11,11 +11,12 @@ import {
   Loader2,
   RefreshCw,
   ShieldCheck,
+  X,
 } from "lucide-react";
 
 import { isSessionDeferredError } from "@/accounts/session";
-import { AddressText } from "@/components/AddressText";
 import { BrainLogo } from "@/components/BrainLogo";
+import { Claimed } from "@/components/Claimed";
 import { DefaultAvatarImg } from "@/components/share/DefaultAvatarImg";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
@@ -29,6 +30,7 @@ import { useResumeSession } from "@/hooks/useResumeSession";
 import {
   appWebsite,
   followUrl,
+  isFramed,
   isRequestGone,
   leaveTo,
   redirectKind,
@@ -67,11 +69,17 @@ const CONNECTED_APPS_HREF = "/settings?focus=connected-apps";
  * a picture can be anyone's logo. An app on this device that registered a
  * scheme of its own (`cursor://…`, RFC 8252) gets a warning saying so: any app
  * can register a scheme, so only the person knows whether they just started
- * connecting from it (docs/adr/0013-native-app-callbacks-on-connect.md).
+ * connecting from it (docs/adr/0013-native-app-callbacks-on-connect.md). Denied,
+ * such an app isn't opened at all: the page says no itself.
+ *
+ * Inside another site's frame the page shows no request and no buttons
+ * (clickjacking); nginx forbids the framing as well. What the app says about
+ * itself is printed in `<bdi>`, without invisible format characters.
  */
 export default function ConnectPage() {
   const id = (new URLSearchParams(useSearch()).get("request") ?? "").trim();
   const validId = REQUEST_ID.test(id);
+  const [framed] = useState(isFramed);
   const signedIn = useHasSession();
   const hasAccount = useHasAccount();
   const me = useActiveAccountDisplay();
@@ -83,6 +91,8 @@ export default function ConnectPage() {
   // The server answered with somewhere other than the address the person saw.
   const [badReturn, setBadReturn] = useState(false);
   const [leaving, setLeaving] = useState<"allow" | "deny" | null>(null);
+  // Denied an app on this device: nothing to hand it, so the page says no itself.
+  const [saidNo, setSaidNo] = useState(false);
   // Handed to an app on this device and nothing visibly happened: the browser
   // can't tell whether the app opened, so after a moment the page says what to do.
   const [appSlow, setAppSlow] = useState(false);
@@ -90,13 +100,20 @@ export default function ConnectPage() {
   const request = useQuery({
     queryKey: ["/oauth/requests", id],
     queryFn: () => apiClient.getOAuthRequest(id),
-    enabled: validId,
+    enabled: validId && !framed,
     retry: false,
   });
 
   const decide = useMutation({
     mutationFn: (approve: boolean) => apiClient.decideOAuthRequest(id, approve),
     onSuccess: ({ redirect_to }, approve) => {
+      // Handing a refusal to whatever holds the scheme would only open an app for
+      // nothing (or for something that isn't the app at all); the server has
+      // already used the request up.
+      if (!approve && request.data && redirectKind(request.data) === "app") {
+        setSaidNo(true);
+        return;
+      }
       const to = request.data ? followUrl(redirect_to, request.data) : null;
       if (!to) {
         setBadReturn(true);
@@ -123,8 +140,27 @@ export default function ConnectPage() {
     decide.reset();
   };
 
+  const name = request.data ? <Claimed value={request.data.client_name} /> : null;
+  // Said in a region that was on the page all along, so a screen reader hears it;
+  // the heading that replaced the clicked button takes focus.
+  let announce: ReactNode = null;
   let body: ReactNode;
-  if (!validId) {
+  if (framed) {
+    body = (
+      <Problem testId="connect-framed" title="Open this page on its own">
+        For your safety, a request to connect can't be answered inside another site.{" "}
+        <a
+          href={`/connect?request=${encodeURIComponent(id)}`}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="font-semibold text-brand-link hover:underline"
+        >
+          Open it in a new tab
+        </a>
+        .
+      </Problem>
+    );
+  } else if (!validId) {
     body = (
       <Problem testId="connect-error" title="This link is incomplete">
         It's missing the request from your app. Go back to the app and start connecting again.
@@ -159,58 +195,76 @@ export default function ConnectPage() {
       </Problem>
     );
   } else if (isRequestGone(decide.error)) {
-    body = <Expired />;
+    body = <Expired focus />;
   } else if (badReturn) {
     body = (
-      <Problem testId="connect-error" title={`We stopped before going back to ${request.data.client_name}`}>
-        Brainstorm answered with an address other than {request.data.redirect_host}, so this page didn't follow it and
-        the app received nothing. Go back to the app and start connecting again.
+      <Problem testId="connect-error" title={<>We stopped before going back to {name}</>} focus>
+        Brainstorm answered with an address other than <Claimed value={request.data.redirect_host} />, so this page
+        didn't follow it and the app received nothing. Go back to the app and start connecting again.
       </Problem>
     );
-  } else if (leaving && toApp) {
-    const scheme = shownScheme(request.data) ?? request.data.redirect_host;
+  } else if (saidNo) {
+    announce = <>{name} wasn't given access.</>;
     body = (
-      <div role="status" data-testid="connect-redirecting">
+      <div data-testid="connect-denied">
+        <div className="flex items-center gap-2.5">
+          <X className="h-5 w-5 shrink-0 text-slate-400" aria-hidden />
+          <FocusedHeading>You said no. You can close this page.</FocusedHeading>
+        </div>
+        <p className="mt-2 text-sm text-slate-600 dark:text-slate-300">
+          {name} wasn't given access. No app was opened.
+        </p>
+      </div>
+    );
+  } else if (leaving && toApp) {
+    const scheme = shownScheme(request.data);
+    const outcome = <>{name} can now use Brainstorm as you.</>;
+    const fallback = "If the app didn't open, return to it and try connecting again.";
+    announce = (
+      <>
+        {outcome}
+        {appSlow && ` ${fallback}`}
+      </>
+    );
+    body = (
+      <div data-testid="connect-redirecting">
         <div className="flex items-center gap-2.5">
           {appSlow ? (
             <ExternalLink className="h-5 w-5 shrink-0 text-slate-400" aria-hidden />
           ) : (
             <Loader2 className="h-5 w-5 shrink-0 animate-spin text-slate-400" aria-hidden />
           )}
-          <h1 className="min-w-0 break-words text-lg font-bold text-slate-900 dark:text-slate-100">
-            Opening <span className="font-mono">{scheme}</span> on this device…
-          </h1>
+          <FocusedHeading>
+            Opening <span className="font-mono">{scheme ?? <Claimed value={request.data.redirect_host} />}</span> on
+            this device…
+          </FocusedHeading>
         </div>
         <p className="mt-2 text-sm text-slate-600 dark:text-slate-300">
-          {leaving === "allow"
-            ? `${request.data.client_name} can now use Brainstorm as you.`
-            : `${request.data.client_name} wasn't given access.`}{" "}
-          Your browser may ask before it opens the app.
+          {outcome} Your browser may ask before it opens the app.
         </p>
         {appSlow && (
           <p
             className="mt-4 border-t border-slate-100 pt-4 text-sm text-slate-600 dark:border-slate-800/60 dark:text-slate-300"
             data-testid="connect-app-fallback"
           >
-            If the app didn't open, return to it and try connecting again.
+            {fallback}
           </p>
         )}
       </div>
     );
   } else if (leaving) {
+    const outcome =
+      leaving === "allow"
+        ? "It can now use Brainstorm as you."
+        : "It wasn't given access. You can close this page if the app has opened.";
+    announce = outcome;
     body = (
-      <div role="status" data-testid="connect-redirecting">
+      <div data-testid="connect-redirecting">
         <div className="flex items-center gap-2.5">
-          <Loader2 className="h-5 w-5 animate-spin text-slate-400" aria-hidden />
-          <h1 className="text-lg font-bold text-slate-900 dark:text-slate-100">
-            Taking you back to {request.data.client_name}
-          </h1>
+          <Loader2 className="h-5 w-5 shrink-0 animate-spin text-slate-400" aria-hidden />
+          <FocusedHeading>Taking you back to {name}</FocusedHeading>
         </div>
-        <p className="mt-2 text-sm text-slate-600 dark:text-slate-300">
-          {leaving === "allow"
-            ? "It can now use Brainstorm as you."
-            : "It wasn't given access. You can close this page if the app has opened."}
-        </p>
+        <p className="mt-2 text-sm text-slate-600 dark:text-slate-300">{outcome}</p>
       </div>
     );
   } else {
@@ -314,6 +368,9 @@ export default function ConnectPage() {
           </span>
         </div>
         {body}
+        <div role="status" className="sr-only" data-testid="connect-announce">
+          {announce}
+        </div>
       </Card>
     </main>
   );
@@ -321,13 +378,13 @@ export default function ConnectPage() {
 
 /** Who is asking, where the answer goes, and what it would be allowed. */
 function AppRequest({ app }: { app: OAuthRequest }) {
-  const website = appWebsite(app.client_uri);
+  const website = appWebsite(app.client_uri, app);
   const kind = redirectKind(app);
   const scheme = kind === "app" ? shownScheme(app) : null;
   return (
     <>
-      <h1 className="text-lg font-bold text-slate-900 dark:text-slate-100">
-        <span data-testid="connect-app-name">{app.client_name}</span> wants to use Brainstorm as you
+      <h1 className={HEADING}>
+        <Claimed value={app.client_name} testId="connect-app-name" /> wants to use Brainstorm as you
       </h1>
 
       <div className="mt-4 rounded-xl border border-border bg-slate-50 p-4 dark:bg-slate-900/60">
@@ -336,28 +393,35 @@ function AppRequest({ app }: { app: OAuthRequest }) {
           className="mt-1 break-words font-mono text-base font-semibold text-slate-900 dark:text-slate-100"
           data-testid="connect-redirect-host"
         >
-          <AddressText value={app.redirect_host} />
+          <Claimed value={app.redirect_host} address />
         </p>
-        {kind !== "app" && (
-          <p className="mt-1.5 text-xs text-slate-600 dark:text-slate-300">
-            {kind === "loopback"
-              ? "An app running on this device. Continue only if you just started connecting from it."
-              : "The name above is what the app calls itself. Continue only if you recognise this address."}
-          </p>
-        )}
+        <p className="mt-1.5 text-xs text-slate-600 dark:text-slate-300">
+          {kind === "loopback" && "An app running on this device. "}
+          The name above is what the app calls itself.
+          {kind === "web" && " Continue only if you recognise this address."}
+          {kind === "loopback" && " Continue only if you just started connecting from it."}
+        </p>
         {website && (
-          <p className="mt-2 text-xs text-slate-600 dark:text-slate-300" data-testid="connect-app-website">
-            The app's website:{" "}
-            <a
-              href={website.href}
-              target="_blank"
-              rel="noopener noreferrer nofollow"
-              className="inline-flex items-center gap-0.5 font-semibold text-brand-link hover:underline"
-            >
-              {website.host}
-              <ExternalLink className="h-3 w-3" aria-hidden />
-              <span className="sr-only">(opens in a new tab)</span>
-            </a>
+          <p className="mt-2 break-words text-xs text-slate-600 dark:text-slate-300" data-testid="connect-app-website">
+            {website.linked ? (
+              <>
+                The app's website:{" "}
+                <a
+                  href={website.href}
+                  target="_blank"
+                  rel="noopener noreferrer nofollow"
+                  className="inline-flex items-center gap-0.5 font-semibold text-brand-link hover:underline"
+                >
+                  {website.host}
+                  <ExternalLink className="h-3 w-3" aria-hidden />
+                  <span className="sr-only">(opens in a new tab)</span>
+                </a>
+              </>
+            ) : (
+              <>
+                Says its website is <span className="font-semibold">{website.host}</span>
+              </>
+            )}
           </p>
         )}
       </div>
@@ -371,8 +435,10 @@ function AppRequest({ app }: { app: OAuthRequest }) {
           <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />
           <p className="min-w-0">
             This hands access to an app on this device that registered{" "}
-            <code className="break-words font-mono font-semibold">{scheme ? `${scheme}:` : app.redirect_host}</code>.
-            Only allow it if you just started connecting from that app.
+            <code className="break-words font-mono font-semibold">
+              {scheme ? `${scheme}:` : <Claimed value={app.redirect_host} />}
+            </code>
+            . Only allow it if you just started connecting from that app.
           </p>
         </div>
       )}
@@ -438,37 +504,59 @@ function SignedInAs({
   );
 }
 
-function Expired() {
+function Expired({ focus = false }: { focus?: boolean }) {
   return (
-    <Problem testId="connect-expired" title="This request has expired" icon={<Clock className="h-5 w-5" aria-hidden />}>
+    <Problem
+      testId="connect-expired"
+      title="This request has expired"
+      icon={<Clock className="h-5 w-5" aria-hidden />}
+      focus={focus}
+    >
       A request to connect lasts ten minutes and can be answered once. Go back to your app and start connecting again.
     </Problem>
   );
 }
 
+/**
+ * A problem, announced whole (title and all). `focus` when it replaces the
+ * button the person just pressed, so focus doesn't fall to the page's body.
+ */
 function Problem({
   testId,
   title,
-  icon = <AlertCircle className="h-5 w-5" aria-hidden />,
+  icon = <AlertCircle className="h-5 w-5 shrink-0" aria-hidden />,
   action,
+  focus = false,
   children,
 }: {
   testId: string;
-  title: string;
+  title: ReactNode;
   icon?: ReactNode;
   action?: ReactNode;
+  focus?: boolean;
   children: ReactNode;
 }) {
   return (
-    <div data-testid={testId}>
+    <div role="alert" data-testid={testId}>
       <div className="flex items-center gap-2.5 text-slate-500 dark:text-slate-400">
         {icon}
-        <h1 className="text-lg font-bold text-slate-900 dark:text-slate-100">{title}</h1>
+        {focus ? <FocusedHeading>{title}</FocusedHeading> : <h1 className={HEADING}>{title}</h1>}
       </div>
-      <p role="alert" className="mt-2 text-sm text-slate-600 dark:text-slate-300">
-        {children}
-      </p>
+      <p className="mt-2 text-sm text-slate-600 dark:text-slate-300">{children}</p>
       {action && <div className="mt-4">{action}</div>}
     </div>
+  );
+}
+
+const HEADING = "min-w-0 break-words text-lg font-bold text-slate-900 dark:text-slate-100";
+
+/** A heading that takes focus as it appears, in place of the button that led to it. */
+function FocusedHeading({ children }: { children: ReactNode }) {
+  const ref = useRef<HTMLHeadingElement>(null);
+  useEffect(() => ref.current?.focus(), []);
+  return (
+    <h1 ref={ref} tabIndex={-1} className={`${HEADING} focus:outline-none`}>
+      {children}
+    </h1>
   );
 }

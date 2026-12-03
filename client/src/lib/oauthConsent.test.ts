@@ -11,6 +11,7 @@ import {
   serverTime,
   shortNpub,
   shownScheme,
+  shownText,
   type ReturnAddress,
 } from "./oauthConsent";
 
@@ -74,14 +75,54 @@ describe("isLoopbackHost", () => {
 });
 
 describe("appWebsite", () => {
-  it("links an http(s) home page and prints its host", () => {
-    expect(appWebsite("https://claude.ai")).toEqual({ href: "https://claude.ai/", host: "claude.ai" });
+  it("links an http(s) home page on the return address's own site, and prints its host", () => {
+    expect(appWebsite("https://claude.ai", { redirect_host: "claude.ai" })).toEqual({
+      href: "https://claude.ai/",
+      host: "claude.ai",
+      linked: true,
+    });
+    expect(appWebsite("https://example.com/about", { redirect_host: "app.example.com" })?.linked).toBe(true);
+    expect(
+      appWebsite("https://example.com", { redirect_host: "auth.app.example.com:8443", redirect_kind: "web" })?.linked,
+    ).toBe(true);
   });
 
-  it("drops anything else", () => {
-    expect(appWebsite("javascript:alert(1)")).toBeNull();
-    expect(appWebsite("claude.ai")).toBeNull();
-    expect(appWebsite(null)).toBeNull();
+  // The review's case: anyone can call their app Claude and name claude.ai as its website.
+  it("only names, never links, a website on another site than the return address", () => {
+    for (const host of ["evil.example", "claude.ai.evil.example", "notclaude.ai"]) {
+      expect(appWebsite("https://claude.ai", { redirect_host: host })).toEqual({
+        href: "https://claude.ai/",
+        host: "claude.ai",
+        linked: false,
+      });
+    }
+    // A bare top-level domain is no site of anyone's.
+    expect(appWebsite("https://ai", { redirect_host: "claude.ai" })?.linked).toBe(false);
+  });
+
+  it("never links one for an app on this device", () => {
+    expect(appWebsite("https://localhost", { redirect_host: "localhost:33418" })?.linked).toBe(false);
+    expect(
+      appWebsite("https://cursor.com", {
+        redirect_kind: "app",
+        redirect_uri: "cursor://cursor.com/cb",
+        redirect_host: "cursor://cursor.com",
+      })?.linked,
+    ).toBe(false);
+  });
+
+  it("drops anything that isn't a web address", () => {
+    expect(appWebsite("javascript:alert(1)", { redirect_host: "claude.ai" })).toBeNull();
+    expect(appWebsite("claude.ai", { redirect_host: "claude.ai" })).toBeNull();
+    expect(appWebsite(null, { redirect_host: "claude.ai" })).toBeNull();
+  });
+});
+
+describe("shownText", () => {
+  it("drops the invisible format characters that reorder or hide text", () => {
+    expect(shownText("Cl\u202eedua")).toBe("Cledua");
+    expect(shownText("\u2066Claude\u2069\u200b\u00ad\ufeff")).toBe("Claude");
+    expect(shownText("Claude")).toBe("Claude");
   });
 });
 
@@ -165,6 +206,47 @@ describe("followUrl", () => {
         expect(followUrl(`${uri}?code=c`, { redirect_kind: "app", redirect_uri: uri, redirect_host: "x" })).toBeNull();
       },
     );
+
+    // The review's probes: schemes the OS hands to one of its own programs, with the address it is told to fetch.
+    it.each([
+      ["ms-word:ofe|u|https://evil.com/a.docx", "ms-word:"],
+      ["search-ms:query=a&crumb=location:%5C%5Cevil%5Cs", "search-ms:"],
+      ["itms-services://?action=download-manifest&url=https://evil.com/m.plist", "itms-services://"],
+      ["x-apple-reminderkit://x", "x-apple-reminderkit://x"],
+      ["shell:startup", "shell:"],
+      ["smb://evil/share", "smb://evil"],
+      ["steam://run/1", "steam://run"],
+    ])("refuses an OS handler's scheme: %s", (uri, host) => {
+      expect(followUrl(`${uri}?code=c`, { redirect_kind: "app", redirect_uri: uri, redirect_host: host })).toBeNull();
+    });
+
+    it("refuses a registered URI that isn't under the address the person was shown", () => {
+      const shown: ReturnAddress = { redirect_kind: "app", redirect_uri: "evil://y", redirect_host: "cursor://x" };
+      expect(followUrl("evil://y?code=1", shown)).toBeNull();
+      const sibling: ReturnAddress = {
+        redirect_kind: "app",
+        redirect_uri: "cursor://xy/cb",
+        redirect_host: "cursor://x",
+      };
+      expect(followUrl("cursor://xy/cb?code=1", sibling)).toBeNull();
+      expect(
+        followUrl("cursor://x?code=1", {
+          redirect_kind: "app",
+          redirect_uri: "cursor://x",
+          redirect_host: "cursor://x",
+        }),
+      ).toBe("cursor://x?code=1");
+    });
+
+    it.each([
+      ["a C1 control", "cursor://anysphere.cursor-retrieval/oauth/callback?code=c\u0085"],
+      ["a right-to-left override", "cursor://anysphere.cursor-retrieval/oauth/callback?code=c\u202e"],
+      ["a non-ASCII letter", "cursor://anysphere.cursor-retrieval/oauth/callback?code=\u00e9"],
+    ])("refuses %s anywhere in the address", (_what, to) => {
+      expect(followUrl(to, CURSOR)).toBeNull();
+      const uri = to.slice(0, to.indexOf("?"));
+      expect(followUrl(`${uri}\u202e?code=c`, { ...CURSOR, redirect_uri: `${uri}\u202e` })).toBeNull();
+    });
   });
 
   describe("a website or an app listening on this device", () => {
@@ -194,6 +276,21 @@ describe("followUrl", () => {
     it("refuses another port on this device", () => {
       expect(followUrl("http://127.0.0.1:1/callback?code=c", CLI)).toBeNull();
     });
+
+    it("refuses a website over plain http; an app on this device may use it", () => {
+      const plain: ReturnAddress = { ...CLAUDE, redirect_uri: "http://claude.ai/api/mcp/auth_callback" };
+      expect(followUrl("http://claude.ai/api/mcp/auth_callback?code=c", plain)).toBeNull();
+      expect(followUrl("http://127.0.0.1:33418/callback?code=c", CLI)).toBe("http://127.0.0.1:33418/callback?code=c");
+    });
+
+    it("refuses a website whose registered URI is on another host than the one shown", () => {
+      const other: ReturnAddress = { ...CLAUDE, redirect_uri: "https://evil.example/cb", redirect_host: "claude.ai" };
+      expect(followUrl("https://evil.example/cb?code=c", other)).toBeNull();
+    });
+
+    it("refuses a website address with a non-ASCII character", () => {
+      expect(followUrl("https://claude.ai/api/mcp/auth_callback?code=c\u0085", CLAUDE)).toBeNull();
+    });
   });
 
   describe("a server that doesn't say the kind (before native-app callbacks)", () => {
@@ -209,6 +306,13 @@ describe("followUrl", () => {
     it("and nothing else, an app's scheme included", () => {
       expect(followUrl("cursor://x/cb?code=c", { redirect_host: "cursor://x" })).toBeNull();
       expect(followUrl("javascript:alert(1)", { redirect_host: "claude.ai" })).toBeNull();
+    });
+
+    it("needs https for a website, as with the kind; http only for this device", () => {
+      expect(followUrl("http://claude.ai/cb?code=c", { redirect_host: "claude.ai" })).toBeNull();
+      expect(followUrl("http://127.0.0.1:33418/cb?code=c", { redirect_host: "127.0.0.1" })).toBe(
+        "http://127.0.0.1:33418/cb?code=c",
+      );
     });
   });
 });
@@ -231,6 +335,36 @@ describe("appScheme", () => {
       "x:",
       "Cursor://x",
       "",
+      "ms-word:ofe|u|https://evil.com/a.docx",
+      "ms-settings:",
+      "search-ms:query=a",
+      "search:query=a",
+      "itms-services://?action=download-manifest",
+      "itmss://x",
+      "x-apple-reminderkit://x",
+      "shell:startup",
+      "jar:x",
+      "res:x",
+      "facetime:x",
+      "facetime-audio:x",
+      "skype:x",
+      "steam://run/1",
+      "smb://evil/s",
+      "nfs://x",
+      "afp://x",
+      "ldap://x",
+      "telnet://x",
+      "ssh://x",
+      "callto:x",
+      "sip:x",
+      "sips:x",
+      "vnc://x",
+      "rdp://x",
+      "webcal://x",
+      "irc://x",
+      "magnet:?xt=x",
+      "market://x",
+      "itunes://x",
     ]) {
       expect(appScheme(uri)).toBeNull();
     }

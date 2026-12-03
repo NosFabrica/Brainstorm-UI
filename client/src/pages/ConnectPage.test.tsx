@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import ConnectPage, { APP_OPEN_GRACE_MS } from "./ConnectPage";
 import { apiClient } from "@/services/api";
@@ -92,6 +92,38 @@ describe("ConnectPage: the request", () => {
     expect(container.querySelector('img[src*="evil.example"]')).toBeNull();
   });
 
+  // Anyone can call their app Claude and name claude.ai as its website: only the return address vouches for it.
+  it("names, without linking, a website on another site than where the access goes", async () => {
+    api.getOAuthRequest.mockResolvedValue({ ...CLAUDE, redirect_host: "evil.example" });
+    renderAt(`?request=${ID}`);
+    const site = await screen.findByTestId("connect-app-website");
+    expect(site).toHaveTextContent("Says its website is claude.ai");
+    expect(within(site).queryByRole("link")).toBeNull();
+    expect(screen.getByText(/The name above is what the app calls itself/)).toBeInTheDocument();
+  });
+
+  it("says the name is the app's own for every kind of address", async () => {
+    api.getOAuthRequest.mockResolvedValue({ ...CLAUDE, client_name: "Claude Code", redirect_host: "127.0.0.1:33418" });
+    renderAt(`?request=${ID}`);
+    expect(await screen.findByText(/The name above is what the app calls itself/)).toBeInTheDocument();
+    expect(within(screen.getByTestId("connect-app-website")).queryByRole("link")).toBeNull();
+  });
+
+  // A right-to-left override in the name would reverse the heading around it.
+  it("prints an app's name and address isolated, without invisible format characters", async () => {
+    api.getOAuthRequest.mockResolvedValue({
+      ...CLAUDE,
+      client_name: "\u202eedualC\u200b",
+      redirect_host: "claude.ai\u2066",
+    });
+    renderAt(`?request=${ID}`);
+    const name = await screen.findByTestId("connect-app-name");
+    expect(name.tagName).toBe("BDI");
+    expect(name.textContent).toBe("edualC");
+    expect(screen.getByTestId("connect-redirect-host").textContent).toBe("claude.ai");
+    expect(screen.getByRole("heading", { level: 1 })).toHaveClass("break-words");
+  });
+
   it("leaves out a website that isn't a web address", async () => {
     api.getOAuthRequest.mockResolvedValue({ ...CLAUDE, client_uri: "javascript:alert(1)" });
     renderAt(`?request=${ID}`);
@@ -109,6 +141,8 @@ describe("ConnectPage: the request", () => {
   it("a link without a request asks nothing and says to start again", () => {
     renderAt("");
     expect(screen.getByTestId("connect-error")).toHaveTextContent(/start connecting again/);
+    // The whole problem is the alert, its title included.
+    expect(screen.getByRole("alert")).toHaveTextContent(/This link is incomplete/);
     expect(api.getOAuthRequest).not.toHaveBeenCalled();
   });
 
@@ -321,13 +355,30 @@ describe("ConnectPage: an app on this device with a scheme of its own", () => {
     );
   });
 
-  it("Deny hands the refusal to the app the same way", async () => {
+  // A refusal is no reason to open whatever app holds the scheme: the page just says no, here.
+  it("Deny tells the server and opens nothing", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
     api.getOAuthRequest.mockResolvedValue(CURSOR);
     api.decideOAuthRequest.mockResolvedValue({ redirect_to: `${CURSOR_CB}?error=access_denied&state=s` });
     renderAt(`?request=${ID}`);
     fireEvent.click(await screen.findByTestId("connect-deny"));
-    await waitFor(() => expect(assign).toHaveBeenCalledWith(`${CURSOR_CB}?error=access_denied&state=s`));
-    expect(screen.getByTestId("connect-redirecting")).toHaveTextContent("Cursor wasn't given access.");
+    const denied = await screen.findByTestId("connect-denied");
+    expect(api.decideOAuthRequest).toHaveBeenCalledWith(ID, false);
+    expect(denied).toHaveTextContent("You said no. You can close this page.");
+    expect(denied).toHaveTextContent("Cursor wasn't given access.");
+    expect(assign).not.toHaveBeenCalled();
+    expect(screen.queryByTestId("connect-redirecting")).toBeNull();
+    act(() => vi.advanceTimersByTime(APP_OPEN_GRACE_MS));
+    expect(screen.queryByTestId("connect-app-fallback")).toBeNull();
+  });
+
+  it("Deny says no without following even an address it couldn't have followed", async () => {
+    api.getOAuthRequest.mockResolvedValue(CURSOR);
+    api.decideOAuthRequest.mockResolvedValue({ redirect_to: "ms-word:ofe|u|https://evil.example/a.docx?error=x" });
+    renderAt(`?request=${ID}`);
+    fireEvent.click(await screen.findByTestId("connect-deny"));
+    expect(await screen.findByTestId("connect-denied")).toBeInTheDocument();
+    expect(assign).not.toHaveBeenCalled();
   });
 
   it("a reverse-domain scheme without an authority works too", async () => {
@@ -362,6 +413,25 @@ describe("ConnectPage: an app on this device with a scheme of its own", () => {
     expect(screen.queryByTestId("connect-app-fallback")).toBeNull();
   });
 
+  // The review's probes: an OS handler's scheme, and a URI that isn't under the address shown.
+  it.each([
+    ["an Office handler", "ms-word:ofe|u|https://evil.example/a.docx", "ms-word:"],
+    ["a Windows search handler", "search-ms:query=a&crumb=location:%5C%5Cevil%5Cs", "search-ms:"],
+    [
+      "the App Store's installer",
+      "itms-services://?action=download-manifest&url=https://evil.example/m",
+      "itms-services:",
+    ],
+    ["a scheme other than the one shown", "evil://y", "cursor://x"],
+  ])("refuses to hand the code to %s", async (_what, uri, host) => {
+    api.getOAuthRequest.mockResolvedValue({ ...CURSOR, redirect_uri: uri, redirect_host: host });
+    api.decideOAuthRequest.mockResolvedValue({ redirect_to: `${uri}?code=1` });
+    renderAt(`?request=${ID}`);
+    fireEvent.click(await screen.findByTestId("connect-allow"));
+    expect(await screen.findByTestId("connect-error")).toHaveTextContent(/didn't follow it/);
+    expect(assign).not.toHaveBeenCalled();
+  });
+
   it("the prefix trick on a short authority is refused", async () => {
     api.getOAuthRequest.mockResolvedValue({ ...CURSOR, redirect_uri: "cursor://x", redirect_host: "cursor://x" });
     api.decideOAuthRequest.mockResolvedValue({ redirect_to: "cursor://x.evil?code=c" });
@@ -385,6 +455,19 @@ describe("ConnectPage: a website or an app listening on this device, from a serv
     expect(screen.queryByTestId("connect-app-warning")).toBeNull();
     await waitFor(() => expect(assign).toHaveBeenCalledWith("https://claude.ai/api/mcp/auth_callback?code=c&state=s"));
     expect(screen.getByTestId("connect-redirecting")).toHaveTextContent("Taking you back to Claude");
+  });
+
+  it("refuses a website over plain http", async () => {
+    api.getOAuthRequest.mockResolvedValue({
+      ...CLAUDE,
+      redirect_kind: "web",
+      redirect_uri: "http://claude.ai/api/mcp/auth_callback",
+    });
+    api.decideOAuthRequest.mockResolvedValue({ redirect_to: "http://claude.ai/api/mcp/auth_callback?code=c" });
+    renderAt(`?request=${ID}`);
+    fireEvent.click(await screen.findByTestId("connect-allow"));
+    expect(await screen.findByTestId("connect-error")).toHaveTextContent(/didn't follow it/);
+    expect(assign).not.toHaveBeenCalled();
   });
 
   it("refuses another path on the same host", async () => {
@@ -414,5 +497,62 @@ describe("ConnectPage: a website or an app listening on this device, from a serv
     expect(screen.queryByTestId("connect-app-warning")).toBeNull();
     fireEvent.click(screen.getByTestId("connect-allow"));
     await waitFor(() => expect(assign).toHaveBeenCalledWith("http://localhost:33418/callback?code=c"));
+  });
+});
+
+describe("ConnectPage: inside another site's frame", () => {
+  // Clickjacking: a site that frames /connect could steer a click onto Allow.
+  it("shows no request and no Allow, and offers the page on its own", async () => {
+    const top = vi.spyOn(window, "top", "get").mockReturnValue({} as Window);
+    try {
+      renderAt(`?request=${ID}`);
+      const framed = screen.getByTestId("connect-framed");
+      expect(framed).toHaveTextContent(/can't be answered inside another site/);
+      expect(within(framed).getByRole("link")).toHaveAttribute("href", `/connect?request=${ID}`);
+      expect(within(framed).getByRole("link")).toHaveAttribute("target", "_blank");
+      expect(screen.queryByTestId("connect-allow")).toBeNull();
+      expect(api.getOAuthRequest).not.toHaveBeenCalled();
+    } finally {
+      top.mockRestore();
+    }
+  });
+});
+
+describe("ConnectPage: what a screen reader hears", () => {
+  it("after Allow, focus moves to the new heading and the outcome is announced in a region that was there all along", async () => {
+    api.decideOAuthRequest.mockResolvedValue({ redirect_to: "https://claude.ai/cb?code=c" });
+    renderAt(`?request=${ID}`);
+    const announcer = await screen.findByTestId("connect-announce");
+    expect(announcer).toHaveAttribute("role", "status");
+    expect(announcer).toBeEmptyDOMElement();
+    fireEvent.click(screen.getByTestId("connect-allow"));
+    await waitFor(() => expect(assign).toHaveBeenCalled());
+    expect(screen.getByTestId("connect-announce")).toBe(announcer);
+    expect(announcer).toHaveTextContent("It can now use Brainstorm as you.");
+    expect(document.activeElement).toBe(screen.getByRole("heading", { level: 1 }));
+    expect(document.activeElement).toHaveTextContent("Taking you back to Claude");
+  });
+
+  it("an app that doesn't open is announced too, after the wait", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    api.getOAuthRequest.mockResolvedValue(CURSOR);
+    api.decideOAuthRequest.mockResolvedValue({ redirect_to: `${CURSOR_CB}?code=c` });
+    renderAt(`?request=${ID}`);
+    fireEvent.click(await screen.findByTestId("connect-allow"));
+    await waitFor(() => expect(assign).toHaveBeenCalled());
+    expect(document.activeElement).toHaveTextContent("Opening cursor on this device…");
+    act(() => vi.advanceTimersByTime(APP_OPEN_GRACE_MS));
+    expect(screen.getByTestId("connect-announce")).toHaveTextContent(
+      "If the app didn't open, return to it and try connecting again.",
+    );
+  });
+
+  it("an app's Deny moves focus to what happened", async () => {
+    api.getOAuthRequest.mockResolvedValue(CURSOR);
+    api.decideOAuthRequest.mockResolvedValue({ redirect_to: `${CURSOR_CB}?error=access_denied` });
+    renderAt(`?request=${ID}`);
+    fireEvent.click(await screen.findByTestId("connect-deny"));
+    await screen.findByTestId("connect-denied");
+    expect(document.activeElement).toHaveTextContent("You said no. You can close this page.");
   });
 });

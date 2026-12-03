@@ -50,6 +50,9 @@ const PASSTHROUGH = [
   "/openlibrary/",
 ];
 
+/** `/connect` as the SPA routes it (any case, one trailing slash): nginx forbids framing it (nginx.conf). */
+const CONSENT_PAGE = /^\/connect\/?$/i;
+
 /** Hashed asset types worth keeping; video is left to the network (range requests). */
 const CACHEABLE_ASSET = /\.(?:js|css|woff2?|webp|png|jpe?g|gif|svg|avif)$/i;
 
@@ -91,6 +94,9 @@ export function strategyFor(url: URL, request: { method: string; mode: string },
   if (PASSTHROUGH.some((prefix) => path === prefix || path.startsWith(prefix))) return null;
   // A thumbnail an <img> asks for. Opened as a page, it is nginx's to answer.
   if (path.startsWith("/img/")) return request.mode === "navigate" ? null : "thumbnail";
+  // The consent page: nginx's answer forbids framing it, and the kept shell
+  // (another path's answer) doesn't, so it is never answered from here.
+  if (CONSENT_PAGE.test(path)) return null;
   if (request.mode === "navigate") return "shell";
   if (path.startsWith("/assets/")) return CACHEABLE_ASSET.test(path) ? "cache-first" : null;
   if (path === "/config.js" || path === "/site.webmanifest") return "network-first";

@@ -31,6 +31,14 @@ describe("what the worker does with a request", () => {
     }
   });
 
+  // nginx forbids framing /connect (the consent page): its answer must be the one
+  // that loads, never the shell kept from another path, which carries no such header.
+  it("leaves the consent page's load to nginx, and only that path", () => {
+    for (const path of ["/connect", "/connect/", "/Connect", "/connect?request=abc"])
+      expect(strategyFor(at(path), page, ORIGIN)).toBeNull();
+    for (const path of ["/connections", "/connect/x"]) expect(strategyFor(at(path), page, ORIGIN)).toBe("shell");
+  });
+
   it("keeps a thumbnail an image asks for, and leaves one opened as a page to nginx", () => {
     // Kept only once the installed app has run here; the worker decides that, not this.
     expect(strategyFor(at("/img/rs:fill:96/plain/https://x/a.png"), { method: "GET", mode: "no-cors" }, ORIGIN)).toBe(

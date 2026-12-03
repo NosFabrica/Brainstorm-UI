@@ -59,6 +59,19 @@ describe("Connected apps", () => {
     expect(screen.getByTestId("connected-apps")).toHaveAttribute("id", "connected-apps");
   });
 
+  // An app names itself: a right-to-left override in its name must not reverse the row.
+  it("prints an app's name and address without invisible format characters, isolated", async () => {
+    api.listOAuthGrants.mockResolvedValue([
+      { ...CLAUDE, client_name: "\u202eClaude\u200b", redirect_host: "claude.ai\u2066" },
+    ]);
+    renderWithProviders(<ConnectedApps pubkey={PUBKEY} />);
+    const row = await screen.findByTestId("connected-app-g1");
+    expect(row.textContent).not.toMatch(/\p{Cf}/u);
+    const name = within(row).getByText("Claude");
+    expect(name.closest("bdi")).not.toBeNull();
+    expect(within(row).getByTestId("connected-app-disconnect-g1")).toHaveAttribute("aria-label", "Disconnect Claude");
+  });
+
   it("says how to connect one when there are none", async () => {
     api.listOAuthGrants.mockResolvedValue([]);
     renderWithProviders(<ConnectedApps pubkey={PUBKEY} />);
