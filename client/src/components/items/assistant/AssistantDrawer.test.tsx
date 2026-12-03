@@ -3789,6 +3789,21 @@ describe("the Brainstorm Assistant, with a saved AI model key", () => {
     expect(screen.queryByTestId("assistant-saved-needs-model")).toBeNull();
   });
 
+  it("points to The Observer from its welcome: the other thing an AI does here has a page of its own", async () => {
+    state.saved = { status: "ready", keys: [OPENROUTER_KEY] };
+    anywhere();
+    const user = await open();
+    const way = within(screen.getByTestId("assistant-welcome")).getByTestId("assistant-observer-link");
+    expect(way).toHaveTextContent("The Observer");
+    expect(way).toHaveAttribute("href", "/front-page");
+    expect(screen.getByTestId("assistant-welcome")).toHaveTextContent(
+      "For today's paper from your web of trust, open The Observer.",
+    );
+    // Followed, the drawer steps aside: the Observer is what the person asked to see.
+    await user.click(way);
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  });
+
   it("steps aside when the person goes to manage the saved key in Settings", async () => {
     state.saved = { status: "ready", keys: [OPENROUTER_KEY] };
     anywhere();

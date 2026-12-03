@@ -40,6 +40,7 @@ import {
   Loader2,
   Maximize2,
   MessageSquarePlus,
+  Newspaper,
   Plus,
   ThumbsUp,
   Trash2,
@@ -307,6 +308,9 @@ function SavedKeysReader({
 
 /** A thing as the wait says it: by its name, and a link it was given by is "it". */
 const saidAs = (names: string | null): string => (names && !/^(https?:\/\/|www\.)/i.test(names) ? names : "it");
+
+/** The Observer's own page (pages/FrontPagePage), as the account menu reaches it. */
+const OBSERVER_PATH = "/front-page";
 
 function Launcher({ onOpen, waiting }: { onOpen: () => void; waiting: number }) {
   // It is on every page, in the corner other floating buttons use (back to top, a page's own):
@@ -1110,6 +1114,23 @@ function Conversation({
                 </Button>
               ))}
             </div>
+            {/* The other thing an AI does here has a page of its own, with one way in from the account
+                menu: said once, quietly, where a person is looking for what an AI can do. */}
+            <p className="mt-4 flex items-center gap-1.5 text-xs text-slate-500 dark:text-slate-400">
+              <Newspaper className="h-3.5 w-3.5 shrink-0" aria-hidden />
+              <span>
+                For today&apos;s paper from your web of trust, open{" "}
+                <Link
+                  href={OBSERVER_PATH}
+                  onClick={stepAside}
+                  className="text-brand-link hover:underline"
+                  data-testid="assistant-observer-link"
+                >
+                  The Observer
+                </Link>
+                .
+              </span>
+            </p>
           </div>
         )}
 

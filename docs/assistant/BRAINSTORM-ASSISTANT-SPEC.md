@@ -255,6 +255,9 @@ lists, importing and combining sources) arrive as more things it can do, not as 
     that first ("Add your key in Settings"); the box for a key of this session alone is folded
     behind "Use a key just for this session". Where what is saved can't be read in this browser,
     a session's key is the only way in and its box is open from the start.
+  - The chat's welcome points to The Observer ("For today's paper from your web of trust, open
+    The Observer."): the Observer is the other thing an AI does here and has a page of its own,
+    reached until now only from the account menu. A link, not a way to print from the chat.
   - Not done here: the open card at the Observer's "Who prints", which is a mock-up on
     /dev/who-runs (development builds only) with the other markers and names that were weighed
     (`prototype/whoRuns`, throwaway). Raised for the team and not built: what a message costs, and
