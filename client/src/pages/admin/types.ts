@@ -47,17 +47,6 @@ export interface AdminUserListItem {
 /** A filter on the Users tab's client columns, by `clientLabel`. */
 export type ClientFilter = { signup?: string; last?: string };
 
-/** GET /admin/users/{pubkey}/clients: one client a user logged in from. */
-export interface AdminLoginClient {
-  /** What we resolved the client to: the tag, else the origin host. */
-  client: string | null;
-  client_tag: string | null;
-  origin_host: string | null;
-  login_count: number;
-  first_seen: string;
-  last_seen: string;
-}
-
 export interface AdminUsersPage {
   items: AdminUserListItem[];
   total: number;

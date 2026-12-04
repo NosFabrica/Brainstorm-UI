@@ -10,6 +10,7 @@ import { CopyButton } from "../CopyButton";
 import { FAILURE_STAGE_HINTS, pickFailureStage } from "../failures";
 import { formatTimestamp, formatLatencyMs } from "../format";
 import { type AdminUserHistoryPage } from "../types";
+import { UserClients } from "./UserClients";
 
 export function UserHistoryRow({
   pubkey,
@@ -65,6 +66,8 @@ export function UserHistoryRow({
               )}
             </div>
           </div>
+
+          <UserClients pubkey={pubkey} />
 
           <div className="mt-2 rounded-xl border border-brand-primary/15 bg-white p-4 shadow-sm dark:border-brand-primary/25 dark:bg-slate-900 dark:shadow-none">
             <div className="mb-3 flex items-center justify-between">
