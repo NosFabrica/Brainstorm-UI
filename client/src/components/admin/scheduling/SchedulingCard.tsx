@@ -124,18 +124,25 @@ function PolicyUsersInline({ policy, policies }: { policy: SchedulingItem; polic
     void queryClient.invalidateQueries({ queryKey: STATS_KEY });
   }
 
+  // A release, not an assign to the default tier: an assign records the admin
+  // as its source, and billing would never take a later paid tier back.
   async function handleRemove(pubkey: string) {
-    if (defaultId == null) return;
     setRemovingPk(pubkey);
     try {
-      await apiClient.assignUserScheduling(pubkey, defaultId);
+      const out = await apiClient.clearUserSchedulingOverride(pubkey);
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: usersKey }),
         queryClient.invalidateQueries({ queryKey: POLICIES_KEY }),
         queryClient.invalidateQueries({ queryKey: STATS_KEY }),
         queryClient.invalidateQueries({ queryKey: USERS_KEY }),
       ]);
-      toast({ title: "Moved to the default tier" });
+      const stayed = out.scheduling_id === policy.id;
+      toast({
+        title: stayed ? `Still on ${out.scheduling_name}` : `Moved to ${out.scheduling_name}`,
+        description: stayed
+          ? "Their subscription pays for this tier, so billing put them back. Block or cancel it in Billing to move them."
+          : "Billing decides their tier from here.",
+      });
     } catch (e) {
       toast({
         title: "Couldn't remove user",
@@ -328,7 +335,7 @@ function PolicyUsersInline({ policy, policies }: { policy: SchedulingItem; polic
             <DialogTitle>Move user to the default tier?</DialogTitle>
             <DialogDescription>
               {confirmRemove
-                ? `“${confirmRemove.name || confirmRemove.npub.slice(0, 16) + "…"}” will move from “${policy.name}” to the default “${defaultName}” tier. They stay in scheduled sync — just on the default cadence.`
+                ? `“${confirmRemove.name || confirmRemove.npub.slice(0, 16) + "…"}” will move from “${policy.name}” to the default “${defaultName}” tier, and billing decides their tier from here: a paying subscriber goes back to the tier they pay for.`
                 : ""}
             </DialogDescription>
           </DialogHeader>

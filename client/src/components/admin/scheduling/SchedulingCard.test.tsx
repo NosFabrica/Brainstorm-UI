@@ -3,6 +3,7 @@ import { act, screen, fireEvent, waitFor, within } from "@testing-library/react"
 import { renderWithProviders } from "@/test/utils";
 import { apiClient, type SchedulingItem } from "@/services/api";
 import { SchedulingCard } from "./SchedulingCard";
+import { Toaster } from "@/components/ui/toaster";
 
 // The enriched assigned-users list + AssignUsersDialog resolve kind-0 profiles
 // and search Nostr over relays — stub those so tests stay offline/deterministic.
@@ -301,6 +302,46 @@ describe("SchedulingCard", () => {
     // "Unknown" when no kind-0 profile resolves in the test env)
     expect(await screen.findByText(/1 total/i)).toBeInTheDocument();
     expect(await screen.findByText("Unknown")).toBeInTheDocument();
+  });
+
+  async function moveToDefault(landsOn: { scheduling_id: number; scheduling_name: string }) {
+    const A = "a".repeat(64);
+    vi.spyOn(apiClient, "getSchedulingPolicies").mockResolvedValue([WEEKLY, DAILY]);
+    vi.spyOn(apiClient, "getSchedulingPolicyUsers").mockResolvedValue({
+      items: [{ pubkey: A, last_time_published_graperank: null }],
+      total: 1,
+      page: 1,
+      size: 20,
+      pages: 1,
+    });
+    const assign = vi.spyOn(apiClient, "assignUserScheduling").mockResolvedValue(undefined);
+    const release = vi.spyOn(apiClient, "clearUserSchedulingOverride").mockResolvedValue({ pubkey: A, ...landsOn });
+
+    renderWithProviders(
+      <>
+        <SchedulingCard active />
+        <Toaster />
+      </>,
+    );
+    const row = (await screen.findByText("Daily")).closest("tr")!;
+    fireEvent.click(within(row).getByRole("button", { name: /manage/i }));
+    fireEvent.click(await screen.findByRole("button", { name: "Move to default tier" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Move to Weekly" }));
+    await waitFor(() => expect(release).toHaveBeenCalledWith(A));
+    return { assign };
+  }
+
+  it("moves a user to the default tier by releasing them, never by an admin assign", async () => {
+    const { assign } = await moveToDefault({ scheduling_id: WEEKLY.id, scheduling_name: "Weekly" });
+
+    expect(assign).not.toHaveBeenCalled();
+    expect(await screen.findByText("Moved to Weekly")).toBeInTheDocument();
+  });
+
+  it("says so when billing put a paying subscriber straight back", async () => {
+    await moveToDefault({ scheduling_id: DAILY.id, scheduling_name: "Daily" });
+
+    expect(await screen.findByText("Still on Daily")).toBeInTheDocument();
   });
 
   it("opens the Assign-users dialog (with paste box) from an expanded row", async () => {
