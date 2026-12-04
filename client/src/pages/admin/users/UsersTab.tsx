@@ -6,15 +6,20 @@ import { ChevronLeft, ChevronRight, Loader2 } from "lucide-react";
 import { useState, useMemo, useCallback, useDeferredValue } from "react";
 import { AdminSearchInput } from "@/components/admin/users/AdminSearchInput";
 import { type BulkRetrigger } from "@/components/admin/users/useBulkRetrigger";
-import { type AdminUserListItem } from "../types";
+import { type AdminUserListItem, type ClientFilter } from "../types";
 import { LookupOnboardDialog } from "./LookupOnboardDialog";
-import { clientOptions, filterUsers, hasClientFilter, pageOfUsers } from "./filterUsers";
+import { clientOptions, filterUsers, filtersLocally, pageOfUsers } from "./filterUsers";
 import { type UsersDirectory } from "./useUsersDirectory";
 import { KpiFilterBadge } from "./KpiFilterBadge";
 import { TriggerConfirmDialog } from "./TriggerConfirmDialog";
 import { UserCards } from "./UserCards";
 import { UsersBulkBar } from "./UsersBulkBar";
 import { type UserRowsProps, UsersTable } from "./UsersTable";
+
+const CLIENT_SELECT_LABELS: Record<keyof ClientFilter, { label: string; any: string }> = {
+  signup: { label: "Signup client", any: "Any signup client" },
+  last: { label: "Last client", any: "Any last client" },
+};
 
 /**
  * The Users tab: the user database, searched by name or key, filtered by a
@@ -72,7 +77,7 @@ export function UsersTab({
 
   // A header card's filter or a name search narrows every user (loaded
   // whole), paged here; otherwise the directory is the backend's page.
-  const clientFilteredUsers = activeNameSearch || !!kpiFilter || hasClientFilter(clients);
+  const clientFilteredUsers = filtersLocally({ nameSearch: activeNameSearch, kpiFilter, clients });
   // Deferred: a long directory filters without holding up the box being typed in.
   const deferredUserSearch = useDeferredValue(userSearch);
   const filteredUsersList = useMemo(
@@ -182,7 +187,7 @@ export function UsersTab({
                 clearTestId="button-clear-search"
               />
             </div>
-            {(["signup", "last"] as const).map((which) => (
+            {(Object.keys(CLIENT_SELECT_LABELS) as (keyof ClientFilter)[]).map((which) => (
               <select
                 key={which}
                 value={clients[which] ?? ""}
@@ -191,10 +196,10 @@ export function UsersTab({
                   setUserPage(0);
                 }}
                 className="h-8 rounded-xl border border-slate-200 bg-white/80 px-2 text-xs dark:border-slate-800 dark:bg-slate-900/80"
-                aria-label={which === "signup" ? "Signup client" : "Last client"}
+                aria-label={CLIENT_SELECT_LABELS[which].label}
                 data-testid={`select-${which}-client`}
               >
-                <option value="">{which === "signup" ? "Any signup client" : "Any last client"}</option>
+                <option value="">{CLIENT_SELECT_LABELS[which].any}</option>
                 {clientChoices.map((c) => (
                   <option key={c} value={c}>
                     {c}

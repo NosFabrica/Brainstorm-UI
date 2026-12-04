@@ -1,6 +1,6 @@
 import { matchUsersByName, type ProfileBits } from "@/components/admin/users/matchUsersByName";
 import { isFailedStatus } from "../failures";
-import { clientLabel } from "../format";
+import { clientLabel, UNKNOWN_CLIENT } from "../format";
 import type { AdminUserListItem, ClientFilter, KpiFilter } from "../types";
 import { isNameSearch } from "./useUsersDirectory";
 
@@ -20,15 +20,31 @@ export function matchesClientFilter(u: AdminUserListItem, { signup, last }: Clie
   return true;
 }
 
-export function hasClientFilter(clients: ClientFilter | undefined): boolean {
+function hasClientFilter(clients: ClientFilter | undefined): boolean {
   return !!(clients?.signup || clients?.last);
 }
 
-/** Every client the users signed up or last logged in from, "unknown" last. */
+/**
+ * Whether the directory narrows every user (`allUsers`, loaded whole) and pages
+ * the result itself, rather than showing the backend's page.
+ */
+export function filtersLocally({
+  nameSearch,
+  kpiFilter,
+  clients,
+}: {
+  nameSearch: boolean;
+  kpiFilter: KpiFilter | null;
+  clients?: ClientFilter;
+}): boolean {
+  return nameSearch || !!kpiFilter || hasClientFilter(clients);
+}
+
+/** Every client the users signed up or last logged in from, unknown last. */
 export function clientOptions(users: readonly AdminUserListItem[]): string[] {
   const seen = new Set(users.flatMap((u) => [clientLabel(u.signup_client), clientLabel(u.last_client)]));
-  const known = [...seen].filter((c) => c !== "unknown").sort((a, b) => a.localeCompare(b));
-  return seen.has("unknown") ? [...known, "unknown"] : known;
+  const known = [...seen].filter((c) => c !== UNKNOWN_CLIENT).sort((a, b) => a.localeCompare(b));
+  return seen.has(UNKNOWN_CLIENT) ? [...known, UNKNOWN_CLIENT] : known;
 }
 
 /**
@@ -53,15 +69,14 @@ export function filterUsers({
   profiles: ReadonlyMap<string, ProfileBits>;
 }): AdminUserListItem[] {
   const trimmed = search.trim();
-  const nameSearch = trimmed && isNameSearch(trimmed);
-  const byClient = hasClientFilter(clients);
-  let list = nameSearch || kpiFilter || byClient ? allUsers : pageUsers;
+  const nameSearch = !!trimmed && isNameSearch(trimmed);
+  let list = filtersLocally({ nameSearch, kpiFilter, clients }) ? allUsers : pageUsers;
   if (nameSearch) {
     const matched = new Set(matchUsersByName(list, profiles, trimmed).map((m) => m.pubkey));
     list = list.filter((u) => matched.has(u.pubkey));
   }
   if (kpiFilter) list = list.filter((u) => matchesKpiFilter(u, kpiFilter));
-  if (clients && byClient) list = list.filter((u) => matchesClientFilter(u, clients));
+  if (clients && hasClientFilter(clients)) list = list.filter((u) => matchesClientFilter(u, clients));
   return list;
 }
 

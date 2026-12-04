@@ -7,7 +7,6 @@ import { useState } from "react";
 import { type BulkRetrigger } from "@/components/admin/users/useBulkRetrigger";
 import { BulkResultBanner } from "../BulkResultBanner";
 import { type AdminUserListItem } from "../types";
-import { hasClientFilter } from "./filterUsers";
 import { type UsersDirectory } from "./useUsersDirectory";
 
 const SELECT_ALL_MATCHING_CAP = 200;
@@ -31,15 +30,7 @@ export function UsersBulkBar({
   /** The page on screen and the matching total (`pageOfUsers`). */
   usersPage: { rows: AdminUserListItem[]; total: number };
 }) {
-  const {
-    userSort,
-    kpiFilter,
-    clients,
-    selectedUserPubkeys,
-    setSelectedUserPubkeys,
-    debouncedSearch,
-    activeNameSearch,
-  } = directory;
+  const { userSort, selectedUserPubkeys, setSelectedUserPubkeys, debouncedSearch, activeNameSearch } = directory;
   const { running: bulkRunning, statuses: bulkStatuses } = bulk;
   const { toast } = useToast();
   const [fetchingMatching, setFetchingMatching] = useState(false);
@@ -56,9 +47,9 @@ export function UsersBulkBar({
           const clientFiltered = clientFilteredUsers;
           const matchingTotal = usersPage.total;
           const visibleCount = usersPage.rows.length;
-          const filtersActive = activeNameSearch || !!debouncedSearch || !!kpiFilter || hasClientFilter(clients);
+          const filtersActive = clientFiltered || !!debouncedSearch;
           const canSelectAllMatching = filtersActive && matchingTotal > visibleCount;
-          const matchingLabelSuffix = (kpiFilter || hasClientFilter(clients)) && !activeNameSearch ? " in cache" : "";
+          const matchingLabelSuffix = clientFiltered && !activeNameSearch ? " in cache" : "";
           const handleSelectAllMatching = async () => {
             const cap = Math.min(matchingTotal, SELECT_ALL_MATCHING_CAP);
             if (clientFiltered) {

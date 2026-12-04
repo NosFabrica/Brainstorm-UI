@@ -45,7 +45,7 @@ import { GrowthTab } from "./admin/GrowthTab";
 import { AssistantsTab } from "./admin/assistants/AssistantsTab";
 import { ActivityTab } from "./admin/activity/ActivityTab";
 import { useActivityLog } from "./admin/activity/useActivityLog";
-import { hasClientFilter } from "./admin/users/filterUsers";
+import { filtersLocally } from "./admin/users/filterUsers";
 import { useUsersDirectory } from "./admin/users/useUsersDirectory";
 import { useTriggers } from "./admin/useTriggers";
 import { UsersTab } from "./admin/users/UsersTab";
@@ -206,7 +206,7 @@ export default function AdminPage() {
   const needsAllUsers =
     activeTab === "overview" ||
     activeTab === "growth" ||
-    (activeTab === "users" && (activeNameSearch || !!kpiFilter || hasClientFilter(clients) || lookupOpen));
+    (activeTab === "users" && (filtersLocally({ nameSearch: activeNameSearch, kpiFilter, clients }) || lookupOpen));
   const needsRangeActivity = activeTab === "overview" || activeTab === "activity";
   const { allUsersQuery, overviewActivityQuery } = useAdminHeaderMetrics<AdminUsersPage, AdminUserHistoryPage>({
     rangeDays,
