@@ -24,25 +24,7 @@ import { serverTime, shownText } from "@/lib/oauthConsent";
 import { relativeTime } from "@/lib/relativeTime";
 import { tone } from "@/lib/tones";
 import { failureReason, oauthApi, OAuthRequestError, type OAuthGrant } from "@/services/api/oauth";
-import { env } from "@/lib/runtimeEnv";
-
-/** Production's Brainstorm MCP: the address when the deployment names none. */
-export const DEFAULT_MCP_URL = "https://mcp.brainstorm.world";
-
-/**
- * Where an MCP client connects to this deployment's server, named in the empty state:
- * `VITE_MCP_URL` when it is an https address (staging names its own), else production's.
- */
-export function mcpUrl(configured: string = env.VITE_MCP_URL): string {
-  const value = configured.trim();
-  try {
-    const url = new URL(value);
-    if (url.protocol === "https:" && !url.username && !url.password) return value.replace(/\/+$/, "");
-  } catch {
-    // not a URL: fall through to production's
-  }
-  return DEFAULT_MCP_URL;
-}
+import { mcpUrl } from "@/lib/mcpAddresses";
 
 /** The section's anchor: `/settings?focus=connected-apps` scrolls here (pages/SettingsPage). */
 export const CONNECTED_APPS_ID = "connected-apps";

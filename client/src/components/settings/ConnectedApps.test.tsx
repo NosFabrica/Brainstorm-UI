@@ -6,7 +6,8 @@ import type { ReactElement } from "react";
 import { SessionDeferredError } from "@/accounts/session";
 import { renderWithProviders } from "@/test/utils";
 import { oauthApi, OAuthRequestError, type OAuthGrant } from "@/services/api/oauth";
-import { ConnectedApps, connectedAppsKey, DEFAULT_MCP_URL, mcpUrl } from "./ConnectedApps";
+import { ConnectedApps, connectedAppsKey } from "./ConnectedApps";
+import { DEFAULT_MCP_URL, mcpUrl } from "@/lib/mcpAddresses";
 
 const actual = vi.hoisted(() => ({ oauthApi: null as unknown as typeof import("@/services/api/oauth").oauthApi }));
 vi.mock("@/services/api/oauth", async (importOriginal) => {

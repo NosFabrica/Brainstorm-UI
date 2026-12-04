@@ -68,6 +68,7 @@ const ConnectionListPage = lazyWithReload(() => import("@/pages/ConnectionListPa
 const DashboardPage = lazyWithReload(() => import("@/pages/DashboardPage"));
 const MessagesPage = lazyWithReload(() => import("@/pages/MessagesPage"));
 const AssistantPage = lazyWithReload(() => import("@/pages/AssistantPage"));
+const DeveloperMcpPage = lazyWithReload(() => import("@/pages/DeveloperMcpPage"));
 const DeveloperNip50Page = lazyWithReload(() => import("@/pages/DeveloperNip50Page"));
 const DeveloperOpenRankingPage = lazyWithReload(() => import("@/pages/DeveloperOpenRankingPage"));
 const DeveloperTrustedAssertionsPage = lazyWithReload(() => import("@/pages/DeveloperTrustedAssertionsPage"));
@@ -296,6 +297,7 @@ function Router() {
             <Route path="/billing">{() => <Redirect to="/settings?tab=billing" replace />}</Route>
             <Route path="/roadmap" component={RoadmapPage} />
             <Route path="/developers" component={DevelopersPage} />
+            <Route path="/developers/mcp" component={DeveloperMcpPage} />
             <Route path="/developers/nip-50" component={DeveloperNip50Page} />
             <Route path="/developers/open-ranking" component={DeveloperOpenRankingPage} />
             <Route path="/developers/trusted-assertions" component={DeveloperTrustedAssertionsPage} />
