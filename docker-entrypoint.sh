@@ -268,7 +268,7 @@ fi
 # (or injecting into) either document. Rewritten whole on every start.
 HTTPS_URL='^https://[A-Za-z0-9.-]+(:[0-9]+)?(/[A-Za-z0-9._~/-]*)?$'
 MCP_URL=$(printf '%s' "${VITE_MCP_URL}" | tr -d '[:space:]' | sed -e 's|/*$||')
-printf '%s' "$MCP_URL" | grep -Eq "$HTTPS_URL" || MCP_URL="https://mcp.brainstorm.world"
+printf '%s' "$MCP_URL" | grep -Eq "$HTTPS_URL" || MCP_URL="https://brainstorm.world/mcp"
 RELAY_HOST=$(printf '%s' "${VITE_SEARCH_RELAY_URL}" | tr -d '[:space:]' | sed -n -e 's|^wss://\([A-Za-z0-9.-]*\(:[0-9]*\)\{0,1\}\)\(/.*\)\{0,1\}$|\1|p')
 if [ -n "$RELAY_HOST" ] && printf 'https://%s' "$RELAY_HOST" | grep -Eq "$HTTPS_URL"; then
   RELAY_MCP_URL="https://$RELAY_HOST/mcp"

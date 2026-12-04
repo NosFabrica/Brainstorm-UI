@@ -100,7 +100,7 @@ describe("Connected apps", () => {
     api.listOAuthGrants.mockResolvedValue([]);
     renderWithProviders(<ConnectedApps pubkey={PUBKEY} />);
     expect(await screen.findByTestId("connected-apps-empty")).toHaveTextContent(
-      "No apps are connected. Connect one from Claude, ChatGPT or any MCP client with https://mcp.brainstorm.world",
+      "No apps are connected. Connect one from Claude, ChatGPT or any MCP client with https://brainstorm.world/mcp",
     );
   });
 
@@ -292,8 +292,12 @@ describe("Connected apps", () => {
 
 describe("the MCP address Connected apps names", () => {
   it("is the deployment's own when it names one, so staging points at staging", () => {
-    expect(mcpUrl("https://mcp-staging.brainstorm.world")).toBe("https://mcp-staging.brainstorm.world");
-    expect(mcpUrl(" https://mcp-staging.brainstorm.world/ ")).toBe("https://mcp-staging.brainstorm.world");
+    expect(mcpUrl("https://brainstorm-staging.nosfabrica.com/mcp")).toBe(
+      "https://brainstorm-staging.nosfabrica.com/mcp",
+    );
+    expect(mcpUrl(" https://brainstorm-staging.nosfabrica.com/mcp/ ")).toBe(
+      "https://brainstorm-staging.nosfabrica.com/mcp",
+    );
   });
 
   it("is production's when the deployment names none, or something that isn't an https address", () => {
@@ -307,6 +311,6 @@ describe("the MCP address Connected apps names", () => {
     ]) {
       expect(mcpUrl(configured)).toBe(DEFAULT_MCP_URL);
     }
-    expect(DEFAULT_MCP_URL).toBe("https://mcp.brainstorm.world");
+    expect(DEFAULT_MCP_URL).toBe("https://brainstorm.world/mcp");
   });
 });

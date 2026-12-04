@@ -370,7 +370,8 @@ separate, and a local UI needs its origin in the backend's `PASSKEY_ORIGINS`.
 
 ## Connecting an AI app (`/connect`)
 
-The Brainstorm MCP (`mcp.brainstorm.world`, served by brainstorm_server) signs
+The Brainstorm MCP (`https://brainstorm.world/mcp`, served by brainstorm_server: the site's ingress routes `/mcp`,
+`/oauth/` and `/.well-known/oauth-*` on its primary host to the server, never through this app's nginx) signs
 people in with OAuth 2.1, and its consent page is ours: the server's
 `/oauth/authorize` parks the app's request and redirects to
 `/connect?request=<id>` (`pages/ConnectPage.tsx`). The page reads
@@ -402,8 +403,8 @@ while the account is locked. `services/api/oauth.ts` and `lib/oauthConsent.ts` a
 through the `services/api` barrel, so they stay out of the entry chunk (`buildChecks/bundleBudget.ts` `LAZY_ONLY`
 fails the build otherwise). With none connected it
 says where to connect one: `VITE_MCP_URL`, the deployment's own Brainstorm MCP
-(brainstorm-k8s sets it from `domains.mcp`, so staging names staging's), else
-production's `https://mcp.brainstorm.world`.
+(brainstorm-k8s sets it to the primary UI host's `/mcp`, so staging names staging's), else
+production's `https://brainstorm.world/mcp`.
 Signing out everywhere ends every grant. Rationale:
 [docs/adr/0012](docs/adr/0012-connect-is-the-mcp-consent-page.md),
 [0013](docs/adr/0013-native-app-callbacks-on-connect.md).
