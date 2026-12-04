@@ -33,7 +33,7 @@ export function UserHistoryRow({
       className="bg-gradient-to-r from-slate-50/80 to-brand-primary/10 dark:bg-slate-900/40 dark:bg-none"
       data-testid={`row-user-detail-${pubkey.slice(0, 8)}`}
     >
-      <td colSpan={8} className="px-5 py-4">
+      <td colSpan={10} className="px-5 py-4">
         <div className="space-y-4 text-[10px]">
           <div>
             <p className="mb-2 text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">

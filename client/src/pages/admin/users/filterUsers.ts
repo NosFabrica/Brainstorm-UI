@@ -1,6 +1,7 @@
 import { matchUsersByName, type ProfileBits } from "@/components/admin/users/matchUsersByName";
 import { isFailedStatus } from "../failures";
-import type { AdminUserListItem, KpiFilter } from "../types";
+import { clientLabel } from "../format";
+import type { AdminUserListItem, ClientFilter, KpiFilter } from "../types";
 import { isNameSearch } from "./useUsersDirectory";
 
 /** Whether a user's latest run fits a header card's filter. */
@@ -12,8 +13,26 @@ export function matchesKpiFilter(u: AdminUserListItem, kpiFilter: KpiFilter): bo
   return true;
 }
 
+/** Whether a user's signup and last client fit the client filter. */
+export function matchesClientFilter(u: AdminUserListItem, { signup, last }: ClientFilter): boolean {
+  if (signup && clientLabel(u.signup_client) !== signup) return false;
+  if (last && clientLabel(u.last_client) !== last) return false;
+  return true;
+}
+
+export function hasClientFilter(clients: ClientFilter | undefined): boolean {
+  return !!(clients?.signup || clients?.last);
+}
+
+/** Every client the users signed up or last logged in from, "unknown" last. */
+export function clientOptions(users: readonly AdminUserListItem[]): string[] {
+  const seen = new Set(users.flatMap((u) => [clientLabel(u.signup_client), clientLabel(u.last_client)]));
+  const known = [...seen].filter((c) => c !== "unknown").sort((a, b) => a.localeCompare(b));
+  return seen.has("unknown") ? [...known, "unknown"] : known;
+}
+
 /**
- * The directory's rows. A name search or a header card's filter narrows every
+ * The directory's rows. A name search, a header card's or a client filter narrows every
  * user (`allUsers`, loaded whole), and the tab pages the result itself;
  * otherwise the rows are the backend's page (`pageUsers`), already searched by
  * pubkey.
@@ -21,24 +40,28 @@ export function matchesKpiFilter(u: AdminUserListItem, kpiFilter: KpiFilter): bo
 export function filterUsers({
   search,
   kpiFilter,
+  clients,
   allUsers,
   pageUsers,
   profiles,
 }: {
   search: string;
   kpiFilter: KpiFilter | null;
+  clients?: ClientFilter;
   allUsers: AdminUserListItem[];
   pageUsers: AdminUserListItem[];
   profiles: ReadonlyMap<string, ProfileBits>;
 }): AdminUserListItem[] {
   const trimmed = search.trim();
   const nameSearch = trimmed && isNameSearch(trimmed);
-  let list = nameSearch || kpiFilter ? allUsers : pageUsers;
+  const byClient = hasClientFilter(clients);
+  let list = nameSearch || kpiFilter || byClient ? allUsers : pageUsers;
   if (nameSearch) {
     const matched = new Set(matchUsersByName(list, profiles, trimmed).map((m) => m.pubkey));
     list = list.filter((u) => matched.has(u.pubkey));
   }
   if (kpiFilter) list = list.filter((u) => matchesKpiFilter(u, kpiFilter));
+  if (clients && byClient) list = list.filter((u) => matchesClientFilter(u, clients));
   return list;
 }
 

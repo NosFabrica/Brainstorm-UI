@@ -78,3 +78,8 @@ export function formatLatencyMs(startIso: string, endIso: string): string | null
   const rm = m % 60;
   return rm ? `${h}h ${rm}m` : `${h}h`;
 }
+
+/** A login client's name, "unknown" when none was told. */
+export function clientLabel(client: string | null | undefined): string {
+  return client || "unknown";
+}

@@ -7,7 +7,7 @@ import { nip19 } from "nostr-tools";
 import { useLocation } from "wouter";
 import { CopyButton } from "../CopyButton";
 import { isFailedStatus } from "../failures";
-import { formatTimestamp, timeAgo } from "../format";
+import { clientLabel, formatTimestamp, timeAgo } from "../format";
 import { getUserHealth } from "../metrics";
 
 /** The directory on a phone: a card a user (the wide table is md+ only). */
@@ -163,6 +163,9 @@ export function UserCards({
                 </span>
                 <span className="text-[10px] text-slate-400 dark:text-slate-500">
                   · Updated {timeAgo(u.last_updated) || formatTimestamp(u.last_updated)}
+                </span>
+                <span className="text-[10px] text-slate-400 dark:text-slate-500">
+                  · Client {clientLabel(u.signup_client)} → {clientLabel(u.last_client)}
                 </span>
               </div>
 

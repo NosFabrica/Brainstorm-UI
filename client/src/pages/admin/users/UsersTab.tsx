@@ -8,7 +8,7 @@ import { AdminSearchInput } from "@/components/admin/users/AdminSearchInput";
 import { type BulkRetrigger } from "@/components/admin/users/useBulkRetrigger";
 import { type AdminUserListItem } from "../types";
 import { LookupOnboardDialog } from "./LookupOnboardDialog";
-import { filterUsers, pageOfUsers } from "./filterUsers";
+import { clientOptions, filterUsers, hasClientFilter, pageOfUsers } from "./filterUsers";
 import { type UsersDirectory } from "./useUsersDirectory";
 import { KpiFilterBadge } from "./KpiFilterBadge";
 import { TriggerConfirmDialog } from "./TriggerConfirmDialog";
@@ -52,6 +52,8 @@ export function UsersTab({
     pageSize,
     kpiFilter,
     setKpiFilter,
+    clients,
+    setClients,
     setExpandedRows,
     setHighlightedPubkey,
     selectedUserPubkeys,
@@ -70,7 +72,7 @@ export function UsersTab({
 
   // A header card's filter or a name search narrows every user (loaded
   // whole), paged here; otherwise the directory is the backend's page.
-  const clientFilteredUsers = activeNameSearch || !!kpiFilter;
+  const clientFilteredUsers = activeNameSearch || !!kpiFilter || hasClientFilter(clients);
   // Deferred: a long directory filters without holding up the box being typed in.
   const deferredUserSearch = useDeferredValue(userSearch);
   const filteredUsersList = useMemo(
@@ -78,11 +80,12 @@ export function UsersTab({
       filterUsers({
         search: deferredUserSearch,
         kpiFilter,
+        clients,
         allUsers,
         pageUsers: adminUsersList,
         profiles: userProfiles,
       }),
-    [adminUsersList, allUsers, kpiFilter, deferredUserSearch, userProfiles],
+    [adminUsersList, allUsers, kpiFilter, clients, deferredUserSearch, userProfiles],
   );
   const usersPage = pageOfUsers({
     list: filteredUsersList,
@@ -93,12 +96,15 @@ export function UsersTab({
     backendPages: adminUsersTotalPages,
   });
   const totalPages = usersPage.totalPages;
+  // The page's clients until every user is loaded.
+  const clientChoices = useMemo(() => clientOptions([...adminUsersList, ...allUsers]), [adminUsersList, allUsers]);
 
   const jumpToUser = useCallback(
     (pubkey: string, displayName?: string) => {
       setUserSearch(pubkey);
       setUserPage(0);
       setKpiFilter(null);
+      setClients({});
       setLookupOpen(false);
       setHighlightedPubkey(pubkey);
       setExpandedRows(new Set([pubkey]));
@@ -112,6 +118,7 @@ export function UsersTab({
       setUserSearch,
       setUserPage,
       setKpiFilter,
+      setClients,
       setLookupOpen,
       setHighlightedPubkey,
       setExpandedRows,
@@ -175,6 +182,26 @@ export function UsersTab({
                 clearTestId="button-clear-search"
               />
             </div>
+            {(["signup", "last"] as const).map((which) => (
+              <select
+                key={which}
+                value={clients[which] ?? ""}
+                onChange={(e) => {
+                  setClients((prev) => ({ ...prev, [which]: e.target.value || undefined }));
+                  setUserPage(0);
+                }}
+                className="h-8 rounded-xl border border-slate-200 bg-white/80 px-2 text-xs dark:border-slate-800 dark:bg-slate-900/80"
+                aria-label={which === "signup" ? "Signup client" : "Last client"}
+                data-testid={`select-${which}-client`}
+              >
+                <option value="">{which === "signup" ? "Any signup client" : "Any last client"}</option>
+                {clientChoices.map((c) => (
+                  <option key={c} value={c}>
+                    {c}
+                  </option>
+                ))}
+              </select>
+            ))}
             <Select value={pageSize.toString()} onValueChange={handlePageSizeChange}>
               <SelectTrigger
                 className="h-8 w-20 rounded-xl border-slate-200 text-xs dark:border-slate-800"
