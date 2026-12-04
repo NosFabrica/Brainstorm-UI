@@ -149,11 +149,12 @@ export function requireActiveAccount(): BrainstormAccount {
 }
 
 /** NIP-89: which app published an event. */
-const CLIENT_TAG = ["client", "Brainstorm"];
+export const CLIENT_TAG: readonly [string, string] = ["client", "Brainstorm"];
 
 /**
- * Auth proofs (NIP-98, Blossom, NIP-42) are never published, so they carry no
- * client tag. Nor does a NIP-59 seal (13): its tags MUST be empty, because
+ * Auth proofs (NIP-98, Blossom, NIP-42) are never published, so signAs adds no
+ * client tag (the Brainstorm login builds its own, on purpose: see
+ * loginTemplate). Nor does a NIP-59 seal (13): its tags MUST be empty, because
  * anything in them travels to the recipient beside the message. Nor does a
  * NIP-FB scheduled task (34817), whose only public tag is its `d`.
  */
@@ -161,7 +162,7 @@ const UNTAGGED_KINDS = new Set([13, 22242, 24242, 27235, 34817]);
 
 /** Replace any existing client tag with ours. */
 function withClientTag(tags: string[][]): string[][] {
-  return [...tags.filter((t) => t[0] !== "client"), CLIENT_TAG];
+  return [...tags.filter((t) => t[0] !== "client"), [...CLIENT_TAG]];
 }
 
 /** Sign as `account`, stamped with our client tag. A Locked local key unlocks on the way through. */
