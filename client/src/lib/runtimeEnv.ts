@@ -7,7 +7,8 @@ type EnvKey =
   | "VITE_FEATURE_ASSISTANTS_ADMIN"
   | "VITE_IMG_PROXY"
   | "VITE_PUBLIC_ORIGIN"
-  | "VITE_HOUSE_OBSERVER";
+  | "VITE_HOUSE_OBSERVER"
+  | "VITE_MCP_URL";
 
 declare global {
   interface Window {
@@ -39,6 +40,9 @@ export const env = {
   // 64-hex pubkey whose Perspective logged-out readers see (services/trustSource.ts).
   // Unset → discovered from the server's NIP-05 `_` name, as before.
   VITE_HOUSE_OBSERVER: read("VITE_HOUSE_OBSERVER") ?? "",
+  // The Brainstorm MCP this deployment's server serves (brainstorm-k8s: https://<domains.mcp[0]>),
+  // named where the app tells people how to connect one. Unset → production's.
+  VITE_MCP_URL: read("VITE_MCP_URL") ?? "",
 } as const;
 
 export {};

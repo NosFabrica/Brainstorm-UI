@@ -47,6 +47,7 @@ import { NetworkAlertsCard, useNetworkAlertsSummary } from "./settings/NetworkAl
 import { AdvancedSection } from "./settings/AdvancedSection";
 import { useAccountBackup } from "./settings/useAccountBackup";
 import { AccountCard } from "./settings/AccountCard";
+import { CONNECTED_APPS_ID } from "@/components/settings/ConnectedApps";
 
 // The AI model tab prices Routstr models by the Observer's brief (lib/frontPage/writer): loaded
 // when it is opened, not with every Settings tab.
@@ -110,6 +111,7 @@ export default function SettingsPage() {
   // Deep links into a specific control, so a "you can change this in Settings"
   // sentence elsewhere lands ON the thing rather than at the top of a tab:
   //   ?focus=backup      → Account > Back up
+  //   ?focus=connected-apps → Account > Connected apps (the /connect page's revoke hint)
   //   ?tab=trust&focus=tag-relays → Trust > Advanced > Where tags come from
   //   ?tab=messages&focus=file-servers → Messages > File servers
   const focusParam = new URLSearchParams(search).get("focus");
@@ -128,7 +130,9 @@ export default function SettingsPage() {
             ? "messages-section"
             : focusParam === "file-servers"
               ? "file-servers-section"
-              : null;
+              : focusParam === "connected-apps"
+                ? CONNECTED_APPS_ID
+                : null;
     if (!target) return;
     const t = setTimeout(() => {
       document.getElementById(target)?.scrollIntoView({ behavior: "smooth", block: "center" });
@@ -218,7 +222,13 @@ export default function SettingsPage() {
   );
 
   const accountCard = (
-    <AccountCard user={user} backup={backup} highlightBackup={highlightBackup} onSignedOut={handleLogout} />
+    <AccountCard
+      user={user}
+      backup={backup}
+      highlightBackup={highlightBackup}
+      highlightConnectedApps={highlighted === "connected-apps"}
+      onSignedOut={handleLogout}
+    />
   );
 
   // ─────────────────────────────────────────────────────────────────────────

@@ -4,7 +4,7 @@
 
 Brainstorm Shell is a web application built with React, TypeScript, and Vite, providing a user interface for the Brainstorm platform. It integrates Nostr login via NIP-07, offering social graph visualization, GrapeRank reputation scoring, and Web of Trust (WoT) concepts. The application aims to give users insights into their social network and influence within the Nostr ecosystem, including profile metadata fetching, social graph exploration, and NIP-85 service provider activation.
 
-**Anonymous, search-first experience:** Logged-out visitors land on a Google-style search-first home at `/`, and can run searches and view full profile pages using the NosFabrica ("house") trust perspective with no login. Sign-in via NIP-07 stays optional and unlocks the personalized "My WoT" perspective plus account-only pages (Dashboard/Network/Settings/My Panel/Admin/Onboarding), which are hidden from anonymous visitors via a `RequireAuth` wrapper in `client/src/App.tsx` (redirect to `/`, no previews). Routes are code-split: every route except the search-first home, the public profile page (`/p/:id`) and the 404 loads on demand (`client/src/lib/lazyWithReload.ts`, which reloads once if a deploy removed the chunk), behind one `<Suspense>` in `client/src/App.tsx`. Within the eager routes the heavy parts still load on demand: the home's results (`components/search/lazySearchResults`, whose download `main.tsx` starts on `?q=` and every SearchBox starts on focus), tier three's views and list-kind search UI, the profile page's dialogs (customizer, zap, share), the account menu's body and the tag pickers' command menu. The admin guard lives in `client/src/pages/AdminRoute.tsx` and loads the console as its own chunk. Public routes: `/`, `/search`, `/profile/:npub`, `/faq`, `/what-is-wot`. The header on public pages shows a subtle "Sign in" button (`client/src/components/SignInButton.tsx` — NIP-07 + KeySignInModal), and locked features (e.g. follow/mute/report on a profile) show inline sign-in prompts. Anon-viewable data calls (`getUserByPubkey/getUserOverview/getUserStats/getUserConnections`) use `optionalAuthFetch` in `client/src/services/api/core.ts`: it routes through `authenticatedFetch` only when a session exists (`brainstorm_session_token` OR `nostr_user`), otherwise a plain fetch with NO redirect/storage-wipe side effects — so anon 401s degrade gracefully (e.g. "Profile not found") instead of bouncing to `/`. **Backend gap:** token-less serving of house-POV profile scores (`/user/{pubkey}/overview|stats|connections`) is coordinated separately; until it lands, anonymous profile data 401s and the page shows the graceful empty state.
+**Anonymous, search-first experience:** Logged-out visitors land on a Google-style search-first home at `/`, and can run searches and view full profile pages using the NosFabrica ("house") trust perspective with no login. Sign-in via NIP-07 stays optional and unlocks the personalized "My WoT" perspective plus account-only pages (Dashboard/Network/Settings/My Panel/Admin/Onboarding), which are hidden from anonymous visitors via a `RequireAuth` wrapper in `client/src/App.tsx` (redirect to `/`, no previews). Routes are code-split: every route except the search-first home, the public profile page (`/p/:id`) and the 404 loads on demand (`client/src/lib/lazyWithReload.ts`, which reloads once if a deploy removed the chunk), behind one `<Suspense>` in `client/src/App.tsx`. Within the eager routes the heavy parts still load on demand: the home's results (`components/search/lazySearchResults`, whose download `main.tsx` starts on `?q=` and every SearchBox starts on focus), tier three's views and list-kind search UI, the profile page's dialogs (customizer, zap, share), the account menu's body and the tag pickers' command menu. The admin guard lives in `client/src/pages/AdminRoute.tsx` and loads the console as its own chunk. Public routes: `/`, `/search`, `/profile/:npub`, `/faq`, `/what-is-wot`, `/connect` (the MCP consent page, below). The header on public pages shows a subtle "Sign in" button (`client/src/components/SignInButton.tsx` — NIP-07 + KeySignInModal), and locked features (e.g. follow/mute/report on a profile) show inline sign-in prompts. Anon-viewable data calls (`getUserByPubkey/getUserOverview/getUserStats/getUserConnections`) use `optionalAuthFetch` in `client/src/services/api/core.ts`: it routes through `authenticatedFetch` only when a session exists (`brainstorm_session_token` OR `nostr_user`), otherwise a plain fetch with NO redirect/storage-wipe side effects — so anon 401s degrade gracefully (e.g. "Profile not found") instead of bouncing to `/`. **Backend gap:** token-less serving of house-POV profile scores (`/user/{pubkey}/overview|stats|connections`) is coordinated separately; until it lands, anonymous profile data 401s and the page shows the graceful empty state.
 
 ## System Architecture
 
@@ -367,6 +367,59 @@ password unlock (`PasskeyOffer`), and Settings › Account › Passkeys
 (`PasskeySettings`). Everything hides where `passkeySupport()` says the browser
 can't do PRF. `rp.id` is `location.hostname`: staging and production passkeys are
 separate, and a local UI needs its origin in the backend's `PASSKEY_ORIGINS`.
+
+## Connecting an AI app (`/connect`)
+
+The Brainstorm MCP (`mcp.brainstorm.world`, served by brainstorm_server) signs
+people in with OAuth 2.1, and its consent page is ours: the server's
+`/oauth/authorize` parks the app's request and redirects to
+`/connect?request=<id>` (`pages/ConnectPage.tsx`). The page reads
+`GET /oauth/requests/{id}` anonymously, shows the app's name and, large, the host
+its access goes to, and posts Allow or Deny to `POST /oauth/decide` with the
+Active Account's Session (`services/api/oauth.ts`); it then follows the server's
+`redirect_to`, but only to the registered `redirect_uri` with the answer appended,
+printable ASCII only, and for a website only https on the host it showed (a loopback
+address may be http) (`lib/oauthConsent.ts` `followUrl`; an older server without
+`redirect_kind` gets the on-the-host check alone). A native app's own scheme
+(`redirect_kind: "app"`, `cursor://…`) gets a warning naming the scheme, must sit
+under the address shown and off the blocklist (OS handlers like `ms-word:` and
+`itms-services:` included), is handed to the OS with `location.assign` on Allow,
+and after 3 s the page says what to do if the app didn't open and offers to open it
+again with the same answer; on Deny no app is opened. Once answered, the page draws
+from the request it answered, not the query (another tab's account switch clears
+the cache), and a return from the back/forward cache says the request is used up. The page can't be framed: its nginx location keeps the site-wide security headers
+(`X-Frame-Options: DENY` among them) and adds an enforced `frame-ancestors 'none'`,
+whatever `CSP_MODE` is (the service worker answers that load with nginx's own answer, by the decoded path), and logs
+no access, since the request id is in the URL; the page shows no request when `window.top !== window.self`. What the
+app says about itself is printed in `<bdi>`, without Unicode format characters,
+and its website is linked only when it is the return address's own site.
+It is a public route, like `/billing/return`: signed out → sign in with `next` back
+to the request; an Account without a Session → Reconnect. Settings › Account ›
+Connected apps (`components/settings/ConnectedApps.tsx`, `?focus=connected-apps`)
+lists the grants (`GET /oauth/grants`) and disconnects one (`DELETE
+/oauth/grants/{id}`); it isn't drawn where the server answers 404 (no MCP there), before that first answer, or
+while the account is locked. `services/api/oauth.ts` and `lib/oauthConsent.ts` are imported directly, never
+through the `services/api` barrel, so they stay out of the entry chunk (`buildChecks/bundleBudget.ts` `LAZY_ONLY`
+fails the build otherwise). With none connected it
+says where to connect one: `VITE_MCP_URL`, the deployment's own Brainstorm MCP
+(brainstorm-k8s sets it from `domains.mcp`, so staging names staging's), else
+production's `https://mcp.brainstorm.world`.
+Signing out everywhere ends every grant. Rationale:
+[docs/adr/0012](docs/adr/0012-connect-is-the-mcp-consent-page.md),
+[0013](docs/adr/0013-native-app-callbacks-on-connect.md).
+
+### How agents and people find the two MCPs
+
+`/developers/mcp` (`pages/DeveloperMcpPage.tsx`) is the page for people: both
+servers (the Brainstorm MCP and the search relay's read-only Relay MCP), how to
+add them to a client, every tool. For agents, `docker-entrypoint.sh` writes
+`/llms.txt` and `/.well-known/ai-catalog.json` (the AI Catalog, linking each
+server's card at `<MCP URL>/server-card`) at container start, from the same
+config the app reads: `VITE_MCP_URL`, and the Relay MCP at `https://<host of
+VITE_SEARCH_RELAY_URL>/mcp` (`lib/mcpAddresses.ts` derives both the same way).
+nginx serves both files from exact locations ahead of its dotfile and
+extension deny rules; the catalog carries CORS. The servers' own registry
+entries and cards are theirs (brainstorm_server and vespa-relay).
 
 ## External Dependencies
 

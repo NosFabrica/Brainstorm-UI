@@ -4,14 +4,21 @@
  * it draws anything).
  */
 import { describe, expect, it } from "vitest";
-import { bundleReport, chunkCycle, type BudgetFile } from "./bundleBudget";
+import { bundleReport, chunkCycle, LAZY_ONLY, type BudgetFile } from "./bundleBudget";
 
-const chunk = (fileName: string, imports: string[], code = "", isEntry = false): BudgetFile => ({
+const chunk = (
+  fileName: string,
+  imports: string[],
+  code = "",
+  isEntry = false,
+  moduleIds: string[] = [],
+): BudgetFile => ({
   type: "chunk",
   fileName,
   isEntry,
   imports,
   code,
+  moduleIds,
 });
 const bundleOf = (...files: BudgetFile[]) => Object.fromEntries(files.map((f) => [f.fileName, f]));
 const length = (code: string) => code.length;
@@ -56,5 +63,37 @@ describe("bundleReport", () => {
       chunk("c.js", []),
     );
     expect(chunkCycle(bundle, "index.js")).toBeNull();
+  });
+});
+
+describe("modules only a lazy page loads", () => {
+  const OAUTH = "/app/client/src/services/api/oauth.ts";
+  const CONSENT = "/app/client/src/lib/oauthConsent.ts";
+
+  it("include the consent page's calls and checks", () => {
+    for (const id of [OAUTH, CONSENT]) expect(LAZY_ONLY.some((re) => re.test(id))).toBe(true);
+    expect(LAZY_ONLY.some((re) => re.test("/app/client/src/services/api/index.ts"))).toBe(false);
+  });
+
+  // The barrel spreading `oauthApi` into apiClient shipped both on every first visit.
+  it("are named when the first page's chunks carry one", () => {
+    const bundle = bundleOf(
+      chunk("index.js", ["ui.js"], "", true, ["/app/client/src/main.tsx", OAUTH]),
+      chunk("ui.js", [], "", false, [CONSENT]),
+      chunk("ConnectPage.js", ["index.js"], "", false, ["/app/client/src/pages/ConnectPage.tsx"]),
+    );
+    expect(bundleReport(bundle, length).problems).toEqual([
+      "index.js carries client/src/services/api/oauth.ts, which only a lazy page needs (LAZY_ONLY)",
+      "ui.js carries client/src/lib/oauthConsent.ts, which only a lazy page needs (LAZY_ONLY)",
+    ]);
+  });
+
+  it("may sit in a chunk that only lazy pages load", () => {
+    const bundle = bundleOf(
+      chunk("index.js", [], "", true, ["/app/client/src/main.tsx"]),
+      chunk("ConnectPage.js", ["oauth.js"], "", false, ["/app/client/src/pages/ConnectPage.tsx"]),
+      chunk("oauth.js", [], "", false, [OAUTH, CONSENT]),
+    );
+    expect(bundleReport(bundle, length).problems).toEqual([]);
   });
 });

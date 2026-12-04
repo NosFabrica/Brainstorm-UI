@@ -23,18 +23,19 @@ const ENV = {
   VITE_NIP85_RELAY_URL: "wss://scores.example.test",
   // Everything an HTML parser could take for the end of the script, or a comment.
   VITE_HOUSE_OBSERVER: "</script><script>window.pwned=1</script><!-- & | /",
+  VITE_MCP_URL: "https://mcp-staging.example.test",
 };
 
 let dir: string;
 
-function run() {
+function run(env: Record<string, string> = ENV) {
   execFileSync("sh", [ENTRYPOINT, "true"], {
     env: {
       PATH: process.env.PATH,
       UI_HTML_ROOT: dir,
       UI_NGINX_ETC: path.join(dir, "etc"),
       OG_RESOLVER: "127.0.0.11",
-      ...ENV,
+      ...env,
     },
   });
 }
@@ -70,6 +71,8 @@ describe("docker-entrypoint.sh's inline config", () => {
     const env = inlineEnv(html);
     expect(env.VITE_API_URL).toBe(ENV.VITE_API_URL);
     expect(env.VITE_SEARCH_RELAY_URL).toBe(ENV.VITE_SEARCH_RELAY_URL);
+    // Staging names its own Brainstorm MCP (Settings › Connected apps says where to connect).
+    expect(env.VITE_MCP_URL).toBe(ENV.VITE_MCP_URL);
     // Every page the SPA can be served as, not only index.html.
     expect(fs.readFileSync(path.join(dir, "200.html"), "utf8")).toBe(html);
   });
@@ -105,6 +108,51 @@ describe("docker-entrypoint.sh's inline config", () => {
     expect(html.match(/<!--CONFIG-START-->/g)).toHaveLength(1);
     expect(html.match(/window\.__ENV__ = /g)).toHaveLength(1);
     expect(inlineEnv(html).VITE_API_URL).toBe(ENV.VITE_API_URL);
+  });
+});
+
+describe("docker-entrypoint.sh's agent discovery files", () => {
+  const llms = () => fs.readFileSync(path.join(dir, "llms.txt"), "utf8");
+  const catalog = () => JSON.parse(fs.readFileSync(path.join(dir, ".well-known", "ai-catalog.json"), "utf8"));
+
+  it("names this deployment's two MCP servers and their server cards", () => {
+    run({ ...ENV, CANONICAL_HOSTS: "staging.example.test brainstorm.example.test" });
+    const text = llms();
+    expect(text).toMatch(/^# Brainstorm\n/);
+    expect(text).toContain("[Brainstorm MCP](https://mcp-staging.example.test)");
+    expect(text).toContain("[Relay MCP](https://search.example.test/mcp)");
+    expect(text).toContain("https://search.example.test/mcp/<npub>");
+    expect(text).toContain("[MCP for AI agents](https://staging.example.test/developers/mcp)");
+    const doc = catalog();
+    expect(doc.specVersion).toBe("0.9");
+    expect(doc.host.documentationUrl).toBe("https://staging.example.test/developers/mcp");
+    expect(doc.entries.map((e: { url: string }) => e.url)).toEqual([
+      "https://mcp-staging.example.test/server-card",
+      "https://search.example.test/mcp/server-card",
+    ]);
+    for (const entry of doc.entries) expect(entry.type).toBe("application/mcp-server-card+json");
+  });
+
+  it("falls back to production's addresses for a value that isn't a plain https/wss address", () => {
+    run({
+      VITE_MCP_URL: 'https://x.test/"},{"evil":"1',
+      VITE_SEARCH_RELAY_URL: "ws://localhost:7777",
+      VITE_PUBLIC_ORIGIN: "javascript:alert(1)",
+    });
+    const doc = catalog();
+    expect(doc.host.documentationUrl).toBe("https://brainstorm.world/developers/mcp");
+    expect(doc.entries.map((e: { url: string }) => e.url)).toEqual([
+      "https://mcp.brainstorm.world/server-card",
+      "https://search.brainstorm.world/mcp/server-card",
+    ]);
+    expect(llms()).not.toContain("evil");
+  });
+
+  it("rewrites both whole on a restart with new config", () => {
+    run();
+    run({ ...ENV, VITE_MCP_URL: "https://mcp.example.test/" });
+    expect(catalog().entries[0].url).toBe("https://mcp.example.test/server-card");
+    expect(llms().match(/^# Brainstorm$/gm)).toHaveLength(1);
   });
 });
 

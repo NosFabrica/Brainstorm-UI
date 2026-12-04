@@ -7,6 +7,8 @@ import type { BuiltFile } from "@/sw/precache";
 
 export interface BudgetFile extends BuiltFile {
   code?: string;
+  /** The modules rendered into a chunk (Rollup's absolute ids). */
+  moduleIds?: string[];
 }
 
 /**
@@ -17,6 +19,19 @@ export interface BudgetFile extends BuiltFile {
  * make a build pass.
  */
 export const ENTRY_BUDGET_GZ = 400 * 1024;
+
+/**
+ * Modules only a lazily loaded page needs, which must stay out of the chunks
+ * the first page loads. Each got there once through an innocent-looking import:
+ * the consent page's calls and checks (services/api/oauth, lib/oauthConsent)
+ * rode in on the `services/api` barrel and cost every visitor ~2 KB gzipped for
+ * a page few of them open (docs/adr/0012). Import them from their own module,
+ * never through a barrel the entry holds.
+ */
+export const LAZY_ONLY: readonly RegExp[] = [
+  /\/client\/src\/services\/api\/oauth\.ts$/,
+  /\/client\/src\/lib\/oauthConsent\.ts$/,
+];
 
 /** A chunk and every chunk it statically imports, the chunk first. */
 function staticClosure(bundle: Record<string, BudgetFile>, start: string): string[] {
@@ -82,6 +97,12 @@ export function bundleReport(
   const kb = (bytes: number) => `${(bytes / 1024).toFixed(0)} KB`;
   if (entryGz > budget)
     problems.push(`${entry} is ${kb(entryGz)} gzipped, over its ${kb(budget)} budget (ENTRY_BUDGET_GZ)`);
+  for (const name of firstLoad)
+    for (const id of bundle[name].moduleIds ?? [])
+      if (LAZY_ONLY.some((lazy) => lazy.test(id)))
+        problems.push(
+          `${name} carries ${id.slice(id.indexOf("client/src/"))}, which only a lazy page needs (LAZY_ONLY)`,
+        );
   const cycle = chunkCycle(bundle, entry);
   if (cycle) problems.push(`chunk import cycle: ${cycle.join(" -> ")} (vite.config.ts manualChunks)`);
   return { entry, entryGz, firstLoad, firstLoadGz, problems };

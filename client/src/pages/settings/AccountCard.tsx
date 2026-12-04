@@ -7,6 +7,7 @@ import { AlertTriangle, ArrowRight, Check, Copy, Download, Key, Loader2, ShieldC
 import { InfoHint } from "@/components/InfoHint";
 import { PasskeySettings } from "@/components/PasskeySettings";
 import { SignOutEverywhereRow } from "@/components/settings/SignOutEverywhereRow";
+import { ConnectedApps } from "@/components/settings/ConnectedApps";
 import { canBackUp } from "@/accounts/backup";
 import type { AccountDisplay } from "@/accounts/display";
 import { useToast } from "@/hooks/use-toast";
@@ -20,12 +21,15 @@ export function AccountCard({
   user,
   backup,
   highlightBackup,
+  highlightConnectedApps = false,
   onSignedOut: handleLogout,
 }: {
   user: AccountDisplay;
   backup: AccountBackup;
   /** A `?focus=backup` link is pulsing the backup button. */
   highlightBackup: boolean;
+  /** A `?focus=connected-apps` link (the /connect page's revoke hint) is pulsing Connected apps. */
+  highlightConnectedApps?: boolean;
   onSignedOut: () => void;
 }) {
   const [, navigate] = useLocation();
@@ -322,6 +326,8 @@ export function AccountCard({
             <User className="h-4 w-4" /> View profile
           </button>
         </div>
+
+        <ConnectedApps pubkey={user.pubkey} highlight={highlightConnectedApps} />
 
         <SignOutEverywhereRow onSignedOut={handleLogout} />
       </div>

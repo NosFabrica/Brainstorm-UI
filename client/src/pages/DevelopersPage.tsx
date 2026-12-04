@@ -1,7 +1,7 @@
 import { Link } from "wouter";
 import { AgentSetupCard } from "@/components/settings/AgentSetupCard";
 import { useActiveAccountDisplay } from "@/hooks/useActiveAccountDisplay";
-import { ArrowRight, BadgeCheck } from "lucide-react";
+import { ArrowRight, BadgeCheck, Bot } from "lucide-react";
 import { InfoPageLayout } from "@/components/InfoPageLayout";
 import { ConnectionIcon, FavoriteChartIcon, OpenSourceSection } from "@/components/developers/DevShared";
 import { Card } from "@/components/ui/card";
@@ -34,6 +34,14 @@ const METHODS: {
     description:
       "An HTTP/JSON interface to the web of trust — capability discovery, per-pubkey stats, and ranked profile search.",
     testId: "card-method-open-ranking",
+  },
+  {
+    href: "/developers/mcp",
+    icon: <Bot className="h-5 w-5 text-brand-deep" />,
+    title: "MCP for AI agents",
+    description:
+      "Two MCP servers for Claude, Cursor and any MCP client: people, trust and your account, and bulk search over nostr events.",
+    testId: "card-method-mcp",
   },
   {
     href: "/developers/trusted-assertions",
@@ -72,7 +80,7 @@ export default function DevelopersPage() {
               className="mt-5 max-w-2xl text-lg leading-relaxed text-slate-600 dark:text-slate-300"
               data-testid="text-dev-subtitle"
             >
-              Three ways to bring this instance's Brainstorm scores into your app. Pick a method.
+              Four ways to bring this instance's Brainstorm scores into your app or your AI agent. Pick a method.
             </p>
           </header>
 
@@ -135,6 +143,12 @@ export default function DevelopersPage() {
                 or{" "}
                 <Link href="/developers/open-ranking" className="font-medium text-brand-deep hover:underline">
                   Open Ranking
+                </Link>
+              </li>
+              <li>
+                <span className="text-slate-500 dark:text-slate-400">Working through an AI agent</span> →{" "}
+                <Link href="/developers/mcp" className="font-medium text-brand-deep hover:underline">
+                  MCP
                 </Link>
               </li>
             </ul>

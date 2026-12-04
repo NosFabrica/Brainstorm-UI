@@ -20,7 +20,7 @@ sed_in_place() {
 }
 
 if [ -f "$CONFIG_FILE" ]; then
-  for var in VITE_API_URL VITE_NIP85_RELAY_URL VITE_SEARCH_RELAY_URL VITE_TAG_RELAY_URLS VITE_FEATURE_AGENT_SUITE VITE_FEATURE_ASSISTANTS_ADMIN VITE_IMG_PROXY VITE_PUBLIC_ORIGIN VITE_HOUSE_OBSERVER; do
+  for var in VITE_API_URL VITE_NIP85_RELAY_URL VITE_SEARCH_RELAY_URL VITE_TAG_RELAY_URLS VITE_FEATURE_AGENT_SUITE VITE_FEATURE_ASSISTANTS_ADMIN VITE_IMG_PROXY VITE_PUBLIC_ORIGIN VITE_HOUSE_OBSERVER VITE_MCP_URL; do
     eval value=\"\$$var\"
     # Escape sed delimiters in value
     escaped=$(printf '%s' "$value" | sed -e 's/[\/&|]/\\&/g')
@@ -254,6 +254,81 @@ if [ -f "$SECURITY_FILE" ] && [ -n "${CANONICAL_HOSTS}" ]; then
     fi
   done
 fi
+# -----------------------------------------------------------------------------
+
+# --- Agent discovery: /llms.txt and /.well-known/ai-catalog.json ---------------
+# Where an AI agent finds this deployment's two MCP servers (pages/DeveloperMcpPage
+# says the same to people). Per-deployment like robots.txt, so written here, from
+# the same config the app reads (lib/mcpAddresses.ts derives them the same way):
+#   Brainstorm MCP  VITE_MCP_URL when it is an https:// address, else production's
+#   Relay MCP       https://<VITE_SEARCH_RELAY_URL's host>/mcp when that is wss://
+#   this site       VITE_PUBLIC_ORIGIN, else the first CANONICAL_HOSTS host
+# Each value is checked against a strict pattern before it is written into JSON
+# and text, so a malformed one falls back to production's instead of breaking
+# (or injecting into) either document. Rewritten whole on every start.
+HTTPS_URL='^https://[A-Za-z0-9.-]+(:[0-9]+)?(/[A-Za-z0-9._~/-]*)?$'
+MCP_URL=$(printf '%s' "${VITE_MCP_URL}" | tr -d '[:space:]' | sed -e 's|/*$||')
+printf '%s' "$MCP_URL" | grep -Eq "$HTTPS_URL" || MCP_URL="https://mcp.brainstorm.world"
+RELAY_HOST=$(printf '%s' "${VITE_SEARCH_RELAY_URL}" | tr -d '[:space:]' | sed -n -e 's|^wss://\([A-Za-z0-9.-]*\(:[0-9]*\)\{0,1\}\)\(/.*\)\{0,1\}$|\1|p')
+if [ -n "$RELAY_HOST" ] && printf 'https://%s' "$RELAY_HOST" | grep -Eq "$HTTPS_URL"; then
+  RELAY_MCP_URL="https://$RELAY_HOST/mcp"
+else
+  RELAY_MCP_URL="https://search.brainstorm.world/mcp"
+fi
+SITE_ORIGIN=$(printf '%s' "${VITE_PUBLIC_ORIGIN}" | tr -d '[:space:]' | sed -e 's|/*$||')
+if ! printf '%s' "$SITE_ORIGIN" | grep -Eq '^https://[A-Za-z0-9.-]+(:[0-9]+)?$'; then
+  SITE_ORIGIN=""
+  for host in $(printf '%s' "${CANONICAL_HOSTS}" | tr ',' ' '); do
+    if printf 'https://%s' "$host" | grep -Eq '^https://[A-Za-z0-9.-]+$'; then
+      SITE_ORIGIN="https://$host"
+      break
+    fi
+  done
+  [ -n "$SITE_ORIGIN" ] || SITE_ORIGIN="https://brainstorm.world"
+fi
+
+cat > "$UI_HTML_ROOT/llms.txt" <<LLMS
+# Brainstorm
+
+> Brainstorm ranks nostr through each person's web of trust (GrapeRank). AI agents use it through two MCP servers (Streamable HTTP; protocol versions 2026-07-28, 2025-11-25, 2025-06-18, 2025-03-26).
+
+## MCP servers
+
+- [Brainstorm MCP]($MCP_URL): people, trust scores, follow paths, alerts, merchants and the signed-in person's own account, ranked through their web of trust. Sign-in with any nostr key over OAuth 2.1 (client ID metadata documents, PKCE). Tools: brainstorm_trust, brainstorm_profile, brainstorm_connections, brainstorm_path, brainstorm_alerts, brainstorm_merchants, my_graperank, my_preset (the only one that changes anything), my_subscription, my_support, my_assistant. Server card: $MCP_URL/server-card
+- [Relay MCP]($RELAY_MCP_URL): read-only search over the nostr events Brainstorm's search relay holds, no sign-in. Connect to $RELAY_MCP_URL/<npub> to rank through that npub's web of trust; every search needs a lens: that npub, observer:<npub> in the query, or include:spam for every event unranked. Tools: events_search (NIP-50 search, up to 20,000 events a call, larger answers as an NDJSON export) and events_count (NIP-45 COUNT, by kind, day, author or hashtag). Server card: $RELAY_MCP_URL/server-card
+
+The Brainstorm MCP tells a signed-in agent its own Relay MCP address and Brainstorm's (the House view).
+
+## Docs
+
+- [MCP for AI agents]($SITE_ORIGIN/developers/mcp): both servers, how to connect, every tool
+- [AI catalog]($SITE_ORIGIN/.well-known/ai-catalog.json): both server cards
+- [Developers]($SITE_ORIGIN/developers): NIP-50 relay search, Open Ranking, Trusted Assertions
+LLMS
+
+mkdir -p "$UI_HTML_ROOT/.well-known"
+cat > "$UI_HTML_ROOT/.well-known/ai-catalog.json" <<CATALOG
+{
+  "specVersion": "0.9",
+  "host": {
+    "displayName": "Brainstorm",
+    "documentationUrl": "$SITE_ORIGIN/developers/mcp",
+    "logoUrl": "$SITE_ORIGIN/favicon-192.png"
+  },
+  "entries": [
+    {
+      "identifier": "urn:air:brainstorm.world:mcp:brainstorm",
+      "type": "application/mcp-server-card+json",
+      "url": "$MCP_URL/server-card"
+    },
+    {
+      "identifier": "urn:air:brainstorm.world:mcp:relay",
+      "type": "application/mcp-server-card+json",
+      "url": "$RELAY_MCP_URL/server-card"
+    }
+  ]
+}
+CATALOG
 # -----------------------------------------------------------------------------
 
 # nginx does not read /etc/resolv.conf, but it needs a resolver to look up the

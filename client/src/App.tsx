@@ -63,10 +63,12 @@ const TreasureMapSetupPage = lazyWithReload(() => import("@/pages/TreasureMapSet
 const ActivatePage = lazyWithReload(() => import("@/pages/ActivatePage"));
 const AlertsPage = lazyWithReload(() => import("@/pages/AlertsPage"));
 const BillingReturnPage = lazyWithReload(() => import("@/pages/BillingReturnPage"));
+const ConnectPage = lazyWithReload(() => import("@/pages/ConnectPage"));
 const ConnectionListPage = lazyWithReload(() => import("@/pages/ConnectionListPage"));
 const DashboardPage = lazyWithReload(() => import("@/pages/DashboardPage"));
 const MessagesPage = lazyWithReload(() => import("@/pages/MessagesPage"));
 const AssistantPage = lazyWithReload(() => import("@/pages/AssistantPage"));
+const DeveloperMcpPage = lazyWithReload(() => import("@/pages/DeveloperMcpPage"));
 const DeveloperNip50Page = lazyWithReload(() => import("@/pages/DeveloperNip50Page"));
 const DeveloperOpenRankingPage = lazyWithReload(() => import("@/pages/DeveloperOpenRankingPage"));
 const DeveloperTrustedAssertionsPage = lazyWithReload(() => import("@/pages/DeveloperTrustedAssertionsPage"));
@@ -288,10 +290,14 @@ function Router() {
             {/* Flash's registered redirect target — a bare path on purpose
             (redirect_uri matching is exact, query string included). */}
             <Route path="/billing/return" component={BillingReturnPage} />
+            {/* The MCP's OAuth consent page (docs/adr/0012): public, so a lost Session
+            here offers Reconnect instead of bouncing home and losing the request. */}
+            <Route path="/connect" component={ConnectPage} />
             {/* The alias receipts and support links point at. */}
             <Route path="/billing">{() => <Redirect to="/settings?tab=billing" replace />}</Route>
             <Route path="/roadmap" component={RoadmapPage} />
             <Route path="/developers" component={DevelopersPage} />
+            <Route path="/developers/mcp" component={DeveloperMcpPage} />
             <Route path="/developers/nip-50" component={DeveloperNip50Page} />
             <Route path="/developers/open-ranking" component={DeveloperOpenRankingPage} />
             <Route path="/developers/trusted-assertions" component={DeveloperTrustedAssertionsPage} />

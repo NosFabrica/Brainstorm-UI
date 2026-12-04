@@ -1,7 +1,7 @@
 import { existsSync } from "node:fs";
 import { resolve } from "node:path";
-import { describe, expect, it } from "vitest";
-import { INSTALL_EXTRAS, notificationPath, strategyFor } from "./sw";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { fromNetwork, INSTALL_EXTRAS, notificationPath, strategyFor } from "./sw";
 
 const ORIGIN = "https://brainstorm.world";
 const page = { method: "GET", mode: "navigate" };
@@ -30,6 +30,26 @@ describe("what the worker does with a request", () => {
       expect(strategyFor(at(path), page, ORIGIN)).toBeNull();
       expect(strategyFor(at(path), fetch, ORIGIN)).toBeNull();
     }
+  });
+
+  // nginx forbids framing /connect (the consent page): its answer must be the one
+  // that loads, never the shell kept from another path, which carries no such header.
+  // Answered from the network by the worker itself, so the navigation preload it
+  // already asked for is the answer, not a second request beside it.
+  it("answers the consent page's load from nginx, and only that path's", () => {
+    for (const path of ["/connect", "/connect/", "/Connect", "/connect?request=abc"])
+      expect(strategyFor(at(path), page, ORIGIN)).toBe("network");
+    for (const path of ["/connections", "/connect/x"]) expect(strategyFor(at(path), page, ORIGIN)).toBe("shell");
+    expect(strategyFor(at("/connect"), fetch, ORIGIN)).toBeNull();
+  });
+
+  // wouter decodes the path before routing (decodeURI), and nginx before matching its
+  // locations, so `/%63onnect` is the consent page to both: never the kept shell.
+  it("knows the consent page however its path is escaped", () => {
+    for (const path of ["/%63onnect", "/%43onnect/", "/conn%65ct?request=abc"])
+      expect(strategyFor(at(path), page, ORIGIN)).toBe("network");
+    // Not a path wouter can decode: it routes it as written, and so does this.
+    expect(strategyFor(at("/connect%E0%A4%A"), page, ORIGIN)).toBe("shell");
   });
 
   it("keeps a thumbnail an image asks for, and leaves one opened as a page to nginx", () => {
@@ -99,5 +119,27 @@ describe("where a tapped notification opens", () => {
       undefined,
     ])
       expect(notificationPath(url, ORIGIN), String(url)).toBe("/");
+  });
+});
+
+describe("a page load the worker answers from the network", () => {
+  afterEach(() => vi.unstubAllGlobals());
+  const request = new Request(`${ORIGIN}/connect?request=abc`);
+
+  it("is the navigation preload's answer when the browser made one", async () => {
+    const preloaded = new Response("from nginx");
+    const network = vi.fn();
+    vi.stubGlobal("fetch", network);
+    expect(await fromNetwork({ request, preloadResponse: Promise.resolve(preloaded) })).toBe(preloaded);
+    expect(network).not.toHaveBeenCalled();
+  });
+
+  // preloadResponse resolves to undefined when preload is off, or wasn't used for this load.
+  it("is fetched when there was no preload", async () => {
+    const fetched = new Response("from nginx");
+    const network = vi.fn(async () => fetched);
+    vi.stubGlobal("fetch", network);
+    expect(await fromNetwork({ request, preloadResponse: Promise.resolve(undefined) })).toBe(fetched);
+    expect(network).toHaveBeenCalledWith(request);
   });
 });
