@@ -17,6 +17,7 @@ import {
   DialogFooter,
 } from "@/components/ui/dialog";
 import { UserResultRow } from "./UserResultRow";
+import { assignOutcome } from "./assignOutcome";
 import { nameIn, resultName } from "@/lib/displayName";
 
 const POLICIES_KEY = ["/api/admin/scheduling"];
@@ -192,7 +193,8 @@ export function AssignUsersDialog({
           setProgress({ done: i + 1, total: toOnboard.length });
         }
       }
-      const { assigned } = await apiClient.assignPolicyUsers(policyId, tray);
+      const { assigned, skipped = [] } = await apiClient.assignPolicyUsers(policyId, tray);
+      const outcome = assignOutcome(tray.length, assigned, skipped, policyName);
       await Promise.all([
         queryClient.invalidateQueries({
           queryKey: ["/api/admin/scheduling", policyId, "users"],
@@ -201,11 +203,11 @@ export function AssignUsersDialog({
         queryClient.invalidateQueries({ queryKey: STATS_KEY }),
         queryClient.invalidateQueries({ queryKey: USERS_KEY }),
       ]);
-      toast({
-        title: `Assigned ${assigned} user${assigned === 1 ? "" : "s"} to ${policyName}`,
-      });
+      toast({ title: outcome.title, description: outcome.description });
       onAssigned?.();
-      onOpenChange(false);
+      // The skipped stay in the tray, so the same button retries just them.
+      if (outcome.incomplete) setTray(skipped);
+      else onOpenChange(false);
     } catch (e) {
       toast({
         title: "Assignment failed",
