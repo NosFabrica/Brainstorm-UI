@@ -50,6 +50,19 @@ const runMs = (r: RunRecord): number => {
 };
 const isScheduled = (source: string | null | undefined) => source === "scheduled" || source === "periodic";
 
+/** How many people came from each client, most first; a missing client counts as "unknown". */
+export function countByClient(
+  people: readonly GrowthPerson[],
+  clientOf: ReadonlyMap<string, string | null>,
+): [string, number][] {
+  const counts = new Map<string, number>();
+  for (const p of people) {
+    const client = clientOf.get(p.pubkey) || "unknown";
+    counts.set(client, (counts.get(client) ?? 0) + 1);
+  }
+  return [...counts].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
+}
+
 export function growthCohorts(
   records: RunRecord[],
   { range, now, exclude }: { range: AdminRange; now: number; exclude: readonly string[] },
