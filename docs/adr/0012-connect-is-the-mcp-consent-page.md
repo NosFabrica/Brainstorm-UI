@@ -2,7 +2,7 @@
 
 **Status:** accepted, 2026-12-03.
 
-The Brainstorm MCP (`mcp.brainstorm.world`) lets anyone's AI app — Claude, ChatGPT, an agent on their own
+The Brainstorm MCP (`mcp.brainstorm.world` when this was written; since 2026-12-04 `brainstorm.world/mcp`, on this site's own host) lets anyone's AI app — Claude, ChatGPT, an agent on their own
 computer — reach their trust graph and Brainstorm account. Every tool needs sign-in, as the person, with any nostr
 key. brainstorm_server is the OAuth 2.1 authorization server for it (the plan:
 [NosFabrica/brainstorm_server `engineering-team/epics/public-mcp.md`](https://github.com/NosFabrica/brainstorm_server/blob/main/engineering-team/epics/public-mcp.md),

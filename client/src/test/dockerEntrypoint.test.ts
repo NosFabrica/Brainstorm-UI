@@ -23,7 +23,7 @@ const ENV = {
   VITE_NIP85_RELAY_URL: "wss://scores.example.test",
   // Everything an HTML parser could take for the end of the script, or a comment.
   VITE_HOUSE_OBSERVER: "</script><script>window.pwned=1</script><!-- & | /",
-  VITE_MCP_URL: "https://mcp-staging.example.test",
+  VITE_MCP_URL: "https://staging.example.test/mcp",
 };
 
 let dir: string;
@@ -119,7 +119,7 @@ describe("docker-entrypoint.sh's agent discovery files", () => {
     run({ ...ENV, CANONICAL_HOSTS: "staging.example.test brainstorm.example.test" });
     const text = llms();
     expect(text).toMatch(/^# Brainstorm\n/);
-    expect(text).toContain("[Brainstorm MCP](https://mcp-staging.example.test)");
+    expect(text).toContain("[Brainstorm MCP](https://staging.example.test/mcp)");
     expect(text).toContain("[Relay MCP](https://search.example.test/mcp)");
     expect(text).toContain("https://search.example.test/mcp/<npub>");
     expect(text).toContain("[MCP for AI agents](https://staging.example.test/developers/mcp)");
@@ -127,7 +127,7 @@ describe("docker-entrypoint.sh's agent discovery files", () => {
     expect(doc.specVersion).toBe("0.9");
     expect(doc.host.documentationUrl).toBe("https://staging.example.test/developers/mcp");
     expect(doc.entries.map((e: { url: string }) => e.url)).toEqual([
-      "https://mcp-staging.example.test/server-card",
+      "https://staging.example.test/mcp/server-card",
       "https://search.example.test/mcp/server-card",
     ]);
     for (const entry of doc.entries) expect(entry.type).toBe("application/mcp-server-card+json");
@@ -142,7 +142,7 @@ describe("docker-entrypoint.sh's agent discovery files", () => {
     const doc = catalog();
     expect(doc.host.documentationUrl).toBe("https://brainstorm.world/developers/mcp");
     expect(doc.entries.map((e: { url: string }) => e.url)).toEqual([
-      "https://mcp.brainstorm.world/server-card",
+      "https://brainstorm.world/mcp/server-card",
       "https://search.brainstorm.world/mcp/server-card",
     ]);
     expect(llms()).not.toContain("evil");

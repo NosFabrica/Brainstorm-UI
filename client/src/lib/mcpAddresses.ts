@@ -6,8 +6,8 @@
  */
 import { env } from "./runtimeEnv";
 
-/** Production's Brainstorm MCP: the address when the deployment names none. */
-export const DEFAULT_MCP_URL = "https://mcp.brainstorm.world";
+/** Production's Brainstorm MCP, on the site's own host: the address when the deployment names none. */
+export const DEFAULT_MCP_URL = "https://brainstorm.world/mcp";
 
 /** Production's Relay MCP: the address when the deployment's search relay isn't a wss:// one. */
 export const DEFAULT_RELAY_MCP_URL = "https://search.brainstorm.world/mcp";

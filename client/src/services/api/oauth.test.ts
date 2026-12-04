@@ -16,7 +16,7 @@ const REQUEST = {
   client_name: "Claude",
   client_uri: "https://claude.ai",
   redirect_host: "claude.ai",
-  resource: "https://mcp.brainstorm.world",
+  resource: "https://brainstorm.world/mcp",
   expires_at: "2026-12-03T12:10:00Z",
 };
 

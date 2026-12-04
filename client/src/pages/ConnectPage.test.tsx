@@ -36,7 +36,7 @@ const CLAUDE = {
   client_uri: "https://claude.ai",
   logo_uri: "https://evil.example/logo.png",
   redirect_host: "claude.ai",
-  resource: "https://mcp.brainstorm.world",
+  resource: "https://brainstorm.world/mcp",
   expires_at: "2026-12-03T12:10:00Z",
 };
 
@@ -385,7 +385,7 @@ const CURSOR = {
   redirect_kind: "app",
   redirect_uri: CURSOR_CB,
   redirect_host: "cursor://anysphere.cursor-retrieval",
-  resource: "https://mcp.brainstorm.world",
+  resource: "https://brainstorm.world/mcp",
   expires_at: "2026-12-03T12:10:00Z",
 };
 
