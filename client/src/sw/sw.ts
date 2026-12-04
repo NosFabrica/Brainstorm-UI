@@ -51,6 +51,16 @@ const PASSTHROUGH = [
   "/osm/",
 ];
 
+/**
+ * The Brainstorm MCP's paths, which the site's ingress sends to brainstorm_server
+ * (brainstorm-k8s: `=/mcp`, `/mcp/`, `/oauth/`; `/.well-known/oauth-*` is under
+ * PASSTHROUGH): never this app's. An AI app opens `/oauth/authorize` in the
+ * person's browser to sign in; served the kept shell, it would land on the app
+ * instead of the server's redirect to /connect, and sign-in would never start.
+ * Case-sensitive and matched decoded, as nginx matches its locations.
+ */
+const SERVER_ROUTES = /^\/(?:mcp(?:\/|$)|oauth\/)/;
+
 /** `/connect` as the SPA routes it (any case, one trailing slash): nginx forbids framing it (nginx.conf). */
 const CONSENT_PAGE = /^\/connect\/?$/i;
 
@@ -106,6 +116,7 @@ export function strategyFor(url: URL, request: { method: string; mode: string },
   if (request.method !== "GET" || url.origin !== origin) return null;
   const path = url.pathname;
   if (PASSTHROUGH.some((prefix) => path === prefix || path.startsWith(prefix))) return null;
+  if (SERVER_ROUTES.test(routedPath(path))) return null;
   // A thumbnail an <img> asks for. Opened as a page, it is nginx's to answer.
   if (path.startsWith("/img/")) return request.mode === "navigate" ? null : "thumbnail";
   // The consent page: nginx's answer forbids framing it, and the kept shell
