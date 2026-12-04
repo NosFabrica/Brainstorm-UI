@@ -2,7 +2,7 @@ import { test, expect } from "./fixtures";
 
 test("search finds a profile and opens it", async ({ page }) => {
   await page.goto("/");
-  await page.getByRole("combobox", { name: /search people/i }).fill("jack");
+  await page.getByRole("combobox", { name: /search people/i }).fill("vitor pamplona");
   await page.getByTestId("button-home-search").click();
   await expect(page.getByTestId("people-strip")).toBeVisible();
 
