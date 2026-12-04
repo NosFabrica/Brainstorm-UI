@@ -371,7 +371,8 @@ separate, and a local UI needs its origin in the backend's `PASSKEY_ORIGINS`.
 ## Connecting an AI app (`/connect`)
 
 The Brainstorm MCP (`https://brainstorm.world/mcp`, served by brainstorm_server: the site's ingress routes `/mcp`,
-`/oauth/` and `/.well-known/oauth-*` on its primary host to the server, never through this app's nginx) signs
+`/oauth/` and `/.well-known/oauth-*` on its primary host to the server, never through this app's nginx, and the
+service worker leaves those paths to the network, `sw/sw.ts` `SERVER_ROUTES`) signs
 people in with OAuth 2.1, and its consent page is ours: the server's
 `/oauth/authorize` parks the app's request and redirects to
 `/connect?request=<id>` (`pages/ConnectPage.tsx`). The page reads

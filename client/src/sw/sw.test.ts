@@ -32,6 +32,29 @@ describe("what the worker does with a request", () => {
     }
   });
 
+  // The MCP's sign-in starts with the AI app opening /oauth/authorize in the person's
+  // browser on this host; the kept shell would answer it with the app and sign-in would
+  // never reach the server. The same for /mcp itself and its server card.
+  it("leaves the Brainstorm MCP's paths to the server, page load or not", () => {
+    for (const path of [
+      "/oauth/authorize?response_type=code&client_id=x",
+      "/oauth/requests/abc",
+      "/oauth/token",
+      "/mcp",
+      "/mcp/",
+      "/mcp/server-card",
+      "/%6Fauth/authorize",
+      "/.well-known/oauth-authorization-server",
+      "/.well-known/oauth-protected-resource/mcp",
+    ]) {
+      expect(strategyFor(at(path), page, ORIGIN)).toBeNull();
+      expect(strategyFor(at(path), fetch, ORIGIN)).toBeNull();
+    }
+    // What the ingress leaves to the UI stays the app's.
+    for (const path of ["/mcpfoo", "/mcp-x", "/oauth", "/OAuth/authorize", "/developers/mcp", "/settings/openrouter"])
+      expect(strategyFor(at(path), page, ORIGIN)).toBe("shell");
+  });
+
   // nginx forbids framing /connect (the consent page): its answer must be the one
   // that loads, never the shell kept from another path, which carries no such header.
   // Answered from the network by the worker itself, so the navigation preload it
