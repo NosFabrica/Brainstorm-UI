@@ -408,6 +408,19 @@ Signing out everywhere ends every grant. Rationale:
 [docs/adr/0012](docs/adr/0012-connect-is-the-mcp-consent-page.md),
 [0013](docs/adr/0013-native-app-callbacks-on-connect.md).
 
+### How agents and people find the two MCPs
+
+`/developers/mcp` (`pages/DeveloperMcpPage.tsx`) is the page for people: both
+servers (the Brainstorm MCP and the search relay's read-only Relay MCP), how to
+add them to a client, every tool. For agents, `docker-entrypoint.sh` writes
+`/llms.txt` and `/.well-known/ai-catalog.json` (the AI Catalog, linking each
+server's card at `<MCP URL>/server-card`) at container start, from the same
+config the app reads: `VITE_MCP_URL`, and the Relay MCP at `https://<host of
+VITE_SEARCH_RELAY_URL>/mcp` (`lib/mcpAddresses.ts` derives both the same way).
+nginx serves both files from exact locations ahead of its dotfile and
+extension deny rules; the catalog carries CORS. The servers' own registry
+entries and cards are theirs (brainstorm_server and vespa-relay).
+
 ## External Dependencies
 
 - **Nostr Protocol:** Interacts with various Nostr relays (e.g., damus, nostr.band, nos.lol) for metadata fetching and event publishing.
