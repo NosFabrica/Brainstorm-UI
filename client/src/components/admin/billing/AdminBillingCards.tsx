@@ -2,7 +2,7 @@ import { useState } from "react";
 import { Loader2 } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { apiClient, type AdminBillingSubscription } from "@/services/api";
-import { orderedSections, subscriptionIdsByEventId, type OrderedSection } from "./divergenceSections";
+import { groupUnmapped, orderedSections, subscriptionIdsByEventId, type OrderedSection } from "./divergenceSections";
 
 import { PlanMappingFormDialog } from "./PlanMappingFormDialog";
 import { FlashRecordDialog, type FlashRecordTarget } from "./FlashRecordDialog";
@@ -71,6 +71,7 @@ export function AdminBillingCards({ active }: { active: boolean }) {
     handleSetStatus,
     handleAttribute,
     handleDismiss,
+    handleDismissUnmapped,
   } = useRosterActions();
   const [attributeFor, setAttributeFor] = useState<string | null>(null);
   const [attributePicked, setAttributePicked] = useState<BrainstormUser | null>(null);
@@ -88,6 +89,7 @@ export function AdminBillingCards({ active }: { active: boolean }) {
       .filter((pk): pk is string => typeof pk === "string" && pk.length === 64),
   );
   const [dismissFor, setDismissFor] = useState<string | null>(null);
+  const [dismissUnmappedFor, setDismissUnmappedFor] = useState<string | null>(null);
   const [confirmBlock, setConfirmBlock] = useState<AdminBillingSubscription | null>(null);
   const [confirmCancel, setConfirmCancel] = useState<AdminBillingSubscription | null>(null);
   const [cancelReason, setCancelReason] = useState("");
@@ -156,6 +158,9 @@ export function AdminBillingCards({ active }: { active: boolean }) {
   // The deliveries the report lists for the signup being dismissed — a floor
   // for the dialog's count.
   const dismissDeliveries = dismissDeliveryCount(divergence, dismissFor);
+  const unmappedDeliveries =
+    groupUnmapped(divergence.unmapped_plans?.rows ?? []).find((g) => g.subscriptionId === dismissUnmappedFor)?.rows
+      .length ?? 1;
   const signupActions = {
     onViewFlashRecord: (id: string) =>
       setFlashRecordFor({ key: id, label: id, read: () => apiClient.getAdminBillingFlashRecordForUnresolved(id) }),
@@ -190,6 +195,7 @@ export function AdminBillingCards({ active }: { active: boolean }) {
         handlesByEventId={handlesByEventId}
         signupActions={signupActions}
         onCreateMapping={setMappingFor}
+        onDismissUnmapped={setDismissUnmappedFor}
       />
     );
 
@@ -352,6 +358,25 @@ export function AdminBillingCards({ active }: { active: boolean }) {
             ? `Grants nothing and clears at least ${dismissDeliveries} deliveries of this signup from the report — the ones listed, and any still being retried — so the sweep stops re-checking it.`
             : "Grants nothing and clears it from this report, so the sweep stops re-checking it."}{" "}
           It does not cancel or refund anything — Flash took the money and that stays there.
+        </ConfirmSubscriptionAction>
+
+        {/* One subscription at a time, never a bulk: a real customer waiting on
+          a mapping must not be swept away with another deployment's tests. */}
+        <ConfirmSubscriptionAction
+          subject={dismissUnmappedFor ? { handle: dismissUnmappedFor } : null}
+          kind="dismiss"
+          title="Write these deliveries off?"
+          confirmLabel="Dismiss deliveries"
+          onDismiss={() => setDismissUnmappedFor(null)}
+          onConfirm={async () => {
+            const id = dismissUnmappedFor;
+            setDismissUnmappedFor(null);
+            if (id) await handleDismissUnmapped(id);
+          }}
+        >
+          {`Clears ${unmappedDeliveries === 1 ? "1 delivery" : `${unmappedDeliveries} deliveries`} of this subscription from the report. Grants nothing and maps nothing.`}{" "}
+          Only for a plan this deployment will never map. A real customer on an unmapped plan needs the mapping, and
+          dismissing means creating it later will not replay these.
         </ConfirmSubscriptionAction>
 
         {/* Every write that reaches Flash names the person before it happens, the

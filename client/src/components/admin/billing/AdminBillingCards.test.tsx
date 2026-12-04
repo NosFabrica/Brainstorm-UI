@@ -42,6 +42,7 @@ const getAdminBillingFlashRecordForUnresolved = vi.fn<(subscriptionId: string) =
 const attributeAdminBillingUnresolved =
   vi.fn<(subscriptionId: string, pubkey: string) => Promise<AdminBillingResolution>>();
 const dismissAdminBillingUnresolved = vi.fn<(subscriptionId: string) => Promise<AdminBillingResolution>>();
+const dismissAdminBillingUnmapped = vi.fn<(subscriptionId: string) => Promise<AdminBillingResolution>>();
 const getSchedulingPolicies = vi.fn<
   () => Promise<{ id: number; name: string; schedule_interval_seconds: number; is_default: boolean }[]>
 >(async () => [
@@ -71,6 +72,7 @@ vi.mock("@/services/api", () => ({
     attributeAdminBillingUnresolved: (subscriptionId: string, pubkey: string) =>
       attributeAdminBillingUnresolved(subscriptionId, pubkey),
     dismissAdminBillingUnresolved: (subscriptionId: string) => dismissAdminBillingUnresolved(subscriptionId),
+    dismissAdminBillingUnmapped: (subscriptionId: string) => dismissAdminBillingUnmapped(subscriptionId),
     getAdminBillingSubscriptions: (page?: number, size?: number) => getAdminBillingSubscriptions(page, size),
     getAdminBillingDivergence: () => getAdminBillingDivergence(),
     setAdminBillingBlock: (pubkey: string, blocked: boolean) => setAdminBillingBlock(pubkey, blocked),
@@ -806,6 +808,52 @@ describe("AdminBillingCards (server's Page[BillingSubscriptionItem] schema)", ()
     await userEvent.click(await screen.findByTestId("billing-unresolved-action-dismiss"));
     await userEvent.click(await screen.findByTestId("button-billing-dismiss-confirm"));
     await waitFor(() => expect(dismissAdminBillingUnresolved).toHaveBeenCalledWith("sub_14"));
+  });
+
+  it("an unmapped subscription is one entry; dismissing it writes off its deliveries by Flash id", async () => {
+    const delivery = (id: number, event: string, service: string | null, plan: string | null) => ({
+      id,
+      event,
+      created_at: "2026-09-01T10:00:00Z",
+      process_error: "unknown_plan",
+      flash_subscription_id: "sub_test",
+      external_ref: PUBKEY,
+      flash_service_id: service,
+      flash_plan_id: plan,
+    });
+    getAdminBillingSubscriptions.mockResolvedValue({ total: 0, pages: 0, items: [] });
+    getAdminBillingDivergence.mockResolvedValue({
+      unmapped_plans: {
+        count: 2,
+        truncated: false,
+        rows: [
+          delivery(51, "subscription.renewed", null, null),
+          delivery(50, "subscription.activated", "9c1e-service", "4f2a-plan"),
+        ],
+      },
+    });
+    dismissAdminBillingUnmapped.mockResolvedValue({
+      subscription_id: "sub_test",
+      resolution: "dismissed",
+      pubkey: null,
+      applied: false,
+      events_settled: 2,
+    });
+    renderCards();
+    const group = await screen.findByTestId("billing-unmapped-50");
+    expect(screen.queryByTestId("billing-unmapped-51")).toBeNull();
+    expect(within(group).getByTestId("billing-unmapped-delivery-51")).toBeTruthy();
+    expect(screen.getByTestId("billing-divergence-unmapped_plans").textContent).toMatch(
+      /2 deliveries · 1 subscription/,
+    );
+
+    await userEvent.click(within(group).getByTestId("billing-unmapped-dismiss-50"));
+    const dialog = await screen.findByTestId("dialog-billing-dismiss-confirm");
+    expect(dialog.textContent).toMatch(/2 deliveries/);
+    expect(dismissAdminBillingUnmapped).not.toHaveBeenCalled();
+    await userEvent.click(screen.getByTestId("button-billing-dismiss-confirm"));
+    await waitFor(() => expect(dismissAdminBillingUnmapped).toHaveBeenCalledWith("sub_test"));
+    expect(dismissAdminBillingUnresolved).not.toHaveBeenCalled();
   });
 
   // Enes: unmapped plans are "a call to action that can be tested and
