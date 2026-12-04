@@ -205,6 +205,21 @@ export function useRosterActions() {
       "Nothing was changed",
     );
 
+  const handleDismissUnmapped = (subscriptionId: string) =>
+    runAction(
+      subscriptionId,
+      async () => {
+        const out = await apiClient.dismissAdminBillingUnmapped(subscriptionId);
+        toast({
+          title: "Deliveries dismissed",
+          description:
+            "Written off — nothing was granted or mapped, and they leave the report. A later delivery of this subscription will show again." +
+            settledNote(out.events_settled),
+        });
+      },
+      "Nothing was changed",
+    );
+
   return {
     mappingFor,
     setMappingFor,
@@ -221,5 +236,6 @@ export function useRosterActions() {
     handleSetStatus,
     handleAttribute,
     handleDismiss,
+    handleDismissUnmapped,
   };
 }

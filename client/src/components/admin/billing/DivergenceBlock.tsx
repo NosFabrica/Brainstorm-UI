@@ -17,6 +17,7 @@ import {
   type DivergenceMeta,
   type DivergenceTier,
   type OrderedSection,
+  groupUnmapped,
   splitExhausted,
   type SignupHandle,
   firstSentence,
@@ -142,6 +143,7 @@ export function DivergenceBlock({
   handlesByEventId,
   signupActions,
   onCreateMapping,
+  onDismissUnmapped,
 }: {
   kind: string;
   meta: DivergenceMeta | null;
@@ -155,6 +157,7 @@ export function DivergenceBlock({
   handlesByEventId: Map<number, SignupHandle>;
   signupActions: SignupActions;
   onCreateMapping: (row: UnmappedPlanRow) => void;
+  onDismissUnmapped: (subscriptionId: string) => void;
 }) {
   const person = (row: Record<string, unknown>) =>
     typeof row.pubkey === "string" ? profiles.get(row.pubkey) : undefined;
@@ -199,19 +202,6 @@ export function DivergenceBlock({
             policyName={policyName}
           />
         );
-      case "unmapped_plans": {
-        const r = row as unknown as UnmappedPlanRow;
-        const who = typeof r.external_ref === "string" ? profiles.get(r.external_ref) : undefined;
-        return (
-          <UnmappedPlanRowView
-            key={i}
-            row={r}
-            profile={who}
-            flashUrl={flashSubscriptionUrl}
-            onCreateMapping={onCreateMapping}
-          />
-        );
-      }
       case "exhausted_events": {
         const eventId = typeof row.id === "number" ? row.id : null;
         const handle = eventId != null ? handlesByEventId.get(eventId) : undefined;
@@ -250,14 +240,36 @@ export function DivergenceBlock({
   // and says how many folded, so the number still reconciles.
   const exhausted = kind === "exhausted_events" ? splitExhausted(section.rows, handlesByEventId) : null;
   const rows = exhausted ? exhausted.standalone : section.rows;
-  const countLabel =
-    exhausted && exhausted.folded > 0
+  // One subscription is one entry, so a dismiss names what it settles.
+  const unmapped = kind === "unmapped_plans" ? groupUnmapped(section.rows) : null;
+  const countLabel = unmapped
+    ? unmapped.length < section.count
+      ? `${section.count} deliveries · ${unmapped.length} ${unmapped.length === 1 ? "subscription" : "subscriptions"}`
+      : undefined
+    : exhausted && exhausted.folded > 0
       ? `${section.count} · ${exhausted.folded === section.count ? (section.count === 2 ? "both" : "all") : exhausted.folded} listed above`
       : undefined;
   return (
     <div data-testid={`billing-divergence-${kind}`}>
       <DivergenceHeading kind={kind} meta={meta} tier={tier} section={section} countLabel={countLabel} />
-      {rows.length > 0 && <ul className="mt-1.5 space-y-1">{rows.map(typed)}</ul>}
+      {unmapped ? (
+        <ul className="mt-1.5 space-y-1">
+          {unmapped.map((group) => (
+            <UnmappedPlanRowView
+              key={group.lead.id}
+              row={group.lead}
+              others={group.rows.filter((r) => r !== group.lead)}
+              profile={typeof group.lead.external_ref === "string" ? profiles.get(group.lead.external_ref) : undefined}
+              flashUrl={flashSubscriptionUrl}
+              busy={!!group.subscriptionId && busyKeys.has(group.subscriptionId)}
+              onCreateMapping={onCreateMapping}
+              onDismiss={onDismissUnmapped}
+            />
+          ))}
+        </ul>
+      ) : (
+        rows.length > 0 && <ul className="mt-1.5 space-y-1">{rows.map(typed)}</ul>
+      )}
     </div>
   );
 }
