@@ -4,7 +4,12 @@ import { useActiveAccountDisplay } from "@/hooks/useActiveAccountDisplay";
 import { accountKey } from "@/lib/accountStorage";
 import { useHasSession } from "@/hooks/useHasSession";
 import { markOwnScores } from "@/lib/ownScores";
-import { grapeRankPollMs, grapeRankResultOptions, invalidateOwnScoreReads } from "@/services/queries/graperank";
+import {
+  grapeRankPollMs,
+  grapeRankResultOptions,
+  invalidateOwnScoreReads,
+  settledAfterTrigger,
+} from "@/services/queries/graperank";
 import { overviewOptions } from "@/services/queries/userReads";
 
 export type ScoringStatus = "idle" | "calculating" | "publishing" | "ready" | "failed";
@@ -85,7 +90,8 @@ export function useScoringStatus(): {
   // refetch — once, on the real transition. The first answer is not one: a run
   // already finished when the page loaded (or restored from the device) has
   // nothing new to say, and treating it as news refetched the dashboard's
-  // reads on every visit, cancelling the ones already in flight.
+  // reads on every visit, cancelling the ones already in flight. Except a run
+  // that finished after a recent trigger, before the pill's first answer came.
   const queryClient = useQueryClient();
   const answered = q.data !== undefined;
   useEffect(() => {
@@ -93,8 +99,9 @@ export function useScoringStatus(): {
     if (!pk || !answered) return;
     const before = lastCalcDone.get(pk);
     lastCalcDone.set(pk, calcDone);
-    if (before === false && calcDone) invalidateOwnScoreReads(queryClient, pk);
-  }, [calcDone, answered, user?.pubkey, queryClient]);
+    const news = before === false || (before === undefined && settledAfterTrigger(q.data, readTriggeredAt(pk)));
+    if (calcDone && news) invalidateOwnScoreReads(queryClient, pk);
+  }, [calcDone, answered, user?.pubkey, queryClient, q.data]);
 
   // The Dashboard is a lazy chunk, and its first read is the reader's own
   // overview — which used to wait for the chunk to download before it was

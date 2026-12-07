@@ -15,9 +15,12 @@ import {
   IN_FLIGHT_POLL_MS,
   TRIGGER_WINDOW_MS,
   __resetGrapeRankTrigger,
+  GRAPERANK_RESULT_KEY,
   grapeRankPollMs,
+  grapeRankQueued,
   invalidateOwnScoreReads,
   noteGrapeRankTriggered,
+  settledAfterTrigger,
 } from "./graperank";
 
 const NOW = Date.parse("2026-11-23T12:00:00Z");
@@ -81,6 +84,46 @@ describe("grapeRankPollMs", () => {
   it("hears a Recalculate pressed in this tab, which writes no marker", () => {
     noteGrapeRankTriggered(NOW - 1000);
     expect(grapeRankPollMs(envelope(finished("2026-11-22T09:00:00")), 0, NOW)).toBe(AWAITING_RUN_POLL_MS);
+  });
+});
+
+describe("settledAfterTrigger", () => {
+  it("a run finished after a recent trigger is news", () => {
+    expect(settledAfterTrigger(envelope(finished("2026-11-23T12:00:30")), NOW, NOW + 60_000)).toBe(true);
+  });
+
+  it("a run finished before the trigger, a trigger outside its window, or no trigger, is not", () => {
+    expect(settledAfterTrigger(envelope(finished("2026-11-23T11:00:00")), NOW, NOW + 60_000)).toBe(false);
+    expect(settledAfterTrigger(envelope(finished("2026-11-23T12:00:30")), NOW, NOW + TRIGGER_WINDOW_MS)).toBe(false);
+    expect(settledAfterTrigger(envelope(finished("2026-11-23T12:00:30")), 0, NOW + 60_000)).toBe(false);
+  });
+
+  it("a run still in flight, or none, is not", () => {
+    expect(settledAfterTrigger(envelope({ status: "waiting" }), NOW, NOW + 60_000)).toBe(false);
+    expect(settledAfterTrigger(envelope(null), NOW, NOW + 60_000)).toBe(false);
+  });
+});
+
+describe("grapeRankQueued", () => {
+  it("keeps the poll on, takes the trigger's run, and asks again", () => {
+    const qc = new QueryClient();
+    const answer = envelope({ status: "waiting", internal_publication_status: "waiting" });
+
+    grapeRankQueued(qc, answer);
+
+    expect(grapeRankPollMs(envelope(null), 0)).toBe(AWAITING_RUN_POLL_MS);
+    expect(qc.getQueryData(GRAPERANK_RESULT_KEY)).toEqual(answer);
+    expect(qc.getQueryState(GRAPERANK_RESULT_KEY)?.isInvalidated).toBe(true);
+  });
+
+  it("an answer without a run leaves the cached one", () => {
+    const qc = new QueryClient();
+    const cached = envelope(finished("2026-11-23T11:00:00"));
+    qc.setQueryData(GRAPERANK_RESULT_KEY, cached);
+
+    grapeRankQueued(qc, { code: 200, data: null });
+
+    expect(qc.getQueryData(GRAPERANK_RESULT_KEY)).toEqual(cached);
   });
 });
 

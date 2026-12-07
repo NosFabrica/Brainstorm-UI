@@ -29,7 +29,7 @@ import type { MapCategory } from "@/lib/treasureMapCards";
 import { checkUserLists, listsToName } from "./trustLists";
 import { queryClient } from "@/lib/queryClient";
 import { historyKey } from "@/services/queries/userReads";
-import { GRAPERANK_RESULT_KEY, noteGrapeRankTriggered } from "@/services/queries/graperank";
+import { grapeRankQueued } from "@/services/queries/graperank";
 import { isManualQuota, quotaReached, ScoringNotStartedError, type ScoringStart } from "@/lib/scoringStart";
 
 /**
@@ -66,7 +66,7 @@ export async function triggerScoringAndAnchor(
   opts?: { nip85Consent?: boolean },
 ): Promise<ScoringStart> {
   if (opts?.nip85Consent !== undefined) recordNip85Consent(pubkey, opts.nip85Consent);
-  const { start } = await startScoring();
+  const { start, response } = await startScoring();
   if (start.status === "queued") {
     // Lets the global status chip show "Calculating…" before the backend's
     // graperankResult reflects the new run.
@@ -74,8 +74,7 @@ export async function triggerScoringAndAnchor(
       localStorage.setItem(accountKey("brainstorm_calc_triggered_at", pubkey), String(Date.now()));
     } catch {}
     // A first run can finish in under a second: the pill must ask again to see it end.
-    noteGrapeRankTriggered();
-    void queryClient.invalidateQueries({ queryKey: GRAPERANK_RESULT_KEY });
+    grapeRankQueued(queryClient, response);
   }
   if ((start.status === "queued" || start.status === "tooRecent") && shouldAutoPublishNip85(pubkey)) {
     void pollAndPublishTrustAnchor(pubkey);

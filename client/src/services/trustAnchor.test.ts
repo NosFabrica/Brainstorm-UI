@@ -152,6 +152,7 @@ describe("triggerScoringAndAnchor", () => {
 
     expect(grapeRankPollMs({ data: null }, 0)).not.toBe(false);
     expect(invalidate).toHaveBeenCalledWith({ queryKey: GRAPERANK_RESULT_KEY });
+    invalidate.mockRestore();
   });
 
   it("a refused run leaves the poll alone", async () => {
@@ -163,6 +164,7 @@ describe("triggerScoringAndAnchor", () => {
 
     expect(grapeRankPollMs({ data: null }, 0)).toBe(false);
     expect(invalidate).not.toHaveBeenCalledWith({ queryKey: GRAPERANK_RESULT_KEY });
+    invalidate.mockRestore();
   });
 });
 

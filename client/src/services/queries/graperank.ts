@@ -99,6 +99,23 @@ export function grapeRankPollMs(data: unknown, storedTriggeredAt: number, now: n
   return AWAITING_RUN_POLL_MS;
 }
 
+/** A run was just queued: keep the pill asking, take the trigger's answer if it carries the run, and ask now. */
+export function grapeRankQueued(queryClient: QueryClient, response?: unknown): void {
+  noteGrapeRankTriggered();
+  if (runOf<Run>(response)) queryClient.setQueryData(GRAPERANK_RESULT_KEY, response);
+  void queryClient.invalidateQueries({ queryKey: GRAPERANK_RESULT_KEY });
+}
+
+/** The run finished after a trigger still in its window: news even when it is the pill's first answer. */
+export function settledAfterTrigger(data: unknown, storedTriggeredAt: number, now: number = Date.now()): boolean {
+  const run = runOf<Run>(data);
+  if (!run || !runSettled(run)) return false;
+  const triggeredAt = Math.max(storedTriggeredAt, lastTriggeredAt);
+  if (!triggeredAt || now - triggeredAt >= TRIGGER_WINDOW_MS) return false;
+  const at = serverMs(run.updated_at) ?? serverMs(run.created_at);
+  return at !== null && at >= triggeredAt - CLOCK_SKEW_MS;
+}
+
 /**
  * A calculation just finished: what it changed is the reader's own standing —
  * their overview, influence and stats (both perspectives), their history ("last
