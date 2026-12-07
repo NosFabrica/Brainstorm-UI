@@ -74,7 +74,8 @@ function ToolTable({ rows, testId }: { rows: Row[]; testId: string }) {
 }
 
 const P = "text-[15px] leading-relaxed text-slate-600 dark:text-slate-300";
-const C = "font-mono text-[13px] text-brand-primary";
+// A long address breaks where it must: on a phone it would otherwise run past the card's edge.
+const C = "break-words font-mono text-[13px] text-brand-primary";
 
 export default function DeveloperMcpPage() {
   const brainstorm = mcpUrl();
