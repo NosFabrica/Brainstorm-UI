@@ -57,7 +57,8 @@ describe("page widths", () => {
  *  - a page someone browses (a profile, a tag, a list of people, alerts, pricing) is
  *    `standard`;
  *  - `wide` is for the pages that are columns of panels;
- *  - `reading` is for reading one thing (a post, an article) or doing one task (setup).
+ *  - `reading` is for reading one thing (a post, an article), a feed of them (the
+ *    dashboard), or doing one task (setup).
  *
  * A new page is `standard` unless it is added here on purpose.
  */
@@ -74,13 +75,15 @@ describe("which page gets which width", () => {
     expect(given.map((f) => f.name)).toEqual([]);
   });
 
-  it("only a post, an article and a single task are the reading width", () => {
+  it("only a post, an article, the feed and a single task are the reading width", () => {
     expect(using("reading")).toEqual(
       [
         "components/OnboardingHeader.tsx",
         "components/share/ArticleScreen.tsx",
         "components/share/EventScreen.tsx",
         "pages/ActivatePage.tsx",
+        // A feed: the column a note is read in, so opening one moves nothing sideways.
+        "pages/DashboardPage.tsx",
         "pages/DutyMenuSetupPage.tsx",
         "pages/FinishSetupPage.tsx",
         "pages/FirstRunPage.tsx",
@@ -96,13 +99,7 @@ describe("which page gets which width", () => {
 
   it("only the footer and the pages built of panels are the wide width", () => {
     expect(using("wide")).toEqual(
-      [
-        "components/Footer.tsx",
-        "pages/AdminPage.tsx",
-        "pages/DashboardPage.tsx",
-        "pages/SettingsPage.tsx",
-        "pages/UserPanelPage.tsx",
-      ].sort(),
+      ["components/Footer.tsx", "pages/AdminPage.tsx", "pages/SettingsPage.tsx", "pages/UserPanelPage.tsx"].sort(),
     );
   });
 });

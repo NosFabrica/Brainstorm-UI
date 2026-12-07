@@ -3,8 +3,6 @@ import { CompromisedFollowsAlert } from "@/components/compromised/CompromisedFol
 import { scoreAge } from "@/lib/scoreAge";
 import { useEffect, useState, useRef, useMemo } from "react";
 import { AppHeader } from "@/components/AppHeader";
-import { SearchBox } from "@/components/search/SearchBox";
-import { SEARCH_PLACEHOLDER_CLASS } from "@/components/search/searchBoxChrome";
 import { PageHeader } from "@/components/PageHeader";
 import { useTrustPresetSync } from "@/hooks/useTrustPresetSync";
 import { useLocation } from "wouter";
@@ -14,9 +12,8 @@ import { FollowToCalculateCard } from "@/components/FollowToCalculateCard";
 import { AlertsBanner } from "@/components/dashboard/AlertsBanner";
 import { SetupProgressCard } from "@/components/dashboard/SetupProgressCard";
 import { TaggedYouModule } from "@/components/dashboard/TaggedYouModule";
-import { NetworkArticlesModule } from "@/components/dashboard/NetworkArticlesModule";
 import { ClientShelf } from "@/components/dashboard/ClientShelf";
-import { NetworkThreadModule } from "@/components/dashboard/NetworkThreadModule";
+import { DashboardFeed } from "@/components/dashboard/DashboardFeed";
 import { ShareProfileModal } from "@/components/ShareProfileModal";
 import { profileShortLink, useShortLink } from "@/hooks/useShortLink";
 import { useToast } from "@/hooks/use-toast";
@@ -119,24 +116,11 @@ export default function DashboardPage() {
   const user = useActiveAccountDisplay();
   const [recalcConfirmOpen, setRecalcConfirmOpen] = useState(false);
   const [showShortcuts, setShowShortcuts] = useState(false);
-  // The page's own search box — the header's is off here so there is one. Once
-  // the hero box has scrolled away, the header's comes in where it lives on every
-  // other page, so search is always in reach deep in the feed; it steps aside
-  // again when the hero is back. One box on screen at a time.
-  const [query, setQuery] = useState("");
-  const heroRef = useRef<HTMLDivElement | null>(null);
-  const [heroAway, setHeroAway] = useState(false);
-  useEffect(() => {
-    const el = heroRef.current;
-    if (!el || typeof IntersectionObserver === "undefined") return;
-    const io = new IntersectionObserver((entries) => {
-      for (const e of entries) setHeroAway(!e.isIntersecting);
-    });
-    io.observe(el);
-    return () => io.disconnect();
-  }, []);
-  // "/" puts the cursor in whichever box is on screen — unless the reader is
-  // already typing somewhere, where a slash is just a slash.
+  // The page is a feed, so it has no search box of its own: the header's is the
+  // one, where it sits on every other page, in reach however deep the feed goes.
+  // "/" puts the cursor in it (nothing does on arrival: a cursor in a box would
+  // take the keys that scroll a feed), unless the reader is already typing
+  // somewhere, where a slash is just a slash.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== "/" || e.metaKey || e.ctrlKey || e.altKey) return;
@@ -613,16 +597,18 @@ export default function DashboardPage() {
       >
         <PageBackground />
 
-        <AppHeader user={user} onLogout={handleLogout} active="dashboard" search={heroAway} />
+        <AppHeader user={user} onLogout={handleLogout} active="dashboard" />
 
         {/* One column, one rhythm: every block is a direct child and the column's gap
             is the only spacing between them — a block that renders nothing leaves no
-            hole, and nothing carries a margin of its own. */}
-        <div className={cn(pageWidth("wide"), "relative z-10 flex flex-1 flex-col gap-4 py-6 sm:gap-6 sm:py-8")}>
+            hole, and nothing carries a margin of its own. The reading width: the
+            page is a feed, so its column is the one a note and its conversation
+            are read in (/e/:id), and opening one moves nothing sideways. */}
+        <div className={cn(pageWidth("reading"), "relative z-10 flex flex-1 flex-col gap-4 py-6 sm:gap-6 sm:py-8")}>
           <DeferredSessionNotice />
 
           <div className="flex flex-col gap-4 sm:gap-6">
-            <div className="flex flex-col items-start justify-between gap-4 md:flex-row md:items-center">
+            <div className="flex flex-col items-start gap-2.5">
               {/* Compact: a page someone opens every day. The subtitle only speaks when
                   it has news (first run, no follows) — "active and growing" was a
                   slogan taking a line from the product on every visit. */}
@@ -660,32 +646,40 @@ export default function DashboardPage() {
                   stacks directly above the CalculatingNotice, so the duplication is
                   unmissable. It returns the moment scores land. */}
               {isFirstSession && !calcDone ? null : (
-                // One slim line: the label, the state, when, and two text actions.
-                // It used to be a two-storey card with a boxed Recalculate button;
-                // the state is the news, the rest is reference. Activation pending
-                // is no longer said here — the prompt line below the title says it,
-                // once, with the action beside it.
+                // One status bar across the column: what the scores are and when, on
+                // the left; the two actions, on the right. It used to be a chip
+                // parked beside the greeting (and before that a two-storey card with
+                // a boxed Recalculate button); the state is the news, the rest is
+                // reference. Activation pending is not said here: the prompt line
+                // below says it, once, with the action beside it.
                 <Card
-                  // On a phone: two deliberate rows — the label and the state across the
-                  // top, the two actions across the bottom — instead of a wrapped line
-                  // with a ragged edge. From `md` the groups dissolve into the one line.
-                  className="flex w-full flex-col gap-1.5 self-start rounded-xl px-3 py-2 text-xs leading-tight transition-all duration-200 md:w-auto md:flex-row md:flex-wrap md:items-center md:gap-x-2.5 md:gap-y-1 md:self-end"
+                  // The actions drop to a row of their own only when the state and they
+                  // don't fit on one (a phone, with scores gone stale and a button that
+                  // says so): the state is never squeezed onto three lines.
+                  className="flex w-full flex-wrap items-center gap-x-3 gap-y-2 rounded-xl px-3.5 py-2.5 text-xs leading-tight"
                   data-testid="card-overall-trust-score"
                 >
-                  <div className="flex items-center justify-between gap-2 md:contents">
-                    <span className="text-[10px] font-semibold uppercase tracking-[0.15em] text-slate-400 dark:text-slate-500">
+                  {/* On a phone the state and its age stack, so neither is cut short
+                      beside the actions; from `sm` they are one line. */}
+                  <div className="flex min-w-0 flex-auto flex-col gap-0.5 sm:flex-row sm:flex-wrap sm:items-center sm:gap-x-2.5">
+                    {/* Read out everywhere, shown from `sm`: on a phone the state says it. */}
+                    <span className="sr-only text-[10px] font-semibold uppercase tracking-[0.15em] text-slate-400 dark:text-slate-500 sm:not-sr-only">
                       Trust signals
                     </span>
                     {triggerGrapeRankMutation.isPending ? (
                       <span
-                        className="flex items-center gap-1 font-medium text-brand-primary dark:text-brand-link"
+                        className="flex items-center gap-1.5 text-[13px] font-medium text-brand-primary dark:text-brand-link"
                         data-testid="text-overall-trust-score-sub"
                       >
                         <Loader2 className="h-3 w-3 animate-spin" />
                         Recalculating…
                       </span>
                     ) : isErrorState ? (
-                      <span className="font-medium text-red-500" data-testid="text-overall-trust-score-sub">
+                      <span
+                        className="inline-flex items-center gap-1.5 text-[13px] font-medium text-red-500"
+                        data-testid="text-overall-trust-score-sub"
+                      >
+                        <span className="h-2 w-2 shrink-0 rounded-full bg-red-500" aria-hidden="true" />
                         {isGrapeRankFailed
                           ? "Calculation failed"
                           : isPublishFailed
@@ -694,7 +688,7 @@ export default function DashboardPage() {
                       </span>
                     ) : isRecalculation || justFollowed ? (
                       <span
-                        className="flex items-center gap-1 font-medium text-brand-primary"
+                        className="flex items-center gap-1.5 text-[13px] font-medium text-brand-primary dark:text-brand-link"
                         data-testid="text-overall-trust-score-sub"
                       >
                         <Loader2 className="h-3 w-3 animate-spin" />
@@ -703,7 +697,7 @@ export default function DashboardPage() {
                     ) : publishDone && nip85Activated ? (
                       // Published AND other apps can find them: the one green pill.
                       <span
-                        className="inline-flex items-center gap-1.5 rounded-full border border-emerald-200 bg-emerald-50 px-2 py-0.5 font-semibold text-emerald-700 dark:border-emerald-500/25 dark:bg-emerald-500/10 dark:text-emerald-300"
+                        className="inline-flex items-center gap-1.5 self-start rounded-full border border-emerald-200 bg-emerald-50 px-2 py-0.5 font-semibold text-emerald-700 dark:border-emerald-500/25 dark:bg-emerald-500/10 dark:text-emerald-300"
                         data-testid="text-overall-trust-score-sub"
                       >
                         <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" aria-hidden="true" />
@@ -712,38 +706,40 @@ export default function DashboardPage() {
                     ) : stale && age ? (
                       // Weeks old: the strip's one job is to say whether the scores are current.
                       <span
-                        className="font-semibold text-amber-600 dark:text-amber-400"
+                        className="inline-flex items-center gap-1.5 text-[13px] font-semibold text-amber-600 dark:text-amber-400"
                         data-testid="text-overall-trust-score-sub"
                       >
+                        <span className="h-2 w-2 shrink-0 rounded-full bg-amber-500" aria-hidden="true" />
                         Scores are {age.old}
                       </span>
                     ) : publishDone ? (
                       // Not "Score: 0.4321" or "Complete": what the reader has, in a word.
                       <span
-                        className="font-semibold text-emerald-600 dark:text-emerald-400"
+                        className="inline-flex items-center gap-1.5 text-[13px] font-semibold text-emerald-600 dark:text-emerald-400"
                         data-testid="text-overall-trust-score-sub"
                       >
+                        <span className="h-2 w-2 shrink-0 rounded-full bg-emerald-500" aria-hidden="true" />
                         Scores ready
                       </span>
                     ) : (
                       <span
-                        className="font-medium text-slate-500 dark:text-slate-400"
+                        className="text-[13px] font-medium text-slate-500 dark:text-slate-400"
                         data-testid="text-overall-trust-score-sub"
                       >
                         Awaiting calculation
                       </span>
                     )}
                     {publishDone && age && !stale && (
-                      <span className="text-slate-400 dark:text-slate-500" data-testid="text-trust-signals-updated">
-                        · Updated {age.label}
+                      <span
+                        // Under the state on a phone, in line with its words (past the dot).
+                        className={cn("text-slate-400 dark:text-slate-500", !nip85Activated && "pl-3.5 sm:pl-0")}
+                        data-testid="text-trust-signals-updated"
+                      >
+                        Updated {age.label}
                       </span>
                     )}
                   </div>
-                  <span
-                    className="hidden h-3 w-px shrink-0 bg-slate-200 dark:bg-slate-700 md:block"
-                    aria-hidden="true"
-                  />
-                  <div className="flex items-center justify-between gap-2 md:contents">
+                  <div className="flex shrink-0 items-center gap-2 sm:gap-4">
                     <button
                       type="button"
                       onClick={() => setRecalcConfirmOpen(true)}
@@ -751,7 +747,9 @@ export default function DashboardPage() {
                       className={
                         stale
                           ? "inline-flex items-center gap-1 rounded-full bg-brand-primary px-2.5 py-0.5 font-semibold text-white hover:bg-brand-primary-hover focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-accent/40 disabled:pointer-events-none disabled:opacity-40"
-                          : "inline-flex items-center gap-1 rounded font-semibold text-brand-deep hover:underline focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-accent/40 disabled:pointer-events-none disabled:opacity-40 dark:text-brand-link"
+                          : // A round icon button on a phone, where the words would crowd
+                            // the state off its line; the words themselves from `sm`.
+                            "inline-flex h-8 w-8 items-center justify-center gap-1 rounded-full border border-slate-200 font-semibold text-brand-deep hover:bg-slate-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-accent/40 disabled:pointer-events-none disabled:opacity-40 dark:border-slate-700 dark:text-brand-link dark:hover:bg-slate-800 sm:h-auto sm:w-auto sm:rounded sm:border-0 sm:hover:bg-transparent sm:hover:underline dark:sm:hover:bg-transparent"
                       }
                       data-testid="button-trigger-graperank"
                     >
@@ -760,12 +758,14 @@ export default function DashboardPage() {
                       ) : (
                         <RefreshCw className="h-3 w-3" />
                       )}
-                      {triggerGrapeRankMutation.isPending ? "Calculating" : stale ? "Recalculate now" : "Recalculate"}
+                      <span className={stale ? undefined : "sr-only sm:not-sr-only"}>
+                        {triggerGrapeRankMutation.isPending ? "Calculating" : stale ? "Recalculate now" : "Recalculate"}
+                      </span>
                     </button>
                     <button
                       type="button"
                       onClick={() => navigate("/insights")}
-                      className="rounded font-semibold text-brand-link hover:underline focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-accent/40"
+                      className="whitespace-nowrap rounded font-semibold text-brand-link hover:underline focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-accent/40"
                       data-testid="link-view-insights"
                     >
                       View insights →
@@ -780,23 +780,6 @@ export default function DashboardPage() {
                 them as panels: this replaces the Activate panel, the legacy
                 Select-Brainstorm card and the invite card, which could stack
                 three high on a phone. dashboardPrompt picks the most important. */}
-            {/* A search app's signed-in home starts with the search. The box is the one
-                every surface shares; a search here is the usual trip to /?q=. The header's
-                own box is off on this page so there is exactly one. */}
-            <div ref={heroRef} data-testid="dashboard-search">
-              <SearchBox
-                className="w-full"
-                value={query}
-                onChange={setQuery}
-                onClear={() => setQuery("")}
-                placeholder={<span className={SEARCH_PLACEHOLDER_CLASS}>Search people, topics, or handles</span>}
-                ariaLabel="Search Brainstorm"
-                // A returning reader on a desktop can just type. Not on a phone,
-                // where autofocus pops the keyboard over the page they came to read.
-                autoFocus={typeof window !== "undefined" && window.matchMedia("(pointer: fine)").matches}
-              />
-            </div>
-
             {prompt && (
               <div
                 className="flex flex-wrap items-center gap-x-3 gap-y-1.5 rounded-xl border border-slate-200/80 bg-white/70 px-3.5 py-2.5 text-sm backdrop-blur-sm dark:border-slate-800 dark:bg-slate-900/60"
@@ -916,7 +899,7 @@ export default function DashboardPage() {
                       animate={{ opacity: 1, y: 0, scale: 1 }}
                       exit={{ opacity: 0, y: -8, scale: 0.98 }}
                       transition={{ duration: 0.3, ease: "easeOut" }}
-                      className="flex w-fit items-center gap-3 rounded-2xl border border-red-200/60 bg-white/60 p-3 shadow-[0_8px_30px_-12px_rgba(239,68,68,0.15)] backdrop-blur-xl dark:border-red-500/25 dark:bg-slate-900/60 md:ml-auto"
+                      className="flex w-fit items-center gap-3 rounded-2xl border border-red-200/60 bg-white/60 p-3 shadow-[0_8px_30px_-12px_rgba(239,68,68,0.15)] backdrop-blur-xl dark:border-red-500/25 dark:bg-slate-900/60"
                       data-testid="graperank-failed"
                     >
                       <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border border-red-100 bg-red-50 dark:border-red-500/25 dark:bg-red-500/10">
@@ -993,14 +976,13 @@ export default function DashboardPage() {
 
           {activateModal}
 
-          {/* No lookup bar here: the header's search box is the same box, one
-              line up — two of them on one screen was one too many. */}
-
-          {/* Stacked, full width, at every size: alerts, then "Your Network", then
-              what the network is reading. A two-column desktop (network left,
-              reading right) was tried and turned down — the stats row reads better
-              across the page. Expanding Alerts is a vertical accordion, never a
-              shove sideways. */}
+          {/* The feed is the page: what has to be said first (a compromised follow,
+              an alert, a label someone put on the reader) sits above it, each
+              self-hiding, and the feed follows without a panel to scroll past.
+              Stacked in one column at every size: a two-column desktop (network
+              left, reading right) and a rail of articles beside the feed were each
+              tried and turned down. Expanding Alerts is a vertical accordion, never
+              a shove sideways. */}
           {/* Nothing here can hold real data before the first calculation, so before
               then we render NOTHING rather than shells. Previously a brand-new user
               got Network Alerts' "your safety radar is warming up" AND a full-height
@@ -1013,22 +995,18 @@ export default function DashboardPage() {
           {isCalculationComplete && <AlertsBanner observer={user?.pubkey ?? ""} enabled={isCalculationComplete} />}
 
           {/* Someone put a public label on you. Nothing else in the app would
-              ever tell you — self-hides when there's nothing new. Under "Your
-              Network", not above it: it arrives a moment after the page, and up
-              top it shoved the network card ~270px down under a reader's thumb. */}
+              ever tell you — self-hides when there's nothing new. */}
           <TaggedYouModule />
 
-          {/* Discovery, not a following feed: long-form from accounts two-plus
-              hops out that the graph vouches for. Renders nothing until there's
-              something worth showing. */}
-          <NetworkArticlesModule observer={user?.pubkey ?? ""} enabled={isCalculationComplete} />
+          {/* The circle the reader already chose (1 hop), with discovery beside
+              it, not ahead of it: long-form from accounts two-plus hops out that
+              the graph vouches for is a row over the feed on a wide screen and a
+              tab beside it on a narrow one (DashboardFeed). Read-only: notes open
+              the full conversation at /e/:id rather than faking a composer the
+              product doesn't have yet. */}
+          <DashboardFeed observer={user?.pubkey ?? ""} enabled={isCalculationComplete} />
 
-          {/* The circle you already chose (1 hop), under the discovery module.
-              Read-only: notes open the full conversation at /e/:id rather than
-              faking a composer the product doesn't have yet. */}
-          <NetworkThreadModule observer={user?.pubkey ?? ""} enabled={isCalculationComplete} />
-
-          {/* Expands to fill the gap while the modules above are still gated off,
+          {/* Expands to fill the gap while the feed above is still gated off,
               and tightens to one row once scores land. See ClientShelf. */}
           <ClientShelf expanded={!isCalculationComplete} onNavigate={navigate} />
         </div>

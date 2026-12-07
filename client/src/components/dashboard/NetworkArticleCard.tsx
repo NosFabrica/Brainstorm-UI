@@ -1,5 +1,6 @@
 import { EmbeddedArticleCard } from "@/components/share/EmbeddedArticleCard";
 import { useAuthorScores } from "@/hooks/useAuthorScores";
+import { articleAttribution } from "@/lib/articleAttribution";
 import type { MinimalEvent } from "@/lib/noteRefs";
 import type { NetworkArticle } from "@/hooks/useNetworkArticles";
 
@@ -25,14 +26,9 @@ export function NetworkArticleCard({ article, profile }: { article: NetworkArtic
       <div className="flex-1 [&>*]:!mt-0 [&>*]:h-full">
         <EmbeddedArticleCard event={event as MinimalEvent} author={profile} trustScore01={scoreOf(event.pubkey)} />
       </div>
-      {/* Why you're seeing this — the one line no other client can print. The
-          count is literally what it says: how many accounts you FOLLOW also follow
-          this author (co-follows from real kind-3 lists), the same number that
-          feeds the ranking, so the claim and the maths can't diverge. */}
+      {/* Why you're seeing this, worded once (lib/articleAttribution). */}
       <p className="mt-auto px-1 text-[11px] text-slate-500 dark:text-slate-400">
-        {author.trustedFollowerCount > 0
-          ? `Followed by ${author.trustedFollowerCount} account${author.trustedFollowerCount === 1 ? "" : "s"} you trust`
-          : "In your extended network"}
+        {articleAttribution(author)}
         <span className="text-slate-300 dark:text-slate-600"> · </span>
         {author.hops} hops away
       </p>
