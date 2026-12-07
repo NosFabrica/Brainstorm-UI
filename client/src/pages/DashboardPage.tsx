@@ -246,7 +246,7 @@ export default function DashboardPage() {
   const triggerGrapeRankMutation = useMutation({
     mutationFn: startScoringOrThrow,
     onSuccess: (data) => {
-      grapeRankQueued(queryClient, data);
+      grapeRankQueued(queryClient, user?.pubkey, data);
       wasAutoTriggeredRef.current = false;
       // First-time calc vs a true recalculation reads very differently — don't
       // tell a never-scored user we're "refreshing" / "recalculating".

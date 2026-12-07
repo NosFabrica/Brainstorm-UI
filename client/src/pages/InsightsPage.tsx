@@ -179,7 +179,7 @@ export default function InsightsPage() {
   const recalc = useMutation({
     mutationFn: startScoringOrThrow,
     onSuccess: (data) => {
-      grapeRankQueued(qc, data);
+      grapeRankQueued(qc, pubkey, data);
     },
   });
   const runInFlight = !!latestRun && !calcComplete && !calcFailed;

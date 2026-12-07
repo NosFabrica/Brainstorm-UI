@@ -21,7 +21,6 @@ import {
 import { activeAccount, canSignSilently } from "@/accounts/signing";
 import { keyAccessMessage } from "@/accounts/backup";
 import { identityHas } from "@/accounts/display";
-import { accountKey } from "@/lib/accountStorage";
 import { clearNip85Activated, isNip85Activated, markNip85Activated } from "@/lib/nip85Activation";
 import { hasDeclinedNip85, hasNip85Consent, recordNip85Consent } from "@/lib/nip85Consent";
 import { declaresTrustProvider, trustProviderStatusOf, type ListDesignation } from "@/lib/nip85Declaration";
@@ -67,15 +66,8 @@ export async function triggerScoringAndAnchor(
 ): Promise<ScoringStart> {
   if (opts?.nip85Consent !== undefined) recordNip85Consent(pubkey, opts.nip85Consent);
   const { start, response } = await startScoring();
-  if (start.status === "queued") {
-    // Lets the global status chip show "Calculating…" before the backend's
-    // graperankResult reflects the new run.
-    try {
-      localStorage.setItem(accountKey("brainstorm_calc_triggered_at", pubkey), String(Date.now()));
-    } catch {}
-    // A first run can finish in under a second: the pill must ask again to see it end.
-    grapeRankQueued(queryClient, response);
-  }
+  // A first run can finish in under a second: the pill must ask again to see it end.
+  if (start.status === "queued") grapeRankQueued(queryClient, pubkey, response);
   if ((start.status === "queued" || start.status === "tooRecent") && shouldAutoPublishNip85(pubkey)) {
     void pollAndPublishTrustAnchor(pubkey);
   }

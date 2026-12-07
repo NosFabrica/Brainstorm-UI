@@ -15,6 +15,7 @@
 import { queryOptions, type QueryClient } from "@tanstack/react-query";
 import { apiClient } from "@/services/api";
 import { runOf } from "@/lib/graperankRun";
+import { accountKey } from "@/lib/accountStorage";
 import { HISTORY_BASE, INFLUENCE_BASE, OVERVIEW_BASE, STATS_BASE } from "@/services/queries/userReads";
 
 export const GRAPERANK_RESULT_KEY = ["/user/graperankResult"] as const;
@@ -63,33 +64,15 @@ function serverMs(value: unknown): number | null {
   return Number.isFinite(ms) ? ms : null;
 }
 
-let lastTriggeredAt = 0;
-
-/**
- * A Recalculate was just pressed. Until a run newer than that shows up, the
- * pill keeps asking — the trigger's own answer usually carries the new run,
- * but when it doesn't, the cached one is the previous, finished run, which
- * on its own would stop the poll before the new one was ever seen.
- */
-export function noteGrapeRankTriggered(at: number = Date.now()): void {
-  lastTriggeredAt = Math.max(lastTriggeredAt, at);
-}
-
-/** Test seam. */
-export function __resetGrapeRankTrigger(): void {
-  lastTriggeredAt = 0;
-}
-
 /**
  * The poll interval for the pill: in flight → every 15 s; asked for and not
  * seen yet → every 20 s for up to half an hour; otherwise nothing. No run and
  * no trigger is the common case — a reader who never calculated — and asks
  * nothing at all.
  */
-export function grapeRankPollMs(data: unknown, storedTriggeredAt: number, now: number = Date.now()): number | false {
+export function grapeRankPollMs(data: unknown, triggeredAt: number, now: number = Date.now()): number | false {
   const run = runOf<Run>(data);
   if (run && !runSettled(run)) return IN_FLIGHT_POLL_MS;
-  const triggeredAt = Math.max(storedTriggeredAt, lastTriggeredAt);
   if (!triggeredAt || now - triggeredAt >= TRIGGER_WINDOW_MS) return false;
   if (run) {
     const at = serverMs(run.updated_at) ?? serverMs(run.created_at);
@@ -99,18 +82,25 @@ export function grapeRankPollMs(data: unknown, storedTriggeredAt: number, now: n
   return AWAITING_RUN_POLL_MS;
 }
 
-/** A run was just queued: keep the pill asking, take the trigger's answer if it carries the run, and ask now. */
-export function grapeRankQueued(queryClient: QueryClient, response?: unknown): void {
-  noteGrapeRankTriggered();
+/**
+ * A run was just queued: mark it on the account that asked (the pill keeps
+ * asking until a newer run shows up), take the trigger's answer if it carries
+ * the run, and ask now.
+ */
+export function grapeRankQueued(queryClient: QueryClient, pubkey: string | undefined, response?: unknown): void {
+  if (pubkey) {
+    try {
+      localStorage.setItem(accountKey("brainstorm_calc_triggered_at", pubkey), String(Date.now()));
+    } catch {}
+  }
   if (runOf<Run>(response)) queryClient.setQueryData(GRAPERANK_RESULT_KEY, response);
   void queryClient.invalidateQueries({ queryKey: GRAPERANK_RESULT_KEY });
 }
 
 /** The run finished after a trigger still in its window: news even when it is the pill's first answer. */
-export function settledAfterTrigger(data: unknown, storedTriggeredAt: number, now: number = Date.now()): boolean {
+export function settledAfterTrigger(data: unknown, triggeredAt: number, now: number = Date.now()): boolean {
   const run = runOf<Run>(data);
   if (!run || !runSettled(run)) return false;
-  const triggeredAt = Math.max(storedTriggeredAt, lastTriggeredAt);
   if (!triggeredAt || now - triggeredAt >= TRIGGER_WINDOW_MS) return false;
   const at = serverMs(run.updated_at) ?? serverMs(run.created_at);
   return at !== null && at >= triggeredAt - CLOCK_SKEW_MS;

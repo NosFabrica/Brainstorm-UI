@@ -1,4 +1,4 @@
-// @vitest-environment node
+// @vitest-environment jsdom
 /**
  * `/user/graperankResult` is polled by the status pill alone, and only while
  * there is something to wait for. A reader who never calculated used to be
@@ -6,6 +6,7 @@
  */
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { QueryClient } from "@tanstack/react-query";
+import { accountKey } from "@/lib/accountStorage";
 
 vi.mock("@/services/api", () => ({ apiClient: {} }));
 vi.mock("@/accounts/signing", () => ({ activeAccount: () => undefined }));
@@ -14,12 +15,10 @@ import {
   AWAITING_RUN_POLL_MS,
   IN_FLIGHT_POLL_MS,
   TRIGGER_WINDOW_MS,
-  __resetGrapeRankTrigger,
   GRAPERANK_RESULT_KEY,
   grapeRankPollMs,
   grapeRankQueued,
   invalidateOwnScoreReads,
-  noteGrapeRankTriggered,
   settledAfterTrigger,
 } from "./graperank";
 
@@ -33,7 +32,7 @@ const finished = (at: string) => ({
   updated_at: at,
 });
 
-afterEach(() => __resetGrapeRankTrigger());
+afterEach(() => localStorage.clear());
 
 describe("grapeRankPollMs", () => {
   it("asks nothing when there is no run and none was asked for", () => {
@@ -80,11 +79,6 @@ describe("grapeRankPollMs", () => {
     // Long ago: given up.
     expect(grapeRankPollMs(envelope(null), NOW - TRIGGER_WINDOW_MS, NOW)).toBe(false);
   });
-
-  it("hears a Recalculate pressed in this tab, which writes no marker", () => {
-    noteGrapeRankTriggered(NOW - 1000);
-    expect(grapeRankPollMs(envelope(finished("2026-11-22T09:00:00")), 0, NOW)).toBe(AWAITING_RUN_POLL_MS);
-  });
 });
 
 describe("settledAfterTrigger", () => {
@@ -105,15 +99,25 @@ describe("settledAfterTrigger", () => {
 });
 
 describe("grapeRankQueued", () => {
-  it("keeps the poll on, takes the trigger's run, and asks again", () => {
+  const ME = "a".repeat(64);
+  const OTHER = "c".repeat(64);
+  const marker = (pk: string) => Number(localStorage.getItem(accountKey("brainstorm_calc_triggered_at", pk)) || 0);
+
+  it("marks the trigger on the account that asked, takes the trigger's run, and asks again", () => {
     const qc = new QueryClient();
     const answer = envelope({ status: "waiting", internal_publication_status: "waiting" });
 
-    grapeRankQueued(qc, answer);
+    grapeRankQueued(qc, ME, answer);
 
-    expect(grapeRankPollMs(envelope(null), 0)).toBe(AWAITING_RUN_POLL_MS);
+    expect(grapeRankPollMs(envelope(null), marker(ME))).toBe(AWAITING_RUN_POLL_MS);
     expect(qc.getQueryData(GRAPERANK_RESULT_KEY)).toEqual(answer);
     expect(qc.getQueryState(GRAPERANK_RESULT_KEY)?.isInvalidated).toBe(true);
+  });
+
+  it("another account's poll stays off after a switch", () => {
+    grapeRankQueued(new QueryClient(), ME);
+
+    expect(grapeRankPollMs(envelope(null), marker(OTHER))).toBe(false);
   });
 
   it("an answer without a run leaves the cached one", () => {
@@ -121,7 +125,7 @@ describe("grapeRankQueued", () => {
     const cached = envelope(finished("2026-11-23T11:00:00"));
     qc.setQueryData(GRAPERANK_RESULT_KEY, cached);
 
-    grapeRankQueued(qc, { code: 200, data: null });
+    grapeRankQueued(qc, ME, { code: 200, data: null });
 
     expect(qc.getQueryData(GRAPERANK_RESULT_KEY)).toEqual(cached);
   });

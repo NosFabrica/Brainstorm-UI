@@ -24,7 +24,7 @@ vi.mock("@/services/api", () => ({
 }));
 
 import { __resetScoringTransitions, useScoringStatus } from "./useScoringStatus";
-import { __resetGrapeRankTrigger, grapeRankQueued } from "@/services/queries/graperank";
+import { grapeRankQueued } from "@/services/queries/graperank";
 import { accountKey } from "@/lib/accountStorage";
 
 const envelope = (internal: string, ta = "waiting") => ({
@@ -45,7 +45,6 @@ const wrapper = ({ children }: { children: ReactNode }) => createElement(QueryCl
 
 beforeEach(() => {
   __resetScoringTransitions();
-  __resetGrapeRankTrigger();
   qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   run.mockReset();
   overview.mockClear();
@@ -100,7 +99,7 @@ describe("useScoringStatus", () => {
     await waitFor(() => expect(run).toHaveBeenCalledTimes(1));
 
     run.mockResolvedValue(finishedNow());
-    act(() => grapeRankQueued(qc));
+    act(() => grapeRankQueued(qc, ME));
 
     await waitFor(() => expect(qc.getQueryState(["/user/overview", ME, "viewer"])?.isInvalidated).toBe(true));
   });
