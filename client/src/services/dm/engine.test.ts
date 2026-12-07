@@ -1,5 +1,5 @@
 // @vitest-environment node
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { finalizeEvent, generateSecretKey, getPublicKey, nip44, type NostrEvent } from "nostr-tools";
 import {
   DmEngine,
@@ -9,7 +9,14 @@ import {
   type LiveHandlers,
   type WrapFilter,
 } from "./engine";
-import { CHAT_KIND, WRAP_JITTER_SECONDS, makeRumor, wrapRumor, type SealSigner } from "@/lib/dm/giftWrap";
+import {
+  CHAT_KIND,
+  WRAP_JITTER_SECONDS,
+  makeRumor,
+  unwrapGiftWrap,
+  wrapRumor,
+  type SealSigner,
+} from "@/lib/dm/giftWrap";
 import type { PageHandlers } from "@/lib/dm/pager";
 import { wrapKey, type DmCacheBackend, type DmState, type Sealer, type StoredWrap } from "@/lib/dm/cache";
 import { roomKey } from "@/lib/dm/rooms";
@@ -86,6 +93,15 @@ function memoryCache(): DmCacheBackend & { rows: Map<string, StoredWrap>; st: Ma
     rows,
     st,
     wraps: async (owner) => [...rows.values()].filter((r) => r.owner === owner),
+    wrapKeys: async (owner) => [...rows.values()].filter((r) => r.owner === owner).map((r) => r.key),
+    wrapsPage: async (owner, { before, limit, oldestFirst }) => {
+      const mine = [...rows.values()]
+        .filter((r) => r.owner === owner)
+        .sort((a, b) => b.at - a.at || (b.key < a.key ? -1 : b.key > a.key ? 1 : 0));
+      if (oldestFirst) mine.reverse();
+      const from = before ? mine.filter((r) => r.at < before.at || (r.at === before.at && r.key < before.key)) : mine;
+      return from.slice(0, limit);
+    },
     putWraps: async (list) => list.forEach((r) => rows.set(r.key, r)),
     deleteWraps: async (keys) => keys.forEach((k) => rows.delete(k)),
     state: async (owner) => st.get(owner),
@@ -112,6 +128,12 @@ function clock() {
 }
 
 const settle = () => new Promise((r) => setTimeout(r, 0));
+/**
+ * Until `check` passes: for what the engine reaches through a chain of awaits (signer, cache,
+ * relay) whose length is its own business. A count of ticks broke whenever that chain grew, and
+ * on a loaded machine.
+ */
+const eventually = (check: () => void) => vi.waitFor(check, { timeout: 5000, interval: 5 });
 
 async function wrapFrom(from: ReturnType<typeof person>, to: string, content: string, at: number, wrapAt?: number) {
   const rumor = makeRumor({ pubkey: from.pubkey, kind: CHAT_KIND, tags: [["p", to]], content, created_at: at });
@@ -904,7 +926,7 @@ describe("DmEngine", () => {
     expect(net.pages.length).toBe(asked);
 
     engine.allowDecrypt();
-    for (let i = 0; i < 40 && engine.state().queued; i++) await settle();
+    await eventually(() => expect(engine.state().queued).toBe(0));
     expect(engine.state().history.relays[0].opening ?? 0).toBe(0);
     expect(engine.store.rooms()[0].messages).toHaveLength(60);
     expect(engine.advanceAll()).toBe(true);
@@ -924,8 +946,7 @@ describe("DmEngine", () => {
 
     engine.downloadAll();
     expect(engine.state().downloading).toBe(true);
-    for (let i = 0; i < 100 && engine.state().downloading; i++) await new Promise((r) => setTimeout(r, 20));
-    expect(engine.state().downloading).toBe(false);
+    await eventually(() => expect(engine.state().downloading).toBe(false));
     expect(engine.state().history.relays.map((r) => r.state)).toEqual(["done", "done"]);
     expect(engine.store.rooms()[0].messages).toHaveLength(4);
     engine.stop();
@@ -968,13 +989,13 @@ describe("DmEngine", () => {
     };
     const engine = new DmEngine(me.account(), { ...net, transport: capped, ...clock(), now: () => NOW });
     await engine.start();
-    for (let i = 0; i < 30 && engine.state().queued; i++) await settle();
+    await eventually(() => expect(engine.state().queued).toBe(0));
     expect(engine.store.size).toBe(50);
     expect(engine.advanceAll()).toBe(true);
     // The first page asks from just below the live window's oldest wrap, not from the floor.
     const oldestLive = times[49];
     expect(net.pages.at(-1)!.filter.until).toBe(oldestLive);
-    for (let i = 0; i < 30 && (engine.state().queued || engine.state().history.loading); i++) await settle();
+    await eventually(() => expect(engine.state()).toMatchObject({ queued: 0, history: { loading: false } }));
     expect(engine.store.size).toBe(60);
   });
 
@@ -1053,8 +1074,9 @@ describe("DmEngine", () => {
     await settle();
     expect(engine.state()).toMatchObject({ paused: undefined, queued: 3 });
     time.flush();
-    for (let i = 0; i < 10; i++) await settle();
-    expect(engine.state()).toMatchObject({ paused: undefined, queued: 0, failed: 0, setAside: 0 });
+    await eventually(() =>
+      expect(engine.state()).toMatchObject({ paused: undefined, queued: 0, failed: 0, setAside: 0 }),
+    );
     expect(engine.store.rooms()[0]?.last?.rumor.content).toBe("m0");
   });
 
@@ -1062,7 +1084,7 @@ describe("DmEngine", () => {
     const me = person();
     const ana = person();
     const net = network({ [me.pubkey]: ["wss://in.example/"] });
-    const wraps = [];
+    const wraps: NostrEvent[] = [];
     for (let i = 0; i < 3; i++) wraps.push(await wrapFrom(ana, me.pubkey, `m${i}`, NOW - 60 - i));
     wraps.forEach((w) => net.hold("wss://in.example/", w));
     const base = me.account();
@@ -1083,14 +1105,12 @@ describe("DmEngine", () => {
       { ...net, ...time, concurrency: 2, dropDetection: true, now: () => NOW },
     );
     await engine.start();
-    for (let i = 0; i < 8; i++) await settle();
-    expect(engine.state().queued).toBe(1);
+    await eventually(() => expect(engine.state().queued).toBe(1));
     time.flush(); // one check later: m2 was answered after m1 was asked, so m1 was dropped
     await settle();
     expect(engine.state().paused).toBeUndefined();
     time.flush(); // the back-off passes; m1 is asked again
-    for (let i = 0; i < 8; i++) await settle();
-    expect(engine.state()).toMatchObject({ paused: undefined, queued: 0, failed: 0 });
+    await eventually(() => expect(engine.state()).toMatchObject({ paused: undefined, queued: 0, failed: 0 }));
   });
 
   it("keeps waiting on a person who approves each request in order, without asking twice", async () => {
@@ -1126,8 +1146,7 @@ describe("DmEngine", () => {
     for (let i = 0; i < 4; i++) await settle();
     now += 6_000;
     approve.shift()!(); // its seal
-    for (let i = 0; i < 6; i++) await settle();
-    expect(engine.store.rooms()[0]?.last?.rumor.content).toBe("m0");
+    await eventually(() => expect(engine.store.rooms()[0]?.last?.rumor.content).toBe("m0"));
     // Opened at a person's pace: the next one, waiting on its tap, is still not asked twice.
     time.flush();
     for (let i = 0; i < 4; i++) await settle();
@@ -1170,8 +1189,7 @@ describe("DmEngine", () => {
     time.flush(); // the back-off passes: half as many at once
     await settle();
     expect(peak).toBe(4);
-    for (let i = 0; i < 80; i++) await settle();
-    expect(engine.state()).toMatchObject({ queued: 0, failed: 0 });
+    await eventually(() => expect(engine.state()).toMatchObject({ queued: 0, failed: 0 }));
   });
 
   it("backs off once, at half the pace, for a whole burst a fast signer stopped answering", async () => {
@@ -1403,5 +1421,275 @@ describe("DmEngine", () => {
     net.live.get("wss://in.example/")!.h.onEvent(later);
     for (let i = 0; i < 5; i++) await settle();
     expect(engine.store.rooms()[0]?.last?.rumor.content).toBe("second");
+  });
+});
+
+/** A message this device kept, sealed as the engine seals it (with `plainSealer`). */
+function keptRow(
+  me: string,
+  from: string,
+  content: string,
+  at: number,
+  wrapId: string,
+  relays = ["wss://in.example/"],
+) {
+  const rumor = makeRumor({ pubkey: from, kind: CHAT_KIND, tags: [["p", me]], content, created_at: at });
+  const open = { rumor, wrapId, wrapAt: at, relays };
+  return { key: wrapKey(me, wrapId), owner: me, wrapId, at, envelope: `sealed:${JSON.stringify(open)}` } as StoredWrap;
+}
+
+/** A sealer whose opens wait until `release()`; `fail` names envelopes it can't open. */
+function gatedSealer(fail: (envelope: string) => boolean = () => false) {
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => (release = resolve));
+  const sealer: Sealer = {
+    supported: () => true,
+    seal: plainSealer.seal,
+    open: async (e, owner) => {
+      await gate;
+      if (fail(e)) throw new Error("OperationError");
+      return plainSealer.open(e, owner);
+    },
+  };
+  return { sealer, release };
+}
+
+describe("coming back from the device", () => {
+  it("connects without waiting for the kept messages to open", async () => {
+    const me = person();
+    const ana = person();
+    const cache = memoryCache();
+    await cache.putWraps([keptRow(me.pubkey, ana.pubkey, "kept", NOW - 600, "w-kept")]);
+    const { sealer, release } = gatedSealer();
+    const net = network({ [me.pubkey]: ["wss://in.example/"] });
+    const engine = new DmEngine(me.account(), { ...net, ...clock(), cache, sealer, now: () => NOW });
+    const started = engine.start();
+    await settle();
+    expect(net.live.has("wss://in.example/")).toBe(true); // connected, the open still waiting
+    expect(engine.store.size).toBe(0);
+    release();
+    await started;
+    expect(engine.store.rooms()[0]?.last?.rumor.content).toBe("kept");
+  });
+
+  it("does not open again a kept wrap that arrives before its row is read back — and keeps the relay it came from", async () => {
+    const me = person();
+    const ana = person();
+    const wrap = await wrapFrom(ana, me.pubkey, "both", NOW - 60);
+    const cache = memoryCache();
+    const rumor = await unwrapGiftWrap(wrap, me.account().decrypt!);
+    await cache.putWraps([
+      {
+        key: wrapKey(me.pubkey, wrap.id),
+        owner: me.pubkey,
+        wrapId: wrap.id,
+        at: wrap.created_at,
+        envelope: `sealed:${JSON.stringify({ rumor: rumor.rumor, wrapId: wrap.id, wrapAt: wrap.created_at, relays: ["wss://old.example/"] })}`,
+      },
+    ]);
+    const net = network({ [me.pubkey]: ["wss://in.example/"] });
+    net.hold("wss://in.example/", wrap);
+    const decrypts: string[] = [];
+    const { sealer, release } = gatedSealer();
+    const engine = new DmEngine(
+      me.account({
+        decrypt: async (from, text) => {
+          decrypts.push(from);
+          return nip44.decrypt(text, nip44.getConversationKey(me.sk, from));
+        },
+      }),
+      { ...net, ...clock(), cache, sealer, now: () => NOW },
+    );
+    const started = engine.start();
+    await settle();
+    release();
+    await started;
+    await settle();
+    expect(decrypts).toHaveLength(0);
+    const message = engine.store.rooms()[0]?.last;
+    expect(message?.rumor.content).toBe("both");
+    expect(message?.relays).toEqual(expect.arrayContaining(["wss://old.example/", "wss://in.example/"]));
+  });
+
+  it("opens afresh a wrap whose kept copy can't be opened here, when it arrived first", async () => {
+    const me = person();
+    const ana = person();
+    const wrap = await wrapFrom(ana, me.pubkey, "reopened", NOW - 60);
+    const cache = memoryCache();
+    await cache.putWraps([
+      { ...keptRow(me.pubkey, ana.pubkey, "x", wrap.created_at, wrap.id), envelope: "sealed:lost" },
+    ]);
+    const net = network({ [me.pubkey]: ["wss://in.example/"] });
+    net.hold("wss://in.example/", wrap);
+    const { sealer, release } = gatedSealer((e) => e === "sealed:lost");
+    const engine = new DmEngine(me.account(), { ...net, ...clock(), cache, sealer, now: () => NOW });
+    const started = engine.start();
+    await settle();
+    release();
+    await started;
+    for (let i = 0; i < 5; i++) await settle();
+    expect(engine.store.rooms()[0]?.last?.rumor.content).toBe("reopened");
+  });
+
+  // Every load read all the rows whole (up to 30,000) and opened every one at idle,
+  // Messages opened or not: seconds of AES-GCM and JSON parsing per visit.
+  it("reads and opens the newest few hundred at start, and no more until Messages opens", async () => {
+    const me = person();
+    const ana = person();
+    const cache = memoryCache();
+    await cache.putWraps(
+      Array.from({ length: 1420 }, (_, i) => keptRow(me.pubkey, ana.pubkey, `m${i}`, NOW - 10_000 + i, `w${i}`)),
+    );
+    const read = { whole: 0, rows: 0 };
+    const wraps = cache.wraps;
+    const wrapsPage = cache.wrapsPage!;
+    const opens: string[] = [];
+    const counting: DmCacheBackend = {
+      ...cache,
+      wraps: async (owner) => {
+        read.whole++;
+        return wraps(owner);
+      },
+      wrapsPage: async (owner, page) => {
+        const rows = await wrapsPage(owner, page);
+        read.rows += rows.length;
+        return rows;
+      },
+    };
+    const sealer: Sealer = { ...plainSealer, open: async (e, o) => (opens.push(e), plainSealer.open(e, o)) };
+    const engine = new DmEngine(me.account(), {
+      ...network({ [me.pubkey]: ["wss://in.example/"] }),
+      ...clock(),
+      cache: counting,
+      sealer,
+      now: () => NOW,
+    });
+    await engine.start();
+    await engine.hydrated();
+    for (let i = 0; i < 5; i++) await settle();
+    expect(read).toEqual({ whole: 0, rows: 300 });
+    expect(opens).toHaveLength(300);
+    expect(engine.store.size).toBe(300);
+    expect(engine.store.rooms()[0]?.last?.rumor.content).toBe("m1419"); // the newest are the ones back
+
+    engine.allowDecrypt();
+    await eventually(() => expect(engine.store.size).toBe(1420));
+    expect(read.rows).toBe(1420);
+    engine.stop();
+  });
+
+  it("opens the rest at once when the reader opens Messages", async () => {
+    const me = person();
+    const ana = person();
+    const cache = memoryCache();
+    await cache.putWraps(
+      Array.from({ length: 700 }, (_, i) => keptRow(me.pubkey, ana.pubkey, `m${i}`, NOW - 10_000 + i, `w${i}`)),
+    );
+    const engine = new DmEngine(me.account(), {
+      ...network({ [me.pubkey]: ["wss://in.example/"] }),
+      ...clock(),
+      cache,
+      sealer: plainSealer,
+      now: () => NOW,
+    });
+    await engine.start();
+    expect(engine.store.size).toBe(300);
+    engine.allowDecrypt();
+    await eventually(() => expect(engine.store.size).toBe(700));
+    engine.stop();
+  });
+
+  it("still comes back from a cache that can only hand its rows over whole", async () => {
+    const me = person();
+    const ana = person();
+    const cache: DmCacheBackend = { ...memoryCache(), wrapKeys: undefined };
+    await cache.putWraps([keptRow(me.pubkey, ana.pubkey, "whole", NOW - 600, "w-whole")]);
+    const engine = new DmEngine(me.account(), {
+      ...network({ [me.pubkey]: ["wss://in.example/"] }),
+      ...clock(),
+      cache,
+      sealer: plainSealer,
+      now: () => NOW,
+    });
+    await engine.start();
+    expect(engine.store.rooms()[0]?.last?.rumor.content).toBe("whole");
+  });
+});
+
+describe("DmEngine after sign-out", () => {
+  /** A cache with the real backend's guard: a clear invalidates every guard taken before it. */
+  function clearableCache() {
+    const cache = memoryCache();
+    let epoch = 0;
+    const clear = cache.clear;
+    return Object.assign(cache, {
+      guard: () => {
+        const asked = epoch;
+        return () => asked === epoch;
+      },
+      clear: async () => {
+        epoch++;
+        await clear();
+      },
+    });
+  }
+
+  // Sign-out stops the engine, then clears the cache. A send still publishing then
+  // settled afterwards, scheduled a state write and took a fresh guard when its timer
+  // fired: the sealed outbox (the message's plaintext rumor) came back after the clear,
+  // and was resent at the next sign-in.
+  it("writes nothing back once stopped and cleared, not even a send that settles late", async () => {
+    const me = person();
+    const ana = person();
+    const cache = clearableCache();
+    const c = clock();
+    const net = network({ [me.pubkey]: ["wss://mine.example/"], [ana.pubkey]: ["wss://ana.example/"] });
+    let answer: (r: { ok: boolean; message?: string }) => void = () => {};
+    const transport: DmTransport = {
+      ...net.transport,
+      publish: (relay) =>
+        relay === "wss://ana.example/" ? new Promise((resolve) => (answer = resolve)) : Promise.resolve({ ok: true }),
+    };
+    const engine = new DmEngine(me.account(), {
+      ...net,
+      transport,
+      ...c,
+      cache,
+      sealer: plainSealer,
+      now: () => NOW,
+    });
+    await engine.start();
+    await settle();
+    const sending = engine.send(roomKey([me.pubkey, ana.pubkey]), "a secret");
+    await settle();
+
+    engine.stop();
+    await settle();
+    await cache.clear();
+    answer({ ok: false, message: "error: down" });
+    await sending;
+    await settle();
+    c.flush();
+    await settle();
+
+    expect(cache.st.size).toBe(0);
+    expect(cache.rows.size).toBe(0);
+  });
+
+  it("drops its own stop-time flush when the clear came first", async () => {
+    const me = person();
+    const ana = person();
+    const cache = clearableCache();
+    const c = clock();
+    const net = network({ [me.pubkey]: ["wss://in.example/"] });
+    net.hold("wss://in.example/", await wrapFrom(ana, me.pubkey, "hello", NOW - 60));
+    const engine = new DmEngine(me.account(), { ...net, ...c, cache, sealer: plainSealer, now: () => NOW });
+    await engine.start();
+    await settle();
+    await cache.clear();
+    engine.stop();
+    await settle();
+    expect(cache.st.size).toBe(0);
+    expect(cache.rows.size).toBe(0);
   });
 });

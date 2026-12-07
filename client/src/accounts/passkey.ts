@@ -304,16 +304,30 @@ export function aaguidOf(authenticatorData: ArrayBuffer | undefined): string | u
 
 // ── ceremonies ──────────────────────────────────────────────────────────────
 
-type PrfOutputs = { enabled?: boolean; results?: { first?: ArrayBuffer | ArrayBufferView } };
+type PrfOutputs = { enabled?: boolean; results?: { first?: unknown } };
+
+/**
+ * A PRF output as the 32 bytes it is, whatever shape the client wrapped it in.
+ * The spec says ArrayBuffer. Some bridges hand back a view into a bigger buffer;
+ * an extension that wraps WebAuthn can hand back a buffer from its own realm,
+ * which fails `instanceof`; and 1Password's extension, in Chromium browsers and
+ * Firefox, hands back a plain Array of byte values. Anything else is no PRF.
+ */
+export function prfBytes(first: unknown): Uint8Array | null {
+  let bytes: Uint8Array | null = null;
+  if (first instanceof ArrayBuffer || Object.prototype.toString.call(first) === "[object ArrayBuffer]") {
+    bytes = new Uint8Array(first as ArrayBuffer);
+  } else if (ArrayBuffer.isView(first)) {
+    bytes = new Uint8Array(first.buffer, first.byteOffset, first.byteLength);
+  } else if (Array.isArray(first) && first.every((b) => Number.isInteger(b) && b >= 0 && b <= 255)) {
+    bytes = Uint8Array.from(first as number[]);
+  }
+  return bytes && bytes.length === 32 ? bytes : null;
+}
 
 function prfOf(credential: PublicKeyCredential): { enabled?: boolean; first: Uint8Array | null } {
   const prf = (credential.getClientExtensionResults() as { prf?: PrfOutputs }).prf;
-  const first = prf?.results?.first;
-  let bytes: Uint8Array | null = null;
-  // The spec says ArrayBuffer; some bridges hand back a view into a bigger buffer.
-  if (first instanceof ArrayBuffer) bytes = new Uint8Array(first);
-  else if (first && ArrayBuffer.isView(first)) bytes = new Uint8Array(first.buffer, first.byteOffset, first.byteLength);
-  return { enabled: prf?.enabled, first: bytes && bytes.length === 32 ? bytes : null };
+  return { enabled: prf?.enabled, first: prfBytes(prf?.results?.first) };
 }
 
 function prfExtension(): AuthenticationExtensionsClientInputs {

@@ -12,6 +12,7 @@ import {
   DIVERGENCE_META,
   firstSentence,
   groupSignups,
+  groupUnmapped,
   orderedSections,
   splitExhausted,
   subscriptionIdsByEventId,
@@ -163,5 +164,36 @@ describe("firstSentence", () => {
     expect(firstSentence("Started but never paid; Flash discards them. Individually boring.")).toBe(
       "Started but never paid; Flash discards them.",
     );
+  });
+});
+
+describe("groupUnmapped", () => {
+  const row = (id: number, sid: string | null, service: string | null = null, plan: string | null = null) => ({
+    id,
+    event: "subscription.renewed",
+    created_at: null,
+    process_error: "unknown_plan",
+    flash_subscription_id: sid,
+    external_ref: null,
+    flash_service_id: service,
+    flash_plan_id: plan,
+  });
+
+  it("puts every delivery of one subscription in one group, in order of first appearance", () => {
+    const groups = groupUnmapped([row(1, "sub_a"), row(2, "sub_b"), row(3, "sub_a")]);
+    expect(groups.map((g) => [g.subscriptionId, g.rows.map((r) => r.id)])).toEqual([
+      ["sub_a", [1, 3]],
+      ["sub_b", [2]],
+    ]);
+  });
+
+  it("leads with the delivery that names the plan, so Create mapping has its ids", () => {
+    const [group] = groupUnmapped([row(1, "sub_a"), row(2, "sub_a", "svc", "plan")]);
+    expect(group.lead.id).toBe(2);
+  });
+
+  it("leaves a delivery with no Flash id on its own", () => {
+    const groups = groupUnmapped([row(1, null), row(2, null)]);
+    expect(groups.map((g) => g.subscriptionId)).toEqual([null, null]);
   });
 });

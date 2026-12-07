@@ -25,6 +25,7 @@ import { personMatches } from "@/lib/personMatch";
 import { hasOwnScores } from "@/lib/ownScores";
 import { pageWidth } from "@/lib/pageWidth";
 import { cn } from "@/lib/utils";
+import { nameIn } from "@/lib/displayName";
 
 type ConnKind = "followed_by" | "following" | "muted_by" | "reported_by";
 
@@ -224,8 +225,7 @@ export default function ConnectionListPage() {
   if (!cfg) return <Redirect to={`/p/${rawId}`} replace />;
 
   const subject = (liveSubject ?? {}) as Record<string, string | undefined>;
-  const subjectName =
-    subject.display_name || subject.name || (pubkey ? npubFromPubkey(pubkey).slice(0, 12) + "…" : "this profile");
+  const subjectName = nameIn(subject) || (pubkey ? npubFromPubkey(pubkey).slice(0, 12) + "…" : "this profile");
   const loading = connQuery.isLoading;
 
   // "What does verified mean?" popover — POV-aware so it nudges the right next
@@ -295,7 +295,6 @@ export default function ConnectionListPage() {
       {/* The public pages' header — B mark, the shared search box, account — so
           search stays one tap away below a profile too, with Back pinned in it. */}
       <PublicPageHeader
-        width="reading"
         // Pops history rather than navigating to the profile. As a <Link> this
         // PUSHED a duplicate entry, so "Back" moved the user forward: the
         // stack became [profile, list, profile] and the browser's own Back
@@ -313,7 +312,7 @@ export default function ConnectionListPage() {
         back={{ label: `Back to ${subjectName.split(" ")[0]}`, onClick: () => goBack(`/p/${rawId}`) }}
       />
 
-      <main className={cn(pageWidth("reading"), "flex-1 py-6")}>
+      <main className={cn(pageWidth("standard"), "flex-1 py-6")}>
         <div className="mb-5">
           <div className="flex items-center gap-2.5">
             <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-brand-accent/30 bg-brand-deep/5 text-brand-deep">
@@ -494,7 +493,7 @@ export default function ConnectionListPage() {
                 <PersonListRow
                   key={pk}
                   pubkey={pk}
-                  displayName={p?.display_name || p?.name}
+                  displayName={nameIn(p)}
                   picture={p?.picture}
                   nip05={p?.nip05}
                   score={score}
@@ -502,9 +501,7 @@ export default function ConnectionListPage() {
                   testId={`conn-row-${pk.slice(0, 8)}`}
                   // Only where there is a button: otherwise the row keeps its chevron.
                   actions={
-                    me?.pubkey && me.pubkey !== pk ? (
-                      <MessageButton compact pubkey={pk} name={p?.display_name || p?.name} />
-                    ) : undefined
+                    me?.pubkey && me.pubkey !== pk ? <MessageButton compact pubkey={pk} name={nameIn(p)} /> : undefined
                   }
                   meta={
                     rm && (
@@ -548,7 +545,7 @@ export default function ConnectionListPage() {
         {!searching && connQuery.hasNextPage && (
           <button
             type="button"
-            onClick={() => connQuery.fetchNextPage()}
+            onClick={() => void connQuery.fetchNextPage()}
             disabled={connQuery.isFetchingNextPage}
             className="mt-4 inline-flex w-full items-center justify-center gap-2 rounded-xl bg-brand-primary py-2.5 text-sm font-semibold text-white transition-colors hover:bg-brand-primary-hover disabled:opacity-50"
             data-testid="conn-load-more"

@@ -5,7 +5,13 @@ import { AccountMenu } from "@/components/AccountMenu";
 import { FinishSetupBanner } from "@/components/FinishSetupBanner";
 import { MessagesNavButton } from "@/components/messages/MessagesNavButton";
 import { type AccountDisplay } from "@/accounts/display";
-import { type ReactNode } from "react";
+import { Suspense, type ReactNode } from "react";
+import { lazyWithReload } from "@/lib/lazyWithReload";
+
+// The print job's code stays out of the entry chunk (App.tsx mounts its host the same way).
+const PrintingIndicator = lazyWithReload(() =>
+  import("@/components/frontPage/PrintJobHost").then((m) => ({ default: m.PrintingIndicator })),
+);
 
 interface AppHeaderProps {
   user: AccountDisplay;
@@ -36,12 +42,15 @@ interface AppHeaderProps {
 export function AppHeader({ user, onLogout, active, actions, search, layout = "page" }: AppHeaderProps) {
   const app = layout === "app";
   return (
-    <HeaderBar width="wide" search={search} fullBleed={app} testId="nav-app-header">
-      {/* The nudge's words only once there is room for them beside the search box;
-          narrower, it is the "Finish setup" chip alone. */}
-      <FinishSetupBanner labelFrom={app ? "never" : "xl"} />
+    <HeaderBar search={search} fullBleed={app} testId="nav-app-header">
+      {/* The "Finish setup" chip alone: its words, or a count, beside it made this end wider
+          than the other and pushed the search box off the middle of the bar (HeaderBar). */}
+      <FinishSetupBanner labelFrom="chip" />
       {actions && <div className="mr-1 hidden items-center lg:flex">{actions}</div>}
       {user.isAdmin && <AdminBadge />}
+      <Suspense fallback={null}>
+        <PrintingIndicator />
+      </Suspense>
       <MessagesNavButton />
       <AccountMenu user={user} onLogout={onLogout} active={active} />
     </HeaderBar>

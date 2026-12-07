@@ -1,18 +1,18 @@
 import { useCallback, useEffect, useRef } from "react";
 import { useLocation } from "wouter";
 import { queryClient } from "@/lib/queryClient";
-import { apiClient } from "@/services/api";
+import { finePointer, prefetchSharePage } from "@/services/queries/sharePage";
 import { warmProfile } from "@/hooks/useLiveProfile";
 import { getDisplayLabel, type SearchResult } from "@/lib/profileSearch";
 import { pushRecentProfile } from "@/lib/recentSearches";
-import { setProfileSeed, setStoredSearchSeed, type ProfileSeed } from "@/lib/profileSeed";
+import { setProfileSeed, type ProfileSeed } from "@/lib/profileSeed";
 import type { AccountDisplay } from "@/accounts/display";
 import type { ActivePerspective } from "@/hooks/useActivePerspective";
 
 /**
  * Opening a person found by search — from the box's suggestions, its recents, or the results
  * list. The profile page is seeded with what the search already knows (so it paints at once)
- * and its queries prefetched; hovering a row starts that early.
+ * and its queries prefetched; hovering a row with a mouse starts that early.
  *
  * Takes the viewer and perspective from the caller's `useSearchPov`, rather than running
  * that hook stack a second time.
@@ -43,16 +43,8 @@ export function useOpenProfile(user: AccountDisplay | null | undefined, effectiv
         povFromSearch: effectivePov,
       };
       setProfileSeed(hex, seed);
-      queryClient
-        .prefetchQuery({
-          queryKey: ["profile", hex],
-          queryFn: async () => {
-            const res = await apiClient.getUserByPubkey(hex);
-            return res?.data ?? null;
-          },
-          staleTime: 5 * 60_000,
-        })
-        .catch(() => {});
+      // The reads /p/:id opens with, under the keys it reads them by.
+      prefetchSharePage(queryClient, hex);
       warmProfile(hex);
     },
     [effectivePov],
@@ -70,44 +62,17 @@ export function useOpenProfile(user: AccountDisplay | null | undefined, effectiv
         nip05: result.nip05,
       });
       seedAndPrefetch(result);
-      const hex = (result.pubkey || "").toLowerCase();
-      const hasNosfabricaRank =
-        typeof result.wotRankNosfabrica === "number" && Number.isFinite(result.wotRankNosfabrica);
-      const persistNosfabrica = hasNosfabricaRank && !!hex;
-      if (persistNosfabrica) {
-        setStoredSearchSeed(hex, {
-          pubkey: hex,
-          npub: result.npub,
-          name: result.name,
-          displayName: result.displayName,
-          picture: result.picture,
-          about: result.about,
-          nip05: result.nip05,
-          banner: result.banner,
-          website: result.website,
-          lud16: result.lud16,
-          wotRank: result.wotRank ?? null,
-          wotFollowers: result.wotFollowers ?? null,
-          wotRankNosfabrica: result.wotRankNosfabrica ?? null,
-          wotRankMywot: result.wotRankMywot ?? null,
-          povFromSearch: effectivePov,
-        });
-      }
-      // Anonymous searchers go to the clean public /p page; members carry the house rank
-      // along so the page can show where the search found them.
-      if (!user || !persistNosfabrica) {
-        setLocation(`/p/${result.npub}`);
-        return;
-      }
-      setLocation(`/p/${result.npub}?showNosfabricaResult=1`);
+      // Everyone opens the public /p page; it reads its own ranks (the admin-only
+      // /profile view that read a search-time seed from sessionStorage is gone).
+      setLocation(`/p/${result.npub}`);
     },
-    [seedAndPrefetch, setLocation, effectivePov, user],
+    [seedAndPrefetch, setLocation],
   );
 
   const prefetchEnter = useCallback(
     (result: SearchResult) => {
       const key = result.pubkey;
-      if (!key || prefetchTimers.current.has(key)) return;
+      if (!key || prefetchTimers.current.has(key) || !finePointer()) return;
       const timer = window.setTimeout(() => {
         prefetchTimers.current.delete(key);
         seedAndPrefetch(result);

@@ -18,8 +18,8 @@ env:
   IMAGE_NAME: ${{ github.repository }}
 
 jobs:
-  test:
-    name: Typecheck and test
+  static:
+    name: Typecheck, lint and build
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -45,18 +45,67 @@ jobs:
       - name: Format
         run: npm run format:check
 
-      - name: Lint
-        run: npm run lint
+      - name: Lint and typecheck
+        run: |
+          scripts=(lint check check:tests)
+          pids=()
+          for s in "${scripts[@]}"; do
+            npm run "$s" > "$RUNNER_TEMP/$s.log" 2>&1 &
+            pids+=($!)
+          done
+          failed=()
+          for i in "${!scripts[@]}"; do
+            s=${scripts[$i]}
+            wait "${pids[$i]}" && code=0 || code=$?
+            echo "::group::npm run $s (exit $code)"
+            cat "$RUNNER_TEMP/$s.log"
+            echo "::endgroup::"
+            if [ "$code" -ne 0 ]; then
+              echo "::error::npm run $s failed (exit $code)"
+              failed+=("$s")
+            fi
+          done
+          [ ${#failed[@]} -eq 0 ] || { echo "Failed: ${failed[*]}"; exit 1; }
 
-      - name: Typecheck
-        run: npm run check
+      # Fails when the entry chunk is over its gzipped budget or the first
+      # page's chunks import each other in a circle (vite.config.ts
+      # bundle-budget, client/src/buildChecks/bundleBudget.ts).
+      - name: Build and check the bundle budget
+        run: npm run build
+
+      - name: Build the list tools
+        run: npm run build:lists
+
+      # What ships to the browser only; dev tooling's advisories don't reach users.
+      - name: Audit shipped dependencies
+        run: npm audit --omit=dev --audit-level=high
+
+  test:
+    name: Test (${{ matrix.shard }}/3)
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Set up Node
+        uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
 
       - name: Test
-        run: npm test
+        run: npm test -- --shard=${{ matrix.shard }}/3
 
   build:
     name: Build and push image
-    needs: [test]
+    needs: [static, test]
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -115,13 +164,13 @@ jobs:
           labels: ${{ steps.meta.outputs.labels }}
           annotations: ${{ steps.meta.outputs.annotations }}
           cache-from: type=gha
-          cache-to: type=gha,mode=max
+          cache-to: type=gha,mode=min
           build-args: |
             GIT_SHA=${{ github.sha }}
 
   android:
     name: Build and publish Android APK
-    needs: [test]
+    needs: [static, test]
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     permissions:
@@ -153,6 +202,7 @@ jobs:
           VITE_SEARCH_RELAY_URL: wss://search.brainstorm.world/
           VITE_PUBLIC_ORIGIN: https://brainstorm.world
           VITE_IMG_PROXY: https://brainstorm.world/img
+          VITE_HOUSE_OBSERVER: be7bf5de068c1d842ed34a7c270507ec940f5ea51671cfd062a95e9d09420d0a
           BUILD_ID: ${{ github.sha }}
         run: npm run build
 

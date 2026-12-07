@@ -22,6 +22,7 @@ import { SHORT_VIDEO_KINDS, VIDEO_KINDS, readVideo } from "@/lib/nip71";
 import { videoShapeOf } from "@/lib/videoFrame";
 import { postedAtOf } from "@/lib/eventDate";
 import { isVideoUrl, mediaPosterOf, mediaUrlOf, tagVal } from "@/components/search/cards";
+import { mediaKindOf } from "@/lib/mediaKind";
 import { MediaImg } from "@/components/ui/media-img";
 import { parseNewsShape } from "@/lib/newsShape";
 import { eventPath } from "@/lib/shareId";
@@ -39,12 +40,15 @@ import { useConnectionSpeed, videoPreload } from "@/lib/connection";
 const IMAGE_RE = /\.(?:png|jpe?g|gif|webp|avif)(?:\?|#|$)/i;
 const MAX_STORIES = 4;
 
+/** One formatter for every row: `toLocaleDateString` with options builds a new one per call. */
+const MONTH_YEAR = new Intl.DateTimeFormat(undefined, { month: "short", year: "numeric" });
+
 function ago(created_at: number): string {
   const s = Math.max(0, Math.floor(Date.now() / 1000) - created_at);
   if (s < 3600) return `${Math.max(1, Math.floor(s / 60))}m ago`;
   if (s < 86400) return `${Math.floor(s / 3600)}h ago`;
   if (s < 86400 * 30) return `${Math.floor(s / 86400)}d ago`;
-  return new Date(created_at * 1000).toLocaleDateString(undefined, { month: "short", year: "numeric" });
+  return MONTH_YEAR.format(new Date(created_at * 1000));
 }
 
 /** A strip card's content. `url`/`domain` are null for a pictured note that
@@ -418,9 +422,13 @@ export function MediaTiles({
   );
 }
 
-/** Events that have anything visual to tile — the rest stay rows. */
+/**
+ * Events that have anything visual to tile — the rest stay rows. A sound with
+ * no picture (a voice message, a trailer's file) has nothing to show in a tile.
+ */
 export function hasVisual(e: NostrEvent): boolean {
-  return !!(mediaUrlOf(e) || mediaPosterOf(e));
+  if (mediaPosterOf(e)) return true;
+  return !!mediaUrlOf(e) && mediaKindOf(e) !== "audio";
 }
 
 /* ------------------------------------------------------------------ */
@@ -456,7 +464,7 @@ function ArticleAuthor({ hit, score, light = false }: { hit: SearchHit; score?: 
         </AvatarFallback>
       </Avatar>
       <span className="truncate">{hit.author ? getDisplayLabel(hit.author) : "Unknown"}</span>
-      <span className="shrink-0 opacity-80">· {ago(hit.event.created_at)}</span>
+      <span className="shrink-0 opacity-80">· {ago(postedAtOf(hit.event))}</span>
       <KindPill event={hit.event} />
       <ViaRelay event={hit.event} />
     </span>

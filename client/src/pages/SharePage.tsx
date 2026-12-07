@@ -1,4 +1,4 @@
-import { useMemo, useState, useEffect, useRef } from "react";
+import { lazy, Suspense, useMemo, useState, useEffect, useRef } from "react";
 import { CompromisedWatermark, WATERMARK_HOST } from "@/components/compromised/CompromisedWatermark";
 import { useRoute, useLocation, Link, Redirect } from "wouter";
 import { useRecentByKinds } from "@/hooks/useRecentByKinds";
@@ -71,6 +71,8 @@ import { videoItemOf, type VideoItem } from "@/components/share/VideoGrid";
 import { VideosBlock } from "@/components/share/VideosBlock";
 import { EventRow } from "@/components/share/EventRow";
 import { apiClient } from "@/services/api";
+import { useAuthorScores } from "@/hooks/useAuthorScores";
+import { influenceOptions, statsOptions, topFollowersOptions, type TopFollowers } from "@/services/queries/userReads";
 import {
   parseProfilePrefs,
   loadProfilePrefsDraft,
@@ -84,7 +86,6 @@ import {
   type SectionKey,
   type ProfilePrefs,
 } from "@/config/personalization";
-import { ProfileCustomizer } from "@/components/share/ProfileCustomizer";
 import { useActiveAccountDisplay } from "@/hooks/useActiveAccountDisplay";
 import { useStickyBarVisible } from "@/hooks/useStickyBarVisible";
 import { cn } from "@/lib/utils";
@@ -93,7 +94,6 @@ import { useRelationshipBadges } from "@/hooks/useRelationshipBadges";
 import { FollowButton } from "@/components/share/FollowButton";
 import { ProfileMenu } from "@/components/share/ProfileMenu";
 import { ProfileActions } from "@/components/share/ProfileActions";
-import { TagPersonButton } from "@/components/share/TagPersonButton";
 import { ShareButton } from "@/components/share/ShareButton";
 import { isAdminPubkey } from "@/config/adminAccess";
 import { Stat, StatLensToggle, type StatLens } from "@/components/share/StatToggle";
@@ -115,10 +115,10 @@ import { RetiredMark } from "@/components/retired/RetiredMark";
 import { useRetired } from "@/hooks/useRetired";
 import { inviteThrough } from "@/services/retired";
 import { CurrentAccountNote } from "@/components/retired/CurrentAccountNote";
-import { ZapModal } from "@/components/ZapModal";
 import { SellingBlock } from "@/components/share/SellingBlock";
 import { ContentTeaserBlock } from "@/components/share/ContentTeaserBlock";
-import { ShareProfileModal } from "@/components/ShareProfileModal";
+import type { ShareProfileModal } from "@/components/ShareProfileModal";
+import { MediaImg } from "@/components/ui/media-img";
 import { profileShortLink, useMintShortLink, useShortLink } from "@/hooks/useShortLink";
 import { useShareMeta } from "@/hooks/useShareMeta";
 import { PublicPageHeader } from "@/components/PublicPageHeader";
@@ -133,8 +133,37 @@ import { useStoreReplaceable } from "@/hooks/useStoreReplaceable";
 import { articleTitle, isBookIndex, PUBLICATION_INDEX_KIND } from "@/lib/publication";
 import { hasOwnScores } from "@/lib/ownScores";
 import { pageWidth } from "@/lib/pageWidth";
+import { nameIn } from "@/lib/displayName";
 
 const NO_RELAYS: string[] = [];
+
+/**
+ * The page's dialogs load when first wanted, not with the page: closed, they
+ * are code every visitor downloads and parses for nothing, and the owner-only
+ * customizer alone brought framer-motion's Reorder into the entry chunk. Each
+ * `load*` starts its import early — on hover or focus of the control that
+ * opens it — and the `lazy` that renders it reuses the same promise.
+ */
+const loadCustomizer = () => import("@/components/share/ProfileCustomizer");
+const loadZap = () => import("@/components/ZapModal");
+const loadShareSheet = () => import("@/components/ShareProfileModal");
+const LazyProfileCustomizer = lazy(() => loadCustomizer().then((m) => ({ default: m.ProfileCustomizer })));
+const LazyZapModal = lazy(() => loadZap().then((m) => ({ default: m.ZapModal })));
+const LazyShareProfileModal = lazy(() => loadShareSheet().then((m) => ({ default: m.ShareProfileModal })));
+const preload = (load: () => Promise<unknown>) => () => void load().catch(() => undefined);
+
+/**
+ * True from the first time `open` is, and from then on: a dialog mounts when
+ * first opened and stays mounted, so its close animation still plays.
+ */
+function useOpenedOnce(open: boolean): boolean {
+  const opened = useRef(false);
+  if (open) opened.current = true;
+  return opened.current;
+}
+
+/** Stable, so the "Followed by" row re-renders only when the list does. */
+const followerItems = (top: TopFollowers) => top.items;
 
 type ProfileContentLike = Record<string, string | undefined>;
 
@@ -158,6 +187,8 @@ export default function SharePage() {
   const [composeRequest, setComposeRequest] = useState(0);
   const npubCopy = useCopied();
   const [scoreModalOpen, setScoreModalOpen] = useState(false);
+  const zapOpened = useOpenedOnce(zapOpen);
+  const scoreModalOpened = useOpenedOnce(scoreModalOpen);
   // One shared lens for the whole stats block: verified (trust-filtered) vs all
   // (raw). Defaults to verified — Brainstorm's bot-free view is the headline.
   const [statLens, setStatLens] = useState<StatLens>("verified");
@@ -193,7 +224,7 @@ export default function SharePage() {
   const isOwner = useActiveAccount()?.pubkey === pubkey;
   // Tagging needs a SIGNER, which is a stricter thing than being signed in: a
   // session token is backend auth and can't sign an event, so gating on one
-  // would show an "Add a tag" button that throws the moment it is used. Anyone
+  // would show a "Tag this profile" button that throws the moment it is used. Anyone
   // with a signer can tag anyone, including themselves.
   //
   // Under the accounts model an Account *is* a Signer, so holding one is the
@@ -217,6 +248,7 @@ export default function SharePage() {
   const [savingPrefs, setSavingPrefs] = useState(false);
   const [prefsError, setPrefsError] = useState<string | null>(null);
   const prefs = editing ? draft : publishedPrefs;
+  const customizerOpened = useOpenedOnce(editing);
 
   const startCustomize = () => {
     setPrefsError(null);
@@ -264,29 +296,10 @@ export default function SharePage() {
   // "Followed by" — the top WoT-ranked (most-trusted) accounts that follow this
   // profile, for the social-proof avatar row under the stats. House POV so it's
   // stable for every viewer.
-  const followedByQuery = useQuery({
-    queryKey: ["share-followedby", pubkey],
-    queryFn: async () => {
-      const res = await apiClient.getUserConnections(pubkey, "followed_by", {
-        limit: 8,
-        order: "desc",
-        verified_only: true,
-        house: true,
-      });
-      const items = (res?.data?.items ?? []) as Array<string | { pubkey?: string; influence?: number | null }>;
-      // Keep the per-item influence — the cluster's tier rings ride on it free.
-      return items
-        .map((e) =>
-          typeof e === "string"
-            ? { pubkey: e, influence: null }
-            : { pubkey: e?.pubkey ?? "", influence: typeof e?.influence === "number" ? e.influence : null },
-        )
-        .filter((e) => !!e.pubkey);
-    },
-    enabled: !!pubkey,
-    staleTime: 5 * 60_000,
-    retry: false,
-  });
+  //
+  // The same entry the endorsements line reads (with its total), so the page
+  // asks for this list once (services/queries/userReads `topFollowersOptions`).
+  const followedByQuery = useQuery({ ...topFollowersOptions(pubkey, "house"), select: followerItems });
   // Owner can hand-pick the "Followed by" faces; otherwise auto top-trusted.
   const effectiveFollowerPubkeys = useMemo(
     () =>
@@ -303,7 +316,7 @@ export default function SharePage() {
     return effectiveFollowerPubkeys.map((pk) => ({
       pubkey: pk,
       score01: followedByScores.get(pk) ?? null,
-      name: profs?.get(pk)?.display_name || profs?.get(pk)?.name,
+      name: nameIn(profs?.get(pk)),
       picture: profs?.get(pk)?.picture,
     }));
   }, [effectiveFollowerPubkeys, followedByProfiles, followedByScores]);
@@ -330,34 +343,32 @@ export default function SharePage() {
     const profs = candidateProfiles;
     return (followerCandidatesQuery.data ?? []).map((pk) => ({
       pubkey: pk,
-      name: profs?.get(pk)?.display_name || profs?.get(pk)?.name,
+      name: nameIn(profs?.get(pk)),
       picture: profs?.get(pk)?.picture,
     }));
   }, [followerCandidatesQuery.data, candidateProfiles]);
 
-  const overviewQuery = useQuery({
-    queryKey: ["share-overview", pubkey],
-    // Unwrap the { code, message, data } envelope → the inner overview object.
-    queryFn: async () => (await apiClient.getUserOverview(pubkey))?.data ?? null,
-    enabled: !!pubkey,
-    staleTime: 5 * 60_000,
-    retry: false,
-  });
-
-  // House (NosFabrica / network) influence from our backend, via an
-  // unauthenticated overview request (always the house POV). It's the secondary
-  // "network view" for signed-in viewers; for logged-out viewers the primary
-  // overview query already runs from the house POV, so this is a fallback only.
-  const houseRankQuery = useQuery({
-    queryKey: ["share-house-influence", pubkey],
-    queryFn: () => apiClient.getHouseInfluence(pubkey),
-    enabled: !!pubkey,
-    staleTime: 5 * 60_000,
-    retry: false,
+  // The ring's scores come from Trust signals, never `/overview`: on production
+  // `/overview` also counts followers and took ~30s for large accounts
+  // (2026-11-17), while Trust signals answers the same influence in ~0.2s.
+  //
+  // House (network) score: the shared, batched memo the rings on every other
+  // surface read — so a person reached from a feed or search already has it.
+  // undefined = still asking, null = unrated. `now`: this ring is the page's
+  // subject, so it doesn't wait in the batch window behind the rows below.
+  const houseScoreOf = useAuthorScores(pubkey ? [pubkey] : [], { now: true });
+  // The viewer's own score — only from a usable personal POV (the `myPov`
+  // rule: without own scores it would be an empty perspective), and only once
+  // something shows it: the personalized coin or the score modal.
+  const hasPersonalPov = loggedIn && calcDone;
+  // The same entry the mention dialog and the hover prefetch fill.
+  const myTrustQuery = useQuery({
+    ...influenceOptions(pubkey, "viewer"),
+    enabled: !!pubkey && hasPersonalPov && (scorePov === "personalized" || scoreModalOpen),
   });
 
   // Per-section stats: total/verified counts per relationship — one query per
-  // point of view, the same shape the coin uses (overviewQuery/houseRankQuery).
+  // point of view, the same split the coin uses (myTrustQuery / house Trust signals).
   //
   // House is fetched ALWAYS: it serves logged-out viewers and it is the ledger
   // the flag verdict reads (a verdict must be the same for every viewer). The
@@ -365,20 +376,8 @@ export default function SharePage() {
   // and the DISPLAYED counts select between the two at render time — this
   // used to be pinned `house: true` from the share-page era, which is why the
   // coin followed the toggle and these numbers didn't (David's report).
-  const houseStatsQuery = useQuery({
-    queryKey: ["share-stats", pubkey, "house"],
-    queryFn: () => apiClient.getUserStats(pubkey, { house: true }),
-    enabled: !!pubkey,
-    staleTime: 5 * 60_000,
-    retry: false,
-  });
-  const myStatsQuery = useQuery({
-    queryKey: ["share-stats", pubkey, "mine"],
-    queryFn: () => apiClient.getUserStats(pubkey),
-    enabled: !!pubkey && myPov,
-    staleTime: 5 * 60_000,
-    retry: false,
-  });
+  const houseStatsQuery = useQuery(statsOptions(pubkey, "house"));
+  const myStatsQuery = useQuery({ ...statsOptions(pubkey, "viewer"), enabled: !!pubkey && myPov });
 
   const notesQuery = useRecentByKinds(pubkey, [1, 6], 5, relayHints);
 
@@ -443,7 +442,7 @@ export default function SharePage() {
   const profileRelays = relays.length ? relays : relayHints;
 
   const profile = (liveProfile.profile ?? {}) as ProfileContentLike;
-  const displayName = profile.display_name || profile.name || (npub ? npub.slice(0, 12) + "…" : "Nostr profile");
+  const displayName = nameIn(profile) || (npub ? npub.slice(0, 12) + "…" : "Nostr profile");
 
   /**
    * "Last posted <when>" — the newest thing they actually wrote.
@@ -507,10 +506,15 @@ export default function SharePage() {
     musicQuery.events,
     eventsQuery.events,
   ]);
-  const overview = overviewQuery.data as { influence?: number | null; counts?: Record<string, number> } | undefined;
-  // The overview score is viewer-relative: house/network POV when logged out,
-  // the viewer's own web-of-trust POV when logged in. That's the primary ring.
-  const score01 = typeof overview?.influence === "number" ? overview.influence : null;
+  // House influence (0–1), house POV; undefined while the lookup is out.
+  const houseScoreRaw = pubkey ? houseScoreOf(pubkey) : null;
+  const houseScoreLoading = houseScoreRaw === undefined;
+  const clamp01 = (v: number | null | undefined) => (v == null ? null : Math.min(1, Math.max(0, v)));
+  const houseScore01 = clamp01(houseScoreRaw);
+  // The primary ring's score is viewer-relative: the viewer's own web-of-trust
+  // POV when they have one, the house's otherwise (signed out, or no own scores
+  // yet — the same fallback the counts take).
+  const score01 = hasPersonalPov ? clamp01(myTrustQuery.data) : houseScore01;
   // Counts from the per-section stats endpoint. Followers/muters/reporters use
   // the VERIFIED (web-of-trust) count; "following" uses the raw total (per CEO:
   // total following is more meaningful than verified following).
@@ -544,16 +548,10 @@ export default function SharePage() {
   const replaces = useReplaces(pubkey);
   const retired = useRetired(pubkey);
   const isFlagged = isFlaggedByReporters(houseVerifiedReporters ?? 0, num(houseStats?.followed_by?.verified) ?? 0);
-  // House influence (0–1) from the backend, house POV.
-  const houseScore01 = useMemo(() => {
-    const r = houseRankQuery.data;
-    if (typeof r !== "number" || !Number.isFinite(r)) return null;
-    return Math.min(1, Math.max(0, r));
-  }, [houseRankQuery.data]);
   // We resolve kind-0 from relays; treat a profile the backend hasn't scored
-  // (no house influence once that query settles) as "not yet indexed by
+  // (no house influence once that lookup settles) as "not yet indexed by
   // Brainstorm" so the UI can show the live-from-relays note.
-  const foundViaRelays = !!liveProfile.profile && houseRankQuery.isFetched && houseScore01 == null;
+  const foundViaRelays = !!liveProfile.profile && !houseScoreLoading && houseScore01 == null;
 
   // Photos = images from kind-20 picture events (every imeta URL is a photo) +
   // images embedded in recent notes (MIME/extension-detected). Broken URLs that
@@ -608,7 +606,7 @@ export default function SharePage() {
   // publishes one track to relays and six to Wavlake (2026-09-05). The artist
   // is matched by their linked Nostr key, else their exact name — never loosely.
   const catalogue = useArtistCatalogue(pubkey || null, {
-    name: profile.display_name || profile.name || null,
+    name: nameIn(profile) ?? null,
     limit: 6,
   });
   const audio = useMemo(() => mergeArtistAudio(tracks, catalogue.songs, 3), [tracks, catalogue.songs]);
@@ -718,7 +716,7 @@ export default function SharePage() {
     profiles: noteProfiles,
     eventsById,
     addrByCoord,
-  } = useNoteRefs(refNotes, { relays: relayHints, extraPubkeys: bioMentions });
+  } = useNoteRefs(refNotes, { relays: relayHints, extraPubkeys: bioMentions, ready: notesQuery.settled });
 
   /**
    * What the network says these notes are about (ACCEPTANCE Floor A's C2 clause:
@@ -753,8 +751,8 @@ export default function SharePage() {
   // was the scam lever (it pressured the owner to follow BACK a stranger, forming a
   // trust edge that carries the owner's weight). The auto-follow alone is inert — a
   // brand-new account following you carries ~zero weight and gains nothing unless
-  // you follow back. The owner-facing notification stays off (WelcomeBackCard is
-  // unmounted) until a backend invite-record can gate a genuine reciprocal prompt.
+  // you follow back. The owner-facing notification stays off (WelcomeBackCard was
+  // deleted) until a backend invite-record can gate a genuine reciprocal prompt.
   // We also don't blanket-store this profile as a "pending invite" on mere view —
   // the auto-follow is CTA-only, so it's an intentional act, not a drive-by tag.
 
@@ -848,8 +846,7 @@ export default function SharePage() {
   // Loading ≠ unrated. Until the score that feeds the coin has settled, the coin
   // shows its mode-aware placeholder (or nothing, in modes that never draw a
   // coin) instead of the dashed "—", which is a verdict.
-  const coinLoading =
-    scorePov === "personalized" ? overviewQuery.isLoading : houseRankQuery.isLoading && overviewQuery.isLoading;
+  const coinLoading = scorePov === "personalized" && hasPersonalPov ? myTrustQuery.isLoading : houseScoreLoading;
   // The facts a profile states — website, lightning address, linked accounts —
   // read as text rows under the bio (ProfileDetails). They used to be icon-only
   // glyphs up here; a power user could not find the bolt, and tapping it
@@ -887,9 +884,7 @@ export default function SharePage() {
   // Who "Join free" connects a newcomer to: this profile, or its owner's Current account.
   const invitesOther = invitePk !== pubkey;
   const inviteNpub = invitesOther ? safeNpub(invitePk) : npub;
-  const inviteName = invitesOther
-    ? inviteLive.profile?.display_name || inviteLive.profile?.name || displayName
-    : displayName;
+  const inviteName = invitesOther ? (nameIn(inviteLive.profile) ?? displayName) : displayName;
   const invitePicture = invitesOther ? inviteLive.profile?.picture : profile.picture;
   const inviteEvent = invitesOther ? inviteLive.event : liveProfile.event;
   const profileMenu = (
@@ -927,23 +922,27 @@ export default function SharePage() {
   return (
     <ShareShell
       actions={
-        <ShareButton
-          url={canonicalUrl}
-          title={`${displayName} on Brainstorm`}
-          mint={mintShortUrl}
-          modal={(ctl) => (
-            <ProfileShareSheet
-              {...ctl}
-              relays={relayHints}
-              npub={npub}
-              displayName={displayName}
-              picture={profile.picture}
-              nip05={profile.nip05}
-              score01={houseScore01}
-              onOwnPage
-            />
-          )}
-        />
+        // `contents`: no box of its own, so the header lays out as before, and
+        // a hover or focus on the button inside starts the sheet's import.
+        <span className="contents" onPointerOver={preload(loadShareSheet)} onFocusCapture={preload(loadShareSheet)}>
+          <ShareButton
+            url={canonicalUrl}
+            title={`${displayName} on Brainstorm`}
+            mint={mintShortUrl}
+            modal={(ctl) => (
+              <ProfileShareSheet
+                {...ctl}
+                relays={relayHints}
+                npub={npub}
+                displayName={displayName}
+                picture={profile.picture}
+                nip05={profile.nip05}
+                score01={houseScore01}
+                onOwnPage
+              />
+            )}
+          />
+        </span>
       }
     >
       <ShareNavProvider>
@@ -964,7 +963,16 @@ export default function SharePage() {
           <CompromisedWatermark pubkey={pubkey} when="view" />
           <div className="relative h-24 w-full sm:h-28">
             {profile.banner ? (
-              <img src={profile.banner} alt="" className="absolute inset-0 h-full w-full object-cover" />
+              // Likely the page's largest paint, and often a multi-megabyte original:
+              // drawn at the width it is shown, and asked for first.
+              <MediaImg
+                src={profile.banner}
+                preset="media_1280"
+                alt=""
+                fetchPriority="high"
+                decoding="async"
+                className="absolute inset-0 h-full w-full object-cover"
+              />
             ) : (
               <div className={`absolute inset-0 ${DEFAULT_BANNER_CLASS}`}>
                 <img
@@ -1091,7 +1099,7 @@ export default function SharePage() {
                       type="button"
                       onClick={() => void npubCopy.copy(npub)}
                       className="shrink-0 p-0.5 text-slate-400 transition-colors hover:text-brand-primary dark:text-slate-500"
-                      title="Copy npub"
+                      title={npubCopy.copied ? "Copied" : npubCopy.failed ? "Couldn't copy" : "Copy npub"}
                       data-testid="share-copy-npub"
                     >
                       {npubCopy.copied ? <Check className="h-3 w-3 text-emerald-500" /> : <Copy className="h-3 w-3" />}
@@ -1127,23 +1135,25 @@ export default function SharePage() {
 
                 {/* The facts under it — website, lightning (tap copies; Zap pays),
               linked accounts — as readable rows, not glyphs. */}
-                <ProfileDetails
-                  website={profile.website}
-                  lud16={profile.lud16}
-                  lud06={profile.lud06}
-                  identities={isHidden("identities") ? [] : identities}
-                  onZap={() => setZapOpen(true)}
-                />
+                <div className="contents" onPointerOver={preload(loadZap)} onFocusCapture={preload(loadZap)}>
+                  <ProfileDetails
+                    website={profile.website}
+                    lud16={profile.lud16}
+                    lud06={profile.lud06}
+                    identities={isHidden("identities") ? [] : identities}
+                    onZap={() => setZapOpen(true)}
+                  />
+                </div>
 
-                {/* "Known for" — what the network says about this person, counted from
-              the configured trust perspective. Reads from relays only, so it
-              renders for logged-out visitors too; only when there is something
-              to say (the "+ Tag" way in sits on the Posts about row below).
+                {/* "Tagged as": what the network says about this person, counted from
+              the configured trust perspective, and the "Tag this profile" button
+              for a viewer who can sign. Reads from relays only, so the tags
+              render for logged-out visitors too.
               These replaced the self-declared "What you do" role chips that used
               to sit below (the placeholder this slot's old TODO referred to).
               The `roles` field stays in ProfilePrefs so nobody's stored data is
               erased — it just no longer renders. */}
-                <ProfileTagChips pubkey={pubkey} canTag={canTag} isOwner={isOwner} />
+                <ProfileTagChips pubkey={pubkey} canTag={canTag} isOwner={isOwner} legacyRoles={legacyRoleLabels} />
 
                 {/* The prompt half of Q2's "one-time, owner-prompted conversion".
               Only the owner sees it, only when they have roles that aren't
@@ -1152,22 +1162,9 @@ export default function SharePage() {
                   <LegacyRolePrompt pubkey={pubkey} legacyRoles={legacyRoleLabels} />
                 )}
 
-                {/* "Posts about" — top hashtags as a skills-style chip row, with the
-              quiet "+ Tag" for a signed-in tagger at its end. Hiding topics
-              keeps the way in. */}
-                <TopicChips
-                  topics={isHidden("topics") ? [] : topics}
-                  trailing={
-                    canTag && pubkey ? (
-                      <TagPersonButton
-                        pubkey={pubkey}
-                        isOwner={isOwner}
-                        legacyRoles={legacyRoleLabels}
-                        variant="link"
-                      />
-                    ) : undefined
-                  }
-                />
+                {/* "Posts about": their top hashtags, as plain hashtag text so they
+              don't read as tags. */}
+                <TopicChips topics={isHidden("topics") ? [] : topics} />
 
                 {/* Prominent, factual flag — when reported beyond the follower-scaled
               threshold (house POV → same verdict for every viewer). */}
@@ -1294,9 +1291,12 @@ export default function SharePage() {
                       {/* Personal connection + value */}
                       <div className="flex min-w-0 flex-1 items-start gap-3">
                         {invitePicture && (
-                          <img
+                          <MediaImg
                             src={invitePicture}
+                            preset="avatar_sm"
                             alt=""
+                            loading="lazy"
+                            decoding="async"
                             className={`hidden h-12 w-12 shrink-0 rounded-full object-cover sm:block ${(invitesOther ? null : tierRing(houseScore01)) ?? "shadow ring-2 ring-white"}`}
                           />
                         )}
@@ -1486,13 +1486,18 @@ export default function SharePage() {
                     className="group relative block aspect-square overflow-hidden rounded-xl border border-slate-200 dark:border-slate-800"
                     data-testid="share-photo-tile"
                   >
-                    <img
+                    <MediaImg
                       src={photo.url}
+                      preset="media_320"
                       alt=""
                       loading="lazy"
-                      onError={() =>
-                        setBrokenPhotos((prev) => (prev.has(photo.url) ? prev : new Set(prev).add(photo.url)))
-                      }
+                      decoding="async"
+                      // A thumbnail that fails gets one try at the original (MediaImg);
+                      // only the original failing makes the photo broken.
+                      onError={(e) => {
+                        if (e.currentTarget.src.includes("/media_320/")) return;
+                        setBrokenPhotos((prev) => (prev.has(photo.url) ? prev : new Set(prev).add(photo.url)));
+                      }}
                       className="h-full w-full object-cover transition-transform duration-200 group-hover:scale-[1.03]"
                     />
                   </Link>
@@ -1553,13 +1558,20 @@ export default function SharePage() {
                   const isLive = s.live;
                   const body = (
                     <>
-                      <img
+                      <MediaImg
                         src={s.image || liveDefault}
+                        preset="media_320"
                         alt=""
                         loading="lazy"
-                        onError={(e) => {
-                          if (!e.currentTarget.src.includes("live-default")) e.currentTarget.src = liveDefault;
-                        }}
+                        decoding="async"
+                        // Out of tries (thumbnail, then the original): the default stands in.
+                        fallback={
+                          <img
+                            src={liveDefault}
+                            alt=""
+                            className="h-14 w-14 shrink-0 rounded-lg bg-slate-100 object-cover dark:bg-slate-800"
+                          />
+                        }
                         className="h-14 w-14 shrink-0 rounded-lg bg-slate-100 object-cover dark:bg-slate-800"
                       />
                       <div className="min-w-0 flex-1">
@@ -1648,20 +1660,26 @@ export default function SharePage() {
           </>
         )}
 
-        <TrustScoreModal
-          open={scoreModalOpen}
-          onOpenChange={setScoreModalOpen}
-          scores={{ personalized: score01, global: houseScore01 }}
-        />
-        {profile.lud16 && (
-          <ZapModal
-            open={zapOpen}
-            onOpenChange={setZapOpen}
-            recipientPubkey={pubkey}
-            lud16={profile.lud16}
-            displayName={displayName}
-            picture={profile.picture}
+        {/* Its module is the page's own (useScorePov), so there is nothing to
+            split off — but a closed dialog still costs a render each time. */}
+        {scoreModalOpened && (
+          <TrustScoreModal
+            open={scoreModalOpen}
+            onOpenChange={setScoreModalOpen}
+            scores={{ personalized: score01, global: houseScore01 }}
           />
+        )}
+        {profile.lud16 && zapOpened && (
+          <Suspense fallback={null}>
+            <LazyZapModal
+              open={zapOpen}
+              onOpenChange={setZapOpen}
+              recipientPubkey={pubkey}
+              lud16={profile.lud16}
+              displayName={displayName}
+              picture={profile.picture}
+            />
+          </Suspense>
         )}
 
         {/* Owner-only inline personalization (NIP-78). */}
@@ -1669,24 +1687,28 @@ export default function SharePage() {
           <button
             type="button"
             onClick={startCustomize}
-            className="fixed bottom-[calc(1rem+var(--bs-bottom-chrome,0px))] right-4 z-40 inline-flex items-center gap-1.5 rounded-full bg-brand-primary px-4 py-2.5 text-sm font-semibold text-white shadow-lg transition-colors hover:bg-brand-primary-hover"
+            onPointerEnter={preload(loadCustomizer)}
+            onFocus={preload(loadCustomizer)}
+            className="fixed bottom-[calc(1rem+var(--bs-bottom-chrome,0px)+var(--bs-corner-chrome,0px))] right-4 z-40 inline-flex items-center gap-1.5 rounded-full bg-brand-primary px-4 py-2.5 text-sm font-semibold text-white shadow-lg transition-colors hover:bg-brand-primary-hover"
             data-testid="customize-open"
           >
             <SlidersHorizontal className="h-4 w-4" /> Customize
           </button>
         )}
-        {isOwner && (
-          <ProfileCustomizer
-            open={editing}
-            draft={draft}
-            onChange={updateDraft}
-            onSave={saveCustomize}
-            onCancel={cancelCustomize}
-            saving={savingPrefs}
-            error={prefsError}
-            followerCandidates={followerCandidates}
-            emptyKeys={emptyKeys}
-          />
+        {isOwner && customizerOpened && (
+          <Suspense fallback={null}>
+            <LazyProfileCustomizer
+              open={editing}
+              draft={draft}
+              onChange={updateDraft}
+              onSave={() => void saveCustomize()}
+              onCancel={cancelCustomize}
+              saving={savingPrefs}
+              error={prefsError}
+              followerCandidates={followerCandidates}
+              emptyKeys={emptyKeys}
+            />
+          </Suspense>
         )}
       </ShareNavProvider>
     </ShareShell>
@@ -1699,13 +1721,19 @@ function ProfileShareSheet({
   ...props
 }: Omit<React.ComponentProps<typeof ShareProfileModal>, "shareUrl"> & { relays: string[] }) {
   const shareUrl = useShortLink({ ...profileShortLink(props.npub, relays), enabled: props.open });
-  return <ShareProfileModal {...props} shareUrl={shareUrl} />;
+  const opened = useOpenedOnce(props.open);
+  if (!opened) return null;
+  return (
+    <Suspense fallback={null}>
+      <LazyShareProfileModal {...props} shareUrl={shareUrl} />
+    </Suspense>
+  );
 }
 
 function ShareShell({ children, actions }: { children: React.ReactNode; actions?: React.ReactNode }) {
   return (
     <div className="flex min-h-page flex-col bg-[#F8FAFC] font-sans text-slate-900 dark:bg-slate-950 dark:text-slate-100">
-      <PublicPageHeader width="standard" actions={actions} />
+      <PublicPageHeader actions={actions} />
       <main className={cn(pageWidth("standard"), "flex-1 py-6")}>{children}</main>
     </div>
   );

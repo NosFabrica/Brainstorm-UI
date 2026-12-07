@@ -7,10 +7,15 @@ import { grapeRankApi } from "./graperank";
 import { adminApi } from "./admin";
 import { passkeyVaultApi } from "./passkeyVault";
 import { compromisedApi } from "./compromised";
+// Not here: ./oauth, the `/connect` consent page's calls. Only that page and
+// Settings › Connected apps load them, so they import the module itself; through
+// this barrel they would ship to every visitor in the entry chunk
+// (buildChecks/bundleBudget LAZY_ONLY).
 
 // Only the two session facts callers outside this folder read; the transport
 // helpers stay internal to the folder rather than becoming public surface.
 export { isAuthRedirecting, resumeSession, setRouteRequiresSession } from "./core";
+export { ApiError } from "./error";
 export * from "./auth";
 export * from "./users";
 export * from "./share";

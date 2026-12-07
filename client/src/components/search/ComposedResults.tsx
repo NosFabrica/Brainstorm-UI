@@ -9,8 +9,9 @@
 import { useCompromisedRing } from "@/hooks/useCompromised";
 import { CompromisedMark } from "@/components/compromised/CompromisedMark";
 import { type PreviewSlot, useListKinds, type ListKindSearch } from "@/hooks/useListKinds";
+import { useSearchEmptyAddOn } from "@/hooks/useSearchEmptyAddOn";
 import { mergePointedHits, useHandlePointers } from "@/hooks/useHandlePointers";
-import { Fragment, useEffect, useMemo, useRef, type ReactNode } from "react";
+import { Fragment, memo, useEffect, useMemo, useRef, type ReactNode } from "react";
 import { isKey } from "@/lib/searchQuery";
 import { orderTopSections, type TopSection } from "@/lib/topOrder";
 import { ListingCard, PodcastIndexSongCard, TrackCard, WavlakeSongCard } from "@/components/search/cards";
@@ -246,13 +247,13 @@ const EMPTY_SEEDS: Seeds = {
 const FADE = "motion-safe:animate-[fadeIn_0.3s_ease-out]";
 
 /** Search's composed page — quiet trust chrome wherever it is mounted. */
-export function ComposedResults(props: ComposedResultsProps) {
+export const ComposedResults = memo(function ComposedResults(props: ComposedResultsProps) {
   return (
     <QuietTrustChrome>
       <ComposedResultsBody {...props} />
     </QuietTrustChrome>
   );
-}
+});
 
 type ComposedResultsProps = Parameters<typeof ComposedResultsBody>[0];
 
@@ -293,6 +294,8 @@ function ComposedResultsBody({
   // Taking the head start is a one-shot with a side effect — it hands the
   // events over and closes the socket — so it happens once per query in a ref,
   // never inside a memo React is free to re-run or throw away.
+  // What the app's root offers under a search that found nothing (TierThreeProvider), where it offers anything.
+  const EmptyAddOn = useSearchEmptyAddOn();
   const headRef = useRef<{ query: string; head: HeadStartResult } | null>(null);
   if (headRef.current?.query !== query) headRef.current = { query, head: takeHeadStart(query) };
   const head = headRef.current.head;
@@ -950,12 +953,16 @@ function ComposedResultsBody({
   return (
     <div data-testid="composed-results">
       {!anyContent && allSettled && (
-        <p className="py-6 text-sm text-slate-500 dark:text-slate-400" data-testid="composed-empty">
-          {unplacedKinds.length > 0
-            ? // The relay indexes the kinds it is configured for; an empty here is the corpus, not the words.
-              `Nothing indexed for kind ${unplacedKinds.join(", ")} yet.`
-            : "Nothing found — try different words, or a specific tab."}
-        </p>
+        <div className="space-y-3 py-6">
+          <p className="text-sm text-slate-500 dark:text-slate-400" data-testid="composed-empty">
+            {unplacedKinds.length > 0
+              ? // The relay indexes the kinds it is configured for; an empty here is the corpus, not the words.
+                `Nothing indexed for kind ${unplacedKinds.join(", ")} yet.`
+              : "Nothing found — try different words, or a specific tab."}
+          </p>
+          {/* Words that found nothing may name a thing no list has yet: whoever has an assistant can add it. */}
+          {unplacedKinds.length === 0 && EmptyAddOn && <EmptyAddOn words={query} />}
+        </div>
       )}
 
       {order.map((id) => (

@@ -13,7 +13,12 @@ import { TOP_SECTIONS } from "@/components/search/ComposedResults";
 import { LATEST_RANK_FLOOR } from "@/lib/searchSyntax";
 
 const added: NostrEvent[] = [];
-vi.mock("@/lib/eventStore", () => ({ eventStore: { add: (e: NostrEvent) => added.push(e) } }));
+vi.mock("@/lib/eventStore", () => ({
+  // lib/eventStore's verified-deletion seam (useStoreEvents reads it): nothing deleted here.
+  isDeleted: () => false,
+  deletions$: { subscribe: () => ({ unsubscribe: () => {} }) },
+  eventStore: { add: (e: NostrEvent) => added.push(e) },
+}));
 
 const ev = (id: string, kind: number): NostrEvent =>
   ({ id, kind, pubkey: "a".repeat(64), tags: [], content: "", created_at: 1, sig: "s" }) as NostrEvent;
@@ -202,6 +207,15 @@ describe("the inline script in index.html", () => {
     // The key is spelled in two places — here and in trustSource — because an
     // inline script cannot import. If they drift, each pays its own round trip.
     expect(html).toContain('"brainstorm_house_observer"');
+  });
+
+  it("takes the house observer the deployment configured before looking it up", () => {
+    // config.js loads before this script, so VITE_HOUSE_OBSERVER is in hand: no
+    // round trip stands between the page and its first search (services/trustSource).
+    // The read itself, not the comment above it: that is what must come after config.js.
+    const read = "(window.__ENV__ || {}).VITE_HOUSE_OBSERVER";
+    expect(html).toContain(read);
+    expect(html.indexOf('<script src="/config.js"></script>')).toBeLessThan(html.indexOf(read));
   });
 
   it("stays out of the way of a reader who is signed in", () => {

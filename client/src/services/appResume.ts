@@ -11,10 +11,14 @@
  *     Infinity`, lib/queryClient), so after a long absence they are refetched —
  *     the screen on view at once, the rest when next opened — as when the API
  *     recovers from an outage.
+ *   - The relay reads: each is asked once per key per window (lib/askOnce);
+ *     after a long absence every window re-opens, so the next screen mounted
+ *     asks its relays again rather than trusting an answer from before.
  *
  * The private-message outbox retries on its own return (services/dm/engine).
  */
 import { onAppResume } from "@/lib/appResume";
+import { reopenWindows } from "@/lib/askOnce";
 import { queryClient } from "@/lib/queryClient";
 import { wakeRelays } from "@/lib/relayPool";
 import { checkForUpdate } from "@/lib/serviceWorker";
@@ -40,6 +44,36 @@ export function startAppResume(now: () => number = Date.now): () => void {
       checkedAt = now();
       checkForUpdate();
     }
-    if (awayMs >= REFRESH_AFTER_MS) void queryClient.invalidateQueries();
+    if (awayMs >= REFRESH_AFTER_MS) {
+      reopenWindows();
+      void queryClient.invalidateQueries({ predicate: (query) => !keepsItsOwnTime(query) });
+    }
   });
+}
+
+/**
+ * The tag reads (hooks/useTags) that come back on their own clock. They are
+ * relay reads still kept in react-query (docs/adr/0005, "Tags (deferred)"),
+ * each with a `staleTime` of its own — 2 to 30 minutes — so they are
+ * refetched when they go stale, absence or no absence. The catalogue among
+ * them walks the whole assertion history: re-asking it on every return to the
+ * app cost the slowest read in the app for an answer its own window already
+ * covers. Listed by key root; `appResume.test` holds the list to useTags' keys.
+ */
+export const TAG_QUERY_ROOTS: ReadonlySet<string> = new Set([
+  "profile-tags",
+  "tag-index",
+  "tag-picker-options",
+  "tag-comments",
+  "tag-detail",
+  "event-tags",
+  "event-tags-batch",
+  "my-assertions",
+  "pinned-tags",
+  "tag-notes",
+]);
+
+function keepsItsOwnTime(query: { queryKey: readonly unknown[] }): boolean {
+  const root = query.queryKey[0];
+  return typeof root === "string" && TAG_QUERY_ROOTS.has(root);
 }

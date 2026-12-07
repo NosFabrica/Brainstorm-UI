@@ -34,6 +34,20 @@ describe("DevelopersPage", () => {
     expect(screen.queryByTestId("section-agent-setup")).toBeNull();
   });
 
+  it('leads with Trusted Assertions: first of the methods, and first in "Which one do you need?"', () => {
+    render(<DevelopersPage />);
+    const methods = [...screen.getByTestId("section-dev-methods").querySelectorAll("[data-testid^='card-method-']")];
+    expect(methods.map((m) => m.getAttribute("data-testid"))).toEqual([
+      "card-method-trusted-assertions",
+      "card-method-nip50",
+      "card-method-open-ranking",
+      "card-method-mcp",
+    ]);
+    const answers = [...screen.getByTestId("dev-chooser").querySelectorAll("a")];
+    expect(answers[0]).toHaveTextContent("Trusted Assertions");
+    expect(answers[0]).toHaveAttribute("href", "/developers/trusted-assertions");
+  });
+
   it("a signed-out visitor doesn't see it", () => {
     render(<DevelopersPage />);
     expect(screen.getByTestId("text-dev-title")).toBeTruthy();

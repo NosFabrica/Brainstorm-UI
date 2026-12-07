@@ -1,4 +1,5 @@
 import { useState, type ReactNode } from "react";
+import { Card } from "@/components/ui/card";
 import { Link } from "wouter";
 import { Loader2, RefreshCw } from "lucide-react";
 import { GlossBackground } from "@/components/GlossBackground";
@@ -52,10 +53,10 @@ const SITE_LINKS = [
 ];
 
 /**
- * The illustration slot. The file lands at client/public/brand/sorry-ostrich.png
- * when the mockup's art is ready (Benjamin, 2026-09-09: wait for it); until
- * then the image errors and the slot leaves the layout, so the page reads
- * complete without it.
+ * The illustration slot: client/public/brand/sorry-ostrich.webp, at twice the
+ * widest it is drawn (260px). If it fails to load — this page is also what an
+ * offline reader sees, and the worker may not have kept it yet — the slot
+ * leaves the layout, so the page reads complete without it.
  */
 function SorryArt({ className = "" }: { className?: string }) {
   const [gone, setGone] = useState(false);
@@ -71,7 +72,7 @@ function SorryArt({ className = "" }: { className?: string }) {
         aria-hidden="true"
       />
       <img
-        src="/brand/sorry-ostrich.png"
+        src="/brand/sorry-ostrich.webp"
         alt=""
         className="mx-auto w-full"
         onError={() => setGone(true)}
@@ -154,8 +155,8 @@ export function SorryPage({
 
   if (variant === "inline") {
     return (
-      <div
-        className="rounded-2xl border border-slate-100 bg-white/80 px-5 py-8 text-center dark:border-slate-800/60 dark:bg-slate-900/80"
+      <Card
+        className="border-slate-100 bg-card/80 px-5 py-8 text-center shadow-none dark:border-slate-800/60"
         data-testid={`sorry-${scope}`}
       >
         <SorryArt className="mb-5 max-w-[190px]" />
@@ -167,7 +168,7 @@ export function SorryPage({
         </h3>
         <p className="mx-auto mt-1.5 max-w-md text-sm text-slate-600 dark:text-slate-300">{copy.body}</p>
         <Actions onRetry={onRetry} checking={checking} nextTryInSec={nextTryInSec} secondary={secondary} />
-      </div>
+      </Card>
     );
   }
 

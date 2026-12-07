@@ -15,7 +15,7 @@
  * and Artists after Wavlake's, each row naming its source.
  */
 import { scopeOf, scopedSearchHref } from "@/lib/searchSyntax";
-import { useEffect, useMemo, useState } from "react";
+import { memo, useEffect, useMemo, useState } from "react";
 import { Link } from "wouter";
 import { nip19 } from "nostr-tools";
 import { Info, Loader2, Pause, Play } from "lucide-react";
@@ -61,7 +61,7 @@ const genresOf = (t: NativeTrack) =>
     ),
   );
 
-export function MusicResults({
+export const MusicResults = memo(function MusicResults({
   hits,
   query,
   wavlake,
@@ -241,7 +241,10 @@ export function MusicResults({
   const wavlakeMusicHref = (a: Pick<WavlakeArtist, "name" | "artistNpub">) => {
     if (a.artistNpub) {
       try {
-        return scopedSearchHref(nip19.decode(a.artistNpub).data as string, "music");
+        // An npub or an nprofile names a key; anything else Wavlake says is no artist here.
+        const d = nip19.decode(a.artistNpub);
+        const pubkey = d.type === "npub" ? d.data : d.type === "nprofile" ? d.data.pubkey : null;
+        if (pubkey) return scopedSearchHref(pubkey, "music");
       } catch {
         /* fall through */
       }
@@ -675,7 +678,7 @@ export function MusicResults({
       )}
     </div>
   );
-}
+});
 
 function MusicSection({
   title,

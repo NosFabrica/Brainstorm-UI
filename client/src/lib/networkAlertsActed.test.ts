@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 /**
  * An alert someone acted on (unfollow, mute, report) stays hidden; taking the
  * action back — undoing a report — brings it back.

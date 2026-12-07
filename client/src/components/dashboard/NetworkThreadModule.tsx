@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useMemo, useState, type ReactNode } from "react";
 import { useStoreReplaceable } from "@/hooks/useStoreReplaceable";
 import { useStoreEvents } from "@/hooks/useStoreEvents";
 import { useLiveProfiles } from "@/hooks/useLiveProfile";
@@ -55,7 +55,20 @@ const W_REPLY = 3;
 const W_REPOST = 2;
 const W_REACTION = 1;
 
-export function NetworkThreadModule({ observer, enabled }: { observer: string; enabled: boolean }) {
+export function NetworkThreadModule({
+  observer,
+  enabled,
+  empty = null,
+}: {
+  observer: string;
+  enabled: boolean;
+  /**
+   * What to say in a quiet week, for a surface where a blank would read as
+   * broken (a tab that opens on nothing). Left out, the module is nothing at
+   * all then: no empty card on the page.
+   */
+  empty?: ReactNode;
+}) {
   const [, navigate] = useLocation();
   const [mode, setMode] = useState<Mode>("trending");
 
@@ -199,7 +212,8 @@ export function NetworkThreadModule({ observer, enabled }: { observer: string; e
   const authorScoreOf = useAuthorScores(useMemo(() => visible.map((n) => n.pubkey), [visible]));
 
   const loading = follows.loading || (authors.length > 0 && notesQuery.loading);
-  if (!enabled || (!loading && candidates.length === 0)) return null;
+  if (!enabled) return null;
+  if (!loading && candidates.length === 0) return <>{empty}</>;
 
   const tab = (val: Mode, label: string, Icon: typeof Flame) => (
     <button
@@ -256,13 +270,9 @@ export function NetworkThreadModule({ observer, enabled }: { observer: string; e
         ) : (
           // Flows with the page rather than living in an inner scrollbox: a feed
           // inside a scrollbox reads as a widget, not a place you settle into.
-          // Centered reading column: a social feed run at the full ~1500px card
-          // width makes every image a giant band. ~640px is the width real feeds
-          // use, so cropped media reads as tasteful on desktop and mobile alike.
-          <div
-            className="mx-auto max-w-xl divide-y divide-slate-100 dark:divide-slate-800/60"
-            data-testid="network-thread-list"
-          >
+          // The width is the page's (the dashboard's column is the ~640px real
+          // feeds use), so media reads the same on a desktop and a phone.
+          <div className="divide-y divide-slate-100 dark:divide-slate-800/60" data-testid="network-thread-list">
             {visible.map((e) => {
               const s = scores.get(e.id);
               return (

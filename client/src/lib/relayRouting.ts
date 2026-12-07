@@ -25,8 +25,10 @@ import {
 import { eventStore } from "./eventStore";
 import { whenHydrated } from "./eventCache";
 import { loadReplaceable } from "./loaders";
+import { beats, requestNewestWithReach } from "./relayRequest";
 import { PROFILE_RELAYS } from "./relays";
 import { RELAY_LIST_KIND, dedupeRelays, parseRelayList, type RelayList } from "./relayList";
+import { sweepMap } from "./boundedMap";
 
 /**
  * Reading a relay list lives in `lib/relayList`, a LEAF module. This one
@@ -99,6 +101,8 @@ export function relayListFromDb(pubkey: string): RelayList | null {
 
 const inFlight = new Map<string, Promise<RelayList | null>>();
 const missedAt = new Map<string, number>();
+/** Misses remembered at most; the expired go first, then the oldest. */
+const MAX_MISSES = 5000;
 
 /**
  * One author's relay list: from the store if it is there, else fetched from the
@@ -139,6 +143,8 @@ export async function loadRelayList(
   const rememberMiss = () => {
     const ranOut = Date.now() - startedAt >= timeoutMs;
     missedAt.set(pubkey, Date.now() + (ranOut ? __ttls.inconclusive : __ttls.miss));
+    // Bounded: a long session meets thousands of authors without a list.
+    sweepMap(missedAt, (until) => until, MAX_MISSES);
   };
 
   const request = loadReplaceable(RELAY_LIST_KIND, pubkey, { relays: PROFILE_RELAYS, timeoutMs })
@@ -158,6 +164,41 @@ export async function loadRelayList(
 
   inFlight.set(pubkey, request);
   return request;
+}
+
+/** A relay list read fresh: what it names, that there is none, or that nobody could say. */
+export type FreshRelayList = { status: "found"; list: RelayList } | { status: "none" } | { status: "unavailable" };
+
+/**
+ * One author's relay list read from the relays now, newest wins (the store's copy too,
+ * when it is newer): for a caller about to count a quorum over its write relays, which a
+ * stale copy would miscount. Asks the bootstrap set and the write relays a held copy
+ * names. `none` only when most of them answered and none holds one; `unavailable` when
+ * too few answered to tell, and nothing is held. With no answer but a held copy, that
+ * copy: the best there is.
+ */
+export async function loadFreshRelayList(
+  pubkey: string,
+  { timeoutMs = 4000 }: { timeoutMs?: number } = {},
+): Promise<FreshRelayList> {
+  if (!/^[0-9a-f]{64}$/i.test(pubkey || "")) return { status: "none" };
+  await whenHydrated();
+  const heldEvent = () => eventStore.getReplaceable(RELAY_LIST_KIND, pubkey) as NostrEvent | undefined;
+  const before = heldEvent();
+  const ask = dedupeRelays([...PROFILE_RELAYS, ...(before ? parseRelayList(before).write : [])]);
+  let fetched: NostrEvent | undefined;
+  let answered = 0;
+  try {
+    const read = await requestNewestWithReach(ask, { kinds: [RELAY_LIST_KIND], authors: [pubkey] }, timeoutMs);
+    fetched = read.newest;
+    answered = read.reach.answered.length;
+  } catch {
+    // Counted as no answer.
+  }
+  const held = heldEvent();
+  const event = fetched && beats(fetched, held) ? fetched : held;
+  if (event) return { status: "found", list: parseRelayList(event) };
+  return answered >= Math.floor(ask.length / 2) + 1 ? { status: "none" } : { status: "unavailable" };
 }
 
 /** The same for several authors at once — they share the loader's buffer window. */
@@ -303,6 +344,17 @@ export async function planOutboxReads(
 const MAX_WARM_AT_ONCE = 100;
 
 /**
+ * Whether warming is worth it now: someone who can sign is signed in. Set by
+ * the module that knows the accounts (services/nostr) — `lib/` doesn't import
+ * them, and every Account the app holds can sign. Until it is set, warm.
+ */
+let warmGate: () => boolean = () => true;
+
+export function setRelayListWarmGate(gate: () => boolean): void {
+  warmGate = gate;
+}
+
+/**
  * Pre-load these people's relay lists, in the background.
  *
  * This is what the durable cache is FOR. Routing is needed at the moment an
@@ -323,6 +375,10 @@ const MAX_WARM_AT_ONCE = 100;
  * cached when a person has no list at all.
  */
 export function warmRelayLists(pubkeys: Iterable<string>): void {
+  // Routing is for publishing, and nobody signed in publishes anything: an
+  // anonymous visitor browsing profiles sent a kind-10002 REQ to six relays
+  // for every list of people it rendered, to route events it would never sign.
+  if (!warmGate()) return;
   const wanted: string[] = [];
   for (const pubkey of pubkeys) {
     if (wanted.length >= MAX_WARM_AT_ONCE) break;

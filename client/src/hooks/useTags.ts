@@ -17,6 +17,7 @@ import {
   publishTagComment,
   applyTagToProfile,
   applyTagToEvent,
+  editTagDescription,
   predictedTagKey,
   type ApplyTagArgs,
   type ProfileTag,
@@ -175,7 +176,7 @@ export function usePostTagComment(authorPubkey: string | undefined, slug: string
       if (ctx?.previous !== undefined) queryClient.setQueryData(key, ctx.previous);
     },
     onSuccess: () => {
-      setTimeout(() => queryClient.invalidateQueries({ queryKey: key }), 2500);
+      setTimeout(() => void queryClient.invalidateQueries({ queryKey: key }), 2500);
     },
   });
 }
@@ -200,6 +201,28 @@ export function useTagDetail(authorPubkey: string | undefined, slug: string | un
     staleTime: 5 * 60_000,
     gcTime: 30 * 60_000,
     retry: 1,
+  });
+}
+
+/**
+ * Change a tag's description, as its creator (services/tags `editTagDescription`).
+ *
+ * The page it is saved from shows the new words at once: every cached reading
+ * of this tag, whoever's lens it was read through, takes them. The lists that
+ * print a tag's meaning (the pickers, chips' tooltips) read again.
+ */
+export function useEditTagDescription(authorPubkey: string | undefined, slug: string | undefined) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (description: string) => editTagDescription(slug!, description),
+    onSuccess: ({ description }) => {
+      queryClient.setQueriesData<TagDetail>({ queryKey: ["tag-detail", authorPubkey, slug] }, (old) =>
+        old ? { ...old, tag: { ...old.tag, description } } : old,
+      );
+      for (const key of ["tag-picker-options", "tag-index", "profile-tags", "event-tags"]) {
+        void queryClient.invalidateQueries({ queryKey: [key] });
+      }
+    },
   });
 }
 
@@ -300,7 +323,7 @@ export function useTogglePin() {
       void queryClient.invalidateQueries({ queryKey: key });
       // Relays settle a beat after the publish resolves — and a deletion needs
       // longer to propagate than a write does.
-      setTimeout(() => queryClient.invalidateQueries({ queryKey: key }), 2500);
+      setTimeout(() => void queryClient.invalidateQueries({ queryKey: key }), 2500);
     },
   });
 }
@@ -360,7 +383,7 @@ export function useApplyEventTag(eventId: string | undefined, relayHint?: string
       void queryClient.invalidateQueries({ queryKey: key });
       // Relays settle a beat after the publish resolves; one delayed re-read
       // stops a just-applied tag from appearing to not have worked.
-      setTimeout(() => queryClient.invalidateQueries({ queryKey: key }), 2500);
+      setTimeout(() => void queryClient.invalidateQueries({ queryKey: key }), 2500);
       // The tag's own page now lists this note.
       void queryClient.invalidateQueries({ queryKey: ["tag-notes"] });
     },
@@ -459,9 +482,9 @@ export function useTagVote(authorPubkey: string | undefined, slug: string | unde
 
     onSuccess: (_r, { targetPubkey }) => {
       setTimeout(() => {
-        queryClient.invalidateQueries({ queryKey: key });
-        queryClient.invalidateQueries({ queryKey: ["profile-tags", targetPubkey] });
-        queryClient.invalidateQueries({ queryKey: tagIndexKey });
+        void queryClient.invalidateQueries({ queryKey: key });
+        void queryClient.invalidateQueries({ queryKey: ["profile-tags", targetPubkey] });
+        void queryClient.invalidateQueries({ queryKey: tagIndexKey });
       }, 2500);
     },
   });
@@ -640,7 +663,7 @@ export function useApplyTag(targetPubkey: string | undefined) {
         addToCatalogues(queryClient, viewerPubkey, args);
       }
       setTimeout(() => {
-        queryClient.invalidateQueries({ queryKey: key });
+        void queryClient.invalidateQueries({ queryKey: key });
       }, 2500);
     },
   });

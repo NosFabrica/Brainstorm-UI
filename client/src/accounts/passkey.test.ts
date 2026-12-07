@@ -18,6 +18,7 @@ import {
   parseSealedKey,
   PasskeyMismatchError,
   passkeyMethod,
+  prfBytes,
   providerName,
   sealKey,
   toB64url,
@@ -79,6 +80,40 @@ describe("the passkey seal", () => {
     expect(
       parseSealedKey(JSON.stringify({ v: 1, pubkey: "nope", credentialId: "a", iv: "b", ciphertext: "c" })),
     ).toBeNull();
+  });
+});
+
+describe("reading a PRF output", () => {
+  const bytes = Array.from({ length: 32 }, (_, i) => i * 7);
+
+  it("takes an ArrayBuffer, as the spec says", () => {
+    expect(prfBytes(new Uint8Array(bytes).buffer)).toEqual(new Uint8Array(bytes));
+  });
+
+  it("takes a view into a bigger buffer, and only its own bytes", () => {
+    const big = new Uint8Array(40);
+    big.set(bytes, 4);
+    expect(prfBytes(new Uint8Array(big.buffer, 4, 32))).toEqual(new Uint8Array(bytes));
+  });
+
+  it("takes the plain Array of bytes 1Password's extension hands back", () => {
+    expect(prfBytes(bytes)).toEqual(new Uint8Array(bytes));
+  });
+
+  it("takes a buffer from another realm, which fails instanceof", async () => {
+    const { runInNewContext } = await import("node:vm");
+    const foreign = runInNewContext("new Uint8Array(32).fill(9).buffer");
+    expect(foreign instanceof ArrayBuffer).toBe(false);
+    expect(prfBytes(foreign)).toEqual(new Uint8Array(32).fill(9));
+  });
+
+  it("refuses anything that isn't 32 bytes", () => {
+    expect(prfBytes(undefined)).toBeNull();
+    expect(prfBytes(new Uint8Array(16).buffer)).toBeNull();
+    expect(prfBytes(bytes.slice(0, 31))).toBeNull();
+    expect(prfBytes([...bytes.slice(0, 31), 256])).toBeNull();
+    expect(prfBytes([...bytes.slice(0, 31), "1"])).toBeNull();
+    expect(prfBytes(toB64url(new Uint8Array(bytes)))).toBeNull();
   });
 });
 

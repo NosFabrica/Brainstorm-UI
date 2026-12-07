@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef } from "react";
+import { useMemo } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useLocation } from "wouter";
 import { useGoBack } from "@/hooks/useGoBack";
@@ -6,7 +6,6 @@ import { ArrowLeft, Clock, Gauge, ShieldCheck, RefreshCw, CheckCircle2, Loader2,
 import { AppHeader } from "@/components/AppHeader";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
-import { Alert, AlertDescription } from "@/components/ui/alert";
 import { PresetBadge } from "@/components/PresetBadge";
 import { VerificationCoin } from "@/components/score/VerificationCoin";
 import { tierForScore01, type VerificationTier } from "@/lib/verificationTier";
@@ -16,8 +15,11 @@ import { useActiveAccountDisplay } from "@/hooks/useActiveAccountDisplay";
 import { DeferredSessionNotice } from "@/components/DeferredSession";
 import { useSelfOverview, useSelfHistory, useSelfStats } from "@/hooks/useSelf";
 import { logout } from "@/accounts/login-flow";
-import { apiClient } from "@/services/api";
+import { startScoringOrThrow } from "@/services/trustAnchor";
+import { ScoringStartAlert } from "@/components/ScoringStartAlert";
 import { networkOfRun, runOf } from "@/lib/graperankRun";
+import { grapeRankQueued, grapeRankResultOptions } from "@/services/queries/graperank";
+import { influenceOptions } from "@/services/queries/userReads";
 import { useTrustPresetSync } from "@/hooks/useTrustPresetSync";
 import { presetToBackend } from "@/services/trustThreshold";
 import { readAssistantProfile } from "@/lib/assistantStorage";
@@ -28,6 +30,7 @@ import { TIER_LABELS } from "@/services/trustThreshold";
 import { PlanCard } from "@/components/billing/PlanCard";
 import { pageWidth } from "@/lib/pageWidth";
 import { cn } from "@/lib/utils";
+import { nameIn } from "@/lib/displayName";
 
 const TIER_LABEL: Record<VerificationTier, string> = {
   high: TIER_LABELS.high,
@@ -101,35 +104,20 @@ export default function InsightsPage() {
   const overviewQuery = useSelfOverview(pubkey);
   const statsQuery = useSelfStats(pubkey);
   const historyQuery = useSelfHistory(pubkey);
-  const grapeRankQuery = useQuery({
-    queryKey: ["/user/graperankResult"],
-    queryFn: () => apiClient.getGrapeRankResult(),
-    enabled: !!pubkey,
-    staleTime: 60_000,
-    // The app's query defaults never refetch (staleTime Infinity, no focus
-    // refetch), which is right almost everywhere — but THIS page is the one
-    // people open to watch a run they just triggered, and without a poll the
-    // card said "In progress" forever after the server had finished. Poll only
-    // while a run is actually in flight; go quiet the moment it settles.
-    refetchInterval: (query) => {
-      const g = runOf<GrapeRankRun>(query.state.data);
-      if (!g) return false;
-      const settled =
-        isDone(g.internal_publication_status) || isFail(g.status) || isFail(g.internal_publication_status);
-      return settled ? false : 15_000;
-    },
-  });
+  // THIS page is the one people open to watch a run they just triggered, and
+  // without a poll the card said "In progress" forever after the server had
+  // finished. The poll is the app-wide status pill's (hooks/useScoringStatus),
+  // which asks every 15 s while a run is in flight and goes quiet once it
+  // settles; this card reads the same entry and moves with it.
+  const grapeRankQuery = useQuery({ ...grapeRankResultOptions(), enabled: !!pubkey });
   // Your OWN perspective always scores you 100 — meaningless here. Fetch the
   // GLOBAL (house) score instead: Brainstorm's own vantage point, which is the
   // default a viewer gets before their personal web of trust applies. It is NOT
   // "what others see" — every observer with their own graph computes a different
   // number for you.
   const houseQuery = useQuery({
-    queryKey: ["insights-house-influence", pubkey],
-    queryFn: () => apiClient.getHouseInfluence(pubkey!),
+    ...influenceOptions(pubkey ?? "", "house"),
     enabled: !!pubkey,
-    staleTime: 5 * 60_000,
-    retry: false,
   });
   // Active preset (from settings) — the fallback for "Settings preset" when the
   // latest run hasn't stamped graperank_preset_used yet (e.g. mid-recalculation).
@@ -153,7 +141,7 @@ export default function InsightsPage() {
   // Only once the server's `ta_pubkey` confirms it (#269).
   const { published: assistant } = useBrainstormAssistant();
   const assistantProfile = useMemo(() => (assistant ? readAssistantProfile() : null), [assistant]);
-  const assistantName = assistantProfile?.display_name || assistantProfile?.name || "Brainstorm assistant";
+  const assistantName = nameIn(assistantProfile) ?? "Brainstorm assistant";
 
   const calculatedAt = fmtWhen(history?.last_time_calculated_graperank);
   const lastCalcMs = toMs(history?.last_time_calculated_graperank);
@@ -176,29 +164,22 @@ export default function InsightsPage() {
   const queueAhead =
     typeof grapeRank?.how_many_others_with_priority === "number" ? grapeRank.how_many_others_with_priority : null;
 
-  // When the poll above watches a run FINISH, the neighbours go stale together:
-  // "Last calculated" (history) and the standing number (house influence) both
-  // describe the run that just completed. Transition-guarded so the initial
-  // page load — where the last run is usually already complete — doesn't
-  // trigger a redundant refetch of data we just fetched.
+  // When a run FINISHES, the neighbours go stale together: "Last calculated"
+  // (history) and the standing number (house influence) both describe the run
+  // that just completed. The status pill refetches them on that transition
+  // (hooks/useScoringStatus). It used to be done here too, from a ref seeded
+  // with the first render's "not complete" — so on a cold load, where the run
+  // arrives finished a moment later, that read as a transition and refetched
+  // both just after fetching them.
   const qc = useQueryClient();
-  const wasComplete = useRef(calcComplete);
-  useEffect(() => {
-    if (calcComplete && !wasComplete.current) {
-      qc.invalidateQueries({ queryKey: ["/user/history"] });
-      qc.invalidateQueries({ queryKey: ["insights-house-influence"] });
-    }
-    wasComplete.current = calcComplete;
-  }, [calcComplete, qc]);
 
   // Recalculate from the card itself. The customer who asked "too soon" got a
   // toast elsewhere and a card that looked stuck; here the server's own answer
   // sits under the button, and a run that did start shows as In progress at once.
   const recalc = useMutation({
-    mutationFn: () => apiClient.triggerGrapeRank(),
+    mutationFn: startScoringOrThrow,
     onSuccess: (data) => {
-      if (runOf<GrapeRankRun>(data)) qc.setQueryData(["/user/graperankResult"], data);
-      void qc.invalidateQueries({ queryKey: ["/user/graperankResult"] });
+      grapeRankQueued(qc, pubkey, data);
     },
   });
   const runInFlight = !!latestRun && !calcComplete && !calcFailed;
@@ -219,7 +200,7 @@ export default function InsightsPage() {
   return (
     <div className="flex min-h-page flex-col bg-white dark:bg-slate-950">
       {user && <AppHeader user={user} onLogout={handleLogout} />}
-      <main className={cn(pageWidth("reading"), "flex-1 py-8")}>
+      <main className={cn(pageWidth("standard"), "flex-1 py-8")}>
         <button
           type="button"
           onClick={() => goBack("/dashboard")}
@@ -388,11 +369,7 @@ export default function InsightsPage() {
               Change preset in settings <ArrowRight className="h-3 w-3" />
             </button>
           </div>
-          {recalc.isError && (
-            <Alert className="mt-3" data-testid="insights-recalculate-error">
-              <AlertDescription>{recalc.error?.message || "Something went wrong. Please try again."}</AlertDescription>
-            </Alert>
-          )}
+          {recalc.isError && <ScoringStartAlert error={recalc.error} testId="insights-recalculate" className="mt-3" />}
         </Card>
 
         {/* Calculation history (self-scoped; renders when the endpoint returns records) */}
@@ -472,7 +449,7 @@ export default function InsightsPage() {
                     ? "Loading…"
                     : "Not yet scored"}
               </p>
-              {/* This number is getHouseInfluence — BRAINSTORM's vantage point, not
+              {/* This number is the house influence (influenceOptions) — BRAINSTORM's vantage point, not
                   a universal verdict. It used to claim "the number others see on
                   your profile", which is exactly wrong: anyone with their own web
                   of trust computes a different number for you. Saying so is also

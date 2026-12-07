@@ -1,0 +1,2445 @@
+/**
+ * Talking to the Brainstorm Assistant: a button in the corner of every page
+ * and the drawer it opens. The reader says what to add; a model they bring
+ * works out which list it is for and drafts it (lib/addAgent); what came of
+ * each request sits in the turn that made it, as a small card that says which
+ * list it is for; and the reader publishes what they want, signed by them as
+ * List Management's form signs an item (services/lists).
+ *
+ * One conversation, for every list the assistant adds to (readyLists): a
+ * book and a place are asked for in the same breath.
+ *
+ * Nothing is signed or sent to a relay until Publish is pressed. Setting up a
+ * model happens here, in the conversation, and where its key comes from is
+ * modelSource's to know.
+ *
+ * The conversation lives in this component, which stays mounted while the
+ * drawer is shut: closing it, or going to another page, loses nothing.
+ */
+import {
+  Suspense,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type MouseEvent,
+  type ReactNode,
+  useId,
+} from "react";
+import { createPortal } from "react-dom";
+import { Link } from "wouter";
+import type { NostrEvent } from "nostr-tools";
+import {
+  ArrowUp,
+  Check,
+  ChevronDown,
+  ChevronRight,
+  ExternalLink,
+  History,
+  Loader2,
+  Maximize2,
+  MessageSquarePlus,
+  Newspaper,
+  Plus,
+  ThumbsUp,
+  Trash2,
+} from "lucide-react";
+import { BrainLogo } from "@/components/BrainLogo";
+import { Alert, AlertDescription } from "@/components/ui/alert";
+import { Button } from "@/components/ui/button";
+import { Card } from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
+import { Textarea } from "@/components/ui/textarea";
+import { Label } from "@/components/ui/label";
+import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { DListItemCardPreview } from "@/components/dictionary/DListItemCard";
+import {
+  PROVIDERS,
+  providerOf,
+  type AddressProblem,
+  useModelSource,
+  useProviderModels,
+  useSavedKeyModels,
+  type ModelSource,
+  type ProviderId,
+  type ProviderModels,
+  type SavedKeys,
+} from "@/components/items/assistant/modelSource";
+import { useAgentKeys } from "@/hooks/useAgentKeys";
+import { maskKey, providerName, type AgentKey } from "@/lib/agentKeys";
+import { AI_MODEL_SETTINGS_PATH } from "@/lib/openRouterOAuth";
+// PROTOTYPE, throwaway (prototype/whoRuns): nothing of it runs outside a development build.
+import { PrototypeSwitcher, WhoRuns as TriedWhoRuns, usePrototype } from "@/prototype/whoRuns/WhoRuns";
+import { CHAT_NAME } from "./chatName";
+import { SavedReading } from "./SavedReading";
+import { WhoRuns } from "./WhoRuns";
+import {
+  deleteChat,
+  hasConversation,
+  holdConversation,
+  holdSigning,
+  isWorking,
+  listChats,
+  loadConversation,
+  newChatId,
+  saveConversation,
+  signingIn,
+  watchChats,
+  watchConversation,
+  watchWorking,
+  type ChatSummary,
+  type Entry,
+  type HeldDraft,
+  type SavedConversation,
+} from "@/components/items/assistant/conversationStore";
+import { READY_LISTS, readyFor, type ReadyList } from "@/components/items/assistant/readyLists";
+import { tierThreeFor } from "@/components/items/itemViews";
+import type { Voice } from "@/components/items/WhoStandsBehindIt";
+import { ItemFieldInputs } from "@/components/lists/ItemFieldInputs";
+import { dictionaryRelays } from "@/config/dictionary";
+import { activePubkey } from "@/accounts/display";
+import { signingProblem } from "@/accounts/signing";
+import { toast } from "@/hooks/use-toast";
+import { useDictionaryConcepts } from "@/hooks/useDictionaryConcepts";
+import { useEditingText } from "@/hooks/useEditingText";
+import { useKeyboardViewport } from "@/hooks/useKeyboardViewport";
+import { registerCornerChrome } from "@/lib/bottomChrome";
+import { isTouchScreen } from "@/lib/touchScreen";
+import { useEndorseItem, useItemEngagement } from "@/hooks/useItemEngagement";
+import { isReady, useResolvedItemView } from "@/hooks/useItemView";
+import { useListDefinitions } from "@/hooks/useListDefinitions";
+import { useLinkTemplates } from "@/hooks/useLinkTemplates";
+import { useListHeader } from "@/hooks/useListHeader";
+import { addTurn, type AddList, type AddOutcome, type AddStep, type AgentMessage } from "@/lib/addAgent";
+import type { HeaderEvent, ResolvedConcept } from "@/lib/conceptResolution";
+import { coordinateOf } from "@/lib/dlistFields";
+import { cn } from "@/lib/utils";
+import { draftItem, listBrief, type ItemDraft, type ListBrief } from "@/lib/itemDraft";
+import { randomTail, type ItemValues } from "@/lib/listItem";
+import { relativeTime } from "@/lib/relativeTime";
+import { eventPath } from "@/lib/shareId";
+import { chatCompletionsModel } from "@/services/addModel";
+import { loadConceptItems, type DictionaryItem } from "@/services/dictionary";
+import { publishListEvent } from "@/services/lists";
+
+/** A draft as it is shown: what is held of it, and the item written from that by the list's rules. */
+interface Draft extends HeldDraft {
+  draft: ItemDraft;
+}
+
+/** The fields a person changes by hand on a draft, and what is said of the rest of it. */
+interface DraftEditing {
+  fields: ListBrief["fields"];
+  note: string | null;
+}
+
+/** Which draft: the thing, on its list. Two lists' things may be called the same. */
+const keyOf = (list: string, names: string | null, tail: string) => `${list}:${names?.toLowerCase() ?? tail}`;
+
+/** "Books", "Books and Places", "Accounts, Places and Books". */
+const allOf = (names: string[]): string =>
+  names.length < 3 ? names.join(" and ") : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`;
+
+/**
+ * A list the assistant adds to, as it is in hand: its header, what the reader's definitions make
+ * of it, and what the assistant knows of its things (readyLists).
+ */
+interface ListInHand {
+  /** The list's coordinate: what its items are filed under. */
+  at: string;
+  header: HeaderEvent;
+  ready: ReadyList;
+  /** The list as the reader sees it: an item's card and page are drawn by this. */
+  resolved: ResolvedConcept;
+  /** The definition that governs for this reader. */
+  list: ResolvedConcept["governing"];
+  /** Every definition held for the list: an item may carry a field any of them declares (lib/itemDraft). */
+  known: ResolvedConcept["governing"][];
+  /** What an item of the list may carry, and the field that says which thing it is. */
+  brief: ListBrief | null;
+  /** The URL templates the list's links pin: a draft's links are checked against them, as a published item's are. */
+  templates: ReturnType<typeof useLinkTemplates>["data"];
+  /**
+   * Every definition of the list being in hand: until then a draft can't be judged, since a field
+   * it carries may be one the reader's own copy declares and hasn't arrived.
+   */
+  settled: boolean;
+}
+
+type Report = (at: string, list: ListInHand | null) => void;
+
+/**
+ * Reads one list the assistant adds to and says what it found, for as long as it is mounted. It
+ * draws nothing. On the list's own page the header is the page's, which is in hand already.
+ */
+function ListReader({ at, onPage, report }: { at: string; onPage: HeaderEvent | null; report: Report }) {
+  const read = useListHeader(at);
+  const header = onPage ?? read;
+  const ready = header ? readyFor(header) : null;
+  return header && ready ? <ListDefined header={header} ready={ready} report={report} /> : null;
+}
+
+function ListDefined({ header, ready, report }: { header: HeaderEvent; ready: ReadyList; report: Report }) {
+  const { definitions, governing, settled } = useListDefinitions(header as NostrEvent);
+  const resolved = (definitions.find((d) => d.source === governing) ?? definitions[0]).resolved;
+  const list = resolved.governing;
+  const known = useMemo(() => definitions.map((d) => d.resolved.governing), [definitions]);
+  const brief = useMemo(
+    () => listBrief(header, { governing: list, known, sameBy: ready.sameBy }),
+    [header, list, known, ready],
+  );
+  const templates = useLinkTemplates(list.links).data;
+  const at = coordinateOf(header) ?? header.id;
+  const inHand = useMemo<ListInHand>(
+    () => ({ at, header, ready, resolved, list, known, brief, templates, settled }),
+    [at, header, ready, resolved, list, known, brief, templates, settled],
+  );
+  useEffect(() => report(at, inHand), [at, inHand, report]);
+  useEffect(() => () => report(at, null), [at, report]);
+  return null;
+}
+
+export function AssistantDrawer({
+  isOpen,
+  onOpenChange,
+  pageList,
+  say = null,
+  me,
+  slot = null,
+}: {
+  isOpen: boolean;
+  onOpenChange: (open: boolean) => void;
+  pageList: HeaderEvent | null;
+  /** What it was opened to say (AssistantProvider `open`): offered in the message box, never sent for the person. */
+  say?: { text: string } | null;
+  me: string | null;
+  /**
+   * Where it draws itself full size, on its own page (hooks/useAssistantPage): with one, it is the
+   * page and not a drawer. The same conversation either way, so one started in the drawer goes on there.
+   */
+  slot?: HTMLElement | null;
+}) {
+  // The person's saved AI model keys are read once they have opened this, never before: a page that
+  // only carries the button asks no relay and no signer for them. Opened by one account is not
+  // opened by the next, whose keys wait for their own opening.
+  const [openedBy, setOpenedBy] = useState<string | null | undefined>(undefined);
+  if ((isOpen || !!slot) && openedBy !== me) setOpenedBy(me);
+  const opened = openedBy === me;
+  const [read, setRead] = useState<{ whose: string | null; keys: SavedKeys } | null>(null);
+  const onRead = useCallback((whose: string | null, keys: SavedKeys) => setRead({ whose, keys }), []);
+  // One account's saved keys are never the next one's: until this account's are read, they're being read.
+  const saved = read && read.whose === me ? read.keys : SAVED_UNREAD;
+  // The model is the assistant's: one key, whatever is added to whichever list.
+  const source = useModelSource(me, saved);
+  const [inHand, setInHand] = useState<Record<string, ListInHand>>({});
+  const report = useCallback<Report>(
+    (at, list) =>
+      setInHand((was) => {
+        if (!list) return at in was ? Object.fromEntries(Object.entries(was).filter(([a]) => a !== at)) : was;
+        const had = was[at] as ListInHand | undefined;
+        // Told the same again is told nothing: no one is drawn again for it.
+        const same = had && (Object.keys(list) as (keyof ListInHand)[]).every((k) => had[k] === list[k]);
+        return same ? was : { ...was, [at]: list };
+      }),
+    [],
+  );
+  // Which lists it adds to is the house dictionary's to say: of the lists it knows how to look
+  // things up for (readyLists), the ones the Dictionary holds. One a curator takes out is no longer
+  // added to, with no deploy.
+  const dictionary = useDictionaryConcepts();
+  const on = useMemo(() => READY_LISTS.filter(({ list }) => dictionary.shown.includes(list)), [dictionary.shown]);
+  // The list whose page is on screen, where it is one of these.
+  const onPage = pageList && readyFor(pageList) ? pageList : null;
+  const pageAt = onPage ? (coordinateOf(onPage) ?? onPage.id) : null;
+  const page = on.some(({ list }) => list === pageAt) ? onPage : null;
+  const here = page ? pageAt : null;
+  // In the order they came on, whichever was read first.
+  const lists = useMemo(() => on.flatMap(({ list }) => inHand[list] ?? []), [on, inHand]);
+  // Every list it knows how to show, the ones it no longer adds to among them: what a kept
+  // conversation holds for a list a curator has since taken out is still shown, to be discarded.
+  const known = useMemo(() => READY_LISTS.flatMap(({ list }) => inHand[list] ?? []), [inHand]);
+  const off = useMemo(
+    () => new Set(dictionary.known ? READY_LISTS.filter((l) => !on.includes(l)).map((l) => l.list) : []),
+    [dictionary.known, on],
+  );
+  // Why there is nothing to add to, where there isn't: the Dictionary still being read, read and
+  // holding none of them, or come back with nothing at all, which is a read that failed (the hook
+  // can't tell the two apart, and an empty Dictionary is no one's intent).
+  const without = on.length ? null : !dictionary.known ? "reading" : dictionary.shown.length ? "none" : "unread";
+
+  return (
+    <>
+      {READY_LISTS.map(({ list }) => (
+        <ListReader key={list} at={list} onPage={pageAt === list ? onPage : null} report={report} />
+      ))}
+      {opened && <SavedKeysReader whose={me} onRead={onRead} />}
+      <Conversation
+        // One conversation an Account, from whatever page it is reached.
+        key={me}
+        lists={lists}
+        known={known}
+        off={off}
+        without={without}
+        here={here}
+        say={say}
+        source={source}
+        me={me ?? "0".repeat(64)}
+        slot={slot}
+        isOpen={isOpen}
+        onOpenChange={onOpenChange}
+      />
+    </>
+  );
+}
+
+const SAVED_UNREAD: SavedKeys = { status: "loading", reveal: () => {} };
+
+/** Reads the Active Account's saved AI model keys (hooks/useAgentKeys) for as long as it is drawn. */
+function SavedKeysReader({
+  whose,
+  onRead,
+}: {
+  whose: string | null;
+  onRead: (whose: string | null, keys: SavedKeys) => void;
+}) {
+  const keys = useAgentKeys();
+  useEffect(() => onRead(whose, keys), [whose, keys, onRead]);
+  return null;
+}
+
+/** A thing as the wait says it: by its name, and a link it was given by is "it". */
+const saidAs = (names: string | null): string => (names && !/^(https?:\/\/|www\.)/i.test(names) ? names : "it");
+
+/** The Observer's own page (pages/FrontPagePage), as the account menu reaches it. */
+const OBSERVER_PATH = "/front-page";
+
+function Launcher({ onOpen, waiting }: { onOpen: () => void; waiting: number }) {
+  // It is on every page, in the corner other floating buttons use (back to top, a page's own):
+  // it says how much of the corner it takes, its height and a gap, and they stand over it.
+  useEffect(() => registerCornerChrome("3.5rem"), []);
+  return (
+    <button
+      type="button"
+      onClick={onOpen}
+      title={CHAT_NAME}
+      // Over whatever stands at the foot of the window (lib/bottomChrome): a phone's tab bar, a player.
+      className="fixed bottom-[calc(1.25rem+var(--bs-bottom-chrome,0px))] right-5 z-40 flex h-12 w-12 items-center justify-center rounded-full bg-brand-primary text-white shadow-xl"
+      data-testid="add-by-asking-open"
+    >
+      {/* Brainstorm's mark alone, in the button's own colour: the name is there to be read out, not read. */}
+      <span aria-hidden className="flex">
+        <BrainLogo size={24} mono />
+      </span>
+      <span className="sr-only">{CHAT_NAME}</span>
+      {waiting > 0 && (
+        <span
+          className="absolute -right-1 -top-1 min-w-5 rounded-full bg-white px-1.5 text-center text-xs font-semibold text-brand-primary shadow ring-1 ring-brand-primary/20"
+          aria-label={`${waiting} ${waiting === 1 ? "draft" : "drafts"} ready to publish`}
+          data-testid="assistant-waiting"
+        >
+          {waiting}
+        </span>
+      )}
+    </button>
+  );
+}
+
+function Conversation({
+  lists,
+  known,
+  off,
+  without,
+  here,
+  say,
+  source,
+  me,
+  slot,
+  isOpen,
+  onOpenChange,
+}: {
+  /** The lists it adds to, as far as they are in hand: none yet while the first is read. */
+  lists: ListInHand[];
+  /** Every list it can show a thing of, in hand: those and any the Dictionary has since dropped. */
+  known: ListInHand[];
+  /** The lists the Dictionary no longer holds (their coordinates): what is held for one is shown, and not published. */
+  off: ReadonlySet<string>;
+  /** Why there are none to add to, where the Dictionary gives none: still being read, holding none of them, or not read. */
+  without: "reading" | "none" | "unread" | null;
+  /** The list whose page is on screen, where it is one of them (its coordinate). */
+  here: string | null;
+  say: { text: string } | null;
+  source: ModelSource;
+  me: string;
+  slot: HTMLElement | null;
+  isOpen: boolean;
+  onOpenChange: (open: boolean) => void;
+}) {
+  const byAt = useMemo(() => new Map(known.map((l) => [l.at, l])), [known]);
+  // A draft is judged by its list's definitions, so nothing is sent until every list's are in hand.
+  const settled = lists.length > 0 && lists.every((l) => l.settled);
+  const adding = allOf(lists.map((l) => l.list.plural));
+  // A draft's fields are changed by hand here; which thing it is, is asked for again. A list whose
+  // things are looked up says, draft by draft, which fields are a person's to change and what is
+  // said of the rest (readyLists `editing`).
+  const editingOf = (l: ListInHand, values: ItemValues) => {
+    const fields = l.brief?.fields ?? [];
+    const theirs = l.ready.editing?.(values);
+    return theirs
+      ? { fields: theirs.fields.flatMap((name) => fields.find((f) => f.name === name) ?? []), note: theirs.note }
+      : { fields: fields.filter((f) => f.name !== l.brief?.identifies && f.name !== l.brief?.sameBy), note: null };
+  };
+  // Each list as a way in, the one on screen first.
+  const ways = useMemo(
+    () => [...lists.filter((l) => l.at === here), ...lists.filter((l) => l.at !== here)],
+    [lists, here],
+  );
+
+  // The setup card stays until the person says they're done with it: a key is typed a character at a
+  // time. A saved key is whole when it comes: with one, and a model for it, there is nothing to set up.
+  const [setup, setSetup] = useState<"unasked" | "open" | "done">(() => (source.connected ? "done" : "unasked"));
+  const settingUp = setup === "open" || (setup === "unasked" && !(source.connected && source.using.from === "saved"));
+  const setSettingUp = (open: boolean) => setSetup(open ? "open" : "done");
+  // The saved keys are on their way: nothing is asked for that they may be about to answer.
+  const readingSaved = source.saved.status === "loading" && setup === "unasked" && !source.connected;
+  const [said, setSaid] = useState("");
+  const saying = useRef<HTMLTextAreaElement>(null);
+  // Opened with something to say: it waits in the message box, the person's to send or change.
+  // The drawer, opening, puts the cursor where it puts it for any drawer. Opened with something to
+  // say, the cursor belongs in the message box: Enter sends it, typing changes it.
+  const cursorToBox = useRef(false);
+  // The conversations listed in place of the one that's open, to pick another.
+  const [browsing, setBrowsing] = useState(false);
+  useEffect(() => {
+    if (!say) return;
+    setSaid(say.text);
+    // The message box is the conversation's: it is that which shows, wherever the drawer was left.
+    setBrowsing(false);
+    cursorToBox.current = true;
+    saying.current?.focus();
+  }, [say]);
+  // Shut, it opens again on the conversation: the list of them is somewhere to go, not to be left.
+  useEffect(() => {
+    if (!isOpen) setBrowsing(false);
+  }, [isOpen]);
+  // The message box grows with what is typed, to a few lines, then scrolls. Back from the list of
+  // conversations it is a new box, sized again.
+  useEffect(() => {
+    const box = saying.current;
+    if (!box) return;
+    box.style.height = "auto";
+    box.style.height = `${Math.min(box.scrollHeight, 132)}px`;
+  }, [said, browsing]);
+  // The Account's conversations, the last one written first (conversationStore).
+  const [chats, setChats] = useState<ChatSummary[]>(() => listChats(me));
+  useEffect(() => watchChats(me, () => setChats(listChats(me))), [me]);
+  // Which of them is open: the last one written, or one about to start. One with nothing said in it
+  // is kept nowhere, so a new one costs nothing until it is used.
+  const [chatId, setChatId] = useState(() => chats[0]?.id ?? newChatId());
+  // What was kept of this conversation in this browser, picked up where it was left.
+  const [kept] = useState(() => loadConversation(me, chatId));
+  const [entries, setEntries] = useState<Entry[]>(kept.entries);
+  const [messages, setMessages] = useState<AgentMessage[]>(kept.messages);
+  // Drafts outlive the turn that made them: asking about something else doesn't throw one away.
+  const [held, setHeld] = useState<HeldDraft[]>(kept.drafts);
+  // What was published, by the draft it was.
+  const [added, setAdded] = useState<Record<string, NostrEvent>>(kept.added);
+  // What was said to a turn the model failed at, and not tried again: it stands in the conversation,
+  // so the model is told it with the next thing said, or what the person reads and what the model
+  // heard part ways. Kept with the conversation: it is as unheard after a reload.
+  const [unheard, setUnheard] = useState<SavedConversation["unheard"] | null>(kept.unheard ?? null);
+  useEffect(() => {
+    saveConversation(me, chatId, { entries, messages, drafts: held, added, ...(unheard && { unheard }) });
+  }, [me, chatId, entries, messages, held, added, unheard]);
+  // A turn sent from an earlier showing of this conversation finishes into what is kept of it
+  // (`send`): this showing reads it from there.
+  useEffect(
+    () =>
+      watchConversation(me, chatId, () => {
+        const now = loadConversation(me, chatId);
+        setEntries(now.entries);
+        setMessages(now.messages);
+        setHeld(now.drafts);
+        setAdded(now.added);
+        setUnheard(now.unheard ?? null);
+      }),
+    [me, chatId],
+  );
+  // Each draft's item, written from what is held of it by its list's rules as they are now. One
+  // whose list isn't in hand yet waits for it.
+  const drafts = useMemo(
+    () =>
+      held.flatMap((h): Draft[] => {
+        const l = byAt.get(h.list);
+        return l
+          ? [
+              {
+                ...h,
+                draft: draftItem(l.header, h.values, {
+                  tail: h.tail,
+                  governing: l.list,
+                  known: l.known,
+                  also: l.ready.also,
+                  address: l.ready.address,
+                  templates: l.templates,
+                }),
+              },
+            ]
+          : [];
+      }),
+    [held, byAt],
+  );
+  // What was changed by hand since the model last heard, by the draft it is, to tell it with the next
+  // thing said. By the draft and not by its name: a name is a field too, and changes as it's typed.
+  const [edits, setEdits] = useState<Record<string, ItemValues>>({});
+  // Whether a turn is working in this conversation, and the draft whose signing is asked for in
+  // it: whoever sent or asked, as the assistant may have been drawn anew since (conversationStore).
+  // Each conversation has its own: one waiting on a model or a signer holds up no other.
+  const [busy, setBusy] = useState(() => isWorking(me, chatId));
+  const [publishing, setPublishing] = useState<string | null>(() => signingIn(me, chatId));
+  useEffect(
+    () =>
+      watchWorking(me, chatId, () => {
+        setBusy(isWorking(me, chatId));
+        setPublishing(signingIn(me, chatId));
+      }),
+    [me, chatId],
+  );
+  // What the turn is on, while there is one: the wait says so (lib/addAgent `doing`).
+  // A list's definition is read in no time, and the model then works from it: the wait goes on
+  // saying which lists were read, all of them where several were, until the turn moves on.
+  const [step, setStep] = useState<
+    Exclude<AddStep, { at: "dictionary" }> | { at: "dictionary"; lists: string[] } | null
+  >(null);
+  const [error, setError] = useState<string | null>(null);
+  // The turn the model failed at, while its error shows: what was said, to try again without saying it twice.
+  const [failed, setFailed] = useState<{ text: string; aside?: string } | null>(null);
+  // Something to go by where the answer is typed, after a list was picked as the way in (`begin`).
+  const [goBy, setGoBy] = useState<string | null>(null);
+
+  // The newest is kept in sight from when the drawer opens, something is said, or something comes of
+  // it, until the person takes hold of the conversation. A card that finishes loading in between
+  // grows it, and the end stays in sight.
+  const [talk, setTalk] = useState<HTMLDivElement | null>(null);
+  const following = useRef(true);
+  // What was said, by either side: a card that comes while a turn works isn't something said.
+  const spoken = entries.filter((entry) => entry.kind !== "results").length;
+  // Not on each step of a turn: someone who scrolled up to read while it works is left there.
+  useEffect(() => {
+    following.current = true;
+    if (talk) talk.scrollTop = talk.scrollHeight;
+  }, [talk, isOpen, spoken, busy, error, settingUp]);
+  useEffect(() => {
+    if (!talk) return;
+    const stick = () => {
+      if (following.current) talk.scrollTop = talk.scrollHeight;
+    };
+    const letGo = () => {
+      following.current = false;
+    };
+    const grown = new MutationObserver(stick);
+    grown.observe(talk, { childList: true, subtree: true, characterData: true });
+    // Its room getting shorter puts the end out of sight with nothing said: a phone's keyboard
+    // coming up under it. As messages/ChatView has it.
+    const resized = new ResizeObserver(stick);
+    resized.observe(talk);
+    // A picture finishing its load grows the conversation without a change to the page.
+    talk.addEventListener("load", stick, true);
+    const holds = ["pointerdown", "wheel", "touchmove", "keydown"] as const;
+    holds.forEach((hold) => talk.addEventListener(hold, letGo, { passive: true }));
+    return () => {
+      grown.disconnect();
+      resized.disconnect();
+      talk.removeEventListener("load", stick, true);
+      holds.forEach((hold) => talk.removeEventListener(hold, letGo));
+    };
+  }, [talk]);
+
+  // Typing on a phone: the drawer is held to the space above the keyboard, which iOS scrolls the
+  // page under, so its header and its message box both stay in sight (hooks/useKeyboardViewport).
+  // On its own page, the page is (pages/AssistantPage).
+  const editing = useEditingText();
+  // While that keyboard is up there is little room over it, and the conversation has it: what is
+  // only said around the message box steps aside until the keyboard goes.
+  const typing = editing && isTouchScreen();
+  // An item opened from the conversation is what the person asked to see, and so is Settings from
+  // a link to it: the drawer steps aside for the page, and the conversation waits behind its
+  // button. Opened in another tab, it stays.
+  const stepAside = (e: MouseEvent) => {
+    if (e.button === 0 && !e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey) onOpenChange(false);
+  };
+
+  // Whose key it thinks with, by its provider's name: none until one is connected.
+  // A route of the person's own has no name of ours: its key is spoken of as their AI model key.
+  const thinksWith =
+    source.using.from === "saved"
+      ? providerName(source.using.key.url)
+      : source.connected && source.provider !== "custom"
+        ? providerOf(source.provider).name
+        : undefined;
+  // A model that runs on this computer takes no key: nobody pays, and no key is named.
+  const noKey =
+    source.using.from === "saved" ? !source.using.key.key : source.connected && providerOf(source.provider).keyless;
+  // PROTOTYPE: another marker or name to try in place of the chat's own, asked for in the address.
+  const proto = usePrototype();
+  const tried = proto && <TriedWhoRuns variant={proto.variant} runner="you" provider={thinksWith} />;
+  // C sits in the title row, beside the name; the others under what the chat adds to.
+  const whoRunsInTitle = proto?.variant === "C" && tried;
+  // Who runs it (WhoRuns), which steps aside with the line over it while a phone's keyboard is up.
+  const whoRunsBelow = proto
+    ? proto.variant !== "C" && tried
+    : !typing && <WhoRuns provider={thinksWith} keyless={noKey} onManage={stepAside} />;
+  // A press on a button would take focus from the box, and the hold over the keyboard lets go with
+  // it: everything moves under the finger and the press lands on nothing. The box keeps focus, as
+  // messages/Composer has it. What was said is no button: a press there still puts the keyboard away.
+  const keepTyping = (e: React.MouseEvent) => {
+    if (typing && e.target instanceof Element && e.target.closest("button, a, [role=button]")) e.preventDefault();
+  };
+  const drawer = useRef<HTMLDivElement>(null);
+  useKeyboardViewport(editing && isOpen && !slot, drawer, { layer: true });
+
+  // Which conversation is open, and whether any is on screen: a turn, or a signing, belongs to the
+  // conversation it was asked in, and finishes there whichever is open by then.
+  const openId = useRef(chatId);
+  const shown = useRef(true);
+  const onScreen = (id: string) => openId.current === id && shown.current;
+  useEffect(() => {
+    shown.current = true;
+    return () => {
+      shown.current = false;
+    };
+  }, []);
+
+  /**
+   * Opens another of the Account's conversations, as it was kept. The one left stays kept: a turn
+   * still working in it finishes into what is kept of it (`send`), for when it is gone back to.
+   */
+  const openChat = (id: string) => {
+    setBrowsing(false);
+    if (id === chatId) return;
+    openId.current = id;
+    const now = loadConversation(me, id);
+    setChatId(id);
+    setEntries(now.entries);
+    setMessages(now.messages);
+    setHeld(now.drafts);
+    setAdded(now.added);
+    setUnheard(now.unheard ?? null);
+    // One gone back to still shows its turn working, and takes nothing more until it's done: two
+    // turns at once would each put the other's out of the record.
+    setBusy(isWorking(me, id));
+    setPublishing(signingIn(me, id));
+    setStep(null);
+    setEdits({});
+    setError(null);
+    setFailed(null);
+    setGoBy(null);
+  };
+  // A new one, unless this one is: nothing has been said in it.
+  const newChat = () => openChat(entries.length || held.length ? newChatId() : chatId);
+  /** Lets a conversation go, with what waits in it. The one that's open gives way to a new one. */
+  const letGo = (id: string) => {
+    deleteChat(me, id);
+    if (id === chatId) openChat(newChatId());
+  };
+
+  /**
+   * A list picked as the way in: the person has said what they're adding, and the assistant asks
+   * which, in the list's own words (readyLists `way`). No model is asked to ask: it hears the
+   * exchange as it was read, with whatever is said next.
+   */
+  const begin = (l: ListInHand) => {
+    const { says, asks, eg } = l.ready.way;
+    // Another picked with nothing said for the first is a change of mind, not a second thing asked
+    // for: the question left unanswered gives way to this one. The same picked again has asked
+    // already. Judged by what the conversation holds when it's applied, not when the page was last
+    // drawn: two picked faster than that are still one question.
+    const unanswered = (said: string | null | undefined, asked: string | null | undefined) =>
+      ways.find((w) => w.ready.way.says === said && w.ready.way.asks === asked);
+    setEntries((e) => {
+      const [was, last] = e.length > 1 ? e.slice(-2) : [];
+      const waits = was?.kind === "you" && last?.kind === "assistant" ? unanswered(was.text, last.text) : undefined;
+      if (waits === l) return e;
+      return [...e.slice(0, waits ? -2 : undefined), { kind: "you", text: says }, { kind: "assistant", text: asks }];
+    });
+    setMessages((m) => {
+      const [was, last] = m.length > 1 ? m.slice(-2) : [];
+      const waits = was?.role === "user" && last?.role === "assistant" ? unanswered(was.text, last.text) : undefined;
+      if (waits === l) return m;
+      return [
+        ...m.slice(0, waits ? -2 : undefined),
+        { role: "user", text: says },
+        { role: "assistant", text: asks, toolCalls: [] },
+      ];
+    });
+    setGoBy(eg);
+    saying.current?.focus();
+  };
+
+  /**
+   * Says something to the assistant: what is in the message box, or `picked`, a thing said by a tap
+   * (one of several it could be), with what the model is told beside it.
+   */
+  const send = async (picked?: { text: string; aside?: string; again?: boolean }) => {
+    const text = (picked?.text ?? said).trim();
+    if (!text || !source.connected || !settled || busy) return;
+    // The conversation this is said in: where what comes of it belongs, whichever is open by then.
+    const asked = chatId;
+    // Tried again, what the model never heard is what is being said: it isn't put before itself.
+    const carried = picked?.again ? null : unheard;
+    const toModel = carried ? `${carried.text}\n\n${text}` : text;
+    const aside = [carried?.aside, picked?.aside].filter(Boolean).join("\n\n");
+    // Working until it's done, though the person may be elsewhere: it isn't let go as the oldest
+    // meanwhile, and whoever shows it then sees it working.
+    const done = holdConversation(me, asked);
+    setBusy(true);
+    setError(null);
+    setFailed(null);
+    setGoBy(null);
+    if (!picked) setSaid("");
+    // A choice made is no longer a choice to make: the buttons go, whichever way it was answered.
+    // Tried again, it was said already: it isn't said a second time.
+    if (!picked?.again)
+      setEntries((e) => [
+        ...e.map((entry) => (entry.kind === "results" && entry.choices ? { ...entry, choices: undefined } : entry)),
+        { kind: "you", text },
+      ]);
+    try {
+      // The model hears of edits made by hand with the next thing said, so it doesn't draft over them.
+      const told = edits;
+      const changed = Object.values(told);
+      const heard = [
+        toModel,
+        ...(aside ? [aside] : []),
+        ...(changed.length
+          ? [
+              `[Since your last message the person changed these drafts by hand: ${JSON.stringify(changed)}. Keep their changes unless they ask for others.]`,
+            ]
+          : []),
+      ].join("\n\n");
+      // What has come of the turn so far, list by list in the order each first had something: the
+      // drafts made and the items found listed, to show while the model is still to say its last word.
+      const order: string[] = [];
+      const fileOf = (outcomes: AddOutcome<DictionaryItem>[]) => {
+        outcomes.forEach((o) => !order.includes(o.list) && order.push(o.list));
+        const made = outcomes.flatMap((o): (HeldDraft & { from: AddOutcome<DictionaryItem> })[] =>
+          o.kind === "draft"
+            ? [
+                {
+                  key: keyOf(o.list, o.names, o.tail),
+                  list: o.list,
+                  values: o.values,
+                  tail: o.tail,
+                  ...(o.note && { note: o.note }),
+                  from: o,
+                },
+              ]
+            : [],
+        );
+        const results = order.flatMap((at): Extract<Entry, { kind: "results" }>[] => {
+          const listed = outcomes.flatMap((o) => (o.list === at && o.kind === "listed" ? o.items : []));
+          const mine = made.filter((m) => m.list === at).map((m) => m.key);
+          return mine.length || listed.length ? [{ kind: "results", list: at, drafts: mine, listed }] : [];
+        });
+        // More than one thing it could be: asked after the model's own words, which say what is asked.
+        const choices = order.flatMap((at): Extract<Entry, { kind: "results" }>[] => {
+          const l = byAt.get(at);
+          const identifies = l?.brief?.identifies;
+          const which = outcomes.flatMap((o) =>
+            o.list === at && o.kind === "which"
+              ? o.choices.map((values) => ({
+                  label:
+                    l?.ready.choice?.(values) ||
+                    (identifies && values[identifies]) ||
+                    Object.values(values)[0] ||
+                    "This one",
+                  values,
+                }))
+              : [],
+          );
+          return which.length ? [{ kind: "results", list: at, drafts: [], listed: [], choices: which }] : [];
+        });
+        // Found on the list: a draft of it kept from before has nothing left to publish.
+        const listed = outcomes.flatMap((o) => (o.kind === "listed" && o.names ? [keyOf(o.list, o.names, "")] : []));
+        return { made, results, choices, listed };
+      };
+      // The drafts already handed over, by what made each: one published or thrown away while the
+      // turn went on isn't handed over again when it ends.
+      const handed = new Map<string, AddOutcome<DictionaryItem>>();
+      const handOver = (made: ReturnType<typeof fileOf>["made"]) => {
+        const fresh = made.filter((m) => handed.get(m.key) !== m.from);
+        fresh.forEach((m) => handed.set(m.key, m.from));
+        return fresh.map(({ from: _from, ...draft }): HeldDraft => draft);
+      };
+      // A thing drafted again takes its earlier draft's place, as does one its list says puts right
+      // a draft held from before this turn (readyLists `corrects`); a new one joins the others. Two
+      // of this turn stand side by side: which of them the turn kept is its own to say (`givenUp`).
+      const takesPlaceOf = (m: HeldDraft, d: HeldDraft) =>
+        m.key === d.key ||
+        (!handed.has(d.key) && m.list === d.list && !!byAt.get(m.list)?.ready.corrects?.(d.values, m.values));
+      /** The drafts handed over that the turn has since thought better of: put right, or dropped. */
+      const givenUp = (made: ReturnType<typeof fileOf>["made"]) => {
+        const kept = new Set(made.map((m) => m.key));
+        return [...handed.keys()].filter((key) => !kept.has(key));
+      };
+      const withMade = (fresh: HeldDraft[]) => (was: HeldDraft[]) =>
+        fresh.length ? [...was.filter((d) => !fresh.some((m) => takesPlaceOf(m, d))), ...fresh] : was;
+      /** The conversation with this turn's part, after what the person said, put in place of what was there of it. */
+      const withTurn = (was: Entry[], part: Entry[]) => [
+        ...was.slice(0, was.findLastIndex((entry) => entry.kind === "you") + 1),
+        ...part,
+      ];
+      const read: string[] = [];
+      const turn = await addTurn(messages, heard, {
+        model: chatCompletionsModel(source.connection()),
+        lists: lists.map(({ at, header, list, known, templates, ready }): AddList<DictionaryItem> => ({
+          opened: header,
+          governing: list,
+          known,
+          templates,
+          // eslint-disable-next-line no-restricted-syntax -- relay probe: is it on the list now, asked before a draft the person signs
+          items: () => loadConceptItems([at]),
+          find: ready.find && ((values) => ready.find!([at], values)),
+          verify: ready.verify,
+          resolve: ready.resolve,
+          sameBy: ready.sameBy,
+          same: ready.same,
+          apart: ready.apart,
+          corrects: ready.corrects,
+          // The word its card's button has, so what the model says of it and the button agree.
+          backing: VOUCHING[ready.voice].can,
+          also: ready.also,
+          address: ready.address,
+          tidy: ready.tidy,
+        })),
+        here,
+        tail: randomTail,
+        doing: (at) => {
+          // Lists read since the model was last asked: when it is asked again, reading them is
+          // what it is doing, whatever was looked up for another list meanwhile.
+          if (at.at === "dictionary" && !read.includes(at.list)) read.push(at.list);
+          const now =
+            at.at === "dictionary" || (at.at === "model" && read.length)
+              ? { at: "dictionary" as const, lists: [...read] }
+              : at;
+          if (at.at === "model") read.length = 0;
+          if (onScreen(asked)) setStep(now);
+        },
+        came: (outcomes) => {
+          if (!onScreen(asked)) return;
+          const { made, results, listed } = fileOf(outcomes);
+          const gone = [...givenUp(made), ...listed];
+          const fresh = handOver(made);
+          setHeld((was) => withMade(fresh)(gone.length ? was.filter((d) => !gone.includes(d.key)) : was));
+          setEntries((e) => withTurn(e, results));
+        },
+      });
+      const { made, results, choices, listed } = fileOf(turn.outcomes);
+      const came: Entry[] = [...results, { kind: "assistant", text: turn.reply }, ...choices];
+      // A draft the turn made and then thought better of goes, as does one found on the list after all.
+      const gone = [...givenUp(made), ...listed];
+      if (!onScreen(asked)) {
+        // The person is elsewhere as it ends: on another page, or in another conversation. What
+        // came of it is kept where its conversation is kept, for when they're back: the model was
+        // paid for the answer either way. Nothing kept of it any more means it was let go, or its
+        // account signed out: nothing is written back for it.
+        if (!hasConversation(me, asked)) return;
+        // The model has heard it now.
+        const { unheard: _heard, ...left } = loadConversation(me, asked);
+        // One published while they were still here is no draft again.
+        const still = made.filter((m) => !(handed.has(m.key) && left.added[m.key]));
+        saveConversation(
+          me,
+          asked,
+          {
+            ...left,
+            entries: withTurn(left.entries, came),
+            messages: turn.messages,
+            drafts: withMade(still.map(({ from: _from, ...draft }): HeldDraft => draft))(
+              left.drafts.filter((d) => !gone.includes(d.key)),
+            ),
+          },
+          // Shown again since, by another showing of it: that one is handed, and reads what came.
+          true,
+        );
+        return;
+      }
+      // The rest were handed over as they came.
+      const fresh = handOver(made);
+      setMessages(turn.messages);
+      setUnheard(null);
+      setHeld((was) => withMade(fresh)(gone.length ? was.filter((d) => !gone.includes(d.key)) : was));
+      setEntries((e) => withTurn(e, came));
+      // The model has heard these now. One changed again while it worked is still to be told.
+      setEdits((now) => Object.fromEntries(Object.entries(now).filter(([key, values]) => told[key] !== values)));
+    } catch (e) {
+      // What was said stands in the conversation, to be tried again as it was, or told with the next.
+      const stands = { text: toModel, ...(aside && { aside }) };
+      if (onScreen(asked)) {
+        setError(e instanceof Error ? e.message : String(e));
+        setFailed(stands);
+        setUnheard(stands);
+      } else if (hasConversation(me, asked)) {
+        // Nobody is there to read why. It is still unheard, for whoever says the next thing in it.
+        saveConversation(me, asked, { ...loadConversation(me, asked), unheard: stands }, true);
+      }
+    } finally {
+      // Whoever shows the conversation hears it's done (`watchWorking`).
+      done();
+      if (onScreen(asked)) setStep(null);
+    }
+  };
+
+  /** A draft that is one no longer has no change left to tell the model of. */
+  const forget = (key: string) => setEdits(({ [key]: _gone, ...rest }) => rest);
+  // Nor has one a turn put another in the place of: what was changed on it went with it.
+  useEffect(() => {
+    setEdits((now) => {
+      const still = Object.entries(now).filter(([key]) => held.some((d) => d.key === key));
+      return still.length === Object.keys(now).length ? now : Object.fromEntries(still);
+    });
+  }, [held]);
+
+  /** Publishes one draft, and says whether it was: a signer that says no leaves it a draft. */
+  const publish = async (draft: Draft): Promise<boolean> => {
+    // The conversation the draft is in: where it is recorded as published, whichever is open by then.
+    const asked = chatId;
+    // One at a time in a conversation; whoever shows it hears which (`watchWorking`).
+    const done = draft.draft.item ? holdSigning(me, asked, draft.key) : null;
+    if (!draft.draft.item || !done) return false;
+    // An error put away is one that needn't be read again. What the model never heard is still unheard.
+    setError(null);
+    setFailed(null);
+    try {
+      const event = await publishListEvent(draft.draft.item);
+      if (onScreen(asked)) {
+        setAdded((a) => ({ ...a, [draft.key]: event }));
+        setHeld((was) => was.filter((d) => d.key !== draft.key));
+        forget(draft.key);
+      } else if (hasConversation(me, asked)) {
+        // Signed after the person went elsewhere: it is published all the same, and no draft there.
+        const left = loadConversation(me, asked);
+        saveConversation(
+          me,
+          asked,
+          {
+            ...left,
+            added: { ...left.added, [draft.key]: event },
+            drafts: left.drafts.filter((d) => d.key !== draft.key),
+          },
+          true,
+        );
+      }
+      return true;
+    } catch (e) {
+      const why = e instanceof Error ? e.message : String(e);
+      if (onScreen(asked)) setError(why);
+      // Nobody is in that conversation to read why: it is said where the person is. It is a draft
+      // still. Not of a signing they cancelled themselves, nor of a draft that's gone with its
+      // conversation, nor to another Account than the one whose draft it is.
+      else if (hasConversation(me, asked) && activePubkey() === me) {
+        const description = signingProblem(e, why);
+        if (description)
+          toast({
+            title: `Couldn't publish ${draft.draft.resolved?.title?.trim() || "that draft"}`,
+            description,
+            variant: "destructive",
+          });
+      }
+      return false;
+    } finally {
+      done();
+    }
+  };
+  // One after another, each signed for itself. The first that isn't stops the rest: a no is a no to
+  // going on. So does leaving the conversation: each card was to be signed seen.
+  const publishAll = async (all: Draft[]) => {
+    const asked = chatId;
+    for (const draft of all) if (!onScreen(asked) || !(await publish(draft))) return;
+  };
+
+  const discard = (draft: Draft) => {
+    setHeld((was) => was.filter((d) => d.key !== draft.key));
+    forget(draft.key);
+  };
+
+  // A field changed by hand: the same draft, written again by the list's rules, at the same address.
+  const edit = (draft: Draft, field: string, value: string) => {
+    const values = { ...draft.values, [field]: value };
+    setHeld((was) => was.map((d) => (d.key === draft.key ? { ...d, values } : d)));
+    setEdits((e) => ({ ...e, [draft.key]: values }));
+  };
+
+  // A thing drafted in more than one turn is shown once, in the last turn that drafted it.
+  const lastTurnOf = new Map<string, number>();
+  entries.forEach((entry, i) => {
+    if (entry.kind === "results") entry.drafts.forEach((key) => lastTurnOf.set(key, i));
+  });
+
+  // What the newest turn drafted that can be published as it stands. More than one of them can go at one press.
+  const lastSaid = entries.findLastIndex((entry) => entry.kind === "you");
+  const ready = entries.flatMap((entry, i) =>
+    i > lastSaid && entry.kind === "results"
+      ? entry.drafts.flatMap((key) =>
+          lastTurnOf.get(key) === i
+            ? (drafts.find((d) => d.key === key && d.draft.item && !off.has(d.list)) ?? [])
+            : [],
+        )
+      : [],
+  );
+
+  // Which lists, said once. Which of them a thing is for, each draft says for itself.
+  const addingTo = lists.length ? (
+    <>
+      Adding to <span className="font-medium text-slate-700 dark:text-slate-200">{adding}</span>.
+    </>
+  ) : without === "unread" ? (
+    "The Dictionary couldn't be read just now. Reload to try again."
+  ) : without === "none" ? (
+    "The Dictionary holds none of the lists I can add to yet."
+  ) : without === "reading" ? (
+    "Checking the Dictionary for lists to add to…"
+  ) : (
+    "Finding the lists to add to…"
+  );
+  // Small to read, and tall enough for a finger: the room it takes in its row is the text's.
+  const quiet =
+    "-my-1 flex min-h-8 items-center gap-1 whitespace-nowrap text-xs text-slate-500 hover:text-slate-900 dark:hover:text-slate-100";
+  const startNew = (
+    <button type="button" onClick={newChat} className={quiet} data-testid="assistant-new-chat">
+      <MessageSquarePlus className="h-3.5 w-3.5" /> New chat
+    </button>
+  );
+  /** The Account's other conversations, in place of this one: on the page they have a column of their own. */
+  const seeChats = (className = "") => (
+    <button
+      type="button"
+      onClick={() => setBrowsing((was) => !was)}
+      aria-pressed={browsing}
+      className={`${quiet} ${className}`}
+      data-testid="assistant-chats"
+    >
+      <History className="h-3.5 w-3.5" /> Chats
+    </button>
+  );
+  const history = <ChatList chats={chats} open={chatId} onOpen={openChat} onLetGo={letGo} />;
+  // Asked for where the conversation has got to: at its start when nothing is said yet, and after
+  // what was last said in one gone back to (a key is typed again after a reload) or whose model is
+  // being changed. At the start of a long one it was a screen or more out of sight.
+  const settingUpHere = settingUp && (
+    <>
+      {/* The greeting is for a first meeting. */}
+      {entries.length === 0 && (
+        <Bubble>Hi. I add things to {adding || "Brainstorm's lists"} for you to publish.</Bubble>
+      )}
+      {readingSaved && (
+        <SavedReading
+          opening={source.saved.opening}
+          // Asked for by name: the box for a session's key opens with the card, not a press later.
+          onSkip={() => {
+            source.setOwn(true);
+            setSettingUp(true);
+          }}
+        />
+      )}
+      {!readingSaved && !source.connected && source.saved.keys.length === 0 && (
+        <Bubble testId="assistant-own-model">
+          First I need an AI model to think with. Brainstorm doesn't run a model of its own, so you bring one: your key,
+          your account with the provider.
+        </Bubble>
+      )}
+      {/* Said only while the saved key is the one that will answer: not while another is being connected in its place. */}
+      {!source.connected && source.using.from === "saved" && (
+        <Bubble testId="assistant-saved-needs-model">
+          I&apos;ll think with your saved {providerName(source.using.key.url)} key. Pick a model for it and we can
+          start.
+        </Bubble>
+      )}
+      {!readingSaved && (
+        <Setup
+          source={source}
+          onDone={() => setSettingUp(false)}
+          // Once the card is in use it stays until the person says they're done: a saved key that
+          // becomes whole at the first letter of a model's name doesn't take it away.
+          onTouched={() => setSetup((was) => (was === "unasked" ? "open" : was))}
+          // Settings is what the person asked to see: the drawer steps aside for it, as for an item's page.
+          onLeave={stepAside}
+        />
+      )}
+    </>
+  );
+  const talking = (
+    <>
+      {/* Placed, so a label a draft keeps for a screen reader alone lies inside this scroll and not against the page. */}
+      <div ref={setTalk} className="relative flex-1 space-y-3 overflow-y-auto px-4 py-4" data-testid="add-by-asking">
+        {entries.length === 0 && settingUpHere}
+
+        {/* Nothing said yet: not an empty transcript, a way in. */}
+        {!settingUp && source.connected && entries.length === 0 && (
+          <div className="flex flex-col items-center gap-3 px-2 pb-2 pt-8 text-center" data-testid="assistant-welcome">
+            <span
+              aria-hidden
+              className="flex h-14 w-14 items-center justify-center rounded-2xl bg-gradient-to-br from-brand-primary/15 to-cyan-400/15 ring-1 ring-brand-primary/20"
+            >
+              <BrainLogo size={30} />
+            </span>
+            <h2
+              className="text-xl font-bold tracking-tight text-slate-900 dark:text-slate-100"
+              style={{ fontFamily: "var(--font-display)" }}
+            >
+              What should we add?
+            </h2>
+            <p className="max-w-[18rem] text-sm text-slate-600 dark:text-slate-300">
+              Pick a list, or just name the thing. I&apos;ll find it, check the list for it, and hand you a draft.
+              Nothing is published until you press Publish.
+            </p>
+            <div className="mt-1 flex flex-wrap justify-center gap-2">
+              {ways.map((l) => (
+                <Button
+                  key={l.at}
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => begin(l)}
+                  className="gap-1 rounded-full"
+                  data-testid="assistant-way"
+                >
+                  <Plus aria-hidden />
+                  {l.ready.way.chip}
+                </Button>
+              ))}
+            </div>
+            {/* The other thing an AI does here has a page of its own, with one way in from the account
+                menu: said once, quietly, where a person is looking for what an AI can do. */}
+            <p className="mt-4 flex items-center gap-1.5 text-xs text-slate-500 dark:text-slate-400">
+              <Newspaper className="h-3.5 w-3.5 shrink-0" aria-hidden />
+              <span>
+                For today&apos;s paper from your web of trust, open{" "}
+                <Link
+                  href={OBSERVER_PATH}
+                  onClick={stepAside}
+                  className="text-brand-link hover:underline"
+                  data-testid="assistant-observer-link"
+                >
+                  The Observer
+                </Link>
+                .
+              </span>
+            </p>
+          </div>
+        )}
+
+        {entries.map((entry, i) =>
+          entry.kind === "you" ? (
+            <p
+              key={i}
+              className="ml-auto w-fit max-w-[85%] whitespace-pre-wrap break-words rounded-2xl rounded-br-md bg-brand-primary px-3 py-2 text-sm text-white"
+            >
+              {entry.text}
+            </p>
+          ) : entry.kind === "assistant" ? (
+            <Reply key={i} text={entry.text} />
+          ) : (
+            <Results
+              key={i}
+              entry={entry}
+              list={byAt.get(entry.list) ?? null}
+              off={off.has(entry.list)}
+              // A thing drafted in more than one turn is shown once, in the last turn that drafted it.
+              shown={entry.drafts.filter((key) => lastTurnOf.get(key) === i)}
+              held={held}
+              drafts={drafts}
+              added={added}
+              me={me}
+              busy={busy}
+              publishing={publishing}
+              editingOf={editingOf}
+              onPick={(picked) => void send(picked)}
+              onOpenItem={stepAside}
+              onPublish={(draft) => void publish(draft)}
+              onDiscard={discard}
+              onEdit={edit}
+            />
+          ),
+        )}
+
+        {/* Each card was shown, so each is signed seen: this presses their buttons in turn. */}
+        {!busy && ready.length > 1 && (
+          <div className="pl-8">
+            <Button
+              size="sm"
+              onClick={() => void publishAll(ready)}
+              disabled={publishing !== null}
+              data-testid="add-by-asking-publish-all"
+            >
+              {publishing !== null ? (
+                <>
+                  <Loader2 className="mr-1 h-4 w-4 animate-spin" /> Publishing…
+                </>
+              ) : (
+                `Publish all ${ready.length}`
+              )}
+            </Button>
+          </div>
+        )}
+        {busy && (
+          <p
+            className="flex items-center gap-2 text-sm text-slate-500 dark:text-slate-400"
+            role="status"
+            data-testid="add-by-asking-working"
+          >
+            <Mark working />
+            {step?.at === "list"
+              ? `Looking for ${saidAs(step.names)} on the list…`
+              : step?.at === "exists"
+                ? `Asking ${byAt.get(step.list)?.ready.asks ?? "around"} about ${saidAs(step.names)}…`
+                : step?.at === "dictionary"
+                  ? `Reading ${allOf(step.lists.flatMap((at) => byAt.get(at)?.list.plural ?? [])) || "the list"} in the Dictionary…`
+                  : "Thinking…"}
+          </p>
+        )}
+        {error && (
+          <Alert variant="destructive" data-testid="add-by-asking-error">
+            <AlertDescription>
+              {error}
+              {/* The model's failing, not a signer's: the same thing can be asked again, or the model and key put right. */}
+              {failed && (
+                <span className="mt-2 flex flex-wrap gap-2">
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    onClick={() => void send({ ...failed, again: true })}
+                    disabled={busy || !source.connected}
+                    data-testid="assistant-error-retry"
+                  >
+                    Try again
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    onClick={() => setSettingUp(true)}
+                    data-testid="assistant-error-change"
+                  >
+                    Change model or key
+                  </Button>
+                </span>
+              )}
+            </AlertDescription>
+          </Alert>
+        )}
+        {entries.length > 0 && settingUpHere}
+      </div>
+
+      <div className="border-t border-border px-4 pb-2 pt-3" data-testid="assistant-composer">
+        {/* The lists stay in reach once the welcome has gone: the next thing can be started the same way. */}
+        {!settingUp && source.connected && entries.length > 0 && ways.length > 0 && !typing && (
+          <div className="mb-2 flex flex-wrap items-center gap-1.5" role="group" aria-label="Add to a list">
+            <span className="text-[11px] text-slate-400 dark:text-slate-500">Add</span>
+            {ways.map((l) => (
+              <Button
+                key={l.at}
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => begin(l)}
+                disabled={busy}
+                className="h-7 gap-1 rounded-full px-2.5 text-xs"
+                data-testid="assistant-way-again"
+              >
+                <Plus aria-hidden />
+                {l.ready.way.chip}
+              </Button>
+            ))}
+          </div>
+        )}
+        <form
+          className="flex items-end gap-2 rounded-2xl border border-input bg-background py-1.5 pl-3 pr-1.5 focus-within:border-brand-primary focus-within:ring-2 focus-within:ring-brand-primary/20"
+          onSubmit={(e) => {
+            e.preventDefault();
+            void send();
+          }}
+        >
+          <Textarea
+            ref={saying}
+            rows={1}
+            value={said}
+            onChange={(e) => setSaid(e.target.value)}
+            // Enter says it; Shift+Enter is a new line, as in any chat.
+            onKeyDown={(e) => {
+              if (e.key !== "Enter" || e.shiftKey || e.nativeEvent.isComposing) return;
+              e.preventDefault();
+              void send();
+            }}
+            placeholder={
+              !source.connected ? "Connect a model to start" : goBy ? `For example: ${goBy}` : "Say what to add"
+            }
+            aria-label="Say what to add"
+            className="max-h-[132px] min-h-0 flex-1 resize-none border-0 bg-transparent px-0 py-1.5 shadow-none focus-visible:ring-0 focus-visible:ring-offset-0"
+            data-testid="add-by-asking-input"
+          />
+          <Button
+            type="submit"
+            size="icon"
+            className="h-8 w-8 shrink-0 rounded-full"
+            disabled={!source.connected || !settled || busy || !said.trim()}
+            aria-label="Send"
+            data-testid="add-by-asking-send"
+          >
+            {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <ArrowUp className="h-4 w-4" />}
+          </Button>
+        </form>
+        {/* Which model is thinking, kept out of the conversation: said small, where it's changed. */}
+        {!settingUp && !typing && (
+          <p className="flex items-center justify-center gap-1.5 pt-1.5 text-[11px] text-slate-400 dark:text-slate-500">
+            {source.model}
+            <span aria-hidden>·</span>
+            {/* Whose key pays for what is said: never left to be guessed. */}
+            {source.connected && (
+              <>
+                <span data-testid="assistant-key-in-use">
+                  {noKey
+                    ? "no key needed"
+                    : source.using.from === "saved"
+                      ? `your saved ${providerName(source.using.key.url)} key`
+                      : "a key for this session"}
+                </span>
+                <span aria-hidden>·</span>
+              </>
+            )}
+            <button
+              type="button"
+              onClick={() => setSettingUp(true)}
+              className="hover:text-brand-link hover:underline"
+              data-testid="assistant-change-model"
+            >
+              Change
+            </button>
+          </p>
+        )}
+      </div>
+    </>
+  );
+
+  // On its own page: the conversations beside the one that's open, which has the room to read in.
+  if (slot)
+    return createPortal(
+      <div className="flex h-full min-h-0 w-full" onMouseDown={keepTyping} data-testid="assistant-page">
+        <aside
+          className={`${browsing ? "flex" : "hidden"} min-h-0 w-full shrink-0 flex-col border-r border-border md:flex md:w-72`}
+          aria-label="Your conversations"
+        >
+          <div className="flex items-center justify-between border-b border-border px-4 py-3">
+            <h2 className="text-sm font-semibold">Chats</h2>
+            {seeChats("md:hidden")}
+          </div>
+          {history}
+        </aside>
+        <section className={`${browsing ? "hidden" : "flex"} min-h-0 min-w-0 flex-1 flex-col md:flex`}>
+          <header className="space-y-1 border-b border-border px-4 py-3">
+            <div className="flex items-center justify-between gap-3">
+              <h1 className="flex items-center gap-2 text-base font-semibold">
+                <span aria-hidden className="flex">
+                  <BrainLogo size={18} />
+                </span>
+                {proto?.name ?? CHAT_NAME}
+              </h1>
+              <div className="flex items-center gap-3">
+                {whoRunsInTitle}
+                {seeChats("md:hidden")}
+                {startNew}
+              </div>
+            </div>
+            <p
+              className={cn("text-xs text-slate-500 dark:text-slate-400", typing && "sr-only")}
+              data-testid="assistant-list"
+            >
+              {addingTo}
+            </p>
+            {whoRunsBelow}
+            {proto && <PrototypeSwitcher fixed={false} />}
+          </header>
+          {/* A column to read in. The message box needs no rule over it here: the room around it sets it apart. */}
+          <div
+            className={cn(
+              "mx-auto flex min-h-0 w-full max-w-2xl flex-1 flex-col [&>[data-testid=assistant-composer]]:border-t-0",
+              // While a field has focus the phone's tab bar steps aside and the page takes its room
+              // (pages/AssistantPage): the message box then clears the home indicator itself, until a
+              // keyboard covers it. As messages/Composer has it.
+              editing &&
+                "[&>[data-testid=assistant-composer]]:pb-[max(0.5rem,var(--bs-bottom-inset,env(safe-area-inset-bottom,0px)))]",
+            )}
+          >
+            {talking}
+          </div>
+        </section>
+      </div>,
+      slot,
+    );
+
+  return (
+    <>
+      <Launcher onOpen={() => onOpenChange(true)} waiting={held.filter((h) => !off.has(h.list)).length} />
+      <Sheet open={isOpen} onOpenChange={onOpenChange}>
+        <SheetContent
+          ref={drawer}
+          side="right"
+          // At its foot the message box clears a phone's home indicator, until the keyboard covers it.
+          className="flex w-full flex-col gap-0 p-0 sm:max-w-md [&>[data-testid=assistant-composer]]:pb-[max(0.5rem,var(--bs-bottom-inset,env(safe-area-inset-bottom,0px)))]"
+          data-testid="assistant"
+          onMouseDown={keepTyping}
+          onOpenAutoFocus={(e) => {
+            if (!cursorToBox.current) return;
+            cursorToBox.current = false;
+            e.preventDefault();
+            saying.current?.focus();
+          }}
+        >
+          <SheetHeader className="space-y-2 border-b border-border px-4 py-3 text-left">
+            <div className="flex items-center justify-between gap-3 pr-8">
+              <SheetTitle className="flex items-center gap-2 whitespace-nowrap text-base">
+                <span aria-hidden className="flex">
+                  <BrainLogo size={18} />
+                </span>
+                <span>{proto?.name ?? CHAT_NAME}</span>
+              </SheetTitle>
+              <div className="flex items-center gap-3">
+                {whoRunsInTitle}
+                {seeChats()}
+                {startNew}
+                {/* The same conversation with room around it, and the others beside it. */}
+                <Link
+                  href="/assistant"
+                  onClick={() => onOpenChange(false)}
+                  className={`${quiet} min-w-8 justify-center`}
+                  aria-label={`Open ${CHAT_NAME} full size`}
+                  data-testid="assistant-expand"
+                >
+                  <Maximize2 className="h-3.5 w-3.5" />
+                </Link>
+              </div>
+            </div>
+            <SheetDescription className={cn("text-xs", typing && "sr-only")} data-testid="assistant-list">
+              {addingTo}
+            </SheetDescription>
+            {whoRunsBelow}
+          </SheetHeader>
+          {browsing ? history : talking}
+          {proto && <PrototypeSwitcher fixed={false} />}
+        </SheetContent>
+      </Sheet>
+    </>
+  );
+}
+
+/** The Account's conversations to go back to, the last one written first. */
+function ChatList({
+  chats,
+  open,
+  onOpen,
+  onLetGo,
+}: {
+  chats: ChatSummary[];
+  /** The one that's open. */
+  open: string;
+  onOpen: (id: string) => void;
+  onLetGo: (id: string) => void;
+}) {
+  // The one asked to be let go, until it's asked again: a conversation may hold drafts.
+  const [asked, setAsked] = useState<string | null>(null);
+  if (!chats.length)
+    return (
+      <p className="px-4 py-6 text-sm text-slate-500 dark:text-slate-400" data-testid="assistant-no-chats">
+        Nothing to go back to yet. What you say here is kept in this browser, and nowhere else.
+      </p>
+    );
+  return (
+    <ul className="min-h-0 flex-1 space-y-0.5 overflow-y-auto p-2" data-testid="assistant-chat-list">
+      {chats.map((chat) => (
+        <li
+          key={chat.id}
+          className={`flex items-center gap-1 rounded-lg pr-1 hover:bg-muted ${chat.id === open ? "bg-muted" : ""}`}
+          data-testid="assistant-chat"
+        >
+          <button
+            type="button"
+            onClick={() => onOpen(chat.id)}
+            aria-current={chat.id === open ? "true" : undefined}
+            className="min-w-0 flex-1 px-2 py-2 text-left"
+            data-testid="assistant-chat-open"
+          >
+            <span
+              className="block truncate text-sm text-slate-800 dark:text-slate-100"
+              data-testid="assistant-chat-title"
+            >
+              {chat.title}
+            </span>
+            <span className="block text-xs text-slate-500 dark:text-slate-400">
+              {relativeTime(Math.floor(chat.at / 1000))}
+              {chat.drafts > 0 && ` · ${chat.drafts} ${chat.drafts === 1 ? "draft" : "drafts"}`}
+            </span>
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              if (asked !== chat.id) return setAsked(chat.id);
+              setAsked(null);
+              onLetGo(chat.id);
+            }}
+            onBlur={() => setAsked((was) => (was === chat.id ? null : was))}
+            aria-label={asked === chat.id ? `Delete “${chat.title}” for good` : `Delete “${chat.title}”`}
+            className="flex min-h-9 min-w-9 shrink-0 items-center justify-center rounded-md px-1.5 py-1 text-xs text-slate-400 hover:text-red-700 dark:hover:text-red-300"
+            data-testid="assistant-chat-delete"
+          >
+            {asked === chat.id ? "Delete?" : <Trash2 className="h-3.5 w-3.5" aria-hidden />}
+          </button>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+/**
+ * What came of a turn for one list: the choices where the thing could be more than one, the items
+ * that were there already, and the drafts, each as its list draws it. Nothing of a list shows
+ * until the list is in hand to draw it by.
+ */
+function Results({
+  entry,
+  list,
+  off,
+  shown,
+  held,
+  drafts,
+  added,
+  me,
+  busy,
+  publishing,
+  editingOf,
+  onPick,
+  onOpenItem,
+  onPublish,
+  onDiscard,
+  onEdit,
+}: {
+  entry: Extract<Entry, { kind: "results" }>;
+  list: ListInHand | null;
+  /** The Dictionary no longer holds this list: its drafts are shown, and can't be published from here. */
+  off: boolean;
+  /** The drafts of this turn that are shown here, by their keys. */
+  shown: string[];
+  held: HeldDraft[];
+  drafts: Draft[];
+  added: Record<string, NostrEvent>;
+  me: string;
+  busy: boolean;
+  publishing: string | null;
+  editingOf: (list: ListInHand, values: ItemValues) => DraftEditing;
+  onPick: (picked: { text: string; aside: string }) => void;
+  /** An item's page was asked for, from its card here. */
+  onOpenItem: (e: MouseEvent) => void;
+  onPublish: (draft: Draft) => void;
+  onDiscard: (draft: Draft) => void;
+  onEdit: (draft: Draft, field: string, value: string) => void;
+}) {
+  const plural = list?.list.plural ?? "the list";
+  return (
+    <div className="space-y-2 pl-8">
+      {entry.choices && entry.choices.length > 0 && (
+        <div className="flex flex-col gap-1.5" role="group" aria-label="Which one">
+          {entry.choices.map((choice) => (
+            <button
+              key={JSON.stringify(choice.values)}
+              type="button"
+              disabled={busy}
+              // Said as the person would say it; which one exactly, and for which list, goes to the model beside it.
+              onClick={() =>
+                onPick({
+                  text: choice.label,
+                  aside: `[The person picked this one of the choices you gave them for ${plural}: ${JSON.stringify(choice.values)}. Call draft_item for it, for that list, with these values.]`,
+                })
+              }
+              className="flex items-center justify-between gap-2 rounded-xl border border-border bg-card px-3 py-2 text-left text-sm text-slate-800 transition-colors hover:border-brand-primary hover:text-brand-primary disabled:opacity-50 dark:text-slate-100"
+              data-testid="assistant-choice"
+            >
+              {choice.label}
+              <ChevronRight className="h-4 w-4 shrink-0 text-slate-300" aria-hidden />
+            </button>
+          ))}
+        </div>
+      )}
+      {list && entry.listed.length > 0 && (
+        <div className="space-y-1.5" data-testid="add-by-asking-listed">
+          <p className="text-xs text-slate-500 dark:text-slate-400">
+            Already on {plural}. {VOUCHING[list.ready.voice].invite} here, or open it:
+          </p>
+          {entry.listed.map((item) => (
+            <div key={item.id} className="space-y-1.5">
+              <Link
+                href={eventPath(item as NostrEvent, dictionaryRelays())}
+                onClick={onOpenItem}
+                className="block rounded-xl border border-border bg-card p-3 transition-colors hover:border-brand-primary"
+              >
+                {/* The item that's there, as it reads on the list: who listed it is part of that. */}
+                <span className="pointer-events-none block">
+                  <DListItemCardPreview event={item as NostrEvent} resolved={list.resolved} />
+                </span>
+              </Link>
+              <OnceSeen>
+                <Vouch item={item as NostrEvent} voice={list.ready.voice} me={me} />
+              </OnceSeen>
+            </div>
+          ))}
+        </div>
+      )}
+      {shown.map((key) => {
+        const draft = drafts.find((d) => d.key === key);
+        if (held.some((h) => h.key === key) && (!list || !list.settled || !draft))
+          return (
+            <p
+              key={key}
+              className="flex items-center gap-2 text-sm text-slate-500 dark:text-slate-400"
+              data-testid="add-by-asking-draft-waiting"
+            >
+              <Loader2 className="h-3.5 w-3.5 animate-spin" /> Reading the list…
+            </p>
+          );
+        if (!list) return null;
+        if (draft)
+          return (
+            <DraftCard
+              key={key}
+              draft={draft}
+              me={me}
+              resolved={list.resolved}
+              plural={plural}
+              Face={list.ready.Face}
+              faces={list.ready.faces}
+              drawn={list.ready.drawn}
+              fields={list.brief?.fields ?? []}
+              editing={editingOf(list, draft.values)}
+              off={off}
+              publishing={publishing}
+              onPublish={() => onPublish(draft)}
+              onDiscard={() => onDiscard(draft)}
+              onEdit={(field, value) => onEdit(draft, field, value)}
+            />
+          );
+        // Published: the draft's place is taken by the item, as it now reads on the list.
+        return added[key] ? (
+          <div
+            key={key}
+            className="space-y-2 rounded-xl border border-emerald-200 bg-emerald-50/70 p-3 dark:border-emerald-900 dark:bg-emerald-950/40"
+            data-testid="add-by-asking-added"
+          >
+            <p className="flex items-center gap-1.5 text-xs font-semibold text-emerald-700 dark:text-emerald-300">
+              <span className="flex h-4 w-4 items-center justify-center rounded-full bg-emerald-600 text-white">
+                <Check className="h-3 w-3" aria-hidden />
+              </span>
+              Added to {plural}
+            </p>
+            <div ref={(el) => el?.setAttribute("inert", "")} className="pointer-events-none select-none">
+              <DListItemCardPreview event={added[key]} resolved={list.resolved} />
+            </div>
+            <Link
+              href={eventPath(added[key], dictionaryRelays())}
+              onClick={onOpenItem}
+              className="inline-flex items-center gap-1 text-xs font-medium text-brand-link hover:underline"
+            >
+              See its page <ChevronRight className="h-3.5 w-3.5" aria-hidden />
+            </Link>
+          </div>
+        ) : null;
+      })}
+    </div>
+  );
+}
+
+/** The words for putting one's name behind a thing, as its own page has them (WhoStandsBehindIt). */
+const VOUCHING: Record<Voice, { invite: string; verb: string; done: string; youDid: string; can: string }> = {
+  vouch: {
+    invite: "Vouch for it",
+    verb: "Vouch for it",
+    done: "Vouched",
+    youDid: "You vouched for this",
+    can: "vouch for it",
+  },
+  recommend: {
+    invite: "Recommend it",
+    verb: "Recommend",
+    done: "Recommended",
+    youDid: "You recommended this",
+    can: "recommend it",
+  },
+};
+
+/**
+ * What it holds, from when it first comes into view: what that asks of a relay isn't asked for a
+ * card up out of sight in a long conversation. It keeps the room a button takes, so nothing jumps.
+ */
+function OnceSeen({ children }: { children: ReactNode }) {
+  const [seen, setSeen] = useState(() => typeof IntersectionObserver === "undefined");
+  const [place, setPlace] = useState<HTMLDivElement | null>(null);
+  useEffect(() => {
+    if (seen || !place) return;
+    const watching = new IntersectionObserver((entries) => {
+      if (entries.some((entry) => entry.isIntersecting)) setSeen(true);
+    });
+    watching.observe(place);
+    return () => watching.disconnect();
+  }, [place, seen]);
+  return (
+    <div ref={setPlace} className="min-h-8">
+      {seen && children}
+    </div>
+  );
+}
+
+/**
+ * Putting one's name behind an item that's on the list already, from its card: the one "+" its
+ * own page gives (hooks/useItemEngagement), public and signed by the person at their press. The
+ * assistant found the item; vouching for it is never the assistant's, nor a model's, to do.
+ */
+function Vouch({ item, voice, me }: { item: NostrEvent; voice: Voice; me: string }) {
+  // Not pressed while the relays are still being asked who has: it may read "Vouched" in a moment.
+  // Where they don't answer the press stays open, as on the item's own page: a second "+" from the
+  // one person is counted once (lib/itemEngagement `endorsersOf`).
+  const { endorsers, pending } = useItemEngagement(item, null);
+  const endorse = useEndorseItem(item);
+  const mine = endorsers.some((e) => e.pubkey === me);
+  const words = VOUCHING[voice];
+  return (
+    <Button
+      type="button"
+      variant="outline"
+      size="sm"
+      onClick={() => endorse.mutate()}
+      disabled={mine || pending || endorse.isPending}
+      title={mine ? words.youDid : "Public and signed by your account"}
+      className={`h-8 gap-1.5 rounded-full px-3 text-xs ${
+        mine
+          ? "border-emerald-200 text-emerald-700 disabled:opacity-100 dark:border-emerald-900 dark:text-emerald-300"
+          : ""
+      }`}
+      data-testid="assistant-vouch"
+    >
+      {endorse.isPending ? <Loader2 className="animate-spin" /> : mine ? <Check /> : <ThumbsUp />}
+      {mine ? words.done : words.verb}
+    </Button>
+  );
+}
+
+/** Brainstorm's mark, as the assistant's face beside what it says. It breathes while a turn works. */
+function Mark({ working = false }: { working?: boolean }) {
+  return (
+    <span
+      aria-hidden
+      className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-brand-primary/15 to-cyan-400/15 ring-1 ring-brand-primary/20 ${working ? "animate-pulse" : ""}`}
+    >
+      <BrainLogo size={13} />
+    </span>
+  );
+}
+
+function Bubble({ children, testId }: { children: React.ReactNode; testId?: string }) {
+  return (
+    <div className="flex items-start gap-2">
+      <Mark />
+      <p
+        className="w-fit max-w-[85%] whitespace-pre-wrap break-words rounded-2xl rounded-tl-md bg-slate-100 px-3 py-2 text-sm text-slate-800 dark:bg-slate-800 dark:text-slate-100"
+        data-testid={testId}
+      >
+        {children}
+      </p>
+    </div>
+  );
+}
+
+/** A reply longer than this is folded to its first lines: the card beside it says what was drafted. */
+const LONG_REPLY = 240;
+
+/** What the assistant said. A long reply shows its first lines, with the rest a tap away. */
+function Reply({ text }: { text: string }) {
+  const [open, setOpen] = useState(false);
+  const long = text.length > LONG_REPLY;
+  return (
+    <div className="flex items-start gap-2">
+      <Mark />
+      <div className="w-fit max-w-[85%] rounded-2xl rounded-tl-md bg-slate-100 px-3 py-2 text-sm text-slate-800 dark:bg-slate-800 dark:text-slate-100">
+        <p className={`whitespace-pre-wrap break-words ${long && !open ? "line-clamp-3" : ""}`}>{text}</p>
+        {long && (
+          <button
+            type="button"
+            aria-expanded={open}
+            onClick={() => setOpen((was) => !was)}
+            className="mt-1 text-xs font-medium text-brand-link hover:underline"
+            data-testid="assistant-more"
+          >
+            {open ? "Less" : "More"}
+          </button>
+        )}
+      </div>
+    </div>
+  );
+}
+
+/** Connecting a model, as a card in the conversation: there is no model yet to talk it through. */
+/** How many of a provider's models show at once: it may have hundreds, and typing part of a name finds one. */
+const MODELS_SHOWN = 40;
+
+/** What is said beside an address a key shouldn't be sent to. */
+/** How long an address is left alone before it is taken as typed. */
+const ADDRESS_SETTLED_MS = 500;
+const ADDRESS_PROBLEMS: Record<AddressProblem, string> = {
+  insecure: "The address must start with https://, so your key isn't sent in the open.",
+  credentials: "Leave the name and password out of the address. Your key goes in its own box.",
+  extra: "Leave off the ? or # and what follows it. The address ends at its path, as https://host/v1.",
+  unreadable: "That isn't an address. One looks like https://host/v1.",
+};
+
+function Setup({
+  source,
+  onDone,
+  onTouched,
+  onLeave,
+}: {
+  source: ModelSource;
+  onDone: () => void;
+  onTouched: () => void;
+  /** A link to Settings was followed. */
+  onLeave: (e: MouseEvent) => void;
+}) {
+  const hasSaved = source.saved.keys.length > 0;
+  // The box for a key of this session only: there once asked for. A saved key leads, so with none
+  // saved the card says where to save one first. It is open from the start where there is no other
+  // way in or it is already the way in: what is saved can't be read in this browser, or a model is
+  // in use with nothing saved (one on this computer takes no key, and is remembered).
+  const typed = source.own || (!hasSaved && (source.connected || source.saved.status === "unreadable"));
+  return (
+    <Card
+      className="space-y-2 p-3"
+      onClickCapture={onTouched}
+      onKeyDownCapture={onTouched}
+      data-testid="assistant-setup"
+    >
+      <Label>Connect a model</Label>
+      {hasSaved && source.using.from === "saved" && !source.own && (
+        <SavedKeySetup
+          source={source}
+          saved={source.using.key}
+          onOwnKey={() => source.setOwn(true)}
+          onLeave={onLeave}
+        />
+      )}
+      {hasSaved && source.own && source.saved.key && (
+        <p className="text-xs text-slate-600 dark:text-slate-300">
+          {source.using.from === "saved" &&
+            `Your saved ${providerName(source.saved.key.url)} key is used while this is empty. `}
+          <button
+            type="button"
+            // The key typed for this session is let go with it: it was for this session, and this ends its use.
+            onClick={() => source.setOwn(false)}
+            className="text-brand-link hover:underline"
+            data-testid="assistant-use-saved"
+          >
+            Use my saved key
+          </button>
+        </p>
+      )}
+      {!hasSaved && <SavedStatus saved={source.saved} leading={!typed} onLeave={onLeave} />}
+      {!hasSaved && !typed && (
+        <button
+          type="button"
+          onClick={() => source.setOwn(true)}
+          className="block text-xs text-slate-500 hover:text-brand-link hover:underline dark:text-slate-400"
+          data-testid="assistant-session-key"
+        >
+          Use a key just for this session
+        </button>
+      )}
+      {typed && <TypedKeySetup source={source} />}
+      {/* With nothing saved and no box open there is nothing yet to connect. */}
+      {(hasSaved || typed) && (
+        <div className="flex items-start justify-between gap-2">
+          <p className="text-xs text-slate-500 dark:text-slate-400">
+            {!typed
+              ? "Your saved key is read from your AI model settings, and goes only to your provider."
+              : import.meta.env.DEV
+                ? "Development build: your key is kept in this tab until you close it, and goes only to your provider."
+                : "Your key stays in this tab and goes only to your provider. It isn't saved: reload and it's gone."}
+          </p>
+          <Button size="sm" onClick={onDone} disabled={!source.connected} data-testid="assistant-setup-done">
+            {typed ? "Connect" : "Done"}
+          </Button>
+        </div>
+      )}
+    </Card>
+  );
+}
+
+/**
+ * Why no saved key answers, and what there is to do about it, as the card's first thing to press:
+ * Settings is where one is saved, by this app or any other that keeps them. A key for this session
+ * alone is the card's own quieter button, beneath.
+ */
+function SavedStatus({
+  saved,
+  leading,
+  onLeave,
+}: {
+  saved: ModelSource["saved"];
+  /** Nothing else on the card is to be pressed first: once a session's key is being typed, Connect is. */
+  leading: boolean;
+  onLeave: (e: MouseEvent) => void;
+}) {
+  const says =
+    saved.status === "locked"
+      ? "Your saved AI model is locked."
+      : saved.status === "failed"
+        ? `Your saved AI model couldn't be read. ${saved.error ?? ""}`.trim()
+        : saved.status === "unreadable"
+          ? "This account can't read its saved AI model in this browser."
+          : saved.status === "loading"
+            ? "Looking for your saved AI model…"
+            : "Save a key once in your AI model settings and it's used here without asking.";
+  const asks = saved.status === "locked" || saved.status === "failed";
+  return (
+    <div className="space-y-2">
+      <p className="text-xs text-slate-600 dark:text-slate-300" data-testid="assistant-saved-status">
+        {says}
+      </p>
+      {asks ? (
+        <Button
+          size="sm"
+          variant={leading ? "primary" : "outline"}
+          onClick={saved.unlock}
+          data-testid="assistant-saved-unlock"
+        >
+          {saved.status === "locked" ? "Unlock my saved AI model" : "Try again"}
+        </Button>
+      ) : (
+        saved.status !== "loading" && (
+          <Button asChild size="sm" variant={leading ? "primary" : "outline"}>
+            <Link href={AI_MODEL_SETTINGS_PATH} onClick={onLeave} data-testid="assistant-saved-add">
+              {saved.status === "unreadable" ? "Open AI model settings" : "Add your key in Settings"}
+            </Link>
+          </Button>
+        )
+      )}
+    </div>
+  );
+}
+
+/** The saved key the chat thinks with, by its provider and how it ends, and the model asked of it. */
+function SavedKeySetup({
+  source,
+  saved,
+  onOwnKey,
+  onLeave,
+}: {
+  source: ModelSource;
+  saved: AgentKey;
+  onOwnKey: () => void;
+  onLeave: (e: MouseEvent) => void;
+}) {
+  const listed = useSavedKeyModels(saved);
+  const name = providerName(saved.url);
+  return (
+    <>
+      {source.saved.keys.length > 1 ? (
+        // Several saved: each told by its provider and how it ends, the one in use pressed.
+        <div
+          role="group"
+          aria-label="Your saved AI model keys"
+          className="space-y-0.5"
+          data-testid="assistant-saved-key"
+        >
+          {source.saved.keys.map((k) => (
+            <button
+              key={`${k.url} ${k.key}`}
+              type="button"
+              aria-pressed={k === saved}
+              onClick={() => source.pickSaved(k)}
+              className="flex w-full items-center justify-between gap-2 rounded-md px-2 py-1.5 text-left text-sm hover:bg-muted aria-pressed:bg-muted"
+              data-testid="assistant-saved-option"
+            >
+              <span>
+                <span className="font-medium">{providerName(k.url)}</span>{" "}
+                <span className="font-mono text-xs text-slate-500 dark:text-slate-400">{maskKey(k.key)}</span>
+              </span>
+              {k === saved && <Check className="h-4 w-4 shrink-0" aria-hidden />}
+            </button>
+          ))}
+        </div>
+      ) : (
+        <p className="text-sm" data-testid="assistant-saved-key">
+          <span className="font-medium">{name}</span>{" "}
+          <span className="font-mono text-xs text-slate-500 dark:text-slate-400">{maskKey(saved.key)}</span>
+          <span className="block text-xs text-slate-500 dark:text-slate-400">Your saved AI model key.</span>
+        </p>
+      )}
+      <ModelPicker
+        // Another key is another provider's models: what was typed to narrow the last list goes with it.
+        key={`${saved.url} ${saved.key}`}
+        source={source}
+        listed={listed}
+        who={name}
+        Who={name}
+        listsFor={saved.key ? "your key" : null}
+      />
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs">
+        <Link
+          href={AI_MODEL_SETTINGS_PATH}
+          onClick={onLeave}
+          className="text-brand-link hover:underline"
+          data-testid="assistant-saved-manage"
+        >
+          Manage in Settings
+        </Link>
+        <button
+          type="button"
+          onClick={onOwnKey}
+          className="text-brand-link hover:underline"
+          data-testid="assistant-own-key"
+        >
+          Use a different key for this session
+        </button>
+      </div>
+    </>
+  );
+}
+
+/** A provider, an address where it has none of ours, and a key typed for this session. */
+function TypedKeySetup({ source }: { source: ModelSource }) {
+  const provider = providerOf(source.provider);
+  // A route of the person's own has no name of ours: it is spoken of as theirs.
+  const who = provider.id === "custom" ? "your provider" : provider.name;
+  const Who = provider.id === "custom" ? "Your provider" : provider.name;
+  // The provider's own list, asked for only while this card shows.
+  const listed = useProviderModels({ provider: source.provider, key: source.key, address: source.address });
+  // An address is wrong at most letters on the way to being right: what is wrong with it is said
+  // once it has stopped being typed, and unsaid the moment it is put right.
+  const [settledOn, setSettledOn] = useState<string | null>(null);
+  useEffect(() => {
+    const timer = setTimeout(() => setSettledOn(source.address), ADDRESS_SETTLED_MS);
+    return () => clearTimeout(timer);
+  }, [source.address]);
+  const addressProblem = settledOn === source.address ? source.addressProblem : null;
+  const addressProblemId = useId();
+  return (
+    <>
+      {/* One line shut, on the provider chosen; open, each with what it is: more of them than a row of names holds. */}
+      <Select value={source.provider} onValueChange={(v) => source.setProvider(v as ProviderId)}>
+        <SelectTrigger aria-label="Provider" data-testid="add-by-asking-provider">
+          <SelectValue>{provider.name}</SelectValue>
+        </SelectTrigger>
+        <SelectContent>
+          {PROVIDERS.map((p) => (
+            <SelectItem key={p.id} value={p.id} textValue={p.name} data-testid={`add-by-asking-provider-${p.id}`}>
+              <span className="block font-medium">{p.name}</span>
+              {/* Dimmed from the option's own colour, so it reads on the highlight as on the plain ground. */}
+              {p.hint && <span className="block text-xs opacity-75">{p.hint}</span>}
+            </SelectItem>
+          ))}
+        </SelectContent>
+      </Select>
+      {provider.note && (
+        <p className="text-xs text-slate-600 dark:text-slate-300" data-testid="assistant-provider-note">
+          {provider.note}
+        </p>
+      )}
+      {/* Asked for where the provider has no address of ours to know: any service that answers the OpenAI way. */}
+      {provider.url === null && (
+        <Input
+          type="url"
+          inputMode="url"
+          value={source.address}
+          onChange={(e) => source.setAddress(e.target.value)}
+          placeholder="https://your-provider.example/v1"
+          aria-label="Address"
+          aria-invalid={addressProblem ? true : undefined}
+          aria-describedby={addressProblem ? addressProblemId : undefined}
+          autoComplete="off"
+          autoCapitalize="none"
+          spellCheck={false}
+          data-testid="assistant-address"
+        />
+      )}
+      {addressProblem && (
+        <p
+          id={addressProblemId}
+          role="alert"
+          className="text-xs text-red-700 dark:text-red-300"
+          data-testid="assistant-address-problem"
+        >
+          {ADDRESS_PROBLEMS[addressProblem]}
+        </p>
+      )}
+      {/* A model run on this computer takes no key: none is asked for. */}
+      {!provider.keyless && (
+        <Input
+          type="password"
+          value={source.key}
+          onChange={(e) => source.setKey(e.target.value)}
+          placeholder="Your API key"
+          aria-label="API key"
+          // Not a password of this site's: a password manager shouldn't fill the account's in, or offer
+          // to save this over it. `off` is ignored on a password box; these are what the managers heed.
+          name="model-api-key"
+          autoComplete="new-password"
+          data-1p-ignore
+          data-lpignore="true"
+          data-bwignore
+          data-testid="add-by-asking-key"
+        />
+      )}
+      {/* Found out from the provider's own list, before anything is said to a model. */}
+      {listed.status === "refused" && (
+        <p role="alert" className="text-xs text-red-700 dark:text-red-300" data-testid="assistant-key-refused">
+          {Who} refused that key. Check all of it was pasted, and that it&apos;s a key from {who}.
+        </p>
+      )}
+      {listed.key === "accepted" && (
+        <p
+          className="flex items-center gap-1 text-xs text-emerald-700 dark:text-emerald-300"
+          data-testid="assistant-key-accepted"
+        >
+          <Check className="h-3 w-3" aria-hidden /> {Who} took your key.
+        </p>
+      )}
+      {/* For someone who has no key yet: the provider's own page, in a tab of its own. */}
+      {provider.keysAt && (
+        <a
+          href={provider.keysAt}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="inline-flex items-center gap-1 text-xs text-brand-link hover:underline"
+        >
+          {provider.keysSays ?? `Get a key from ${provider.name}`} <ExternalLink className="h-3 w-3" aria-hidden />
+        </a>
+      )}
+      <ModelPicker
+        // Another provider's models are another list: what was typed to narrow the last one goes with it.
+        key={source.provider}
+        source={source}
+        listed={listed}
+        who={who}
+        Who={Who}
+        listsFor={provider.open ? null : "your key"}
+        hasKey={!!source.key.trim()}
+      />
+    </>
+  );
+}
+
+/**
+ * The model: one is already chosen where the provider has one, and its own list is there to pick
+ * another from. `listsFor`: what the provider wants before it lists its models, where it wants anything.
+ */
+function ModelPicker({
+  source,
+  listed,
+  who,
+  Who,
+  listsFor,
+  hasKey = true,
+}: {
+  source: ModelSource;
+  listed: ProviderModels;
+  who: string;
+  Who: string;
+  listsFor: string | null;
+  hasKey?: boolean;
+}) {
+  const [browsing, setBrowsing] = useState(false);
+  // What was typed to narrow the list. The model already chosen narrows nothing: the list opens whole.
+  const [sought, setSought] = useState("");
+  const chosen = source.modelOnCard.trim();
+  const words = sought.toLowerCase().split(/\s+/).filter(Boolean);
+  const matching = listed.models.filter((m) => {
+    const said = `${m.name} ${m.id}`.toLowerCase();
+    return words.every((word) => said.includes(word));
+  });
+  // A name the provider's list doesn't have is the person's to use: said, not stopped.
+  const unlisted = !!chosen && listed.models.length > 0 && !listed.models.some((m) => m.id === chosen);
+  // With no model chosen there is one to pick: the list is open without being asked for.
+  const open = browsing || !chosen;
+  // What is said where the list would be, while there's nothing in it to pick from.
+  const hint =
+    !open || listed.models.length
+      ? null
+      : listed.status === "needs-address"
+        ? // A list anyone may read needs only somewhere to read it.
+          `Its models are listed once it has an address${listsFor ? ` and ${listsFor}` : ""}.`
+        : listed.status === "needs-key"
+          ? `${Who} lists its models once it has your key.`
+          : listed.status === "loading"
+            ? `Reading ${who}'s models…`
+            : listed.status === "unreachable"
+              ? `${Who}'s models couldn't be read just now. A model's name written above works all the same.`
+              : listed.status === "ready"
+                ? `${Who} listed no models${hasKey ? " for this key" : ""}. A model's name written above works all the same.`
+                : null;
+  const close = () => {
+    setBrowsing(false);
+    setSought("");
+  };
+  const pick = (id: string) => {
+    source.setModel(id);
+    close();
+  };
+  return (
+    <>
+      <div className="flex items-center gap-1">
+        <Input
+          value={source.modelOnCard}
+          onChange={(e) => {
+            source.setModel(e.target.value);
+            setSought(e.target.value);
+            setBrowsing(true);
+          }}
+          placeholder="Model, as your provider names it"
+          aria-label="Model"
+          autoComplete="off"
+          data-testid="add-by-asking-model"
+        />
+        <Button
+          type="button"
+          size="icon"
+          variant="ghost"
+          className="shrink-0"
+          aria-expanded={open}
+          aria-label={`${open ? "Hide" : "Show"} ${who}'s models`}
+          onClick={() => (browsing ? close() : setBrowsing(true))}
+          data-testid="assistant-model-browse"
+        >
+          <ChevronDown className={`h-4 w-4 transition-transform ${open ? "rotate-180" : ""}`} aria-hidden />
+        </Button>
+      </div>
+      {hint && (
+        <p className="text-xs text-slate-500 dark:text-slate-400" data-testid="assistant-model-hint">
+          {hint}
+        </p>
+      )}
+      {open && matching.length > 0 && (
+        <div
+          role="group"
+          aria-label={`${Who}'s models`}
+          className="max-h-48 space-y-0.5 overflow-y-auto rounded-lg border border-border p-1"
+          data-testid="assistant-model-list"
+        >
+          {matching.slice(0, MODELS_SHOWN).map((m) => (
+            <button
+              key={m.id}
+              type="button"
+              aria-pressed={m.id === chosen}
+              onClick={() => pick(m.id)}
+              className="flex w-full items-center justify-between gap-2 rounded-md px-2 py-1.5 text-left text-sm hover:bg-muted aria-pressed:bg-muted"
+              data-testid="assistant-model-option"
+            >
+              <span className="min-w-0">
+                <span className="block truncate">{m.name}</span>
+                {m.name !== m.id && (
+                  <span className="block truncate font-mono text-xs text-slate-500 dark:text-slate-400">{m.id}</span>
+                )}
+              </span>
+              {m.id === chosen && <Check className="h-4 w-4 shrink-0" aria-hidden />}
+            </button>
+          ))}
+          {matching.length > MODELS_SHOWN && (
+            <p className="px-2 py-1 text-xs text-slate-500 dark:text-slate-400" data-testid="assistant-model-more">
+              {matching.length - MODELS_SHOWN} more. Type part of a name to find one.
+            </p>
+          )}
+        </div>
+      )}
+      {unlisted && !(open && matching.length > 0) && (
+        <p className="text-xs text-slate-500 dark:text-slate-400" data-testid="assistant-model-unlisted">
+          {chosen} isn&apos;t on {who}&apos;s list. It will be asked for as it&apos;s written here.
+        </p>
+      )}
+    </>
+  );
+}
+
+/** One draft, small: how it reads on a card, and what can be done with it. Its page and its fields open on demand. */
+function DraftCard({
+  draft,
+  me,
+  resolved,
+  plural,
+  Face,
+  faces,
+  drawn,
+  fields,
+  editing,
+  off,
+  publishing,
+  onPublish,
+  onDiscard,
+  onEdit,
+}: {
+  draft: Draft;
+  me: string;
+  resolved: ResolvedConcept;
+  plural: string;
+  /** The list's own way to show a draft of its thing, when it applies to this one (readyLists `Face`, `faces`). */
+  Face: ReadyList["Face"];
+  faces: ReadyList["faces"];
+  /** What that face draws of the item (readyLists `drawn`), and every field an item may carry. */
+  drawn: ReadyList["drawn"];
+  fields: ListBrief["fields"];
+  editing: DraftEditing;
+  /** Its list is no longer in the Dictionary: it is shown for what it was, and is the person's to discard. */
+  off: boolean;
+  publishing: string | null;
+  onPublish: () => void;
+  onDiscard: () => void;
+  onEdit: (field: string, value: string) => void;
+}) {
+  const [showing, setShowing] = useState<"fields" | "page" | null>(null);
+  const item = draft.draft.item;
+  const blocking = draft.draft.problems.filter((p) => p.blocking);
+  // A draft has no id. Its stand-in is random: reactions exist to all-zero and other tidy ids, and
+  // its page would show them as people vouching for this. One id for as long as the card is shown:
+  // a page asks the relays about an item by its id, and a new one at every keystroke anywhere in
+  // the conversation would be a new question each time.
+  const [standIn] = useState(() => ({ id: randomTail().repeat(8), created_at: Math.floor(Date.now() / 1000) }));
+  const event = useMemo(
+    () => item && { ...standIn, pubkey: me, kind: 39999, content: "", sig: "", tags: item.tags },
+    [item, me, standIn],
+  );
+  const toggle = (what: "fields" | "page") => setShowing((s) => (s === what ? null : what));
+  const editable = editing.fields;
+  // The list's own face, where it has one that can draw this draft: a reader whose copy of the list
+  // doesn't name what the face draws gets the card any item has.
+  const Faced = Face && event && (faces?.(event, resolved) ?? true) ? Face : null;
+  // What else the item carries, said in a line, so nothing is signed that wasn't shown: beside a
+  // card, the fields that can be changed by hand; beside a face, whatever it doesn't draw.
+  const carried = (Faced ? fields.filter((f) => !drawn?.includes(f.name)) : editable).filter((f) =>
+    draft.values[f.name]?.trim(),
+  );
+
+  return (
+    <Card className="space-y-2 p-3" data-testid="add-by-asking-draft">
+      {/* Which list it would be published to: the conversation adds to several, and only the draft says. */}
+      <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5 text-[11px] text-slate-400 dark:text-slate-500">
+        <p className="font-medium uppercase tracking-wide" data-testid="add-by-asking-draft-list">
+          For {plural}
+        </p>
+        {/* What the item records is the list's own definition, as the Dictionary has it: nothing the model supposed. */}
+        <p data-testid="add-by-asking-draft-source">Fields from the Dictionary</p>
+      </div>
+      {event &&
+        (Faced ? (
+          // The list's own face for its thing: it can be looked around in before publishing.
+          <Suspense fallback={<Loader2 className="h-4 w-4 animate-spin text-slate-400" />}>
+            <Faced event={event} resolved={resolved} />
+          </Suspense>
+        ) : (
+          <div ref={(el) => el?.setAttribute("inert", "")} className="pointer-events-none select-none">
+            <DListItemCardPreview event={event} resolved={resolved} />
+          </div>
+        ))}
+      {carried.length > 0 && (
+        <p className="break-words text-xs text-slate-500 dark:text-slate-400" data-testid="add-by-asking-carries">
+          {Faced ? "Also on the item: " : ""}
+          {carried.map((f) => `${f.name}: ${draft.values[f.name].trim()}`).join(" · ")}
+        </p>
+      )}
+      {off && (
+        <p className="text-xs text-amber-700 dark:text-amber-300" data-testid="add-by-asking-draft-off">
+          {plural} is no longer in the Dictionary, so this can&apos;t be published from here. You can discard it.
+        </p>
+      )}
+      {draft.note && (
+        <p className="text-xs text-amber-700 dark:text-amber-300" data-testid="add-by-asking-note">
+          {draft.note}
+        </p>
+      )}
+      {blocking.length > 0 && (
+        <Alert data-testid="add-by-asking-problems">
+          <AlertDescription>{blocking.map((p) => p.message).join(" ")}</AlertDescription>
+        </Alert>
+      )}
+      {showing === "fields" && (
+        <>
+          <ItemFieldInputs fields={editable} values={draft.values} onChange={onEdit} testId="add-by-asking-field" />
+          {editing.note && (
+            <p className="text-xs text-slate-500 dark:text-slate-400" data-testid="add-by-asking-from-lookup">
+              {editing.note}
+            </p>
+          )}
+        </>
+      )}
+      {showing === "page" && event && (
+        <>
+          <DraftPage event={event} resolved={resolved} />
+          <div className="flex flex-wrap gap-1.5 rounded-xl border border-border bg-slate-50 p-2.5 dark:bg-slate-900">
+            {event.tags.map((t, i) => (
+              <code
+                key={i}
+                className="min-w-0 break-all rounded-md border border-border bg-card px-1.5 py-0.5 font-mono text-[11px] text-slate-700 dark:text-slate-300"
+              >
+                {JSON.stringify(t)}
+              </code>
+            ))}
+          </div>
+        </>
+      )}
+      {/* One row at the drawer's width: the list is named at the top of the card, and to a screen reader here. */}
+      <div className="flex items-center gap-2">
+        <Button
+          size="sm"
+          onClick={onPublish}
+          disabled={!item || off || publishing !== null}
+          aria-label={`Publish to ${plural}`}
+          data-testid="add-by-asking-publish"
+        >
+          {publishing === draft.key ? (
+            <>
+              <Loader2 className="mr-1 h-4 w-4 animate-spin" /> Publishing…
+            </>
+          ) : (
+            "Publish"
+          )}
+        </Button>
+        {editable.length > 0 && (
+          <Button size="sm" variant="outline" onClick={() => toggle("fields")} data-testid="add-by-asking-edit">
+            {showing === "fields" ? "Done" : "Edit"}
+          </Button>
+        )}
+        <Button size="sm" variant="ghost" onClick={() => toggle("page")} data-testid="add-by-asking-preview-toggle">
+          {showing === "page" ? "Hide preview" : "Preview"}
+        </Button>
+        <button
+          type="button"
+          onClick={onDiscard}
+          disabled={publishing !== null}
+          className="ml-auto text-xs text-slate-500 hover:text-slate-900 hover:underline disabled:opacity-50 dark:text-slate-400 dark:hover:text-slate-100"
+          data-testid="add-by-asking-discard"
+        >
+          Discard
+        </button>
+      </div>
+    </Card>
+  );
+}
+
+/** The drafted item as its own page would draw it: shown, not used. Nothing on it can be pressed. */
+function DraftPage({ event, resolved }: { event: NostrEvent; resolved: ResolvedConcept }) {
+  const view = useResolvedItemView(event, resolved);
+  const Page = isReady(view) ? tierThreeFor(event, view) : null;
+  if (!isReady(view) || !Page) return null;
+  return (
+    <div
+      ref={(el) => el?.setAttribute("inert", "")}
+      className="pointer-events-none select-none rounded-2xl border border-slate-200 bg-white p-3 shadow-sm dark:border-slate-800 dark:bg-slate-900"
+      data-testid="add-by-asking-preview"
+    >
+      <Suspense fallback={<Loader2 className="h-4 w-4 animate-spin text-slate-400" />}>
+        <Page event={event} view={view} />
+      </Suspense>
+    </div>
+  );
+}

@@ -25,6 +25,7 @@ export function BusyConfirmDialog({
   onConfirm,
   destructive = false,
   testId,
+  onCloseAutoFocus,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -35,6 +36,12 @@ export function BusyConfirmDialog({
   onConfirm: () => Promise<void>;
   destructive?: boolean;
   testId?: string;
+  /**
+   * Where focus goes once the dialog has closed; by default, back to what opened
+   * it. Call `preventDefault()` and focus something else when that is gone (a
+   * row the confirm removed), or focus falls to the page's body.
+   */
+  onCloseAutoFocus?: (event: Event) => void;
 }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -60,7 +67,7 @@ export function BusyConfirmDialog({
         onOpenChange(next);
       }}
     >
-      <AlertDialogContent data-testid={testId} onClick={(e) => e.stopPropagation()}>
+      <AlertDialogContent data-testid={testId} onClick={(e) => e.stopPropagation()} onCloseAutoFocus={onCloseAutoFocus}>
         <AlertDialogHeader>
           <AlertDialogTitle>{title}</AlertDialogTitle>
           <AlertDialogDescription>{description}</AlertDialogDescription>

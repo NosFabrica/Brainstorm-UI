@@ -1,7 +1,7 @@
 import { CompromisedMark } from "@/components/compromised/CompromisedMark";
 import { CompromisedWatermark, WATERMARK_HOST } from "@/components/compromised/CompromisedWatermark";
 import { useCompromisedRing } from "@/hooks/useCompromised";
-import { useState, useMemo, type MouseEvent } from "react";
+import { memo, useState, useMemo, type MouseEvent } from "react";
 import { EMBEDDED_THING_KINDS } from "@/components/share/ThingAddressRef";
 import { useTierGranularity } from "@/hooks/useTierGranularity";
 import { TierTile } from "@/components/score/TierTile";
@@ -24,11 +24,13 @@ import { EmbeddedListCard } from "@/components/share/ListPreview";
 import { ITEM_LIST_KINDS } from "@/lib/listItems";
 import { useShareNav } from "@/components/share/ShareNavContext";
 import { analyzeNote, addrCoord, noteHeadingOf, type MinimalEvent } from "@/lib/noteRefs";
+import { kindTypeLabel } from "@/lib/kindLabel";
 import { POLL_KINDS } from "@/lib/pollKinds";
 import { LazyPollCard } from "@/components/share/LazyPollCard";
 import { npubFromPubkey, eventPath } from "@/lib/shareId";
 import { DefaultAvatarImg } from "@/components/share/DefaultAvatarImg";
 import { EmojiText, ProfileEmojiText } from "@/components/ui/custom-emoji";
+import { nameIn } from "@/lib/displayName";
 
 /**
  * Click anywhere on a card to open it, EXCEPT on real interactive descendants
@@ -65,7 +67,7 @@ function ReplyTarget({ pubkey, profiles }: { pubkey: string; profiles: Map<strin
   const tierRing = useTierRing();
   const scoreOf = useAuthorScores([pubkey]);
   const p = profiles.get(pubkey);
-  const name = p?.display_name || p?.name || "someone";
+  const name = nameIn(p) ?? "someone";
   let npub = "";
   try {
     npub = npubFromPubkey(pubkey);
@@ -98,8 +100,13 @@ function ReplyTarget({ pubkey, profiles }: { pubkey: string; profiles: Map<strin
  * replies show the people answered (with avatars, excluding the author),
  * mentions resolve to names, quoted notes embed, and very long posts collapse
  * behind "Show more".
+ *
+ * Memoised: feeds and results render many, and re-render them all whenever
+ * one arrives. What it reads of the note (its refs, its quotes, its cards) is
+ * memoised on the props it comes from, so a card whose props didn't change
+ * costs nothing.
  */
-export function ShareNoteCard({
+export const ShareNoteCard = memo(function ShareNoteCard({
   event,
   profiles,
   eventsById,
@@ -166,31 +173,49 @@ export function ShareNoteCard({
   const compromisedRing = useCompromisedRing(event.pubkey);
   const onCardClick = openOnCardClick(href, navigate);
   const clickable = href ? "cursor-pointer" : "";
-  const a = analyzeNote(event);
+  const a = useMemo(() => analyzeNote(event), [event]);
 
   // Addressable refs (e.g. NIP-23 articles) resolved to events, deduped by coord.
-  const articles: MinimalEvent[] = [];
-  if (addrByCoord) {
-    const seen = new Set<string>();
-    for (const ad of a.addrs) {
-      const key = addrCoord(ad);
-      // A market or ballot is drawn where it is named (NoteContent's ThingAddressRef), not again below.
-      if (EMBEDDED_THING_KINDS.has(ad.kind)) continue;
-      if (seen.has(key)) continue;
-      seen.add(key);
-      const ev = addrByCoord.get(key);
-      if (ev) articles.push(ev);
+  const { articles, listCoords } = useMemo(() => {
+    const articles: MinimalEvent[] = [];
+    if (addrByCoord) {
+      const seen = new Set<string>();
+      for (const ad of a.addrs) {
+        const key = addrCoord(ad);
+        // A market or ballot is drawn where it is named (NoteContent's ThingAddressRef), not again below.
+        if (EMBEDDED_THING_KINDS.has(ad.kind)) continue;
+        if (seen.has(key)) continue;
+        seen.add(key);
+        const ev = addrByCoord.get(key);
+        if (ev) articles.push(ev);
+      }
     }
-  }
+    const listCoords = new Set(
+      articles
+        .filter((ev) => ITEM_LIST_KINDS.has(ev.kind))
+        .map((ev) => `${ev.kind}:${ev.pubkey}:${ev.tags.find((t) => t[0] === "d")?.[1] ?? ""}`),
+    );
+    return { articles, listCoords };
+  }, [a, addrByCoord]);
 
-  const listCoords = new Set(
-    articles
-      .filter((ev) => ITEM_LIST_KINDS.has(ev.kind))
-      .map((ev) => `${ev.kind}:${ev.pubkey}:${ev.tags.find((t) => t[0] === "d")?.[1] ?? ""}`),
-  );
+  // Quoted notes resolved to events; NoteContent leaves their inline stubs out, since the cards below show them.
+  const { quoted, embeddedIds } = useMemo(() => {
+    const quoted = a.quoteIds.map((id) => eventsById.get(id)).filter(Boolean) as MinimalEvent[];
+    return { quoted, embeddedIds: new Set(quoted.map((q) => q.id)) };
+  }, [a, eventsById]);
+  const contentWarning = useMemo(() => contentWarningOf(event), [event]);
 
   if (isRepost) {
-    const inner = a.repostEvent ?? (a.repostId ? eventsById.get(a.repostId) : undefined);
+    // NIP-18: the post itself in the content, else a generic repost's `a` (a replaceable
+    // event, its latest version), else its `e`; its `k` names the kind before either arrives.
+    const reposted = event.kind === 16 ? a.addrs[0] : undefined;
+    // The store's copy of the `e` first; the JSON only when it is signed and is that note (lib/embeddedEvent).
+    const inner =
+      (a.repostId ? eventsById.get(a.repostId) : undefined) ??
+      a.repostEvent ??
+      (reposted ? addrByCoord?.get(addrCoord(reposted)) : undefined);
+    const k = event.kind === 16 ? event.tags.find((t) => t[0] === "k")?.[1] : undefined;
+    const what = k && /^\d+$/.test(k) ? kindTypeLabel(Number(k)).toLowerCase() : "note";
     return (
       <div data-testid="note-repost" onClick={onCardClick} className={clickable}>
         <p className="mb-1.5 flex items-center gap-1.5 text-xs font-semibold text-slate-500 dark:text-slate-400">
@@ -226,7 +251,9 @@ export function ShareNoteCard({
             href={eventPath(inner)}
           />
         ) : (
-          <p className="text-sm text-slate-400 dark:text-slate-500">Reposted a note</p>
+          <p className="text-sm text-slate-400 dark:text-slate-500" data-testid="note-repost-missing">
+            Reposted {/^[aeiou]/.test(what) ? "an" : "a"} {what}
+          </p>
         )}
         <p className="mt-1.5 text-xs text-slate-400 dark:text-slate-500">{ago(event.created_at)}</p>
       </div>
@@ -236,7 +263,6 @@ export function ShareNoteCard({
   // Reply targets = people replied to, excluding the note's own author (don't
   // show the profile owner replying to themselves).
   const replyTargets = a.replyToPubkeys.filter((pk) => pk !== event.pubkey);
-  const quoted = a.quoteIds.map((id) => eventsById.get(id)).filter(Boolean) as MinimalEvent[];
 
   // Notes with media (video/image/audio) always render expanded — collapsing a
   // post behind "Show more" would cut off its video/image. Only long text-only
@@ -246,8 +272,7 @@ export function ShareNoteCard({
 
   const heading = noteHeadingOf(event);
   const authorProfile = profiles.get(event.pubkey);
-  const authorName =
-    authorProfile?.display_name || authorProfile?.name || (authorNpub ? `${authorNpub.slice(0, 10)}…` : "Someone");
+  const authorName = nameIn(authorProfile) || (authorNpub ? `${authorNpub.slice(0, 10)}…` : "Someone");
   const authorHandle = authorProfile?.nip05
     ? authorProfile.nip05.replace(/^_@/, "@")
     : authorNpub
@@ -387,12 +412,12 @@ export function ShareNoteCard({
           linkCard
           imageOpensThread={!!href}
           tags={event.tags}
-          contentWarning={contentWarningOf(event)}
-          embeddedIds={new Set(quoted.map((q) => q.id))}
+          contentWarning={contentWarning}
+          embeddedIds={embeddedIds}
           // A linked list is drawn as its card below: the card is its link.
           embeddedCoords={listCoords}
           embedThings
-          authorName={profiles.get(event.pubkey)?.display_name || profiles.get(event.pubkey)?.name}
+          authorName={nameIn(profiles.get(event.pubkey))}
         />
         {/* X's "Translate post" for notes in another language — on-device, quiet. */}
         {event.content?.trim() && <TranslateLine text={event.content} />}
@@ -441,4 +466,4 @@ export function ShareNoteCard({
       {tags && tags.length > 0 && <NoteTagRow tags={tags} />}
     </div>
   );
-}
+});

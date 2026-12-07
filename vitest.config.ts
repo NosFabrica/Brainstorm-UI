@@ -14,17 +14,22 @@ export default defineConfig({
     },
   },
   test: {
-    environment: "jsdom",
     globals: false,
     setupFiles: ["./client/src/test/setup.ts"],
-    include: ["client/src/**/*.test.{ts,tsx}", "scripts/**/*.test.mjs"],
-    css: false,
+    // A `.ts` suite that needs a DOM says so: `// @vitest-environment jsdom`.
+    projects: [
+      {
+        extends: true,
+        test: { name: "node", environment: "node", include: ["client/src/**/*.test.ts", "scripts/**/*.test.mjs"] },
+      },
+      { extends: true, test: { name: "dom", environment: "jsdom", include: ["client/src/**/*.test.tsx"] } },
+    ],
+    // CSS is empty in tests, but the paper's house stylesheet: it is text the engine sends and inserts.
+    css: { include: [/house\.css/] },
     pool: "forks",
-    poolOptions: {
-      // Node ≥25 enables Web Storage by default; its native localStorage global
-      // shadows jsdom's (populateGlobal skips keys already on globalThis).
-      // Turning it off restores real jsdom Storage, sessionStorage included.
-      forks: { execArgv: ["--no-experimental-webstorage"] },
-    },
+    // Node ≥25 enables Web Storage by default; its native localStorage global
+    // shadows jsdom's (populateGlobal skips keys already on globalThis).
+    // Turning it off restores real jsdom Storage, sessionStorage included.
+    execArgv: ["--no-experimental-webstorage"],
   },
 });

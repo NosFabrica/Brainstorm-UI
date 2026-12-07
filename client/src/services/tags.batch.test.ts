@@ -50,6 +50,20 @@ const onItem = ev(TAGGER, [
   ["z", `39999:${HEADER_AUTHOR}:tagging:verified-human-tagging`],
   ["polarity", "1"],
 ]);
+// A tagging may say where: each area as NIP-73 `geo:<geohash>`, and every prefix of it in `g` for relays.
+const STORY = `39999:${LISTER}:harbour-bridge`;
+const OTHER_TAGGER = "8".repeat(64);
+const where = (tagger: string, d: string, areas: string[]) =>
+  ev(tagger, [
+    ["d", d],
+    ["a", STORY],
+    ["z", `39998:${NS}:nostr-event-tag`],
+    ["z", `39999:${HEADER_AUTHOR}:tagging:verified-human-tagging`],
+    ["polarity", "1"],
+    ...areas.flatMap((area) => [area, area.slice(0, 2), area.slice(0, 1)].map((g) => ["g", g])),
+    ...areas.map((area) => ["i", `geo:${area}`]),
+  ]);
+const onStory = [where(TAGGER, "event-tag-a", ["dr5", "dr4"]), where(OTHER_TAGGER, "event-tag-b", ["dr5", "9yz"])];
 const onPerson = ev(TAGGER, [
   ["d", "profile-tag-verified-human-y"],
   ["p", PERSON],
@@ -64,6 +78,7 @@ const has = (f: Record<string, unknown>, key: string, value: string) =>
 vi.mock("@/services/nostr", () => ({
   fetchEventsByFilter: async (filter: Record<string, unknown>) => {
     relay.asked.push(filter);
+    if (has(filter, "#a", STORY)) return onStory;
     if (has(filter, "#a", ITEM)) return [onItem];
     if (has(filter, "#p", PERSON)) return [onPerson];
     if (has(filter, "#d", "tagging:verified-human-tagging")) return [header];
@@ -94,7 +109,12 @@ vi.mock("./trustSource", () => ({
   resolveHouseObserver: async () => "a".repeat(64),
   resolveTrustSource: async () => null,
 }));
-vi.mock("@/lib/eventStore", () => ({ eventStore: { getByFilters: () => [], getReplaceable: () => undefined } }));
+vi.mock("@/lib/eventStore", () => ({
+  // lib/eventStore's verified-deletion seam (useStoreEvents reads it): nothing deleted here.
+  isDeleted: () => false,
+  deletions$: { subscribe: () => ({ unsubscribe: () => {} }) },
+  eventStore: { getByFilters: () => [], getReplaceable: () => undefined },
+}));
 
 beforeEach(() => {
   relay.asked = [];
@@ -112,6 +132,18 @@ describe("fetchEventTagsBatch", () => {
     expect(tags.get(ITEM)?.tags).toEqual([
       expect.objectContaining({ name: "Verified Human", applications: 1, counted: true }),
     ]);
+  });
+
+  it("carries the areas a tag's taggings name, each once, as the geohashes they wrote", async () => {
+    const { fetchEventTagsBatch } = await import("./tags");
+    const tags = await fetchEventTagsBatch([STORY]);
+
+    expect(tags.get(STORY)?.tags[0]).toEqual(
+      expect.objectContaining({ applications: 2, areas: ["dr5", "dr4", "9yz"] }),
+    );
+    // A tagging that names none leaves the tag as it was.
+    const plain = await fetchEventTagsBatch([ITEM]);
+    expect(plain.get(ITEM)?.tags[0]).not.toHaveProperty("areas");
   });
 
   it("leaves out a target too long for the hub, which would fail the whole request", async () => {

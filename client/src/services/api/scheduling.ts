@@ -148,7 +148,8 @@ export const schedulingApi = {
     return adminJson(`/admin/scheduling/${id}/users${suffix}`, "Failed to fetch policy users");
   },
 
-  async assignPolicyUsers(id: number, pubkeys: string[]): Promise<{ assigned: number }> {
+  /** `skipped` are users something else was updating; they were left as they were. */
+  async assignPolicyUsers(id: number, pubkeys: string[]): Promise<{ assigned: number; skipped?: string[] }> {
     return adminJson(`/admin/scheduling/${id}/users`, "Failed to assign users", jsonBody("PUT", { pubkeys }), 30000);
   },
 };

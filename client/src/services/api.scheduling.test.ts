@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { stubAccount } from "@/test/accountStub";
 
@@ -280,5 +281,14 @@ describe("apiClient scheduling policy users", () => {
     expect(options.method).toBe("PUT");
     expect(JSON.parse(options.body as string)).toEqual({ pubkeys });
     expect(result).toEqual({ assigned: 2 });
+  });
+
+  it("hands back the users the server skipped", async () => {
+    const held = "b".repeat(64);
+    mockFetchOnce({ assigned: 1, skipped: [held] });
+
+    const result = await apiClient.assignPolicyUsers(2, ["a".repeat(64), held]);
+
+    expect(result).toEqual({ assigned: 1, skipped: [held] });
   });
 });

@@ -37,9 +37,11 @@ import { clip, who } from "@/lib/resultReaders";
 import { summaryOf, type ResultSummary } from "@/lib/resultSummary";
 import { ProfileEmojiText } from "@/components/ui/custom-emoji";
 import { HighlightQuote } from "@/components/share/HighlightQuote";
+import { resultName } from "@/lib/displayName";
 
 const THUMB = "h-16 w-16 shrink-0 rounded-lg bg-slate-100 object-cover dark:bg-slate-800";
 const COVER = "h-20 w-[3.375rem] shrink-0 rounded-md bg-slate-100 object-cover shadow-sm dark:bg-slate-800";
+const LEAD = "h-16 w-28 shrink-0 rounded-lg bg-slate-100 object-cover dark:bg-slate-800";
 
 /** The words that name an event: its title, or what it says with its links left out. */
 function wordsOf(target: NostrEvent): string | undefined {
@@ -86,6 +88,7 @@ export const AllResultRow = memo(function AllResultRow({
   target = null,
   kindName,
   portrait = false,
+  wide = false,
 }: {
   event: NostrEvent;
   author: SearchResult | null;
@@ -103,11 +106,13 @@ export const AllResultRow = memo(function AllResultRow({
   kindName?: string;
   /** The picture is a cover: a portrait tile, as on a shelf. */
   portrait?: boolean;
+  /** The picture is a story's lead picture: a landscape tile, as a front page runs one. */
+  wide?: boolean;
 }) {
   const tierRing = useTierRing();
   const speed = useConnectionSpeed();
   const words = summary.body ? clip(summary.body, 600) : null;
-  const authorName = author?.displayName || author?.name || name || shortKey(pubkey);
+  const authorName = resultName(author) || name || shortKey(pubkey);
   const face = author?.picture || picture;
   // "to @Bob" says nothing once the quote below opens with Bob's name.
   // A highlight's "From site" says less than the article line its resolved source gets.
@@ -225,7 +230,8 @@ export const AllResultRow = memo(function AllResultRow({
               loading="lazy"
               // A dead poster (flare's expired thumbnails) gives way to the clip's own first frame.
               fallback={firstFrame}
-              className={portrait ? COVER : THUMB}
+              className={portrait ? COVER : wide ? LEAD : THUMB}
+              data-shape={portrait ? "portrait" : wide ? "wide" : undefined}
               data-testid="all-row-thumb"
             />
           ) : (

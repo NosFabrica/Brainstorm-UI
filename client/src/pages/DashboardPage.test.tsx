@@ -1,9 +1,9 @@
 // @vitest-environment jsdom
 /**
  * How the dashboard is put together for a returning user: one slim status
- * strip carrying the single prompt, the page's own search box, then alerts,
- * then what the network is reading — not three setup panels before any
- * product. The network itself lives on /network.
+ * bar and the single prompt, then alerts, then the feed. Not three setup
+ * panels before any product, and no search box of its own: the header's is
+ * the one, as on every other page. The network itself lives on /network.
  */
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { fireEvent, screen, within } from "@testing-library/react";
@@ -11,17 +11,15 @@ import { Router } from "wouter";
 import { memoryLocation } from "wouter/memory-location";
 import { renderWithProviders } from "@/test/utils";
 import { accountKey } from "@/lib/accountStorage";
-import { stubControllableIntersectionObserver } from "@/test/controllableIntersectionObserver";
 
 const ME = "f".repeat(64);
 
-// The header's own search box is off on this page: the page's hero box is the one.
+// The header carries the page's one search box (the real bar's default).
 vi.mock("@/components/AppHeader", () => ({
-  AppHeader: ({ search }: { search?: boolean }) => <div data-testid="app-header" data-search={String(search)} />,
-}));
-vi.mock("@/components/search/SearchBox", () => ({
-  SearchBox: ({ ariaLabel, autoFocus }: { ariaLabel?: string; autoFocus?: boolean }) => (
-    <input role="combobox" aria-label={ariaLabel} data-autofocus={String(!!autoFocus)} data-testid="search-box" />
+  AppHeader: ({ search = true }: { search?: boolean }) => (
+    <div data-testid="app-header" data-search={String(search)}>
+      {search && <input role="combobox" aria-label="Search Brainstorm" data-testid="search-box" />}
+    </div>
   ),
 }));
 vi.mock("@/components/Footer", () => ({ Footer: () => null }));
@@ -34,11 +32,10 @@ vi.mock("@/components/dashboard/SetupProgressCard", () => ({ SetupProgressCard: 
 vi.mock("@/components/dashboard/TaggedYouModule", () => ({ TaggedYouModule: () => null }));
 vi.mock("@/components/dashboard/ClientShelf", () => ({ ClientShelf: () => null }));
 vi.mock("@/components/dashboard/AlertsBanner", () => ({ AlertsBanner: () => <div data-testid="alerts-banner" /> }));
-vi.mock("@/components/dashboard/NetworkArticlesModule", () => ({
-  NetworkArticlesModule: () => <div data-testid="card-network-articles" />,
-}));
-vi.mock("@/components/dashboard/NetworkThreadModule", () => ({
-  NetworkThreadModule: () => <div data-testid="card-network-thread" />,
+vi.mock("@/components/dashboard/DashboardFeed", () => ({
+  DashboardFeed: ({ enabled }: { enabled: boolean }) => (
+    <div data-testid="dashboard-feed" data-enabled={String(enabled)} />
+  ),
 }));
 
 vi.mock("@/hooks/useActiveAccountDisplay", () => ({
@@ -53,6 +50,12 @@ vi.mock("@/hooks/useVerifiedNoFollows", () => ({ useVerifiedNoFollows: () => "ha
 vi.mock("@/hooks/use-toast", () => ({ useToast: () => ({ toast: vi.fn() }) }));
 vi.mock("@/accounts/login-flow", () => ({ logout: vi.fn() }));
 vi.mock("@/accounts/display", () => ({ identityHas: () => false }));
+// The compromised-follows alert reads the reader's follow and mute lists from the relays.
+vi.mock("@/services/socialActions", async (orig) => ({
+  ...(await orig<typeof import("@/services/socialActions")>()),
+  fetchContactList: async () => null,
+  fetchMuteList: async () => null,
+}));
 // The relay verdict: "none" — no kind-10040 names Brainstorm, so activation is
 // pending — unless a test flips it to "brainstorm" for the activated cohort, or
 // "other" for a Treasure Map that gives the rank duty to another Assistant.
@@ -130,58 +133,30 @@ describe("DashboardPage for a returning user", () => {
     expect(screen.queryByTestId("dashboard-prompt")).toBeNull();
   });
 
-  it("reads status → search → alerts → reading, top to bottom: the network lives on /network now", async () => {
+  it("reads status → alerts → feed, top to bottom: nothing between a reader and the feed but what needs saying", async () => {
     show();
     const strip = await screen.findByTestId("card-overall-trust-score");
-    const search = screen.getByTestId("dashboard-search");
     const alerts = screen.getByTestId("alerts-banner");
-    const reading = screen.getByTestId("card-network-articles");
-    expect(before(strip, search)).toBe(true);
-    expect(before(search, alerts)).toBe(true);
-    expect(before(alerts, reading)).toBe(true);
+    const feed = screen.getByTestId("dashboard-feed");
+    expect(before(strip, alerts)).toBe(true);
+    expect(before(alerts, feed)).toBe(true);
+    expect(feed).toHaveAttribute("data-enabled", "true");
     expect(screen.queryByTestId("card-your-network")).toBeNull();
   });
 
-  it("puts the cursor in the box on a desktop, so a returning reader can just type", async () => {
-    const mm = vi
-      .spyOn(window, "matchMedia")
-      .mockImplementation(
-        (query: string) => ({ matches: query === "(pointer: fine)", media: query }) as MediaQueryList,
-      );
+  it("has one search box, the header's, where it is on every other page: none of its own above the feed", async () => {
     show();
-    expect(await screen.findByTestId("search-box")).toHaveAttribute("data-autofocus", "true");
-    mm.mockRestore();
-  });
-
-  it("leaves the box alone on a phone, where autofocus would pop the keyboard over the page", async () => {
-    const mm = vi
-      .spyOn(window, "matchMedia")
-      .mockImplementation(
-        (query: string) => ({ matches: query === "(pointer: coarse)", media: query }) as MediaQueryList,
-      );
-    show();
-    expect(await screen.findByTestId("search-box")).toHaveAttribute("data-autofocus", "false");
-    mm.mockRestore();
-  });
-
-  it("brings the header's search box in once the hero box has scrolled away, and steps it aside when the hero is back", async () => {
-    const io = stubControllableIntersectionObserver();
-    show();
-    const hero = await screen.findByTestId("dashboard-search");
-    expect(screen.getByTestId("app-header")).toHaveAttribute("data-search", "false");
-    const watching = io.observers.find((o) => o.observed.has(hero));
-    expect(watching).toBeDefined();
-    watching!.report(hero, false);
+    await screen.findByTestId("card-overall-trust-score");
     expect(screen.getByTestId("app-header")).toHaveAttribute("data-search", "true");
-    watching!.report(hero, true);
-    expect(screen.getByTestId("app-header")).toHaveAttribute("data-search", "false");
+    expect(screen.getAllByTestId("search-box")).toHaveLength(1);
+    expect(screen.queryByTestId("dashboard-search")).toBeNull();
   });
 
   it("the slash key puts the cursor in the search box, unless the reader is already typing somewhere", async () => {
     show();
     const box = await screen.findByTestId("search-box");
-    box.blur();
-    document.body.focus();
+    // Not on arrival: the page is a feed, and a cursor in a box would take the keys that scroll it.
+    expect(document.activeElement).not.toBe(box);
     fireEvent.keyDown(document.body, { key: "/" });
     expect(document.activeElement).toBe(box);
 
@@ -191,14 +166,6 @@ describe("DashboardPage for a returning user", () => {
     fireEvent.keyDown(field, { key: "/" });
     expect(document.activeElement).toBe(field);
     field.remove();
-  });
-
-  it("is a search page first: one search box, the page's own, with the header's switched off", async () => {
-    show();
-    const search = await screen.findByTestId("dashboard-search");
-    expect(within(search).getByTestId("search-box")).toHaveAttribute("aria-label", "Search Brainstorm");
-    expect(screen.getAllByTestId("search-box")).toHaveLength(1);
-    expect(screen.getByTestId("app-header")).toHaveAttribute("data-search", "false");
   });
 
   it("says how old the scores are in words, and when they are weeks old, says so and asks for a recalculation", async () => {
@@ -217,6 +184,14 @@ describe("DashboardPage for a returning user", () => {
     expect(within(strip).getByTestId("text-overall-trust-score-sub")).toHaveTextContent("Scores ready");
     expect(within(strip).getByTestId("text-trust-signals-updated")).toHaveTextContent("Updated 3 days ago");
     expect(within(strip).getByTestId("button-trigger-graperank")).toHaveTextContent(/^Recalculate$/);
+  });
+
+  it("the status bar keeps its name and its actions' names where a phone shows only the state and an icon", async () => {
+    show();
+    const strip = await screen.findByTestId("card-overall-trust-score");
+    expect(strip).toHaveTextContent("Trust signals");
+    expect(within(strip).getByRole("button", { name: "Recalculate" })).toBeInTheDocument();
+    expect(within(strip).getByRole("button", { name: /View insights/ })).toBeInTheDocument();
   });
 
   it("the greeting is one line: no slogan under it for a user whose network is already running", async () => {

@@ -21,6 +21,7 @@ import {
   MessageCircle,
   Smartphone,
   ListChecks,
+  Newspaper,
 } from "lucide-react";
 import { Chip } from "@/components/ui/chip";
 import { PovToggle } from "@/components/score/TrustScorePov";
@@ -33,10 +34,11 @@ import { copyToClipboard } from "@/lib/clipboard";
 import { useToast } from "@/hooks/use-toast";
 import { useFinishSetup } from "@/hooks/useFinishSetup";
 import { removeAccountFromDevice } from "@/accounts/login-flow";
+import { HeldPurchasesWarning } from "@/components/HeldPurchasesWarning";
 import { removalLosesKey } from "@/accounts/picker";
 import type { BrainstormAccount } from "@/accounts/metadata";
 import type { AccountDisplay } from "@/accounts/display";
-import { apiClient } from "@/services/api";
+import { influenceOptions } from "@/services/queries/userReads";
 import { SUPPORT_QUERY_KEY, fetchSupport } from "@/services/support";
 import { unreadCount } from "@/lib/supportSeen";
 import {
@@ -92,11 +94,8 @@ export function useAccountMenu(user: AccountDisplay, onLogout: () => void, close
   // Own house Web-of-Trust score for the invite card — fetched lazily when the
   // invite sheet opens (cached). Sharing your standing is a credible flex.
   const houseScoreQuery = useQuery({
-    queryKey: ["self-house-influence", user?.pubkey],
-    queryFn: () => (user?.pubkey ? apiClient.getHouseInfluence(user.pubkey) : null),
+    ...influenceOptions(user?.pubkey ?? "", "house"),
     enabled: !!user?.pubkey && inviteOpen,
-    staleTime: 5 * 60_000,
-    retry: false,
   });
 
   const inviteUrl = useShortLink({ ...profileShortLink(user?.npub ?? ""), enabled: inviteOpen });
@@ -156,6 +155,7 @@ export function useAccountMenu(user: AccountDisplay, onLogout: () => void, close
                   This account's key lives in this browser and nowhere else. Removing it deletes the key — without a
                   backup file it can't be recovered, here or anywhere. It takes a few seconds.
                 </AlertDialogDescription>
+                <HeldPurchasesWarning account={removing.account} />
               </AlertDialogHeader>
               <AlertDialogFooter>
                 <AlertDialogCancel
@@ -189,6 +189,7 @@ export function useAccountMenu(user: AccountDisplay, onLogout: () => void, close
                     ? "This account's key lives in this browser and nowhere else, and removing it deletes the key. Without a backup file it can't be recovered, here or anywhere."
                     : "Everything this browser holds for it goes, including its npub. Anyone holding the key elsewhere can add it again; nobody else can."}
                 </AlertDialogDescription>
+                <HeldPurchasesWarning account={removing?.account} />
               </AlertDialogHeader>
               <AlertDialogFooter>
                 <AlertDialogCancel>Keep it</AlertDialogCancel>
@@ -331,9 +332,14 @@ export function AccountMenuBody({
         <button
           type="button"
           className="ml-[3.75rem] mt-1 flex items-center gap-1 text-xs text-slate-500 transition-colors hover:text-brand-deep dark:text-slate-400 dark:hover:text-brand-link"
-          onClick={async () => {
-            await copyToClipboard(user.npub);
-            toast({ title: "Copied!", description: "npub copied to clipboard" });
+          onClick={() => {
+            void copyToClipboard(user.npub).then((ok) =>
+              toast(
+                ok
+                  ? { title: "Copied!", description: "npub copied to clipboard" }
+                  : { title: "Couldn't copy", description: "Copy the npub by hand.", variant: "destructive" },
+              ),
+            );
           }}
           data-testid="button-copy-npub"
         >
@@ -449,6 +455,9 @@ export function AccountMenuBody({
           trust product. So: the user's own state first, then the one offer,
           then growth, then utilities.
 
+          0. The Observer — today's paper, written from the user's own web of
+             trust by their own AI. Theirs before anything else, and above
+             Insights so the Insights → Get Priority pair below stays adjacent.
           1. Insights — the thing you CHECK, and the most-opened row here. Also
              the only always-on door to the account page: the dashboard link is
              11px and gated behind NIP-85 activation.
@@ -464,6 +473,12 @@ export function AccountMenuBody({
              Settings: both are about the account itself, and it's the way back
              to /setup once the header pill has gone — until nothing remains. */}
       <div className="p-1.5">
+        <MenuRow
+          icon={Newspaper}
+          label="The Observer"
+          onClick={() => onNavigate("/front-page")}
+          testId="dropdown-front-page"
+        />
         <MenuRow icon={Gauge} label="Insights" onClick={() => onNavigate("/insights")} testId="dropdown-insights" />
         {isFree && billingAvailable !== false && (
           // NOT a lightning bolt. On a Nostr client ⚡ means zaps and Lightning,

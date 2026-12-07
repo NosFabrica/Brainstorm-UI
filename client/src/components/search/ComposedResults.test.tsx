@@ -9,12 +9,16 @@ import { setTechnicalView } from "@/lib/technicalView";
 // The technical view is a signed-in reader's — the device row the accounts module keeps says so here.
 beforeEach(() => localStorage.setItem("brainstorm_active_account", "acct-1"));
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
+import { SearchEmptyAddOnContext } from "@/hooks/useSearchEmptyAddOn";
 import type { NostrEvent } from "nostr-tools";
-import type { SearchSnapshot, SearchParams } from "@/services/search";
+import type { SearchHit, SearchSnapshot, SearchParams } from "@/services/search";
 import { __resetHeadStart } from "@/lib/headStart";
 
 // The store verifies signatures; these events are fixtures, not signed ones.
 vi.mock("@/lib/eventStore", async () => ({
+  // lib/eventStore's verified-deletion seam (useStoreEvents reads it): nothing deleted here.
+  isDeleted: () => false,
+  deletions$: { subscribe: () => ({ unsubscribe: () => {} }) },
   eventStore: {
     ...(await import("@/test/fakeEventStore")).eventStoreDefaults,
     add: (e: unknown) => e,
@@ -135,9 +139,10 @@ vi.mock("@/lib/wavlake", async (importOriginal) => ({
   searchWavlakeTracks: (term: string) => wavlakeSearchMock(term),
 }));
 
-const hitOf = (event: NostrEvent, name = "someone") => ({
+/** `name` null: a hit whose author is not known yet. */
+const hitOf = (event: NostrEvent, name: string | null = "someone"): SearchHit => ({
   event,
-  author: author(event.pubkey, name),
+  author: name === null ? null : author(event.pubkey, name),
   rank: null,
 });
 
@@ -1064,6 +1069,39 @@ describe("ComposedResults", () => {
     for (const c of calls) c.emit({ hits: [], eose: true, timeMs: 1 });
 
     expect(await screen.findByTestId("composed-empty")).toHaveTextContent("Nothing indexed for kind 25801");
+  });
+
+  it("draws what the app's root offers under a search that found nothing, handed the words, and nothing without it", async () => {
+    // As the root supplies it (TierThreeProvider): the search names nothing it draws there.
+    const Offer = ({ words }: { words: string }) => <p data-testid="offered">Add {words}</p>;
+    const under = (query: string) =>
+      render(
+        <SearchEmptyAddOnContext.Provider value={Offer}>
+          <ComposedResults query={query} pov="nosfabrica" onTabChange={vi.fn()} />
+        </SearchEmptyAddOnContext.Provider>,
+      );
+    window.history.replaceState({}, "", "/?q=the+sovereign+individual");
+    const first = under("the sovereign individual");
+    for (const c of calls) c.emit({ hits: [], eose: true, timeMs: 1 });
+    expect(await screen.findByTestId("composed-empty")).toHaveTextContent("Nothing found");
+    expect(screen.getByTestId("offered")).toHaveTextContent("Add the sovereign individual");
+    first.unmount();
+
+    // A kind the relay doesn't index is not a thing to add.
+    calls = [];
+    window.history.replaceState({}, "", "/?q=kind%3A25801");
+    const second = under("kind:25801");
+    for (const c of calls) c.emit({ hits: [], eose: true, timeMs: 1 });
+    await screen.findByTestId("composed-empty");
+    expect(screen.queryByTestId("offered")).toBeNull();
+    second.unmount();
+
+    calls = [];
+    window.history.replaceState({}, "", "/?q=the+sovereign+individual");
+    render(<ComposedResults query="the sovereign individual" pov="nosfabrica" onTabChange={vi.fn()} />);
+    for (const c of calls) c.emit({ hits: [], eose: true, timeMs: 1 });
+    await screen.findByTestId("composed-empty");
+    expect(screen.queryByTestId("offered")).toBeNull();
   });
 
   it("a typed kind a section already carries asks nothing extra", () => {

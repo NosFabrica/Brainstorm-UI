@@ -1,16 +1,23 @@
+// @vitest-environment jsdom
 /**
  * The consent gate and the user-initiated NIP-85 publish, introduced when the
  * 10040 ask moved to the calculate step. The stakes: `shouldAutoPublishNip85`
  * decides whether we ever sign under the user's key without them clicking a
  * publish button, so an explicit decline must beat every implicit yes.
  */
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type * as Nostr from "./nostr";
+import { ApiError } from "@/services/api";
+import { scoringNotice } from "@/lib/scoringStart";
+import { queryClient } from "@/lib/queryClient";
+import { GRAPERANK_RESULT_KEY, grapeRankPollMs } from "@/services/queries/graperank";
+import { accountKey } from "@/lib/accountStorage";
 
 const triggerGrapeRank = vi.fn(async () => ({}));
 const getUserHistory = vi.fn(async () => ({ data: {} }));
 const signNip85 = vi.fn(async () => ({ id: "e".repeat(64), pubkey: "a".repeat(64) }));
 const signNip85Deactivation = vi.fn(async (..._a: unknown[]) => ({ id: "d".repeat(64), pubkey: "a".repeat(64) }));
-const publishToRelays = vi.fn(async () => ({ success: true }));
+const publishToRelays = vi.fn<typeof Nostr.publishToRelays>(async () => ({ success: true }));
 const fetchTrustProviderList = vi.fn(async (): Promise<{ tags: string[][] } | undefined> => undefined);
 const probeTrustProviderList = vi.fn(
   async (..._a: unknown[]): Promise<{ event: { tags: string[][] } | undefined; provenAbsent: boolean }> => ({
@@ -19,7 +26,7 @@ const probeTrustProviderList = vi.fn(
   }),
 );
 const fetchOutboxRelayList = vi.fn(async () => undefined);
-const isUnlockCancelled = vi.fn(() => false);
+const isUnlockCancelled = vi.fn((_e: unknown) => false);
 const identityHas = vi.fn(() => false);
 const isNip85Activated = vi.fn(() => false);
 const markNip85Activated = vi.fn();
@@ -32,7 +39,8 @@ const checkUserLists = vi.fn(async (..._a: unknown[]) => ({
 }));
 const listsToName = vi.fn(async (..._a: unknown[]) => null as null | { key: string; relay: string });
 
-vi.mock("./api", () => ({
+vi.mock("./api", async () => ({
+  ApiError: (await import("./api/error")).ApiError,
   apiClient: {
     triggerGrapeRank: () => triggerGrapeRank(),
     getUserHistory: () => getUserHistory(),
@@ -43,7 +51,7 @@ vi.mock("./nostr", () => ({
   fetchTrustProviderList: (...a: unknown[]) => fetchTrustProviderList(...(a as [])),
   getNip85RelayUrl: () => "wss://nip85.example",
   probeTrustProviderList: (...a: unknown[]) => probeTrustProviderList(...a),
-  publishToRelays: (...a: unknown[]) => publishToRelays(...(a as [])),
+  publishToRelays: (...a: Parameters<typeof Nostr.publishToRelays>) => publishToRelays(...a),
   signNip85: (...a: unknown[]) => signNip85(...(a as [])),
   signNip85Deactivation: (...a: unknown[]) => signNip85Deactivation(...a),
 }));
@@ -78,6 +86,7 @@ import {
 import { hasNip85Consent, recordNip85Consent } from "@/lib/nip85Consent";
 
 const ME = "a".repeat(64);
+const triggeredAt = (pk: string) => Number(localStorage.getItem(accountKey("brainstorm_calc_triggered_at", pk)) || 0);
 const TA = "f".repeat(64);
 
 beforeEach(() => {
@@ -130,6 +139,115 @@ describe("triggerScoringAndAnchor", () => {
     await triggerScoringAndAnchor(ME);
     expect(localStorage.getItem(`brainstorm_nip85_consent:${ME}`)).toBeNull();
     expect(triggerGrapeRank).toHaveBeenCalledTimes(1);
+  });
+
+  it("a queued run says so", async () => {
+    expect(await triggerScoringAndAnchor(ME)).toEqual({ status: "queued" });
+  });
+
+  it("a queued run restarts the status poll, even when its last answer was 'no run'", async () => {
+    const invalidate = vi.spyOn(queryClient, "invalidateQueries");
+    expect(grapeRankPollMs({ data: null }, triggeredAt(ME))).toBe(false);
+
+    await triggerScoringAndAnchor(ME);
+
+    expect(grapeRankPollMs({ data: null }, triggeredAt(ME))).not.toBe(false);
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: GRAPERANK_RESULT_KEY });
+    invalidate.mockRestore();
+  });
+
+  it("a refused run leaves the poll alone", async () => {
+    triggerGrapeRank.mockRejectedValueOnce(new ApiError("nope", 500));
+    const invalidate = vi.spyOn(queryClient, "invalidateQueries");
+
+    await triggerScoringAndAnchor(ME);
+
+    expect(grapeRankPollMs({ data: null }, triggeredAt(ME))).toBe(false);
+    expect(invalidate).not.toHaveBeenCalledWith({ queryKey: GRAPERANK_RESULT_KEY });
+    invalidate.mockRestore();
+  });
+});
+
+/**
+ * The server answers 409 FOLLOWS_NOT_READY while it hasn't the follow list yet.
+ * The UI asks again after 5, 10 and 15 s, then leaves it to the Scheduler.
+ */
+describe("triggerScoringAndAnchor — follows not on the server yet", () => {
+  const notReady = () => new ApiError("not ready", 409, "FOLLOWS_NOT_READY");
+
+  beforeEach(() => vi.useFakeTimers());
+  afterEach(() => vi.useRealTimers());
+
+  it("retries after 5 s and queues one run once the follows land", async () => {
+    triggerGrapeRank.mockRejectedValueOnce(notReady());
+    const out = triggerScoringAndAnchor(ME);
+    await vi.advanceTimersByTimeAsync(4999);
+    expect(triggerGrapeRank).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(await out).toEqual({ status: "queued" });
+    expect(triggerGrapeRank).toHaveBeenCalledTimes(2);
+  });
+
+  it("still not ready after 5, 10 and 15 s: hands over to the Scheduler, no fourth retry", async () => {
+    triggerGrapeRank.mockRejectedValue(notReady());
+    const out = triggerScoringAndAnchor(ME);
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(await out).toEqual({ status: "followsNotReady" });
+    expect(triggerGrapeRank).toHaveBeenCalledTimes(4);
+    await vi.advanceTimersByTimeAsync(120_000);
+    expect(triggerGrapeRank).toHaveBeenCalledTimes(4);
+    expect(localStorage.getItem(`brainstorm_calc_triggered_at:${ME}`)).toBeNull();
+  });
+});
+
+describe("triggerScoringAndAnchor — other refusals are told apart, not retried", () => {
+  it.each([
+    [403, "tooRecent"],
+    [429, "rateLimited"],
+  ] as const)("%s → %s", async (status, outcome) => {
+    triggerGrapeRank.mockRejectedValueOnce(new ApiError("no", status));
+    expect(await triggerScoringAndAnchor(ME)).toMatchObject({ status: outcome });
+    expect(triggerGrapeRank).toHaveBeenCalledTimes(1);
+  });
+
+  it("a 429 for the manual quota is told apart from the short-wait limiter, with its reset", async () => {
+    triggerGrapeRank.mockRejectedValueOnce(
+      new ApiError(
+        "Manual recalculation quota reached for tier 'Free': 3 per 7 days. Resets at 2026-12-09T12:00:00+00:00.",
+        429,
+      ),
+    );
+    const start = await triggerScoringAndAnchor(ME);
+    expect(start).toMatchObject({ status: "quotaReached" });
+    const notice = scoringNotice(start);
+    expect(notice.description).toMatch(/Dec 9, 2026/);
+    expect(notice.description).not.toMatch(/few minutes/);
+    expect(notice.variant).toBeUndefined();
+  });
+
+  it("a limiter 429 keeps the short-wait copy", async () => {
+    triggerGrapeRank.mockRejectedValueOnce(new ApiError("Please wait a few minutes before recalculating.", 429));
+    expect(scoringNotice(await triggerScoringAndAnchor(ME)).description).toMatch(/few minutes/);
+  });
+
+  it("a 409 without FOLLOWS_NOT_READY is not taken for unready follows", async () => {
+    triggerGrapeRank.mockRejectedValueOnce(new ApiError("conflict", 409, "OTHER"));
+    expect(await triggerScoringAndAnchor(ME)).toMatchObject({ status: "failed" });
+    expect(triggerGrapeRank).toHaveBeenCalledTimes(1);
+  });
+
+  it("FOLLOWS_NOT_READY on another status is not taken for unready follows", async () => {
+    triggerGrapeRank.mockRejectedValueOnce(new ApiError("odd", 400, "FOLLOWS_NOT_READY"));
+    expect(await triggerScoringAndAnchor(ME)).toMatchObject({ status: "failed" });
+    expect(triggerGrapeRank).toHaveBeenCalledTimes(1);
+  });
+
+  it("anything else fails with the server's message", async () => {
+    triggerGrapeRank.mockRejectedValueOnce(new Error("Brainstorm is temporarily unavailable."));
+    expect(await triggerScoringAndAnchor(ME)).toEqual({
+      status: "failed",
+      message: "Brainstorm is temporarily unavailable.",
+    });
   });
 });
 
@@ -236,7 +354,7 @@ describe("publishBrainstormTrustAnchor — the user-initiated publish", () => {
   });
 
   it("relay rejection surfaces the message and does not mark activated", async () => {
-    publishToRelays.mockResolvedValueOnce({ success: false, error: "all relays refused" } as never);
+    publishToRelays.mockResolvedValueOnce({ success: false, error: "all relays refused" });
     const res = await publishBrainstormTrustAnchor(ME, TA);
     expect(res).toMatchObject({ status: "error", message: "all relays refused" });
     expect(markNip85Activated).not.toHaveBeenCalled();
@@ -369,6 +487,18 @@ describe("ensureBrainstormTrustAnchor — the on-relay 10040 wins", () => {
     expect(signNip85).toHaveBeenCalledWith(TA, "wss://nip85.example", { lists: null, existing: [], take: [] });
     expect(markNip85Activated).toHaveBeenCalledWith(ME);
   });
+  /**
+   * Two callers at once — the post-score poll and the app-load self-heal
+   * (AutoActivateBrainstorm) — each read "none" and each signed: two kind
+   * 10040s, signed without the user, for one activation.
+   */
+  it("signs once when two callers ask at the same time", async () => {
+    await Promise.all([ensureBrainstormTrustAnchor(ME, TA), ensureBrainstormTrustAnchor(ME, TA)]);
+
+    expect(signNip85).toHaveBeenCalledTimes(1);
+    expect(publishToRelays).toHaveBeenCalledTimes(1);
+  });
+
   // Nobody is present to retry, and "found nothing" is also what a missed read
   // looks like. Started from nothing, our rows would replace their whole Map.
   it("does nothing when the Map can't be read", async () => {

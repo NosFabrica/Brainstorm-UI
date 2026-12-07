@@ -8,7 +8,7 @@
  * both, and it is what the dashboard CTA, Settings and the self-healing app-load
  * effect all call.
  */
-import { apiClient } from "./api";
+import { ApiError, apiClient } from "@/services/api";
 import {
   fetchOutboxRelayList,
   fetchTrustProviderList,
@@ -21,12 +21,15 @@ import {
 import { activeAccount, canSignSilently } from "@/accounts/signing";
 import { keyAccessMessage } from "@/accounts/backup";
 import { identityHas } from "@/accounts/display";
-import { accountKey } from "@/lib/accountStorage";
 import { clearNip85Activated, isNip85Activated, markNip85Activated } from "@/lib/nip85Activation";
 import { hasDeclinedNip85, hasNip85Consent, recordNip85Consent } from "@/lib/nip85Consent";
 import { declaresTrustProvider, trustProviderStatusOf, type ListDesignation } from "@/lib/nip85Declaration";
 import type { MapCategory } from "@/lib/treasureMapCards";
 import { checkUserLists, listsToName } from "./trustLists";
+import { queryClient } from "@/lib/queryClient";
+import { historyKey } from "@/services/queries/userReads";
+import { grapeRankQueued } from "@/services/queries/graperank";
+import { isManualQuota, quotaReached, ScoringNotStartedError, type ScoringStart } from "@/lib/scoringStart";
 
 /**
  * Whether the automatic (non-user-initiated) NIP-85 publish paths may run for
@@ -55,18 +58,57 @@ export function shouldAutoPublishNip85(pubkey: string): boolean {
  * The poll here is only the fallback for when the caller couldn't publish
  * immediately (ta_pubkey not fetched yet); the calculate surfaces try
  * `publishBrainstormTrustAnchor` first, while the user is present to sign.
+ * Never throws: resolves with `startScoring`'s outcome.
  */
-export async function triggerScoringAndAnchor(pubkey: string, opts?: { nip85Consent?: boolean }): Promise<void> {
+export async function triggerScoringAndAnchor(
+  pubkey: string,
+  opts?: { nip85Consent?: boolean },
+): Promise<ScoringStart> {
   if (opts?.nip85Consent !== undefined) recordNip85Consent(pubkey, opts.nip85Consent);
-  // Mark the start so the global status chip can show "Calculating…" immediately,
-  // before the backend's graperankResult reflects an in-progress record.
-  try {
-    localStorage.setItem(accountKey("brainstorm_calc_triggered_at", pubkey), String(Date.now()));
-  } catch {}
-  try {
-    await apiClient.triggerGrapeRank();
-  } catch {}
-  if (shouldAutoPublishNip85(pubkey)) void pollAndPublishTrustAnchor(pubkey);
+  const { start, response } = await startScoring();
+  // A first run can finish in under a second: the pill must ask again to see it end.
+  if (start.status === "queued") grapeRankQueued(queryClient, pubkey, response);
+  if ((start.status === "queued" || start.status === "tooRecent") && shouldAutoPublishNip85(pubkey)) {
+    void pollAndPublishTrustAnchor(pubkey);
+  }
+  return start;
+}
+
+/** Waits before asking again while the server hasn't the follow list (409). */
+const FOLLOWS_NOT_READY_RETRY_MS = [5000, 10000, 15000];
+
+type QueuedRun = Awaited<ReturnType<typeof apiClient.triggerGrapeRank>>;
+
+const followsNotReady = (e: unknown) => e instanceof ApiError && e.status === 409 && e.code === "FOLLOWS_NOT_READY";
+
+/** `POST /user/graperank`, told apart by answer; unready follows are asked again a few times, then left to the Scheduler. */
+export async function startScoring(): Promise<{ start: ScoringStart; response?: QueuedRun }> {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      return { start: { status: "queued" }, response: await apiClient.triggerGrapeRank() };
+    } catch (e) {
+      if (followsNotReady(e)) {
+        if (attempt === FOLLOWS_NOT_READY_RETRY_MS.length) return { start: { status: "followsNotReady" } };
+        await new Promise((r) => setTimeout(r, FOLLOWS_NOT_READY_RETRY_MS[attempt]));
+        continue;
+      }
+      const status = e instanceof ApiError ? e.status : undefined;
+      if (status === 403) return { start: { status: "tooRecent" } };
+      if (status === 429) {
+        const message = e instanceof Error ? e.message : "";
+        return { start: isManualQuota(message) ? quotaReached(message) : { status: "rateLimited" } };
+      }
+      const message = (e instanceof Error && e.message) || "Something went wrong. Please wait a moment and try again.";
+      return { start: { status: "failed", message } };
+    }
+  }
+}
+
+/** `startScoring` for react-query mutations: resolves with the queued run's body, throws `ScoringNotStartedError` otherwise. */
+export async function startScoringOrThrow(): Promise<QueuedRun> {
+  const { start, response } = await startScoring();
+  if (start.status !== "queued") throw new ScoringNotStartedError(start);
+  return response;
 }
 
 /**
@@ -264,7 +306,21 @@ export async function deactivateBrainstormTrustAnchor(
  * 10040 already exists on relays; never throws. Shared by the post-score poll
  * and the self-healing app-load effect (AutoActivateBrainstorm).
  */
-export async function ensureBrainstormTrustAnchor(pubkey: string, taPubkey: string): Promise<void> {
+export function ensureBrainstormTrustAnchor(pubkey: string, taPubkey: string): Promise<void> {
+  // One run per account at a time: the post-score poll and the app-load
+  // self-heal can both arrive while the other is still reading, and each would
+  // read "none" and sign its own kind 10040.
+  const key = `${pubkey}:${taPubkey}`;
+  const running = ensuring.get(key);
+  if (running) return running;
+  const run = ensureOnce(pubkey, taPubkey).finally(() => ensuring.delete(key));
+  ensuring.set(key, run);
+  return run;
+}
+
+const ensuring = new Map<string, Promise<void>>();
+
+async function ensureOnce(pubkey: string, taPubkey: string): Promise<void> {
   if (!pubkey || !taPubkey) return;
   if (isNip85Activated(pubkey)) return;
   // Nobody asked for this publish, so it must never raise the unlock modal. A
@@ -326,6 +382,10 @@ async function pollAndPublishTrustAnchor(pubkey: string): Promise<void> {
     try {
       const history = await apiClient.getUserHistory();
       taPubkey = history?.data?.ta_pubkey ?? null;
+      // The same answer `useSelfHistory` holds, which never refetches on its
+      // own (services/queries/userReads): writing it in is how the pages see
+      // the Assistant arrive. Only while it's still this Account's cache.
+      if (activeAccount()?.pubkey === pubkey) queryClient.setQueryData(historyKey(pubkey), history);
     } catch {
       continue;
     }

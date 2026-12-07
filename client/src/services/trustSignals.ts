@@ -1,5 +1,6 @@
 import { apiClient, type TrustSignals } from "@/services/api";
 import { connectionSpeed, type ConnectionSpeed } from "@/lib/connection";
+import { capSettledMemo } from "@/lib/boundedMap";
 
 /**
  * Session-level memo of each author's Trust signals — the score the tier rings
@@ -27,6 +28,8 @@ const UNRATED: TrustSignals = { influence: null, flagged: false };
 
 const cache = new Map<string, Promise<TrustSignals>>();
 const settled = new Map<string, TrustSignals>();
+/** Authors remembered at most, oldest answered first (one still waiting is never dropped). */
+const MAX_SETTLED = 10_000;
 let queued = new Map<string, (signals: TrustSignals) => void>();
 let flushTimer: ReturnType<typeof setTimeout> | undefined;
 let gatheringSince = 0;
@@ -34,6 +37,7 @@ let generation = 0;
 
 function settle(pubkey: string, signals: TrustSignals, resolve: (s: TrustSignals) => void): void {
   settled.set(pubkey, signals);
+  capSettledMemo(cache, settled, MAX_SETTLED);
   resolve(signals);
 }
 
@@ -50,12 +54,26 @@ function flush(): void {
     const chunk = valid.slice(i, i + MAX_BATCH);
     void apiClient.getTrustSignals(chunk.map(([pubkey]) => pubkey.toLowerCase())).then((found) => {
       if (gen !== generation) return;
+      if (!found) {
+        // A failed request is not a verdict: answer the waiting callers as
+        // unrated, but remember nothing, so the next lookup asks again rather
+        // than wearing "unrated" for the rest of the session.
+        for (const [pubkey, resolve] of chunk) {
+          cache.delete(pubkey);
+          resolve(UNRATED);
+        }
+        return;
+      }
       for (const [pubkey, resolve] of chunk) settle(pubkey, found.get(pubkey.toLowerCase()) ?? UNRATED, resolve);
     });
   }
 }
 
-export function lookupTrustSignals(pubkey: string): Promise<TrustSignals> {
+/**
+ * `now`: the score is the page's subject (a profile's own ring), so it can't
+ * wait behind the rows below it — send what has gathered so far, at once.
+ */
+export function lookupTrustSignals(pubkey: string, opts?: { now?: boolean }): Promise<TrustSignals> {
   let p = cache.get(pubkey);
   if (!p) {
     p = new Promise((resolve) => queued.set(pubkey, resolve));
@@ -66,7 +84,8 @@ export function lookupTrustSignals(pubkey: string): Promise<TrustSignals> {
     // Extend for the next burst, but never past the ceiling.
     const wait = Math.max(0, Math.min(window, gatheringSince + MAX_GATHER_MS - now));
     if (flushTimer) clearTimeout(flushTimer);
-    flushTimer = setTimeout(flush, wait);
+    if (opts?.now) flush();
+    else flushTimer = setTimeout(flush, wait);
   }
   return p;
 }

@@ -70,7 +70,7 @@ describe("useVerifiedNoFollows", () => {
 
     expect(result.current).toBe("checking");
     await waitFor(() => expect(result.current).toBe("has-follows"));
-    expect(knownFollowCount(ME)).toBe(1); // the floor grew — AutoScoreReturning can act
+    expect(knownFollowCount(ME)).toBe(1); // the floor grew
   });
 
   it("warms the outbox list before reading, so the real write relays are asked", async () => {

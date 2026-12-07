@@ -1,5 +1,5 @@
-import { nip19 } from "nostr-tools";
-import { parseNoteContent } from "@/lib/noteContent";
+import { decodeEntity, parseNoteContent } from "@/lib/noteContent";
+import { readEmbeddedEvent } from "@/lib/embeddedEvent";
 
 /** An addressable (replaceable) event reference — what an `naddr` decodes to. */
 export interface AddressRef {
@@ -45,30 +45,40 @@ export interface NoteAnalysis {
   repostEvent?: MinimalEvent;
 }
 
-/** Decode a `nostr:`-stripped bech32 entity into a pubkey, event id, or address. `relays` are an `nevent`'s hints. */
-export function decodeNostrEntity(bech: string): {
-  pubkey?: string;
-  id?: string;
-  relays?: string[];
-  address?: AddressRef;
-} {
-  try {
-    const d = nip19.decode(bech);
-    if (d.type === "npub") return { pubkey: d.data as string };
-    if (d.type === "nprofile") return { pubkey: (d.data as { pubkey: string }).pubkey };
-    if (d.type === "note") return { id: d.data as string };
-    if (d.type === "nevent") {
-      const e = d.data as { id: string; relays?: string[] };
-      return { id: e.id, relays: e.relays?.length ? e.relays : undefined };
-    }
-    if (d.type === "naddr") {
-      const a = d.data as { kind: number; pubkey: string; identifier: string; relays?: string[] };
-      return { address: { kind: a.kind, pubkey: a.pubkey, identifier: a.identifier, relays: a.relays } };
-    }
-  } catch {
-    // ignore
+type DecodedEntity = { pubkey?: string; id?: string; relays?: string[]; address?: AddressRef };
+
+const NOTHING: DecodedEntity = Object.freeze({});
+/** One reading per decoded entity (lib/noteContent memoises the decode), so its `address` is the same object each time. */
+const readings = new WeakMap<object, DecodedEntity>();
+
+/**
+ * Decode a `nostr:`-stripped bech32 entity into a pubkey, event id, or address. `relays` are an `nevent`'s hints.
+ * Shared by every caller asking about the same entity: read it, don't change it.
+ */
+export function decodeNostrEntity(bech: string): DecodedEntity {
+  const d = decodeEntity(bech);
+  if (!d) return NOTHING;
+  let reading = readings.get(d);
+  if (!reading) {
+    reading = readingOf(d);
+    readings.set(d, reading);
   }
-  return {};
+  return reading;
+}
+
+function readingOf(d: NonNullable<ReturnType<typeof decodeEntity>>): DecodedEntity {
+  if (d.type === "npub") return { pubkey: d.data as string };
+  if (d.type === "nprofile") return { pubkey: (d.data as { pubkey: string }).pubkey };
+  if (d.type === "note") return { id: d.data as string };
+  if (d.type === "nevent") {
+    const e = d.data as { id: string; relays?: string[] };
+    return { id: e.id, relays: e.relays?.length ? e.relays : undefined };
+  }
+  if (d.type === "naddr") {
+    const a = d.data as { kind: number; pubkey: string; identifier: string; relays?: string[] };
+    return { address: { kind: a.kind, pubkey: a.pubkey, identifier: a.identifier, relays: a.relays } };
+  }
+  return NOTHING;
 }
 
 /** Pubkeys tagged via npub/nprofile mentions inside a note's content. */
@@ -173,16 +183,13 @@ export function analyzeNote(ev: MinimalEvent): NoteAnalysis {
 
   // Repost (NIP-18): the original event is usually embedded as JSON in content.
   if (ev.kind === 6 || ev.kind === 16) {
-    let repostEvent: MinimalEvent | undefined;
-    if (ev.content) {
-      try {
-        const parsed = JSON.parse(ev.content);
-        if (parsed && parsed.id && parsed.pubkey) repostEvent = parsed as MinimalEvent;
-      } catch {
-        // content not JSON
-      }
-    }
-    const repostId = repostEvent?.id ?? eTags[0]?.[1];
+    // Anyone can write any JSON there: it is the author's note only under their signature, and
+    // only the note the repost's `e` (or a generic repost's `a`) names. Else the `e` is asked for.
+    const eId = eTags.find((t) => HEX64.test(t[1] ?? ""))?.[1];
+    const aTag = ev.kind === 16 ? tags.find((t) => t[0] === "a" && typeof t[1] === "string")?.[1] : undefined;
+    const repostEvent =
+      readEmbeddedEvent(ev.content, { expectId: eId, expectAddr: eId ? undefined : aTag }) ?? undefined;
+    const repostId = eId?.toLowerCase() ?? repostEvent?.id ?? eTags[0]?.[1];
     const quoteRelays = eTags[0] ? tagRelay(eTags[0]) : [];
     // Include pubkeys tagged inside the reposted note's content so the embedded
     // card can show @names instead of raw npubs.
@@ -348,6 +355,15 @@ export function replyRefs(ev: MinimalEvent): ReplyRefs {
   if (NIP22_KINDS.has(ev.kind)) return commentRefs(ev);
   const eTags = (ev.tags || []).filter((t) => t[0] === "e" && t[1]);
   const threadTags = eTags.filter((t) => (t[3] || "") !== "mention");
+  // NIP-28: a channel message's root `e` is its kind-40 channel, not a message it answers — the
+  // page names the channel above the message (ChatContextLine). Only its `reply` is a parent;
+  // unmarked, by NIP-10's deprecated positional scheme, a last `e` after the first.
+  if (ev.kind === 42) {
+    const markedReply = threadTags.find((t) => t[3] === "reply");
+    const anyMarked = threadTags.some((t) => t[3] === "root" || t[3] === "reply");
+    const reply = anyMarked ? markedReply : threadTags.length > 1 ? threadTags.at(-1) : undefined;
+    return reply ? { rootId: reply[1], parentId: reply[1] } : {};
+  }
   if (threadTags.length === 0) {
     // A chat reply names its parent with `q` (NIP-C7); chat has no deeper root.
     const chat = chatParentOf(ev);

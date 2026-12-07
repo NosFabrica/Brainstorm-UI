@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 import { beforeEach, describe, expect, it } from "vitest";
 import { clearSessionScopedStorage } from "./accountStorage";
 import { hasOwnScores, markOwnScores } from "./ownScores";

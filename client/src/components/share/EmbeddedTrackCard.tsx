@@ -1,4 +1,4 @@
-import { useRef, type MouseEvent } from "react";
+import { memo, useRef, type MouseEvent } from "react";
 import { Link, useLocation } from "wouter";
 import { Play, Pause, Loader2, AlertCircle, HeartHandshake } from "lucide-react";
 import { FlashIcon } from "@/components/FlashIcon";
@@ -41,8 +41,11 @@ export function Equalizer({
  * time. Spotify touches: artist subtitle + total duration on every row, a genre
  * chip + zap action on the active/hovered row, and an animated equalizer +
  * brand-coloured title while playing. Falls back to a plain link with no audio.
+ *
+ * Memoised: it is drawn many to a feed or a results list, and the list re-renders
+ * as hits and profiles stream in; a card whose props didn't change is skipped.
  */
-export function EmbeddedTrackCard({
+export const EmbeddedTrackCard = memo(function EmbeddedTrackCard({
   id,
   title,
   artist,
@@ -194,7 +197,13 @@ export function EmbeddedTrackCard({
           <p
             className={`min-w-0 truncate text-sm font-semibold ${player.isActive ? "text-brand-link" : "text-slate-900 dark:text-slate-100"}`}
           >
-            {open ? (
+            {href && !onOpen ? (
+              // A track with a page of its own: a real link, so it opens in a new tab and copies
+              // like any other result. The row's tap plays; the link is not part of it.
+              <Link href={href} className="block truncate hover:underline" onClick={(e) => e.stopPropagation()}>
+                {title}
+              </Link>
+            ) : open ? (
               <button
                 type="button"
                 onClick={(e) => {
@@ -314,4 +323,4 @@ export function EmbeddedTrackCard({
       </div>
     </div>
   );
-}
+});

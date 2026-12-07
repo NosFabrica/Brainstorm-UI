@@ -26,8 +26,8 @@ import {
   useCoinReplacedByRing,
 } from "@/components/score/VerificationCoin";
 import { useLiveProfile } from "@/hooks/useLiveProfile";
-import { apiClient } from "@/services/api";
-import { npubFromPubkey } from "@/lib/shareId";
+import { lookupTrustSignals } from "@/services/trustSignals";
+import { LONG_FORM_DRAFT_KIND, npubFromPubkey } from "@/lib/shareId";
 import { sourceAppFor } from "@/lib/sourceApp";
 import { articleSummary, wikiToMarkdown } from "@/lib/wiki";
 import { prepareArticleBody } from "@/lib/articleBody";
@@ -41,6 +41,9 @@ import { initialsFor } from "@/lib/profileDefaults";
 import { useShareMeta } from "@/hooks/useShareMeta";
 import { eventShortLink, useMintShortLink } from "@/hooks/useShortLink";
 import { EventThread } from "@/components/share/EventThread";
+import { NoteTagChips } from "@/components/share/NoteTagChips";
+import { tagAddressOf } from "@/lib/tagTarget";
+import { useActiveAccountDisplay } from "@/hooks/useActiveAccountDisplay";
 import { EntityMenu } from "@/components/share/EntityMenu";
 import { TechnicalStrip } from "@/components/share/TechnicalStrip";
 import { ShareButton } from "@/components/share/ShareButton";
@@ -71,6 +74,7 @@ import { useBookScope } from "@/hooks/usePublication";
 import { ARTICLE_PROSE_CLASS } from "@/lib/articleProse";
 import { pageWidth } from "@/lib/pageWidth";
 import { cn } from "@/lib/utils";
+import { nameIn } from "@/lib/displayName";
 
 const IMG_RE = /\.(png|jpe?g|gif|webp|avif|bmp|svg)(\?.*)?$/i;
 const VID_RE = /\.(mp4|webm|mov|m4v|ogv)(\?.*)?$/i;
@@ -351,7 +355,7 @@ export function ArticleShell({
 }) {
   return (
     <div className="min-h-page bg-gradient-to-b from-slate-50 to-white dark:from-slate-950 dark:to-slate-900">
-      <PublicPageHeader width="reading" actions={<ShareButton url={publicPageUrl()} title={title} mint={mint} />} />
+      <PublicPageHeader actions={<ShareButton url={publicPageUrl()} title={title} mint={mint} />} />
       <main className={cn(pageWidth("reading"), "py-6 sm:py-10")}>
         {children}
         <div className="mt-10 text-center">
@@ -373,6 +377,8 @@ export function ArticleShell({
  * address's latest version) or a `nevent` (one exact version).
  */
 export function ArticleScreen({ ev, naddr, ptr }: { ev: ArticleEvent; naddr: string; ptr: AddressPointer }) {
+  // Holding an account is holding a signer; a session alone can't sign a tagging.
+  const canTag = !!useActiveAccountDisplay()?.pubkey;
   const tierRing = useTierRing();
   const compromisedRing = useCompromisedRing(ev.pubkey);
   const coinReplaced = useCoinReplacedByRing();
@@ -381,11 +387,12 @@ export function ArticleScreen({ ev, naddr, ptr }: { ev: ArticleEvent; naddr: str
 
   const authorPk = ptr?.pubkey;
   const trustQuery = useQuery({
-    queryKey: ["article-author-trust", authorPk],
-    queryFn: () => (authorPk ? apiClient.getHouseInfluence(authorPk) : null),
+    // The ring every author list draws (services/trustSignals): the house
+    // overview's own influence, batched with the page's other authors and
+    // asked once a session, instead of a whole overview for one number.
+    queryKey: ["author-trust-signals", authorPk],
+    queryFn: async () => (authorPk ? (await lookupTrustSignals(authorPk)).influence : null),
     enabled: !!authorPk,
-    staleTime: 5 * 60_000,
-    retry: false,
   });
 
   // Where this piece lives, when an app we know published it (a zap.cooking recipe).
@@ -467,8 +474,7 @@ export function ArticleScreen({ ev, naddr, ptr }: { ev: ArticleEvent; naddr: str
     picture?: string;
     nip05?: string;
   };
-  const authorName =
-    profile.display_name || profile.name || (ptr ? nip19.npubEncode(ptr.pubkey).slice(0, 12) + "…" : "Unknown");
+  const authorName = nameIn(profile) || (ptr ? nip19.npubEncode(ptr.pubkey).slice(0, 12) + "…" : "Unknown");
   const authorNpub = ptr
     ? (() => {
         try {
@@ -536,6 +542,18 @@ export function ArticleScreen({ ev, naddr, ptr }: { ev: ArticleEvent; naddr: str
               {/* A spec says so before its title (Benjamin, 2026-09-24: only a spec —
                 an essay, a wiki page or a recipe looks like what it is). */}
               <KindPill event={ev} mixed={ev.kind === 30817} className="mt-5" />
+              {/* NIP-23: a 30024 is a long-form draft, same format as 30023 — never read as published. */}
+              {ev.kind === LONG_FORM_DRAFT_KIND && (
+                <p
+                  className="mt-5 flex flex-wrap items-center gap-2 text-sm text-slate-500 dark:text-slate-400"
+                  data-testid="article-draft"
+                >
+                  <Chip tone="warning" size="sm">
+                    Draft
+                  </Chip>
+                  Not published yet — its author may still change it.
+                </p>
+              )}
               <h1
                 className="mt-2 text-3xl font-extrabold tracking-tight text-slate-900 dark:text-slate-100 sm:text-4xl"
                 style={{ fontFamily: "var(--font-display)" }}
@@ -715,6 +733,18 @@ export function ArticleScreen({ ev, naddr, ptr }: { ev: ArticleEvent; naddr: str
           )}
           {/* A chapter's or a part's neighbours, in the book's order. */}
           {(isIndex || isSection) && <PublicationPager ev={ev} relays={ptr?.relays} />}
+
+          {/* What the network says this article is about, and the way to say so: the row a
+              post has, under the thing a reader has just finished. Tagged by its address, so
+              a tag survives the article's next edit (#334), and named as what it is: an
+              article, a recipe, a spec (lib/taggable). */}
+          <NoteTagChips
+            eventId={ev.id}
+            address={tagAddressOf(ev)}
+            relayHint={ptr?.relays?.[0]}
+            canTag={canTag}
+            item={ev}
+          />
 
           {/* Comments — teaser-gated for anon, trust-filterable for members (same as /e). */}
           {ev && (

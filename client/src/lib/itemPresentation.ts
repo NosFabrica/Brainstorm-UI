@@ -30,10 +30,10 @@ export interface ItemPresentation {
   /**
    * How the picture is cut where the item is one among many: round, as a
    * face or a logo, unless the presentation says it's a portrait, as a cover
-   * is. Unset means round; nothing here sets it, a tier-three view may
-   * (useItemView's override, ADR 0007).
+   * is, or wide, as a page's lead picture is. Unset means round; nothing
+   * here sets it, a tier-three view may (useItemView's override, ADR 0007).
    */
-  imageShape?: "round" | "portrait";
+  imageShape?: "round" | "portrait" | "wide";
   /** The item's own link — a field holding a whole URL — labelled by its field's description, else its host. */
   link: { label: string; href: string; host: string } | null;
   linkField: string | null;

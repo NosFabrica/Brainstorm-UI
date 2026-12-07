@@ -13,6 +13,7 @@ import { Chip } from "@/components/ui/chip";
 import { useGoBack } from "@/hooks/useGoBack";
 import { pageWidth } from "@/lib/pageWidth";
 import { cn } from "@/lib/utils";
+import { nameIn } from "@/lib/displayName";
 
 /**
  * Everything a person has for sale. The share page keeps a short shelf and
@@ -26,14 +27,14 @@ export function SellerListings({ pubkey, npub, relayHints }: { pubkey: string; n
   const listingsQuery = useRecentByKinds(pubkey, [LISTING_KIND], 100, relayHints);
 
   const products = useMemo(() => productsFromEvents(listingsQuery.events ?? []), [listingsQuery.events]);
-  const name = profile?.display_name || profile?.name || `${npub.slice(0, 12)}…`;
+  const name = nameIn(profile) || `${npub.slice(0, 12)}…`;
   const first = name.split(" ")[0];
 
   return (
     <div className="flex min-h-page flex-col bg-[#F8FAFC] font-sans text-slate-900 dark:bg-slate-950 dark:text-slate-100">
       {/* The public pages' header — B mark, the shared search box, account — so
           search stays one tap away below a profile too, with Back pinned in it. */}
-      <PublicPageHeader width="standard" back={{ label: `Back to ${first}`, onClick: () => goBack(`/p/${npub}`) }} />
+      <PublicPageHeader back={{ label: `Back to ${first}`, onClick: () => goBack(`/p/${npub}`) }} />
 
       <main className={cn(pageWidth("standard"), "flex-1 py-6")}>
         <div className="mb-5 flex items-center gap-2.5">

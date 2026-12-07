@@ -11,7 +11,7 @@
  * reader asks: none of these cards knows to hide its own picture. Once asked,
  * the card shows and focus moves to it. The caller keys this on the event.
  */
-import { useEffect, useMemo, useRef, useState } from "react";
+import { memo, useEffect, useMemo, useRef, useState } from "react";
 import type { NostrEvent } from "nostr-tools";
 import {
   AppCard,
@@ -24,6 +24,8 @@ import {
   TrackCard,
 } from "@/components/search/cards";
 import { ThingCard } from "@/components/search/thingCards";
+import { RelayListCard, UserStatusCard } from "@/components/search/relayStatusCards";
+import { GitStatusCard, ReleaseCard, RepoStateCard } from "@/components/search/kindCards";
 import { useAuthorScores } from "@/hooks/useAuthorScores";
 import { useLiveProfiles } from "@/hooks/useLiveProfile";
 import type { ProfileLite } from "@/hooks/useNoteRefs";
@@ -38,7 +40,19 @@ import { SensitiveCover } from "@/components/share/SensitiveMedia";
 /** The shapes this component draws; the rest are the note card's. */
 export type KindCardShape = Extract<
   EmbedShape,
-  "thing" | "people-list" | "live" | "calendar-event" | "listing" | "app" | "repo" | "track"
+  | "thing"
+  | "people-list"
+  | "live"
+  | "calendar-event"
+  | "listing"
+  | "app"
+  | "repo"
+  | "track"
+  | "git-status"
+  | "repo-state"
+  | "release"
+  | "relay-list"
+  | "status"
 >;
 
 export const KIND_CARD_SHAPES: ReadonlySet<EmbedShape> = new Set<KindCardShape>([
@@ -50,6 +64,11 @@ export const KIND_CARD_SHAPES: ReadonlySet<EmbedShape> = new Set<KindCardShape>(
   "app",
   "repo",
   "track",
+  "git-status",
+  "repo-state",
+  "release",
+  "relay-list",
+  "status",
 ]);
 
 /** The cards take a search hit's author; a quote has a profile, or only a key. */
@@ -67,7 +86,11 @@ function useCardAuthor(pubkey: string, given?: ProfileLite): SearchResult {
   }, [pubkey, p?.name, p?.display_name, p?.picture, p?.nip05]);
 }
 
-export function EmbeddedKindCard({
+/**
+ * Memoised: it is drawn many to a feed or a results list, and the list re-renders
+ * as hits and profiles stream in; a card whose props didn't change is skipped.
+ */
+export const EmbeddedKindCard = memo(function EmbeddedKindCard({
   event,
   author,
   shape,
@@ -132,6 +155,16 @@ export function EmbeddedKindCard({
         return <RepoCard {...typed} counts={false} />;
       case "track":
         return <TrackCard {...typed} href={href} />;
+      case "git-status":
+        return <GitStatusCard {...typed} />;
+      case "repo-state":
+        return <RepoStateCard {...typed} />;
+      case "release":
+        return <ReleaseCard {...typed} />;
+      case "relay-list":
+        return <RelayListCard {...typed} />;
+      case "status":
+        return <UserStatusCard {...typed} />;
     }
   })();
   return (
@@ -147,4 +180,4 @@ export function EmbeddedKindCard({
       </CardHrefProvider>
     </div>
   );
-}
+});

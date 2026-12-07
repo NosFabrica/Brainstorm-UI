@@ -4,6 +4,7 @@
  * follower pill, npub copy), extracted from landing.tsx so every vertical
  * shares it.
  */
+import { memo } from "react";
 import { useCompromisedRing } from "@/hooks/useCompromised";
 import { CompromisedMark } from "@/components/compromised/CompromisedMark";
 import { HandleOwnerWarning } from "@/components/Nip05Check";
@@ -22,6 +23,7 @@ import {
 } from "@/components/score/VerificationCoin";
 import { FlaggedChip, PersonCardSlot } from "@/components/search/EndorsementLine";
 import { copyToClipboard } from "@/lib/clipboard";
+import { useToast } from "@/hooks/use-toast";
 import { getDisplayLabel, type SearchResult } from "@/lib/profileSearch";
 import { useNip05 } from "@/hooks/useNip05";
 import { ProfileEmojiText } from "@/components/ui/custom-emoji";
@@ -39,7 +41,7 @@ function formatFollowers(n: number): string {
       : String(n);
 }
 
-export function PersonCard({
+export const PersonCard = memo(function PersonCard({
   result,
   idx,
   pov,
@@ -69,6 +71,7 @@ export function PersonCard({
   tag?: TagChip;
 }) {
   const tierRing = useTierRing();
+  const { toast } = useToast();
   const compromisedRing = useCompromisedRing(result.pubkey);
   const quiet = useQuietTrustChrome();
   const coinReplaced = useCoinReplacedByRing();
@@ -213,7 +216,13 @@ export function PersonCard({
                 data-testid={`button-copy-npub-${idx}`}
                 onClick={(e) => {
                   e.stopPropagation();
-                  copyToClipboard(result.npub);
+                  void copyToClipboard(result.npub).then((ok) =>
+                    toast(
+                      ok
+                        ? { title: "Copied", description: `${result.npub.slice(0, 20)}…`, duration: 1500 }
+                        : { title: "Couldn't copy", description: "Copy the npub by hand.", variant: "destructive" },
+                    ),
+                  );
                 }}
               >
                 <Copy className="h-2.5 w-2.5 text-slate-400 hover:text-slate-600 dark:text-slate-500 dark:hover:text-slate-300" />
@@ -231,4 +240,4 @@ export function PersonCard({
       </div>
     </div>
   );
-}
+});
