@@ -121,7 +121,8 @@ export function OpenSourceSection() {
           <Card
             key={repo.label}
             asChild
-            className="group inline-flex items-center gap-3 rounded-xl py-2.5 pl-3 pr-4 shadow-none transition-all hover:border-brand-accent/40 hover:shadow-sm"
+            // No wider than the card it sits in: on a phone the description wraps instead of being cut off.
+            className="group inline-flex max-w-full items-center gap-3 rounded-xl py-2.5 pl-3 pr-4 shadow-none transition-all hover:border-brand-accent/40 hover:shadow-sm"
           >
             <a
               href={repo.href}
@@ -133,12 +134,8 @@ export function OpenSourceSection() {
                 <Github className="h-4 w-4 text-brand-deep" />
               </div>
               <div className="min-w-0">
-                <p className="whitespace-nowrap text-sm font-semibold text-slate-900 dark:text-slate-100">
-                  {repo.label}
-                </p>
-                <p className="whitespace-nowrap text-xs leading-snug text-slate-500 dark:text-slate-400">
-                  {repo.description}
-                </p>
+                <p className="truncate text-sm font-semibold text-slate-900 dark:text-slate-100">{repo.label}</p>
+                <p className="text-xs leading-snug text-slate-500 dark:text-slate-400">{repo.description}</p>
               </div>
               <ExternalLink className="ml-1 h-4 w-4 shrink-0 text-brand-accent transition-transform group-hover:translate-x-0.5" />
             </a>
