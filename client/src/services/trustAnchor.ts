@@ -29,6 +29,7 @@ import type { MapCategory } from "@/lib/treasureMapCards";
 import { checkUserLists, listsToName } from "./trustLists";
 import { queryClient } from "@/lib/queryClient";
 import { historyKey } from "@/services/queries/userReads";
+import { GRAPERANK_RESULT_KEY, noteGrapeRankTriggered } from "@/services/queries/graperank";
 import { isManualQuota, quotaReached, ScoringNotStartedError, type ScoringStart } from "@/lib/scoringStart";
 
 /**
@@ -72,6 +73,9 @@ export async function triggerScoringAndAnchor(
     try {
       localStorage.setItem(accountKey("brainstorm_calc_triggered_at", pubkey), String(Date.now()));
     } catch {}
+    // A first run can finish in under a second: the pill must ask again to see it end.
+    noteGrapeRankTriggered();
+    void queryClient.invalidateQueries({ queryKey: GRAPERANK_RESULT_KEY });
   }
   if ((start.status === "queued" || start.status === "tooRecent") && shouldAutoPublishNip85(pubkey)) {
     void pollAndPublishTrustAnchor(pubkey);
