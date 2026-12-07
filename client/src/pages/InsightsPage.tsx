@@ -18,7 +18,7 @@ import { logout } from "@/accounts/login-flow";
 import { startScoringOrThrow } from "@/services/trustAnchor";
 import { ScoringStartAlert } from "@/components/ScoringStartAlert";
 import { networkOfRun, runOf } from "@/lib/graperankRun";
-import { GRAPERANK_RESULT_KEY, grapeRankResultOptions, noteGrapeRankTriggered } from "@/services/queries/graperank";
+import { grapeRankQueued, grapeRankResultOptions } from "@/services/queries/graperank";
 import { influenceOptions } from "@/services/queries/userReads";
 import { useTrustPresetSync } from "@/hooks/useTrustPresetSync";
 import { presetToBackend } from "@/services/trustThreshold";
@@ -179,9 +179,7 @@ export default function InsightsPage() {
   const recalc = useMutation({
     mutationFn: startScoringOrThrow,
     onSuccess: (data) => {
-      noteGrapeRankTriggered();
-      if (runOf<GrapeRankRun>(data)) qc.setQueryData(GRAPERANK_RESULT_KEY, data);
-      void qc.invalidateQueries({ queryKey: GRAPERANK_RESULT_KEY });
+      grapeRankQueued(qc, pubkey, data);
     },
   });
   const runInFlight = !!latestRun && !calcComplete && !calcFailed;

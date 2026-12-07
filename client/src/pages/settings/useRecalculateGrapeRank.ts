@@ -1,8 +1,9 @@
 import { useMutation } from "@tanstack/react-query";
 import { useLocation } from "wouter";
 import { useToast } from "@/hooks/use-toast";
+import { useActiveAccountDisplay } from "@/hooks/useActiveAccountDisplay";
 import { queryClient } from "@/lib/queryClient";
-import { GRAPERANK_RESULT_KEY, noteGrapeRankTriggered } from "@/services/queries/graperank";
+import { grapeRankQueued } from "@/services/queries/graperank";
 import { startScoringOrThrow } from "@/services/trustAnchor";
 import { scoringErrorToast } from "@/lib/scoringStart";
 
@@ -14,14 +15,11 @@ import { scoringErrorToast } from "@/lib/scoringStart";
 export function useRecalculateGrapeRank() {
   const [, navigate] = useLocation();
   const { toast } = useToast();
+  const user = useActiveAccountDisplay();
   return useMutation({
     mutationFn: startScoringOrThrow,
     onSuccess: (data) => {
-      noteGrapeRankTriggered();
-      if (data?.data && typeof data.data === "object") {
-        queryClient.setQueryData(GRAPERANK_RESULT_KEY, data);
-      }
-      void queryClient.invalidateQueries({ queryKey: GRAPERANK_RESULT_KEY });
+      grapeRankQueued(queryClient, user?.pubkey, data);
       toast({
         title: "Recalculation started",
         description: "Recalculating now — redirecting to your dashboard.",

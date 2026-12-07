@@ -24,11 +24,21 @@ vi.mock("@/services/api", () => ({
 }));
 
 import { __resetScoringTransitions, useScoringStatus } from "./useScoringStatus";
+import { grapeRankQueued } from "@/services/queries/graperank";
+import { accountKey } from "@/lib/accountStorage";
 
 const envelope = (internal: string, ta = "waiting") => ({
   code: 200,
   data: { status: "success", internal_publication_status: internal, ta_status: ta },
 });
+
+const finishedNow = () => {
+  const at = new Date().toISOString();
+  return {
+    code: 200,
+    data: { ...envelope("success", "success").data, created_at: at, updated_at: at },
+  };
+};
 
 let qc: QueryClient;
 const wrapper = ({ children }: { children: ReactNode }) => createElement(QueryClientProvider, { client: qc }, children);
@@ -80,6 +90,27 @@ describe("useScoringStatus", () => {
       ([f]) => JSON.stringify(f?.queryKey) === `["/user/history","${ME}"]`,
     );
     expect(historyCalls).toHaveLength(1);
+  });
+
+  it("a first run queued after a 'no run' answer and finished at once refetches the reader's own overview", async () => {
+    run.mockResolvedValue({ code: 200, data: null });
+    qc.setQueryData(["/user/overview", ME, "viewer"], { counts: { following: 0 } });
+    renderHook(() => useScoringStatus(), { wrapper });
+    await waitFor(() => expect(run).toHaveBeenCalledTimes(1));
+
+    run.mockResolvedValue(finishedNow());
+    act(() => grapeRankQueued(qc, ME));
+
+    await waitFor(() => expect(qc.getQueryState(["/user/overview", ME, "viewer"])?.isInvalidated).toBe(true));
+  });
+
+  it("a run that finished after the trigger is news even as the pill's first answer", async () => {
+    localStorage.setItem(accountKey("brainstorm_calc_triggered_at", ME), String(Date.now()));
+    run.mockResolvedValue(finishedNow());
+    qc.setQueryData(["/user/overview", ME, "viewer"], { counts: { following: 0 } });
+    renderHook(() => useScoringStatus(), { wrapper });
+
+    await waitFor(() => expect(qc.getQueryState(["/user/overview", ME, "viewer"])?.isInvalidated).toBe(true));
   });
 
   it("starts the reader's own overview at once, before any page asks", async () => {

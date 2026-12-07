@@ -9,6 +9,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type * as Nostr from "./nostr";
 import { ApiError } from "@/services/api";
 import { scoringNotice } from "@/lib/scoringStart";
+import { queryClient } from "@/lib/queryClient";
+import { GRAPERANK_RESULT_KEY, grapeRankPollMs } from "@/services/queries/graperank";
+import { accountKey } from "@/lib/accountStorage";
 
 const triggerGrapeRank = vi.fn(async () => ({}));
 const getUserHistory = vi.fn(async () => ({ data: {} }));
@@ -83,6 +86,7 @@ import {
 import { hasNip85Consent, recordNip85Consent } from "@/lib/nip85Consent";
 
 const ME = "a".repeat(64);
+const triggeredAt = (pk: string) => Number(localStorage.getItem(accountKey("brainstorm_calc_triggered_at", pk)) || 0);
 const TA = "f".repeat(64);
 
 beforeEach(() => {
@@ -139,6 +143,28 @@ describe("triggerScoringAndAnchor", () => {
 
   it("a queued run says so", async () => {
     expect(await triggerScoringAndAnchor(ME)).toEqual({ status: "queued" });
+  });
+
+  it("a queued run restarts the status poll, even when its last answer was 'no run'", async () => {
+    const invalidate = vi.spyOn(queryClient, "invalidateQueries");
+    expect(grapeRankPollMs({ data: null }, triggeredAt(ME))).toBe(false);
+
+    await triggerScoringAndAnchor(ME);
+
+    expect(grapeRankPollMs({ data: null }, triggeredAt(ME))).not.toBe(false);
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: GRAPERANK_RESULT_KEY });
+    invalidate.mockRestore();
+  });
+
+  it("a refused run leaves the poll alone", async () => {
+    triggerGrapeRank.mockRejectedValueOnce(new ApiError("nope", 500));
+    const invalidate = vi.spyOn(queryClient, "invalidateQueries");
+
+    await triggerScoringAndAnchor(ME);
+
+    expect(grapeRankPollMs({ data: null }, triggeredAt(ME))).toBe(false);
+    expect(invalidate).not.toHaveBeenCalledWith({ queryKey: GRAPERANK_RESULT_KEY });
+    invalidate.mockRestore();
   });
 });
 

@@ -57,7 +57,7 @@ import {
   GRAPERANK_RESULT_KEY,
   grapeRankResultOptions,
   invalidateOwnScoreReads,
-  noteGrapeRankTriggered,
+  grapeRankQueued,
 } from "@/services/queries/graperank";
 import { useBrainstormAssistant } from "@/hooks/useBrainstormAssistant";
 import { ActivateBrainstormModal } from "@/components/ActivateBrainstormModal";
@@ -246,13 +246,7 @@ export default function DashboardPage() {
   const triggerGrapeRankMutation = useMutation({
     mutationFn: startScoringOrThrow,
     onSuccess: (data) => {
-      // Keeps the pill asking until the new run shows up, in case the answer
-      // below doesn't carry it and the cached run is the previous, finished one.
-      noteGrapeRankTriggered();
-      if (data?.data && typeof data.data === "object") {
-        queryClient.setQueryData(GRAPERANK_RESULT_KEY, data);
-      }
-      void queryClient.invalidateQueries({ queryKey: GRAPERANK_RESULT_KEY });
+      grapeRankQueued(queryClient, user?.pubkey, data);
       wasAutoTriggeredRef.current = false;
       // First-time calc vs a true recalculation reads very differently — don't
       // tell a never-scored user we're "refreshing" / "recalculating".
