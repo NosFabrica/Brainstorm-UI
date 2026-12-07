@@ -3,14 +3,12 @@ import { Link, useLocation, useSearch } from "wouter";
 import { AnimatePresence, motion } from "framer-motion";
 import {
   AlertTriangle,
-  ArrowLeft,
   Check,
   ChevronRight,
   Copy,
   Download,
   ExternalLink,
   Globe,
-  History,
   Hourglass,
   Info,
   Loader2,
@@ -104,6 +102,7 @@ import {
 import { browserTimeZone, formatClock, readTask, type TaskTags } from "@/lib/scheduledTasks";
 import { updateObserverSchedule } from "@/services/observerSchedule";
 import { useObserverSchedule } from "@/hooks/useObserverSchedule";
+import { DayStrip, TODAY, type StripDay } from "@/components/frontPage/DayStrip";
 import { MorningSchedule, type ScheduleSites } from "@/components/frontPage/MorningSchedule";
 import { useNow } from "@/hooks/useNow";
 import { fetchModelList } from "@/services/frontPage";
@@ -116,8 +115,8 @@ import { RoutstrPrintNote, editionEstimate } from "@/components/settings/Routstr
  * web of trust by the reader's own AI key. The page is about today: today's paper filling
  * the page when there is one (printed here, in Amethyst, or anywhere else), else the print
  * view. With "Publish to my Observer" on, each clean paper also goes to the reader's public
- * Observer site (quartz `plans/2026-11-11-observer-site.md`), and Past editions reads the
- * earlier ones back from it. The just-printed paper also survives a reload of this tab.
+ * Observer site (quartz `plans/2026-11-11-observer-site.md`), and the days across the top read
+ * the earlier ones back from it. The just-printed paper also survives a reload of this tab.
  */
 
 const AI_SETTINGS = "/settings?tab=assistants&view=ai";
@@ -344,11 +343,11 @@ function FrontPageBody({ user }: { user: ReturnType<typeof useActiveAccountDispl
   const askedDay = dayParam(useSearch());
   const asked = askedDay && askedDay !== today?.day ? askedDay : null;
   const opened = asked ? (past.find((e) => e.day === asked) ?? null) : null;
-  // Whether Back to today can step back in history (the reader came from today here) or
-  // must replace a link that was opened directly.
+  // Whether the strip's way back to today can step back in history (the reader left today
+  // here, so one entry was added) or must replace a link that was opened directly. Moving
+  // between past days replaces, so Back is always one step from any of them.
   const pushedPast = useRef(false);
   const openPast = (edition: Edition<Printed>) => {
-    setPastOpen(false);
     pushedPast.current = !asked || pushedPast.current;
     navigate(`${FRONT_PAGE}?day=${edition.day}`, { replace: !!asked });
   };
@@ -358,7 +357,6 @@ function FrontPageBody({ user }: { user: ReturnType<typeof useActiveAccountDispl
       window.history.back();
     } else navigate(FRONT_PAGE, { replace: true });
   };
-  const [pastOpen, setPastOpen] = useState(false);
   useEditionHtml(today?.from === "site" ? today.entry : undefined, sites, fetched, setFetched, missed, setMissed);
   useEditionHtml(opened?.from === "site" ? opened.entry : undefined, sites, fetched, setFetched, missed, setMissed);
   const paperOf = (e: Edition<Printed>): Printed =>
@@ -376,6 +374,30 @@ function FrontPageBody({ user }: { user: ReturnType<typeof useActiveAccountDispl
   const viewed = viewing ? paperOf(viewing) : null;
   // An asked day the site doesn't hold (once it has answered): said in the paper's place.
   const askedMissing = !!asked && !opened && site !== null;
+  // The days across the top: today's place first, then the earlier papers, newest first.
+  const stripDays: StripDay[] = past.map((edition) => {
+    const at = editionAt(edition);
+    const code = edition.from === "site" ? edition.entry.code : edition.paper.code;
+    return {
+      day: edition.day,
+      label: editionDayLabel(at, when.now, when.zone),
+      fullDate: editionFullDate(at, when.zone),
+      lead: pastHeadline(edition) ?? (code ? `Edition No. ${code}` : null),
+    };
+  });
+  const dayStrip = (
+    <DayStrip
+      printedToday={!!today}
+      todayDate={editionFullDate(when.now, when.zone)}
+      current={asked ?? TODAY}
+      days={stripDays}
+      onToday={backToToday}
+      onDay={(day) => {
+        const edition = past.find((e) => e.day === day);
+        if (edition) openPast(edition);
+      }}
+    />
+  );
 
   // Read by the print job when a paper is ready, not when Print was pressed: turning
   // publishing off while the paper is being written keeps that paper private.
@@ -683,12 +705,10 @@ function FrontPageBody({ user }: { user: ReturnType<typeof useActiveAccountDispl
                 page={viewed}
                 busy={busy}
                 observer={observerLinks}
-                hasPast={past.length > 0}
+                strip={dayStrip}
                 past={!!asked}
                 missingDay={askedMissing ? asked : null}
                 onPrintAgain={() => setPrintOpen(true)}
-                onPast={() => setPastOpen(true)}
-                onBackToToday={backToToday}
               />
             </div>
             {statusShown && (
@@ -728,6 +748,8 @@ function FrontPageBody({ user }: { user: ReturnType<typeof useActiveAccountDispl
           {user && <AppHeader user={user} onLogout={() => logout()} />}
           <main className={cn(pageWidth("standard"), "flex-1 py-6 sm:py-8")} data-testid="front-page-print-view">
             <div className="space-y-5">
+              {/* The earlier papers, a press away; with none there are no days to choose from. */}
+              {past.length > 0 && dayStrip}
               <Hero
                 ready={blocker === null}
                 busy={busy}
@@ -738,7 +760,6 @@ function FrontPageBody({ user }: { user: ReturnType<typeof useActiveAccountDispl
                 hint={models.status === "unlisted" && !model}
                 canPrint={!!model}
               />
-              {past.length > 0 && <PastEditionsLink count={past.length} onOpen={() => setPastOpen(true)} />}
               {notice}
               {setupCard}
               {checkingLine}
@@ -779,8 +800,6 @@ function FrontPageBody({ user }: { user: ReturnType<typeof useActiveAccountDispl
           {schedule}
         </DialogContent>
       </Dialog>
-
-      <PastEditions when={when} open={pastOpen} onOpenChange={setPastOpen} editions={past} onOpen={openPast} />
     </TooltipProvider>
   );
 }
@@ -1142,23 +1161,6 @@ function ObserverNotice({
   );
 }
 
-/** The way to the papers before today's, on the print view. */
-function PastEditionsLink({ count, onOpen }: { count: number; onOpen: () => void }) {
-  return (
-    <Button
-      variant="ghost"
-      size="sm"
-      className="-ml-2 text-muted-foreground hover:text-foreground"
-      onClick={onOpen}
-      data-testid="front-page-past-editions-open"
-    >
-      <History className="mr-1.5 h-4 w-4" aria-hidden="true" />
-      Past editions
-      <span className="ml-1.5 tabular-nums text-muted-foreground">{count}</span>
-    </Button>
-  );
-}
-
 /** When the page reads the time: now (ticking), and the zone today is a calendar day in. */
 interface When {
   now: number;
@@ -1172,76 +1174,6 @@ const editionAt = (edition: Edition<Printed>) =>
 function pastHeadline(edition: Edition<Printed>): string | null {
   if (edition.from === "site") return edition.entry.headline?.trim() || null;
   return leadHeadline(edition.paper.html) || null;
-}
-
-/** The reader's earlier papers, newest first: the day and its headline, each opening in the paper's place. */
-function PastEditions({
-  when,
-  open,
-  onOpenChange,
-  editions,
-  onOpen,
-}: {
-  when: When;
-  open: boolean;
-  onOpenChange: (open: boolean) => void;
-  editions: Edition<Printed>[];
-  onOpen: (edition: Edition<Printed>) => void;
-}) {
-  return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent
-        className="max-h-[85dvh] overflow-y-auto sm:max-w-md"
-        aria-describedby={undefined}
-        data-testid="front-page-past-editions"
-      >
-        <DialogHeader>
-          <DialogTitle>Past editions</DialogTitle>
-        </DialogHeader>
-        {editions.length === 0 ? (
-          <p className="text-sm text-muted-foreground">No earlier papers yet.</p>
-        ) : (
-          <ul className="-mx-2 space-y-1">
-            {editions.map((edition) => {
-              const headline = pastHeadline(edition);
-              const code = edition.from === "site" ? edition.entry.code : edition.paper.code;
-              const at = editionAt(edition);
-              return (
-                <li key={`${edition.from}-${edition.day}`}>
-                  <button
-                    type="button"
-                    onClick={() => onOpen(edition)}
-                    className="flex w-full items-center gap-3 rounded-lg px-2 py-2.5 text-left transition-colors hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                    data-testid={`front-page-past-edition-${edition.day}`}
-                  >
-                    <span className="min-w-0 flex-1">
-                      <span
-                        className="block text-xs text-muted-foreground"
-                        title={editionFullDate(at, when.zone)}
-                        data-testid="front-page-past-edition-day"
-                      >
-                        <span aria-hidden="true">{editionDayLabel(at, when.now, when.zone)}</span>
-                        <span className="sr-only">{editionFullDate(at, when.zone)}</span>
-                      </span>
-                      <span
-                        className={cn(
-                          "line-clamp-2 text-sm",
-                          headline ? "font-medium text-foreground" : "text-muted-foreground",
-                        )}
-                      >
-                        {headline ?? (code ? `Edition No. ${code}` : "No headline")}
-                      </span>
-                    </span>
-                    <ChevronRight className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" />
-                  </button>
-                </li>
-              );
-            })}
-          </ul>
-        )}
-      </DialogContent>
-    </Dialog>
-  );
 }
 
 function IconAction({
@@ -1278,22 +1210,20 @@ function IconAction({
 }
 
 /**
- * The paper's toolbar: the edition's day and the actions as
- * icons. The rest (edition number, model, tokens, what the check removed) is one tap away
- * in the info popover, not chips in the reader's way. A past edition trades Print again for
- * the way back to today.
+ * The paper's toolbar: the days across the top, with the one on the page marked, and the
+ * actions as icons. The rest (edition number, model, tokens, what the check removed) is one
+ * tap away in the info popover, not chips in the reader's way. Print again is today's; from a
+ * past edition, Today in the strip is the way back.
  */
 function PaperHeader({
   when,
   page,
   busy,
   observer,
-  hasPast,
+  strip,
   past,
   missingDay,
   onPrintAgain,
-  onPast,
-  onBackToToday,
 }: {
   when: When;
   /** Null while an asked past edition loads, or when there is none for its day. */
@@ -1301,57 +1231,26 @@ function PaperHeader({
   busy: boolean;
   /** The reader's pubkey once they have an Observer site to link to. */
   observer: string | null;
-  hasPast: boolean;
+  /** The days across the top: it marks the day on the page, so the title is for screen readers. */
+  strip: React.ReactNode;
   /** A past edition is on show, not today's. */
   past: boolean;
   /** An asked day with no edition: named in the title all the same. */
   missingDay: string | null;
   onPrintAgain: () => void;
-  onPast: () => void;
-  onBackToToday: () => void;
 }) {
   const at = page ? page.printedAt : missingDay ? Date.parse(`${missingDay}T12:00:00Z`) : null;
   return (
     <div className="flex items-center gap-2" data-testid="front-page-header">
-      <div className="min-w-0 flex-1">
-        <h1 className="truncate font-display text-base font-semibold tracking-tight text-foreground sm:text-lg">
-          {at !== null ? (
-            <>
-              <span aria-hidden="true" title={editionFullDate(at, when.zone)} data-testid="front-page-day">
-                {editionDayLabel(at, when.now, when.zone)}
-              </span>
-              <span className="sr-only">{editionFullDate(at, when.zone)}</span>
-            </>
-          ) : (
-            "The Observer"
-          )}
-        </h1>
-      </div>
-      {past && (
-        <Button
-          variant="secondary"
-          size="sm"
-          className="h-8 shrink-0 rounded-full px-3"
-          onClick={onBackToToday}
-          aria-label="Back to today"
-          data-testid="front-page-back-today"
-        >
-          <ArrowLeft className="mr-1 h-3.5 w-3.5" aria-hidden="true" />
-          {/* On a phone the arrow says "back": the day's name keeps its room. */}
-          <span className="sm:hidden">Today</span>
-          <span className="hidden sm:inline">Back to today</span>
-        </Button>
-      )}
+      <h1 className="sr-only" data-testid="front-page-day">
+        {at !== null ? editionFullDate(at, when.zone) : "The Observer"}
+      </h1>
+      {strip}
       <div className="flex shrink-0 items-center">
         {!past && (
           <IconAction label="Print again" onClick={onPrintAgain} disabled={busy} testId="front-page-print-again">
             {/* A printer, not Brainstorm's mark: alone in a toolbar the mark reads as "home". */}
             {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Printer className="h-4 w-4" />}
-          </IconAction>
-        )}
-        {hasPast && (
-          <IconAction label="Past editions" onClick={onPast} testId="front-page-past">
-            <History className="h-4 w-4" />
           </IconAction>
         )}
         {page && (
