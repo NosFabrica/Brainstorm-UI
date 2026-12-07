@@ -17,9 +17,9 @@ Every page's content sits in one of three widths, centered, with one gutter
 
 | Width      | Size   | For                                                                                          |
 | ---------- | ------ | -------------------------------------------------------------------------------------------- |
-| `wide`     | 1280px | the footer, pages built of panels (dashboard, settings, admin)                               |
+| `wide`     | 1280px | the footer, pages built of panels (settings, admin)                                          |
 | `standard` | 1024px | every page someone browses: profiles, tags, lists of people, alerts, the network, info pages |
-| `reading`  | 672px  | reading one thing (a post, an article) or doing one task (setup, the first run)              |
+| `reading`  | 672px  | reading one thing (a post, an article), a feed of them (the dashboard), or one task (setup)  |
 
 ```tsx
 <main className={cn(pageWidth("reading"), "flex-1 py-8")}>

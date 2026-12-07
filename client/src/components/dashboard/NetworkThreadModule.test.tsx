@@ -28,6 +28,8 @@ const note = (i: number) => ({
   sig: "",
 });
 const NOTES = Array.from({ length: 60 }, (_, i) => note(i));
+// What the store holds for the feed; a test empties it for a quiet week.
+let held = NOTES;
 
 // What the module asks the store for, call by call: the key and the filters.
 const asked = vi.fn();
@@ -35,7 +37,7 @@ vi.mock("@/hooks/useStoreEvents", () => ({
   useStoreEvents: (key: string | null, filters: unknown[] | null) => {
     if (key) asked(key, filters);
     if (!key || !key.startsWith("thread-notes:")) return { events: [], loading: false, settled: true };
-    return { events: NOTES, loading: false, settled: true };
+    return { events: held, loading: false, settled: true };
   },
 }));
 vi.mock("@/hooks/useStoreReplaceable", () => ({
@@ -60,10 +62,10 @@ vi.mock("@/components/share/ShareNavContext", () => ({
 
 import { NetworkThreadModule } from "./NetworkThreadModule";
 
-function show() {
-  renderWithProviders(
+function show(empty?: React.ReactNode) {
+  return renderWithProviders(
     <Router hook={memoryLocation({ path: "/dashboard" }).hook}>
-      <NetworkThreadModule observer={ME} enabled />
+      <NetworkThreadModule observer={ME} enabled empty={empty} />
     </Router>,
   );
 }
@@ -77,6 +79,7 @@ const lastAskedSince = () => {
 
 beforeEach(() => {
   asked.mockClear();
+  held = NOTES;
 });
 
 describe("NetworkThreadModule as an endless feed", () => {
@@ -109,5 +112,20 @@ describe("NetworkThreadModule as an endless feed", () => {
     const since = lastAskedSince();
     fireEvent.click(more);
     expect(lastAskedSince()).toBe(since - 7 * DAY);
+  });
+});
+
+describe("NetworkThreadModule in a quiet week", () => {
+  it("is nothing at all on its own: no empty card on the page", () => {
+    held = [];
+    const { container } = show();
+    expect(container).toBeEmptyDOMElement();
+  });
+
+  it("says what its surface gives it to say, where a blank would read as broken (a tab)", () => {
+    held = [];
+    show(<p>Nothing new</p>);
+    expect(screen.getByText("Nothing new")).toBeInTheDocument();
+    expect(screen.queryByTestId("card-network-thread")).toBeNull();
   });
 });

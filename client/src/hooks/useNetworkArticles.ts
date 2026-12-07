@@ -304,7 +304,14 @@ export function useNetworkArticles(observer: string, opts?: { enabled?: boolean;
   return {
     articles,
     // Loading while we're still resolving authors OR fetching their articles.
-    isLoading: mine.loading || lists.loading || (authorKeys.length > 0 && articlesQuery.loading),
+    // The authors are tallied only once every list has answered (`settled`), so
+    // lists still arriving are still loading: `lists.loading` goes false at the
+    // first one in hand, and a surface holding its place on this would let go
+    // seconds before the articles land.
+    isLoading:
+      mine.loading ||
+      (enabled && sample.length > 0 && !lists.settled) ||
+      (authorKeys.length > 0 && articlesQuery.loading),
     isError: false,
     hasAuthors: authorKeys.length > 0,
   };
