@@ -4,8 +4,8 @@
 
 ```
 dlists/<d>/
-  data/                    raw source responses, as fetched
-  map.mjs                  source records → items file
+  data/                    raw source responses, as fetched (a bulk fill only)
+  map.mjs                  source records → items file (a bulk fill only)
   <d>.list.json            the header, in Brainstorm's import format
   <d>.items.jsonl          one record per line
   templates.jsonl          today's URL templates (nak req)
@@ -21,11 +21,14 @@ Brainstorm's import format, as `DLIST prompt` shows it:
 {
   "d": "cat-breeds",
   "tags": [["names", "Cat Breed", "Cat Breeds"], ["required", "name", "Breed name"], …],
-  "templates": [{ "ref": "wikidata-item", "name": "Wikidata item", "template": "https://www.wikidata.org/wiki/{id}" }],
-  "example": { "name": "Abyssinian", "wikidata": "Q206984" },
+  "templates": [],
+  "example": { "name": "Abyssinian", "origin": "Ethiopia" },
   "notes": []
 }
 ```
+
+`templates` proposes new URL templates, each `{ "ref", "name", "template" }`, for a `link`
+tag to name by its `ref` (`["link", "<ref>", "wss://…", "<placeholder>", "<field>"]`).
 
 The same file pastes into Brainstorm's **Import from JSON…** unchanged. `DLIST check` and
 `build` also take a header event as `nak req` prints it, so an existing list can be read
@@ -40,18 +43,19 @@ nak req -k 39998 -a <author hex> -d <d> wss://dcosl.brainstorm.world > existing.
 JSON Lines, one record per line:
 
 ```json
-{"d": "wikidata-q42599", "values": {"name": "Neva Masquerade", "origin": ["Russia", "Soviet Union"], "wikidata": "Q42599"}}
-{"d": "osm-node-123", "values": {"name": "Café X"}, "at": {"lat": 40.7128, "lon": -74.006}}
-{"d": "rss-3f2a9c01d4e5b6a7", "values": {"title": "…", "url": "https://…"}, "tags": [["i", "https://…"], ["k", "web"]]}
+{"d": "neva-masquerade", "values": {"name": "Neva Masquerade", "origin": ["Russia", "Soviet Union"]}}
+{"d": "cafe-x-dr5regw", "values": {"name": "Café X"}, "at": {"lat": 40.7128, "lon": -74.006}}
+{"d": "https://example.com/posts/1", "values": {"title": "…", "url": "https://example.com/posts/1"}, "tags": [["i", "https://example.com/posts/1"], ["k", "web"]]}
 ```
 
-- `d`: the item's stable id. Without one, the item gets a random `d`, and running the build
-  again publishes it twice.
+- `d`: the item's stable id, from the thing itself (modeling.md, principle 3). Without one,
+  the item gets a random `d`, and running the build again publishes it twice.
 - `values`: field → value. Numbers become text, arrays are joined with ", ", empty values are
   dropped. A field the list doesn't declare blocks the item.
 - `at`: a point. The list's `location` field gets its 9-character geohash, plus the
   6-, 5- and 4-character cells that relays find it by area with.
-- `tags`: extra single-letter tags (`i`, `k`, `t`, `r`), written after the fields.
+- `tags`: extra single-letter index tags (`i`, `k`, `t`), written after the fields. Never a
+  tag that credits or points at where the data came from.
 
 ## Commands
 

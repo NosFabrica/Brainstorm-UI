@@ -24,6 +24,7 @@ const COMMUNITY = `39998:${"8".repeat(64)}:cat-breed`;
 const SIGNED_TEMPLATE = "5".repeat(64);
 const list = path.join(skill, "examples", "cat-breeds", "cat-breeds.list.json");
 const sample = path.join(skill, "examples", "cat-breeds", "cat-breeds.items.sample.jsonl");
+const TEMPLATE = "https://github.com/{username}";
 
 const run = (...args: string[]) => {
   const r = spawnSync(process.execPath, [cli, ...args], { cwd: dir, encoding: "utf8" });
@@ -40,6 +41,20 @@ const events = (file: string) =>
     .filter(Boolean)
     .map((l) => JSON.parse(l) as { kind: number; tags: string[][] });
 const tag = (ev: { tags: string[][] }, name: string) => ev.tags.find((t) => t[0] === name);
+// A list that links through a URL template nobody has published yet.
+const linked = () =>
+  write("accounts.json", [
+    {
+      d: "accounts",
+      tags: [
+        ["names", "Account", "Accounts"],
+        ["required", "username", "Username"],
+        ["link", "profile", "wss://dcosl.brainstorm.world", "username", "username"],
+      ],
+      templates: [{ ref: "profile", name: "Profile", template: TEMPLATE }],
+      example: { username: "fiatjaf" },
+    },
+  ]);
 
 beforeAll(async () => {
   await build({
@@ -62,43 +77,35 @@ describe("the dlist-builder skill's helper", () => {
 
   it("stops at a new URL template, writing it for nak to publish before the list", () => {
     const out = path.join(dir, "first");
-    const r = run("build", list, "--author", NPUB, "--out", out, "--items", sample);
+    const r = run("build", linked(), "--author", NPUB, "--out", out);
     expect(r.code).toBe(0);
     const [template] = events(path.join(out, "templates.unsigned.jsonl"));
     expect(template.kind).toBe(9999);
     expect(tag(template, "z")?.[1]).toBe(dictionaryConfig.roles["url-templates"]);
-    expect(tag(template, "url-template")?.[1]).toBe("https://www.wikidata.org/wiki/{id}");
+    expect(tag(template, "url-template")?.[1]).toBe(TEMPLATE);
     expect(r.out).toContain("--signed-templates");
   });
 
-  it("writes the header pinning the published template, and items at their source's ids", () => {
-    const signed = write("signed.jsonl", [
-      { id: SIGNED_TEMPLATE, kind: 9999, tags: [["url-template", "https://www.wikidata.org/wiki/{id}"]] },
-    ]);
+  it("writes the header pinning the template once it is published", () => {
+    const signed = write("signed.jsonl", [{ id: SIGNED_TEMPLATE, kind: 9999, tags: [["url-template", TEMPLATE]] }]);
+    const out = path.join(dir, "linked");
+    const r = run("build", linked(), "--author", NPUB, "--out", out, "--signed-templates", signed);
+    expect(r.code).toBe(0);
+    const [header] = events(path.join(out, "header.unsigned.jsonl"));
+    expect(tag(header, "link")?.slice(0, 2)).toEqual(["link", SIGNED_TEMPLATE]);
+  });
+
+  it("writes the header and items at the ids the items file gives", () => {
     const out = path.join(dir, "second");
-    const r = run(
-      "build",
-      list,
-      "--author",
-      NPUB,
-      "--out",
-      out,
-      "--items",
-      sample,
-      "--signed-templates",
-      signed,
-      "--concept",
-    );
+    const r = run("build", list, "--author", NPUB, "--out", out, "--items", sample, "--concept");
     expect(r.code).toBe(0);
     const [header] = events(path.join(out, "header.unsigned.jsonl"));
     expect(header.kind).toBe(39998);
-    expect(tag(header, "link")?.slice(0, 2)).toEqual(["link", SIGNED_TEMPLATE]);
     expect(header.tags).toContainEqual(["b", `39998:${AUTHOR}:cat-breeds`, "pointer"]);
-    expect(header.tags).toContainEqual(["r", "https://creativecommons.org/publicdomain/zero/1.0/"]);
     const items = events(path.join(out, "items.unsigned.jsonl"));
     expect(items).toHaveLength(8);
     expect(items[0].tags.slice(0, 3)).toEqual([
-      ["d", "wikidata-q42599"],
+      ["d", "neva-masquerade"],
       ["z", `39998:${AUTHOR}:cat-breeds`],
       ["name", "Neva Masquerade"],
     ]);
@@ -118,9 +125,6 @@ describe("the dlist-builder skill's helper", () => {
         ],
       },
     ]);
-    const signed = write("signed2.jsonl", [
-      { id: SIGNED_TEMPLATE, kind: 9999, tags: [["url-template", "https://www.wikidata.org/wiki/{id}"]] },
-    ]);
     const out = path.join(dir, "version");
     const r = run(
       "build",
@@ -131,8 +135,6 @@ describe("the dlist-builder skill's helper", () => {
       out,
       "--items",
       sample,
-      "--signed-templates",
-      signed,
       "--version-of",
       COMMUNITY,
       "--headers",

@@ -1,25 +1,45 @@
-# Finding and sampling a source
+# Looking at sources
 
-## Where to look, in order
+A source is reference, never the list's master. It has two uses:
+
+- **Ideas, always.** Real records show what a thing of this kind usually has, what's always
+  there and what's rare, and in what formats. The header is drawn from that, in our own
+  names and shape.
+- **Values, sometimes.** When items are filled in bulk (a breed list, a feed, a
+  scoreboard), a mapping script copies values from the source into each item.
+
+Nothing records the source: no field holding its record id, no source prefix in `d`, no
+credit in the description, no `r` tag pointing at it. A field that points outward is fine
+when a reader wants to go there (a feed's URL, a website), because it describes the thing.
+
+## Where to look
 
 1. **The person's own source.** If they named an API or pasted a URL, start there. Read its
-   docs for: auth, rate limits, pagination, the id field, the licence.
+   docs for: auth, rate limits, pagination, what it says about one thing, the licence.
 2. **An official API that needs no key.** Many do (Open Library, MusicBrainz, the Met
    Museum, USGS, NASA's open APIs with `DEMO_KEY`, most government open-data portals). Check
    by fetching: a 401/403 means a key, as TheCatAPI now requires even for its breed list.
-3. **An open dataset that covers the domain.**
-   - **Wikidata** covers almost any kind of thing (breeds, species, films, people, sports
-     teams, elements, buildings). No key; CC0. Use its SPARQL endpoint (below).
-   - **OpenStreetMap** for places (Overpass API; ODbL, attribution required).
-   - **Open Library** for books, **MusicBrainz** for music, **TMDB** for films (key needed,
-     free), **Podcast Index** for podcasts (key needed, free).
+3. **An open dataset that covers the domain.** Wikidata covers almost any kind of thing (no
+   key, CC0; query below); OpenStreetMap places; Open Library books; MusicBrainz music;
+   TMDB films (free key).
 4. **A feed**: RSS, Atom or JSON Feed. Look for `<link rel="alternate" type="application/rss+xml">`
    in a page's head, or `/feed`, `/rss`, `/atom.xml`, `/feed.json`.
 5. **Scraping**, last, only where the site's terms and `robots.txt` allow it, slowly, with
    a User-Agent that names the tool.
 
+For ideas alone, two or three sources side by side beat one: the fields they share are the
+thing's; the fields only one has are usually that source's own bookkeeping.
+
 If a source needs a key, the person gets it and keeps it: in an environment variable that
 the mapping script reads, never in the list, the items, or a file you commit.
+
+## Licences
+
+Before filling items from a source, tell the person its licence. Data under CC0 or in the
+public domain, and plain facts, can be copied. Data whose licence asks for credit or
+share-alike (OpenStreetMap's ODbL, CC BY, most commercial APIs' terms) isn't copied in bulk
+without the person's say-so, because the list carries no credit line. Use it for ideas, or
+find another source for the values.
 
 ## Fetching
 
@@ -57,21 +77,23 @@ curl -sS -G https://query.wikidata.org/sparql --data-urlencode "query=$Q" \
   publication date, `P856` official website, `P625` coordinates, `P17` country.
 - An item with no English label comes back labelled with its Q-id: treat that as no name.
 - Images come as `http://commons.wikimedia.org/wiki/Special:FilePath/…`: make them `https:`
-  and add `?width=400` for a thumbnail.
+  and add `?width=400` for a thumbnail. They're Commons files under their own licences; an
+  item points at one, it doesn't copy it.
+- Wikidata often holds one thing twice. Items keyed by the thing (its name) rather than the
+  Q-id fold those together, and `check` shows the second as a repeated `d`.
 - Add `LIMIT 20` while sampling.
 
 ## Feeds
 
 RSS and Atom are XML: parse with a library if the project has one, else a small regex over
-`<item>`/`<entry>` is enough for a sample. Take each entry's `guid`/`id` (for `d`), `title`,
-`link`, `pubDate`/`updated` (convert to ISO 8601), and its summary stripped of HTML and
-trimmed to a sentence or two.
+`<item>`/`<entry>` is enough for a sample. Each entry has a `title`, a `link` (the entry's
+own URL, which makes a good `d`), `pubDate`/`updated` (convert to ISO 8601), and a summary
+to strip of HTML and trim to a sentence or two.
 
-## Recording what you found
+## What to tell the person
 
-Write down, for the person and for the list's description:
+Not for the list, for them:
 
-- the source and the endpoint used;
-- the licence and any attribution it asks for;
-- the id field, and how many records there are;
-- which fields are always, usually, and rarely present in the sample.
+- which sources you looked at, and which fields they share;
+- what makes two records the same thing, and how many records there are;
+- for a bulk fill, the licence and whether it asks for credit.

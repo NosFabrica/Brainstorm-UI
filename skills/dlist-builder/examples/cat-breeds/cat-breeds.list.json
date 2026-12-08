@@ -2,10 +2,7 @@
   "d": "cat-breeds",
   "tags": [
     ["names", "Cat Breed", "Cat Breeds"],
-    [
-      "description",
-      "Breeds of domestic cat, one item per breed, from Wikidata's instances of 'cat breed' (Q43577). Data: Wikidata, CC0."
-    ],
+    ["description", "Breeds of domestic cat, one item per breed."],
     ["required", "name", "Breed name"],
     ["recommended", "description", "A one-line description"],
     ["optional", "image", "A photo of the breed"],
@@ -13,23 +10,18 @@
     ["optional", "origin", "Country or countries of origin"],
     ["optional", "wikipedia", "Wikipedia article"],
     ["field-type", "wikipedia", "url"],
-    ["recommended", "wikidata", "Wikidata item id, e.g. Q42599"],
     ["display", "title", "name"],
     ["display", "summary", "description"],
     ["display", "image", "image"],
     ["display", "link", "wikipedia"],
     ["display", "fact", "origin", "Origin"],
-    ["image", "https://cdn.jsdelivr.net/gh/jdecked/twemoji@15.1.0/assets/svg/1f408.svg"],
-    ["r", "https://www.wikidata.org/wiki/Q43577"],
-    ["r", "https://creativecommons.org/publicdomain/zero/1.0/"],
-    ["link", "wikidata-item", "wss://dcosl.brainstorm.world", "id", "wikidata"]
+    ["image", "https://cdn.jsdelivr.net/gh/jdecked/twemoji@15.1.0/assets/svg/1f408.svg"]
   ],
-  "templates": [{ "ref": "wikidata-item", "name": "Wikidata item", "template": "https://www.wikidata.org/wiki/{id}" }],
+  "templates": [],
   "example": {
     "name": "Abyssinian",
     "description": "breed of domestic cat",
     "origin": "Ethiopia",
-    "wikidata": "Q206984",
     "wikipedia": "https://en.wikipedia.org/wiki/Abyssinian_cat"
   },
   "notes": []

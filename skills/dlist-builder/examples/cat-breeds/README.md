@@ -1,13 +1,14 @@
-# Example: Cat Breeds from Wikidata
+# Example: Cat Breeds
 
-A list built end to end with this skill, from a source that needs no key.
+A list built end to end with this skill: our own header for cat breeds, filled in bulk with
+values from Wikidata (no key, CC0). Nothing in the header or the items says so.
 
-- **One item** = one breed: Wikidata's instances of "cat breed" (Q43577), 142 on 2026-12-07,
-  136 with an English name.
-- **`d`** = `wikidata-<q-id>`, so a re-run replaces each breed in place.
-- **Shows** the name, Wikidata's one-line description, a Commons photo, the Wikipedia
-  article as the link, origin as a fact, and a link to the Wikidata item through a new URL
-  template, "Wikidata item" (`https://www.wikidata.org/wiki/{id}`).
+- **One item** = one breed. 142 breeds in Wikidata on 2026-12-07; 136 with an English name.
+- **`d`** = the breed's name, slugged (`neva-masquerade`), so a re-run replaces each breed in
+  place. Wikidata holds "Kanaani cat" twice; both come out as `kanaani-cat`, and `check`
+  blocks the second.
+- **Shows** the name, a one-line description, a photo, the Wikipedia article as the link,
+  and origin as a fact.
 
 ```sh
 DLIST=../../scripts/dlist.mjs
@@ -18,9 +19,6 @@ node map.mjs data/wikidata.json > cat-breeds.items.jsonl
 node $DLIST check cat-breeds.list.json --items cat-breeds.items.jsonl --templates templates.jsonl
 node $DLIST build cat-breeds.list.json --author <your npub> --out build --items cat-breeds.items.jsonl --templates templates.jsonl --concept
 ```
-
-The first `build` stops to have the new template published; the second, with
-`--signed-templates build/templates.signed.jsonl`, writes the header and the items.
 
 A "cat breeds" concept already exists on the tag hub (`39998:8e901369…:cat-breed`, a
 Tapestry concept with no fields and no items). Making this a version of it instead of a new

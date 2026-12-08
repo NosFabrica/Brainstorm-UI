@@ -1,6 +1,6 @@
 ---
 name: dlist-builder
-description: "Model any data source (a public API, a feed, a dataset, or things described in conversation) as a Decentralized List (DCoSL) on Nostr: a kind-39998 header with fields and display hints, plus kind-39999 items ingested from the source, checked by Brainstorm's own list rules and handed over as nak commands or as JSON for Brainstorm's List Management import. Use when someone wants to make a DList, publish a list of things to Nostr, bring off-platform data in-protocol, or replace ad-hoc API calls with list items."
+description: "Model any kind of thing as a standalone Decentralized List (DCoSL) on Nostr, drawing on public APIs, feeds, datasets or conversation for ideas and values but recording no provenance: a kind-39998 header with its own fields and display hints, plus kind-39999 items, checked by Brainstorm's own list rules and handed over as nak commands or as JSON for Brainstorm's List Management import. Use when someone wants to make a DList, publish a list of things to Nostr, bring off-platform data in-protocol, or replace ad-hoc API calls with list items."
 ---
 
 # DList builder
@@ -9,6 +9,16 @@ A **DList** is a list header (kind 39998) that says what its items record and ho
 and items (kind 39999) that name the header with `["z", "39998:<author>:<d>"]`. This skill
 turns a data source into one: a header, then an item per record, every event checked by the
 same code Brainstorm draws lists with. The person signs and publishes; you never see a key.
+
+**The list is ours.** A DList models a kind of thing in its own terms: its own fields, its
+own shape, its own ids, standing on its own like a mirror of the world rather than a copy of
+one database. Outside sources (APIs, datasets, feeds, sites) are reference. They show what
+fields a thing usually has, and they can supply the values when items are filled in bulk.
+They never show up as provenance: no field, `d`, tag or description says where an item's
+data came from. A list fed from a live source (a feed, a scoreboard) may mirror that source's
+shape closely, in plain names, and still records nothing about it. A field may point outward
+when a reader wants to go there (a feed's URL, a website, an id a link template fills): that
+describes the thing, not how we got it.
 
 Work in a folder of its own for each list, `dlists/<d>/` in the current project unless the
 person names another. Everything there is rerunnable: the sample, the mapping script, the
@@ -26,14 +36,19 @@ in step 7 needs no nak.
 
 Find out, asking only what you can't infer:
 
-- **The source**: a name, a URL, an API, a file, or "nothing yet, it's a new kind of thing".
+- **The thing**: a name, a URL, an API, a file, or "nothing yet, it's a new kind of thing".
 - **What one item is**: one breed, one game, one feed entry, one tweet. Say it back as
   "one item = one …" and get a yes.
+- **What makes two of them the same thing**: the breed's name, a feed's URL, a game's date
+  and teams. That becomes each item's `d`.
+- **Where values come from, if anywhere**: filled in bulk from a source, or added by hand
+  later. Either way the source only informs the list.
 - **Who signs the header**: their npub. Items name it in `z`, so it's needed before items
   are built. Items may be signed by another key (a bot's); the header's author stays the same.
 - **One-off or kept up to date**: a feed or a scoreboard is re-ingested; a breed list isn't.
 
-Done when you can write "one item = one ‹thing›, from ‹source›, header signed by ‹npub›".
+Done when you can write "one item = one ‹thing›, the same thing when ‹key› matches, header
+signed by ‹npub›".
 
 ### 2. Look for a list that already exists
 
@@ -52,20 +67,21 @@ DLIST find headers.jsonl cat breed
 
 Done when the person has chosen an existing coordinate, or agreed that none fits.
 
-### 3. Find and sample the source
+### 3. Look at real examples
 
-Read [references/sources.md](references/sources.md) before choosing a source. Prefer, in
-order: an official API that needs no key; an open dataset (Wikidata, OpenStreetMap, Open
-Library, government open data); a feed (RSS, Atom, JSON Feed); scraping, only where the
-site's terms allow it. For a thing with no source, skip to step 4 and design from the
-conversation.
+Read [references/sources.md](references/sources.md). Find where things of this kind are
+already described (the person's own API, a public API, an open dataset, a feed, a site) and
+look at real records: what they say about one thing, what's always there, what's rare,
+what formats. That's what the header is drawn from. For a thing with no source, design from
+the conversation and from similar lists (`DLIST find`).
 
-Save a real sample of at least five records under `dlists/<d>/data/`, raw, as fetched. Then
-note: each record's stable id, which fields are always present, their formats, and the
-data's licence.
+If items will be filled from a source, save a sample of at least five records under
+`dlists/<d>/data/`, raw, and check its licence: data that asks for credit or share-alike
+(OpenStreetMap's ODbL, CC BY) isn't copied into items without the person's say-so, because
+the list carries no credit line.
 
-Done when the sample is saved, the stable id is chosen, and the licence is known (or the
-person is told it isn't).
+Done when you can name the fields real records have, and, for a bulk fill, the sample is
+saved and the person knows the licence.
 
 ### 4. Design the header
 
@@ -79,7 +95,9 @@ DLIST prompt --templates templates.jsonl
 ```
 
 Write `dlists/<d>/<d>.list.json` in the import format the prompt shows (`d`, `tags`,
-`templates`, `example`, `notes`), with an `example` taken from a real record of the sample.
+`templates`, `example`, `notes`), with an `example` taken from a real record. Name fields for
+what they are to a reader, not for where a source keeps them, and leave the source's own
+ids and bookkeeping behind.
 Then:
 
 ```sh
@@ -98,7 +116,9 @@ person, and the person has agreed the table.
 Write `dlists/<d>/map.mjs` (or another language if the project prefers): it reads the
 sample or the live source and prints one JSON object per line, as
 [references/publishing.md](references/publishing.md) § Items file describes. Each record
-gets a stable `d` from the source's own id (`wikidata-q42599`, `osm-node-123`, `nba-0022300061`).
+gets a stable `d` from what makes the thing itself (step 1), never from a source's record id:
+`neva-masquerade`, `https://example.com/feed.xml`, `2026-12-07-lal-at-bos`. Two source
+records that come out with the same `d` are the same thing twice; `check` blocks the second.
 
 ```sh
 node map.mjs data/sample.json > <d>.items.jsonl
@@ -106,8 +126,9 @@ DLIST check <d>.list.json --items <d>.items.jsonl --templates templates.jsonl
 ```
 
 Done when every record is drafted or each blocked one is explained (a breed with no English
-name is a fair skip; a mapping bug is not), and you have read the readout of at least five
-items and they read the way a person would want.
+name is a fair skip; a mapping bug is not), no item carries anything that says where it came
+from, and you have read the readout of at least five items and they read the way a person
+would want.
 
 ### 6. Build
 

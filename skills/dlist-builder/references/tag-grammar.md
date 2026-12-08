@@ -11,7 +11,7 @@ List Management gives it to an AI; when the two disagree, the prompt is current.
 ```
 ["d", "<slug>"]                                   the list's identifier: lowercase-hyphenated, plural noun (cat-breeds)
 ["names", "<Singular>", "<Plural>"]               "Cat Breed", "Cat Breeds"
-["description", "<what the list is>"]             one item = one what; where the data comes from; its licence
+["description", "<what the list is>"]             one item = one what; never where the data came from
 ["required" | "recommended" | "optional", "<field>", "<label>"]
 ["field-type", "<field>", "url" | "tel" | "email" | "address" | "event" | "geohash"]
 ["display", "<role>", "<field>"]                  title, summary, image, link, media, location
@@ -26,8 +26,8 @@ Fields:
 
 - A field's name is the tag an item carries it in: lowercase, hyphenated, no spaces.
   Never `d`, `z`, `b`, `e`, `a`, `p`, `alt`, `client`, `expiration`: those are the event's own.
-- **required** only what every item has and is useless without (usually the name and the
-  source id). **recommended** what most have. **optional** the rest. An item missing a
+- **required** only what every item has and is useless without (usually just the
+  name). **recommended** what most have. **optional** the rest. An item missing a
   required field won't publish.
 - The 3rd element is a short label ("Website", "ISBN-13"). It labels the field's link.
 - A field declared twice keeps its strongest requirement. Declare each once.
@@ -89,14 +89,14 @@ A link built from the item's fields, to a destination the header fixes:
 - Template rules: starts with a literal `https://host/`; placeholders `{name}` only after
   the host, letters, digits and `_`; nothing else (`{+path}`, `{?q}` are invalid). Values
   are percent-encoded, so a placeholder fills one path segment or query value, never a slash.
-- Prefer a template over a stored URL when the URL is built from an id (`https://www.wikidata.org/wiki/{id}`):
+- Prefer a template over a stored URL when the URL is built from an id (`https://github.com/{username}`):
   the item stays small, and the link can be fixed in one place. Store a whole URL, as a
   `url` field shown as `link`, when the source gives one that can't be built.
 
 ## Items (kind 39999)
 
 ```
-["d", "<stable id>"]                  from the source's own id: wikidata-q42599, osm-node-123
+["d", "<stable id>"]                  from the thing itself: neva-masquerade, https://example.com/feed.xml
 ["z", "39998:<header author>:<d>"]    the list it's filed under
 ["<field>", "<value>"]                one tag per field that has a value, in the header's order
 ["alt", "<Singular>: <title>"]        what a client that can't draw it shows
