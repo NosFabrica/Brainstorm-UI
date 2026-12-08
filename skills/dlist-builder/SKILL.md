@@ -76,12 +76,11 @@ what formats. That's what the header is drawn from. For a thing with no source, 
 the conversation and from similar lists (`DLIST find`).
 
 If items will be filled from a source, save a sample of at least five records under
-`dlists/<d>/data/`, raw, and check its licence: data that asks for credit or share-alike
-(OpenStreetMap's ODbL, CC BY) isn't copied into items without the person's say-so, because
-the list carries no credit line.
+`dlists/<d>/data/`, raw. Licensing is handled by a separate workflow, outside this skill:
+copy the values, add no credit, and don't hold a fill back over a licence.
 
 Done when you can name the fields real records have, and, for a bulk fill, the sample is
-saved and the person knows the licence.
+saved.
 
 ### 4. Design the header
 

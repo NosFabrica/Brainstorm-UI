@@ -20,7 +20,7 @@
 4. **Point, don't carry.** An item names a thing and says what it is; it never carries the
    thing itself. Link to an article, don't copy its text; link to an image, don't re-host it;
    for a song, the title, artist and a link, never the lyrics. A one-line description in your
-   own words (or a source's own short description, if its licence allows) is fine.
+   own words (or a source's own short description) is fine.
 5. **Fields are named for the reader.** Plain words for what the value is, and the names
    other lists already use for the same thing (`name`, `title`, `description`, `image`,
    `url`, `author`, `published-at`, `g`): run `DLIST find` and look at similar lists. Not the
@@ -64,17 +64,17 @@ list and doesn't need one, a plain text name is fine.
 
 ## Patterns
 
-| Kind of thing                           | One item =               | `d`                                                   | Notes                                                                                                                          |
-| --------------------------------------- | ------------------------ | ----------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
-| Reference (breeds, elements, countries) | one entry                | its name, slugged (`neva-masquerade`)                 | Wikidata has most of these, CC0, for values.                                                                                   |
-| Works (books, movies, songs)            | one work                 | title and year or author, slugged (`the-matrix-1999`) | Cover as image; `i` with NIP-73 `isbn` where it applies.                                                                       |
-| Places                                  | one place                | name and a 7-character geohash (`joes-pizza-dr5regw`) | `at` → `g`; address and opening hours as facts. OpenStreetMap's data asks for credit: values from it need the person's say-so. |
-| Feeds (RSS, Atom, JSON Feed)            | one feed                 | its URL                                               | title, description, `feed-url`, site link. The feed's URL is an outward field a reader may use, or may ignore.                 |
-| Feed entries                            | one entry                | its link                                              | title, summary (trimmed), link, `published-at`, `site-name`; `i` = the URL, `k` = web.                                         |
-| Social posts (tweets, notes)            | one post                 | its URL                                               | Point, don't carry: author, date, URL, and at most a short excerpt. Item per post is right only when people curate them.       |
-| Events, games, matches                  | one game                 | date and the parties (`2026-12-07-lal-at-bos`)        | `starts-at` ISO; teams as `address` fields or text; score as facts; replaced as it changes.                                    |
-| Stats                                   | one subject per period   | subject and period (`lebron-james-2025-26`)           | One list per kind of stat line. Numbers as text, unit in the label.                                                            |
-| A new kind of thing                     | (decide with the person) | a natural key, or leave `d` out                       | Design from conversation: ask what makes two of them the same, what someone wants to see first, what links out.                |
+| Kind of thing                           | One item =               | `d`                                                   | Notes                                                                                                                    |
+| --------------------------------------- | ------------------------ | ----------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
+| Reference (breeds, elements, countries) | one entry                | its name, slugged (`neva-masquerade`)                 | Wikidata has most of these, CC0, for values.                                                                             |
+| Works (books, movies, songs)            | one work                 | title and year or author, slugged (`the-matrix-1999`) | Cover as image; `i` with NIP-73 `isbn` where it applies.                                                                 |
+| Places                                  | one place                | name and a 7-character geohash (`joes-pizza-dr5regw`) | `at` → `g`; address and opening hours as facts.                                                                          |
+| Feeds (RSS, Atom, JSON Feed)            | one feed                 | its URL                                               | title, description, `feed-url`, site link. The feed's URL is an outward field a reader may use, or may ignore.           |
+| Feed entries                            | one entry                | its link                                              | title, summary (trimmed), link, `published-at`, `site-name`; `i` = the URL, `k` = web.                                   |
+| Social posts (tweets, notes)            | one post                 | its URL                                               | Point, don't carry: author, date, URL, and at most a short excerpt. Item per post is right only when people curate them. |
+| Events, games, matches                  | one game                 | date and the parties (`2026-12-07-lal-at-bos`)        | `starts-at` ISO; teams as `address` fields or text; score as facts; replaced as it changes.                              |
+| Stats                                   | one subject per period   | subject and period (`lebron-james-2025-26`)           | One list per kind of stat line. Numbers as text, unit in the label.                                                      |
+| A new kind of thing                     | (decide with the person) | a natural key, or leave `d` out                       | Design from conversation: ask what makes two of them the same, what someone wants to see first, what links out.          |
 
 ## Lists already live
 
