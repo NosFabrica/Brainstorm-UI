@@ -10,6 +10,7 @@
     "dev": "vite",
     "build": "vite build",
     "build:lists": "vite build --config vite.lists.config.ts",
+    "build:dlist-skill": "vite build --config vite.lists.config.ts --outDir skills/dlist-builder/scripts/lib",
     "check": "tsc",
     "check:tests": "tsc -p tsconfig.test.json",
     "test": "LC_ALL=en-US vitest run",

@@ -1,10 +1,35 @@
 # Building DList headers and items with Claude
 
+## The dlist-builder skill
+
+[`skills/dlist-builder`](../../skills/dlist-builder/SKILL.md) is a Claude skill that takes a data
+source (an API, a feed, a dataset, or a kind of thing described in conversation) to a
+published list. It looks for a list that already exists first, samples the source, designs
+the header with its fields and display hints, maps every record to an item with a stable `d`,
+and checks it all with the code below. It hands over `nak` commands, which ask for the key in
+the person's own terminal, and a JSON for List Management's **Import from JSON…**. It needs
+Node 20 and, to publish, [nak](https://github.com/fiatjaf/nak); not this repo.
+
+Install it for Claude Code in any project:
+
+```sh
+npx skills add NosFabrica/Brainstorm-UI --skill dlist-builder
+```
+
+or copy `skills/dlist-builder` into `~/.claude/skills/`. In this repo it's already linked in
+`.claude/skills/`. Its `scripts/lib/lists.js` is this repo's list code built into one file:
+run `npm run build:dlist-skill` after changing it (`client/src/lib/dlistSkill.build.test.ts`
+runs the skill's helper against a fresh build).
+
+The rest of this page is the same checks, called from a checkout of this repo.
+
+## The checks on their own
+
 `client/src/lib/listCheck.ts` checks a list header and its items using the code Brainstorm
 renders them with: tags go in, and problems plus the item as it will read come out. Give it
 to Claude so Claude checks its own lists instead of judging them by eye.
 
-## Setup
+### Setup
 
 ```sh
 git clone https://github.com/NosFabrica/Brainstorm-UI && cd Brainstorm-UI && npm install
@@ -31,7 +56,7 @@ Run it from the repo root (`vite-node` resolves the repo's `@/` imports from the
 npx vite-node /path/to/check.ts /path/to/list.json
 ```
 
-## What to tell Claude
+### What to tell Claude
 
 Paste this into your project's `CLAUDE.md` or into a prompt:
 
@@ -53,7 +78,7 @@ before showing it to me or publishing it. Don't judge by eye.
    links[].href) and confirm it reads the way a person would want.
 ```
 
-## What comes back
+### What comes back
 
 - `checkHeader(tags)` → `{ problems, templateIds }`
 - `checkItem(headerTags, itemTags, templateEvents?)` → `{ problems, resolved }`
