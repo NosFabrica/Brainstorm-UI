@@ -33,6 +33,13 @@ export const FEATURES = {
   agentSuite: boolEnv(env.VITE_FEATURE_AGENT_SUITE, false),
   assistantsAdmin: boolEnv(env.VITE_FEATURE_ASSISTANTS_ADMIN, false),
   /**
+   * observer-service runs with Brainstorm's fallback writer (its FALLBACK_URL): a morning
+   * paper the Assistant has no key for is written by Brainstorm's model instead, run by
+   * GetSoundAI, so the schedule says so rather than asking for a key. Off where the service
+   * has no fallback, or the notice would promise a paper that never prints.
+   */
+  observerFallback: boolEnv(env.VITE_FEATURE_OBSERVER_FALLBACK, false),
+  /**
    * All's tag filters and the tabs of the tags the words name. Staging only: the
    * filters are found among the results loaded so far, not every result, and
    * that can't ship to production (2026-11-18). Delete the host check to ship.
