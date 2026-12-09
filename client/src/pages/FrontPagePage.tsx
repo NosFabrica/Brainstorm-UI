@@ -965,7 +965,9 @@ function FrontPageBody({ user }: { user: ReturnType<typeof useActiveAccountDispl
           header, one slim toolbar, the paper scrolling inside its own frame, and the panel
           beside it. What changes is which edition is in the frame. */}
       <div className="flex h-[calc(100dvh-var(--bs-bottom-chrome,0px))] flex-col bg-background">
-        {user && <AppHeader user={user} onLogout={() => logout()} />}
+        {/* The page is all paper and panel, with no corner to spare for a floating button: it
+            stood over the text wherever the reader scrolled. It is given a place in the header. */}
+        {user && <AppHeader user={user} onLogout={() => logout()} cornerDock />}
         <main
           className="flex min-h-0 flex-1 flex-col"
           data-testid={
@@ -977,7 +979,9 @@ function FrontPageBody({ user }: { user: ReturnType<typeof useActiveAccountDispl
           }
           data-day={viewing?.day}
         >
-          <div className="shrink-0 border-b border-border px-3 py-1.5 sm:px-4">
+          {/* `short:` is a phone on its side (tailwind.config): every line of height not
+              spent here is the paper's. */}
+          <div className="shrink-0 border-b border-border px-3 py-1.5 sm:px-4 short:py-0.5">
             <PaperHeader
               when={when}
               page={viewed}
@@ -992,7 +996,8 @@ function FrontPageBody({ user }: { user: ReturnType<typeof useActiveAccountDispl
             <div className="flex min-w-0 flex-1 flex-col">
               {latest && (
                 <p
-                  className="shrink-0 border-b border-border bg-muted/40 px-3 py-1.5 text-xs text-muted-foreground sm:px-4"
+                  // On a short screen the day strip's pressed day says it alone.
+                  className="shrink-0 border-b border-border bg-muted/40 px-3 py-1.5 text-xs text-muted-foreground sm:px-4 short:hidden"
                   data-testid="front-page-latest"
                 >
                   Your latest paper, from{" "}
@@ -1039,7 +1044,7 @@ function FrontPageBody({ user }: { user: ReturnType<typeof useActiveAccountDispl
                 className="w-[340px] shrink-0 overflow-y-auto border-l border-border bg-card outline-none"
                 data-testid="front-page-panel"
               >
-                <div className="p-4 pb-20">{panelBody}</div>
+                <div className="p-4">{panelBody}</div>
               </aside>
             )}
           </div>
@@ -1504,7 +1509,8 @@ function PaperHeader({
         <Button
           variant={panelOpen ? "secondary" : "ghost"}
           size="sm"
-          className="ml-1 h-9 gap-1.5 px-2.5"
+          // Named in words at every width: a phone's row keeps the room for it (DayStrip's "Print").
+          className="ml-1 h-9 gap-1 px-2 text-xs sm:gap-1.5 sm:px-2.5 sm:text-sm"
           onClick={onTogglePanel}
           aria-label="Your paper"
           aria-expanded={panelOpen}
@@ -1512,7 +1518,7 @@ function PaperHeader({
           data-testid="front-page-panel-toggle"
         >
           <Settings2 className="h-4 w-4" />
-          <span className="hidden sm:inline">Your paper</span>
+          <span>Your paper</span>
         </Button>
       </div>
     </div>
@@ -2276,7 +2282,12 @@ function PaperFrame({ page, zone, failed = false }: { page: Printed; zone: strin
   return (
     // The model writes the layout, and some pages run edge to edge: a margin of the paper's
     // own ground (the look's --paper) keeps the window's edge from clipping a folio's first letter.
-    <div className="relative flex min-h-0 flex-1 p-2 sm:p-4" style={{ backgroundColor: PAPER_GROUND[theme] }}>
+    <div
+      // A short screen keeps the side margin and gives the paper the top and bottom ones.
+      className="relative flex min-h-0 flex-1 p-2 sm:p-4 short:py-0"
+      style={{ backgroundColor: PAPER_GROUND[theme] }}
+      data-testid="front-page-paper"
+    >
       {!html ? (
         <div className="grid flex-1 place-items-center p-3 text-sm text-muted-foreground">
           {failed && !page.html ? (

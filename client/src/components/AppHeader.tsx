@@ -2,6 +2,7 @@ import { HeaderBar } from "@/components/HeaderBar";
 import { AdminBadge } from "@/components/AdminBadge";
 import { type AppKey } from "@/components/AppsLauncher";
 import { AccountMenu } from "@/components/AccountMenu";
+import { CornerDock } from "@/components/CornerDock";
 import { FinishSetupBanner } from "@/components/FinishSetupBanner";
 import { MessagesNavButton } from "@/components/messages/MessagesNavButton";
 import { type AccountDisplay } from "@/accounts/display";
@@ -29,6 +30,11 @@ interface AppHeaderProps {
    * frame of the panes under it, and the setup nudge shrinks to its chip.
    */
   layout?: "page" | "app";
+  /**
+   * True on a page that is all reading (the Observer's paper): the button that floats in the
+   * bottom corner is drawn here instead, where it covers nothing (components/CornerDock).
+   */
+  cornerDock?: boolean;
   /** Retained for API compatibility — headers are now uniformly transparent. */
   variant?: "dark" | "light";
 }
@@ -39,13 +45,14 @@ interface AppHeaderProps {
  * the finish-setup nudge, apps launcher + account menu on the right. Primary destinations
  * (Search/Dashboard/Network) live inside the account menu.
  */
-export function AppHeader({ user, onLogout, active, actions, search, layout = "page" }: AppHeaderProps) {
+export function AppHeader({ user, onLogout, active, actions, search, layout = "page", cornerDock }: AppHeaderProps) {
   const app = layout === "app";
   return (
     <HeaderBar search={search} fullBleed={app} testId="nav-app-header">
       {/* The "Finish setup" chip alone: its words, or a count, beside it made this end wider
           than the other and pushed the search box off the middle of the bar (HeaderBar). */}
       <FinishSetupBanner labelFrom="chip" />
+      {cornerDock && <CornerDock />}
       {actions && <div className="mr-1 hidden items-center lg:flex">{actions}</div>}
       {user.isAdmin && <AdminBadge />}
       <Suspense fallback={null}>

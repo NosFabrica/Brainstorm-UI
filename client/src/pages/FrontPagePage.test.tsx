@@ -83,7 +83,11 @@ vi.mock("@/lib/eventCache", async (importOriginal) => ({
   },
 }));
 
-vi.mock("@/components/AppHeader", () => ({ AppHeader: () => null }));
+vi.mock("@/components/AppHeader", () => ({
+  // The header itself is another test's: here, only what the page asks of it.
+  AppHeader: ({ cornerDock }: { cornerDock?: boolean }) =>
+    cornerDock ? <div data-testid="header-corner-dock" /> : null,
+}));
 vi.mock("@/components/Footer", () => ({ Footer: () => null }));
 vi.mock("@/accounts/login-flow", () => ({ logout: vi.fn() }));
 vi.mock("@/lib/routstr", async (importOriginal) => {
@@ -882,6 +886,51 @@ describe("FrontPagePage", () => {
     expect(first).toHaveAttribute("aria-pressed", "false");
     expect(screen.queryByTestId("front-page-hero")).toBeNull();
     expect(screen.queryByTestId("front-page-print-again")).toBeNull();
+  });
+
+  describe("on a phone, upright or on its side", () => {
+    /** A reader whose latest paper is an earlier day's: the page a phone opens to most mornings. */
+    const lastPaper = () => {
+      state.site = siteWith([
+        { day: "2026-11-10", path: "/2026-11-10.html", sha256: hash("2"), printedAt: 1_794_312_000 },
+      ]);
+      state.fetchBlob.mockResolvedValue("<html><body><p>edition 2</p></body></html>");
+      renderWithProviders(<FrontPagePage />);
+    };
+
+    it("gives the corner's floating button a place in the header: over the paper, it covered what was being read", async () => {
+      lastPaper();
+      await screen.findByTestId("front-page-frame");
+      expect(screen.getByTestId("header-corner-dock")).toBeInTheDocument();
+    });
+
+    it("names the panel's button in words at every width, not by an icon alone", async () => {
+      lastPaper();
+      const toggle = await screen.findByTestId("front-page-panel-toggle");
+      const words = within(toggle).getByText("Your paper");
+      expect(words.className).not.toMatch(/\bhidden\b|sr-only/);
+    });
+
+    it("makes the room for that with a shorter Print, whose whole name is still read out", async () => {
+      lastPaper();
+      const print = await screen.findByTestId("front-page-days-today");
+      expect(print).toHaveTextContent("Print today's");
+      // On a phone "today's" is for a screen reader only; it is never taken out of the name.
+      const rest = within(print).getByText("today's");
+      expect(rest.className).toContain("sr-only");
+      expect(rest.className).toContain("sm:not-sr-only");
+    });
+
+    it("gives a short screen to the paper: the line saying which day it is goes, the day strip still says", async () => {
+      lastPaper();
+      const latest = await screen.findByTestId("front-page-latest");
+      expect(latest.className).toContain("short:hidden");
+      expect(screen.getByTestId("front-page-past-edition-2026-11-10")).toHaveAttribute("aria-pressed", "true");
+      // The bar and the paper's own margin give up their height too.
+      expect(screen.getByTestId("front-page-header").parentElement!.className).toContain("short:py-0.5");
+      const frame = await screen.findByTestId("front-page-frame");
+      expect(frame.closest("[data-testid=front-page-paper]")!.className).toContain("short:py-0");
+    });
   });
 
   describe("the Your paper panel", () => {

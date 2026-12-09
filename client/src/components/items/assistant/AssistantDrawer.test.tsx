@@ -275,6 +275,7 @@ Element.prototype.releasePointerCapture ??= () => {};
 Element.prototype.scrollIntoView ??= () => {};
 
 import { AddByAsking } from "@/components/items/AddByAsking";
+import { CornerDock } from "@/components/CornerDock";
 import { useAssistantPage } from "@/hooks/useAssistantPage";
 import { AssistantProvider, useAssistant } from "./AssistantProvider";
 
@@ -1274,6 +1275,32 @@ describe("the Brainstorm Assistant", () => {
     expect(corner()).toBe("3.5rem");
     unmount();
     expect(corner()).toBe("");
+  });
+
+  it("is drawn in the place a page offers it, and then takes no corner", async () => {
+    // A page that is all reading (the Observer's paper) has no corner to give: the button
+    // stood over the text. It offers a place in its own bar (components/CornerDock).
+    const corner = () => document.documentElement.style.getPropertyValue("--bs-corner-chrome");
+    const page = (docked: boolean) => (
+      <AssistantProvider>
+        <header data-testid="bar">{docked && <CornerDock />}</header>
+        <main>Some page</main>
+      </AssistantProvider>
+    );
+    const { rerender } = renderWithProviders(page(true));
+    await waitFor(() => expect(screen.getByTestId("bar")).toContainElement(screen.getByTestId("add-by-asking-open")));
+    const docked = screen.getByTestId("add-by-asking-open");
+    expect(docked.className).not.toContain("fixed");
+    // What else floats in the corner (back to top) has nothing to stand over.
+    expect(corner()).toBe("");
+    // The same button, opened the same way.
+    fireEvent.click(docked);
+    expect(await screen.findByTestId("add-by-asking")).toBeInTheDocument();
+    // The page gone, it floats again.
+    rerender(page(false));
+    await waitFor(() => expect(screen.getByTestId("add-by-asking-open").className).toContain("fixed"));
+    expect(screen.getByTestId("bar")).not.toContainElement(screen.getByTestId("add-by-asking-open"));
+    expect(corner()).toBe("3.5rem");
   });
 
   it("keeps what a draft says only to a screen reader inside the conversation's own scroll", async () => {
