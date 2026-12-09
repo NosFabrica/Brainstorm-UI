@@ -14,12 +14,12 @@
  * fetches nothing but its art.
  */
 import lookCss from "./skin/look.css?raw";
-import { setFaces, sourcesIn, type PaperFaces } from "./skin/faces";
+import { setFaces, sourcesIn, type PaperFaces, type PaperPerson } from "./skin/faces";
 import { setSectionBar } from "./skin/sections";
 import { PAPER_CSP, parsePage, serialize } from "./validate";
 
 export type PaperTheme = "light" | "dark";
-export type { PaperFaces };
+export type { PaperFaces, PaperPerson };
 
 /** The look's stylesheet, as it is set into the page. */
 export const skinCss: string = lookCss;
@@ -41,7 +41,7 @@ const isPolicy = (el: Element | null | undefined, content?: string): el is Eleme
  * [html] as the frame shows it: [fonts] and the look after the paper's own styles, the
  * frame's policy first in `<head>`, [theme] on the root, its sections in a row under the
  * nameplate (./skin/sections.ts) and, when [faces] are known, a face beside a quotation
- * (./skin/faces.ts). Idempotent.
+ * with what is known of the person behind it (./skin/faces.ts). Idempotent.
  */
 export function dressPaper(
   html: string,

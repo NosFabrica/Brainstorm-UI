@@ -31,6 +31,7 @@ function sources(over: Partial<FaceSources> = {}): FaceSources {
         [BOB, { name: "bob", picture: "https://pics.example/bob.png" }],
         [CAL, { name: "Cal" }],
       ]),
+    standing: async () => new Map(),
     address: (picture) => `https://thumbs.example/${encodeURIComponent(picture)}`,
     shows: async () => true,
     ...over,
@@ -64,6 +65,51 @@ describe("findPaperFaces", () => {
       [ADA]: { name: "Ada", picture: "https://thumbs.example/https%3A%2F%2Fpics.example%2Fada.jpg" },
       [BOB]: { name: "bob", picture: "https://thumbs.example/https%3A%2F%2Fpics.example%2Fbob.png" },
     });
+  });
+
+  it("brings what is known of each person: their own words, and how they stand with the reader", async () => {
+    const asked: string[][] = [];
+    const faces = await findPaperFaces(
+      paper,
+      sources({
+        profiles: async () =>
+          new Map([
+            [ADA, { display_name: "Ada", picture: "https://pics.example/ada.jpg", about: " Runs relays. " }],
+            [BOB, { name: "bob", picture: "https://pics.example/bob.png", about: "   " }],
+          ]),
+        standing: async (pubkeys) => {
+          asked.push(pubkeys);
+          return new Map([[ADA, ["You follow them", "Verified"]]]);
+        },
+        address: (picture) => picture,
+      }),
+    );
+    // Asked once, for everyone the paper quotes.
+    expect(asked).toHaveLength(1);
+    expect(asked[0].sort()).toEqual([ADA, BOB, CAL]);
+    expect(faces.people).toEqual({
+      [ADA]: {
+        name: "Ada",
+        picture: "https://pics.example/ada.jpg",
+        about: "Runs relays.",
+        standing: ["You follow them", "Verified"],
+      },
+      // Nothing said of Bob, by him or by the reader's network: nothing is made up.
+      [BOB]: { name: "bob", picture: "https://pics.example/bob.png" },
+    });
+  });
+
+  it("still shows the faces when how they stand could not be asked", async () => {
+    const faces = await findPaperFaces(
+      paper,
+      sources({
+        standing: async () => {
+          throw new Error("offline");
+        },
+      }),
+    );
+    expect(Object.keys(faces.people).sort()).toEqual([ADA, BOB]);
+    expect(faces.people[ADA].standing).toBeUndefined();
   });
 
   it("keeps only pictures that load, and falls back to the person's own address when the smaller copy does not", async () => {

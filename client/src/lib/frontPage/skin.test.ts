@@ -236,7 +236,7 @@ describe("the faces", () => {
     Array.from(doc.querySelectorAll("a.bs-face")).map((a) => ({
       name: a.querySelector(".bs-face-name")?.textContent,
       src: a.querySelector("img")?.getAttribute("src"),
-      quote: a.parentElement?.querySelector("q")?.textContent,
+      quote: a.closest("p")?.querySelector("q")?.textContent,
     }));
 
   it("sets a face into the paragraph that quotes them: one to a story, one per person on the page", () => {
@@ -274,7 +274,7 @@ describe("the faces", () => {
 
   it("changes no word of the paper, and sets no faces when it is given none", () => {
     const doc = dressedWith(faces);
-    doc.querySelectorAll("a.bs-face, nav.bs-sections").forEach((el) => el.remove());
+    doc.querySelectorAll(".bs-person, nav.bs-sections").forEach((el) => el.remove());
     expect(doc.body.textContent).toBe(parsePage(quoted).body.textContent);
     expect(placed(dressedWith(undefined))).toEqual([]);
   });
@@ -282,6 +282,104 @@ describe("the faces", () => {
   it("is the same paper when dressed twice", () => {
     const once = dressPaper(quoted, { theme: "light", fonts: "", faces });
     expect(dressPaper(once, { theme: "light", fonts: "", faces })).toBe(once);
+  });
+
+  describe("what is known of the person, behind their face", () => {
+    const known = {
+      authors: faces.authors,
+      people: {
+        ...faces.people,
+        [ADA]: {
+          name: "Ada",
+          picture: "https://pics.example/ada.jpg",
+          about: "  Runs relays.\n\nWrites about them <img src=x onerror=alert(1)> too. ",
+          standing: ["You follow them", "Verified"],
+        },
+      },
+    };
+    const ada = (doc: Document) => doc.querySelector(".bs-person")!;
+
+    it("shows a pointer a card under the face, which is still the link to their page", () => {
+      const link = ada(dressedWith(known)).querySelector("a.bs-face")!;
+      expect(link.getAttribute("href")).toBe(person(ADA));
+      const card = link.querySelector(".bs-card")!;
+      expect(card.querySelector(".bs-about-name")?.textContent).toBe("Ada");
+      expect(card.querySelector(".bs-about-standing")?.textContent).toBe("You follow them · Verified");
+      // Their own words, as words: one run of text, and nothing in it is markup.
+      expect(card.querySelector(".bs-about-words")?.textContent).toBe(
+        "Runs relays. Writes about them <img src=x onerror=alert(1)> too.",
+      );
+      expect(card.querySelectorAll("img")).toHaveLength(1);
+      // The link is read out as the name it always was, not as the whole card.
+      expect(card.getAttribute("aria-hidden")).toBe("true");
+    });
+
+    it("gives a finger a sheet instead of a new tab: opened by the face, shut from inside, with the way to their page", () => {
+      const who = ada(dressedWith(known));
+      const face = who.querySelector("button.bs-face")!;
+      expect(face.getAttribute("type")).toBe("button");
+      expect(face.getAttribute("aria-label")).toBe("About Ada");
+      expect(face.querySelector(".bs-face-name")?.textContent).toBe("Ada");
+      // The browser's own popover: nothing in the frame runs to open or shut it.
+      const sheet = who.querySelector("[popover]")!;
+      expect(sheet.id).toBe(face.getAttribute("popovertarget"));
+      expect(sheet.getAttribute("role")).toBe("dialog");
+      expect(sheet.getAttribute("aria-label")).toBe("Ada");
+      expect(sheet.querySelector(".bs-about-standing")?.textContent).toBe("You follow them · Verified");
+      const go = sheet.querySelector("a.bs-sheet-go")!;
+      expect(go.textContent).toBe("Open profile");
+      expect(go.getAttribute("href")).toBe(person(ADA));
+      expect(go.getAttribute("target")).toBe("_blank");
+      expect(go.getAttribute("rel")).toBe("noopener noreferrer");
+      const shut = sheet.querySelector("button.bs-sheet-close")!;
+      expect(shut.getAttribute("popovertarget")).toBe(sheet.id);
+      expect(shut.getAttribute("popovertargetaction")).toBe("hide");
+    });
+
+    it("shuts when the paper behind it is touched: the dimmed page is itself a way out", () => {
+      // A phone's Safari does not shut a popover for a touch on plain text beside it, so the
+      // sheet covers the page and what is not the sheet is a button that shuts it.
+      const sheet = ada(dressedWith(known)).querySelector("[popover]")!;
+      const shade = sheet.querySelector("button.bs-sheet-shade")!;
+      expect(shade.getAttribute("type")).toBe("button");
+      expect(shade.getAttribute("popovertarget")).toBe(sheet.id);
+      expect(shade.getAttribute("popovertargetaction")).toBe("hide");
+      // One Close is read out and tabbed to, not two.
+      expect(shade.getAttribute("aria-hidden")).toBe("true");
+      expect(shade.getAttribute("tabindex")).toBe("-1");
+      expect(shade.nextElementSibling?.className).toBe("bs-sheet-body");
+      expect(sheet.querySelector(".bs-sheet-body .bs-about-name")?.textContent).toBe("Ada");
+      expect(sheet.querySelector(".bs-sheet-body a.bs-sheet-go")).not.toBeNull();
+    });
+
+    it("gives each person a sheet of their own", () => {
+      const ids = Array.from(dressedWith(known).querySelectorAll("[popover]")).map((el) => el.id);
+      expect(ids).toEqual(["bs-person-1", "bs-person-2", "bs-person-3"]);
+    });
+
+    it("says only what it was told: a person with no more known of them has their name and the way to their page", () => {
+      const bob = dressedWith(known).querySelectorAll(".bs-person")[1];
+      expect(bob.querySelector(".bs-card .bs-about-name")?.textContent).toBe("Bob of the Relays");
+      expect(bob.querySelector(".bs-about-standing")).toBeNull();
+      expect(bob.querySelector(".bs-about-words")).toBeNull();
+      expect(bob.querySelector("a.bs-sheet-go")).not.toBeNull();
+    });
+
+    it("keeps a long account of themselves to a few lines' worth", () => {
+      const long = {
+        ...known,
+        people: { ...known.people, [ADA]: { ...known.people[ADA], about: "word ".repeat(200) } },
+      };
+      const words = ada(dressedWith(long)).querySelector(".bs-about-words")!.textContent!;
+      expect(words.length).toBeLessThanOrEqual(281);
+      expect(words.endsWith("…")).toBe(true);
+    });
+
+    it("sets nothing into a paragraph that a paragraph cannot hold, so the page reads back as it was written", () => {
+      const html = dressPaper(quoted, { theme: "light", fonts: "", faces: known });
+      expect(parsePage(html).querySelectorAll("p div, p p, p section").length).toBe(0);
+      expect(dressPaper(html, { theme: "light", fonts: "", faces: known })).toBe(html);
+    });
   });
 });
 

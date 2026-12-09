@@ -2268,8 +2268,8 @@ function PaperFrame({ page, zone, failed = false }: { page: Printed; zone: strin
   const fonts = usePaperFonts();
   const faces = usePaperFaces(page.html);
   // The reader's copy, dressed in Brainstorm's look and the app's theme, with its sections
-  // listed under the nameplate and a face beside a quotation (lib/frontPage/skin); the
-  // edition itself stays as printed. It leads with the frame's CSP, which an edition
+  // listed under the nameplate and a face beside a quotation, which shows what is known of
+  // the person (lib/frontPage/skin); the edition itself stays as printed. It leads with the frame's CSP, which an edition
   // printed elsewhere (another app, the runner) and read back from Blossom may lack: without
   // one a remote image or stylesheet would tell a server the reader's IP.
   const html = useMemo(
