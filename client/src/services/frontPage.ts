@@ -616,6 +616,20 @@ export type PrintResult =
     }
   | { status: "refused"; violations: Violation[]; changes: ResolveChange[]; corpus: Corpus; usage: Usage | null };
 
+/**
+ * What a print has done so far, handed out as each costly step ends (`onCheckpoint`) and
+ * handed back (`resume`) to pick the print up from there: the posts are not read again, and a
+ * plan already paid for is not asked for twice. A page cut off halfway is not kept: a stream
+ * can't be joined again, so the writing starts over.
+ */
+export interface PrintCheckpoint {
+  context: EditionContext;
+  /** The posts as read, with the window they were read for. */
+  corpus: Corpus;
+  /** Pass 1's answer once it is in (`plan` null when none came back); absent until then. */
+  planned?: { plan: EditionPlan | null; usage: Usage | null };
+}
+
 function addUsage(a: Usage | null, b: Usage | null): Usage | null {
   if (!a) return b;
   if (!b) return a;
@@ -707,9 +721,11 @@ export async function printFrontPage({
   links = BRAINSTORM_LINKS,
   relay = searchRelay(),
   planTimeoutMs = PLAN_TIMEOUT_MS,
+  resume,
   signal,
   onStep,
   onEvent,
+  onCheckpoint,
 }: {
   key: AgentKey;
   model: string;
@@ -729,36 +745,47 @@ export async function printFrontPage({
   links?: PaperLinkSet;
   relay?: ReqRelay | null;
   planTimeoutMs?: number;
+  /** An earlier run of this print, cut off: what it had done is used, not done again. */
+  resume?: PrintCheckpoint;
   signal?: AbortSignal;
   onStep?: (step: PrintStep) => void;
   /** The run in detail, for its progress and log (lib/frontPage/printProgress). */
   onEvent?: (event: ServiceEvent) => void;
+  /** What the run has done so far, each time a step worth keeping ends. */
+  onCheckpoint?: (checkpoint: PrintCheckpoint) => void;
 }): Promise<PrintResult> {
-  if (!relay) throw new WriterError("The search relay isn't configured.");
-  const until = Math.floor(Date.now() / 1000);
+  let context: EditionContext;
+  let corpus: Corpus;
+  if (resume) {
+    ({ context, corpus } = resume);
+  } else {
+    if (!relay) throw new WriterError("The search relay isn't configured.");
+    const until = Math.floor(Date.now() / 1000);
 
-  onStep?.({ step: "probe" });
-  onEvent?.({ type: "probe" });
-  const verdict = await probeRanking(relay, observer, until - WINDOW_SECONDS, signal);
-  signal?.throwIfAborted();
-  if (verdict !== "ready") return { status: "not-ready", reason: verdict };
-  // What can't be gathered is left out: continuity never fails a print.
-  const context = await Promise.resolve(contextIn).catch(() => emptyContext(EditionClock.forReader(null)));
-  signal?.throwIfAborted();
+    onStep?.({ step: "probe" });
+    onEvent?.({ type: "probe" });
+    const verdict = await probeRanking(relay, observer, until - WINDOW_SECONDS, signal);
+    signal?.throwIfAborted();
+    if (verdict !== "ready") return { status: "not-ready", reason: verdict };
+    // What can't be gathered is left out: continuity never fails a print.
+    context = await Promise.resolve(contextIn).catch(() => emptyContext(EditionClock.forReader(null)));
+    signal?.throwIfAborted();
 
-  const corpus = await pullCorpus({
-    relay,
-    observer,
-    until,
-    recentRecipes: context.recentRecipes,
-    interests,
-    links,
-    signal,
-    onProgress: (progress) => {
-      onStep?.({ step: "pull", progress });
-      onEvent?.({ type: "pull", progress });
-    },
-  });
+    corpus = await pullCorpus({
+      relay,
+      observer,
+      until,
+      recentRecipes: context.recentRecipes,
+      interests,
+      links,
+      signal,
+      onProgress: (progress) => {
+        onStep?.({ step: "pull", progress });
+        onEvent?.({ type: "pull", progress });
+      },
+    });
+    onCheckpoint?.({ context, corpus });
+  }
 
   const events = corpusEvents(corpus);
   const text = digest(corpus, undefined, context.clock);
@@ -768,26 +795,34 @@ export async function printFrontPage({
   const system: ChatMessage = { role: "system", content: systemPrompt() };
 
   // Pass 1: the plan. Anything short of a usable plan leaves today's single pass.
-  onStep?.({ step: "plan" });
-  const planned = await planEdition({
-    key,
-    model,
-    system,
-    prefix,
-    options: { maxTokens: planTokenLimit(limits), effort },
-    timeoutMs: planTimeoutMs,
-    signal,
-    onEvent,
-  });
-  signal?.throwIfAborted();
+  let planned = resume?.planned;
+  const plannedBefore = planned !== undefined;
+  if (!planned) {
+    onStep?.({ step: "plan" });
+    planned = await planEdition({
+      key,
+      model,
+      system,
+      prefix,
+      options: { maxTokens: planTokenLimit(limits), effort },
+      timeoutMs: planTimeoutMs,
+      signal,
+      onEvent,
+    });
+    signal?.throwIfAborted();
+    onCheckpoint?.({ context, corpus, planned });
+  }
   let usage: Usage | null = planned.usage;
   const plan = planned.plan;
   const full = plan ? fullBlock(corpus, plan.full, context.clock) : null;
-  onEvent?.(
-    plan
-      ? { type: "planned", lead: plan.lead?.angle.slice(0, PLAN_ANGLE_SHOWN) ?? null, full: full?.ids.length ?? 0 }
-      : { type: "plan-failed" },
-  );
+  // Said once, by the run that planned.
+  if (!plannedBefore) {
+    onEvent?.(
+      plan
+        ? { type: "planned", lead: plan.lead?.angle.slice(0, PLAN_ANGLE_SHOWN) ?? null, full: full?.ids.length ?? 0 }
+        : { type: "plan-failed" },
+    );
+  }
 
   // Pass 2: the page, then up to MAX_REPAIR_ROUNDS repairs, each sending only what to fix.
   const first: ChatMessage[] = [system, { role: "user", content: `\n\n${writeMessage(plan, full)}`, prefix }];

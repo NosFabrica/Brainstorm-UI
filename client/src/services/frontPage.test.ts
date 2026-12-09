@@ -10,6 +10,7 @@ import {
   citedRecipe,
   planFailureFallsBack,
   printFrontPage,
+  type PrintCheckpoint,
   pullCorpus,
   probeRanking,
   readStream,
@@ -983,6 +984,60 @@ describe("printFrontPage", () => {
     });
     expect(result).toEqual({ status: "not-ready", reason: "relay-unreachable" });
     expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it("picks up a print cut off while writing: the posts aren't read again, nor the plan paid for twice", async () => {
+    // The page call dies as a phone's does when the app leaves the screen.
+    let cut = true;
+    const answers = provider();
+    const fetch = vi.fn().mockImplementation((url: string, init: RequestInit) => {
+      if (!isPlanCall([url, init]) && cut) return Promise.reject(new TypeError("Load failed"));
+      return answers(url, init);
+    });
+    vi.stubGlobal("fetch", fetch);
+    const first = fakeRelay();
+    const kept: PrintCheckpoint[] = [];
+    await expect(
+      printFrontPage({
+        key,
+        model: "m",
+        observer: OBSERVER,
+        readerName: "Reader",
+        relay: first.relay as never,
+        onCheckpoint: (checkpoint) => kept.push(checkpoint),
+      }),
+    ).rejects.toThrow();
+    expect(first.asked.length).toBeGreaterThan(0);
+    // Kept twice: once the posts were read, and again once the plan was in.
+    expect(kept.map((k) => k.planned !== undefined)).toEqual([false, true]);
+
+    cut = false;
+    const again = fakeRelay();
+    const steps: string[] = [];
+    const events: ServiceEvent[] = [];
+    const result = await printFrontPage({
+      key,
+      model: "m",
+      observer: OBSERVER,
+      readerName: "Reader",
+      relay: again.relay as never,
+      resume: kept.at(-1),
+      onStep: (s) => steps.push(s.step),
+      onEvent: (e) => events.push(e),
+    });
+    expect(result.status).toBe("printed");
+    if (result.status !== "printed") return;
+    // Nothing asked of the relay, and one plan call in all.
+    expect(again.asked).toEqual([]);
+    expect(fetch.mock.calls.filter(isPlanCall)).toHaveLength(1);
+    expect([...new Set(steps)]).toEqual(["write", "check"]);
+    expect(events.some((e) => e.type === "probe" || e.type === "pull" || e.type === "planned")).toBe(false);
+    // The same paper as an unbroken print: written from the plan, quoting what was read.
+    expect(result.planned).toBe(true);
+    expect(result.quotes).toBe(1);
+    expect(result.html).toContain(`href="${toPermalink(NOTE_ID)}"`);
+    // What the plan cost is still counted, with the page's.
+    expect(result.usage?.completionTokens).toBe(1600);
   });
 
   it("stops when cancelled", async () => {
