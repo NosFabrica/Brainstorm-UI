@@ -21,8 +21,9 @@
  * HEADER is a published header as `nak req` prints it (with --list ADDR when the file holds
  * several, and the list a version points at beside it or in --headers H), or a LIST with --author.
  * I is JSON Lines, one record per line: { "d": "<stable id>", "values": { field: value },
- * "tags": [[…]], "at": { "lat": …, "lon": … }, "fit": { … } } (see references/publishing.md);
- * "fit" is the fitter's notes on the record, read here and never published.
+ * "tags": [[…]], "at": { "lat": …, "lon": … }, "fit": { … }, "leave": "<why>" } (the items file in
+ * dlist-builder's references/publishing.md or dlist-items' references/fitting.md); "fit" is the
+ * fitter's notes on the record, read here and never published; a line with "leave" is reported, not built.
  * T, S and E are JSON Lines of events, as `nak req` and `nak event` print them.
  */
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
@@ -349,6 +350,7 @@ function draftRecords(records, { opened, governing, headers, templates }) {
       problems,
       resolved: draft.resolved,
       fit: fit.note,
+      leave: typeof record.leave === "string" && record.leave.trim() ? record.leave.trim() : null,
     };
   });
 }
@@ -451,7 +453,8 @@ function viewOfList(list) {
 /** The fit notes under an item's card: where it was, how each value got there, what had no field. */
 function fitHtml(i) {
   const f = i.fit;
-  const status = i.status ? `<span class="chip">${esc(i.status === "update" ? "updates yours" : "new")}</span>` : "";
+  const label = { update: "updates yours", new: "new", left: `left out: ${i.leave}` }[i.status];
+  const status = label ? `<span class="chip">${esc(label)}</span>` : "";
   if (!f) return status ? `<p class="fit">${status}</p>` : "";
   const how = Object.entries(f.fields)
     .map(
@@ -685,7 +688,7 @@ ${itemsFile ? `\nThen the items:\n\n  nak event --prompt-sec ${relays.join(" ")}
 Check what the relay holds:
 
   timeout 30 nak req -k 39998 -a ${author} -d ${d} ${relays[0]} < /dev/null
-  timeout 30 nak req -k 39999 -t z=${filedUnder} -l 5000 ${relays[0]} < /dev/null | wc -l
+  timeout 60 nak req -k 39999 -t z=${filedUnder} --paginate -l 100000 ${relays[0]} < /dev/null | wc -l
 
 On Brainstorm: ${app}/e/${naddr}
   List Management: ${app}/settings?tab=dictionary&manage=lists&list=${encodeURIComponent(coordinate)}&view=items`);
@@ -848,6 +851,7 @@ function cmdBrief(args) {
 
 /** Doubtful first: blocked, then what the fitter doubted or guessed at a required field, then guesses, then the rest. */
 function reviewRank(i, def) {
+  if (i.leave) return 4;
   if (!i.item) return 0;
   const inferred = Object.entries(i.fit?.fields ?? {})
     .filter(([, v]) => v.how === "inferred")
@@ -874,7 +878,8 @@ function cmdFit(args) {
   const items = draftRecords(readJsonl(file), { opened, governing: def, headers, templates });
 
   for (const i of items) {
-    if (!i.d) continue;
+    if (i.leave) i.status = "left";
+    if (!i.d || i.leave) continue;
     const yours = signer && existing.find((e) => e.pubkey === signer && dOf(e) === i.d);
     i.status = yours ? "update" : "new";
     // Publishing at the same d replaces the item: what it had and this one lacks is gone.
@@ -911,23 +916,34 @@ function cmdFit(args) {
   }
   items.sort((a, b) => reviewRank(a, def) - reviewRank(b, def) || a.n - b.n);
 
-  const ready = items.filter((i) => i.item);
-  const toReview = items.filter((i) => reviewRank(i, def) < 3);
+  const kept = items.filter((i) => !i.leave);
+  const ready = kept.filter((i) => i.item);
+  const toReview = kept.filter((i) => reviewRank(i, def) < 2);
+  // What the material had that the header has no field for, and what it has a field for but the fitter left out.
   const left = new Map();
-  for (const i of items) for (const k of Object.keys(i.fit?.left ?? {})) left.set(k, (left.get(k) ?? 0) + 1);
+  const unused = new Map();
+  for (const i of kept)
+    for (const k of Object.keys(i.fit?.left ?? {})) {
+      const tally = def.fields.some((f) => f.name === k) ? unused : left;
+      tally.set(k, (tally.get(k) ?? 0) + 1);
+    }
   const report = {
     list: brief.list,
     read: items.length,
     ready: ready.length,
     new: ready.filter((i) => i.status === "new").length,
     updates: ready.filter((i) => i.status === "update").length,
-    blocked: items.length - ready.length,
+    listedByOthers: ready.filter((i) => i.problems.some((p) => p.code === "listed-by-others")).length,
+    blocked: kept.length - ready.length,
+    leftOut: items.length - kept.length,
     review: toReview.length,
     noField: Object.fromEntries(left),
-    items: items.map(({ n, d, status, problems, fit, resolved }) => ({
+    fieldUnused: Object.fromEntries(unused),
+    items: items.map(({ n, d, status, problems, fit, resolved, leave }) => ({
       n,
       d,
       status,
+      leave,
       problems,
       fit,
       title: resolved?.title ?? null,
@@ -937,11 +953,15 @@ function cmdFit(args) {
   else {
     const lines = [
       `List: ${def.plural} — items filed under ${brief.list}`,
-      `Items: ${report.read} read, ${report.ready} ready (${report.new} new, ${report.updates} updating yours), ${report.blocked} blocked; ${report.review} to review`,
+      `Items: ${report.read} read, ${report.ready} ready (${report.new} new, ${report.updates} updating yours; ${report.listedByOthers} of them listed by others too), ${report.blocked} blocked, ${report.leftOut} left out; ${report.review} to review`,
     ];
     if (left.size)
       lines.push(
         `  no field for: ${[...left].map(([k, c]) => `${k} ×${c}`).join(", ")}. If these matter, the list needs a field: a version of its header (dlist-builder), never a field the header lacks.`,
+      );
+    if (unused.size)
+      lines.push(
+        `  left out though the list has a field: ${[...unused].map(([k, c]) => `${k} ×${c}`).join(", ")}. Put them in "values", or say why not.`,
       );
     for (const i of toReview.slice(0, 30)) {
       const inferred = Object.entries(i.fit?.fields ?? {}).filter(([, v]) => v.how === "inferred");
@@ -977,9 +997,9 @@ Sign and publish the items (nak asks for the key once; a bunker:// URL works wit
 
   nak event --prompt-sec ${relays.join(" ")} < ${itemsFile}
 
-Check what the relay holds:
+Count what the relay holds${signer ? " of yours" : ""} (before publishing, and after):
 
-  timeout 30 nak req -k 39999 -t z=${brief.list} -l 5000 ${relays[0]} < /dev/null | wc -l`);
+  timeout 60 nak req -k 39999${signer ? ` -a ${signer}` : ""} -t z=${brief.list} --paginate -l 100000 ${relays[0]} < /dev/null | wc -l`);
 }
 
 const args = parseArgs(process.argv.slice(2));

@@ -55,6 +55,9 @@ For each declared field, in the header's order, decide its value and how you got
   header's own word) and rule: http(s) URLs for links and images, ISO 8601 dates, numbers bare
   with the unit the label names, `yes`/`no`. A place goes in `"at": {"lat": …, "lon": …}`, and
   the helper writes its geohash.
+- **The list's own way of writing it.** The items already on the list show how a field's
+  values are written there (`fast_food`, not "Fast food"; `US`, not "United States"). Write
+  yours the same way, and call it `converted`.
 - **Point, don't carry.** A link to an image, not the image; a short description in plain
   words, not a page of copied text.
 - **Doubt.** Anything you're unsure of (a title cut off by the page edge, two prices, a
@@ -109,6 +112,8 @@ JSON Lines, one thing per line:
 - `at`: a point, for a list with a location field.
 - `tags`: extra single-letter index tags (`i` + `k` for NIP-73 external ids, `t` topics).
 - `fit`: your notes. Read by `fit` for the review; never put in an event.
+- `leave`: why this thing won't be published ("listed by npub1…", "the material can't name
+  it"). `fit` reports it as left out and builds nothing for it.
 
 ## What to tell the person
 
@@ -117,7 +122,8 @@ JSON Lines, one thing per line:
 | Things found in the material |       |
 | Items ready: new             |       |
 | Items ready: updating yours  |       |
-| Left out (with reasons)      |       |
+| Left out: listed by others   |       |
+| Left out: other reasons      |       |
 | To review                    |       |
 
 Then the doubts, one line each; inferred values at required fields; and what the material had

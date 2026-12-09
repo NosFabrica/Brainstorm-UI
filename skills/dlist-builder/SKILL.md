@@ -37,8 +37,9 @@ in step 6 needs no nak.
 **Relays.** Read and publish at `wss://dcosl.brainstorm.world`, the tag hub Brainstorm reads
 lists from, unless the person names another (a local test relay, their own): then use theirs
 in every command here, and give it to `DLIST build` as `--relay`. Read as the commands here
-do, with `timeout 30` in front and `< /dev/null` after: without a terminal, `nak req` waits for
-filters on its standard input and never ends. A relay can be slow to show events it was just
+do, with `timeout` in front and `< /dev/null` after: without a terminal, `nak req` waits for
+filters on its standard input and never ends. A read of every header or of a whole list adds
+`--paginate -l 100000`: a relay sends a few thousand events at most per request. A relay can be slow to show events it was just
 sent: if a count right after publishing is short, wait a few seconds and read again.
 
 ## Steps
@@ -62,7 +63,7 @@ signed by ‹npub›".
 A second "Cat Breeds" splits everyone's items in two. Fetch the published headers and search them:
 
 ```sh
-timeout 30 nak req -k 39998 -l 5000 wss://dcosl.brainstorm.world < /dev/null > headers.jsonl
+timeout 60 nak req -k 39998 --paginate -l 100000 wss://dcosl.brainstorm.world < /dev/null > headers.jsonl
 DLIST find headers.jsonl cat breed
 ```
 

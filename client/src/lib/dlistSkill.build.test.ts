@@ -271,6 +271,40 @@ describe("the dlist-items skill's helper", () => {
     expect(readFileSync(path.join(out, "preview.html"), "utf8")).toContain("Doubt: the caption may name the cat");
   });
 
+  it("leaves out what the fitter says to, counts others' items, and fields the fitter didn't fill", () => {
+    const { header, existing } = published();
+    const fitted = write("left.jsonl", [
+      { d: "manx", values: { name: "Manx" } },
+      {
+        d: "persian",
+        values: { name: "Persian" },
+        fit: { fields: { name: "copied" }, left: { origin: "Iran", coat: "long" } },
+      },
+      { d: "sphynx", values: { name: "Sphynx", colour: "pink" }, leave: "the list has no colour" },
+    ]);
+    const out = path.join(dir, "left");
+    const r = run("fit", header, fitted, "--existing", existing, "--signer", NPUB, "--out", out, "--json");
+    expect(r.code).toBe(0);
+    const report = JSON.parse(r.out);
+    expect(report).toMatchObject({
+      read: 3,
+      ready: 2,
+      new: 2,
+      listedByOthers: 1,
+      blocked: 0,
+      leftOut: 1,
+      noField: { coat: 1 },
+      fieldUnused: { origin: 1 },
+    });
+    expect(report.items.find((i: { d: string }) => i.d === "sphynx")).toMatchObject({
+      status: "left",
+      leave: "the list has no colour",
+    });
+    expect(events(path.join(out, "items.unsigned.jsonl")).map((e) => tag(e, "d")?.[1])).toEqual(["manx", "persian"]);
+    // The count to check against is the signer's, read through every page.
+    expect(r.err).toContain(`-a ${AUTHOR} -t z=39998:${AUTHOR}:cat-breeds --paginate`);
+  });
+
   it("refuses a secret key for the signer", () => {
     const { header } = published();
     const r = run("brief", header, "--signer", "nsec1qqqq");

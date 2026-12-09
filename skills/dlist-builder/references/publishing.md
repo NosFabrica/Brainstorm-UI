@@ -119,7 +119,7 @@ the list's **Items** tab checks every item the relays hold.
 
 ```sh
 timeout 30 nak req -k 39998 -a <author hex> -d <d> wss://dcosl.brainstorm.world < /dev/null
-timeout 30 nak req -k 39999 -t z=39998:<author hex>:<d> -l 5000 wss://dcosl.brainstorm.world < /dev/null | wc -l
+timeout 60 nak req -k 39999 -t z=39998:<author hex>:<d> --paginate -l 100000 wss://dcosl.brainstorm.world < /dev/null | wc -l
 ```
 
 Compare the count with `items.unsigned.jsonl`'s line count. A relay can be slow to show

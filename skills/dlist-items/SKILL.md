@@ -33,29 +33,32 @@ before step 3; it is the judgment this skill is for.
 **Relays.** Read and publish at `wss://dcosl.brainstorm.world`, the tag hub Brainstorm reads
 lists from, unless the person names another (a local test relay, their own): then use theirs
 in every command here, and give it to `DLIST fit` as `--relay`. Read as the commands here do,
-with `timeout 30` in front and `< /dev/null` after: without a terminal, `nak req` waits for
-filters on its standard input and never ends.
+with `timeout` in front and `< /dev/null` after: without a terminal, `nak req` waits for
+filters on its standard input and never ends. A read of a whole list adds `--paginate -l 100000`:
+a relay sends a few thousand events at most per request, and a list can hold more.
 
 Work in `dlists/<d>/batches/<batch>/` in the current project, unless the person names another
-place: `material/` (as given, untouched), `items.jsonl` (the fit), `build/`.
+place, and run the commands below from there: `material/` (as given, untouched), what step 1
+fetches, a mapping script if you write one, `items.jsonl` (the fit), `build/`.
 
 ## Steps
 
 ### 1. Read the header
 
 Find out which list (an address `39998:<pubkey>:<d>`, a Brainstorm link, or a name to search
-for with `timeout 30 nak req -k 39998 -l 5000 wss://dcosl.brainstorm.world < /dev/null` and `DLIST find`), and who
+for with `timeout 60 nak req -k 39998 --paginate -l 100000 wss://dcosl.brainstorm.world < /dev/null` and `DLIST find`), and who
 will sign the items (their npub; often the header's author, sometimes a bot's key). Then:
 
 ```sh
 timeout 30 nak req -k 39998 -a <author hex> -d <d> wss://dcosl.brainstorm.world < /dev/null > header.jsonl
-timeout 30 nak req -k 39999 -t z=39998:<author hex>:<d> -l 5000 wss://dcosl.brainstorm.world < /dev/null > existing.jsonl
+timeout 60 nak req -k 39999 -t z=39998:<author hex>:<d> --paginate -l 100000 wss://dcosl.brainstorm.world < /dev/null > existing.jsonl
 timeout 30 nak req -k 9999 -k 39999 -t z=39998:2efaa715bbb46dd5be6b7da8d7700266d11674b913b8178addb5c2e63d987331:url-templates -l 500 wss://dcosl.brainstorm.world < /dev/null > templates.jsonl
 DLIST brief header.jsonl --existing existing.jsonl --signer <npub>
 ```
 
 If the header is a version of another list (a `b` tag naming another address), fetch that one
-into the same file too (`>>`): items are filed under it, and `brief` says so.
+into the same file too (`>>`): items are filed under it, and `brief` says so. A `b` tag naming
+the header's own address marks a concept: nothing more to fetch.
 
 Done when you can say what one item is, which fields it may carry and which it must, and what
 the `d`s of the items already there look like.
@@ -98,8 +101,9 @@ write one line per thing to `items.jsonl`, with its values and its fit notes:
 }
 ```
 
-Done when every thing the material describes has a line, or is on a short list of what you left
-out and why (an advert, a passing mention, a duplicate inside the material).
+Done when every thing the material describes has a line. Things that aren't of the list's kind
+(adverts, page furniture, another kind of thing) go on a short left-out list with the reason;
+things that are, but won't be published, keep their line with `"leave": "<why>"` (step 4).
 
 ### 4. Check
 
@@ -112,21 +116,28 @@ publish, and matches each item against the list: **updating yours** (same `d` as
 signer already has), **maybe a duplicate** of one of yours under another `d`, **listed by
 others** already, or **new**. Fix what blocks; for each warning, fix it or be able to say why
 not. Never fill a required field to get past a block: an item the material can't name stays
-blocked and goes on the left-out list.
+blocked, or gets `"leave"`.
+
+**Listed by others** means another key already has it. By default, leave yours out
+(`"leave": "listed by <npub>"`) and name them to the person: they can vouch for the existing
+item in Brainstorm, or ask for their own. `fit` matches by Brainstorm's rule, the same value in
+the identifying field; past that, judge: two places with one name and different addresses are
+two places, not a duplicate.
 
 Done when nothing blocks except items you'll leave out, and every warning is fixed or has a reason.
 
 ### 5. Review with the person
 
-Build, and give them the preview, which puts the doubtful items first (blocked, doubted,
-guessed at a required field, possible duplicates), each with its fit notes:
+Build, and give them the preview (a local HTML file: give its full path), which puts the
+doubtful items first (blocked, doubted, guessed at a required field, possible duplicates), each
+with its fit notes:
 
 ```sh
 DLIST fit header.jsonl items.jsonl --existing existing.jsonl --signer <npub> --templates templates.jsonl --out build
 ```
 
-Tell them, in a small table: things found, items ready (new, updating theirs), left out, to
-review. Then the doubts, one line each, and what the material had no field for: if one of
+Tell them, in a small table: things found, items ready (new, updating theirs), left out (by
+reason), to review. Then the doubts, one line each, and what the material had no field for: if one of
 those comes up again and again, suggest a version of the header with that field
 (`dlist-builder`).
 
@@ -139,8 +150,9 @@ their own terminal, once; `--sec bunker://…` uses a remote signer. Never ask f
 never put one in a file or a command you write, and never run the publish yourself unless the
 person asks you to and supplies the signer themselves.
 
-When they say it's published, run the `nak req … | wc -l` line it printed and compare the
-count with what was there before plus the new items. A relay can be slow to show events it was
+Before they publish, run the `nak req … | wc -l` line it printed: it counts the signer's
+items on the list. When they say it's published, run it again: it should be the first count
+plus the new items. A relay can be slow to show events it was
 just sent: if the count is short, wait a few seconds and read again. Still short: the relay
 probably turned some away for coming too fast, so publish the same file again (each item
 replaces itself at its `d`, so nothing is listed twice).
