@@ -87,6 +87,8 @@ import { cn } from "@/lib/utils";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { dropUnownedModels, readModel, writeModel } from "@/lib/frontPage/modelMemory";
 import { withPaperCsp } from "@/lib/frontPage/validate";
+import { PAPER_GROUND, dressPaper, loadPaperFonts, paperFontsNow } from "@/lib/frontPage/skin";
+import { useRootDark } from "@/hooks/useRootDark";
 import {
   observerEffort,
   observerKeyChoice,
@@ -1016,7 +1018,7 @@ function FrontPageBody({ user }: { user: ReturnType<typeof useActiveAccountDispl
                   failed={failedOf(viewing)}
                 />
               ) : asked ? (
-                <div className="grid min-h-0 flex-1 place-items-center bg-[#faf8f3] p-4 text-sm text-slate-600">
+                <div className="grid min-h-0 flex-1 place-items-center bg-background p-4 text-sm text-muted-foreground">
                   {askedMissing ? (
                     <span data-testid="front-page-day-missing">There's no edition for that day.</span>
                   ) : (
@@ -1087,15 +1089,16 @@ function PanelSection({ label, children }: { label: string; children: React.Reac
 /**
  * The paper's place with no paper to put in it. A reader with none at all is told what
  * founds theirs, once both sites have said so; until then it only says where they are.
+ * On the app's own ground, which is the paper's too (the look's --paper, in both themes).
  */
 function NoPaper({ founded }: { founded: boolean }) {
   return (
-    <div className="grid min-h-0 flex-1 place-items-center bg-[#faf8f3] p-6 text-center">
+    <div className="grid min-h-0 flex-1 place-items-center bg-background p-6 text-center">
       <div className="max-w-sm space-y-2">
-        <h2 className="font-display text-2xl font-semibold tracking-tight text-slate-900">The Observer</h2>
-        <p className="text-sm text-slate-600">Today on Nostr, through your web of trust.</p>
+        <h2 className="font-display text-2xl font-semibold tracking-tight text-foreground">The Observer</h2>
+        <p className="text-sm text-muted-foreground">Today on Nostr, through your web of trust.</p>
         {founded && (
-          <p className="pt-2 text-sm font-medium text-slate-800" data-testid="front-page-empty">
+          <p className="pt-2 text-sm font-medium text-foreground" data-testid="front-page-empty">
             No papers yet. Yours is founded the day the first one prints.
           </p>
         )}
@@ -2208,6 +2211,23 @@ function download(page: Printed) {
 const SANDBOX = "allow-popups allow-popups-to-escape-sandbox";
 
 /**
+ * The paper's fonts, once they are in: `undefined` until then, so the paper is drawn once
+ * and not a second time when they arrive (a new document would lose the reader's place).
+ */
+function usePaperFonts(): string | undefined {
+  const [fonts, setFonts] = useState(paperFontsNow);
+  useEffect(() => {
+    if (fonts !== undefined) return;
+    let live = true;
+    void loadPaperFonts().then((loaded) => live && setFonts(loaded));
+    return () => {
+      live = false;
+    };
+  }, [fonts]);
+  return fonts;
+}
+
+/**
  * The paper on show (today's or a past edition), filling the space under the toolbar: it
  * scrolls inside its own frame, so the page itself never does (one scrollbar, on a phone
  * too). An edition read back from the site shows a spinner while its bytes are on their
@@ -2215,17 +2235,25 @@ const SANDBOX = "allow-popups allow-popups-to-escape-sandbox";
  */
 function PaperFrame({ page, zone, failed = false }: { page: Printed; zone: string; failed?: boolean }) {
   const [loaded, setLoaded] = useState(false);
-  // An edition printed elsewhere (another app, the runner) and read back from Blossom may
-  // lack the paper's CSP: without it a remote image or stylesheet would tell a server the
-  // reader's IP. Added once per edition (idempotent: this app's own papers already lead with it).
-  const html = useMemo(() => (page.html ? withPaperCsp(page.html) : ""), [page.html]);
+  const theme = useRootDark() ? "dark" : "light";
+  const fonts = usePaperFonts();
+  // The reader's copy, dressed in Brainstorm's look and the app's theme (lib/frontPage/skin);
+  // the edition itself stays as printed. It leads with the frame's CSP, which an edition
+  // printed elsewhere (another app, the runner) and read back from Blossom may lack: without
+  // one a remote image or stylesheet would tell a server the reader's IP.
+  const html = useMemo(
+    () => (page.html && fonts !== undefined ? dressPaper(page.html, { theme, fonts }) : ""),
+    [page.html, theme, fonts],
+  );
+  // A new document is a new load: the spinner covers the turn from one theme to the other.
+  useEffect(() => setLoaded(false), [html]);
   return (
-    // The model writes the layout, and some pages run edge to edge: a margin of newsprint
-    // (house.css --paper) keeps the window's edge from clipping a folio's first letter.
-    <div className="relative flex min-h-0 flex-1 bg-[#faf8f3] p-2 sm:p-4">
-      {!page.html ? (
-        <div className="grid flex-1 place-items-center p-3 text-sm text-slate-600">
-          {failed ? (
+    // The model writes the layout, and some pages run edge to edge: a margin of the paper's
+    // own ground (the look's --paper) keeps the window's edge from clipping a folio's first letter.
+    <div className="relative flex min-h-0 flex-1 p-2 sm:p-4" style={{ backgroundColor: PAPER_GROUND[theme] }}>
+      {!html ? (
+        <div className="grid flex-1 place-items-center p-3 text-sm text-muted-foreground">
+          {failed && !page.html ? (
             <span data-testid="front-page-frame-missing">None of your file servers had this edition.</span>
           ) : (
             <Loader2 className="h-5 w-5 animate-spin text-slate-400" data-testid="front-page-frame-loading" />
@@ -2238,18 +2266,19 @@ function PaperFrame({ page, zone, failed = false }: { page: Printed; zone: strin
               className="pointer-events-none absolute inset-0 grid place-items-center"
               data-testid="front-page-frame-loading"
             >
-              <Loader2 className="h-5 w-5 animate-spin text-slate-400" />
+              <Loader2 className="h-5 w-5 animate-spin text-muted-foreground" />
             </div>
           )}
-          {/* The paper is always light, whatever the app's theme: newsprint. No scripts can run
-              in it (no allow-scripts), and its links open in a new tab, outside the sandbox. */}
+          {/* No scripts can run in it (no allow-scripts), and its links open in a new tab,
+              outside the sandbox. */}
           <iframe
             title={`The Observer, ${editionFullDate(page.printedAt, zone)}`}
             srcDoc={html}
             sandbox={SANDBOX}
             referrerPolicy="no-referrer"
             onLoad={() => setLoaded(true)}
-            className="block h-full w-full flex-1 border-0 bg-[#faf8f3]"
+            className="block h-full w-full flex-1 border-0"
+            style={{ backgroundColor: PAPER_GROUND[theme] }}
             data-testid="front-page-frame"
           />
         </>

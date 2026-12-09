@@ -1,0 +1,307 @@
+/* How a paper looks inside Brainstorm. Set over house.css by `dressPaper` (../skin.ts), on the
+ * copy the reader's frame shows and on no other: the edition that is saved, downloaded and
+ * published is the validated one, in the house look every other printer and reader shares.
+ * A page that loses this block is exactly that edition.
+ *
+ * The look is the News and Other Stuff fork's (of NosFabrica/the-nostr-observer, MIT, see
+ * ../LICENSE.observer): its `reference/living.css` and `reference/brands/brainstorm/brand.css`,
+ * read 2026-12-09. Ported here are the type, the nameplate, the colours and the cards. Left
+ * behind is everything that fork's script draws or drives (section bar, live times, hover
+ * cards, reader panel): no script runs in the frame. Layout stays house.css's, which is newer
+ * here than the one that fork was written over.
+ *
+ * Tokens are Brainstorm's own (docs/design-system.md, client/src/index.css). Its rules, kept:
+ * colour communicates, so purple and cyan mark interaction and labels and all else is ink,
+ * Balanced White and slate; ONE gradient, purple to cyan, never under text; Figtree for the
+ * brand, IBM Plex Mono for labels. The serifs are the paper's, and what keep it a paper.
+ *
+ * THEMES: light on bare :root, dark under [data-theme="dark"], which `dressPaper` stamps from
+ * the app's own theme. Never the device's setting: the frame sits inside the app, and a dark
+ * paper in a light app (or the reverse) would be a hole in the page.
+ *
+ * It fetches nothing: no address anywhere in it (skin.test.ts holds it to that). The fonts
+ * arrive as files carried in the page, set in a block before this one.
+ */
+
+:root {
+  color-scheme: light;
+  --bs-purple: #7237ff;
+  --bs-cyan: #13d2e5;
+  /* Cyan's darker shade, deep enough that small labels clear 4.5:1 on the paper. */
+  --bs-teal: #267882;
+  --brand: "Figtree", system-ui, -apple-system, "Segoe UI", sans-serif;
+
+  --paper: #f2f3f0;
+  --paper-2: #ffffff;
+  --ink: #0a0e18;
+  --ink-2: #2b3442;
+  --ink-3: #555d69;
+  --rule: #d6d9db;
+  --rule-soft: #e8eae7;
+  --accent: #7237ff;
+  --spot: #7237ff;
+  --reverse-bg: #0a0e18;
+  --reverse-ink: #f2f3f0;
+  --reverse-ink-2: #9aa1ac;
+  --reverse-spot: #13d2e5;
+  --box-shadow: 0 1px 2px rgba(10, 14, 24, 0.05);
+
+  --serif: "Playfair Display", "Times New Roman", Times, serif;
+  --body: "Source Serif 4", Georgia, "Times New Roman", serif;
+  --util: "IBM Plex Mono", ui-monospace, "SF Mono", Menlo, monospace;
+  --mono: "IBM Plex Mono", ui-monospace, "SF Mono", Menlo, monospace;
+}
+
+/* The dark edition, to the app's own `.dark` tokens: ink ground, card, border, foreground,
+ * muted, links. Cyan is unchanged: the bright brand colours already read on dark. */
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --bs-teal: #13d2e5;
+  --paper: #0a0e18;
+  --paper-2: #151c29;
+  --ink: #f3f3f1;
+  --ink-2: #cfd1d5;
+  --ink-3: #a1a1aa;
+  --rule: #2a3441;
+  --rule-soft: #1d2533;
+  --accent: #a78bfa;
+  --spot: #a78bfa;
+  --reverse-bg: #151c29;
+  --reverse-ink: #f3f3f1;
+  --reverse-ink-2: #a1a1aa;
+  --reverse-spot: #13d2e5;
+  --box-shadow: 0 1px 3px rgba(0, 0, 0, 0.4);
+}
+
+/* Old-style figures in running text, as a book face sets them. Full-height ones in a
+ * headline, where "2.0" in old style reads as a misprint, and ones that line up wherever
+ * they are read down a column. */
+body {
+  font-variant-numeric: oldstyle-nums;
+}
+h1,
+h2,
+h3,
+h4 {
+  font-variant-numeric: lining-nums;
+}
+table,
+.folio,
+.dateline {
+  font-variant-numeric: lining-nums tabular-nums;
+}
+
+/* Mono runs wide: the house letter-spacing was tuned for Helvetica. */
+.byline,
+.folio,
+.dateline,
+.motto,
+.box-head,
+th,
+figcaption .credit {
+  letter-spacing: 0.08em;
+}
+
+/* --- the nameplate ---------------------------------------------------- */
+/* A front page opens the way a news site does: the date at the top left, darkest, and the
+ * edition's number and window at the right, in one thin line. Beneath it the name, flush
+ * left in a heavy serif, the motto under it. The one gradient is the rule above the name;
+ * one heavy rule closes the header, and the dateline sits between two hairlines a breath
+ * below it. The markup is untouched: the writer typed three spans, or two, and here they
+ * stay. */
+.sheet > .folio {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 0;
+  padding: 0 0 7px;
+  text-align: left;
+}
+/* The date leads. It is the middle span of three (number, date, window) and the first of
+ * two (date, window), which is what a paper with no edition number carries. */
+.sheet > .folio > :nth-child(2):not(:last-child),
+.sheet > .folio > :first-child:nth-last-child(2) {
+  order: -1;
+  margin-right: auto;
+  padding-right: 16px;
+  font-weight: 600;
+  letter-spacing: 0.1em;
+  color: var(--ink);
+  text-align: left;
+}
+.sheet > .folio > :nth-child(3)::before {
+  content: "·";
+  margin: 0 0.7em;
+  color: var(--ink-3);
+}
+
+.sheet > .masthead {
+  position: relative;
+  padding: 16px 0 14px;
+  border-top: 0;
+  border-bottom: 3px solid var(--ink);
+  text-align: left;
+}
+.sheet > .masthead::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 0;
+  height: 2px;
+  background: linear-gradient(90deg, var(--bs-purple), var(--bs-cyan));
+}
+.masthead h1 {
+  font-weight: 900;
+  font-size: clamp(2.3rem, 6.2vw, 5.1rem);
+  line-height: 0.95;
+  letter-spacing: -0.018em;
+  text-transform: none;
+}
+.masthead .the {
+  display: inline;
+  margin: 0 0.2em 0 0;
+  font-size: 1em;
+  letter-spacing: 0;
+  text-indent: 0;
+  color: inherit;
+}
+.masthead .motto {
+  margin-top: 9px;
+  font-family: var(--body);
+  font-size: 1.06rem;
+  letter-spacing: 0.005em;
+  text-transform: none;
+  color: var(--ink-2);
+}
+.sheet > .dateline {
+  margin-top: 2px;
+  padding: 8px 0;
+  border-top: 1px solid var(--ink);
+  border-bottom: 1px solid var(--ink);
+}
+@media (max-width: 720px) {
+  .sheet > .masthead {
+    padding: 12px 0 10px;
+  }
+  .masthead .motto {
+    font-size: 0.98rem;
+  }
+}
+/* Stacked on a narrow phone, the dateline keeps the nameplate's left edge: house.css
+ * centres it there, under a name that is centred too, and this one is not. */
+@media (max-width: 430px) {
+  .sheet > .dateline,
+  .sheet > .dateline > * {
+    text-align: left;
+  }
+}
+
+/* --- labels: Brainstorm's section kicker, mono caps in teal ------------ */
+
+.kicker {
+  font-family: var(--mono);
+  font-weight: 600;
+  letter-spacing: 0.2em;
+  color: var(--bs-teal);
+}
+/* The heaviest mono the page carries is 600: asked for more, a browser smears one. */
+.box-head,
+th {
+  font-weight: 600;
+}
+.band-head {
+  position: relative;
+  border-bottom: 0;
+}
+/* The kicker's fading line, as the app's section headers draw it: cyan into nothing. */
+.band-head::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 1px;
+  background: linear-gradient(90deg, rgba(19, 210, 229, 0.55), rgba(19, 210, 229, 0));
+}
+.band-head h2 {
+  font-family: var(--brand);
+  font-weight: 800;
+  letter-spacing: 0.08em;
+}
+
+/* --- cards: rounded, on the card colour, a hairline and the softest shadow --- */
+
+.box {
+  background: var(--paper-2);
+  border: 1px solid var(--rule);
+  border-radius: 12px;
+  box-shadow: var(--box-shadow);
+}
+.box-head {
+  border-bottom-color: var(--rule);
+  color: var(--ink-2);
+}
+figure img {
+  border-radius: 6px;
+  border-color: var(--rule);
+}
+
+/* --- the pull quote ---------------------------------------------------- */
+
+blockquote {
+  padding: 12px 0;
+  border-top: 2px solid var(--ink);
+  border-bottom: 1px solid var(--ink);
+  border-left: 0;
+  font-style: italic;
+  font-size: 1.3rem;
+  line-height: 1.25;
+}
+blockquote::before {
+  content: "\201C";
+  display: block;
+  height: 0.45em;
+  margin-bottom: 4px;
+  font-family: var(--serif);
+  font-style: normal;
+  font-weight: 900;
+  font-size: 2.6em;
+  line-height: 1;
+  color: var(--accent);
+}
+
+/* --- newsprint setting -------------------------------------------------- */
+/* Type is hyphenated, and in the wide columns justified, the way it is set for a
+ * newspaper. Only where the page says what language it is in: a browser hyphenates by
+ * language, and without hyphens a justified line opens into rivers. A narrow column
+ * (a rail, a band's cell) stays ragged for the same reason: at thirty characters a line
+ * there is no room to justify without them, hyphens or not. */
+
+:root[lang] .story p:not(.kicker):not(.byline),
+:root[lang] .band .cell > p:not(.kicker):not(.byline) {
+  hyphens: auto;
+  -webkit-hyphens: auto;
+}
+:root[lang] .col.span-6 .story p:not(.kicker):not(.byline):not(.dek):not(.note),
+:root[lang] .col.span-8 .story p:not(.kicker):not(.byline):not(.dek):not(.note),
+:root[lang] .col.span-12 .story p:not(.kicker):not(.byline):not(.dek):not(.note) {
+  text-align: justify;
+}
+
+/* --- links and focus: purple, the interaction colour; cyan, the ring ---- */
+
+a {
+  transition:
+    color 0.2s ease,
+    border-color 0.2s ease;
+}
+a:focus-visible {
+  outline: 2px solid rgba(19, 210, 229, 0.55);
+  outline-offset: 2px;
+}
+@media (prefers-reduced-motion: reduce) {
+  a {
+    transition: none;
+  }
+}

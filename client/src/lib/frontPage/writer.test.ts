@@ -47,7 +47,8 @@ describe("the prompt", () => {
     expect(prompt).not.toMatch(/Corrections for this harness/);
     expect(prompt).toMatch(/You are the editor of a one-reader daily newspaper/);
     expect(prompt).toMatch(/color-scheme: light/);
-    // The paper is always newsprint: no dark theme can reach the frame.
+    // The edition is light only, and the writer is shown no dark theme. The reader's frame
+    // has one of its own, set over the edition afterwards (./skin.ts).
     expect(prompt).not.toMatch(/@media \(prefers-color-scheme: dark\)/);
     expect(prompt).not.toMatch(/data-theme="dark"\] \{/);
   });
