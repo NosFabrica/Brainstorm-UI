@@ -22,8 +22,8 @@ export interface StripDay {
  * newest first, scrolling sideways when there are many. It took the place of a "Past editions"
  * dialog, so another day is one press away and the day on the page is always marked.
  *
- * With no paper today the first item is the way to print it: it leads to the print view, and
- * is the pressed one while that view is the page.
+ * With no paper today the first item is the way to print it, and the latest paper's day is
+ * the marked one: `onToday` then opens the print controls instead of a paper.
  */
 export function DayStrip({
   printedToday,
