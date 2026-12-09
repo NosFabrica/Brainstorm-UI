@@ -87,7 +87,8 @@ import { cn } from "@/lib/utils";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { dropUnownedModels, readModel, writeModel } from "@/lib/frontPage/modelMemory";
 import { withPaperCsp } from "@/lib/frontPage/validate";
-import { PAPER_GROUND, dressPaper, loadPaperFonts, paperFontsNow } from "@/lib/frontPage/skin";
+import { PAPER_GROUND, dressPaper, loadPaperFonts, paperFontsNow, type PaperFaces } from "@/lib/frontPage/skin";
+import { PAPER_FACES_WAIT_MS, loadPaperFaces, paperFacesNow, paperFacesSoFar } from "@/services/paperFaces";
 import { useRootDark } from "@/hooks/useRootDark";
 import {
   observerEffort,
@@ -2228,6 +2229,28 @@ function usePaperFonts(): string | undefined {
 }
 
 /**
+ * Who [html] quotes, for the faces set beside its quotations: `undefined` while they are
+ * being found. A paper waits a moment for its faces and no longer: it is then shown with
+ * the ones found by then, and is not drawn again when the rest arrive (a new document
+ * would lose the reader's place). They are kept for the next time this paper is opened.
+ */
+function usePaperFaces(html: string): PaperFaces | undefined {
+  const [settled, setSettled] = useState<{ html: string; faces: PaperFaces }>();
+  const known = html ? paperFacesNow(html) : undefined;
+  const mine = settled?.html === html ? settled.faces : undefined;
+  useEffect(() => {
+    if (!html || mine !== undefined) return;
+    // The first answer for this paper stands, whichever it is.
+    const settle = (faces: PaperFaces) => setSettled((current) => (current?.html === html ? current : { html, faces }));
+    if (known) return settle(known);
+    const timer = setTimeout(() => settle(paperFacesSoFar(html) ?? { authors: {}, people: {} }), PAPER_FACES_WAIT_MS);
+    void loadPaperFaces(html).then(settle);
+    return () => clearTimeout(timer);
+  }, [html, mine, known]);
+  return mine ?? known;
+}
+
+/**
  * The paper on show (today's or a past edition), filling the space under the toolbar: it
  * scrolls inside its own frame, so the page itself never does (one scrollbar, on a phone
  * too). An edition read back from the site shows a spinner while its bytes are on their
@@ -2237,13 +2260,16 @@ function PaperFrame({ page, zone, failed = false }: { page: Printed; zone: strin
   const [loaded, setLoaded] = useState(false);
   const theme = useRootDark() ? "dark" : "light";
   const fonts = usePaperFonts();
-  // The reader's copy, dressed in Brainstorm's look and the app's theme (lib/frontPage/skin);
-  // the edition itself stays as printed. It leads with the frame's CSP, which an edition
+  const faces = usePaperFaces(page.html);
+  // The reader's copy, dressed in Brainstorm's look and the app's theme, with its sections
+  // listed under the nameplate and a face beside a quotation (lib/frontPage/skin); the
+  // edition itself stays as printed. It leads with the frame's CSP, which an edition
   // printed elsewhere (another app, the runner) and read back from Blossom may lack: without
   // one a remote image or stylesheet would tell a server the reader's IP.
   const html = useMemo(
-    () => (page.html && fonts !== undefined ? dressPaper(page.html, { theme, fonts }) : ""),
-    [page.html, theme, fonts],
+    () =>
+      page.html && fonts !== undefined && faces !== undefined ? dressPaper(page.html, { theme, fonts, faces }) : "",
+    [page.html, theme, fonts, faces],
   );
   // A new document is a new load: the spinner covers the turn from one theme to the other.
   useEffect(() => setLoaded(false), [html]);
