@@ -1804,6 +1804,32 @@ describe("FrontPagePage: settings and the Assistant through the schedule", () =>
       expect(within(section).queryByRole("textbox", { name: "City" })).toBeNull();
     });
 
+    it("a locked schedule unlocks from Where, from Make it yours, and from beside Print, which says what a print leaves out", async () => {
+      const reveal = vi.fn();
+      state.schedule = { status: "locked", reveal };
+      renderWithProviders(<FrontPagePage />);
+      const panel = await screen.findByTestId("front-page-panel");
+      fireEvent.click(within(panel).getByRole("button", { name: "Unlock to edit where you are" }));
+      fireEvent.click(
+        within(panel).getByRole("button", { name: "Unlock to edit your paper's name, teams and topics" }),
+      );
+      expect(reveal).toHaveBeenCalledTimes(2);
+      // A print reads the name, topics and teams from the open schedule: locked, it has none.
+      const note = within(panel).getByTestId("front-page-print-locked");
+      expect(note).toHaveTextContent(
+        "Your paper's settings are locked: a paper printed now leaves out any name, topics or teams you gave it.",
+      );
+      fireEvent.click(within(note).getByRole("button", { name: "Unlock your paper's settings" }));
+      expect(reveal).toHaveBeenCalledTimes(3);
+    });
+
+    it("says nothing beside Print when the schedule is open, or there is none", async () => {
+      renderWithProviders(<FrontPagePage />);
+      const panel = await screen.findByTestId("front-page-panel");
+      await waitFor(() => expect(within(panel).getByTestId("front-page-print")).not.toBeDisabled());
+      expect(within(panel).queryByTestId("front-page-print-locked")).toBeNull();
+    });
+
     it("the privacy line names who else can read the settings when someone prints for the reader", async () => {
       state.assistant = ASSISTANT;
       state.schedule = scheduleWith([["cron", "0 6 * * *", "UTC", "1"]], [["p", ASSISTANT]]);

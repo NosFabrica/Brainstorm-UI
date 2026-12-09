@@ -111,7 +111,10 @@ function interestLines(interests: readonly InterestPosts[]): string[] {
   lines.push(
     `These are what the reader asked this paper to watch. Run ${asks.join(", and ")}, high on the page, ` +
       `each item quoting and citing its posts from "The reader's topics and teams" in the corpus the usual way. ` +
-      "Report only what the posts say: never give a fixture, a score, a result or a date that is not in a post.",
+      "Report only what the posts say: never give a fixture, a score, a result or a date that is not in a post. " +
+      "The posts were found by their words, so check each is about what the reader means: " +
+      "leave out one about a person, a place or a thing that only shares the name, " +
+      "and if that leaves a topic or a team with nothing, leave it out too.",
   );
   return lines;
 }

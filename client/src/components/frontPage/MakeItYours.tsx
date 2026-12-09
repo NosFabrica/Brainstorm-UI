@@ -1,5 +1,5 @@
 import { useEffect, useId, useState } from "react";
-import { Loader2 } from "lucide-react";
+import { Loader2, Lock } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { ListField } from "@/components/frontPage/ListField";
@@ -33,6 +33,7 @@ export function MakeItYours({
   saving,
   error,
   onSave,
+  onUnlock,
 }: {
   name: string;
   teams: readonly string[];
@@ -41,6 +42,8 @@ export function MakeItYours({
   saving: boolean;
   error: string | null;
   onSave: (next: PaperExtras) => void;
+  /** Open a locked schedule from here, as the Delivery card's Unlock does. */
+  onUnlock?: () => void;
 }) {
   const [draft, setDraft] = useState<PaperExtras>({ name, teams: [...teams], topics: [...topics] });
   const held = JSON.stringify([name, teams, topics]);
@@ -52,9 +55,21 @@ export function MakeItYours({
 
   if (schedule !== "readable") {
     return schedule === "locked" ? (
-      <p className="text-sm text-muted-foreground" data-testid="front-page-yours-locked">
-        Unlock your schedule, under Delivery, to see or set your paper's name, teams and topics.
-      </p>
+      <div className="space-y-2" data-testid="front-page-yours-locked">
+        <p className="text-sm text-muted-foreground">
+          Your paper's name, teams and topics are locked with your schedule.
+        </p>
+        {onUnlock && (
+          <Button
+            size="sm"
+            variant="secondary"
+            onClick={onUnlock}
+            aria-label="Unlock to edit your paper's name, teams and topics"
+          >
+            <Lock /> Unlock to edit
+          </Button>
+        )}
+      </div>
     ) : (
       <p className="text-sm text-muted-foreground" data-testid="front-page-yours-unknown">
         Your paper's name, teams and topics show here once your schedule has been read.

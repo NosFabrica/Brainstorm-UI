@@ -748,6 +748,28 @@ function FrontPageBody({ user }: { user: ReturnType<typeof useActiveAccountDispl
       onOpen={asked ? backToToday : narrow ? () => setPanel(false) : undefined}
     />
   );
+  // A print reads the paper's name, topics and teams from the schedule this session has
+  // open (services/printJob): locked, it prints without them, so say so where Print is.
+  const printLocked = scheduleState.status === "locked" && (
+    <div
+      className="flex items-start gap-2 rounded-md border border-border bg-muted/40 p-2 text-xs text-muted-foreground"
+      data-testid="front-page-print-locked"
+    >
+      <Lock className="mt-0.5 h-3 w-3 shrink-0" aria-hidden="true" />
+      <span className="min-w-0 flex-1">
+        Your paper's settings are locked: a paper printed now leaves out any name, topics or teams you gave it.
+      </span>
+      <Button
+        size="sm"
+        variant="secondary"
+        className="shrink-0"
+        onClick={scheduleState.reveal}
+        aria-label="Unlock your paper's settings"
+      >
+        Unlock
+      </Button>
+    </div>
+  );
   const observerLinks = pubkey && (site?.exists || publishState.state === "published") ? pubkey : null;
   const busy = run.state === "running";
 
@@ -840,7 +862,12 @@ function FrontPageBody({ user }: { user: ReturnType<typeof useActiveAccountDispl
         <PanelSection label="Print">
           <PrintControls
             picker={picker}
-            printedHint={printedHint}
+            printedHint={
+              <>
+                {printedHint}
+                {printLocked}
+              </>
+            }
             hint={models.status === "unlisted" && !model}
             busy={busy}
             canPrint={!!model}
@@ -862,6 +889,7 @@ function FrontPageBody({ user }: { user: ReturnType<typeof useActiveAccountDispl
           saving={placeSave.saving || extrasSave.saving || setting.saving}
           error={placeSave.error}
           onChoose={choosePlace}
+          onUnlock={scheduleState.reveal}
         />
       </PanelSection>
       <PanelSection label="Make it yours">
@@ -873,6 +901,7 @@ function FrontPageBody({ user }: { user: ReturnType<typeof useActiveAccountDispl
           saving={extrasSave.saving || placeSave.saving || setting.saving}
           error={extrasSave.error}
           onSave={saveExtras}
+          onUnlock={scheduleState.reveal}
         />
       </PanelSection>
       {/* Who can read all of the above: the private tags are written to the printer the

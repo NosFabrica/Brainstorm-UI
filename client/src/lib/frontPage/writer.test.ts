@@ -267,6 +267,12 @@ describe("the reader's own name, topics and teams in the edition's header", () =
     expect(header).toMatch(/a band headed "Your topics"/);
     expect(header).toMatch(/a box headed "Your teams"/);
     expect(header).toMatch(/never give a fixture, a score, a result or a date that is not in a post/);
+    // The search matches words, not meanings: a person called Chelsea is not the club.
+    expect(header).toContain(
+      "The posts were found by their words, so check each is about what the reader means: " +
+        "leave out one about a person, a place or a thing that only shares the name, " +
+        "and if that leaves a topic or a team with nothing, leave it out too.",
+    );
     // Ours, so above the corpus and outside it.
     expect(header).not.toMatch(/<corpus>/);
   });

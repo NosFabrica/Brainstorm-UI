@@ -71,10 +71,17 @@ describe("MakeItYours (the Your paper panel: name, teams, topics)", () => {
     expect(screen.getByRole("textbox", { name: "Paper's name" })).toHaveValue("Renamed elsewhere");
   });
 
-  it("with the schedule locked, says so and offers no fields", () => {
-    const { view } = show({ schedule: "locked" });
-    expect(screen.getByTestId("front-page-yours-locked")).toHaveTextContent("Unlock your schedule");
+  it("with the schedule locked, says what is behind the lock and unlocks from here", () => {
+    const onUnlock = vi.fn();
+    const { view } = show({ schedule: "locked", onUnlock });
+    expect(screen.getByTestId("front-page-yours-locked")).toHaveTextContent(
+      "Your paper's name, teams and topics are locked with your schedule.",
+    );
     expect(screen.queryByRole("textbox", { name: "Paper's name" })).toBeNull();
+    const unlock = screen.getByRole("button", { name: "Unlock to edit your paper's name, teams and topics" });
+    expect(unlock).toHaveTextContent("Unlock to edit");
+    fireEvent.click(unlock);
+    expect(onUnlock).toHaveBeenCalledTimes(1);
     view.rerender(<MakeItYours {...saved} schedule="unknown" saving={false} error={null} onSave={vi.fn()} />);
     expect(screen.queryByRole("textbox", { name: "Paper's name" })).toBeNull();
     expect(screen.getByTestId("front-page-yours-unknown")).toBeInTheDocument();
