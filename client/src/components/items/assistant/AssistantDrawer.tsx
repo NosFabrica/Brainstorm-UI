@@ -23,6 +23,7 @@ import {
   useMemo,
   useRef,
   useState,
+  useSyncExternalStore,
   type MouseEvent,
   type ReactNode,
   useId,
@@ -105,7 +106,7 @@ import { toast } from "@/hooks/use-toast";
 import { useDictionaryConcepts } from "@/hooks/useDictionaryConcepts";
 import { useEditingText } from "@/hooks/useEditingText";
 import { useKeyboardViewport } from "@/hooks/useKeyboardViewport";
-import { registerCornerChrome } from "@/lib/bottomChrome";
+import { cornerDock, registerCornerChrome, watchCornerDock } from "@/lib/bottomChrome";
 import { isTouchScreen } from "@/lib/touchScreen";
 import { useEndorseItem, useItemEngagement } from "@/hooks/useItemEngagement";
 import { isReady, useResolvedItemView } from "@/hooks/useItemView";
@@ -316,21 +317,30 @@ const saidAs = (names: string | null): string => (names && !/^(https?:\/\/|www\.
 const OBSERVER_PATH = "/front-page";
 
 function Launcher({ onOpen, waiting }: { onOpen: () => void; waiting: number }) {
-  // It is on every page, in the corner other floating buttons use (back to top, a page's own):
-  // it says how much of the corner it takes, its height and a gap, and they stand over it.
-  useEffect(() => registerCornerChrome("3.5rem"), []);
-  return (
+  // A page that is all reading offers it a place in its own bar (components/CornerDock): there
+  // it is one of the bar's buttons, and the corner is nobody's.
+  const dock = useSyncExternalStore(watchCornerDock, cornerDock, () => null);
+  // Floating, it is on every page, in the corner other floating buttons use (back to top, a
+  // page's own): it says how much of the corner it takes, its height and a gap, and they stand over it.
+  useEffect(() => (dock ? undefined : registerCornerChrome("3.5rem")), [dock]);
+  const button = (
     <button
       type="button"
       onClick={onOpen}
       title={CHAT_NAME}
-      // Over whatever stands at the foot of the window (lib/bottomChrome): a phone's tab bar, a player.
-      className="fixed bottom-[calc(1.25rem+var(--bs-bottom-chrome,0px))] right-5 z-40 flex h-12 w-12 items-center justify-center rounded-full bg-brand-primary text-white shadow-xl"
+      className={cn(
+        "flex items-center justify-center rounded-full bg-brand-primary text-white",
+        dock
+          ? "relative h-9 w-9 shrink-0 shadow-sm"
+          : // Over whatever stands at the foot of the window (lib/bottomChrome): a phone's tab bar, a player.
+            "fixed bottom-[calc(1.25rem+var(--bs-bottom-chrome,0px))] right-5 z-40 h-12 w-12 shadow-xl",
+      )}
       data-testid="add-by-asking-open"
+      data-docked={dock ? "" : undefined}
     >
       {/* Brainstorm's mark alone, in the button's own colour: the name is there to be read out, not read. */}
       <span aria-hidden className="flex">
-        <BrainLogo size={24} mono />
+        <BrainLogo size={dock ? 18 : 24} mono />
       </span>
       <span className="sr-only">{CHAT_NAME}</span>
       {waiting > 0 && (
@@ -344,6 +354,7 @@ function Launcher({ onOpen, waiting }: { onOpen: () => void; waiting: number }) 
       )}
     </button>
   );
+  return dock ? createPortal(button, dock) : button;
 }
 
 function Conversation({

@@ -70,7 +70,11 @@ export function DayStrip({
         ) : (
           <>
             <Printer className="h-3.5 w-3.5" aria-hidden="true" />
-            Print today's
+            {/* A phone's bar has room for "Print" beside the day and the page's buttons; the rest
+                of the name is still read out, and is back in sight from `sm`. */}
+            <span>
+              Print <span className="sr-only sm:not-sr-only">today's</span>
+            </span>
           </>
         )}
       </ToggleChip>
