@@ -1,5 +1,5 @@
 import { useEffect, useId, useState } from "react";
-import { Loader2 } from "lucide-react";
+import { Loader2, Lock } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { ListField } from "@/components/frontPage/ListField";
@@ -18,8 +18,9 @@ const same = (a: readonly string[], b: readonly string[]) => a.length === b.leng
 /**
  * What makes the paper the reader's own, in the Your paper panel: its name, the teams they
  * follow, what they love reading about (lib/frontPage/readerSettings). The three are edited
- * as one draft and saved together, so a few changes are one signature. No printer reads
- * them yet, and the section says so.
+ * as one draft and saved together, so a few changes are one signature. A paper printed here
+ * uses them (services/printJob); the Assistant's print and Amethyst's don't read them yet,
+ * and the section says so.
  *
  * `schedule`: as `Where` has it. The draft starts from what the schedule holds and starts
  * again whenever that changes (a save landing, or another device's edit).
@@ -32,6 +33,7 @@ export function MakeItYours({
   saving,
   error,
   onSave,
+  onUnlock,
 }: {
   name: string;
   teams: readonly string[];
@@ -40,6 +42,8 @@ export function MakeItYours({
   saving: boolean;
   error: string | null;
   onSave: (next: PaperExtras) => void;
+  /** Open a locked schedule from here, as the Delivery card's Unlock does. */
+  onUnlock?: () => void;
 }) {
   const [draft, setDraft] = useState<PaperExtras>({ name, teams: [...teams], topics: [...topics] });
   const held = JSON.stringify([name, teams, topics]);
@@ -51,9 +55,21 @@ export function MakeItYours({
 
   if (schedule !== "readable") {
     return schedule === "locked" ? (
-      <p className="text-sm text-muted-foreground" data-testid="front-page-yours-locked">
-        Unlock your schedule, under Delivery, to see or set your paper's name, teams and topics.
-      </p>
+      <div className="space-y-2" data-testid="front-page-yours-locked">
+        <p className="text-sm text-muted-foreground">
+          Your paper's name, teams and topics are locked with your schedule.
+        </p>
+        {onUnlock && (
+          <Button
+            size="sm"
+            variant="secondary"
+            onClick={onUnlock}
+            aria-label="Unlock to edit your paper's name, teams and topics"
+          >
+            <Lock /> Unlock to edit
+          </Button>
+        )}
+      </div>
     ) : (
       <p className="text-sm text-muted-foreground" data-testid="front-page-yours-unknown">
         Your paper's name, teams and topics show here once your schedule has been read.
@@ -119,8 +135,8 @@ export function MakeItYours({
         </p>
       )}
       <p className="text-xs text-muted-foreground" data-testid="front-page-yours-note">
-        Kept in your schedule for the apps that print your paper. No printer uses these yet, so your paper prints as it
-        does today until one does.
+        Papers you print here use these: your name on the paper, and what the people you trust said about your topics
+        and teams. They show in a paper you publish. Your Assistant and Amethyst don't use them yet.
       </p>
     </div>
   );

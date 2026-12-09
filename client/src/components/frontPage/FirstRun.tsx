@@ -61,8 +61,9 @@ export type FoundOutcome = { ok: true } | { ok: false; error?: string | null };
  * Nothing is written until the last screen: "Found my paper" hands every answer to
  * `onFound`, which writes them to the schedule in one edit (lib/frontPage/firstRun), so
  * founding is one signature. Beside the questions a sketch of the paper fills in as they
- * are answered. It is only a sketch: teams, topics and the name are kept for the printers,
- * none of which draws them yet, and each of those questions says so.
+ * are answered. A paper printed here uses the teams, the topics and the name
+ * (lib/frontPage/interests, services/printJob); the Assistant's print and Amethyst's don't
+ * read them yet, and each of those questions says so.
  */
 export function FirstRun({
   reader,
@@ -134,7 +135,7 @@ export function FirstRun({
 
   const notYet = (
     <p className="mt-3 text-sm text-muted-foreground" data-testid="first-run-not-yet">
-      Kept with your paper's settings. No printer uses this yet, so your paper prints as it does today until one does.
+      Papers you print here use this, so it shows in a paper you publish. Your Assistant and Amethyst don't use it yet.
     </p>
   );
   const printers: FirstRunPrinter[] = assistant ? ["assistant", "devices", "ask"] : ["devices", "ask"];
@@ -156,7 +157,7 @@ export function FirstRun({
     },
     {
       title: "Which teams do you follow?",
-      help: "For a box of their fixtures and results. Skip it if sport isn't your thing.",
+      help: "For a box of what the people you trust said about them. Skip it if sport isn't your thing.",
       body: (
         <>
           <ListField
@@ -371,7 +372,8 @@ export function FirstRun({
                     onClick={() => go(i)}
                     disabled={saving}
                     aria-current={i === step ? "step" : undefined}
-                    className="group flex flex-1 flex-col gap-1.5 text-left"
+                    // The bar is 4px tall: the padding is what a finger presses.
+                    className="group -my-2.5 flex flex-1 flex-col gap-1.5 py-2.5 text-left"
                   >
                     <span className={cn("h-1 rounded-full", i <= step ? "bg-brand-accent" : "bg-border")} />
                     <span
@@ -419,7 +421,7 @@ export function FirstRun({
               )}
               <button
                 type="button"
-                className="ml-auto text-sm text-muted-foreground hover:text-foreground hover:underline disabled:opacity-50"
+                className="-mr-2 ml-auto inline-flex min-h-10 items-center px-2 text-sm text-muted-foreground hover:text-foreground hover:underline disabled:opacity-50"
                 onClick={onSkip}
                 disabled={saving}
               >
@@ -486,7 +488,7 @@ function PaperSketch({ answers: a, step }: { answers: FirstRunAnswers; step: num
             {lines(["w-full", "w-11/12", "w-full", "w-4/5"])}
           </div>
           <div className={cn("border-l border-border pl-3", lit(1))} data-testid="first-run-sketch-teams">
-            <div className={label}>Fixtures</div>
+            <div className={label}>Your teams</div>
             {a.teams.length ? (
               a.teams.map((team) => (
                 <div key={team} className="border-b border-border py-1 last:border-b-0">
@@ -495,7 +497,7 @@ function PaperSketch({ answers: a, step }: { answers: FirstRunAnswers; step: num
                 </div>
               ))
             ) : (
-              <div className={empty}>Your teams' next games</div>
+              <div className={empty}>What your network said about your teams</div>
             )}
           </div>
         </div>
@@ -518,8 +520,8 @@ function PaperSketch({ answers: a, step }: { answers: FirstRunAnswers; step: num
       <figcaption className="mt-2 flex items-start gap-1.5 text-xs text-muted-foreground">
         <Info className="mt-0.5 h-3 w-3 shrink-0" aria-hidden="true" />
         <span>
-          This is only a sketch of where your answers are meant to go. Today's printers don't draw teams, topics or a
-          name of your own yet; your paper looks as it does now until they do.
+          A sketch of where your answers go in a paper you print here. A topic or a team shows on a day the people you
+          trust posted about it. Your Assistant and Amethyst don't use teams, topics or a name of your own yet.
         </span>
       </figcaption>
     </figure>

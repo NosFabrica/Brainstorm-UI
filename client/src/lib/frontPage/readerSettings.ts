@@ -3,9 +3,10 @@
  * follow, what they love reading about, and a name for the paper.
  *
  * Each is a plain tag on the schedule's private side, not a `param`. NIP-FB has a printer
- * refuse a schedule holding a param it doesn't know, and no printer knows these yet; a tag
- * says nothing about how the task runs, so a printer that hasn't learned it prints as it
- * always did. Until one does, these are kept and shown, and change nothing in the paper.
+ * refuse a schedule holding a param it doesn't know, and the Assistant's print and Amethyst's
+ * don't know these yet; a tag says nothing about how the task runs, so a printer that hasn't
+ * learned it prints as it always did. A paper printed here reads them (./interests for the
+ * topics and teams, `EditionContext.readerMasthead` for the name).
  *
  * Read from the tags, not from `readTask`: a task is what NIP-FB defines, and these are not.
  */

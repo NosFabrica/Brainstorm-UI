@@ -577,7 +577,7 @@ function FrontPageBody({ user }: { user: ReturnType<typeof useActiveAccountDispl
   };
 
   // What makes the paper the reader's own: its name, their teams and topics, plain tags on
-  // the schedule that no printer reads yet (lib/frontPage/readerSettings). The panel edits
+  // the schedule that a print made here reads (lib/frontPage/readerSettings). The panel edits
   // the three as one draft; a save that landed shows at once, until its event does.
   const scheduleDoc = scheduleState.status === "ready" ? scheduleState.doc : null;
   const scheduledExtras = useMemo<PaperExtras>(
@@ -748,6 +748,28 @@ function FrontPageBody({ user }: { user: ReturnType<typeof useActiveAccountDispl
       onOpen={asked ? backToToday : narrow ? () => setPanel(false) : undefined}
     />
   );
+  // A print reads the paper's name, topics and teams from the schedule this session has
+  // open (services/printJob): locked, it prints without them, so say so where Print is.
+  const printLocked = scheduleState.status === "locked" && (
+    <div
+      className="flex items-start gap-2 rounded-md border border-border bg-muted/40 p-2 text-xs text-muted-foreground"
+      data-testid="front-page-print-locked"
+    >
+      <Lock className="mt-0.5 h-3 w-3 shrink-0" aria-hidden="true" />
+      <span className="min-w-0 flex-1">
+        Your paper's settings are locked: a paper printed now leaves out any name, topics or teams you gave it.
+      </span>
+      <Button
+        size="sm"
+        variant="secondary"
+        className="shrink-0"
+        onClick={scheduleState.reveal}
+        aria-label="Unlock your paper's settings"
+      >
+        Unlock
+      </Button>
+    </div>
+  );
   const observerLinks = pubkey && (site?.exists || publishState.state === "published") ? pubkey : null;
   const busy = run.state === "running";
 
@@ -840,7 +862,12 @@ function FrontPageBody({ user }: { user: ReturnType<typeof useActiveAccountDispl
         <PanelSection label="Print">
           <PrintControls
             picker={picker}
-            printedHint={printedHint}
+            printedHint={
+              <>
+                {printedHint}
+                {printLocked}
+              </>
+            }
             hint={models.status === "unlisted" && !model}
             busy={busy}
             canPrint={!!model}
@@ -862,6 +889,7 @@ function FrontPageBody({ user }: { user: ReturnType<typeof useActiveAccountDispl
           saving={placeSave.saving || extrasSave.saving || setting.saving}
           error={placeSave.error}
           onChoose={choosePlace}
+          onUnlock={scheduleState.reveal}
         />
       </PanelSection>
       <PanelSection label="Make it yours">
@@ -873,6 +901,7 @@ function FrontPageBody({ user }: { user: ReturnType<typeof useActiveAccountDispl
           saving={extrasSave.saving || placeSave.saving || setting.saving}
           error={extrasSave.error}
           onSave={saveExtras}
+          onUnlock={scheduleState.reveal}
         />
       </PanelSection>
       {/* Who can read all of the above: the private tags are written to the printer the
@@ -1031,7 +1060,10 @@ function FrontPageBody({ user }: { user: ReturnType<typeof useActiveAccountDispl
             data-testid="front-page-panel"
           >
             <DrawerTitle className="sr-only">Your paper</DrawerTitle>
-            <div className="max-h-[80dvh] overflow-y-auto p-4">{panelBody}</div>
+            {/* A tablet's sheet is as wide as the screen: the controls keep a phone's measure. */}
+            <div className="max-h-[80dvh] overflow-y-auto p-4">
+              <div className="mx-auto w-full max-w-lg">{panelBody}</div>
+            </div>
           </DrawerContent>
         </Drawer>
       )}
@@ -1490,7 +1522,7 @@ function EditionInfo({ page, zone }: { page: Printed; zone: string }) {
   // The counts live here, not over the paper: they aren't what the reader came for.
   if (page.events !== undefined) rows.push(["Posts", page.events.toLocaleString()]);
   if (page.quotes !== undefined) rows.push(["Quotes verified", String(page.quotes)]);
-  if (page.unanswered) rows.push(["Desks that didn't answer", String(page.unanswered)]);
+  if (page.unanswered) rows.push(["Searches that didn't answer", String(page.unanswered)]);
   if (page.model) rows.push(["Model", page.model]);
   if (tokens) rows.push(["Tokens", tokens.toLocaleString()]);
   if (page.rounds === 2) rows.push(["Check", "Fixed once"]);

@@ -13,12 +13,14 @@ const show = (props: Partial<Parameters<typeof MakeItYours>[0]> = {}) => {
 const save = () => screen.getByRole("button", { name: "Save" });
 
 describe("MakeItYours (the Your paper panel: name, teams, topics)", () => {
-  it("shows what the schedule holds, and says no printer uses it yet", () => {
+  it("shows what the schedule holds, and says which prints use it", () => {
     show();
     expect(screen.getByRole("textbox", { name: "Paper's name" })).toHaveValue("The Daily Me");
     expect(screen.getByRole("button", { name: "Remove Chicago Bulls" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Remove Jazz" })).toBeInTheDocument();
-    expect(screen.getByTestId("front-page-yours-note")).toHaveTextContent("No printer uses these yet");
+    expect(screen.getByTestId("front-page-yours-note")).toHaveTextContent(
+      "Papers you print here use these: your name on the paper, and what the people you trust said about your topics and teams. They show in a paper you publish. Your Assistant and Amethyst don't use them yet.",
+    );
     // Nothing changed: nothing to save.
     expect(save()).toBeDisabled();
   });
@@ -69,10 +71,17 @@ describe("MakeItYours (the Your paper panel: name, teams, topics)", () => {
     expect(screen.getByRole("textbox", { name: "Paper's name" })).toHaveValue("Renamed elsewhere");
   });
 
-  it("with the schedule locked, says so and offers no fields", () => {
-    const { view } = show({ schedule: "locked" });
-    expect(screen.getByTestId("front-page-yours-locked")).toHaveTextContent("Unlock your schedule");
+  it("with the schedule locked, says what is behind the lock and unlocks from here", () => {
+    const onUnlock = vi.fn();
+    const { view } = show({ schedule: "locked", onUnlock });
+    expect(screen.getByTestId("front-page-yours-locked")).toHaveTextContent(
+      "Your paper's name, teams and topics are locked with your schedule.",
+    );
     expect(screen.queryByRole("textbox", { name: "Paper's name" })).toBeNull();
+    const unlock = screen.getByRole("button", { name: "Unlock to edit your paper's name, teams and topics" });
+    expect(unlock).toHaveTextContent("Unlock to edit");
+    fireEvent.click(unlock);
+    expect(onUnlock).toHaveBeenCalledTimes(1);
     view.rerender(<MakeItYours {...saved} schedule="unknown" saving={false} error={null} onSave={vi.fn()} />);
     expect(screen.queryByRole("textbox", { name: "Paper's name" })).toBeNull();
     expect(screen.getByTestId("front-page-yours-unknown")).toBeInTheDocument();

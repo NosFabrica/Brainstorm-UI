@@ -10,6 +10,7 @@
 import type { NostrEvent } from "nostr-tools";
 import { nameIn } from "@/lib/displayName";
 import { DESKS, WINDOW_SECONDS, isEventIdHex, lookbackOf, shortNpub, tagValue, tagsNamed, toNpub } from "./desks";
+import { INTEREST_LEDE, type InterestPosts } from "./interests";
 import { EditionClock } from "./edition";
 import { BRAINSTORM_LINKS, type PaperLinkSet } from "./links";
 
@@ -49,7 +50,19 @@ export interface Corpus {
   unanswered?: string[];
   /** Where this app's citations and bylines point: what resolve writes and the boundary accepts. Brainstorm's when absent. */
   links?: PaperLinkSet;
+  /**
+   * What the reader asked the paper to watch (./interests), each with the posts found about
+   * it. Brainstorm's own. Those posts are in `desks` too, under `INTERESTS_DESK`, unless a
+   * desk already holds them.
+   */
+  interests?: InterestPosts[];
 }
+
+/**
+ * The desk the posts found for the reader's topics and teams join, so they are quoted, cited
+ * and counted like any other. Not one of `DESKS`: the digest prints them under their topic.
+ */
+export const INTERESTS_DESK = "interests";
 
 /** Every desk event, never the control run: that measures the network, it is not the paper. */
 export function corpusEvents(corpus: Pick<Corpus, "desks">): NostrEvent[] {
@@ -261,7 +274,10 @@ export function fit(desks: Record<string, NostrEvent[]>, budget = DEFAULT_DIGEST
   while (size > budget) {
     // The desk costing the most gives up its tail first: the desks are delivered
     // newest-first, so what goes is the oldest of the biggest.
-    const trimmable = Object.entries(kept).filter(([k, v]) => v.length > (FLOOR[k] ?? DEFAULT_FLOOR));
+    // What the reader asked for by name is never what gives way.
+    const trimmable = Object.entries(kept).filter(
+      ([k, v]) => k !== INTERESTS_DESK && v.length > (FLOOR[k] ?? DEFAULT_FLOOR),
+    );
     if (trimmable.length === 0) break;
     const [key] = trimmable.sort((a, b) => cost(b[0], b[1]) - cost(a[0], a[1]))[0];
     const floor = FLOOR[key] ?? DEFAULT_FLOOR;
@@ -331,6 +347,34 @@ export function digest(corpus: Corpus, budget = DEFAULT_DIGEST_BUDGET, clock: Ed
     p("");
   }
 
+  const interests = corpus.interests ?? [];
+  if (interests.length > 0) {
+    const posts = new Set(interests.flatMap((i) => i.events.map((e) => e.id))).size;
+    p(`## The reader's topics and teams (${posts} ${posts === 1 ? "post" : "posts"})`);
+    p("");
+    p("What the reader asked this paper to watch, each searched through the same lens.");
+    p("A post here may also be under its desk below: it is one post.");
+    p("");
+    for (const { interest, events } of interests) {
+      const label = `${interest.kind === "team" ? "Team" : "Topic"}: ${interest.name}`;
+      if (events.length === 0) {
+        p(`### ${label}: quiet today`);
+        p("");
+        continue;
+      }
+      p(`### ${label} (${events.length})`);
+      for (const event of events) {
+        const title = tagValue(event, "title");
+        const author = corpus.profiles[event.pubkey]?.name || shortNpub(event.pubkey);
+        p(`- [${event.id}] kind ${event.kind} · ${author} · ${clock.stamp(event.created_at)}`);
+        if (title) p(`  title: ${title}`);
+        const text = body(event, INTEREST_LEDE);
+        if (text) p(`  ${text}`);
+      }
+      p("");
+    }
+  }
+
   for (const desk of DESKS) {
     const events = kept[desk.key] || [];
     if (events.length === 0) continue;
@@ -395,8 +439,20 @@ export async function assemble(input: {
   control: NostrEvent[];
   profiles: Record<string, Profile>;
   links?: PaperLinkSet;
+  /** The reader's topics and teams with the posts found about each; none of either leaves the corpus as it was. */
+  interests?: InterestPosts[];
 }): Promise<Corpus> {
-  const all = Object.values(input.desks).flat();
+  const { interests: asked, ...rest } = input;
+  const interests = asked?.length ? asked : null;
+  // A post a desk already holds is not read twice.
+  const held = new Set(
+    Object.values(input.desks)
+      .flat()
+      .map((e) => e.id),
+  );
+  const found = (interests ?? []).flatMap((i) => i.events).filter((e) => !held.has(e.id) && held.add(e.id));
+  const desks = found.length > 0 ? { ...input.desks, [INTERESTS_DESK]: found } : input.desks;
+  const all = Object.values(desks).flat();
   const rankedNoteIds = new Set((input.desks.notes || []).map((e) => e.id));
   const overlap = input.control.filter((e) => rankedNoteIds.has(e.id)).length;
   const code = await editionCode(
@@ -406,12 +462,14 @@ export async function assemble(input: {
     all.map((e) => e.id),
   );
   return {
-    ...input,
+    ...rest,
+    desks,
+    ...(interests ? { interests } : {}),
     observerNpub: toNpub(input.observer),
     links: input.links ?? BRAINSTORM_LINKS,
     code,
     overlap,
-    art: shortlist(input.desks, input.profiles),
+    art: shortlist(desks, input.profiles),
   };
 }
 

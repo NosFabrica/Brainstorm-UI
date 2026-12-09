@@ -191,15 +191,21 @@ describe("FirstRun (the questions before a reader's first paper)", () => {
     expect(title()).toBe("Your paper is set.");
   });
 
-  it("sketches the paper as it is answered, and says what no printer draws yet", () => {
+  it("sketches the paper as it is answered, and says which prints use the answers", () => {
     show();
     const sketch = screen.getByRole("figure", { name: "A sketch of your paper" });
     expect(within(sketch).getByTestId("first-run-sketch-name")).toHaveTextContent("The Nostr Observer");
-    expect(sketch).toHaveTextContent("only a sketch");
+    expect(sketch).toHaveTextContent("A sketch of where your answers go in a paper you print here.");
+    expect(sketch).toHaveTextContent("Your Assistant and Amethyst don't use teams, topics or a name of your own yet.");
     next();
     addTo("Teams", "Chicago Bulls");
     expect(within(sketch).getByTestId("first-run-sketch-teams")).toHaveTextContent("Chicago Bulls");
-    expect(screen.getByTestId("first-run-not-yet")).toHaveTextContent("No printer uses this yet");
+    expect(screen.getByRole("heading", { level: 1 }).nextElementSibling).toHaveTextContent(
+      "For a box of what the people you trust said about them.",
+    );
+    expect(screen.getByTestId("first-run-not-yet")).toHaveTextContent(
+      "Papers you print here use this, so it shows in a paper you publish. Your Assistant and Amethyst don't use it yet.",
+    );
     to(4);
     fireEvent.change(screen.getByRole("textbox", { name: "Paper's name" }), { target: { value: "The Daily Me" } });
     expect(within(sketch).getByTestId("first-run-sketch-name")).toHaveTextContent("The Daily Me");

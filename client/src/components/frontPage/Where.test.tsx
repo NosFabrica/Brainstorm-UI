@@ -116,10 +116,19 @@ describe("Where (the Your paper panel)", () => {
     expect(screen.getByRole("alert")).toHaveTextContent("Not saved: No relay took it.");
   });
 
-  it("with the schedule locked, says so and offers no field; unreadable, says nothing can be set", () => {
-    const view = render(<Where place={null} schedule="locked" saving={false} error={null} onChoose={vi.fn()} />);
-    expect(screen.getByTestId("front-page-where-locked")).toHaveTextContent("Unlock your schedule");
+  it("with the schedule locked, unlocks from here and offers no field; unreadable, says nothing can be set", () => {
+    const onUnlock = vi.fn();
+    const view = render(
+      <Where place={null} schedule="locked" saving={false} error={null} onChoose={vi.fn()} onUnlock={onUnlock} />,
+    );
+    expect(screen.getByTestId("front-page-where-locked")).toHaveTextContent(
+      "Where you are is locked with your schedule.",
+    );
     expect(screen.queryByRole("textbox", { name: "City" })).toBeNull();
+    const unlock = screen.getByRole("button", { name: "Unlock to edit where you are" });
+    expect(unlock).toHaveTextContent("Unlock to edit");
+    fireEvent.click(unlock);
+    expect(onUnlock).toHaveBeenCalledTimes(1);
     view.rerender(<Where place={null} schedule="unknown" saving={false} error={null} onChoose={vi.fn()} />);
     expect(screen.queryByRole("textbox", { name: "City" })).toBeNull();
     expect(screen.queryByTestId("front-page-where-locked")).toBeNull();

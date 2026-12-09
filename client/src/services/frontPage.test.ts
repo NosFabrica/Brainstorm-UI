@@ -18,6 +18,7 @@ import {
 import type { ServiceEvent, WriteEvent } from "@/lib/frontPage/printProgress";
 import { PAPER_CSP, parsePage } from "@/lib/frontPage/validate";
 import { toNevent } from "@/lib/frontPage/desks";
+import { readerInterests } from "@/lib/frontPage/interests";
 import { EditionClock, emptyContext } from "@/lib/frontPage/edition";
 import { BRAINSTORM_LINKS } from "@/lib/frontPage/links";
 import { HOUSE_CSS, PLAN_INSTRUCTION, PLAN_MAX_TOKENS, WRITE_INSTRUCTION } from "@/lib/frontPage/plan";
@@ -71,6 +72,8 @@ function fakeRelay({
   articles = [] as NostrEvent[],
   highlights = [] as NostrEvent[],
   profiles = [PROFILE],
+  /** What a ranked search with words added returns, by those words. */
+  searches = {} as Record<string, NostrEvent[]>,
 } = {}) {
   const asked: Record<string, unknown>[] = [];
   return {
@@ -87,11 +90,13 @@ function fakeRelay({
           let events: NostrEvent[] = [];
           if (kinds.includes(0)) events = search.includes("include:spam") ? profiles : [];
           else if (search.startsWith("observer:")) {
+            const words = /filter:rank:gte:\d+ (.+)$/.exec(search)?.[1];
             if (kinds.includes(1)) events = observedNotes;
             if (kinds.includes(20)) events = [PICTURE];
             if (kinds.includes(9802)) events = highlights;
             // The Kitchen asks for its hashtags; Long-form doesn't.
             if (kinds.includes(30023)) events = filter["#t"] ? recipes : articles;
+            if (words !== undefined) events = searches[words] ?? [];
           } else if (search.startsWith("include:spam") && kinds.includes(1)) events = anonymousNotes;
           else {
             sub.next({ type: "CLOSED", reason: "auth-required: no observer" });
@@ -261,6 +266,70 @@ describe("pullCorpus", () => {
     expect(corpus.art.map((a) => a.id)).toEqual(["art-1"]);
     expect(corpus.profiles[AUTHOR].name).toBe("Alice");
     expect(corpus.until - corpus.since).toBe(24 * 60 * 60);
+  });
+});
+
+describe("pullCorpus for a reader with topics and teams", () => {
+  const SONG = ev({ id: "6".repeat(64), pubkey: "cc".repeat(32), content: "Music is back on the radio" });
+  const CHAIRS = ev({ id: "7".repeat(64), content: "Musical chairs at the office" });
+  const OWN = ev({ id: "8".repeat(64), pubkey: OBSERVER, content: "Music, by me" });
+  const COPY = ev({ id: "9".repeat(64), content: "music is back on the radio" });
+  const interests = readerInterests({ topics: ["Music"], teams: ["Benfica"] });
+
+  it("asks one ranked search each, the words added, and keeps the posts that are about it", async () => {
+    const { relay, asked } = fakeRelay({ searches: { music: [SONG, CHAIRS, OWN, COPY] } });
+    const progress: number[] = [];
+    const corpus = await pullCorpus({
+      relay: relay as never,
+      observer: OBSERVER,
+      until: 1_786_900_000,
+      interests,
+      onProgress: (p) => progress.push(p.desksTotal),
+    });
+
+    const lens = `observer:${OBSERVER} sort:rank filter:rank:gte:20`;
+    const searched = asked.filter((f) => String(f.search).startsWith(`${lens} `));
+    expect(searched.map((f) => f.search)).toEqual([`${lens} music`, `${lens} benfica`]);
+    for (const f of searched) {
+      expect(f.kinds).toEqual([1, 30023]);
+      expect(f.limit).toBe(50);
+      expect((f.until as number) - (f.since as number)).toBe(86_400);
+    }
+    // The fifteen desks are asked exactly as before.
+    expect(asked.filter((f) => f.search === lens)).toHaveLength(15);
+    expect(progress.at(-1)).toBe(18);
+
+    expect(corpus.interests?.map((i) => [i.interest.name, i.events.map((e) => e.id)])).toEqual([
+      ["Music", [SONG.id]],
+      ["Benfica", []],
+    ]);
+    expect(corpus.desks.interests.map((e) => e.id)).toEqual([SONG.id]);
+    // Its author's name is read with the other bylines.
+    const bylines = asked.find((f) => (f.kinds as number[])[0] === 0)!;
+    expect(bylines.authors).toContain(SONG.pubkey);
+  });
+
+  it("keeps at most eight posts for one", async () => {
+    const many = Array.from({ length: 20 }, (_, i) =>
+      ev({ id: `${String(i).padStart(2, "0")}${"e".repeat(62)}`, content: `Music, take ${i}` }),
+    );
+    const { relay } = fakeRelay({ searches: { music: many } });
+    const corpus = await pullCorpus({ relay: relay as never, observer: OBSERVER, until: 1_786_900_000, interests });
+    expect(corpus.interests?.[0].events.map((e) => e.id)).toEqual(many.slice(0, 8).map((e) => e.id));
+  });
+
+  it("a search the relay didn't answer is named, never called a quiet day, and doesn't stop the print", async () => {
+    const { relay } = closingRelay((f) => String(f.search).endsWith(" music"), { searches: { benfica: [] } });
+    const corpus = await pullCorpus({ relay: relay as never, observer: OBSERVER, until: 1_786_900_000, interests });
+    expect(corpus.interests?.map((i) => i.interest.name)).toEqual(["Benfica"]);
+    expect(corpus.unanswered).toEqual(["topic: Music"]);
+  });
+
+  it("a reader with neither is asked nothing more", async () => {
+    const { relay, asked } = fakeRelay();
+    const corpus = await pullCorpus({ relay: relay as never, observer: OBSERVER, until: 1_786_900_000, interests: [] });
+    expect(asked).toHaveLength(17);
+    expect(corpus.interests).toBeUndefined();
   });
 });
 
@@ -712,6 +781,44 @@ describe("printFrontPage", () => {
       "Recent front pages (do not run a story again unless it moved):",
       "- Thursday, November 12, 2026: Bitcoin loses seventy thousand",
     ]);
+  });
+
+  it("a reader's own name, topics and teams reach the writer, and a post found for a topic can be quoted", async () => {
+    const song = ev({ id: "6".repeat(64), content: "Music is back on the radio, and nobody saw it coming." });
+    const page = `<!doctype html><html><head><meta charset="utf-8"><title>The Lisbon Morning</title></head><body>
+<header class="masthead"><h1>The Lisbon Morning</h1></header>
+<h2>Your topics</h2>
+<p>Alice wrote: <q>Music is back on the radio</q> <a href="${toPermalink(song.id)}">source</a></p>
+</body></html>`;
+    const fetch = provider({ pages: [page] });
+    vi.stubGlobal("fetch", fetch);
+    const { relay } = fakeRelay({ searches: { music: [song] } });
+    const result = await printFrontPage({
+      key,
+      model: "m",
+      observer: OBSERVER,
+      readerName: "Alice",
+      relay: relay as never,
+      context: { ...emptyContext(), readerMasthead: "The Lisbon Morning" },
+      interests: readerInterests({ topics: ["Music"], teams: ["Benfica"] }),
+    });
+
+    const message = textOf(bodyOf(fetch.mock.calls[0]).messages[1]);
+    const [header, corpus] = message.split("\n\n<corpus>");
+    expect(header.split("\n").slice(0, 2)).toEqual([
+      "Masthead: The Lisbon Morning",
+      "The reader named this paper: print that name, and do not announce another.",
+    ]);
+    expect(header).toContain("The reader's topics with posts today: Music");
+    expect(header).toContain("Quiet today, leave out: Benfica");
+    expect(corpus).toContain(`### Topic: Music (1)\n- [${song.id}] kind 1`);
+    expect(corpus).toContain("### Team: Benfica: quiet today");
+
+    // The validator knows the post: quoting and citing it is a page, not a refusal.
+    expect(result.status).toBe("printed");
+    if (result.status !== "printed") return;
+    expect(result.quotes).toBe(1);
+    expect(result.corpus.interests?.[0].events.map((e) => e.id)).toEqual([song.id]);
   });
 
   it("sends a refused page back with what to fix, up to three times, and prints the fixed one", async () => {

@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState } from "react";
-import { Loader2, MapPin } from "lucide-react";
+import { Loader2, Lock, MapPin } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
@@ -26,6 +26,7 @@ export function Where({
   saving,
   error,
   onChoose,
+  onUnlock,
 }: {
   place: ObserverPlace | null;
   schedule: "readable" | "locked" | "unknown";
@@ -35,6 +36,8 @@ export function Where({
   error: string | null;
   /** A place to save, units included; null for none. */
   onChoose: (place: ObserverPlace | null) => void;
+  /** Open a locked schedule from here, as the Delivery card's Unlock does. */
+  onUnlock?: () => void;
 }) {
   const [changing, setChanging] = useState(false);
   const [query, setQuery] = useState("");
@@ -83,9 +86,14 @@ export function Where({
     return (
       <div className="space-y-2" data-testid="front-page-where">
         {schedule === "locked" ? (
-          <p className="text-sm text-muted-foreground" data-testid="front-page-where-locked">
-            Unlock your schedule, under Delivery, to see or set where you are.
-          </p>
+          <div className="space-y-2" data-testid="front-page-where-locked">
+            <p className="text-sm text-muted-foreground">Where you are is locked with your schedule.</p>
+            {onUnlock && (
+              <Button size="sm" variant="secondary" onClick={onUnlock} aria-label="Unlock to edit where you are">
+                <Lock /> Unlock to edit
+              </Button>
+            )}
+          </div>
         ) : (
           <p className="text-sm text-muted-foreground" data-testid="front-page-where-unknown">
             Where you are shows here once your schedule has been read.
@@ -131,7 +139,7 @@ export function Where({
                   key={value}
                   value={value}
                   className={cn(
-                    "h-auto rounded-md px-3 py-1 text-sm font-normal transition-colors disabled:opacity-60",
+                    "h-auto rounded-md px-3 py-1.5 text-sm font-normal transition-colors disabled:opacity-60",
                     "text-muted-foreground hover:bg-transparent hover:text-foreground",
                     "data-[state=on]:bg-background data-[state=on]:text-foreground data-[state=on]:shadow-sm",
                   )}

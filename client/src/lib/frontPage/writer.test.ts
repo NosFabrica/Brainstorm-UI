@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   authHeaders,
   chatRequest,
+  editionHeader,
   extractDocument,
   parseStreamLine,
   rankModels,
@@ -12,6 +13,9 @@ import {
   systemPrompt,
   userMessage,
 } from "./writer";
+import type { Corpus } from "./corpus";
+import { emptyContext } from "./edition";
+import type { InterestPosts } from "./interests";
 import brief from "./editorial.md?raw";
 import { createHash } from "node:crypto";
 import { HOUSE_CSS, HOUSE_CSS_FOR_WRITER, houseCssForWriter } from "./plan";
@@ -200,5 +204,97 @@ describe("parseStreamLine: thinking", () => {
   it("reads DeepSeek's reasoning_content", () => {
     expect(parseStreamLine(line({ content: null, reasoning_content: "step one" })).reasoning).toBe("step one");
     expect(parseStreamLine(line({ content: "<p>", reasoning_content: null })).reasoning).toBe("");
+  });
+});
+
+describe("the reader's own name, topics and teams in the edition's header", () => {
+  const MUSIC = { kind: "topic" as const, name: "Music", words: "music" };
+  const SPACE = { kind: "topic" as const, name: "Space", words: "space" };
+  const BENFICA = { kind: "team" as const, name: "Benfica", words: "benfica" };
+  const post = { id: "1".repeat(64), pubkey: "bb".repeat(32), kind: 1, created_at: 1, content: "x", tags: [], sig: "" };
+  const corpusWith = (interests: InterestPosts[] | undefined) =>
+    ({
+      observer: "aa".repeat(32),
+      observerNpub: "npub1x",
+      relay: "r",
+      floor: 20,
+      since: 0,
+      until: 86_400,
+      code: "ABC123",
+      desks: {},
+      control: [],
+      overlap: 0,
+      profiles: {},
+      art: [],
+      ...(interests ? { interests } : {}),
+    }) as Corpus;
+
+  it("prints the reader's name for the paper as its masthead, and says it is theirs to keep", () => {
+    const standing = { masthead: "The Evening Relay", motto: null, sections: [] };
+    const header = editionHeader("Vitor", null, {
+      ...emptyContext(),
+      paper: standing,
+      readerMasthead: "The Lisbon Morning",
+    });
+    const lines = header.split("\n");
+    expect(lines[0]).toBe("Masthead: The Lisbon Morning");
+    expect(lines[1]).toBe("The reader named this paper: print that name, and do not announce another.");
+    expect(header).not.toMatch(/The Evening Relay/);
+  });
+
+  it("keeps the standing name, and says nothing more, when the reader named none", () => {
+    const standing = { masthead: "The Evening Relay", motto: null, sections: [] };
+    const header = editionHeader("Vitor", null, { ...emptyContext(), paper: standing });
+    expect(header.split("\n")[0]).toBe("Masthead: The Evening Relay");
+    expect(header).not.toMatch(/reader named/);
+    expect(editionHeader("Vitor", null, { ...emptyContext(), paper: standing, readerMasthead: null })).toBe(header);
+  });
+
+  it("names the topics and teams that have posts, asks for a band and a box, and forbids invented scores", () => {
+    const header = editionHeader(
+      "Vitor",
+      null,
+      emptyContext(),
+      corpusWith([
+        { interest: MUSIC, events: [post] },
+        { interest: SPACE, events: [] },
+        { interest: BENFICA, events: [post] },
+      ]),
+    );
+    expect(header).toContain("The reader's topics with posts today: Music");
+    expect(header).toContain("The reader's teams with posts today: Benfica");
+    expect(header).toContain("Quiet today, leave out: Space");
+    expect(header).toMatch(/a band headed "Your topics"/);
+    expect(header).toMatch(/a box headed "Your teams"/);
+    expect(header).toMatch(/never give a fixture, a score, a result or a date that is not in a post/);
+    // The search matches words, not meanings: a person called Chelsea is not the club.
+    expect(header).toContain(
+      "The posts were found by their words, so check each is about what the reader means: " +
+        "leave out one about a person, a place or a thing that only shares the name, " +
+        "and if that leaves a topic or a team with nothing, leave it out too.",
+    );
+    // Ours, so above the corpus and outside it.
+    expect(header).not.toMatch(/<corpus>/);
+  });
+
+  it("asks only for what there is: no box without a team's posts, nothing at all on a quiet day", () => {
+    const topicsOnly = editionHeader("Vitor", null, emptyContext(), corpusWith([{ interest: MUSIC, events: [post] }]));
+    expect(topicsOnly).toMatch(/a band headed "Your topics"/);
+    expect(topicsOnly).not.toMatch(/Your teams/);
+
+    const quiet = editionHeader(
+      "Vitor",
+      null,
+      emptyContext(),
+      corpusWith([
+        { interest: MUSIC, events: [] },
+        { interest: BENFICA, events: [] },
+      ]),
+    );
+    expect(quiet).toContain("The reader's topics and teams were quiet today (Music · Benfica): run nothing for them.");
+    expect(quiet).not.toMatch(/Your topics|Your teams/);
+
+    const none = editionHeader("Vitor", null, emptyContext(), corpusWith(undefined));
+    expect(none).not.toMatch(/topics|teams/);
   });
 });

@@ -18,6 +18,7 @@ import type { Relay } from "applesauce-relay";
 import { searchRelay } from "@/lib/searchRelay";
 import { isRoutstrModels, parseModels, readRoutstrError, routstrProblem, type RoutstrModel } from "@/lib/routstr";
 import { apiRoot, type AgentKey } from "@/lib/agentKeys";
+import { INTEREST_FETCH, INTEREST_KEPT, firstOfCopies, isAbout, type ReaderInterest } from "@/lib/frontPage/interests";
 import {
   DEFAULT_TRUST_FLOOR,
   DESKS,
@@ -217,6 +218,7 @@ export async function pullCorpus({
   until = Math.floor(Date.now() / 1000),
   floor = DEFAULT_TRUST_FLOOR,
   recentRecipes = new Set<string>(),
+  interests = [],
   links = BRAINSTORM_LINKS,
   signal,
   onProgress,
@@ -225,6 +227,8 @@ export async function pullCorpus({
   observer: string;
   until?: number;
   floor?: number;
+  /** The reader's topics and teams (`readerInterests`): one more ranked search each. */
+  interests?: readonly ReaderInterest[];
   /** The Kitchen's recipes recent editions ran: it keeps the best-ranked one not among them. */
   recentRecipes?: ReadonlySet<string>;
   /** Where this app's citations and bylines point. */
@@ -233,7 +237,7 @@ export async function pullCorpus({
   onProgress?: (p: PullProgress) => void;
 }): Promise<Corpus> {
   const since = until - WINDOW_SECONDS;
-  const total = DESKS.length + 1;
+  const total = DESKS.length + 1 + interests.length;
   let desksDone = 0;
   let events = 0;
   const report = (n: number) => {
@@ -285,15 +289,36 @@ export async function pullCorpus({
     else desks[result.key] = result.events;
   }
 
+  // The reader's topics and teams: the same lens over the same window, the words added, so
+  // the relay keeps only posts that match and ranks them. Its match is loose, so what is
+  // really about each is picked here (`isAbout`). One that didn't answer is named and left
+  // out: it is never written up as a quiet day for it. These never stop a print.
+  const searched = await pool([...interests], 3, async (interest) => {
+    const lens = filterFor([1, 30023], since, until, INTEREST_FETCH, observer, floor);
+    const { events: found, note } = await askRelay(
+      relay,
+      { ...lens, search: `${lens.search} ${interest.words}` },
+      { signal },
+    );
+    const about = found.filter((e) => e.pubkey !== observer && isAbout(e, interest.words));
+    const kept = firstOfCopies(about).slice(0, INTEREST_KEPT);
+    report(kept.length);
+    return { interest, events: kept, note };
+  });
+  signal?.throwIfAborted();
+  const silent = searched.filter((r) => r.note !== null).map((r) => `${r.interest.kind}: ${r.interest.name}`);
+  const answered = searched.filter((r) => r.note === null).map(({ interest, events }) => ({ interest, events }));
+
   // Bylines. Chunked: one REQ carrying every author of a busy day is the largest frame
   // this builds, and going over the cap would drop it in silence. `include:spam`
   // because a profile read names no observer and the relay closes it without one.
   // A highlight's names include who wrote what it marked.
   const authors = [
     ...new Set(
-      Object.values(desks)
-        .flat()
-        .flatMap((e) => [e.pubkey, ...highlightAuthorKeys(e)]),
+      [...Object.values(desks).flat(), ...answered.flatMap((i) => i.events)].flatMap((e) => [
+        e.pubkey,
+        ...highlightAuthorKeys(e),
+      ]),
     ),
   ];
   const perChunk = Math.max(1, Math.floor((MAX_REQ_BYTES * 0.8) / 70));
@@ -318,8 +343,10 @@ export async function pullCorpus({
     control,
     profiles: profilesFrom(found),
     links,
+    interests: answered,
   });
-  return unanswered.length ? { ...corpus, unanswered } : corpus;
+  const missing = [...unanswered, ...silent];
+  return missing.length ? { ...corpus, unanswered: missing } : corpus;
 }
 
 // --- the writer ------------------------------------------------------------
@@ -676,6 +703,7 @@ export async function printFrontPage({
   effort = "standard",
   limits = null,
   context: contextIn = emptyContext(),
+  interests = [],
   links = BRAINSTORM_LINKS,
   relay = searchRelay(),
   planTimeoutMs = PLAN_TIMEOUT_MS,
@@ -696,6 +724,8 @@ export async function printFrontPage({
    * paper. A promise is waited for after the ranking check, so it is gathered meanwhile.
    */
   context?: EditionContext | Promise<EditionContext>;
+  /** The reader's topics and teams (`readerInterests`), each searched and given a part of the digest. */
+  interests?: readonly ReaderInterest[];
   links?: PaperLinkSet;
   relay?: ReqRelay | null;
   planTimeoutMs?: number;
@@ -721,6 +751,7 @@ export async function printFrontPage({
     observer,
     until,
     recentRecipes: context.recentRecipes,
+    interests,
     links,
     signal,
     onProgress: (progress) => {

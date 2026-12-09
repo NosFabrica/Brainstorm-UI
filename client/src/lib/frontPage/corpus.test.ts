@@ -11,6 +11,7 @@ import { DESKS, DEFAULT_TRUST_FLOOR, belongs, filterFor, rankedProbe } from "./d
 import {
   DEFAULT_DIGEST_BUDGET,
   assemble,
+  corpusEvents,
   digest,
   editionCode,
   fit,
@@ -249,6 +250,73 @@ describe("the digest", () => {
     );
     expect(text).toContain(" · 2026-11-13 03:53");
     expect(digest(corpus)).toContain("on the reader's clock: UTC.");
+  });
+});
+
+describe("the reader's topics and teams", () => {
+  const MUSIC = { kind: "topic" as const, name: "Music", words: "music" };
+  const BENFICA = { kind: "team" as const, name: "Benfica", words: "benfica" };
+  const note = ev({ id: "1".repeat(64), content: "A plain note" });
+  const song = ev({
+    id: "2".repeat(64),
+    content: `Music is back. ${"la ".repeat(200)}`,
+    tags: [["title", "The song"]],
+  });
+  const base = { observer: OBSERVER, relay: "r", floor: 20, since: SINCE, until: UNTIL, control: [], profiles: {} };
+
+  it("a post found for one joins the corpus, so it can be quoted and cited, and is counted once", async () => {
+    const corpus = await assemble({
+      ...base,
+      desks: { notes: [note] },
+      interests: [
+        { interest: MUSIC, events: [song, note] },
+        { interest: BENFICA, events: [] },
+      ],
+    });
+    expect(corpusEvents(corpus).map((e) => e.id[0])).toEqual(["1", "2"]);
+    expect(corpus.desks.interests.map((e) => e.id[0])).toEqual(["2"]);
+    expect(corpus.interests).toHaveLength(2);
+    // The fingerprint is of everything the edition is made of.
+    expect(corpus.code).toBe(await editionCode(OBSERVER, SINCE, UNTIL, [note.id, song.id]));
+  });
+
+  it("the digest lists each with its posts before the desks, a quiet one named as quiet", async () => {
+    const corpus = await assemble({
+      ...base,
+      desks: { notes: [note] },
+      interests: [
+        { interest: MUSIC, events: [song, note] },
+        { interest: BENFICA, events: [] },
+      ],
+    });
+    const text = digest(corpus);
+    expect(text).toMatch(/## The reader's topics and teams \(2 posts\)/);
+    expect(text).toContain(`### Topic: Music (2)\n- [${song.id}] kind 1`);
+    expect(text).toContain("  title: The song");
+    expect(text).toContain("### Team: Benfica: quiet today");
+    expect(text.indexOf("## The reader's topics and teams")).toBeLessThan(text.indexOf("## Notes"));
+    // An opening, not the whole post: the rest is in the corpus.
+    const lede = text.split("\n").find((line) => line.startsWith("  Music is back."))!;
+    expect(lede.length).toBeLessThan(400);
+    expect(lede).toMatch(/truncated in this digest/);
+  });
+
+  it("a paper without them reads as it always did", async () => {
+    const without = await assemble({ ...base, desks: { notes: [note] } });
+    expect(without.interests).toBeUndefined();
+    expect(Object.keys(without.desks)).toEqual(["notes"]);
+    expect(digest(without)).not.toMatch(/topics and teams/);
+    const quiet = await assemble({ ...base, desks: { notes: [note] }, interests: [] });
+    expect(digest(quiet)).toBe(digest(without));
+  });
+
+  it("their posts are never the ones a tight budget holds back", () => {
+    const many = (n: number, from: number) =>
+      Array.from({ length: n }, (_, i) => ev({ id: String(from + i).padStart(64, "0"), content: "x".repeat(700) }));
+    const { kept, trimmed } = fit({ notes: many(400, 0), interests: many(40, 1000) }, 60_000);
+    expect(trimmed.notes).toBeGreaterThan(0);
+    expect(trimmed.interests).toBeUndefined();
+    expect(kept.interests).toHaveLength(40);
   });
 });
 
