@@ -97,11 +97,15 @@ import {
   withObserverModel,
   withRememberedModel,
   type WritingEffort,
+  observerPlace,
+  withObserverPlace,
 } from "@/lib/frontPage/observerSchedule";
 import { browserTimeZone, formatClock, readTask, type TaskTags } from "@/lib/scheduledTasks";
 import { updateObserverSchedule } from "@/services/observerSchedule";
 import { useObserverSchedule } from "@/hooks/useObserverSchedule";
 import { DayStrip, TODAY, type StripDay } from "@/components/frontPage/DayStrip";
+import { Where } from "@/components/frontPage/Where";
+import type { ObserverPlace } from "@/lib/frontPage/place";
 import { MorningSchedule, type ScheduleSites } from "@/components/frontPage/MorningSchedule";
 import { useNow } from "@/hooks/useNow";
 import { fetchModelList } from "@/services/frontPage";
@@ -473,12 +477,15 @@ function FrontPageBody({ user }: { user: ReturnType<typeof useActiveAccountDispl
   // A choice made here goes to the schedule, so every app prints with it.
   // The pickers hold while one saves (the service runs every edit after the one before).
   const [setting, setSetting] = useState<{ saving: boolean; error: string | null }>({ saving: false, error: null });
-  const saveSetting = async (change: (doc: TaskTags) => TaskTags): Promise<boolean> => {
-    setSetting({ saving: true, error: null });
-    const outcome = await updateObserverSchedule((d) => {
+  /** One setting's edit of the schedule; a first edit also carries the plan's migration. */
+  const writeSetting = (change: (doc: TaskTags) => TaskTags) =>
+    updateObserverSchedule((d) => {
       const out = change(d);
       return out === d ? d : migrate(out);
     });
+  const saveSetting = async (change: (doc: TaskTags) => TaskTags): Promise<boolean> => {
+    setSetting({ saving: true, error: null });
+    const outcome = await writeSetting(change);
     setSetting({
       saving: false,
       error: outcome.success || outcome.cancelled ? null : (outcome.error ?? "Couldn't save it to your schedule."),
@@ -534,6 +541,26 @@ function FrontPageBody({ user }: { user: ReturnType<typeof useActiveAccountDispl
     if (setting.saving || next === effort) return;
     setPickedEffort({ eventId: scheduleEventId, effort: next });
     void saveSetting((d) => withObserverEffort(d, next));
+  };
+
+  // Where the reader is, for their weather: the schedule's `place`. One picked here shows at
+  // once, until the schedule it was written to lands. Nothing here uses it, so a choice the
+  // schedule didn't take is not kept: the panel says so and shows what the schedule holds.
+  const scheduledPlace = useMemo(() => observerPlace(syncedSchedule), [syncedSchedule]);
+  const [pickedPlace, setPickedPlace] = useState<{ eventId: string | null; place: ObserverPlace | null } | null>(null);
+  const place = pickedPlace && pickedPlace.eventId === scheduleEventId ? pickedPlace.place : scheduledPlace;
+  const [placeSave, setPlaceSave] = useState<{ saving: boolean; error: string | null }>({ saving: false, error: null });
+  const choosePlace = (next: ObserverPlace | null) => {
+    if (placeSave.saving || setting.saving) return;
+    setPickedPlace({ eventId: scheduleEventId, place: next });
+    setPlaceSave({ saving: true, error: null });
+    void writeSetting((d) => withObserverPlace(d, next)).then((outcome) => {
+      if (!outcome.success) setPickedPlace(null);
+      setPlaceSave({
+        saving: false,
+        error: outcome.success || outcome.cancelled ? null : (outcome.error ?? "Couldn't save it to your schedule."),
+      });
+    });
   };
 
   // The picked model's Routstr prices, for the estimate and the balance check.
@@ -755,6 +782,34 @@ function FrontPageBody({ user }: { user: ReturnType<typeof useActiveAccountDispl
         {publishSwitch}
         {observerLinks && <ObserverLinks pubkey={observerLinks} />}
       </PanelSection>
+      <PanelSection label="Where">
+        <Where
+          place={place}
+          schedule={
+            scheduleState.status === "ready" || scheduleState.status === "none"
+              ? "readable"
+              : scheduleState.status === "locked"
+                ? "locked"
+                : "unknown"
+          }
+          saving={placeSave.saving || setting.saving}
+          error={placeSave.error}
+          onChoose={choosePlace}
+        />
+      </PanelSection>
+      {/* Who can read all of the above: the private tags are written to the printer the
+          schedule names, else to the reader alone (lib/scheduledTasks `privateTagsPeer`). */}
+      <p className="flex items-start gap-1.5 text-xs text-muted-foreground" data-testid="front-page-privacy">
+        <Lock className="mt-0.5 h-3 w-3 shrink-0" aria-hidden="true" />
+        <span>
+          Your paper's settings (when it prints, the model, where you are) are encrypted in your schedule.{" "}
+          {!named
+            ? "Only you can read them."
+            : named === mywot.taPubkey
+              ? "Only you and your Assistant, which prints it, can read them."
+              : "Only you and the key it names to print it can read them."}
+        </span>
+      </p>
     </div>
   );
 

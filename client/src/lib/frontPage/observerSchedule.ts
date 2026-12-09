@@ -25,6 +25,7 @@ import {
   type TaskTags,
 } from "@/lib/scheduledTasks";
 import { apiRoot, type AgentKey } from "@/lib/agentKeys";
+import { coordinate, type ObserverPlace } from "@/lib/frontPage/place";
 
 /** The event's address: NIP-FB's kind, and the `d` the Observer fixes (one per person). */
 export const SCHEDULE_KIND = SCHEDULED_TASK_KIND;
@@ -207,11 +208,39 @@ export function withObserverPublishing(tags: TaskTags, choice: ObserverPublishin
 }
 
 /**
- * Where the paper's weather is for (Amethyst's `FrontPageParams.PLACE`): a name, a latitude and
- * a longitude to 0.01°, then `us` (°F) or `metric`. Amethyst draws the forecast over the copy it
- * shows; Brainstorm shows no weather, so it only keeps the param, and prints as before.
+ * Where the paper's weather is for (Amethyst's `FrontPageParams.PLACE`, `ObserverWeather`): a
+ * name, a latitude and a longitude to 0.01°, then `us` (°F) or `metric`. An app that prints
+ * with weather fetches the forecast for it when a print starts and hands it to the writer as
+ * the paper's Weather desk. Brainstorm lets the reader set it (the panel's Where) and keeps
+ * it; a paper Brainstorm prints carries no weather yet. Absent, there is none anywhere.
  */
 export const PLACE_PARAM = "place";
+
+/** The schedule's place; null when it names none, or one that can't be read. */
+export function observerPlace(task: ScheduledTask | null | undefined): ObserverPlace | null {
+  const values = task ? paramValues(task, PLACE_PARAM) : null;
+  const name = values?.[0]?.trim();
+  if (!values || !name) return null;
+  const degrees = (value: string | undefined, most: number) => {
+    const n = value?.trim() ? Number(value) : NaN;
+    return Number.isFinite(n) && Math.abs(n) <= most ? n : null;
+  };
+  const latitude = degrees(values[1], 90);
+  const longitude = degrees(values[2], 180);
+  if (latitude === null || longitude === null) return null;
+  return { name, latitude, longitude, fahrenheit: values[3]?.trim().toLowerCase() === "us" };
+}
+
+/** The weather for `place`, its coordinates rounded; null removes the param (no weather). */
+export function withObserverPlace(tags: TaskTags, place: ObserverPlace | null): TaskTags {
+  if (!place) return removeParam(tags, PLACE_PARAM);
+  return setParam(tags, PLACE_PARAM, [
+    place.name.trim(),
+    coordinate(place.latitude),
+    coordinate(place.longitude),
+    place.fahrenheit ? "us" : "metric",
+  ]);
+}
 
 /** The params this code understands (quartz `ObserverParams.KNOWN`); `size` isn't defined yet. */
 export const KNOWN_PARAMS: readonly string[] = [MODEL_PARAM, KEY_PARAM, EFFORT_PARAM, PUBLISH_PARAM, PLACE_PARAM];
