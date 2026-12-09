@@ -73,6 +73,8 @@ const NAMESPACES = {
   // has seen (and accepted) the notice that the Observer is public.
   "frontPage:publish": "device",
   "frontPage:observerNotice": "device",
+  // Whether this account has been through, or left, the Observer's first-run questions.
+  "frontPage:firstRun": "device",
   // The runner (their Brainstorm Assistant) the account's own schedule last named: whose
   // Observer site for them the device keeps (lib/eventCache).
   brainstorm_observer_runner: "device",
