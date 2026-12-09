@@ -18,6 +18,8 @@ import { naddrFor, toNevent, toNpub } from "./desks";
  * The origin a published paper links to. Fixed, not the page's own: a paper is published to
  * the reader's public Observer site and downloaded, and its links must lead to Brainstorm's
  * production pages from wherever it is read (a print on staging or a dev server included).
+ * Only the copy this app's own frame shows is pointed at the app it is read in, where the
+ * reader is signed in (./skin/links.ts).
  */
 export const PAPER_LINK_ORIGIN = "https://brainstorm.world";
 

@@ -5,8 +5,9 @@
  * every printer and every other reader shares. `dressPaper` takes that edition and
  * returns the copy this app's frame shows: every word of it, with Brainstorm's type and
  * colours set over the house stylesheet (./skin/look.css), the app's theme stamped on it,
- * its sections listed in a row under the nameplate (./skin/sections.ts) and a face set
- * beside a quotation (./skin/faces.ts). Nothing here is stored or sent anywhere, so the
+ * its sections listed in a row under the nameplate (./skin/sections.ts), a face set
+ * beside a quotation (./skin/faces.ts) and its links to a person or a note led to this
+ * app's own pages (./skin/links.ts). Nothing here is stored or sent anywhere, so the
  * two never drift: the edition is what was printed, and this is only how it is shown.
  *
  * The frame's policy is the paper's own plus one thing, `font-src data:`, so the fonts
@@ -17,6 +18,9 @@ import lookCss from "./skin/look.css?raw";
 import { setFaces, sourcesIn, type PaperFaces } from "./skin/faces";
 import { setSectionBar } from "./skin/sections";
 import { PAPER_CSP, parsePage, serialize } from "./validate";
+import { restoreLinks, setLinks, type PaperApp } from "./skin/links";
+
+export type { PaperApp };
 
 export type PaperTheme = "light" | "dark";
 export type { PaperFaces };
@@ -45,7 +49,7 @@ const isPolicy = (el: Element | null | undefined, content?: string): el is Eleme
  */
 export function dressPaper(
   html: string,
-  { theme, fonts, faces }: { theme: PaperTheme; fonts: string; faces?: PaperFaces },
+  { theme, fonts, faces, app }: { theme: PaperTheme; fonts: string; faces?: PaperFaces; app?: PaperApp },
 ): string {
   const doc = parsePage(html);
 
@@ -66,8 +70,11 @@ export function dressPaper(
   look.textContent = `${fonts}\n${skinCss}`;
   doc.head.append(look);
 
+  restoreLinks(doc);
   setSectionBar(doc);
   setFaces(doc, faces);
+  // Last, so that a face's own link is led home with the rest (./skin/links.ts).
+  setLinks(doc, app);
 
   doc.documentElement.setAttribute("data-theme", theme);
   return serialize(doc);

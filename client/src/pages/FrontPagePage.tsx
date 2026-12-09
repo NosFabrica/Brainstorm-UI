@@ -90,6 +90,7 @@ import { withPaperCsp } from "@/lib/frontPage/validate";
 import { PAPER_GROUND, dressPaper, loadPaperFonts, paperFontsNow, type PaperFaces } from "@/lib/frontPage/skin";
 import { PAPER_FACES_WAIT_MS, loadPaperFaces, paperFacesNow, paperFacesSoFar } from "@/services/paperFaces";
 import { useRootDark } from "@/hooks/useRootDark";
+import { isInstalledApp } from "@/lib/installedApp";
 import {
   observerEffort,
   observerKeyChoice,
@@ -2210,6 +2211,12 @@ function download(page: Printed) {
 }
 
 const SANDBOX = "allow-popups allow-popups-to-escape-sandbox";
+/**
+ * The installed app has no tabs: a new one opens outside it, signed out. There a link to one
+ * of the app's own pages takes the app's window, which the frame must be allowed to leave: on
+ * the reader's own tap only, and the dress gives that to no other link (lib/frontPage/skin/links).
+ */
+const INSTALLED_SANDBOX = `${SANDBOX} allow-top-navigation-by-user-activation`;
 
 /**
  * The paper's fonts, once they are in: `undefined` until then, so the paper is drawn once
@@ -2258,6 +2265,8 @@ function usePaperFaces(html: string): PaperFaces | undefined {
  */
 function PaperFrame({ page, zone, failed = false }: { page: Printed; zone: string; failed?: boolean }) {
   const [loaded, setLoaded] = useState(false);
+  // Where the paper is read: its links to a person or a note lead to this app's own pages.
+  const [app] = useState(() => ({ origin: window.location.origin, installed: isInstalledApp() }));
   const theme = useRootDark() ? "dark" : "light";
   const fonts = usePaperFonts();
   const faces = usePaperFaces(page.html);
@@ -2268,8 +2277,10 @@ function PaperFrame({ page, zone, failed = false }: { page: Printed; zone: strin
   // one a remote image or stylesheet would tell a server the reader's IP.
   const html = useMemo(
     () =>
-      page.html && fonts !== undefined && faces !== undefined ? dressPaper(page.html, { theme, fonts, faces }) : "",
-    [page.html, theme, fonts, faces],
+      page.html && fonts !== undefined && faces !== undefined
+        ? dressPaper(page.html, { theme, fonts, faces, app })
+        : "",
+    [page.html, theme, fonts, faces, app],
   );
   // A new document is a new load: the spinner covers the turn from one theme to the other.
   useEffect(() => setLoaded(false), [html]);
@@ -2296,11 +2307,11 @@ function PaperFrame({ page, zone, failed = false }: { page: Printed; zone: strin
             </div>
           )}
           {/* No scripts can run in it (no allow-scripts), and its links open in a new tab,
-              outside the sandbox. */}
+              outside the sandbox; in the installed app, the app's own pages open in its window. */}
           <iframe
             title={`The Observer, ${editionFullDate(page.printedAt, zone)}`}
             srcDoc={html}
-            sandbox={SANDBOX}
+            sandbox={app.installed ? INSTALLED_SANDBOX : SANDBOX}
             referrerPolicy="no-referrer"
             onLoad={() => setLoaded(true)}
             className="block h-full w-full flex-1 border-0"
