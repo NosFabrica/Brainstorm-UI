@@ -26,6 +26,7 @@ import type { ModelLimits, Usage } from "@/lib/frontPage/writer";
 // publisher are loaded when a print or a publish starts, not with the app: this store is
 // mounted on every page (PrintJobHost, the header's indicator), and most visitors never print.
 import type { EditionHistory } from "@/services/editionContext";
+import type { PrintCheckpoint, PrintResult } from "@/services/frontPage";
 import type { PublishFailure } from "@/services/observerSite";
 
 const loadEngine = () => import("@/services/printEngine");
@@ -397,6 +398,91 @@ function readerPaper(pubkey: string) {
   };
 }
 
+// --- a print cut off -------------------------------------------------------------------
+//
+// A phone suspends an app seconds after it leaves the screen and closes its connections: the
+// model's answer stops arriving and the run fails. That is not the print failing. The run is
+// picked up once the app is back on screen, from what it had done (`PrintCheckpoint`).
+
+/** How often one print is picked up before it is called a failure: each pick-up may pay for a page again. */
+export const MAX_PICKUPS = 3;
+
+const CUT_OFF =
+  "The print kept stopping because Brainstorm left the screen. Keep it open on screen until the paper is ready, then try again.";
+
+class CutOffError extends Error {}
+
+const offScreen = () => typeof document !== "undefined" && document.visibilityState === "hidden";
+
+/** Whether the app has been off the screen at any moment since this was called. */
+function watchScreen() {
+  let left = offScreen();
+  const onChange = () => {
+    if (offScreen()) left = true;
+  };
+  document.addEventListener("visibilitychange", onChange);
+  return {
+    left: () => left || offScreen(),
+    stop: () => document.removeEventListener("visibilitychange", onChange),
+  };
+}
+
+/**
+ * How long the app must have been back on screen before a print is picked up: a phone just
+ * woken can refuse the first connection it is asked for.
+ */
+const BACK_FOR_MS = 500;
+
+/** Settles once the app has been on screen for a moment, or the print is stopped. */
+function backOnScreen(signal: AbortSignal): Promise<void> {
+  return new Promise((resolve) => {
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    const done = () => {
+      if (timer !== null) clearTimeout(timer);
+      document.removeEventListener("visibilitychange", check);
+      signal.removeEventListener("abort", done);
+      resolve();
+    };
+    const check = () => {
+      if (timer !== null) clearTimeout(timer);
+      timer = offScreen() ? null : setTimeout(done, BACK_FOR_MS);
+    };
+    document.addEventListener("visibilitychange", check);
+    signal.addEventListener("abort", done);
+    if (signal.aborted) done();
+    else check();
+  });
+}
+
+/**
+ * Runs `print` to its end, through the app leaving the screen: a run that fails after the
+ * app was away is run again once it is back, with what the last one kept. Null when stopped.
+ */
+async function throughInterruptions(
+  id: number,
+  signal: AbortSignal,
+  print: (resume: PrintCheckpoint | undefined, keep: (kept: PrintCheckpoint) => void) => Promise<PrintResult>,
+): Promise<PrintResult | null> {
+  let kept: PrintCheckpoint | undefined;
+  for (let pickups = 0; ; pickups++) {
+    const screen = watchScreen();
+    try {
+      return await print(kept, (checkpoint) => (kept = checkpoint));
+    } catch (err) {
+      if (signal.aborted) return null;
+      // On screen the whole time: the print's own failure, said as it always was.
+      if (!screen.left()) throw err;
+      if (pickups >= MAX_PICKUPS) throw new CutOffError(CUT_OFF);
+    } finally {
+      screen.stop();
+    }
+    log(id, { type: "interrupted" });
+    await backOnScreen(signal);
+    if (signal.aborted) return null;
+    log(id, { type: "picked-up" });
+  }
+}
+
 async function runPrint(id: number, controller: AbortController, opts: StartPrint) {
   const { pubkey, key, model, readerName, displayName } = opts;
   const finish = (outcome: PrintOutcome, run: Run, change: Partial<PrintJob> = {}) =>
@@ -418,19 +504,23 @@ async function runPrint(id: number, controller: AbortController, opts: StartPrin
       .catch(() => emptyContext(EditionClock.forReader(opts.zone ?? null)))
       // The reader's own name for the paper stands over whatever the last edition left.
       .then((gathered) => (paper.masthead ? { ...gathered, readerMasthead: paper.masthead } : gathered));
-    const result = await printFrontPage({
-      key,
-      model,
-      observer: pubkey,
-      readerName,
-      effort: opts.effort ?? "standard",
-      limits: opts.limits ?? null,
-      context,
-      interests: readerInterests(paper),
-      signal: controller.signal,
-      onEvent: (event) => log(id, event, event.type === "write" || event.type === "pull"),
-    });
-    if (controller.signal.aborted) return;
+    const result = await throughInterruptions(id, controller.signal, (resume, onCheckpoint) =>
+      printFrontPage({
+        key,
+        model,
+        observer: pubkey,
+        readerName,
+        effort: opts.effort ?? "standard",
+        limits: opts.limits ?? null,
+        context,
+        interests: readerInterests(paper),
+        resume,
+        onCheckpoint,
+        signal: controller.signal,
+        onEvent: (event) => log(id, event, event.type === "write" || event.type === "pull"),
+      }),
+    );
+    if (!result || controller.signal.aborted) return;
     if (result.status === "not-ready") {
       if (result.reason === "relay-unreachable") {
         const message = "The search relay didn't answer, so nothing was sent to your AI. Try again in a few minutes.";
@@ -476,7 +566,10 @@ async function runPrint(id: number, controller: AbortController, opts: StartPrin
     }
   } catch (err) {
     if (controller.signal.aborted) return;
-    const message = isWriterError(err) ? (err as Error).message : "Something went wrong while printing. Try again.";
+    const message =
+      isWriterError(err) || err instanceof CutOffError
+        ? (err as Error).message
+        : "Something went wrong while printing. Try again.";
     log(id, { type: "end", outcome: "error", message });
     finish("error", { state: "error", message });
   } finally {

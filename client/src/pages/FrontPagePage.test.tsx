@@ -1592,6 +1592,8 @@ describe("FrontPagePage", () => {
       expect(screen.getByTestId("front-page-keep-browsing")).toHaveTextContent(
         "You can keep browsing Brainstorm. Keep this tab open.",
       );
+      // The engine loads when a print starts.
+      await waitFor(() => expect(state.print).toHaveBeenCalled());
       // Elsewhere in the app: the page is gone, the print is not.
       first.unmount();
       const signal = (state.print.mock.calls[0][0] as { signal: AbortSignal }).signal;
@@ -1603,6 +1605,50 @@ describe("FrontPagePage", () => {
       expect(frame.getAttribute("srcdoc")).toContain("The Nostr Observer");
       expect(screen.getByTestId("front-page-today")).toBeInTheDocument();
       expect(state.print).toHaveBeenCalledTimes(1);
+    });
+
+    it("is one line while it prints, the steps a tap away, so the paper keeps the screen", async () => {
+      const held = heldPrint();
+      renderWithProviders(<FrontPagePage />);
+      await waitFor(() => expect(screen.getByTestId("front-page-print")).not.toBeDisabled());
+      fireEvent.click(screen.getByTestId("front-page-print"));
+      await waitFor(() => expect(state.print).toHaveBeenCalled());
+      await act(async () => held.emit({ type: "plan", event: { type: "sent", streamed: true } }));
+
+      const fold = await screen.findByTestId("front-page-progress-toggle");
+      expect(fold).toHaveAttribute("aria-expanded", "false");
+      // Folded, it says what the print is doing and how far along it is.
+      await waitFor(() => expect(fold).toHaveTextContent("Planning the paper"));
+      expect(fold).toHaveTextContent("3 of 5");
+      // (The card fades in, so "visible" is asked of the fold itself, not of the page.)
+      const steps = screen.getByTestId("front-page-steps");
+      expect(steps).toHaveAttribute("hidden");
+      // Stopping it never needs the card opened.
+      expect(steps).not.toContainElement(screen.getByTestId("front-page-cancel"));
+      expect(screen.getByTestId("front-page-cancel")).toHaveTextContent("Cancel");
+
+      fireEvent.click(fold);
+      expect(fold).toHaveAttribute("aria-expanded", "true");
+      expect(steps).not.toHaveAttribute("hidden");
+      expect(within(steps).getByTestId("front-page-step-plan")).toHaveAttribute("data-state", "now");
+      fireEvent.click(fold);
+      expect(steps).toHaveAttribute("hidden");
+    });
+
+    it("in the installed app, says what leaving it does: there is no tab to keep open", async () => {
+      Object.defineProperty(navigator, "standalone", { value: true, configurable: true });
+      try {
+        heldPrint();
+        renderWithProviders(<FrontPagePage />);
+        await waitFor(() => expect(screen.getByTestId("front-page-print")).not.toBeDisabled());
+        fireEvent.click(screen.getByTestId("front-page-print"));
+        await waitFor(() => expect(state.print).toHaveBeenCalled());
+        expect(await screen.findByTestId("front-page-keep-browsing")).toHaveTextContent(
+          "You can keep browsing Brainstorm. Keep the app on screen: if you leave it, the print stops, and picks up when you're back.",
+        );
+      } finally {
+        Reflect.deleteProperty(navigator, "standalone");
+      }
     });
 
     it("comes back to a print still running: its progress, not a second print", async () => {
@@ -1668,6 +1714,7 @@ describe("FrontPagePage", () => {
         expect(screen.getByTestId("front-page-write-line")).toHaveTextContent("Writing: Relays went quiet"),
       );
 
+      fireEvent.click(screen.getByTestId("front-page-progress-toggle"));
       const toggle = screen.getByTestId("front-page-details-toggle");
       expect(toggle).toHaveAttribute("aria-expanded", "false");
       expect(screen.queryByTestId("front-page-details")).toBeNull();
@@ -1696,6 +1743,7 @@ describe("FrontPagePage", () => {
       await act(async () => held.emit({ type: "planned", lead: "The relay held, then went quiet", full: 7 }));
       await act(async () => held.emit({ type: "write", round: 1, event: { type: "sent", streamed: true } }));
       await waitFor(() => expect(screen.getByTestId("front-page-step-plan")).toHaveAttribute("data-state", "done"));
+      fireEvent.click(screen.getByTestId("front-page-progress-toggle"));
       fireEvent.click(screen.getByTestId("front-page-details-toggle"));
       expect(screen.getByTestId("front-page-details")).toHaveTextContent(
         "Planned · posts read in full: 7 · lead: The relay held, then went quiet",

@@ -51,6 +51,9 @@ export type ServiceEvent =
 export type PrintEvent =
   | ServiceEvent
   | { type: "start"; provider: string; model: string }
+  /** The app left the screen and the run was cut off; then it is back, and the print goes on from what it had. */
+  | { type: "interrupted" }
+  | { type: "picked-up" }
   | { type: "publish"; state: "confirm" | "publishing" | "published" | "failed"; message?: string }
   | { type: "end"; outcome: "printed" | "refused" | "pending" | "error" | "cancelled"; message?: string };
 
@@ -255,6 +258,10 @@ export function reduceProgress(p: PrintProgress, e: PrintEvent, at: number): Pri
   switch (e.type) {
     case "start":
       return startProgress(e.provider, e.model, at, p.masthead ?? null);
+    case "interrupted":
+      return withLog(p, at, "Brainstorm left the screen, and the print stopped");
+    case "picked-up":
+      return withLog(p, at, "Back on screen: picking up where it stopped");
     case "probe":
       return withLog({ ...p, step: "probe" }, at, "Checking your ranking");
     case "pull":
