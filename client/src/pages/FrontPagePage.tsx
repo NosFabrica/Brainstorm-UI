@@ -1060,7 +1060,10 @@ function FrontPageBody({ user }: { user: ReturnType<typeof useActiveAccountDispl
             data-testid="front-page-panel"
           >
             <DrawerTitle className="sr-only">Your paper</DrawerTitle>
-            <div className="max-h-[80dvh] overflow-y-auto p-4">{panelBody}</div>
+            {/* A tablet's sheet is as wide as the screen: the controls keep a phone's measure. */}
+            <div className="max-h-[80dvh] overflow-y-auto p-4">
+              <div className="mx-auto w-full max-w-lg">{panelBody}</div>
+            </div>
           </DrawerContent>
         </Drawer>
       )}

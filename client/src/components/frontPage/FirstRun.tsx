@@ -372,7 +372,8 @@ export function FirstRun({
                     onClick={() => go(i)}
                     disabled={saving}
                     aria-current={i === step ? "step" : undefined}
-                    className="group flex flex-1 flex-col gap-1.5 text-left"
+                    // The bar is 4px tall: the padding is what a finger presses.
+                    className="group -my-2.5 flex flex-1 flex-col gap-1.5 py-2.5 text-left"
                   >
                     <span className={cn("h-1 rounded-full", i <= step ? "bg-brand-accent" : "bg-border")} />
                     <span
@@ -420,7 +421,7 @@ export function FirstRun({
               )}
               <button
                 type="button"
-                className="ml-auto text-sm text-muted-foreground hover:text-foreground hover:underline disabled:opacity-50"
+                className="-mr-2 ml-auto inline-flex min-h-10 items-center px-2 text-sm text-muted-foreground hover:text-foreground hover:underline disabled:opacity-50"
                 onClick={onSkip}
                 disabled={saving}
               >

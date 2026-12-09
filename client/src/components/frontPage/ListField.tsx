@@ -56,7 +56,8 @@ export function ListField({
                 onClick={() => onChange(items.filter((i) => i !== item))}
                 disabled={disabled}
                 aria-label={`Remove ${item}`}
-                className="grid h-5 w-5 shrink-0 place-items-center rounded-full text-muted-foreground hover:bg-brand-accent/20 hover:text-foreground disabled:opacity-50"
+                // Small to look at, a fingertip to press: the area around it presses it too.
+                className="relative grid h-6 w-6 shrink-0 place-items-center rounded-full text-muted-foreground before:absolute before:-inset-1.5 hover:bg-brand-accent/20 hover:text-foreground disabled:opacity-50"
               >
                 <X className="h-3 w-3" aria-hidden="true" />
               </button>

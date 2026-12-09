@@ -139,7 +139,7 @@ export function Where({
                   key={value}
                   value={value}
                   className={cn(
-                    "h-auto rounded-md px-3 py-1 text-sm font-normal transition-colors disabled:opacity-60",
+                    "h-auto rounded-md px-3 py-1.5 text-sm font-normal transition-colors disabled:opacity-60",
                     "text-muted-foreground hover:bg-transparent hover:text-foreground",
                     "data-[state=on]:bg-background data-[state=on]:text-foreground data-[state=on]:shadow-sm",
                   )}
