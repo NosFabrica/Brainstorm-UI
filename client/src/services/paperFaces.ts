@@ -1,11 +1,14 @@
 /**
- * Who a paper quotes, and what they look like: what `dressPaper` needs to set a face
- * beside a quotation (lib/frontPage/skin/faces.ts).
+ * Who a paper quotes, what they look like and what is known of them: what `dressPaper`
+ * needs to set a face beside a quotation, with a card or a sheet behind it
+ * (lib/frontPage/skin/faces.ts).
  *
  * A printed paper names the note a quotation is from, not its author, so the notes are
  * asked for by id (the store first, then the relays) and their authors' profiles after
  * them. Each picture is then tried here, in the app: the frame runs no script, so a
- * picture that fails there could not be taken away again.
+ * picture that fails there could not be taken away again. How each person stands with the
+ * reader is asked of the app in the same pass, in one call for all of them, and written
+ * into the page in words: the frame cannot ask.
  *
  * This is a reading taken once per paper, not a subscription (docs/adr/0005 asks for the
  * second everywhere else): the frame's document is set whole, and setting it again when a
@@ -13,17 +16,26 @@
  * app's own, so what they find still lands in the store.
  */
 import type { ProfileContent } from "applesauce-core/helpers/profile";
+import { activePubkey } from "@/accounts/display";
 import { avatarSrc } from "@/lib/avatarSrc";
 import { nameIn } from "@/lib/displayName";
+import { eventStore } from "@/lib/eventStore";
 import { quotedSources, type PaperFaces } from "@/lib/frontPage/skin";
+import { bucketFor, rungFor } from "@/lib/trustLadder";
+import { apiClient } from "@/services/api";
 import { fetchEventsByIds, fetchProfileMap } from "@/services/nostr";
+import { getFollowedPubkeys } from "@/services/socialActions";
 
 /** Where the faces are read from. The app's own relays and image proxy, or a test's stand-ins. */
 export interface FaceSources {
   /** The notes with these ids that could be found. */
   events(ids: string[]): Promise<{ id: string; pubkey: string }[]>;
   /** The profiles of these people that could be found. */
-  profiles(pubkeys: string[]): Promise<ReadonlyMap<string, Pick<ProfileContent, "name" | "display_name" | "picture">>>;
+  profiles(
+    pubkeys: string[],
+  ): Promise<ReadonlyMap<string, Pick<ProfileContent, "name" | "display_name" | "picture" | "about">>>;
+  /** How each of these people stands with the reader, in words; nobody of whom there is nothing to say. */
+  standing(pubkeys: string[]): Promise<ReadonlyMap<string, string[]>>;
   /** The address the frame should ask for a picture at: a smaller copy when the app can make one. */
   address(picture: string): string;
   /** Whether a picture at this address loads. */
@@ -58,10 +70,33 @@ function pictureShows(src: string): Promise<boolean> {
   });
 }
 
+/**
+ * The reader's own follows, as the store has them (the app loads them at sign-in), and the
+ * Trust signals from their Perspective: one call for everyone. Said in the app's own words
+ * (lib/interactionSummary, lib/trustLadder). An account with no verdict is said nothing of.
+ */
+async function standingWithReader(pubkeys: string[]): Promise<Map<string, string[]>> {
+  const me = activePubkey();
+  const follows = getFollowedPubkeys(me ? (eventStore.getReplaceable(3, me) ?? null) : null);
+  const signals = await apiClient.getMyTrustSignals(pubkeys, ASK_MS);
+  const said = new Map<string, string[]>();
+  for (const pubkey of pubkeys) {
+    const lines: string[] = [];
+    if (follows.has(pubkey)) lines.push("You follow them");
+    const signal = signals?.get(pubkey);
+    if (signal && bucketFor(signal.influence, signal.flagged) !== "unknown") {
+      lines.push(rungFor(signal.influence, signal.flagged, "simple").label);
+    }
+    if (lines.length) said.set(pubkey, lines);
+  }
+  return said;
+}
+
 const LIVE: FaceSources = {
   events: (ids) => fetchEventsByIds(ids, undefined, ASK_MS),
   // Names and pictures only: nothing else of theirs is read next, so no relay lists are warmed.
   profiles: (pubkeys) => fetchProfileMap(pubkeys, ASK_MS, { warm: false }),
+  standing: standingWithReader,
   address: (picture) => new URL(avatarSrc(picture, "lg"), window.location.origin).href,
   shows: pictureShows,
 };
@@ -98,13 +133,22 @@ export async function findPaperFaces(
 
   const pubkeys = Array.from(new Set([...quoted.people, ...Object.values(authors)]));
   if (!pubkeys.length) return into;
+  // Asked alongside the profiles: neither waits for the other.
+  const standing = Promise.resolve()
+    .then(() => sources.standing(pubkeys))
+    .catch(() => new Map<string, string[]>());
   const profiles = await sources.profiles(pubkeys).catch(() => new Map<string, never>());
   await Promise.all(
     pubkeys.map(async (pubkey) => {
       const profile = profiles.get(pubkey);
       const name = nameIn(profile);
       const picture = name && profile?.picture ? await shownAt(profile.picture.trim(), sources) : null;
-      if (name && picture) people[pubkey] = { name, picture };
+      if (!name || !picture) return;
+      const about = profile?.about?.trim();
+      // The face is there as soon as it can be shown; what is said of the person follows it.
+      people[pubkey] = { name, picture, ...(about ? { about } : {}) };
+      const lines = (await standing).get(pubkey);
+      if (lines?.length) people[pubkey] = { ...people[pubkey], standing: lines };
     }),
   );
   return into;

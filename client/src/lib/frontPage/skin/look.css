@@ -7,8 +7,9 @@
  * ../LICENSE.observer): its `reference/living.css` and `reference/brands/brainstorm/brand.css`,
  * read 2026-12-09. Ported here are the type, the nameplate, the colours and the cards, and two
  * things that fork's script draws and `dressPaper` sets into the markup instead: the section
- * bar (./sections.ts) and a face beside a quotation (./faces.ts). Left behind is what only a
- * script can do (live times, hover cards, the reader panel): none runs in the frame. Layout
+ * bar (./sections.ts) and a face beside a quotation, with what is known of the person behind
+ * it (./faces.ts). Left behind is what only a script can do (live times, the reader panel):
+ * none runs in the frame. Layout
  * stays house.css's, which is newer here than the one that fork was written over.
  *
  * Tokens are Brainstorm's own (docs/design-system.md, client/src/index.css). Its rules, kept:
@@ -374,19 +375,32 @@ blockquote::before {
 /* A half-column portrait in halftone grey, set into the paragraph that quotes the person,
  * their name beneath. Colour comes back under the pointer. */
 
-.bs-face {
+.bs-person {
+  position: relative;
   float: right;
+  width: 58px;
+  margin: 4px 0 4px 12px;
+  text-indent: 0;
+}
+.bs-face {
   display: flex;
   flex-direction: column;
   gap: 3px;
-  width: 58px;
-  margin: 4px 0 4px 12px;
+  width: 100%;
+  margin: 0;
+  padding: 0;
   border: 0;
+  border-radius: 0;
   background: none;
+  font: inherit;
+  color: inherit;
   text-align: center;
   text-decoration: none;
+  cursor: pointer;
+  -webkit-appearance: none;
+  appearance: none;
 }
-.bs-face img {
+.bs-face > img {
   display: block;
   width: 100%;
   aspect-ratio: 4 / 5;
@@ -411,19 +425,269 @@ blockquote::before {
   hyphens: manual;
   -webkit-hyphens: manual;
 }
-a.bs-face:hover img,
-a.bs-face:focus-visible img {
+a.bs-face:hover > img,
+a.bs-face:focus-visible > img {
   filter: grayscale(0.2) contrast(1.05);
 }
 a.bs-face:hover .bs-face-name {
   color: var(--accent);
 }
 /* A narrow column gives the portrait less room, but never so little that a short name breaks. */
-.col.span-3 .bs-face,
-.col.span-4 .bs-face,
-.band .cell .bs-face {
+.col.span-3 .bs-person,
+.col.span-4 .bs-person,
+.band .cell .bs-person {
   width: 54px;
   margin-left: 10px;
+}
+
+/* --- what is known of the person, behind their face ---------------------- */
+/* Two faces are set for each person (./faces.ts) and one is shown. A pointer gets the link to
+ * their page, with a card while it rests there. A finger has nowhere to rest and a new tab is
+ * a long way from the paper, so it gets a button that opens a sheet over the foot of the page:
+ * the browser's own popover, which needs no script. A browser without popovers keeps the link. */
+
+button.bs-face {
+  display: none;
+}
+@media (hover: none) {
+  @supports selector(:popover-open) {
+    a.bs-face {
+      display: none;
+    }
+    button.bs-face {
+      display: flex;
+    }
+  }
+}
+button.bs-face:focus-visible {
+  outline: 2px solid rgba(19, 210, 229, 0.55);
+  outline-offset: 2px;
+}
+
+.bs-card,
+.bs-sheet {
+  font-family: var(--body);
+  font-size: 1rem;
+  font-style: normal;
+  font-weight: 400;
+  letter-spacing: 0;
+  text-align: left;
+  text-indent: 0;
+  text-transform: none;
+  color: var(--ink);
+}
+.bs-about {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.bs-about-pic {
+  flex: none;
+  width: 44px;
+  height: 44px;
+  border: 1px solid var(--rule);
+  border-radius: 50%;
+  background: var(--paper);
+  object-fit: cover;
+}
+.bs-about-who {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+.bs-about-name {
+  font-family: var(--serif);
+  font-size: 1.02rem;
+  font-weight: 700;
+  line-height: 1.2;
+  overflow-wrap: anywhere;
+}
+.bs-about-standing {
+  font-family: var(--mono);
+  font-size: 0.6rem;
+  font-weight: 500;
+  line-height: 1.4;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--bs-teal);
+}
+.bs-about-words {
+  display: -webkit-box;
+  overflow: hidden;
+  font-size: 0.84rem;
+  line-height: 1.45;
+  color: var(--ink-2);
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 4;
+  line-clamp: 4;
+}
+.bs-about-go {
+  font-family: var(--mono);
+  font-size: 0.6rem;
+  font-weight: 500;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--accent);
+}
+
+/* The card hangs from the face, inside the link: moving onto it keeps it, and it is the link. */
+.bs-card {
+  position: absolute;
+  top: 100%;
+  right: 0;
+  z-index: 30;
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  width: 248px;
+  padding: 12px;
+  border: 1px solid var(--rule);
+  border-radius: 8px;
+  background: var(--paper-2);
+  box-shadow: 0 10px 28px rgba(10, 14, 24, 0.16);
+  visibility: hidden;
+  opacity: 0;
+  transition:
+    opacity 0.14s ease,
+    visibility 0s linear 0.14s;
+}
+@media (hover: hover) {
+  a.bs-face:hover .bs-card,
+  a.bs-face:focus-visible .bs-card {
+    visibility: visible;
+    opacity: 1;
+    /* A pointer on its way somewhere else shows nothing. */
+    transition-delay: 0.3s;
+  }
+}
+
+/* The sheet is shut until its face opens it, in a browser that has popovers and one that has
+ * not. Open, it covers the page: the dimmed part is a button that shuts it (./faces.ts), and
+ * the sheet itself rises from the foot. */
+.bs-sheet {
+  display: none;
+}
+.bs-sheet:popover-open {
+  position: fixed;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
+  width: auto;
+  max-width: none;
+  height: auto;
+  max-height: none;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  border: 0;
+  background: none;
+}
+.bs-sheet::backdrop {
+  background: none;
+}
+.bs-sheet-shade {
+  flex: 1;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: rgba(10, 14, 24, 0.45);
+  cursor: default;
+  -webkit-appearance: none;
+  appearance: none;
+  -webkit-tap-highlight-color: transparent;
+}
+.bs-sheet-body {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: 12px;
+  box-sizing: border-box;
+  max-height: 80%;
+  /* Over the shade's foot, so the rounded corners show the dimmed page and not a gap. */
+  margin-top: -16px;
+  padding: 20px 18px calc(18px + env(safe-area-inset-bottom, 0px));
+  overflow-y: auto;
+  border-top: 1px solid var(--rule);
+  border-radius: 16px 16px 0 0;
+  background: var(--paper-2);
+  box-shadow: 0 -12px 32px rgba(10, 14, 24, 0.22);
+}
+.bs-sheet .bs-about-pic {
+  width: 56px;
+  height: 56px;
+}
+.bs-sheet .bs-about-name {
+  font-size: 1.2rem;
+}
+.bs-sheet .bs-about-standing {
+  font-size: 0.66rem;
+}
+.bs-sheet .bs-about-words {
+  font-size: 0.95rem;
+  -webkit-line-clamp: 6;
+  line-clamp: 6;
+}
+.bs-sheet-acts {
+  display: flex;
+  gap: 10px;
+  margin-top: 4px;
+}
+.bs-sheet-go,
+.bs-sheet-close {
+  display: inline-flex;
+  flex: 1;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  min-height: 44px;
+  margin: 0;
+  padding: 0 14px;
+  border: 1px solid var(--rule);
+  border-radius: 10px;
+  background: none;
+  font-family: var(--brand);
+  font-size: 0.95rem;
+  font-weight: 600;
+  line-height: 1;
+  text-decoration: none;
+  color: var(--ink);
+  cursor: pointer;
+  -webkit-appearance: none;
+  appearance: none;
+}
+.bs-sheet-go,
+.bs-sheet-go:hover {
+  border-color: var(--bs-purple);
+  background: var(--bs-purple);
+  color: #ffffff;
+}
+.bs-sheet-close:focus-visible {
+  outline: 2px solid rgba(19, 210, 229, 0.55);
+  outline-offset: 2px;
+}
+@keyframes bs-rise {
+  from {
+    opacity: 0;
+    transform: translateY(28px);
+  }
+}
+@keyframes bs-dim {
+  from {
+    opacity: 0;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .bs-sheet:popover-open .bs-sheet-body {
+    animation: bs-rise 0.2s ease-out;
+  }
+  .bs-sheet:popover-open .bs-sheet-shade {
+    animation: bs-dim 0.2s ease-out;
+  }
 }
 
 /* --- links and focus: purple, the interaction colour; cyan, the ring ---- */
@@ -439,7 +703,8 @@ a:focus-visible {
 }
 @media (prefers-reduced-motion: reduce) {
   a,
-  .bs-face img {
+  .bs-face > img,
+  .bs-card {
     transition: none;
   }
 }
