@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { PAPER_CSP } from "@/lib/frontPage/validate";
-import { FRAME_CSP, PAPER_GROUND } from "@/lib/frontPage/skin";
+import { FRAME_CSP, PAPER_GROUND, type PaperFaces } from "@/lib/frontPage/skin";
+import { nip19 } from "nostr-tools";
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { renderWithProviders } from "@/test/utils";
 import { readTask } from "@/lib/scheduledTasks";
@@ -52,12 +53,26 @@ const state = vi.hoisted(() => ({
   /** The paper's fonts (lib/frontPage/skin): in already, unless a test holds them back. */
   fonts: '@font-face{font-family:"Test Serif"}' as string | undefined,
   fontsLoad: null as null | Promise<string>,
+  /** Who the paper quotes (services/paperFaces): found already, nobody, unless a test says. */
+  faces: { authors: {}, people: {} } as PaperFaces | undefined,
+  facesLoad: null as null | Promise<PaperFaces>,
+  /** The faces found by the time a paper stops waiting for them. */
+  facesSoFar: undefined as PaperFaces | undefined,
 }));
 
 vi.mock("@/lib/frontPage/skin", async (importOriginal) => ({
   ...(await importOriginal<object>()),
   paperFontsNow: () => state.fonts,
   loadPaperFonts: () => state.fontsLoad ?? Promise.resolve(state.fonts ?? ""),
+}));
+
+vi.mock("@/services/paperFaces", async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  // A paper waits this long for its faces; the tests do not.
+  PAPER_FACES_WAIT_MS: 40,
+  paperFacesNow: () => state.faces,
+  paperFacesSoFar: () => state.facesSoFar,
+  loadPaperFaces: () => state.facesLoad ?? Promise.resolve(state.faces ?? { authors: {}, people: {} }),
 }));
 
 vi.mock("@/lib/eventCache", async (importOriginal) => ({
@@ -265,6 +280,9 @@ describe("FrontPagePage", () => {
     state.runnerSiteFor.mockReset();
     state.fonts = '@font-face{font-family:"Test Serif"}';
     state.fontsLoad = null;
+    state.faces = { authors: {}, people: {} };
+    state.facesLoad = null;
+    state.facesSoFar = undefined;
     document.documentElement.classList.remove("dark");
   });
 
@@ -634,6 +652,81 @@ describe("FrontPagePage", () => {
       await screen.findByTestId("front-page-frame");
       expect(srcdoc()).toContain("data-brainstorm-look");
       expect(srcdoc()).not.toContain("@font-face");
+    });
+
+    const ADA = "a".repeat(64);
+    const quoting =
+      '<!doctype html><html><body><div class="sheet"><header class="masthead"><h1>The Nostr Observer</h1></header>' +
+      '<section class="fold"><div class="story"><p>Ada said <q>it held</q> ' +
+      `<a href="https://brainstorm.world/p/${nip19.npubEncode(ADA)}">Ada</a></p></div></section>` +
+      '<section class="band"><div class="band-head"><h2>Your topics</h2></div></section>' +
+      '<section class="agate"><div class="cell"><div class="box-head">Conditions</div></div></section>' +
+      "</div></body></html>";
+    const adas: PaperFaces = {
+      authors: {},
+      people: { [ADA]: { name: "Ada", picture: "https://pics.example/ada.jpg" } },
+    };
+    const quotingShown = async () => {
+      state.site = siteWith([todayEntry("b", { posts: 12 })]);
+      state.fetchBlob.mockResolvedValue(quoting);
+      renderWithProviders(<FrontPagePage />);
+    };
+
+    it("lists the paper's sections under its nameplate, and sets a face beside a quotation", async () => {
+      state.faces = adas;
+      await quotingShown();
+      await screen.findByTestId("front-page-frame");
+      const paper = new DOMParser().parseFromString(srcdoc(), "text/html");
+      expect(Array.from(paper.querySelectorAll("nav.bs-sections a")).map((a) => a.textContent)).toEqual([
+        "Front page",
+        "Your topics",
+        "Conditions",
+      ]);
+      expect(paper.querySelector("a.bs-face img")?.getAttribute("src")).toBe("https://pics.example/ada.jpg");
+      expect(paper.querySelector(".bs-face-name")?.textContent).toBe("Ada");
+    });
+
+    it("holds the paper a moment for its faces, so it is not drawn twice", async () => {
+      let arrive!: (faces: PaperFaces) => void;
+      state.faces = undefined;
+      state.facesLoad = new Promise((resolve) => (arrive = resolve));
+      await quotingShown();
+      await waitFor(() => expect(state.fetchBlob).toHaveBeenCalled());
+      await act(async () => {});
+      expect(screen.queryByTestId("front-page-frame")).toBeNull();
+      expect(screen.getByTestId("front-page-frame-loading")).toBeInTheDocument();
+
+      await act(async () => arrive(adas));
+      await screen.findByTestId("front-page-frame");
+      expect(srcdoc()).toContain('class="bs-face"');
+    });
+
+    it("stops waiting for slow faces, and leaves the paper as the reader has it when they arrive", async () => {
+      let arrive!: (faces: PaperFaces) => void;
+      state.faces = undefined;
+      state.facesLoad = new Promise((resolve) => (arrive = resolve));
+      await quotingShown();
+      await waitFor(() => expect(state.fetchBlob).toHaveBeenCalled());
+      await act(async () => {});
+      expect(screen.queryByTestId("front-page-frame")).toBeNull();
+
+      await screen.findByTestId("front-page-frame");
+      const first = srcdoc();
+      expect(first).toContain('class="bs-sections"');
+      expect(first).not.toContain('class="bs-face"');
+
+      await act(async () => arrive(adas));
+      await act(async () => {});
+      expect(srcdoc()).toBe(first);
+    });
+
+    it("goes ahead with the faces found by then", async () => {
+      state.faces = undefined;
+      state.facesLoad = new Promise(() => {});
+      state.facesSoFar = adas;
+      await quotingShown();
+      await screen.findByTestId("front-page-frame");
+      expect(srcdoc()).toContain("https://pics.example/ada.jpg");
     });
 
     it("downloads the edition itself, in the house look every other reader sees", async () => {

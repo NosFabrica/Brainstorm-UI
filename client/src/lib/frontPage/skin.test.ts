@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
 import { describe, expect, it } from "vitest";
 import { PAPER_CSP, parsePage, withPaperCsp } from "./validate";
-import { FRAME_CSP, PAPER_GROUND, dressPaper, loadPaperFonts, skinCss } from "./skin";
+import { nip19 } from "nostr-tools";
+import { FRAME_CSP, PAPER_GROUND, dressPaper, loadPaperFonts, quotedSources, skinCss } from "./skin";
 
 const edition = withPaperCsp(`<!doctype html>
 <html lang="en">
@@ -72,6 +73,215 @@ describe("dressPaper", () => {
     expect(look.indexOf(fonts)).toBeGreaterThanOrEqual(0);
     expect(look.indexOf(fonts)).toBeLessThan(look.indexOf(skinCss));
     expect(dressPaper(once, { theme: "dark", fonts })).toBe(once);
+  });
+});
+
+/** A paper with the parts a printed one has: a front, a box beside it, a headed band, a band of pages, the small print. */
+const sectioned = withPaperCsp(`<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>The Lisbon Morning</title></head>
+<body>
+<div class="sheet">
+  <header class="masthead"><h1>The Lisbon Morning</h1></header>
+  <div class="folio"><span>Vol. I</span><span>Wednesday</span></div>
+  <div class="dateline">Lisbon</div>
+  <section class="fold">
+    <article class="col span-8"><div class="story"><h2>The relay held</h2><p>It did.</p></div></article>
+    <aside class="col span-4"><div class="box"><div class="box-head">Your teams</div><p>Two results.</p></div></aside>
+  </section>
+  <section class="band" id="topics">
+    <div class="band-head"><h2>Your topics</h2><p class="note">What you asked for</p></div>
+    <div class="cols4"><div class="cell"><p class="kicker">Jazz</p><p>A set.</p></div></div>
+  </section>
+  <section class="fold"><article class="col span-6"><div class="story"><h2>Below the fold</h2></div></article></section>
+  <section class="band">
+    <div class="cols3">
+      <div class="cell"><p class="kicker">The Workshop · Tools</p><p>A build.</p></div>
+      <div class="cell"><p class="kicker">Long Reads</p><p>An essay.</p></div>
+      <div class="cell"><p>No page name here.</p></div>
+    </div>
+  </section>
+  <section class="agate">
+    <div class="cell"><div class="box-head">Conditions</div><p>Fair.</p></div>
+    <div class="cell"><div class="box-head">Your teams</div><p>Listed once above.</p></div>
+  </section>
+</div>
+</body>
+</html>`);
+
+describe("the section bar", () => {
+  const bar = (html: string) => parsePage(html).querySelectorAll("nav.bs-sections");
+  const dressed = () => parsePage(dressPaper(sectioned, { theme: "light", fonts: "" }));
+
+  it("names the paper's sections in the order they are printed, each once", () => {
+    const links = Array.from(dressed().querySelectorAll("nav.bs-sections a"));
+    expect(links.map((a) => a.textContent)).toEqual([
+      "Front page",
+      "Your teams",
+      "Your topics",
+      "The Workshop",
+      "Long Reads",
+      "Conditions",
+    ]);
+  });
+
+  it("leads each link to its section inside the frame's own document, never to a new tab", () => {
+    const doc = dressed();
+    const links = Array.from(doc.querySelectorAll("nav.bs-sections a"));
+    for (const a of links) {
+      const href = a.getAttribute("href") ?? "";
+      expect(href).toMatch(/^about:srcdoc#[A-Za-z][\w-]*$/);
+      expect(a.hasAttribute("target")).toBe(false);
+      expect(doc.querySelectorAll(`[id="${href.split("#")[1]}"]`)).toHaveLength(1);
+    }
+    const target = (label: string) =>
+      doc.getElementById((links.find((a) => a.textContent === label)?.getAttribute("href") ?? "").split("#")[1]);
+    expect(target("Front page")?.matches("section.fold")).toBe(true);
+    expect(target("Your teams")?.matches(".fold .box")).toBe(true);
+    expect(target("The Workshop")?.matches(".band .cell")).toBe(true);
+    expect(target("Conditions")?.matches(".agate .cell")).toBe(true);
+    // A section that already has a name of its own keeps it.
+    expect(target("Your topics")?.id).toBe("topics");
+  });
+
+  it("sits under the nameplate and its dateline, above the front page", () => {
+    const nav = dressed().querySelector("nav.bs-sections");
+    expect(nav?.getAttribute("aria-label")).toBe("Inside today");
+    expect(nav?.previousElementSibling?.matches(".dateline")).toBe(true);
+    expect(nav?.nextElementSibling?.matches("section.fold")).toBe(true);
+  });
+
+  it("changes no word of the paper", () => {
+    const doc = dressed();
+    doc.querySelector("nav.bs-sections")?.remove();
+    expect(doc.body.textContent).toBe(parsePage(sectioned).body.textContent);
+  });
+
+  it("is left off a paper with fewer than three sections, and off one with no nameplate", () => {
+    expect(bar(dressPaper(edition, { theme: "light", fonts: "" }))).toHaveLength(0);
+    const unnamed = sectioned.replace('<header class="masthead"><h1>The Lisbon Morning</h1></header>', "");
+    expect(bar(dressPaper(unnamed, { theme: "light", fonts: "" }))).toHaveLength(0);
+  });
+
+  it("is set once, however often the paper is dressed", () => {
+    const once = dressPaper(sectioned, { theme: "light", fonts: "" });
+    expect(bar(once)).toHaveLength(1);
+    expect(dressPaper(once, { theme: "light", fonts: "" })).toBe(once);
+  });
+});
+
+const hex = (digit: string) => digit.repeat(64);
+const ADA = hex("a");
+const BOB = hex("b");
+const CAL = hex("c");
+const cite = (id: string) => `https://brainstorm.world/e/${nip19.neventEncode({ id })}`;
+const person = (pubkey: string) => `https://brainstorm.world/p/${nip19.npubEncode(pubkey)}`;
+
+/** Quotes as a printed paper carries them: a `<q>`, then the note it is from; sometimes the speaker's name too. */
+const quoted = withPaperCsp(`<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>The Lisbon Morning</title></head>
+<body>
+<div class="sheet">
+  <header class="masthead"><h1>The Lisbon Morning</h1></header>
+  <section class="fold">
+    <article class="col span-8"><div class="story">
+      <p class="kicker">Relays <q>not a quote to picture</q> <a href="${cite(hex("9"))}">Source</a></p>
+      <h2>The relay held</h2>
+      <p class="first">Nothing is quoted in this one.</p>
+      <p>Ada said <q>it held all night</q> <a href="${cite(hex("1"))}">Source</a></p>
+      <p>She added <q>and the night before</q> <a href="${cite(hex("2"))}">Source</a></p>
+    </div></article>
+    <aside class="col span-4"><div class="story">
+      <p><a href="${person(BOB)}">Bob</a> answered <q>we will see</q></p>
+    </div></aside>
+  </section>
+  <section class="band"><div class="cols3">
+    <div class="cell"><p>Ada again: <q>still holding</q> <a href="${cite(hex("3"))}">Source</a></p>
+      <p>And Cal: <q>agreed</q> <a href="${cite(hex("4"))}">Source</a></p></div>
+    <div class="cell"><figure><img src="https://example.com/a.jpg" alt=""><figcaption><p><q>a caption</q>
+      <a href="${cite(hex("5"))}">Source</a></p></figcaption></figure></div>
+  </div></section>
+  <section class="agate"><div class="cell"><p>Small print: <q>for sale</q> <a href="${cite(hex("6"))}">Source</a></p></div></section>
+</div>
+</body>
+</html>`);
+
+const faces = {
+  authors: { [hex("1")]: ADA, [hex("2")]: ADA, [hex("3")]: ADA, [hex("4")]: CAL, [hex("6")]: CAL },
+  people: {
+    [ADA]: { name: "Ada", picture: "https://pics.example/ada.jpg" },
+    [BOB]: { name: "  Bob   of the\nRelays ", picture: "https://pics.example/bob.png" },
+    [CAL]: { name: "Cal", picture: "https://pics.example/cal.webp" },
+  },
+};
+
+describe("quotedSources", () => {
+  it("lists the notes and the people a paper quotes in its stories, each once, in the order printed", () => {
+    expect(quotedSources(quoted)).toEqual({
+      events: [hex("1"), hex("2"), hex("3"), hex("4")],
+      people: [BOB],
+    });
+  });
+
+  it("finds none in a paper that quotes nobody", () => {
+    expect(quotedSources(sectioned)).toEqual({ events: [], people: [] });
+  });
+});
+
+describe("the faces", () => {
+  const dressedWith = (given: typeof faces | undefined, html = quoted) =>
+    parsePage(dressPaper(html, { theme: "light", fonts: "", faces: given }));
+  const placed = (doc: Document) =>
+    Array.from(doc.querySelectorAll("a.bs-face")).map((a) => ({
+      name: a.querySelector(".bs-face-name")?.textContent,
+      src: a.querySelector("img")?.getAttribute("src"),
+      quote: a.parentElement?.querySelector("q")?.textContent,
+    }));
+
+  it("sets a face into the paragraph that quotes them: one to a story, one per person on the page", () => {
+    expect(placed(dressedWith(faces))).toEqual([
+      { name: "Ada", src: "https://pics.example/ada.jpg", quote: "it held all night" },
+      { name: "Bob of the Relays", src: "https://pics.example/bob.png", quote: "we will see" },
+      // Ada has her picture above, so this story's face is the next person it quotes.
+      { name: "Cal", src: "https://pics.example/cal.webp", quote: "agreed" },
+    ]);
+  });
+
+  it("opens the person's page in a new tab, and asks the picture's host for nothing but the picture", () => {
+    const face = dressedWith(faces).querySelector("a.bs-face");
+    expect(face?.getAttribute("href")).toBe(person(ADA));
+    expect(face?.getAttribute("target")).toBe("_blank");
+    expect(face?.getAttribute("rel")).toBe("noopener noreferrer");
+    const img = face?.querySelector("img");
+    expect(img?.getAttribute("referrerpolicy")).toBe("no-referrer");
+    expect(img?.getAttribute("loading")).toBe("lazy");
+    // The name is printed beneath, so the picture itself says nothing twice.
+    expect(img?.getAttribute("alt")).toBe("");
+  });
+
+  it("pictures nobody without a name, or whose picture is not served over https", () => {
+    const some = {
+      authors: faces.authors,
+      people: {
+        [ADA]: { name: " ", picture: "https://pics.example/ada.jpg" },
+        [BOB]: { name: "Bob", picture: "http://pics.example/bob.png" },
+        [CAL]: { name: "Cal", picture: "javascript:alert(1)" },
+      },
+    };
+    expect(placed(dressedWith(some))).toEqual([]);
+  });
+
+  it("changes no word of the paper, and sets no faces when it is given none", () => {
+    const doc = dressedWith(faces);
+    doc.querySelectorAll("a.bs-face, nav.bs-sections").forEach((el) => el.remove());
+    expect(doc.body.textContent).toBe(parsePage(quoted).body.textContent);
+    expect(placed(dressedWith(undefined))).toEqual([]);
+  });
+
+  it("is the same paper when dressed twice", () => {
+    const once = dressPaper(quoted, { theme: "light", fonts: "", faces });
+    expect(dressPaper(once, { theme: "light", fonts: "", faces })).toBe(once);
   });
 });
 

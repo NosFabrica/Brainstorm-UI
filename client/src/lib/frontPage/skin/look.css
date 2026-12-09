@@ -5,10 +5,11 @@
  *
  * The look is the News and Other Stuff fork's (of NosFabrica/the-nostr-observer, MIT, see
  * ../LICENSE.observer): its `reference/living.css` and `reference/brands/brainstorm/brand.css`,
- * read 2026-12-09. Ported here are the type, the nameplate, the colours and the cards. Left
- * behind is everything that fork's script draws or drives (section bar, live times, hover
- * cards, reader panel): no script runs in the frame. Layout stays house.css's, which is newer
- * here than the one that fork was written over.
+ * read 2026-12-09. Ported here are the type, the nameplate, the colours and the cards, and two
+ * things that fork's script draws and `dressPaper` sets into the markup instead: the section
+ * bar (./sections.ts) and a face beside a quotation (./faces.ts). Left behind is what only a
+ * script can do (live times, hover cards, the reader panel): none runs in the frame. Layout
+ * stays house.css's, which is newer here than the one that fork was written over.
  *
  * Tokens are Brainstorm's own (docs/design-system.md, client/src/index.css). Its rules, kept:
  * colour communicates, so purple and cyan mark interaction and labels and all else is ink,
@@ -289,6 +290,142 @@ blockquote::before {
   text-align: justify;
 }
 
+/* --- inside today: the section bar -------------------------------------- */
+/* One row under the nameplate at every width: the sections slide sideways, never wrap. It
+ * shares the dateline's lower hairline when there is one, and closes on its own. */
+
+.bs-sections {
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: stretch;
+  margin-top: 2px;
+  border-top: 1px solid var(--ink);
+  border-bottom: 1px solid var(--ink);
+  font-family: var(--mono);
+  font-size: 0.66rem;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  overflow-x: auto;
+  overflow-y: hidden;
+  overscroll-behavior-x: contain;
+  scrollbar-width: none;
+}
+.bs-sections::-webkit-scrollbar {
+  display: none;
+}
+.dateline + .bs-sections {
+  margin-top: 0;
+  border-top: 0;
+}
+.bs-sections a {
+  flex: none;
+  padding: 9px 16px;
+  border: 0;
+  border-left: 1px solid var(--rule);
+  color: var(--ink);
+  font-weight: 600;
+  white-space: nowrap;
+  text-decoration: none;
+}
+.bs-sections a:first-child {
+  padding-left: 0;
+  border-left: 0;
+}
+/* Under a pointer only: on a touch screen a tapped name would stay lit. */
+@media (hover: hover) {
+  .bs-sections a:hover {
+    color: var(--accent);
+  }
+}
+/* The ring is drawn inside the link: the row clips what is outside it. */
+.bs-sections a:focus-visible {
+  outline-offset: -2px;
+}
+[data-bs-section] {
+  scroll-margin-top: 14px;
+}
+/* On a phone the bar stays at the top of the screen, its paper running to the screen's
+ * edges: a paper this long needs its sections within reach from anywhere in it. Each name
+ * is tall enough for a finger. */
+@media (max-width: 720px) {
+  .bs-sections {
+    position: sticky;
+    top: 0;
+    z-index: 20;
+    margin-left: -15px;
+    margin-right: -15px;
+    padding: 0 15px;
+    background: var(--paper);
+    font-size: 0.62rem;
+  }
+  .bs-sections a {
+    display: flex;
+    align-items: center;
+    min-height: 44px;
+    padding: 0 12px;
+    border-left: 0;
+  }
+  [data-bs-section] {
+    scroll-margin-top: 58px;
+  }
+}
+
+/* --- a face beside a quotation ------------------------------------------ */
+/* A half-column portrait in halftone grey, set into the paragraph that quotes the person,
+ * their name beneath. Colour comes back under the pointer. */
+
+.bs-face {
+  float: right;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  width: 58px;
+  margin: 4px 0 4px 12px;
+  border: 0;
+  background: none;
+  text-align: center;
+  text-decoration: none;
+}
+.bs-face img {
+  display: block;
+  width: 100%;
+  aspect-ratio: 4 / 5;
+  object-fit: cover;
+  object-position: 50% 30%;
+  border: 1px solid var(--rule);
+  border-radius: 3px;
+  background: var(--paper-2);
+  filter: grayscale(1) contrast(1.12) brightness(1.02);
+  transition: filter 0.2s ease;
+}
+.bs-face-name {
+  font-family: var(--mono);
+  font-size: 0.56rem;
+  font-weight: 500;
+  line-height: 1.3;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+  text-indent: 0;
+  color: var(--ink-3);
+  overflow-wrap: anywhere;
+  hyphens: manual;
+  -webkit-hyphens: manual;
+}
+a.bs-face:hover img,
+a.bs-face:focus-visible img {
+  filter: grayscale(0.2) contrast(1.05);
+}
+a.bs-face:hover .bs-face-name {
+  color: var(--accent);
+}
+/* A narrow column gives the portrait less room, but never so little that a short name breaks. */
+.col.span-3 .bs-face,
+.col.span-4 .bs-face,
+.band .cell .bs-face {
+  width: 54px;
+  margin-left: 10px;
+}
+
 /* --- links and focus: purple, the interaction colour; cyan, the ring ---- */
 
 a {
@@ -301,7 +438,8 @@ a:focus-visible {
   outline-offset: 2px;
 }
 @media (prefers-reduced-motion: reduce) {
-  a {
+  a,
+  .bs-face img {
     transition: none;
   }
 }
