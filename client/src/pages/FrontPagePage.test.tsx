@@ -39,6 +39,10 @@ const state = vi.hoisted(() => ({
   routstrModels: null as null | Record<string, unknown>[],
   /** How many sats estimates the model picker worked out (lib/routstr's estimateSats). */
   estimates: 0,
+  /** The reader's Brainstorm Assistant's key (`useHasMywot`). */
+  assistant: "t",
+  /** What the place search answers (services/observerPlace), and what it was asked. */
+  searchPlaces: vi.fn(),
   /** Who `activeAccount()` names: the schedule's edits sign as them. None unless a test says. */
   signedIn: undefined as { pubkey: string } | undefined,
 }));
@@ -87,7 +91,7 @@ vi.mock("@/hooks/useTrustProviderStatus", () => ({
   useTrustProviderStatus: () => ({ data: state.trustProvider, missingSignals: [] }),
 }));
 vi.mock("@/hooks/useHasMywot", () => ({
-  useHasMywot: () => ({ hasMywot: state.hasMywot, taPubkey: "t", known: true, isLoading: false }),
+  useHasMywot: () => ({ hasMywot: state.hasMywot, taPubkey: state.assistant, known: true, isLoading: false }),
 }));
 vi.mock("@/hooks/useCanSearchMywot", () => ({
   useCanSearchMywot: () => ({
@@ -165,6 +169,15 @@ vi.mock("@/hooks/useRunnerSite", () => ({
       view: { editions: site.index.editions, servers: [...site.servers], exists: !!site.event, settled: true },
     };
   },
+}));
+
+// The Assistant's own keys have their tests with the schedule card (MorningSchedule); here it has none to check yet.
+vi.mock("@/hooks/useAssistantAgentKeys", () => ({
+  useAssistantAgentKeys: () => ({ reveal: () => {}, reload: () => {}, wrote: () => {}, status: "loading" }),
+}));
+
+vi.mock("@/services/observerPlace", () => ({
+  searchPlaces: (...args: unknown[]) => state.searchPlaces(...args),
 }));
 
 vi.mock("@/services/observerSite", async (importOriginal) => ({
@@ -292,7 +305,7 @@ describe("FrontPagePage", () => {
       const setup = within(panel).getByTestId("front-page-setup");
       expect(setup).toHaveTextContent("To print your paper");
       const sections = within(panel).getAllByRole("region");
-      expect(sections.map((s) => s.getAttribute("aria-label"))).toEqual(["Delivery", "Publishing"]);
+      expect(sections.map((s) => s.getAttribute("aria-label"))).toEqual(["Delivery", "Publishing", "Where"]);
       expect(setup.compareDocumentPosition(sections[0]) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
       expect(within(panel).queryByTestId("front-page-print")).toBeNull();
     });
@@ -681,18 +694,24 @@ describe("FrontPagePage", () => {
       state.fetchBlob.mockResolvedValue("<html><body><p>edition 2</p></body></html>");
     };
 
-    it("with no paper today, is open beside the paper: Print, Delivery, Publishing, in that order", async () => {
+    it("with no paper today, is open beside the paper: Print, Delivery, Publishing, Where, in that order", async () => {
       older();
       renderWithProviders(<FrontPagePage />);
       const panel = await screen.findByRole("complementary", { name: "Your paper" });
       expect(panel).toBe(screen.getByTestId("front-page-panel"));
       const sections = within(panel).getAllByRole("region");
-      expect(sections.map((s) => s.getAttribute("aria-label"))).toEqual(["Print", "Delivery", "Publishing"]);
-      const [print, delivery, publishing] = sections;
+      expect(sections.map((s) => s.getAttribute("aria-label"))).toEqual(["Print", "Delivery", "Publishing", "Where"]);
+      const [print, delivery, publishing, where] = sections;
       await waitFor(() => expect(within(print).getByTestId("front-page-print")).not.toBeDisabled());
       expect(within(print).getByTestId("front-page-print")).toHaveTextContent("Print today's paper");
       expect(within(delivery).getByTestId("front-page-schedule")).toHaveTextContent("Not scheduled");
       expect(within(publishing).getByTestId("front-page-publish-switch")).toBeInTheDocument();
+      expect(within(where).getByRole("textbox", { name: "City" })).toBeInTheDocument();
+      // Last, who can read all of it.
+      const privacy = within(panel).getByTestId("front-page-privacy");
+      expect(privacy).toHaveTextContent("encrypted");
+      expect(privacy).toHaveTextContent("Only you can read them.");
+      expect(where.compareDocumentPosition(privacy) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
       // The paper keeps its place beside it; nothing is a dialog or a hero any more.
       expect(await screen.findByTestId("front-page-frame")).toBeInTheDocument();
       expect(screen.queryByTestId("front-page-hero")).toBeNull();
@@ -777,7 +796,7 @@ describe("FrontPagePage", () => {
         expect(screen.getByTestId("front-page-frame")).toBeInTheDocument();
         // The same sections as beside the paper.
         const sections = within(sheet).getAllByRole("region");
-        expect(sections.map((s) => s.getAttribute("aria-label"))).toEqual(["Print", "Delivery", "Publishing"]);
+        expect(sections.map((s) => s.getAttribute("aria-label"))).toEqual(["Print", "Delivery", "Publishing", "Where"]);
         fireEvent.keyDown(sheet, { key: "Escape" });
         await waitFor(() => expect(sheetShut()).toBe(true));
         expect(toggle).toHaveAttribute("aria-expanded", "false");
@@ -1680,5 +1699,95 @@ describe("FrontPagePage: settings and the Assistant through the schedule", () =>
     renderWithProviders(<FrontPagePage />);
     await screen.findByTestId("front-page-no-paper");
     expect(state.runnerSiteFor).not.toHaveBeenCalled();
+  });
+
+  describe("Where, in the Your paper panel", () => {
+    const somerville = {
+      name: "Somerville, Massachusetts, United States",
+      latitude: 42.3876,
+      longitude: -71.0995,
+      fahrenheit: true,
+    };
+    const where = async () =>
+      within(await screen.findByTestId("front-page-panel")).getByRole("region", { name: "Where" });
+
+    beforeEach(() => {
+      state.assistant = "t";
+      state.searchPlaces.mockReset().mockResolvedValue([somerville]);
+    });
+
+    it("shows the place the schedule holds, with its units", async () => {
+      state.schedule = scheduleWith([["param", "place", "Lisboa, Portugal", "38.72", "-9.13", "metric"]]);
+      renderWithProviders(<FrontPagePage />);
+      const section = await where();
+      expect(within(section).getByTestId("front-page-where-place")).toHaveTextContent("Lisboa, Portugal");
+      expect(within(section).getByRole("radio", { name: "°C" })).toBeChecked();
+      expect(state.searchPlaces).not.toHaveBeenCalled();
+    });
+
+    it("a picked place is written to the schedule's private side as the reference app writes it, and shows at once", async () => {
+      state.schedule = scheduleWith([["cron", "0 6 * * *", "UTC", "1"]]);
+      let saved!: (v: unknown) => void;
+      state.updateSchedule.mockReturnValue(new Promise((r) => (saved = r)));
+      renderWithProviders(<FrontPagePage />);
+      const section = await where();
+      fireEvent.change(within(section).getByRole("textbox", { name: "City" }), { target: { value: "Somerville" } });
+      fireEvent.click(within(section).getByRole("button", { name: "Search" }));
+      fireEvent.click(await within(section).findByRole("button", { name: somerville.name }));
+
+      expect(within(section).getByTestId("front-page-where-place")).toHaveTextContent(somerville.name);
+      expect(within(section).getByRole("radio", { name: "°F" })).toBeChecked();
+      expect(within(section).getByTestId("front-page-where-saving")).toBeInTheDocument();
+      await waitFor(() => expect(state.updateSchedule).toHaveBeenCalledTimes(1));
+      // The edit is the schedule's own: it changes that one param and leaves the rest.
+      const change = state.updateSchedule.mock.calls[0][0] as (doc: unknown) => {
+        public: string[][];
+        private: string[][];
+      };
+      const doc = (state.schedule as { doc: { public: string[][]; private: string[][] } }).doc;
+      const out = change(doc);
+      expect(out.public).toEqual([]);
+      expect(out.private).toContainEqual(["param", "place", somerville.name, "42.39", "-71.1", "us"]);
+      expect(out.private).toContainEqual(["cron", "0 6 * * *", "UTC", "1"]);
+      await act(async () => saved({ success: true }));
+      expect(within(section).queryByTestId("front-page-where-saving")).toBeNull();
+      expect(within(section).getByTestId("front-page-where-place")).toHaveTextContent(somerville.name);
+    });
+
+    it("when the schedule doesn't take it, says so and shows what the schedule still holds", async () => {
+      state.schedule = scheduleWith([["param", "place", "Lisboa, Portugal", "38.72", "-9.13", "metric"]]);
+      state.updateSchedule.mockResolvedValue({ success: false, error: "None of your write relays took the change." });
+      renderWithProviders(<FrontPagePage />);
+      const section = await where();
+      fireEvent.click(within(section).getByRole("button", { name: "Remove" }));
+      expect(await within(section).findByRole("alert")).toHaveTextContent(
+        "Not saved: None of your write relays took the change.",
+      );
+      expect(within(section).getByTestId("front-page-where-place")).toHaveTextContent("Lisboa, Portugal");
+    });
+
+    it("with the schedule locked, says to unlock it and offers no field", async () => {
+      state.schedule = { status: "locked" };
+      renderWithProviders(<FrontPagePage />);
+      const section = await where();
+      expect(within(section).getByTestId("front-page-where-locked")).toBeInTheDocument();
+      expect(within(section).queryByRole("textbox", { name: "City" })).toBeNull();
+    });
+
+    it("the privacy line names who else can read the settings when someone prints for the reader", async () => {
+      state.assistant = ASSISTANT;
+      state.schedule = scheduleWith([["cron", "0 6 * * *", "UTC", "1"]], [["p", ASSISTANT]]);
+      const first = renderWithProviders(<FrontPagePage />);
+      expect(await screen.findByTestId("front-page-privacy")).toHaveTextContent(
+        "Only you and your Assistant, which prints it, can read them.",
+      );
+      first.unmount();
+      // A printer that isn't the reader's Assistant is named as the schedule names it.
+      state.schedule = scheduleWith([["cron", "0 6 * * *", "UTC", "1"]], [["p", "c".repeat(64)]]);
+      renderWithProviders(<FrontPagePage />);
+      expect(await screen.findByTestId("front-page-privacy")).toHaveTextContent(
+        "Only you and the key it names to print it can read them.",
+      );
+    });
   });
 });
