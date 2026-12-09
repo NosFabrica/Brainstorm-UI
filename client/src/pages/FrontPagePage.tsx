@@ -2028,7 +2028,12 @@ function Progress({ progress, onCancel }: { progress: PrintProgress; onCancel: (
   const waiting = progress.step === "write" && progress.write?.phase === "waiting";
   const now = useNow(waiting ? 1_000 : 60_000);
   const at = STEPS.indexOf(progress.step);
+  // One line while it prints, so the paper beneath keeps the screen; the steps are a tap away.
+  const [unfolded, setUnfolded] = useState(false);
+  // An installed app has no tab, and a phone stops it once it is off the screen (services/printJob).
+  const [installed] = useState(isInstalledApp);
   const [open, setOpen] = useState(false);
+  const stepsId = useId();
   const detailsId = useId();
   const pull = progress.pull;
   const label: Record<(typeof STEPS)[number], string> = {
@@ -2040,80 +2045,109 @@ function Progress({ progress, onCancel }: { progress: PrintProgress; onCancel: (
   };
   const secondary = progress.step === "write" ? writeDetail(progress) : null;
   return (
-    <Card className="p-4 sm:p-5" data-testid="front-page-progress">
+    <Card className="p-2 sm:p-3" data-testid="front-page-progress">
       {/* The one line read out as it changes: the step, never the clock or the log. */}
       <p className="sr-only" role="status" aria-live="polite" data-testid="front-page-progress-status">
         {statusLine(progress, now, false)}
       </p>
-      <ol className="space-y-3" aria-hidden="true">
-        {STEPS.map((s, i) => {
-          const state = i < at ? "done" : i === at ? "now" : "todo";
-          return (
-            <li
-              key={s}
-              className="flex items-center gap-3 text-sm"
-              data-testid={`front-page-step-${s}`}
-              data-state={state}
-            >
-              <span
-                className={cn(
-                  "grid h-6 w-6 shrink-0 place-items-center rounded-full",
-                  state === "done" && "bg-emerald-500/15 text-emerald-600 dark:text-emerald-400",
-                  state === "now" && "bg-brand-primary/15 text-brand-primary",
-                  state === "todo" && "bg-muted text-muted-foreground",
-                )}
-              >
-                {state === "done" ? (
-                  <Check className="h-3.5 w-3.5" />
-                ) : state === "now" ? (
-                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                ) : (
-                  <span className="h-1.5 w-1.5 rounded-full bg-current" />
-                )}
-              </span>
-              <span
-                className={cn(
-                  "min-w-0 flex-1 truncate",
-                  state === "todo" ? "text-muted-foreground" : "text-foreground",
-                )}
-                data-testid={s === "write" ? "front-page-write-line" : undefined}
-              >
-                {label[s]}
-              </span>
-              {s === "pull" && state !== "todo" && pull && (
-                <span className="shrink-0 text-xs tabular-nums text-muted-foreground">
-                  {pull.desksDone}/{pull.desksTotal}
-                </span>
-              )}
-              {s === "write" && state === "now" && secondary && (
-                <span className="shrink-0 text-xs tabular-nums text-muted-foreground">{secondary}</span>
-              )}
-            </li>
-          );
-        })}
-      </ol>
-      <p className="mt-4 text-xs text-muted-foreground" data-testid="front-page-keep-browsing">
-        You can keep browsing Brainstorm. Keep this tab open.
-      </p>
-      <div className="mt-2 flex items-center justify-between gap-2">
-        <Button
-          variant="ghost"
-          size="sm"
-          className="-ml-2 text-muted-foreground"
-          aria-expanded={open}
-          aria-controls={detailsId}
-          onClick={() => setOpen((o) => !o)}
-          data-testid="front-page-details-toggle"
+      <div className="flex items-center gap-1">
+        <button
+          type="button"
+          className="flex min-h-9 min-w-0 flex-1 items-center gap-2.5 rounded-lg px-2 py-1 text-left text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          aria-expanded={unfolded}
+          aria-controls={stepsId}
+          aria-label={unfolded ? "Hide the steps" : "Show the steps"}
+          onClick={() => setUnfolded((u) => !u)}
+          data-testid="front-page-progress-toggle"
         >
-          <ChevronRight className={cn("mr-1 h-4 w-4 transition-transform", open && "rotate-90")} aria-hidden="true" />
-          {open ? "Hide details" : "Show details"}
-        </Button>
-        <Button variant="ghost" size="sm" onClick={onCancel} data-testid="front-page-cancel">
-          <X className="mr-1.5 h-4 w-4" /> Cancel
+          <span className="grid h-6 w-6 shrink-0 place-items-center rounded-full bg-brand-primary/15 text-brand-primary">
+            <Loader2 className="h-3.5 w-3.5 animate-spin" />
+          </span>
+          <span className="min-w-0 flex-1 truncate text-foreground">{statusLine(progress, now)}</span>
+          <span className="shrink-0 text-xs tabular-nums text-muted-foreground">
+            {at + 1} of {STEPS.length}
+          </span>
+          <ChevronRight
+            className={cn("h-4 w-4 shrink-0 text-muted-foreground transition-transform", unfolded && "rotate-90")}
+            aria-hidden="true"
+          />
+        </button>
+        <Button variant="ghost" size="sm" className="shrink-0 px-2" onClick={onCancel} data-testid="front-page-cancel">
+          <X className="hidden h-4 w-4 sm:mr-1.5 sm:block" aria-hidden="true" />
+          Cancel
         </Button>
       </div>
-      <div id={detailsId} hidden={!open}>
-        {open && <PrintLog progress={progress} />}
+      <div id={stepsId} hidden={!unfolded} className="px-2 pb-2 pt-3" data-testid="front-page-steps">
+        <ol className="space-y-3" aria-hidden="true">
+          {STEPS.map((s, i) => {
+            const state = i < at ? "done" : i === at ? "now" : "todo";
+            return (
+              <li
+                key={s}
+                className="flex items-center gap-3 text-sm"
+                data-testid={`front-page-step-${s}`}
+                data-state={state}
+              >
+                <span
+                  className={cn(
+                    "grid h-6 w-6 shrink-0 place-items-center rounded-full",
+                    state === "done" && "bg-emerald-500/15 text-emerald-600 dark:text-emerald-400",
+                    state === "now" && "bg-brand-primary/15 text-brand-primary",
+                    state === "todo" && "bg-muted text-muted-foreground",
+                  )}
+                >
+                  {state === "done" ? (
+                    <Check className="h-3.5 w-3.5" />
+                  ) : state === "now" ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  ) : (
+                    <span className="h-1.5 w-1.5 rounded-full bg-current" />
+                  )}
+                </span>
+                <span
+                  className={cn(
+                    "min-w-0 flex-1 truncate",
+                    state === "todo" ? "text-muted-foreground" : "text-foreground",
+                  )}
+                  data-testid={s === "write" ? "front-page-write-line" : undefined}
+                >
+                  {label[s]}
+                </span>
+                {s === "pull" && state !== "todo" && pull && (
+                  <span className="shrink-0 text-xs tabular-nums text-muted-foreground">
+                    {pull.desksDone}/{pull.desksTotal}
+                  </span>
+                )}
+                {s === "write" && state === "now" && secondary && (
+                  <span className="shrink-0 text-xs tabular-nums text-muted-foreground">{secondary}</span>
+                )}
+              </li>
+            );
+          })}
+        </ol>
+        <p className="mt-4 text-xs text-muted-foreground" data-testid="front-page-keep-browsing">
+          You can keep browsing Brainstorm.{" "}
+          {installed
+            ? "Keep the app on screen: if you leave it, the print stops, and picks up when you're back."
+            : "Keep this tab open."}
+        </p>
+        <div className="mt-2 flex items-center justify-between gap-2">
+          <Button
+            variant="ghost"
+            size="sm"
+            className="-ml-2 text-muted-foreground"
+            aria-expanded={open}
+            aria-controls={detailsId}
+            onClick={() => setOpen((o) => !o)}
+            data-testid="front-page-details-toggle"
+          >
+            <ChevronRight className={cn("mr-1 h-4 w-4 transition-transform", open && "rotate-90")} aria-hidden="true" />
+            {open ? "Hide details" : "Show details"}
+          </Button>
+        </div>
+        <div id={detailsId} hidden={!open}>
+          {open && <PrintLog progress={progress} />}
+        </div>
       </div>
     </Card>
   );
