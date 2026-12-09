@@ -147,7 +147,9 @@ whether the header is there.
 
 ## Items, when asked
 
-Only when the person asks for items to be made here. Then:
+Only when the person asks for items to be made here. For material of any other shape (a scan,
+a mixed folder, a mailbox), or to check items against a published list, the `dlist-items`
+skill does the fitting with more care. For one regular source mapped by a script:
 
 1. Save a sample of at least five source records under `dlists/<d>/data/`, raw. Licensing is
    handled by a separate workflow, outside this skill: copy the values and add no credit.
