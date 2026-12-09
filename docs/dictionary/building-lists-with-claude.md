@@ -2,14 +2,15 @@
 
 ## The dlist-builder skill
 
-[`skills/dlist-builder`](../../skills/dlist-builder/SKILL.md) is a Claude skill that takes a data
-source (an API, a feed, a dataset, or a kind of thing described in conversation) to a
-published list. It looks for a list that already exists first, samples the source, designs
-the header with its fields and display hints, maps every record to an item with a stable `d`,
-and checks it all with the code below. It hands over `nak` commands, which ask for the key in
-the person's own terminal, and a JSON for List Management's **Import from JSON…**. Sources (APIs, datasets, feeds) are reference: they suggest the fields and can fill the
-values, but the list is its own, and nothing in it records where its data came from. It needs
-Node 20 and, to publish, [nak](https://github.com/fiatjaf/nak); not this repo.
+[`skills/dlist-builder`](../../skills/dlist-builder/SKILL.md) is a Claude skill that designs a
+list header for any kind of thing (an API's records, a feed's entries, or something described
+in conversation). It looks for a list that already exists first, looks at real examples of
+the thing, and designs the header's fields and display hints, checked with the code below.
+Sources only inform it: the list is its own, and nothing in it records where its data came
+from. It hands over `nak` commands, which ask for the key in the person's own terminal, and a
+JSON for List Management's **Import from JSON…**. Items are made by other means (scripts,
+downloads, scrapers); the skill makes them too, but only when asked. It needs Node 20 and,
+to publish, [nak](https://github.com/fiatjaf/nak); not this repo.
 
 Install it for Claude Code in any project:
 

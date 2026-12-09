@@ -5,7 +5,7 @@
  * (vite.lists.config.ts): what it writes for nak to sign is what the app would publish.
  */
 import { spawnSync } from "child_process";
-import { copyFileSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "fs";
+import { copyFileSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "fs";
 import { tmpdir } from "os";
 import path from "path";
 import { fileURLToPath } from "url";
@@ -93,6 +93,15 @@ describe("the dlist-builder skill's helper", () => {
     expect(r.code).toBe(0);
     const [header] = events(path.join(out, "header.unsigned.jsonl"));
     expect(tag(header, "link")?.slice(0, 2)).toEqual(["link", SIGNED_TEMPLATE]);
+  });
+
+  it("writes the header alone, previewing its example, when no items are given", () => {
+    const out = path.join(dir, "header-only");
+    const r = run("build", list, "--author", NPUB, "--out", out);
+    expect(r.code).toBe(0);
+    expect(existsSync(path.join(out, "header.unsigned.jsonl"))).toBe(true);
+    expect(existsSync(path.join(out, "items.unsigned.jsonl"))).toBe(false);
+    expect(readFileSync(path.join(out, "preview.html"), "utf8")).toContain("<h2>Abyssinian</h2>");
   });
 
   it("writes the header and items at the ids the items file gives", () => {

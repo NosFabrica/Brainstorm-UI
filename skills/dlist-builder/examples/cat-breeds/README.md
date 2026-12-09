@@ -1,7 +1,8 @@
 # Example: Cat Breeds
 
-A list built end to end with this skill: our own header for cat breeds, filled in bulk with
-values from Wikidata (no key needed). Nothing in the header or the items says so.
+A list built end to end with this skill, items included (the skill's "Items, when asked"):
+our own header for cat breeds, filled in bulk with values from Wikidata (no key needed).
+Nothing in the header or the items says so. For the header alone, leave out `--items`.
 
 - **One item** = one breed. 142 breeds in Wikidata on 2026-12-07; 136 with an English name.
 - **`d`** = the breed's name, slugged (`neva-masquerade`), so a re-run replaces each breed in

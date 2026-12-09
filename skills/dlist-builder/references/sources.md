@@ -5,8 +5,8 @@ A source is reference, never the list's master. It has two uses:
 - **Ideas, always.** Real records show what a thing of this kind usually has, what's always
   there and what's rare, and in what formats. The header is drawn from that, in our own
   names and shape.
-- **Values, sometimes.** When items are filled in bulk (a breed list, a feed, a
-  scoreboard), a mapping script copies values from the source into each item.
+- **Values, only when asked.** Items are usually made by other means. When the person asks
+  for them here, a mapping script copies values from the source into each item.
 
 Nothing records the source: no field holding its record id, no source prefix in `d`, no
 credit in the description, no `r` tag pointing at it. A field that points outward is fine
