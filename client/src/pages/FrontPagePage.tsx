@@ -577,7 +577,7 @@ function FrontPageBody({ user }: { user: ReturnType<typeof useActiveAccountDispl
   };
 
   // What makes the paper the reader's own: its name, their teams and topics, plain tags on
-  // the schedule that no printer reads yet (lib/frontPage/readerSettings). The panel edits
+  // the schedule that a print made here reads (lib/frontPage/readerSettings). The panel edits
   // the three as one draft; a save that landed shows at once, until its event does.
   const scheduleDoc = scheduleState.status === "ready" ? scheduleState.doc : null;
   const scheduledExtras = useMemo<PaperExtras>(
@@ -1490,7 +1490,7 @@ function EditionInfo({ page, zone }: { page: Printed; zone: string }) {
   // The counts live here, not over the paper: they aren't what the reader came for.
   if (page.events !== undefined) rows.push(["Posts", page.events.toLocaleString()]);
   if (page.quotes !== undefined) rows.push(["Quotes verified", String(page.quotes)]);
-  if (page.unanswered) rows.push(["Desks that didn't answer", String(page.unanswered)]);
+  if (page.unanswered) rows.push(["Searches that didn't answer", String(page.unanswered)]);
   if (page.model) rows.push(["Model", page.model]);
   if (tokens) rows.push(["Tokens", tokens.toLocaleString()]);
   if (page.rounds === 2) rows.push(["Check", "Fixed once"]);

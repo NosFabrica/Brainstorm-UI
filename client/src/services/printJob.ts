@@ -12,6 +12,8 @@ import {
   type WritingEffort,
 } from "@/lib/frontPage/observerSchedule";
 import { heldScheduleAt, heldScheduleTags, onForgetSchedules } from "@/lib/frontPage/heldSchedule";
+import { readerInterests } from "@/lib/frontPage/interests";
+import { TEAMS_TAG, TOPICS_TAG, observerList, observerMasthead } from "@/lib/frontPage/readerSettings";
 import { eventStore } from "@/lib/eventStore";
 import { readTask, type TaskTags } from "@/lib/scheduledTasks";
 import { activeAccount } from "@/accounts/signing";
@@ -51,7 +53,7 @@ export interface Printed {
   rounds: number;
   usage: Usage | null;
   changes: ResolveChange[];
-  /** Desks the search relay didn't answer this run: their sections may be thin. */
+  /** Desks, and searches for the reader's topics and teams, the search relay didn't answer this run: their sections may be thin. */
   unanswered?: number;
   /** It is on the account's Observer site: a publish of it went through. */
   published?: boolean;
@@ -369,7 +371,7 @@ export function startPrint(start: StartPrint) {
     id,
     pubkey,
     run: { state: "running" },
-    progress: startProgress(providerName(start.key.url), model, now),
+    progress: startProgress(providerName(start.key.url), model, now, readerPaper(pubkey).masthead),
     paper,
     publish: { state: "idle" },
     published: null,
@@ -378,6 +380,21 @@ export function startPrint(start: StartPrint) {
   };
   notifyNow();
   void runPrint(id, controller, start);
+}
+
+/**
+ * The paper's own name, topics and teams, from the schedule this session has open for the
+ * account (`heldScheduleTags`): what "Make it yours" and the first-run questions saved. None
+ * of them while the schedule is locked or absent, and the paper then prints as it always did.
+ */
+function readerPaper(pubkey: string) {
+  const tags = heldScheduleTags(pubkey);
+  if (!tags) return { masthead: null, topics: [], teams: [] };
+  return {
+    masthead: observerMasthead(tags),
+    topics: observerList(tags, TOPICS_TAG),
+    teams: observerList(tags, TEAMS_TAG),
+  };
 }
 
 async function runPrint(id: number, controller: AbortController, opts: StartPrint) {
@@ -390,13 +407,17 @@ async function runPrint(id: number, controller: AbortController, opts: StartPrin
       await loadEngine();
     isWriterError = (err) => err instanceof WriterError;
     if (controller.signal.aborted) return;
+    const paper = readerPaper(pubkey);
     // Gathered while the ranking is checked: a site's page may be fetched for it.
     const context = loadEditionContext({
       pubkey,
       history: { site: [], servers: [], ...opts.history, session: readLast(pubkey) ?? opts.history?.session ?? null },
       zone: opts.zone ?? null,
       signal: controller.signal,
-    }).catch(() => emptyContext(EditionClock.forReader(opts.zone ?? null)));
+    })
+      .catch(() => emptyContext(EditionClock.forReader(opts.zone ?? null)))
+      // The reader's own name for the paper stands over whatever the last edition left.
+      .then((gathered) => (paper.masthead ? { ...gathered, readerMasthead: paper.masthead } : gathered));
     const result = await printFrontPage({
       key,
       model,
@@ -405,6 +426,7 @@ async function runPrint(id: number, controller: AbortController, opts: StartPrin
       effort: opts.effort ?? "standard",
       limits: opts.limits ?? null,
       context,
+      interests: readerInterests(paper),
       signal: controller.signal,
       onEvent: (event) => log(id, event, event.type === "write" || event.type === "pull"),
     });

@@ -13,12 +13,14 @@ const show = (props: Partial<Parameters<typeof MakeItYours>[0]> = {}) => {
 const save = () => screen.getByRole("button", { name: "Save" });
 
 describe("MakeItYours (the Your paper panel: name, teams, topics)", () => {
-  it("shows what the schedule holds, and says no printer uses it yet", () => {
+  it("shows what the schedule holds, and says which prints use it", () => {
     show();
     expect(screen.getByRole("textbox", { name: "Paper's name" })).toHaveValue("The Daily Me");
     expect(screen.getByRole("button", { name: "Remove Chicago Bulls" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Remove Jazz" })).toBeInTheDocument();
-    expect(screen.getByTestId("front-page-yours-note")).toHaveTextContent("No printer uses these yet");
+    expect(screen.getByTestId("front-page-yours-note")).toHaveTextContent(
+      "Papers you print here use these: your name on the paper, and what the people you trust said about your topics and teams. They show in a paper you publish. Your Assistant and Amethyst don't use them yet.",
+    );
     // Nothing changed: nothing to save.
     expect(save()).toBeDisabled();
   });

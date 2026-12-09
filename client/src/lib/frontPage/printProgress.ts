@@ -89,6 +89,8 @@ export interface PrintProgress {
   /** Problems the check found in the last round: what the next repair round fixes. */
   problems: number;
   log: LogLine[];
+  /** The reader's own name for the paper, when they gave one: like the house name, not a headline. */
+  masthead?: string | null;
 }
 
 export const THINKING_KEEP = 4_000;
@@ -97,8 +99,14 @@ export const THINKING_KEEP = 4_000;
 export const PLANNING = "Planning the paper";
 const HEADLINE_MAX = 60;
 
-export function startProgress(provider: string, model: string, at: number): PrintProgress {
+export function startProgress(
+  provider: string,
+  model: string,
+  at: number,
+  masthead: string | null = null,
+): PrintProgress {
   return {
+    ...(masthead ? { masthead } : {}),
     startedAt: at,
     provider,
     model,
@@ -131,15 +139,18 @@ function headlineText(inner: string): string {
 
 /**
  * The newest complete `h1`–`h3` in a page still being written, as a line of text; null
- * when none has closed yet. The masthead is not a headline. A heading still open at the
+ * when none has closed yet. The masthead is not a headline: the house name, and the name
+ * the reader gave the paper (`masthead`) when they gave one. A heading still open at the
  * end of the text is not counted until it closes.
  */
-export function latestHeadline(html: string): string | null {
+export function latestHeadline(html: string, masthead: string | null = null): string | null {
   const re = /<h([1-3])\b[^>]*>([\s\S]*?)<\/h\1\s*>/gi;
+  const same = (text: string) => text.replace(/\s+/g, " ").trim().toLowerCase();
+  const names = new Set([same(MASTHEAD), ...(masthead ? [same(headlineText(masthead))] : [])]);
   let found: string | null = null;
   for (let m = re.exec(html); m; m = re.exec(html)) {
     const text = headlineText(m[2]);
-    if (text && text.toLowerCase() !== MASTHEAD.toLowerCase()) found = text;
+    if (text && !names.has(same(text))) found = text;
   }
   return found;
 }
@@ -217,7 +228,7 @@ function reduceWrite(p: PrintProgress, round: number, e: WriteEvent, at: number)
       if (!e.text) return p;
       const text = w.text + e.text;
       const tail = text.slice(Math.max(0, text.length - e.text.length - HEADLINE_LOOKBACK));
-      const headline = latestHeadline(tail) ?? w.headline;
+      const headline = latestHeadline(tail, p.masthead) ?? w.headline;
       let next: PrintProgress = {
         ...p,
         write: { ...w, text, headline, phase: w.phase === "whole" ? "whole" : "writing" },
@@ -243,7 +254,7 @@ function reduceWrite(p: PrintProgress, round: number, e: WriteEvent, at: number)
 export function reduceProgress(p: PrintProgress, e: PrintEvent, at: number): PrintProgress {
   switch (e.type) {
     case "start":
-      return startProgress(e.provider, e.model, at);
+      return startProgress(e.provider, e.model, at, p.masthead ?? null);
     case "probe":
       return withLog({ ...p, step: "probe" }, at, "Checking your ranking");
     case "pull":

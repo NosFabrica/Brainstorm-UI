@@ -43,6 +43,39 @@ const w = (event: Extract<PrintEvent, { type: "write" }>["event"], round = 1): P
   event,
 });
 
+describe("a paper under the reader's own name", () => {
+  it("that name is not a headline either", () => {
+    expect(latestHeadline("<h1>The Lisbon Morning</h1>", "The Lisbon Morning")).toBeNull();
+    expect(latestHeadline("<h1>the lisbon  morning</h1><h2>Relays went quiet</h2>", "The Lisbon Morning")).toBe(
+      "Relays went quiet",
+    );
+    // Without a name of the reader's, only the house name is left out.
+    expect(latestHeadline("<h1>The Lisbon Morning</h1>")).toBe("The Lisbon Morning");
+    expect(latestHeadline("<h1>The Nostr Observer</h1>", "The Lisbon Morning")).toBeNull();
+  });
+
+  it("is never logged as a section while the paper is written, through a repair round too", () => {
+    let p = startProgress("OpenRouter", "m", T0, "The Lisbon Morning");
+    // As it streams: the nameplate closes before any headline does.
+    const nameplate = "<!doctype html><h1>The Lisbon Morning</h1>";
+    const lead = "<h2>Relays went quiet</h2>";
+    for (const [at, e] of [
+      [0, w({ type: "sent", streamed: true })],
+      [10, w({ type: "content", text: nameplate })],
+      [15, w({ type: "content", text: lead })],
+      [20, { type: "check", round: 1 }],
+      [30, { type: "checked", round: 1, quotes: 1, violations: 1, removed: 0 }],
+      [40, w({ type: "sent", streamed: true }, 2)],
+      [50, w({ type: "content", text: nameplate }, 2)],
+      [55, w({ type: "content", text: lead }, 2)],
+    ] as [number, PrintEvent][])
+      p = reduceProgress(p, e, T0 + at);
+    const sections = p.log.map((l) => l.text).filter((t) => t.startsWith("Section:"));
+    expect(sections.length).toBeGreaterThan(0);
+    expect(new Set(sections)).toEqual(new Set(["Section: Relays went quiet"]));
+  });
+});
+
 describe("print progress", () => {
   it("goes waiting → thinking → writing: <headline> → checking, logging each step", () => {
     const steps: string[] = [];

@@ -151,6 +151,12 @@ export const HOUSE_PAPER: StandingPaper = { masthead: MASTHEAD, motto: null, sec
 /** Everything about the edition beyond its posts, for the writer's message. */
 export interface EditionContext {
   paper: StandingPaper;
+  /**
+   * The name the reader gave their paper (the schedule's `masthead` tag), when they gave one:
+   * it is printed in place of the standing name, and the writer is told not to announce
+   * another. Brainstorm's own: Amethyst's print doesn't read the tag yet.
+   */
+  readerMasthead?: string | null;
   /** `Vol. I · No. N`'s N; null when it can't be counted (then none is printed). */
   number: number | null;
   recent: RecentHeadline[];

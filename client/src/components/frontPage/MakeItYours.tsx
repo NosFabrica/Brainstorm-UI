@@ -18,8 +18,9 @@ const same = (a: readonly string[], b: readonly string[]) => a.length === b.leng
 /**
  * What makes the paper the reader's own, in the Your paper panel: its name, the teams they
  * follow, what they love reading about (lib/frontPage/readerSettings). The three are edited
- * as one draft and saved together, so a few changes are one signature. No printer reads
- * them yet, and the section says so.
+ * as one draft and saved together, so a few changes are one signature. A paper printed here
+ * uses them (services/printJob); the Assistant's print and Amethyst's don't read them yet,
+ * and the section says so.
  *
  * `schedule`: as `Where` has it. The draft starts from what the schedule holds and starts
  * again whenever that changes (a save landing, or another device's edit).
@@ -119,8 +120,8 @@ export function MakeItYours({
         </p>
       )}
       <p className="text-xs text-muted-foreground" data-testid="front-page-yours-note">
-        Kept in your schedule for the apps that print your paper. No printer uses these yet, so your paper prints as it
-        does today until one does.
+        Papers you print here use these: your name on the paper, and what the people you trust said about your topics
+        and teams. They show in a paper you publish. Your Assistant and Amethyst don't use them yet.
       </p>
     </div>
   );

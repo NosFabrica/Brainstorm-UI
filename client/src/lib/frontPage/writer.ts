@@ -12,6 +12,7 @@
 import { apiRoot, isSecureAgentUrl, type AgentKey } from "@/lib/agentKeys";
 import type { WritingEffort } from "./observerSchedule";
 import type { Corpus } from "./corpus";
+import type { InterestPosts } from "./interests";
 import { MASTHEAD as HOUSE_MASTHEAD, emptyContext, longDay, type EditionContext } from "./edition";
 import { BRAINSTORM_LINKS, linksLine } from "./links";
 import { FULL_BLOCK_CHARS, HOUSE_CSS_FOR_WRITER, PLAN_MAX_TOKENS, PLAN_OUTPUT_TOKENS, WRITE_INSTRUCTION } from "./plan";
@@ -55,7 +56,9 @@ export function editionHeader(
   corpus: Corpus | null = null,
   size: DaySize | null = null,
 ): string {
-  const lines: string[] = [`Masthead: ${context.paper.masthead}`];
+  const named = context.readerMasthead?.trim() || null;
+  const lines: string[] = [`Masthead: ${named ?? context.paper.masthead}`];
+  if (named) lines.push("The reader named this paper: print that name, and do not announce another.");
   if (context.paper.motto) lines.push(`Motto: ${context.paper.motto}`);
   if (context.paper.sections.length > 0) lines.push(`Standing sections: ${context.paper.sections.join(" \u00b7 ")}`);
   lines.push(`Reader: ${readerName}`);
@@ -72,11 +75,45 @@ export function editionHeader(
     );
   }
   if (size) lines.push(`The day: ${size.read} events read, ${size.voices} voices, ${size.kept} kept in the digest.`);
+  if (corpus?.interests?.length) lines.push(...interestLines(corpus.interests));
   if (context.recent.length > 0) {
     lines.push("Recent front pages (do not run a story again unless it moved):");
     for (const r of context.recent) lines.push(`- ${longDay(r.day)}: ${r.headline}`);
   }
   return lines.join("\n");
+}
+
+/**
+ * What the writer is told about the reader's topics and teams (./interests): which have
+ * posts in the corpus's part for them, what to set them in, and which were quiet. Ours, so
+ * in the header and not in the corpus. The brief is Amethyst's text and says nothing of
+ * these, so everything the writer needs is here. There is no sports wire: a team's news is
+ * what a post says.
+ */
+function interestLines(interests: readonly InterestPosts[]): string[] {
+  const names = (kind: InterestPosts["interest"]["kind"], withPosts: boolean) =>
+    interests.filter((i) => i.interest.kind === kind && i.events.length > 0 === withPosts).map((i) => i.interest.name);
+  const topics = names("topic", true);
+  const teams = names("team", true);
+  const quiet = [...names("topic", false), ...names("team", false)];
+  const dot = " \u00b7 ";
+  if (topics.length === 0 && teams.length === 0) {
+    return [`The reader's topics and teams were quiet today (${quiet.join(dot)}): run nothing for them.`];
+  }
+  const lines: string[] = [];
+  if (topics.length > 0) lines.push(`The reader's topics with posts today: ${topics.join(dot)}`);
+  if (teams.length > 0) lines.push(`The reader's teams with posts today: ${teams.join(dot)}`);
+  if (quiet.length > 0) lines.push(`Quiet today, leave out: ${quiet.join(dot)}`);
+  const asks = [
+    ...(topics.length > 0 ? ['a band headed "Your topics" with a short item for each topic named above'] : []),
+    ...(teams.length > 0 ? ['a box headed "Your teams" with a short item for each team named above'] : []),
+  ];
+  lines.push(
+    `These are what the reader asked this paper to watch. Run ${asks.join(", and ")}, high on the page, ` +
+      `each item quoting and citing its posts from "The reader's topics and teams" in the corpus the usual way. ` +
+      "Report only what the posts say: never give a fixture, a score, a result or a date that is not in a post.",
+  );
+  return lines;
 }
 
 /**
