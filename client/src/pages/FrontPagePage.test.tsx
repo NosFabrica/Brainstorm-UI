@@ -690,6 +690,41 @@ describe("FrontPagePage", () => {
       expect(paper.querySelector(".bs-face-name")?.textContent).toBe("Ada");
     });
 
+    const SANDBOX = "allow-popups allow-popups-to-escape-sandbox";
+    const adaLink = () => {
+      const paper = new DOMParser().parseFromString(srcdoc(), "text/html");
+      const a = Array.from(paper.querySelectorAll("a")).find((link) => link.textContent === "Ada")!;
+      return { href: a.getAttribute("href"), target: a.getAttribute("target") };
+    };
+
+    it("in a browser tab, leads a person's link to this site's own page, in a new tab", async () => {
+      state.faces = adas;
+      await quotingShown();
+      const frame = await screen.findByTestId("front-page-frame");
+      // Where the reader is signed in, not the production site a paper is published with.
+      expect(adaLink().href).toBe(`${window.location.origin}/p/${nip19.npubEncode(ADA)}`);
+      expect(adaLink().target).not.toBe("_top");
+      expect(frame.getAttribute("sandbox")).toBe(SANDBOX);
+    });
+
+    it("in the installed app, opens it in the app's own window, which the frame may then be left for", async () => {
+      // How an iPhone says a page was opened from the home screen.
+      Object.defineProperty(navigator, "standalone", { value: true, configurable: true });
+      try {
+        state.faces = adas;
+        await quotingShown();
+        const frame = await screen.findByTestId("front-page-frame");
+        expect(adaLink()).toEqual({
+          href: `${window.location.origin}/p/${nip19.npubEncode(ADA)}`,
+          target: "_top",
+        });
+        // Only on the reader's own tap, and still with no script.
+        expect(frame.getAttribute("sandbox")).toBe(`${SANDBOX} allow-top-navigation-by-user-activation`);
+      } finally {
+        Reflect.deleteProperty(navigator, "standalone");
+      }
+    });
+
     it("holds the paper a moment for its faces, so it is not drawn twice", async () => {
       let arrive!: (faces: PaperFaces) => void;
       state.faces = undefined;

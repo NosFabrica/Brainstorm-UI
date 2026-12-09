@@ -412,3 +412,95 @@ describe("loadPaperFonts", () => {
     for (const src of sources) expect(src).toMatch(/^url\(data:font\/woff2;base64,[A-Za-z0-9+/=]+\)$/);
   });
 });
+
+/** A paper as it is published: a person and a note on Brainstorm's production pages, and a link elsewhere. */
+const linked = withPaperCsp(`<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>The Lisbon Morning</title></head>
+<body>
+<div class="sheet">
+  <section class="fold"><article class="col span-8"><div class="story">
+    <p><a id="bob" href="${person(BOB)}" target="_blank" rel="noopener noreferrer">Bob</a> said <q>we will see</q>
+      <a id="source" href="${cite(hex("1"))}" target="_blank" rel="noopener noreferrer">Source</a></p>
+    <p>Read <a id="out" href="https://example.com/story" target="_blank" rel="noopener noreferrer">the report</a>.</p>
+  </div></article></section>
+</div>
+</body>
+</html>`);
+
+describe("the paper's links, read inside the app", () => {
+  const HERE = "https://staging.example";
+  const dressedIn = (app: { origin: string; installed: boolean } | undefined, html = linked) =>
+    parsePage(dressPaper(html, { theme: "light", fonts: "", faces, app }));
+  const link = (doc: Document, selector: string) => {
+    const a = doc.querySelector(selector)!;
+    return { href: a.getAttribute("href"), target: a.getAttribute("target") };
+  };
+
+  it("lead to this app's own page for a person and for a note, where the reader is signed in", () => {
+    const doc = dressedIn({ origin: HERE, installed: false });
+    // In a browser a new tab of the same site is still the reader's own session.
+    expect(link(doc, "#bob")).toEqual({ href: `${HERE}/p/${nip19.npubEncode(BOB)}`, target: "_blank" });
+    expect(link(doc, "#source")).toEqual({
+      href: `${HERE}/e/${nip19.neventEncode({ id: hex("1") })}`,
+      target: "_blank",
+    });
+    // The face is of whoever wrote the note quoted: Ada.
+    expect(link(doc, "a.bs-face")).toEqual({ href: `${HERE}/p/${nip19.npubEncode(ADA)}`, target: "_blank" });
+    // What is not Brainstorm's is left where it was.
+    expect(link(doc, "#out")).toEqual({ href: "https://example.com/story", target: "_blank" });
+  });
+
+  it("open in the app's own window when it is installed, where a new tab would leave the app", () => {
+    const doc = dressedIn({ origin: HERE, installed: true });
+    expect(link(doc, "#bob")).toEqual({ href: `${HERE}/p/${nip19.npubEncode(BOB)}`, target: "_top" });
+    expect(link(doc, "#source")).toEqual({ href: `${HERE}/e/${nip19.neventEncode({ id: hex("1") })}`, target: "_top" });
+    expect(link(doc, "a.bs-face")).toEqual({ href: `${HERE}/p/${nip19.npubEncode(ADA)}`, target: "_top" });
+    // Another site still opens outside the app.
+    expect(link(doc, "#out")).toEqual({ href: "https://example.com/story", target: "_blank" });
+  });
+
+  it("let nothing but the app's own pages take its window", () => {
+    // A paper printed elsewhere is not checked here, and the installed app's frame may be left by a link.
+    const grabbing = linked
+      .replace(
+        'id="out" href="https://example.com/story" target="_blank"',
+        'id="out" href="https://example.com/story" target="_top"',
+      )
+      .replace(
+        "<p>Read ",
+        '<p><a id="parent" href="https://example.com/a" target="_PARENT">a</a> <a id="named" href="https://example.com/b" target="app">b</a> <a id="place" href="#fold">c</a> Read ',
+      );
+    const doc = dressedIn({ origin: HERE, installed: true }, grabbing);
+    expect(link(doc, "#out").target).toBe("_blank");
+    expect(link(doc, "#parent").target).toBe("_blank");
+    expect(link(doc, "#named").target).toBe("_blank");
+    // A link to a place on the page stays in the frame.
+    expect(link(doc, "#place")).toEqual({ href: "#fold", target: null });
+    // Nor may a page say where its untargeted links open.
+    const based = dressedIn({ origin: HERE, installed: true }, linked.replace("<head>", '<head><base target="_top">'));
+    expect(based.querySelector("base")).toBeNull();
+    // A look-alike address is not the app's page.
+    const fake = dressedIn(
+      { origin: HERE, installed: true },
+      linked.replace(cite(hex("1")), "https://brainstorm.world.example/e/nevent1abc"),
+    );
+    expect(link(fake, "#source")).toEqual({ href: "https://brainstorm.world.example/e/nevent1abc", target: "_blank" });
+  });
+
+  it("is the same paper when dressed twice, and the published one again when dressed for nowhere", () => {
+    const installed = { theme: "light", fonts: "", faces, app: { origin: HERE, installed: true } } as const;
+    const once = dressPaper(linked, installed);
+    // The face is found by the note its paragraph cites, which a second dressing must still read.
+    expect(parsePage(once).querySelectorAll("a.bs-face")).toHaveLength(1);
+    expect(dressPaper(once, installed)).toBe(once);
+    // A browser tab after the installed app: a new tab again.
+    const tab = parsePage(dressPaper(once, { ...installed, app: { origin: HERE, installed: false } }));
+    expect(link(tab, "#bob")).toEqual({ href: `${HERE}/p/${nip19.npubEncode(BOB)}`, target: "_blank" });
+    // And with no app named, the links the paper was published with.
+    const published = parsePage(dressPaper(once, { theme: "light", fonts: "", faces }));
+    expect(link(published, "#bob")).toEqual({ href: person(BOB), target: "_blank" });
+    expect(link(published, "#source")).toEqual({ href: cite(hex("1")), target: "_blank" });
+    expect(published.querySelectorAll("a.bs-face")).toHaveLength(1);
+  });
+});
