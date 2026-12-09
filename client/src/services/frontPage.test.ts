@@ -339,9 +339,10 @@ describe("pullCorpus when the relay fails", () => {
     const { relay } = closingRelay(
       (f) => String(f.search).startsWith("observer:") && !(f.kinds as number[]).includes(1),
     );
-    await expect(pullCorpus({ relay: relay as never, observer: OBSERVER, until: 1_786_900_000 })).rejects.toThrow(
-      RelayOutageError,
-    );
+    const outage = pullCorpus({ relay: relay as never, observer: OBSERVER, until: 1_786_900_000 });
+    await expect(outage).rejects.toThrow(RelayOutageError);
+    // A relay that didn't answer is a connection lost, not an answer.
+    await expect(outage).rejects.toMatchObject({ connectionLost: true });
   });
 
   it("names the desks that didn't answer when they are a few", async () => {
@@ -570,6 +571,24 @@ describe("writePage", () => {
   it("says a rejected key in plain words", async () => {
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response("nope", { status: 401 })));
     await expect(writePage({ key, model: "m", messages: [] })).rejects.toThrow(/AI key was rejected/);
+  });
+
+  it("tells a connection that was lost from an answer that was given", async () => {
+    // What a print cut off by a phone leaves, and what may be asked for again: no answer came.
+    const failed = (fetch: unknown) => {
+      vi.stubGlobal("fetch", fetch);
+      return writePage({ key, model: "m", messages: [] }).then(
+        () => null,
+        (err: { connectionLost?: boolean }) => err.connectionLost === true,
+      );
+    };
+    // Never reached, and reached but cut off halfway.
+    expect(await failed(vi.fn().mockRejectedValue(new TypeError("Load failed")))).toBe(true);
+    expect(await failed(vi.fn().mockResolvedValue(rawSse([delta("<p>half")])))).toBe(true);
+    // The provider answered: a key refused, a balance spent, an answer cut short by its own limit.
+    expect(await failed(vi.fn().mockResolvedValue(new Response("nope", { status: 401 })))).toBe(false);
+    expect(await failed(vi.fn().mockResolvedValue(new Response("pay", { status: 402 })))).toBe(false);
+    expect(await failed(vi.fn().mockResolvedValue(rawSse([delta("<p>long", "length")])))).toBe(false);
   });
 });
 

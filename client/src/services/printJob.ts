@@ -410,6 +410,15 @@ export const MAX_PICKUPS = 3;
 const CUT_OFF =
   "The print kept stopping because Brainstorm left the screen. Keep it open on screen until the paper is ready, then try again.";
 
+/**
+ * How long after it started a print may still be picked up. Past that the posts it read are no
+ * longer the day's, and a reader back hours later has not asked for money to be spent now.
+ */
+export const PICKUP_WITHIN_MS = 30 * 60_000;
+
+const TOO_LONG_AGO =
+  "The print stopped while Brainstorm was off the screen, too long ago to pick up. Print again for today's paper.";
+
 class CutOffError extends Error {}
 
 const offScreen = () => typeof document !== "undefined" && document.visibilityState === "hidden";
@@ -429,9 +438,10 @@ function watchScreen() {
 
 /**
  * How long the app must have been back on screen before a print is picked up: a phone just
- * woken can refuse the first connection it is asked for.
+ * woken can refuse the first connection it is asked for, and the relay's socket is still
+ * coming back.
  */
-const BACK_FOR_MS = 500;
+const BACK_FOR_MS = 1_500;
 
 /** Settles once the app has been on screen for a moment, or the print is stopped. */
 function backOnScreen(signal: AbortSignal): Promise<void> {
@@ -462,16 +472,32 @@ async function throughInterruptions(
   id: number,
   signal: AbortSignal,
   print: (resume: PrintCheckpoint | undefined, keep: (kept: PrintCheckpoint) => void) => Promise<PrintResult>,
+  /** Whether a failure is a connection that was lost, not an answer that was given. */
+  lostConnection: (err: unknown) => boolean,
 ): Promise<PrintResult | null> {
   let kept: PrintCheckpoint | undefined;
+  const startedAt = Date.now();
   for (let pickups = 0; ; pickups++) {
     const screen = watchScreen();
+    // What a run did once the app had left the screen may be half done (posts read with desks
+    // unanswered, a plan call cut off and taken as "no plan"), so it is not kept. A plan that
+    // did come back, over posts already kept, is: it is whole, and paid for.
+    const keep = (checkpoint: PrintCheckpoint) => {
+      const whole = !screen.left() || (!!checkpoint.planned?.plan && checkpoint.corpus === kept?.corpus);
+      if (whole) kept = checkpoint;
+    };
     try {
-      return await print(kept, (checkpoint) => (kept = checkpoint));
+      const result = await print(kept, keep);
+      // The ranking check says "unreachable" where the writer would throw: with the app off
+      // the screen that is the same cut-off, not the relay's outage.
+      const relayCutOff = result.status === "not-ready" && result.reason === "relay-unreachable" && screen.left();
+      if (!relayCutOff) return result;
+      if (pickups >= MAX_PICKUPS) return result;
     } catch (err) {
       if (signal.aborted) return null;
-      // On screen the whole time: the print's own failure, said as it always was.
-      if (!screen.left()) throw err;
+      // On screen the whole time, or an answer the provider gave (a key refused, a charge
+      // withheld): the print's own failure, said as it always was and never asked for again.
+      if (!screen.left() || !lostConnection(err)) throw err;
       if (pickups >= MAX_PICKUPS) throw new CutOffError(CUT_OFF);
     } finally {
       screen.stop();
@@ -479,6 +505,7 @@ async function throughInterruptions(
     log(id, { type: "interrupted" });
     await backOnScreen(signal);
     if (signal.aborted) return null;
+    if (Date.now() - startedAt > PICKUP_WITHIN_MS) throw new CutOffError(TOO_LONG_AGO);
     log(id, { type: "picked-up" });
   }
 }
@@ -504,21 +531,27 @@ async function runPrint(id: number, controller: AbortController, opts: StartPrin
       .catch(() => emptyContext(EditionClock.forReader(opts.zone ?? null)))
       // The reader's own name for the paper stands over whatever the last edition left.
       .then((gathered) => (paper.masthead ? { ...gathered, readerMasthead: paper.masthead } : gathered));
-    const result = await throughInterruptions(id, controller.signal, (resume, onCheckpoint) =>
-      printFrontPage({
-        key,
-        model,
-        observer: pubkey,
-        readerName,
-        effort: opts.effort ?? "standard",
-        limits: opts.limits ?? null,
-        context,
-        interests: readerInterests(paper),
-        resume,
-        onCheckpoint,
-        signal: controller.signal,
-        onEvent: (event) => log(id, event, event.type === "write" || event.type === "pull"),
-      }),
+    const result = await throughInterruptions(
+      id,
+      controller.signal,
+      (resume, onCheckpoint) =>
+        printFrontPage({
+          key,
+          model,
+          observer: pubkey,
+          readerName,
+          effort: opts.effort ?? "standard",
+          limits: opts.limits ?? null,
+          context,
+          interests: readerInterests(paper),
+          resume,
+          onCheckpoint,
+          signal: controller.signal,
+          onEvent: (event) => log(id, event, event.type === "write" || event.type === "pull"),
+        }),
+      // The engine marks the failures of a connection; anything that is not its own error is
+      // one too (a stream's read that was cut).
+      (err) => !isWriterError(err) || (err as { connectionLost?: boolean }).connectionLost === true,
     );
     if (!result || controller.signal.aborted) return;
     if (result.status === "not-ready") {

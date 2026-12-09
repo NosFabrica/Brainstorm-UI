@@ -190,7 +190,8 @@ function reducePlan(p: PrintProgress, e: WriteEvent, at: number): PrintProgress 
   if (e.type === "sent") {
     const next: PrintProgress = { ...p, step: "plan", thinking: "", write: freshWrite(at, e.streamed) };
     if (p.step !== "plan") return withLog(withReadLine(next, at), at, PLANNING);
-    return withLog(next, at, "Request sent again without streaming");
+    // Again: a provider that refused the stream, or a print picked up while it planned.
+    return withLog(next, at, e.streamed ? "Request sent again" : "Request sent again without streaming");
   }
   if (e.type === "content" || e.type === "whole" || e.type === "done") return p;
   return reduceWrite(p, p.round, e, at);
