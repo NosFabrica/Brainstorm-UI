@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { PAPER_CSP } from "@/lib/frontPage/validate";
+import { FRAME_CSP, PAPER_GROUND } from "@/lib/frontPage/skin";
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { renderWithProviders } from "@/test/utils";
 import { readTask } from "@/lib/scheduledTasks";
@@ -48,6 +49,15 @@ const state = vi.hoisted(() => ({
   searchPlaces: vi.fn(),
   /** Who `activeAccount()` names: the schedule's edits sign as them. None unless a test says. */
   signedIn: undefined as { pubkey: string } | undefined,
+  /** The paper's fonts (lib/frontPage/skin): in already, unless a test holds them back. */
+  fonts: '@font-face{font-family:"Test Serif"}' as string | undefined,
+  fontsLoad: null as null | Promise<string>,
+}));
+
+vi.mock("@/lib/frontPage/skin", async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  paperFontsNow: () => state.fonts,
+  loadPaperFonts: () => state.fontsLoad ?? Promise.resolve(state.fonts ?? ""),
 }));
 
 vi.mock("@/lib/eventCache", async (importOriginal) => ({
@@ -253,6 +263,9 @@ describe("FrontPagePage", () => {
     state.updateSchedule.mockReset().mockResolvedValue({ success: true });
     state.runnerSite = null;
     state.runnerSiteFor.mockReset();
+    state.fonts = '@font-face{font-family:"Test Serif"}';
+    state.fontsLoad = null;
+    document.documentElement.classList.remove("dark");
   });
 
   it("when the provider lists no models, says what to type before Print is offered", async () => {
@@ -577,6 +590,81 @@ describe("FrontPagePage", () => {
     expect(sessionStorage.getItem(`frontPage:last:${"a".repeat(64)}`)).toContain("4F2A9C");
   });
 
+  describe("the paper's look", () => {
+    const shown = async () => {
+      state.site = siteWith([todayEntry("b", { posts: 12 })]);
+      state.fetchBlob.mockResolvedValue(printed.html);
+      renderWithProviders(<FrontPagePage />);
+    };
+    const srcdoc = () => screen.getByTestId("front-page-frame").getAttribute("srcdoc") ?? "";
+
+    it("dresses the paper in Brainstorm's look and the app's theme, and again when the theme changes", async () => {
+      await shown();
+      const frame = await screen.findByTestId("front-page-frame");
+      expect(srcdoc()).toContain("data-brainstorm-look");
+      expect(srcdoc()).toContain('font-family:"Test Serif"');
+      expect(srcdoc()).toContain('data-theme="light"');
+      // The margin around the frame is the paper's own ground, so the page has no seam.
+      expect(frame.parentElement).toHaveStyle({ backgroundColor: PAPER_GROUND.light });
+
+      act(() => document.documentElement.classList.add("dark"));
+      await waitFor(() => expect(srcdoc()).toContain('data-theme="dark"'));
+      expect(screen.getByTestId("front-page-frame").parentElement).toHaveStyle({ backgroundColor: PAPER_GROUND.dark });
+    });
+
+    it("holds the paper until its fonts are in, so it is not drawn twice", async () => {
+      let arrive!: (fonts: string) => void;
+      state.fonts = undefined;
+      state.fontsLoad = new Promise((resolve) => (arrive = resolve));
+      await shown();
+      await waitFor(() => expect(state.fetchBlob).toHaveBeenCalled());
+      await act(async () => {});
+      expect(screen.queryByTestId("front-page-frame")).toBeNull();
+      expect(screen.getByTestId("front-page-frame-loading")).toBeInTheDocument();
+
+      await act(async () => arrive('@font-face{font-family:"Late Serif"}'));
+      await screen.findByTestId("front-page-frame");
+      expect(srcdoc()).toContain('font-family:"Late Serif"');
+    });
+
+    it("shows the paper in the look without its fonts when they cannot be loaded", async () => {
+      state.fonts = undefined;
+      state.fontsLoad = Promise.resolve("");
+      await shown();
+      await screen.findByTestId("front-page-frame");
+      expect(srcdoc()).toContain("data-brainstorm-look");
+      expect(srcdoc()).not.toContain("@font-face");
+    });
+
+    it("downloads the edition itself, in the house look every other reader sees", async () => {
+      const saved: Blob[] = [];
+      const urls = URL as unknown as { createObjectURL?: unknown; revokeObjectURL?: unknown };
+      const before = { create: urls.createObjectURL, revoke: urls.revokeObjectURL };
+      urls.createObjectURL = (blob: Blob) => (saved.push(blob), "blob:edition");
+      urls.revokeObjectURL = () => {};
+      const click = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
+      try {
+        await shown();
+        await screen.findByTestId("front-page-frame");
+        fireEvent.click(screen.getByTestId("front-page-download"));
+        expect(saved).toHaveLength(1);
+        const html = await new Promise<string>((resolve) => {
+          const reader = new FileReader();
+          reader.onload = () => resolve(String(reader.result));
+          reader.readAsText(saved[0]);
+        });
+        expect(html).toContain("The Nostr Observer");
+        expect(html).toContain(PAPER_CSP);
+        expect(html).not.toContain("data-brainstorm-look");
+        expect(html).not.toContain("data-theme");
+      } finally {
+        click.mockRestore();
+        urls.createObjectURL = before.create;
+        urls.revokeObjectURL = before.revoke;
+      }
+    });
+  });
+
   it("shows today's paper from the site as the page, the panel shut, and Print says it was already printed", async () => {
     state.site = siteWith([todayEntry("b", { posts: 12 })]);
     state.fetchBlob.mockResolvedValue(printed.html);
@@ -585,8 +673,8 @@ describe("FrontPagePage", () => {
     const frame = await screen.findByTestId("front-page-frame");
     expect(screen.getByTestId("front-page-today")).toContainElement(frame);
     expect(frame.getAttribute("srcdoc")).toContain("The Nostr Observer");
-    // Printed elsewhere (another app, the runner), it is shown under the paper's CSP all the same.
-    expect(frame.getAttribute("srcdoc")).toContain(PAPER_CSP);
+    // Printed elsewhere (another app, the runner), it is shown under the frame's CSP all the same.
+    expect(frame.getAttribute("srcdoc")).toContain(FRAME_CSP);
     expect(screen.queryByTestId("front-page-facts")).toBeNull();
     fireEvent.click(screen.getByTestId("front-page-info"));
     expect(await screen.findByTestId("front-page-info-panel")).toHaveTextContent("Posts12");
