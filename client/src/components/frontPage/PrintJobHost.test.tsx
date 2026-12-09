@@ -146,28 +146,71 @@ describe("PrintJobHost", () => {
     expect(state.toast).not.toHaveBeenCalled();
   });
 
+  /** A browser's screen lock: `released` once let go, as when the page is hidden. */
+  function screenLocks() {
+    const granted: { released: boolean; release: ReturnType<typeof vi.fn> }[] = [];
+    const waiting: (() => void)[] = [];
+    const request = vi.fn(
+      (_type: string) =>
+        new Promise((resolve) => {
+          waiting.push(() => {
+            const lock = { released: false, release: vi.fn(async () => void (lock.released = true)) };
+            granted.push(lock);
+            resolve(lock);
+          });
+        }),
+    );
+    Object.defineProperty(navigator, "wakeLock", { value: { request }, configurable: true });
+    const shown = () => act(async () => void document.dispatchEvent(new Event("visibilitychange")));
+    const grant = () => act(async () => void waiting.shift()?.());
+    return { request, granted, shown, grant, remove: () => Reflect.deleteProperty(navigator, "wakeLock") };
+  }
+
   it("keeps the screen awake while a print runs, and lets it sleep after", async () => {
     // A phone that dims and locks takes the app off the screen, and the print with it.
-    const lock = { release: vi.fn(async () => {}) };
-    const request = vi.fn(async (_type: string) => lock);
-    Object.defineProperty(navigator, "wakeLock", { value: { request }, configurable: true });
+    const locks = screenLocks();
     try {
       const print = pendingPrint();
       renderAt("/dashboard");
-      expect(request).not.toHaveBeenCalled();
+      expect(locks.request).not.toHaveBeenCalled();
       await start();
-      expect(request).toHaveBeenCalledTimes(1);
-      expect(request).toHaveBeenCalledWith("screen");
+      expect(locks.request).toHaveBeenCalledTimes(1);
+      expect(locks.request).toHaveBeenCalledWith("screen");
+      await locks.grant();
+      // Held: showing the page again asks for nothing more.
+      await locks.shown();
+      expect(locks.request).toHaveBeenCalledTimes(1);
       // A browser lets the lock go whenever the page is hidden: asked again once it is back.
-      await act(async () => void document.dispatchEvent(new Event("visibilitychange")));
-      expect(request).toHaveBeenCalledTimes(2);
+      locks.granted[0].released = true;
+      await locks.shown();
+      expect(locks.request).toHaveBeenCalledTimes(2);
+      await locks.grant();
 
       await act(async () => print.finish(PRINTED));
-      expect(lock.release).toHaveBeenCalled();
-      await act(async () => void document.dispatchEvent(new Event("visibilitychange")));
-      expect(request).toHaveBeenCalledTimes(2);
+      expect(locks.granted[1].release).toHaveBeenCalled();
+      await locks.shown();
+      expect(locks.request).toHaveBeenCalledTimes(2);
     } finally {
-      Reflect.deleteProperty(navigator, "wakeLock");
+      locks.remove();
+    }
+  });
+
+  it("never holds two screen locks: one left behind would keep the screen on after the print", async () => {
+    const locks = screenLocks();
+    try {
+      const print = pendingPrint();
+      renderAt("/dashboard");
+      await start();
+      // Hidden and shown again before the browser has answered the first request.
+      await locks.shown();
+      await locks.shown();
+      expect(locks.request).toHaveBeenCalledTimes(1);
+      await locks.grant();
+      await act(async () => print.finish(PRINTED));
+      expect(locks.granted).toHaveLength(1);
+      expect(locks.granted[0].released).toBe(true);
+    } finally {
+      locks.remove();
     }
   });
 

@@ -2028,7 +2028,7 @@ function Progress({ progress, onCancel }: { progress: PrintProgress; onCancel: (
   const waiting = progress.step === "write" && progress.write?.phase === "waiting";
   const now = useNow(waiting ? 1_000 : 60_000);
   const at = STEPS.indexOf(progress.step);
-  // One line while it prints, so the paper beneath keeps the screen; the steps are a tap away.
+  // A line and a note while it prints, so the paper beneath keeps the screen; the steps are a tap away.
   const [unfolded, setUnfolded] = useState(false);
   // An installed app has no tab, and a phone stops it once it is off the screen (services/printJob).
   const [installed] = useState(isInstalledApp);
@@ -2077,6 +2077,13 @@ function Progress({ progress, onCancel }: { progress: PrintProgress; onCancel: (
           Cancel
         </Button>
       </div>
+      {/* Always in view, folded or not: what leaving does is the one thing a reader must know. */}
+      <p className="px-2 pb-1 pt-1.5 text-xs text-muted-foreground" data-testid="front-page-keep-browsing">
+        You can keep browsing Brainstorm.{" "}
+        {installed
+          ? "Keep the app on screen: if you leave it, the print stops, and picks up when you're back."
+          : "Keep this tab open."}
+      </p>
       <div id={stepsId} hidden={!unfolded} className="px-2 pb-2 pt-3" data-testid="front-page-steps">
         <ol className="space-y-3" aria-hidden="true">
           {STEPS.map((s, i) => {
@@ -2125,12 +2132,6 @@ function Progress({ progress, onCancel }: { progress: PrintProgress; onCancel: (
             );
           })}
         </ol>
-        <p className="mt-4 text-xs text-muted-foreground" data-testid="front-page-keep-browsing">
-          You can keep browsing Brainstorm.{" "}
-          {installed
-            ? "Keep the app on screen: if you leave it, the print stops, and picks up when you're back."
-            : "Keep this tab open."}
-        </p>
         <div className="mt-2 flex items-center justify-between gap-2">
           <Button
             variant="ghost"
