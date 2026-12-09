@@ -39,6 +39,9 @@ const state = vi.hoisted(() => ({
   routstrModels: null as null | Record<string, unknown>[],
   /** How many sats estimates the model picker worked out (lib/routstr's estimateSats). */
   estimates: 0,
+  /** Whether this reader has been through, or left, the first-run questions (lib/frontPage/firstRunSeen). */
+  firstRunSeen: true,
+  markFirstRunSeen: vi.fn(),
   /** The reader's Brainstorm Assistant's key (`useHasMywot`). */
   assistant: "t",
   /** What the place search answers (services/observerPlace), and what it was asked. */
@@ -176,6 +179,15 @@ vi.mock("@/hooks/useAssistantAgentKeys", () => ({
   useAssistantAgentKeys: () => ({ reveal: () => {}, reload: () => {}, wrote: () => {}, status: "loading" }),
 }));
 
+// Most tests are of a reader past the first-run questions; the ones about the questions say otherwise.
+vi.mock("@/lib/frontPage/firstRunSeen", () => ({
+  firstRunSeen: () => state.firstRunSeen,
+  markFirstRunSeen: (pubkey: string) => {
+    state.markFirstRunSeen(pubkey);
+    state.firstRunSeen = true;
+  },
+}));
+
 vi.mock("@/services/observerPlace", () => ({
   searchPlaces: (...args: unknown[]) => state.searchPlaces(...args),
 }));
@@ -305,7 +317,12 @@ describe("FrontPagePage", () => {
       const setup = within(panel).getByTestId("front-page-setup");
       expect(setup).toHaveTextContent("To print your paper");
       const sections = within(panel).getAllByRole("region");
-      expect(sections.map((s) => s.getAttribute("aria-label"))).toEqual(["Delivery", "Publishing", "Where"]);
+      expect(sections.map((s) => s.getAttribute("aria-label"))).toEqual([
+        "Delivery",
+        "Publishing",
+        "Where",
+        "Make it yours",
+      ]);
       expect(setup.compareDocumentPosition(sections[0]) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
       expect(within(panel).queryByTestId("front-page-print")).toBeNull();
     });
@@ -694,24 +711,31 @@ describe("FrontPagePage", () => {
       state.fetchBlob.mockResolvedValue("<html><body><p>edition 2</p></body></html>");
     };
 
-    it("with no paper today, is open beside the paper: Print, Delivery, Publishing, Where, in that order", async () => {
+    it("with no paper today, is open beside the paper: Print, Delivery, Publishing, Where, Make it yours, in that order", async () => {
       older();
       renderWithProviders(<FrontPagePage />);
       const panel = await screen.findByRole("complementary", { name: "Your paper" });
       expect(panel).toBe(screen.getByTestId("front-page-panel"));
       const sections = within(panel).getAllByRole("region");
-      expect(sections.map((s) => s.getAttribute("aria-label"))).toEqual(["Print", "Delivery", "Publishing", "Where"]);
-      const [print, delivery, publishing, where] = sections;
+      expect(sections.map((s) => s.getAttribute("aria-label"))).toEqual([
+        "Print",
+        "Delivery",
+        "Publishing",
+        "Where",
+        "Make it yours",
+      ]);
+      const [print, delivery, publishing, where, yours] = sections;
       await waitFor(() => expect(within(print).getByTestId("front-page-print")).not.toBeDisabled());
       expect(within(print).getByTestId("front-page-print")).toHaveTextContent("Print today's paper");
       expect(within(delivery).getByTestId("front-page-schedule")).toHaveTextContent("Not scheduled");
       expect(within(publishing).getByTestId("front-page-publish-switch")).toBeInTheDocument();
       expect(within(where).getByRole("textbox", { name: "City" })).toBeInTheDocument();
+      expect(within(yours).getByRole("textbox", { name: "Paper's name" })).toBeInTheDocument();
       // Last, who can read all of it.
       const privacy = within(panel).getByTestId("front-page-privacy");
       expect(privacy).toHaveTextContent("encrypted");
       expect(privacy).toHaveTextContent("Only you can read them.");
-      expect(where.compareDocumentPosition(privacy) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+      expect(yours.compareDocumentPosition(privacy) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
       // The paper keeps its place beside it; nothing is a dialog or a hero any more.
       expect(await screen.findByTestId("front-page-frame")).toBeInTheDocument();
       expect(screen.queryByTestId("front-page-hero")).toBeNull();
@@ -796,7 +820,13 @@ describe("FrontPagePage", () => {
         expect(screen.getByTestId("front-page-frame")).toBeInTheDocument();
         // The same sections as beside the paper.
         const sections = within(sheet).getAllByRole("region");
-        expect(sections.map((s) => s.getAttribute("aria-label"))).toEqual(["Print", "Delivery", "Publishing", "Where"]);
+        expect(sections.map((s) => s.getAttribute("aria-label"))).toEqual([
+          "Print",
+          "Delivery",
+          "Publishing",
+          "Where",
+          "Make it yours",
+        ]);
         fireEvent.keyDown(sheet, { key: "Escape" });
         await waitFor(() => expect(sheetShut()).toBe(true));
         expect(toggle).toHaveAttribute("aria-expanded", "false");
@@ -1788,6 +1818,183 @@ describe("FrontPagePage: settings and the Assistant through the schedule", () =>
       expect(await screen.findByTestId("front-page-privacy")).toHaveTextContent(
         "Only you and the key it names to print it can read them.",
       );
+    });
+  });
+
+  describe("Make it yours, in the Your paper panel", () => {
+    const yours = async () =>
+      within(await screen.findByTestId("front-page-panel")).getByRole("region", { name: "Make it yours" });
+
+    it("shows the name, teams and topics the schedule holds", async () => {
+      state.schedule = scheduleWith([
+        ["masthead", "The Daily Me"],
+        ["teams", "Chicago Bulls"],
+        ["topics", "Jazz", "Space"],
+      ]);
+      renderWithProviders(<FrontPagePage />);
+      const section = await yours();
+      expect(within(section).getByRole("textbox", { name: "Paper's name" })).toHaveValue("The Daily Me");
+      expect(within(section).getByRole("button", { name: "Remove Chicago Bulls" })).toBeInTheDocument();
+      expect(within(section).getByRole("button", { name: "Remove Space" })).toBeInTheDocument();
+    });
+
+    it("Save writes the three as plain tags in one edit, on the private side, and keeps every param", async () => {
+      state.schedule = scheduleWith([
+        ["param", "effort", "deep"],
+        ["teams", "Chicago Bulls"],
+      ]);
+      renderWithProviders(<FrontPagePage />);
+      const section = await yours();
+      fireEvent.change(within(section).getByRole("textbox", { name: "Paper's name" }), {
+        target: { value: "The Daily Me" },
+      });
+      fireEvent.click(within(section).getByRole("button", { name: "Remove Chicago Bulls" }));
+      fireEvent.change(within(section).getByRole("textbox", { name: "Topics" }), { target: { value: "Jazz" } });
+      fireEvent.submit(within(section).getByRole("textbox", { name: "Topics" }).closest("form")!);
+      expect(state.updateSchedule).not.toHaveBeenCalled();
+      fireEvent.click(within(section).getByRole("button", { name: "Save" }));
+      await waitFor(() => expect(state.updateSchedule).toHaveBeenCalledTimes(1));
+      const change = state.updateSchedule.mock.calls[0][0] as (doc: unknown) => {
+        public: string[][];
+        private: string[][];
+      };
+      const out = change((state.schedule as { doc: unknown }).doc);
+      expect(out.public).toEqual([]);
+      expect(out.private).toEqual([
+        ["task", "observer"],
+        ["param", "effort", "deep"],
+        ["topics", "Jazz"],
+        ["masthead", "The Daily Me"],
+      ]);
+      // What was saved stays on show.
+      await waitFor(() => expect(within(section).getByRole("button", { name: "Save" })).toBeDisabled());
+      expect(within(section).getByRole("textbox", { name: "Paper's name" })).toHaveValue("The Daily Me");
+    });
+
+    it("a save the schedule didn't take says so and keeps the draft", async () => {
+      state.schedule = scheduleWith([["masthead", "The Daily Me"]]);
+      state.updateSchedule.mockResolvedValue({ success: false, error: "None of your write relays took the change." });
+      renderWithProviders(<FrontPagePage />);
+      const section = await yours();
+      fireEvent.change(within(section).getByRole("textbox", { name: "Paper's name" }), {
+        target: { value: "The Morning Me" },
+      });
+      fireEvent.click(within(section).getByRole("button", { name: "Save" }));
+      expect(await within(section).findByRole("alert")).toHaveTextContent("Not saved");
+      expect(within(section).getByRole("textbox", { name: "Paper's name" })).toHaveValue("The Morning Me");
+    });
+  });
+
+  describe("the first-run questions", () => {
+    beforeEach(() => {
+      state.firstRunSeen = false;
+      state.markFirstRunSeen.mockReset();
+      state.schedule = { status: "none" };
+    });
+    afterEach(() => {
+      state.firstRunSeen = true;
+    });
+
+    it("a reader with no schedule and no papers is asked them in place of the page", async () => {
+      renderWithProviders(<FrontPagePage />);
+      const run = await screen.findByTestId("front-page-first-run");
+      expect(within(run).getByRole("heading", { level: 1 })).toHaveTextContent("Where are you?");
+      expect(screen.queryByTestId("front-page-panel-toggle")).toBeNull();
+      expect(screen.queryByTestId("front-page-panel")).toBeNull();
+      expect(state.updateSchedule).not.toHaveBeenCalled();
+    });
+
+    it("nobody else is: a reader past them, one with a schedule, a locked one, or one with papers", async () => {
+      state.firstRunSeen = true;
+      const seen = renderWithProviders(<FrontPagePage />);
+      expect(await screen.findByTestId("front-page-empty")).toBeInTheDocument();
+      expect(screen.queryByTestId("front-page-first-run")).toBeNull();
+      seen.unmount();
+
+      state.firstRunSeen = false;
+      state.schedule = scheduleWith([["cron", "0 6 * * *", "UTC", "1"]]);
+      const scheduled = renderWithProviders(<FrontPagePage />);
+      expect(await screen.findByTestId("front-page-empty")).toBeInTheDocument();
+      expect(screen.queryByTestId("front-page-first-run")).toBeNull();
+      scheduled.unmount();
+
+      state.schedule = { status: "locked" };
+      const locked = renderWithProviders(<FrontPagePage />);
+      expect(await screen.findByTestId("front-page-empty")).toBeInTheDocument();
+      expect(screen.queryByTestId("front-page-first-run")).toBeNull();
+      locked.unmount();
+
+      state.schedule = { status: "none" };
+      state.site = siteWith([todayEntry("b")]);
+      state.fetchBlob.mockResolvedValue(new TextEncoder().encode("<html><body>today</body></html>"));
+      renderWithProviders(<FrontPagePage />);
+      expect(await screen.findByTestId("front-page-today")).toBeInTheDocument();
+      expect(screen.queryByTestId("front-page-first-run")).toBeNull();
+    });
+
+    it("Skip setup leaves them for the page, writes nothing, and they aren't asked again", async () => {
+      renderWithProviders(<FrontPagePage />);
+      fireEvent.click(
+        within(await screen.findByTestId("front-page-first-run")).getByRole("button", { name: "Skip setup" }),
+      );
+      expect(await screen.findByTestId("front-page-empty")).toBeInTheDocument();
+      expect(screen.queryByTestId("front-page-first-run")).toBeNull();
+      expect(state.markFirstRunSeen).toHaveBeenCalledWith("a".repeat(64));
+      expect(state.updateSchedule).not.toHaveBeenCalled();
+    });
+
+    it("Found my paper writes every answer in one edit, says so, and then gives way to the page", async () => {
+      state.updateSchedule.mockImplementation(async () => {
+        // The schedule now exists: the summary still gets its moment.
+        state.schedule = scheduleWith([["cron", "30 7 * * *", "UTC", "1"]]);
+        return { success: true };
+      });
+      renderWithProviders(<FrontPagePage />);
+      const run = await screen.findByTestId("front-page-first-run");
+      const next = () => fireEvent.click(within(run).getByRole("button", { name: "Next" }));
+      next();
+      fireEvent.change(within(run).getByRole("textbox", { name: "Teams" }), { target: { value: "Chicago Bulls" } });
+      fireEvent.click(within(run).getByRole("button", { name: "Add" }));
+      next();
+      next();
+      fireEvent.click(within(run).getByRole("radio", { name: /My devices/ }));
+      next();
+      fireEvent.change(within(run).getByLabelText("Every morning at"), { target: { value: "07:30" } });
+      next();
+      fireEvent.change(within(run).getByRole("textbox", { name: "Paper's name" }), {
+        target: { value: "The Daily Me" },
+      });
+      fireEvent.click(within(run).getByRole("button", { name: "Found my paper" }));
+
+      await waitFor(() =>
+        expect(within(run).getByRole("heading", { level: 1 })).toHaveTextContent("Your paper is set."),
+      );
+      expect(state.updateSchedule).toHaveBeenCalledTimes(1);
+      const change = state.updateSchedule.mock.calls[0][0] as (doc: unknown) => {
+        public: string[][];
+        private: string[][];
+      };
+      const out = change({ public: [], private: [["task", "observer"], ["paused"]] });
+      expect(out.public).toEqual([]);
+      expect(out.private).toContainEqual(["teams", "Chicago Bulls"]);
+      expect(out.private).toContainEqual(["masthead", "The Daily Me"]);
+      expect(out.private.find((t) => t[0] === "cron")?.slice(0, 2)).toEqual(["cron", "30 7 * * *"]);
+      expect(out.private.some((t) => t[0] === "paused")).toBe(false);
+      expect(state.markFirstRunSeen).toHaveBeenCalledWith("a".repeat(64));
+
+      fireEvent.click(within(run).getByRole("button", { name: "Go to your paper" }));
+      expect(await screen.findByTestId("front-page-empty")).toBeInTheDocument();
+      expect(screen.queryByTestId("front-page-first-run")).toBeNull();
+    });
+
+    it("a founding the schedule didn't take keeps the questions and is not marked done", async () => {
+      state.updateSchedule.mockResolvedValue({ success: false, error: "None of your write relays took the change." });
+      renderWithProviders(<FrontPagePage />);
+      const run = await screen.findByTestId("front-page-first-run");
+      for (let i = 0; i < 5; i++) fireEvent.click(within(run).getByRole("button", { name: "Next" }));
+      fireEvent.click(within(run).getByRole("button", { name: "Found my paper" }));
+      expect(await within(run).findByRole("alert")).toHaveTextContent("Not saved");
+      expect(state.markFirstRunSeen).not.toHaveBeenCalled();
     });
   });
 });

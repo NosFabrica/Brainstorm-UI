@@ -52,10 +52,11 @@ import {
   type ScheduledTask,
   type TaskTags,
 } from "@/lib/scheduledTasks";
+import { FIRST_MORNING } from "@/lib/frontPage/firstRun";
 import { updateObserverSchedule } from "@/services/observerSchedule";
 
-/** What turning it on from nothing schedules: every morning at six, on the reader's clock. */
-const FIRST_SCHEDULE: LocalSimple = { time: "06:00", days: [...WEEKDAYS] };
+/** What turning it on from nothing schedules: the same morning the first-run questions offer. */
+const FIRST_SCHEDULE = FIRST_MORNING;
 
 /** No event yet is a schedule that is off: turning it on writes the first one. */
 const NONE = emptyObserverSchedule();

@@ -1,0 +1,109 @@
+/**
+ * What a reader says about their own paper beyond the schedule's params: the teams they
+ * follow, what they love reading about, and a name for the paper.
+ *
+ * Each is a plain tag on the schedule's private side, not a `param`. NIP-FB has a printer
+ * refuse a schedule holding a param it doesn't know, and no printer knows these yet; a tag
+ * says nothing about how the task runs, so a printer that hasn't learned it prints as it
+ * always did. Until one does, these are kept and shown, and change nothing in the paper.
+ *
+ * Read from the tags, not from `readTask`: a task is what NIP-FB defines, and these are not.
+ */
+import type { TaskTags } from "@/lib/scheduledTasks";
+
+/** The teams whose fixtures and results the reader wants: `["teams", name, …]`. */
+export const TEAMS_TAG = "teams";
+/** What the reader loves reading about: `["topics", phrase, …]`. */
+export const TOPICS_TAG = "topics";
+/** The reader's own name for their paper: `["masthead", name]`. */
+export const MASTHEAD_TAG = "masthead";
+export type ListTag = typeof TEAMS_TAG | typeof TOPICS_TAG;
+
+/** How many a list holds. */
+export const LIST_MOST = 5;
+/** How long one team or topic may be (the Observer's own cut for a section's name). */
+export const ITEM_MAX = 40;
+/** How long a paper's name may be (the Observer's own cut for an announced masthead). */
+export const NAME_MAX = 60;
+
+/**
+ * One short line: no markup, no line breaks, at most `max` characters (the Observer's
+ * `clean`, which reads a masthead the writer announced the same way).
+ */
+export function oneLine(text: string, max: number): string {
+  return text
+    .replace(/<[^>]*>/g, "")
+    .replace(/[<>]/g, "")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, max)
+    .trim();
+}
+
+/** A list as it is kept: each one line, each once whatever its case, five at most. */
+function tidy(items: readonly string[]): string[] {
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const item of items) {
+    const line = typeof item === "string" ? oneLine(item, ITEM_MAX) : "";
+    const key = line.toLowerCase();
+    if (!line || seen.has(key)) continue;
+    seen.add(key);
+    out.push(line);
+    if (out.length === LIST_MOST) break;
+  }
+  return out;
+}
+
+const firstTag = (tags: TaskTags, name: string) => [...tags.private, ...tags.public].find((t) => t[0] === name);
+const sameTag = (a: string[], b: string[]) => a.length === b.length && a.every((v, i) => v === b[i]);
+
+/**
+ * One `name` tag saying `tag`, in place of the first (private first, as readers see them),
+ * every other one of that name gone from either side; with none, added to the private side.
+ * Null removes them all. The same tags come back when there is nothing to change.
+ */
+function putOne(tags: TaskTags, name: string, tag: string[] | null): TaskTags {
+  const is = (t: string[]) => t[0] === name;
+  const all = [...tags.private, ...tags.public].filter(is);
+  if (!tag) {
+    if (all.length === 0) return tags;
+    return { public: tags.public.filter((t) => !is(t)), private: tags.private.filter((t) => !is(t)) };
+  }
+  if (all.length === 1 && sameTag(all[0], tag)) return tags;
+  const swapFirst = (list: string[][]) => {
+    let done = false;
+    return list.flatMap((t) => {
+      if (!is(t)) return [t];
+      if (done) return [];
+      done = true;
+      return [tag];
+    });
+  };
+  if (tags.private.some(is)) return { public: tags.public.filter((t) => !is(t)), private: swapFirst(tags.private) };
+  if (tags.public.some(is)) return { public: swapFirst(tags.public), private: tags.private };
+  return { public: tags.public, private: [...tags.private, tag] };
+}
+
+/** The reader's teams or topics; none is an empty list. */
+export function observerList(tags: TaskTags, name: ListTag): string[] {
+  return tidy(firstTag(tags, name)?.slice(1) ?? []);
+}
+
+/** The reader's teams or topics set to `items`, tidied; an empty list removes the tag. */
+export function withObserverList(tags: TaskTags, name: ListTag, items: readonly string[]): TaskTags {
+  const kept = tidy(items);
+  return putOne(tags, name, kept.length ? [name, ...kept] : null);
+}
+
+/** The reader's own name for their paper; null when they gave none. */
+export function observerMasthead(tags: TaskTags): string | null {
+  const value = firstTag(tags, MASTHEAD_TAG)?.[1];
+  return (typeof value === "string" && oneLine(value, NAME_MAX)) || null;
+}
+
+/** The paper named `name`; blank or null removes the tag, and the paper keeps its standing name. */
+export function withObserverMasthead(tags: TaskTags, name: string | null): TaskTags {
+  const line = name ? oneLine(name, NAME_MAX) : "";
+  return putOne(tags, MASTHEAD_TAG, line ? [MASTHEAD_TAG, line] : null);
+}

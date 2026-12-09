@@ -1,0 +1,207 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
+import { FIRST_ANSWERS } from "@/lib/frontPage/firstRun";
+import { FirstRun } from "./FirstRun";
+
+const state = vi.hoisted(() => ({
+  noticeSeen: false,
+  accept: vi.fn(),
+  search: vi.fn(),
+}));
+vi.mock("@/services/observerPlace", () => ({ searchPlaces: (...args: unknown[]) => state.search(...args) }));
+vi.mock("@/services/printJob", () => ({
+  observerNoticeSeen: () => state.noticeSeen,
+  acceptObserverNotice: (pubkey: string) => {
+    state.accept(pubkey);
+    state.noticeSeen = true;
+  },
+}));
+
+const READER = "a".repeat(64);
+const ASSISTANT = "b".repeat(64);
+const lisbon = { name: "Lisbon, Portugal", latitude: 38.72509, longitude: -9.1498, fahrenheit: false };
+
+const show = (props: Partial<Parameters<typeof FirstRun>[0]> = {}) => {
+  const onFound = vi.fn().mockResolvedValue({ ok: true });
+  const onSkip = vi.fn();
+  const onDone = vi.fn();
+  render(<FirstRun reader={READER} assistant={null} onFound={onFound} onSkip={onSkip} onDone={onDone} {...props} />);
+  return { onFound, onSkip, onDone };
+};
+const title = () => screen.getByRole("heading", { level: 1 }).textContent;
+const next = () => fireEvent.click(screen.getByRole("button", { name: "Next" }));
+const to = (n: number) => {
+  for (let i = 0; i < n; i++) next();
+};
+const addTo = (label: string, text: string) => {
+  fireEvent.change(screen.getByRole("textbox", { name: label }), { target: { value: text } });
+  fireEvent.click(screen.getByRole("button", { name: "Add" }));
+};
+
+describe("FirstRun (the questions before a reader's first paper)", () => {
+  beforeEach(() => {
+    state.noticeSeen = false;
+    state.accept.mockReset();
+    state.search.mockReset().mockResolvedValue([lisbon]);
+  });
+
+  it("asks one question a screen, in order, and Back returns with the answers kept", () => {
+    show();
+    expect(screen.getByRole("navigation", { name: "Step 1 of 6" })).toBeInTheDocument();
+    expect(title()).toBe("Where are you?");
+    next();
+    expect(title()).toBe("Which teams do you follow?");
+    addTo("Teams", "Chicago Bulls");
+    next();
+    expect(title()).toBe("What do you love reading about?");
+    next();
+    expect(title()).toBe("Who prints it?");
+    next();
+    expect(title()).toBe("Who can read it?");
+    next();
+    expect(title()).toBe("What is your paper called?");
+    expect(screen.getByRole("navigation", { name: "Step 6 of 6" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Next" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Found my paper" })).toBeInTheDocument();
+    for (let i = 0; i < 4; i++) fireEvent.click(screen.getByRole("button", { name: "Back" }));
+    expect(title()).toBe("Which teams do you follow?");
+    expect(screen.getByRole("button", { name: "Remove Chicago Bulls" })).toBeInTheDocument();
+  });
+
+  it("can be left at any point, and leaving writes nothing", () => {
+    const { onFound, onSkip } = show();
+    next();
+    fireEvent.click(screen.getByRole("button", { name: "Skip setup" }));
+    expect(onSkip).toHaveBeenCalledTimes(1);
+    expect(onFound).not.toHaveBeenCalled();
+  });
+
+  it("without an Assistant, the paper prints on the reader's devices or when they ask, and asking sets no time", () => {
+    show();
+    to(3);
+    const who = screen.getByRole("radiogroup", { name: "Who prints it?" });
+    expect(
+      within(who)
+        .getAllByRole("radio")
+        .map((r) => r.getAttribute("value")),
+    ).toEqual(["devices", "ask"]);
+    expect(within(who).getByRole("radio", { name: /Only when I ask/ })).toBeChecked();
+    next();
+    expect(title()).toBe("Who can read it?");
+    expect(screen.queryByLabelText("Every morning at")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Back" }));
+    fireEvent.click(within(screen.getByRole("radiogroup")).getByRole("radio", { name: /My devices/ }));
+    next();
+    expect(title()).toBe("When, and who can read it?");
+    expect(screen.getByLabelText("Every morning at")).toHaveValue(FIRST_ANSWERS.time);
+  });
+
+  it("naming the Assistant waits for the reader's yes to a public Observer", () => {
+    show({ assistant: ASSISTANT });
+    to(3);
+    const who = screen.getByRole("radiogroup", { name: "Who prints it?" });
+    expect(
+      within(who)
+        .getAllByRole("radio")
+        .map((r) => r.getAttribute("value")),
+    ).toEqual(["assistant", "devices", "ask"]);
+    expect(within(who).getByRole("radio", { name: /Only when I ask/ })).toBeChecked();
+    fireEvent.click(within(who).getByRole("radio", { name: /My Brainstorm Assistant/ }));
+    const notice = screen.getByRole("group", { name: "Your Observer is public" });
+    expect(notice).toHaveTextContent("Your Assistant publishes your Observer.");
+    expect(within(who).getByRole("radio", { name: /My Brainstorm Assistant/ })).not.toBeChecked();
+    fireEvent.click(within(notice).getByRole("button", { name: "Not now" }));
+    expect(screen.queryByRole("group", { name: "Your Observer is public" })).toBeNull();
+    expect(state.accept).not.toHaveBeenCalled();
+    expect(within(who).getByRole("radio", { name: /Only when I ask/ })).toBeChecked();
+
+    fireEvent.click(within(who).getByRole("radio", { name: /My Brainstorm Assistant/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Let it print" }));
+    expect(state.accept).toHaveBeenCalledWith(READER);
+    expect(within(who).getByRole("radio", { name: /My Brainstorm Assistant/ })).toBeChecked();
+    // It prints with the reader's keys: the step says so.
+    expect(screen.getByTestId("first-run-keys")).toHaveTextContent("It prints with keys you give it");
+  });
+
+  it("a reader who already said yes starts with their Assistant", () => {
+    state.noticeSeen = true;
+    show({ assistant: ASSISTANT });
+    to(3);
+    expect(screen.getByRole("radio", { name: /My Brainstorm Assistant/ })).toBeChecked();
+  });
+
+  it("founds the paper with every answer in one go, then says what was set", async () => {
+    let took!: (v: unknown) => void;
+    const onFound = vi.fn().mockReturnValue(new Promise((r) => (took = r)));
+    const { onDone } = show({ onFound });
+    fireEvent.change(screen.getByRole("textbox", { name: "City" }), { target: { value: "Lisbon" } });
+    fireEvent.click(screen.getByRole("button", { name: "Search" }));
+    fireEvent.click(await screen.findByRole("button", { name: lisbon.name }));
+    next();
+    addTo("Teams", "Chicago Bulls");
+    next();
+    fireEvent.click(within(screen.getByRole("group", { name: "Ideas" })).getByRole("button", { name: "Space" }));
+    next();
+    fireEvent.click(screen.getByRole("radio", { name: /My devices/ }));
+    next();
+    fireEvent.change(screen.getByLabelText("Every morning at"), { target: { value: "07:30" } });
+    fireEvent.click(screen.getByRole("switch", { name: /Publish each paper/ }));
+    next();
+    fireEvent.change(screen.getByRole("textbox", { name: "Paper's name" }), { target: { value: "The Daily Me" } });
+    expect(onFound).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Found my paper" }));
+    expect(onFound).toHaveBeenCalledTimes(1);
+    expect(onFound).toHaveBeenCalledWith({
+      place: lisbon,
+      teams: ["Chicago Bulls"],
+      topics: ["Space"],
+      printer: "devices",
+      time: "07:30",
+      publish: false,
+      name: "The Daily Me",
+    });
+    // One signature is out: nothing else can be pressed into it.
+    expect(screen.getByRole("button", { name: /Founding/ })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Back" })).toBeDisabled();
+    await act(async () => took({ ok: true }));
+    expect(title()).toBe("Your paper is set.");
+    expect(screen.getByTestId("first-run-summary")).toHaveTextContent("printed by your devices");
+    fireEvent.click(screen.getByRole("button", { name: "Go to your paper" }));
+    expect(onDone).toHaveBeenCalledTimes(1);
+  });
+
+  it("when the schedule doesn't take it, says why and keeps the answers to try again", async () => {
+    const onFound = vi
+      .fn()
+      .mockResolvedValueOnce({ ok: false, error: "None of your write relays took the change." })
+      .mockResolvedValueOnce({ ok: false, error: null })
+      .mockResolvedValueOnce({ ok: true });
+    show({ onFound });
+    to(5);
+    fireEvent.change(screen.getByRole("textbox", { name: "Paper's name" }), { target: { value: "The Daily Me" } });
+    fireEvent.click(screen.getByRole("button", { name: "Found my paper" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Not saved: None of your write relays took the change.");
+    expect(title()).toBe("What is your paper called?");
+    expect(screen.getByRole("textbox", { name: "Paper's name" })).toHaveValue("The Daily Me");
+    // A signature the reader turned down is no error: the question just stays.
+    await act(async () => fireEvent.click(screen.getByRole("button", { name: "Found my paper" })));
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(title()).toBe("What is your paper called?");
+    await act(async () => fireEvent.click(screen.getByRole("button", { name: "Found my paper" })));
+    expect(title()).toBe("Your paper is set.");
+  });
+
+  it("sketches the paper as it is answered, and says what no printer draws yet", () => {
+    show();
+    const sketch = screen.getByRole("figure", { name: "A sketch of your paper" });
+    expect(within(sketch).getByTestId("first-run-sketch-name")).toHaveTextContent("The Nostr Observer");
+    expect(sketch).toHaveTextContent("only a sketch");
+    next();
+    addTo("Teams", "Chicago Bulls");
+    expect(within(sketch).getByTestId("first-run-sketch-teams")).toHaveTextContent("Chicago Bulls");
+    expect(screen.getByTestId("first-run-not-yet")).toHaveTextContent("No printer uses this yet");
+    to(4);
+    fireEvent.change(screen.getByRole("textbox", { name: "Paper's name" }), { target: { value: "The Daily Me" } });
+    expect(within(sketch).getByTestId("first-run-sketch-name")).toHaveTextContent("The Daily Me");
+  });
+});

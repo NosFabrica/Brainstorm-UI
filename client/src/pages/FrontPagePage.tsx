@@ -53,6 +53,7 @@ import {
   type Printed,
   type PublishState,
   type Run,
+  observerNoticeSeen,
 } from "@/services/printJob";
 import {
   PLANNING,
@@ -105,6 +106,18 @@ import { updateObserverSchedule } from "@/services/observerSchedule";
 import { useObserverSchedule } from "@/hooks/useObserverSchedule";
 import { DayStrip, TODAY, type StripDay } from "@/components/frontPage/DayStrip";
 import { Where } from "@/components/frontPage/Where";
+import { FirstRun, type FoundOutcome } from "@/components/frontPage/FirstRun";
+import { MakeItYours, type PaperExtras } from "@/components/frontPage/MakeItYours";
+import { withFirstRunAnswers, type FirstRunAnswers } from "@/lib/frontPage/firstRun";
+import { firstRunSeen, markFirstRunSeen } from "@/lib/frontPage/firstRunSeen";
+import {
+  TEAMS_TAG,
+  TOPICS_TAG,
+  observerList,
+  observerMasthead,
+  withObserverList,
+  withObserverMasthead,
+} from "@/lib/frontPage/readerSettings";
 import type { ObserverPlace } from "@/lib/frontPage/place";
 import { MorningSchedule, type ScheduleSites } from "@/components/frontPage/MorningSchedule";
 import { useNow } from "@/hooks/useNow";
@@ -551,7 +564,7 @@ function FrontPageBody({ user }: { user: ReturnType<typeof useActiveAccountDispl
   const place = pickedPlace && pickedPlace.eventId === scheduleEventId ? pickedPlace.place : scheduledPlace;
   const [placeSave, setPlaceSave] = useState<{ saving: boolean; error: string | null }>({ saving: false, error: null });
   const choosePlace = (next: ObserverPlace | null) => {
-    if (placeSave.saving || setting.saving) return;
+    if (placeSave.saving || extrasSave.saving || setting.saving) return;
     setPickedPlace({ eventId: scheduleEventId, place: next });
     setPlaceSave({ saving: true, error: null });
     void writeSetting((d) => withObserverPlace(d, next)).then((outcome) => {
@@ -561,6 +574,59 @@ function FrontPageBody({ user }: { user: ReturnType<typeof useActiveAccountDispl
         error: outcome.success || outcome.cancelled ? null : (outcome.error ?? "Couldn't save it to your schedule."),
       });
     });
+  };
+
+  // What makes the paper the reader's own: its name, their teams and topics, plain tags on
+  // the schedule that no printer reads yet (lib/frontPage/readerSettings). The panel edits
+  // the three as one draft; a save that landed shows at once, until its event does.
+  const scheduleDoc = scheduleState.status === "ready" ? scheduleState.doc : null;
+  const scheduledExtras = useMemo<PaperExtras>(
+    () => ({
+      name: (scheduleDoc && observerMasthead(scheduleDoc)) ?? "",
+      teams: scheduleDoc ? observerList(scheduleDoc, TEAMS_TAG) : [],
+      topics: scheduleDoc ? observerList(scheduleDoc, TOPICS_TAG) : [],
+    }),
+    [scheduleDoc],
+  );
+  const [savedExtras, setSavedExtras] = useState<{ eventId: string | null; extras: PaperExtras } | null>(null);
+  const extras = savedExtras && savedExtras.eventId === scheduleEventId ? savedExtras.extras : scheduledExtras;
+  const [extrasSave, setExtrasSave] = useState<{ saving: boolean; error: string | null }>({
+    saving: false,
+    error: null,
+  });
+  const saveExtras = (next: PaperExtras) => {
+    if (extrasSave.saving || placeSave.saving || setting.saving) return;
+    const eventId = scheduleEventId;
+    setExtrasSave({ saving: true, error: null });
+    void writeSetting((d) =>
+      withObserverMasthead(
+        withObserverList(withObserverList(d, TEAMS_TAG, next.teams), TOPICS_TAG, next.topics),
+        next.name,
+      ),
+    ).then((outcome) => {
+      if (outcome.success) setSavedExtras({ eventId, extras: next });
+      setExtrasSave({
+        saving: false,
+        error: outcome.success || outcome.cancelled ? null : (outcome.error ?? "Couldn't save it to your schedule."),
+      });
+    });
+  };
+
+  // The first-run questions' one edit: every answer, in one signature (lib/frontPage/firstRun).
+  const foundPaper = async (answers: FirstRunAnswers): Promise<FoundOutcome> => {
+    if (!pubkey) return { ok: false };
+    const at = {
+      assistant: mywot.taPubkey ?? null,
+      zone: browserTimeZone(),
+      now: Date.now(),
+      noticeSeen: observerNoticeSeen(pubkey),
+    };
+    const outcome = await writeSetting((d) => withFirstRunAnswers(d, answers, at));
+    if (outcome.success) {
+      markFirstRunSeen(pubkey);
+      return { ok: true };
+    }
+    return { ok: false, error: outcome.cancelled ? null : (outcome.error ?? "Couldn't save it to your schedule.") };
   };
 
   // The picked model's Routstr prices, for the estimate and the balance check.
@@ -758,6 +824,13 @@ function FrontPageBody({ user }: { user: ReturnType<typeof useActiveAccountDispl
     run.state !== "idle";
 
   // The panel's contents, the same beside the paper and in the sheet.
+  // Whether the schedule can be read, and so edited: one that is, or none yet.
+  const scheduleReadable =
+    scheduleState.status === "ready" || scheduleState.status === "none"
+      ? "readable"
+      : scheduleState.status === "locked"
+        ? "locked"
+        : "unknown";
   const panelBody = (
     <div className="space-y-5">
       {/* What stands between the reader and a paper leads, while anything does. */}
@@ -785,16 +858,21 @@ function FrontPageBody({ user }: { user: ReturnType<typeof useActiveAccountDispl
       <PanelSection label="Where">
         <Where
           place={place}
-          schedule={
-            scheduleState.status === "ready" || scheduleState.status === "none"
-              ? "readable"
-              : scheduleState.status === "locked"
-                ? "locked"
-                : "unknown"
-          }
-          saving={placeSave.saving || setting.saving}
+          schedule={scheduleReadable}
+          saving={placeSave.saving || extrasSave.saving || setting.saving}
           error={placeSave.error}
           onChoose={choosePlace}
+        />
+      </PanelSection>
+      <PanelSection label="Make it yours">
+        <MakeItYours
+          name={extras.name}
+          teams={extras.teams}
+          topics={extras.topics}
+          schedule={scheduleReadable}
+          saving={extrasSave.saving || placeSave.saving || setting.saving}
+          error={extrasSave.error}
+          onSave={saveExtras}
         />
       </PanelSection>
       {/* Who can read all of the above: the private tags are written to the printer the
@@ -802,7 +880,8 @@ function FrontPageBody({ user }: { user: ReturnType<typeof useActiveAccountDispl
       <p className="flex items-start gap-1.5 text-xs text-muted-foreground" data-testid="front-page-privacy">
         <Lock className="mt-0.5 h-3 w-3 shrink-0" aria-hidden="true" />
         <span>
-          Your paper's settings (when it prints, the model, where you are) are encrypted in your schedule.{" "}
+          Your paper's settings (when it prints, the model, where you are, what you follow) are encrypted in your
+          schedule.{" "}
           {!named
             ? "Only you can read them."
             : named === mywot.taPubkey
@@ -815,6 +894,38 @@ function FrontPageBody({ user }: { user: ReturnType<typeof useActiveAccountDispl
 
   // Said once both sites have answered: a silence is never read as "none".
   const noPapers = hasEditions === false && (!runner || !!runnerShown?.settled);
+
+  // The first-run questions, for a reader with no schedule and no paper, once: asked in
+  // place of the page, and held until they are answered or left, since founding makes the
+  // schedule whose absence opened them.
+  const newReader =
+    !!pubkey && scheduleState.status === "none" && noPapers && !asked && run.state === "idle" && !firstRunSeen(pubkey);
+  const [firstRun, setFirstRun] = useState<string | null>(null);
+  useEffect(() => {
+    if (newReader && pubkey) setFirstRun((held) => held ?? pubkey);
+  }, [newReader, pubkey]);
+  const inFirstRun = !!pubkey && firstRun === pubkey;
+  const leaveFirstRun = () => {
+    if (pubkey) markFirstRunSeen(pubkey);
+    setFirstRun(null);
+  };
+
+  if (inFirstRun && pubkey) {
+    return (
+      <div className="flex min-h-[calc(100dvh-var(--bs-bottom-chrome,0px))] flex-col bg-background">
+        {user && <AppHeader user={user} onLogout={() => logout()} />}
+        <main className="flex flex-1 flex-col" data-testid="front-page-first-run-view">
+          <FirstRun
+            reader={pubkey}
+            assistant={mywot.taPubkey ?? null}
+            onFound={foundPaper}
+            onSkip={leaveFirstRun}
+            onDone={leaveFirstRun}
+          />
+        </main>
+      </div>
+    );
+  }
 
   return (
     <TooltipProvider delayDuration={300}>
