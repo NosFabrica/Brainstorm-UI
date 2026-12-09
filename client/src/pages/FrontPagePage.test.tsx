@@ -732,6 +732,11 @@ describe("FrontPagePage", () => {
       afterEach(() => {
         window.innerWidth = width;
       });
+      /** jsdom never ends the sheet's closing animation, so it stays in the document: shut is what it says of itself. */
+      const sheetShut = () => {
+        const sheet = screen.queryByTestId("front-page-panel");
+        return !sheet || sheet.getAttribute("data-state") === "closed";
+      };
 
       it("starts shut even with no paper today, and steps aside when a print starts", async () => {
         older();
@@ -745,12 +750,37 @@ describe("FrontPagePage", () => {
         fireEvent.click(screen.getByTestId("front-page-days-today"));
         const press = within(screen.getByTestId("front-page-panel")).getByTestId("front-page-print");
         await waitFor(() => expect(press).not.toBeDisabled());
+        // Asked for Print, the sheet opens at it.
+        expect(press).toHaveFocus();
         fireEvent.click(press);
-        // Over the paper's place it would hide the progress.
+        // The sheet would cover the progress.
         expect(await screen.findByTestId("front-page-progress")).toBeInTheDocument();
-        expect(screen.queryByTestId("front-page-panel")).toBeNull();
+        await waitFor(() => expect(sheetShut()).toBe(true));
+        expect(screen.getByTestId("front-page-panel-toggle")).toHaveAttribute("aria-expanded", "false");
         finish(printed);
         expect(await screen.findByTestId("front-page-today")).toBeInTheDocument();
+      });
+
+      it("is a sheet over the page: named, dismissed with Escape, and the paper stays behind it", async () => {
+        older();
+        renderWithProviders(<FrontPagePage />);
+        await screen.findByTestId("front-page-frame");
+        const toggle = screen.getByTestId("front-page-panel-toggle");
+        fireEvent.click(toggle);
+        const sheet = await screen.findByRole("dialog", { name: "Your paper" });
+        expect(sheet).toBe(screen.getByTestId("front-page-panel"));
+        // Focus goes into it, so a keyboard or a screen reader is in the sheet, not behind it.
+        await waitFor(() => expect(sheet).toHaveFocus());
+        // Not a column of the page: the paper keeps the whole width behind it.
+        expect(screen.queryByRole("complementary")).toBeNull();
+        expect(screen.getByTestId("front-page-past-view")).not.toContainElement(sheet);
+        expect(screen.getByTestId("front-page-frame")).toBeInTheDocument();
+        // The same sections as beside the paper.
+        const sections = within(sheet).getAllByRole("region");
+        expect(sections.map((s) => s.getAttribute("aria-label"))).toEqual(["Print", "Delivery", "Publishing"]);
+        fireEvent.keyDown(sheet, { key: "Escape" });
+        await waitFor(() => expect(sheetShut()).toBe(true));
+        expect(toggle).toHaveAttribute("aria-expanded", "false");
       });
 
       it("over today's paper, the hint's Open uncovers it", async () => {
@@ -760,7 +790,7 @@ describe("FrontPagePage", () => {
         await screen.findByTestId("front-page-frame");
         fireEvent.click(screen.getByTestId("front-page-panel-toggle"));
         fireEvent.click(screen.getByRole("button", { name: "Open today's paper" }));
-        expect(screen.queryByTestId("front-page-panel")).toBeNull();
+        await waitFor(() => expect(sheetShut()).toBe(true));
         expect(screen.getByTestId("front-page-frame")).toBeInTheDocument();
       });
     });
