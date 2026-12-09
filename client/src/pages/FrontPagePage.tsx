@@ -27,6 +27,7 @@ import { Button } from "@/components/ui/button";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Input } from "@/components/ui/input";
+import { Drawer, DrawerContent, DrawerTitle } from "@/components/ui/drawer";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import { Switch } from "@/components/ui/switch";
@@ -113,7 +114,7 @@ import { RoutstrPrintNote, editionEstimate } from "@/components/settings/Routstr
  * web of trust by the reader's own AI key. One page in every state: the paper fills it
  * (today's when there is one, printed here, in Amethyst, or anywhere else; else the latest,
  * dated), the days run across the top, and everything about the reader's paper (printing,
- * delivery, publishing) is the "Your paper" panel at the side. With "Publish to my Observer"
+ * delivery, publishing) is the "Your paper" panel at the side, a sheet on a phone. With "Publish to my Observer"
  * on, each clean paper also goes to the reader's public Observer site (quartz
  * `plans/2026-11-11-observer-site.md`), and the days across the top read the earlier ones
  * back from it. The just-printed paper also survives a reload of this tab.
@@ -379,25 +380,33 @@ function FrontPageBody({ user }: { user: ReturnType<typeof useActiveAccountDispl
   const viewed = viewing ? paperOf(viewing) : null;
   // An asked day the site doesn't hold (once it has answered): said in the paper's place.
   const askedMissing = !!asked && !opened && site !== null;
-  // The "Your paper" panel: beside the paper on a wide screen, over its place on a narrow
-  // one. Null until the page knows enough to say how it starts, or the reader says; from
-  // then on it is the reader's, and never opens or shuts by itself.
+  // The "Your paper" panel: beside the paper on a wide screen, a sheet from the bottom on a
+  // narrow one. Null until the page knows enough to say how it starts, or the reader says;
+  // from then on it is the reader's, and never opens or shuts by itself.
   const narrow = useIsMobile(PANEL_BESIDE);
   const [panel, setPanel] = useState<boolean | null>(null);
   const panelId = useId();
-  const panelRef = useRef<HTMLElement>(null);
+  const panelRef = useRef<HTMLDivElement>(null);
   const printRef = useRef<HTMLButtonElement>(null);
-  // The strip's "Print today's": the panel, and Print in it, wherever the reader was.
+  // The strip's "Print today's": the panel, and Print in it, wherever the reader was. Focus
+  // goes to Print, or to the panel while Print is off (setup, a list still loading) and
+  // can't take it. The sheet isn't in the page until after it opens, and takes its focus
+  // then (`onOpenAutoFocus`), so the wish is held until one of the two has served it.
+  const printWanted = useRef(false);
   const [printAsked, setPrintAsked] = useState(0);
+  const focusPanel = (print: boolean) => {
+    const press = printRef.current;
+    (print && press && !press.disabled ? press : panelRef.current)?.focus();
+  };
   const askPrint = () => {
+    printWanted.current = true;
     setPanel(true);
     setPrintAsked((n) => n + 1);
   };
   useEffect(() => {
-    if (!printAsked) return;
-    // A Print that is off (setup, or a list still loading) can't take focus: the panel does.
-    const press = printRef.current;
-    (press && !press.disabled ? press : panelRef.current)?.focus();
+    if (!printWanted.current || !panelRef.current) return;
+    printWanted.current = false;
+    focusPanel(true);
   }, [printAsked]);
   // The days across the top: today's place first, then the earlier papers, newest first.
   const stripDays: StripDay[] = past.map((edition) => {
@@ -537,7 +546,7 @@ function FrontPageBody({ user }: { user: ReturnType<typeof useActiveAccountDispl
 
   const print = () => {
     if (!key || !pubkey || !model) return;
-    // Over the paper's place, the panel would hide the progress: it steps aside.
+    // The sheet would cover the progress: it steps aside.
     if (narrow) setPanel(false);
     startPrint({
       pubkey,
@@ -639,7 +648,7 @@ function FrontPageBody({ user }: { user: ReturnType<typeof useActiveAccountDispl
   );
   const publishSwitch = <PublishSwitch on={publish} onChange={choosePublish} saveError={publishSaveError} />;
   // Today's paper is the hint, above Print. Open is offered where it does something: from
-  // another day it goes to today's, and on a narrow screen it uncovers the paper.
+  // another day it goes to today's, and in the sheet it uncovers the paper.
   const printedHint = today && (
     <PrintedTodayHint
       printedAt={today.printedAt}
@@ -721,6 +730,34 @@ function FrontPageBody({ user }: { user: ReturnType<typeof useActiveAccountDispl
     (publishState.state !== "idle" && publishState.state !== "confirm") ||
     run.state !== "idle";
 
+  // The panel's contents, the same beside the paper and in the sheet.
+  const panelBody = (
+    <div className="space-y-5">
+      {/* What stands between the reader and a paper leads, while anything does. */}
+      {setupCard}
+      {checkingLine}
+      {blocker === null && (
+        <PanelSection label="Print">
+          <PrintControls
+            picker={picker}
+            printedHint={printedHint}
+            hint={models.status === "unlisted" && !model}
+            busy={busy}
+            canPrint={!!model}
+            again={!!shown}
+            printRef={printRef}
+            onPrint={print}
+          />
+        </PanelSection>
+      )}
+      {schedule && <PanelSection label="Delivery">{schedule}</PanelSection>}
+      <PanelSection label="Publishing">
+        {publishSwitch}
+        {observerLinks && <ObserverLinks pubkey={observerLinks} />}
+      </PanelSection>
+    </div>
+  );
+
   // Said once both sites have answered: a silence is never read as "none".
   const noPapers = hasEditions === false && (!runner || !!runnerShown?.settled);
 
@@ -795,44 +832,43 @@ function FrontPageBody({ user }: { user: ReturnType<typeof useActiveAccountDispl
                 <NoPaper founded={noPapers} />
               )}
             </div>
-            {panelOpen && (
+            {panelOpen && !narrow && (
               <aside
                 ref={panelRef}
                 id={panelId}
                 tabIndex={-1}
                 aria-label="Your paper"
-                className="absolute inset-0 z-20 overflow-y-auto bg-card outline-none lg:static lg:w-[340px] lg:shrink-0 lg:border-l lg:border-border"
+                className="w-[340px] shrink-0 overflow-y-auto border-l border-border bg-card outline-none"
                 data-testid="front-page-panel"
               >
-                <div className="space-y-5 p-4 pb-20">
-                  {/* What stands between the reader and a paper leads, while anything does. */}
-                  {setupCard}
-                  {checkingLine}
-                  {blocker === null && (
-                    <PanelSection label="Print">
-                      <PrintControls
-                        picker={picker}
-                        printedHint={printedHint}
-                        hint={models.status === "unlisted" && !model}
-                        busy={busy}
-                        canPrint={!!model}
-                        again={!!shown}
-                        printRef={printRef}
-                        onPrint={print}
-                      />
-                    </PanelSection>
-                  )}
-                  {schedule && <PanelSection label="Delivery">{schedule}</PanelSection>}
-                  <PanelSection label="Publishing">
-                    {publishSwitch}
-                    {observerLinks && <ObserverLinks pubkey={observerLinks} />}
-                  </PanelSection>
-                </div>
+                <div className="p-4 pb-20">{panelBody}</div>
               </aside>
             )}
           </div>
         </main>
       </div>
+      {/* With no room beside the paper, the same panel is a sheet from the bottom: pulled
+          down, pressed away or shut with Escape, and the paper keeps the screen behind it. */}
+      {narrow && (
+        <Drawer open={panelOpen} onOpenChange={setPanel} shouldScaleBackground={false}>
+          <DrawerContent
+            ref={panelRef}
+            id={panelId}
+            aria-describedby={undefined}
+            className="pb-[env(safe-area-inset-bottom)] outline-none"
+            // Into the sheet, not left behind it; never a field, which would raise a keyboard.
+            onOpenAutoFocus={(event) => {
+              event.preventDefault();
+              focusPanel(printWanted.current);
+              printWanted.current = false;
+            }}
+            data-testid="front-page-panel"
+          >
+            <DrawerTitle className="sr-only">Your paper</DrawerTitle>
+            <div className="max-h-[80dvh] overflow-y-auto p-4">{panelBody}</div>
+          </DrawerContent>
+        </Drawer>
+      )}
     </TooltipProvider>
   );
 }
