@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { PAPER_CSP } from "@/lib/frontPage/validate";
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { renderWithProviders } from "@/test/utils";
@@ -273,25 +273,28 @@ describe("FrontPagePage", () => {
         relays: [],
       };
       renderWithProviders(<FrontPagePage />);
-      fireEvent.click(await screen.findByTestId("front-page-days-today"));
-      const dialog = await screen.findByTestId("front-page-print-dialog");
-      expect(within(dialog).getByTestId("front-page-setup")).toHaveTextContent("To print your paper");
-      expect(within(dialog).getByTestId("front-page-setup")).not.toHaveTextContent("Before your first paper");
-      expect(within(dialog).queryByTestId("front-page-print")).toBeNull();
+      await screen.findByTestId("front-page-past-view");
+      const panel = screen.getByTestId("front-page-panel");
+      expect(within(panel).getByTestId("front-page-setup")).toHaveTextContent("To print your paper");
+      expect(within(panel).getByTestId("front-page-setup")).not.toHaveTextContent("Before your first paper");
+      expect(within(panel).queryByTestId("front-page-print")).toBeNull();
     });
 
-    it("with today's paper on the site, shows it, and keeps what setup needs in Print again", async () => {
+    it("with today's paper on the site, shows it, with what setup needs leading the open panel", async () => {
       state.hasMywot = false;
       state.isSearchObserver = false;
       state.site = siteWith([todayEntry("b")]);
       state.fetchBlob.mockResolvedValue(printed.html);
       renderWithProviders(<FrontPagePage />);
       expect(await screen.findByTestId("front-page-frame")).toBeInTheDocument();
-      expect(screen.queryByTestId("front-page-setup")).toBeNull();
-      fireEvent.click(screen.getByTestId("front-page-print-again"));
-      const dialog = await screen.findByTestId("front-page-print-dialog");
-      expect(within(dialog).getByTestId("front-page-setup")).toHaveTextContent("To print your paper");
-      expect(within(dialog).queryByTestId("front-page-print")).toBeNull();
+      // Setup unfinished: the panel is open over today's paper too, and the checklist leads it.
+      const panel = screen.getByTestId("front-page-panel");
+      const setup = within(panel).getByTestId("front-page-setup");
+      expect(setup).toHaveTextContent("To print your paper");
+      const sections = within(panel).getAllByRole("region");
+      expect(sections.map((s) => s.getAttribute("aria-label"))).toEqual(["Delivery", "Publishing"]);
+      expect(setup.compareDocumentPosition(sections[0]) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+      expect(within(panel).queryByTestId("front-page-print")).toBeNull();
     });
 
     it("with the key only, says which provider and still asks for the web of trust", () => {
@@ -416,7 +419,9 @@ describe("FrontPagePage", () => {
       state.scoring = "idle";
       state.scoringLoading = true;
       renderWithProviders(<FrontPagePage />);
-      expect(screen.getByTestId("front-page-checking")).toBeInTheDocument();
+      // Not known yet whether anything is missing: the panel waits to be asked, and says so.
+      fireEvent.click(screen.getByTestId("front-page-panel-toggle"));
+      expect(within(screen.getByTestId("front-page-panel")).getByTestId("front-page-checking")).toBeInTheDocument();
       expect(screen.queryByTestId("front-page-setup-wot-calculate")).toBeNull();
     });
 
@@ -480,19 +485,22 @@ describe("FrontPagePage", () => {
       await waitFor(() => expect(screen.queryByTestId("front-page-turned-away")).toBeNull());
     });
 
-    it("over today's paper, a turned-away Print again shows why, with the setup, outside the closed dialog", async () => {
+    it("over today's paper, a turned-away Print again shows why above the paper, and the setup in the panel", async () => {
       state.site = siteWith([todayEntry("b")]);
       state.fetchBlob.mockResolvedValue(printed.html);
       state.print.mockResolvedValue({ status: "not-ready", reason: "projection-pending" });
       renderWithProviders(<FrontPagePage />);
       await screen.findByTestId("front-page-frame");
-      fireEvent.click(screen.getByTestId("front-page-print-again"));
-      const dialog = await screen.findByTestId("front-page-print-dialog");
-      await waitFor(() => expect(within(dialog).getByTestId("front-page-print")).not.toBeDisabled());
-      fireEvent.click(within(dialog).getByTestId("front-page-print"));
+      fireEvent.click(screen.getByTestId("front-page-panel-toggle"));
+      const panel = screen.getByTestId("front-page-panel");
+      await waitFor(() => expect(within(panel).getByTestId("front-page-print")).not.toBeDisabled());
+      fireEvent.click(within(panel).getByTestId("front-page-print"));
       const today = screen.getByTestId("front-page-today");
-      expect(await within(today).findByTestId("front-page-turned-away")).toBeInTheDocument();
-      expect(within(today).getByTestId("front-page-setup")).toBeInTheDocument();
+      const notice = await within(today).findByTestId("front-page-turned-away");
+      expect(panel).not.toContainElement(notice);
+      // Said once, where the rest of the reader's paper is.
+      expect(screen.getAllByTestId("front-page-setup")).toHaveLength(1);
+      expect(within(panel).getByTestId("front-page-setup")).toBeInTheDocument();
     });
 
     it("a print the relay turns away marks the web of trust in progress", async () => {
@@ -520,10 +528,10 @@ describe("FrontPagePage", () => {
       observer: "a".repeat(64),
       readerName: "Lira",
     });
-    // Today's paper takes the print view's place: a toolbar with the day and its actions, no
-    // line of counts (they are not what the reader came for).
+    // Today's paper takes the page: a toolbar with the day and its actions, no line of counts
+    // (they are not what the reader came for).
     expect(screen.getByTestId("front-page-today")).toContainElement(frame);
-    expect(screen.queryByTestId("front-page-print-view")).toBeNull();
+    expect(screen.queryByTestId("front-page-no-paper")).toBeNull();
     expect(screen.queryByTestId("front-page-hero")).toBeNull();
     expect(screen.queryByTestId("front-page-facts")).toBeNull();
     // The counts, edition number, model and what the check removed sit behind the info button.
@@ -539,7 +547,7 @@ describe("FrontPagePage", () => {
     expect(sessionStorage.getItem(`frontPage:last:${"a".repeat(64)}`)).toContain("4F2A9C");
   });
 
-  it("shows today's paper from the site as the page, and Print again says it was already printed", async () => {
+  it("shows today's paper from the site as the page, the panel shut, and Print says it was already printed", async () => {
     state.site = siteWith([todayEntry("b", { posts: 12 })]);
     state.fetchBlob.mockResolvedValue(printed.html);
     renderWithProviders(<FrontPagePage />);
@@ -552,23 +560,25 @@ describe("FrontPagePage", () => {
     expect(screen.queryByTestId("front-page-facts")).toBeNull();
     fireEvent.click(screen.getByTestId("front-page-info"));
     expect(await screen.findByTestId("front-page-info-panel")).toHaveTextContent("Posts12");
-    // Nothing around the paper: no hero, and the schedule card sits in Print again.
+    // Nothing around the paper: with today's printed and setup done, the panel starts shut.
     expect(screen.queryByTestId("front-page-hero")).toBeNull();
+    expect(screen.queryByTestId("front-page-panel")).toBeNull();
     expect(screen.queryByTestId("front-page-schedule")).toBeNull();
     // Nothing before today: the strip holds today alone.
     expect(within(screen.getByTestId("front-page-days")).getAllByRole("button")).toHaveLength(1);
-    fireEvent.click(screen.getByTestId("front-page-print-again"));
-    const dialog = await screen.findByTestId("front-page-print-dialog");
-    expect(within(dialog).getByTestId("front-page-schedule")).toHaveTextContent("Not scheduled");
-    const hint = await screen.findByTestId("front-page-printed-today");
+    const toggle = screen.getByTestId("front-page-panel-toggle");
+    expect(toggle).toHaveAttribute("aria-expanded", "false");
+    fireEvent.click(toggle);
+    const panel = screen.getByTestId("front-page-panel");
+    expect(within(panel).getByTestId("front-page-schedule")).toHaveTextContent("Not scheduled");
+    const hint = within(panel).getByTestId("front-page-printed-today");
     expect(hint).toHaveTextContent("Already printed today");
     await waitFor(() => expect(screen.getByTestId("front-page-print")).not.toBeDisabled());
-    // Says what it opens, out of context too; the tick is decoration.
-    const open = screen.getByRole("button", { name: "Open today's paper" });
-    expect(open).toBe(screen.getByTestId("front-page-printed-today-open"));
+    expect(screen.getByTestId("front-page-print")).toHaveTextContent("Print again");
+    // The paper is beside it: nothing to open. The tick is decoration.
+    expect(screen.queryByTestId("front-page-printed-today-open")).toBeNull();
     for (const svg of hint.querySelectorAll("svg")) expect(svg).toHaveAttribute("aria-hidden", "true");
-    fireEvent.click(screen.getByTestId("front-page-printed-today-open"));
-    await waitFor(() => expect(screen.queryByTestId("front-page-print-dialog")).toBeNull());
+    expect(screen.getByTestId("front-page-today")).toContainElement(frame);
     expect(state.print).not.toHaveBeenCalled();
   });
 
@@ -607,7 +617,7 @@ describe("FrontPagePage", () => {
     state.schedule = scheduleIn(zoneAt(23));
     const late = renderWithProviders(<FrontPagePage />);
     expect(await screen.findByTestId("front-page-frame")).toBeInTheDocument();
-    fireEvent.click(screen.getByTestId("front-page-print-again"));
+    fireEvent.click(screen.getByTestId("front-page-panel-toggle"));
     expect(await screen.findByTestId("front-page-printed-today")).toHaveTextContent("Already printed today");
     late.unmount();
 
@@ -624,9 +634,8 @@ describe("FrontPagePage", () => {
     expect(screen.getByTestId("front-page-past-view")).toBeInTheDocument();
     expect(screen.getByTestId("front-page-latest")).toBeInTheDocument();
     expect(screen.queryByTestId("front-page-today")).toBeNull();
-    fireEvent.click(first);
-    const dialog = await screen.findByTestId("front-page-print-dialog");
-    await waitFor(() => expect(within(dialog).getByTestId("front-page-print")).not.toBeDisabled());
+    const panel = screen.getByTestId("front-page-panel");
+    await waitFor(() => expect(within(panel).getByTestId("front-page-print")).not.toBeDisabled());
     expect(screen.queryByTestId("front-page-printed-today")).toBeNull();
   });
 
@@ -664,19 +673,118 @@ describe("FrontPagePage", () => {
     expect(screen.queryByTestId("front-page-print-again")).toBeNull();
   });
 
-  it("with no papers at all, says the first one founds it, and offers Print with no days to choose from", async () => {
-    renderWithProviders(<FrontPagePage />);
-    await waitFor(() => expect(screen.getByTestId("front-page-print")).not.toBeDisabled());
-    expect(screen.getByTestId("front-page-print-view")).toBeInTheDocument();
-    // Once the site says there are none: an empty page still says what happens next.
-    expect(await screen.findByTestId("front-page-empty")).toHaveTextContent(
-      "No papers yet. Yours is founded the day the first one prints.",
-    );
-    expect(screen.queryByTestId("front-page-days")).toBeNull();
-    expect(screen.queryByTestId("front-page-frame")).toBeNull();
+  describe("the Your paper panel", () => {
+    const older = () => {
+      state.site = siteWith([
+        { day: "2026-11-10", path: "/2026-11-10.html", sha256: hash("2"), headline: "Quiet day" },
+      ]);
+      state.fetchBlob.mockResolvedValue("<html><body><p>edition 2</p></body></html>");
+    };
+
+    it("with no paper today, is open beside the paper: Print, Delivery, Publishing, in that order", async () => {
+      older();
+      renderWithProviders(<FrontPagePage />);
+      const panel = await screen.findByRole("complementary", { name: "Your paper" });
+      expect(panel).toBe(screen.getByTestId("front-page-panel"));
+      const sections = within(panel).getAllByRole("region");
+      expect(sections.map((s) => s.getAttribute("aria-label"))).toEqual(["Print", "Delivery", "Publishing"]);
+      const [print, delivery, publishing] = sections;
+      await waitFor(() => expect(within(print).getByTestId("front-page-print")).not.toBeDisabled());
+      expect(within(print).getByTestId("front-page-print")).toHaveTextContent("Print today's paper");
+      expect(within(delivery).getByTestId("front-page-schedule")).toHaveTextContent("Not scheduled");
+      expect(within(publishing).getByTestId("front-page-publish-switch")).toBeInTheDocument();
+      // The paper keeps its place beside it; nothing is a dialog or a hero any more.
+      expect(await screen.findByTestId("front-page-frame")).toBeInTheDocument();
+      expect(screen.queryByTestId("front-page-hero")).toBeNull();
+      expect(screen.queryByTestId("front-page-print-dialog")).toBeNull();
+      // The toolbar's button says it is open, and shuts it.
+      const toggle = screen.getByRole("button", { name: "Your paper" });
+      expect(toggle).toHaveAttribute("aria-expanded", "true");
+      fireEvent.click(toggle);
+      expect(screen.queryByTestId("front-page-panel")).toBeNull();
+      expect(toggle).toHaveAttribute("aria-expanded", "false");
+      expect(screen.getByTestId("front-page-frame")).toBeInTheDocument();
+    });
+
+    it("from another day, the hint's Open goes to today's paper", async () => {
+      state.site = siteWith([
+        todayEntry("3"),
+        { day: "2026-11-10", path: "/2026-11-10.html", sha256: hash("2"), headline: "Quiet day" },
+      ]);
+      state.fetchBlob.mockImplementation((sha: string) => Promise.resolve(`<p>edition ${sha.slice(0, 1)}</p>`));
+      renderWithProviders(<FrontPagePage />);
+      fireEvent.click(await screen.findByTestId("front-page-past-edition-2026-11-10"));
+      await screen.findByTestId("front-page-past-view");
+      // The panel is the reader's paper, whichever day is on the page: Print is here too.
+      fireEvent.click(screen.getByTestId("front-page-panel-toggle"));
+      expect(screen.getByTestId("front-page-printed-today")).toHaveTextContent("Already printed today");
+      fireEvent.click(screen.getByRole("button", { name: "Open today's paper" }));
+      await waitFor(() => expect(screen.getByTestId("front-page-today")).toBeInTheDocument());
+      expect(window.location.search).toBe("");
+      expect(screen.getByTestId("front-page-panel")).toBeInTheDocument();
+    });
+
+    describe("on a narrow screen", () => {
+      const width = window.innerWidth;
+      beforeEach(() => {
+        window.innerWidth = 390;
+      });
+      afterEach(() => {
+        window.innerWidth = width;
+      });
+
+      it("starts shut even with no paper today, and steps aside when a print starts", async () => {
+        older();
+        let finish: (v: unknown) => void = () => {};
+        state.print.mockReturnValue(new Promise((r) => (finish = r)));
+        renderWithProviders(<FrontPagePage />);
+        await screen.findByTestId("front-page-frame");
+        expect(screen.getByTestId("front-page-latest")).toBeInTheDocument();
+        expect(screen.queryByTestId("front-page-panel")).toBeNull();
+        // The strip's first place is the visible way to print.
+        fireEvent.click(screen.getByTestId("front-page-days-today"));
+        const press = within(screen.getByTestId("front-page-panel")).getByTestId("front-page-print");
+        await waitFor(() => expect(press).not.toBeDisabled());
+        fireEvent.click(press);
+        // Over the paper's place it would hide the progress.
+        expect(await screen.findByTestId("front-page-progress")).toBeInTheDocument();
+        expect(screen.queryByTestId("front-page-panel")).toBeNull();
+        finish(printed);
+        expect(await screen.findByTestId("front-page-today")).toBeInTheDocument();
+      });
+
+      it("over today's paper, the hint's Open uncovers it", async () => {
+        state.site = siteWith([todayEntry("b")]);
+        state.fetchBlob.mockResolvedValue(printed.html);
+        renderWithProviders(<FrontPagePage />);
+        await screen.findByTestId("front-page-frame");
+        fireEvent.click(screen.getByTestId("front-page-panel-toggle"));
+        fireEvent.click(screen.getByRole("button", { name: "Open today's paper" }));
+        expect(screen.queryByTestId("front-page-panel")).toBeNull();
+        expect(screen.getByTestId("front-page-frame")).toBeInTheDocument();
+      });
+    });
   });
 
-  it("a returning reader prints again from a dialog", async () => {
+  it("with no papers at all, is the same page: the paper's place says the first one founds it, and Print is offered", async () => {
+    renderWithProviders(<FrontPagePage />);
+    // Once the site says there are none: an empty page still says what happens next.
+    const empty = await screen.findByTestId("front-page-empty");
+    expect(empty).toHaveTextContent("No papers yet. Yours is founded the day the first one prints.");
+    const page = screen.getByTestId("front-page-no-paper");
+    expect(page).toContainElement(empty);
+    expect(screen.queryByTestId("front-page-frame")).toBeNull();
+    // The strip is there with no days in it: its one place is the way to print.
+    const days = within(screen.getByTestId("front-page-days")).getAllByRole("button");
+    expect(days).toHaveLength(1);
+    expect(days[0]).toHaveTextContent("Print today's");
+    // And the panel is open beside it, with Print.
+    const panel = screen.getByTestId("front-page-panel");
+    await waitFor(() => expect(within(panel).getByTestId("front-page-print")).not.toBeDisabled());
+    expect(panel).not.toContainElement(empty);
+  });
+
+  it("a returning reader prints again from the panel", async () => {
     sessionStorage.setItem(
       `frontPage:last:${"a".repeat(64)}`,
       JSON.stringify({
@@ -695,13 +803,15 @@ describe("FrontPagePage", () => {
 
     expect(screen.getByTestId("front-page-header")).toBeInTheDocument();
     expect(screen.queryByTestId("front-page-print")).toBeNull();
-    fireEvent.click(screen.getByTestId("front-page-print-again"));
-    const dialog = await screen.findByTestId("front-page-print-dialog");
+    fireEvent.click(screen.getByTestId("front-page-panel-toggle"));
+    const panel = screen.getByTestId("front-page-panel");
     await waitFor(() => expect(screen.getByTestId("front-page-print")).not.toBeDisabled());
-    expect(dialog).toContainElement(screen.getByTestId("front-page-print"));
+    expect(panel).toContainElement(screen.getByTestId("front-page-print"));
     fireEvent.click(screen.getByTestId("front-page-print"));
     await waitFor(() => expect(state.print).toHaveBeenCalledTimes(1));
-    await waitFor(() => expect(screen.queryByTestId("front-page-print-dialog")).toBeNull());
+    // Beside the paper it hides nothing: it stays as the reader left it.
+    await waitFor(() => expect(screen.getByTestId("front-page-frame").getAttribute("srcdoc")).toContain("Observer"));
+    expect(screen.getByTestId("front-page-panel")).toBeInTheDocument();
     // One paper surface: no separate full-screen reader.
     expect(screen.queryByTestId("front-page-fullscreen")).toBeNull();
   });
@@ -791,9 +901,14 @@ describe("FrontPagePage", () => {
     });
     expect(await screen.findByTestId("front-page-publish-status")).toHaveTextContent("On your Observer");
 
-    fireEvent.click(screen.getByTestId("front-page-info"));
-    const links = await screen.findByTestId("front-page-observer-links");
+    // The way to the site is with the switch, in the panel's Publishing.
+    const publishing = within(screen.getByTestId("front-page-panel")).getByRole("region", { name: "Publishing" });
+    const links = await within(publishing).findByTestId("front-page-observer-links");
     expect(links.querySelector("a")?.getAttribute("href")).toMatch(/observer\.nsite\.lol$/);
+    fireEvent.click(screen.getByTestId("front-page-info"));
+    expect(
+      within(await screen.findByTestId("front-page-info-panel")).queryByTestId("front-page-observer-links"),
+    ).toBeNull();
   });
 
   it("with publishing turned off, prints without publishing and remembers the choice", async () => {
@@ -869,7 +984,7 @@ describe("FrontPagePage", () => {
     view.rerender(<FrontPagePage />);
     expect(screen.queryByTestId("front-page-frame")).toBeNull();
     expect(screen.queryByTestId("front-page-publish-status")).toBeNull();
-    expect(screen.getByTestId("front-page-hero")).toBeInTheDocument();
+    expect(screen.getByTestId("front-page-no-paper")).toBeInTheDocument();
   });
 
   it("never sends the last provider's model to a new key while its list loads", async () => {
@@ -984,9 +1099,11 @@ describe("FrontPagePage", () => {
     );
     // A day a link named is the reader's choice: no "latest" note.
     expect(screen.queryByTestId("front-page-latest")).toBeNull();
-    // Nothing today: the strip's first place opens the print controls, and the day stays.
+    // Nothing today: the strip's first place goes to Print in the panel, and the day stays.
+    const press = within(screen.getByTestId("front-page-panel")).getByTestId("front-page-print");
+    await waitFor(() => expect(press).not.toBeDisabled());
     fireEvent.click(screen.getByTestId("front-page-days-today"));
-    expect(await screen.findByTestId("front-page-print-dialog")).toBeInTheDocument();
+    await waitFor(() => expect(press).toHaveFocus());
     expect(window.location.search).toBe("?day=2026-11-10");
     first.unmount();
 
@@ -1002,32 +1119,33 @@ describe("FrontPagePage", () => {
     for (const day of days) expect(day).toHaveAttribute("aria-pressed", "false");
   });
 
-  it("with no paper today, Print today's in the strip opens the print controls over the paper", async () => {
+  it("with no paper today, Print today's in the strip opens the panel at Print, beside the paper", async () => {
     state.site = siteWith([{ day: "2026-11-10", path: "/2026-11-10.html", sha256: hash("2"), headline: "Quiet day" }]);
     state.fetchBlob.mockResolvedValue("<html><body><p>edition 2</p></body></html>");
     state.print.mockResolvedValue(printed);
     renderWithProviders(<FrontPagePage />);
     await screen.findByTestId("front-page-frame");
-    // Nothing today: the first place isn't a paper to read, it is the way to print one.
+    // The reader shut the panel: the strip's first place isn't a paper to read, it is the way back to Print.
+    fireEvent.click(screen.getByTestId("front-page-panel-toggle"));
     expect(screen.queryByTestId("front-page-print")).toBeNull();
     fireEvent.click(screen.getByTestId("front-page-days-today"));
-    const dialog = await screen.findByTestId("front-page-print-dialog");
-    expect(within(dialog).getByRole("heading", { name: "Print today's paper" })).toBeInTheDocument();
-    expect(within(dialog).getByTestId("front-page-schedule")).toBeInTheDocument();
-    expect(within(dialog).queryByTestId("front-page-printed-today")).toBeNull();
+    const panel = screen.getByTestId("front-page-panel");
+    expect(within(panel).queryByTestId("front-page-printed-today")).toBeNull();
     // The paper stays where it was, and so does the address.
-    expect(screen.getByTestId("front-page-past-view")).toBeInTheDocument();
+    expect(screen.getByTestId("front-page-past-view")).toContainElement(screen.getByTestId("front-page-frame"));
     expect(window.location.search).toBe("");
-    const press = within(dialog).getByTestId("front-page-print");
+    const press = within(panel).getByTestId("front-page-print");
     await waitFor(() => expect(press).not.toBeDisabled());
     expect(press).toHaveTextContent("Print today's paper");
     fireEvent.click(press);
     await waitFor(() => expect(state.print).toHaveBeenCalledTimes(1));
-    await waitFor(() => expect(screen.queryByTestId("front-page-print-dialog")).toBeNull());
     // Printed: today's paper takes the page, and the strip's first place is it.
     expect(await screen.findByTestId("front-page-today")).toBeInTheDocument();
     expect(screen.getByTestId("front-page-days-today")).toHaveTextContent("Today");
     expect(screen.queryByTestId("front-page-latest")).toBeNull();
+    expect(within(screen.getByTestId("front-page-panel")).getByTestId("front-page-print")).toHaveTextContent(
+      "Print again",
+    );
   });
 
   it("from the latest paper, another day adds one history entry, so Back returns to the latest", async () => {
@@ -1067,7 +1185,7 @@ describe("FrontPagePage", () => {
     expect(state.fetchBlob).toHaveBeenCalledTimes(2);
   });
 
-  it("Print again doesn't reopen by itself when today's paper goes and comes back (audit, 2026-11-20)", async () => {
+  it("the panel doesn't open by itself when today's paper goes and comes back (audit, 2026-11-20)", async () => {
     const withToday = siteWith([todayEntry("b")]);
     let gone!: (v: unknown) => void;
     let back!: (v: unknown) => void;
@@ -1076,15 +1194,17 @@ describe("FrontPagePage", () => {
     state.fetchBlob.mockResolvedValue(printed.html);
     renderWithProviders(<FrontPagePage />);
     await screen.findByTestId("front-page-frame");
-    fireEvent.click(screen.getByTestId("front-page-print-again"));
-    expect(await screen.findByTestId("front-page-print-dialog")).toBeInTheDocument();
-    // Today's paper is gone (the day turned, a site answer without it): the print view.
+    expect(screen.queryByTestId("front-page-panel")).toBeNull();
+    // Today's paper is gone (the day turned, a site answer without it): how the panel is, is
+    // the reader's by now, and the strip's first place is the way to print.
     await act(async () => gone(siteWith([])));
-    await screen.findByTestId("front-page-print-view");
-    // It comes back: the paper, and no dialog the reader didn't open again.
+    await screen.findByTestId("front-page-no-paper");
+    expect(screen.queryByTestId("front-page-panel")).toBeNull();
+    expect(screen.getByTestId("front-page-days-today")).toHaveTextContent("Print today's");
+    // It comes back: the paper, and no panel the reader didn't open.
     await act(async () => back(withToday));
     await screen.findByTestId("front-page-frame");
-    expect(screen.queryByTestId("front-page-print-dialog")).toBeNull();
+    expect(screen.queryByTestId("front-page-panel")).toBeNull();
   });
 
   it("with no servers to ask, asks none and remembers no failure", async () => {
@@ -1149,7 +1269,7 @@ describe("FrontPagePage", () => {
       first.unmount();
       renderWithProviders(<FrontPagePage />);
       expect(screen.getByTestId("front-page-progress")).toBeInTheDocument();
-      expect(screen.getByTestId("front-page-print")).toBeDisabled();
+      expect(await screen.findByTestId("front-page-print")).toBeDisabled();
     });
 
     it("a streaming print doesn't re-render the model list, nor price it again (audit, 2026-11-20)", async () => {
@@ -1467,7 +1587,7 @@ describe("FrontPagePage: settings and the Assistant through the schedule", () =>
 
   it("with no runner, reads only the reader's own site", async () => {
     renderWithProviders(<FrontPagePage />);
-    await screen.findByTestId("front-page-print-view");
+    await screen.findByTestId("front-page-no-paper");
     expect(state.runnerSiteFor).not.toHaveBeenCalled();
   });
 
@@ -1528,7 +1648,7 @@ describe("FrontPagePage: settings and the Assistant through the schedule", () =>
       ],
     );
     renderWithProviders(<FrontPagePage />);
-    await screen.findByTestId("front-page-print-view");
+    await screen.findByTestId("front-page-no-paper");
     expect(state.runnerSiteFor).not.toHaveBeenCalled();
   });
 });

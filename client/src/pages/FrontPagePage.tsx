@@ -13,15 +13,13 @@ import {
   Info,
   Loader2,
   Lock,
-  Newspaper,
-  Printer,
   RotateCcw,
+  Settings2,
   Share2,
   X,
 } from "lucide-react";
 import { BrainLogo } from "@/components/BrainLogo";
 import { AppHeader } from "@/components/AppHeader";
-import { Footer } from "@/components/Footer";
 import { Card } from "@/components/ui/card";
 import { Chip } from "@/components/ui/chip";
 import { SectionHeader } from "@/components/ui/section-header";
@@ -29,7 +27,6 @@ import { Button } from "@/components/ui/button";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Input } from "@/components/ui/input";
-import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import { Switch } from "@/components/ui/switch";
@@ -76,6 +73,7 @@ import { pageWidth } from "@/lib/pageWidth";
 import { useHasMywot } from "@/hooks/useHasMywot";
 import { useAgentKeys } from "@/hooks/useAgentKeys";
 import { usePrefersReducedMotion } from "@/hooks/usePrefersReducedMotion";
+import { useIsMobile } from "@/hooks/use-mobile";
 import { logout } from "@/accounts/login-flow";
 import { apiRoot, providerName, type AgentKey } from "@/lib/agentKeys";
 import { keyName, sameKey } from "@/lib/assistantKeys";
@@ -112,11 +110,13 @@ import { RoutstrPrintNote, editionEstimate } from "@/components/settings/Routstr
 
 /**
  * Today's front page: the Nostr Observer's daily paper, written from the reader's own
- * web of trust by the reader's own AI key. The page is about today: today's paper filling
- * the page when there is one (printed here, in Amethyst, or anywhere else), else the print
- * view. With "Publish to my Observer" on, each clean paper also goes to the reader's public
- * Observer site (quartz `plans/2026-11-11-observer-site.md`), and the days across the top read
- * the earlier ones back from it. The just-printed paper also survives a reload of this tab.
+ * web of trust by the reader's own AI key. One page in every state: the paper fills it
+ * (today's when there is one, printed here, in Amethyst, or anywhere else; else the latest,
+ * dated), the days run across the top, and everything about the reader's paper (printing,
+ * delivery, publishing) is the "Your paper" panel at the side. With "Publish to my Observer"
+ * on, each clean paper also goes to the reader's public Observer site (quartz
+ * `plans/2026-11-11-observer-site.md`), and the days across the top read the earlier ones
+ * back from it. The just-printed paper also survives a reload of this tab.
  */
 
 const AI_SETTINGS = "/settings?tab=assistants&view=ai";
@@ -252,8 +252,8 @@ function FrontPageBody({ user }: { user: ReturnType<typeof useActiveAccountDispl
   const [missed, setMissed] = useState<Record<string, string>>({});
 
   // The page is a paper: today's (this tab's print, or one on the site printed today) or,
-  // with none, the latest, said to be that day's and never today's. Only a reader with no
-  // papers at all gets the print view. Today is the spec's rule for a scheduled print, the
+  // with none, the latest, said to be that day's and never today's. A reader with no papers
+  // at all is told the first one founds theirs. Today is the spec's rule for a scheduled print, the
   // one the "already printed today" hint uses: a calendar day in the schedule's zone when
   // there is one this account can read, else in the viewer's. The schedule's read is shared
   // with the card (one ask, one decrypt). `now` ticks each minute (paused while hidden), so
@@ -379,14 +379,26 @@ function FrontPageBody({ user }: { user: ReturnType<typeof useActiveAccountDispl
   const viewed = viewing ? paperOf(viewing) : null;
   // An asked day the site doesn't hold (once it has answered): said in the paper's place.
   const askedMissing = !!asked && !opened && site !== null;
-  // The print controls, in a dialog over the paper: Print again over today's, Print today's
-  // paper over an earlier one. It is the reader's open for the page as it then was: when
-  // today's paper comes or goes, or the paper's place is the print view (which shows the
-  // controls itself), it shuts, and doesn't come back by itself.
-  const [printOpen, setPrintOpen] = useState(false);
-  const paperShown = !!shown;
-  const readerShown = !!viewing || !!asked;
-  useEffect(() => setPrintOpen(false), [paperShown, readerShown]);
+  // The "Your paper" panel: beside the paper on a wide screen, over its place on a narrow
+  // one. Null until the page knows enough to say how it starts, or the reader says; from
+  // then on it is the reader's, and never opens or shuts by itself.
+  const narrow = useIsMobile(PANEL_BESIDE);
+  const [panel, setPanel] = useState<boolean | null>(null);
+  const panelId = useId();
+  const panelRef = useRef<HTMLElement>(null);
+  const printRef = useRef<HTMLButtonElement>(null);
+  // The strip's "Print today's": the panel, and Print in it, wherever the reader was.
+  const [printAsked, setPrintAsked] = useState(0);
+  const askPrint = () => {
+    setPanel(true);
+    setPrintAsked((n) => n + 1);
+  };
+  useEffect(() => {
+    if (!printAsked) return;
+    // A Print that is off (setup, or a list still loading) can't take focus: the panel does.
+    const press = printRef.current;
+    (press && !press.disabled ? press : panelRef.current)?.focus();
+  }, [printAsked]);
   // The days across the top: today's place first, then the earlier papers, newest first.
   const stripDays: StripDay[] = past.map((edition) => {
     const at = editionAt(edition);
@@ -405,7 +417,7 @@ function FrontPageBody({ user }: { user: ReturnType<typeof useActiveAccountDispl
       current={asked ?? latest?.day ?? TODAY}
       days={stripDays}
       // With no paper today the first place is the way to print it.
-      onToday={today ? backToToday : () => setPrintOpen(true)}
+      onToday={today ? backToToday : askPrint}
       onDay={(day) => {
         const edition = past.find((e) => e.day === day);
         if (edition) openPast(edition);
@@ -525,7 +537,8 @@ function FrontPageBody({ user }: { user: ReturnType<typeof useActiveAccountDispl
 
   const print = () => {
     if (!key || !pubkey || !model) return;
-    setPrintOpen(false);
+    // Over the paper's place, the panel would hide the progress: it steps aside.
+    if (narrow) setPanel(false);
     startPrint({
       pubkey,
       key,
@@ -586,6 +599,15 @@ function FrontPageBody({ user }: { user: ReturnType<typeof useActiveAccountDispl
   // was printed here), and unknown is never read as "none".
   const hasEditions = (site?.editions.length ?? 0) > 0 || page ? true : site ? false : null;
   const setupShown = blocker === "setup";
+  // How the panel starts: open beside the paper when there is something to do in it (setup
+  // unfinished, or no paper today), shut over today's paper, and shut on a narrow screen.
+  // Unknown while setup or either site is: a silence is never read as "no paper today".
+  const sitesKnown = site !== null && (!runner || runnerSite?.status !== "checking");
+  const panelStart = narrow ? false : setupShown ? true : checking || !sitesKnown ? null : !today;
+  useEffect(() => {
+    if (panelStart !== null) setPanel((p) => p ?? panelStart);
+  }, [panelStart]);
+  const panelOpen = panel ?? panelStart ?? false;
 
   // The model list's handlers keep their identity: the memoized picker then sits out every
   // print-job update (ten a second while a paper streams), and its hundreds of items with it.
@@ -616,8 +638,14 @@ function FrontPageBody({ user }: { user: ReturnType<typeof useActiveAccountDispl
     </div>
   );
   const publishSwitch = <PublishSwitch on={publish} onChange={choosePublish} saveError={publishSaveError} />;
-  // Today's paper is the hint: it shows where Print does while there is one (the dialog).
-  const printedHint = today && <PrintedTodayHint printedAt={today.printedAt} onOpen={() => setPrintOpen(false)} />;
+  // Today's paper is the hint, above Print. Open is offered where it does something: from
+  // another day it goes to today's, and on a narrow screen it uncovers the paper.
+  const printedHint = today && (
+    <PrintedTodayHint
+      printedAt={today.printedAt}
+      onOpen={asked ? backToToday : narrow ? () => setPanel(false) : undefined}
+    />
+  );
   const observerLinks = pubkey && (site?.exists || publishState.state === "published") ? pubkey : null;
   const busy = run.state === "running";
 
@@ -693,135 +721,152 @@ function FrontPageBody({ user }: { user: ReturnType<typeof useActiveAccountDispl
     (publishState.state !== "idle" && publishState.state !== "confirm") ||
     run.state !== "idle";
 
+  // Said once both sites have answered: a silence is never read as "none".
+  const noPapers = hasEditions === false && (!runner || !!runnerShown?.settled);
+
   return (
     <TooltipProvider delayDuration={300}>
-      {(viewed && viewing) || asked ? (
-        // A paper reads like a reader: the whole space under the app header, one slim
-        // toolbar above it, and the paper scrolling inside its own frame. Today's, or a past
-        // edition in the same place.
-        <div className="flex h-[calc(100dvh-var(--bs-bottom-chrome,0px))] flex-col bg-background">
-          {user && <AppHeader user={user} onLogout={() => logout()} />}
-          <main
-            className="flex min-h-0 flex-1 flex-col"
-            data-testid={viewing === today && !asked ? "front-page-today" : "front-page-past-view"}
-            data-day={viewing?.day}
-          >
-            <div className="shrink-0 border-b border-border px-3 py-1.5 sm:px-4">
-              <PaperHeader
-                when={when}
-                page={viewed}
-                busy={busy}
-                observer={observerLinks}
-                strip={dayStrip}
-                past={!!asked || !today}
-                missingDay={askedMissing ? asked : null}
-                onPrintAgain={() => setPrintOpen(true)}
-              />
-            </div>
-            {latest && (
-              <p
-                className="shrink-0 border-b border-border bg-muted/40 px-3 py-1.5 text-xs text-muted-foreground sm:px-4"
-                data-testid="front-page-latest"
-              >
-                Your latest paper, from{" "}
-                <span className="font-medium text-foreground">{editionFullDate(editionAt(latest), when.zone)}</span>.{" "}
-                {busy ? "Today's is being printed." : "Today's hasn't been printed yet."}
-              </p>
-            )}
-            {statusShown && (
-              <div className={cn(pageWidth("standard"), "max-h-[45%] shrink-0 space-y-3 overflow-y-auto py-3")}>
-                {notice}
-                {publishOffer}
-                <PublishStatus
-                  state={publishState}
-                  onRetry={() => page && pubkey && offerPublish(pubkey, page, displayName)}
-                />
-                {runStatus}
-                {/* Print again's dialog shut when the print started: what setup still needs
-                    shows here, under why the print was turned away. */}
-                {run.state === "pending" && setupCard}
-              </div>
-            )}
-            {viewed && viewing ? (
-              <PaperFrame
-                key={`${viewing.day}-${viewed.code}-${viewed.printedAt}`}
-                page={viewed}
-                zone={when.zone}
-                failed={failedOf(viewing)}
-              />
-            ) : (
-              <div className="grid min-h-0 flex-1 place-items-center bg-[#faf8f3] p-4 text-sm text-slate-600">
-                {askedMissing ? (
-                  <span data-testid="front-page-day-missing">There's no edition for that day.</span>
-                ) : (
-                  <Loader2 className="h-5 w-5 animate-spin text-slate-400" data-testid="front-page-frame-loading" />
-                )}
-              </div>
-            )}
-          </main>
-        </div>
-      ) : (
-        <div className="flex min-h-page flex-col bg-background">
-          {user && <AppHeader user={user} onLogout={() => logout()} />}
-          <main className={cn(pageWidth("standard"), "flex-1 py-6 sm:py-8")} data-testid="front-page-print-view">
-            <div className="space-y-5">
-              <Hero
-                ready={blocker === null}
-                busy={busy}
-                onPrint={print}
-                picker={picker}
-                publishSwitch={publishSwitch}
-                printedHint={printedHint}
-                hint={models.status === "unlisted" && !model}
-                canPrint={!!model}
-              />
-              {/* Said once both sites have answered: a silence is never read as "none". */}
-              {hasEditions === false && (!runner || !!runnerShown?.settled) && (
-                <p className="text-sm text-muted-foreground" data-testid="front-page-empty">
-                  No papers yet. Yours is founded the day the first one prints.
+      {/* One page in every state, and it reads like a reader: the whole space under the app
+          header, one slim toolbar, the paper scrolling inside its own frame, and the panel
+          beside it. What changes is which edition is in the frame. */}
+      <div className="flex h-[calc(100dvh-var(--bs-bottom-chrome,0px))] flex-col bg-background">
+        {user && <AppHeader user={user} onLogout={() => logout()} />}
+        <main
+          className="flex min-h-0 flex-1 flex-col"
+          data-testid={
+            asked || (viewing && viewing !== today)
+              ? "front-page-past-view"
+              : viewing
+                ? "front-page-today"
+                : "front-page-no-paper"
+          }
+          data-day={viewing?.day}
+        >
+          <div className="shrink-0 border-b border-border px-3 py-1.5 sm:px-4">
+            <PaperHeader
+              when={when}
+              page={viewed}
+              strip={dayStrip}
+              missingDay={askedMissing ? asked : null}
+              panelOpen={panelOpen}
+              panelId={panelId}
+              onTogglePanel={() => setPanel(!panelOpen)}
+            />
+          </div>
+          <div className="relative flex min-h-0 flex-1">
+            <div className="flex min-w-0 flex-1 flex-col">
+              {latest && (
+                <p
+                  className="shrink-0 border-b border-border bg-muted/40 px-3 py-1.5 text-xs text-muted-foreground sm:px-4"
+                  data-testid="front-page-latest"
+                >
+                  Your latest paper, from{" "}
+                  <span className="font-medium text-foreground">{editionFullDate(editionAt(latest), when.zone)}</span>.{" "}
+                  {busy ? "Today's is being printed." : "Today's hasn't been printed yet."}
                 </p>
               )}
-              {notice}
-              {setupCard}
-              {checkingLine}
-              {schedule}
-              {runStatus}
+              {statusShown && (
+                <div className={cn(pageWidth("standard"), "max-h-[45%] shrink-0 space-y-3 overflow-y-auto py-3")}>
+                  {notice}
+                  {publishOffer}
+                  <PublishStatus
+                    state={publishState}
+                    onRetry={() => page && pubkey && offerPublish(pubkey, page, displayName)}
+                  />
+                  {runStatus}
+                </div>
+              )}
+              {viewed && viewing ? (
+                <PaperFrame
+                  key={`${viewing.day}-${viewed.code}-${viewed.printedAt}`}
+                  page={viewed}
+                  zone={when.zone}
+                  failed={failedOf(viewing)}
+                />
+              ) : asked ? (
+                <div className="grid min-h-0 flex-1 place-items-center bg-[#faf8f3] p-4 text-sm text-slate-600">
+                  {askedMissing ? (
+                    <span data-testid="front-page-day-missing">There's no edition for that day.</span>
+                  ) : (
+                    <Loader2 className="h-5 w-5 animate-spin text-slate-400" data-testid="front-page-frame-loading" />
+                  )}
+                </div>
+              ) : (
+                <NoPaper founded={noPapers} />
+              )}
             </div>
-          </main>
-          <Footer />
-        </div>
-      )}
-
-      {/* Over the paper: the controls (or what setup still needs) and the morning schedule,
-          which the paper's view has no room for. Print again is today's alone; with no paper
-          today it is the way to print it, over whichever day is on the page. */}
-      <Dialog open={printOpen && readerShown && (!shown || !asked)} onOpenChange={setPrintOpen}>
-        <DialogContent
-          className="max-h-[90dvh] overflow-y-auto sm:max-w-md"
-          aria-describedby={undefined}
-          data-testid="front-page-print-dialog"
-        >
-          <DialogHeader>
-            <DialogTitle>{shown ? "Print again" : "Print today's paper"}</DialogTitle>
-          </DialogHeader>
-          {setupCard}
-          {checkingLine}
-          {blocker === null && (
-            <PrintControls
-              picker={picker}
-              publishSwitch={publishSwitch}
-              printedHint={printedHint}
-              hint={models.status === "unlisted" && !model}
-              busy={busy}
-              canPrint={!!model}
-              again={!!shown}
-              onPrint={print}
-            />
-          )}
-          {schedule}
-        </DialogContent>
-      </Dialog>
+            {panelOpen && (
+              <aside
+                ref={panelRef}
+                id={panelId}
+                tabIndex={-1}
+                aria-label="Your paper"
+                className="absolute inset-0 z-20 overflow-y-auto bg-card outline-none lg:static lg:w-[340px] lg:shrink-0 lg:border-l lg:border-border"
+                data-testid="front-page-panel"
+              >
+                <div className="space-y-5 p-4 pb-20">
+                  {/* What stands between the reader and a paper leads, while anything does. */}
+                  {setupCard}
+                  {checkingLine}
+                  {blocker === null && (
+                    <PanelSection label="Print">
+                      <PrintControls
+                        picker={picker}
+                        printedHint={printedHint}
+                        hint={models.status === "unlisted" && !model}
+                        busy={busy}
+                        canPrint={!!model}
+                        again={!!shown}
+                        printRef={printRef}
+                        onPrint={print}
+                      />
+                    </PanelSection>
+                  )}
+                  {schedule && <PanelSection label="Delivery">{schedule}</PanelSection>}
+                  <PanelSection label="Publishing">
+                    {publishSwitch}
+                    {observerLinks && <ObserverLinks pubkey={observerLinks} />}
+                  </PanelSection>
+                </div>
+              </aside>
+            )}
+          </div>
+        </main>
+      </div>
     </TooltipProvider>
+  );
+}
+
+/** Below this the panel has no room beside the paper (Tailwind's lg). */
+const PANEL_BESIDE = 1024;
+
+/** One part of the "Your paper" panel, named for a screen reader as it is for the eye. */
+function PanelSection({ label, children }: { label: string; children: React.ReactNode }) {
+  return (
+    <section aria-label={label} className="space-y-3">
+      <SectionHeader kicker={label} />
+      {children}
+    </section>
+  );
+}
+
+/**
+ * The paper's place with no paper to put in it. A reader with none at all is told what
+ * founds theirs, once both sites have said so; until then it only says where they are.
+ */
+function NoPaper({ founded }: { founded: boolean }) {
+  return (
+    <div className="grid min-h-0 flex-1 place-items-center bg-[#faf8f3] p-6 text-center">
+      <div className="max-w-sm space-y-2">
+        <h2 className="font-display text-2xl font-semibold tracking-tight text-slate-900">The Observer</h2>
+        <p className="text-sm text-slate-600">Today on Nostr, through your web of trust.</p>
+        {founded && (
+          <p className="pt-2 text-sm font-medium text-slate-800" data-testid="front-page-empty">
+            No papers yet. Yours is founded the day the first one prints.
+          </p>
+        )}
+      </div>
+    </div>
   );
 }
 
@@ -873,84 +918,25 @@ function Fade({ children }: { children: React.ReactNode }) {
   );
 }
 
-function Hero({
-  ready,
-  busy,
-  onPrint,
-  picker,
-  publishSwitch,
-  printedHint,
-  hint,
-  canPrint,
-}: {
-  ready: boolean;
-  busy: boolean;
-  onPrint: () => void;
-  picker: React.ReactNode;
-  publishSwitch: React.ReactNode;
-  printedHint: React.ReactNode;
-  hint: boolean;
-  canPrint: boolean;
-}) {
-  return (
-    <Card accent className="relative overflow-hidden p-5 sm:p-6" data-testid="front-page-hero">
-      {/* The page's one bespoke surface: two soft Aurora glows behind neutral copy. */}
-      <div
-        aria-hidden
-        className="pointer-events-none absolute -right-16 -top-20 h-56 w-56 rounded-full bg-brand-accent/20 blur-3xl dark:bg-brand-accent/15"
-      />
-      <div
-        aria-hidden
-        className="pointer-events-none absolute -bottom-24 right-24 h-48 w-48 rounded-full bg-brand-primary/15 blur-3xl"
-      />
-      <div className="relative flex flex-col gap-4 sm:flex-row sm:items-center">
-        <div className="flex min-w-0 flex-1 items-start gap-4">
-          <span className="grid h-14 w-14 shrink-0 place-items-center rounded-2xl bg-gradient-to-br from-brand-primary to-brand-accent text-white shadow-lg shadow-brand-primary/30">
-            <Newspaper className="h-7 w-7" />
-          </span>
-          <div className="min-w-0">
-            <h1 className="font-display text-xl font-semibold tracking-tight text-foreground sm:text-2xl">
-              The Observer
-            </h1>
-            <p className="text-sm text-muted-foreground">Today on Nostr, through your web of trust.</p>
-          </div>
-        </div>
-        {ready && (
-          <div className="sm:w-64">
-            <PrintControls
-              picker={picker}
-              publishSwitch={publishSwitch}
-              printedHint={printedHint}
-              hint={hint}
-              busy={busy}
-              canPrint={canPrint}
-              onPrint={onPrint}
-            />
-          </div>
-        )}
-      </div>
-    </Card>
-  );
-}
-
-/** Model, the reason Print is off when it is, and Print: in the hero and in the dialog. */
+/** The panel's Print: the model, the reason Print is off when it is, and Print. */
 function PrintControls({
   picker,
-  publishSwitch,
   printedHint,
   hint,
   busy,
   canPrint,
-  again = false,
+  again,
+  printRef,
   onPrint,
 }: {
   picker: React.ReactNode;
-  publishSwitch: React.ReactNode;
   printedHint: React.ReactNode;
   hint: boolean;
   busy: boolean;
   canPrint: boolean;
-  again?: boolean;
+  /** Today's paper exists: this prints it again. */
+  again: boolean;
+  printRef: React.Ref<HTMLButtonElement>;
   onPrint: () => void;
 }) {
   return (
@@ -963,6 +949,7 @@ function PrintControls({
       )}
       {printedHint}
       <Button
+        ref={printRef}
         size="lg"
         className="w-full"
         onClick={onPrint}
@@ -977,31 +964,32 @@ function PrintControls({
             <BrainLogo size={16} mono />
           </span>
         )}
-        {again ? "Print" : "Print today's paper"}
+        {again ? "Print again" : "Print today's paper"}
       </Button>
-      {publishSwitch}
     </div>
   );
 }
 
 /** Today's paper exists already: say so above Print, with the way to read it. Print stays on. */
-function PrintedTodayHint({ printedAt, onOpen }: { printedAt?: number; onOpen: () => void }) {
+function PrintedTodayHint({ printedAt, onOpen }: { printedAt?: number; onOpen?: () => void }) {
   return (
     <div className="flex items-center gap-1.5 text-xs text-muted-foreground" data-testid="front-page-printed-today">
       <Check className="h-3.5 w-3.5 shrink-0 text-emerald-600 dark:text-emerald-400" aria-hidden="true" />
       <span className="min-w-0 flex-1">
         Already printed today{printedAt !== undefined ? `, ${formatClock(printedAt * 1000)}` : ""}
       </span>
-      <Button
-        variant="ghost"
-        size="sm"
-        className="h-7 shrink-0 px-2"
-        onClick={onOpen}
-        aria-label="Open today's paper"
-        data-testid="front-page-printed-today-open"
-      >
-        Open
-      </Button>
+      {onOpen && (
+        <Button
+          variant="ghost"
+          size="sm"
+          className="h-7 shrink-0 px-2"
+          onClick={onOpen}
+          aria-label="Open today's paper"
+          data-testid="front-page-printed-today-open"
+        >
+          Open
+        </Button>
+      )}
     </div>
   );
 }
@@ -1041,7 +1029,7 @@ function PublishSwitch({
   saveError: string | null;
 }) {
   return (
-    <div className="flex flex-col gap-1 pt-1">
+    <div className="flex flex-col gap-1">
       <label className="flex cursor-pointer items-center justify-between gap-3 text-sm text-muted-foreground">
         <span className="flex items-center gap-1.5">
           <Globe className="h-3.5 w-3.5" /> Publish to my Observer
@@ -1231,34 +1219,30 @@ function IconAction({
 }
 
 /**
- * The paper's toolbar: the days across the top, with the one on the page marked, and the
- * actions as icons. The rest (edition number, model, tokens, what the check removed) is one
- * tap away in the info popover, not chips in the reader's way. Print again is today's; from a
- * past edition, the strip's first place is the way back, or the way to print with none today.
+ * The page's toolbar: the days across the top, with the one on the page marked, the paper's
+ * actions as icons, and the button for the "Your paper" panel. The rest (edition number,
+ * model, tokens, what the check removed) is one tap away in the info popover, not chips in
+ * the reader's way.
  */
 function PaperHeader({
   when,
   page,
-  busy,
-  observer,
   strip,
-  past,
   missingDay,
-  onPrintAgain,
+  panelOpen,
+  panelId,
+  onTogglePanel,
 }: {
   when: When;
-  /** Null while an asked past edition loads, or when there is none for its day. */
+  /** Null with no paper on the page: one loading, none for the asked day, or none at all. */
   page: Printed | null;
-  busy: boolean;
-  /** The reader's pubkey once they have an Observer site to link to. */
-  observer: string | null;
   /** The days across the top: it marks the day on the page, so the title is for screen readers. */
   strip: React.ReactNode;
-  /** A past edition is on show, not today's: one the reader asked for, or the latest with none today. */
-  past: boolean;
   /** An asked day with no edition: named in the title all the same. */
   missingDay: string | null;
-  onPrintAgain: () => void;
+  panelOpen: boolean;
+  panelId: string;
+  onTogglePanel: () => void;
 }) {
   const at = page ? page.printedAt : missingDay ? Date.parse(`${missingDay}T12:00:00Z`) : null;
   return (
@@ -1268,12 +1252,6 @@ function PaperHeader({
       </h1>
       {strip}
       <div className="flex shrink-0 items-center">
-        {!past && (
-          <IconAction label="Print again" onClick={onPrintAgain} disabled={busy} testId="front-page-print-again">
-            {/* A printer, not Brainstorm's mark: alone in a toolbar the mark reads as "home". */}
-            {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Printer className="h-4 w-4" />}
-          </IconAction>
-        )}
         {page && (
           <IconAction
             label="Download"
@@ -1284,13 +1262,26 @@ function PaperHeader({
             <Download className="h-4 w-4" />
           </IconAction>
         )}
-        {page && <EditionInfo page={page} observer={observer} zone={when.zone} />}
+        {page && <EditionInfo page={page} zone={when.zone} />}
+        <Button
+          variant={panelOpen ? "secondary" : "ghost"}
+          size="sm"
+          className="ml-1 h-9 gap-1.5 px-2.5"
+          onClick={onTogglePanel}
+          aria-label="Your paper"
+          aria-expanded={panelOpen}
+          aria-controls={panelOpen ? panelId : undefined}
+          data-testid="front-page-panel-toggle"
+        >
+          <Settings2 className="h-4 w-4" />
+          <span className="hidden sm:inline">Your paper</span>
+        </Button>
       </div>
     </div>
   );
 }
 
-function EditionInfo({ page, observer, zone }: { page: Printed; observer: string | null; zone: string }) {
+function EditionInfo({ page, zone }: { page: Printed; zone: string }) {
   const tokens = page.usage ? (page.usage.promptTokens ?? 0) + (page.usage.completionTokens ?? 0) : null;
   const rows: [string, string][] = [["Date", editionFullDate(page.printedAt, zone)]];
   if (page.code) rows.push(["Edition", `No. ${page.code}`]);
@@ -1329,7 +1320,6 @@ function EditionInfo({ page, observer, zone }: { page: Printed; observer: string
           ))}
         </dl>
         <Changes changes={page.changes} />
-        {observer && <ObserverLinks pubkey={observer} />}
       </PopoverContent>
     </Popover>
   );
@@ -1341,7 +1331,7 @@ function ObserverLinks({ pubkey }: { pubkey: string }) {
   const url = observerUrl(pubkey);
   const canShare = typeof navigator !== "undefined" && typeof navigator.share === "function";
   return (
-    <div className="space-y-2 border-t border-border pt-3" data-testid="front-page-observer-links">
+    <div className="space-y-2" data-testid="front-page-observer-links">
       <Button asChild size="sm" variant="secondary" className="w-full justify-start">
         <a href={url} target="_blank" rel="noopener noreferrer" data-testid="front-page-observer-open">
           <ExternalLink className="mr-2 h-4 w-4" /> Open my Observer
