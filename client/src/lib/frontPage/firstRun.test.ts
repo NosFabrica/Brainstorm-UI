@@ -7,7 +7,12 @@ import { FIRST_ANSWERS, firstRunSummary, withFirstRunAnswers, type FirstRunAnswe
 const ASSISTANT = "b".repeat(64);
 const READER = "a".repeat(64);
 const NOW = Date.UTC(2026, 11, 9, 12);
-const at = { assistant: ASSISTANT, zone: "America/Chicago", now: NOW, noticeSeen: false };
+const at: { assistant: string | null; zone: string; now: number; noticeSeen: boolean } = {
+  assistant: ASSISTANT,
+  zone: "America/Chicago",
+  now: NOW,
+  noticeSeen: false,
+};
 const answers = (over: Partial<FirstRunAnswers> = {}): FirstRunAnswers => ({ ...FIRST_ANSWERS, ...over });
 const found = (
   over: Partial<FirstRunAnswers> = {},
