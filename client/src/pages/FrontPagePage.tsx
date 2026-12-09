@@ -251,12 +251,13 @@ function FrontPageBody({ user }: { user: ReturnType<typeof useActiveAccountDispl
   // reader's own arriving after the manifest's hints) asks again.
   const [missed, setMissed] = useState<Record<string, string>>({});
 
-  // The page is about today: today's paper (this tab's print, or one on the site printed
-  // today) or, with none, the print view. An older paper is only ever a past edition. Today
-  // is the spec's rule for a scheduled print, the one the "already printed today" hint uses:
-  // a calendar day in the schedule's zone when there is one this account can read, else in
-  // the viewer's. The schedule's read is shared with the card (one ask, one decrypt). `now`
-  // ticks each minute (paused while hidden), so the page turns over at midnight.
+  // The page is a paper: today's (this tab's print, or one on the site printed today) or,
+  // with none, the latest, said to be that day's and never today's. Only a reader with no
+  // papers at all gets the print view. Today is the spec's rule for a scheduled print, the
+  // one the "already printed today" hint uses: a calendar day in the schedule's zone when
+  // there is one this account can read, else in the viewer's. The schedule's read is shared
+  // with the card (one ask, one decrypt). `now` ticks each minute (paused while hidden), so
+  // the page turns over at midnight.
   const now = useNow(60_000);
   const scheduleState = useObserverSchedule();
   const syncedSchedule = scheduleState.status === "ready" ? scheduleState.schedule : null;
@@ -343,6 +344,9 @@ function FrontPageBody({ user }: { user: ReturnType<typeof useActiveAccountDispl
   const askedDay = dayParam(useSearch());
   const asked = askedDay && askedDay !== today?.day ? askedDay : null;
   const opened = asked ? (past.find((e) => e.day === asked) ?? null) : null;
+  // With no paper today the newest earlier one is the page, said to be that day's: a reader
+  // arriving before the morning's print reads a paper, not a form.
+  const latest = !asked && !today ? (past[0] ?? null) : null;
   // Whether the strip's way back to today can step back in history (the reader left today
   // here, so one entry was added) or must replace a link that was opened directly. Moving
   // between past days replaces, so Back is always one step from any of them.
@@ -358,7 +362,8 @@ function FrontPageBody({ user }: { user: ReturnType<typeof useActiveAccountDispl
     } else navigate(FRONT_PAGE, { replace: true });
   };
   useEditionHtml(today?.from === "site" ? today.entry : undefined, sites, fetched, setFetched, missed, setMissed);
-  useEditionHtml(opened?.from === "site" ? opened.entry : undefined, sites, fetched, setFetched, missed, setMissed);
+  const earlier = opened ?? latest;
+  useEditionHtml(earlier?.from === "site" ? earlier.entry : undefined, sites, fetched, setFetched, missed, setMissed);
   const paperOf = (e: Edition<Printed>): Printed =>
     e.from === "session" ? e.paper : fromEntry(e.entry, fetched[e.entry.sha256] ?? "");
   // No servers to ask is not an answer: nothing is remembered, so a later load can try.
@@ -369,11 +374,19 @@ function FrontPageBody({ user }: { user: ReturnType<typeof useActiveAccountDispl
     !!sites?.settled &&
     (sites.servers.length === 0 || missed[e.entry.sha256] === serversKeyOf(sites));
   const shown = today ? paperOf(today) : null;
-  // The edition on the page: the asked past one, else today's.
-  const viewing: Edition<Printed> | null = asked ? opened : today;
+  // The edition on the page: the asked past one, else today's, else the latest.
+  const viewing: Edition<Printed> | null = asked ? opened : (today ?? latest);
   const viewed = viewing ? paperOf(viewing) : null;
   // An asked day the site doesn't hold (once it has answered): said in the paper's place.
   const askedMissing = !!asked && !opened && site !== null;
+  // The print controls, in a dialog over the paper: Print again over today's, Print today's
+  // paper over an earlier one. It is the reader's open for the page as it then was: when
+  // today's paper comes or goes, or the paper's place is the print view (which shows the
+  // controls itself), it shuts, and doesn't come back by itself.
+  const [printOpen, setPrintOpen] = useState(false);
+  const paperShown = !!shown;
+  const readerShown = !!viewing || !!asked;
+  useEffect(() => setPrintOpen(false), [paperShown, readerShown]);
   // The days across the top: today's place first, then the earlier papers, newest first.
   const stripDays: StripDay[] = past.map((edition) => {
     const at = editionAt(edition);
@@ -389,9 +402,10 @@ function FrontPageBody({ user }: { user: ReturnType<typeof useActiveAccountDispl
     <DayStrip
       printedToday={!!today}
       todayDate={editionFullDate(when.now, when.zone)}
-      current={asked ?? TODAY}
+      current={asked ?? latest?.day ?? TODAY}
       days={stripDays}
-      onToday={backToToday}
+      // With no paper today the first place is the way to print it.
+      onToday={today ? backToToday : () => setPrintOpen(true)}
       onDay={(day) => {
         const edition = past.find((e) => e.day === day);
         if (edition) openPast(edition);
@@ -413,13 +427,6 @@ function FrontPageBody({ user }: { user: ReturnType<typeof useActiveAccountDispl
     if (!on) declinePublish(pubkey);
   };
   const displayName = user?.displayName ?? "";
-  const [printOpen, setPrintOpen] = useState(false);
-  // The dialog is over today's paper: when that goes (the day turned, the print view shows
-  // the controls itself), so does the reader's open, and it doesn't come back with the paper.
-  const paperShown = !!shown;
-  useEffect(() => {
-    if (!paperShown) setPrintOpen(false);
-  }, [paperShown]);
 
   const models = useModels(key);
   // The model is one provider's: when the key changes, the last provider's choice is
@@ -696,7 +703,7 @@ function FrontPageBody({ user }: { user: ReturnType<typeof useActiveAccountDispl
           {user && <AppHeader user={user} onLogout={() => logout()} />}
           <main
             className="flex min-h-0 flex-1 flex-col"
-            data-testid={asked ? "front-page-past-view" : "front-page-today"}
+            data-testid={viewing === today && !asked ? "front-page-today" : "front-page-past-view"}
             data-day={viewing?.day}
           >
             <div className="shrink-0 border-b border-border px-3 py-1.5 sm:px-4">
@@ -706,11 +713,21 @@ function FrontPageBody({ user }: { user: ReturnType<typeof useActiveAccountDispl
                 busy={busy}
                 observer={observerLinks}
                 strip={dayStrip}
-                past={!!asked}
+                past={!!asked || !today}
                 missingDay={askedMissing ? asked : null}
                 onPrintAgain={() => setPrintOpen(true)}
               />
             </div>
+            {latest && (
+              <p
+                className="shrink-0 border-b border-border bg-muted/40 px-3 py-1.5 text-xs text-muted-foreground sm:px-4"
+                data-testid="front-page-latest"
+              >
+                Your latest paper, from{" "}
+                <span className="font-medium text-foreground">{editionFullDate(editionAt(latest), when.zone)}</span>.{" "}
+                {busy ? "Today's is being printed." : "Today's hasn't been printed yet."}
+              </p>
+            )}
             {statusShown && (
               <div className={cn(pageWidth("standard"), "max-h-[45%] shrink-0 space-y-3 overflow-y-auto py-3")}>
                 {notice}
@@ -748,8 +765,6 @@ function FrontPageBody({ user }: { user: ReturnType<typeof useActiveAccountDispl
           {user && <AppHeader user={user} onLogout={() => logout()} />}
           <main className={cn(pageWidth("standard"), "flex-1 py-6 sm:py-8")} data-testid="front-page-print-view">
             <div className="space-y-5">
-              {/* The earlier papers, a press away; with none there are no days to choose from. */}
-              {past.length > 0 && dayStrip}
               <Hero
                 ready={blocker === null}
                 busy={busy}
@@ -760,6 +775,12 @@ function FrontPageBody({ user }: { user: ReturnType<typeof useActiveAccountDispl
                 hint={models.status === "unlisted" && !model}
                 canPrint={!!model}
               />
+              {/* Said once both sites have answered: a silence is never read as "none". */}
+              {hasEditions === false && (!runner || !!runnerShown?.settled) && (
+                <p className="text-sm text-muted-foreground" data-testid="front-page-empty">
+                  No papers yet. Yours is founded the day the first one prints.
+                </p>
+              )}
               {notice}
               {setupCard}
               {checkingLine}
@@ -771,17 +792,17 @@ function FrontPageBody({ user }: { user: ReturnType<typeof useActiveAccountDispl
         </div>
       )}
 
-      {/* Print again, over today's paper: the controls (or what setup still needs) and the
-          morning schedule, which the paper's view has no room for. Shut when the page turns
-          back into the print view (midnight), which shows them itself. */}
-      <Dialog open={printOpen && !!shown && !asked} onOpenChange={setPrintOpen}>
+      {/* Over the paper: the controls (or what setup still needs) and the morning schedule,
+          which the paper's view has no room for. Print again is today's alone; with no paper
+          today it is the way to print it, over whichever day is on the page. */}
+      <Dialog open={printOpen && readerShown && (!shown || !asked)} onOpenChange={setPrintOpen}>
         <DialogContent
           className="max-h-[90dvh] overflow-y-auto sm:max-w-md"
           aria-describedby={undefined}
           data-testid="front-page-print-dialog"
         >
           <DialogHeader>
-            <DialogTitle>Print again</DialogTitle>
+            <DialogTitle>{shown ? "Print again" : "Print today's paper"}</DialogTitle>
           </DialogHeader>
           {setupCard}
           {checkingLine}
@@ -793,7 +814,7 @@ function FrontPageBody({ user }: { user: ReturnType<typeof useActiveAccountDispl
               hint={models.status === "unlisted" && !model}
               busy={busy}
               canPrint={!!model}
-              again
+              again={!!shown}
               onPrint={print}
             />
           )}
@@ -1213,7 +1234,7 @@ function IconAction({
  * The paper's toolbar: the days across the top, with the one on the page marked, and the
  * actions as icons. The rest (edition number, model, tokens, what the check removed) is one
  * tap away in the info popover, not chips in the reader's way. Print again is today's; from a
- * past edition, Today in the strip is the way back.
+ * past edition, the strip's first place is the way back, or the way to print with none today.
  */
 function PaperHeader({
   when,
@@ -1233,7 +1254,7 @@ function PaperHeader({
   observer: string | null;
   /** The days across the top: it marks the day on the page, so the title is for screen readers. */
   strip: React.ReactNode;
-  /** A past edition is on show, not today's. */
+  /** A past edition is on show, not today's: one the reader asked for, or the latest with none today. */
   past: boolean;
   /** An asked day with no edition: named in the title all the same. */
   missingDay: string | null;
