@@ -684,8 +684,8 @@ Sign and publish the header (nak asks for the key once; a bunker:// URL works wi
 ${itemsFile ? `\nThen the items:\n\n  nak event --prompt-sec ${relays.join(" ")} < ${itemsFile}\n` : ""}
 Check what the relay holds:
 
-  nak req -k 39998 -a ${author} -d ${d} ${relays[0]}
-  nak req -k 39999 -t z=${filedUnder} -l 5000 ${relays[0]} | wc -l
+  timeout 30 nak req -k 39998 -a ${author} -d ${d} ${relays[0]} < /dev/null
+  timeout 30 nak req -k 39999 -t z=${filedUnder} -l 5000 ${relays[0]} < /dev/null | wc -l
 
 On Brainstorm: ${app}/e/${naddr}
   List Management: ${app}/settings?tab=dictionary&manage=lists&list=${encodeURIComponent(coordinate)}&view=items`);
@@ -979,7 +979,7 @@ Sign and publish the items (nak asks for the key once; a bunker:// URL works wit
 
 Check what the relay holds:
 
-  nak req -k 39999 -t z=${brief.list} -l 5000 ${relays[0]} | wc -l`);
+  timeout 30 nak req -k 39999 -t z=${brief.list} -l 5000 ${relays[0]} < /dev/null | wc -l`);
 }
 
 const args = parseArgs(process.argv.slice(2));

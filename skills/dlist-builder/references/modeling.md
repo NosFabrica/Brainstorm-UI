@@ -88,7 +88,7 @@ list and doesn't need one, a plain text name is fine.
 - **GitHub Accounts**: one required field (`github-username`) and a link template; the
   rest is display.
 
-Read any of them with `nak req -k 39998 -a <author> -d <d> wss://dcosl.brainstorm.world`.
+Read any of them with `timeout 30 nak req -k 39998 -a <author> -d <d> wss://dcosl.brainstorm.world < /dev/null`.
 
 ## Before showing the design
 

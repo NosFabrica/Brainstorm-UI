@@ -20,7 +20,7 @@ A field the header lacks is reported, never added: a new field is a new version 
 made with the `dlist-builder` skill.
 
 **Values come from the material.** Copy what it says, convert formats, and infer what it shows
-without saying (an LCD in a photo means electronic); mark every inference. Never add what you
+without saying (a cover printed in English means the language is English); mark every inference. Never add what you
 know from elsewhere, even when you're sure: a fit has to be checkable against its material.
 Nothing in an item says where it came from (no source field, no source id in `d`, no credit);
 the fit notes that do say so stay on this machine.
@@ -30,6 +30,12 @@ The helper is `scripts/dlist.mjs` in this skill's folder (Node 20+, no install).
 [nak](https://github.com/fiatjaf/nak). Read [references/fitting.md](references/fitting.md)
 before step 3; it is the judgment this skill is for.
 
+**Relays.** Read and publish at `wss://dcosl.brainstorm.world`, the tag hub Brainstorm reads
+lists from, unless the person names another (a local test relay, their own): then use theirs
+in every command here, and give it to `DLIST fit` as `--relay`. Read as the commands here do,
+with `timeout 30` in front and `< /dev/null` after: without a terminal, `nak req` waits for
+filters on its standard input and never ends.
+
 Work in `dlists/<d>/batches/<batch>/` in the current project, unless the person names another
 place: `material/` (as given, untouched), `items.jsonl` (the fit), `build/`.
 
@@ -38,13 +44,13 @@ place: `material/` (as given, untouched), `items.jsonl` (the fit), `build/`.
 ### 1. Read the header
 
 Find out which list (an address `39998:<pubkey>:<d>`, a Brainstorm link, or a name to search
-for with `nak req -k 39998 -l 5000 wss://dcosl.brainstorm.world` and `DLIST find`), and who
+for with `timeout 30 nak req -k 39998 -l 5000 wss://dcosl.brainstorm.world < /dev/null` and `DLIST find`), and who
 will sign the items (their npub; often the header's author, sometimes a bot's key). Then:
 
 ```sh
-nak req -k 39998 -a <author hex> -d <d> wss://dcosl.brainstorm.world > header.jsonl
-nak req -k 39999 -t z=39998:<author hex>:<d> -l 5000 wss://dcosl.brainstorm.world > existing.jsonl
-nak req -k 9999 -k 39999 -t z=39998:2efaa715bbb46dd5be6b7da8d7700266d11674b913b8178addb5c2e63d987331:url-templates -l 500 wss://dcosl.brainstorm.world > templates.jsonl
+timeout 30 nak req -k 39998 -a <author hex> -d <d> wss://dcosl.brainstorm.world < /dev/null > header.jsonl
+timeout 30 nak req -k 39999 -t z=39998:<author hex>:<d> -l 5000 wss://dcosl.brainstorm.world < /dev/null > existing.jsonl
+timeout 30 nak req -k 9999 -k 39999 -t z=39998:2efaa715bbb46dd5be6b7da8d7700266d11674b913b8178addb5c2e63d987331:url-templates -l 500 wss://dcosl.brainstorm.world < /dev/null > templates.jsonl
 DLIST brief header.jsonl --existing existing.jsonl --signer <npub>
 ```
 
@@ -78,12 +84,16 @@ write one line per thing to `items.jsonl`, with its values and its fit notes:
 
 ```json
 {
-  "d": "curta",
-  "values": { "name": "Curta", "mechanism": "Mechanical" },
+  "d": "layered-money",
+  "values": { "title": "Layered Money", "author": "Nik Bhatia", "lang": "eng" },
   "fit": {
-    "from": "p. 2, caption 3",
-    "fields": { "name": "copied", "mechanism": { "how": "inferred", "note": "hand crank in photo" } },
-    "left": { "price": "$125" }
+    "from": "photo 2, third spine from the left",
+    "fields": {
+      "title": "copied",
+      "author": "copied",
+      "lang": { "how": "inferred", "note": "title and blurb in English" }
+    },
+    "left": { "price": "$14.99" }
   }
 }
 ```
@@ -130,7 +140,10 @@ never put one in a file or a command you write, and never run the publish yourse
 person asks you to and supplies the signer themselves.
 
 When they say it's published, run the `nak req … | wc -l` line it printed and compare the
-count with what was there before plus the new items.
+count with what was there before plus the new items. A relay can be slow to show events it was
+just sent: if the count is short, wait a few seconds and read again. Still short: the relay
+probably turned some away for coming too fast, so publish the same file again (each item
+replaces itself at its `d`, so nothing is listed twice).
 
 ## Doing it again
 

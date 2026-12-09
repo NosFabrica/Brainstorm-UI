@@ -29,7 +29,7 @@ one ‹singular›"). For each, note where it is in the material: that's its `fr
 top-left photo", "record 14", "invoice.pdf, line 3", "clip 4, 0:42").
 
 - One file may hold many things (a catalogue page), and one thing may be spread over many
-  (a photo plus its caption on the next page). Join them into one line.
+  (a cover photo plus a price sticker in the next photo). Join them into one line.
 - Leave out what isn't a thing of this kind: adverts, page furniture, a passing mention that
   says nothing about it, a thing of another kind.
 - The same thing twice in the material is one line.
@@ -38,12 +38,12 @@ top-left photo", "record 14", "invoice.pdf, line 3", "clip 4, 0:42").
 
 For each declared field, in the header's order, decide its value and how you got it:
 
-| How         | When                       | Example                                                                                    |
-| ----------- | -------------------------- | ------------------------------------------------------------------------------------------ |
-| `copied`    | the material says it       | the caption reads "Curta Type II"                                                          |
-| `converted` | it says it in another form | "March 1972" → `1972-03`; "$125" → `125` under "Price (USD)"; a list joined into one value |
-| `inferred`  | it shows it without saying | an LCD in the photo → mechanism "Electronic"                                               |
-| (left out)  | it doesn't say or show it  |                                                                                            |
+| How         | When                       | Example                                                                                                                                |
+| ----------- | -------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
+| `copied`    | the material says it       | the spine reads "Layered Money"                                                                                                        |
+| `converted` | it says it in another form | "© 2021" → `2021` under "Year first published"; "180 pp." → `180`; "978-1-7361105-1-5" → `9781736110515`; a list joined into one value |
+| `inferred`  | it shows it without saying | a cover printed in English → language `eng`                                                                                            |
+| (left out)  | it doesn't say or show it  |                                                                                                                                        |
 
 - **Only the header's fields.** An item with any other field is blocked. Anything the material
   has that no field takes goes in `left`, by a plain name, so the person can see what the
@@ -57,7 +57,7 @@ For each declared field, in the header's order, decide its value and how you got
   the helper writes its geohash.
 - **Point, don't carry.** A link to an image, not the image; a short description in plain
   words, not a page of copied text.
-- **Doubt.** Anything you're unsure of (a name cut off by the page edge, two prices, a
+- **Doubt.** Anything you're unsure of (a title cut off by the page edge, two prices, a
   blurred digit) goes in `"doubt"`, in a sentence. It puts the item at the top of the review.
 
 ## The `d`: which item is it?
@@ -71,12 +71,12 @@ An item's `d` is its address in the list; publishing at the same `d` replaces th
    vouch for theirs in Brainstorm or keep their own; ask.
 3. **It's new**: follow the pattern of the `d`s already there (`brief` shows some). With none
    to follow, make it from what makes the thing itself: its name in lowercase with hyphens
-   (`hp-12c`), its own URL, or a date and the parties (`2026-12-07-lal-at-bos`). Never a
+   (`layered-money`), its own URL, or a date and the parties (`2026-12-07-lal-at-bos`). Never a
    source's record id.
 
 `fit` matches by Brainstorm's rule (the same value in the list's identifying field, whatever
-its capitals). Use judgment past that: "TI-30" and "Texas Instruments TI-30 Galaxy" may be the
-same calculator, and two places called "Joe's" may not be the same place.
+its capitals). Use judgment past that: "The Price of Tomorrow" and "The Price of Tomorrow: Why Deflation
+Is the Key to an Abundant Future" may be the same book, and two books called "Bitcoin" may not be.
 
 ## The items file
 
@@ -84,18 +84,21 @@ JSON Lines, one thing per line:
 
 ```json
 {
-  "d": "hp-12c",
-  "values": { "name": "HP-12C", "mechanism": "Electronic", "typical-use": "Finance" },
-  "at": { "lat": 40.7128, "lon": -74.006 },
-  "tags": [["t", "finance"]],
+  "d": "layered-money",
+  "values": { "title": "Layered Money", "author": "Nik Bhatia", "isbn": "9781736110515", "year": "2021" },
+  "tags": [
+    ["i", "isbn:9781736110515"],
+    ["k", "isbn"]
+  ],
   "fit": {
     "from": "api record 7",
     "fields": {
-      "name": "copied",
-      "mechanism": { "how": "inferred", "note": "RPN keys, LCD" },
-      "typical-use": "copied"
+      "title": "copied",
+      "author": { "how": "converted", "note": "first of authors[]" },
+      "isbn": "copied",
+      "year": { "how": "converted", "note": "publish_date \"March 2021\"" }
     },
-    "left": { "price": "$69", "battery": "CR2032" },
+    "left": { "publisher": "Nik Bhatia", "edition_count": "3" },
     "doubt": null
   }
 }

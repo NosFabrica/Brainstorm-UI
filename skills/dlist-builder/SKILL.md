@@ -34,6 +34,13 @@ The helper is `scripts/dlist.mjs` in this skill's folder (Node 20+, no install).
 line (`go install github.com/fiatjaf/nak@latest`, or a package manager's); the import path
 in step 6 needs no nak.
 
+**Relays.** Read and publish at `wss://dcosl.brainstorm.world`, the tag hub Brainstorm reads
+lists from, unless the person names another (a local test relay, their own): then use theirs
+in every command here, and give it to `DLIST build` as `--relay`. Read as the commands here
+do, with `timeout 30` in front and `< /dev/null` after: without a terminal, `nak req` waits for
+filters on its standard input and never ends. A relay can be slow to show events it was just
+sent: if a count right after publishing is short, wait a few seconds and read again.
+
 ## Steps
 
 ### 1. Pin down the thing
@@ -55,7 +62,7 @@ signed by ‹npub›".
 A second "Cat Breeds" splits everyone's items in two. Fetch the published headers and search them:
 
 ```sh
-nak req -k 39998 -l 5000 wss://dcosl.brainstorm.world > headers.jsonl
+timeout 30 nak req -k 39998 -l 5000 wss://dcosl.brainstorm.world < /dev/null > headers.jsonl
 DLIST find headers.jsonl cat breed
 ```
 
@@ -83,7 +90,7 @@ Read [references/modeling.md](references/modeling.md) and
 grammar as Brainstorm states it:
 
 ```sh
-nak req -k 9999 -k 39999 -t z=39998:2efaa715bbb46dd5be6b7da8d7700266d11674b913b8178addb5c2e63d987331:url-templates -l 500 wss://dcosl.brainstorm.world > templates.jsonl
+timeout 30 nak req -k 9999 -k 39999 -t z=39998:2efaa715bbb46dd5be6b7da8d7700266d11674b913b8178addb5c2e63d987331:url-templates -l 500 wss://dcosl.brainstorm.world < /dev/null > templates.jsonl
 DLIST prompt --templates templates.jsonl
 ```
 
