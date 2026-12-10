@@ -49,15 +49,24 @@ For each declared field, in the header's order, decide its value and how you got
   has that no field takes goes in `left`, by a plain name, so the person can see what the
   header is missing.
 - **Only the material.** Not what you know about the thing from elsewhere, however sure.
-  Infer from what's there, say from what in a `note`, and don't infer a required field unless
+  Infer from what's there, reading it with general knowledge (a city and a ZIP code give the
+  country and the state), say from what in a `note`, and don't infer a required field unless
   the material leaves no doubt.
+- **Fields for where it came from.** If the header declares them (`source`, `license`, a
+  source's id such as `btcmap-id`), fill them when the material or the person gives the value.
+  Add nothing of the kind the header doesn't ask for.
 - **The field's rules.** `brief` gives each field's label (what it means: read it, it's the
   header's own word) and rule: http(s) URLs for links and images, ISO 8601 dates, numbers bare
   with the unit the label names, `yes`/`no`. A place goes in `"at": {"lat": …, "lon": …}`, and
   the helper writes its geohash.
 - **The list's own way of writing it.** The items already on the list show how a field's
   values are written there (`fast_food`, not "Fast food"; `US`, not "United States"). Write
-  yours the same way, and call it `converted`.
+  yours the same way, and call it `converted`. Where the list writes it two ways, follow most of
+  its items and say so in the note.
+- **The list as a key.** Where the material says something in its own code (a map icon, a
+  category number) and the list already holds some of the same things (by the same id), see how
+  the list files those, and say how many agreed in the note: "café icon → `cafe`, as 13 of 13".
+  It's still `inferred`, and one that disagrees is a doubt.
 - **Point, don't carry.** A link to an image, not the image; a short description in plain
   words, not a page of copied text.
 - **Doubt.** Anything you're unsure of (a title cut off by the page edge, two prices, a
@@ -70,12 +79,16 @@ An item's `d` is its address in the list; publishing at the same `d` replaces th
 1. **It's already on the list as yours** (the signer's): use that item's `d`. `fit` marks it
    "updating yours", and warns about any value the old item had that the new line lacks.
    Carry those over unless the material says they've changed.
-2. **It's already there, someone else's**: `fit` says "listed by others". The person can
-   vouch for theirs in Brainstorm or keep their own; ask.
-3. **It's new**: follow the pattern of the `d`s already there (`brief` shows some). With none
-   to follow, make it from what makes the thing itself: its name in lowercase with hyphens
-   (`layered-money`), its own URL, or a date and the parties (`2026-12-07-lal-at-bos`). Never a
-   source's record id.
+2. **It's already there, someone else's**: `fit` says "listed by others". Leave yours out
+   (`"leave"`) and name them to the person: they can vouch for theirs in Brainstorm, or ask for
+   their own.
+3. **It's new**: follow the pattern of the `d`s already there (`brief` shows some) when the
+   material lets you rebuild it. Some lists use a source's ids (`osm-node-<id>`, `ol-<id>`):
+   when the material carries that id, use the pattern, so the thing lands at the address
+   everyone else files it under. A pattern you can't rebuild (the random tail Brainstorm's add
+   form appends) isn't one to follow. Otherwise make it from what makes the thing itself: its
+   name in lowercase with hyphens (`layered-money`), its own URL, or a date and the parties
+   (`2026-12-07-lal-at-bos`). On a list without a source-id pattern, never start one.
 
 `fit` matches by Brainstorm's rule (the same value in the list's identifying field, whatever
 its capitals). Use judgment past that: "The Price of Tomorrow" and "The Price of Tomorrow: Why Deflation
@@ -117,14 +130,15 @@ JSON Lines, one thing per line:
 
 ## What to tell the person
 
-|                              | Count |
-| ---------------------------- | ----- |
-| Things found in the material |       |
-| Items ready: new             |       |
-| Items ready: updating yours  |       |
-| Left out: listed by others   |       |
-| Left out: other reasons      |       |
-| To review                    |       |
+|                             | Count |
+| --------------------------- | ----- |
+| Records in the material     |       |
+| Not of the list's kind      |       |
+| Items ready: new            |       |
+| Items ready: updating yours |       |
+| Left out: listed by others  |       |
+| Left out: other reasons     |       |
+| To review                   |       |
 
 Then the doubts, one line each; inferred values at required fields; and what the material had
 no field for, most frequent first.

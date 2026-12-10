@@ -754,6 +754,7 @@ function existingItems(file, filedUnder) {
 
 const dOf = (ev) => ev.tags.find((t) => t[0] === "d")?.[1] ?? "";
 const short = (pubkey) => `${pubkey.slice(0, 8)}…`;
+const npubOf = (pubkey) => bech32Encode("npub", bytesOf(pubkey));
 
 const TYPE_RULE = {
   text: "text",
@@ -895,20 +896,37 @@ function cmdFit(args) {
           blocking: false,
         });
     }
+    // Another key's item at the same d is the same thing for certain; one by the same name may not be.
+    for (const e of existing.filter((e) => e.pubkey !== signer && dOf(e) === i.d))
+      i.problems.push({
+        code: "same-d-by-others",
+        field: "d",
+        message: `${npubOf(e.pubkey)} already lists it at this d: leave yours out, unless the person wants their own.`,
+        blocking: false,
+      });
+    const settled = i.problems.some((p) => p.code === "same-d-by-others");
     for (const e of L.alreadyListed(brief, i.values, existing)) {
-      if (e.pubkey === signer && dOf(e) === i.d) continue;
+      if (dOf(e) === i.d || (settled && e.pubkey !== signer)) continue;
+      const differs = def.fields
+        .map((f) => f.name)
+        .filter((name) => name !== brief.sameBy && i.values[name])
+        .map((name) => [name, e.tags.find((t) => t[0] === name)?.[1]])
+        .filter(([name, theirs]) => theirs && theirs.trim().toLowerCase() !== i.values[name].trim().toLowerCase())
+        .slice(0, 3)
+        .map(([name, theirs]) => `${name} "${theirs}"`);
+      const theirs = differs.length ? `; theirs differs in ${differs.join(", ")}` : "; every field both carry agrees";
       i.problems.push(
         e.pubkey === signer
           ? {
               code: "maybe-duplicate",
               field: brief.sameBy,
-              message: `reads like your item ${dOf(e)}: give it that d to update it, or keep it apart if it's another thing.`,
+              message: `reads like your item ${dOf(e)}${theirs}: give it that d to update it, or keep it apart if it's another thing.`,
               blocking: false,
             }
           : {
               code: "listed-by-others",
               field: brief.sameBy,
-              message: `${short(e.pubkey)} already lists it as ${dOf(e)}: vouch for theirs in Brainstorm, or keep yours too.`,
+              message: `${npubOf(e.pubkey)} lists one by this ${brief.sameBy} as ${dOf(e)}${theirs}. The same thing: leave yours out. Another (a branch, an edition): keep it.`,
               blocking: false,
             },
       );
@@ -933,7 +951,9 @@ function cmdFit(args) {
     ready: ready.length,
     new: ready.filter((i) => i.status === "new").length,
     updates: ready.filter((i) => i.status === "update").length,
-    listedByOthers: ready.filter((i) => i.problems.some((p) => p.code === "listed-by-others")).length,
+    listedByOthers: ready.filter((i) =>
+      i.problems.some((p) => p.code === "same-d-by-others" || p.code === "listed-by-others"),
+    ).length,
     blocked: kept.length - ready.length,
     leftOut: items.length - kept.length,
     review: toReview.length,

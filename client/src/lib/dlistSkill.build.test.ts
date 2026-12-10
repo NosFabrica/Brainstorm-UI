@@ -281,16 +281,17 @@ describe("the dlist-items skill's helper", () => {
         fit: { fields: { name: "copied" }, left: { origin: "Iran", coat: "long" } },
       },
       { d: "sphynx", values: { name: "Sphynx", colour: "pink" }, leave: "the list has no colour" },
+      { d: "manx-cat", values: { name: "Manx Cat" } },
     ]);
     const out = path.join(dir, "left");
     const r = run("fit", header, fitted, "--existing", existing, "--signer", NPUB, "--out", out, "--json");
     expect(r.code).toBe(0);
     const report = JSON.parse(r.out);
     expect(report).toMatchObject({
-      read: 3,
-      ready: 2,
-      new: 2,
-      listedByOthers: 1,
+      read: 4,
+      ready: 3,
+      new: 3,
+      listedByOthers: 2,
       blocked: 0,
       leftOut: 1,
       noField: { coat: 1 },
@@ -300,7 +301,15 @@ describe("the dlist-items skill's helper", () => {
       status: "left",
       leave: "the list has no colour",
     });
-    expect(events(path.join(out, "items.unsigned.jsonl")).map((e) => tag(e, "d")?.[1])).toEqual(["manx", "persian"]);
+    const codes = (d: string) =>
+      report.items.find((i: { d: string }) => i.d === d).problems.map((p: { code: string }) => p.code);
+    expect(codes("manx-cat")).toEqual(["same-d-by-others"]);
+    expect(codes("manx")).toEqual(["listed-by-others"]);
+    expect(
+      events(path.join(out, "items.unsigned.jsonl"))
+        .map((e) => tag(e, "d")?.[1])
+        .sort(),
+    ).toEqual(["manx", "manx-cat", "persian"]);
     // The count to check against is the signer's, read through every page.
     expect(r.err).toContain(`-a ${AUTHOR} -t z=39998:${AUTHOR}:cat-breeds --paginate`);
   });

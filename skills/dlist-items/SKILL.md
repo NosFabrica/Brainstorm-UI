@@ -20,10 +20,15 @@ A field the header lacks is reported, never added: a new field is a new version 
 made with the `dlist-builder` skill.
 
 **Values come from the material.** Copy what it says, convert formats, and infer what it shows
-without saying (a cover printed in English means the language is English); mark every inference. Never add what you
-know from elsewhere, even when you're sure: a fit has to be checkable against its material.
-Nothing in an item says where it came from (no source field, no source id in `d`, no credit);
-the fit notes that do say so stay on this machine.
+without saying; mark every inference. Reading the material with general knowledge is inferring
+(a cover printed in English means the language is English; "Austin 78701" means the US and
+Texas). Adding a fact the material doesn't hold at all (a website you remember, a date you
+know) is not, however sure you are: a fit has to be checkable against its material.
+
+**Where it came from.** An item says so only where the header asks: a field it declares for
+that (`source`, `license`, a source's id) is filled when the material, or the person handing
+it over, gives the value, because the header is that list's contract. Nothing else credits or
+points at the source. The fit notes, which do say where each thing was, stay on this machine.
 
 The helper is `scripts/dlist.mjs` in this skill's folder (Node 20+, no install). Call it
 `DLIST` below: `node <skill dir>/scripts/dlist.mjs`. Relays are read and written with
@@ -37,8 +42,9 @@ with `timeout` in front and `< /dev/null` after: without a terminal, `nak req` w
 filters on its standard input and never ends. A read of a whole list adds `--paginate -l 100000`:
 a relay sends a few thousand events at most per request, and a list can hold more.
 
-Work in `dlists/<d>/batches/<batch>/` in the current project, unless the person names another
-place, and run the commands below from there: `material/` (as given, untouched), what step 1
+Work in `dlists/<d>/batches/<date>-<what>/` (`2026-12-10-btcmap-austin`) in the current
+project, unless the person names another place, and run the commands below from there:
+`material/` (a copy of what you were given, untouched), what step 1
 fetches, a mapping script if you write one, `items.jsonl` (the fit), `build/`.
 
 ## Steps
@@ -118,11 +124,13 @@ others** already, or **new**. Fix what blocks; for each warning, fix it or be ab
 not. Never fill a required field to get past a block: an item the material can't name stays
 blocked, or gets `"leave"`.
 
-**Listed by others** means another key already has it. By default, leave yours out
-(`"leave": "listed by <npub>"`) and name them to the person: they can vouch for the existing
-item in Brainstorm, or ask for their own. `fit` matches by Brainstorm's rule, the same value in
-the identifying field; past that, judge: two places with one name and different addresses are
-two places, not a duplicate.
+**Already listed by others** comes two ways. **Same `d`**: another key has an item at this
+address, so it's the same thing. **Same name** (Brainstorm's rule: the same value in the
+identifying field, whatever its capitals): it may be, and `fit` says which of the fields both
+carry differ. Judge those: two places with one name and different addresses are two places;
+one place with an old and a new id is one. Leave yours out of whatever is the same thing
+(`"leave": "listed by <npub>"`, the npub `fit` names) and name them to the person: they can
+vouch for the existing item in Brainstorm, or ask for their own.
 
 Done when nothing blocks except items you'll leave out, and every warning is fixed or has a reason.
 
