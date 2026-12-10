@@ -264,4 +264,22 @@ describe("the plan pass", () => {
     expect(texts).toContain("Repair request sent: 1 problem to fix");
     expect(texts.at(-1)).toBe("Check found 1 problem: not printed");
   });
+
+  it("picked up during the plan, the request is sent again as it was: streamed", () => {
+    const p = run([
+      [0, plan({ type: "sent", streamed: true })],
+      [5_000, { type: "interrupted" }],
+      [60_000, { type: "picked-up" }],
+      [60_100, plan({ type: "sent", streamed: true })],
+    ]);
+    const texts = p.log.map((l) => l.text);
+    expect(texts.at(-1)).toBe("Request sent again");
+    expect(texts).not.toContain("Request sent again without streaming");
+    // A provider that refused the stream is still said so.
+    const refused = run([
+      [0, plan({ type: "sent", streamed: true })],
+      [900, plan({ type: "sent", streamed: false })],
+    ]);
+    expect(refused.log.at(-1)?.text).toBe("Request sent again without streaming");
+  });
 });

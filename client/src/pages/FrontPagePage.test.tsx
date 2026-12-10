@@ -1607,7 +1607,7 @@ describe("FrontPagePage", () => {
       expect(state.print).toHaveBeenCalledTimes(1);
     });
 
-    it("is one line while it prints, the steps a tap away, so the paper keeps the screen", async () => {
+    it("is a line and a note while it prints, the steps a tap away, so the paper keeps the screen", async () => {
       const held = heldPrint();
       renderWithProviders(<FrontPagePage />);
       await waitFor(() => expect(screen.getByTestId("front-page-print")).not.toBeDisabled());
@@ -1623,8 +1623,9 @@ describe("FrontPagePage", () => {
       // (The card fades in, so "visible" is asked of the fold itself, not of the page.)
       const steps = screen.getByTestId("front-page-steps");
       expect(steps).toHaveAttribute("hidden");
-      // Stopping it never needs the card opened.
+      // Stopping it never needs the card opened, nor does knowing what leaving does.
       expect(steps).not.toContainElement(screen.getByTestId("front-page-cancel"));
+      expect(steps).not.toContainElement(screen.getByTestId("front-page-keep-browsing"));
       expect(screen.getByTestId("front-page-cancel")).toHaveTextContent("Cancel");
 
       fireEvent.click(fold);

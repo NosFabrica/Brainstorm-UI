@@ -52,7 +52,7 @@ function screenIs(state: "hidden" | "visible") {
   document.dispatchEvent(new Event("visibilitychange"));
 }
 
-/** A run that keeps what it did, then waits to be cut off. */
+/** A run that keeps what it did, then waits to be cut off (or to fail with `err`). */
 function cutOffRun(kept: unknown = KEPT) {
   let cut: (err: unknown) => void = () => {};
   engine.printFrontPage.mockImplementationOnce(
@@ -63,10 +63,34 @@ function cutOffRun(kept: unknown = KEPT) {
       }),
   );
   // What a browser says of a connection its phone closed.
-  return () => cut(new TypeError("Load failed"));
+  return (err: unknown = new TypeError("Load failed")) => cut(err);
 }
 
-const settled = () => new Promise((resolve) => setTimeout(resolve, 20));
+/** The reader comes back, and stays long enough for a print to be picked up. */
+async function comesBack() {
+  screenIs("visible");
+  await settled(2_000);
+}
+
+/** A run the test steers: it keeps what the test hands it, when it does, and fails when cut. */
+function steeredRun() {
+  let keep: (kept: unknown) => void = () => {};
+  let cut: (err: unknown) => void = () => {};
+  engine.printFrontPage.mockImplementationOnce(
+    (opts: Asked) =>
+      new Promise((_, reject) => {
+        keep = (kept) => opts.onCheckpoint?.(kept);
+        cut = reject;
+      }),
+  );
+  return { keep: (kept: unknown) => keep(kept), cut: () => cut(new TypeError("Load failed")) };
+}
+
+const POSTS = { context: KEPT.context, corpus: KEPT.corpus };
+const PLAN = { plan: { lead: null, stories: [], full: [], art: [], motto: null }, usage: null };
+
+/** Time passes (the clock is the test's own): long enough for anything waiting to have moved. */
+const settled = (ms = 5_000) => vi.advanceTimersByTimeAsync(ms);
 
 describe("a print cut off because the app left the screen", () => {
   beforeEach(() => {
@@ -78,10 +102,12 @@ describe("a print cut off because the app left the screen", () => {
     resetPrintJob();
     engine.printFrontPage.mockReset();
     screenIs("visible");
+    vi.useFakeTimers();
   });
   afterEach(() => {
     resetPrintJob();
     screenIs("visible");
+    vi.useRealTimers();
   });
 
   it("picks up from what it had done once the app is back, and prints", async () => {
@@ -98,7 +124,7 @@ describe("a print cut off because the app left the screen", () => {
     expect(getPrintJob()?.run.state).toBe("running");
     expect(calls()).toBe(1);
 
-    screenIs("visible");
+    await comesBack();
     await vi.waitFor(() => expect(calls()).toBe(2));
     expect(asked(1).resume).toBe(KEPT);
     await vi.waitFor(() => expect(getPrintJob()?.outcome).toBe("printed"));
@@ -127,22 +153,22 @@ describe("a print cut off because the app left the screen", () => {
     screenIs("hidden");
     cut();
     await settled();
-    screenIs("visible");
+    await comesBack();
     await vi.waitFor(() => expect(calls()).toBe(2));
     expect(asked(1).resume).toBeUndefined();
     await vi.waitFor(() => expect(getPrintJob()?.outcome).toBe("printed"));
   });
 
   it("stops picking up after a few times, and says to keep the app on screen", async () => {
+    // Every run is cut off: the first, and each pick-up.
+    const cuts = Array.from({ length: MAX_PICKUPS + 1 }, () => cutOffRun());
     start();
-    for (let run = 1; run <= MAX_PICKUPS + 1; run++) {
-      const cut = cutOffRun();
-      // (The first run is queued before the engine loads; the rest as each one is asked for.)
-      await vi.waitFor(() => expect(calls()).toBe(run));
+    for (const [i, cut] of cuts.entries()) {
+      await vi.waitFor(() => expect(calls()).toBe(i + 1));
       screenIs("hidden");
       cut();
       await settled();
-      screenIs("visible");
+      await comesBack();
     }
     await vi.waitFor(() => expect(getPrintJob()?.run.state).toBe("error"));
     expect(getPrintJob()?.run).toMatchObject({
@@ -160,10 +186,140 @@ describe("a print cut off because the app left the screen", () => {
     cut();
     await settled();
     cancelPrint();
-    screenIs("visible");
+    await comesBack();
     await settled();
     expect(calls()).toBe(1);
     expect(getPrintJob()?.run.state).not.toBe("running");
     expect(getPrintJob()?.run.state).not.toBe("error");
+  });
+
+  it("an answer from the provider is the print's own failure, even after the app left the screen", async () => {
+    // A key refused, a balance spent, a charge withheld: asking again would not help, and may pay twice.
+    const { WriterError } = (await import("@/services/printEngine")) as unknown as {
+      WriterError: new (message: string) => Error;
+    };
+    const fail = cutOffRun();
+    start();
+    await vi.waitFor(() => expect(calls()).toBe(1));
+    screenIs("hidden");
+    fail(new WriterError("Your AI provider says the balance is spent."));
+    // Said at once, not held until the reader is back.
+    await vi.waitFor(() => expect(getPrintJob()?.run.state).toBe("error"));
+    expect(getPrintJob()?.run).toMatchObject({ message: "Your AI provider says the balance is spent." });
+    await comesBack();
+    await settled();
+    expect(calls()).toBe(1);
+  });
+
+  it("a connection the provider never answered on is picked up, said by the engine as lost", async () => {
+    const { WriterError } = (await import("@/services/printEngine")) as unknown as {
+      WriterError: new (message: string) => Error;
+    };
+    const lost = Object.assign(new WriterError("Couldn't reach your AI provider from this page."), {
+      connectionLost: true,
+    });
+    const fail = cutOffRun();
+    engine.printFrontPage.mockResolvedValueOnce(PRINTED);
+    start();
+    await vi.waitFor(() => expect(calls()).toBe(1));
+    screenIs("hidden");
+    fail(lost);
+    await settled();
+    expect(getPrintJob()?.run.state).toBe("running");
+    await comesBack();
+    await vi.waitFor(() => expect(getPrintJob()?.outcome).toBe("printed"));
+    expect(asked(1).resume).toBe(KEPT);
+  });
+
+  it("away too long, it is over: an old read is not printed as today's, nor money spent unasked", async () => {
+    const cut = cutOffRun();
+    start();
+    await vi.waitFor(() => expect(calls()).toBe(1));
+    screenIs("hidden");
+    cut();
+    // The night passes with the app suspended.
+    await settled(9 * 60 * 60_000);
+    expect(getPrintJob()?.run.state).toBe("running");
+    await comesBack();
+    await vi.waitFor(() => expect(getPrintJob()?.run.state).toBe("error"));
+    expect(getPrintJob()?.run).toMatchObject({
+      message:
+        "The print stopped while Brainstorm was off the screen, too long ago to pick up. Print again for today's paper.",
+    });
+    expect(calls()).toBe(1);
+  });
+
+  it("a relay that went quiet because the app left the screen is a cut-off, not an outage", async () => {
+    // The ranking check answers "unreachable" where the writer would throw.
+    let answer: (result: unknown) => void = () => {};
+    engine.printFrontPage.mockImplementationOnce(() => new Promise((resolve) => (answer = resolve)));
+    engine.printFrontPage.mockResolvedValueOnce(PRINTED);
+    start();
+    await vi.waitFor(() => expect(calls()).toBe(1));
+    screenIs("hidden");
+    answer({ status: "not-ready", reason: "relay-unreachable" });
+    await settled();
+    expect(getPrintJob()?.run.state).toBe("running");
+    await comesBack();
+    await vi.waitFor(() => expect(getPrintJob()?.outcome).toBe("printed"));
+    expect(calls()).toBe(2);
+  });
+
+  it("gives the phone a moment once it is back before asking again", async () => {
+    const cut = cutOffRun();
+    engine.printFrontPage.mockResolvedValueOnce(PRINTED);
+    start();
+    await vi.waitFor(() => expect(calls()).toBe(1));
+    screenIs("hidden");
+    cut();
+    await settled();
+    screenIs("visible");
+    await settled(1_000);
+    expect(calls()).toBe(1);
+    await settled(1_000);
+    expect(calls()).toBe(2);
+  });
+
+  describe("what it keeps is only what it did while on screen", () => {
+    /** Starts a print, lets `during` steer its first run off screen, and gives what the pick-up was handed. */
+    async function resumedWith(during: (run: ReturnType<typeof steeredRun>) => void) {
+      const run = steeredRun();
+      engine.printFrontPage.mockResolvedValueOnce(PRINTED);
+      start();
+      await vi.waitFor(() => expect(calls()).toBe(1));
+      during(run);
+      run.cut();
+      await settled();
+      await comesBack();
+      await vi.waitFor(() => expect(calls()).toBe(2));
+      return asked(1).resume;
+    }
+
+    it("posts read while the app was leaving may be a thin read: they are read again", async () => {
+      const resume = await resumedWith((run) => {
+        screenIs("hidden");
+        run.keep(POSTS);
+      });
+      expect(resume).toBeUndefined();
+    });
+
+    it("no plan, from a plan call cut off, is not kept as the plan: it is asked for again", async () => {
+      const resume = await resumedWith((run) => {
+        run.keep(POSTS);
+        screenIs("hidden");
+        run.keep({ ...POSTS, planned: { plan: null, usage: null } });
+      });
+      expect(resume).toBe(POSTS);
+    });
+
+    it("a plan that did come back is kept, wherever the app was: it is paid for", async () => {
+      const planned = { ...POSTS, planned: PLAN };
+      const resume = await resumedWith((run) => {
+        run.keep(POSTS);
+        screenIs("hidden");
+        run.keep(planned);
+      });
+      expect(resume).toBe(planned);
+    });
   });
 });

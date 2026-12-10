@@ -364,6 +364,19 @@ export class WriterError extends Error {
   }
 }
 
+/**
+ * No answer came: the provider was never reached, or its answer stopped arriving. Unlike an
+ * answer (a key refused, a charge withheld), asking again can help, and a phone that suspends
+ * the app leaves exactly these: `services/printJob` picks such a print up (`connectionLost`).
+ */
+export class ConnectionLostError extends WriterError {
+  readonly connectionLost = true;
+  constructor(message: string) {
+    super(message);
+    this.name = "ConnectionLostError";
+  }
+}
+
 /** A provider's failed answer, as a WriterError: the words for the reader, the status and the node's code. */
 function failure(status: number, body: string): WriterError {
   return new WriterError(explain(status, body), status, readRoutstrError(status, body).code);
@@ -386,6 +399,8 @@ export function planFailureFallsBack(err: WriterError): boolean {
 
 /** The search relay didn't answer enough of the run to make a paper of it. */
 export class RelayOutageError extends WriterError {
+  /** A relay that didn't answer is a connection lost, not an answer (see ConnectionLostError). */
+  readonly connectionLost = true;
   constructor(message: string) {
     super(message);
     this.name = "RelayOutageError";
@@ -479,7 +494,7 @@ export async function writePage({
     response = await fetch(streamed.url, { ...streamed.init, signal });
   } catch (err) {
     if (signal?.aborted) throw err;
-    throw new WriterError("Couldn't reach your AI provider from this page.");
+    throw new ConnectionLostError("Couldn't reach your AI provider from this page.");
   }
 
   const isStream = (response.headers.get("content-type") ?? "").includes("text/event-stream");
@@ -503,7 +518,7 @@ export async function writePage({
       return await fetch(request.url, { ...request.init, signal });
     } catch (err) {
       if (signal?.aborted) throw err;
-      throw new WriterError("Couldn't reach your AI provider from this page.");
+      throw new ConnectionLostError("Couldn't reach your AI provider from this page.");
     }
   };
   const second = await send(chatRequest(key, model, messages, false, options));
@@ -571,7 +586,9 @@ export async function readStream(
     reader.cancel().catch(() => {});
   }
   const why = unfinished(finishReason, { required: !sawDone });
-  if (why) throw new WriterError(`No paper: ${why}. Try again, or pick another model.`);
+  // With no finish reason and no [DONE], the stream was cut, not ended.
+  const Failure = finishReason === null ? ConnectionLostError : WriterError;
+  if (why) throw new Failure(`No paper: ${why}. Try again, or pick another model.`);
   return { text, usage };
 }
 
