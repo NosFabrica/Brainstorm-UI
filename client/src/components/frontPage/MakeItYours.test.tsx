@@ -2,7 +2,12 @@ import { describe, expect, it, vi } from "vitest";
 import { fireEvent, render, screen } from "@testing-library/react";
 import { MakeItYours } from "./MakeItYours";
 
-const saved = { name: "The Daily Me", teams: ["Chicago Bulls"], topics: ["Jazz"] };
+const saved = {
+  name: "The Daily Me",
+  teams: ["Chicago Bulls"],
+  topics: ["Jazz"],
+  keptPrivate: [] as ("teams" | "topics")[],
+};
 const show = (props: Partial<Parameters<typeof MakeItYours>[0]> = {}) => {
   const onSave = vi.fn();
   const view = render(
@@ -19,7 +24,7 @@ describe("MakeItYours (the Your paper panel: name, teams, topics)", () => {
     expect(screen.getByRole("button", { name: "Remove Chicago Bulls" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Remove Jazz" })).toBeInTheDocument();
     expect(screen.getByTestId("front-page-yours-note")).toHaveTextContent(
-      "Papers you print here use these: your name on the paper, and what the people you trust said about your topics and teams. They show in a paper you publish. Your Assistant and Amethyst don't use them yet.",
+      "Papers you print here use these: your name on the paper, and what the people you trust said about your topics and teams. A private section is left out of the paper you publish, from the next one, and is read on this device only. Your Assistant and Amethyst don't use these yet.",
     );
     // Nothing changed: nothing to save.
     expect(save()).toBeDisabled();
@@ -38,6 +43,7 @@ describe("MakeItYours (the Your paper panel: name, teams, topics)", () => {
       name: "The Morning Me",
       teams: ["Chicago Bulls", "Chicago Cubs"],
       topics: [],
+      keptPrivate: [],
     });
   });
 

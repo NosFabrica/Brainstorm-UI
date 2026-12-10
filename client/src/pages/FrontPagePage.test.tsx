@@ -340,6 +340,20 @@ describe("FrontPagePage", () => {
       expect(within(panel).queryByTestId("front-page-print")).toBeNull();
     });
 
+    it("shows the whole paper this device kept, where the site holds the copy without the reader's private sections", async () => {
+      const entry = todayEntry("b");
+      state.site = siteWith([entry]);
+      state.fetchBlob.mockResolvedValue(printed.html);
+      const whole = { ...printed, html: printed.html.replace("</body>", "<p>Benfica drew at home.</p></body>") };
+      localStorage.setItem(
+        `frontPage:whole:${"a".repeat(64)}`,
+        JSON.stringify([{ ...whole, printedAt: entry.printedAt * 1000, published: true }]),
+      );
+      renderWithProviders(<FrontPagePage />);
+      const frame = await screen.findByTestId("front-page-frame");
+      expect(frame.getAttribute("srcdoc")).toContain("Benfica drew at home.");
+    });
+
     it("with today's paper on the site, shows it, with what setup needs leading the open panel", async () => {
       state.hasMywot = false;
       state.isSearchObserver = false;
@@ -2209,6 +2223,35 @@ describe("FrontPagePage: settings and the Assistant through the schedule", () =>
       // What was saved stays on show.
       await waitFor(() => expect(within(section).getByRole("button", { name: "Save" })).toBeDisabled());
       expect(within(section).getByRole("textbox", { name: "Paper's name" })).toHaveValue("The Daily Me");
+    });
+
+    it("each of teams and topics has a switch for the paper the reader publishes, saved with the rest", async () => {
+      state.schedule = scheduleWith([
+        ["teams", "Chicago Bulls"],
+        ["topics", "Space"],
+        ["private", "topics"],
+      ]);
+      renderWithProviders(<FrontPagePage />);
+      const section = await yours();
+      const teams = within(section).getByRole("switch", { name: "Show your teams in the paper you publish" });
+      const topics = within(section).getByRole("switch", { name: "Show your topics in the paper you publish" });
+      // As the schedule has it: topics kept private, teams shown.
+      expect(teams).toBeChecked();
+      expect(topics).not.toBeChecked();
+      expect(within(section).getByTestId("front-page-yours-topics-shown")).toHaveTextContent("Private");
+      expect(within(section).getByTestId("front-page-yours-teams-shown")).toHaveTextContent("Published");
+
+      fireEvent.click(teams);
+      fireEvent.click(topics);
+      expect(state.updateSchedule).not.toHaveBeenCalled();
+      fireEvent.click(within(section).getByRole("button", { name: "Save" }));
+      await waitFor(() => expect(state.updateSchedule).toHaveBeenCalledTimes(1));
+      const change = state.updateSchedule.mock.calls[0][0] as (doc: unknown) => { private: string[][] };
+      const out = change((state.schedule as { doc: unknown }).doc);
+      // Weather was not said to be private in this schedule, and this form doesn't decide it.
+      expect(out.private.find((t) => t[0] === "private")).toEqual(["private", "teams"]);
+      await waitFor(() => expect(teams).not.toBeChecked());
+      expect(topics).toBeChecked();
     });
 
     it("a save some write relays never take says where it is, and names them", async () => {

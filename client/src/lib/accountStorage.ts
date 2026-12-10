@@ -84,6 +84,10 @@ const NAMESPACES = {
   // The papers this account printed in this browser (day, lead headline, the Kitchen's
   // recipe): the next edition's number, recent headlines and recipes not to run again.
   "frontPage:prints": "device",
+  // The papers this account printed here whose published copy leaves out what the reader
+  // keeps private (services/printJob `readWhole`), whole. Signing out ends them: a shared
+  // device keeps no copy of what was kept off the public site.
+  "frontPage:whole": "session",
   // A Routstr purchase in flight (lib/routstrPurchase): the bolt11 and invoice id, and a
   // bought key only until it is saved to kind 12000. The one payment record the app keeps
   // here; it outlives a sign-out, since money in flight must, and goes with the Account.

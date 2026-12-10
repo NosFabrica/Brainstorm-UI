@@ -1,16 +1,55 @@
 import { useEffect, useId, useState } from "react";
-import { Loader2, Lock } from "lucide-react";
+import { Globe, Loader2, Lock } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { ListField } from "@/components/frontPage/ListField";
 import { MASTHEAD } from "@/lib/frontPage/edition";
+import { Switch } from "@/components/ui/switch";
 import { NAME_MAX, oneLine } from "@/lib/frontPage/readerSettings";
+
+/** The sections this form lets the reader keep out of the paper they publish. */
+export type OwnSection = "teams" | "topics";
 
 export interface PaperExtras {
   /** The reader's own name for the paper; blank for the standing one. */
   name: string;
   teams: string[];
   topics: string[];
+  /** Which of the two the reader keeps out of the paper they publish; listed teams first. */
+  keptPrivate: OwnSection[];
+}
+
+const OWN: readonly OwnSection[] = ["teams", "topics"];
+
+/**
+ * Whether a section goes into the paper the reader publishes, beside its heading: the
+ * choice, and what it means said in two words. Part of the draft, saved with the rest.
+ */
+function Shown({
+  section,
+  shown,
+  disabled,
+  onChange,
+}: {
+  section: OwnSection;
+  shown: boolean;
+  disabled: boolean;
+  onChange: (shown: boolean) => void;
+}) {
+  const Icon = shown ? Globe : Lock;
+  return (
+    <label className="flex shrink-0 items-center gap-1.5 text-xs text-muted-foreground">
+      <Icon className="h-3 w-3 shrink-0" aria-hidden="true" />
+      <span data-testid={`front-page-yours-${section}-shown`}>{shown ? "Published" : "Private"}</span>
+      <Switch
+        className="origin-right scale-75"
+        checked={shown}
+        onCheckedChange={onChange}
+        disabled={disabled}
+        aria-label={`Show your ${section} in the paper you publish`}
+      />
+    </label>
+  );
 }
 
 const same = (a: readonly string[], b: readonly string[]) => a.length === b.length && a.every((v, i) => v === b[i]);
@@ -29,6 +68,7 @@ export function MakeItYours({
   name,
   teams,
   topics,
+  keptPrivate,
   schedule,
   saving,
   error,
@@ -38,6 +78,8 @@ export function MakeItYours({
   name: string;
   teams: readonly string[];
   topics: readonly string[];
+  /** Which of teams and topics the schedule keeps out of the published paper. */
+  keptPrivate: readonly OwnSection[];
   schedule: "readable" | "locked" | "unknown";
   saving: boolean;
   error: string | null;
@@ -45,12 +87,22 @@ export function MakeItYours({
   /** Open a locked schedule from here, as the Delivery card's Unlock does. */
   onUnlock?: () => void;
 }) {
-  const [draft, setDraft] = useState<PaperExtras>({ name, teams: [...teams], topics: [...topics] });
-  const held = JSON.stringify([name, teams, topics]);
+  const [draft, setDraft] = useState<PaperExtras>({
+    name,
+    teams: [...teams],
+    topics: [...topics],
+    keptPrivate: [...keptPrivate],
+  });
+  const held = JSON.stringify([name, teams, topics, keptPrivate]);
   useEffect(() => {
-    const [n, t, o] = JSON.parse(held) as [string, string[], string[]];
-    setDraft({ name: n, teams: t, topics: o });
+    const [n, t, o, k] = JSON.parse(held) as [string, string[], string[], OwnSection[]];
+    setDraft({ name: n, teams: t, topics: o, keptPrivate: k });
   }, [held]);
+  const show = (section: OwnSection, shown: boolean) =>
+    setDraft((d) => ({
+      ...d,
+      keptPrivate: OWN.filter((s) => (s === section ? !shown : d.keptPrivate.includes(s))),
+    }));
   const nameId = useId();
 
   if (schedule !== "readable") {
@@ -78,7 +130,11 @@ export function MakeItYours({
   }
 
   const next: PaperExtras = { ...draft, name: oneLine(draft.name, NAME_MAX) };
-  const changed = next.name !== name || !same(next.teams, teams) || !same(next.topics, topics);
+  const changed =
+    next.name !== name ||
+    !same(next.teams, teams) ||
+    !same(next.topics, topics) ||
+    !same(next.keptPrivate, keptPrivate);
   return (
     <div className="space-y-4" data-testid="front-page-yours">
       <div className="space-y-1.5">
@@ -97,7 +153,15 @@ export function MakeItYours({
         />
       </div>
       <div className="space-y-1.5">
-        <span className="text-xs font-medium text-muted-foreground">Teams you follow</span>
+        <div className="flex items-center justify-between gap-3">
+          <span className="text-xs font-medium text-muted-foreground">Teams you follow</span>
+          <Shown
+            section="teams"
+            shown={!draft.keptPrivate.includes("teams")}
+            disabled={saving}
+            onChange={(on) => show("teams", on)}
+          />
+        </div>
         <ListField
           label="Teams"
           items={draft.teams}
@@ -107,7 +171,15 @@ export function MakeItYours({
         />
       </div>
       <div className="space-y-1.5">
-        <span className="text-xs font-medium text-muted-foreground">What you love reading about</span>
+        <div className="flex items-center justify-between gap-3">
+          <span className="text-xs font-medium text-muted-foreground">What you love reading about</span>
+          <Shown
+            section="topics"
+            shown={!draft.keptPrivate.includes("topics")}
+            disabled={saving}
+            onChange={(on) => show("topics", on)}
+          />
+        </div>
         <ListField
           label="Topics"
           items={draft.topics}
@@ -136,7 +208,8 @@ export function MakeItYours({
       )}
       <p className="text-xs text-muted-foreground" data-testid="front-page-yours-note">
         Papers you print here use these: your name on the paper, and what the people you trust said about your topics
-        and teams. They show in a paper you publish. Your Assistant and Amethyst don't use them yet.
+        and teams. A private section is left out of the paper you publish, from the next one, and is read on this device
+        only. Your Assistant and Amethyst don't use these yet.
       </p>
     </div>
   );

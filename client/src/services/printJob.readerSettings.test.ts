@@ -6,6 +6,7 @@ import { forgetHeldSchedules, holdSchedule } from "@/lib/frontPage/heldSchedule"
 
 const engine = vi.hoisted(() => ({
   printFrontPage: vi.fn(),
+  publishToObserver: vi.fn(),
 }));
 
 vi.mock("@/accounts/signing", async (importOriginal) => ({
@@ -18,6 +19,8 @@ vi.mock("@/services/printEngine", async () => {
   return {
     WriterError: class WriterError extends Error {},
     printFrontPage: engine.printFrontPage,
+    publishToObserver: engine.publishToObserver,
+    PublishError: class PublishError extends Error {},
     loadEditionContext: async () => ({
       ...emptyContext(),
       paper: { masthead: "The Evening Relay", motto: null, sections: [] },
@@ -28,7 +31,7 @@ vi.mock("@/services/printEngine", async () => {
   };
 });
 
-import { resetPrintJob, startPrint } from "@/services/printJob";
+import { confirmPublish, offerPublish, readWhole, resetPrintJob, startPrint, type Printed } from "@/services/printJob";
 
 const A = "a".repeat(64);
 const B = "b".repeat(64);
@@ -93,5 +96,63 @@ describe("a print uses the paper's own name, topics and teams", () => {
     const { interests, context } = await asked();
     expect(interests).toEqual([]);
     expect(context.readerMasthead ?? null).toBeNull();
+  });
+});
+
+describe("what a reader keeps private stays out of the paper they publish", () => {
+  const html = `<!doctype html><html><head><meta charset="utf-8"><title>The Lisbon Morning</title></head><body>
+<header class="masthead"><h1>The Lisbon Morning</h1></header>
+<section class="lead"><h2>The relay held</h2><p>All night.</p></section>
+<section class="band" data-personal="topics"><h2>Your topics</h2><p>A quartet played until two.</p></section>
+<div class="box" data-personal="teams"><p class="box-head">Your teams</p><p>Benfica drew at home.</p></div>
+</body></html>`;
+  const paper: Printed = { html, code: "ABC123", printedAt: 1_786_900_000_000, rounds: 1, usage: null, changes: [] };
+  const withPrivate = (...sections: string[]): TaskTags => ({
+    public: [],
+    private: [...SCHEDULE.private, ["private", ...sections]],
+  });
+  /** The page that went to the reader's Observer, once the reader has said yes to a public site. */
+  async function published(): Promise<string> {
+    offerPublish(A, paper, "Reader");
+    confirmPublish(A, "Reader");
+    await vi.waitFor(() => expect(engine.publishToObserver).toHaveBeenCalled());
+    return (engine.publishToObserver.mock.calls[0][0] as { html: string }).html;
+  }
+
+  beforeEach(() => {
+    localStorage.clear();
+    sessionStorage.clear();
+    forgetHeldSchedules();
+    resetPrintJob();
+    engine.publishToObserver.mockReset().mockResolvedValue({ editions: [], servers: [] });
+  });
+  afterEach(() => forgetHeldSchedules());
+
+  it("the copy that is published leaves their private sections out, and this device keeps the whole paper", async () => {
+    holdSchedule(A, 100, withPrivate("teams"));
+
+    const sent = await published();
+
+    expect(sent).not.toContain("Benfica");
+    expect(sent).toContain("A quartet played until two.");
+    expect(sent).toContain("The relay held");
+    // The reader's own copy, here, is every word of it: kept past this tab.
+    await vi.waitFor(() => expect(readWhole(A).map((p) => p.printedAt)).toEqual([paper.printedAt]));
+    expect(readWhole(A)[0].html).toContain("Benfica drew at home.");
+  });
+
+  it("with nothing private in it the paper is published as it is, and no second copy is kept", async () => {
+    holdSchedule(A, 100, withPrivate());
+
+    expect(await published()).toBe(html);
+    expect(readWhole(A)).toEqual([]);
+  });
+
+  it("while their choice can't be read, everything of theirs is left out: none of it goes out on a guess", async () => {
+    const sent = await published();
+
+    expect(sent).not.toContain("Benfica");
+    expect(sent).not.toContain("quartet");
+    expect(sent).toContain("The relay held");
   });
 });

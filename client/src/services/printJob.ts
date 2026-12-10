@@ -13,7 +13,15 @@ import {
 } from "@/lib/frontPage/observerSchedule";
 import { heldScheduleAt, heldScheduleTags, onForgetSchedules } from "@/lib/frontPage/heldSchedule";
 import { readerInterests } from "@/lib/frontPage/interests";
-import { TEAMS_TAG, TOPICS_TAG, observerList, observerMasthead } from "@/lib/frontPage/readerSettings";
+import {
+  PERSONAL_SECTIONS,
+  TEAMS_TAG,
+  TOPICS_TAG,
+  observerList,
+  observerMasthead,
+  privateSections,
+  type PersonalSection,
+} from "@/lib/frontPage/readerSettings";
 import { eventStore } from "@/lib/eventStore";
 import { readTask, type TaskTags } from "@/lib/scheduledTasks";
 import { activeAccount } from "@/accounts/signing";
@@ -134,6 +142,54 @@ function writeLast(pubkey: string, page: Printed | null) {
   } catch {
     // private window or full storage: the page still shows, it just won't survive a reload
   }
+}
+
+// --- the whole paper, when the published one is not all of it ---------------------------
+
+const wholeKey = (pubkey: string) => accountKey("frontPage:whole", pubkey);
+
+/** How many whole papers a device keeps: a week of them. */
+export const WHOLE_KEPT = 7;
+
+/**
+ * The papers this device printed whose published copy left something out (the reader's
+ * private sections, lib/frontPage/personal), whole, newest first. Only here: every other
+ * device reads the published copy. They go when the account signs out.
+ */
+export function readWhole(pubkey: string): Printed[] {
+  try {
+    const raw = localStorage.getItem(wholeKey(pubkey));
+    const papers = raw ? (JSON.parse(raw) as Printed[]) : [];
+    return Array.isArray(papers) ? papers : [];
+  } catch {
+    return [];
+  }
+}
+
+function keepWhole(pubkey: string, paper: Printed) {
+  let papers = [paper, ...readWhole(pubkey).filter((p) => p.printedAt !== paper.printedAt)]
+    .sort((a, b) => b.printedAt - a.printedAt)
+    .slice(0, WHOLE_KEPT);
+  // Storage that is full keeps fewer, oldest dropped first; with room for none, the tab's
+  // own copy still shows the whole paper until it closes.
+  while (papers.length > 0) {
+    try {
+      localStorage.setItem(wholeKey(pubkey), JSON.stringify(papers));
+      return;
+    } catch {
+      papers = papers.slice(0, -1);
+    }
+  }
+}
+
+/**
+ * What the reader keeps out of the copy they publish: their choice in the schedule this
+ * session has open. While that can't be read (locked, not loaded), everything of theirs:
+ * nothing about them goes out on a guess.
+ */
+function keptPrivate(pubkey: string): readonly PersonalSection[] {
+  const tags = heldScheduleTags(pubkey);
+  return tags ? privateSections(tags) : PERSONAL_SECTIONS;
 }
 
 const publishKey = (pubkey: string) => accountKey("frontPage:publish", pubkey);
@@ -708,13 +764,18 @@ async function publishPaper(pubkey: string, printed: Printed, displayName: strin
   update(id, (j) => ({ ...j, publish: { state: "publishing" } }));
   let reasonOf = (_err: unknown): PublishFailure | null | undefined => undefined;
   try {
-    const { PublishError, leadHeadline, publishToObserver } = await loadEngine();
+    const [{ PublishError, leadHeadline, publishToObserver }, { publishedCopy }] = await Promise.all([
+      loadEngine(),
+      import("@/lib/frontPage/personal"),
+    ]);
     reasonOf = (err) => (err instanceof PublishError ? err.reason : undefined);
     if (controller.signal.aborted) return;
+    // Read now, as the paper goes out: what the reader keeps private stays here.
+    const copy = publishedCopy(printed.html, keptPrivate(pubkey));
     const out = await publishToObserver({
       signal: controller.signal,
       pubkey,
-      html: printed.html,
+      html: copy.html,
       name: displayName,
       printedAt: printed.printedAt,
       headline: leadHeadline(printed.html),
@@ -727,6 +788,8 @@ async function publishPaper(pubkey: string, printed: Printed, displayName: strin
     // The paper is on the site now: a reload of the tab doesn't offer it again.
     const onSite: Printed = { ...printed, published: true };
     if (readLast(pubkey)?.printedAt === printed.printedAt) writeLast(pubkey, onSite);
+    // The site holds less than the paper: this device keeps the whole one.
+    if (copy.removed.length > 0) keepWhole(pubkey, onSite);
     log(id, { type: "publish", state: "published" });
     update(id, (j) => ({
       ...j,
