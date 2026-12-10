@@ -170,6 +170,14 @@ export function groupTaggingsByTarget(args: {
 };
 
 /**
+ * Which of a tag's tagging headers an assertion names, when there are several:
+ * the one under the canonical authority (`taPubkeys[0]`), else the lowest
+ * author. `applyEventTagging` chooses with it, so a reader choosing the same
+ * way reads the header a new tagging will be filed under.
+ */
+export function pickHeader<T extends { author: string }>(headers: T[], taPubkeys: string[]): T | null;
+
+/**
  * Apply (or dispute) a tag on an event, minting whatever intermediate objects
  * are missing. 1, 2 or 3 publishes — everything is signed before anything is
  * published, so cancelling the signer aborts cleanly.

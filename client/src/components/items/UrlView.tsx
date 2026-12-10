@@ -22,7 +22,7 @@ import { Archive, ArrowUpRight, Lock, MapPin } from "lucide-react";
 import { DListItemNeighbours } from "@/components/dictionary/DListItemNeighbours";
 import { Favicon } from "@/components/share/LinkPreview";
 import { AdminDefinition, ConceptLink, type FieldCells, type ItemEvent } from "@/components/share/DListItemParts";
-import { AreasMap } from "@/components/items/AreasMap";
+import { AreasMap } from "@/components/maps/AreasMap";
 import { newsOf, URL_FIELDS, urlItemOf, type Paywall } from "@/components/items/urlItem";
 import { useNetworkView, WhoStandsBehindIt } from "@/components/items/WhoStandsBehindIt";
 import { useActiveAccountDisplay } from "@/hooks/useActiveAccountDisplay";

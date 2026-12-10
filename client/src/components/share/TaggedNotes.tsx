@@ -1,4 +1,4 @@
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
 import type { NostrEvent } from "nostr-tools";
 import { Tag as TagIcon } from "lucide-react";
 import { useStoreEvents } from "@/hooks/useStoreEvents";
@@ -9,7 +9,10 @@ import { fetchAddressableEvents, fetchEventsByIds } from "@/services/nostr";
 import type { SearchHit } from "@/services/search";
 import { PROFILE_RELAYS } from "@/lib/relays";
 import { eventPath } from "@/lib/shareId";
-import { useTagNotes } from "@/hooks/useTags";
+import { useTagNotes, useTaggingExtras } from "@/hooks/useTags";
+import { inPlace, placesOf, TagAreas } from "@/components/tags/TagAreas";
+import { TagWhen } from "@/components/tags/TagWhen";
+import { TAGGED_WINDOWS, taggedWindows, taggedWithin, type TaggedWindow } from "@/lib/taggedWhen";
 import { WHEN_OTHERS_SEE_IT, onlyViewerSees } from "@/components/share/tagCopy";
 import type { MinimalEvent } from "@/lib/noteRefs";
 import { useListNames } from "@/hooks/useTaggedItems";
@@ -36,8 +39,46 @@ import { taggableType, type TaggableType } from "@/lib/taggable";
  * them do. So they're fetched from the app's normal relays, using the relay
  * hints the asserters attached, exactly as the protocol intends.
  */
-export function TaggedNotes({ authorPubkey, slug }: { authorPubkey: string; slug: string }) {
+export function TaggedNotes({
+  authorPubkey,
+  slug,
+  tagName = "this tag",
+}: {
+  authorPubkey: string;
+  slug: string;
+  /** The tag, as the page heads it: "News". */
+  tagName?: string;
+}) {
   const { data: tagged, isLoading } = useTagNotes(authorPubkey, slug);
+  // What the tag's tagging header lets a tagging say (lib/taggingExtras), drawn above the things
+  // it is said of: News's areas as a map and a chip per place, which narrows the things to it.
+  const { data: extras } = useTaggingExtras({ authorPubkey, slug });
+  const [place, setPlace] = useState<string | null>(null);
+  // When they were tagged (lib/taggedWhen), on every tag's page: every tagging is dated.
+  const [when, setWhen] = useState<TaggedWindow | null>(null);
+  const [now] = useState(() => Math.floor(Date.now() / 1000));
+  // Each row counts what the other leaves, so a chip says how many pressing it would show.
+  const { places, windows, inPlaceCount, inWhenCount } = useMemo(() => {
+    const all = tagged ?? [];
+    const inPlaceThings = place ? all.filter((t) => inPlace(t, place)) : all;
+    const inWhenThings = when ? all.filter((t) => taggedWithin(t, when, now)) : all;
+    const offered = taggedWindows(inPlaceThings, now);
+    // The window pressed stays offered, so it can be let go.
+    const kept =
+      when && !offered.some((w) => w.key === when)
+        ? TAGGED_WINDOWS.flatMap((w) =>
+            w.key === when
+              ? [{ key: w.key, label: w.label, count: inPlaceThings.filter((t) => taggedWithin(t, w.key, now)).length }]
+              : offered.filter((o) => o.key === w.key),
+          )
+        : offered;
+    return {
+      places: extras?.areas ? placesOf(inWhenThings) : [],
+      windows: kept,
+      inPlaceCount: inPlaceThings.length,
+      inWhenCount: inWhenThings.length,
+    };
+  }, [extras, tagged, place, when, now]);
 
   const ids = useMemo(() => (tagged ?? []).map((t) => t.id).filter((id): id is string => !!id), [tagged]);
   const coords = useMemo(
@@ -111,6 +152,8 @@ export function TaggedNotes({ authorPubkey, slug }: { authorPubkey: string; slug
   const sections = useMemo(() => {
     const byType = new Map<string, { type: TaggableType; events: NostrEvent[] }>();
     for (const t of tagged ?? []) {
+      if (place && !inPlace(t, place)) continue;
+      if (when && !taggedWithin(t, when, now)) continue;
       const e = read.get(t.id ?? t.address ?? "");
       if (!e) continue;
       const type = taggableType(e, lists.listOf(e));
@@ -121,7 +164,7 @@ export function TaggedNotes({ authorPubkey, slug }: { authorPubkey: string; slug
     return [...byType.values()];
     // `lists.listOf` answers from what `lists.loading` settles.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [tagged, read, lists.loading]);
+  }, [tagged, read, lists.loading, place, when, now]);
 
   const authors = useMemo(() => {
     const posts = sections.find((s) => s.type.key === POSTS)?.events ?? [];
@@ -169,6 +212,8 @@ export function TaggedNotes({ authorPubkey, slug }: { authorPubkey: string; slug
           {WHEN_OTHERS_SEE_IT}
         </p>
       )}
+      <TagAreas tagName={tagName} places={places} total={inWhenCount} chosen={place} onChoose={setPlace} />
+      <TagWhen windows={windows} total={inPlaceCount} chosen={when} onChoose={setWhen} />
       {/* Held until the lists are read: a book must not sit under "Other items" and then move. */}
       {!lists.loading && (
         <div className="space-y-6">

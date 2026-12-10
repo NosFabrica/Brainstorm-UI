@@ -1,7 +1,7 @@
 import type React from "react";
-import { useState } from "react";
+import { Fragment, useState } from "react";
 import { Link } from "wouter";
-import { ChevronRight, Loader2, Plus } from "lucide-react";
+import { ChevronRight, Loader2, MapPin, Plus } from "lucide-react";
 import { Chip } from "@/components/ui/chip";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { warmCommandUi, WithCommandUi } from "@/components/share/lazyCommandUi";
@@ -9,14 +9,19 @@ import { useToast } from "@/hooks/use-toast";
 import { signingProblem } from "@/accounts/signing";
 import { npubFromPubkey } from "@/lib/shareId";
 import { newTagValue, pickerTagScore } from "@/lib/tagMatch";
-import { useApplyEventTag, useEventTags, usePickerTags } from "@/hooks/useTags";
+import { useApplyEventTag, useEventTags, useLoadTaggingExtras, usePickerTags, useTaggingExtras } from "@/hooks/useTags";
 import { SOFT_SELECTED_ROW, StanceRow } from "@/components/share/StanceControl";
 import { TagConfirmPanel, type PendingTag } from "@/components/share/TagConfirmPanel";
+import { AreaPickerDialog } from "@/components/share/AreaPickerDialog";
+import { useCommandUi } from "@/components/share/lazyCommandUi";
+import { areaTags, NO_EXTRAS, type AreaField } from "@/lib/taggingExtras";
+import { areasSaid } from "@/lib/nearCity";
 import {
   TAG_SEARCH_PLACEHOLDER,
   UNFINISHED_TAGGING,
   UNSAVED_VOTE,
   ONLY_YOU_SEE_IT,
+  areasSavedToast,
   onlyViewerSees,
   taggedToast,
   unconfirmedToast,
@@ -196,6 +201,18 @@ function TagNoteButton({
     /** An existing tag's coordinates; a new one is named in the panel. */
     coords?: { authorPubkey: string; slug: string };
   } | null>(null);
+  // A tag whose tagging header asks where (lib/taggingExtras): the areas step,
+  // after the confirm, or from a tag the reader applied, to change what it says.
+  const [areasFor, setAreasFor] = useState<{
+    coords: { authorPubkey: string; slug: string };
+    label: string;
+    field: AreaField;
+    initial: string[];
+    editing: boolean;
+  } | null>(null);
+  const loadExtras = useLoadTaggingExtras();
+  // Read while the confirm panel is: its button says "Next" when a step follows, and that step doesn't wait.
+  const { data: pendingExtras } = useTaggingExtras(pending?.coords);
   const { toast } = useToast();
   const applyTag = useApplyEventTag(eventId, relayHint, address ? { address } : undefined);
   // Only fetched once the picker is opened — no relay traffic for a button
@@ -241,11 +258,13 @@ function TagNoteButton({
     label: string,
     polarity: 1 | -1,
     vote = false,
+    /** The tagging's extra fields, filled; `editing` when they change a tagging the reader made. */
+    extra?: { tags: string[][]; editing: boolean },
   ) {
     setOpen(false);
     setSearch("");
     try {
-      const result = await applyTag.mutateAsync({ tag, polarity });
+      const result = await applyTag.mutateAsync({ tag, polarity, ...(extra ? { extraTags: extra.tags } : {}) });
       // Up to three publishes and no atomicity. If the assertion didn't land we
       // must not claim it did — whatever did land is reusable, not a tagging.
       if (result.failedAt) {
@@ -257,7 +276,14 @@ function TagNoteButton({
         toast(unconfirmedToast(label, vote));
         return;
       }
-      toast(vote ? voteToast(label, polarity === 1) : taggedToast(label, `Anyone can see this on the ${noun}`));
+      const reach = `Anyone can see this on the ${noun}`;
+      toast(
+        vote
+          ? voteToast(label, polarity === 1)
+          : extra?.editing
+            ? areasSavedToast(label, reach, extra.tags.length > 0)
+            : taggedToast(label, reach),
+      );
     } catch (error) {
       const description = signingProblem(error, "Check your connection and try again.");
       if (!description) return;
@@ -269,170 +295,248 @@ function TagNoteButton({
     }
   }
 
-  return (
-    <Popover
-      open={open}
-      onOpenChange={(next) => {
-        setOpen(next);
-        if (!next) {
-          setPending(null);
-          // Each opening starts from the whole list, not what was last typed.
-          setSearch("");
-        }
-      }}
-    >
-      <PopoverTrigger asChild>
-        <button
-          type="button"
-          className="inline-flex items-center gap-1 rounded-full border border-dashed border-slate-300 px-2 py-0.5 text-xs font-medium text-slate-500 transition-colors hover:border-brand-primary hover:text-brand-primary dark:border-slate-600 dark:text-slate-400"
-          data-testid="note-add-tag"
-          onPointerEnter={warmCommandUi}
-          onFocus={warmCommandUi}
-          disabled={applyTag.isPending}
-        >
-          {applyTag.isPending ? <Loader2 className="h-3 w-3 animate-spin" /> : <Plus className="h-3 w-3" />}
-          {applyTag.isPending ? "Saving" : `Tag this ${noun}`}
-        </button>
-      </PopoverTrigger>
-      <PopoverContent className="w-72 p-0" align="start">
-        {pending ? (
-          <TagConfirmPanel
-            pending={pending.tag}
-            target={`this ${noun}`}
-            reach={`Anyone can see this on the ${noun}`}
-            known={offered.map((t) => ({ label: t.name, description: t.description }))}
-            testId="note-tag"
-            onCancel={() => setPending(null)}
-            onConfirm={(decision) => {
-              const { tag, coords } = pending;
-              setPending(null);
-              if (decision.kind === "new") {
-                void run({ name: decision.name, description: decision.description }, decision.name, 1);
-              } else if (decision.kind === "match") {
-                // The name they typed is a tag people use: add that one, by its coordinates.
-                const found = offered.find((t) => t.name === decision.label);
-                if (found) void run({ authorPubkey: found.authorPubkey, slug: found.slug }, found.name, 1);
-              } else if (coords && tag.kind === "existing") void run(coords, tag.label, 1);
-            }}
-          />
-        ) : (
-          // The menu's primitives load on first opening (components/share/lazyCommandUi); the trigger warms them.
-          <WithCommandUi
-            fallback={
-              <p className="px-3 py-2 text-xs text-slate-400" data-testid="note-tag-menu-loading">
-                Loading tags…
-              </p>
-            }
-          >
-            {({ Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList }) => (
-              <Command shouldFilter filter={pickerTagScore}>
-                <CommandInput
-                  placeholder={TAG_SEARCH_PLACEHOLDER}
-                  value={search}
-                  onValueChange={setSearch}
-                  data-testid="note-tag-search"
-                  // Radix focuses the search box on opening, unless it arrived after: then it takes the focus itself.
-                  autoFocus
-                />
-                <CommandList>
-                  {loadingTags ? (
-                    <div className="px-3 py-2 text-xs text-slate-400" data-testid="note-tag-loading">
-                      Loading tags…
-                    </div>
-                  ) : (
-                    !isNew && <CommandEmpty>Type a name to create a new tag.</CommandEmpty>
-                  )}
+  /**
+   * Add a tag people already use. A tag whose tagging header declares areas
+   * asks where first (AreaPickerDialog); any other is published now.
+   */
+  async function addExisting(coords: { authorPubkey: string; slug: string }, label: string) {
+    setOpen(false);
+    setSearch("");
+    const extras = await loadExtras(coords).catch(() => NO_EXTRAS);
+    if (!extras.areas) return run(coords, label, 1);
+    setAreasFor({ coords, label, field: extras.areas, initial: [], editing: false });
+  }
 
-                  {/* Already on it — where you say whether it fits. One row
+  return (
+    <>
+      <Popover
+        open={open}
+        onOpenChange={(next) => {
+          setOpen(next);
+          if (!next) {
+            setPending(null);
+            // Each opening starts from the whole list, not what was last typed.
+            setSearch("");
+          }
+        }}
+      >
+        <PopoverTrigger asChild>
+          <button
+            type="button"
+            className="inline-flex items-center gap-1 rounded-full border border-dashed border-slate-300 px-2 py-0.5 text-xs font-medium text-slate-500 transition-colors hover:border-brand-primary hover:text-brand-primary dark:border-slate-600 dark:text-slate-400"
+            data-testid="note-add-tag"
+            onPointerEnter={warmCommandUi}
+            onFocus={warmCommandUi}
+            disabled={applyTag.isPending}
+          >
+            {applyTag.isPending ? <Loader2 className="h-3 w-3 animate-spin" /> : <Plus className="h-3 w-3" />}
+            {applyTag.isPending ? "Saving" : `Tag this ${noun}`}
+          </button>
+        </PopoverTrigger>
+        <PopoverContent className="w-72 p-0" align="start">
+          {pending ? (
+            <TagConfirmPanel
+              pending={pending.tag}
+              target={`this ${noun}`}
+              reach={`Anyone can see this on the ${noun}`}
+              known={offered.map((t) => ({ label: t.name, description: t.description }))}
+              testId="note-tag"
+              asksMore={!!pendingExtras?.areas}
+              onCancel={() => setPending(null)}
+              onConfirm={(decision) => {
+                const { tag, coords } = pending;
+                setPending(null);
+                if (decision.kind === "new") {
+                  void run({ name: decision.name, description: decision.description }, decision.name, 1);
+                } else if (decision.kind === "match") {
+                  // The name they typed is a tag people use: add that one, by its coordinates.
+                  const found = offered.find((t) => t.name === decision.label);
+                  if (found) void addExisting({ authorPubkey: found.authorPubkey, slug: found.slug }, found.name);
+                } else if (coords && tag.kind === "existing") void addExisting(coords, tag.label);
+              }}
+            />
+          ) : (
+            // The menu's primitives load on first opening (components/share/lazyCommandUi); the trigger warms them.
+            <WithCommandUi
+              fallback={
+                <p className="px-3 py-2 text-xs text-slate-400" data-testid="note-tag-menu-loading">
+                  Loading tags…
+                </p>
+              }
+            >
+              {({ Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList }) => (
+                <Command shouldFilter filter={pickerTagScore}>
+                  <CommandInput
+                    placeholder={TAG_SEARCH_PLACEHOLDER}
+                    value={search}
+                    onValueChange={setSearch}
+                    data-testid="note-tag-search"
+                    // Radix focuses the search box on opening, unless it arrived after: then it takes the focus itself.
+                    autoFocus
+                  />
+                  <CommandList>
+                    {loadingTags ? (
+                      <div className="px-3 py-2 text-xs text-slate-400" data-testid="note-tag-loading">
+                        Loading tags…
+                      </div>
+                    ) : (
+                      !isNew && <CommandEmpty>Type a name to create a new tag.</CommandEmpty>
+                    )}
+
+                    {/* Already on it — where you say whether it fits. One row
                     per tag with Agree and Disagree side by side (StanceRow), for
                     the reasons in StanceControl. */}
-                  {onNote.length > 0 && (
-                    <CommandGroup heading={`Already on this ${noun}`}>
-                      {onNote.map((tag) => (
-                        <StanceRow
-                          key={tag.key}
-                          name={tag.name}
-                          stance={tag.myStance}
-                          pending={applyTag.isPending}
-                          onVote={(polarity) =>
-                            void run({ authorPubkey: tag.authorPubkey, slug: tag.slug }, tag.name, polarity, true)
-                          }
-                          testId="note-tag-stance"
-                        />
-                      ))}
-                    </CommandGroup>
-                  )}
-
-                  {forPosts.length > 0 && (
-                    <CommandGroup heading="Tags people use">
-                      {forPosts.map((t) => (
-                        <CommandItem
-                          key={t.key}
-                          value={t.name}
-                          onSelect={() => confirmExisting(t)}
-                          className={SOFT_SELECTED_ROW}
-                          data-testid="note-tag-existing"
-                        >
-                          <Plus className="mr-2 h-3.5 w-3.5 shrink-0" />
-                          <span className="min-w-0 flex-1">
-                            <span className="block truncate">{t.name}</span>
-                            {t.description && (
-                              <span className="block truncate text-[10px] text-slate-400">{t.description}</span>
+                    {onNote.length > 0 && (
+                      <CommandGroup heading={`Already on this ${noun}`}>
+                        {onNote.map((tag) => (
+                          <Fragment key={tag.key}>
+                            <StanceRow
+                              name={tag.name}
+                              stance={tag.myStance}
+                              pending={applyTag.isPending}
+                              onVote={(polarity) =>
+                                void run({ authorPubkey: tag.authorPubkey, slug: tag.slug }, tag.name, polarity, true)
+                              }
+                              testId="note-tag-stance"
+                            />
+                            {tag.myStance === "apply" && (
+                              <AreasRow
+                                tag={tag}
+                                onEdit={(field) => {
+                                  setOpen(false);
+                                  setAreasFor({
+                                    coords: { authorPubkey: tag.authorPubkey, slug: tag.slug },
+                                    label: tag.name,
+                                    field,
+                                    initial: tag.myAreas ?? [],
+                                    editing: true,
+                                  });
+                                }}
+                              />
                             )}
-                          </span>
-                        </CommandItem>
-                      ))}
-                    </CommandGroup>
-                  )}
+                          </Fragment>
+                        ))}
+                      </CommandGroup>
+                    )}
 
-                  {/* Tags mostly put on people. Still offered — the hint is never a
+                    {forPosts.length > 0 && (
+                      <CommandGroup heading="Tags people use">
+                        {forPosts.map((t) => (
+                          <CommandItem
+                            key={t.key}
+                            value={t.name}
+                            onSelect={() => confirmExisting(t)}
+                            className={SOFT_SELECTED_ROW}
+                            data-testid="note-tag-existing"
+                          >
+                            <Plus className="mr-2 h-3.5 w-3.5 shrink-0" />
+                            <span className="min-w-0 flex-1">
+                              <span className="block truncate">{t.name}</span>
+                              {t.description && (
+                                <span className="block truncate text-[10px] text-slate-400">{t.description}</span>
+                              )}
+                            </span>
+                          </CommandItem>
+                        ))}
+                      </CommandGroup>
+                    )}
+
+                    {/* Tags mostly put on people. Still offered — the hint is never a
                     gate — just not what someone tagging a post or an item usually wants. */}
-                  {forPeople.length > 0 && (
-                    <CommandGroup heading="Usually used on people">
-                      {forPeople.map((t) => (
+                    {forPeople.length > 0 && (
+                      <CommandGroup heading="Usually used on people">
+                        {forPeople.map((t) => (
+                          <CommandItem
+                            key={t.key}
+                            value={t.name}
+                            onSelect={() => confirmExisting(t)}
+                            className={SOFT_SELECTED_ROW}
+                            data-testid="note-tag-for-people"
+                          >
+                            <Plus className="mr-2 h-3.5 w-3.5 shrink-0" />
+                            <span className="min-w-0 flex-1">
+                              <span className="block truncate">{t.name}</span>
+                              {t.description && (
+                                <span className="block truncate text-[10px] text-slate-400">{t.description}</span>
+                              )}
+                            </span>
+                          </CommandItem>
+                        ))}
+                      </CommandGroup>
+                    )}
+                    {/* Last: an existing tag above it is what Enter takes (pickerTagScore). */}
+                    {isNew && (
+                      <CommandGroup heading="New tag">
+                        {/* Says what comes next: this opens the form, it publishes nothing. */}
                         <CommandItem
-                          key={t.key}
-                          value={t.name}
-                          onSelect={() => confirmExisting(t)}
+                          value={newTagValue(typed)}
+                          onSelect={() => setPending({ tag: { kind: "new", name: typed } })}
                           className={SOFT_SELECTED_ROW}
-                          data-testid="note-tag-for-people"
+                          data-testid="note-tag-create"
                         >
                           <Plus className="mr-2 h-3.5 w-3.5 shrink-0" />
                           <span className="min-w-0 flex-1">
-                            <span className="block truncate">{t.name}</span>
-                            {t.description && (
-                              <span className="block truncate text-[10px] text-slate-400">{t.description}</span>
-                            )}
+                            <span className="block truncate">Create "{typed}"</span>
+                            <span className="block truncate text-[10px] text-slate-400">Add a description next</span>
                           </span>
+                          <ChevronRight className="ml-2 h-3.5 w-3.5 shrink-0 text-slate-400" aria-hidden="true" />
                         </CommandItem>
-                      ))}
-                    </CommandGroup>
-                  )}
-                  {/* Last: an existing tag above it is what Enter takes (pickerTagScore). */}
-                  {isNew && (
-                    <CommandGroup heading="New tag">
-                      {/* Says what comes next: this opens the form, it publishes nothing. */}
-                      <CommandItem
-                        value={newTagValue(typed)}
-                        onSelect={() => setPending({ tag: { kind: "new", name: typed } })}
-                        className={SOFT_SELECTED_ROW}
-                        data-testid="note-tag-create"
-                      >
-                        <Plus className="mr-2 h-3.5 w-3.5 shrink-0" />
-                        <span className="min-w-0 flex-1">
-                          <span className="block truncate">Create "{typed}"</span>
-                          <span className="block truncate text-[10px] text-slate-400">Add a description next</span>
-                        </span>
-                        <ChevronRight className="ml-2 h-3.5 w-3.5 shrink-0 text-slate-400" aria-hidden="true" />
-                      </CommandItem>
-                    </CommandGroup>
-                  )}
-                </CommandList>
-              </Command>
-            )}
-          </WithCommandUi>
-        )}
-      </PopoverContent>
-    </Popover>
+                      </CommandGroup>
+                    )}
+                  </CommandList>
+                </Command>
+              )}
+            </WithCommandUi>
+          )}
+        </PopoverContent>
+      </Popover>
+      <AreaPickerDialog
+        open={!!areasFor}
+        tagName={areasFor?.label ?? ""}
+        required={areasFor?.field.requirement === "required"}
+        initial={areasFor?.initial}
+        editing={areasFor?.editing}
+        onCancel={() => setAreasFor(null)}
+        onDone={(areas) => {
+          if (!areasFor) return;
+          const { coords, label, field, editing } = areasFor;
+          setAreasFor(null);
+          void run(coords, label, 1, false, { tags: areaTags(areas, field), editing });
+        }}
+      />
+    </>
+  );
+}
+
+/**
+ * Under a tag the reader applied, when its tagging header asks where: the way
+ * to change the areas their tagging names. Republishing their tagging with
+ * new areas replaces it, since it keeps its address.
+ */
+function AreasRow({ tag, onEdit }: { tag: NoteTag; onEdit: (field: AreaField) => void }) {
+  const { data: extras } = useTaggingExtras({ authorPubkey: tag.authorPubkey, slug: tag.slug });
+  // Drawn only inside an open picker's command menu, so its primitives are here already.
+  const ui = useCommandUi();
+  const field = extras?.areas;
+  if (!ui || !field) return null;
+  const { CommandItem } = ui;
+  const mine = tag.myAreas ?? [];
+  const said = mine.length ? (areasSaid(mine) ?? `${mine.length} ${mine.length === 1 ? "area" : "areas"}`) : null;
+  return (
+    <CommandItem
+      value={`${tag.name} areas`}
+      onSelect={() => onEdit(field)}
+      className={SOFT_SELECTED_ROW}
+      data-testid="note-tag-areas"
+    >
+      <MapPin className="mr-2 h-3.5 w-3.5 shrink-0" />
+      <span className="min-w-0 flex-1">
+        <span className="block truncate">
+          {said ? `Change where "${tag.name}" applies` : `Say where "${tag.name}" applies`}
+        </span>
+        {said && <span className="block truncate text-[10px] text-slate-400">{said}</span>}
+      </span>
+      <ChevronRight className="ml-2 h-3.5 w-3.5 shrink-0 text-slate-400" aria-hidden="true" />
+    </CommandItem>
   );
 }
