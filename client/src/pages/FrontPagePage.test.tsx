@@ -2211,6 +2211,27 @@ describe("FrontPagePage: settings and the Assistant through the schedule", () =>
       expect(within(section).getByRole("textbox", { name: "Paper's name" })).toHaveValue("The Daily Me");
     });
 
+    it("a save some write relays never take says where it is, and names them", async () => {
+      state.schedule = scheduleWith([["masthead", "The Daily Me"]]);
+      state.updateSchedule.mockResolvedValue({
+        success: true,
+        accepted: 3,
+        total: 5,
+        refusing: ["wss://profiles.example/", "wss://members.example/"],
+      });
+      renderWithProviders(<FrontPagePage />);
+      const section = await yours();
+      expect(screen.queryByTestId("front-page-relays-note")).not.toBeInTheDocument();
+      fireEvent.change(within(section).getByRole("textbox", { name: "Paper's name" }), {
+        target: { value: "The Morning Me" },
+      });
+      fireEvent.click(within(section).getByRole("button", { name: "Save" }));
+      expect(await screen.findByTestId("front-page-relays-note")).toHaveTextContent(
+        "Saved to 3 of your 5 write relays. 2 of them don't take this kind of event: profiles.example, members.example.",
+      );
+      expect(within(section).queryByRole("alert")).not.toBeInTheDocument();
+    });
+
     it("a save the schedule didn't take says so and keeps the draft", async () => {
       state.schedule = scheduleWith([["masthead", "The Daily Me"]]);
       state.updateSchedule.mockResolvedValue({ success: false, error: "None of your write relays took the change." });

@@ -8,7 +8,7 @@
  * reached: the read and the publish are both mocked.
  */
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { EMPTY } from "rxjs";
+import { EMPTY, of } from "rxjs";
 import { finalizeEvent, getPublicKey } from "nostr-tools/pure";
 import * as nip44 from "nostr-tools/nip44";
 import type { Weekday } from "@/lib/scheduledTasks";
@@ -34,10 +34,16 @@ vi.mock("@/lib/relayRouting", async (original) => ({
   loadRelayList: async () => ({ write: ["wss://r0", "wss://r1"], read: [] }),
 }));
 
+/** Relays that answered a write by asking for a login nobody made. */
+const wantsLogin = new Set<string>();
 vi.mock("@/lib/relayPool", () => ({
   pool: {
     publish: (...args: unknown[]) => publish(...args),
-    relay: (url: string) => ({ publish: (event: unknown) => publish([url], event).then((r: unknown[]) => r[0]) }),
+    relay: (url: string) => ({
+      publish: (event: unknown) => publish([url], event).then((r: unknown[]) => r[0]),
+      authRequiredForPublish$: of(wantsLogin.has(url)),
+      authenticated: false,
+    }),
     request: () => EMPTY,
   },
 }));
@@ -99,6 +105,7 @@ let store: typeof import("@/lib/eventStore");
 beforeEach(async () => {
   vi.clearAllMocks();
   vi.resetModules();
+  wantsLogin.clear();
   activeAccount.mockReturnValue(account);
   relayListIs({ write: ["wss://r0", "wss://r1"], read: [] });
   requestNewestWithReach.mockImplementation(async () => ({ newest: undefined, reach: reachNone }));
@@ -439,6 +446,96 @@ describe("NIP-FB's quorum: the user's write relays and nothing else", () => {
     expect(res.error).toMatch(/Only 1 of your 3 write relays took the change/);
     // A write the reader is told failed doesn't show as saved.
     expect(store.eventStore.getReplaceable(34817, PUBKEY, "observer")?.id).not.toBe(published().id);
+  });
+
+  describe("write relays that never take this kind of event", () => {
+    const five = ["wss://r0", "wss://r1", "wss://r2", "wss://r3", "wss://r4"];
+    /** r3 takes profiles only and r4 is for paying members: what each says to anything else. */
+    const answers =
+      (taking: string[]) =>
+      async ([url]: string[]) => {
+        if (url === "wss://r3/") return [{ ok: false, from: url, message: "blocked: kind 34817 is not accepted here" }];
+        if (url === "wss://r4/") return [{ ok: false, from: url, message: "restricted: paying members only" }];
+        return [{ ok: taking.includes(url), from: url, message: taking.includes(url) ? "" : "error: try later" }];
+      };
+
+    beforeEach(() => {
+      relayListIs({ write: five, read: [] });
+      requestNewestWithReach.mockImplementation(async (relays: string[]) => ({
+        newest: scheduleEvent(amethystPrivate),
+        reach: { asked: relays, answered: relays },
+      }));
+    });
+
+    it("are left out of the count: saved once more than half of the rest took it, and named", async () => {
+      publish.mockImplementation(answers(["wss://r0/", "wss://r1/"]));
+
+      const res = await service.updateObserverSchedule((d) => tasks.setEnabled(d, false, NOW));
+
+      // Two of the three that would take it: under the old count, two of five was a failure.
+      expect(res).toMatchObject({ success: true, accepted: 2, total: 5, refusing: ["wss://r3/", "wss://r4/"] });
+      expect(store.eventStore.getReplaceable(34817, PUBKEY, "observer")?.id).toBe(res.id);
+    });
+
+    it("too few of the rest took it: not saved, said against the relays that would take it", async () => {
+      publish.mockImplementation(answers(["wss://r0/"]));
+
+      const res = await service.updateObserverSchedule((d) => tasks.setEnabled(d, false, NOW));
+
+      expect(res).toMatchObject({ success: false, retryable: true, refusing: ["wss://r3/", "wss://r4/"] });
+      expect(res.error).toBe(
+        "Only 1 of the 3 write relays that take this kind of event took the change (2 of your 5 never do). Try again.",
+      );
+    });
+
+    it("a retry lands once more than half of the rest hold it, whatever the refusing ones say again", async () => {
+      const paused = (d: import("@/lib/scheduledTasks").TaskTags) => tasks.setEnabled(d, false, NOW);
+      publish.mockImplementation(answers(["wss://r0/"]));
+      expect((await service.updateObserverSchedule(paused)).success).toBe(false);
+      const wrote = publish.mock.calls[0][1] as import("nostr-tools").NostrEvent;
+      publish.mockClear();
+      signAs.mockClear();
+      // The retry reads r0's copy as the newest; this time r1 takes it too.
+      requestNewestWithReach.mockImplementationOnce(async (relays: string[]) => ({
+        newest: wrote,
+        reach: { asked: relays, answered: relays },
+        sentBy: { [wrote.id]: ["wss://r0/"] },
+      }));
+      publish.mockImplementation(answers(["wss://r1/"]));
+
+      const res = await service.updateObserverSchedule(paused);
+
+      expect(signAs).not.toHaveBeenCalled();
+      expect(res).toMatchObject({ success: true, accepted: 2, total: 5, refusing: ["wss://r3/", "wss://r4/"] });
+    });
+
+    it("one that asked for a login nobody made is one of them, though all it says is that time ran out", async () => {
+      relayListIs({ write: ["wss://r0", "wss://r1", "wss://r2", "wss://r5"], read: [] });
+      wantsLogin.add("wss://r5/");
+      publish.mockImplementation(async ([url]: string[]) =>
+        url === "wss://r5/"
+          ? [{ ok: false, from: url, message: "Timeout" }]
+          : await answers(["wss://r0/", "wss://r1/"])([url]),
+      );
+
+      const res = await service.updateObserverSchedule((d) => tasks.setEnabled(d, false, NOW));
+
+      // Two of the three that would take it; two of four was a failure.
+      expect(res).toMatchObject({ success: true, accepted: 2, total: 4, refusing: ["wss://r5/"] });
+    });
+
+    it("none of them takes it: trying again won't help, and the reader is told what would", async () => {
+      relayListIs({ write: ["wss://r3", "wss://r4"], read: [] });
+      publish.mockImplementation(answers([]));
+
+      const res = await service.updateObserverSchedule((d) => tasks.setEnabled(d, false, NOW));
+
+      expect(res.success).toBe(false);
+      expect(res.retryable).toBeFalsy();
+      expect(res.error).toBe(
+        "None of your 2 write relays take this kind of event, so there's nowhere your devices would see this. Add a general relay to your relay list, then try again.",
+      );
+    });
   });
 
   it("says which event it wrote, so the card can wait for it", async () => {
