@@ -188,7 +188,12 @@ export function heldSchedule(eventId: string): ScheduleRead | undefined {
 export function readSchedule(account: BrainstormAccount, event: NostrEvent): Promise<ScheduleRead> {
   if (event.pubkey !== account.pubkey) return Promise.resolve({ status: "unreadable" });
   const held = settled.get(event.id);
-  if (held) return Promise.resolve(held);
+  if (held) {
+    // One this session signed is settled before the relays answer, and held for the print job
+    // only once most took it: read again (a retry, the next edit), it is the schedule.
+    if (held.status === "ready") holdSchedule(event.pubkey, event.created_at, held.tags);
+    return Promise.resolve(held);
+  }
   const out = pending.get(event.id);
   if (out) return out;
   const read = readOnce(account, event).then(
@@ -410,6 +415,9 @@ async function updateNow(
     // as saved, and their edit stays to save again (the relays that did take it hand it
     // to the next read, which builds on it).
     if (accepted.length < need) {
+      // A relay that took it hands it back, and the page then shows it as the schedule: a
+      // paper printed here reads the same one. Taken by none, it is nowhere, and is not.
+      if (accepted.length > 0) holdSchedule(account.pubkey, signed.created_at, next);
       return {
         success: false,
         retryable: true,

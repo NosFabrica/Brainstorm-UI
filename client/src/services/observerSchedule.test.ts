@@ -522,11 +522,11 @@ describe("a retry after a write most relays didn't take (audit, 2026-11-12)", ()
   });
 
   /** The first save: read on all three, taken by r0 alone. Returns the event it wrote. */
-  async function minorityWrite() {
+  async function minorityWrite(change = sevenAm) {
     const first = old();
     requestNewestWithReach.mockResolvedValueOnce({ newest: first, reach: all, sentBy: { [first.id]: relays } });
     publish.mockImplementation(onlyR0);
-    const res = await service.updateObserverSchedule(sevenAm);
+    const res = await service.updateObserverSchedule(change);
     expect(res.success).toBe(false);
     const wrote = publish.mock.calls[0][1] as import("nostr-tools").NostrEvent;
     publish.mockClear();
@@ -559,6 +559,42 @@ describe("a retry after a write most relays didn't take (audit, 2026-11-12)", ()
     expect(res.success).toBe(false);
     expect(res.error).toMatch(/1 of your 3 write relays/);
     expect(res.retryable).toBe(true);
+  });
+
+  it("the retry that lands is what a paper printed here reads: the name the reader gave it", async () => {
+    const settings = await import("@/lib/frontPage/readerSettings");
+    const { heldScheduleTags } = await import("@/lib/frontPage/heldSchedule");
+    const named = (d: import("@/lib/scheduledTasks").TaskTags) => settings.withObserverMasthead(d, "The Outpost");
+    const wrote = await minorityWrite(named);
+    requestNewestWithReach.mockResolvedValueOnce({ newest: wrote, reach: all, sentBy: { [wrote.id]: ["wss://r0/"] } });
+    publish.mockResolvedValue([{ ok: true, from: "x", message: "" }]);
+
+    const res = await service.updateObserverSchedule(named);
+
+    expect(res.success).toBe(true);
+    // Saved, as the reader is told: the print job reads the schedule from here.
+    expect(settings.observerMasthead(heldScheduleTags(PUBKEY)!)).toBe("The Outpost");
+  });
+
+  it("a save only some relays took is still the schedule they hand back, so a paper printed here reads it", async () => {
+    const settings = await import("@/lib/frontPage/readerSettings");
+    const { heldScheduleTags } = await import("@/lib/frontPage/heldSchedule");
+    // r0 took it: the page shows it as the schedule once r0 sends it back.
+    await minorityWrite((d) => settings.withObserverMasthead(d, "The Outpost"));
+    expect(settings.observerMasthead(heldScheduleTags(PUBKEY)!)).toBe("The Outpost");
+  });
+
+  it("a save no relay took is nowhere: a paper printed here reads the schedule as it was", async () => {
+    const settings = await import("@/lib/frontPage/readerSettings");
+    const { heldScheduleTags } = await import("@/lib/frontPage/heldSchedule");
+    const first = old();
+    requestNewestWithReach.mockResolvedValueOnce({ newest: first, reach: all, sentBy: { [first.id]: relays } });
+    publish.mockImplementation(async ([url]: string[]) => [{ ok: false, from: url, message: "blocked" }]);
+
+    const res = await service.updateObserverSchedule((d) => settings.withObserverMasthead(d, "The Outpost"));
+
+    expect(res.success).toBe(false);
+    expect(settings.observerMasthead(heldScheduleTags(PUBKEY)!)).toBeNull();
   });
 
   it("publishes nothing when the copy is already on most of them", async () => {
