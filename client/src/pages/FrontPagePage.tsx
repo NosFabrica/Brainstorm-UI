@@ -966,6 +966,7 @@ function FrontPageBody({ user }: { user: ReturnType<typeof useActiveAccountDispl
           error={extrasSave.error}
           onSave={saveExtras}
           onUnlock={scheduleState.reveal}
+          reader={pubkey}
         />
       </PanelSection>
       {/* Who can read all of the above: the private tags are written to the printer the

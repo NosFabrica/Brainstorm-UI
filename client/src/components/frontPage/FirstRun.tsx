@@ -1,4 +1,4 @@
-import { useId, useState } from "react";
+import { useId, useMemo, useState } from "react";
 import * as RadioGroup from "@radix-ui/react-radio-group";
 import { Link } from "wouter";
 import { Bot, Check, Loader2, Info, MonitorSmartphone, Printer } from "lucide-react";
@@ -12,6 +12,7 @@ import { MASTHEAD } from "@/lib/frontPage/edition";
 import { FIRST_ANSWERS, firstRunSummary, type FirstRunAnswers, type FirstRunPrinter } from "@/lib/frontPage/firstRun";
 import { observerUrl } from "@/lib/frontPage/observerSite";
 import { MOTTO_MAX, NAME_MAX, oneLine } from "@/lib/frontPage/readerSettings";
+import { checkReaderInterest } from "@/services/interestCheck";
 import { Nameplate } from "@/components/frontPage/Nameplate";
 import { formatTimeOfDay } from "@/lib/scheduledTasks";
 import { acceptObserverNotice, observerNoticeSeen } from "@/services/printJob";
@@ -90,6 +91,12 @@ export function FirstRun({
     printer: assistant && observerNoticeSeen(reader) ? "assistant" : "ask",
   }));
   const set = (patch: Partial<FirstRunAnswers>) => setAnswers((a) => ({ ...a, ...patch }));
+  // Each team and topic is checked as it is added: what a print would find for it this week.
+  const check = useMemo(
+    // eslint-disable-next-line no-restricted-syntax -- relay probe: how many posts a print would find for a name; a count is kept, no event
+    () => (item: string, signal: AbortSignal) => checkReaderInterest(reader, item, signal),
+    [reader],
+  );
   const [step, setStep] = useState(0);
   const [asking, setAsking] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -168,6 +175,7 @@ export function FirstRun({
             onChange={(teams) => set({ teams })}
             placeholder="A team you follow"
             disabled={saving}
+            check={check}
           />
           {notYet}
         </>
@@ -186,6 +194,7 @@ export function FirstRun({
             placeholder="A topic"
             ideas={TOPIC_IDEAS}
             disabled={saving}
+            check={check}
           />
           {notYet}
         </>

@@ -7,6 +7,7 @@ import {
   RelayOutageError,
   WriterError,
   askRelay,
+  checkInterest,
   citedRecipe,
   planFailureFallsBack,
   printFrontPage,
@@ -1206,5 +1207,58 @@ describe("printFrontPage", () => {
         signal: controller.signal,
       }),
     ).rejects.toThrow();
+  });
+});
+
+describe("checkInterest (what a print would find for a team or a topic the reader is adding)", () => {
+  const NOW = 1_787_000_000;
+  const about = (id: string, content: string) => ev({ id: id.repeat(64), content });
+
+  it("counts the past week's posts from the people the reader trusts that are really about it", async () => {
+    const { relay, asked } = fakeRelay({
+      searches: {
+        benfica: [
+          about("6", "Benfica won again last night, and the stadium knew it."),
+          about("7", "Benfica's new signing trained with the squad today."),
+          // The relay matches loosely: a word in passing, deep in a post, is not about it.
+          about("8", `${"A long essay about other things entirely. ".repeat(12)} benfica`),
+        ],
+      },
+    });
+    const found = await checkInterest({ observer: OBSERVER, name: "Benfica", relay: relay as never, now: NOW });
+    expect(found).toEqual({ state: "found", posts: 2 });
+    // One read, the reader's own lens with the words added, over seven days.
+    expect(asked).toHaveLength(1);
+    expect(String(asked[0].search)).toMatch(
+      new RegExp(`^observer:${OBSERVER} sort:rank filter:rank:gte:\\d+ benfica$`),
+    );
+    expect(asked[0].until).toBe(NOW);
+    expect(asked[0].since).toBe(NOW - 7 * 24 * 60 * 60);
+  });
+
+  it("says a quiet week apart from a relay that didn't answer", async () => {
+    const quiet = fakeRelay({ searches: { benfika: [] } });
+    expect(await checkInterest({ observer: OBSERVER, name: "Benfika", relay: quiet.relay as never, now: NOW })).toEqual(
+      {
+        state: "quiet",
+      },
+    );
+    const closed = closingRelay(() => true);
+    expect(
+      await checkInterest({ observer: OBSERVER, name: "Benfica", relay: closed.relay as never, now: NOW }),
+    ).toEqual({
+      state: "unknown",
+    });
+    expect(await checkInterest({ observer: OBSERVER, name: "Benfica", relay: null, now: NOW })).toEqual({
+      state: "unknown",
+    });
+  });
+
+  it("asks nothing for a name with nothing in it to search for", async () => {
+    const { relay, asked } = fakeRelay();
+    expect(await checkInterest({ observer: OBSERVER, name: "!!! ???", relay: relay as never, now: NOW })).toEqual({
+      state: "unsearchable",
+    });
+    expect(asked).toHaveLength(0);
   });
 });

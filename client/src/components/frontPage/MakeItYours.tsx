@@ -1,4 +1,4 @@
-import { useEffect, useId, useState } from "react";
+import { useEffect, useId, useMemo, useState } from "react";
 import { Loader2, Lock } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -7,6 +7,7 @@ import { Nameplate } from "@/components/frontPage/Nameplate";
 import { Shown } from "@/components/frontPage/Shown";
 import { MASTHEAD } from "@/lib/frontPage/edition";
 import { MOTTO_MAX, NAME_MAX, oneLine } from "@/lib/frontPage/readerSettings";
+import { checkReaderInterest } from "@/services/interestCheck";
 
 /** The sections this form lets the reader keep out of the paper they publish. */
 export type OwnSection = "teams" | "topics";
@@ -47,6 +48,7 @@ export function MakeItYours({
   error,
   onSave,
   onUnlock,
+  reader,
 }: {
   name: string;
   motto: string;
@@ -60,7 +62,14 @@ export function MakeItYours({
   onSave: (next: PaperExtras) => void;
   /** Open a locked schedule from here, as the Delivery card's Unlock does. */
   onUnlock?: () => void;
+  /** Whose paper this is: with it, each team and topic is checked for what a print would find. */
+  reader?: string | null;
 }) {
+  const check = useMemo(
+    // eslint-disable-next-line no-restricted-syntax -- relay probe: how many posts a print would find for a name; a count is kept, no event
+    () => (reader ? (item: string, signal: AbortSignal) => checkReaderInterest(reader, item, signal) : undefined),
+    [reader],
+  );
   const [draft, setDraft] = useState<PaperExtras>({
     name,
     motto,
@@ -165,6 +174,7 @@ export function MakeItYours({
           onChange={(list) => setDraft((d) => ({ ...d, teams: list }))}
           placeholder="A team you follow"
           disabled={saving}
+          check={check}
         />
       </div>
       <div className="space-y-1.5">
@@ -183,6 +193,7 @@ export function MakeItYours({
           onChange={(list) => setDraft((d) => ({ ...d, topics: list }))}
           placeholder="A topic"
           disabled={saving}
+          check={check}
         />
       </div>
       <div className="flex items-center gap-3">

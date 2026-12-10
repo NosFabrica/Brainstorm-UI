@@ -7,6 +7,10 @@ const state = vi.hoisted(() => ({
   noticeSeen: false,
   accept: vi.fn(),
   search: vi.fn(),
+  checked: vi.fn(),
+}));
+vi.mock("@/services/interestCheck", () => ({
+  checkReaderInterest: (...args: unknown[]) => state.checked(...args),
 }));
 vi.mock("@/services/observerPlace", () => ({ searchPlaces: (...args: unknown[]) => state.search(...args) }));
 vi.mock("@/services/printJob", () => ({
@@ -40,6 +44,7 @@ const addTo = (label: string, text: string) => {
 
 describe("FirstRun (the questions before a reader's first paper)", () => {
   beforeEach(() => {
+    state.checked.mockReset().mockResolvedValue({ state: "unknown" });
     state.noticeSeen = false;
     state.accept.mockReset();
     state.search.mockReset().mockResolvedValue([lisbon]);
@@ -216,5 +221,20 @@ describe("FirstRun (the questions before a reader's first paper)", () => {
     to(4);
     fireEvent.change(screen.getByRole("textbox", { name: "Paper's name" }), { target: { value: "The Daily Me" } });
     expect(within(sketch).getByTestId("first-run-sketch-name")).toHaveTextContent("The Daily Me");
+  });
+
+  it("checks a team as it is added, and warns about one nobody wrote about without holding the reader up", async () => {
+    state.checked.mockImplementation(async (_reader: string, name: string) =>
+      name === "Chicago Bul" ? { state: "quiet" } : { state: "found", posts: 12 },
+    );
+    show();
+    fireEvent.click(screen.getByRole("button", { name: "Next" }));
+    addTo("Teams", "Chicago Bul");
+    expect(await screen.findByTestId("list-field-quiet")).toHaveTextContent(
+      "Nothing about Chicago Bul from the people you trust this week.",
+    );
+    expect(state.checked.mock.calls[0].slice(0, 2)).toEqual([READER, "Chicago Bul"]);
+    // A warning, not a gate.
+    expect(screen.getByRole("button", { name: "Next" })).toBeEnabled();
   });
 });

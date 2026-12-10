@@ -1,15 +1,26 @@
-import { useState } from "react";
-import { X } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { Loader2, TriangleAlert, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { ITEM_MAX, LIST_MOST } from "@/lib/frontPage/readerSettings";
 import { cn } from "@/lib/utils";
+import type { InterestCheck } from "@/services/frontPage";
+
+/** What is known of one item: still being asked, or the check's answer. */
+type Checked = InterestCheck | { state: "checking" };
+
+const posts = (n: number) => `${n} ${n === 1 ? "post" : "posts"}`;
 
 /**
  * A short list a reader keeps about their paper (their teams, what they love reading
  * about): what it holds, each with its own Remove, a field that adds one, and optionally a
  * few ideas to press. It holds five at most (lib/frontPage/readerSettings). Controlled: the
  * caller keeps the list and decides when it is saved.
+ *
+ * With `check`, each item is asked about once, as it appears: how many posts a print would
+ * have found for it this week, shown on the item, or a warning under the list when there
+ * were none (a misspelling looks exactly like that). A warning never refuses an item: a
+ * team can simply have had a quiet week. A check that couldn't be made says nothing.
  */
 export function ListField({
   label,
@@ -19,6 +30,7 @@ export function ListField({
   ideas = [],
   disabled = false,
   large = false,
+  check,
 }: {
   /** Names the field and the list for a screen reader. */
   label: string;
@@ -30,8 +42,39 @@ export function ListField({
   disabled?: boolean;
   /** The first-run's size: one question fills the screen. */
   large?: boolean;
+  /** What a print would find for an item (services/interestCheck). */
+  check?: (item: string, signal: AbortSignal) => Promise<InterestCheck>;
 }) {
   const [text, setText] = useState("");
+  const [checked, setChecked] = useState<Record<string, Checked>>({});
+  // One check an item for as long as the field is shown; answers still out when it goes are dropped.
+  const asked = useRef(new Set<string>());
+  const leaving = useRef<AbortController | null>(null);
+  const latest = useRef(check);
+  latest.current = check;
+  useEffect(() => {
+    const controller = new AbortController();
+    leaving.current = controller;
+    asked.current = new Set();
+    return () => controller.abort();
+  }, []);
+  useEffect(() => {
+    const ask = latest.current;
+    const controller = leaving.current;
+    if (!ask || !controller) return;
+    for (const item of items) {
+      const key = item.toLowerCase();
+      if (asked.current.has(key)) continue;
+      asked.current.add(key);
+      const settle = (answer: Checked) => {
+        if (!controller.signal.aborted) setChecked((known) => ({ ...known, [key]: answer }));
+      };
+      settle({ state: "checking" });
+      ask(item, controller.signal).then(settle, () => settle({ state: "unknown" }));
+    }
+  }, [items]);
+  const of = (item: string): Checked | undefined => (check ? checked[item.toLowerCase()] : undefined);
+  const amiss = items.filter((item) => ["quiet", "unsearchable"].includes(of(item)?.state ?? ""));
   const held = (item: string) => items.some((i) => i.toLowerCase() === item.toLowerCase());
   const full = items.length >= LIST_MOST;
   const add = (raw: string) => {
@@ -45,25 +88,73 @@ export function ListField({
     <div className="flex flex-col gap-2" data-testid="list-field">
       {items.length > 0 && (
         <ul aria-label={label} className="flex flex-wrap gap-1.5">
-          {items.map((item) => (
-            <li
-              key={item}
-              className="inline-flex max-w-full items-center gap-1 rounded-full bg-brand-accent/10 py-0.5 pl-2.5 pr-1 text-sm text-foreground"
-            >
-              <span className="min-w-0 break-words">{item}</span>
-              <button
-                type="button"
-                onClick={() => onChange(items.filter((i) => i !== item))}
-                disabled={disabled}
-                aria-label={`Remove ${item}`}
-                // Small to look at, a fingertip to press: the area around it presses it too.
-                className="relative grid h-6 w-6 shrink-0 place-items-center rounded-full text-muted-foreground before:absolute before:-inset-1.5 hover:bg-brand-accent/20 hover:text-foreground disabled:opacity-50"
+          {items.map((item) => {
+            const known = of(item);
+            const warned = known?.state === "quiet" || known?.state === "unsearchable";
+            return (
+              <li
+                key={item}
+                className={cn(
+                  "inline-flex max-w-full items-center gap-1 rounded-full py-0.5 pl-2.5 pr-1 text-sm text-foreground",
+                  warned ? "bg-amber-500/15" : "bg-brand-accent/10",
+                )}
               >
-                <X className="h-3 w-3" aria-hidden="true" />
-              </button>
-            </li>
-          ))}
+                {warned && (
+                  <TriangleAlert className="h-3 w-3 shrink-0 text-amber-600 dark:text-amber-400" aria-hidden="true" />
+                )}
+                <span className="min-w-0 break-words">{item}</span>
+                {known?.state === "checking" && (
+                  <>
+                    <Loader2 className="h-3 w-3 shrink-0 animate-spin text-muted-foreground" aria-hidden="true" />
+                    <span className="sr-only">Checking</span>
+                  </>
+                )}
+                {known?.state === "found" && (
+                  <span
+                    className="shrink-0 whitespace-nowrap text-xs tabular-nums text-muted-foreground"
+                    title={`${posts(known.posts)} this week from the people you trust`}
+                  >
+                    {posts(known.posts)}
+                    <span className="sr-only"> this week</span>
+                  </span>
+                )}
+                <button
+                  type="button"
+                  onClick={() => onChange(items.filter((i) => i !== item))}
+                  disabled={disabled}
+                  aria-label={`Remove ${item}`}
+                  // Small to look at, a fingertip to press: the area around it presses it too.
+                  className="relative grid h-6 w-6 shrink-0 place-items-center rounded-full text-muted-foreground before:absolute before:-inset-1.5 hover:bg-brand-accent/20 hover:text-foreground disabled:opacity-50"
+                >
+                  <X className="h-3 w-3" aria-hidden="true" />
+                </button>
+              </li>
+            );
+          })}
         </ul>
+      )}
+      {check && (
+        <div aria-live="polite" className="empty:hidden">
+          {amiss.length > 0 && (
+            <ul className="space-y-1 text-xs text-amber-700 dark:text-amber-300" data-testid="list-field-quiet">
+              {amiss.map((item) => (
+                <li key={item} className="break-words">
+                  {of(item)?.state === "unsearchable" ? (
+                    <>
+                      <strong className="font-semibold">{item}</strong> has nothing a paper can search for, so a print
+                      skips it.
+                    </>
+                  ) : (
+                    <>
+                      Nothing about <strong className="font-semibold">{item}</strong> from the people you trust this
+                      week. Check the spelling, or keep it if it has only been quiet.
+                    </>
+                  )}
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
       )}
       {!full && (
         <form

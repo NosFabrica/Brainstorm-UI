@@ -2,6 +2,9 @@ import { describe, expect, it, vi } from "vitest";
 import { fireEvent, render, screen } from "@testing-library/react";
 import { MakeItYours } from "./MakeItYours";
 
+const checked = vi.hoisted(() => vi.fn());
+vi.mock("@/services/interestCheck", () => ({ checkReaderInterest: (...args: unknown[]) => checked(...args) }));
+
 const saved = {
   name: "The Daily Me",
   motto: "",
@@ -112,5 +115,28 @@ describe("MakeItYours (the Your paper panel: name, teams, topics)", () => {
     view.rerender(<MakeItYours {...saved} schedule="unknown" saving={false} error={null} onSave={vi.fn()} />);
     expect(screen.queryByRole("textbox", { name: "Paper's name" })).toBeNull();
     expect(screen.getByTestId("front-page-yours-unknown")).toBeInTheDocument();
+  });
+
+  it("checks each team and topic through the reader's own lens, and warns about one nobody wrote about", async () => {
+    checked
+      .mockReset()
+      .mockImplementation(async (_reader: string, name: string) =>
+        name === "Jazz" ? { state: "found", posts: 30 } : { state: "quiet" },
+      );
+    show({ reader: "a".repeat(64) });
+    expect(await screen.findByText("30 posts")).toBeInTheDocument();
+    expect(await screen.findByTestId("list-field-quiet")).toHaveTextContent(
+      "Nothing about Chicago Bulls from the people you trust this week.",
+    );
+    expect(checked.mock.calls.map((c) => [c[0], c[1]])).toEqual([
+      ["a".repeat(64), "Chicago Bulls"],
+      ["a".repeat(64), "Jazz"],
+    ]);
+  });
+
+  it("checks nothing while it isn't told whose paper it is", () => {
+    checked.mockReset();
+    show();
+    expect(checked).not.toHaveBeenCalled();
   });
 });
