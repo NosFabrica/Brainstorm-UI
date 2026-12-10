@@ -48,7 +48,9 @@ vi.mock("@/components/search/AllResults", () => ({
 }));
 
 vi.mock("@/components/maps/AreasMap", () => ({
-  AreasMap: ({ cells }: { cells: string[] }) => <div data-testid="areas-map" data-cells={cells.join(",")} />,
+  AreasMap: ({ cells, lit }: { cells: string[]; lit?: string[] | null }) => (
+    <div data-testid="areas-map" data-cells={cells.join(",")} data-lit={lit?.join(",") ?? "none"} />
+  ),
 }));
 
 vi.mock("@/components/share/EmbeddedNoteCard", () => ({
@@ -235,7 +237,9 @@ describe("TaggedNotes — a tag whose header declares areas", () => {
 
     fireEvent.click(screen.getByRole("button", { name: /London/ }));
     expect(screen.getAllByTestId("tag-note-card").map((c) => c.textContent)).toEqual(["Tube news"]);
-    expect(screen.getByTestId("areas-map").dataset.cells).toBe("gcp");
+    // Every area stays drawn; the place pressed is lit.
+    expect(screen.getByTestId("areas-map").dataset.cells).toBe("gcp,dr5");
+    expect(screen.getByTestId("areas-map").dataset.lit).toBe("gcp");
   });
 
   it("draws no areas for a tag whose header declares none, whatever its taggings carry", () => {

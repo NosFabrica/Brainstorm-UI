@@ -10,7 +10,7 @@ import type { SearchHit } from "@/services/search";
 import { PROFILE_RELAYS } from "@/lib/relays";
 import { eventPath } from "@/lib/shareId";
 import { useTagNotes, useTaggingExtras } from "@/hooks/useTags";
-import { inPlace, placesOf, TagAreas } from "@/components/tags/TagAreas";
+import { inArea, TagAreas, type AreaChoice } from "@/components/tags/TagAreas";
 import { TagWhen } from "@/components/tags/TagWhen";
 import { TAGGED_WINDOWS, taggedWindows, taggedWithin, type TaggedWindow } from "@/lib/taggedWhen";
 import { WHEN_OTHERS_SEE_IT, onlyViewerSees } from "@/components/share/tagCopy";
@@ -53,14 +53,14 @@ export function TaggedNotes({
   // What the tag's tagging header lets a tagging say (lib/taggingExtras), drawn above the things
   // it is said of: News's areas as a map and a chip per place, which narrows the things to it.
   const { data: extras } = useTaggingExtras({ authorPubkey, slug });
-  const [place, setPlace] = useState<string | null>(null);
+  const [place, setPlace] = useState<AreaChoice | null>(null);
   // When they were tagged (lib/taggedWhen), on every tag's page: every tagging is dated.
   const [when, setWhen] = useState<TaggedWindow | null>(null);
   const [now] = useState(() => Math.floor(Date.now() / 1000));
   // Each row counts what the other leaves, so a chip says how many pressing it would show.
-  const { places, windows, inPlaceCount, inWhenCount } = useMemo(() => {
+  const { areaThings, windows, inPlaceCount, inWhenCount } = useMemo(() => {
     const all = tagged ?? [];
-    const inPlaceThings = place ? all.filter((t) => inPlace(t, place)) : all;
+    const inPlaceThings = place ? all.filter((t) => inArea(t, place)) : all;
     const inWhenThings = when ? all.filter((t) => taggedWithin(t, when, now)) : all;
     const offered = taggedWindows(inPlaceThings, now);
     // The window pressed stays offered, so it can be let go.
@@ -73,7 +73,7 @@ export function TaggedNotes({
           )
         : offered;
     return {
-      places: extras?.areas ? placesOf(inWhenThings) : [],
+      areaThings: extras?.areas ? inWhenThings : [],
       windows: kept,
       inPlaceCount: inPlaceThings.length,
       inWhenCount: inWhenThings.length,
@@ -152,7 +152,7 @@ export function TaggedNotes({
   const sections = useMemo(() => {
     const byType = new Map<string, { type: TaggableType; events: NostrEvent[] }>();
     for (const t of tagged ?? []) {
-      if (place && !inPlace(t, place)) continue;
+      if (place && !inArea(t, place)) continue;
       if (when && !taggedWithin(t, when, now)) continue;
       const e = read.get(t.id ?? t.address ?? "");
       if (!e) continue;
@@ -212,7 +212,7 @@ export function TaggedNotes({
           {WHEN_OTHERS_SEE_IT}
         </p>
       )}
-      <TagAreas tagName={tagName} places={places} total={inWhenCount} chosen={place} onChoose={setPlace} />
+      <TagAreas tagName={tagName} things={areaThings} total={inWhenCount} chosen={place} onChoose={setPlace} />
       <TagWhen windows={windows} total={inPlaceCount} chosen={when} onChoose={setWhen} />
       {/* Held until the lists are read: a book must not sit under "Other items" and then move. */}
       {!lists.loading && (

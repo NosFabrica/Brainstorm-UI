@@ -107,12 +107,20 @@ export function encodeGeohash(lat: number, lon: number, precision: number): stri
   return hash;
 }
 
+/** A map's view in degrees, its longitudes as Leaflet gives them: past ±180 when the world repeats. */
+export interface GeohashView {
+  south: number;
+  west: number;
+  north: number;
+  east: number;
+}
+
 /**
  * The cells that together cover a map's view, as fine as `max` of them allow
  * (6 characters at most: a neighbourhood): what a relay's `#g` filter asks for,
  * since events tag their spot at several precisions (NIP-52).
  */
-export function cellsCovering(view: { south: number; west: number; north: number; east: number }, max = 8): string[] {
+export function cellsCovering(view: GeohashView, max = 8): string[] {
   for (let precision = 6; precision >= 1; precision--) {
     const lonSpan = 360 / 2 ** Math.ceil((5 * precision) / 2);
     const latSpan = 180 / 2 ** Math.floor((5 * precision) / 2);
@@ -126,4 +134,12 @@ export function cellsCovering(view: { south: number; west: number; north: number
     return cells;
   }
   return [];
+}
+
+/** Whether a cell's box and a map's view share any ground, wherever the world repeats in it. */
+export function cellInView(cell: string, view: GeohashView): boolean {
+  const box = decodeGeohash(cell);
+  if (!box || box.south >= view.north || box.north <= view.south) return false;
+  if (view.east - view.west >= 360) return true;
+  return [-360, 0, 360].some((shift) => box.west + shift < view.east && box.east + shift > view.west);
 }
