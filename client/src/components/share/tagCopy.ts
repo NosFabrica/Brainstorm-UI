@@ -11,6 +11,12 @@ export const taggedToast = (label: string, reach: string) => ({
   description: `${reach}.`,
 });
 
+/** The areas the viewer's tagging names were changed (components/share/AreaPickerDialog). */
+export const areasSavedToast = (label: string, reach: string, any: boolean) => ({
+  title: any ? `Areas saved on "${label}"` : `Areas taken off "${label}"`,
+  description: `${reach}.`,
+});
+
 /** A vote on a tag that was already there. */
 export const voteToast = (label: string, agreeing: boolean) => ({
   title: agreeing ? `You agree with "${label}"` : `You disagreed with "${label}"`,

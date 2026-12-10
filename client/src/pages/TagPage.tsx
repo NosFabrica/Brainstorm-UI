@@ -529,7 +529,7 @@ export default function TagPage() {
 
         {/* Posts carrying this tag. Renders nothing when there are none, which
             is most tags — see TaggedNotes. */}
-        <TaggedNotes authorPubkey={authorPubkey} slug={slug} />
+        <TaggedNotes authorPubkey={authorPubkey} slug={slug} tagName={tagName} />
 
         {/* Off by default — a comment layer isn't in any kit document, so it
             must not be live during an acceptance run. See TAG_COMMENTS_ENABLED. */}

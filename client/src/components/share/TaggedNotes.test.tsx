@@ -3,8 +3,8 @@
  * A tag page's posts and things: a note tagged by id, and an addressable thing — a Dictionary
  * list item, tagged by its coordinate — drawn as search's All draws it.
  */
-import { beforeEach, describe, expect, it, vi } from "vitest";
-import { render, screen } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 
 const ITEM = { kind: 39999, pubkey: "b".repeat(64), d: "bog-us" };
 const ADDRESS = `${ITEM.kind}:${ITEM.pubkey}:${ITEM.d}`;
@@ -21,8 +21,12 @@ const item = {
 const h = vi.hoisted(() => ({
   tagged: [] as unknown[],
   store: new Map<string, unknown[]>(),
+  extras: undefined as unknown,
 }));
-vi.mock("@/hooks/useTags", () => ({ useTagNotes: () => ({ data: h.tagged, isLoading: false }) }));
+vi.mock("@/hooks/useTags", () => ({
+  useTagNotes: () => ({ data: h.tagged, isLoading: false }),
+  useTaggingExtras: () => ({ data: h.extras }),
+}));
 // What the store and the relays hold, by the ask's key: tag-item-events for things, tag-note-events for notes.
 vi.mock("@/hooks/useStoreEvents", () => ({
   useStoreEvents: (key: string | null) => ({
@@ -43,6 +47,10 @@ vi.mock("@/components/search/AllResults", () => ({
   ),
 }));
 
+vi.mock("@/components/maps/AreasMap", () => ({
+  AreasMap: ({ cells }: { cells: string[] }) => <div data-testid="areas-map" data-cells={cells.join(",")} />,
+}));
+
 vi.mock("@/components/share/EmbeddedNoteCard", () => ({
   EmbeddedNoteCard: ({ event }: { event: { content: string } }) => (
     <div data-testid="tag-note-card">{event.content}</div>
@@ -59,6 +67,7 @@ import { TaggedNotes } from "./TaggedNotes";
 beforeEach(() => {
   h.tagged = [];
   h.store.clear();
+  h.extras = undefined;
 });
 
 describe("TaggedNotes", () => {
@@ -184,5 +193,127 @@ describe("TaggedNotes", () => {
     render(<TaggedNotes authorPubkey={"a".repeat(64)} slug="fake-repo-owner" />);
     expect(screen.getByTestId("tag-notes-unreachable")).toHaveTextContent("Tagged with this");
     expect(screen.getByTestId("tag-notes-unreachable")).toHaveTextContent("We couldn't load it right now.");
+  });
+});
+
+// A tag whose tagging header declares areas (lib/taggingExtras) says where its things apply,
+// and narrows them to a place: News's page.
+describe("TaggedNotes — a tag whose header declares areas", () => {
+  const AUTHOR = "c".repeat(64);
+  const NY = "2".repeat(64);
+  const LDN = "3".repeat(64);
+  const post = (id: string, content: string) => ({
+    id,
+    kind: 1,
+    pubkey: AUTHOR,
+    created_at: 10,
+    tags: [],
+    content,
+    sig: "",
+  });
+  const tagging = (id: string, areas?: string[]) => ({
+    id,
+    applications: 1,
+    disputes: 0,
+    asserters: [],
+    addedAt: 1,
+    relays: [],
+    ...(areas ? { areas } : {}),
+  });
+
+  beforeEach(() => {
+    h.tagged = [tagging(NY, ["dr5"]), tagging(LDN, ["gcp"])];
+    h.store.set("tag-note-events", [post(NY, "Subway news"), post(LDN, "Tube news")]);
+  });
+
+  it("maps where its things apply and narrows them to a place pressed", () => {
+    h.extras = { areas: { name: "g", requirement: "optional", geoRefs: true }, unsupported: [] };
+    render(<TaggedNotes authorPubkey={AUTHOR} slug="news" tagName="News" />);
+    // Places with as many things each go by name.
+    expect(screen.getByTestId("areas-map").dataset.cells).toBe("gcp,dr5");
+    expect(screen.getAllByTestId("tag-note-card").map((c) => c.textContent)).toEqual(["Subway news", "Tube news"]);
+
+    fireEvent.click(screen.getByRole("button", { name: /London/ }));
+    expect(screen.getAllByTestId("tag-note-card").map((c) => c.textContent)).toEqual(["Tube news"]);
+    expect(screen.getByTestId("areas-map").dataset.cells).toBe("gcp");
+  });
+
+  it("draws no areas for a tag whose header declares none, whatever its taggings carry", () => {
+    h.extras = { areas: null, unsupported: [] };
+    render(<TaggedNotes authorPubkey={AUTHOR} slug="news" tagName="News" />);
+    expect(screen.queryByTestId("tag-areas")).toBeNull();
+    expect(screen.getAllByTestId("tag-note-card")).toHaveLength(2);
+  });
+});
+
+// Every tag's page narrows its things by when they were tagged (lib/taggedWhen): every tagging is
+// dated, so no header has to declare it. With News's places, the two narrow together.
+describe("TaggedNotes — when things were tagged", () => {
+  const AUTHOR = "c".repeat(64);
+  const NOW = 1_800_000_000;
+  const DAY = 86_400;
+  const FRESH = "4".repeat(64);
+  const OLD = "5".repeat(64);
+  const post = (id: string, content: string) => ({
+    id,
+    kind: 1,
+    pubkey: AUTHOR,
+    created_at: 10,
+    tags: [],
+    content,
+    sig: "",
+  });
+  const tagging = (id: string, addedAt: number, areas?: string[]) => ({
+    id,
+    applications: 1,
+    disputes: 0,
+    asserters: [],
+    addedAt,
+    relays: [],
+    ...(areas ? { areas } : {}),
+  });
+  const cards = () => screen.getAllByTestId("tag-note-card").map((c) => c.textContent);
+
+  beforeEach(() => {
+    vi.spyOn(Date, "now").mockReturnValue(NOW * 1000);
+    h.tagged = [tagging(FRESH, NOW - 2 * DAY, ["dr5"]), tagging(OLD, NOW - 90 * DAY, ["dr5"])];
+    h.store.set("tag-note-events", [post(FRESH, "This week"), post(OLD, "Last season")]);
+  });
+  afterEach(() => vi.restoreAllMocks());
+
+  it("offers the windows that narrow the things, and narrows them to one pressed", () => {
+    render(<TaggedNotes authorPubkey={AUTHOR} slug="dance" tagName="Dance" />);
+    const row = screen.getByTestId("tag-when");
+    expect(
+      within(row)
+        .getAllByTestId("tag-when-window")
+        .map((c) => c.textContent),
+    ).toEqual(["Past week1", "Past year2"]);
+    expect(cards()).toEqual(["This week", "Last season"]);
+
+    fireEvent.click(within(row).getByRole("button", { name: /Past week/ }));
+    expect(cards()).toEqual(["This week"]);
+    fireEvent.click(within(row).getByRole("button", { name: /Any time/ }));
+    expect(cards()).toEqual(["This week", "Last season"]);
+  });
+
+  it("counts a place by the window pressed", () => {
+    h.extras = { areas: { name: "g", requirement: "optional", geoRefs: true }, unsupported: [] };
+    render(<TaggedNotes authorPubkey={AUTHOR} slug="news" tagName="News" />);
+    expect(screen.getByRole("button", { name: /New York/ })).toHaveTextContent("New York2");
+    fireEvent.click(screen.getByRole("button", { name: /Past week/ }));
+    expect(screen.getByRole("button", { name: /New York/ })).toHaveTextContent("New York1");
+  });
+
+  it("shows the row when every thing was tagged in the same window, which says when", () => {
+    h.tagged = [tagging(FRESH, NOW - 60)];
+    render(<TaggedNotes authorPubkey={AUTHOR} slug="dance" tagName="Dance" />);
+    expect(screen.getAllByTestId("tag-when-window").map((c) => c.textContent)).toEqual(["Past day1"]);
+  });
+
+  it("draws no row when every thing was tagged over a year ago", () => {
+    h.tagged = [tagging(OLD, NOW - 400 * DAY)];
+    render(<TaggedNotes authorPubkey={AUTHOR} slug="dance" tagName="Dance" />);
+    expect(screen.queryByTestId("tag-when")).toBeNull();
   });
 });

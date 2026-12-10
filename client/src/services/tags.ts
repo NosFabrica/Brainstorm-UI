@@ -44,6 +44,7 @@ export {
   fetchEventTags,
   fetchTagNotes,
   applyTagToEvent,
+  fetchTaggingHeaderFor,
   hash8,
   type NoteTag,
   type NoteTagsResult,
