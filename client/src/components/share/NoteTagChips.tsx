@@ -1,7 +1,7 @@
 import type React from "react";
-import { Fragment, useState } from "react";
+import { Fragment, lazy, Suspense, useState } from "react";
 import { Link } from "wouter";
-import { ChevronRight, Loader2, MapPin, Plus } from "lucide-react";
+import { ChevronRight, Loader2, Plus } from "lucide-react";
 import { Chip } from "@/components/ui/chip";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { warmCommandUi, WithCommandUi } from "@/components/share/lazyCommandUi";
@@ -12,10 +12,7 @@ import { newTagValue, pickerTagScore } from "@/lib/tagMatch";
 import { useApplyEventTag, useEventTags, useLoadTaggingExtras, usePickerTags, useTaggingExtras } from "@/hooks/useTags";
 import { SOFT_SELECTED_ROW, StanceRow } from "@/components/share/StanceControl";
 import { TagConfirmPanel, type PendingTag } from "@/components/share/TagConfirmPanel";
-import { AreaPickerDialog } from "@/components/share/AreaPickerDialog";
-import { useCommandUi } from "@/components/share/lazyCommandUi";
 import { areaTags, NO_EXTRAS, type AreaField } from "@/lib/taggingExtras";
-import { areasSaid } from "@/lib/nearCity";
 import {
   TAG_SEARCH_PLACEHOLDER,
   UNFINISHED_TAGGING,
@@ -30,6 +27,15 @@ import {
 import type { NoteTag } from "@/services/tags";
 import type { KindEvent } from "@/lib/kindLabel";
 import { taggableType, type ListNames } from "@/lib/taggable";
+
+/**
+ * The areas step and the row that opens it again, with the city list they say
+ * areas by: loaded on the way to them, not with every feed that shows a note.
+ */
+const AreaPickerDialog = lazy(() =>
+  import("@/components/share/AreaPickerDialog").then((m) => ({ default: m.AreaPickerDialog })),
+);
+const AreasRow = lazy(() => import("@/components/share/AreasRow").then((m) => ({ default: m.AreasRow })));
 
 /** Re-exported for the callers that already import it from here. */
 export { inSentence } from "@/lib/taggable";
@@ -210,6 +216,9 @@ function TagNoteButton({
     initial: string[];
     editing: boolean;
   } | null>(null);
+  // The picker loads the first time it is wanted, and stays mounted after, so it can close as dialogs do.
+  const [areasAsked, setAreasAsked] = useState(false);
+  if (areasFor && !areasAsked) setAreasAsked(true);
   const loadExtras = useLoadTaggingExtras();
   // Read while the confirm panel is: its button says "Next" when a step follows, and that step doesn't wait.
   const { data: pendingExtras } = useTaggingExtras(pending?.coords);
@@ -400,19 +409,21 @@ function TagNoteButton({
                               testId="note-tag-stance"
                             />
                             {tag.myStance === "apply" && (
-                              <AreasRow
-                                tag={tag}
-                                onEdit={(field) => {
-                                  setOpen(false);
-                                  setAreasFor({
-                                    coords: { authorPubkey: tag.authorPubkey, slug: tag.slug },
-                                    label: tag.name,
-                                    field,
-                                    initial: tag.myAreas ?? [],
-                                    editing: true,
-                                  });
-                                }}
-                              />
+                              <Suspense fallback={null}>
+                                <AreasRow
+                                  tag={tag}
+                                  onEdit={(field) => {
+                                    setOpen(false);
+                                    setAreasFor({
+                                      coords: { authorPubkey: tag.authorPubkey, slug: tag.slug },
+                                      label: tag.name,
+                                      field,
+                                      initial: tag.myAreas ?? [],
+                                      editing: true,
+                                    });
+                                  }}
+                                />
+                              </Suspense>
                             )}
                           </Fragment>
                         ))}
@@ -490,53 +501,24 @@ function TagNoteButton({
           )}
         </PopoverContent>
       </Popover>
-      <AreaPickerDialog
-        open={!!areasFor}
-        tagName={areasFor?.label ?? ""}
-        required={areasFor?.field.requirement === "required"}
-        initial={areasFor?.initial}
-        editing={areasFor?.editing}
-        onCancel={() => setAreasFor(null)}
-        onDone={(areas) => {
-          if (!areasFor) return;
-          const { coords, label, field, editing } = areasFor;
-          setAreasFor(null);
-          void run(coords, label, 1, false, { tags: areaTags(areas, field), editing });
-        }}
-      />
+      {areasAsked && (
+        <Suspense fallback={null}>
+          <AreaPickerDialog
+            open={!!areasFor}
+            tagName={areasFor?.label ?? ""}
+            required={areasFor?.field.requirement === "required"}
+            initial={areasFor?.initial}
+            editing={areasFor?.editing}
+            onCancel={() => setAreasFor(null)}
+            onDone={(areas) => {
+              if (!areasFor) return;
+              const { coords, label, field, editing } = areasFor;
+              setAreasFor(null);
+              void run(coords, label, 1, false, { tags: areaTags(areas, field), editing });
+            }}
+          />
+        </Suspense>
+      )}
     </>
-  );
-}
-
-/**
- * Under a tag the reader applied, when its tagging header asks where: the way
- * to change the areas their tagging names. Republishing their tagging with
- * new areas replaces it, since it keeps its address.
- */
-function AreasRow({ tag, onEdit }: { tag: NoteTag; onEdit: (field: AreaField) => void }) {
-  const { data: extras } = useTaggingExtras({ authorPubkey: tag.authorPubkey, slug: tag.slug });
-  // Drawn only inside an open picker's command menu, so its primitives are here already.
-  const ui = useCommandUi();
-  const field = extras?.areas;
-  if (!ui || !field) return null;
-  const { CommandItem } = ui;
-  const mine = tag.myAreas ?? [];
-  const said = mine.length ? (areasSaid(mine) ?? `${mine.length} ${mine.length === 1 ? "area" : "areas"}`) : null;
-  return (
-    <CommandItem
-      value={`${tag.name} areas`}
-      onSelect={() => onEdit(field)}
-      className={SOFT_SELECTED_ROW}
-      data-testid="note-tag-areas"
-    >
-      <MapPin className="mr-2 h-3.5 w-3.5 shrink-0" />
-      <span className="min-w-0 flex-1">
-        <span className="block truncate">
-          {said ? `Change where "${tag.name}" applies` : `Say where "${tag.name}" applies`}
-        </span>
-        {said && <span className="block truncate text-[10px] text-slate-400">{said}</span>}
-      </span>
-      <ChevronRight className="ml-2 h-3.5 w-3.5 shrink-0 text-slate-400" aria-hidden="true" />
-    </CommandItem>
   );
 }
