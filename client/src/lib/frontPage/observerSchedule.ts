@@ -211,8 +211,9 @@ export function withObserverPublishing(tags: TaskTags, choice: ObserverPublishin
  * Where the paper's weather is for (Amethyst's `FrontPageParams.PLACE`, `ObserverWeather`): a
  * name, a latitude and a longitude to 0.01°, then `us` (°F) or `metric`. An app that prints
  * with weather fetches the forecast for it when a print starts and hands it to the writer as
- * the paper's Weather desk. Brainstorm lets the reader set it (the panel's Where) and keeps
- * it; a paper Brainstorm prints carries no weather yet. Absent, there is none anywhere.
+ * the paper's Weather desk. Brainstorm lets the reader set it (the panel's Where); a paper it
+ * prints carries the forecast as a strip the app sets under the nameplate (./weather), not
+ * as a desk the writer is sent. Absent, there is none anywhere.
  */
 export const PLACE_PARAM = "place";
 

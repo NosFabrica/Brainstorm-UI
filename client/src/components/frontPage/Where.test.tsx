@@ -35,8 +35,10 @@ describe("Where (the Your paper panel)", () => {
       "Searching sends what you type from your browser to Open-Meteo",
     );
     expect(screen.getByTestId("front-page-where-effect")).toHaveTextContent(
-      "Papers printed by Brainstorm don't carry weather yet",
+      "Papers you print here carry the forecast for your place under their name",
     );
+    // No place, nothing to publish or keep back.
+    expect(screen.queryByRole("switch")).toBeNull();
     // Nothing leaves before the reader asks, and an empty search asks nothing.
     type("Lis");
     expect(search).not.toHaveBeenCalled();
@@ -103,6 +105,32 @@ describe("Where (the Your paper panel)", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Remove" }));
     expect(onChoose).toHaveBeenLastCalledWith(null);
+  });
+
+  it("with a place, the forecast is private until the reader publishes it, and the panel says what is sent", () => {
+    const onShowWeather = vi.fn();
+    show({ place: lisbon, weatherShown: false, onShowWeather });
+    const shown = screen.getByRole("switch", { name: "Show your weather in the paper you publish" });
+    expect(shown).not.toBeChecked();
+    expect(screen.getByTestId("front-page-yours-weather-shown")).toHaveTextContent("Private");
+    expect(screen.getByTestId("front-page-where-effect")).toHaveTextContent(
+      "its position, to about a kilometre, goes from your browser to Open-Meteo",
+    );
+    expect(screen.getByTestId("front-page-where-effect")).toHaveTextContent(
+      "Private, the forecast is left out of the paper you publish",
+    );
+    fireEvent.click(shown);
+    expect(onShowWeather).toHaveBeenCalledWith(true);
+  });
+
+  it("a published forecast says so, and can be made private again", () => {
+    const onShowWeather = vi.fn();
+    show({ place: lisbon, weatherShown: true, onShowWeather });
+    const shown = screen.getByRole("switch", { name: "Show your weather in the paper you publish" });
+    expect(shown).toBeChecked();
+    expect(screen.getByTestId("front-page-yours-weather-shown")).toHaveTextContent("Published");
+    fireEvent.click(shown);
+    expect(onShowWeather).toHaveBeenCalledWith(false);
   });
 
   it("holds while a choice saves, and says when the schedule didn't take it", () => {

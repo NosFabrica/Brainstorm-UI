@@ -848,6 +848,51 @@ describe("printFrontPage", () => {
     expect(printed.querySelector("q")?.closest("p")?.getAttribute("data-personal")).toBe("topics");
   });
 
+  it("sets the reader's forecast under the nameplate of the page that passes, and tells the writer nothing of it", async () => {
+    const page = PAGE.replace(
+      "<h1>The Nostr Observer</h1>",
+      '<header class="masthead"><h1>The Nostr Observer</h1></header>',
+    );
+    const fetch = provider({ pages: [page] });
+    vi.stubGlobal("fetch", fetch);
+    const { relay } = fakeRelay();
+    const result = await printFrontPage({
+      key,
+      model: "m",
+      observer: OBSERVER,
+      readerName: "Alice",
+      relay: relay as never,
+      context: {
+        ...emptyContext(),
+        forecast: {
+          place: "Lisbon, Lisbon, Portugal",
+          unit: "°C",
+          now: { temp: 13, words: "Clear sky" },
+          today: {
+            date: "2026-12-10",
+            high: 14,
+            low: 6,
+            rain: 0,
+            words: "Clear sky",
+            sunrise: "07:43",
+            sunset: "17:14",
+          },
+          ahead: [{ date: "2026-12-11", high: 14, low: 5, rain: 0, words: "Mainly clear" }],
+        },
+      },
+    });
+
+    expect(result.status).toBe("printed");
+    if (result.status !== "printed") return;
+    const printed = new DOMParser().parseFromString(result.html, "text/html");
+    const strip = printed.querySelector(".forecast");
+    expect(strip?.previousElementSibling?.className).toBe("masthead");
+    expect(strip?.getAttribute("data-personal")).toBe("weather");
+    expect(strip?.textContent).toContain("13°C");
+    // Where the reader is stays in the browser and at the weather service: no model is sent it.
+    for (const call of fetch.mock.calls) expect(JSON.stringify(bodyOf(call))).not.toContain("Lisbon,");
+  });
+
   it("sends a refused page back with what to fix, up to three times, and prints the fixed one", async () => {
     const bad = PAGE.replace(QUOTE, "A sentence nobody ever posted");
     const fetch = provider({ pages: [bad, bad, PAGE] });

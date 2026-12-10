@@ -2083,6 +2083,32 @@ describe("FrontPagePage: settings and the Assistant through the schedule", () =>
       expect(state.searchPlaces).not.toHaveBeenCalled();
     });
 
+    it("the forecast is private until the reader publishes it, and the choice is saved to the schedule", async () => {
+      state.schedule = scheduleWith([
+        ["param", "place", "Lisboa, Portugal", "38.72", "-9.13", "metric"],
+        ["private", "weather", "topics"],
+      ]);
+      renderWithProviders(<FrontPagePage />);
+      const section = await where();
+      const shown = within(section).getByRole("switch", { name: "Show your weather in the paper you publish" });
+      expect(shown).not.toBeChecked();
+      fireEvent.click(shown);
+      await waitFor(() => expect(state.updateSchedule).toHaveBeenCalledTimes(1));
+      const change = state.updateSchedule.mock.calls[0][0] as (doc: unknown) => { private: string[][] };
+      const out = change((state.schedule as { doc: unknown }).doc);
+      // Only the weather's choice changes: what Make it yours decided for topics stays.
+      expect(out.private.find((t) => t[0] === "private")).toEqual(["private", "topics"]);
+      expect(out.private.find((t) => t[0] === "param")).toEqual([
+        "param",
+        "place",
+        "Lisboa, Portugal",
+        "38.72",
+        "-9.13",
+        "metric",
+      ]);
+      await waitFor(() => expect(shown).toBeChecked());
+    });
+
     it("a picked place is written to the schedule's private side as the reference app writes it, and shows at once", async () => {
       state.schedule = scheduleWith([["cron", "0 6 * * *", "UTC", "1"]]);
       let saved!: (v: unknown) => void;

@@ -604,6 +604,29 @@ function FrontPageBody({ user }: { user: ReturnType<typeof useActiveAccountDispl
     });
   };
 
+  // Whether that forecast goes into the paper the reader publishes: the schedule's `private`
+  // tag, private until they say otherwise. Saved on its own, like the place it belongs to.
+  const [pickedWeather, setPickedWeather] = useState<{ eventId: string | null; shown: boolean } | null>(null);
+  const weatherShown =
+    pickedWeather && pickedWeather.eventId === scheduleEventId
+      ? pickedWeather.shown
+      : scheduleState.status === "ready" && !privateSections(scheduleState.doc).includes("weather");
+  const showWeather = (shown: boolean) => {
+    if (placeSave.saving || extrasSave.saving || setting.saving) return;
+    setPickedWeather({ eventId: scheduleEventId, shown });
+    setPlaceSave({ saving: true, error: null });
+    void writeSetting((d) => {
+      const others = privateSections(d).filter((s) => s !== "weather");
+      return withPrivateSections(d, shown ? others : ["weather", ...others]);
+    }).then((outcome) => {
+      if (!outcome.success) setPickedWeather(null);
+      setPlaceSave({
+        saving: false,
+        error: outcome.success || outcome.cancelled ? null : (outcome.error ?? "Couldn't save it to your schedule."),
+      });
+    });
+  };
+
   // What makes the paper the reader's own: its name, their teams and topics, plain tags on
   // the schedule that a print made here reads (lib/frontPage/readerSettings). The panel edits
   // the three as one draft; a save that landed shows at once, until its event does.
@@ -926,6 +949,8 @@ function FrontPageBody({ user }: { user: ReturnType<typeof useActiveAccountDispl
           saving={placeSave.saving || extrasSave.saving || setting.saving}
           error={placeSave.error}
           onChoose={choosePlace}
+          weatherShown={weatherShown}
+          onShowWeather={showWeather}
           onUnlock={scheduleState.reveal}
         />
       </PanelSection>
