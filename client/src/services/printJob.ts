@@ -481,10 +481,12 @@ async function throughInterruptions(
     const screen = watchScreen();
     // What a run did once the app had left the screen may be half done (posts read with desks
     // unanswered, a plan call cut off and taken as "no plan"), so it is not kept. A plan that
-    // did come back, over posts already kept, is: it is whole, and paid for.
+    // did come back, over posts already kept, is: it is whole, and paid for. So is a page that
+    // came back to be fixed, written from such a plan or from the one already kept.
     const keep = (checkpoint: PrintCheckpoint) => {
-      const whole = !screen.left() || (!!checkpoint.planned?.plan && checkpoint.corpus === kept?.corpus);
-      if (whole) kept = checkpoint;
+      const samePosts = checkpoint.corpus === kept?.corpus;
+      const planHolds = !!checkpoint.planned?.plan || checkpoint.planned === kept?.planned;
+      if (!screen.left() || (samePosts && planHolds)) kept = checkpoint;
     };
     try {
       const result = await print(kept, keep);

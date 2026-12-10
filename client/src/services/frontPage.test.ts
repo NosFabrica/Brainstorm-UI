@@ -1059,6 +1059,88 @@ describe("printFrontPage", () => {
     expect(result.usage?.completionTokens).toBe(1600);
   });
 
+  it("picks up a print cut off while fixing a page at the fix: the page isn't written, or paid for, from nothing again", async () => {
+    const bad = PAGE.replace(QUOTE, "A sentence nobody ever posted");
+    const answers = provider({ pages: [bad, PAGE] });
+    // The first page comes back and is refused; the call that fixes it dies with the screen.
+    let cut = true;
+    let asked = 0;
+    const fetch = vi.fn().mockImplementation((url: string, init: RequestInit) => {
+      if (!isPlanCall([url, init]) && ++asked === 2 && cut) return Promise.reject(new TypeError("Load failed"));
+      return answers(url, init);
+    });
+    vi.stubGlobal("fetch", fetch);
+    const kept: PrintCheckpoint[] = [];
+    await expect(
+      printFrontPage({
+        key,
+        model: "m",
+        observer: OBSERVER,
+        readerName: "Reader",
+        relay: fakeRelay().relay as never,
+        onCheckpoint: (checkpoint) => kept.push(checkpoint),
+      }),
+    ).rejects.toThrow();
+    const written = pageCalls(fetch).map(bodyOf);
+    expect(written).toHaveLength(2);
+
+    cut = false;
+    const again = fakeRelay();
+    const result = await printFrontPage({
+      key,
+      model: "m",
+      observer: OBSERVER,
+      readerName: "Reader",
+      relay: again.relay as never,
+      resume: kept.at(-1),
+    });
+    expect(result.status).toBe("printed");
+    if (result.status !== "printed") return;
+    expect(again.asked).toEqual([]);
+    expect(fetch.mock.calls.filter(isPlanCall)).toHaveLength(1);
+    // One call more, and it is the fix that was cut off, asked again as it was.
+    const calls = pageCalls(fetch).map(bodyOf);
+    expect(calls).toHaveLength(3);
+    expect(calls[2].messages).toEqual(written[1].messages);
+    expect(calls[2].messages[2].content).toContain("A sentence nobody ever posted");
+    // The second round of the same print, not the first of a new one.
+    expect(result.rounds).toBe(2);
+    // Counted: the plan, the page that was refused, and its fix.
+    expect(result.usage?.completionTokens).toBe(2400);
+  });
+
+  it("a pick-up gets no fresh rounds: three repairs in all, counted across it", async () => {
+    const bad = PAGE.replace(QUOTE, "A sentence nobody ever posted");
+    const answers = provider({ pages: [bad] });
+    // Two pages are refused; the second repair is cut off.
+    let cut = true;
+    let asked = 0;
+    const fetch = vi.fn().mockImplementation((url: string, init: RequestInit) => {
+      if (!isPlanCall([url, init]) && ++asked === 3 && cut) return Promise.reject(new TypeError("Load failed"));
+      return answers(url, init);
+    });
+    vi.stubGlobal("fetch", fetch);
+    const kept: PrintCheckpoint[] = [];
+    const print = (resume?: PrintCheckpoint) =>
+      printFrontPage({
+        key,
+        model: "m",
+        observer: OBSERVER,
+        readerName: "Reader",
+        relay: fakeRelay().relay as never,
+        resume,
+        onCheckpoint: (checkpoint) => kept.push(checkpoint),
+      });
+    await expect(print()).rejects.toThrow();
+    expect(kept.at(-1)?.refused?.round).toBe(2);
+
+    cut = false;
+    const result = await print(kept.at(-1));
+    expect(result.status).toBe("refused");
+    // Rounds 3 and 4, then no page: five calls with the one that was cut, not seven.
+    expect(pageCalls(fetch)).toHaveLength(5);
+  });
+
   it("stops when cancelled", async () => {
     const controller = new AbortController();
     controller.abort();
