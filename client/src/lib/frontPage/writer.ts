@@ -59,7 +59,13 @@ export function editionHeader(
   const named = context.readerMasthead?.trim() || null;
   const lines: string[] = [`Masthead: ${named ?? context.paper.masthead}`];
   if (named) lines.push("The reader named this paper: print that name, and do not announce another.");
-  if (context.paper.motto) lines.push(`Motto: ${context.paper.motto}`);
+  const motto = context.readerMotto?.trim() || null;
+  if (motto) {
+    lines.push(
+      `Motto: ${motto}`,
+      "The reader wrote this motto: print it under the name as it is, whatever the plan says, and do not announce another.",
+    );
+  } else if (context.paper.motto) lines.push(`Motto: ${context.paper.motto}`);
   if (context.paper.sections.length > 0) lines.push(`Standing sections: ${context.paper.sections.join(" \u00b7 ")}`);
   lines.push(`Reader: ${readerName}`);
   const tag = language?.trim();

@@ -43,6 +43,7 @@ const SCHEDULE: TaskTags = {
   private: [
     ["task", "observer"],
     ["masthead", "The Lisbon Morning"],
+    ["motto", "News from the people I trust"],
     ["teams", "Benfica"],
     ["topics", "Music", "AI Agents"],
   ],
@@ -78,6 +79,7 @@ describe("a print uses the paper's own name, topics and teams", () => {
       { kind: "team", name: "Benfica", words: "benfica" },
     ]);
     expect(context.readerMasthead).toBe("The Lisbon Morning");
+    expect(context.readerMotto).toBe("News from the people I trust");
     // The standing paper is still gathered: it is what the paper goes back to if the name is removed.
     expect(context.paper.masthead).toBe("The Evening Relay");
   });

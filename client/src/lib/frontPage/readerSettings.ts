@@ -1,6 +1,6 @@
 /**
  * What a reader says about their own paper beyond the schedule's params: the teams they
- * follow, what they love reading about, and a name for the paper.
+ * follow, what they love reading about, a name for the paper and the line under it.
  *
  * Each is a plain tag on the schedule's private side, not a `param`. NIP-FB has a printer
  * refuse a schedule holding a param it doesn't know, and the Assistant's print and Amethyst's
@@ -18,6 +18,8 @@ export const TEAMS_TAG = "teams";
 export const TOPICS_TAG = "topics";
 /** The reader's own name for their paper: `["masthead", name]`. */
 export const MASTHEAD_TAG = "masthead";
+/** The reader's own line under the paper's name: `["motto", line]`. */
+export const MOTTO_TAG = "motto";
 export type ListTag = typeof TEAMS_TAG | typeof TOPICS_TAG;
 
 /** How many a list holds. */
@@ -26,6 +28,8 @@ export const LIST_MOST = 5;
 export const ITEM_MAX = 40;
 /** How long a paper's name may be (the Observer's own cut for an announced masthead). */
 export const NAME_MAX = 60;
+/** How long the line under it may be (the Observer's own cut for an announced motto). */
+export const MOTTO_MAX = 120;
 
 /**
  * One short line: no markup, no line breaks, at most `max` characters (the Observer's
@@ -107,6 +111,18 @@ export function observerMasthead(tags: TaskTags): string | null {
 export function withObserverMasthead(tags: TaskTags, name: string | null): TaskTags {
   const line = name ? oneLine(name, NAME_MAX) : "";
   return putOne(tags, MASTHEAD_TAG, line ? [MASTHEAD_TAG, line] : null);
+}
+
+/** The reader's own line under their paper's name; null when they wrote none. */
+export function observerMotto(tags: TaskTags): string | null {
+  const value = firstTag(tags, MOTTO_TAG)?.[1];
+  return (typeof value === "string" && oneLine(value, MOTTO_MAX)) || null;
+}
+
+/** The line set to `line`; blank or null removes the tag, and the paper keeps its standing motto. */
+export function withObserverMotto(tags: TaskTags, line: string | null): TaskTags {
+  const kept = line ? oneLine(line, MOTTO_MAX) : "";
+  return putOne(tags, MOTTO_TAG, kept ? [MOTTO_TAG, kept] : null);
 }
 
 // --- what of the paper is kept out of the copy that is published -----------------------

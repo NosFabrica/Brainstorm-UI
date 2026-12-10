@@ -6,10 +6,12 @@ import {
   NAME_MAX,
   observerList,
   observerMasthead,
+  observerMotto,
   oneLine,
   privateSections,
   withObserverList,
   withObserverMasthead,
+  withObserverMotto,
   withPrivateSections,
 } from "./readerSettings";
 
@@ -143,5 +145,21 @@ describe("what of their paper a reader keeps out of the copy they publish", () =
   it("it is a tag, not a param: a schedule holding it is still one every printer runs", () => {
     const out = withPrivateSections(base, ["teams"]);
     expect(observerUnderstands(readTask(out))).toBe(true);
+  });
+});
+
+describe("a reader's own line under the paper's name", () => {
+  it("is one tag on the private side, one line cut to length, and none removes it", () => {
+    const out = withObserverMotto(base, "  News from the\n<i>people</i> I trust ");
+    expect(out.private.at(-1)).toEqual(["motto", "News from the people I trust"]);
+    expect(observerMotto(out)).toBe("News from the people I trust");
+    expect(observerMotto(withObserverMotto(out, "x".repeat(200)))).toHaveLength(120);
+    expect(withObserverMotto(out, "News from the people I trust")).toBe(out);
+    expect(withObserverMotto(out, "  ")).toEqual(base);
+    expect(observerMotto(base)).toBeNull();
+  });
+
+  it("it is a tag, not a param: a schedule holding it is still one every printer runs", () => {
+    expect(observerUnderstands(readTask(withObserverMotto(base, "Mine")))).toBe(true);
   });
 });

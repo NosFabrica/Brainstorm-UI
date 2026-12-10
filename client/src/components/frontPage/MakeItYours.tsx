@@ -3,9 +3,10 @@ import { Globe, Loader2, Lock } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { ListField } from "@/components/frontPage/ListField";
+import { Nameplate } from "@/components/frontPage/Nameplate";
 import { MASTHEAD } from "@/lib/frontPage/edition";
 import { Switch } from "@/components/ui/switch";
-import { NAME_MAX, oneLine } from "@/lib/frontPage/readerSettings";
+import { MOTTO_MAX, NAME_MAX, oneLine } from "@/lib/frontPage/readerSettings";
 
 /** The sections this form lets the reader keep out of the paper they publish. */
 export type OwnSection = "teams" | "topics";
@@ -13,6 +14,8 @@ export type OwnSection = "teams" | "topics";
 export interface PaperExtras {
   /** The reader's own name for the paper; blank for the standing one. */
   name: string;
+  /** The reader's own line under the name; blank for the paper's own. */
+  motto: string;
   teams: string[];
   topics: string[];
   /** Which of the two the reader keeps out of the paper they publish; listed teams first. */
@@ -66,6 +69,7 @@ const same = (a: readonly string[], b: readonly string[]) => a.length === b.leng
  */
 export function MakeItYours({
   name,
+  motto,
   teams,
   topics,
   keptPrivate,
@@ -76,6 +80,7 @@ export function MakeItYours({
   onUnlock,
 }: {
   name: string;
+  motto: string;
   teams: readonly string[];
   topics: readonly string[];
   /** Which of teams and topics the schedule keeps out of the published paper. */
@@ -89,14 +94,15 @@ export function MakeItYours({
 }) {
   const [draft, setDraft] = useState<PaperExtras>({
     name,
+    motto,
     teams: [...teams],
     topics: [...topics],
     keptPrivate: [...keptPrivate],
   });
-  const held = JSON.stringify([name, teams, topics, keptPrivate]);
+  const held = JSON.stringify([name, motto, teams, topics, keptPrivate]);
   useEffect(() => {
-    const [n, t, o, k] = JSON.parse(held) as [string, string[], string[], OwnSection[]];
-    setDraft({ name: n, teams: t, topics: o, keptPrivate: k });
+    const [n, m, t, o, k] = JSON.parse(held) as [string, string, string[], string[], OwnSection[]];
+    setDraft({ name: n, motto: m, teams: t, topics: o, keptPrivate: k });
   }, [held]);
   const show = (section: OwnSection, shown: boolean) =>
     setDraft((d) => ({
@@ -104,6 +110,7 @@ export function MakeItYours({
       keptPrivate: OWN.filter((s) => (s === section ? !shown : d.keptPrivate.includes(s))),
     }));
   const nameId = useId();
+  const mottoId = useId();
 
   if (schedule !== "readable") {
     return schedule === "locked" ? (
@@ -129,14 +136,20 @@ export function MakeItYours({
     );
   }
 
-  const next: PaperExtras = { ...draft, name: oneLine(draft.name, NAME_MAX) };
+  const next: PaperExtras = {
+    ...draft,
+    name: oneLine(draft.name, NAME_MAX),
+    motto: oneLine(draft.motto, MOTTO_MAX),
+  };
   const changed =
     next.name !== name ||
+    next.motto !== motto ||
     !same(next.teams, teams) ||
     !same(next.topics, topics) ||
     !same(next.keptPrivate, keptPrivate);
   return (
     <div className="space-y-4" data-testid="front-page-yours">
+      <Nameplate name={next.name} motto={next.motto} />
       <div className="space-y-1.5">
         <label htmlFor={nameId} className="text-xs font-medium text-muted-foreground">
           Paper's name
@@ -147,6 +160,21 @@ export function MakeItYours({
           maxLength={NAME_MAX}
           onChange={(e) => setDraft((d) => ({ ...d, name: e.target.value }))}
           placeholder={MASTHEAD}
+          autoComplete="off"
+          disabled={saving}
+          className="h-9"
+        />
+      </div>
+      <div className="space-y-1.5">
+        <label htmlFor={mottoId} className="text-xs font-medium text-muted-foreground">
+          Tagline
+        </label>
+        <Input
+          id={mottoId}
+          value={draft.motto}
+          maxLength={MOTTO_MAX}
+          onChange={(e) => setDraft((d) => ({ ...d, motto: e.target.value }))}
+          placeholder="The line under the name"
           autoComplete="off"
           disabled={saving}
           className="h-9"
@@ -207,9 +235,9 @@ export function MakeItYours({
         </p>
       )}
       <p className="text-xs text-muted-foreground" data-testid="front-page-yours-note">
-        Papers you print here use these: your name on the paper, and what the people you trust said about your topics
-        and teams. A private section is left out of the paper you publish, from the next one, and is read on this device
-        only. Your Assistant and Amethyst don't use these yet.
+        Papers you print here use these: your name and tagline on the paper, and what the people you trust said about
+        your topics and teams. A private section is left out of the paper you publish, from the next one, and is read on
+        this device only. Your Assistant and Amethyst don't use these yet.
       </p>
     </div>
   );

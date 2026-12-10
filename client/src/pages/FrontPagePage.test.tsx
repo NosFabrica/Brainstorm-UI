@@ -2225,6 +2225,21 @@ describe("FrontPagePage: settings and the Assistant through the schedule", () =>
       expect(within(section).getByRole("textbox", { name: "Paper's name" })).toHaveValue("The Daily Me");
     });
 
+    it("a tagline is saved with the rest, as the schedule's `motto`", async () => {
+      state.schedule = scheduleWith([["masthead", "The Daily Me"]]);
+      renderWithProviders(<FrontPagePage />);
+      const section = await yours();
+      fireEvent.change(within(section).getByRole("textbox", { name: "Tagline" }), {
+        target: { value: "News from the people I trust" },
+      });
+      fireEvent.click(within(section).getByRole("button", { name: "Save" }));
+      await waitFor(() => expect(state.updateSchedule).toHaveBeenCalledTimes(1));
+      const change = state.updateSchedule.mock.calls[0][0] as (doc: unknown) => { private: string[][] };
+      const out = change((state.schedule as { doc: unknown }).doc);
+      expect(out.private.find((t) => t[0] === "motto")).toEqual(["motto", "News from the people I trust"]);
+      expect(out.private.find((t) => t[0] === "masthead")).toEqual(["masthead", "The Daily Me"]);
+    });
+
     it("each of teams and topics has a switch for the paper the reader publishes, saved with the rest", async () => {
       state.schedule = scheduleWith([
         ["teams", "Chicago Bulls"],

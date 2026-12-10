@@ -11,7 +11,8 @@ import { Where } from "@/components/frontPage/Where";
 import { MASTHEAD } from "@/lib/frontPage/edition";
 import { FIRST_ANSWERS, firstRunSummary, type FirstRunAnswers, type FirstRunPrinter } from "@/lib/frontPage/firstRun";
 import { observerUrl } from "@/lib/frontPage/observerSite";
-import { NAME_MAX } from "@/lib/frontPage/readerSettings";
+import { MOTTO_MAX, NAME_MAX, oneLine } from "@/lib/frontPage/readerSettings";
+import { Nameplate } from "@/components/frontPage/Nameplate";
 import { formatTimeOfDay } from "@/lib/scheduledTasks";
 import { acceptObserverNotice, observerNoticeSeen } from "@/services/printJob";
 import { pageWidth } from "@/lib/pageWidth";
@@ -317,9 +318,10 @@ export function FirstRun({
     },
     {
       title: "What is your paper called?",
-      help: `Optional. Leave it empty and it stays "${MASTHEAD}".`,
+      help: `Optional. Leave the name empty and it stays "${MASTHEAD}"; leave the tagline empty and your paper writes its own.`,
       body: (
-        <>
+        <div className="space-y-3">
+          <Nameplate name={oneLine(answers.name, NAME_MAX)} motto={oneLine(answers.motto, MOTTO_MAX)} />
           <Input
             className="h-12 text-base"
             value={answers.name}
@@ -330,8 +332,18 @@ export function FirstRun({
             autoComplete="off"
             disabled={saving}
           />
+          <Input
+            className="h-12 text-base"
+            value={answers.motto}
+            maxLength={MOTTO_MAX}
+            onChange={(e) => set({ motto: e.target.value })}
+            placeholder="A tagline, under the name"
+            aria-label="Tagline"
+            autoComplete="off"
+            disabled={saving}
+          />
           {notYet}
-        </>
+        </div>
       ),
     },
   ];

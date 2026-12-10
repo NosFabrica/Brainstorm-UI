@@ -157,6 +157,8 @@ export interface EditionContext {
    * another. Brainstorm's own: Amethyst's print doesn't read the tag yet.
    */
   readerMasthead?: string | null;
+  /** The line the reader wrote to go under it (the schedule's `motto` tag): printed in place of the standing motto. */
+  readerMotto?: string | null;
   /** `Vol. I · No. N`'s N; null when it can't be counted (then none is printed). */
   number: number | null;
   recent: RecentHeadline[];

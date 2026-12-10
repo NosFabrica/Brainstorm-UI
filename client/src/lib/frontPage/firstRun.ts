@@ -15,7 +15,13 @@ import {
 } from "@/lib/scheduledTasks";
 import { withObserverPlace, withObserverPublishing } from "@/lib/frontPage/observerSchedule";
 import type { ObserverPlace } from "@/lib/frontPage/place";
-import { TEAMS_TAG, TOPICS_TAG, withObserverList, withObserverMasthead } from "@/lib/frontPage/readerSettings";
+import {
+  TEAMS_TAG,
+  TOPICS_TAG,
+  withObserverList,
+  withObserverMasthead,
+  withObserverMotto,
+} from "@/lib/frontPage/readerSettings";
 
 /** What turning the morning paper on from nothing schedules: every morning at six, on the reader's clock. */
 export const FIRST_MORNING: LocalSimple = { time: "06:00", days: [...WEEKDAYS] };
@@ -36,6 +42,8 @@ export interface FirstRunAnswers {
   publish: boolean;
   /** The paper's own name; blank keeps the standing one. */
   name: string;
+  /** The reader's own line under it; blank leaves the paper to write its own. */
+  motto: string;
 }
 
 /** Nothing answered: no morning scheduled, publishing as the app has it by default. */
@@ -47,6 +55,7 @@ export const FIRST_ANSWERS: FirstRunAnswers = {
   time: FIRST_MORNING.time,
   publish: true,
   name: "",
+  motto: "",
 };
 
 /**
@@ -68,6 +77,7 @@ export function withFirstRunAnswers(
   if (answers.teams.length) out = withObserverList(out, TEAMS_TAG, answers.teams);
   if (answers.topics.length) out = withObserverList(out, TOPICS_TAG, answers.topics);
   if (answers.name.trim()) out = withObserverMasthead(out, answers.name);
+  if (answers.motto.trim()) out = withObserverMotto(out, answers.motto);
   if (!answers.publish) out = withObserverPublishing(out, { publish: false, noticeSeen: false });
   else if (at.noticeSeen) out = withObserverPublishing(out, { publish: true, noticeSeen: true });
   if (answers.printer !== "ask" && readTask(out).cron === null) {

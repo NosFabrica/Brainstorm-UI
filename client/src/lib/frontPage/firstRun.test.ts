@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { readTask, type TaskTags } from "@/lib/scheduledTasks";
 import { emptyObserverSchedule, observerPlace, observerPublishing, observerUnderstands } from "./observerSchedule";
-import { observerList, observerMasthead } from "./readerSettings";
+import { observerList, observerMasthead, observerMotto } from "./readerSettings";
 import { FIRST_ANSWERS, firstRunSummary, withFirstRunAnswers, type FirstRunAnswers } from "./firstRun";
 
 const ASSISTANT = "b".repeat(64);
@@ -33,6 +33,7 @@ describe("the first-run answers, written to the schedule in one edit", () => {
       teams: ["Chicago Bulls", "Chicago Cubs"],
       topics: ["Jazz", "Space"],
       name: " The Daily Me ",
+      motto: " News from the people I trust ",
     });
     const task = readTask(tags, READER);
     expect(observerPlace(task)).toEqual({
@@ -44,6 +45,7 @@ describe("the first-run answers, written to the schedule in one edit", () => {
     expect(observerList(tags, "teams")).toEqual(["Chicago Bulls", "Chicago Cubs"]);
     expect(observerList(tags, "topics")).toEqual(["Jazz", "Space"]);
     expect(observerMasthead(tags)).toBe("The Daily Me");
+    expect(observerMotto(tags)).toBe("News from the people I trust");
     // All on the private side, and still a schedule every printer runs.
     expect(tags.public).toEqual([]);
     expect(observerUnderstands(task)).toBe(true);

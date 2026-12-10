@@ -120,9 +120,11 @@ import {
   TOPICS_TAG,
   observerList,
   observerMasthead,
+  observerMotto,
   privateSections,
   withObserverList,
   withObserverMasthead,
+  withObserverMotto,
   withPrivateSections,
 } from "@/lib/frontPage/readerSettings";
 import type { ObserverPlace } from "@/lib/frontPage/place";
@@ -609,6 +611,7 @@ function FrontPageBody({ user }: { user: ReturnType<typeof useActiveAccountDispl
   const scheduledExtras = useMemo<PaperExtras>(
     () => ({
       name: (scheduleDoc && observerMasthead(scheduleDoc)) ?? "",
+      motto: (scheduleDoc && observerMotto(scheduleDoc)) ?? "",
       teams: scheduleDoc ? observerList(scheduleDoc, TEAMS_TAG) : [],
       topics: scheduleDoc ? observerList(scheduleDoc, TOPICS_TAG) : [],
       keptPrivate: scheduleDoc ? privateSections(scheduleDoc).filter((s) => s !== "weather") : [],
@@ -627,9 +630,12 @@ function FrontPageBody({ user }: { user: ReturnType<typeof useActiveAccountDispl
     setExtrasSave({ saving: true, error: null });
     void writeSetting((d) =>
       withPrivateSections(
-        withObserverMasthead(
-          withObserverList(withObserverList(d, TEAMS_TAG, next.teams), TOPICS_TAG, next.topics),
-          next.name,
+        withObserverMotto(
+          withObserverMasthead(
+            withObserverList(withObserverList(d, TEAMS_TAG, next.teams), TOPICS_TAG, next.topics),
+            next.name,
+          ),
+          next.motto,
         ),
         // This form decides for teams and topics; what the schedule says of the weather stays.
         [...privateSections(d).filter((s) => s === "weather"), ...next.keptPrivate],
@@ -926,6 +932,7 @@ function FrontPageBody({ user }: { user: ReturnType<typeof useActiveAccountDispl
       <PanelSection label="Make it yours">
         <MakeItYours
           name={extras.name}
+          motto={extras.motto}
           teams={extras.teams}
           topics={extras.topics}
           keptPrivate={extras.keptPrivate}
