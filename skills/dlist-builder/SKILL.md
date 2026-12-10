@@ -34,6 +34,14 @@ The helper is `scripts/dlist.mjs` in this skill's folder (Node 20+, no install).
 line (`go install github.com/fiatjaf/nak@latest`, or a package manager's); the import path
 in step 6 needs no nak.
 
+**Relays.** Read and publish at `wss://dcosl.brainstorm.world`, the tag hub Brainstorm reads
+lists from, unless the person names another (a local test relay, their own): then use theirs
+in every command here, and give it to `DLIST build` as `--relay`. Read as the commands here
+do, with `timeout` in front and `< /dev/null` after: without a terminal, `nak req` waits for
+filters on its standard input and never ends. A read of every header or of a whole list adds
+`--paginate -l 100000`: a relay sends a few thousand events at most per request. A relay can be slow to show events it was just
+sent: if a count right after publishing is short, wait a few seconds and read again.
+
 ## Steps
 
 ### 1. Pin down the thing
@@ -55,7 +63,7 @@ signed by ‹npub›".
 A second "Cat Breeds" splits everyone's items in two. Fetch the published headers and search them:
 
 ```sh
-nak req -k 39998 -l 5000 wss://dcosl.brainstorm.world > headers.jsonl
+timeout 60 nak req -k 39998 --paginate -l 100000 wss://dcosl.brainstorm.world < /dev/null > headers.jsonl
 DLIST find headers.jsonl cat breed
 ```
 
@@ -83,7 +91,7 @@ Read [references/modeling.md](references/modeling.md) and
 grammar as Brainstorm states it:
 
 ```sh
-nak req -k 9999 -k 39999 -t z=39998:2efaa715bbb46dd5be6b7da8d7700266d11674b913b8178addb5c2e63d987331:url-templates -l 500 wss://dcosl.brainstorm.world > templates.jsonl
+timeout 30 nak req -k 9999 -k 39999 -t z=39998:2efaa715bbb46dd5be6b7da8d7700266d11674b913b8178addb5c2e63d987331:url-templates -l 500 wss://dcosl.brainstorm.world < /dev/null > templates.jsonl
 DLIST prompt --templates templates.jsonl
 ```
 
@@ -147,7 +155,9 @@ whether the header is there.
 
 ## Items, when asked
 
-Only when the person asks for items to be made here. Then:
+Only when the person asks for items to be made here. For material of any other shape (a scan,
+a mixed folder, a mailbox), or to check items against a published list, the `dlist-items`
+skill does the fitting with more care. For one regular source mapped by a script:
 
 1. Save a sample of at least five source records under `dlists/<d>/data/`, raw. Licensing is
    handled by a separate workflow, outside this skill: copy the values and add no credit.

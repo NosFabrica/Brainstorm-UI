@@ -7107,6 +7107,12 @@ function listBrief(opened, options = {}) {
     fields: list.fields
   };
 }
+function alreadyListed(brief, values, items) {
+  const named = (value) => value?.trim().toLowerCase() || null;
+  const name = brief.sameBy ? named(values[brief.sameBy]) : null;
+  if (!name) return [];
+  return items.filter((item) => named(item.tags.find((t) => t[0] === brief.sameBy)?.[1]) === name);
+}
 function draftItem(opened, values, options) {
   const community = communityOf(opened, options.headerAt);
   if ("why" in community) {
@@ -7495,6 +7501,7 @@ export {
   CURATOR_TAG,
   ROLE_CONCEPTS,
   URL_TEMPLATES_LIST,
+  alreadyListed,
   buildFilters,
   checkHeader,
   checkItem,
