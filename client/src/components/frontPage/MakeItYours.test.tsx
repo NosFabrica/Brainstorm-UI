@@ -4,6 +4,7 @@ import { MakeItYours } from "./MakeItYours";
 
 const saved = {
   name: "The Daily Me",
+  motto: "",
   teams: ["Chicago Bulls"],
   topics: ["Jazz"],
   keptPrivate: [] as ("teams" | "topics")[],
@@ -24,7 +25,7 @@ describe("MakeItYours (the Your paper panel: name, teams, topics)", () => {
     expect(screen.getByRole("button", { name: "Remove Chicago Bulls" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Remove Jazz" })).toBeInTheDocument();
     expect(screen.getByTestId("front-page-yours-note")).toHaveTextContent(
-      "Papers you print here use these: your name on the paper, and what the people you trust said about your topics and teams. A private section is left out of the paper you publish, from the next one, and is read on this device only. Your Assistant and Amethyst don't use these yet.",
+      "Papers you print here use these: your name and tagline on the paper, and what the people you trust said about your topics and teams. A private section is left out of the paper you publish, from the next one, and is read on this device only. Your Assistant and Amethyst don't use these yet.",
     );
     // Nothing changed: nothing to save.
     expect(save()).toBeDisabled();
@@ -41,10 +42,30 @@ describe("MakeItYours (the Your paper panel: name, teams, topics)", () => {
     expect(onSave).toHaveBeenCalledTimes(1);
     expect(onSave).toHaveBeenCalledWith({
       name: "The Morning Me",
+      motto: "",
       teams: ["Chicago Bulls", "Chicago Cubs"],
       topics: [],
       keptPrivate: [],
     });
+  });
+
+  it("the line under the name is the reader's to write, and the nameplate shows both as they will print", () => {
+    const { onSave } = show();
+    const plate = screen.getByTestId("front-page-nameplate");
+    expect(plate).toHaveTextContent("The Daily Me");
+    expect(plate).toHaveTextContent("Your paper writes its own line");
+    fireEvent.change(screen.getByRole("textbox", { name: "Tagline" }), {
+      target: { value: "  News from the people I trust " },
+    });
+    expect(plate).toHaveTextContent("News from the people I trust");
+    expect(plate).not.toHaveTextContent("writes its own line");
+    fireEvent.click(save());
+    expect(onSave).toHaveBeenCalledWith({ ...saved, motto: "News from the people I trust" });
+  });
+
+  it("with no name of its own the nameplate shows the standing one", () => {
+    show({ name: "" });
+    expect(screen.getByTestId("front-page-nameplate")).toHaveTextContent("The Nostr Observer");
   });
 
   it("a change put back is nothing to save", () => {

@@ -148,6 +148,12 @@ describe("FirstRun (the questions before a reader's first paper)", () => {
     fireEvent.click(screen.getByRole("switch", { name: /Publish each paper/ }));
     next();
     fireEvent.change(screen.getByRole("textbox", { name: "Paper's name" }), { target: { value: "The Daily Me" } });
+    fireEvent.change(screen.getByRole("textbox", { name: "Tagline" }), {
+      target: { value: "News from the people I trust" },
+    });
+    // The nameplate shows both as they will print.
+    expect(screen.getByTestId("front-page-nameplate")).toHaveTextContent("The Daily Me");
+    expect(screen.getByTestId("front-page-nameplate")).toHaveTextContent("News from the people I trust");
     expect(onFound).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole("button", { name: "Found my paper" }));
     expect(onFound).toHaveBeenCalledTimes(1);
@@ -159,6 +165,7 @@ describe("FirstRun (the questions before a reader's first paper)", () => {
       time: "07:30",
       publish: false,
       name: "The Daily Me",
+      motto: "News from the people I trust",
     });
     // One signature is out: nothing else can be pressed into it.
     expect(screen.getByRole("button", { name: /Founding/ })).toBeDisabled();

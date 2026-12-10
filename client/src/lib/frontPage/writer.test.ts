@@ -243,6 +243,25 @@ describe("the reader's own name, topics and teams in the edition's header", () =
     expect(header).not.toMatch(/The Evening Relay/);
   });
 
+  it("prints the reader's own line under the name, over the standing motto, and has no other announced", () => {
+    const standing = { masthead: "The Evening Relay", motto: "All the news that fits a relay", sections: [] };
+    const header = editionHeader("Vitor", null, {
+      ...emptyContext(),
+      paper: standing,
+      readerMotto: "News from the people I trust",
+    });
+    const lines = header.split("\n");
+    expect(lines[1]).toBe("Motto: News from the people I trust");
+    expect(lines[2]).toBe(
+      "The reader wrote this motto: print it under the name as it is, whatever the plan says, and do not announce another.",
+    );
+    expect(header).not.toMatch(/fits a relay/);
+    // None from the reader: the standing one, and nothing said about it.
+    const plain = editionHeader("Vitor", null, { ...emptyContext(), paper: standing, readerMotto: null });
+    expect(plain.split("\n")[1]).toBe("Motto: All the news that fits a relay");
+    expect(plain).not.toMatch(/reader wrote/);
+  });
+
   it("keeps the standing name, and says nothing more, when the reader named none", () => {
     const standing = { masthead: "The Evening Relay", motto: null, sections: [] };
     const header = editionHeader("Vitor", null, { ...emptyContext(), paper: standing });

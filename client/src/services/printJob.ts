@@ -19,6 +19,7 @@ import {
   TOPICS_TAG,
   observerList,
   observerMasthead,
+  observerMotto,
   privateSections,
   type PersonalSection,
 } from "@/lib/frontPage/readerSettings";
@@ -446,9 +447,10 @@ export function startPrint(start: StartPrint) {
  */
 function readerPaper(pubkey: string) {
   const tags = heldScheduleTags(pubkey);
-  if (!tags) return { masthead: null, topics: [], teams: [] };
+  if (!tags) return { masthead: null, motto: null, topics: [], teams: [] };
   return {
     masthead: observerMasthead(tags),
+    motto: observerMotto(tags),
     topics: observerList(tags, TOPICS_TAG),
     teams: observerList(tags, TEAMS_TAG),
   };
@@ -588,7 +590,11 @@ async function runPrint(id: number, controller: AbortController, opts: StartPrin
     })
       .catch(() => emptyContext(EditionClock.forReader(opts.zone ?? null)))
       // The reader's own name for the paper stands over whatever the last edition left.
-      .then((gathered) => (paper.masthead ? { ...gathered, readerMasthead: paper.masthead } : gathered));
+      .then((gathered) => ({
+        ...gathered,
+        ...(paper.masthead ? { readerMasthead: paper.masthead } : {}),
+        ...(paper.motto ? { readerMotto: paper.motto } : {}),
+      }));
     const result = await throughInterruptions(
       id,
       controller.signal,
