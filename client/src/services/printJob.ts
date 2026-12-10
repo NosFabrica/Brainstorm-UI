@@ -6,6 +6,7 @@ import type { EditionEntry } from "@/lib/frontPage/observerSite";
 import {
   SCHEDULE_D,
   SCHEDULE_KIND,
+  observerPlace,
   observerPublishing,
   withObserverPublishing,
   type ObserverPublishing,
@@ -26,6 +27,7 @@ import {
 import { eventStore } from "@/lib/eventStore";
 import { readTask, type TaskTags } from "@/lib/scheduledTasks";
 import { activeAccount } from "@/accounts/signing";
+import { fetchForecast } from "@/services/observerPlace";
 import type { ScheduleSave } from "@/services/observerSchedule";
 import { reduceProgress, startProgress, type PrintEvent, type PrintProgress } from "@/lib/frontPage/printProgress";
 import type { ResolveChange } from "@/lib/frontPage/resolve";
@@ -456,6 +458,17 @@ function readerPaper(pubkey: string) {
   };
 }
 
+/**
+ * The forecast for where the reader is, from the same schedule: none while it is locked or
+ * names no place, and none when the weather service doesn't answer. Only the place's point
+ * and units leave the browser, and only when a print starts.
+ */
+function readerForecast(pubkey: string, signal: AbortSignal) {
+  const tags = heldScheduleTags(pubkey);
+  const place = tags ? observerPlace(readTask(tags)) : null;
+  return place ? fetchForecast(place, signal) : Promise.resolve(null);
+}
+
 // --- a print cut off -------------------------------------------------------------------
 //
 // A phone suspends an app seconds after it leaves the screen and closes its connections: the
@@ -581,6 +594,7 @@ async function runPrint(id: number, controller: AbortController, opts: StartPrin
     isWriterError = (err) => err instanceof WriterError;
     if (controller.signal.aborted) return;
     const paper = readerPaper(pubkey);
+    const forecast = readerForecast(pubkey, controller.signal);
     // Gathered while the ranking is checked: a site's page may be fetched for it.
     const context = loadEditionContext({
       pubkey,
@@ -590,11 +604,15 @@ async function runPrint(id: number, controller: AbortController, opts: StartPrin
     })
       .catch(() => emptyContext(EditionClock.forReader(opts.zone ?? null)))
       // The reader's own name for the paper stands over whatever the last edition left.
-      .then((gathered) => ({
-        ...gathered,
-        ...(paper.masthead ? { readerMasthead: paper.masthead } : {}),
-        ...(paper.motto ? { readerMotto: paper.motto } : {}),
-      }));
+      .then(async (gathered) => {
+        const weather = await forecast;
+        return {
+          ...gathered,
+          ...(paper.masthead ? { readerMasthead: paper.masthead } : {}),
+          ...(paper.motto ? { readerMotto: paper.motto } : {}),
+          ...(weather ? { forecast: weather } : {}),
+        };
+      });
     const result = await throughInterruptions(
       id,
       controller.signal,

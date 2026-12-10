@@ -1,11 +1,11 @@
 import { useEffect, useId, useState } from "react";
-import { Globe, Loader2, Lock } from "lucide-react";
+import { Loader2, Lock } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { ListField } from "@/components/frontPage/ListField";
 import { Nameplate } from "@/components/frontPage/Nameplate";
+import { Shown } from "@/components/frontPage/Shown";
 import { MASTHEAD } from "@/lib/frontPage/edition";
-import { Switch } from "@/components/ui/switch";
 import { MOTTO_MAX, NAME_MAX, oneLine } from "@/lib/frontPage/readerSettings";
 
 /** The sections this form lets the reader keep out of the paper they publish. */
@@ -23,37 +23,6 @@ export interface PaperExtras {
 }
 
 const OWN: readonly OwnSection[] = ["teams", "topics"];
-
-/**
- * Whether a section goes into the paper the reader publishes, beside its heading: the
- * choice, and what it means said in two words. Part of the draft, saved with the rest.
- */
-function Shown({
-  section,
-  shown,
-  disabled,
-  onChange,
-}: {
-  section: OwnSection;
-  shown: boolean;
-  disabled: boolean;
-  onChange: (shown: boolean) => void;
-}) {
-  const Icon = shown ? Globe : Lock;
-  return (
-    <label className="flex shrink-0 items-center gap-1.5 text-xs text-muted-foreground">
-      <Icon className="h-3 w-3 shrink-0" aria-hidden="true" />
-      <span data-testid={`front-page-yours-${section}-shown`}>{shown ? "Published" : "Private"}</span>
-      <Switch
-        className="origin-right scale-75"
-        checked={shown}
-        onCheckedChange={onChange}
-        disabled={disabled}
-        aria-label={`Show your ${section} in the paper you publish`}
-      />
-    </label>
-  );
-}
 
 const same = (a: readonly string[], b: readonly string[]) => a.length === b.length && a.every((v, i) => v === b[i]);
 

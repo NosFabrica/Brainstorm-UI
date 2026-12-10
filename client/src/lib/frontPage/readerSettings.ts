@@ -135,6 +135,8 @@ export const PERSONAL_SECTIONS = ["weather", "teams", "topics"] as const;
 export type PersonalSection = (typeof PERSONAL_SECTIONS)[number];
 
 /** The sections a reader keeps out of the paper they publish: `["private", section, …]`. */
+/** The mark on an element that is part of a personal section: its sections, space-separated. */
+export const PERSONAL_ATTR = "data-personal";
 export const PRIVATE_TAG = "private";
 
 /** With nothing said: the weather, which says where the reader is. Their teams and topics show. */

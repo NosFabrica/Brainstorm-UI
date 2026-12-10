@@ -13,13 +13,12 @@
  * Brainstorm's own: a paper printed by Amethyst or by the Assistant carries no such parts.
  */
 import { INTERESTS_DESK, type Corpus } from "./corpus";
-import { PERSONAL_SECTIONS, type PersonalSection } from "./readerSettings";
+import { PERSONAL_ATTR, PERSONAL_SECTIONS, type PersonalSection } from "./readerSettings";
+
+export { PERSONAL_ATTR };
 import { anyCitedEvent, parsePage, serialize } from "./validate";
 
 export { PERSONAL_SECTIONS, type PersonalSection };
-
-/** The mark on an element that is part of a personal section: its sections, space-separated. */
-export const PERSONAL_ATTR = "data-personal";
 
 const isSection = (word: string): word is PersonalSection => (PERSONAL_SECTIONS as readonly string[]).includes(word);
 

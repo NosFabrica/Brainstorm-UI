@@ -690,6 +690,34 @@ button.bs-face:focus-visible {
   }
 }
 
+/* --- the forecast ----------------------------------------------------- */
+/* The strip the app sets under the nameplate (../weather.ts carries its own rules, in the
+ * house's tokens). Here its figures and its sky are in the app's sans: the display serif's
+ * degree sign rides high and loose beside a numeral, and a row of readings is an instrument,
+ * not a headline. Its labels stay in mono, spaced as the dateline above them is. */
+.forecast-temp,
+.forecast-range,
+.forecast-words,
+.forecast-sky {
+  font-family: var(--brand);
+}
+.forecast-temp,
+.forecast-range {
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  font-variant-numeric: lining-nums tabular-nums;
+}
+.forecast-range .low {
+  font-weight: 500;
+}
+.forecast-place,
+.forecast-day {
+  letter-spacing: 0.08em;
+}
+.forecast-credit {
+  letter-spacing: 0;
+}
+
 /* --- links and focus: purple, the interaction colour; cyan, the ring ---- */
 
 a {

@@ -7,6 +7,7 @@
  * Matched to Amethyst's `commons/.../frontpage/FrontPageEdition.kt`.
  */
 import { browserTimeZone, isValidTimeZone, zoneOffset } from "@/lib/scheduledTasks";
+import type { Forecast } from "./weather";
 
 /** The paper's house name: its masthead until an edition announces another (`standingPaper`). */
 export const MASTHEAD = "The Nostr Observer";
@@ -159,6 +160,12 @@ export interface EditionContext {
   readerMasthead?: string | null;
   /** The line the reader wrote to go under it (the schedule's `motto` tag): printed in place of the standing motto. */
   readerMotto?: string | null;
+  /**
+   * The forecast for where the reader is (the schedule's `place`), when they said where and
+   * the weather service answered: the app sets it under the nameplate of the page that
+   * passes (./weather). The writer is not sent it.
+   */
+  forecast?: Forecast | null;
   /** `Vol. I · No. N`'s N; null when it can't be counted (then none is printed). */
   number: number | null;
   recent: RecentHeadline[];

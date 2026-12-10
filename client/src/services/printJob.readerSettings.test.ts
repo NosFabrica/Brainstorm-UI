@@ -56,6 +56,77 @@ async function asked(): Promise<{ interests: unknown; context: EditionContext }>
   return { interests: args.interests, context: await args.context };
 }
 
+describe("a print carries the weather for where the reader is", () => {
+  const WITH_PLACE: TaskTags = {
+    public: [],
+    private: [...SCHEDULE.private, ["param", "place", "Lisbon, Lisbon, Portugal", "38.72", "-9.13", "metric"]],
+  };
+  const ANSWER = JSON.stringify({
+    current: { temperature_2m: 13.0, weather_code: 0 },
+    daily: {
+      time: ["2026-12-10", "2026-12-11"],
+      weather_code: [0, 1],
+      temperature_2m_max: [14.3, 14.3],
+      temperature_2m_min: [6.3, 4.9],
+      precipitation_probability_max: [0, 0],
+      sunrise: ["2026-12-10T07:43", "2026-12-11T07:44"],
+      sunset: ["2026-12-10T17:14", "2026-12-11T17:15"],
+    },
+  });
+  const fetched = vi.fn();
+
+  beforeEach(() => {
+    localStorage.clear();
+    forgetHeldSchedules();
+    resetPrintJob();
+    engine.printFrontPage.mockReset();
+    engine.printFrontPage.mockResolvedValue({ status: "not-ready", reason: "projection-pending" });
+    fetched.mockReset();
+    fetched.mockResolvedValue(new Response(ANSWER, { status: 200 }));
+    vi.stubGlobal("fetch", fetched);
+  });
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    resetPrintJob();
+    forgetHeldSchedules();
+  });
+
+  it("asks the weather service for the schedule's place, and hands the forecast to the print", async () => {
+    holdSchedule(A, 10, WITH_PLACE);
+    start(A);
+    const { context } = await asked();
+    expect(fetched).toHaveBeenCalledTimes(1);
+    const [url, init] = fetched.mock.calls[0] as [string, RequestInit];
+    expect(url).toContain("https://api.open-meteo.com/v1/forecast?latitude=38.72&longitude=-9.13&");
+    expect(init.credentials).toBe("omit");
+    expect(init.referrerPolicy).toBe("no-referrer");
+    expect(context.forecast?.place).toBe("Lisbon, Lisbon, Portugal");
+    expect(context.forecast?.now).toEqual({ temp: 13, words: "Clear sky" });
+    expect(context.forecast?.ahead).toHaveLength(1);
+  });
+
+  it("asks nothing when the schedule names no place, or is locked", async () => {
+    holdSchedule(A, 10, SCHEDULE);
+    start(A);
+    expect((await asked()).context.forecast ?? null).toBeNull();
+    resetPrintJob();
+    forgetHeldSchedules();
+    engine.printFrontPage.mockClear();
+    start(A);
+    expect((await asked()).context.forecast ?? null).toBeNull();
+    expect(fetched).not.toHaveBeenCalled();
+  });
+
+  it("prints without weather when the service doesn't answer", async () => {
+    fetched.mockRejectedValue(new TypeError("Failed to fetch"));
+    holdSchedule(A, 10, WITH_PLACE);
+    start(A);
+    const { context } = await asked();
+    expect(context.forecast ?? null).toBeNull();
+    expect(context.readerMasthead).toBe("The Lisbon Morning");
+  });
+});
+
 describe("a print uses the paper's own name, topics and teams", () => {
   beforeEach(() => {
     localStorage.clear();

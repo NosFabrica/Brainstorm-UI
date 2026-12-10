@@ -20,6 +20,7 @@ import { isRoutstrModels, parseModels, readRoutstrError, routstrProblem, type Ro
 import { apiRoot, type AgentKey } from "@/lib/agentKeys";
 import { INTEREST_FETCH, INTEREST_KEPT, firstOfCopies, isAbout, type ReaderInterest } from "@/lib/frontPage/interests";
 import { markPersonal } from "@/lib/frontPage/personal";
+import { setForecast } from "@/lib/frontPage/weather";
 import {
   DEFAULT_TRUST_FLOOR,
   DESKS,
@@ -898,6 +899,9 @@ export async function printFrontPage({
       // may leave the sandbox, as a Download or on the reader's Observer site.
       // What is the reader's own is marked, so the copy they publish can leave it out.
       markPersonal(verdict.doc, corpus);
+      // The reader's weather is the app's to set, after the check: the service's own figures,
+      // always under the nameplate, always marked as theirs. No model is sent where they are.
+      setForecast(verdict.doc, context.forecast);
       const html = withPaperCsp(serialize(verdict.doc));
       return {
         status: "printed",

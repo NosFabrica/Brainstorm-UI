@@ -2,6 +2,7 @@ import { useEffect, useId, useRef, useState } from "react";
 import { Loader2, Lock, MapPin } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { Shown } from "@/components/frontPage/Shown";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { PLACE_MATCHES, type ObserverPlace } from "@/lib/frontPage/place";
 import { searchPlaces } from "@/services/observerPlace";
@@ -26,6 +27,8 @@ export function Where({
   saving,
   error,
   onChoose,
+  weatherShown = false,
+  onShowWeather,
   onUnlock,
 }: {
   place: ObserverPlace | null;
@@ -36,6 +39,10 @@ export function Where({
   error: string | null;
   /** A place to save, units included; null for none. */
   onChoose: (place: ObserverPlace | null) => void;
+  /** Whether the forecast goes into the paper the reader publishes; private until they say so. */
+  weatherShown?: boolean;
+  /** The reader's choice of that, to save. */
+  onShowWeather?: (shown: boolean) => void;
   /** Open a locked schedule from here, as the Delivery card's Unlock does. */
   onUnlock?: () => void;
 }) {
@@ -77,8 +84,9 @@ export function Where({
 
   const effect = (
     <p className="text-xs text-muted-foreground" data-testid="front-page-where-effect">
-      Your weather goes into papers printed by an app that sets it, such as Amethyst. Papers printed by Brainstorm don't
-      carry weather yet.
+      Papers you print here carry the forecast for your place under their name. When a print starts, its position, to
+      about a kilometre, goes from your browser to Open-Meteo. Private, the forecast is left out of the paper you
+      publish and is read on this device only.
     </p>
   );
 
@@ -150,6 +158,12 @@ export function Where({
               ))}
             </ToggleGroup>
           </div>
+          {onShowWeather && (
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs font-medium text-muted-foreground">Forecast</span>
+              <Shown section="weather" shown={weatherShown} disabled={saving} onChange={onShowWeather} />
+            </div>
+          )}
           <div className="flex gap-2">
             <Button
               variant="secondary"
