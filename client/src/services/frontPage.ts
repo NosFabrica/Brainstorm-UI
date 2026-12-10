@@ -636,8 +636,9 @@ export type PrintResult =
 /**
  * What a print has done so far, handed out as each costly step ends (`onCheckpoint`) and
  * handed back (`resume`) to pick the print up from there: the posts are not read again, and a
- * plan already paid for is not asked for twice. A page cut off halfway is not kept: a stream
- * can't be joined again, so the writing starts over.
+ * plan already paid for is not asked for twice. A page cut off halfway is not kept (a stream
+ * can't be joined again, so that call is made again), but a page that came back whole and was
+ * refused is: the print goes on from its fix, not from an empty page.
  */
 export interface PrintCheckpoint {
   context: EditionContext;
@@ -645,6 +646,11 @@ export interface PrintCheckpoint {
   corpus: Corpus;
   /** Pass 1's answer once it is in (`plan` null when none came back); absent until then. */
   planned?: { plan: EditionPlan | null; usage: Usage | null };
+  /**
+   * The page of the latest round the check refused, with what to fix in it and what the
+   * rounds so far cost; absent until a round is refused. The next round repairs it.
+   */
+  refused?: { round: number; page: string; violations: Violation[]; usage: Usage | null };
 }
 
 function addUsage(a: Usage | null, b: Usage | null): Usage | null {
@@ -843,9 +849,20 @@ export async function printFrontPage({
 
   // Pass 2: the page, then up to MAX_REPAIR_ROUNDS repairs, each sending only what to fix.
   const first: ChatMessage[] = [system, { role: "user", content: `\n\n${writeMessage(plan, full)}`, prefix }];
-  let messages = first;
+  const repairOf = (page: string, violations: Violation[]): ChatMessage[] => [
+    ...first,
+    { role: "assistant", content: page },
+    { role: "user", content: repairMessage(violations) },
+  ];
+  // A page an earlier run of this print had refused is fixed, not written again: its rounds,
+  // and what they cost, are this print's.
+  const before = resume?.refused;
+  let messages = before ? repairOf(before.page, before.violations) : first;
+  // What the page rounds cost, apart from the plan.
+  let rounds: Usage | null = before?.usage ?? null;
+  usage = addUsage(usage, rounds);
   const last = 1 + MAX_REPAIR_ROUNDS;
-  for (let round = 1; round <= last; round++) {
+  for (let round = before ? before.round + 1 : 1; round <= last; round++) {
     onStep?.({ step: "write", round, chars: 0 });
     const promptTokens = approxTokens(messages.reduce((n, m) => n + messageText(m).length, 0));
     const written = await writePage({
@@ -858,6 +875,7 @@ export async function printFrontPage({
       onEvent: (event) => onEvent?.({ type: "write", round, event }),
     });
     usage = addUsage(usage, written.usage);
+    rounds = addUsage(rounds, written.usage);
     const page = extractDocument(written.text);
     if (!page) throw new WriterError("Your AI answered without a page. Try again, or pick another model.");
 
@@ -895,11 +913,13 @@ export async function printFrontPage({
     }
     // The writer's own page (without the inserted stylesheet) and what to fix in it; the
     // pages of earlier rounds are not sent again.
-    messages = [
-      ...first,
-      { role: "assistant", content: page },
-      { role: "user", content: repairMessage(verdict.violations) },
-    ];
+    messages = repairOf(page, verdict.violations);
+    onCheckpoint?.({
+      context,
+      corpus,
+      planned,
+      refused: { round, page, violations: verdict.violations, usage: rounds },
+    });
   }
   // Unreachable: the last round always returns.
   throw new WriterError("The page could not be checked.");

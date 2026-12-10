@@ -321,5 +321,32 @@ describe("a print cut off because the app left the screen", () => {
       });
       expect(resume).toBe(planned);
     });
+
+    it("a page that came back to be fixed is kept, wherever the app was: it is whole, and paid for", async () => {
+      // Written with no plan, which the print had settled for while it was on screen.
+      const noPlan = { ...POSTS, planned: { plan: null, usage: null } };
+      const toFix = { ...noPlan, refused: { round: 1, page: "<html></html>", violations: [], usage: null } };
+      const resume = await resumedWith((run) => {
+        run.keep(noPlan);
+        screenIs("hidden");
+        run.keep(toFix);
+      });
+      expect(resume).toBe(toFix);
+    });
+
+    it("a page to fix that follows no plan from a cut-off call is not kept: the plan is asked for again", async () => {
+      const unplanned = { plan: null, usage: null };
+      const resume = await resumedWith((run) => {
+        run.keep(POSTS);
+        screenIs("hidden");
+        run.keep({ ...POSTS, planned: unplanned });
+        run.keep({
+          ...POSTS,
+          planned: unplanned,
+          refused: { round: 1, page: "<html></html>", violations: [], usage: null },
+        });
+      });
+      expect(resume).toBe(POSTS);
+    });
   });
 });
