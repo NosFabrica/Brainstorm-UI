@@ -23,7 +23,7 @@ import type { NostrEvent } from "nostr-tools";
 import { eventStore } from "@/lib/eventStore";
 import { PROFILE_RELAYS } from "@/lib/relays";
 import { pool } from "@/lib/relayPool";
-import { publishUntilEnough } from "@/lib/publishQuorum";
+import { publishUntilEnough, refusesForGood } from "@/lib/publishQuorum";
 import { beats, requestNewestWithReach } from "@/lib/relayRequest";
 import { dedupeRelays, loadFreshRelayList, loadRelayList } from "@/lib/relayRouting";
 import { OBSERVER_TASK, SCHEDULE_D, SCHEDULE_KIND, emptyObserverSchedule } from "@/lib/frontPage/observerSchedule";
@@ -225,6 +225,8 @@ export type ScheduleSave = PublishOutcome & {
   retryable?: boolean;
   /** `existingOnly` and most write relays said there is no schedule: nothing was written. */
   absent?: boolean;
+  /** The write relays that said they never take this kind of event: left out of the count. */
+  refusing?: string[];
 };
 
 /**
@@ -242,15 +244,32 @@ async function writeRelaysOf(
   return write.length ? { status: "ok", relays: write } : { status: "none" };
 }
 
-/** Publishes `event` to `relays` until `need` take it, all at once. */
-function publishTo(relays: string[], event: NostrEvent, need: number) {
+/** Whether `relay` has asked for a login (NIP-42) before it takes a write, and has had none. */
+function awaitsLogin(relay: ReturnType<typeof pool.relay>): boolean {
+  let asked = false;
+  relay.authRequiredForPublish$.subscribe((yes) => (asked = yes)).unsubscribe();
+  return asked && !relay.authenticated;
+}
+
+/**
+ * Publishes `event` to `relays` until `need` take it, all at once. A relay's own wait ends
+ * just before ours, so what it came to is what is kept, not a bare "timed out".
+ */
+function publishTo(relays: string[], event: NostrEvent, need: (refusing: number) => number) {
   return publishUntilEnough(
     relays,
-    (url) =>
-      pool
-        .relay(url)
-        .publish(event, { timeout: 8000 })
-        .then((r) => ({ ok: r.ok, from: url, message: r.message })),
+    async (url) => {
+      const relay = pool.relay(url);
+      const out = await relay.publish(event, { timeout: 7500 }).then(
+        (r) => ({ ok: r.ok, from: url, message: r.message }),
+        (e: unknown) => ({ ok: false, from: url, message: e instanceof Error ? e.message : String(e) }),
+      );
+      // Refused with `auth-required`, the relay library holds the event for a login and then
+      // says only that time ran out. No login came (services/relayAuth makes one when the
+      // signer lets it): said as the refusal it is.
+      if (out.ok || !awaitsLogin(relay)) return out;
+      return { ...out, message: `auth-required: no login was made (${out.message || "no answer"})` };
+    },
     { need, timeoutMs: 8000 },
   );
 }
@@ -365,15 +384,29 @@ async function updateNow(
       const holding = (sentBy?.[newest.id] ?? []).filter((url) => reach.answered.includes(url));
       if (holding.length >= need) return { success: true };
       const missing = relays.filter((url) => !holding.includes(url));
-      const { accepted } = await publishTo(missing, newest, need - holding.length);
+      const { accepted, failed } = await publishTo(
+        missing,
+        newest,
+        (refused) => majority(relays.length - refused) - holding.length,
+      );
       const total = holding.length + accepted.length;
-      if (total < need) {
+      // As for an edit: a relay that never takes this kind is no part of "more than half".
+      const refusing = failed.filter(refusesForGood).map((f) => f.from);
+      const rest = relays.length - refusing.length;
+      if (total < majority(rest)) {
         return {
           success: false,
-          retryable: true,
+          // With none that would take it, sending it again changes nothing.
+          retryable: rest > 0,
           accepted: total,
           total: relays.length,
-          error: `Your last change is on only ${total} of your ${relays.length} write relays, so your devices may not see it. Try again.`,
+          ...(refusing.length > 0 ? { refusing } : {}),
+          error:
+            rest === 0
+              ? `None of your ${relays.length} write relays take this kind of event, so there's nowhere your devices would see this. Add a general relay to your relay list, then try again.`
+              : refusing.length > 0
+                ? `Your last change is on only ${total} of the ${rest} write relays that take this kind of event (${refusing.length} of your ${relays.length} never do), so your devices may not see it. Try again.`
+                : `Your last change is on only ${total} of your ${relays.length} write relays, so your devices may not see it. Try again.`,
         };
       }
       eventStore.add(newest);
@@ -385,6 +418,7 @@ async function updateNow(
         doc,
         id: newest.id,
         createdAt: newest.created_at,
+        ...(refusing.length > 0 ? { refusing } : {}),
       };
     }
     // `task` is required: a copy that lost it gets the one its `d` fixes. A public
@@ -410,22 +444,42 @@ async function updateNow(
     });
     remember(signed.id, { status: "ready", tags: next });
 
-    const { accepted, failed } = await publishTo(relays, signed, need);
+    const { accepted, failed } = await publishTo(relays, signed, (refused) => majority(relays.length - refused));
+    // A relay that says it never takes this kind can't hold the schedule whatever is sent, so
+    // it is no part of "more than half": the count is of the relays that would take it.
+    const refusing = failed.filter(refusesForGood).map((f) => f.from);
+    const needOfRest = majority(relays.length - refusing.length);
     // Not into the store unless it took: a write the reader is told failed shouldn't show
     // as saved, and their edit stays to save again (the relays that did take it hand it
     // to the next read, which builds on it).
-    if (accepted.length < need) {
+    if (accepted.length < needOfRest) {
       // A relay that took it hands it back, and the page then shows it as the schedule: a
       // paper printed here reads the same one. Taken by none, it is nowhere, and is not.
       if (accepted.length > 0) holdSchedule(account.pubkey, signed.created_at, next);
+      const rest = relays.length - refusing.length;
+      // Every one of them refuses the kind: sending it again changes nothing.
+      if (rest === 0) {
+        return {
+          success: false,
+          accepted: 0,
+          total: relays.length,
+          refusing,
+          error: `None of your ${relays.length} write relays take this kind of event, so there's nowhere your devices would see this. Add a general relay to your relay list, then try again.`,
+        };
+      }
+      const short = failed.find((f) => !refusesForGood(f));
       return {
         success: false,
         retryable: true,
         accepted: accepted.length,
         total: relays.length,
-        error: accepted.length
-          ? `Only ${accepted.length} of your ${relays.length} write relays took the change. Try again.`
-          : `None of your write relays took the change${failed[0]?.message ? ` (${failed[0].message})` : ""}. Try again.`,
+        ...(refusing.length > 0 ? { refusing } : {}),
+        error:
+          refusing.length > 0
+            ? `Only ${accepted.length} of the ${rest} write relays that take this kind of event took the change (${refusing.length} of your ${relays.length} never do). Try again.`
+            : accepted.length
+              ? `Only ${accepted.length} of your ${relays.length} write relays took the change. Try again.`
+              : `None of your write relays took the change${short?.message ? ` (${short.message})` : ""}. Try again.`,
       };
     }
     eventStore.add(signed);
@@ -438,6 +492,7 @@ async function updateNow(
       doc: next,
       id: signed.id,
       createdAt: signed.created_at,
+      ...(refusing.length > 0 ? { refusing } : {}),
     };
   } catch (err) {
     return signingFailure(err, "Failed to sign");

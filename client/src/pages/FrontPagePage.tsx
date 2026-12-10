@@ -499,7 +499,20 @@ function FrontPageBody({ user }: { user: ReturnType<typeof useActiveAccountDispl
     updateObserverSchedule((d) => {
       const out = change(d);
       return out === d ? d : migrate(out);
+    }).then((outcome) => {
+      // Where the last save is, when some write relays never take a schedule: said in the panel.
+      if (outcome.success && pubkey) {
+        setSavedTo(
+          outcome.refusing?.length
+            ? { pubkey, held: outcome.accepted ?? 0, total: outcome.total ?? 0, refusing: outcome.refusing }
+            : null,
+        );
+      }
+      return outcome;
     });
+  const [savedTo, setSavedTo] = useState<{ pubkey: string; held: number; total: number; refusing: string[] } | null>(
+    null,
+  );
   const saveSetting = async (change: (doc: TaskTags) => TaskTags): Promise<boolean> => {
     setSetting({ saving: true, error: null });
     const outcome = await writeSetting(change);
@@ -922,6 +935,13 @@ function FrontPageBody({ user }: { user: ReturnType<typeof useActiveAccountDispl
               : "Only you and the key it names to print it can read them."}
         </span>
       </p>
+      {savedTo && savedTo.pubkey === pubkey && (
+        <p className="text-xs text-muted-foreground" data-testid="front-page-relays-note">
+          Saved to {savedTo.held} of your {savedTo.total} write relays. {savedTo.refusing.length} of them{" "}
+          {savedTo.refusing.length === 1 ? "doesn't" : "don't"} take this kind of event:{" "}
+          {savedTo.refusing.map(relayHost).join(", ")}.
+        </p>
+      )}
     </div>
   );
 
@@ -1084,6 +1104,9 @@ function FrontPageBody({ user }: { user: ReturnType<typeof useActiveAccountDispl
 const PANEL_BESIDE = 1024;
 
 /** One part of the "Your paper" panel, named for a screen reader as it is for the eye. */
+/** A relay as a reader names it: its host, without the scheme or a trailing slash. */
+const relayHost = (url: string) => url.replace(/^wss?:\/\//i, "").replace(/\/+$/, "");
+
 function PanelSection({ label, children }: { label: string; children: React.ReactNode }) {
   return (
     <section aria-label={label} className="space-y-3">
