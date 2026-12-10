@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { fireEvent, render, screen, within } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { ListField } from "./ListField";
 
 const show = (items: string[], props: Partial<Parameters<typeof ListField>[0]> = {}) => {
@@ -60,5 +60,74 @@ describe("ListField (a reader's teams or topics)", () => {
     expect(screen.getByRole("textbox", { name: "Teams" })).toBeDisabled();
     expect(screen.getByRole("button", { name: "Remove Jazz" })).toBeDisabled();
     expect(screen.getByRole("button", { name: "Space" })).toBeDisabled();
+  });
+
+  describe("with a check (what a print would find for each)", () => {
+    const answers: Record<string, unknown> = {
+      "Chicago Bulls": { state: "found", posts: 12 },
+      "Chicago Bul": { state: "quiet" },
+      "!!!": { state: "unsearchable" },
+      Jazz: { state: "unknown" },
+    };
+    const check = () => vi.fn(async (name: string) => answers[name] as never);
+    const item = (name: string) =>
+      within(screen.getByRole("list", { name: "Teams" }))
+        .getAllByRole("listitem")
+        .find((li) => li.textContent?.includes(name))!;
+
+    it("says how many posts the people the reader trusts wrote about one this week", async () => {
+      const asked = check();
+      show(["Chicago Bulls"], { check: asked });
+      await waitFor(() => expect(item("Chicago Bulls")).toHaveTextContent("12 posts this week"));
+      expect(asked).toHaveBeenCalledTimes(1);
+      expect(asked.mock.calls[0][0]).toBe("Chicago Bulls");
+      expect(screen.queryByTestId("list-field-quiet")).toBeNull();
+    });
+
+    it("warns about one nobody wrote about, without refusing it", async () => {
+      const onChange = show(["Chicago Bul"], { check: check() });
+      const warning = await screen.findByTestId("list-field-quiet");
+      expect(warning).toHaveTextContent(
+        "Nothing about Chicago Bul from the people you trust this week. Check the spelling, or keep it if it has only been quiet.",
+      );
+      // It stays in the list: the reader decides.
+      expect(item("Chicago Bul")).toBeInTheDocument();
+      expect(onChange).not.toHaveBeenCalled();
+    });
+
+    it("says when a name has nothing a paper can search for", async () => {
+      show(["!!!"], { check: check() });
+      expect(await screen.findByTestId("list-field-quiet")).toHaveTextContent(
+        "!!! has nothing a paper can search for, so a print skips it.",
+      );
+    });
+
+    it("says nothing when the check couldn't be made", async () => {
+      const asked = check();
+      show(["Jazz"], { check: asked });
+      await waitFor(() => expect(asked).toHaveBeenCalled());
+      await waitFor(() => expect(item("Jazz")).not.toHaveTextContent("Checking"));
+      expect(item("Jazz")).toHaveTextContent(/^Jazz$/);
+      expect(screen.queryByTestId("list-field-quiet")).toBeNull();
+    });
+
+    it("checks one as it is added, and each only once", async () => {
+      const asked = check();
+      const { rerender } = render(
+        <ListField label="Teams" items={["Chicago Bulls"]} onChange={() => {}} placeholder="A team" check={asked} />,
+      );
+      await waitFor(() => expect(asked).toHaveBeenCalledTimes(1));
+      rerender(
+        <ListField
+          label="Teams"
+          items={["Chicago Bulls", "Chicago Bul"]}
+          onChange={() => {}}
+          placeholder="A team"
+          check={asked}
+        />,
+      );
+      await screen.findByTestId("list-field-quiet");
+      expect(asked.mock.calls.map((c) => c[0])).toEqual(["Chicago Bulls", "Chicago Bul"]);
+    });
   });
 });

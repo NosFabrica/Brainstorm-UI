@@ -221,6 +221,11 @@ vi.mock("@/services/observerPlace", () => ({
   searchPlaces: (...args: unknown[]) => state.searchPlaces(...args),
 }));
 
+// The relay isn't asked about a team or a topic in these tests: the check is its own seam.
+vi.mock("@/services/interestCheck", () => ({
+  checkReaderInterest: async () => ({ state: "unknown" }),
+}));
+
 vi.mock("@/services/observerSite", async (importOriginal) => ({
   ...(await importOriginal<object>()),
   publishToObserver: (...args: unknown[]) => state.publish(...args),

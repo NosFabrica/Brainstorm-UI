@@ -18,7 +18,14 @@ import type { Relay } from "applesauce-relay";
 import { searchRelay } from "@/lib/searchRelay";
 import { isRoutstrModels, parseModels, readRoutstrError, routstrProblem, type RoutstrModel } from "@/lib/routstr";
 import { apiRoot, type AgentKey } from "@/lib/agentKeys";
-import { INTEREST_FETCH, INTEREST_KEPT, firstOfCopies, isAbout, type ReaderInterest } from "@/lib/frontPage/interests";
+import {
+  INTEREST_FETCH,
+  INTEREST_KEPT,
+  firstOfCopies,
+  isAbout,
+  searchWords,
+  type ReaderInterest,
+} from "@/lib/frontPage/interests";
 import { markPersonal } from "@/lib/frontPage/personal";
 import { setForecast } from "@/lib/frontPage/weather";
 import {
@@ -206,6 +213,82 @@ export async function probeRanking(
   return anonymous.events.length > 0 && observed.events.length === 0 ? "projection-pending" : "ready";
 }
 
+// --- a reader's topics and teams ---------------------------------------------
+
+/**
+ * The posts about `words` (`searchWords`) in the window, through the reader's own lens,
+ * best-ranked first: the relay's loose matches, cut to the ones really about them
+ * (`isAbout`), the reader's own and copies left out. `note` is the relay's when it didn't
+ * answer cleanly: then the list says nothing about the window.
+ */
+async function searchInterest(
+  relay: ReqRelay,
+  observer: string,
+  words: string,
+  since: number,
+  until: number,
+  floor: number,
+  signal?: AbortSignal,
+  idleMs?: number,
+): Promise<RelayAnswer> {
+  const lens = filterFor([1, 30023], since, until, INTEREST_FETCH, observer, floor);
+  const { events: found, note } = await askRelay(
+    relay,
+    { ...lens, search: `${lens.search} ${words}` },
+    { signal, ...(idleMs ? { idleMs } : {}) },
+  );
+  return { events: firstOfCopies(found.filter((e) => e.pubkey !== observer && isAbout(e, words))), note };
+}
+
+/** What a print would find for a team or a topic, asked before the reader keeps it. */
+export type InterestCheck =
+  /** Posts about it this week from the people the reader trusts: how many, of the fifty best-ranked matches read. */
+  | { state: "found"; posts: number }
+  /** The relay answered, and none was about it: a quiet week, or a name nobody writes that way. */
+  | { state: "quiet" }
+  /** Nothing in the name can be searched for: a print would skip it. */
+  | { state: "unsearchable" }
+  /** The relay didn't answer: nothing can be said either way. */
+  | { state: "unknown" };
+
+/** A check looks back a week: a team or a topic can be quiet for a day and still be the right name. */
+export const INTEREST_CHECK_DAYS = 7;
+
+/**
+ * Whether the people `observer` trusts wrote about `name` lately: the search a print makes
+ * for a topic or a team (`pullCorpus`), over a week instead of a day, so a name can be
+ * checked when it is typed and a misspelling shows before a paper is paid for. One relay
+ * read, no model. Never throws: a relay that doesn't answer is `unknown`.
+ */
+export async function checkInterest({
+  observer,
+  name,
+  relay = searchRelay(),
+  floor = DEFAULT_TRUST_FLOOR,
+  now = Math.floor(Date.now() / 1000),
+  signal,
+}: {
+  observer: string;
+  name: string;
+  relay?: ReqRelay | null;
+  floor?: number;
+  /** Seconds. */
+  now?: number;
+  signal?: AbortSignal;
+}): Promise<InterestCheck> {
+  const words = searchWords(name);
+  if (!words) return { state: "unsearchable" };
+  if (!relay) return { state: "unknown" };
+  try {
+    const since = now - INTEREST_CHECK_DAYS * 24 * 60 * 60;
+    const { events, note } = await searchInterest(relay, observer, words, since, now, floor, signal, 10_000);
+    if (note !== null) return { state: "unknown" };
+    return events.length > 0 ? { state: "found", posts: events.length } : { state: "quiet" };
+  } catch {
+    return { state: "unknown" };
+  }
+}
+
 // --- the corpus ------------------------------------------------------------
 
 export interface PullProgress {
@@ -296,14 +379,8 @@ export async function pullCorpus({
   // really about each is picked here (`isAbout`). One that didn't answer is named and left
   // out: it is never written up as a quiet day for it. These never stop a print.
   const searched = await pool([...interests], 3, async (interest) => {
-    const lens = filterFor([1, 30023], since, until, INTEREST_FETCH, observer, floor);
-    const { events: found, note } = await askRelay(
-      relay,
-      { ...lens, search: `${lens.search} ${interest.words}` },
-      { signal },
-    );
-    const about = found.filter((e) => e.pubkey !== observer && isAbout(e, interest.words));
-    const kept = firstOfCopies(about).slice(0, INTEREST_KEPT);
+    const { events: about, note } = await searchInterest(relay, observer, interest.words, since, until, floor, signal);
+    const kept = about.slice(0, INTEREST_KEPT);
     report(kept.length);
     return { interest, events: kept, note };
   });
