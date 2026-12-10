@@ -108,6 +108,11 @@ function interestLines(interests: readonly InterestPosts[]): string[] {
     ...(topics.length > 0 ? ['a band headed "Your topics" with a short item for each topic named above'] : []),
     ...(teams.length > 0 ? ['a box headed "Your teams" with a short item for each team named above'] : []),
   ];
+  // The reader may keep either out of the copy they publish (./personal): the mark says what goes.
+  const marks = [
+    ...(topics.length > 0 ? ['data-personal="topics" on the band\'s outermost element'] : []),
+    ...(teams.length > 0 ? ['data-personal="teams" on the box\'s outermost element'] : []),
+  ];
   lines.push(
     `These are what the reader asked this paper to watch. Run ${asks.join(", and ")}, high on the page, ` +
       `each item quoting and citing its posts from "The reader's topics and teams" in the corpus the usual way. ` +
@@ -115,6 +120,10 @@ function interestLines(interests: readonly InterestPosts[]): string[] {
       "The posts were found by their words, so check each is about what the reader means: " +
       "leave out one about a person, a place or a thing that only shares the name, " +
       "and if that leaves a topic or a team with nothing, leave it out too.",
+  );
+  lines.push(
+    `Set ${marks.join(" and ")}, and use those posts nowhere else on the page: ` +
+      "the reader may keep these sections out of the copy they publish.",
   );
   return lines;
 }

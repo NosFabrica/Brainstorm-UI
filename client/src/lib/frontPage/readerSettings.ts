@@ -108,3 +108,40 @@ export function withObserverMasthead(tags: TaskTags, name: string | null): TaskT
   const line = name ? oneLine(name, NAME_MAX) : "";
   return putOne(tags, MASTHEAD_TAG, line ? [MASTHEAD_TAG, line] : null);
 }
+
+// --- what of the paper is kept out of the copy that is published -----------------------
+
+/**
+ * The parts of a paper that are about its reader, in the order they are listed to them:
+ * their weather (and so where they are), their teams and their topics (./personal).
+ */
+export const PERSONAL_SECTIONS = ["weather", "teams", "topics"] as const;
+export type PersonalSection = (typeof PERSONAL_SECTIONS)[number];
+
+/** The sections a reader keeps out of the paper they publish: `["private", section, …]`. */
+export const PRIVATE_TAG = "private";
+
+/** With nothing said: the weather, which says where the reader is. Their teams and topics show. */
+export const PRIVATE_BY_DEFAULT: readonly PersonalSection[] = ["weather"];
+
+const inOrder = (sections: readonly string[]): PersonalSection[] => {
+  const said = new Set(sections.map((s) => (typeof s === "string" ? s.toLowerCase() : "")));
+  return PERSONAL_SECTIONS.filter((s) => said.has(s));
+};
+
+/**
+ * The sections the reader keeps out of the copy they publish (./personal `publishedCopy`):
+ * the ones their tag names, and `PRIVATE_BY_DEFAULT` while they have said nothing. A tag
+ * naming none is a choice too: everything shows.
+ */
+export function privateSections(tags: TaskTags): PersonalSection[] {
+  const tag = firstTag(tags, PRIVATE_TAG);
+  return tag ? inOrder(tag.slice(1)) : [...PRIVATE_BY_DEFAULT];
+}
+
+/** The reader's choice set to `sections`; the choice nothing said already makes removes the tag. */
+export function withPrivateSections(tags: TaskTags, sections: readonly PersonalSection[]): TaskTags {
+  const kept = inOrder(sections);
+  const standing = kept.length === PRIVATE_BY_DEFAULT.length && kept.every((s) => PRIVATE_BY_DEFAULT.includes(s));
+  return putOne(tags, PRIVATE_TAG, standing ? null : [PRIVATE_TAG, ...kept]);
+}

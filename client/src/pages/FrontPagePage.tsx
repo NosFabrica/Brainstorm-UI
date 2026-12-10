@@ -45,6 +45,7 @@ import {
   dismissPending,
   offerPublish,
   readLast,
+  readWhole,
   readPublish,
   settlePending,
   startPrint,
@@ -119,8 +120,10 @@ import {
   TOPICS_TAG,
   observerList,
   observerMasthead,
+  privateSections,
   withObserverList,
   withObserverMasthead,
+  withPrivateSections,
 } from "@/lib/frontPage/readerSettings";
 import type { ObserverPlace } from "@/lib/frontPage/place";
 import { MorningSchedule, type ScheduleSites } from "@/components/frontPage/MorningSchedule";
@@ -386,12 +389,18 @@ function FrontPageBody({ user }: { user: ReturnType<typeof useActiveAccountDispl
   useEditionHtml(today?.from === "site" ? today.entry : undefined, sites, fetched, setFetched, missed, setMissed);
   const earlier = opened ?? latest;
   useEditionHtml(earlier?.from === "site" ? earlier.entry : undefined, sites, fetched, setFetched, missed, setMissed);
+  // An edition this device printed and kept whole: the site's copy of it leaves out what the
+  // reader keeps private, and here they read all of it. Another published since is not it.
+  const [kept] = useState<Printed[]>(() => (pubkey ? readWhole(pubkey) : []));
+  const wholeOf = (entry: EditionEntry) =>
+    entry.printedAt !== undefined ? kept.find((p) => Math.floor(p.printedAt / 1000) === entry.printedAt) : undefined;
   const paperOf = (e: Edition<Printed>): Printed =>
-    e.from === "session" ? e.paper : fromEntry(e.entry, fetched[e.entry.sha256] ?? "");
+    e.from === "session" ? e.paper : (wholeOf(e.entry) ?? fromEntry(e.entry, fetched[e.entry.sha256] ?? ""));
   // No servers to ask is not an answer: nothing is remembered, so a later load can try.
   // Only once the servers are final is a miss a failure; until then it is loading.
   const failedOf = (e: Edition<Printed>) =>
     e.from === "site" &&
+    !wholeOf(e.entry) &&
     fetched[e.entry.sha256] === undefined &&
     !!sites?.settled &&
     (sites.servers.length === 0 || missed[e.entry.sha256] === serversKeyOf(sites));
@@ -602,6 +611,7 @@ function FrontPageBody({ user }: { user: ReturnType<typeof useActiveAccountDispl
       name: (scheduleDoc && observerMasthead(scheduleDoc)) ?? "",
       teams: scheduleDoc ? observerList(scheduleDoc, TEAMS_TAG) : [],
       topics: scheduleDoc ? observerList(scheduleDoc, TOPICS_TAG) : [],
+      keptPrivate: scheduleDoc ? privateSections(scheduleDoc).filter((s) => s !== "weather") : [],
     }),
     [scheduleDoc],
   );
@@ -616,9 +626,13 @@ function FrontPageBody({ user }: { user: ReturnType<typeof useActiveAccountDispl
     const eventId = scheduleEventId;
     setExtrasSave({ saving: true, error: null });
     void writeSetting((d) =>
-      withObserverMasthead(
-        withObserverList(withObserverList(d, TEAMS_TAG, next.teams), TOPICS_TAG, next.topics),
-        next.name,
+      withPrivateSections(
+        withObserverMasthead(
+          withObserverList(withObserverList(d, TEAMS_TAG, next.teams), TOPICS_TAG, next.topics),
+          next.name,
+        ),
+        // This form decides for teams and topics; what the schedule says of the weather stays.
+        [...privateSections(d).filter((s) => s === "weather"), ...next.keptPrivate],
       ),
     ).then((outcome) => {
       if (outcome.success) setSavedExtras({ eventId, extras: next });
@@ -914,6 +928,7 @@ function FrontPageBody({ user }: { user: ReturnType<typeof useActiveAccountDispl
           name={extras.name}
           teams={extras.teams}
           topics={extras.topics}
+          keptPrivate={extras.keptPrivate}
           schedule={scheduleReadable}
           saving={extrasSave.saving || placeSave.saving || setting.saving}
           error={extrasSave.error}

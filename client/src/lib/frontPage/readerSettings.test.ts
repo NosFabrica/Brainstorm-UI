@@ -7,8 +7,10 @@ import {
   observerList,
   observerMasthead,
   oneLine,
+  privateSections,
   withObserverList,
   withObserverMasthead,
+  withPrivateSections,
 } from "./readerSettings";
 
 const base: TaskTags = { public: [], private: [["task", "observer"], ["paused"]] };
@@ -105,5 +107,41 @@ describe("a reader's own teams, topics and paper name, as plain tags on the sche
     const edited = setParam(tags, "publish", ["no"]);
     expect(observerList(edited, "teams")).toEqual(["Chicago Bulls"]);
     expect(observerMasthead(edited)).toBe("The Daily Me");
+  });
+});
+
+describe("what of their paper a reader keeps out of the copy they publish", () => {
+  it("with nothing said: their weather, which says where they are; their teams and topics show", () => {
+    expect(privateSections(base)).toEqual(["weather"]);
+  });
+
+  it("a choice is one tag on the private side, and reads back in the order sections are listed", () => {
+    const out = withPrivateSections(base, ["topics", "weather", "teams"]);
+    expect(out.private.at(-1)).toEqual(["private", "weather", "teams", "topics"]);
+    expect(out.public).toEqual([]);
+    expect(privateSections(out)).toEqual(["weather", "teams", "topics"]);
+  });
+
+  it("nothing private is a choice too, kept apart from nothing said", () => {
+    const open = withPrivateSections(base, []);
+    expect(open.private.at(-1)).toEqual(["private"]);
+    expect(privateSections(open)).toEqual([]);
+  });
+
+  it("the choice nothing said already makes removes the tag, and saying what it says is no edit", () => {
+    const set = withPrivateSections(base, ["teams"]);
+    expect(withPrivateSections(set, ["teams"])).toBe(set);
+    expect(withPrivateSections(set, ["weather"])).toEqual(base);
+    expect(withPrivateSections(base, ["weather"])).toBe(base);
+  });
+
+  it("what another app wrote is read with care: unknown words dropped, each section once", () => {
+    const odd: TaskTags = { public: [], private: [["private", "Teams", "everything", "teams"]] };
+    expect(privateSections(odd)).toEqual(["teams"]);
+  });
+
+  it("it is a tag, not a param: a schedule holding it is still one every printer runs", () => {
+    const out = withPrivateSections(base, ["teams"]);
+    expect(observerUnderstands(readTask(out))).toBe(true);
   });
 });

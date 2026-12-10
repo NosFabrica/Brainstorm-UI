@@ -839,6 +839,13 @@ describe("printFrontPage", () => {
     if (result.status !== "printed") return;
     expect(result.quotes).toBe(1);
     expect(result.corpus.interests?.[0].events.map((e) => e.id)).toEqual([song.id]);
+
+    // The writer is asked to mark what is the reader's own, and the print marks what it left
+    // unmarked: the passage citing a post found only for their topic. So the copy that is
+    // published can leave it out (lib/frontPage/personal).
+    expect(header).toContain('data-personal="topics"');
+    const printed = new DOMParser().parseFromString(result.html, "text/html");
+    expect(printed.querySelector("q")?.closest("p")?.getAttribute("data-personal")).toBe("topics");
   });
 
   it("sends a refused page back with what to fix, up to three times, and prints the fixed one", async () => {
