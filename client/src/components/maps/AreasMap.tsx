@@ -11,7 +11,8 @@
  * box's cell. Smaller boxes lie over larger ones, so a box inside another is
  * picked by tapping it, and the larger one by tapping around it. `lit` names
  * the cells a choice holds; the others fade. `onView` hears the part of the
- * world in view each time the map settles.
+ * world in view each time the map settles. `closest` lets a map of one spot
+ * (a gas station's cell) frame it nearer than an area would be.
  */
 import { useEffect, useMemo, useRef, useState } from "react";
 import { decodeGeohash, type GeohashView } from "@/lib/geohash";
@@ -31,6 +32,7 @@ export function AreasMap({
   onPick,
   onView,
   wheelZoom = false,
+  closest = CLOSEST,
 }: {
   cells: string[];
   label: string;
@@ -39,6 +41,8 @@ export function AreasMap({
   onPick?: (cell: string) => void;
   onView?: (view: GeohashView) => void;
   wheelZoom?: boolean;
+  /** The nearest the map frames its cells, as a Leaflet zoom: a city by default. */
+  closest?: number;
 }) {
   const host = useRef<HTMLDivElement>(null);
   const [failed, setFailed] = useState(false);
@@ -75,7 +79,11 @@ export function AreasMap({
       try {
         const [L] = await Promise.all([import("leaflet"), import("leaflet/dist/leaflet.css")]);
         if (cancelled || !host.current) return;
-        map = L.map(host.current, { scrollWheelZoom: wheelZoom, attributionControl: true, maxZoom: 12 });
+        map = L.map(host.current, {
+          scrollWheelZoom: wheelZoom,
+          attributionControl: true,
+          maxZoom: Math.max(12, closest),
+        });
         map.attributionControl.setPrefix(false);
         const esri = "https://server.arcgisonline.com/ArcGIS/rest/services/Canvas";
         L.tileLayer(`${esri}/World_Light_Gray_Base/MapServer/tile/{z}/{y}/{x}`, {
@@ -107,7 +115,7 @@ export function AreasMap({
             L.featureGroup([...rects.values()])
               .getBounds()
               .pad(0.35),
-            { maxZoom: CLOSEST },
+            { maxZoom: closest },
           );
         frame();
         said();
@@ -145,7 +153,7 @@ export function AreasMap({
       map?.remove();
       rects.clear();
     };
-  }, [boxes, choosable, wheelZoom]);
+  }, [boxes, choosable, wheelZoom, closest]);
 
   // A new choice restyles the boxes in place: the map keeps its view.
   useEffect(() => {

@@ -18,6 +18,7 @@
  * - PlaylistCard    music playlists and albums
  * - LearningCard    learning resources
  * - TorrentCard     NIP-35 torrents, with a magnet link
+ * - OpenFumesCard   OpenFumes gas and charging prices, points, bounties, station names, key moves
  *
  * Every card keeps the same frame as its neighbours (CardShell, the author
  * footer, slate chips) and `thing-card-<id>` as its root, so a tab that mixes
@@ -86,6 +87,27 @@ import { EmojiText } from "@/components/ui/custom-emoji";
 import { useAddressedEvents } from "@/hooks/useAddressedEvents";
 import { formatListingPrice, parseListing } from "@/lib/listing";
 import { countriesLabel, durationLabel, serviceLabel } from "@/lib/marketplace";
+import {
+  OPENFUMES_BYLINE,
+  OPENFUMES_KICKER,
+  OpenFumesPerson,
+  OpenFumesPriceList,
+  OpenFumesPumpWarnings,
+  pumpLinesOf,
+} from "@/components/search/openFumesParts";
+import {
+  claimOverdue,
+  evidenceLabel,
+  expiryWords,
+  formatUsd,
+  fuelLabel,
+  pledgeExpired,
+  reasonLabel,
+  reportRows,
+  speedLabel,
+  stationRows,
+} from "@/lib/openfumes";
+import { ago } from "@/lib/ago";
 
 type Detail<T extends ThingDetail["type"]> = Extract<ThingDetail, { type: T }>;
 
@@ -159,6 +181,8 @@ export const ThingCard = memo(function ThingCard({
       return <LearningCard {...base} detail={d} />;
     case "torrent":
       return <TorrentCard {...base} detail={d} />;
+    case "openfumes":
+      return <OpenFumesCard {...base} detail={d} />;
   }
 });
 
@@ -1514,6 +1538,138 @@ export function TorrentCard(props: CardProps<"torrent">) {
       )}
       <div className={`pt-3 ${magnet ? "pr-28" : ""}`}>
         <CuratorFooter kicker="Shared by" author={props.author} score={props.score} created_at={event.created_at} />
+      </div>
+    </CardShell>
+  );
+}
+
+// ——— OpenFumes ———
+
+/**
+ * An OpenFumes record, drawn as the spec says to read it: a report's prices per
+ * gallon with what backs each (cash, a receipt, a photo), a station's current
+ * prices with the confirmed ones marked, the stale dimmed and the expired a
+ * dash; points as "+N points" and why; a bounty's sats and when it ends; a
+ * claim's sats from the pledger to the reporter; a name and where it was seen;
+ * a key move and the other key; a charger's price. The station opens on
+ * OpenStreetMap from the card's corner.
+ */
+export function OpenFumesCard(props: CardProps<"openfumes">) {
+  const { event, thing, detail } = props;
+  const r = detail.record;
+  const now = Math.floor(Date.now() / 1000);
+  const kicker = OPENFUMES_KICKER[r.type];
+  const pumps = pumpLinesOf(r, now);
+  const meta = (parts: (string | null | false | undefined)[]) => <MetaLine parts={parts} />;
+  const body = (() => {
+    switch (r.type) {
+      case "report":
+        return (
+          <>
+            <OpenFumesPriceList rows={reportRows(r)} max={4} testId={`openfumes-prices-${event.id}`} />
+            {r.observedAt !== null && meta([`Seen ${ago(r.observedAt)}`])}
+          </>
+        );
+      case "station":
+        return <OpenFumesPriceList rows={stationRows(r, now)} max={4} testId={`openfumes-prices-${event.id}`} />;
+      case "points":
+        return (
+          <>
+            {r.reason && <p className="text-xs text-slate-600 dark:text-slate-300">{reasonLabel(r.reason)}</p>}
+            {meta([r.fuel && fuelLabel(r.fuel), r.speed && speedLabel(r.speed), r.cash && "Cash"])}
+            {r.reporter && <OpenFumesPerson label="To" pubkey={r.reporter} plain />}
+          </>
+        );
+      case "pledge": {
+        const expired = pledgeExpired(r.expiresAt, now);
+        return (
+          <>
+            <div className="flex flex-wrap items-center gap-1.5">
+              <Chip size="sm" tone="slate">
+                {r.fuel ? fuelLabel(r.fuel) : "Any fuel"}
+              </Chip>
+              {r.expiresAt !== null && (
+                <Chip size="sm" tone={expired ? "slate" : "brand"}>
+                  {expiryWords(r.expiresAt, now)}
+                </Chip>
+              )}
+            </div>
+            <Description event={event} text={thing.description} />
+          </>
+        );
+      }
+      case "claim":
+        return (
+          <>
+            {claimOverdue(r.createdAt, now) && (
+              <div>
+                <Chip size="sm" tone="warning">
+                  Unpaid after 14 days
+                </Chip>
+              </div>
+            )}
+            {r.pledger && <OpenFumesPerson label="From" pubkey={r.pledger} plain />}
+            {r.reporter && <OpenFumesPerson label="To" pubkey={r.reporter} plain />}
+          </>
+        );
+      case "name": {
+        const evidence = r.evidence.map(evidenceLabel).filter((e): e is string => !!e);
+        return evidence.length > 0 ? (
+          <div className="flex flex-wrap items-center gap-1.5">
+            {evidence.map((e) => (
+              <Chip key={e} size="sm" tone="slate">
+                {e}
+              </Chip>
+            ))}
+          </div>
+        ) : null;
+      }
+      case "move":
+        return <OpenFumesPerson label={r.direction === "to" ? "To" : "From"} pubkey={r.other} plain />;
+      case "charging":
+        return (
+          <>
+            {meta([
+              r.speed && speedLabel(r.speed),
+              r.sessionFeeMills ? `${formatUsd(r.sessionFeeMills)} session fee` : null,
+              r.observedAt !== null && `Seen ${ago(r.observedAt)}`,
+            ])}
+          </>
+        );
+    }
+  })();
+  return (
+    <CardShell
+      event={event}
+      fill
+      openInUrl={thing.link ?? undefined}
+      openInLabel="Open map"
+      openInHost="openstreetmap.org"
+      openInTestId={`thing-link-${event.id}`}
+      openInPlacement="footer"
+      testId={`thing-card-${event.id}`}
+    >
+      <div className="flex h-full flex-col">
+        <div className="flex items-start gap-3">
+          <Picture src={null} icon={kicker.icon} size="sm" />
+          <div className="min-w-0 flex-1">
+            <p className="flex items-center gap-1 text-[10px] font-medium uppercase tracking-wide text-slate-400 dark:text-slate-500">
+              {kicker.word === thing.title ? "OpenFumes" : `OpenFumes · ${kicker.word}`}
+            </p>
+            <Title event={event} thing={thing} clamp={2} />
+          </div>
+        </div>
+        <div className="mt-2.5 space-y-2">
+          {body}
+          <OpenFumesPumpWarnings lines={pumps} testId={`openfumes-pump-${event.id}`} />
+        </div>
+        <Footer
+          kicker={OPENFUMES_BYLINE[r.type]}
+          author={props.author}
+          score={props.score}
+          at={event.created_at}
+          linked={!!thing.link}
+        />
       </div>
     </CardShell>
   );

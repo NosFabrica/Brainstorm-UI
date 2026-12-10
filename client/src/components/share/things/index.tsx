@@ -28,6 +28,7 @@ import {
   ProductReviewHero,
   ShippingOptionHero,
 } from "./MarketplacePages";
+import { OpenFumesHero } from "./OpenFumesPage";
 
 export function hasThingPage(event: PageEvent): boolean {
   return describeThing(event) !== null;
@@ -70,6 +71,8 @@ export function ThingHero({ event }: { event: PageEvent }) {
       return <LearningHero event={event} thing={thing} detail={d} />;
     case "torrent":
       return <TorrentHero thing={thing} detail={d} />;
+    case "openfumes":
+      return <OpenFumesHero thing={thing} detail={d} />;
   }
 }
 
@@ -108,5 +111,8 @@ export function ThingSections({ event }: { event: PageEvent }) {
       return <LearningSections event={event} />;
     case "torrent":
       return <TorrentSections detail={d} />;
+    // Its scorer's relay is where the rest is; the search relay holds none of it.
+    case "openfumes":
+      return null;
   }
 }
