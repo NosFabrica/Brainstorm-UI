@@ -27,12 +27,16 @@ vi.mock("@/lib/eventStore", async () => ({
 }));
 // What the relays hold, by id or by address: the page's asks and the cards' lookups read it.
 const held = vi.hoisted(() => new Map<string, unknown>());
+const refsAsked = vi.hoisted(() => [] as { id?: string; addr?: string; author?: string }[][]);
 vi.mock("@/hooks/useRefEvents", () => ({
-  useRefEvents: () => ({
-    get: (r: { id?: string; addr?: string }) => held.get(r.id ?? r.addr ?? ""),
-    profiles: new Map(),
-    settled: true,
-  }),
+  useRefEvents: (refs: { id?: string; addr?: string; author?: string }[]) => (
+    refsAsked.push(refs),
+    {
+      get: (r: { id?: string; addr?: string }) => held.get(r.id ?? r.addr ?? ""),
+      profiles: new Map(),
+      settled: true,
+    }
+  ),
 }));
 vi.mock("@/hooks/useAddressedEvents", () => ({
   useAddressedEvents: () => ({ get: (a: string) => held.get(a), settled: true }),
@@ -44,10 +48,13 @@ vi.mock("@/components/maps/AreasMap", () => ({
   ),
 }));
 // Whether a claim was paid is its zap receipts' (hooks/useClaimPayment, tested on its own): here, as set.
-const paid = vi.hoisted(() => ({ status: null as "paid" | "unpaid" | null, asked: [] as string[] }));
+const paid = vi.hoisted(() => ({
+  status: null as "paid" | "unpaid" | null,
+  asked: [] as { id: string; pubkey: string; reporter: string | null }[],
+}));
 vi.mock("@/hooks/useClaimPayment", () => ({
-  useClaimPayment: (id: string) => {
-    paid.asked.push(id);
+  useClaimPayment: (claim: { id: string; pubkey: string; reporter: string | null }) => {
+    paid.asked.push(claim);
     return paid.status;
   },
 }));
@@ -65,6 +72,7 @@ afterEach(() => {
   held.clear();
   paid.status = null;
   paid.asked = [];
+  refsAsked.length = 0;
   vi.restoreAllMocks();
 });
 
@@ -251,6 +259,8 @@ describe("an award: points for a report, a bounty a report won", () => {
     // The scorer's price list for the station has the cell the award does not.
     expect(screen.getByTestId("areas-map")).toHaveAttribute("data-cells", "dngy5k3");
     expect(within(screen.getByTestId("openfumes-report")).getByTestId("quoted")).toHaveAttribute("data-id", report.id);
+    // The report by its author (their outbox), the price list by its address (the scorer's).
+    expect(refsAsked.at(-1)).toEqual([{ id: report.id, author: BOB }, { addr: `31573:${SCORER}:osm:node/123456789` }]);
   });
 
   it("points: the report's cell when the scorer's price list is not in hand", async () => {
@@ -280,7 +290,10 @@ describe("an award: points for a report, a bounty a report won", () => {
     await hero(claim);
     expect(screen.getByTestId("thing-page-title")).toHaveTextContent("500 sats bounty earned");
     expect(screen.getByTestId("openfumes-paid")).toHaveTextContent("Unpaid after 14 days");
-    expect(paid.asked).toContain(claim.id);
+    // Its receipts are routed to the inboxes of the reporter it pays and the scorer that signed it.
+    expect(paid.asked).toContainEqual(expect.objectContaining({ id: claim.id, pubkey: SCORER, reporter: BOB }));
+    // The winning report is the reporter's own event: asked of their outbox too.
+    expect(refsAsked.flat()).toContainEqual({ id: report.id, author: BOB });
     expect(screen.getByTestId("activity-from")).toHaveAttribute("href", expect.stringMatching(/^\/p\/npub1/));
     expect(screen.getByTestId("activity-from")).toHaveTextContent("Pledged by");
     expect(screen.getByTestId("activity-to")).toHaveTextContent("Won by");

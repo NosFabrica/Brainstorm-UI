@@ -13,6 +13,10 @@ import { THING_KIND_FIXTURES } from "@/test/thingKindFixtures";
 
 vi.mock("@/hooks/useAuthorScores", () => ({ useAuthorScores: () => () => null }));
 vi.mock("@/hooks/useBtcRates", () => ({ useBtcRates: () => null }));
+// An OpenFumes claim asks whether it was paid (its zap receipts, from the relays): not here.
+vi.mock("@/services/search/zapReceipts", () => ({
+  fetchZapReceiptsBatched: async () => ({ events: [], complete: false }),
+}));
 vi.mock("@/services/nostr", async () => ({
   ...(await import("@/test/fakeNostr")).nostrReadDefaults,
   fetchProfileMap: vi.fn(() => Promise.resolve(new Map())),

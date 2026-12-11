@@ -23,7 +23,7 @@ import { TranslateLine } from "@/components/share/TranslateLine";
 import { evidenceLabel, formatUsd, fuelLabel, reasonLabel, speedLabel } from "@/lib/openfumes";
 import { expiryWords, readOpenFumesRecord, type OpenFumesRecord } from "@/lib/openfumesRecord";
 import { reportRows, stationRows } from "@/lib/openfumesRows";
-import { useClaimPayment } from "@/hooks/useClaimPayment";
+import { useClaimPayment, type ClaimRef } from "@/hooks/useClaimPayment";
 import { ago } from "@/lib/ago";
 
 /** A bounty's payment in a word (hooks/useClaimPayment): "Paid", or "Unpaid after 14 days"; nothing while it is neither. */
@@ -41,18 +41,8 @@ export function PaidChip({ status, testId }: { status: "paid" | "unpaid" | null;
 }
 
 /** Whether this card's bounty was paid, asked with every other claim on screen. */
-function ClaimPaid({
-  id,
-  createdAt,
-  ask,
-  testId,
-}: {
-  id: string;
-  createdAt: number | null;
-  ask: boolean;
-  testId: string;
-}) {
-  const status = useClaimPayment(id, createdAt, { ask });
+function ClaimPaid({ claim, ask, testId }: { claim: ClaimRef; ask: boolean; testId: string }) {
+  const status = useClaimPayment(claim, { ask });
   return status ? (
     <div>
       <PaidChip status={status} testId={testId} />
@@ -106,7 +96,11 @@ function RecordCard(props: CardProps<"openfumes"> & { quoted?: boolean; r: OpenF
       case "claim":
         return (
           <>
-            <ClaimPaid id={event.id} createdAt={r.createdAt} ask={!quoted} testId={`openfumes-paid-${event.id}`} />
+            <ClaimPaid
+              claim={{ id: event.id, pubkey: event.pubkey, reporter: r.reporter, createdAt: r.createdAt }}
+              ask={!quoted}
+              testId={`openfumes-paid-${event.id}`}
+            />
             <OpenFumesPeopleLine
               from={r.pledger}
               to={r.reporter}

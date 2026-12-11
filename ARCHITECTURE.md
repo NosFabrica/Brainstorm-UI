@@ -124,7 +124,10 @@ assistant's cards, ranking can be partial for a few minutes. A "yes" is kept for
 
 A read with many authors goes through `planOutboxReads()` + `requestAllByRelay()`
 instead, so each relay is asked only about the authors it serves, under a
-connection budget chosen by set cover.
+connection budget chosen by set cover. `planInboxReads()` is the same plan over
+people's read relays, for what was sent TO them: an OpenFumes claim's zap
+receipts are asked of the inboxes of the reporter it pays and the scorer that
+signed it, over the floor (`services/search/zapReceipts.ts`).
 
 The routing table has to be **loaded** — a kind-10002 the event store never saw
 is not a routing decision, it is the fallback wearing one. `loadRelayList()`

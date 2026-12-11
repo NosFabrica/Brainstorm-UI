@@ -202,15 +202,20 @@ export function OpenFumesHero({ event, thing }: { event: PageEvent; thing: Thing
 
 /**
  * The events a points award or a claim names, asked for and quoted: the
- * report that earned them, and the scorer's price list for the station, which
- * holds the map cell the award does not.
+ * report that earned them — the reporter's own event, so asked of their
+ * outbox too — and the scorer's price list for the station, which holds the
+ * map cell the award does not (an address, so asked of the scorer's outbox).
  */
 function useNamed(event: PageEvent, r: OpenFumesRecord) {
   const report = r.type === "points" || r.type === "claim" ? r.report : null;
+  const reporter = r.type === "points" || r.type === "claim" ? r.reporter : null;
   const address = stationAddressOf(r, event.pubkey);
   const targets = useMemo<EventRef[]>(
-    () => [...(report ? [{ id: report }] : []), ...(address ? [{ addr: address }] : [])],
-    [report, address],
+    () => [
+      ...(report ? [reporter ? { id: report, author: reporter } : { id: report }] : []),
+      ...(address ? [{ addr: address }] : []),
+    ],
+    [report, reporter, address],
   );
   const refs = useRefEvents(targets);
   const reportRef = report ? targets[0] : null;
@@ -319,8 +324,8 @@ function OpenFumesBody({ event, r, now }: { event: PageEvent; r: OpenFumesRecord
 }
 
 /** A bounty's line: paid or not (by its zap receipts), and the pledge it settles. */
-function ClaimMeta({ id, r }: { id: string; r: Extract<OpenFumesRecord, { type: "claim" }> }) {
-  const status = useClaimPayment(id, r.createdAt);
+function ClaimMeta({ event, r }: { event: PageEvent; r: Extract<OpenFumesRecord, { type: "claim" }> }) {
+  const status = useClaimPayment({ id: event.id, pubkey: event.pubkey, reporter: r.reporter, createdAt: r.createdAt });
   return (
     <MetaLine
       parts={[
@@ -358,7 +363,7 @@ function AwardBody({ event, r }: { event: PageEvent; r: Extract<OpenFumesRecord,
         </>
       ) : (
         <>
-          <ClaimMeta id={event.id} r={r} />
+          <ClaimMeta event={event} r={r} />
           <PeopleFlow from={r.pledger} to={r.reporter} fromKicker="Pledged by" toKicker="Won by" />
         </>
       )}

@@ -68,7 +68,6 @@ export {
   fetchRepoByAddress,
   fetchEventRsvps,
   fetchGoalProgress,
-  fetchZapReceiptsFor,
   fetchFromSearch,
   fetchByAddress,
   type AppRelease,

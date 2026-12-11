@@ -18,6 +18,10 @@ import { stubVisibleIntersectionObserver } from "@/test/visibleIntersectionObser
 import { THING_KIND_FIXTURES } from "@/test/thingKindFixtures";
 import { embedShapeOf } from "@/lib/embedShape";
 
+// An OpenFumes claim asks whether it was paid (its zap receipts, from the relays): not here.
+vi.mock("@/services/search/zapReceipts", () => ({
+  fetchZapReceiptsBatched: async () => ({ events: [], complete: false }),
+}));
 vi.mock("@/services/nostr", async () => ({
   ...(await import("@/test/fakeNostr")).nostrReadDefaults,
   fetchAddressableEvents: async () => new Map(),
