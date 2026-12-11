@@ -4,7 +4,7 @@
  * (LazyOpenFumesCard). It keeps thingCards' frame and pieces, so it reads as
  * one of them.
  */
-import { MapPin } from "lucide-react";
+import { Check, MapPin } from "lucide-react";
 import { Chip } from "@/components/ui/chip";
 import { CardShell } from "@/components/search/cards";
 import { Description, Footer, MetaLine, Picture, Title, type CardProps } from "@/components/search/thingCards";
@@ -20,17 +20,45 @@ import {
   useOpenFumesCell,
 } from "@/components/search/openFumesParts";
 import { TranslateLine } from "@/components/share/TranslateLine";
-import {
-  claimOverdue,
-  evidenceLabel,
-  expiryWords,
-  formatUsd,
-  fuelLabel,
-  reasonLabel,
-  speedLabel,
-} from "@/lib/openfumes";
+import { evidenceLabel, formatUsd, fuelLabel, reasonLabel, speedLabel } from "@/lib/openfumes";
+import { expiryWords, readOpenFumesRecord, type OpenFumesRecord } from "@/lib/openfumesRecord";
 import { reportRows, stationRows } from "@/lib/openfumesRows";
+import { useClaimPayment } from "@/hooks/useClaimPayment";
 import { ago } from "@/lib/ago";
+
+/** A bounty's payment in a word (hooks/useClaimPayment): "Paid", or "Unpaid after 14 days"; nothing while it is neither. */
+export function PaidChip({ status, testId }: { status: "paid" | "unpaid" | null; testId?: string }) {
+  if (!status) return null;
+  return status === "paid" ? (
+    <Chip size="sm" tone="success" icon={Check} data-testid={testId}>
+      Paid
+    </Chip>
+  ) : (
+    <Chip size="sm" tone="warning" data-testid={testId}>
+      Unpaid after 14 days
+    </Chip>
+  );
+}
+
+/** Whether this card's bounty was paid, asked with every other claim on screen. */
+function ClaimPaid({
+  id,
+  createdAt,
+  ask,
+  testId,
+}: {
+  id: string;
+  createdAt: number | null;
+  ask: boolean;
+  testId: string;
+}) {
+  const status = useClaimPayment(id, createdAt, { ask });
+  return status ? (
+    <div>
+      <PaidChip status={status} testId={testId} />
+    </div>
+  ) : null;
+}
 
 /**
  * An OpenFumes record, price and place first: a report's or a station's
@@ -42,8 +70,13 @@ import { ago } from "@/lib/ago";
  * price (a receipt, a photo) is the page's to say.
  */
 export function OpenFumesCard(props: CardProps<"openfumes"> & { quoted?: boolean }) {
-  const { event, thing, detail, quoted = false } = props;
-  const r = detail.record;
+  // Everything the card draws (lib/openfumesRecord); it accepts whatever lib/thing did.
+  const r = readOpenFumesRecord(props.event);
+  return r ? <RecordCard {...props} r={r} /> : null;
+}
+
+function RecordCard(props: CardProps<"openfumes"> & { quoted?: boolean; r: OpenFumesRecord }) {
+  const { event, thing, r, quoted = false } = props;
   const now = Math.floor(Date.now() / 1000);
   const kicker = OPENFUMES_KICKER[r.type];
   const pumps = pumpLinesOf(r, now);
@@ -73,14 +106,13 @@ export function OpenFumesCard(props: CardProps<"openfumes"> & { quoted?: boolean
       case "claim":
         return (
           <>
-            {claimOverdue(r.createdAt, now) && (
-              <div>
-                <Chip size="sm" tone="warning">
-                  Unpaid after 14 days
-                </Chip>
-              </div>
-            )}
-            <OpenFumesPeopleLine from={r.pledger} to={r.reporter} testId={`openfumes-people-${event.id}`} />
+            <ClaimPaid id={event.id} createdAt={r.createdAt} ask={!quoted} testId={`openfumes-paid-${event.id}`} />
+            <OpenFumesPeopleLine
+              from={r.pledger}
+              to={r.reporter}
+              fromLabel="Pledged by"
+              testId={`openfumes-people-${event.id}`}
+            />
           </>
         );
       case "name":

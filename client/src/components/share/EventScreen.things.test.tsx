@@ -60,11 +60,14 @@ const page = (event: (typeof THING_KIND_FIXTURES)[number]["event"]) =>
   );
 
 describe.each(THING_KIND_FIXTURES)("$name", ({ event, shows }) => {
-  it("has a page of its own: its hero, its title and its facts, never its tags in a table", () => {
+  it("has a page of its own: its hero, its title and its facts, never its tags in a table", async () => {
     page(event);
     expect(screen.queryByTestId("structural-hero")).toBeNull();
-    const text = document.body.textContent ?? "";
-    for (const words of shows) expect(text).toContain(words);
+    // Awaited: a hero loaded the first time its kind shows (OpenFumes') draws a moment later.
+    await waitFor(() => {
+      const text = document.body.textContent ?? "";
+      for (const words of shows) expect(text).toContain(words);
+    });
   });
 
   it("is quoted as the card its kind has, with its title", async () => {

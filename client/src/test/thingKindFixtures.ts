@@ -688,12 +688,12 @@ export const THING_KIND_FIXTURES: KindFixture[] = [
         ["g", "dngy5k3"],
         ["fuel", "diesel"],
         ["amount", "500"],
-        // A week out: "Expires in N days" whichever second the suite reads it at.
         ["expires_at", String(FIXTURE_NOW + 7 * 86_400)],
       ],
       "Nobody has priced diesel here in weeks",
     ),
-    shows: ["500 sats for the next diesel price", "Expires in"],
+    // When it ends is said by each surface its own way: the date in a row, "Expires in 7 days" on its card.
+    shows: ["500 sats for the next diesel price"],
   },
   {
     name: "OpenFumes bounty claim (1576)",
@@ -712,7 +712,8 @@ export const THING_KIND_FIXTURES: KindFixture[] = [
       "",
       FIXTURE_NOW - 20 * 86_400,
     ),
-    shows: ["500 sats bounty earned", "Unpaid after 14 days"],
+    // Paid or unpaid is its zap receipts' to say (hooks/useClaimPayment), never its age alone.
+    shows: ["500 sats bounty earned"],
   },
   {
     name: "OpenFumes station name (1577)",

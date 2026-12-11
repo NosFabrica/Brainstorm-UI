@@ -1031,13 +1031,33 @@ export interface GoalProgress {
 }
 
 /**
+ * The zap receipts (9735) that `e`-tag any of `ids`, from the search relay in
+ * one REQ: a page of goals, a tab of bounty claims (services/search/zapReceipts
+ * gathers those). `complete` says the answer is the whole answer: the relay
+ * reached EOSE before the deadline without filling the page (`perId` receipts
+ * each). Only then does an id with no receipt mean "none"; otherwise it is
+ * unknown. Every receipt lands in the store (lib/searchOnce). Never rejects.
+ */
+export function fetchZapReceiptsFor(
+  ids: readonly string[],
+  { perId = 200, timeoutMs = 5000 }: { perId?: number; timeoutMs?: number } = {},
+): Promise<{ events: NostrEvent[]; complete: boolean }> {
+  const relay = searchRelay();
+  if (!relay || ids.length === 0) return Promise.resolve({ events: [], complete: false });
+  const limit = Math.min(2000, ids.length * perId);
+  return searchOnce({ kinds: [9735], "#e": [...ids], search: "include:spam", limit }, { relay, timeoutMs }).then(
+    ({ events, answered }) => ({ events, complete: answered && events.length < limit }),
+  );
+}
+
+/**
  * Progress for NIP-75 zap goals: the zap receipts (9735) that `e`-tag each
- * goal, one REQ on the search relay for a page of goals. A receipt counts
- * its invoice's amount (parseZapReceipt), never the amount its zap request
- * merely asked for; receipt signers are not checked against the goal
- * owner's LNURL server, so this is what the network reports, not an audit.
- * A goal's `closed_at` (in `closesAt`, by id) ends it: receipts after it
- * don't count (NIP-75).
+ * goal, one REQ on the search relay for a page of goals (fetchZapReceiptsFor).
+ * A receipt counts its invoice's amount (parseZapReceipt), never the amount
+ * its zap request merely asked for; receipt signers are not checked against
+ * the goal owner's LNURL server, so this is what the network reports, not an
+ * audit. A goal's `closed_at` (in `closesAt`, by id) ends it: receipts after
+ * it don't count (NIP-75).
  *
  * `complete` says whether the answer is the whole answer: the relay reached
  * EOSE before the deadline without filling the page. Only then does a goal
@@ -1049,38 +1069,26 @@ export function fetchGoalProgress(
   timeoutMs = 5000,
   closesAt?: ReadonlyMap<string, number>,
 ): Promise<{ byGoal: Map<string, GoalProgress>; complete: boolean }> {
-  const byGoal = new Map<string, GoalProgress>();
-  const relay = searchRelay();
-  if (!relay || goalIds.length === 0) return Promise.resolve({ byGoal, complete: false });
   const wanted = new Set(goalIds);
-  const seen = new Set<string>();
-  const limit = Math.min(2000, goalIds.length * 200);
-  const tally = new Map<string, { msats: number; zappers: { pk: string; at: number }[] }>();
-  return searchOnce(
-    { kinds: [9735], "#e": goalIds, search: "include:spam", limit },
-    {
-      relay,
-      onEvent: (e) => {
-        if (seen.has(e.id)) return;
-        seen.add(e.id);
-        const goal = e.tags.find((t) => t[0] === "e" && wanted.has(t[1]))?.[1];
-        if (!goal) return;
-        const closes = closesAt?.get(goal);
-        if (closes !== undefined && e.created_at > closes) return;
-        const receipt = parseZapReceipt(e);
-        const row = tally.get(goal) ?? { msats: 0, zappers: [] };
-        if (receipt.msats) row.msats += receipt.msats;
-        if (receipt.pubkey) row.zappers.push({ pk: receipt.pubkey, at: e.created_at });
-        tally.set(goal, row);
-      },
-      timeoutMs,
-    },
-  ).then(({ answered: eose }) => {
+  return fetchZapReceiptsFor(goalIds, { timeoutMs }).then(({ events, complete }) => {
+    const tally = new Map<string, { msats: number; zappers: { pk: string; at: number }[] }>();
+    for (const e of events) {
+      const goal = e.tags.find((t) => t[0] === "e" && wanted.has(t[1]))?.[1];
+      if (!goal) continue;
+      const closes = closesAt?.get(goal);
+      if (closes !== undefined && e.created_at > closes) continue;
+      const receipt = parseZapReceipt(e);
+      const row = tally.get(goal) ?? { msats: 0, zappers: [] };
+      if (receipt.msats) row.msats += receipt.msats;
+      if (receipt.pubkey) row.zappers.push({ pk: receipt.pubkey, at: e.created_at });
+      tally.set(goal, row);
+    }
+    const byGoal = new Map<string, GoalProgress>();
     for (const [goal, row] of tally) {
       const zappers = [...new Set(row.zappers.sort((a, b) => b.at - a.at).map((z) => z.pk))];
       byGoal.set(goal, { sats: Math.floor(row.msats / 1000), zappers });
     }
-    return { byGoal, complete: eose && seen.size < limit };
+    return { byGoal, complete };
   });
 }
 

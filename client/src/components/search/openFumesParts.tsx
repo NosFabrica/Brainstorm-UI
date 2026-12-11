@@ -2,9 +2,10 @@
  * The pieces an OpenFumes record is drawn with, on its card
  * (components/search/OpenFumesCard) and on its page (components/share/things/OpenFumesPage):
  * what it is, its price list, the pump that charged something else, the
- * people it names and where its station is. Read by lib/openfumes; nothing
- * here parses a tag. Both load on the way to a record (the card lazily), so
- * the city list (lib/nearCity) stays out of the entry chunk.
+ * people it names and where its station is. Read by lib/openfumes and
+ * lib/openfumesRecord; nothing here parses a tag. Both load lazily, on the
+ * way to a record, so the city list (lib/nearCity) stays out of the entry
+ * chunk.
  *
  * Price and place first, the rest quiet: a price list is the fuel, the price
  * and, small beside them, whether it is cash, confirmed or getting old. Colour
@@ -39,19 +40,12 @@ import { useAddressedEvents } from "@/hooks/useAddressedEvents";
 import { ago } from "@/lib/ago";
 import { displayNameOf } from "@/lib/displayName";
 import { cityNear } from "@/lib/nearCity";
-import {
-  formatUsd,
-  fuelLabel,
-  OPENFUMES_STATION_KIND,
-  pumpWarningActive,
-  readOpenFumes,
-  type OpenFumesRecord,
-  type PriceSource,
-} from "@/lib/openfumes";
+import { formatUsd, fuelLabel, OPENFUMES_STATION_KIND, type OpenFumesType } from "@/lib/openfumes";
+import { pumpWarningActive, readOpenFumesRecord, type OpenFumesRecord, type PriceSource } from "@/lib/openfumesRecord";
 import { sourceLabel, type PriceRow } from "@/lib/openfumesRows";
 
 /** What each record is, in a word (its kind's name, lib/kindFamily) and an icon: the card's tile and the page's kicker. */
-export const OPENFUMES_KICKER: Record<OpenFumesRecord["type"], { word: string; icon: LucideIcon }> = {
+export const OPENFUMES_KICKER: Record<OpenFumesType, { word: string; icon: LucideIcon }> = {
   report: { word: "Gas price report", icon: Fuel },
   station: { word: "Station prices", icon: Fuel },
   points: { word: "Points award", icon: Award },
@@ -63,7 +57,7 @@ export const OPENFUMES_KICKER: Record<OpenFumesRecord["type"], { word: string; i
 };
 
 /** Who signed it, said under the card: the reporter, the scorer, the pledger. */
-export const OPENFUMES_BYLINE: Record<OpenFumesRecord["type"], string> = {
+export const OPENFUMES_BYLINE: Record<OpenFumesType, string> = {
   report: "Reported by",
   station: "Published by",
   points: "Awarded by",
@@ -169,19 +163,25 @@ export interface PumpLine {
   reports: number | null;
 }
 
-/** The pumps a report or a station's warnings name, from the record; a station's only while active (7 days). */
+/**
+ * The pumps a report or a station's warnings name, from the record; a station's only while active (7 days).
+ * A report's pump is one that matched none of the receipts for its fuel: one line for each of them, so a
+ * receipt for the cash price says cash.
+ */
 export function pumpLinesOf(r: OpenFumesRecord, now: number): PumpLine[] {
   if (r.type === "report")
     return r.pump
-      .filter((p) => p.mismatch && p.receiptMills !== null)
-      .map((p) => ({
-        key: p.fuel,
-        fuel: p.fuel,
-        shownMills: p.mills,
-        chargedMills: p.receiptMills ?? p.mills,
-        cash: false,
-        reports: null,
-      }));
+      .filter((p) => p.mismatch)
+      .flatMap((p) =>
+        p.receipts.map((receipt) => ({
+          key: `${p.fuel}:${receipt.cash ? "cash" : "credit"}`,
+          fuel: p.fuel,
+          shownMills: p.mills,
+          chargedMills: receipt.mills,
+          cash: receipt.cash,
+          reports: null,
+        })),
+      );
   if (r.type === "station")
     return r.pumpWarnings
       .filter((w) => pumpWarningActive(w, now))
@@ -232,24 +232,28 @@ function Face({ picture }: { picture?: string }) {
 
 /**
  * The people a card names, by face and name: one ("To Alice"), or who passed
- * what to whom ("Paul → Rita"). Not links: the card is the link, and their
- * pages are a tap away on the record's own page.
+ * what to whom ("Paul → Rita"). With only the giver known, the giver alone
+ * ("Pledged by Paul"). Not links: the card is the link, and their pages are a
+ * tap away on the record's own page.
  */
 export function OpenFumesPeopleLine({
   from,
   to,
   label,
+  fromLabel = "From",
   testId,
 }: {
   from?: string | null;
   to: string | null;
-  /** Said before a lone person: "To". */
+  /** Said before a lone receiver: "To". */
   label?: string;
+  /** Said before a lone giver, when there is no receiver: "Pledged by". */
+  fromLabel?: string;
   testId?: string;
 }) {
   const keys = useMemo(() => [from, to].filter((k): k is string => !!k), [from, to]);
   const profiles = useFaceProfiles(keys);
-  if (!to) return null;
+  if (!to && !from) return null;
   const person = (pk: string) => (
     <span className="flex min-w-0 items-center gap-1.5" data-testid="openfumes-person">
       <Face picture={profiles.get(pk)?.picture} />
@@ -261,9 +265,10 @@ export function OpenFumesPeopleLine({
   return (
     <p className="flex min-w-0 items-center gap-1.5 text-xs text-slate-500 dark:text-slate-400" data-testid={testId}>
       {label && !from && <span className="shrink-0">{label}</span>}
+      {from && !to && <span className="shrink-0">{fromLabel}</span>}
       {from && person(from)}
-      {from && <ArrowRight className="h-3 w-3 shrink-0" aria-label="to" role="img" />}
-      {person(to)}
+      {from && to && <ArrowRight className="h-3 w-3 shrink-0" aria-label="to" role="img" />}
+      {to && person(to)}
     </p>
   );
 }
@@ -317,6 +322,6 @@ export function useOpenFumesCell(
   const { get } = useAddressedEvents(addresses, { ask });
   if (own) return own;
   const held = address ? get(address) : undefined;
-  const station = held ? readOpenFumes(held) : null;
+  const station = held ? readOpenFumesRecord(held) : null;
   return station?.type === "station" ? station.geohash : null;
 }

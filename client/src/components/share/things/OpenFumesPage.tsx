@@ -18,11 +18,14 @@
  * Points, claims and station prices mean something only from the OpenFumes
  * scorer's key, which a reader chooses: the page says who signed it (the
  * byline) and claims nothing more.
+ *
+ * Loaded the first time a page shows an OpenFumes record (components/share/things
+ * `LazyOpenFumesHero`): the map, the city list and the icons stay out of
+ * every other event page.
  */
 import { Fragment, useMemo, type ReactNode } from "react";
 import { Link } from "wouter";
 import { ExternalLink, MapPin } from "lucide-react";
-import { Chip } from "@/components/ui/chip";
 import { AreasMap } from "@/components/maps/AreasMap";
 import { ReadingText } from "@/components/share/ReadingText";
 import { TranslateLine } from "@/components/share/TranslateLine";
@@ -38,25 +41,15 @@ import {
 } from "@/components/search/openFumesParts";
 import { useRefEvents } from "@/hooks/useRefEvents";
 import type { EventRef } from "@/lib/activity";
-import {
-  claimOverdue,
-  evidenceLabel,
-  expiryWords,
-  formatUsd,
-  freshnessOf,
-  fuelLabel,
-  osmUrl,
-  readOpenFumes,
-  reasonLabel,
-  speedLabel,
-  type OpenFumesRecord,
-} from "@/lib/openfumes";
+import { PaidChip } from "@/components/search/OpenFumesCard";
+import { useClaimPayment } from "@/hooks/useClaimPayment";
+import { evidenceLabel, formatUsd, fuelLabel, osmUrl, reasonLabel, speedLabel } from "@/lib/openfumes";
+import { expiryWords, freshnessOf, readOpenFumesRecord, type OpenFumesRecord } from "@/lib/openfumesRecord";
 import { reportRows, stationRows } from "@/lib/openfumesRows";
 import { ago } from "@/lib/ago";
 import { safeHref } from "@/lib/safeHref";
 import { eventPath } from "@/lib/shareId";
 import type { Thing } from "@/lib/thing";
-import type { Detail } from "./types";
 import { Kicker, PageTitle, type PageEvent } from "./shared";
 
 const LINK = "font-medium text-brand-link hover:underline";
@@ -191,17 +184,11 @@ function Prices({ r, now }: { r: Extract<OpenFumesRecord, { type: "report" | "st
   );
 }
 
-export function OpenFumesHero({
-  event,
-  thing,
-  detail,
-}: {
-  event: PageEvent;
-  thing: Thing;
-  detail: Detail<"openfumes">;
-}) {
-  const r = detail.record;
+export function OpenFumesHero({ event, thing }: { event: PageEvent; thing: Thing }) {
+  // Everything the page draws (lib/openfumesRecord); it accepts whatever lib/thing did.
+  const r = readOpenFumesRecord(event);
   const now = Math.floor(Date.now() / 1000);
+  if (!r) return null;
   const kicker = OPENFUMES_KICKER[r.type];
   return (
     <div data-testid="thing-page-openfumes">
@@ -229,7 +216,7 @@ function useNamed(event: PageEvent, r: OpenFumesRecord) {
   const reportRef = report ? targets[0] : null;
   // The cell: the scorer's price list's, else the report's own.
   const cellOf = (e: PageEvent | undefined) => {
-    const read = e ? readOpenFumes(e) : null;
+    const read = e ? readOpenFumesRecord(e) : null;
     return read && "geohash" in read ? read.geohash : null;
   };
   const cell =
@@ -263,15 +250,12 @@ function OpenFumesBody({ event, r, now }: { event: PageEvent; r: OpenFumesRecord
     }
     case "points":
     case "claim":
-      return <AwardBody event={event} r={r} now={now} />;
+      return <AwardBody event={event} r={r} />;
     case "pledge":
       return (
         <>
           <MetaLine
-            parts={[
-              r.expiresAt !== null && <span data-testid="openfumes-expiry">{expiryWords(r.expiresAt, now)}</span>,
-              "Paid by the pledger",
-            ]}
+            parts={[<span data-testid="openfumes-expiry">{expiryWords(r.expiresAt, now)}</span>, "Paid by the pledger"]}
           />
           <Summary event={event} />
           {r.note && <Words text={r.note} quote tags={event.tags} testId="thing-page-description" />}
@@ -334,16 +318,25 @@ function OpenFumesBody({ event, r, now }: { event: PageEvent; r: OpenFumesRecord
   }
 }
 
+/** A bounty's line: paid or not (by its zap receipts), and the pledge it settles. */
+function ClaimMeta({ id, r }: { id: string; r: Extract<OpenFumesRecord, { type: "claim" }> }) {
+  const status = useClaimPayment(id, r.createdAt);
+  return (
+    <MetaLine
+      parts={[
+        status && <PaidChip key="paid" status={status} testId="openfumes-paid" />,
+        r.pledge && (
+          <span key="pledge">
+            Paid by the pledger for <EventLink id={r.pledge}>their pledge</EventLink>
+          </span>
+        ),
+      ]}
+    />
+  );
+}
+
 /** Points for a report, or a bounty a report won: who got them, where, and the report quoted. */
-function AwardBody({
-  event,
-  r,
-  now,
-}: {
-  event: PageEvent;
-  r: Extract<OpenFumesRecord, { type: "points" | "claim" }>;
-  now: number;
-}) {
+function AwardBody({ event, r }: { event: PageEvent; r: Extract<OpenFumesRecord, { type: "points" | "claim" }> }) {
   const { refs, reportRef, cell } = useNamed(event, r);
   return (
     <>
@@ -365,20 +358,7 @@ function AwardBody({
         </>
       ) : (
         <>
-          <MetaLine
-            parts={[
-              claimOverdue(r.createdAt, now) && (
-                <Chip size="sm" tone="warning">
-                  Unpaid after 14 days
-                </Chip>
-              ),
-              r.pledge && (
-                <span>
-                  Paid by the pledger for <EventLink id={r.pledge}>their pledge</EventLink>
-                </span>
-              ),
-            ]}
-          />
+          <ClaimMeta id={event.id} r={r} />
           <PeopleFlow from={r.pledger} to={r.reporter} fromKicker="Pledged by" toKicker="Won by" />
         </>
       )}

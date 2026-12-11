@@ -14,7 +14,7 @@
 import { formatBytes } from "@/lib/formatBytes";
 import { OPAQUE_D } from "@/lib/tagValue";
 import { formatListingPrice } from "@/lib/listing";
-import { OPENFUMES_KINDS, openFumesHeadline, osmUrl, readOpenFumes, type OpenFumesRecord } from "@/lib/openfumes";
+import { OPENFUMES_KINDS, openFumesThing, osmUrl, type OpenFumesType } from "@/lib/openfumes";
 import {
   countriesLabel,
   parseCollection,
@@ -152,9 +152,12 @@ export type ThingDetail =
       topics: string[];
     }
   | {
-      /** OpenFumes' gas and charging prices, points, bounties, names and key moves (lib/openfumes). */
+      /**
+       * OpenFumes' gas and charging prices, points, bounties, names and key moves (lib/openfumes):
+       * which one it is. The card and the page read the record (lib/openfumesRecord).
+       */
       type: "openfumes";
-      record: OpenFumesRecord;
+      kind: OpenFumesType;
     };
 
 /** Every kind [describeThing] reads. */
@@ -806,16 +809,15 @@ function readThing(ev: EventLike): Thing | null {
     case 1578:
     case 1579:
     case 31573: {
-      const record = readOpenFumes(ev);
-      if (!record) return null;
-      const { title, facts } = openFumesHeadline(record, Math.floor(Date.now() / 1000));
-      const place = "station" in record ? record.station : record.type === "charging" ? record.charger : null;
+      // Nothing in it depends on when it is read: this is kept per event (`read` above).
+      const of = openFumesThing(ev);
+      if (!of) return null;
       return thing({
-        title,
-        description: record.type === "pledge" ? record.note : null,
-        facts,
-        link: osmUrl(place),
-        detail: { type: "openfumes", record },
+        title: of.title,
+        description: of.note,
+        facts: of.facts,
+        link: osmUrl(of.place),
+        detail: { type: "openfumes", kind: of.type },
       });
     }
     default:

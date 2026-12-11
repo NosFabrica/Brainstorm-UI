@@ -138,6 +138,7 @@ import {
   type SearchTab,
 } from "./search";
 import { __resetAuthorProfileQueue } from "./authorProfileQueue";
+import { __resetZapReceiptsBatch, fetchZapReceiptsBatched } from "./search/zapReceipts";
 import { withMediaFacet } from "@/lib/mediaFacet";
 
 const HOUSE = "f".repeat(64);
@@ -2528,6 +2529,52 @@ describe("fetchGoalProgress", () => {
       const pending = fetchGoalProgress([goal], 100);
       await vi.advanceTimersByTimeAsync(150);
       expect((await pending).complete).toBe(false);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
+
+describe("fetchZapReceiptsBatched", () => {
+  const receipt = (id: string, claim: string) =>
+    ({
+      id,
+      kind: 9735,
+      pubkey: "e".repeat(64),
+      created_at: 1,
+      sig: "s",
+      content: "",
+      tags: [["e", claim]],
+    }) as NostrEvent;
+
+  it("asks for a grid's claims in one REQ, and hands each card its own receipts and whether the answer was whole", async () => {
+    vi.useFakeTimers();
+    try {
+      __resetZapReceiptsBatch();
+      const { subject } = controllable();
+      const [a, b] = ["1".repeat(64), "2".repeat(64)];
+      const first = fetchZapReceiptsBatched([a]);
+      const second = fetchZapReceiptsBatched([b]);
+      await vi.advanceTimersByTimeAsync(40);
+      expect(reqMock).toHaveBeenCalledTimes(1);
+      expect((reqMock.mock.calls[0][0] as Record<string, unknown>)["#e"]).toEqual([a, b]);
+      subject.next(frame(receipt("r1", a)));
+      subject.next(EOSE);
+      expect(await first).toEqual({ events: [expect.objectContaining({ id: "r1" })], complete: true });
+      expect(await second).toEqual({ events: [], complete: true });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("is not complete when the relay did not finish: no receipt then means not known, not unpaid", async () => {
+    vi.useFakeTimers();
+    try {
+      __resetZapReceiptsBatch();
+      controllable();
+      const pending = fetchZapReceiptsBatched(["3".repeat(64)]);
+      await vi.advanceTimersByTimeAsync(6_000);
+      expect(await pending).toEqual({ events: [], complete: false });
     } finally {
       vi.useRealTimers();
     }

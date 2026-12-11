@@ -3,9 +3,11 @@
  * reads the records): one row per fuel and payment type, in pump order, each
  * as fresh as it is now, and what backs a price in a word. Apart from
  * lib/openfumes because only the card and the page need it, and both load
- * on the way to a record: what every surface reads stays small.
+ * on the way to a record: what every surface reads stays small. The readers
+ * keep one price per fuel and payment type, so a row's key is unique.
  */
-import { formatUsd, freshnessOf, FUELS, type Freshness, type OpenFumesRecord, type PriceSource } from "@/lib/openfumes";
+import { formatUsd, FUELS } from "@/lib/openfumes";
+import { freshnessOf, type Freshness, type OpenFumesRecord, type PriceSource } from "@/lib/openfumesRecord";
 
 const SOURCES: Record<PriceSource, string> = {
   receipt: "Receipt",

@@ -3,26 +3,29 @@
  * OpenFumes records read as the v1 spec writes them (its own examples), and
  * the junk a provisional kind number can also carry refused.
  */
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   chargeWords,
-  claimOverdue,
+  dateWords,
   evidenceLabel,
-  expiryWords,
   formatUsd,
-  freshnessOf,
   fuelLabel,
-  openFumesHeadline,
+  openFumesThing,
   osmUrl,
   parseMills,
-  placeIdWords,
-  pledgeExpired,
   pointsWords,
+} from "./openfumes";
+import {
+  claimOverdue,
+  claimStatus,
+  expiryWords,
+  freshnessOf,
+  pledgeExpired,
   pumpWarningActive,
-  readOpenFumes,
+  readOpenFumesRecord,
   sameAmount,
   type OpenFumesRecord,
-} from "./openfumes";
+} from "./openfumesRecord";
 import { reportRows, stationRows } from "./openfumesRows";
 import { describeThing } from "./thing";
 
@@ -38,6 +41,27 @@ function as<K extends OpenFumesRecord["type"]>(r: OpenFumesRecord | null, type: 
   return r as Extract<OpenFumesRecord, { type: K }>;
 }
 
+type Ev = Parameters<typeof openFumesThing>[0];
+const readFrom = new WeakMap<object, Ev>();
+
+/** The record the card and the page draw; what every surface reads (lib/openfumes) must accept exactly the same events. */
+function read(e: Ev): OpenFumesRecord | null {
+  const full = readOpenFumesRecord(e);
+  expect(full === null).toBe(openFumesThing(e) === null);
+  if (full) readFrom.set(full, e);
+  return full;
+}
+
+/** What every surface says of the event a record was read from: its title and facts (lib/openfumes, kept by lib/thing). */
+function openFumesHeadline(r: OpenFumesRecord) {
+  const thing = openFumesThing(readFrom.get(r)!);
+  return thing && { title: thing.title, facts: thing.facts };
+}
+
+afterEach(() => {
+  vi.useRealTimers();
+});
+
 describe("amounts", () => {
   it("reads a decimal string into thousandths of a dollar, never through a float", () => {
     expect(parseMills("2.899")).toBe(2899);
@@ -52,6 +76,12 @@ describe("amounts", () => {
     for (const bad of ["2.8999", "-2.899", "+2.8", "1e3", " 2.8", "2.", ".5", "", "2,899", "abc"])
       expect(parseMills(bad)).toBeNull();
     expect(parseMills(undefined)).toBeNull();
+  });
+
+  it("refuses a whole part longer than nine digits, as the spec's scorer does", () => {
+    expect(parseMills("123456789.999")).toBe(123_456_789_999);
+    expect(parseMills("1234567890")).toBeNull();
+    expect(parseMills("0000000001.5")).toBeNull();
   });
 
   it("writes dollars with two decimals, or three when the third says something", () => {
@@ -93,6 +123,10 @@ describe("words", () => {
     expect(pointsWords(1)).toBe("+1 point");
   });
 
+  it("writes a date that reads the same whenever it is read", () => {
+    expect(dateWords(new Date(2026, 11, 9, 15, 40).getTime() / 1000)).toBe("Dec 9, 2026");
+  });
+
   it("links an OpenStreetMap element and says any other id in words", () => {
     expect(osmUrl("osm:node/123456789")).toBe("https://www.openstreetmap.org/node/123456789");
     expect(osmUrl("osm:way/42")).toBe("https://www.openstreetmap.org/way/42");
@@ -100,8 +134,19 @@ describe("words", () => {
     expect(osmUrl("osm:area/7")).toBeNull();
     expect(osmUrl("osm:node/12a")).toBeNull();
     expect(osmUrl("afdc:123456")).toBeNull();
-    expect(placeIdWords("afdc:123456")).toBe("DOE charger 123456");
-    expect(placeIdWords("osm:way/42")).toBe("OpenStreetMap way 42");
+  });
+
+  it("refuses an OpenStreetMap id with leading zeros, which is no element's id", () => {
+    expect(osmUrl("osm:node/0123")).toBeNull();
+    expect(osmUrl("osm:node/0")).toBeNull();
+    expect(
+      describeThing(
+        ev(1573, [
+          ["station", "osm:node/0123"],
+          ["price", "regular", "2.899"],
+        ]),
+      )?.link,
+    ).toBeNull();
   });
 
   it("says where a name was seen, and only the site a link goes to", () => {
@@ -133,18 +178,40 @@ describe("time", () => {
     expect(pumpWarningActive(w, T + 7 * DAY)).toBe(false);
   });
 
-  it("expires a pledge at its time and calls a claim unpaid after 14 days", () => {
+  it("expires a pledge at its time and calls a claim overdue after 14 days", () => {
     expect(pledgeExpired(T, T - 1)).toBe(false);
     expect(pledgeExpired(T, T)).toBe(true);
-    expect(pledgeExpired(null, T)).toBe(false);
     expect(claimOverdue(T, T + 14 * DAY)).toBe(false);
     expect(claimOverdue(T, T + 14 * DAY + 1)).toBe(true);
   });
 
-  it("says when a pledge ends", () => {
-    expect(expiryWords(T + 6 * DAY + 10, T)).toBe("Expires in 6 days");
-    expect(expiryWords(T + 3600, T)).toBe("Expires today");
-    expect(expiryWords(T - 10, T)).toMatch(/^Expired /);
+  it("calls a claim paid by a zap receipt, unpaid only when a complete ask found none after 14 days", () => {
+    const late = T + 15 * DAY;
+    // A receipt pays it, however late.
+    expect(claimStatus(T, { found: true, complete: false }, late)).toBe("paid");
+    expect(claimStatus(T, { found: true, complete: true }, late)).toBe("paid");
+    // Age alone says nothing: the receipts may not have been asked for, or the relay did not finish.
+    expect(claimStatus(T, { found: false, complete: false }, late)).toBeNull();
+    expect(claimStatus(T, { found: false, complete: true }, late)).toBe("unpaid");
+    // Not yet due.
+    expect(claimStatus(T, { found: false, complete: true }, T + DAY)).toBeNull();
+    expect(claimStatus(null, { found: false, complete: true }, late)).toBeNull();
+  });
+
+  it("says when a pledge ends by the calendar: today, tomorrow, in N days", () => {
+    const at = (d: number, h: number, m = 0) => new Date(2026, 11, d, h, m).getTime() / 1000;
+    expect(expiryWords(at(11, 18), at(11, 9))).toBe("Expires today");
+    // Two hours away, but past midnight: tomorrow, not today.
+    expect(expiryWords(at(12, 1), at(11, 23))).toBe("Expires tomorrow");
+    expect(expiryWords(at(17, 0, 30), at(11, 23))).toBe("Expires in 6 days");
+    expect(expiryWords(at(11, 8), at(11, 9))).toBe("Expired Dec 11");
+  });
+
+  it("puts the year on a date outside the current one", () => {
+    const now = new Date(2026, 0, 10, 12).getTime() / 1000;
+    expect(expiryWords(new Date(2025, 11, 3, 12).getTime() / 1000, now)).toBe("Expired Dec 3, 2025");
+    expect(expiryWords(new Date(2027, 2, 1, 12).getTime() / 1000, now)).toBe("Expires Mar 1, 2027");
+    expect(expiryWords(new Date(2026, 2, 1, 12).getTime() / 1000, now)).toBe("Expires Mar 1");
   });
 });
 
@@ -162,47 +229,126 @@ describe("a fuel price report (1573)", () => {
   ]);
 
   it("reads the spec's example: the station, its cell, when, and each price with cash marked", () => {
-    const r = as(readOpenFumes(spec), "report");
+    const r = as(read(spec), "report");
     expect(r).toMatchObject({ station: "osm:node/123456789", geohash: "dngy5k", observedAt: 1796850000 });
     expect(r.prices).toEqual([
       { fuel: "regular", mills: 2899, cash: false, source: null },
       { fuel: "diesel", mills: 3459, cash: true, source: null },
     ]);
     // No place in the headline: the card and the page add the city (openFumesParts).
-    expect(openFumesHeadline(r, T)).toEqual({
+    expect(openFumesHeadline(r)).toEqual({
       title: "Gas prices",
       facts: ["Regular $2.899", "Diesel $3.459 cash"],
     });
   });
 
-  it("marks the fuels each kind of evidence backs, and a pump that showed another price", () => {
+  it("marks the fuels each kind of evidence backs, and a pump that showed another price than the receipt", () => {
     const r = as(
-      readOpenFumes(
+      read(
         ev(1573, [
           ["station", "osm:node/1"],
           ["price", "regular", "2.899"],
           ["price", "midgrade", "3.199"],
           ["price", "premium", "3.499"],
-          ["evidence", "receipt", "regular"],
-          ["evidence", "photo", "midgrade", "premium"],
+          ["evidence", "receipt", "regular", "premium"],
+          ["evidence", "photo", "midgrade"],
           ["pump", "regular", "3.899"],
           ["pump", "premium", "3.49"],
         ]),
       ),
       "report",
     );
-    expect(r.prices.map((p) => p.source)).toEqual(["receipt", "photo", "photo"]);
+    expect(r.prices.map((p) => p.source)).toEqual(["receipt", "photo", "receipt"]);
     expect(r.pump).toEqual([
-      { fuel: "regular", mills: 3899, receiptMills: 2899, mismatch: true },
+      { fuel: "regular", mills: 3899, receipts: [{ fuel: "regular", mills: 2899, cash: false }], mismatch: true },
       // 3.49 and 3.499 are one price.
-      { fuel: "premium", mills: 3490, receiptMills: 3499, mismatch: false },
+      { fuel: "premium", mills: 3490, receipts: [{ fuel: "premium", mills: 3499, cash: false }], mismatch: false },
     ]);
-    expect(openFumesHeadline(r, T).facts).toContain("Pump mismatch");
+  });
+
+  it("reads a pump only beside a receipt for its fuel, never against a typed or photographed price", () => {
+    const r = as(
+      read(
+        ev(1573, [
+          ["price", "regular", "2.899"],
+          ["price", "premium", "3.499"],
+          ["evidence", "photo", "premium"],
+          // Typed, and from a photo: the spec puts a pump only beside a receipt, and nothing here was paid.
+          ["pump", "regular", "3.899"],
+          ["pump", "premium", "3.999"],
+        ]),
+      ),
+      "report",
+    );
+    expect(r.pump).toEqual([]);
+  });
+
+  it("matches a pump against every receipt-backed price of its fuel, the card and the cash one alike", () => {
+    const r = as(
+      read(
+        ev(1573, [
+          ["price", "regular", "2.999"],
+          ["price", "regular", "2.899", "cash"],
+          ["evidence", "receipt", "regular"],
+          // The pump showed the cash price: it matches one receipt-backed price, so nothing is wrong.
+          ["pump", "regular", "2.899"],
+        ]),
+      ),
+      "report",
+    );
+    expect(r.pump[0]).toMatchObject({ fuel: "regular", mismatch: false });
+    const wrong = as(
+      read(
+        ev(1573, [
+          ["price", "regular", "2.899", "cash"],
+          ["evidence", "receipt", "regular"],
+          ["pump", "regular", "3.099"],
+        ]),
+      ),
+      "report",
+    );
+    // The receipt was for the cash price: the warning says so, rather than calling it the card price.
+    expect(wrong.pump).toEqual([
+      { fuel: "regular", mills: 3099, receipts: [{ fuel: "regular", mills: 2899, cash: true }], mismatch: true },
+    ]);
+  });
+
+  it("keeps one price per fuel and payment type, the first, so every row has its own key", () => {
+    const r = as(
+      read(
+        ev(1573, [
+          ["price", "regular", "2.899"],
+          ["price", "regular", "2.799"],
+          ["price", "regular", "2.699", "cash"],
+        ]),
+      ),
+      "report",
+    );
+    expect(r.prices.map((p) => [p.mills, p.cash])).toEqual([
+      [2899, false],
+      [2699, true],
+    ]);
+    const keys = reportRows(r).map((x) => x.key);
+    expect(new Set(keys).size).toBe(keys.length);
+  });
+
+  it("drops a price with a payment the spec has no word for", () => {
+    const r = as(
+      read(
+        ev(1573, [
+          ["price", "regular", "2.899", "debit"],
+          ["price", "diesel", "3.459", "cash"],
+        ]),
+      ),
+      "report",
+    );
+    expect(r.prices).toEqual([{ fuel: "diesel", mills: 3459, cash: true, source: null }]);
+    expect(read(ev(1573, [["price", "regular", "2.899", "debit"]]))).toBeNull();
   });
 
   it("orders its rows as the pumps do, the card price before the cash one", () => {
     const r = as(
-      readOpenFumes(
+      read(
         ev(1573, [
           ["price", "diesel", "3.459"],
           ["price", "regular", "2.799", "cash"],
@@ -219,10 +365,10 @@ describe("a fuel price report (1573)", () => {
   });
 
   it("refuses a report with no price it can read, or in another currency or unit", () => {
-    expect(readOpenFumes(ev(1573, [["price", "regular", "2.8999"]]))).toBeNull();
-    expect(readOpenFumes(ev(1573, [["station", "osm:node/1"]]))).toBeNull();
+    expect(read(ev(1573, [["price", "regular", "2.8999"]]))).toBeNull();
+    expect(read(ev(1573, [["station", "osm:node/1"]]))).toBeNull();
     expect(
-      readOpenFumes(
+      read(
         ev(1573, [
           ["price", "regular", "1.799"],
           ["currency", "EUR"],
@@ -230,7 +376,7 @@ describe("a fuel price report (1573)", () => {
       ),
     ).toBeNull();
     expect(
-      readOpenFumes(
+      read(
         ev(1573, [
           ["price", "regular", "1.799"],
           ["unit", "l"],
@@ -244,7 +390,7 @@ describe("a fuel price report (1573)", () => {
     expect(thing).toMatchObject({
       title: "Gas prices",
       link: "https://www.openstreetmap.org/node/123456789",
-      detail: { type: "openfumes", record: { type: "report" } },
+      detail: { type: "openfumes", kind: "report" },
     });
   });
 });
@@ -261,7 +407,7 @@ describe("a station's prices (31573)", () => {
   ]);
 
   it("reads each price's payment, status, time, report and source, and the pump warnings", () => {
-    const r = as(readOpenFumes(spec), "station");
+    const r = as(read(spec), "station");
     expect(r.station).toBe("osm:node/123456789");
     expect(r.prices[0]).toEqual({
       fuel: "regular",
@@ -279,7 +425,7 @@ describe("a station's prices (31573)", () => {
   });
 
   it("dims a stale price with its age and dashes an expired one", () => {
-    const rows = stationRows(as(readOpenFumes(spec), "station"), T + 3600);
+    const rows = stationRows(as(read(spec), "station"), T + 3600);
     expect(rows.map((x) => [x.fuel, x.price, x.freshness])).toEqual([
       ["regular", "$2.899", "fresh"],
       ["premium", "—", "expired"],
@@ -287,18 +433,39 @@ describe("a station's prices (31573)", () => {
     ]);
   });
 
-  it("leaves an expired price and an old pump warning out of what it says in a line", () => {
-    const r = as(readOpenFumes(spec), "station");
-    expect(openFumesHeadline(r, T + 3600)).toEqual({
-      title: "Gas prices",
-      facts: ["Regular $2.899", "Diesel $3.459 cash", "Pump mismatch"],
-    });
-    expect(openFumesHeadline(r, T + 30 * DAY).facts).toEqual([]);
+  it("says in a line the prices current when it was updated, with that date, whenever it is read", () => {
+    vi.useFakeTimers();
+    const facts = ["Regular $2.899", `Updated ${dateWords(T)}`];
+    // Diesel was 5 days older than the newest price, premium 20: stale already, so not in the line.
+    expect(openFumesHeadline(as(read(spec), "station"))).toEqual({ title: "Gas prices", facts });
+    // lib/thing keeps this per event: the same words a month on, and nothing in them claims to be current.
+    vi.setSystemTime((T + 3600) * 1000);
+    expect(describeThing({ ...spec })?.facts).toEqual(facts);
+    vi.setSystemTime((T + 30 * DAY) * 1000);
+    expect(describeThing({ ...spec })?.facts).toEqual(facts);
+  });
+
+  it("keeps one price and one pump warning per fuel and payment type", () => {
+    const r = as(
+      read(
+        ev(31573, [
+          ["d", "osm:node/1"],
+          ["price", "regular", "2.899", "credit", "reported", String(T)],
+          ["price", "regular", "2.999", "credit", "confirmed", String(T)],
+          ["pump", "regular", "3.899", "credit", "3.099", String(T), "1"],
+          ["pump", "regular", "3.999", "credit", "3.099", String(T), "1"],
+        ]),
+      ),
+      "station",
+    );
+    expect(r.prices.map((p) => p.mills)).toEqual([2899]);
+    expect(r.pumpWarnings.map((w) => w.shownMills)).toEqual([3899]);
+    expect(stationRows(r, T).map((x) => x.key)).toEqual(["regular:credit"]);
   });
 
   it("refuses a price with an unknown payment or status, and an event with nothing it can read", () => {
     expect(
-      readOpenFumes(
+      read(
         ev(31573, [
           ["d", "x"],
           ["price", "regular", "2.899", "debit", "reported", String(T)],
@@ -306,21 +473,21 @@ describe("a station's prices (31573)", () => {
       ),
     ).toBeNull();
     expect(
-      readOpenFumes(
+      read(
         ev(31573, [
           ["d", "x"],
           ["price", "regular", "2.899", "credit", "maybe", String(T)],
         ]),
       ),
     ).toBeNull();
-    expect(readOpenFumes(ev(31573, [["d", "x"]]))).toBeNull();
+    expect(read(ev(31573, [["d", "x"]]))).toBeNull();
   });
 });
 
 describe("the scorer's points, a bounty and its claim (1574, 1575, 1576)", () => {
   it("reads points for a report: how many, why, who earned them and for what", () => {
     const r = as(
-      readOpenFumes(
+      read(
         ev(1574, [
           ["p", ALICE],
           ["e", REPORT_ID],
@@ -335,12 +502,12 @@ describe("the scorer's points, a bounty and its claim (1574, 1575, 1576)", () =>
       "points",
     );
     expect(r).toMatchObject({ points: 20, reason: "price_change", reporter: ALICE, report: REPORT_ID, cash: true });
-    expect(openFumesHeadline(r, T)).toEqual({ title: "+20 points", facts: ["New price reported", "Regular", "Cash"] });
+    expect(openFumesHeadline(r)).toEqual({ title: "+20 points", facts: ["New price reported", "Regular", "Cash"] });
   });
 
   it("reads points for a charger by its speed, and refuses an award with no number", () => {
     const r = as(
-      readOpenFumes(
+      read(
         ev(1574, [
           ["p", ALICE],
           ["charger", "afdc:1"],
@@ -351,13 +518,36 @@ describe("the scorer's points, a bounty and its claim (1574, 1575, 1576)", () =>
       ),
       "points",
     );
-    expect(openFumesHeadline(r, T).facts).toEqual(["Confirmed a price", "Fast charger"]);
-    expect(readOpenFumes(ev(1574, [["points", "lots"]]))).toBeNull();
+    expect(openFumesHeadline(r)?.facts).toEqual(["Confirmed a price", "Fast charger"]);
+    expect(read(ev(1574, [["points", "lots"]]))).toBeNull();
+  });
+
+  it("refuses points that are not a whole number above zero, and a payment the spec has no word for", () => {
+    for (const bad of ["0", "-5", "1.5", "1234567890"]) expect(read(ev(1574, [["points", bad]]))).toBeNull();
+    expect(
+      read(
+        ev(1574, [
+          ["points", "20"],
+          ["payment", "debit"],
+        ]),
+      ),
+    ).toBeNull();
+    expect(
+      as(
+        read(
+          ev(1574, [
+            ["points", "20"],
+            ["payment", "credit"],
+          ]),
+        ),
+        "points",
+      ).cash,
+    ).toBe(false);
   });
 
   it("reads a bounty: its sats, the fuel or any, when it ends and its note", () => {
     const r = as(
-      readOpenFumes(
+      read(
         ev(
           1575,
           [
@@ -372,39 +562,47 @@ describe("the scorer's points, a bounty and its claim (1574, 1575, 1576)", () =>
       "pledge",
     );
     expect(r).toMatchObject({ sats: 500, fuel: null, expiresAt: T + 7 * DAY, note: "Please!" });
-    expect(openFumesHeadline(r, T)).toEqual({
+    // The date it ends, not "in 7 days": lib/thing keeps these words per event.
+    expect(openFumesHeadline(r)).toEqual({
       title: "500 sats for the next gas price",
-      facts: ["Expires in 7 days"],
+      facts: [`Until ${dateWords(T + 7 * DAY)}`],
     });
+    const week = ["expires_at", String(T + 7 * DAY)];
     // A fuel is said in the title, as the pump names it.
-    const diesel = as(
-      readOpenFumes(
-        ev(1575, [
-          ["amount", "21"],
-          ["fuel", "diesel"],
-        ]),
-      ),
-      "pledge",
-    );
-    expect(openFumesHeadline(diesel, T).title).toBe("21 sats for the next diesel price");
-    const e15 = as(
-      readOpenFumes(
-        ev(1575, [
-          ["amount", "21"],
-          ["fuel", "unl88"],
-        ]),
-      ),
-      "pledge",
-    );
-    expect(openFumesHeadline(e15, T).title).toBe("21 sats for the next E15 price");
-    expect(describeThing(ev(1575, [["amount", "500"]], "A note"))?.description).toBe("A note");
-    expect(readOpenFumes(ev(1575, [["amount", "0"]]))).toBeNull();
-    expect(readOpenFumes(ev(1575, [["amount", "5.5"]]))).toBeNull();
+    const diesel = as(read(ev(1575, [["amount", "21"], ["fuel", "diesel"], week])), "pledge");
+    expect(openFumesHeadline(diesel)?.title).toBe("21 sats for the next diesel price");
+    const e15 = as(read(ev(1575, [["amount", "21"], ["fuel", "unl88"], week])), "pledge");
+    expect(openFumesHeadline(e15)?.title).toBe("21 sats for the next E15 price");
+    expect(describeThing(ev(1575, [["amount", "500"], week], "A note"))?.description).toBe("A note");
+    expect(read(ev(1575, [["amount", "0"], week]))).toBeNull();
+    expect(read(ev(1575, [["amount", "5.5"], week]))).toBeNull();
   });
 
-  it("reads a claim's parties and events by their roles, and calls it unpaid after 14 days", () => {
+  it("refuses a bounty outside the spec's 21 to 50,000 sats, or ending later than 30 days on", () => {
+    const at = (amount: string, expires: number | null) =>
+      read(ev(1575, [["amount", amount], ...(expires === null ? [] : [["expires_at", String(expires)]])]));
+    expect(at("21", T + DAY)?.type).toBe("pledge");
+    expect(at("50000", T + 30 * DAY)?.type).toBe("pledge");
+    expect(at("20", T + DAY)).toBeNull();
+    expect(at("50001", T + DAY)).toBeNull();
+    expect(at("500", T + 30 * DAY + 1)).toBeNull();
+    // Ending before it was made, or never.
+    expect(at("500", T)).toBeNull();
+    expect(at("500", null)).toBeNull();
+    // Refused, it is drawn as any other event, not as a bounty.
+    expect(
+      describeThing(
+        ev(1575, [
+          ["amount", "100000"],
+          ["expires_at", String(T + DAY)],
+        ]),
+      ),
+    ).toBeNull();
+  });
+
+  it("reads a claim's parties and events by their roles, and says nothing in a line about paying it", () => {
     const r = as(
-      readOpenFumes(
+      read(
         ev(1576, [
           ["e", "c".repeat(64), "", "pledge"],
           ["e", REPORT_ID, "", "report"],
@@ -417,15 +615,18 @@ describe("the scorer's points, a bounty and its claim (1574, 1575, 1576)", () =>
       "claim",
     );
     expect(r).toMatchObject({ sats: 500, pledger: ALICE, reporter: BOB, pledge: "c".repeat(64), report: REPORT_ID });
-    expect(openFumesHeadline(r, T + DAY)).toEqual({ title: "500 sats bounty earned", facts: [] });
-    expect(openFumesHeadline(r, T + 15 * DAY).facts).toEqual(["Unpaid after 14 days"]);
+    // Paid or not is its zap receipts' to say (hooks/useClaimPayment), at render: never its age, never kept.
+    expect(openFumesHeadline(r)).toEqual({ title: "500 sats bounty earned", facts: [] });
+    vi.useFakeTimers();
+    vi.setSystemTime((T + 30 * DAY) * 1000);
+    expect(describeThing({ ...ev(1576, [["amount", "500"]]) })?.facts).toEqual([]);
   });
 });
 
 describe("a station name, a key move and a charging price (1577, 1578, 1579)", () => {
   it("reads a name and its evidence, an https link only", () => {
     const r = as(
-      readOpenFumes(
+      read(
         ev(1577, [
           ["station", "osm:node/123456789"],
           ["name", "Corner Fuel"],
@@ -440,29 +641,43 @@ describe("a station name, a key move and a charging price (1577, 1578, 1579)", (
       { source: "link", url: "https://example.com/corner-fuel" },
       { source: "sign", url: null },
     ]);
-    expect(openFumesHeadline(r, T)).toEqual({
+    expect(openFumesHeadline(r)).toEqual({
       title: "Corner Fuel",
       facts: ["Gas station name", "example.com", "On the sign"],
     });
-    expect(readOpenFumes(ev(1577, [["station", "osm:node/1"]]))).toBeNull();
+    expect(read(ev(1577, [["station", "osm:node/1"]]))).toBeNull();
+  });
+
+  it("shows no link that hides where it goes: a user name, a host with no dot, more than 500 characters", () => {
+    const links = [
+      "https://user:pw@example.com/x",
+      "https://example.org@evil.example/x",
+      "https://localhost/x",
+      `https://example.com/${"a".repeat(500)}`,
+    ];
+    const r = as(read(ev(1577, [["name", "Corner Fuel"], ...links.map((l) => ["evidence", "link", l])])), "name");
+    expect(r.evidence).toEqual([]);
   });
 
   it("reads each half of a key move, and refuses a p tag with no direction", () => {
-    expect(readOpenFumes(ev(1578, [["p", BOB, "", "to"]]))).toEqual({ type: "move", direction: "to", other: BOB });
-    expect(readOpenFumes(ev(1578, [["p", ALICE, "wss://r.example", "from"]]))).toEqual({
+    expect(read(ev(1578, [["p", BOB, "", "to"]]))).toEqual({ type: "move", direction: "to", other: BOB });
+    expect(read(ev(1578, [["p", ALICE, "wss://r.example", "from"]]))).toEqual({
       type: "move",
       direction: "from",
       other: ALICE,
     });
-    expect(openFumesHeadline({ type: "move", direction: "from", other: ALICE }, T).title).toBe(
-      "Taking over an OpenFumes account",
-    );
-    expect(readOpenFumes(ev(1578, [["p", BOB]]))).toBeNull();
+    expect(openFumesThing(ev(1578, [["p", ALICE, "", "from"]]))?.title).toBe("Taking over an OpenFumes account");
+    expect(read(ev(1578, [["p", BOB]]))).toBeNull();
+  });
+
+  it("refuses a key moving to itself", () => {
+    expect(read({ ...ev(1578, [["p", BOB, "", "to"]]), pubkey: BOB })).toBeNull();
+    expect(read({ ...ev(1578, [["p", BOB, "", "to"]]), pubkey: ALICE })?.type).toBe("move");
   });
 
   it("reads a charging price with its session fee, free charging, and a fee that is the whole price", () => {
     const spec = as(
-      readOpenFumes(
+      read(
         ev(1579, [
           ["charger", "afdc:123456"],
           ["g", "dngy5k"],
@@ -476,12 +691,12 @@ describe("a station name, a key move and a charging price (1577, 1578, 1579)", (
       "charging",
     );
     expect(spec).toMatchObject({ charger: "afdc:123456", speed: "fast", cost: { basis: "kwh", mills: 480 } });
-    expect(openFumesHeadline(spec, T)).toEqual({
+    expect(openFumesHeadline(spec)).toEqual({
       title: "$0.48 per kWh",
       facts: ["Fast charger", "$1.00 to start"],
     });
     const free = as(
-      readOpenFumes(
+      read(
         ev(1579, [
           ["speed", "slow"],
           ["cost", "free"],
@@ -490,9 +705,9 @@ describe("a station name, a key move and a charging price (1577, 1578, 1579)", (
       ),
       "charging",
     );
-    expect(openFumesHeadline(free, T)).toEqual({ title: "Free charging", facts: ["Slow charger"] });
-    const fee = as(readOpenFumes(ev(1579, [["cost", "session", "2.500"]])), "charging");
-    expect(openFumesHeadline(fee, T).title).toBe("$2.50 per session");
-    expect(readOpenFumes(ev(1579, [["cost", "kwh", "cheap"]]))).toBeNull();
+    expect(openFumesHeadline(free)).toEqual({ title: "Free charging", facts: ["Slow charger"] });
+    const fee = as(read(ev(1579, [["cost", "session", "2.500"]])), "charging");
+    expect(openFumesHeadline(fee)?.title).toBe("$2.50 per session");
+    expect(read(ev(1579, [["cost", "kwh", "cheap"]]))).toBeNull();
   });
 });

@@ -10,13 +10,22 @@
  * won a pledge (1576). A person moving to another key signs one half of the
  * move with each key (1578).
  *
+ * This module is what every surface reads (lib/thing, so the entry chunk):
+ * whether an event is an OpenFumes record at all, and its title and few
+ * facts. The record itself — who and what it names, which evidence backs a
+ * price, a pump that charged something else, how fresh a price is now — is
+ * lib/openfumesRecord's, read only by the card and the page in their lazily
+ * loaded chunks, from the same line readers, so the two never disagree on
+ * what is a record.
+ *
  * Amounts are decimal strings with up to three decimals: they are read into
  * thousandths of a dollar ("mills"), never a float, so "2.899" stays 2899.
- * What is fresh, expired or overdue depends on now, so it is asked of a
- * record with the time, never stored in it.
+ * Nothing here depends on the time it is read at: lib/thing keeps what this
+ * says per event, so what is fresh, expired or unpaid is the card's and the
+ * page's to say at render.
  */
 
-type EventLike = { kind: number; tags: string[][]; content: string; created_at?: number };
+export type EventLike = { kind: number; tags: string[][]; content: string; created_at?: number; pubkey?: string };
 
 export const OPENFUMES_REPORT_KIND = 1573;
 export const OPENFUMES_POINTS_KIND = 1574;
@@ -39,46 +48,15 @@ export const OPENFUMES_KINDS: readonly number[] = [
   OPENFUMES_STATION_KIND,
 ];
 
-/** Where a reported price was read from; null when it was typed. `station` is reserved by the spec. */
-export type PriceSource = "receipt" | "photo" | "sign" | "station";
+/** What an OpenFumes event is: one word per kind. */
+export type OpenFumesType = "report" | "station" | "points" | "pledge" | "claim" | "name" | "move" | "charging";
 export type ChargeBasis = "free" | "kwh" | "minute" | "hour" | "session";
-export type Freshness = "fresh" | "aging" | "stale" | "expired";
 
-export interface ReportedPrice {
+/** A price on a report (`["price", fuel, amount, "cash"?]`). */
+export interface BasePrice {
   fuel: string;
   mills: number;
   cash: boolean;
-  source: PriceSource | null;
-}
-
-/** What a pump showed for a fuel the reporter also has a receipt for. */
-export interface PumpReading {
-  fuel: string;
-  mills: number;
-  /** The receipt's price for the same fuel, when the report has one. */
-  receiptMills: number | null;
-  /** The pump showed something other than the receipt charged (more than the spec's $0.011 apart). */
-  mismatch: boolean;
-}
-
-export interface StationPrice {
-  fuel: string;
-  mills: number;
-  cash: boolean;
-  confirmed: boolean;
-  observedAt: number;
-  reportId: string | null;
-  source: PriceSource | null;
-}
-
-/** A pump at a station that showed one amount and charged another (31573's `pump` tag). */
-export interface PumpWarning {
-  fuel: string;
-  shownMills: number;
-  cash: boolean;
-  chargedMills: number;
-  lastSeen: number;
-  reports: number;
 }
 
 export interface ChargeCost {
@@ -88,90 +66,27 @@ export interface ChargeCost {
   mills: number | null;
 }
 
-export type OpenFumesRecord =
-  | {
-      type: "report";
-      station: string | null;
-      geohash: string | null;
-      observedAt: number | null;
-      prices: ReportedPrice[];
-      pump: PumpReading[];
-    }
-  | {
-      type: "station";
-      station: string | null;
-      geohash: string | null;
-      prices: StationPrice[];
-      pumpWarnings: PumpWarning[];
-    }
-  | {
-      type: "points";
-      points: number;
-      reason: string | null;
-      reporter: string | null;
-      /** The report (or name report) that earned them. */
-      report: string | null;
-      station: string | null;
-      fuel: string | null;
-      charger: string | null;
-      speed: "fast" | "slow" | null;
-      cash: boolean;
-    }
-  | {
-      type: "pledge";
-      sats: number;
-      station: string | null;
-      geohash: string | null;
-      /** Null: any fuel wins it. */
-      fuel: string | null;
-      expiresAt: number | null;
-      note: string | null;
-    }
-  | {
-      type: "claim";
-      sats: number;
-      pledger: string | null;
-      reporter: string | null;
-      pledge: string | null;
-      report: string | null;
-      station: string | null;
-      /** The winning report's time, which the claim carries: the 14 days to pay run from it. */
-      createdAt: number | null;
-    }
-  | {
-      type: "name";
-      name: string;
-      station: string | null;
-      geohash: string | null;
-      evidence: { source: string; url: string | null }[];
-    }
-  | {
-      type: "move";
-      /** `to`: this key moves its account to `other`; `from`: this key takes over `other`'s. */
-      direction: "to" | "from";
-      other: string;
-    }
-  | {
-      type: "charging";
-      charger: string | null;
-      geohash: string | null;
-      observedAt: number | null;
-      speed: "fast" | "slow" | null;
-      cost: ChargeCost;
-      sessionFeeMills: number | null;
-    };
+/** What every surface says of a record: lib/thing's title, facts, link and description. */
+export interface OpenFumesThing {
+  type: OpenFumesType;
+  title: string;
+  facts: string[];
+  /** The station or charger it is about, as the event names it. */
+  place: string | null;
+  /** A bounty's note. */
+  note: string | null;
+}
 
 // ——— Amounts ———
 
 /**
  * "2.899" as 2899, "3" as 3000, "0.48" as 480: thousandths of a dollar. Null for
- * anything but digits with an optional dot and at most three decimals — no sign,
- * no exponent, no spaces — as Quartz's UsdAmount reads it.
+ * anything but one to nine digits with an optional dot and at most three
+ * decimals — no sign, no exponent, no spaces — as the spec's scorer reads it.
  */
 export function parseMills(text: string | undefined): number | null {
-  if (!text || text.length > 15 || !/^\d+(\.\d{1,3})?$/.test(text)) return null;
-  const [whole, fraction = ""] = text.split(".");
-  return Number(whole) * 1000 + Number(fraction.padEnd(3, "0"));
+  const m = text ? /^(\d{1,9})(?:\.(\d{1,3}))?$/.exec(text) : null;
+  return m ? Number(m[1]) * 1000 + Number((m[2] ?? "").padEnd(3, "0")) : null;
 }
 
 /** 2899 as "$2.899", 480 as "$0.48", 3000 as "$3.00": three decimals only when the third is not a zero. */
@@ -181,15 +96,14 @@ export function formatUsd(mills: number): string {
   return `$${whole}.${fraction.endsWith("0") ? fraction.slice(0, 2) : fraction}`;
 }
 
-/** Two amounts match when they differ by no more than $0.011 (the spec's rule: 2.89 and 2.899 are one price). */
-export const sameAmount = (a: number, b: number) => Math.abs(a - b) <= 11;
-
-/** Whole sats from an `amount` tag, or null. */
-function sats(text: string | undefined): number | null {
-  if (!text || !/^\d{1,15}$/.test(text)) return null;
-  const n = Number(text);
-  return n > 0 ? n : null;
+/** Whole sats from an `amount` tag, at least one, or null. */
+export function sats(text: string | undefined): number | null {
+  return text && /^[1-9]\d{0,14}$/.test(text) ? Number(text) : null;
 }
+
+/** What a pledge may put up, and for how long (the spec's Pledges rules). */
+export const PLEDGE_SATS = { min: 21, max: 50_000 };
+export const PLEDGE_MAX_LIFETIME = 30 * 86_400;
 
 // ——— Words ———
 
@@ -233,9 +147,9 @@ export function chargeWords(cost: ChargeCost): string {
   return `${formatUsd(cost.mills)} per ${per}`;
 }
 
-/** "+20 points", "+1 point". */
+/** "+20 points", "+1 point": an award is never negative. */
 export const pointsWords = (points: number): string =>
-  `${points >= 0 ? "+" : "−"}${Math.abs(points).toLocaleString("en-US")} ${Math.abs(points) === 1 ? "point" : "points"}`;
+  `+${points.toLocaleString("en-US")} ${points === 1 ? "point" : "points"}`;
 
 export const satsWords = (n: number): string => `${n.toLocaleString("en-US")} ${n === 1 ? "sat" : "sats"}`;
 
@@ -253,9 +167,18 @@ export function evidenceLabel(e: { source: string; url: string | null }): string
   return null;
 }
 
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+
+/** "Dec 9, 2026": a date that reads the same whenever it is read. */
+export function dateWords(at: number): string {
+  const d = new Date(at * 1000);
+  return `${MONTHS[d.getMonth()]} ${d.getDate()}, ${d.getFullYear()}`;
+}
+
 // ——— Places ———
 
-const OSM = /^osm:(node|way|relation)\/(\d+)$/;
+/** An OpenStreetMap element, its id without leading zeros (the spec's station id). */
+const OSM = /^osm:(node|way|relation)\/([1-9]\d*)$/;
 
 /** `osm:node/123` on openstreetmap.org, or null when the id is not an OpenStreetMap element. */
 export function osmUrl(id: string | null | undefined): string | null {
@@ -263,353 +186,238 @@ export function osmUrl(id: string | null | undefined): string | null {
   return m ? `https://www.openstreetmap.org/${m[1]}/${m[2]}` : null;
 }
 
-/** "OpenStreetMap node 123456789", "DOE charger 123456", or the id as written. */
-export function placeIdWords(id: string): string {
-  const osm = OSM.exec(id);
-  if (osm) return `OpenStreetMap ${osm[1]} ${osm[2]}`;
-  const afdc = /^afdc:(\S+)$/.exec(id);
-  if (afdc) return `DOE charger ${afdc[1]}`;
-  return id;
-}
+// ——— Reading: the lines both readers share ———
 
-// ——— Time ———
-
-const DAY = 86_400;
-
-/**
- * How old a price is, as the spec labels it: a gas price is fresh under a day,
- * aging to three, stale to 14 and then expired; a charging price changes less
- * often — 7, 30 and 90 days.
- */
-export function freshnessOf(observedAt: number, now: number, of: "fuel" | "charging" = "fuel"): Freshness {
-  const [fresh, aging, stale] = of === "fuel" ? [1, 3, 14] : [7, 30, 90];
-  const age = now - observedAt;
-  if (age < fresh * DAY) return "fresh";
-  if (age < aging * DAY) return "aging";
-  if (age <= stale * DAY) return "stale";
-  return "expired";
-}
-
-/** A pump warning counts for 7 days after it was last seen. */
-export const pumpWarningActive = (w: PumpWarning, now: number): boolean => now - w.lastSeen < 7 * DAY;
-
-/** A pledge stops counting at its `expires_at`. */
-export const pledgeExpired = (expiresAt: number | null, now: number): boolean => expiresAt !== null && now >= expiresAt;
-
-/** A claim not paid 14 days after the winning report counts as unpaid. */
-export const claimOverdue = (createdAt: number | null, now: number): boolean =>
-  createdAt !== null && now - createdAt > 14 * DAY;
-
-const MONTH_DAY = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric" });
-
-/** "Expires in 6 days", "Expires today", "Expired Dec 3". */
-export function expiryWords(expiresAt: number, now: number): string {
-  const date = MONTH_DAY.format(new Date(expiresAt * 1000));
-  if (now >= expiresAt) return `Expired ${date}`;
-  const days = Math.floor((expiresAt - now) / DAY);
-  if (days === 0) return "Expires today";
-  if (days < 30) return `Expires in ${days} ${days === 1 ? "day" : "days"}`;
-  return `Expires ${date}`;
-}
-
-// ——— Reading ———
-
-const HEX64 = /^[0-9a-f]{64}$/;
-const tagOf = (ev: EventLike, k: string): string | undefined =>
+export const HEX64 = /^[0-9a-f]{64}$/;
+export const tagOf = (ev: EventLike, k: string): string | undefined =>
   ev.tags.find((t) => t[0] === k && t[1]?.trim())?.[1]?.trim();
-const unixOf = (text: string | undefined): number | null =>
+export const unixOf = (text: string | undefined): number | null =>
   text && /^\d{1,12}$/.test(text) && Number(text) > 0 ? Number(text) : null;
+export const asSpeed = (s: string | undefined): "fast" | "slow" | null => (s === "fast" || s === "slow" ? s : null);
+const payment = (t: string | undefined) => t === "credit" || t === "cash";
 
-/** The most precise `g` the event carries (NIP-52 events often carry every prefix). */
-function geohashOf(ev: EventLike): string | null {
-  let best: string | null = null;
-  for (const t of ev.tags) {
-    const g = t[0] === "g" ? t[1]?.trim().toLowerCase() : undefined;
-    if (g && /^[0-9b-hjkmnp-z]+$/.test(g) && (!best || g.length > best.length)) best = g;
-  }
-  return best;
+/** Keeps the first of each fuel and payment type: the spec allows one price per pair. */
+export function firstPerPair<T extends { fuel: string; cash: boolean }>(lines: T[]): T[] {
+  const seen = new Set<string>();
+  return lines.filter((p) => !seen.has(`${p.fuel}:${p.cash}`) && !!seen.add(`${p.fuel}:${p.cash}`));
 }
-
-const asSource = (s: string | undefined): PriceSource | null =>
-  s === "receipt" || s === "photo" || s === "sign" || s === "station" ? s : null;
-const asSpeed = (s: string | undefined): "fast" | "slow" | null => (s === "fast" || s === "slow" ? s : null);
-/** A tag naming someone by role (`["p", key, relay, role]`). */
-const keyWithRole = (ev: EventLike, k: string, role: string): string | null => {
-  const key = ev.tags.find((t) => t[0] === k && t[3] === role && HEX64.test(t[1] ?? ""))?.[1];
-  return key ?? null;
-};
-const firstKey = (ev: EventLike, k: string): string | null =>
-  ev.tags.find((t) => t[0] === k && HEX64.test(t[1] ?? ""))?.[1] ?? null;
 
 /** Version one prices US dollars per gallon only: a report that says otherwise is not drawn in dollars. */
 const priced = (ev: EventLike, unit: boolean) =>
   (tagOf(ev, "currency") ?? "USD") === "USD" && (!unit || (tagOf(ev, "unit") ?? "gal") === "gal");
 
-function readReport(ev: EventLike): OpenFumesRecord | null {
-  if (!priced(ev, true)) return null;
-  // Evidence: one tag per source with the fuels it is for; fuels in none were typed.
-  const sourceOf = new Map<string, PriceSource>();
+/**
+ * A report's prices, one per fuel and payment type: a fuel, an amount, and
+ * nothing or `cash` (another payment is no price the spec has). None when it
+ * is priced in anything but US dollars per gallon.
+ */
+export function reportPrices(ev: EventLike): BasePrice[] {
+  if (!priced(ev, true)) return [];
+  const prices: BasePrice[] = [];
   for (const t of ev.tags) {
-    const source = t[0] === "evidence" ? asSource(t[1]) : null;
-    if (source) for (const fuel of t.slice(2)) if (fuel && !sourceOf.has(fuel)) sourceOf.set(fuel, source);
+    const mills = t[0] === "price" && t[1]?.trim() ? parseMills(t[2]) : null;
+    if (mills !== null && (!t[3] || t[3] === "cash")) prices.push({ fuel: t[1], mills, cash: t[3] === "cash" });
   }
-  const prices: ReportedPrice[] = [];
-  for (const t of ev.tags) {
-    if (t[0] !== "price" || !t[1]?.trim()) continue;
-    const mills = parseMills(t[2]);
-    if (mills === null) continue;
-    prices.push({ fuel: t[1], mills, cash: t[3] === "cash", source: sourceOf.get(t[1]) ?? null });
-  }
-  if (prices.length === 0) return null;
-  const pump: PumpReading[] = [];
-  for (const t of ev.tags) {
-    if (t[0] !== "pump" || !t[1]?.trim()) continue;
-    const mills = parseMills(t[2]);
-    if (mills === null) continue;
-    // The receipt's price for the fuel: the one read from a receipt, else any for it.
-    const receipt =
-      prices.find((p) => p.fuel === t[1] && p.source === "receipt") ?? prices.find((p) => p.fuel === t[1]);
-    const receiptMills = receipt?.mills ?? null;
-    pump.push({
-      fuel: t[1],
-      mills,
-      receiptMills,
-      mismatch: receiptMills !== null && !sameAmount(mills, receiptMills),
-    });
-  }
-  return {
-    type: "report",
-    station: tagOf(ev, "station") ?? null,
-    geohash: geohashOf(ev),
-    observedAt: unixOf(tagOf(ev, "observed_at")) ?? ev.created_at ?? null,
-    prices,
-    pump,
-  };
+  return firstPerPair(prices);
 }
 
-function readStation(ev: EventLike): OpenFumesRecord | null {
-  const prices: StationPrice[] = [];
-  const pumpWarnings: PumpWarning[] = [];
-  for (const t of ev.tags) {
-    if (t[0] === "price" && t[1]?.trim()) {
-      const mills = parseMills(t[2]);
-      const observedAt = unixOf(t[5]);
-      if (mills === null || observedAt === null) continue;
-      if (t[3] !== "credit" && t[3] !== "cash") continue;
-      if (t[4] !== "reported" && t[4] !== "confirmed") continue;
-      prices.push({
-        fuel: t[1],
-        mills,
-        cash: t[3] === "cash",
-        confirmed: t[4] === "confirmed",
-        observedAt,
-        reportId: HEX64.test(t[6] ?? "") ? t[6] : null,
-        source: asSource(t[7]),
-      });
-    } else if (t[0] === "pump" && t[1]?.trim()) {
-      const shownMills = parseMills(t[2]);
-      const chargedMills = parseMills(t[4]);
-      const lastSeen = unixOf(t[5]);
-      const reports = Number(t[6]);
-      if (shownMills === null || chargedMills === null || lastSeen === null) continue;
-      if (t[3] !== "credit" && t[3] !== "cash") continue;
-      pumpWarnings.push({
-        fuel: t[1],
-        shownMills,
-        cash: t[3] === "cash",
-        chargedMills,
-        lastSeen,
-        reports: Number.isInteger(reports) && reports > 0 ? reports : 1,
-      });
-    }
-  }
-  if (prices.length === 0 && pumpWarnings.length === 0) return null;
-  return { type: "station", station: tagOf(ev, "d") ?? null, geohash: geohashOf(ev), prices, pumpWarnings };
+/** A station's `price` tag, when whole: fuel, amount, `credit` or `cash`, `reported` or `confirmed`, observed-at. */
+export function stationPrice(t: string[]): (BasePrice & { observedAt: number }) | null {
+  const mills = t[0] === "price" && t[1]?.trim() ? parseMills(t[2]) : null;
+  const observedAt = unixOf(t[5]);
+  if (mills === null || observedAt === null || !payment(t[3])) return null;
+  return t[4] === "reported" || t[4] === "confirmed" ? { fuel: t[1], mills, cash: t[3] === "cash", observedAt } : null;
 }
 
-function readPoints(ev: EventLike): OpenFumesRecord | null {
+/** A station's `pump` tag, when whole: fuel, shown, `credit` or `cash`, charged, last seen, reports. */
+export function stationPump(
+  t: string[],
+): { fuel: string; shownMills: number; cash: boolean; chargedMills: number; lastSeen: number } | null {
+  const shownMills = t[0] === "pump" && t[1]?.trim() ? parseMills(t[2]) : null;
+  const chargedMills = parseMills(t[4]);
+  const lastSeen = unixOf(t[5]);
+  if (shownMills === null || chargedMills === null || lastSeen === null || !payment(t[3])) return null;
+  return { fuel: t[1], shownMills, cash: t[3] === "cash", chargedMills, lastSeen };
+}
+
+/** An award's points — a whole number, at least one — and whether for a cash price; null when either is not the spec's. */
+export function pointsOf(ev: EventLike): { points: number; cash: boolean } | null {
   const raw = tagOf(ev, "points");
-  if (!raw || !/^-?\d{1,9}$/.test(raw)) return null;
-  return {
-    type: "points",
-    points: Number(raw),
-    reason: tagOf(ev, "reason") ?? null,
-    reporter: firstKey(ev, "p"),
-    report: firstKey(ev, "e"),
-    station: tagOf(ev, "station") ?? null,
-    fuel: tagOf(ev, "fuel") ?? null,
-    charger: tagOf(ev, "charger") ?? null,
-    speed: asSpeed(tagOf(ev, "speed")),
-    cash: tagOf(ev, "payment") === "cash",
-  };
+  const paid = tagOf(ev, "payment");
+  if (!raw || !/^[1-9]\d{0,8}$/.test(raw) || (paid !== undefined && !payment(paid))) return null;
+  return { points: Number(raw), cash: paid === "cash" };
 }
 
-function readPledge(ev: EventLike): OpenFumesRecord | null {
+/**
+ * A pledge's sats and end: 21 to 50,000 sats, ending within 30 days of when it
+ * was made. Anything else is not a pledge the scorer honours.
+ */
+export function pledgeOf(ev: EventLike): { sats: number; expiresAt: number } | null {
   const amount = sats(tagOf(ev, "amount"));
-  if (amount === null) return null;
-  return {
-    type: "pledge",
-    sats: amount,
-    station: tagOf(ev, "station") ?? null,
-    geohash: geohashOf(ev),
-    fuel: tagOf(ev, "fuel") ?? null,
-    expiresAt: unixOf(tagOf(ev, "expires_at")),
-    note: ev.content.trim() || null,
-  };
+  const expiresAt = unixOf(tagOf(ev, "expires_at"));
+  if (amount === null || amount < PLEDGE_SATS.min || amount > PLEDGE_SATS.max || expiresAt === null) return null;
+  const lifetime = ev.created_at === undefined ? null : expiresAt - ev.created_at;
+  return lifetime !== null && (lifetime <= 0 || lifetime > PLEDGE_MAX_LIFETIME) ? null : { sats: amount, expiresAt };
 }
 
-function readClaim(ev: EventLike): OpenFumesRecord | null {
-  const amount = sats(tagOf(ev, "amount"));
-  if (amount === null) return null;
-  return {
-    type: "claim",
-    sats: amount,
-    pledger: keyWithRole(ev, "p", "pledger"),
-    reporter: keyWithRole(ev, "p", "reporter"),
-    pledge: keyWithRole(ev, "e", "pledge"),
-    report: keyWithRole(ev, "e", "report"),
-    station: tagOf(ev, "station") ?? null,
-    createdAt: ev.created_at ?? null,
-  };
+/**
+ * A page that shows a name, as the spec's scorer takes one: an https address of
+ * at most 500 characters, with a dotted host and no user name or password in
+ * it, which would hide where it goes. Anyone can give any link.
+ */
+function cleanLink(text: string | undefined): string | null {
+  if (!text || text.length > 500 || !text.startsWith("https://")) return null;
+  try {
+    const { username, password, hostname } = new URL(text);
+    return username || password || !hostname.includes(".") ? null : text;
+  } catch {
+    return null;
+  }
 }
 
-function readName(ev: EventLike): OpenFumesRecord | null {
-  const name = tagOf(ev, "name");
-  if (!name) return null;
+/** A name's evidence: where it was seen, or a link that shows it. */
+export function nameEvidence(ev: EventLike): { source: string; url: string | null }[] {
   const evidence: { source: string; url: string | null }[] = [];
   for (const t of ev.tags) {
     if (t[0] !== "evidence" || !t[1]) continue;
-    if (t[1] === "link") {
-      // Anyone can give any link: only an https one is shown, and it says which site it goes to.
-      if (t[2]?.startsWith("https://")) evidence.push({ source: "link", url: t[2] });
-    } else evidence.push({ source: t[1], url: null });
+    const url = t[1] === "link" ? cleanLink(t[2]) : null;
+    if (t[1] !== "link" || url) evidence.push({ source: t[1], url });
   }
-  return { type: "name", name, station: tagOf(ev, "station") ?? null, geohash: geohashOf(ev), evidence };
+  return evidence;
 }
 
-function readMove(ev: EventLike): OpenFumesRecord | null {
+/** A key move's other key and direction; a key cannot move to itself. */
+export function moveOf(ev: EventLike): { direction: "to" | "from"; other: string } | null {
   const t = ev.tags.find((x) => x[0] === "p" && HEX64.test(x[1] ?? "") && (x[3] === "to" || x[3] === "from"));
-  return t ? { type: "move", direction: t[3] as "to" | "from", other: t[1] } : null;
+  return t && t[1] !== ev.pubkey ? { direction: t[3] as "to" | "from", other: t[1] } : null;
 }
 
-function readCharging(ev: EventLike): OpenFumesRecord | null {
+/** What charging costs, and a fee to start beside it; null when no `cost` says. */
+export function chargeOf(ev: EventLike): { cost: ChargeCost; sessionFeeMills: number | null } | null {
   if (!priced(ev, false)) return null;
   let cost: ChargeCost | null = null;
-  let sessionFeeMills: number | null = null;
+  let fee: number | null = null;
   for (const t of ev.tags) {
     if (t[0] !== "cost") continue;
     if (t[1] === "free") cost ??= { basis: "free", mills: null };
     else if (t[1] === "kwh" || t[1] === "minute" || t[1] === "hour") {
       const mills = parseMills(t[2]);
       if (mills !== null) cost ??= { basis: t[1], mills };
-    } else if (t[1] === "session") sessionFeeMills ??= parseMills(t[2]);
+    } else if (t[1] === "session") fee ??= parseMills(t[2]);
   }
   // A session fee on its own is the whole price: per session.
-  if (!cost && sessionFeeMills !== null) return chargingOf(ev, { basis: "session", mills: sessionFeeMills }, null);
-  if (!cost) return null;
-  return chargingOf(ev, cost, cost.basis === "free" ? null : sessionFeeMills);
+  if (!cost) return fee === null ? null : { cost: { basis: "session", mills: fee }, sessionFeeMills: null };
+  return { cost, sessionFeeMills: cost.basis === "free" ? null : fee };
 }
 
-function chargingOf(ev: EventLike, cost: ChargeCost, sessionFeeMills: number | null): OpenFumesRecord {
-  return {
-    type: "charging",
-    charger: tagOf(ev, "charger") ?? null,
-    geohash: geohashOf(ev),
-    observedAt: unixOf(tagOf(ev, "observed_at")) ?? ev.created_at ?? null,
-    speed: asSpeed(tagOf(ev, "speed")),
-    cost,
-    sessionFeeMills,
-  };
-}
-
-/** The OpenFumes record an event is, or null for another kind or one missing what its kind needs. */
-export function readOpenFumes(ev: EventLike): OpenFumesRecord | null {
-  switch (ev.kind) {
-    case OPENFUMES_REPORT_KIND:
-      return readReport(ev);
-    case OPENFUMES_STATION_KIND:
-      return readStation(ev);
-    case OPENFUMES_POINTS_KIND:
-      return readPoints(ev);
-    case OPENFUMES_PLEDGE_KIND:
-      return readPledge(ev);
-    case OPENFUMES_CLAIM_KIND:
-      return readClaim(ev);
-    case OPENFUMES_NAME_KIND:
-      return readName(ev);
-    case OPENFUMES_MOVE_KIND:
-      return readMove(ev);
-    case OPENFUMES_CHARGING_KIND:
-      return readCharging(ev);
-    default:
-      return null;
-  }
-}
+// ——— What every surface says ———
 
 /** "Regular $2.899", "Diesel $3.459 cash": a price as one short fact. */
-export const priceFact = (p: { fuel: string; mills: number; cash: boolean }): string =>
-  `${fuelLabel(p.fuel)} ${formatUsd(p.mills)}${p.cash ? " cash" : ""}`;
+export const priceFact = (p: BasePrice): string => `${fuelLabel(p.fuel)} ${formatUsd(p.mills)}${p.cash ? " cash" : ""}`;
+
+/** Three days: past it a gas price is stale (the spec's freshness table). */
+const AGING = 3 * 86_400;
+
+const facts = (...parts: (string | null | false | undefined)[]): string[] => parts.filter((f): f is string => !!f);
 
 /**
- * What every surface calls the record: its title, and its few quiet facts.
- * Price first: a charging price by what it costs, points and sats by how
- * many. The city is the card's and the page's to add ("Gas prices near
- * Washington", components/search/openFumesParts): its list stays out of the
- * entry chunk, which every surface that reads this is in.
+ * What every surface calls an OpenFumes event, or null for another kind or one
+ * missing what its kind needs (it is then drawn as any other event): its
+ * title and its few quiet facts. Price first: a charging price by what it
+ * costs, points and sats by how many.
+ *
+ * Nothing here changes with the time it is read at (lib/thing keeps it per
+ * event): a station's list is the prices that were current when the scorer
+ * last updated it, with that date; a pledge says the date it ends. How fresh
+ * each price is now, whether a bounty was paid and whether a pump warning
+ * still counts are the card's and the page's to say. The city is theirs too
+ * ("Gas prices near Washington", components/search/openFumesParts): its list
+ * stays out of the entry chunk, which every surface that reads this is in.
  */
-export function openFumesHeadline(r: OpenFumesRecord, now: number): { title: string; facts: string[] } {
-  switch (r.type) {
-    case "report":
-      return {
-        title: "Gas prices",
-        facts: [...r.prices.map(priceFact), ...(r.pump.some((p) => p.mismatch) ? ["Pump mismatch"] : [])],
-      };
-    case "station": {
-      // An expired price says nothing about today: it is left out of the facts.
-      const current = r.prices.filter((p) => freshnessOf(p.observedAt, now) !== "expired");
-      const warned = r.pumpWarnings.some((w) => pumpWarningActive(w, now));
-      return {
-        title: "Gas prices",
-        facts: [...current.map(priceFact), ...(warned ? ["Pump mismatch"] : [])],
-      };
+export function openFumesThing(ev: EventLike): OpenFumesThing | null {
+  const station = tagOf(ev, "station") ?? null;
+  const of = (type: OpenFumesType, title: string, f: string[], place = station, note: string | null = null) => ({
+    type,
+    title,
+    facts: f,
+    place,
+    note,
+  });
+  switch (ev.kind) {
+    case OPENFUMES_REPORT_KIND: {
+      const prices = reportPrices(ev);
+      return prices.length ? of("report", "Gas prices", prices.map(priceFact)) : null;
     }
-    case "points":
-      return {
-        title: pointsWords(r.points),
-        facts: [
-          r.reason ? reasonLabel(r.reason) : null,
-          r.fuel ? fuelLabel(r.fuel) : null,
-          r.speed ? speedLabel(r.speed) : null,
-          r.cash ? "Cash" : null,
-        ].filter((f): f is string => !!f),
-      };
-    case "pledge":
-      return {
-        title: `${satsWords(r.sats)} for the next ${r.fuel ? fuelWord(r.fuel) : "gas"} price`,
-        facts: r.expiresAt !== null ? [expiryWords(r.expiresAt, now)] : [],
-      };
-    case "claim":
-      return {
-        title: `${satsWords(r.sats)} bounty earned`,
-        facts: claimOverdue(r.createdAt, now) ? ["Unpaid after 14 days"] : [],
-      };
-    case "name":
-      return {
-        title: r.name,
-        facts: ["Gas station name", ...r.evidence.map(evidenceLabel).filter((f): f is string => !!f)],
-      };
-    case "move":
-      return {
-        title: r.direction === "to" ? "Moving my OpenFumes account" : "Taking over an OpenFumes account",
-        facts: [],
-      };
-    case "charging":
-      return {
-        title: r.cost.basis === "free" ? "Free charging" : chargeWords(r.cost),
-        facts: [
-          r.speed ? speedLabel(r.speed) : null,
-          r.sessionFeeMills ? `${formatUsd(r.sessionFeeMills)} to start` : null,
-        ].filter((f): f is string => !!f),
-      };
+    case OPENFUMES_STATION_KIND: {
+      const prices = firstPerPair(ev.tags.map(stationPrice).filter((p) => p !== null));
+      if (!prices.length && !ev.tags.some((t) => stationPump(t))) return null;
+      const latest = prices.reduce((at, p) => Math.max(at, p.observedAt), 0);
+      // A price already stale beside the newest one says nothing current, whenever this is read.
+      const current = prices.filter((p) => latest - p.observedAt < AGING).map(priceFact);
+      return of(
+        "station",
+        "Gas prices",
+        [...current, ...facts(latest > 0 && `Updated ${dateWords(latest)}`)],
+        tagOf(ev, "d") ?? null,
+      );
+    }
+    case OPENFUMES_POINTS_KIND: {
+      const p = pointsOf(ev);
+      const reason = tagOf(ev, "reason");
+      const fuel = tagOf(ev, "fuel");
+      const speed = asSpeed(tagOf(ev, "speed"));
+      return p
+        ? of(
+            "points",
+            pointsWords(p.points),
+            facts(reason && reasonLabel(reason), fuel && fuelLabel(fuel), speed && speedLabel(speed), p.cash && "Cash"),
+          )
+        : null;
+    }
+    case OPENFUMES_PLEDGE_KIND: {
+      const p = pledgeOf(ev);
+      const fuel = tagOf(ev, "fuel");
+      return p
+        ? of(
+            "pledge",
+            `${satsWords(p.sats)} for the next ${fuel ? fuelWord(fuel) : "gas"} price`,
+            [`Until ${dateWords(p.expiresAt)}`],
+            station,
+            ev.content.trim() || null,
+          )
+        : null;
+    }
+    case OPENFUMES_CLAIM_KIND: {
+      const n = sats(tagOf(ev, "amount"));
+      return n === null ? null : of("claim", `${satsWords(n)} bounty earned`, []);
+    }
+    case OPENFUMES_NAME_KIND: {
+      const name = tagOf(ev, "name");
+      return name ? of("name", name, ["Gas station name", ...facts(...nameEvidence(ev).map(evidenceLabel))]) : null;
+    }
+    case OPENFUMES_MOVE_KIND: {
+      const m = moveOf(ev);
+      if (!m) return null;
+      return of(
+        "move",
+        m.direction === "to" ? "Moving my OpenFumes account" : "Taking over an OpenFumes account",
+        [],
+        null,
+      );
+    }
+    case OPENFUMES_CHARGING_KIND: {
+      const c = chargeOf(ev);
+      const speed = asSpeed(tagOf(ev, "speed"));
+      return c
+        ? of(
+            "charging",
+            c.cost.basis === "free" ? "Free charging" : chargeWords(c.cost),
+            facts(speed && speedLabel(speed), !!c.sessionFeeMills && `${formatUsd(c.sessionFeeMills)} to start`),
+            tagOf(ev, "charger") ?? null,
+          )
+        : null;
+    }
+    default:
+      return null;
   }
 }

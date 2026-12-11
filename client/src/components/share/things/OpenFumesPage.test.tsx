@@ -43,6 +43,14 @@ vi.mock("@/components/maps/AreasMap", () => ({
     <div data-testid="areas-map" data-cells={cells.join(",")} data-closest={closest} />
   ),
 }));
+// Whether a claim was paid is its zap receipts' (hooks/useClaimPayment, tested on its own): here, as set.
+const paid = vi.hoisted(() => ({ status: null as "paid" | "unpaid" | null, asked: [] as string[] }));
+vi.mock("@/hooks/useClaimPayment", () => ({
+  useClaimPayment: (id: string) => {
+    paid.asked.push(id);
+    return paid.status;
+  },
+}));
 // The quoted report is drawn by the note card's own code (EmbeddedNoteCard): here, which one it is.
 vi.mock("@/components/share/EmbeddedNoteCard", () => ({
   EmbeddedNoteCard: ({ event }: { event: NostrEvent }) => <div data-testid="quoted" data-id={event.id} />,
@@ -55,7 +63,16 @@ import { renderWithProviders } from "@/test/utils";
 afterEach(() => {
   cleanup();
   held.clear();
+  paid.status = null;
+  paid.asked = [];
+  vi.restoreAllMocks();
 });
+
+/** The page's hero, once its lazily loaded module has drawn it (components/share/things `OpenFumesHero`). */
+async function hero(event: NostrEvent) {
+  renderWithProviders(<ThingHero event={event} />);
+  await screen.findByTestId("thing-page-openfumes");
+}
 
 const NOW = Math.floor(Date.now() / 1000);
 const DAY = 86_400;
@@ -104,8 +121,8 @@ const station = ev(31573, [
 ]);
 
 describe("a station's prices", () => {
-  it("leads with where and the prices: the confirmed one marked, a stale one dimmed with its age, an expired one a dash", () => {
-    renderWithProviders(<ThingHero event={station} />);
+  it("leads with where and the prices: the confirmed one marked, a stale one dimmed with its age, an expired one a dash", async () => {
+    await hero(station);
     expect(screen.getByTestId("thing-page-title")).toHaveTextContent("Gas prices near Cincinnati");
     expect(screen.getByTestId("openfumes-meta")).toHaveTextContent("Updated 1h ago");
     const rows = within(screen.getByTestId("openfumes-page-prices")).getAllByRole("listitem");
@@ -122,8 +139,8 @@ describe("a station's prices", () => {
     expect(rows[2].className).toContain("opacity-60");
   });
 
-  it("warns of the pump seen this week only, and maps the station's cell with OpenStreetMap under it", () => {
-    renderWithProviders(<ThingHero event={station} />);
+  it("warns of the pump seen this week only, and maps the station's cell with OpenStreetMap under it", async () => {
+    await hero(station);
     const pump = screen.getByTestId("openfumes-page-pump");
     expect(pump).toHaveTextContent("Regular pump showed $3.899, charged $3.099 · 2 reports");
     expect(pump).not.toHaveTextContent("Premium");
@@ -154,8 +171,8 @@ describe("a station's prices", () => {
 });
 
 describe("a gas price report", () => {
-  it("says when, in its reporter's words, what backs each price and a pump that showed more than the receipt charged", () => {
-    renderWithProviders(<ThingHero event={report} />);
+  it("says when, in its reporter's words, what backs each price and a pump that showed more than the receipt charged", async () => {
+    await hero(report);
     expect(screen.getByTestId("thing-page-title")).toHaveTextContent("Gas prices near Washington");
     expect(screen.getByTestId("openfumes-meta")).toHaveTextContent("Seen 2h ago");
     expect(screen.getByTestId("openfumes-summary")).toHaveTextContent("Fuel prices at Corner Market");
@@ -167,12 +184,47 @@ describe("a gas price report", () => {
     expect(screen.getByTestId("openfumes-osm-link")).toHaveAttribute("href", "https://www.openstreetmap.org/way/42");
   });
 
-  it("with no cell, the station on OpenStreetMap stands in for the map", () => {
+  it("says a pump charged the cash price when the receipt was for it, and draws a repeated price line once", async () => {
+    const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+    const cash = ev(1573, [
+      ["station", "osm:way/42"],
+      ["price", "regular", "2.899", "cash"],
+      ["price", "regular", "2.899", "cash"],
+      ["price", "regular", "2.999"],
+      ["price", "regular", "2.999"],
+      ["evidence", "receipt", "regular"],
+      ["pump", "regular", "3.099"],
+      ["pump", "regular", "3.099"],
+    ]);
+    await hero(cash);
+    const pump = within(screen.getByTestId("openfumes-page-pump")).getAllByRole("listitem");
+    expect(pump.map((l) => l.textContent)).toEqual([
+      "Regular pump showed $3.099, charged $2.999",
+      "Regular cash pump showed $3.099, charged $2.899",
+    ]);
+    expect(within(screen.getByTestId("openfumes-page-prices")).getAllByRole("listitem")).toHaveLength(2);
+    expect(errors.mock.calls.filter((c) => String(c[0]).includes("same key"))).toEqual([]);
+  });
+
+  it("warns of no pump the reporter only typed or photographed a price for", async () => {
+    await hero(
+      ev(1573, [
+        ["price", "regular", "2.899"],
+        ["price", "premium", "3.499"],
+        ["evidence", "photo", "premium"],
+        ["pump", "regular", "3.899"],
+        ["pump", "premium", "3.999"],
+      ]),
+    );
+    expect(screen.queryByTestId("openfumes-page-pump")).toBeNull();
+  });
+
+  it("with no cell, the station on OpenStreetMap stands in for the map", async () => {
     const bare = ev(1573, [
       ["station", "osm:way/42"],
       ["price", "regular", "2.899"],
     ]);
-    renderWithProviders(<ThingHero event={bare} />);
+    await hero(bare);
     expect(screen.getByTestId("thing-page-title")).toHaveTextContent("Gas prices");
     expect(screen.queryByTestId("areas-map")).toBeNull();
     expect(screen.getByTestId("openfumes-osm-link")).toHaveTextContent("The station on OpenStreetMap");
@@ -189,10 +241,10 @@ describe("an award: points for a report, a bounty a report won", () => {
     ["reason", "price_change"],
   ]);
 
-  it("points: why, who got them by name and face, where the station is, and the report quoted under them", () => {
+  it("points: why, who got them by name and face, where the station is, and the report quoted under them", async () => {
     held.set(`31573:${SCORER}:osm:node/123456789`, station);
     held.set(report.id, report);
-    renderWithProviders(<ThingHero event={points} />);
+    await hero(points);
     expect(screen.getByTestId("thing-page-title")).toHaveTextContent("+20 points");
     expect(screen.getByTestId("openfumes-meta")).toHaveTextContent("New price reported · Regular");
     expect(screen.getByTestId("openfumes-reporter")).toHaveAttribute("href", expect.stringMatching(/^\/p\/npub1/));
@@ -201,34 +253,71 @@ describe("an award: points for a report, a bounty a report won", () => {
     expect(within(screen.getByTestId("openfumes-report")).getByTestId("quoted")).toHaveAttribute("data-id", report.id);
   });
 
-  it("points: the report's cell when the scorer's price list is not in hand", () => {
+  it("points: the report's cell when the scorer's price list is not in hand", async () => {
     held.set(report.id, report);
-    renderWithProviders(<ThingHero event={points} />);
+    await hero(points);
     expect(screen.getByTestId("areas-map")).toHaveAttribute("data-cells", "dqcjqc");
   });
 
-  it("a claim: from the pledger to the reporter, unpaid after 14 days, with its pledge and the winning report", () => {
-    held.set(report.id, report);
-    const claim = ev(
+  const claimOf = (tags: string[][] = [["p", BOB, "", "reporter"]]) =>
+    ev(
       1576,
       [
         ["e", PLEDGE, "", "pledge"],
         ["e", report.id, "", "report"],
         ["p", ALICE, "", "pledger"],
-        ["p", BOB, "", "reporter"],
+        ...tags,
         ["station", "osm:node/123456789"],
         ["amount", "500"],
       ],
       NOW - 15 * DAY,
     );
-    renderWithProviders(<ThingHero event={claim} />);
+
+  it("a claim: from the pledger to the reporter, unpaid once its receipts were asked for and none came, with its pledge and the winning report", async () => {
+    held.set(report.id, report);
+    paid.status = "unpaid";
+    const claim = claimOf();
+    await hero(claim);
     expect(screen.getByTestId("thing-page-title")).toHaveTextContent("500 sats bounty earned");
-    expect(screen.getByText("Unpaid after 14 days")).toBeInTheDocument();
+    expect(screen.getByTestId("openfumes-paid")).toHaveTextContent("Unpaid after 14 days");
+    expect(paid.asked).toContain(claim.id);
     expect(screen.getByTestId("activity-from")).toHaveAttribute("href", expect.stringMatching(/^\/p\/npub1/));
     expect(screen.getByTestId("activity-from")).toHaveTextContent("Pledged by");
     expect(screen.getByTestId("activity-to")).toHaveTextContent("Won by");
     expect(screen.getByText("their pledge").getAttribute("href")).toMatch(/^\/e\/nevent1/);
     expect(within(screen.getByTestId("openfumes-report")).getByTestId("quoted")).toHaveAttribute("data-id", report.id);
+  });
+
+  it("a claim 15 days old is not called unpaid by its age alone: a receipt says paid, no answer says nothing", async () => {
+    paid.status = "paid";
+    await hero(claimOf());
+    expect(screen.getByTestId("openfumes-paid")).toHaveTextContent("Paid");
+    expect(screen.queryByText("Unpaid after 14 days")).toBeNull();
+    cleanup();
+    paid.status = null;
+    await hero(claimOf());
+    expect(screen.queryByTestId("openfumes-paid")).toBeNull();
+    expect(screen.queryByText(/Unpaid/)).toBeNull();
+    // The line starts with what it has, not a dot.
+    expect(screen.getByTestId("openfumes-meta").textContent).toMatch(/^Paid by the pledger/);
+  });
+
+  it("a claim's card says paid by its receipts, and names the pledger when the reporter is missing", async () => {
+    paid.status = "paid";
+    const claim = claimOf([]);
+    renderWithProviders(<ThingCard event={claim} author={null} />);
+    expect(await screen.findByTestId(`openfumes-paid-${claim.id}`)).toHaveTextContent("Paid");
+    const people = screen.getByTestId(`openfumes-people-${claim.id}`);
+    expect(people).toHaveTextContent("Pledged by");
+    expect(people).toHaveTextContent("npub1");
+  });
+
+  it("a claim's card says nothing of paying while its receipts are unknown, however old it is", async () => {
+    const claim = claimOf();
+    renderWithProviders(<ThingCard event={claim} author={null} />);
+    expect(await screen.findByTestId(`thing-card-${claim.id}`)).toHaveTextContent("500 sats bounty earned");
+    expect(screen.queryByTestId(`openfumes-paid-${claim.id}`)).toBeNull();
+    expect(screen.getByTestId(`thing-card-${claim.id}`)).not.toHaveTextContent("Unpaid");
   });
 
   it("a card names who got them by face and name, without a link of its own: the card is the link", async () => {
@@ -246,7 +335,7 @@ describe("an award: points for a report, a bounty a report won", () => {
 });
 
 describe("a bounty, a key move and a charging price", () => {
-  it("a bounty: its sats and fuel, when it ends, its words and its note with Translate's place beside them", () => {
+  it("a bounty: its sats and fuel, when it ends, its words and its note with Translate's place beside them", async () => {
     const pledge = ev(
       1575,
       [
@@ -261,7 +350,7 @@ describe("a bounty, a key move and a charging price", () => {
       "Nobody has priced diesel here in weeks",
       ALICE,
     );
-    renderWithProviders(<ThingHero event={pledge} />);
+    await hero(pledge);
     expect(screen.getByTestId("thing-page-title")).toHaveTextContent("500 sats for the next diesel price");
     expect(screen.getByTestId("openfumes-expiry")).toHaveTextContent("Expires in 4 days");
     expect(screen.getByTestId("openfumes-summary")).toHaveTextContent("at Corner Market");
@@ -269,9 +358,9 @@ describe("a bounty, a key move and a charging price", () => {
     expect(screen.getByTestId("areas-map")).toHaveAttribute("data-cells", "dngy5k");
   });
 
-  it("a key move: the old key to the new one, by name", () => {
+  it("a key move: the old key to the new one, by name", async () => {
     const move = ev(1578, [["p", ALICE, "", "from"]], NOW - 600, "", BOB);
-    renderWithProviders(<ThingHero event={move} />);
+    await hero(move);
     expect(screen.getByTestId("thing-page-title")).toHaveTextContent("Taking over an OpenFumes account");
     // ALICE moves to BOB, who signed this half.
     expect(screen.getByTestId("activity-from")).toHaveAttribute("href", `/p/${nip19.npubEncode(ALICE)}`);
@@ -280,7 +369,7 @@ describe("a bounty, a key move and a charging price", () => {
     expect(screen.getByTestId("activity-to")).toHaveTextContent("New key");
   });
 
-  it("a charging price: the price as its title, the site in its reporter's words, and a map with no raw id", () => {
+  it("a charging price: the price as its title, the site in its reporter's words, and a map with no raw id", async () => {
     const charging = ev(
       1579,
       [
@@ -296,7 +385,7 @@ describe("a bounty, a key move and a charging price", () => {
       "",
       BOB,
     );
-    renderWithProviders(<ThingHero event={charging} />);
+    await hero(charging);
     expect(screen.getByTestId("thing-page-title")).toHaveTextContent("$0.48 per kWh");
     expect(screen.getByTestId("openfumes-meta")).toHaveTextContent("Fast charger · $1.00 to start · Seen 3h ago");
     expect(screen.getByTestId("openfumes-summary")).toHaveTextContent("City Garage");

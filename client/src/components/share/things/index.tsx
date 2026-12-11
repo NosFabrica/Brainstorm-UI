@@ -3,6 +3,7 @@
  * itself, inside the page's card) and the sections under it (what the network
  * holds around it). EventScreen asks `hasThingPage` and renders both.
  */
+import { Suspense, lazy } from "react";
 import { describeThing } from "@/lib/thing";
 import type { PageEvent } from "./shared";
 import { CommunityHero, CommunitySections } from "./CommunityPage";
@@ -28,7 +29,10 @@ import {
   ProductReviewHero,
   ShippingOptionHero,
 } from "./MarketplacePages";
-import { OpenFumesHero } from "./OpenFumesPage";
+
+// Plain `lazy`, as the card is (components/search/LazyOpenFumesCard): an event page loads the
+// OpenFumes hero — its map, the city list it names places with, its icons — only for an OpenFumes record.
+const OpenFumesHero = lazy(() => import("./OpenFumesPage").then((m) => ({ default: m.OpenFumesHero })));
 
 export function hasThingPage(event: PageEvent): boolean {
   return describeThing(event) !== null;
@@ -72,7 +76,11 @@ export function ThingHero({ event }: { event: PageEvent }) {
     case "torrent":
       return <TorrentHero thing={thing} detail={d} />;
     case "openfumes":
-      return <OpenFumesHero event={event} thing={thing} detail={d} />;
+      return (
+        <Suspense fallback={<div className="min-h-[12rem]" aria-hidden="true" data-testid="thing-page-loading" />}>
+          <OpenFumesHero event={event} thing={thing} />
+        </Suspense>
+      );
   }
 }
 
