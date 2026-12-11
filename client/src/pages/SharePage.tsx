@@ -21,6 +21,8 @@ import {
   SlidersHorizontal,
   UserPlus,
   FileQuestion,
+  Hash,
+  Newspaper,
 } from "lucide-react";
 import { EmptyState } from "@/components/ui/empty-state";
 import { EmojiText } from "@/components/ui/custom-emoji";
@@ -55,6 +57,7 @@ import { usePersonEndorsements } from "@/hooks/usePersonEndorsements";
 import { mentionPubkeysFromContent, type MinimalEvent } from "@/lib/noteRefs";
 import { useNoteRefs } from "@/hooks/useNoteRefs";
 import { ShareNoteCard } from "@/components/share/ShareNoteCard";
+import { layoutNotes, planNoteTopics, topicSearchWords, NOTE_TOPICS_WINDOW, type NoteTopic } from "@/lib/noteTopics";
 import { EmbeddedArticleCard } from "@/components/share/EmbeddedArticleCard";
 import { EmbeddedTrackCard } from "@/components/share/EmbeddedTrackCard";
 import { setPlaylist } from "@/lib/audioPlayer";
@@ -379,7 +382,10 @@ export default function SharePage() {
   const houseStatsQuery = useQuery(statsOptions(pubkey, "house"));
   const myStatsQuery = useQuery({ ...statsOptions(pubkey, "viewer"), enabled: !!pubkey && myPov });
 
-  const notesQuery = useRecentByKinds(pubkey, [1, 6], 5, relayHints);
+  // Notes and reposts, enough of them to find what this person writes about
+  // (see noteTopics): Latest notes, the topic blocks and the photo grid all
+  // draw from this one ask.
+  const notesQuery = useRecentByKinds(pubkey, [1, 6], NOTE_TOPICS_WINDOW, relayHints);
 
   const photosQuery = useRecentByKinds(pubkey, [20], 12, relayHints);
 
@@ -395,10 +401,6 @@ export default function SharePage() {
         .slice(0, 5),
     [articlesQuery.events, booksQuery.events],
   );
-
-  // A wider net of recent notes used ONLY to harvest images for the photo grid,
-  // so it can fill 3/6/9 even when the latest 5 notes happen to be text-only.
-  const photoNotesQuery = useRecentByKinds(pubkey, [1], 40, relayHints);
 
   // NIP-71: normal (21) and short (22) videos, plus their addressable
   // twins (34235 / 34236) — Divine publishes shorts as 34236.
@@ -481,7 +483,6 @@ export default function SharePage() {
       photosQuery.events,
       articlesQuery.events,
       booksQuery.events,
-      photoNotesQuery.events,
       videosQuery.events,
       musicQuery.events,
       eventsQuery.events,
@@ -501,7 +502,6 @@ export default function SharePage() {
     photosQuery.events,
     articlesQuery.events,
     booksQuery.events,
-    photoNotesQuery.events,
     videosQuery.events,
     musicQuery.events,
     eventsQuery.events,
@@ -568,10 +568,11 @@ export default function SharePage() {
       }
     };
     for (const ev of photosQuery.events ?? []) add(ev, extractImageUrls(ev.content, ev.tags, { allImeta: true }));
-    for (const ev of photoNotesQuery.events ?? []) add(ev, extractImageUrls(ev.content, ev.tags));
-    for (const ev of notesQuery.events ?? []) add(ev, extractImageUrls(ev.content, ev.tags));
+    // The 40 newest notes are enough to fill 3/6/9 even when the latest few are text-only.
+    for (const ev of (notesQuery.events ?? []).filter((e) => e.kind === 1).slice(0, 40))
+      add(ev, extractImageUrls(ev.content, ev.tags));
     return out.slice(0, 9);
-  }, [photosQuery.events, photoNotesQuery.events, notesQuery.events, brokenPhotos]);
+  }, [photosQuery.events, notesQuery.events, brokenPhotos]);
 
   // Align the photo grid to full rows of 3 (3/6/9) so it never looks ragged;
   // fall back to whatever exists when there are fewer than 3.
@@ -667,7 +668,9 @@ export default function SharePage() {
           }
         }
     };
-    add((notesQuery.events ?? []) as MinimalEvent[]);
+    // The newest five only: the hero's row is what they write about lately;
+    // the topic blocks below cover the longer run.
+    add((notesQuery.events ?? []).slice(0, 5) as MinimalEvent[]);
     add((articlesQuery.events ?? []) as MinimalEvent[]);
     // Top 6 by frequency — capped so the row stays a single line (TopicChips also
     // clips any overflow, so it never wraps to a second line on mobile).
@@ -706,11 +709,30 @@ export default function SharePage() {
   // The featured post counts too: pinned months ago, it is rarely among the
   // latest notes, and without it here its @mentions read as "@nprofile1q…"
   // (Joe Martin's pinned music video, 2026-09-05).
-  const noteEvents = useMemo(() => (notesQuery.events ?? []) as MinimalEvent[], [notesQuery.events]);
+  //
+  // Which notes show, and where: a curated list on top when nothing is pinned,
+  // Latest notes (no replies), then a block per topic the author keeps coming
+  // back to — each note once. The pinned note is left out of the rest.
+  const showsPin = !!featured && !isHidden("featured");
+  const notesLayout = useMemo(() => {
+    const stream = ((notesQuery.events ?? []) as MinimalEvent[]).filter((e) => e.id !== featured?.id);
+    const plan = planNoteTopics(stream, { hasPin: showsPin });
+    return { ...layoutNotes(stream, plan), more: plan.more };
+  }, [notesQuery.events, featured?.id, showsPin]);
+  const noteEvents = notesLayout.latest as MinimalEvent[];
+  const shownNotes = useMemo(
+    () =>
+      [
+        ...(notesLayout.top?.events ?? []),
+        ...notesLayout.latest,
+        ...notesLayout.blocks.flatMap((b) => b.events),
+      ] as MinimalEvent[],
+    [notesLayout],
+  );
   // Everything these notes refer to — quoted events, articles, and a profile
   // for everyone mentioned, answered or quoted, plus the bio's own mentions —
   // through the hook the search page shares (one recipe, both pages).
-  const refNotes = useMemo(() => (featured ? [featured, ...noteEvents] : noteEvents), [featured, noteEvents]);
+  const refNotes = useMemo(() => (featured ? [featured, ...shownNotes] : shownNotes), [featured, shownNotes]);
   const bioMentions = useMemo(() => mentionPubkeysFromContent(profile.about || ""), [profile.about]);
   const {
     profiles: noteProfiles,
@@ -723,12 +745,13 @@ export default function SharePage() {
    * "a tagged note shows its chips where SharePage renders that note").
    *
    * ONE batched query for every note on the page — the featured post and the
-   * whole "Latest notes" list together. Letting each card fetch its own would
-   * be the per-event REQ storm core C2 explicitly forbids.
+   * whole Notes section (its top list, Latest notes, every topic block)
+   * together. Letting each card fetch its own would be the per-event REQ storm
+   * core C2 explicitly forbids.
    */
   const taggableNoteIds = useMemo(
-    () => [featured?.id, ...noteEvents.map((n) => n.id)].filter((id): id is string => !!id),
-    [featured, noteEvents],
+    () => [featured?.id, ...shownNotes.map((n) => n.id)].filter((id): id is string => !!id),
+    [featured, shownNotes],
   );
   const { data: noteTags } = useEventTagsBatch(taggableNoteIds);
 
@@ -799,8 +822,28 @@ export default function SharePage() {
   }
 
   const profileLoading = liveProfile.loading;
+  // One look for every list of notes in the Notes section.
+  const renderNoteList = (events: MinimalEvent[]) =>
+    events.length === 0 ? null : (
+      <div className="space-y-4">
+        {events.map((ev) => (
+          <div key={ev.id} className="border-b border-slate-100 pb-4 last:border-0 last:pb-0 dark:border-slate-800/60">
+            <ShareNoteCard
+              event={ev}
+              profiles={noteProfiles}
+              eventsById={eventsById}
+              addrByCoord={addrByCoord}
+              href={eventPath(ev, relayHints)}
+              tags={noteTags?.get(ev.id)?.tags}
+            />
+          </div>
+        ))}
+      </div>
+    );
+  const topicIcon = (topic: NoteTopic) =>
+    topic.source === "hashtag" ? <Hash className="h-4 w-4" /> : <Newspaper className="h-4 w-4" />;
   const hasContent =
-    (notesQuery.events?.length ?? 0) > 0 ||
+    shownNotes.length > 0 ||
     photos.length > 0 ||
     articles.length > 0 ||
     sellingCount > 0 ||
@@ -822,7 +865,7 @@ export default function SharePage() {
   if (audio.native.length + audio.songs.length === 0) emptyKeys.add("audio");
   if (videos.length === 0) emptyKeys.add("videos");
   if (gridPhotos.length === 0) emptyKeys.add("photos");
-  if (noteEvents.length === 0) emptyKeys.add("notes");
+  if (shownNotes.length === 0) emptyKeys.add("notes");
   if (!profile.about) emptyKeys.add("bio");
   if (topics.length === 0) emptyKeys.add("topics");
   if (topFollowers.length === 0) emptyKeys.add("followedBy");
@@ -1442,7 +1485,21 @@ export default function SharePage() {
             </ContentTeaserBlock>
           )}
 
-          {noteEvents.length > 0 && !isHidden("notes") && (
+          {/* Notes — every block here shares the section's place and its switch:
+              a curated list on top (when nothing is pinned), Latest notes, then
+              a block per topic the author keeps coming back to. */}
+          {notesLayout.top && !isHidden("notes") && (
+            <ContentTeaserBlock
+              icon={<Newspaper className="h-4 w-4" />}
+              title={notesLayout.top.topic.label}
+              viewAllHref={scopedSearchHref(pubkey, "notes", topicSearchWords(notesLayout.top.topic))}
+              testId="share-block-top"
+              className={orderClass("notes")}
+            >
+              {renderNoteList(notesLayout.top.events as MinimalEvent[])}
+            </ContentTeaserBlock>
+          )}
+          {(noteEvents.length > 0 || notesLayout.more.length > 0) && !isHidden("notes") && (
             <ContentTeaserBlock
               icon={<MessageSquare className="h-4 w-4" />}
               title="Latest notes"
@@ -1450,25 +1507,42 @@ export default function SharePage() {
               testId="share-block-notes"
               className={orderClass("notes")}
             >
-              <div className="space-y-4">
-                {noteEvents.map((ev) => (
-                  <div
-                    key={ev.id}
-                    className="border-b border-slate-100 pb-4 last:border-0 last:pb-0 dark:border-slate-800/60"
-                  >
-                    <ShareNoteCard
-                      event={ev}
-                      profiles={noteProfiles}
-                      eventsById={eventsById}
-                      addrByCoord={addrByCoord}
-                      href={eventPath(ev, relayHints)}
-                      tags={noteTags?.get(ev.id)?.tags}
-                    />
-                  </div>
-                ))}
-              </div>
+              {notesLayout.more.length > 0 && (
+                <div
+                  className={cn(
+                    "flex flex-wrap items-baseline gap-x-3 gap-y-1",
+                    noteEvents.length > 0 && "mb-4 border-b border-slate-100 pb-4 dark:border-slate-800/60",
+                  )}
+                  data-testid="share-more-topics"
+                >
+                  <span className="text-xs text-slate-500 dark:text-slate-400">More topics</span>
+                  {notesLayout.more.map((t) => (
+                    <Link
+                      key={t.key}
+                      href={scopedSearchHref(pubkey, "notes", topicSearchWords(t))}
+                      className="whitespace-nowrap text-xs font-semibold text-brand-link underline-offset-2 hover:underline"
+                    >
+                      {t.label}
+                    </Link>
+                  ))}
+                </div>
+              )}
+              {renderNoteList(noteEvents)}
             </ContentTeaserBlock>
           )}
+          {!isHidden("notes") &&
+            notesLayout.blocks.map(({ topic, events }) => (
+              <ContentTeaserBlock
+                key={topic.key}
+                icon={topicIcon(topic)}
+                title={topic.label}
+                viewAllHref={scopedSearchHref(pubkey, "notes", topicSearchWords(topic))}
+                testId="share-block-topic"
+                className={orderClass("notes")}
+              >
+                {renderNoteList(events as MinimalEvent[])}
+              </ContentTeaserBlock>
+            ))}
 
           {gridPhotos.length > 0 && !isHidden("photos") && (
             <ContentTeaserBlock
