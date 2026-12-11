@@ -71,21 +71,38 @@ describe("planNoteTopics", () => {
     expect(plan.more.map((t) => t.label)).toEqual(["#asknostr"]);
   });
 
-  it("ignores a tag on every post, a stuffed feed, and a ritual", () => {
+  it("ignores a tag on every post, and a ritual", () => {
     const constant = Array.from({ length: 20 }, (_, i) =>
       note(`Headline about the ${w(i)} story`, { tags: ["twitter"] }),
     );
     expect(planNoteTopics(constant).blocks).toEqual([]);
-
-    const words = Array.from({ length: 20 }, (_, i) => `word${i}`);
-    const stuffed = Array.from({ length: 12 }, (_, i) => note(`Spam ${i}`, { tags: words }));
-    expect(planNoteTopics(stuffed).blocks).toEqual([]);
 
     const ritual = [
       ...Array.from({ length: 6 }, () => note("GM friends, have a great day", { tags: ["gm"] })),
       ...Array.from({ length: 10 }, (_, i) => note(`Something else about ${w(i)}`)),
     ];
     expect(planNoteTopics(ritual).blocks).toEqual([]);
+  });
+
+  it("reads an author who tags by their hashtags first, many tags a post or not", () => {
+    // Every post filed in a bridge's section, most also tagged, with many tags each.
+    const many = (i: number) => Array.from({ length: (i % 4) + 1 }, (_, j) => `aside${i}x${j}`);
+    const notes = Array.from({ length: 24 }, (_, i) =>
+      note(`Story about the ${w(i)} ${w(i + 3)}\nhttps://news.example/${i}\n\nPosted into Section${i % 2} nostr:x`, {
+        tags: i < 8 ? ["farming", ...many(i)] : i < 14 ? ["cooking"] : [],
+      }),
+    );
+    const plan = planNoteTopics(notes);
+    expect(plan.blocks.map((b) => b.label)).toEqual(["#farming", "#cooking", "Section0", "Section1"]);
+  });
+
+  it("lets a feed that rarely tags lead with its sections", () => {
+    const notes = Array.from({ length: 24 }, (_, i) =>
+      note(`Story about the ${w(i)} ${w(i + 3)}\nhttps://news.example/${i}\n\nPosted into Section${i % 2} nostr:x`, {
+        tags: i < 5 ? ["farming"] : [],
+      }),
+    );
+    expect(planNoteTopics(notes).blocks.map((b) => b.label)).toEqual(["Section0", "Section1", "#farming"]);
   });
 
   it("merges one word's forms into one topic", () => {

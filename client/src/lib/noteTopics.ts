@@ -7,15 +7,16 @@
  *  1. Posts: one per note, replies left out, repeat posts of the same link merged.
  *  2. Labels: the note's hashtags (`t`), a bridge's "Posted into …" section (Flipboard via
  *     Mostr), and a site's section read off the link's path when the author's links reuse it.
- *  3. Labels that say nothing are dropped: hashtags when the author stuffs every note with
- *     them, a label on nearly every post, one used fewer than three times, and one riding a
- *     ritual (the same few words each time: a daily GM).
+ *  3. Labels that say nothing are dropped: a label on nearly every post, one used fewer than
+ *     three times, and one riding a ritual (the same few words each time: a daily GM).
  *  4. Labels that mean the same are merged: one word's forms (#celebrity, #celebrities) and
  *     labels that travel together.
  *  5. Curated lists are told from sections: a label whose posts are copies of links filed in
  *     other sections, or that spreads one site's links over many of its sections ("Home Page",
  *     "Most Emailed"). The biggest leads the Notes section when nothing is pinned.
  *  6. A label with enough of the author's posts becomes a block; the rest are "More topics".
+ *     An author who tags is read by their hashtags first, however many a post carries;
+ *     sections lead only for one who rarely tags.
  *
  * Nothing here looks at other people's notes: the labels, and how often they count, are
  * this author's own, in the notes the page already downloaded.
@@ -70,8 +71,8 @@ export const TOPIC_RULES = {
   constantShare: 0.9,
   /** Fewer uses than this and a label is noise. */
   minUses: 3,
-  /** Median hashtags a post above which the author's hashtags are stuffing, not topics. */
-  stuffedMedian: 15,
+  /** Tagged posts, as a share of all, that make an author's hashtags lead their blocks. */
+  hashtagAuthor: 0.3,
   /** Distinct openings below this share of a label's posts make it a ritual (GM, GN). */
   ritualShare: 0.5,
   /** Two labels sharing this share of their posts are one topic. */
@@ -231,10 +232,6 @@ export function planNoteTopics(events: readonly TopicEvent[], opts: { hasPin?: b
   }
 
   // 3. Labels that say something, for this author.
-  const hashtagsPerPost = posts
-    .map((p) => [...p.labels.values()].filter((s) => s === "hashtag").length)
-    .sort((a, b) => a - b);
-  const stuffed = hashtagsPerPost[Math.floor(n / 2)] > R.stuffedMedian;
   const uses = new Map<string, number>();
   const sourceOf = new Map<string, TopicSource>();
   for (const p of posts) {
@@ -245,7 +242,6 @@ export function planNoteTopics(events: readonly TopicEvent[], opts: { hasPin?: b
   }
   const keep = new Set<string>();
   for (const [k, c] of uses) {
-    if (stuffed && sourceOf.get(k) === "hashtag") continue;
     if (n >= 10 && c >= R.constantShare * n) continue;
     if (c < R.minUses) continue;
     const openings = posts
@@ -340,10 +336,16 @@ export function planNoteTopics(events: readonly TopicEvent[], opts: { hasPin?: b
     merged: [...alias.keys()].filter((a) => rootOf(a) === k),
     posts: posts.filter((p) => [...p.labels.keys()].some((l) => rootOf(l) === k)).map((p) => p.event),
   });
+  // An author who tags is read by their hashtags first: their own words for what a post is
+  // about. A bridge's or a site's sections fill in after them, and lead only for an author
+  // who rarely tags (a news feed).
+  const tagged = posts.filter((p) => [...p.labels].some(([k, s]) => s === "hashtag" && keep.has(rootOf(k)))).length;
+  const hashtagsFirst = tagged >= R.hashtagAuthor * n;
+  const rank = (t: NoteTopic) => (hashtagsFirst && t.source !== "hashtag" ? 1 : 0);
   const topics = [...keep]
     .map(topicOf)
     .filter((t) => t.posts.length)
-    .sort((a, b) => b.posts.length - a.posts.length);
+    .sort((a, b) => rank(a) - rank(b) || b.posts.length - a.posts.length);
   const isBlock = (t: NoteTopic) => t.posts.length >= R.blockMin && t.posts.length >= R.blockShare * n;
   const blocks = topics.filter(isBlock).slice(0, R.maxBlocks);
   const curated = lists
