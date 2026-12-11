@@ -19,7 +19,7 @@ export interface VideoEmbedInfo {
   id: string;
 }
 
-const YOUTUBE_HOSTS = new Set(["youtube.com", "m.youtube.com", "music.youtube.com"]);
+export const YOUTUBE_HOSTS = new Set(["youtube.com", "m.youtube.com", "music.youtube.com"]);
 
 export function videoEmbedFor(raw: string): VideoEmbedInfo | null {
   let u: URL;

@@ -4,7 +4,7 @@ import { WavlakeTrackCard } from "@/components/share/WavlakeTrackCard";
 import { FountainCard } from "@/components/share/FountainCard";
 import { wavlakeTrackId } from "@/lib/wavlake";
 import { safeHref } from "@/lib/safeHref";
-import { VideoEmbed } from "@/components/share/VideoEmbed";
+import { VideoEmbed, YOUTUBE_HOSTS } from "@/components/share/VideoEmbed";
 import { fetchUnfurl, type Unfurled } from "@/services/unfurl";
 import { useLightbox } from "@/components/share/Lightbox";
 import { FeedVideo } from "@/components/share/FeedVideo";
@@ -115,7 +115,7 @@ export function LinkChip({ url }: { url: string }) {
 function youtubeId(u: URL): string | null {
   const host = u.hostname.replace(/^www\./, "");
   if (host === "youtu.be") return u.pathname.slice(1) || null;
-  if (host.endsWith("youtube.com")) return u.searchParams.get("v");
+  if (YOUTUBE_HOSTS.has(host)) return u.searchParams.get("v");
   return null;
 }
 
