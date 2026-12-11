@@ -57,6 +57,7 @@ import { usePersonEndorsements } from "@/hooks/usePersonEndorsements";
 import { mentionPubkeysFromContent, type MinimalEvent } from "@/lib/noteRefs";
 import { useNoteRefs } from "@/hooks/useNoteRefs";
 import { ShareNoteCard } from "@/components/share/ShareNoteCard";
+import { TopStories, TopicStories } from "@/components/share/NoteStories";
 import { layoutNotes, planNoteTopics, topicSearchWords, NOTE_TOPICS_WINDOW, type NoteTopic } from "@/lib/noteTopics";
 import { EmbeddedArticleCard } from "@/components/share/EmbeddedArticleCard";
 import { EmbeddedTrackCard } from "@/components/share/EmbeddedTrackCard";
@@ -822,20 +823,24 @@ export default function SharePage() {
   }
 
   const profileLoading = liveProfile.loading;
-  // One look for every list of notes in the Notes section.
+  // A note as the rest of the page draws it: Latest notes, and a repost in a topic block.
+  const noteHref = (ev: MinimalEvent) => eventPath(ev, relayHints);
+  const noteCard = (ev: MinimalEvent) => (
+    <ShareNoteCard
+      event={ev}
+      profiles={noteProfiles}
+      eventsById={eventsById}
+      addrByCoord={addrByCoord}
+      href={noteHref(ev)}
+      tags={noteTags?.get(ev.id)?.tags}
+    />
+  );
   const renderNoteList = (events: MinimalEvent[]) =>
     events.length === 0 ? null : (
       <div className="space-y-4">
         {events.map((ev) => (
           <div key={ev.id} className="border-b border-slate-100 pb-4 last:border-0 last:pb-0 dark:border-slate-800/60">
-            <ShareNoteCard
-              event={ev}
-              profiles={noteProfiles}
-              eventsById={eventsById}
-              addrByCoord={addrByCoord}
-              href={eventPath(ev, relayHints)}
-              tags={noteTags?.get(ev.id)?.tags}
-            />
+            {noteCard(ev)}
           </div>
         ))}
       </div>
@@ -1496,7 +1501,7 @@ export default function SharePage() {
               testId="share-block-top"
               className={orderClass("notes")}
             >
-              {renderNoteList(notesLayout.top.events as MinimalEvent[])}
+              <TopStories events={notesLayout.top.events as MinimalEvent[]} hrefOf={noteHref} fallback={noteCard} />
             </ContentTeaserBlock>
           )}
           {(noteEvents.length > 0 || notesLayout.more.length > 0) && !isHidden("notes") && (
@@ -1540,7 +1545,7 @@ export default function SharePage() {
                 testId="share-block-topic"
                 className={orderClass("notes")}
               >
-                {renderNoteList(events as MinimalEvent[])}
+                <TopicStories events={events as MinimalEvent[]} hrefOf={noteHref} fallback={noteCard} />
               </ContentTeaserBlock>
             ))}
 
