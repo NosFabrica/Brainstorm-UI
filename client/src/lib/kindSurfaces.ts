@@ -57,6 +57,7 @@ import { parseListing } from "@/lib/listing";
 import { ITEM_LIST_KINDS } from "@/lib/listItems";
 import { liveTitleOf, readMeeting } from "@/lib/liveStream";
 import { mediaKindOf } from "@/lib/mediaKind";
+import { OPENFUMES_CLAIM_KIND, OPENFUMES_POINTS_KIND } from "@/lib/openfumes";
 import { VIDEO_KINDS } from "@/lib/nip71";
 import { parseHighlight } from "@/lib/nip84";
 import type { MinimalEvent } from "@/lib/noteRefs";
@@ -102,6 +103,7 @@ export type EventHeroId =
   | "calendar"
   | "activity"
   | "thing"
+  | "thing-award"
   | "video"
   | "highlight"
   | "note";
@@ -286,8 +288,22 @@ export const KIND_SURFACES: readonly KindSurface[] = [
     // Quoted, a designation too, which is its rows: said when its reader has something to say — a title.
     embed: { kinds: ACTIVITY_EMBED_KINDS, shapeOf: when("activity", (ev) => !!readKind(ev)?.title) },
   },
+  // A thing that is what someone earned for another event — OpenFumes' points for a report, a
+  // bounty a report won: its hero quotes that event, so it is not drawn again as a thread above,
+  // and nobody replies to an award, as to a zap.
+  {
+    id: "thing-award",
+    page: {
+      hero: "thing-award",
+      match: (ev) =>
+        (ev.kind === OPENFUMES_POINTS_KIND || ev.kind === OPENFUMES_CLAIM_KIND) && describeThing(ev) !== null,
+      threads: false,
+      conversation: false,
+      below: "thing-sections",
+    },
+  },
   // Communities, fundraisers, reviews, shops, apps, calendars, badges, emoji packs,
-  // playlists, lessons, torrents (lib/thing), with what the network holds around it.
+  // playlists, lessons, torrents, OpenFumes prices (lib/thing), with what the network holds around it.
   {
     id: "thing",
     page: { hero: "thing", match: (ev) => describeThing(ev) !== null, below: "thing-sections" },

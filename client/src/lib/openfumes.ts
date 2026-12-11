@@ -193,7 +193,8 @@ function sats(text: string | undefined): number | null {
 
 // ——— Words ———
 
-const FUELS: Record<string, string> = {
+/** Every fuel the app names, in pump order: regular to premium, then diesel and the ethanol blends. */
+export const FUELS: Record<string, string> = {
   regular: "Regular",
   midgrade: "Midgrade",
   premium: "Premium",
@@ -206,14 +207,11 @@ const FUELS: Record<string, string> = {
 /** A fuel as the pump names it; an unknown code as written. */
 export const fuelLabel = (code: string): string => FUELS[code] ?? code;
 
-const SOURCES: Record<PriceSource, string> = {
-  receipt: "Receipt",
-  photo: "Pump photo",
-  sign: "Price sign",
-  station: "Station",
+/** A fuel inside a sentence: "the next diesel price", "the next E15 price". */
+const fuelWord = (code: string): string => {
+  const label = fuelLabel(code);
+  return /^E\d/.test(label) ? label : label.toLowerCase();
 };
-
-export const sourceLabel = (source: PriceSource): string => SOURCES[source];
 
 const REASONS: Record<string, string> = {
   price_change: "New price reported",
@@ -552,12 +550,18 @@ export function readOpenFumes(ev: EventLike): OpenFumesRecord | null {
 export const priceFact = (p: { fuel: string; mills: number; cash: boolean }): string =>
   `${fuelLabel(p.fuel)} ${formatUsd(p.mills)}${p.cash ? " cash" : ""}`;
 
-/** What every surface calls the record: its title, and its few quiet facts. */
+/**
+ * What every surface calls the record: its title, and its few quiet facts.
+ * Price first: a charging price by what it costs, points and sats by how
+ * many. The city is the card's and the page's to add ("Gas prices near
+ * Washington", components/search/openFumesParts): its list stays out of the
+ * entry chunk, which every surface that reads this is in.
+ */
 export function openFumesHeadline(r: OpenFumesRecord, now: number): { title: string; facts: string[] } {
   switch (r.type) {
     case "report":
       return {
-        title: "Gas price report",
+        title: "Gas prices",
         facts: [...r.prices.map(priceFact), ...(r.pump.some((p) => p.mismatch) ? ["Pump mismatch"] : [])],
       };
     case "station": {
@@ -565,7 +569,7 @@ export function openFumesHeadline(r: OpenFumesRecord, now: number): { title: str
       const current = r.prices.filter((p) => freshnessOf(p.observedAt, now) !== "expired");
       const warned = r.pumpWarnings.some((w) => pumpWarningActive(w, now));
       return {
-        title: "Gas station prices",
+        title: "Gas prices",
         facts: [...current.map(priceFact), ...(warned ? ["Pump mismatch"] : [])],
       };
     }
@@ -581,11 +585,8 @@ export function openFumesHeadline(r: OpenFumesRecord, now: number): { title: str
       };
     case "pledge":
       return {
-        title: `${satsWords(r.sats)} for the next price report`,
-        facts: [
-          r.fuel ? fuelLabel(r.fuel) : "Any fuel",
-          r.expiresAt !== null ? expiryWords(r.expiresAt, now) : null,
-        ].filter((f): f is string => !!f),
+        title: `${satsWords(r.sats)} for the next ${r.fuel ? fuelWord(r.fuel) : "gas"} price`,
+        facts: r.expiresAt !== null ? [expiryWords(r.expiresAt, now)] : [],
       };
     case "claim":
       return {
@@ -607,65 +608,8 @@ export function openFumesHeadline(r: OpenFumesRecord, now: number): { title: str
         title: r.cost.basis === "free" ? "Free charging" : chargeWords(r.cost),
         facts: [
           r.speed ? speedLabel(r.speed) : null,
-          r.sessionFeeMills ? `${formatUsd(r.sessionFeeMills)} session fee` : null,
+          r.sessionFeeMills ? `${formatUsd(r.sessionFeeMills)} to start` : null,
         ].filter((f): f is string => !!f),
       };
   }
-}
-
-// ——— Rows ———
-
-/** One line of a price list, as every surface draws it. */
-export interface PriceRow {
-  /** Unique within its list: the fuel and payment type. */
-  key: string;
-  fuel: string;
-  /** "$2.899", or a dash for a price too old to say anything about today. */
-  price: string;
-  cash: boolean;
-  confirmed: boolean;
-  source: PriceSource | null;
-  freshness: Freshness;
-  /** When the price was seen, for its age beside an aging or stale one; null on a report (the report says it once). */
-  observedAt: number | null;
-}
-
-const FUEL_ORDER = Object.keys(FUELS);
-const fuelRank = (fuel: string) => {
-  const i = FUEL_ORDER.indexOf(fuel);
-  return i < 0 ? FUEL_ORDER.length : i;
-};
-/** Pump order — regular to premium, then diesel and the ethanol blends — the card price before the cash one. */
-const byPump = <T extends { fuel: string; cash: boolean }>(a: T, b: T) =>
-  fuelRank(a.fuel) - fuelRank(b.fuel) || a.fuel.localeCompare(b.fuel) || Number(a.cash) - Number(b.cash);
-
-/** A report's prices, in pump order: what the reporter saw, when they saw it. */
-export function reportRows(r: Extract<OpenFumesRecord, { type: "report" }>): PriceRow[] {
-  return [...r.prices].sort(byPump).map((p) => ({
-    key: `${p.fuel}:${p.cash ? "cash" : "credit"}`,
-    fuel: p.fuel,
-    price: formatUsd(p.mills),
-    cash: p.cash,
-    confirmed: false,
-    source: p.source,
-    freshness: "fresh",
-    observedAt: null,
-  }));
-}
-
-/** A station's current prices, in pump order, each as fresh as it is now: an expired one is a dash. */
-export function stationRows(r: Extract<OpenFumesRecord, { type: "station" }>, now: number): PriceRow[] {
-  return [...r.prices].sort(byPump).map((p) => {
-    const freshness = freshnessOf(p.observedAt, now);
-    return {
-      key: `${p.fuel}:${p.cash ? "cash" : "credit"}`,
-      fuel: p.fuel,
-      price: freshness === "expired" ? "—" : formatUsd(p.mills),
-      cash: p.cash,
-      confirmed: p.confirmed,
-      source: p.source,
-      freshness,
-      observedAt: p.observedAt,
-    };
-  });
 }

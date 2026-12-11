@@ -646,8 +646,9 @@ export const THING_KIND_FIXTURES: KindFixture[] = [
       ["evidence", "receipt", "regular"],
       ["pump", "regular", "3.099"],
       ["client", "openfumes"],
+      ["alt", "Fuel prices at Corner Fuel: Regular $2.899, Diesel $3.459 cash"],
     ]),
-    shows: ["Gas price report", "$2.899", "$3.459", "Pump mismatch"],
+    shows: ["Gas prices", "$2.899", "$3.459"],
   },
   {
     name: "OpenFumes station prices (31573)",
@@ -661,7 +662,7 @@ export const THING_KIND_FIXTURES: KindFixture[] = [
       ["pump", "regular", "3.899", "credit", "3.099", String(FIXTURE_NOW - 86_400), "2"],
       ["rules", "v1"],
     ]),
-    shows: ["Gas station prices", "$2.899", "$3.459", "Pump mismatch"],
+    shows: ["Gas prices", "$2.899", "$3.459"],
   },
   {
     name: "OpenFumes points award (1574)",
@@ -692,7 +693,7 @@ export const THING_KIND_FIXTURES: KindFixture[] = [
       ],
       "Nobody has priced diesel here in weeks",
     ),
-    shows: ["500 sats for the next price report", "Diesel", "Expires in"],
+    shows: ["500 sats for the next diesel price", "Expires in"],
   },
   {
     name: "OpenFumes bounty claim (1576)",

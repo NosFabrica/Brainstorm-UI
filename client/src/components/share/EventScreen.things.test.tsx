@@ -7,7 +7,7 @@
  * and the labels are walked with the same fixtures in lib/thingSurfaces.test.ts.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, render, screen, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { AccountManager } from "applesauce-accounts";
 import { AccountsProvider, EventStoreProvider } from "applesauce-react/providers";
@@ -67,7 +67,7 @@ describe.each(THING_KIND_FIXTURES)("$name", ({ event, shows }) => {
     for (const words of shows) expect(text).toContain(words);
   });
 
-  it("is quoted as the card its kind has, with its title", () => {
+  it("is quoted as the card its kind has, with its title", async () => {
     renderWithProviders(<EmbeddedNoteCard event={event} author={{ name: "Maker" }} href="/e/x" />);
     // A list of things is quoted by its own list card, a market or ballot in the note card's
     // compact drawing of it; every other kind by its kind card.
@@ -75,7 +75,8 @@ describe.each(THING_KIND_FIXTURES)("$name", ({ event, shows }) => {
       embedShapeOf(event) === "item-list"
         ? screen.getByTestId("embedded-list")
         : (screen.queryByTestId("embedded-card") ?? screen.getByTestId("embedded-thing"));
-    expect(card).toHaveTextContent(shows[0]);
+    // Awaited: a card loaded the first time its kind shows (LazyOpenFumesCard) draws a moment later.
+    await waitFor(() => expect(card).toHaveTextContent(shows[0]));
     expect(screen.queryByTestId("embedded-structural")).toBeNull();
   });
 });

@@ -7,7 +7,7 @@
  * title and spec'd facts. The grid's routing is by these same families.
  */
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { cleanup, render } from "@testing-library/react";
+import { cleanup, render, waitFor } from "@testing-library/react";
 import type { NostrEvent } from "nostr-tools";
 import { THING_KIND_FIXTURES } from "@/test/thingKindFixtures";
 
@@ -65,14 +65,17 @@ function gridCard(event: NostrEvent) {
 }
 
 describe.each(THING_KIND_FIXTURES)("$name", ({ event, shows }) => {
-  it("is a grid card of its own with its title", () => {
+  it("is a grid card of its own with its title", async () => {
     const card = gridCard(event as NostrEvent);
     expect(card).not.toBeNull();
     render(card!);
-    const text = document.body.textContent ?? "";
     // A community card shows its moderators as faces, not as a count.
     const counted = event.kind === 34550 ? shows.filter((w) => !/moderator/.test(w)) : shows;
-    for (const words of counted) expect(text).toContain(words);
+    // Awaited: a card loaded the first time its kind shows (LazyOpenFumesCard) draws a moment later.
+    await waitFor(() => {
+      const text = document.body.textContent ?? "";
+      for (const words of counted) expect(text).toContain(words);
+    });
     if (event.kind === 34550)
       expect(document.querySelector(`[data-testid="thing-moderators-${event.id}"]`)).not.toBeNull();
   });

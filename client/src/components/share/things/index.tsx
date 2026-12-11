@@ -72,7 +72,7 @@ export function ThingHero({ event }: { event: PageEvent }) {
     case "torrent":
       return <TorrentHero thing={thing} detail={d} />;
     case "openfumes":
-      return <OpenFumesHero thing={thing} detail={d} />;
+      return <OpenFumesHero event={event} thing={thing} detail={d} />;
   }
 }
 

@@ -20,11 +20,10 @@ import {
   pointsWords,
   pumpWarningActive,
   readOpenFumes,
-  reportRows,
   sameAmount,
-  stationRows,
   type OpenFumesRecord,
 } from "./openfumes";
+import { reportRows, stationRows } from "./openfumesRows";
 import { describeThing } from "./thing";
 
 const T = 1_796_850_000;
@@ -169,8 +168,9 @@ describe("a fuel price report (1573)", () => {
       { fuel: "regular", mills: 2899, cash: false, source: null },
       { fuel: "diesel", mills: 3459, cash: true, source: null },
     ]);
+    // No place in the headline: the card and the page add the city (openFumesParts).
     expect(openFumesHeadline(r, T)).toEqual({
-      title: "Gas price report",
+      title: "Gas prices",
       facts: ["Regular $2.899", "Diesel $3.459 cash"],
     });
   });
@@ -242,7 +242,7 @@ describe("a fuel price report (1573)", () => {
   it("is a thing every surface can draw, linked to the station on OpenStreetMap", () => {
     const thing = describeThing(spec);
     expect(thing).toMatchObject({
-      title: "Gas price report",
+      title: "Gas prices",
       link: "https://www.openstreetmap.org/node/123456789",
       detail: { type: "openfumes", record: { type: "report" } },
     });
@@ -290,7 +290,7 @@ describe("a station's prices (31573)", () => {
   it("leaves an expired price and an old pump warning out of what it says in a line", () => {
     const r = as(readOpenFumes(spec), "station");
     expect(openFumesHeadline(r, T + 3600)).toEqual({
-      title: "Gas station prices",
+      title: "Gas prices",
       facts: ["Regular $2.899", "Diesel $3.459 cash", "Pump mismatch"],
     });
     expect(openFumesHeadline(r, T + 30 * DAY).facts).toEqual([]);
@@ -373,9 +373,30 @@ describe("the scorer's points, a bounty and its claim (1574, 1575, 1576)", () =>
     );
     expect(r).toMatchObject({ sats: 500, fuel: null, expiresAt: T + 7 * DAY, note: "Please!" });
     expect(openFumesHeadline(r, T)).toEqual({
-      title: "500 sats for the next price report",
-      facts: ["Any fuel", "Expires in 7 days"],
+      title: "500 sats for the next gas price",
+      facts: ["Expires in 7 days"],
     });
+    // A fuel is said in the title, as the pump names it.
+    const diesel = as(
+      readOpenFumes(
+        ev(1575, [
+          ["amount", "21"],
+          ["fuel", "diesel"],
+        ]),
+      ),
+      "pledge",
+    );
+    expect(openFumesHeadline(diesel, T).title).toBe("21 sats for the next diesel price");
+    const e15 = as(
+      readOpenFumes(
+        ev(1575, [
+          ["amount", "21"],
+          ["fuel", "unl88"],
+        ]),
+      ),
+      "pledge",
+    );
+    expect(openFumesHeadline(e15, T).title).toBe("21 sats for the next E15 price");
     expect(describeThing(ev(1575, [["amount", "500"]], "A note"))?.description).toBe("A note");
     expect(readOpenFumes(ev(1575, [["amount", "0"]]))).toBeNull();
     expect(readOpenFumes(ev(1575, [["amount", "5.5"]]))).toBeNull();
@@ -457,7 +478,7 @@ describe("a station name, a key move and a charging price (1577, 1578, 1579)", (
     expect(spec).toMatchObject({ charger: "afdc:123456", speed: "fast", cost: { basis: "kwh", mills: 480 } });
     expect(openFumesHeadline(spec, T)).toEqual({
       title: "$0.48 per kWh",
-      facts: ["Fast charger", "$1.00 session fee"],
+      facts: ["Fast charger", "$1.00 to start"],
     });
     const free = as(
       readOpenFumes(
