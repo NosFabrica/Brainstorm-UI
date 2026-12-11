@@ -28,6 +28,7 @@ import { eventPath, READER_KINDS } from "@/lib/shareId";
 import { refPath } from "@/lib/refPath";
 import { topicPath } from "@/lib/topicQuery";
 import { nameIn } from "@/lib/displayName";
+import { safeHref } from "@/lib/safeHref";
 
 /** The page's heading: what happened, a line under it, and its mark on the right — the hero anatomy of a follow set or a designation. */
 export function ActivityHeader({
@@ -358,7 +359,7 @@ export function ExternalTargetCard({ target }: { target: ExternalTarget }) {
 export function OutLink({ href, children, testId }: { href: string; children: ReactNode; testId?: string }) {
   return (
     <a
-      href={href}
+      href={safeHref(href)}
       target="_blank"
       rel="noopener"
       className="inline-flex items-center gap-1 font-medium text-brand-link hover:underline"

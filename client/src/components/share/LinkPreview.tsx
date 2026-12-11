@@ -3,7 +3,8 @@ import { ExternalLink, Globe } from "lucide-react";
 import { WavlakeTrackCard } from "@/components/share/WavlakeTrackCard";
 import { FountainCard } from "@/components/share/FountainCard";
 import { wavlakeTrackId } from "@/lib/wavlake";
-import { VideoEmbed } from "@/components/share/VideoEmbed";
+import { safeHref } from "@/lib/safeHref";
+import { VideoEmbed, YOUTUBE_HOSTS } from "@/components/share/VideoEmbed";
 import { fetchUnfurl, type Unfurled } from "@/services/unfurl";
 import { useLightbox } from "@/components/share/Lightbox";
 import { FeedVideo } from "@/components/share/FeedVideo";
@@ -99,7 +100,7 @@ export function LinkChip({ url }: { url: string }) {
   const host = u?.hostname.replace(/^www\./, "") || url;
   return (
     <a
-      href={url}
+      href={safeHref(url)}
       target="_blank"
       rel="noopener"
       className="not-prose inline-flex max-w-full items-center gap-1 rounded-md bg-slate-100 px-1.5 py-0.5 align-middle text-sm font-medium text-brand-link no-underline transition-colors hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700"
@@ -114,7 +115,7 @@ export function LinkChip({ url }: { url: string }) {
 function youtubeId(u: URL): string | null {
   const host = u.hostname.replace(/^www\./, "");
   if (host === "youtu.be") return u.pathname.slice(1) || null;
-  if (host.endsWith("youtube.com")) return u.searchParams.get("v");
+  if (YOUTUBE_HOSTS.has(host)) return u.searchParams.get("v");
   return null;
 }
 
@@ -165,7 +166,7 @@ export const LinkPreviewCard = memo(function LinkPreviewCard({
       <div className="mt-2" data-testid="link-card-youtube">
         <VideoEmbed url={url} className="!my-0 rounded-b-none" />
         <a
-          href={url}
+          href={safeHref(url)}
           target="_blank"
           rel="noopener"
           className="flex items-center gap-1 rounded-b-xl border border-t-0 border-slate-200 bg-slate-900 px-3 py-1.5 text-[11px] font-semibold text-white/80 no-underline hover:text-white dark:border-slate-800"
@@ -301,7 +302,7 @@ function UnfurledCard({
     if (image) {
       return (
         <a
-          href={url}
+          href={safeHref(url)}
           target="_blank"
           rel="noopener"
           onClick={(e) => e.stopPropagation()}
@@ -329,7 +330,7 @@ function UnfurledCard({
 
   return (
     <a
-      href={url}
+      href={safeHref(url)}
       target="_blank"
       rel="noopener"
       onClick={(e) => e.stopPropagation()}

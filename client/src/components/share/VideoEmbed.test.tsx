@@ -5,7 +5,7 @@
  */
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { fireEvent, render, screen } from "@testing-library/react";
-import { VideoEmbed } from "./VideoEmbed";
+import { VideoEmbed, videoEmbedFor } from "./VideoEmbed";
 import { installSoloPlayback, playSolo } from "@/lib/playback";
 
 let stop: (() => void) | null = null;
@@ -23,5 +23,13 @@ describe("VideoEmbed", () => {
     fireEvent.click(screen.getByRole("button", { name: /play youtube video/i }));
     expect(screen.getByTitle("YouTube video player")).toBeInTheDocument();
     expect(music.pause).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("videoEmbedFor", () => {
+  it("takes YouTube's own hosts only", () => {
+    expect(videoEmbedFor("https://m.youtube.com/watch?v=abc123")).toEqual({ kind: "youtube", id: "abc123" });
+    expect(videoEmbedFor("https://evilyoutube.com/watch?v=abc123")).toBeNull();
+    expect(videoEmbedFor("https://evil.youtube.com/watch?v=abc123")).toBeNull();
   });
 });

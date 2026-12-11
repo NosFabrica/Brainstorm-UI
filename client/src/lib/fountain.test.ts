@@ -33,6 +33,7 @@ describe("fountainRef", () => {
       id: "JGjRiczl3CEWDJUr1jb7",
     });
     expect(fountainRef("https://wavlake.com/track/x")).toBeNull();
+    expect(fountainRef("javascript://fountain.fm/episode/x%0Aalert(1)")).toBeNull();
   });
 });
 

@@ -35,6 +35,14 @@ export function safeHref(url: string | null | undefined, options: { mailto?: boo
   return undefined;
 }
 
+/** As `safeHref`, but a path on this site passes too, and any scheme the caller names. */
+export function linkHref(url: string | null | undefined, schemes: readonly string[] = []): string | undefined {
+  const s = typeof url === "string" ? url.trim() : "";
+  if (s.startsWith("/")) return sameOriginPath(s) ?? undefined;
+  const scheme = schemeOf(s);
+  return scheme && schemes.includes(scheme) ? s : safeHref(s);
+}
+
 /** As `safeHref`, https only: where we send a reader to act (a signer's approval, a checkout). */
 export function httpsHref(url: string | null | undefined): string | undefined {
   const s = safeHref(url);

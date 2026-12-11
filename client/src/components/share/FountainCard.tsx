@@ -3,6 +3,7 @@ import { AlertCircle, ExternalLink, Headphones, Loader2, Pause, Play } from "luc
 import { Favicon } from "@/components/share/LinkPreview";
 import { formatTime, seekTrack, toggleTrack, useTrackDuration, useTrackPlayer } from "@/lib/audioPlayer";
 import { useFountainItem, type FountainItem } from "@/lib/fountain";
+import { safeHref } from "@/lib/safeHref";
 
 /**
  * A Fountain episode or track under a note: artwork, the show or artist, the
@@ -153,7 +154,7 @@ function FountainItemCard({ item }: { item: FountainItem }) {
 export function FountainLinkCard({ url, pending = false }: { url: string; pending?: boolean }) {
   return (
     <a
-      href={url}
+      href={safeHref(url)}
       target="_blank"
       rel="noopener"
       className="mt-2 flex items-center gap-3 rounded-xl border border-slate-200 bg-white px-3 py-2.5 no-underline transition-colors hover:border-slate-300 dark:border-slate-800 dark:bg-slate-900 dark:hover:border-slate-700"
