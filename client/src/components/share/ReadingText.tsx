@@ -31,6 +31,7 @@ import { kindTypeLabel } from "@/lib/kindLabel";
 import { CustomEmojiImg } from "@/components/ui/custom-emoji";
 import { emojiMap, splitCustomEmoji, type EmojiMap } from "@/lib/customEmoji";
 import { PUBLICATION_KINDS } from "@/lib/publication";
+import { safeHref } from "@/lib/safeHref";
 
 export type ReadingSize = "post" | "body";
 
@@ -157,7 +158,7 @@ export function ReadingLink({ url, label }: { url: string; label?: string }) {
   return (
     <>
       <a
-        href={href}
+        href={safeHref(href)}
         target="_blank"
         rel="noopener"
         dir="auto"

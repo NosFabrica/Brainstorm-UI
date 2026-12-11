@@ -19,6 +19,8 @@ export interface VideoEmbedInfo {
   id: string;
 }
 
+const YOUTUBE_HOSTS = new Set(["youtube.com", "m.youtube.com", "music.youtube.com"]);
+
 export function videoEmbedFor(raw: string): VideoEmbedInfo | null {
   let u: URL;
   try {
@@ -31,7 +33,7 @@ export function videoEmbedFor(raw: string): VideoEmbedInfo | null {
     const id = u.pathname.slice(1).split("/")[0];
     return id ? { kind: "youtube", id } : null;
   }
-  if (host.endsWith("youtube.com")) {
+  if (YOUTUBE_HOSTS.has(host)) {
     if (u.pathname === "/watch") {
       const id = u.searchParams.get("v");
       return id ? { kind: "youtube", id } : null;
@@ -59,11 +61,12 @@ export function VideoEmbed({ url, className = "" }: { url: string; className?: s
   if (!info) return <LinkChip url={url} />;
 
   // enablejsapi lets the page tell YouTube's player to pause when the music starts.
+  const id = encodeURIComponent(info.id);
   const src =
     info.kind === "youtube"
-      ? `https://www.youtube-nocookie.com/embed/${info.id}?autoplay=1&rel=0&modestbranding=1&enablejsapi=1`
-      : `https://player.vimeo.com/video/${info.id}?autoplay=1`;
-  const thumb = info.kind === "youtube" ? `https://img.youtube.com/vi/${info.id}/hqdefault.jpg` : null;
+      ? `https://www.youtube-nocookie.com/embed/${id}?autoplay=1&rel=0&modestbranding=1&enablejsapi=1`
+      : `https://player.vimeo.com/video/${id}?autoplay=1`;
+  const thumb = info.kind === "youtube" ? `https://img.youtube.com/vi/${id}/hqdefault.jpg` : null;
   const label = info.kind === "youtube" ? "YouTube" : "Vimeo";
 
   const play = (e: MouseEvent) => {

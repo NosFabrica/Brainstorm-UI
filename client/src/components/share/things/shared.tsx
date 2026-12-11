@@ -25,6 +25,7 @@ import { __resetAsks } from "@/lib/askOnce";
 import { eventStore } from "@/lib/eventStore";
 import { fetchByAddress, fetchFromSearch } from "@/services/search";
 import { displayNameOf } from "@/lib/displayName";
+import { linkHref } from "@/lib/safeHref";
 
 /** The structural minimum an event page hands its heroes (MinimalEvent — no sig). */
 export type PageEvent = {
@@ -80,6 +81,9 @@ const ACTION_BASE =
 const ACTION_PRIMARY = `${ACTION_BASE} bg-brand-primary text-white hover:opacity-90`;
 const ACTION_SECONDARY = `${ACTION_BASE} border border-slate-200 bg-white text-slate-800 hover:border-brand-accent/40 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100`;
 
+/** What an action may open besides the web: a wallet, a torrent client. */
+const ACTION_SCHEMES = ["bitcoin:", "magnet:"];
+
 /** A way out of the page: primary (the one thing to do next) or secondary; an external link wears the destination's favicon. */
 export function ActionLink({
   href,
@@ -94,11 +98,12 @@ export function ActionLink({
   children: React.ReactNode;
   testId?: string;
 }) {
-  const external = /^https?:\/\//i.test(href);
-  const host = external ? hostOf(href) : null;
+  const safe = linkHref(href, ACTION_SCHEMES);
+  const external = safe && /^https?:\/\//i.test(safe) ? safe : undefined;
+  const host = external ? hostOf(external) : null;
   return (
     <a
-      href={href}
+      href={safe}
       target={external ? "_blank" : undefined}
       rel={external ? "noopener" : undefined}
       className={primary ? ACTION_PRIMARY : ACTION_SECONDARY}
