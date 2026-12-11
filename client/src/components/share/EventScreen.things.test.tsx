@@ -7,7 +7,7 @@
  * and the labels are walked with the same fixtures in lib/thingSurfaces.test.ts.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, render, screen, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { AccountManager } from "applesauce-accounts";
 import { AccountsProvider, EventStoreProvider } from "applesauce-react/providers";
@@ -18,6 +18,10 @@ import { stubVisibleIntersectionObserver } from "@/test/visibleIntersectionObser
 import { THING_KIND_FIXTURES } from "@/test/thingKindFixtures";
 import { embedShapeOf } from "@/lib/embedShape";
 
+// An OpenFumes claim asks whether it was paid (its zap receipts, from the relays): not here.
+vi.mock("@/services/search/zapReceipts", () => ({
+  fetchZapReceiptsBatched: async () => ({ events: [], complete: false }),
+}));
 vi.mock("@/services/nostr", async () => ({
   ...(await import("@/test/fakeNostr")).nostrReadDefaults,
   fetchAddressableEvents: async () => new Map(),
@@ -60,14 +64,17 @@ const page = (event: (typeof THING_KIND_FIXTURES)[number]["event"]) =>
   );
 
 describe.each(THING_KIND_FIXTURES)("$name", ({ event, shows }) => {
-  it("has a page of its own: its hero, its title and its facts, never its tags in a table", () => {
+  it("has a page of its own: its hero, its title and its facts, never its tags in a table", async () => {
     page(event);
     expect(screen.queryByTestId("structural-hero")).toBeNull();
-    const text = document.body.textContent ?? "";
-    for (const words of shows) expect(text).toContain(words);
+    // Awaited: a hero loaded the first time its kind shows (OpenFumes') draws a moment later.
+    await waitFor(() => {
+      const text = document.body.textContent ?? "";
+      for (const words of shows) expect(text).toContain(words);
+    });
   });
 
-  it("is quoted as the card its kind has, with its title", () => {
+  it("is quoted as the card its kind has, with its title", async () => {
     renderWithProviders(<EmbeddedNoteCard event={event} author={{ name: "Maker" }} href="/e/x" />);
     // A list of things is quoted by its own list card, a market or ballot in the note card's
     // compact drawing of it; every other kind by its kind card.
@@ -75,7 +82,8 @@ describe.each(THING_KIND_FIXTURES)("$name", ({ event, shows }) => {
       embedShapeOf(event) === "item-list"
         ? screen.getByTestId("embedded-list")
         : (screen.queryByTestId("embedded-card") ?? screen.getByTestId("embedded-thing"));
-    expect(card).toHaveTextContent(shows[0]);
+    // Awaited: a card loaded the first time its kind shows (LazyOpenFumesCard) draws a moment later.
+    await waitFor(() => expect(card).toHaveTextContent(shows[0]));
     expect(screen.queryByTestId("embedded-structural")).toBeNull();
   });
 });

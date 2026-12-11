@@ -58,6 +58,14 @@ export const KIND_NAMES: Readonly<Record<number, string>> = {
   1315: "Road report",
   1316: "Road confirmation",
   1337: "Code",
+  // OpenFumes (lib/openfumes): crowd-sourced gas and charging prices.
+  1573: "Gas price report",
+  1574: "Points award",
+  1575: "Price bounty",
+  1576: "Bounty claim",
+  1577: "Station name",
+  1578: "Account move",
+  1579: "Charging price",
   1617: "Patch",
   1618: "Pull request",
   1619: "PR update",
@@ -224,6 +232,7 @@ export const KIND_NAMES: Readonly<Record<number, string>> = {
   31234: "Draft",
   31337: "Track",
   31555: "Product review",
+  31573: "Station prices",
   31871: "Attestation",
   31872: "Attestation request",
   31873: "Attestor pick",
@@ -314,7 +323,10 @@ const FAMILIES: Record<KindFamily, readonly number[]> = {
   article: [
     31, 32, 33, 818, 30004, 30023, 30024, 30040, 30041, 30045, 30142, 30296, 30297, 30298, 30817, 30818, 819, 30819,
   ],
-  record: [64, 1301, 1315, 2473, 12473, 30066, 30068, 33401, 38192, 82, 1316, 3330, 7516, 30064, 30067, 33330, 37516],
+  record: [
+    64, 1301, 1315, 2473, 12473, 30066, 30068, 33401, 38192, 82, 1316, 3330, 7516, 30064, 30067, 33330, 37516, 1573,
+    1574, 1575, 1576, 1577, 1578, 1579, 31573,
+  ],
   market: [
     1022, 9041, 30009, 30017, 30018, 30019, 30020, 30402, 30403, 30405, 30406, 31555, 33863, 38000, 38383, 38172, 38173,
     38385,

@@ -7,7 +7,8 @@
  * looking" from "not found".
  */
 import { useMemo } from "react";
-import { fetchAddressableEvents, fetchEventsByIds } from "@/services/nostr";
+import { fetchAddressableEvents, fetchEventsByAuthors, fetchEventsByIds } from "@/services/nostr";
+import { eventStore } from "@/lib/eventStore";
 import { useHeldReplaceables } from "@/hooks/useHeldEvents";
 import { useLiveProfiles } from "@/hooks/useLiveProfile";
 import { MAX_REF_HINTS, capHints, mergeNewest } from "@/hooks/useNoteRefs";
@@ -34,9 +35,16 @@ const byCoord = (events: MinimalEvent[]) =>
 export function useRefEvents(refs: EventRef[]): RefEvents {
   // Keyed on the refs' values, never round-tripped through a joined string: an
   // address's `d` may hold any character, commas and bars included.
-  const refsKey = JSON.stringify(refs.map((r) => [r.id ?? null, r.addr ?? null, r.relay ?? null]));
-  const { ids, idKey, idRelays, addrs } = useMemo(() => {
+  const refsKey = JSON.stringify(refs.map((r) => [r.id ?? null, r.addr ?? null, r.relay ?? null, r.author ?? null]));
+  const { ids, idKey, idRelays, authored, addrs } = useMemo(() => {
     const ids = Array.from(new Set(refs.flatMap((r) => (r.id ? [r.id.toLowerCase()] : []))));
+    // An id whose author is known: their own event, so also asked of their outbox.
+    const authored = new Map<string, string[]>();
+    for (const r of refs) {
+      if (!r.id || !r.author || !/^[0-9a-f]{64}$/i.test(r.author)) continue;
+      const author = r.author.toLowerCase();
+      authored.set(author, [...(authored.get(author) ?? []), r.id.toLowerCase()]);
+    }
     // The relays the ids' own tags name, asked beside the default set.
     const hints = refs.flatMap((r) => (r.id && r.relay ? [r.relay] : [])).slice(0, MAX_REF_HINTS);
     const addrs = refs
@@ -46,6 +54,7 @@ export function useRefEvents(refs: EventRef[]): RefEvents {
       ids,
       idKey: ids.join(","),
       idRelays: Array.from(new Set([...hints, ...PROFILE_RELAYS])),
+      authored,
       addrs,
     };
     // `refsKey` is `refs`, as a value.
@@ -54,7 +63,15 @@ export function useRefEvents(refs: EventRef[]): RefEvents {
 
   const idFilters = useMemo(() => (ids.length ? [{ ids }] : null), [ids]);
   const byId = useStoreEvents(ids.length ? `activity-refs:${idKey}` : null, idFilters, () =>
-    fetchEventsByIds(ids, idRelays),
+    Promise.all([
+      fetchEventsByIds(ids, idRelays),
+      // The authors' outboxes, beside the hints and the default relays rather
+      // than in front of them (the relay-list lookup is bounded, not free).
+      ...[...authored].map(([author, own]) => {
+        const missing = own.filter((id) => !eventStore.getEvent(id));
+        return missing.length ? fetchEventsByAuthors([author], { ids: missing }, { fallback: [] }) : [];
+      }),
+    ]).then((answers) => [...new Map(answers.flat().map((e) => [e.id, e])).values()]),
   );
   const held = useHeldReplaceables(addrs);
   const byAddr = useStoreEvents(

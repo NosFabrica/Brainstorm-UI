@@ -6,10 +6,20 @@
  * never as the generic fallback.
  *
  * Each fixture is shaped by its spec (NIP-15, 28, 29, 34, 51, 52, 53, 58, 72,
- * 75, 87, 89, 99, 5A/5D, Open Markets), with the fields its surfaces should
+ * 75, 87, 89, 99, 5A/5D, Open Markets, OpenFumes v1), with the fields its surfaces should
  * show listed in `shows`: the title, and the spec'd facts a reader looks for.
  */
 import type { MinimalEvent } from "@/lib/noteRefs";
+import {
+  OPENFUMES_CHARGING_KIND,
+  OPENFUMES_CLAIM_KIND,
+  OPENFUMES_MOVE_KIND,
+  OPENFUMES_NAME_KIND,
+  OPENFUMES_PLEDGE_KIND,
+  OPENFUMES_POINTS_KIND,
+  OPENFUMES_REPORT_KIND,
+  OPENFUMES_STATION_KIND,
+} from "@/lib/openfumes";
 
 export const AUTHOR = "a1".repeat(32);
 const OTHER = "b2".repeat(32);
@@ -620,6 +630,123 @@ export const THING_KIND_FIXTURES: KindFixture[] = [
       ["p", THIRD, "", "71"],
     ]),
     shows: ["Trusted developers"],
+  },
+  // ——— OpenFumes (openfumes.org v1): gas and charging prices ———
+  {
+    name: "OpenFumes gas price report (1573)",
+    label: "Gas price report",
+    event: fixture(OPENFUMES_REPORT_KIND, [
+      ["station", "osm:node/123456789"],
+      ["g", "dngy5k3"],
+      ["observed_at", String(FIXTURE_NOW - 7200)],
+      ["price", "regular", "2.899"],
+      ["price", "diesel", "3.459", "cash"],
+      ["currency", "USD"],
+      ["unit", "gal"],
+      ["evidence", "receipt", "regular"],
+      ["pump", "regular", "3.099"],
+      ["client", "openfumes"],
+      ["alt", "Fuel prices at Corner Fuel: Regular $2.899, Diesel $3.459 cash"],
+    ]),
+    shows: ["Gas prices", "$2.899", "$3.459"],
+  },
+  {
+    name: "OpenFumes station prices (31573)",
+    label: "Station prices",
+    event: fixture(OPENFUMES_STATION_KIND, [
+      ["d", "osm:node/123456789"],
+      ["g", "dngy5k3"],
+      ["price", "regular", "2.899", "credit", "confirmed", String(FIXTURE_NOW - 3600), "1".repeat(64)],
+      ["price", "diesel", "3.459", "cash", "reported", String(FIXTURE_NOW - 2 * 86_400), "2".repeat(64), "sign"],
+      ["price", "premium", "3.999", "credit", "reported", String(FIXTURE_NOW - 20 * 86_400), "3".repeat(64)],
+      ["pump", "regular", "3.899", "credit", "3.099", String(FIXTURE_NOW - 86_400), "2"],
+      ["rules", "v1"],
+    ]),
+    shows: ["Gas prices", "$2.899", "$3.459"],
+  },
+  {
+    name: "OpenFumes points award (1574)",
+    label: "Points award",
+    event: fixture(OPENFUMES_POINTS_KIND, [
+      ["p", OTHER],
+      ["e", "1".repeat(64)],
+      ["station", "osm:node/123456789"],
+      ["fuel", "regular"],
+      ["points", "20"],
+      ["reason", "price_change"],
+      ["rules", "v1"],
+    ]),
+    shows: ["+20 points", "New price reported"],
+  },
+  {
+    name: "OpenFumes price report bounty (1575)",
+    label: "Price bounty",
+    event: fixture(
+      OPENFUMES_PLEDGE_KIND,
+      [
+        ["station", "osm:node/123456789"],
+        ["g", "dngy5k3"],
+        ["fuel", "diesel"],
+        ["amount", "500"],
+        ["expires_at", String(FIXTURE_NOW + 7 * 86_400)],
+      ],
+      "Nobody has priced diesel here in weeks",
+    ),
+    // When it ends is said by each surface its own way: the date in a row, "Expires in 7 days" on its card.
+    shows: ["500 sats for the next diesel price"],
+  },
+  {
+    name: "OpenFumes bounty claim (1576)",
+    label: "Bounty claim",
+    event: fixture(
+      OPENFUMES_CLAIM_KIND,
+      [
+        ["e", "4".repeat(64), "", "pledge"],
+        ["e", "1".repeat(64), "", "report"],
+        ["p", OTHER, "", "pledger"],
+        ["p", THIRD, "", "reporter"],
+        ["station", "osm:node/123456789"],
+        ["amount", "500"],
+        ["rules", "v1"],
+      ],
+      "",
+      FIXTURE_NOW - 20 * 86_400,
+    ),
+    // Paid or unpaid is its zap receipts' to say (hooks/useClaimPayment), never its age alone.
+    shows: ["500 sats bounty earned"],
+  },
+  {
+    name: "OpenFumes station name (1577)",
+    label: "Station name",
+    event: fixture(OPENFUMES_NAME_KIND, [
+      ["station", "osm:node/123456789"],
+      ["g", "dngy5k3"],
+      ["name", "Corner Fuel"],
+      ["evidence", "link", "https://example.com/corner-fuel"],
+      ["evidence", "sign"],
+      ["client", "openfumes"],
+    ]),
+    shows: ["Corner Fuel", "example.com", "On the sign"],
+  },
+  {
+    name: "OpenFumes key move (1578)",
+    label: "Account move",
+    event: fixture(OPENFUMES_MOVE_KIND, [["p", OTHER, "", "to"]]),
+    shows: ["Moving my OpenFumes account"],
+  },
+  {
+    name: "OpenFumes charging price (1579)",
+    label: "Charging price",
+    event: fixture(OPENFUMES_CHARGING_KIND, [
+      ["charger", "afdc:123456"],
+      ["g", "dngy5k3"],
+      ["observed_at", String(FIXTURE_NOW - 7200)],
+      ["speed", "fast"],
+      ["cost", "kwh", "0.480"],
+      ["cost", "session", "1.000"],
+      ["currency", "USD"],
+    ]),
+    shows: ["$0.48 per kWh", "Fast charger", "$1.00"],
   },
   // ——— Item lists (NIP-51) ———
   {

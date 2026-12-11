@@ -291,3 +291,11 @@ Queries with no author to route by, which is not a gap but a limit of the model:
 `fetchReportsForPubkey` (`#p`) are all "who said this about X" — the authors are
 strangers by definition. `fetchEventsByIds` has only ids, so it routes by relay
 hints and nothing else.
+
+**Amended (2026-12-11):** a read of what was sent TO known people can route by
+their inbox. `planInboxReads` is `planOutboxReads` over read relays (same set
+cover, caps and floor). OpenFumes claims ask their zap receipts (`#e`) of the
+inboxes of the reporter paid and the claim's author, over the floor; an id
+whose author is known (`EventRef.author` in `useRefEvents`) is also asked of
+that author's outbox. The general thread and engagement reads above are
+unchanged.

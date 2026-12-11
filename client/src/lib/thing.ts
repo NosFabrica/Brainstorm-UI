@@ -14,6 +14,7 @@
 import { formatBytes } from "@/lib/formatBytes";
 import { OPAQUE_D } from "@/lib/tagValue";
 import { formatListingPrice } from "@/lib/listing";
+import { OPENFUMES_KINDS, openFumesThing, osmUrl, type OpenFumesType } from "@/lib/openfumes";
 import {
   countriesLabel,
   parseCollection,
@@ -149,12 +150,44 @@ export type ThingDetail =
       trackers: string[];
       category: TorrentCategory;
       topics: string[];
+    }
+  | {
+      /**
+       * OpenFumes' gas and charging prices, points, bounties, names and key moves (lib/openfumes):
+       * which one it is. The card and the page read the record (lib/openfumesRecord).
+       */
+      type: "openfumes";
+      kind: OpenFumesType;
     };
 
 /** Every kind [describeThing] reads. */
 export const THING_KINDS = new Set([
-  40, 41, 2003, 9041, 15128, 15129, 30009, 30017, 30019, 30030, 30142, 30405, 30406, 31555, 31924, 31987, 31990, 33863,
-  34139, 34259, 34550, 35128, 35129, 38000, 39000,
+  40,
+  41,
+  2003,
+  9041,
+  15128,
+  15129,
+  30009,
+  30017,
+  30019,
+  30030,
+  30142,
+  30405,
+  30406,
+  31555,
+  31924,
+  31987,
+  31990,
+  33863,
+  34139,
+  34259,
+  34550,
+  35128,
+  35129,
+  38000,
+  39000,
+  ...OPENFUMES_KINDS,
 ]);
 
 const tag = (ev: EventLike, k: string): string | undefined => ev.tags.find((t) => t[0] === k)?.[1]?.trim() || undefined;
@@ -765,6 +798,26 @@ function readThing(ev: EventLike): Thing | null {
           category: torrentCategory(ev, files),
           topics: topicsOf(ev),
         },
+      });
+    }
+    // OpenFumes: what a station's gas or a charger costs, and the scorer's records around it.
+    case 1573:
+    case 1574:
+    case 1575:
+    case 1576:
+    case 1577:
+    case 1578:
+    case 1579:
+    case 31573: {
+      // Nothing in it depends on when it is read: this is kept per event (`read` above).
+      const of = openFumesThing(ev);
+      if (!of) return null;
+      return thing({
+        title: of.title,
+        description: of.note,
+        facts: of.facts,
+        link: osmUrl(of.place),
+        detail: { type: "openfumes", kind: of.type },
       });
     }
     default:

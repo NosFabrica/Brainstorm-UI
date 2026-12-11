@@ -79,6 +79,42 @@ beforeEach(() => {
 });
 
 describe("fetchAddressableEvents", () => {
+  // OpenFumes cards find a points award's station through the scorer's price
+  // list, `31573:<scorer>:<station>` (hooks/useAddressedEvents): the scorer's own
+  // event, so it is asked of the scorer's outbox (their WRITE relays) as well.
+  it("asks an address's author's outbox (an OpenFumes scorer's price list) beside the default relays", async () => {
+    const scorer = "5".repeat(64);
+    heldMock.mockImplementation((kind, pubkey) =>
+      kind === 10002 && pubkey === scorer
+        ? ({
+            id: "9".repeat(64),
+            kind: 10002,
+            pubkey: scorer,
+            created_at: 1,
+            content: "",
+            sig: "s",
+            tags: [
+              ["r", "wss://scorer-out.example", "write"],
+              ["r", "wss://scorer-in.example", "read"],
+            ],
+          } as NostrEvent)
+        : undefined,
+    );
+    const pending = fetchAddressableEvents([{ kind: 31573, pubkey: scorer, identifier: "node/123" }], PROFILE_RELAYS);
+    await vi.waitFor(() => expect(searchRelaySubject).not.toBeNull());
+    searchRelaySubject!.next({ type: "EOSE" });
+    await pending;
+    const asked = requestAllMock.mock.calls.map((c) => c[0]);
+    expect(asked).toContainEqual(BESIDES_SEARCH);
+    expect(asked).toContainEqual(["wss://scorer-out.example/"]);
+    expect(asked.flat()).not.toContain("wss://scorer-in.example/");
+    expect(requestAllMock.mock.calls.find((c) => c[0][0] === "wss://scorer-out.example/")?.[1]).toEqual({
+      kinds: [31573],
+      authors: [scorer],
+      "#d": ["node/123"],
+    });
+  });
+
   it("an address with no relay hints still asks the default content relays — and search beside them", async () => {
     requestAllMock.mockResolvedValueOnce([isis()]);
     const map = await fetchAddressableEvents([ptr], ptr.relays);

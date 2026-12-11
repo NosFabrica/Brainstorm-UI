@@ -15,6 +15,9 @@ const PK = "a".repeat(64);
 const relayAddresses = new Map<string, MinimalEvent>();
 const relayEvents = new Map<string, MinimalEvent>();
 const askedAddrs: { kind: number; pubkey: string; identifier: string }[][] = [];
+/** Events only their author's outbox holds. */
+const authorOnly = new Map<string, MinimalEvent>();
+const askedByAuthor: { authors: string[]; filter: { ids: string[] }; opts: unknown }[] = [];
 vi.mock("@/services/nostr", async () => ({
   ...(await import("@/test/fakeNostr")).nostrReadDefaults,
   fetchEventsByIds: async (ids: string[]) => {
@@ -27,6 +30,12 @@ vi.mock("@/services/nostr", async () => ({
       out.push(e);
       await new Promise((r) => setTimeout(r, 5));
     }
+    return out;
+  },
+  fetchEventsByAuthors: async (authors: string[], filter: { ids: string[] }, opts: unknown) => {
+    askedByAuthor.push({ authors, filter, opts });
+    const out = filter.ids.map((id) => authorOnly.get(id)).filter((e): e is MinimalEvent => !!e);
+    out.forEach((e) => eventStore.add({ ...e, sig: "s" } as NostrEvent));
     return out;
   },
   fetchAddressableEvents: async (addrs: { kind: number; pubkey: string; identifier: string }[]) => {
@@ -101,5 +110,25 @@ describe("useRefEvents", () => {
     // Nothing asked for one or two authors on the way.
     const asked = new Set(profileAsks.filter(Boolean));
     expect([...asked]).toEqual([[...authors].sort().join(",")]);
+  });
+
+  it("an id whose author is known is also asked of that author's outbox, beside the default relays", async () => {
+    const author = "7".repeat(64);
+    const id = "8".repeat(64);
+    authorOnly.set(id, { id, pubkey: author, kind: 1573, created_at: 100, tags: [], content: "report" });
+    const refs = [{ id, author }];
+    const { result } = renderHook(() => useRefEvents(refs));
+    await waitFor(() => expect(result.current.get({ id })?.content).toBe("report"));
+    // Their own relays only (fetchEventsByAuthors plans their outbox): the floor is the other leg's.
+    expect(askedByAuthor.at(-1)).toEqual({ authors: [author], filter: { ids: [id] }, opts: { fallback: [] } });
+  });
+
+  it("an id with no author known asks no outbox", async () => {
+    askedByAuthor.length = 0;
+    const id = "9".repeat(64);
+    relayEvents.set(id, { id, pubkey: PK, kind: 1, created_at: 100, tags: [], content: "plain" });
+    const { result } = renderHook(() => useRefEvents([{ id }]));
+    await waitFor(() => expect(result.current.settled).toBe(true));
+    expect(askedByAuthor).toHaveLength(0);
   });
 });

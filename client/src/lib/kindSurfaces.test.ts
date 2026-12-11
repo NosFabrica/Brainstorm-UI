@@ -159,6 +159,14 @@ const ROWS: Record<string, { event: MinimalEvent; asDictionaryItem?: boolean; he
     hero: "activity",
     embed: "activity",
   },
+  "thing-award": {
+    event: ev(1574, [
+      ["p", ALICE],
+      ["e", NOTE],
+      ["points", "20"],
+    ]),
+    hero: "thing-award",
+  },
   thing: {
     event: ev(34550, [
       ["d", "cooking"],
@@ -290,6 +298,24 @@ describe("the generic page", () => {
       threads: false,
       conversation: false,
       collectsRefs: false,
+    });
+  });
+
+  it("keeps an award's report in its hero, not a thread above it", () => {
+    expect(pageSurfaceOf(ROWS["thing-award"].event, { asDictionaryItem: false, hasMedia: false })).toMatchObject({
+      hero: "thing-award",
+      threads: false,
+      conversation: false,
+    });
+    // A gas price report is a thing like any other: its replies stay.
+    const report = ev(1573, [
+      ["station", "osm:node/1"],
+      ["price", "regular", "2.899"],
+    ]);
+    expect(pageSurfaceOf(report, { asDictionaryItem: false, hasMedia: false })).toMatchObject({
+      hero: "thing",
+      threads: true,
+      conversation: true,
     });
   });
 });
