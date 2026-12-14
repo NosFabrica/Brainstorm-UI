@@ -199,4 +199,30 @@ describe("ListField (a reader's teams or topics)", () => {
     expect(field).toHaveValue("");
     expect(field).toHaveFocus();
   });
+
+  it("with a rule for what it takes: adds what the rule makes of the text, and says so when it takes nothing", () => {
+    const onChange = vi.fn();
+    const accept = (text: string) => (text.includes(".") ? text.toLowerCase() : null);
+    render(
+      <ListField
+        label="Outlets"
+        items={[]}
+        onChange={onChange}
+        placeholder="An outlet"
+        accept={accept}
+        refusal="Pick an outlet, or type a site's address."
+      />,
+    );
+    const field = screen.getByRole("textbox", { name: "Outlets" });
+    fireEvent.change(field, { target: { value: "guardian" } });
+    fireEvent.submit(field.closest("form")!);
+    expect(onChange).not.toHaveBeenCalled();
+    expect(screen.getByRole("alert")).toHaveTextContent("Pick an outlet, or type a site's address.");
+    // What was typed is still there to mend, and mending it takes the message away.
+    expect(field).toHaveValue("guardian");
+    fireEvent.change(field, { target: { value: "TheGuardian.com" } });
+    expect(screen.queryByRole("alert")).toBeNull();
+    fireEvent.submit(field.closest("form")!);
+    expect(onChange).toHaveBeenCalledWith(["theguardian.com"]);
+  });
 });

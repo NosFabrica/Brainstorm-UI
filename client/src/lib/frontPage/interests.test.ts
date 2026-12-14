@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { NostrEvent } from "nostr-tools";
-import { firstOfCopies, isAbout, readerInterests, searchWords } from "./interests";
+import { firstOfCopies, isAbout, linksTo, readerInterests, searchWords } from "./interests";
 
 const ev = (over: Partial<NostrEvent>): NostrEvent =>
   ({
@@ -44,6 +44,14 @@ describe("readerInterests", () => {
       { kind: "topic", name: "Music", words: "music" },
       { kind: "topic", name: "AI Agents", words: "ai agents" },
       { kind: "team", name: "Benfica", words: "benfica" },
+    ]);
+  });
+
+  it("lists the outlets last, each searched by its site", () => {
+    const outlets = [{ site: "theguardian.com", name: "The Guardian" }];
+    expect(readerInterests({ topics: ["Music"], teams: [], outlets })).toEqual([
+      { kind: "topic", name: "Music", words: "music" },
+      { kind: "outlet", name: "The Guardian", words: "theguardian.com", site: "theguardian.com" },
     ]);
   });
 
@@ -98,6 +106,40 @@ describe("isAbout", () => {
 
   it("is never a post for no words", () => {
     expect(isAbout(ev({ content: "anything" }), "")).toBe(false);
+  });
+});
+
+describe("linksTo (a post counts for an outlet when it links to the outlet's site)", () => {
+  it("is a post with a link to the site, or to a part of it", () => {
+    expect(
+      linksTo(
+        ev({ content: "Worth reading https://www.theguardian.com/world/2026/dec/01/a-story" }),
+        "theguardian.com",
+      ),
+    ).toBe(true);
+    expect(linksTo(ev({ content: "Live: HTTPS://Amp.TheGuardian.com/x" }), "theguardian.com")).toBe(true);
+    expect(linksTo(ev({ content: "(https://theguardian.com)" }), "theguardian.com")).toBe(true);
+  });
+
+  it("is not a post that names the outlet, or its site, without linking it", () => {
+    expect(linksTo(ev({ content: "The Guardian says so." }), "theguardian.com")).toBe(false);
+    expect(linksTo(ev({ content: "I read it on theguardian.com this morning" }), "theguardian.com")).toBe(false);
+  });
+
+  it("is not a post linking a site that only looks like it", () => {
+    expect(linksTo(ev({ content: "https://nottheguardian.com/a" }), "theguardian.com")).toBe(false);
+    expect(linksTo(ev({ content: "https://theguardian.com.example.net/a" }), "theguardian.com")).toBe(false);
+    expect(linksTo(ev({ content: "https://example.net/?from=https://theguardian.com" }), "theguardian.com")).toBe(
+      false,
+    );
+    expect(linksTo(ev({ content: "https://theguardian.com@example.net/a" }), "theguardian.com")).toBe(false);
+  });
+
+  it("reads a link the post carries as a tag too", () => {
+    expect(
+      linksTo(ev({ content: "Read this", tags: [["r", "https://www.npr.org/2026/12/01/story"]] }), "npr.org"),
+    ).toBe(true);
+    expect(linksTo(ev({ content: "Read this", tags: [["t", "npr.org"]] }), "npr.org")).toBe(false);
   });
 });
 

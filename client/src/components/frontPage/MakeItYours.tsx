@@ -1,17 +1,19 @@
-import { useEffect, useId, useMemo, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { Loader2, Lock } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { ListField } from "@/components/frontPage/ListField";
+import { useOutletSuggestions } from "@/hooks/useOutletSuggestions";
 import { useTeamSuggestions } from "@/hooks/useTeamSuggestions";
 import { Nameplate } from "@/components/frontPage/Nameplate";
 import { Shown } from "@/components/frontPage/Shown";
 import { MASTHEAD } from "@/lib/frontPage/edition";
-import { MOTTO_MAX, NAME_MAX, oneLine } from "@/lib/frontPage/readerSettings";
+import { outletFor } from "@/lib/frontPage/outletSuggestions";
+import { MOTTO_MAX, NAME_MAX, SITE_MAX, oneLine, type Outlet } from "@/lib/frontPage/readerSettings";
 import { checkReaderInterest } from "@/services/interestCheck";
 
 /** The sections this form lets the reader keep out of the paper they publish. */
-export type OwnSection = "teams" | "topics";
+export type OwnSection = "teams" | "topics" | "outlets";
 
 export interface PaperExtras {
   /** The reader's own name for the paper; blank for the standing one. */
@@ -20,13 +22,17 @@ export interface PaperExtras {
   motto: string;
   teams: string[];
   topics: string[];
-  /** Which of the two the reader keeps out of the paper they publish; listed teams first. */
+  /** The outlets the reader follows, each by its site and its name. */
+  outlets: Outlet[];
+  /** Which of the three the reader keeps out of the paper they publish; listed teams first. */
   keptPrivate: OwnSection[];
 }
 
-const OWN: readonly OwnSection[] = ["teams", "topics"];
+const OWN: readonly OwnSection[] = ["teams", "topics", "outlets"];
 
 const same = (a: readonly string[], b: readonly string[]) => a.length === b.length && a.every((v, i) => v === b[i]);
+const sameOutlets = (a: readonly Outlet[], b: readonly Outlet[]) =>
+  a.length === b.length && a.every((o, i) => o.site === b[i].site && o.name === b[i].name);
 
 /**
  * What makes the paper the reader's own, in the Your paper panel: its name, the teams they
@@ -43,6 +49,7 @@ export function MakeItYours({
   motto,
   teams,
   topics,
+  outlets,
   keptPrivate,
   schedule,
   saving,
@@ -55,7 +62,8 @@ export function MakeItYours({
   motto: string;
   teams: readonly string[];
   topics: readonly string[];
-  /** Which of teams and topics the schedule keeps out of the published paper. */
+  outlets: readonly Outlet[];
+  /** Which of teams, topics and outlets the schedule keeps out of the published paper. */
   keptPrivate: readonly OwnSection[];
   schedule: "readable" | "locked" | "unknown";
   saving: boolean;
@@ -71,24 +79,63 @@ export function MakeItYours({
     () => (reader ? (item: string, signal: AbortSignal) => checkReaderInterest(reader, item, signal) : undefined),
     [reader],
   );
+  // An outlet is asked about by its site: the field holds its name, the draft knows which site that is.
+  const sites = useRef<readonly Outlet[]>(outlets);
+  const checkOutlet = useMemo(
+    () =>
+      reader
+        ? (item: string, signal: AbortSignal) => {
+            const site = sites.current.find((o) => o.name === item)?.site;
+            if (!site) return Promise.resolve({ state: "unknown" } as const);
+            // eslint-disable-next-line no-restricted-syntax -- relay probe: how many posts a print would find linking a site; a count is kept, no event
+            return checkReaderInterest(reader, item, signal, site);
+          }
+        : undefined,
+    [reader],
+  );
   const suggestTeams = useTeamSuggestions();
+  const { listed, suggest: suggestOutlets } = useOutletSuggestions();
   const [draft, setDraft] = useState<PaperExtras>({
     name,
     motto,
     teams: [...teams],
     topics: [...topics],
+    outlets: [...outlets],
     keptPrivate: [...keptPrivate],
   });
-  const held = JSON.stringify([name, motto, teams, topics, keptPrivate]);
+  const held = JSON.stringify([name, motto, teams, topics, keptPrivate, outlets]);
   useEffect(() => {
-    const [n, m, t, o, k] = JSON.parse(held) as [string, string, string[], string[], OwnSection[]];
-    setDraft({ name: n, motto: m, teams: t, topics: o, keptPrivate: k });
+    const [n, m, t, o, k, u] = JSON.parse(held) as [string, string, string[], string[], OwnSection[], Outlet[]];
+    setDraft({ name: n, motto: m, teams: t, topics: o, outlets: u, keptPrivate: k });
   }, [held]);
+  sites.current = draft.outlets;
   const show = (section: OwnSection, shown: boolean) =>
     setDraft((d) => ({
       ...d,
       keptPrivate: OWN.filter((s) => (s === section ? !shown : d.keptPrivate.includes(s))),
     }));
+  // The field holds names; what is saved is each name's outlet: the one already held, or the one just picked.
+  const outletsNamed = (names: readonly string[], had: readonly Outlet[]) =>
+    names.flatMap((n) => had.find((o) => o.name === n) ?? outletFor(n, listed) ?? []);
+  // Which outlets someone reads says what they read. A reader's first one starts out of the paper
+  // they publish, whatever they chose for their other sections; the switch beside it is theirs.
+  const withOutlets = (d: PaperExtras, next: Outlet[]): PaperExtras => {
+    const first = outlets.length === 0 && d.outlets.length === 0 && next.length > 0;
+    return {
+      ...d,
+      outlets: next,
+      keptPrivate: first ? OWN.filter((s) => s === "outlets" || d.keptPrivate.includes(s)) : d.keptPrivate,
+    };
+  };
+  // A site is followed once, under the name it was added by: another listing of it is the same
+  // outlet to a paper, so it is neither offered nor added again.
+  const heldAs = (site: string | undefined) => draft.outlets.find((o) => o.site === site)?.name;
+  const acceptOutlet = (text: string) => {
+    const outlet = outletFor(text, listed);
+    return outlet ? (heldAs(outlet.site) ?? outlet.name) : null;
+  };
+  const offerOutlets =
+    suggestOutlets && ((text: string) => suggestOutlets(text).filter((s) => !heldAs(outletFor(s.name, listed)?.site)));
   const nameId = useId();
   const mottoId = useId();
 
@@ -96,14 +143,14 @@ export function MakeItYours({
     return schedule === "locked" ? (
       <div className="space-y-2" data-testid="front-page-yours-locked">
         <p className="text-sm text-muted-foreground">
-          Your paper's name, teams and topics are locked with your schedule.
+          Your paper's name, teams, topics and outlets are locked with your schedule.
         </p>
         {onUnlock && (
           <Button
             size="sm"
             variant="secondary"
             onClick={onUnlock}
-            aria-label="Unlock to edit your paper's name, teams and topics"
+            aria-label="Unlock to edit your paper's name, teams, topics and outlets"
           >
             <Lock /> Unlock to edit
           </Button>
@@ -111,7 +158,7 @@ export function MakeItYours({
       </div>
     ) : (
       <p className="text-sm text-muted-foreground" data-testid="front-page-yours-unknown">
-        Your paper's name, teams and topics show here once your schedule has been read.
+        Your paper's name, teams, topics and outlets show here once your schedule has been read.
       </p>
     );
   }
@@ -126,6 +173,7 @@ export function MakeItYours({
     next.motto !== motto ||
     !same(next.teams, teams) ||
     !same(next.topics, topics) ||
+    !sameOutlets(next.outlets, outlets) ||
     !same(next.keptPrivate, keptPrivate);
   return (
     <div className="space-y-4" data-testid="front-page-yours">
@@ -199,6 +247,35 @@ export function MakeItYours({
           check={check}
         />
       </div>
+      <div className="space-y-1.5">
+        <div className="flex items-center justify-between gap-3">
+          <span className="text-xs font-medium text-muted-foreground">Outlets you follow</span>
+          <Shown
+            section="outlets"
+            shown={!draft.keptPrivate.includes("outlets")}
+            disabled={saving}
+            onChange={(on) => show("outlets", on)}
+          />
+        </div>
+        <ListField
+          label="Outlets"
+          items={draft.outlets.map((o) => o.name)}
+          onChange={(list) => setDraft((d) => withOutlets(d, outletsNamed(list, d.outlets)))}
+          placeholder="An outlet, or its site's address"
+          disabled={saving}
+          max={SITE_MAX}
+          suggest={offerOutlets}
+          accept={acceptOutlet}
+          refusal="Pick an outlet from the suggestions, or type its site’s address, like example.com."
+          check={checkOutlet}
+          quiet={(item) => (
+            <>
+              Nothing shared from <strong className="font-semibold">{item}</strong> by the people you trust this week.
+              Keep it if it has only been quiet.
+            </>
+          )}
+        />
+      </div>
       <div className="flex items-center gap-3">
         <Button size="sm" onClick={() => onSave(next)} disabled={saving || !changed}>
           Save
@@ -218,9 +295,9 @@ export function MakeItYours({
         </p>
       )}
       <p className="text-xs text-muted-foreground" data-testid="front-page-yours-note">
-        Papers you print here use these: your name and tagline on the paper, and what the people you trust said about
-        your topics and teams. A private section is left out of the paper you publish, from the next one, and is read on
-        this device only. Your Assistant and Amethyst don't use these yet.
+        Papers you print here use these: your name and tagline on the paper, what the people you trust said about your
+        topics and teams, and what they shared from your outlets. A private section is left out of the paper you
+        publish, from the next one, and is read on this device only. Your Assistant and Amethyst don't use these yet.
       </p>
     </div>
   );

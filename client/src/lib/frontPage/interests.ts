@@ -12,17 +12,19 @@
  * Brainstorm's own: Amethyst's print and the Assistant's don't read these tags yet.
  */
 import type { NostrEvent } from "nostr-tools";
-import { LIST_MOST } from "./readerSettings";
+import { LIST_MOST, type Outlet } from "./readerSettings";
 
-export type InterestKind = "topic" | "team";
+export type InterestKind = "topic" | "team" | "outlet";
 
 /** One thing the reader asked the paper to watch. */
 export interface ReaderInterest {
   kind: InterestKind;
   /** As the reader wrote it: what the paper calls it. */
   name: string;
-  /** As it is searched (`searchWords`). */
+  /** As it is searched: a topic or a team by its words (`searchWords`), an outlet by its site. */
   words: string;
+  /** An outlet's site: a post is about it when it links there (`linksTo`). */
+  site?: string;
 }
 
 /** An interest and the posts found about it, best-ranked first; none when it was a quiet day for it. */
@@ -59,8 +61,16 @@ export function searchWords(phrase: string): string {
     .trim();
 }
 
-/** The reader's topics, then their teams: at most five of each, without repeats or ones with nothing to search for. */
-export function readerInterests(reader: { topics: readonly string[]; teams: readonly string[] }): ReaderInterest[] {
+/**
+ * The reader's topics, then their teams, then the outlets they follow (./readerSettings
+ * `observerOutlets`, already tidy): at most five of each, without repeats or ones with
+ * nothing to search for.
+ */
+export function readerInterests(reader: {
+  topics: readonly string[];
+  teams: readonly string[];
+  outlets?: readonly Outlet[];
+}): ReaderInterest[] {
   const of = (kind: InterestKind, names: readonly string[]) => {
     const out: ReaderInterest[] = [];
     for (const raw of names) {
@@ -72,7 +82,10 @@ export function readerInterests(reader: { topics: readonly string[]; teams: read
     }
     return out;
   };
-  return [...of("topic", reader.topics), ...of("team", reader.teams)];
+  const outlets = (reader.outlets ?? [])
+    .slice(0, LIST_MOST)
+    .map((o): ReaderInterest => ({ kind: "outlet", name: o.name, words: o.site, site: o.site }));
+  return [...of("topic", reader.topics), ...of("team", reader.teams), ...outlets];
 }
 
 const escaped = (word: string) => word.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -106,6 +119,33 @@ export function isAbout(event: Pick<NostrEvent, "content" | "tags">, words: stri
       .replace(/(?:https?:\/\/|nostr:)\S+/gi, " ")
       .slice(0, INTEREST_LEDE),
   );
+}
+
+/** A link where one starts: at the head of the text, or after a space or an opening mark. Never one inside another link. */
+const LINK = /(?:^|[\s([<"'])https?:\/\/([^\s/?#]+)/gi;
+
+/** The hosts `text` links to, lower case: whatever follows a sign-in part, without a port or a closing mark. */
+function linkedHosts(text: string): string[] {
+  return Array.from(text.matchAll(LINK), (m) =>
+    m[1]
+      .toLowerCase()
+      .replace(/^.*@/, "")
+      .replace(/[^a-z0-9.-].*$/, "")
+      .replace(/\.$/, ""),
+  );
+}
+
+/**
+ * Whether a post links to `site` (./readerSettings `siteOf`) or to a part of it, in its text
+ * or in an `r` tag. This is what being about an outlet means: people cite a story by linking
+ * it, and a post that only names an outlet is as often another outlet's story quoting it
+ * (measured 2026-12-14: of 60 posts the relay matched for one outlet, 60 linked its site and
+ * 1 named it in its opening lines).
+ */
+export function linksTo(event: Pick<NostrEvent, "content" | "tags">, site: string): boolean {
+  const tagged = (event.tags ?? []).filter((t) => t[0] === "r").map((t) => String(t[1] ?? ""));
+  const hosts = [String(event.content ?? ""), ...tagged].flatMap(linkedHosts);
+  return hosts.some((host) => host === site || host.endsWith(`.${site}`));
 }
 
 const plain = (text: string | undefined) => (text ?? "").toLowerCase().replace(/\s+/g, " ").trim();

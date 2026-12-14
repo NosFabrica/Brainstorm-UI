@@ -88,6 +88,20 @@ describe("the copy of a paper that is published", () => {
     expect(text(out.html)).toContain("Fees are low.");
     expect(text(out.html)).toContain("the relay held");
   });
+
+  it("leaves out the outlets a reader follows, marked or only headed, when they are private", () => {
+    const body = (mark: string) => `
+  <aside class="rail">
+    <div class="box"><p class="box-head">Conditions</p><p>Fees are low.</p></div>
+    <div class="box"${mark}><p class="box-head">Your outlets</p><p>The Guardian: a story about rivers.</p></div>
+  </aside>`;
+    for (const page of [paper(body(' data-personal="outlets"')), paper(body(""))]) {
+      const out = publishedCopy(page, ["weather", "outlets"]);
+      expect(out.removed).toEqual(["outlets"]);
+      expect(text(out.html)).not.toContain("rivers");
+      expect(text(out.html)).toContain("Fees are low.");
+    }
+  });
 });
 
 describe("marking a printed page", () => {
@@ -125,6 +139,29 @@ describe("marking a printed page", () => {
     const out = publishedCopy(serialize(doc), ["teams"]);
     expect(text(out.html)).not.toContain("Benfica drew");
     expect(text(out.html)).toContain("The relay held (Source).");
+  });
+
+  it("marks a passage citing a post found only for an outlet the reader follows as their outlets, not their topics", () => {
+    const STORY = ev("d", "Read this https://www.theguardian.com/a-story");
+    const followed = {
+      desks: { notes: [NEWS], interests: [STORY] },
+      interests: [
+        {
+          interest: { kind: "outlet", name: "The Guardian", words: "theguardian.com", site: "theguardian.com" },
+          events: [STORY],
+        },
+      ],
+      links: BRAINSTORM_LINKS,
+    } as unknown as Corpus;
+    const doc = parsePage(
+      paper(`<section class="more"><p id="story">A story about rivers (${cite(STORY)}).</p></section>`),
+    );
+
+    markPersonal(doc, followed);
+
+    expect(doc.getElementById("story")?.getAttribute("data-personal")).toBe("outlets");
+    // A reader whose topics show and whose outlets don't publishes the page without it.
+    expect(text(publishedCopy(serialize(doc), ["weather", "outlets"]).html)).not.toContain("rivers");
   });
 
   it("leaves a section the writer marked as it is, and drops a mark that names no section", () => {

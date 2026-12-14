@@ -224,6 +224,8 @@ vi.mock("@/services/observerPlace", () => ({
 // The relay isn't asked about a team or a topic in these tests: the check is its own seam.
 // The Teams field's suggestions read the Sports Teams list from a relay: not this page's business.
 vi.mock("@/hooks/useTeamSuggestions", () => ({ useTeamSuggestions: () => undefined }));
+const NO_OUTLETS = vi.hoisted(() => ({ listed: [], suggest: undefined }));
+vi.mock("@/hooks/useOutletSuggestions", () => ({ useOutletSuggestions: () => NO_OUTLETS }));
 vi.mock("@/services/interestCheck", () => ({
   checkReaderInterest: async () => ({ state: "unknown" }),
 }));
@@ -2172,7 +2174,7 @@ describe("FrontPagePage: settings and the Assistant through the schedule", () =>
       const panel = await screen.findByTestId("front-page-panel");
       fireEvent.click(within(panel).getByRole("button", { name: "Unlock to edit where you are" }));
       fireEvent.click(
-        within(panel).getByRole("button", { name: "Unlock to edit your paper's name, teams and topics" }),
+        within(panel).getByRole("button", { name: "Unlock to edit your paper's name, teams, topics and outlets" }),
       );
       expect(reveal).toHaveBeenCalledTimes(2);
       // A print reads the name, topics and teams from the open schedule: locked, it has none.
@@ -2256,6 +2258,34 @@ describe("FrontPagePage: settings and the Assistant through the schedule", () =>
       // What was saved stays on show.
       await waitFor(() => expect(within(section).getByRole("button", { name: "Save" })).toBeDisabled());
       expect(within(section).getByRole("textbox", { name: "Paper's name" })).toHaveValue("The Daily Me");
+    });
+
+    it("shows the outlets the schedule holds, and saves one the reader adds as its own tag on the private side", async () => {
+      state.schedule = scheduleWith([
+        ["teams", "Chicago Bulls"],
+        ["outlet", "theguardian.com", "The Guardian"],
+      ]);
+      renderWithProviders(<FrontPagePage />);
+      const section = await yours();
+      expect(within(section).getByRole("button", { name: "Remove The Guardian" })).toBeInTheDocument();
+      // With nothing said, their outlets stay out of the paper they publish.
+      expect(within(section).getByTestId("front-page-yours-outlets-shown")).toHaveTextContent("Private");
+      fireEvent.change(within(section).getByRole("textbox", { name: "Outlets" }), { target: { value: "npr.org" } });
+      fireEvent.submit(within(section).getByRole("textbox", { name: "Outlets" }).closest("form")!);
+      fireEvent.click(within(section).getByRole("button", { name: "Save" }));
+      await waitFor(() => expect(state.updateSchedule).toHaveBeenCalledTimes(1));
+      const change = state.updateSchedule.mock.calls[0][0] as (doc: unknown) => {
+        public: string[][];
+        private: string[][];
+      };
+      const out = change((state.schedule as { doc: unknown }).doc);
+      expect(out.public).toEqual([]);
+      expect(out.private).toEqual([
+        ["task", "observer"],
+        ["teams", "Chicago Bulls"],
+        ["outlet", "theguardian.com", "The Guardian"],
+        ["outlet", "npr.org", "npr.org"],
+      ]);
     });
 
     it("a tagline is saved with the rest, as the schedule's `motto`", async () => {
