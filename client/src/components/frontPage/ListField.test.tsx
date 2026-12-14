@@ -66,6 +66,7 @@ describe("ListField (a reader's teams or topics)", () => {
     const answers: Record<string, unknown> = {
       "Chicago Bulls": { state: "found", posts: 12 },
       "Chicago Bul": { state: "quiet" },
+      "Borussia Dortmund": { state: "quiet" },
       "!!!": { state: "unsearchable" },
       Jazz: { state: "unknown" },
     };
@@ -93,6 +94,21 @@ describe("ListField (a reader's teams or topics)", () => {
       // It stays in the list: the reader decides.
       expect(item("Chicago Bul")).toBeInTheDocument();
       expect(onChange).not.toHaveBeenCalled();
+    });
+
+    it("does not question the spelling of a quiet one the list holds", async () => {
+      show(["Borussia Dortmund", "Chicago Bul"], {
+        check: check(),
+        listed: (name) => name === "Borussia Dortmund",
+      });
+      const said = () => within(screen.getByTestId("list-field-quiet")).getAllByRole("listitem");
+      await waitFor(() => expect(said()).toHaveLength(2));
+      const warnings = said();
+      expect(warnings[0].textContent).toBe(
+        "Nothing about Borussia Dortmund from the people you trust this week. Keep it if it has only been quiet.",
+      );
+      // One the reader typed themselves can still be a slip.
+      expect(warnings[1]).toHaveTextContent("Check the spelling, or keep it if it has only been quiet.");
     });
 
     it("says when a name has nothing a paper can search for", async () => {

@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { renderHook } from "@testing-library/react";
-import { useTeamSuggestions } from "./useTeamSuggestions";
+import { useTeamListed, useTeamSuggestions } from "./useTeamSuggestions";
 
 const AUTHOR = "a".repeat(64);
 const STRANGER = "b".repeat(64);
@@ -50,5 +50,24 @@ describe("useTeamSuggestions (the Sports Teams list, as what the Teams field off
     expect(renderHook(() => useTeamSuggestions()).result.current).toBeUndefined();
     state.items = [item(STRANGER, "Borussia Fake")];
     expect(renderHook(() => useTeamSuggestions()).result.current).toBeUndefined();
+  });
+});
+
+describe("useTeamListed (whether a name is one the Sports Teams list holds)", () => {
+  it("knows a team the list's own author filed, and not a stranger's or a misspelling", () => {
+    state.list = LIST;
+    state.items = [item(AUTHOR, "Borussia Dortmund"), item(STRANGER, "Borussia Fake")];
+    const { result } = renderHook(() => useTeamListed());
+    expect(result.current?.("borussia dortmund")).toBe(true);
+    expect(result.current?.("Borussia Dortmnd")).toBe(false);
+    expect(result.current?.("Borussia Fake")).toBe(false);
+  });
+
+  it("with no list configured, or nothing of the author's read yet, knows nothing", () => {
+    expect(renderHook(() => useTeamListed()).result.current).toBeUndefined();
+    state.list = LIST;
+    expect(renderHook(() => useTeamListed()).result.current).toBeUndefined();
+    state.items = [item(STRANGER, "Borussia Fake")];
+    expect(renderHook(() => useTeamListed()).result.current).toBeUndefined();
   });
 });

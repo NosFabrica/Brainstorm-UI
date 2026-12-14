@@ -3,7 +3,7 @@ import { Loader2, Lock } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { ListField } from "@/components/frontPage/ListField";
-import { useTeamSuggestions } from "@/hooks/useTeamSuggestions";
+import { useTeamListed, useTeamSuggestions } from "@/hooks/useTeamSuggestions";
 import { Nameplate } from "@/components/frontPage/Nameplate";
 import { Shown } from "@/components/frontPage/Shown";
 import { MASTHEAD } from "@/lib/frontPage/edition";
@@ -72,6 +72,7 @@ export function MakeItYours({
     [reader],
   );
   const suggestTeams = useTeamSuggestions();
+  const teamListed = useTeamListed();
   const [draft, setDraft] = useState<PaperExtras>({
     name,
     motto,
@@ -178,6 +179,7 @@ export function MakeItYours({
           disabled={saving}
           check={check}
           suggest={suggestTeams}
+          listed={teamListed}
         />
       </div>
       <div className="space-y-1.5">

@@ -61,6 +61,19 @@ export function suggestTeams(teams: readonly Team[], text: string, most = 6): Te
   });
 }
 
+/**
+ * Whether a name is one the list holds for a team: what picking it adds, its name on the
+ * list, or a name it is also known as. Such a name is spelled as the list spells it, so a
+ * week with nothing about it is a quiet week and not a typing slip.
+ */
+export function isListed(teams: readonly Team[], name: string): boolean {
+  const asked = plain(name).trim();
+  if (!asked) return false;
+  return teams.some((t) =>
+    [t.name, t.commonName ?? written(t.name), ...(t.knownAs?.split(",") ?? [])].some((n) => plain(n).trim() === asked),
+  );
+}
+
 /** A list item, as far as this reads it. */
 interface Item {
   pubkey: string;

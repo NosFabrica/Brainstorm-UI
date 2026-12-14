@@ -28,8 +28,9 @@ const posts = (n: number) => `${n} ${n === 1 ? "post" : "posts"}`;
  *
  * With `check`, each item is asked about once, as it appears: how many posts a print would
  * have found for it this week, shown on the item, or a warning under the list when there
- * were none (a misspelling looks exactly like that). A warning never refuses an item: a
- * team can simply have had a quiet week. A check that couldn't be made says nothing.
+ * were none (a misspelling looks exactly like that, so the warning says to check it, unless
+ * the name is `listed`). A warning never refuses an item: a team can simply have had a quiet
+ * week. A check that couldn't be made says nothing.
  */
 export function ListField({
   label,
@@ -41,6 +42,7 @@ export function ListField({
   large = false,
   check,
   suggest,
+  listed,
 }: {
   /** Names the field and the list for a screen reader. */
   label: string;
@@ -56,6 +58,8 @@ export function ListField({
   check?: (item: string, signal: AbortSignal) => Promise<InterestCheck>;
   /** What matches the text typed so far. Only ever an offer: anything typed can still be added. */
   suggest?: (text: string) => readonly Suggestion[];
+  /** Whether an item is a name the suggestions' list holds: its spelling is then not in doubt. */
+  listed?: (item: string) => boolean;
 }) {
   const [text, setText] = useState("");
   const field = useRef<HTMLInputElement>(null);
@@ -171,7 +175,7 @@ export function ListField({
                   ) : (
                     <>
                       Nothing about <strong className="font-semibold">{item}</strong> from the people you trust this
-                      week. Check the spelling, or keep it if it has only been quiet.
+                      week. {listed?.(item) ? "Keep it" : "Check the spelling, or keep it"} if it has only been quiet.
                     </>
                   )}
                 </li>
