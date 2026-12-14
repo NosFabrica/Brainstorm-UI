@@ -27,6 +27,7 @@ import { useToast } from "@/hooks/use-toast";
 import { getDisplayLabel, type SearchResult } from "@/lib/profileSearch";
 import { useNip05 } from "@/hooks/useNip05";
 import { ProfileEmojiText } from "@/components/ui/custom-emoji";
+import { safeHref } from "@/lib/safeHref";
 
 function truncateAbout(text: string, maxLen = 120): string {
   if (text.length <= maxLen) return text;
@@ -77,7 +78,13 @@ export const PersonCard = memo(function PersonCard({
   const coinReplaced = useCoinReplacedByRing();
   // The kind-0 nip05 is only a claim: shown once its domain confirms it, and not otherwise.
   const nip05Status = useNip05(result.nip05, result.pubkey);
-  const websiteDisplay = result.website ? result.website.replace(/^https?:\/\//, "").replace(/\/$/, "") : null;
+  const website = result.website
+    ? /^https?:\/\//i.test(result.website)
+      ? result.website
+      : `https://${result.website}`
+    : null;
+  const websiteHref = safeHref(website);
+  const websiteDisplay = website ? website.replace(/^https?:\/\//i, "").replace(/\/$/, "") : null;
   return (
     <div
       role="button"
@@ -168,7 +175,7 @@ export const PersonCard = memo(function PersonCard({
             >
               <Globe className="h-2.5 w-2.5 shrink-0 text-slate-400 dark:text-slate-500" />
               <a
-                href={result.website!.startsWith("http") ? result.website! : `https://${result.website}`}
+                href={websiteHref}
                 target="_blank"
                 rel="noopener"
                 className="truncate hover:underline"

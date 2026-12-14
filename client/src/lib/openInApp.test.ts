@@ -156,6 +156,12 @@ describe("appLinksFor — the client that published it", () => {
     expect(appLinksFor(primalNote, MAC).filter((l) => l.id === "origin" || l.id === "primal")).toHaveLength(1);
   });
 
+  it("a client tag naming an Object builtin adds nothing", () => {
+    for (const name of ["constructor", "toString", "__proto__"]) {
+      expect(appLinksFor(generic(name), MAC).map((l) => l.id)).not.toContain("origin");
+    }
+  });
+
   it("an article opens at the client's article route", () => {
     const naddr = nip19.naddrEncode({ kind: 30023, pubkey: "a".repeat(64), identifier: "x" });
     const article: OpenEntity = {
