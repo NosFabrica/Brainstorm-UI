@@ -53,6 +53,16 @@ vi.mock("@/hooks/useAssistantAgentKeys", () => ({
   useAssistantAgentKeys: () => ({ reveal: () => {}, reload: () => {}, wrote: () => {}, ...assistantKeys.value }),
 }));
 
+// The reader's own NIP-FA list (hooks/useAgentKeys): only whether there is one matters here.
+const ownKeys = vi.hoisted(() => ({ value: { status: "none" } as Record<string, unknown> }));
+vi.mock("@/hooks/useAgentKeys", () => ({ useAgentKeys: () => ({ reveal: () => {}, ...ownKeys.value }) }));
+// observer-service's fallback writer, on or off for this deployment (VITE_FEATURE_OBSERVER_FALLBACK).
+const features = vi.hoisted(() => ({ observerFallback: false }));
+vi.mock("@/config/featureFlags", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/config/featureFlags")>()),
+  FEATURES: features,
+}));
+
 import { useObserverSchedule } from "@/hooks/useObserverSchedule";
 import { MorningSchedule } from "./MorningSchedule";
 
@@ -96,6 +106,8 @@ beforeEach(() => {
   refresh.mockReset();
   localStorage.clear();
   assistantKeys.value = { status: "loading" };
+  ownKeys.value = { status: "none" };
+  features.observerFallback = false;
 });
 
 describe("calm by default", () => {
@@ -696,6 +708,66 @@ describe("who prints: devices or the Brainstorm Assistant (NIP-FB runner)", () =
       />,
     );
     expect(screen.queryByTestId("front-page-schedule-who-no-key")).toBeNull();
+  });
+
+  describe("Brainstorm's fallback writer (VITE_FEATURE_OBSERVER_FALLBACK)", () => {
+    const OR = "https://openrouter.ai/api/v1";
+    const card = (extra: string[][] = []) =>
+      render(<MorningSchedule schedule={withRunner([ASSISTANT], extra)} assistant={ASSISTANT} sites={NO_SITES} />);
+
+    it("says who writes the paper instead of asking for a key, linking to where the reader's own model goes", () => {
+      features.observerFallback = true;
+      assistantKeys.value = { status: "ready", keys: [] };
+      card();
+      const notice = screen.getByTestId("front-page-schedule-who-fallback");
+      expect(notice).toHaveTextContent("Brainstorm's model writes your paper, once a day. GetSoundAI runs it");
+      expect(notice.querySelector("a")?.getAttribute("href")).toBe("/settings?tab=assistants&view=ai");
+      expect(screen.queryByTestId("front-page-schedule-who-no-key")).toBeNull();
+      // The note above it no longer says the Assistant prints only with keys it is given.
+      expect(screen.getByTestId("front-page-schedule-who-note")).toHaveTextContent(
+        /^It prints even when your devices are off\.$/,
+      );
+    });
+
+    it("keeps the warning where the service wouldn't fall back", () => {
+      assistantKeys.value = { status: "ready", keys: [] };
+      // Off for this deployment.
+      const off = card();
+      expect(screen.getByTestId("front-page-schedule-who-no-key")).toHaveTextContent("doesn't have a key");
+      expect(screen.queryByTestId("front-page-schedule-who-fallback")).toBeNull();
+      off.unmount();
+
+      features.observerFallback = true;
+      // The schedule names a key: it waits for that one.
+      const named = card([["param", "key", OR, "a3f9"]]);
+      expect(screen.getByTestId("front-page-schedule-who-no-key")).toHaveTextContent("doesn't have this key");
+      named.unmount();
+
+      // The reader keeps a key list, read or not: it waits for one of those to reach the Assistant.
+      for (const status of ["ready", "locked", "unreadable", "failed"]) {
+        ownKeys.value = { status, keys: [] };
+        const own = card();
+        expect(screen.getByTestId("front-page-schedule-who-no-key")).toHaveTextContent("doesn't have a key");
+        expect(screen.queryByTestId("front-page-schedule-who-fallback")).toBeNull();
+        own.unmount();
+      }
+    });
+
+    it("says nothing while it is still looking for the reader's own list, or when the Assistant has a key", () => {
+      features.observerFallback = true;
+      assistantKeys.value = { status: "ready", keys: [] };
+      ownKeys.value = { status: "loading" };
+      const looking = card();
+      expect(screen.queryByTestId("front-page-schedule-who-fallback")).toBeNull();
+      expect(screen.queryByTestId("front-page-schedule-who-no-key")).toBeNull();
+      looking.unmount();
+
+      ownKeys.value = { status: "none" };
+      assistantKeys.value = { status: "ready", keys: [{ key: "sk-or-v1-given-a3f9", url: OR }] };
+      card();
+      expect(screen.queryByTestId("front-page-schedule-who-fallback")).toBeNull();
+      expect(screen.queryByTestId("front-page-schedule-who-no-key")).toBeNull();
+    });
   });
 
   it("doesn't look at the Assistant's keys while the devices print", () => {

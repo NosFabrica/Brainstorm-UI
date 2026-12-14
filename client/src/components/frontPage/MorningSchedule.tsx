@@ -1,6 +1,6 @@
 import { memo, useEffect, useId, useMemo, useRef, useState } from "react";
 import { Link } from "wouter";
-import { AlarmClock, AlertTriangle, Loader2 } from "lucide-react";
+import { AlarmClock, AlertTriangle, Info, Loader2 } from "lucide-react";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -8,6 +8,8 @@ import { Switch } from "@/components/ui/switch";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import type { ObserverSchedule } from "@/hooks/useObserverSchedule";
 import { useAssistantAgentKeys } from "@/hooks/useAssistantAgentKeys";
+import { useAgentKeys } from "@/hooks/useAgentKeys";
+import { FEATURES } from "@/config/featureFlags";
 import { useNow } from "@/hooks/useNow";
 import { observerUrl } from "@/lib/frontPage/observerSite";
 import { acceptObserverNotice, observerNoticeSeen } from "@/services/printJob";
@@ -736,11 +738,18 @@ function WhoPrintsChoice({
       </div>
       {who === "assistant" && (
         <p className="text-xs text-muted-foreground" data-testid="front-page-schedule-who-note">
-          It prints with keys you{" "}
-          <Link href={AI_SETTINGS} className="font-medium text-brand-primary hover:underline">
-            give it
-          </Link>
-          , even when your devices are off.
+          {FEATURES.observerFallback ? (
+            // Its key, or Brainstorm's model without one: the line under this one says which.
+            <>It prints even when your devices are off.</>
+          ) : (
+            <>
+              It prints with keys you{" "}
+              <Link href={AI_SETTINGS} className="font-medium text-brand-primary hover:underline">
+                give it
+              </Link>
+              , even when your devices are off.
+            </>
+          )}
         </p>
       )}
       {who === "assistant" && schedule && <AssistantKeyCheck schedule={schedule} />}
@@ -795,6 +804,40 @@ function WhoPrintsChoice({
 function AssistantKeyCheck({ schedule }: { schedule: ScheduledTask }) {
   const keys = useAssistantAgentKeys();
   if (keys.status !== "ready" || holdsObserverKey(schedule, keys.keys)) return null;
+  if (FEATURES.observerFallback && !observerKeyChoice(schedule)) return <FallbackCheck />;
+  return <NoKeyWarning schedule={schedule} />;
+}
+
+/**
+ * The Assistant holds no key and the schedule names none: observer-service has Brainstorm's
+ * model write the paper, run by GetSoundAI, unless the reader keeps a key list of their own
+ * (a kind 12000 of any content: then it waits for that key to reach the Assistant, and the
+ * warning stands). Their own list is only looked for, never opened. Said before the first
+ * paper, the notice the reader gets before their papers go to GetSoundAI.
+ */
+function FallbackCheck() {
+  const own = useAgentKeys();
+  if (own.status === "loading") return null;
+  if (own.status !== "none") return <NoKeyWarning schedule={null} />;
+  return (
+    <p
+      className="flex items-start gap-1.5 text-xs text-muted-foreground"
+      data-testid="front-page-schedule-who-fallback"
+    >
+      <Info className="mt-px h-3.5 w-3.5 shrink-0 text-brand-primary" aria-hidden="true" />
+      <span>
+        Your Assistant doesn&apos;t have a key, so Brainstorm&apos;s model writes your paper, once a day. GetSoundAI
+        runs it and sees what goes into it.{" "}
+        <Link href={AI_SETTINGS} className="font-medium text-brand-primary hover:underline">
+          Use your own model
+        </Link>
+        .
+      </span>
+    </p>
+  );
+}
+
+function NoKeyWarning({ schedule }: { schedule: ScheduledTask | null }) {
   return (
     <p className="flex items-start gap-1.5 text-xs text-muted-foreground" data-testid="front-page-schedule-who-no-key">
       <AlertTriangle className="mt-px h-3.5 w-3.5 shrink-0 text-amber-600 dark:text-amber-400" aria-hidden="true" />
