@@ -1,8 +1,12 @@
 import { describe, expect, it, vi } from "vitest";
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import { MakeItYours } from "./MakeItYours";
 
 const checked = vi.hoisted(() => vi.fn());
+const offered = vi.hoisted(() => ({
+  suggest: undefined as ((text: string) => { name: string; line?: string }[]) | undefined,
+}));
+vi.mock("@/hooks/useTeamSuggestions", () => ({ useTeamSuggestions: () => offered.suggest }));
 vi.mock("@/services/interestCheck", () => ({ checkReaderInterest: (...args: unknown[]) => checked(...args) }));
 
 const saved = {
@@ -138,5 +142,20 @@ describe("MakeItYours (the Your paper panel: name, teams, topics)", () => {
     checked.mockReset();
     show();
     expect(checked).not.toHaveBeenCalled();
+  });
+
+  it("offers teams from the Sports Teams list as the reader types one, and never for a topic", () => {
+    offered.suggest = (text) => (text ? [{ name: "Borussia Dortmund", line: "Football · Germany" }] : []);
+    try {
+      const { onSave } = show();
+      fireEvent.change(screen.getByRole("textbox", { name: "Topics" }), { target: { value: "bor" } });
+      expect(screen.queryByRole("group", { name: "Suggestions" })).toBeNull();
+      fireEvent.change(screen.getByRole("textbox", { name: "Teams" }), { target: { value: "bor" } });
+      fireEvent.click(within(screen.getByRole("group", { name: "Suggestions" })).getByRole("button"));
+      fireEvent.click(save());
+      expect(onSave).toHaveBeenCalledWith(expect.objectContaining({ teams: ["Chicago Bulls", "Borussia Dortmund"] }));
+    } finally {
+      offered.suggest = undefined;
+    }
   });
 });

@@ -7,6 +7,7 @@ import { Chip } from "@/components/ui/chip";
 import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
 import { ListField } from "@/components/frontPage/ListField";
+import { useTeamSuggestions } from "@/hooks/useTeamSuggestions";
 import { Where } from "@/components/frontPage/Where";
 import { MASTHEAD } from "@/lib/frontPage/edition";
 import { FIRST_ANSWERS, firstRunSummary, type FirstRunAnswers, type FirstRunPrinter } from "@/lib/frontPage/firstRun";
@@ -84,6 +85,7 @@ export function FirstRun({
   /** After founding: on to the paper. */
   onDone: () => void;
 }) {
+  const suggestTeams = useTeamSuggestions();
   const [answers, setAnswers] = useState<FirstRunAnswers>(() => ({
     ...FIRST_ANSWERS,
     // The Assistant publishes the reader's Observer: it starts chosen only for a reader
@@ -176,6 +178,7 @@ export function FirstRun({
             placeholder="A team you follow"
             disabled={saving}
             check={check}
+            suggest={suggestTeams}
           />
           {notYet}
         </>

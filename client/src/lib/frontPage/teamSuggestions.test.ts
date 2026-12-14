@@ -1,0 +1,87 @@
+import { describe, expect, it } from "vitest";
+import { suggestTeams, teamsFromItems, type Team } from "./teamSuggestions";
+
+const TEAMS: Team[] = [
+  { name: "Borussia Dortmund", sport: "Football", country: "Germany", knownAs: "BVB" },
+  { name: "Borussia Mönchengladbach", sport: "Football", country: "Germany" },
+  { name: "1. FC Köln", sport: "Football", country: "Germany" },
+  { name: "Boston Bruins", sport: "Ice hockey", country: "United States" },
+  { name: "Manchester United F.C.", sport: "Football", country: "England", knownAs: "The Red Devils" },
+];
+const names = (text: string, most?: number) => suggestTeams(TEAMS, text, most).map((s) => s.name);
+
+describe("suggestTeams (what the Teams field offers as a reader types)", () => {
+  it("finds a team by the start of any word of its name, whatever the case or accents", () => {
+    expect(names("dort")).toEqual(["Borussia Dortmund"]);
+    expect(names("KOLN")).toEqual(["1. FC Köln"]);
+  });
+
+  it("needs two letters before it offers anything", () => {
+    expect(names("b")).toEqual([]);
+    expect(names("  ")).toEqual([]);
+  });
+
+  it("matches every word typed, each against the start of a word of the name", () => {
+    expect(names("man u")).toEqual(["Manchester United F.C."]);
+    expect(names("bor mon")).toEqual(["Borussia Mönchengladbach"]);
+  });
+
+  it("finds a team by what it is also known as", () => {
+    expect(names("bvb")).toEqual(["Borussia Dortmund"]);
+    expect(names("red dev")).toEqual(["Manchester United F.C."]);
+  });
+
+  it("puts names that start with what was typed first, and offers six at most", () => {
+    expect(names("bo")).toEqual(["Borussia Dortmund", "Borussia Mönchengladbach", "Boston Bruins"]);
+    expect(names("f")).toEqual([]);
+    expect(names("fc")).toEqual(["1. FC Köln", "Manchester United F.C."]);
+    expect(names("bo", 2)).toEqual(["Borussia Dortmund", "Borussia Mönchengladbach"]);
+    const many = Array.from({ length: 9 }, (_, i) => ({ name: `Rovers ${i + 1}` }));
+    expect(suggestTeams(many, "rov")).toHaveLength(6);
+    expect(suggestTeams([{ name: "Real United" }, { name: "United City" }], "uni").map((s) => s.name)).toEqual([
+      "United City",
+      "Real United",
+    ]);
+  });
+
+  it("tells namesakes apart with a line: the sport and the country", () => {
+    expect(suggestTeams(TEAMS, "boston")).toEqual([{ name: "Boston Bruins", line: "Ice hockey · United States" }]);
+    expect(suggestTeams([{ name: "Rovers", sport: "Football" }, { name: "Rovers Town" }], "rov")).toEqual([
+      { name: "Rovers", line: "Football" },
+      { name: "Rovers Town" },
+    ]);
+  });
+});
+
+const AUTHOR = "a".repeat(64);
+const STRANGER = "b".repeat(64);
+const item = (pubkey: string, tags: string[][]) => ({ pubkey, tags });
+
+describe("teamsFromItems (the Sports Teams list, as teams to offer)", () => {
+  it("reads each item's name, sport, country and what it is also known as", () => {
+    const items = [
+      item(AUTHOR, [
+        ["d", "borussia-dortmund-football-germany"],
+        ["name", "Borussia Dortmund"],
+        ["sport", "Football"],
+        ["country", "Germany"],
+        ["known-as", "BVB"],
+      ]),
+      item(AUTHOR, [["name", "Rovers"]]),
+    ];
+    expect(teamsFromItems(items, AUTHOR)).toEqual([
+      { name: "Borussia Dortmund", sport: "Football", country: "Germany", knownAs: "BVB" },
+      { name: "Rovers" },
+    ]);
+  });
+
+  it("keeps only what the list's own author filed, and only what has a name", () => {
+    const items = [
+      item(STRANGER, [["name", "Fake United"]]),
+      item(AUTHOR, [["sport", "Football"]]),
+      item(AUTHOR, [["name", "  "]]),
+      item(AUTHOR, [["name", "Rovers"]]),
+    ];
+    expect(teamsFromItems(items, AUTHOR)).toEqual([{ name: "Rovers" }]);
+  });
+});

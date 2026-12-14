@@ -3,6 +3,7 @@ import { Loader2, Lock } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { ListField } from "@/components/frontPage/ListField";
+import { useTeamSuggestions } from "@/hooks/useTeamSuggestions";
 import { Nameplate } from "@/components/frontPage/Nameplate";
 import { Shown } from "@/components/frontPage/Shown";
 import { MASTHEAD } from "@/lib/frontPage/edition";
@@ -70,6 +71,7 @@ export function MakeItYours({
     () => (reader ? (item: string, signal: AbortSignal) => checkReaderInterest(reader, item, signal) : undefined),
     [reader],
   );
+  const suggestTeams = useTeamSuggestions();
   const [draft, setDraft] = useState<PaperExtras>({
     name,
     motto,
@@ -175,6 +177,7 @@ export function MakeItYours({
           placeholder="A team you follow"
           disabled={saving}
           check={check}
+          suggest={suggestTeams}
         />
       </div>
       <div className="space-y-1.5">

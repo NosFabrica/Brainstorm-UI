@@ -9,6 +9,13 @@ import type { InterestCheck } from "@/services/frontPage";
 /** What is known of one item: still being asked, or the check's answer. */
 type Checked = InterestCheck | { state: "checking" };
 
+/** One thing the field can offer while the reader types: its name is what gets added. */
+export interface Suggestion {
+  name: string;
+  /** A line that tells it from its namesakes: a team's sport and country. */
+  line?: string;
+}
+
 const posts = (n: number) => `${n} ${n === 1 ? "post" : "posts"}`;
 
 /**
@@ -31,6 +38,7 @@ export function ListField({
   disabled = false,
   large = false,
   check,
+  suggest,
 }: {
   /** Names the field and the list for a screen reader. */
   label: string;
@@ -44,6 +52,8 @@ export function ListField({
   large?: boolean;
   /** What a print would find for an item (services/interestCheck). */
   check?: (item: string, signal: AbortSignal) => Promise<InterestCheck>;
+  /** What matches the text typed so far. Only ever an offer: anything typed can still be added. */
+  suggest?: (text: string) => readonly Suggestion[];
 }) {
   const [text, setText] = useState("");
   const [checked, setChecked] = useState<Record<string, Checked>>({});
@@ -84,6 +94,7 @@ export function ListField({
     if (!held(item)) onChange([...items, item]);
   };
   const offered = ideas.filter((idea) => !held(idea));
+  const suggested = suggest && !full ? suggest(text).filter((s) => !held(s.name)) : [];
   return (
     <div className="flex flex-col gap-2" data-testid="list-field">
       {items.length > 0 && (
@@ -185,6 +196,27 @@ export function ListField({
             Add
           </Button>
         </form>
+      )}
+      {suggested.length > 0 && (
+        <div
+          role="group"
+          aria-label="Suggestions"
+          className="flex flex-col overflow-hidden rounded-lg border border-border"
+        >
+          {suggested.map((s) => (
+            <button
+              // Two clubs can share a name; the line is what tells them apart.
+              key={`${s.name}|${s.line ?? ""}`}
+              type="button"
+              disabled={disabled}
+              onClick={() => add(s.name)}
+              className="flex min-w-0 flex-col items-start px-3 py-1.5 text-left hover:bg-muted disabled:opacity-40"
+            >
+              <span className="max-w-full truncate text-sm text-foreground">{s.name}</span>
+              {s.line && <span className="max-w-full truncate text-xs text-muted-foreground">{s.line}</span>}
+            </button>
+          ))}
+        </div>
       )}
       <span className="text-xs text-muted-foreground" data-testid="list-field-count">
         {items.length} of {LIST_MOST}

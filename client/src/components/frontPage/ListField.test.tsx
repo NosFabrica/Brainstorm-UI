@@ -130,4 +130,25 @@ describe("ListField (a reader's teams or topics)", () => {
       expect(asked.mock.calls.map((c) => c[0])).toEqual(["Chicago Bulls", "Chicago Bul"]);
     });
   });
+
+  it("suggests what matches as the reader types, and adds the one they press by its name", () => {
+    const suggest = (text: string) =>
+      text.toLowerCase().startsWith("bor") ? [{ name: "Borussia Dortmund", line: "Football · Germany" }] : [];
+    const onChange = show(["Jazz"], { suggest });
+    expect(screen.queryByRole("group", { name: "Suggestions" })).toBeNull();
+    fireEvent.change(screen.getByRole("textbox", { name: "Teams" }), { target: { value: "Bor" } });
+    const offered = screen.getByRole("group", { name: "Suggestions" });
+    expect(within(offered).getByRole("button", { name: /Borussia Dortmund/ })).toHaveTextContent("Football · Germany");
+    fireEvent.click(within(offered).getByRole("button", { name: /Borussia Dortmund/ }));
+    expect(onChange).toHaveBeenCalledWith(["Jazz", "Borussia Dortmund"]);
+    expect(screen.getByRole("textbox", { name: "Teams" })).toHaveValue("");
+  });
+
+  it("doesn't suggest one it already holds", () => {
+    const suggest = () => [{ name: "Borussia Dortmund" }, { name: "Borussia Mönchengladbach" }];
+    show(["borussia dortmund"], { suggest });
+    fireEvent.change(screen.getByRole("textbox", { name: "Teams" }), { target: { value: "Bor" } });
+    const offered = within(screen.getByRole("group", { name: "Suggestions" })).getAllByRole("button");
+    expect(offered.map((b) => b.textContent)).toEqual(["Borussia Mönchengladbach"]);
+  });
 });
