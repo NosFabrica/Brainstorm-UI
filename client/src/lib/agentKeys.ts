@@ -113,6 +113,8 @@ export interface AgentPreset {
   hint?: string;
   /** Where the provider hands out keys, for "Get a key". */
   keyPage?: string;
+  /** A model the provider is known to have, by its id there: a chat's first choice, a hint's example. */
+  model?: string;
   /**
    * The cheapest GET under `url` that fails on a bad key. Default `/models`; `null` where
    * every free call answers without looking at the key (checked 2026-11-10).
@@ -128,6 +130,7 @@ export const AGENT_PRESETS: AgentPreset[] = [
     url: "https://openrouter.ai/api/v1",
     recommended: true,
     keyPage: "https://openrouter.ai/keys",
+    model: "anthropic/claude-opus-5.5",
     // Its model list is public; `/key` describes the key and 401s on a bad one.
     keyCheckPath: "/key",
   },
@@ -138,6 +141,7 @@ export const AGENT_PRESETS: AgentPreset[] = [
     // Claude Pro/Max sign-ins can't be used by other apps; only Console keys work.
     hint: "Console key, not Pro/Max",
     keyPage: "https://console.anthropic.com/settings/keys",
+    model: "claude-opus-5-5",
   },
   { id: "openai", name: "OpenAI", url: "https://api.openai.com/v1", keyPage: "https://platform.openai.com/api-keys" },
   {

@@ -305,6 +305,29 @@ describe("FrontPagePage", () => {
     expect(screen.getByTestId("front-page-print")).not.toBeDisabled();
   });
 
+  it("names a model the reader's own provider has as the example of what to type", async () => {
+    state.models = [];
+    state.keys = { status: "ready", keys: [{ key: "sk-ant-x", url: "https://api.anthropic.com/v1" }] };
+    renderWithProviders(<FrontPagePage />);
+    const hint = await screen.findByTestId("front-page-model-hint");
+    expect(hint).toHaveTextContent("Name a model to print, e.g. claude-opus-5-5");
+    expect(hint).not.toHaveTextContent("llama");
+  });
+
+  it("where no model of the provider's is known, says whose names to use, and keeps the local example for a local one", async () => {
+    state.models = [];
+    state.keys = { status: "ready", keys: [{ key: "sk-x", url: "https://api.openai.com/v1" }] };
+    const view = renderWithProviders(<FrontPagePage />);
+    const hint = await screen.findByTestId("front-page-model-hint");
+    expect(hint).toHaveTextContent("Name a model to print, as OpenAI names it");
+    expect(hint).not.toHaveTextContent("llama");
+    state.keys = { status: "ready", keys: [{ key: "", url: "http://localhost:11434/v1" }] };
+    view.rerender(<FrontPagePage />);
+    await waitFor(() =>
+      expect(screen.getByTestId("front-page-model-hint")).toHaveTextContent("Name a model to print, e.g. llama3.3"),
+    );
+  });
+
   describe("before the first paper", () => {
     const row = (which: "key" | "wot") => screen.getByTestId(`front-page-setup-${which}`);
 
