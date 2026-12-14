@@ -80,6 +80,23 @@ describe("a picked team is added by the name people write", () => {
     expect(added("Los Angeles Lakers")).toBe("Los Angeles Lakers");
     expect(suggestTeams([{ name: "Toronto FC" }], "tor")).toEqual([{ name: "Toronto FC" }]);
   });
+
+  it("where the list says what people call the team, that is what is added, as the list writes it", () => {
+    const teams: Team[] = [
+      { name: "Olympique Lyonnais", commonName: "Lyon" },
+      { name: "R.C. Lens", commonName: "RC Lens" },
+      { name: "Juventus FC", commonName: "Juventus FC" },
+    ];
+    expect(suggestTeams(teams, "olympique")).toEqual([{ name: "Olympique Lyonnais", adds: "Lyon" }]);
+    expect(suggestTeams(teams, "lens")).toEqual([{ name: "R.C. Lens", adds: "RC Lens" }]);
+    // Saying the name itself is no different from saying nothing.
+    expect(suggestTeams(teams, "juv")).toEqual([{ name: "Juventus FC" }]);
+  });
+
+  it("finds a team by the name people use for it", () => {
+    const teams: Team[] = [{ name: "Athletic Club", commonName: "Athletic Bilbao" }, { name: "Real Betis Balompié" }];
+    expect(suggestTeams(teams, "bilbao")).toEqual([{ name: "Athletic Club", adds: "Athletic Bilbao" }]);
+  });
 });
 
 const AUTHOR = "a".repeat(64);
@@ -102,6 +119,20 @@ describe("teamsFromItems (the Sports Teams list, as teams to offer)", () => {
       { name: "Borussia Dortmund", sport: "Football", country: "Germany", knownAs: "BVB" },
       { name: "Rovers" },
     ]);
+  });
+
+  it("reads the name people use for a team, where the item gives one", () => {
+    const items = [
+      item(AUTHOR, [
+        ["name", "SSC Napoli"],
+        ["common-name", "Napoli"],
+      ]),
+      item(AUTHOR, [
+        ["name", "Rovers"],
+        ["common-name", " "],
+      ]),
+    ];
+    expect(teamsFromItems(items, AUTHOR)).toEqual([{ name: "SSC Napoli", commonName: "Napoli" }, { name: "Rovers" }]);
   });
 
   it("keeps only what the list's own author filed, and only what has a name", () => {

@@ -6,6 +6,8 @@ export interface Team {
   name: string;
   sport?: string;
   country?: string;
+  /** The name people use for it, where the list gives one ("Lyon" for Olympique Lyonnais). */
+  commonName?: string;
   /** Nicknames and short names, as the list writes them: joined with commas. */
   knownAs?: string;
 }
@@ -33,6 +35,7 @@ export interface TeamSuggestion {
 }
 
 /**
+ * What stands in where the list gives a team no `commonName`.
  * A team's name as people write it, which is what a paper searches for (lib/frontPage/interests
  * `isAbout` wants the words in a row): the list's formal name without the trailing "F.C." an
  * encyclopedia gives a club and no post does, and with dotted initials closed up ("DC United").
@@ -47,12 +50,13 @@ export function suggestTeams(teams: readonly Team[], text: string, most = 6): Te
   const typed = plain(text).trim();
   if (typed.length < 2) return [];
   const asked = words(typed);
-  const has = (t: Team) => asked.every((a) => words(`${t.name} ${t.knownAs ?? ""}`).some((w) => w.startsWith(a)));
+  const has = (t: Team) =>
+    asked.every((a) => words(`${t.name} ${t.commonName ?? ""} ${t.knownAs ?? ""}`).some((w) => w.startsWith(a)));
   const leads = (t: Team) => plain(t.name).startsWith(typed);
   const found = teams.filter(has);
   return [...found.filter(leads), ...found.filter((t) => !leads(t))].slice(0, most).map((t) => {
     const line = [t.sport, t.country].filter(Boolean).join(" · ");
-    const adds = written(t.name);
+    const adds = t.commonName ?? written(t.name);
     return { name: t.name, ...(line ? { line } : {}), ...(adds !== t.name ? { adds } : {}) };
   });
 }
@@ -76,6 +80,8 @@ export function teamsFromItems(items: readonly Item[], author: string): Team[] {
     const sport = field(item, "sport");
     const country = field(item, "country");
     const knownAs = field(item, "known-as");
+    const commonName = field(item, "common-name");
+    if (commonName) team.commonName = commonName;
     if (sport) team.sport = sport;
     if (country) team.country = country;
     if (knownAs) team.knownAs = knownAs;
