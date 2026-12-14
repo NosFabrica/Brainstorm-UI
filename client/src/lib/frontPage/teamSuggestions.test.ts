@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { isAbout, searchWords } from "./interests";
 import { suggestTeams, teamsFromItems, type Team } from "./teamSuggestions";
 
 const TEAMS: Team[] = [
@@ -50,6 +51,34 @@ describe("suggestTeams (what the Teams field offers as a reader types)", () => {
       { name: "Rovers", line: "Football" },
       { name: "Rovers Town" },
     ]);
+  });
+});
+
+describe("a picked team is added by the name people write", () => {
+  const added = (name: string) => {
+    const [s] = suggestTeams([{ name }], name.replace(/\./g, ""));
+    return s.adds ?? s.name;
+  };
+
+  it("drops the encyclopedia's trailing F.C., which no post carries", () => {
+    expect(added("Manchester United F.C.")).toBe("Manchester United");
+    expect(added("Sunderland A.F.C.")).toBe("Sunderland");
+    // What the paper's own search makes of each (lib/frontPage/interests): the proof it matters.
+    const post = { content: "Manchester United were lucky again tonight", tags: [] };
+    expect(isAbout(post, searchWords("Manchester United F.C."))).toBe(false);
+    expect(isAbout(post, searchWords(added("Manchester United F.C.")))).toBe(true);
+  });
+
+  it("closes up a dotted abbreviation elsewhere in the name, and leaves the rest alone", () => {
+    expect(added("D.C. United")).toBe("DC United");
+    expect(added("F.C. Lorient")).toBe("FC Lorient");
+    expect(added("Bologna F.C. 1909")).toBe("Bologna FC 1909");
+    expect(isAbout({ content: "DC United sign a striker", tags: [] }, searchWords(added("D.C. United")))).toBe(true);
+    // Not abbreviations of this kind, or already how people write them.
+    expect(added("St. Louis City SC")).toBe("St. Louis City SC");
+    expect(added("Toronto FC")).toBe("Toronto FC");
+    expect(added("Los Angeles Lakers")).toBe("Los Angeles Lakers");
+    expect(suggestTeams([{ name: "Toronto FC" }], "tor")).toEqual([{ name: "Toronto FC" }]);
   });
 });
 

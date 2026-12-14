@@ -151,4 +151,52 @@ describe("ListField (a reader's teams or topics)", () => {
     const offered = within(screen.getByRole("group", { name: "Suggestions" })).getAllByRole("button");
     expect(offered.map((b) => b.textContent)).toEqual(["Borussia Mönchengladbach"]);
   });
+
+  it("adds a suggestion by what it says it adds, and never offers one whose addition it holds", () => {
+    const suggest = () => [
+      { name: "Manchester United F.C.", adds: "Manchester United" },
+      { name: "Manchester City F.C.", adds: "Manchester City" },
+    ];
+    const onChange = show(["manchester city"], { suggest });
+    fireEvent.change(screen.getByRole("textbox", { name: "Teams" }), { target: { value: "man" } });
+    const offered = within(screen.getByRole("group", { name: "Suggestions" })).getAllByRole("button");
+    expect(offered.map((b) => b.textContent)).toEqual(["Manchester United F.C."]);
+    fireEvent.click(offered[0]);
+    expect(onChange).toHaveBeenCalledWith(["manchester city", "Manchester United"]);
+  });
+
+  it("reaches the suggestions from the field with the arrow keys, and comes back to it", () => {
+    const suggest = () => [{ name: "Borussia Dortmund" }, { name: "Borussia Mönchengladbach" }];
+    show([], { suggest });
+    const field = screen.getByRole("textbox", { name: "Teams" });
+    fireEvent.change(field, { target: { value: "bor" } });
+    field.focus();
+    const [first, second] = within(screen.getByRole("group", { name: "Suggestions" })).getAllByRole("button");
+    fireEvent.keyDown(field, { key: "ArrowDown" });
+    expect(first).toHaveFocus();
+    fireEvent.keyDown(first, { key: "ArrowDown" });
+    expect(second).toHaveFocus();
+    // The last one is the end of the list.
+    fireEvent.keyDown(second, { key: "ArrowDown" });
+    expect(second).toHaveFocus();
+    fireEvent.keyDown(second, { key: "ArrowUp" });
+    expect(first).toHaveFocus();
+    fireEvent.keyDown(first, { key: "ArrowUp" });
+    expect(field).toHaveFocus();
+    fireEvent.keyDown(field, { key: "ArrowDown" });
+    fireEvent.keyDown(first, { key: "Escape" });
+    expect(field).toHaveFocus();
+  });
+
+  it("after a suggestion is pressed, the field is ready for the next one", () => {
+    const suggest = (text: string) => (text ? [{ name: "Borussia Dortmund" }] : []);
+    show([], { suggest });
+    const field = screen.getByRole("textbox", { name: "Teams" });
+    fireEvent.change(field, { target: { value: "bor" } });
+    const offered = within(screen.getByRole("group", { name: "Suggestions" })).getByRole("button");
+    offered.focus();
+    fireEvent.click(offered);
+    expect(field).toHaveValue("");
+    expect(field).toHaveFocus();
+  });
 });

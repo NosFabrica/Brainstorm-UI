@@ -11,7 +11,11 @@ export interface Team {
 }
 
 /** Lower case, accents off, so "koln" finds "Köln". */
-const plain = (s: string) => s.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
+const plain = (s: string) =>
+  s
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase();
 
 /** A name as words; an abbreviation reads as one ("F.C." is "fc"). */
 const words = (s: string) =>
@@ -24,6 +28,19 @@ const words = (s: string) =>
 export interface TeamSuggestion {
   name: string;
   line?: string;
+  /** What pressing it adds, where that isn't the name (`written`). */
+  adds?: string;
+}
+
+/**
+ * A team's name as people write it, which is what a paper searches for (lib/frontPage/interests
+ * `isAbout` wants the words in a row): the list's formal name without the trailing "F.C." an
+ * encyclopedia gives a club and no post does, and with dotted initials closed up ("DC United").
+ */
+export function written(name: string): string {
+  const short = name.replace(/\s+(?:A\.)?F\.C\.$/i, "").trim() || name;
+  // Initials with dots ("D.C.") never match either: a search reads them as loose letters.
+  return short.replace(/(?<![\p{L}\p{N}])(?:\p{L}\.){2,}/gu, (dotted) => dotted.replace(/\./g, ""));
 }
 
 export function suggestTeams(teams: readonly Team[], text: string, most = 6): TeamSuggestion[] {
@@ -35,7 +52,8 @@ export function suggestTeams(teams: readonly Team[], text: string, most = 6): Te
   const found = teams.filter(has);
   return [...found.filter(leads), ...found.filter((t) => !leads(t))].slice(0, most).map((t) => {
     const line = [t.sport, t.country].filter(Boolean).join(" · ");
-    return line ? { name: t.name, line } : { name: t.name };
+    const adds = written(t.name);
+    return { name: t.name, ...(line ? { line } : {}), ...(adds !== t.name ? { adds } : {}) };
   });
 }
 
