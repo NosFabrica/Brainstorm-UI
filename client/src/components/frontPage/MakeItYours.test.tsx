@@ -5,8 +5,12 @@ import { MakeItYours } from "./MakeItYours";
 const checked = vi.hoisted(() => vi.fn());
 const offered = vi.hoisted(() => ({
   suggest: undefined as ((text: string) => { name: string; line?: string }[]) | undefined,
+  listed: undefined as ((name: string) => boolean) | undefined,
 }));
-vi.mock("@/hooks/useTeamSuggestions", () => ({ useTeamSuggestions: () => offered.suggest }));
+vi.mock("@/hooks/useTeamSuggestions", () => ({
+  useTeamSuggestions: () => offered.suggest,
+  useTeamListed: () => offered.listed,
+}));
 const listed = vi.hoisted(() => ({
   outlets: [] as { name: string; site: string; type?: string; country?: string }[],
 }));
@@ -157,6 +161,21 @@ describe("MakeItYours (the Your paper panel: name, teams, topics)", () => {
     checked.mockReset();
     show();
     expect(checked).not.toHaveBeenCalled();
+  });
+
+  it("does not question the spelling of a quiet team the Sports Teams list holds, only of a topic", async () => {
+    checked.mockReset().mockResolvedValue({ state: "quiet" });
+    offered.listed = () => true;
+    try {
+      show({ reader: "a".repeat(64) });
+      const [teams, topics] = await screen.findAllByTestId("list-field-quiet");
+      expect(teams.textContent).toBe(
+        "Nothing about Chicago Bulls from the people you trust this week. Keep it if it has only been quiet.",
+      );
+      expect(topics).toHaveTextContent("Nothing about Jazz from the people you trust this week. Check the spelling,");
+    } finally {
+      offered.listed = undefined;
+    }
   });
 
   it("offers teams from the Sports Teams list as the reader types one, and never for a topic", () => {

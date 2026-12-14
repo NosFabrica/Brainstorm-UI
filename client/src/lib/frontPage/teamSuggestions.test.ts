@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { isAbout, searchWords } from "./interests";
-import { suggestTeams, teamsFromItems, type Team } from "./teamSuggestions";
+import { isListed, suggestTeams, teamsFromItems, type Team } from "./teamSuggestions";
 
 const TEAMS: Team[] = [
   { name: "Borussia Dortmund", sport: "Football", country: "Germany", knownAs: "BVB" },
@@ -96,6 +96,35 @@ describe("a picked team is added by the name people write", () => {
   it("finds a team by the name people use for it", () => {
     const teams: Team[] = [{ name: "Athletic Club", commonName: "Athletic Bilbao" }, { name: "Real Betis Balompié" }];
     expect(suggestTeams(teams, "bilbao")).toEqual([{ name: "Athletic Club", adds: "Athletic Bilbao" }]);
+  });
+});
+
+describe("isListed (a name the list holds is spelled as the list spells it)", () => {
+  const teams: Team[] = [
+    { name: "Arsenal F.C.", knownAs: "The Gunners, Gooners" },
+    { name: "Olympique Lyonnais", commonName: "Lyon" },
+    { name: "1. FC Köln" },
+  ];
+
+  it("knows a team by what picking it adds, by its name on the list, and by a name it is also known as", () => {
+    expect(isListed(teams, "Arsenal")).toBe(true);
+    expect(isListed(teams, "Arsenal F.C.")).toBe(true);
+    expect(isListed(teams, "Lyon")).toBe(true);
+    expect(isListed(teams, "Olympique Lyonnais")).toBe(true);
+    expect(isListed(teams, "The Gunners")).toBe(true);
+    expect(isListed(teams, "Gooners")).toBe(true);
+  });
+
+  it("reads past case and accents, as the suggestions do", () => {
+    expect(isListed(teams, "arsenal")).toBe(true);
+    expect(isListed(teams, " 1. fc koln ")).toBe(true);
+  });
+
+  it("does not know a misspelling, part of a name, or nothing at all", () => {
+    expect(isListed(teams, "Arsenl")).toBe(false);
+    expect(isListed(teams, "Olympique")).toBe(false);
+    expect(isListed(teams, "")).toBe(false);
+    expect(isListed([], "Arsenal")).toBe(false);
   });
 });
 

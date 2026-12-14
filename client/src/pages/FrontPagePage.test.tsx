@@ -223,7 +223,7 @@ vi.mock("@/services/observerPlace", () => ({
 
 // The relay isn't asked about a team or a topic in these tests: the check is its own seam.
 // The Teams field's suggestions read the Sports Teams list from a relay: not this page's business.
-vi.mock("@/hooks/useTeamSuggestions", () => ({ useTeamSuggestions: () => undefined }));
+vi.mock("@/hooks/useTeamSuggestions", () => ({ useTeamSuggestions: () => undefined, useTeamListed: () => undefined }));
 const NO_OUTLETS = vi.hoisted(() => ({ listed: [], suggest: undefined }));
 vi.mock("@/hooks/useOutletSuggestions", () => ({ useOutletSuggestions: () => NO_OUTLETS }));
 vi.mock("@/services/interestCheck", () => ({
