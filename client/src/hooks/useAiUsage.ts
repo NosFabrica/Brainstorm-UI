@@ -1,6 +1,8 @@
 import { useQuery } from "@tanstack/react-query";
 import { useHasSession } from "@/hooks/useHasSession";
-import { apiClient } from "@/services/api";
+// Imported directly, not through the `@/services/api` barrel: only the lazy
+// Settings page needs it, and the barrel ships in the entry chunk (LAZY_ONLY).
+import { aiUsageApi } from "@/services/api/aiUsage";
 import { normalizeAiUsage, type AiUsage } from "@/lib/aiUsage";
 
 /**
@@ -24,7 +26,7 @@ export function useAiUsage(): {
   const query = useQuery({
     queryKey: ["/user/aiUsage"],
     queryFn: async () => {
-      const raw = await apiClient.getAiUsage();
+      const raw = await aiUsageApi.getAiUsage();
       return raw === null ? null : normalizeAiUsage(raw);
     },
     enabled: signedIn,

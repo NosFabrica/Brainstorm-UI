@@ -5,7 +5,7 @@ import { stubAccount } from "@/test/accountStub";
 const active = vi.hoisted(() => ({ account: undefined as unknown }));
 vi.mock("@/accounts/signing", () => ({ activeAccount: () => active.account }));
 
-import { apiClient } from "@/services/api";
+import { aiUsageApi as apiClient } from "@/services/api/aiUsage";
 
 function mockFetchOnce(body: unknown, status = 200) {
   const fetchMock = vi.fn().mockResolvedValue({
