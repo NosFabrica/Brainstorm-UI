@@ -362,7 +362,7 @@ describe("the admin dashboard's time range", () => {
       .filter(Boolean);
     expect(labels).toEqual(["Person", "Status", "Tier", "Signup client", "Last client", "Runs", "Last run", "Actions"]);
     expect(within(panel).getByTestId("cell-signup-client-0")).toHaveTextContent("nostria.app");
-    expect(within(panel).getByTestId("cell-last-client-0")).toHaveTextContent("unknown");
+    expect(within(panel).getByTestId("cell-last-client-0")).toHaveTextContent("—");
     // The run and the publication read as one status; the algorithm and TA key live in the expanded row.
     const row = within(panel).getByTestId("row-user-0");
     expect(row).toHaveTextContent(/scored · published/i);
@@ -394,10 +394,10 @@ describe("the admin dashboard's time range", () => {
     const panel = await screen.findByTestId("panel-users");
     await waitFor(() => expect(within(panel).getByTestId("row-user-1")).toBeInTheDocument());
 
-    fireEvent.change(within(panel).getByTestId("select-signup-client"), { target: { value: "unknown" } });
+    fireEvent.change(within(panel).getByTestId("select-signup-client"), { target: { value: "none" } });
 
     await waitFor(() => expect(within(panel).queryByTestId("row-user-1")).toBeNull());
-    expect(within(panel).getByTestId("cell-signup-client-0")).toHaveTextContent("unknown");
+    expect(within(panel).getByTestId("cell-signup-client-0")).toHaveTextContent("—");
   });
 
   it("sets no text smaller than 10px, on any tab", async () => {

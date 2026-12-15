@@ -1,6 +1,5 @@
 import { matchUsersByName, type ProfileBits } from "@/components/admin/users/matchUsersByName";
 import { isFailedStatus } from "../failures";
-import { clientLabel, UNKNOWN_CLIENT } from "../format";
 import type { AdminUserListItem, ClientFilter, KpiFilter } from "../types";
 import { isNameSearch } from "./useUsersDirectory";
 
@@ -15,13 +14,13 @@ export function matchesKpiFilter(u: AdminUserListItem, kpiFilter: KpiFilter): bo
 
 /** Whether a user's signup and last client fit the client filter. */
 export function matchesClientFilter(u: AdminUserListItem, { signup, last }: ClientFilter): boolean {
-  if (signup && clientLabel(u.signup_client) !== signup) return false;
-  if (last && clientLabel(u.last_client) !== last) return false;
+  if (signup !== undefined && (u.signup_client || null) !== signup) return false;
+  if (last !== undefined && (u.last_client || null) !== last) return false;
   return true;
 }
 
 function hasClientFilter(clients: ClientFilter | undefined): boolean {
-  return !!(clients?.signup || clients?.last);
+  return clients?.signup !== undefined || clients?.last !== undefined;
 }
 
 /**
@@ -40,11 +39,11 @@ export function filtersLocally({
   return nameSearch || !!kpiFilter || hasClientFilter(clients);
 }
 
-/** Every client the users signed up or last logged in from, unknown last. */
-export function clientOptions(users: readonly AdminUserListItem[]): string[] {
-  const seen = new Set(users.flatMap((u) => [clientLabel(u.signup_client), clientLabel(u.last_client)]));
-  const known = [...seen].filter((c) => c !== UNKNOWN_CLIENT).sort((a, b) => a.localeCompare(b));
-  return seen.has(UNKNOWN_CLIENT) ? [...known, UNKNOWN_CLIENT] : known;
+/** Every client the users signed up or last logged in from; null (none recorded) last. */
+export function clientOptions(users: readonly AdminUserListItem[]): (string | null)[] {
+  const seen = new Set(users.flatMap((u) => [u.signup_client || null, u.last_client || null]));
+  const named = [...seen].filter((c): c is string => c !== null).sort((a, b) => a.localeCompare(b));
+  return seen.has(null) ? [...named, null] : named;
 }
 
 /**

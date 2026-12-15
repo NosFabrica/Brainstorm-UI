@@ -44,8 +44,8 @@ export interface AdminUserListItem {
   last_client: string | null;
 }
 
-/** A filter on the Users tab's client columns, by `clientLabel`. */
-export type ClientFilter = { signup?: string; last?: string };
+/** A filter on the Users tab's client columns: a name, null for none recorded, absent for any. */
+export type ClientFilter = { signup?: string | null; last?: string | null };
 
 export interface AdminUsersPage {
   items: AdminUserListItem[];

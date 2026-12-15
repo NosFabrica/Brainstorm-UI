@@ -109,7 +109,7 @@ describe("GrowthCard", () => {
     renderCard("7d");
     const split = await screen.findByTestId("growth-new-by-client");
     await waitFor(() => expect(split).toHaveTextContent("nostria.app 1"));
-    expect(split).toHaveTextContent("unknown 1");
+    expect(split).toHaveTextContent("Unidentified app 1");
     expect(split).not.toHaveTextContent("Brainstorm");
   });
 

@@ -24,6 +24,7 @@ import { useToast } from "@/hooks/use-toast";
 import { useAuthorRanks } from "@/hooks/useLensRanks";
 import { houseObserverQuery } from "@/lib/houseObserverQuery";
 import type { AdminRange } from "@/pages/adminRange";
+import { loginClientName } from "@/pages/admin/loginClients";
 import { countByClient, growthCohorts, type GrowthCohorts, type GrowthPerson, type RunRecord } from "./growthCohorts";
 
 type Profile = { name?: string; picture?: string };
@@ -225,7 +226,7 @@ export function GrowthCard({
         </p>
         {newByClient.length > 0 && (
           <p className="mt-1 text-[11px] text-slate-500 dark:text-slate-400" data-testid="growth-new-by-client">
-            New by signup client: {newByClient.map(([client, n]) => `${client} ${n}`).join(" · ")}
+            New by signup client: {newByClient.map(([client, n]) => `${loginClientName(client)} ${n}`).join(" · ")}
           </p>
         )}
       </div>

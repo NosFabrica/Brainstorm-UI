@@ -3,7 +3,6 @@
  * run records (GET /admin/activity, `days` 365) — nothing the backend doesn't
  * already serve. A person's first run is their earliest record in that year.
  */
-import { clientLabel } from "@/pages/admin/format";
 import { rangeQuery, type AdminRange } from "@/pages/adminRange";
 
 export type RunRecord = {
@@ -51,17 +50,18 @@ const runMs = (r: RunRecord): number => {
 };
 const isScheduled = (source: string | null | undefined) => source === "scheduled" || source === "periodic";
 
-/** How many people came from each client, most first; a missing client counts as unknown. */
+/** How many people came from each client, most first; null is no client told. People `clientOf` lacks aren't counted. */
 export function countByClient(
   people: readonly GrowthPerson[],
   clientOf: ReadonlyMap<string, string | null>,
-): [string, number][] {
-  const counts = new Map<string, number>();
+): [string | null, number][] {
+  const counts = new Map<string | null, number>();
   for (const p of people) {
-    const client = clientLabel(clientOf.get(p.pubkey));
+    if (!clientOf.has(p.pubkey)) continue;
+    const client = clientOf.get(p.pubkey) || null;
     counts.set(client, (counts.get(client) ?? 0) + 1);
   }
-  return [...counts].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
+  return [...counts].sort((a, b) => b[1] - a[1] || (a[0] ?? "").localeCompare(b[0] ?? ""));
 }
 
 export function growthCohorts(

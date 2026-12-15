@@ -73,7 +73,7 @@ describe("filterUsers", () => {
     const viaPartner = user(5, { signup_client: "nostria.app", last_client: "Amethyst" });
     const viaUs = user(6, { signup_client: "Brainstorm", last_client: "Brainstorm" });
     const clientUsers = [...allUsers, viaPartner, viaUs];
-    const byClient = (clients: { signup?: string; last?: string }) =>
+    const byClient = (clients: { signup?: string | null; last?: string | null }) =>
       filterUsers({ search: "", kpiFilter: null, clients, allUsers: clientUsers, pageUsers, profiles }).map((u) =>
         parseInt(u.pubkey, 10),
       );
@@ -84,12 +84,13 @@ describe("filterUsers", () => {
       expect(byClient({ signup: "nostria.app", last: "Brainstorm" })).toEqual([]);
     });
 
-    it("matches no client as unknown", () => {
-      expect(byClient({ signup: "unknown" })).toEqual([1, 2, 3, 4]);
+    it("matches users with none recorded by null, not by a name", () => {
+      expect(byClient({ signup: null })).toEqual([1, 2, 3, 4]);
+      expect(byClient({ signup: "unknown" })).toEqual([]);
     });
 
-    it("offers each client seen, unknown included, once", () => {
-      expect(clientOptions(clientUsers)).toEqual(["Amethyst", "Brainstorm", "nostria.app", "unknown"]);
+    it("offers each client seen once, none recorded last", () => {
+      expect(clientOptions(clientUsers)).toEqual(["Amethyst", "Brainstorm", "nostria.app", null]);
     });
   });
 });

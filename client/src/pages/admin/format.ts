@@ -92,10 +92,3 @@ export function formatLatencyMs(startIso: string, endIso: string): string | null
   const rm = m % 60;
   return rm ? `${h}h ${rm}m` : `${h}h`;
 }
-
-export const UNKNOWN_CLIENT = "unknown";
-
-/** A login client's name, `UNKNOWN_CLIENT` when none was told. */
-export function clientLabel(client: string | null | undefined): string {
-  return client || UNKNOWN_CLIENT;
-}

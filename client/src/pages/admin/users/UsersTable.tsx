@@ -22,7 +22,8 @@ import { type BulkRetrigger } from "@/components/admin/users/useBulkRetrigger";
 import { CopyButton } from "../CopyButton";
 import { SortHeader } from "../SortHeader";
 import { isFailedStatus } from "../failures";
-import { clientLabel, formatTimestamp, timeAgo } from "../format";
+import { formatTimestamp, timeAgo } from "../format";
+import { recordedClient } from "../loginClients";
 import { getUserHealth } from "../metrics";
 import { type AdminUserListItem } from "../types";
 import { UserHistoryRow } from "./UserHistoryRow";
@@ -365,7 +366,7 @@ export function UsersTable({
                         data-testid={`cell-signup-client-${i}`}
                       >
                         <span className="text-[10px] text-slate-600 dark:text-slate-300">
-                          {clientLabel(u.signup_client)}
+                          {recordedClient(u.signup_client)}
                         </span>
                       </td>
                       <td
@@ -373,7 +374,7 @@ export function UsersTable({
                         data-testid={`cell-last-client-${i}`}
                       >
                         <span className="text-[10px] text-slate-600 dark:text-slate-300">
-                          {clientLabel(u.last_client)}
+                          {recordedClient(u.last_client)}
                         </span>
                       </td>
                       <td

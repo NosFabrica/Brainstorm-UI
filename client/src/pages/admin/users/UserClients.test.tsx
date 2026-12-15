@@ -48,7 +48,7 @@ describe("UserClients", () => {
         .getAllByRole("cell")
         .map((c) => c.textContent);
     expect(cells(known)).toEqual(["Nostria", "Nostria", "nostria.app", "Dec 1, 2026", "Dec 4, 2026", "3"]);
-    expect(cells(unknown)).toEqual(["unknown", "—", "—", "Nov 30, 2026", "Nov 30, 2026", "1"]);
+    expect(cells(unknown)).toEqual(["Unidentified app", "—", "—", "Nov 30, 2026", "Nov 30, 2026", "1"]);
   });
 
   it("says when the user has no login on record", async () => {

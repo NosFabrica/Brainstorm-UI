@@ -21,6 +21,13 @@ const CLIENT_SELECT_LABELS: Record<keyof ClientFilter, { label: string; any: str
   last: { label: "Last client", any: "Any last client" },
 };
 
+// Select values: "" any, "none" none recorded, "c:<name>" a client. The prefix keeps a client named "none" apart.
+const NONE_RECORDED = "none";
+const toSelectValue = (c: string | null | undefined): string =>
+  c === undefined ? "" : c === null ? NONE_RECORDED : `c:${c}`;
+const fromSelectValue = (v: string): string | null | undefined =>
+  v === "" ? undefined : v === NONE_RECORDED ? null : v.slice(2);
+
 /**
  * The Users tab: the user database, searched by name or key, filtered by a
  * header card, paged; Lookup / Onboard; bulk and single re-triggers.
@@ -190,9 +197,9 @@ export function UsersTab({
             {(Object.keys(CLIENT_SELECT_LABELS) as (keyof ClientFilter)[]).map((which) => (
               <select
                 key={which}
-                value={clients[which] ?? ""}
+                value={toSelectValue(clients[which])}
                 onChange={(e) => {
-                  setClients((prev) => ({ ...prev, [which]: e.target.value || undefined }));
+                  setClients((prev) => ({ ...prev, [which]: fromSelectValue(e.target.value) }));
                   setUserPage(0);
                 }}
                 className="h-8 rounded-xl border border-slate-200 bg-white/80 px-2 text-xs dark:border-slate-800 dark:bg-slate-900/80"
@@ -201,8 +208,8 @@ export function UsersTab({
               >
                 <option value="">{CLIENT_SELECT_LABELS[which].any}</option>
                 {clientChoices.map((c) => (
-                  <option key={c} value={c}>
-                    {c}
+                  <option key={toSelectValue(c)} value={toSelectValue(c)}>
+                    {c ?? "None recorded"}
                   </option>
                 ))}
               </select>
