@@ -8,7 +8,6 @@ import { installSoloPlayback } from "@/lib/playback";
 import { queryClient } from "./lib/queryClient";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { Toaster } from "@/components/ui/toaster";
-import { DemoScoreDisplaySwitcher } from "@/components/score/DemoScoreDisplaySwitcher";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { LightboxProvider } from "@/components/share/Lightbox";
 import { trackHistoryEntry } from "@/lib/historyState";
@@ -49,12 +48,16 @@ import { TierThreeProvider } from "@/components/items/TierThreeProvider";
 // guard is its own download.
 const AboutPage = lazyWithReload(() => import("@/pages/AboutPage"));
 // App-wide, but kept out of the entry chunk (ENTRY_BUDGET_GZ): the Observer's print job and
-// the Routstr purchase poller carry the schedule, print and Routstr code with them.
+// the Routstr purchase poller carry the schedule, print and Routstr code with them, and
+// the demo display switcher only shows on ?demo=display.
 const PrintJobHost = lazyWithReload(() =>
   import("@/components/frontPage/PrintJobHost").then((m) => ({ default: m.PrintJobHost })),
 );
 const RoutstrPurchaseHost = lazyWithReload(() =>
   import("@/components/settings/RoutstrPurchaseHost").then((m) => ({ default: m.RoutstrPurchaseHost })),
+);
+const DemoScoreDisplaySwitcher = lazyWithReload(() =>
+  import("@/components/score/DemoScoreDisplaySwitcher").then((m) => ({ default: m.DemoScoreDisplaySwitcher })),
 );
 const ActivateBrainstormPage = lazyWithReload(() => import("@/pages/ActivateBrainstormPage"));
 const DutyMenuSetupPage = lazyWithReload(() => import("@/pages/DutyMenuSetupPage"));
@@ -345,7 +348,6 @@ function App() {
             <TooltipProvider delayDuration={300} skipDelayDuration={100}>
               <DmShelvesProvider>
                 <Toaster />
-                <DemoScoreDisplaySwitcher />
                 <UnlockModal />
                 <PasskeyOffer />
                 <SignerApprovalModal />
@@ -358,6 +360,7 @@ function App() {
                 <Suspense fallback={null}>
                   <PrintJobHost />
                   <RoutstrPurchaseHost />
+                  <DemoScoreDisplaySwitcher />
                 </Suspense>
                 <AppUpdatePrompt />
                 <InstallAppDialog />
