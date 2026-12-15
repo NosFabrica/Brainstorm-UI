@@ -26,6 +26,10 @@ vi.mock("@/services/openRouterOAuth", () => ({
   startOpenRouterConnect: () => startOpenRouterConnect(),
 }));
 vi.mock("@/hooks/use-toast", () => ({ useToast: () => ({ toast: vi.fn() }) }));
+// Whether Brainstorm AI is offered (hooks/useHouseModel, tested with lib/houseModel): not, unless a test says.
+const house = vi.hoisted(() => ({ current: { status: "off" } as { status: string; model?: string } }));
+vi.mock("@/hooks/useHouseModel", () => ({ useHouseModel: () => house.current }));
+vi.mock("@/hooks/useActiveAccountDisplay", () => ({ useActiveAccountDisplay: () => ({ pubkey: "ab".repeat(32) }) }));
 const ME = "ab".repeat(32);
 vi.mock("@/accounts/signing", () => ({ activeAccount: () => ({ pubkey: ME }) }));
 
@@ -38,6 +42,7 @@ const OPENROUTER = "https://openrouter.ai/api/v1";
 
 beforeEach(() => {
   vi.clearAllMocks();
+  house.current = { status: "off" };
   updateAgentKeys.mockResolvedValue({ success: true });
   testAgentKey.mockResolvedValue({ status: "ok", models: 3 });
   clearHandoff();
@@ -333,5 +338,30 @@ describe("removing a Routstr key (audit, 2026-11-20)", () => {
       vi.unstubAllGlobals();
       localStorage.clear();
     }
+  });
+});
+
+describe("with Brainstorm AI offered", () => {
+  it("says it thinks for the reader while no key is saved, and a key is theirs to add if they want", () => {
+    house.current = { status: "ready", model: "brainstorm-observer" };
+    state.mockReturnValue({ status: "none" });
+    render(<AiModelTab />);
+    expect(screen.getByTestId("ai-model-status")).toHaveTextContent("Using Brainstorm AI");
+    expect(screen.getByTestId("ai-model-lede")).toHaveTextContent("Brainstorm AI comes with your plan");
+    expect(screen.getByTestId("ai-model-other-providers")).toBeInTheDocument();
+  });
+
+  it("names the saved key's provider over it", () => {
+    house.current = { status: "ready", model: "brainstorm-observer" };
+    state.mockReturnValue({ status: "ready", keys: [{ key: SECRET, url: OPENROUTER }] });
+    render(<AiModelTab />);
+    expect(screen.getByTestId("ai-model-status")).toHaveTextContent("Using OpenRouter");
+    expect(screen.getByTestId("ai-model-lede")).toHaveTextContent("Bring your own AI");
+  });
+
+  it("says nothing is connected where it isn't offered", () => {
+    state.mockReturnValue({ status: "none" });
+    render(<AiModelTab />);
+    expect(screen.getByTestId("ai-model-status")).toHaveTextContent("Not connected");
   });
 });

@@ -58,6 +58,8 @@ const state = vi.hoisted(() => ({
   facesLoad: null as null | Promise<PaperFaces>,
   /** The faces found by the time a paper stops waiting for them. */
   facesSoFar: undefined as PaperFaces | undefined,
+  /** Whether Brainstorm AI prints here (hooks/useHouseModel): not offered, unless a test says. */
+  house: { status: "off" } as { status: "off" } | { status: "checking" } | { status: "ready"; model: string },
 }));
 
 vi.mock("@/lib/frontPage/skin", async (importOriginal) => ({
@@ -108,6 +110,7 @@ vi.mock("@/hooks/useActiveAccountDisplay", () => ({
   useActiveAccountDisplay: () => state.user,
 }));
 vi.mock("@/hooks/useAgentKeys", () => ({ useAgentKeys: () => ({ reveal: vi.fn(), ...state.keys }) }));
+vi.mock("@/hooks/useHouseModel", () => ({ useHouseModel: () => state.house }));
 // The morning schedule card has its own tests (lib/scheduledTasks, services/observerSchedule).
 vi.mock("@/hooks/useObserverSchedule", () => ({
   useObserverSchedule: () => ({ reveal: vi.fn(), refresh: vi.fn(), checkedAt: null, runners: [], ...state.schedule }),
@@ -258,6 +261,7 @@ const printed = {
 
 describe("FrontPagePage", () => {
   beforeEach(() => {
+    state.house = { status: "off" };
     resetPrintJob();
     window.history.replaceState(null, "", "/front-page");
     sessionStorage.clear();
@@ -1822,6 +1826,7 @@ describe("FrontPagePage: settings and the Assistant through the schedule", () =>
   };
 
   beforeEach(() => {
+    state.house = { status: "off" };
     resetPrintJob();
     window.history.replaceState(null, "", "/front-page");
     sessionStorage.clear();
@@ -1849,6 +1854,68 @@ describe("FrontPagePage: settings and the Assistant through the schedule", () =>
     state.runnerSiteFor.mockReset();
     state.rememberedRunner = {};
     state.user = { pubkey: "a".repeat(64), npub: "npub1lira", displayName: "Lira" };
+  });
+
+  describe("with Brainstorm AI, for a reader with no AI key of their own", () => {
+    const HOUSE_URL = "http://test.invalid/user/ai/v1";
+    beforeEach(() => {
+      state.keys = { status: "none" };
+      state.house = { status: "ready", model: "brainstorm-observer" };
+      state.modelsFor = async (url) => (url === HOUSE_URL ? ["brainstorm-observer"] : state.models);
+    });
+
+    it("asks for no key: the AI row is done, by Brainstorm AI, and still a link to add one", () => {
+      state.hasMywot = false;
+      state.isSearchObserver = false;
+      renderWithProviders(<FrontPagePage />);
+      const key = screen.getByTestId("front-page-setup-key");
+      expect(key).toHaveAttribute("data-state", "done");
+      expect(key).toHaveTextContent("AI: Done");
+      const change = screen.getByRole("link", { name: "AI: using Brainstorm AI. Change" });
+      expect(change.getAttribute("href")).toBe("/settings?tab=assistants&view=ai");
+      expect(screen.queryByTestId("front-page-connect")).toBeNull();
+    });
+
+    it("prints with Brainstorm AI's one model, with no picker, and writes nothing to the schedule", async () => {
+      state.schedule = scheduleWith([["param", "model", "anthropic/claude-sonnet-4.5"]]);
+      state.print.mockResolvedValue(printed);
+      renderWithProviders(<FrontPagePage />);
+      expect(screen.queryByTestId("front-page-setup")).toBeNull();
+      await waitFor(() => expect(screen.getByTestId("front-page-print")).not.toBeDisabled());
+      expect(screen.getByTestId("front-page-house")).toHaveTextContent("Printed by Brainstorm AI");
+      expect(screen.queryByTestId("front-page-model-input")).toBeNull();
+      fireEvent.click(screen.getByTestId("front-page-print"));
+      await waitFor(() => expect(state.print).toHaveBeenCalled());
+      // The schedule's model is for a key of the reader's own: never sent to Brainstorm AI.
+      expect(state.print.mock.calls[0][0]).toMatchObject({ model: "brainstorm-observer" });
+      expect(state.print.mock.calls[0][0].key).toEqual({ key: "", url: HOUSE_URL });
+      expect(state.updateSchedule).not.toHaveBeenCalled();
+    });
+
+    it("waits, asking for nothing, while it is asked whether Brainstorm AI prints here", () => {
+      state.house = { status: "checking" };
+      renderWithProviders(<FrontPagePage />);
+      expect(screen.queryByTestId("front-page-connect")).toBeNull();
+      expect(screen.queryByTestId("front-page-print")).toBeNull();
+    });
+
+    it("asks for a key where Brainstorm AI isn't offered", () => {
+      state.house = { status: "off" };
+      renderWithProviders(<FrontPagePage />);
+      expect(screen.getByTestId("front-page-setup-key")).toHaveAttribute("data-state", "todo");
+      expect(screen.getByTestId("front-page-connect")).toBeInTheDocument();
+    });
+
+    it("prints with a saved key over Brainstorm AI", async () => {
+      state.keys = { status: "ready", keys: [{ key: "sk-or-v1-x", url: "https://openrouter.ai/api/v1" }] };
+      state.print.mockResolvedValue(printed);
+      renderWithProviders(<FrontPagePage />);
+      await waitFor(() => expect(screen.getByTestId("front-page-print")).not.toBeDisabled());
+      expect(screen.queryByTestId("front-page-house")).toBeNull();
+      fireEvent.click(screen.getByTestId("front-page-print"));
+      await waitFor(() => expect(state.print).toHaveBeenCalled());
+      expect(state.print.mock.calls[0][0].key).toMatchObject({ key: "sk-or-v1-x" });
+    });
   });
 
   it("prints with the key and model the schedule names", async () => {

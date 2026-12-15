@@ -8,6 +8,9 @@
  * hero that says whether an AI is connected, a grid of providers, and a key field
  * that tests itself as you type, so a typo or a provider that won't answer a web
  * page shows up here rather than mid-task. The same layout as Amethyst's screen.
+ *
+ * A key here is optional: with none, Brainstorm AI thinks for the reader, on their plan
+ * (lib/houseModel, docs/adr/0014). One saved here is used in its place.
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
@@ -49,6 +52,9 @@ import {
 } from "@/components/ui/alert-dialog";
 import { useToast } from "@/hooks/use-toast";
 import { useAgentKeys } from "@/hooks/useAgentKeys";
+import { useActiveAccountDisplay } from "@/hooks/useActiveAccountDisplay";
+import { useHouseModel } from "@/hooks/useHouseModel";
+import { HOUSE_NAME } from "@/lib/houseModel";
 import { keySuffix } from "@/lib/assistantKeys";
 import { useAssistantAgentKeys } from "@/hooks/useAssistantAgentKeys";
 import { AssistantKeys } from "@/components/settings/AssistantKeys";
@@ -200,7 +206,16 @@ function ConnectButton({
   );
 }
 
-function Hero({ connectedTo, children }: { connectedTo: string | null; children?: React.ReactNode }) {
+function Hero({
+  connectedTo,
+  house,
+  children,
+}: {
+  connectedTo: string | null;
+  /** Brainstorm AI thinks for the reader while no key is saved. */
+  house: boolean;
+  children?: React.ReactNode;
+}) {
   return (
     <Card accent className="relative overflow-hidden p-5 sm:p-6" data-testid="ai-model-hero">
       {/* The page's one bespoke surface (a hero, per the design system): two soft Aurora
@@ -239,13 +254,21 @@ function Hero({ connectedTo, children }: { connectedTo: string | null; children?
               </TooltipContent>
             </Tooltip>
           </div>
-          <p className="text-sm text-muted-foreground">Bring your own AI. Encrypted to you.</p>
+          <p className="text-sm text-muted-foreground" data-testid="ai-model-lede">
+            {house && !connectedTo
+              ? `${HOUSE_NAME} comes with your plan. Bring your own to use it instead, encrypted to you.`
+              : "Bring your own AI. Encrypted to you."}
+          </p>
           <div className="mt-3" data-testid="ai-model-status">
             {/* "Using", not "Connected": saving a key says which one apps use, not that it
                 answers. A key that can't be reached would otherwise wear a green check. */}
             {connectedTo ? (
               <Chip tone="neutral" icon={KeyRound}>
                 Using {connectedTo}
+              </Chip>
+            ) : house ? (
+              <Chip tone="neutral" icon={CheckCircle2}>
+                Using {HOUSE_NAME}
               </Chip>
             ) : (
               <Chip tone="slate" dot>
@@ -730,6 +753,7 @@ function KeyCard({
 
 export function AiModelTab() {
   const keys = useAgentKeys();
+  const house = useHouseModel(useActiveAccountDisplay()?.pubkey ?? null);
   const assistantKeys = useAssistantAgentKeys();
   const { toast } = useToast();
   const [busy, setBusy] = useState(false);
@@ -768,7 +792,7 @@ export function AiModelTab() {
   return (
     <TooltipProvider delayDuration={300}>
       <div className="flex flex-col gap-4" data-testid="card-ai-model">
-        <Hero connectedTo={saved.length ? providerName(saved[0].url) : null}>
+        <Hero connectedTo={saved.length ? providerName(saved[0].url) : null} house={house.status === "ready"}>
           {showHeroActions && (
             <div className="flex flex-col gap-2 sm:flex-row">
               <ConnectButton size="lg" connecting={openRouter.connecting} onClick={() => void openRouter.connect()} />

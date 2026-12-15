@@ -612,3 +612,62 @@ describe("useProviderModels", () => {
     expect(result.current.models.map((m) => m.id)).toEqual(["claude-haiku-5-5"]);
   });
 });
+
+describe("Brainstorm AI", () => {
+  const HOUSE = { status: "ready" as const, model: "brainstorm-observer" };
+  const nothingSaved = savedKeys();
+
+  it("thinks for a person with no key of their own: connected, with no key, at the server's reader route", () => {
+    const { result } = renderHook(() => useModelSource("me", nothingSaved, HOUSE));
+    expect(result.current.using).toEqual({ from: "house", model: "brainstorm-observer" });
+    expect(result.current.connected).toBe(true);
+    expect(result.current.model).toBe("brainstorm-observer");
+    expect(result.current.house).toBe("ready");
+    expect(result.current.connection()).toEqual({
+      url: "http://test.invalid/user/ai/v1",
+      key: "",
+      model: "brainstorm-observer",
+    });
+  });
+
+  it("waits for the saved keys before it answers: a saved key may be on its way", () => {
+    const loading = { status: "loading" as const, keys: [], reveal: vi.fn() };
+    const { result } = renderHook(() => useModelSource("me", loading, HOUSE));
+    expect(result.current.using.from).toBe("typed");
+    expect(result.current.connected).toBe(false);
+  });
+
+  it("gives way to a saved key", () => {
+    const saved = savedKeys({ key: "saved-key-0001", url: "https://openrouter.ai/api/v1" });
+    const { result } = renderHook(() => useModelSource("me", saved, HOUSE));
+    expect(result.current.using.from).toBe("saved");
+  });
+
+  it("gives way to a key for this session once one is asked for, and comes back when it is let go", () => {
+    const { result } = renderHook(() => useModelSource("me", nothingSaved, HOUSE));
+    act(() => result.current.setOwn(true));
+    expect(result.current.using.from).toBe("typed");
+    expect(result.current.connected).toBe(false);
+    act(() => result.current.setKey("sk-test"));
+    expect(result.current.connection()).toMatchObject({ url: "https://openrouter.ai/api/v1", key: "sk-test" });
+
+    act(() => result.current.setOwn(false));
+    expect(result.current.using).toEqual({ from: "house", model: "brainstorm-observer" });
+  });
+
+  it("gives way to a model chosen on this computer, which takes no key", () => {
+    localStorage.setItem("brainstorm_add_by_asking_model", JSON.stringify({ provider: "ollama", model: "llama3" }));
+    const { result } = renderHook(() => useModelSource("me", nothingSaved, HOUSE));
+    expect(result.current.using.from).toBe("typed");
+    expect(result.current.model).toBe("llama3");
+    expect(result.current.connected).toBe(true);
+  });
+
+  it("is not used where it isn't offered, or while that is being asked", () => {
+    for (const house of [{ status: "off" as const }, { status: "checking" as const }]) {
+      const { result } = renderHook(() => useModelSource("me", nothingSaved, house));
+      expect(result.current.using.from).toBe("typed");
+      expect(result.current.connected).toBe(false);
+    }
+  });
+});
