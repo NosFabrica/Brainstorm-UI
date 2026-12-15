@@ -30,8 +30,7 @@ export function UsersBulkBar({
   /** The page on screen and the matching total (`pageOfUsers`). */
   usersPage: { rows: AdminUserListItem[]; total: number };
 }) {
-  const { userSort, kpiFilter, selectedUserPubkeys, setSelectedUserPubkeys, debouncedSearch, activeNameSearch } =
-    directory;
+  const { userSort, selectedUserPubkeys, setSelectedUserPubkeys, debouncedSearch, activeNameSearch } = directory;
   const { running: bulkRunning, statuses: bulkStatuses } = bulk;
   const { toast } = useToast();
   const [fetchingMatching, setFetchingMatching] = useState(false);
@@ -48,9 +47,9 @@ export function UsersBulkBar({
           const clientFiltered = clientFilteredUsers;
           const matchingTotal = usersPage.total;
           const visibleCount = usersPage.rows.length;
-          const filtersActive = activeNameSearch || !!debouncedSearch || !!kpiFilter;
+          const filtersActive = clientFiltered || !!debouncedSearch;
           const canSelectAllMatching = filtersActive && matchingTotal > visibleCount;
-          const matchingLabelSuffix = kpiFilter && !activeNameSearch ? " in cache" : "";
+          const matchingLabelSuffix = clientFiltered && !activeNameSearch ? " in cache" : "";
           const handleSelectAllMatching = async () => {
             const cap = Math.min(matchingTotal, SELECT_ALL_MATCHING_CAP);
             if (clientFiltered) {
