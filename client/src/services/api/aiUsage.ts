@@ -1,0 +1,38 @@
+/**
+ * The signed-in reader's AI usage: the tokens the metered SoundAI gateway has
+ * charged them in their Policy's rolling window (brainstorm_server ADR
+ * ai-gateway/0001, `GET /user/aiUsage`).
+ */
+
+import { authenticatedFetch, getBrainstormApi } from "./core";
+
+/** `GET /user/aiUsage`'s `data`, as the server sends it. */
+export interface AiUsageView {
+  used_tokens: number;
+  /** Null: no limit on this Policy. 0: no AI on it. */
+  limit_tokens: number | null;
+  window_seconds: number;
+  /** Set only at or over a limit above 0: when enough usage has aged out. */
+  resets_at: string | null;
+  /** The Policy's name. */
+  policy: string | null;
+}
+
+export const aiUsageApi = {
+  /**
+   * Null when this server has no AI gateway: it answers 404 while
+   * `AI_GATEWAY_ENABLED` is off, and an older server has no such route. Any
+   * other failure throws, so "couldn't read it" never reads as "no AI here".
+   */
+  async getAiUsage(timeoutMs: number = 15000): Promise<AiUsageView | null> {
+    const response = await authenticatedFetch(`${getBrainstormApi()}/user/aiUsage`, {
+      signal: AbortSignal.timeout(timeoutMs),
+    });
+    if (response.status === 404) return null;
+    if (!response.ok) {
+      throw new Error(`Failed to fetch AI usage (${response.status})`);
+    }
+    const json = await response.json();
+    return json?.data ?? null;
+  },
+};
