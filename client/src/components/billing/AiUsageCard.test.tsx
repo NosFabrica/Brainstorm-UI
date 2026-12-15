@@ -5,7 +5,7 @@ import { renderWithProviders } from "@/test/utils";
 import type { AiUsage } from "@/lib/aiUsage";
 import { AiUsageCard } from "./AiUsageCard";
 
-let state: { usage: AiUsage | null; available: boolean; isLoading: boolean; isError: boolean };
+let state: { usage: AiUsage | null; available: boolean; isLoading: boolean; isError: boolean; isFetching: boolean };
 const refetch = vi.fn();
 vi.mock("@/hooks/useAiUsage", () => ({ useAiUsage: () => ({ ...state, refetch }) }));
 
@@ -17,6 +17,7 @@ function show(usage: Partial<AiUsage> | null, rest: Partial<typeof state> = {}) 
     available: true,
     isLoading: false,
     isError: false,
+    isFetching: false,
     ...rest,
   };
   return renderWithProviders(<AiUsageCard />);
@@ -75,6 +76,13 @@ describe("AiUsageCard", () => {
     show(null, { isError: true });
     fireEvent.click(screen.getByTestId("ai-usage-retry"));
     expect(refetch).toHaveBeenCalled();
+  });
+
+  it("says it is checking again, and holds the retry, while the read asked for again is out", () => {
+    show(null, { isError: true, isFetching: true });
+    const retry = screen.getByTestId("ai-usage-retry");
+    expect(retry).toBeDisabled();
+    expect(retry.textContent).toMatch(/Checking/);
   });
 
   it("says it is checking while the read is out", () => {

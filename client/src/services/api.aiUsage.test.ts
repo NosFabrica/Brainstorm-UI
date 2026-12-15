@@ -39,6 +39,23 @@ describe("getAiUsage", () => {
     expect(await apiClient.getAiUsage()).toBeNull();
   });
 
+  it("answers null for the profile a server from before the gateway answers at /user/{pubkey}", async () => {
+    mockFetchOnce({
+      code: 200,
+      data: {
+        followed_by: [],
+        following: [],
+        muted_by: [],
+        muting: [],
+        reported_by: [],
+        reporting: [],
+        influence: null,
+      },
+      message: "ok",
+    });
+    expect(await apiClient.getAiUsage()).toBeNull();
+  });
+
   it("throws on a 503, so an unreadable ledger never reads as no gateway", async () => {
     mockFetchOnce({ detail: "AI usage can't be read right now." }, 503);
     await expect(apiClient.getAiUsage()).rejects.toThrow("503");

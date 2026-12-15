@@ -33,7 +33,7 @@ const BAR: Record<"under" | "near" | "over", Tone> = { under: "brand", near: "wa
  * billing card above already offers to reconnect).
  */
 export function AiUsageCard() {
-  const { usage, available, isLoading, isError, refetch } = useAiUsage();
+  const { usage, available, isLoading, isError, isFetching, refetch } = useAiUsage();
   if (!available || (usage === null && !isLoading && !isError)) return null;
 
   return (
@@ -61,8 +61,21 @@ export function AiUsageCard() {
           ) : (
             <div className="flex flex-wrap items-center justify-between gap-3">
               <span>Couldn't check your AI usage right now.</span>
-              <Button variant="outline" size="sm" onClick={() => refetch()} data-testid="ai-usage-retry">
-                Try again
+              {/* Asked again, it says so: the failed read's status stays until the new one answers. */}
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => refetch()}
+                disabled={isFetching}
+                data-testid="ai-usage-retry"
+              >
+                {isFetching ? (
+                  <>
+                    <Loader2 className="h-4 w-4 animate-spin" /> Checking…
+                  </>
+                ) : (
+                  "Try again"
+                )}
               </Button>
             </div>
           )}

@@ -21,8 +21,11 @@ export interface AiUsageView {
 export const aiUsageApi = {
   /**
    * Null when this server has no AI gateway: it answers 404 while
-   * `AI_GATEWAY_ENABLED` is off, and an older server has no such route. Any
-   * other failure throws, so "couldn't read it" never reads as "no AI here".
+   * `AI_GATEWAY_ENABLED` is off. A server from before the gateway has no such
+   * route, and there `/user/aiUsage` is the public `/user/{pubkey}` lookup,
+   * which answers 200 with an empty profile: a `data` with no `used_tokens`
+   * is that, and also no gateway. Any other failure throws, so "couldn't
+   * read it" never reads as "no AI here".
    */
   async getAiUsage(timeoutMs: number = 15000): Promise<AiUsageView | null> {
     const response = await authenticatedFetch(`${getBrainstormApi()}/user/aiUsage`, {
@@ -33,6 +36,9 @@ export const aiUsageApi = {
       throw new Error(`Failed to fetch AI usage (${response.status})`);
     }
     const json = await response.json();
-    return json?.data ?? null;
+    const data = json?.data;
+    // Not a usage summary at all: the profile an older server answers with.
+    if (!data || typeof data !== "object" || !("used_tokens" in data)) return null;
+    return data as AiUsageView;
   },
 };

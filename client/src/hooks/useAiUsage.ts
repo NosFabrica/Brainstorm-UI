@@ -20,6 +20,8 @@ export function useAiUsage(): {
   isLoading: boolean;
   /** The read failed and there is no earlier answer to show. */
   isError: boolean;
+  /** A read is out, a first one or one asked for again. */
+  isFetching: boolean;
   refetch: () => void;
 } {
   const signedIn = useHasSession();
@@ -41,6 +43,7 @@ export function useAiUsage(): {
     available: query.data !== null,
     isLoading: signedIn && query.isPending,
     isError: signedIn && query.isError && query.data === undefined,
+    isFetching: signedIn && query.isFetching,
     refetch: () => void query.refetch(),
   };
 }
