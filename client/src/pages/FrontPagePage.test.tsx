@@ -1899,6 +1899,19 @@ describe("FrontPagePage: settings and the Assistant through the schedule", () =>
       expect(screen.queryByTestId("front-page-print")).toBeNull();
     });
 
+    it("prints with the model the check found, without asking for the list again", async () => {
+      state.modelsFor = async (url) => {
+        if (url === HOUSE_URL) throw new Error("the list can't be read");
+        return state.models;
+      };
+      state.print.mockResolvedValue(printed);
+      renderWithProviders(<FrontPagePage />);
+      await waitFor(() => expect(screen.getByTestId("front-page-print")).not.toBeDisabled());
+      fireEvent.click(screen.getByTestId("front-page-print"));
+      await waitFor(() => expect(state.print).toHaveBeenCalled());
+      expect(state.print.mock.calls[0][0]).toMatchObject({ model: "brainstorm-observer" });
+    });
+
     it("asks for a key where Brainstorm AI isn't offered", () => {
       state.house = { status: "off" };
       renderWithProviders(<FrontPagePage />);

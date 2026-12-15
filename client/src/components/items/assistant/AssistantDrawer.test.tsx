@@ -4007,6 +4007,20 @@ describe("the Brainstorm Assistant, thinking with Brainstorm AI", () => {
     expect(screen.getByTestId("assistant-key-in-use")).toHaveTextContent("counts toward your plan");
   });
 
+  it("leaves a locked saved key to be unlocked, and thinks with Brainstorm AI only once it's asked for", async () => {
+    const unlock = vi.fn();
+    Object.assign(state, { saved: { status: "locked" }, unlock });
+    anywhere();
+    const user = await open({ ownKey: false });
+    const card = screen.getByTestId("assistant-setup");
+    expect(within(card).getByTestId("assistant-saved-status")).toHaveTextContent("Your saved AI model is locked.");
+    expect(screen.queryByTestId("assistant-key-in-use")).toBeNull();
+
+    await user.click(within(card).getByTestId("assistant-use-house"));
+    expect(screen.queryByTestId("assistant-setup")).toBeNull();
+    expect(screen.getByTestId("assistant-key-in-use")).toHaveTextContent("counts toward your plan");
+  });
+
   it("thinks with a saved key over Brainstorm AI", async () => {
     state.saved = { status: "ready", keys: [OPENROUTER_KEY] };
     anywhere();

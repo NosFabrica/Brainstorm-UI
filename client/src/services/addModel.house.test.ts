@@ -85,7 +85,7 @@ describe("chatCompletionsModel, for Brainstorm AI", () => {
     );
   });
 
-  it("says the page couldn't reach it when the network fails, and passes a session's own error on", async () => {
+  it("says the page couldn't reach it when the network fails, and a session's error in a reader's words", async () => {
     const offline = async () => {
       throw new TypeError("Failed to fetch");
     };
@@ -93,10 +93,18 @@ describe("chatCompletionsModel, for Brainstorm AI", () => {
       "Couldn't reach Brainstorm AI from this page",
     );
     const asleep = async () => {
-      throw new Error("Sign in again to continue");
+      throw Object.assign(new Error("Session deferred until the next user-initiated action"), {
+        name: "SessionDeferredError",
+      });
     };
     await expect(chatCompletionsModel({ url: HOUSE, key: "", model: "m" }, asleep)(request)).rejects.toThrow(
-      "Sign in again to continue",
+      "Brainstorm AI answers when you're signed in: unlock your account, then try again.",
+    );
+    const lost = async () => {
+      throw new Error("Session expired. Please log in again.");
+    };
+    await expect(chatCompletionsModel({ url: HOUSE, key: "", model: "m" }, lost)(request)).rejects.toThrow(
+      "Sign in again to use Brainstorm AI.",
     );
   });
 });

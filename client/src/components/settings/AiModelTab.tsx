@@ -792,7 +792,15 @@ export function AiModelTab() {
   return (
     <TooltipProvider delayDuration={300}>
       <div className="flex flex-col gap-4" data-testid="card-ai-model">
-        <Hero connectedTo={saved.length ? providerName(saved[0].url) : null} house={house.status === "ready"}>
+        <Hero
+          connectedTo={saved.length ? providerName(saved[0].url) : null}
+          // As the chat and the paper have it: only while nothing of the reader's own is saved, or
+          // what is can't be read by this account. A key still opening, or locked, is theirs.
+          house={
+            house.status === "ready" &&
+            (keys.status === "none" || keys.status === "unreadable" || (keys.status === "ready" && saved.length === 0))
+          }
+        >
           {showHeroActions && (
             <div className="flex flex-col gap-2 sm:flex-row">
               <ConnectButton size="lg" connecting={openRouter.connecting} onClick={() => void openRouter.connect()} />

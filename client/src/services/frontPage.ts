@@ -18,7 +18,7 @@ import type { Relay } from "applesauce-relay";
 import { searchRelay } from "@/lib/searchRelay";
 import { isRoutstrModels, parseModels, readRoutstrError, routstrProblem, type RoutstrModel } from "@/lib/routstr";
 import { apiRoot, type AgentKey } from "@/lib/agentKeys";
-import { HOUSE_NAME, houseFetch, houseRefusal, isHouse } from "@/lib/houseModel";
+import { HouseError, houseCall, houseFailure, isHouse } from "@/lib/houseModel";
 import {
   INTEREST_FETCH,
   INTEREST_KEPT,
@@ -469,32 +469,35 @@ function failure(status: number, body: string): WriterError {
  */
 async function failureOf(key: AgentKey, response: Response): Promise<WriterError> {
   if (isHouse(key.url)) {
-    const refused = houseRefusal(response);
-    if (refused) return new WriterError(refused, response.status, response.headers.get("x-reason"));
-    const said = (await response.text().catch(() => "")).replace(/\s+/g, " ").trim().slice(0, 160);
-    return new WriterError(
-      `${HOUSE_NAME} answered with an error (${response.status})${said ? `: ${said}` : "."}`,
-      response.status,
-    );
+    const failed = await houseFailure(response);
+    return new WriterError(failed.message, response.status, failed.code);
   }
   return failure(response.status, await response.text().catch(() => ""));
 }
 
+/** The code of a print Brainstorm AI couldn't be asked for, the reader's session in the way. */
+const HOUSE_SESSION = "house-session";
+
 /**
- * A call to where the key reaches: Brainstorm AI with the reader's session (lib/houseModel), any
- * other provider as it is. A session's own errors (one asleep, one that couldn't be renewed) are
- * passed on as they are; only a fetch that fails outright is a connection lost.
+ * A call to where the key reaches: Brainstorm AI with the reader's session (lib/houseModel
+ * `houseCall`), any other provider as it is. Only a fetch that fails outright is a connection
+ * lost, which a print picks up again; a session in the way ends it, in the reader's words.
  */
 async function reach(key: AgentKey, url: string, init: RequestInit): Promise<Response> {
-  const house = isHouse(key.url);
+  if (isHouse(key.url)) {
+    try {
+      return await houseCall(url, init);
+    } catch (err) {
+      if (!(err instanceof HouseError)) throw err;
+      if (err.kind === "network") throw new ConnectionLostError(err.message);
+      throw new WriterError(err.message, err.status, HOUSE_SESSION);
+    }
+  }
   try {
-    return await (house ? houseFetch(url, init) : fetch(url, init));
+    return await fetch(url, init);
   } catch (err) {
     if (init.signal?.aborted) throw err;
-    if (house && err instanceof Error && !(err instanceof TypeError)) throw err;
-    throw new ConnectionLostError(
-      house ? `Couldn't reach ${HOUSE_NAME} from this page.` : "Couldn't reach your AI provider from this page.",
-    );
+    throw new ConnectionLostError("Couldn't reach your AI provider from this page.");
   }
 }
 
@@ -508,8 +511,9 @@ async function reach(key: AgentKey, url: string, init: RequestInit): Promise<Res
 export function planFailureFallsBack(err: WriterError): boolean {
   const code = err.code;
   if (code === "insufficient_balance" || code === "key_not_found" || code === "payment_settlement_failed") return false;
-  // Brainstorm AI's plan used up refuses the page call as it refused the plan's.
-  if (code === "ai-token-quota") return false;
+  // Brainstorm AI's plan used up, or the reader's session in the way, refuses the page call as
+  // it refused the plan's.
+  if (code === "ai-token-quota" || code === HOUSE_SESSION) return false;
   if (err.status === 503 && /settle/i.test(err.message)) return false;
   if (code === "upstream_unavailable" || code === "upstream_rate_limit") return true;
   return err.status === null || ![401, 402, 403, 404].includes(err.status);
@@ -554,7 +558,7 @@ export interface ModelList {
 export async function fetchModelList(key: AgentKey, signal?: AbortSignal): Promise<ModelList> {
   const url = `${apiRoot(key.url)}/models`;
   const init = { headers: authHeaders(key), signal };
-  const response = isHouse(key.url) ? await houseFetch(url, init) : await fetch(url, init);
+  const response = await reach(key, url, init);
   if (!response.ok) throw await failureOf(key, response);
   const json = await response.json().catch(() => null);
   return {

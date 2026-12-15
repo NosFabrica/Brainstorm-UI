@@ -45,6 +45,85 @@ export function houseFetch(url: string, init: RequestInit = {}): Promise<Respons
   return authenticatedFetch(url, init);
 }
 
+/**
+ * Brainstorm AI couldn't be asked, in the reader's words. `network`: the page didn't reach the
+ * server, and asking again may help. `session`: the reader's session stood in the way (asleep
+ * behind a lock, not renewed, or not allowed): asking again as they are won't.
+ */
+export class HouseError extends Error {
+  constructor(
+    message: string,
+    readonly kind: "network" | "session",
+    readonly status: number | null = null,
+  ) {
+    super(message);
+    this.name = "HouseError";
+  }
+}
+
+/**
+ * A call to Brainstorm AI whose failures to ask are a `HouseError`: the session's own errors
+ * (services/api/core) say what is wrong in a session's terms, which mean nothing to a reader
+ * who never thought of one. A call the caller called off is passed on as it is.
+ */
+export async function houseCall(
+  url: string,
+  init: RequestInit = {},
+  fetcher: (url: string, init: RequestInit) => Promise<Response> = houseFetch,
+): Promise<Response> {
+  try {
+    return await fetcher(url, init);
+  } catch (err) {
+    if (init.signal?.aborted) throw err;
+    if (err instanceof TypeError)
+      throw new HouseError(`Couldn't reach ${HOUSE_NAME} from this page. Try again shortly.`, "network");
+    const name = (err as { name?: unknown } | null)?.name;
+    const status = (err as { status?: unknown } | null)?.status;
+    if (name === "SessionDeferredError")
+      throw new HouseError(
+        `${HOUSE_NAME} answers when you're signed in: unlock your account, then try again.`,
+        "session",
+      );
+    if (name === "ReauthThrottledError")
+      throw new HouseError(`Too many sign-ins just now. Try ${HOUSE_NAME} again in a moment.`, "session");
+    if (status === 403) throw new HouseError(`${HOUSE_NAME} isn't open to this account.`, "session", 403);
+    throw new HouseError(`Sign in again to use ${HOUSE_NAME}.`, "session");
+  }
+}
+
+/** A failed answer from Brainstorm AI: what to tell the reader, the gateway's reason, and what it said. */
+export interface HouseFailure {
+  message: string;
+  /** The gateway's `X-Reason`, for a refusal of its own. */
+  code: string | null;
+  /** The model server's own words, for an answer that isn't the gateway's refusal. */
+  said: string | null;
+}
+
+/** What of a failed answer's own words is passed on: enough to say what is wrong. */
+const SAID_AT_MOST = 160;
+
+/** A failed answer from Brainstorm AI, read once (its body is spent). */
+export async function houseFailure(response: Response): Promise<HouseFailure> {
+  const refused = houseRefusal(response);
+  if (refused) return { message: refused, code: response.headers.get("x-reason"), said: null };
+  const text = await response.text().catch(() => "");
+  let said: unknown = text;
+  try {
+    const body = JSON.parse(text) as { error?: unknown; detail?: unknown; message?: unknown } | null;
+    const error = body?.error ?? body?.detail ?? body?.message;
+    said = typeof error === "object" && error ? (error as { message?: unknown }).message : error;
+  } catch {
+    // Not JSON: the text is what it said.
+  }
+  const clean = typeof said === "string" ? said.replace(/\s+/g, " ").trim().slice(0, SAID_AT_MOST) : "";
+  return {
+    message: `${HOUSE_NAME} answered with an error (${response.status})${clean ? `: ${clean}` : "."}`,
+    code: null,
+    said: clean || null,
+  };
+}
+
 export type HouseModel =
   /** Being asked whether this server offers it. */
   | { status: "checking" }

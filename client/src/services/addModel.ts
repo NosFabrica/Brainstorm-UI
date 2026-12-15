@@ -15,7 +15,7 @@
  */
 import type { AgentMessage, Model, ModelReply, ModelRequest, ToolCall } from "@/lib/addAgent";
 import { isSecureAgentUrl, modelsRequest } from "@/lib/agentKeys";
-import { houseFetch, houseRefusal, isHouse } from "@/lib/houseModel";
+import { houseCall, houseFailure, houseFetch, isHouse } from "@/lib/houseModel";
 
 export interface ModelKey {
   /** The provider's API root, as `https://host/v1`. */
@@ -95,32 +95,25 @@ function requestBody(model: string, request: ModelRequest) {
 }
 
 /**
- * Brainstorm AI: the reader's session goes with each call (`houseFetch`), and the gateway holds
+ * Brainstorm AI: the reader's session goes with each call (`houseCall`), and the gateway holds
  * every call to a limit, so one is always sent, as small as Anthropic's: a draft fits well inside it.
  */
 function houseModel({ url, model }: { url: string; model: string }, fetcher: Fetcher): Model {
   return async (request: ModelRequest) => {
-    let response: Response;
-    try {
-      response = await fetcher(`${url.replace(/\/+$/, "")}/chat/completions`, {
+    const response = await houseCall(
+      `${url.replace(/\/+$/, "")}/chat/completions`,
+      {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ ...requestBody(model, request), max_tokens: ANTHROPIC_MAX_TOKENS }),
-      });
-    } catch (e) {
-      // The session's own errors (one asleep, one that couldn't be renewed, a 403) say what is wrong;
-      // a fetch that fails outright is the network's.
-      if (e instanceof TypeError || !(e instanceof Error))
-        throw new Error("Couldn't reach Brainstorm AI from this page. Try again shortly.");
-      throw e;
-    }
+      },
+      fetcher,
+    );
     if (!response.ok) {
-      const refused = houseRefusal(response);
-      if (refused) throw new Error(refused);
-      const why = saidWrong(await response.json().catch(() => null), "");
-      if (why && NOT_AS_ASKED.includes(response.status) && NO_TOOLS.test(why))
-        throw new Error(`Brainstorm AI can't use tools here, and adding to a list needs them. It said: ${why}`);
-      throw new Error(`Brainstorm AI answered with an error (${response.status})${why ? `: ${why}` : "."}`);
+      const failed = await houseFailure(response);
+      if (failed.said && NOT_AS_ASKED.includes(response.status) && NO_TOOLS.test(failed.said))
+        throw new Error(`Brainstorm AI can't use tools here, and adding to a list needs them. It said: ${failed.said}`);
+      throw new Error(failed.message);
     }
     return replyOf(await response.json().catch(() => null));
   };

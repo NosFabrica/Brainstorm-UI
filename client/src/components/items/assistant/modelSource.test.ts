@@ -663,6 +663,34 @@ describe("Brainstorm AI", () => {
     expect(result.current.connected).toBe(true);
   });
 
+  it("waits for a saved key that is locked, or whose signer didn't answer, until asked for by name", () => {
+    for (const status of ["locked", "failed"] as const) {
+      const saved = { status, error: "x", reveal: vi.fn() } as never;
+      const { result } = renderHook(() => useModelSource("me", saved, HOUSE));
+      expect(result.current.using.from).toBe("typed");
+      expect(result.current.connected).toBe(false);
+      act(() => result.current.pickHouse());
+      expect(result.current.using).toEqual({ from: "house", model: "brainstorm-observer" });
+    }
+  });
+
+  it("answers for a person whose saved keys this account can't read", () => {
+    const saved = { status: "unreadable" as const, reveal: vi.fn() };
+    const { result } = renderHook(() => useModelSource("me", saved, HOUSE));
+    expect(result.current.using.from).toBe("house");
+  });
+
+  it("forgets a model on this computer once Brainstorm AI is asked for, so the next visit is Brainstorm AI's", () => {
+    localStorage.setItem("brainstorm_add_by_asking_model", JSON.stringify({ provider: "ollama", model: "llama3" }));
+    const first = renderHook(() => useModelSource("me", nothingSaved, HOUSE));
+    expect(first.result.current.using.from).toBe("typed");
+    act(() => first.result.current.pickHouse());
+    expect(first.result.current.using.from).toBe("house");
+    first.unmount();
+    const next = renderHook(() => useModelSource("me", nothingSaved, HOUSE));
+    expect(next.result.current.using.from).toBe("house");
+  });
+
   it("is not used where it isn't offered, or while that is being asked", () => {
     for (const house of [{ status: "off" as const }, { status: "checking" as const }]) {
       const { result } = renderHook(() => useModelSource("me", nothingSaved, house));

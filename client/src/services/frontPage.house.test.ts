@@ -7,9 +7,9 @@ const { sent, answer } = vi.hoisted(() => ({
   answer: { current: null as null | (() => Response | Promise<Response>) },
 }));
 // The session goes with a call through services/api/core, tested there: here, it is a fetch kept.
-vi.mock("@/lib/houseModel", async (importOriginal) => ({
+vi.mock("@/services/api/core", async (importOriginal) => ({
   ...(await importOriginal<object>()),
-  houseFetch: async (url: string, init: RequestInit) => {
+  authenticatedFetch: async (url: string, init: RequestInit) => {
     sent.push({ url, init });
     return answer.current!();
   },
@@ -86,7 +86,7 @@ describe("writePage, with Brainstorm AI", () => {
     expect(failed.message).not.toContain("Your AI");
   });
 
-  it("says it couldn't reach Brainstorm AI when the network fails, and passes a session's error on", async () => {
+  it("says it couldn't reach Brainstorm AI when the network fails, and a session in the way in a reader's words", async () => {
     answer.current = () => {
       throw new TypeError("Failed to fetch");
     };
@@ -94,9 +94,16 @@ describe("writePage, with Brainstorm AI", () => {
       "Couldn't reach Brainstorm AI from this page.",
     );
     answer.current = () => {
-      throw new Error("Sign in again to continue");
+      throw Object.assign(new Error("Session deferred until the next user-initiated action"), {
+        name: "SessionDeferredError",
+      });
     };
-    await expect(writePage({ key: KEY, model: "m", messages })).rejects.toThrow("Sign in again to continue");
+    const asleep = (await writePage({ key: KEY, model: "m", messages }).catch((e: unknown) => e)) as WriterError;
+    expect(asleep).toBeInstanceOf(WriterError);
+    expect(asleep.message).toBe("Brainstorm AI answers when you're signed in: unlock your account, then try again.");
+    // Not a connection lost, which a print would pick up again; and the page call would meet it too.
+    expect((asleep as { connectionLost?: boolean }).connectionLost).toBeUndefined();
+    expect(planFailureFallsBack(asleep)).toBe(false);
   });
 });
 

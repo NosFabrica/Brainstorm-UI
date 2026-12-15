@@ -12,14 +12,18 @@ needs no key of their own for either: Brainstorm AI thinks for them, and they do
 
 - **Brainstorm AI answers wherever the reader hasn't chosen a model of their own.** A key saved in Settings ›
   Assistants › AI model wins. So does a key typed for a session, once it's asked for, and a keyless model they
-  chose on their own computer (Ollama). Before choosing, the chat waits for the saved keys to be read and for the
+  chose on their own computer (Ollama). It answers only where nothing of the reader's own is saved, or what is
+  can't be read by this account. A key that is there but locked, or whose signer didn't answer, keeps its Unlock
+  or Retry row, in the chat, on the front page and in Settings alike: it is never passed over for the plan
+  unless the reader presses "Use Brainstorm AI", and pressing it on a keyless model forgets that model, so the
+  next visit is Brainstorm AI's too. Before choosing, the chat waits for the saved keys to be read and for the
   server to say whether it offers Brainstorm AI, so nothing flashes "bring a key" for a moment
-  (`components/items/assistant/modelSource.ts`, `hooks/useHouseModel.ts`). The front page does the same while
-  nothing is saved or this account can't read what is. A key that is there but locked keeps its Unlock row.
+  (`components/items/assistant/modelSource.ts`, `hooks/useHouseModel.ts`).
 - **Offered is what the server says.** `GET /user/ai/v1/models` with the reader's session answers from the server's
   settings: a model is Brainstorm AI ready; a 404 (an older server, readers' AI off), any error, or being signed out
   is off, and the reader is where they were before, with a key to bring (`lib/houseModel.ts` `readHouseModel`).
-  It is asked once per session and account and held 10 minutes.
+  It is asked once per session and account and held 10 minutes; the front page prints with the model it
+  answered, and doesn't ask for the list again.
 - **It is spoken of as a key with no key.** Its address is an `AgentKey` `{url: <API>/user/ai/v1, key: ""}`, told
   apart by `isHouse(url)`, so the code that asks a model for a draft or a page is the same code. What differs:
   - **How it is reached:** with the reader's session (`houseFetch`, `services/api/core`'s `authenticatedFetch`),
@@ -29,7 +33,9 @@ needs no key of their own for either: Brainstorm AI thinks for them, and they do
     and only the fields the gateway takes. No `cache_control`, `reasoning`, `reasoning_effort`, `thinking` or
     `max_completion_tokens`, so Deep writes as Standard does there. A stream asks for its usage.
   - **What a refusal means:** the server's `X-Reason` and `Retry-After` become the reader's words
-    (`houseRefusal`). A used-up plan says when it's back and where a model of their own is added. A plan with
+    (`houseRefusal`, read through `houseFailure`). A call that couldn't be made says why in the same words,
+    whatever asked it (`houseCall`): the network, or the reader's session in the way (asleep behind a lock, not
+    renewed, not allowed). A session in the way ends a print; it is never picked up again as a lost connection. A used-up plan says when it's back and where a model of their own is added. A plan with
     none says so. Busy says when to try again. A used-up plan ends a print without the page call, as an empty
     Routstr balance does.
 - **The reader is told who runs it, where they'd look.** The chat's line reads "Brainstorm AI, by GetSoundAI";

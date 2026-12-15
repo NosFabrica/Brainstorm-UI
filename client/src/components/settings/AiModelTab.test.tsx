@@ -359,6 +359,16 @@ describe("with Brainstorm AI offered", () => {
     expect(screen.getByTestId("ai-model-lede")).toHaveTextContent("Bring your own AI");
   });
 
+  it("doesn't say it while a saved key is locked, or still being read", () => {
+    house.current = { status: "ready", model: "brainstorm-observer" };
+    for (const keys of [{ status: "locked" }, { status: "loading" }] as const) {
+      state.mockReturnValue(keys);
+      const { unmount } = render(<AiModelTab />);
+      expect(screen.getByTestId("ai-model-status")).not.toHaveTextContent("Brainstorm AI");
+      unmount();
+    }
+  });
+
   it("says nothing is connected where it isn't offered", () => {
     state.mockReturnValue({ status: "none" });
     render(<AiModelTab />);

@@ -235,6 +235,16 @@ function savedChoices(owner: string | null): SavedChoices {
   }
 }
 
+/** The model remembered for a provider that takes no key, forgotten: the provider stays, for the card. */
+function forgetKeylessModel() {
+  try {
+    const kept = JSON.parse(localStorage.getItem(REMEMBERED) ?? "null") as Record<string, unknown> | null;
+    if (kept && typeof kept === "object") localStorage.setItem(REMEMBERED, JSON.stringify({ ...kept, model: "" }));
+  } catch {
+    // A browser that keeps nothing remembers nothing to forget.
+  }
+}
+
 function keepSavedChoices(owner: string | null, choices: SavedChoices) {
   if (!owner) return;
   try {
@@ -293,10 +303,18 @@ export function useModelSource(
       (savedKeys[0] ?? null));
   // A saved key answers unless a key for this session is asked for and whole; with neither, Brainstorm
   // AI does, where it is offered; a session's key, once asked for, is the one being connected.
+  // Brainstorm AI answers only where nothing of the person's own is saved, or what is can't be
+  // read by this account: a key that is there but locked, or whose signer didn't answer, is
+  // theirs to unlock first (the setup card says how), never passed over for their plan.
+  const nothingSaved =
+    saved.status === "none" || saved.status === "unreadable" || (saved.status === "ready" && savedKeys.length === 0);
+  // Asked for by name, it answers all the same, whatever waits to be unlocked.
+  const [houseAsked, setHouseAsked] = useState<{ owner: string | null } | null>(null);
+  const houseChosen = houseAsked?.owner === owner;
   const using: { from: "saved"; key: AgentKey } | { from: "house"; model: string } | { from: "typed" } =
     savedKey && !(own && typedWhole)
       ? { from: "saved", key: savedKey }
-      : !savedKey && !own && saved.status !== "loading" && house.status === "ready"
+      : !savedKey && !own && (nothingSaved || houseChosen) && house.status === "ready"
         ? { from: "house", model: house.model }
         : { from: "typed" };
   // The model picked for a saved key, by where the key is for: what was picked now, or last time here.
@@ -338,7 +356,18 @@ export function useModelSource(
       if (!next) {
         setKeyState("");
         keepKey("");
+        // A model on this computer, chosen once, is a model of their own on the next visit too
+        // (`own` starts from it): let go, it is forgotten, so Brainstorm AI answers then as now.
+        if (providerOf(provider).keyless) forgetKeylessModel();
       }
+    },
+    /** Brainstorm AI, asked for by name: a key typed for this session is let go, as `setOwn(false)` lets it go. */
+    pickHouse: () => {
+      setHouseAsked({ owner });
+      setOwnState(false);
+      setKeyState("");
+      keepKey("");
+      if (providerOf(provider).keyless) forgetKeylessModel();
     },
     /**
      * Where the saved keys stand, the ones there are to pick from, the one that answers when no

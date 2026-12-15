@@ -76,7 +76,7 @@ import { pageWidth } from "@/lib/pageWidth";
 import { useHasMywot } from "@/hooks/useHasMywot";
 import { useAgentKeys } from "@/hooks/useAgentKeys";
 import { useHouseModel } from "@/hooks/useHouseModel";
-import { HOUSE_NAME, houseKey, isHouse } from "@/lib/houseModel";
+import { HOUSE_MAX_TOKENS, HOUSE_NAME, houseKey, isHouse } from "@/lib/houseModel";
 import { usePrefersReducedMotion } from "@/hooks/usePrefersReducedMotion";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { logout } from "@/accounts/login-flow";
@@ -189,7 +189,29 @@ type Models =
   | { status: "listed"; ids: string[]; routstr: Map<string, RoutstrModel> | null; limits: Map<string, ModelLimits> }
   | { status: "unlisted" };
 
-function useModels(key: AgentKey | null): Models {
+/**
+ * The models a key can print with. Brainstorm AI's one model is known already, from the check
+ * that offered it (hooks/useHouseModel): it isn't asked for again, so a second ask failing can't
+ * leave a reader who has no model field with no model.
+ */
+function useModels(key: AgentKey | null, houseModel: string | null): Models {
+  const listed = useListedModels(houseModel ? null : key);
+  const house = useMemo<Models | null>(
+    () =>
+      houseModel
+        ? {
+            status: "listed",
+            ids: [houseModel],
+            routstr: null,
+            limits: new Map([[houseModel, { maxOutputTokens: HOUSE_MAX_TOKENS }]]),
+          }
+        : null,
+    [houseModel],
+  );
+  return house ?? listed;
+}
+
+function useListedModels(key: AgentKey | null): Models {
   const [models, setModels] = useState<Models>({ status: "loading" });
   useEffect(() => {
     if (!key) return;
@@ -493,7 +515,7 @@ function FrontPageBody({ user }: { user: ReturnType<typeof useActiveAccountDispl
   };
   const displayName = user?.displayName ?? "";
 
-  const models = useModels(key);
+  const models = useModels(key, printsWithHouse && house.status === "ready" ? house.model : null);
   // The model is one provider's: when the key changes, the last provider's choice is
   // not sent to the new one while its list loads. The schedule's `model` (one choice for
   // every app) comes first, when it is for this key's endpoint; then what this browser
@@ -708,8 +730,11 @@ function FrontPageBody({ user }: { user: ReturnType<typeof useActiveAccountDispl
   const routstrModel = (models.status === "listed" && models.routstr?.get(model)) || null;
   // Held still between renders: the schedule card is memoized against the streamed chunks.
   const scheduleKeyNote = useMemo(
-    () => <RoutstrPrintNote entry={key} model={routstrModel} variant="schedule" effort={effort} />,
-    [key, routstrModel, effort],
+    // Brainstorm AI is no Routstr node: nothing is asked of it as one.
+    () => (
+      <RoutstrPrintNote entry={printsWithHouse ? null : key} model={routstrModel} variant="schedule" effort={effort} />
+    ),
+    [key, printsWithHouse, routstrModel, effort],
   );
 
   const print = () => {

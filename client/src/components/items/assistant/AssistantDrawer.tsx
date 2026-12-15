@@ -1071,7 +1071,7 @@ function Conversation({
       {!readingSaved && !checkingHouse && !source.connected && source.saved.keys.length === 0 && (
         <Bubble testId="assistant-own-model">
           {source.house === "ready"
-            ? "Connect your own model here, or go back to Brainstorm AI."
+            ? "Connect your own model here, or use Brainstorm AI."
             : "First I need an AI model to think with. Brainstorm AI isn't offered here, so bring one: your key, your account with the provider."}
         </Bubble>
       )}
@@ -1868,7 +1868,7 @@ function Setup({
               type="button"
               // The key typed for this session is let go with it, as going back to a saved key lets it go.
               onClick={() => {
-                source.setOwn(false);
+                source.pickHouse();
                 onDone();
               }}
               className="text-brand-link hover:underline"
