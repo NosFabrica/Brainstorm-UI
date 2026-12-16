@@ -6,7 +6,18 @@ import { act, fireEvent, screen, waitFor, within } from "@testing-library/react"
 import { renderWithProviders } from "@/test/utils";
 import { readTask } from "@/lib/scheduledTasks";
 import { resetPrintJob } from "@/services/printJob";
+import { chooseHouse } from "@/lib/houseChoice";
 import FrontPagePage from "./FrontPagePage";
+
+// observer-service's fallback writer, on or off for this deployment (VITE_FEATURE_OBSERVER_FALLBACK).
+const flags = vi.hoisted(() => ({ observerFallback: false }));
+vi.mock("@/config/featureFlags", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/config/featureFlags")>();
+  const FEATURES = Object.defineProperty({ ...actual.FEATURES }, "observerFallback", {
+    get: () => flags.observerFallback,
+  });
+  return { ...actual, FEATURES };
+});
 
 const state = vi.hoisted(() => ({
   keys: { status: "ready", keys: [{ key: "sk-or-v1-x", url: "https://openrouter.ai/api/v1" }] } as Record<
@@ -1928,6 +1939,118 @@ describe("FrontPagePage: settings and the Assistant through the schedule", () =>
       fireEvent.click(screen.getByTestId("front-page-print"));
       await waitFor(() => expect(state.print).toHaveBeenCalled());
       expect(state.print.mock.calls[0][0].key).toMatchObject({ key: "sk-or-v1-x" });
+    });
+  });
+
+  describe("Brainstorm AI named as the model, over the reader's keys (ADR 0014)", () => {
+    const HOUSE_URL = "http://test.invalid/user/ai/v1";
+    const HOUSE_KEY = "https://brainstorm.world/ai";
+    const ME = "a".repeat(64);
+    beforeEach(() => {
+      flags.observerFallback = false;
+      state.house = { status: "ready", model: "brainstorm-observer" };
+      state.modelsFor = async (url) => (url === HOUSE_URL ? ["brainstorm-observer"] : state.models);
+      state.print.mockResolvedValue(printed);
+    });
+    afterEach(() => {
+      flags.observerFallback = false;
+    });
+    const printsWith = async () => {
+      await waitFor(() => expect(screen.getByTestId("front-page-print")).not.toBeDisabled());
+      state.print.mockClear();
+      fireEvent.click(screen.getByTestId("front-page-print"));
+      await waitFor(() => expect(state.print).toHaveBeenCalled());
+      return state.print.mock.calls[0][0];
+    };
+
+    it("offers it beside the keys; picked, it prints with it on every visit, and the key comes back when asked", async () => {
+      const view = renderWithProviders(<FrontPagePage />);
+      await waitFor(() => expect(screen.getByTestId("front-page-print")).not.toBeDisabled());
+      await act(async () => fireEvent.click(screen.getByTestId("front-page-use-house")));
+      expect(screen.getByTestId("front-page-house")).toHaveTextContent(
+        "Printed by Brainstorm AI, counted against your plan, over your saved key.",
+      );
+      expect(screen.queryByTestId("front-page-key")).toBeNull();
+      view.unmount();
+
+      renderWithProviders(<FrontPagePage />);
+      expect(await screen.findByTestId("front-page-house")).toBeInTheDocument();
+      expect((await printsWith()).key).toEqual({ key: "", url: HOUSE_URL });
+      fireEvent.click(screen.getByTestId("front-page-own-key"));
+      expect(await screen.findByTestId("front-page-key")).toHaveTextContent("OpenRouter ····1111");
+      expect((await printsWith()).key).toMatchObject({ key: "sk-or-v1-first-1111" });
+      // Where the service has no fallback writer, the schedule isn't touched.
+      expect(state.updateSchedule).not.toHaveBeenCalled();
+    });
+
+    it("names it in the schedule's key where the service writes with it, and the schedule's naming prints with it", async () => {
+      flags.observerFallback = true;
+      state.schedule = scheduleWith([
+        ["param", "key", OR, "a3f9"],
+        ["param", "model", "openai/gpt-4o-mini"],
+      ]);
+      const view = renderWithProviders(<FrontPagePage />);
+      await waitFor(() => expect(screen.getByTestId("front-page-print")).not.toBeDisabled());
+      await act(async () => fireEvent.click(screen.getByTestId("front-page-use-house")));
+      expect(state.updateSchedule).toHaveBeenCalledTimes(1);
+      const change = state.updateSchedule.mock.calls[0][0] as (d: unknown) => { private: string[][] };
+      const out = change({
+        public: [],
+        private: [
+          ["task", "observer"],
+          ["param", "key", OR, "a3f9"],
+          ["param", "model", "openai/gpt-4o-mini"],
+        ],
+      });
+      expect(out.private.filter((t) => t[0] === "param")).toEqual([["param", "key", HOUSE_KEY]]);
+      view.unmount();
+      resetPrintJob();
+
+      // Another device's choice: the schedule names it, nothing on this one does.
+      localStorage.clear();
+      state.updateSchedule.mockClear();
+      state.schedule = scheduleWith([["param", "key", HOUSE_KEY]]);
+      renderWithProviders(<FrontPagePage />);
+      expect(await screen.findByTestId("front-page-house")).toBeInTheDocument();
+      expect((await printsWith()).key).toEqual({ key: "", url: HOUSE_URL });
+      expect(state.updateSchedule).not.toHaveBeenCalled();
+      // Back to a key: the schedule names the reader's first again.
+      await act(async () => fireEvent.click(screen.getByTestId("front-page-own-key")));
+      const back = state.updateSchedule.mock.calls[0][0] as (d: unknown) => { private: string[][] };
+      expect(
+        back({
+          public: [],
+          private: [
+            ["task", "observer"],
+            ["param", "key", HOUSE_KEY],
+          ],
+        }).private,
+      ).toContainEqual(["param", "key", OR, "1111"]);
+      expect((await printsWith()).key).toMatchObject({ key: "sk-or-v1-first-1111" });
+    });
+
+    it("named in Settings, it doesn't rewrite the schedule: it says what the schedule prints with, and asks", async () => {
+      flags.observerFallback = true;
+      chooseHouse(ME, true);
+      state.schedule = scheduleWith([["param", "key", OR, "a3f9"]]);
+      renderWithProviders(<FrontPagePage />);
+      expect(await screen.findByTestId("front-page-house")).toHaveTextContent(
+        "Your scheduled papers still print with the key the schedule names.",
+      );
+      expect((await printsWith()).key).toEqual({ key: "", url: HOUSE_URL });
+      expect(state.updateSchedule).not.toHaveBeenCalled();
+      await act(async () => fireEvent.click(screen.getByTestId("front-page-schedule-house")));
+      expect(state.updateSchedule).toHaveBeenCalledTimes(1);
+    });
+
+    it("prints with the reader's key where Brainstorm AI isn't offered, whatever names it", async () => {
+      state.house = { status: "off" };
+      chooseHouse(ME, true);
+      state.schedule = scheduleWith([["param", "key", HOUSE_KEY]]);
+      renderWithProviders(<FrontPagePage />);
+      expect(await screen.findByTestId("front-page-key")).toHaveTextContent("OpenRouter ····1111");
+      expect(screen.queryByTestId("front-page-use-house")).toBeNull();
+      expect((await printsWith()).key).toMatchObject({ key: "sk-or-v1-first-1111" });
     });
   });
 

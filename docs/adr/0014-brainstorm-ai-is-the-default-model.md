@@ -1,6 +1,7 @@
 # Brainstorm AI is the model a reader uses until they bring their own
 
-**Status:** accepted, 2026-12-15. Replaces the "no house model" line of
+**Status:** accepted, 2026-12-15; amended 2026-12-16 (chosen by name, and the schedule's reserved `key`).
+Replaces the "no house model" line of
 [the Assistant spec](../assistant/BRAINSTORM-ASSISTANT-SPEC.md) (team, 2026-12-01).
 
 The chat (the Brainstorm Assistant's drawer) and the front page's print each needed the reader's own AI key.
@@ -19,6 +20,15 @@ needs no key of their own for either: Brainstorm AI thinks for them, and they do
   next visit is Brainstorm AI's too. Before choosing, the chat waits for the saved keys to be read and for the
   server to say whether it offers Brainstorm AI, so nothing flashes "bring a key" for a moment
   (`components/items/assistant/modelSource.ts`, `hooks/useHouseModel.ts`).
+- **It can be chosen by name, over saved keys.** A reader with keys saved (for other apps, or a Claude or OpenRouter
+  account they connected) can still name Brainstorm AI as their model. The choice is per account and local to the
+  device, like the other remembered choices (`brainstorm_house_chosen`, read in one place: `lib/houseChoice.ts`,
+  `hooks/useHouseChoice.ts`), so the chat, the front page and Settings give the same answer. Named, and offered,
+  it answers over every saved key; a key typed for a session still wins while it is typed. Picking one of the
+  reader's keys, anywhere (the chat's "Use your saved key", a key in Settings, the front page's "Print with your
+  key"), lets the choice go. Their keys stay saved and listed: Settings lists Brainstorm AI beside them, says it
+  comes with the plan and counts against its tokens, and marks it "In use" when named. Where Brainstorm AI isn't
+  offered, the choice is ignored and the reader's key answers.
 - **Offered is what the server says.** `GET /user/ai/v1/models` with the reader's session answers from the server's
   settings: a model is Brainstorm AI ready; a 404 (an older server, readers' AI off), any error, or being signed out
   is off, and the reader is where they were before, with a key to bring (`lib/houseModel.ts` `readHouseModel`).
@@ -42,14 +52,30 @@ needs no key of their own for either: Brainstorm AI thinks for them, and they do
   its details say it counts against their plan and that GetSoundAI sees what they send it. The model line reads
   "counts toward your plan". The front page says "Printed by Brainstorm AI, counted against your plan", with a
   link to add a key. Settings shows "Using Brainstorm AI" while no key is saved.
-- **It is never written to the Observer schedule.** The schedule's `key` and `model` are for the reader's own key,
-  which a server-run print may use. Brainstorm AI answers only to the reader's session, so the front page neither
-  reads the schedule's model for it nor writes its own there, and shows no model picker for it.
+- **The schedule names it by a reserved `key` value.** The schedule's `key` param names the NIP-FA key to print with
+  by its URL and last four characters. Brainstorm AI is named there by the single value `https://brainstorm.world/ai`
+  (`HOUSE_KEY_URL`, `lib/frontPage/observerSchedule.ts`): no suffix, nothing is ever called at that URL, and no key
+  holds it. observer-service matches it exactly, trimmed and without trailing slashes, and writes the paper through
+  the metered gateway on the reader's plan (`/ai/v1`, the reader named in the body). A value in `key`, not a new
+  param, because an app that doesn't know a param name must not run the task (NIP-FB; quartz `ObserverParams`).
+  - **Why always by name:** the service can't read the owner's own encrypted kind 12000, so an owner with any list
+    of their own (even an empty one) is refused the no-model fallback. So the UI writes `HOUSE_KEY_URL` whenever
+    Brainstorm AI is to be the schedule's writer, rather than leaving the `key` param out.
+  - **Read as "Brainstorm's service prints it":** `pickObserverKey` gives no key for it (the front page prints with
+    Brainstorm AI, and no remembered model migrates), and `holdsObserverKey` says the runner holds it (the
+    Assistant needs no key), so the schedule card says "Brainstorm AI writes your paper, once a day, counted against
+    your plan. GetSoundAI runs it and sees what goes into it", not "your Assistant doesn't have this key".
+  - **Written only where the reader picks it for the schedule**, and only where `VITE_FEATURE_OBSERVER_FALLBACK` is
+    on: the front page's "Print with Brainstorm AI" (which also drops the schedule's `model`, Brainstorm AI having
+    one), its "Schedule Brainstorm AI too", and the schedule card's "Use Brainstorm AI" beside the warning that the
+    Assistant has no key. Naming Brainstorm AI in Settings or the chat never rewrites the schedule; the front page
+    says, then, that scheduled papers still print with the key the schedule names. A schedule not made yet isn't
+    made for it. The schedule's `model` is still never read for Brainstorm AI, and no model picker is shown for it.
 
 ## Not decided here
 
-- **A scheduled print by the Observer with Brainstorm AI.** It runs without the reader's session, so it needs the
-  service-key route (`/ai/v1`, the reader named in the body) on the runner's side. Until then a scheduled print
-  still needs a key of the reader's own (`VITE_FEATURE_OBSERVER_FALLBACK` is unchanged).
+- **When the Observer's writer is live.** The scheduled print with Brainstorm AI is observer-service's, on the
+  service-key route; the UI offers it, and writes `HOUSE_KEY_URL`, only where `VITE_FEATURE_OBSERVER_FALLBACK` is
+  on. Turning that on for a deployment is decided with the service.
 - **Usage shown before a call.** The AI usage meter shows what is spent; the chat and the print say
   so only when a call is refused.

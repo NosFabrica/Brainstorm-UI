@@ -7,7 +7,8 @@
  *
  * Brainstorm AI (lib/houseModel) answers by default: the model Brainstorm runs, counted against
  * the reader's plan, so nothing has to be brought. A key of the person's own, saved or typed for
- * this session, answers in its place (docs/adr/0014).
+ * this session, answers in its place, unless the person named Brainstorm AI as their model
+ * (lib/houseChoice): then it answers over their saved keys too (docs/adr/0014).
  *
  * The key is the one the person saved in their AI model settings (kind 12000,
  * hooks/useAgentKeys), read here and never written. Without one, or when the
@@ -17,6 +18,7 @@
  */
 import { useEffect, useState } from "react";
 import type { AgentKeysState } from "@/hooks/useAgentKeys";
+import { useHouseChoice } from "@/hooks/useHouseChoice";
 import { accountKey } from "@/lib/accountStorage";
 import { AGENT_PRESETS, apiRoot, isSecureAgentUrl, keyEnding, presetForUrl, type AgentKey } from "@/lib/agentKeys";
 import { houseRoot, type HouseModel } from "@/lib/houseModel";
@@ -308,15 +310,19 @@ export function useModelSource(
   // theirs to unlock first (the setup card says how), never passed over for their plan.
   const nothingSaved =
     saved.status === "none" || saved.status === "unreadable" || (saved.status === "ready" && savedKeys.length === 0);
-  // Asked for by name, it answers all the same, whatever waits to be unlocked.
-  const [houseAsked, setHouseAsked] = useState<{ owner: string | null } | null>(null);
-  const houseChosen = houseAsked?.owner === owner;
+  // Named as their model (lib/houseChoice), it answers over their saved keys too, and whatever waits
+  // to be unlocked: only a key typed for this session, once whole, answers in its place.
+  const [houseNamed, nameHouse] = useHouseChoice(owner);
+  const typedAnswers = own && typedWhole;
+  const houseReady = house.status === "ready";
   const using: { from: "saved"; key: AgentKey } | { from: "house"; model: string } | { from: "typed" } =
-    savedKey && !(own && typedWhole)
-      ? { from: "saved", key: savedKey }
-      : !savedKey && !own && (nothingSaved || houseChosen) && house.status === "ready"
-        ? { from: "house", model: house.model }
-        : { from: "typed" };
+    houseNamed && houseReady && !typedAnswers
+      ? { from: "house", model: house.model }
+      : savedKey && !typedAnswers
+        ? { from: "saved", key: savedKey }
+        : !savedKey && !own && nothingSaved && houseReady
+          ? { from: "house", model: house.model }
+          : { from: "typed" };
   // The model picked for a saved key, by where the key is for: what was picked now, or last time here.
   const [pickedModels, setPickedModels] = useState<{ owner: string | null; at: Record<string, string> }>({
     owner,
@@ -343,6 +349,8 @@ export function useModelSource(
     model: using.from === "house" ? using.model : using.from === "saved" ? savedModel : model,
     /** Whether Brainstorm AI is offered here, being asked about, or not. */
     house: house.status,
+    /** Whether the person named Brainstorm AI as their model, over their saved keys (lib/houseChoice). */
+    houseNamed,
     /** The model on the setup card, which is the session key's once one is asked for. */
     modelOnCard: cardIsTyped ? model : savedModel,
     key,
@@ -361,9 +369,12 @@ export function useModelSource(
         if (providerOf(provider).keyless) forgetKeylessModel();
       }
     },
-    /** Brainstorm AI, asked for by name: a key typed for this session is let go, as `setOwn(false)` lets it go. */
+    /**
+     * Brainstorm AI, asked for by name, from now on on this device, over the saved keys too: a key
+     * typed for this session is let go, as `setOwn(false)` lets it go.
+     */
     pickHouse: () => {
-      setHouseAsked({ owner });
+      nameHouse(true);
       setOwnState(false);
       setKeyState("");
       keepKey("");
@@ -418,8 +429,11 @@ export function useModelSource(
       if (cardIsTyped) setModel(next);
       else setPickedModels({ owner, at: { ...pickedNow, [savedAt]: next } });
     },
-    /** Another of the person's saved keys, from now on in this browser. */
+    /** Back from Brainstorm AI to the saved key: naming it is let go, here and wherever it is read. */
+    backToSaved: () => nameHouse(false),
+    /** Another of the person's saved keys, from now on in this browser: Brainstorm AI, if named, is let go. */
     pickSaved: (next: AgentKey) => {
+      nameHouse(false);
       setPickedKey({ owner, key: next });
       keepSavedChoices(owner, { ...savedChoices(owner), key: markOf(next) });
     },

@@ -1854,14 +1854,28 @@ function Setup({
       data-testid="assistant-setup"
     >
       <Label>Connect a model</Label>
-      {/* Brainstorm AI answers where nothing of the person's own does: said, and a way back to it. */}
-      {!hasSaved &&
-        source.house === "ready" &&
+      {/* Brainstorm AI answers where nothing of the person's own does, or where they named it over
+          their saved keys: said, with a way back to it, and from it to their saved key. */}
+      {source.house === "ready" &&
         (source.using.from === "house" ? (
-          <p className="text-xs text-slate-600 dark:text-slate-300" data-testid="assistant-using-house">
-            {HOUSE_NAME} is thinking for you, counted against your plan. To use a model of your own instead, add its key
-            in your AI model settings or just for this session.
-          </p>
+          hasSaved ? (
+            <p className="text-xs text-slate-600 dark:text-slate-300" data-testid="assistant-using-house">
+              {HOUSE_NAME} is thinking for you, counted against your plan, over your saved key.{" "}
+              <button
+                type="button"
+                onClick={() => source.backToSaved()}
+                className="text-brand-link hover:underline"
+                data-testid="assistant-back-to-saved"
+              >
+                Use your saved key
+              </button>
+            </p>
+          ) : (
+            <p className="text-xs text-slate-600 dark:text-slate-300" data-testid="assistant-using-house">
+              {HOUSE_NAME} is thinking for you, counted against your plan. To use a model of your own instead, add its
+              key in your AI model settings or just for this session.
+            </p>
+          )
         ) : (
           <p className="text-xs text-slate-600 dark:text-slate-300">
             <button
@@ -1893,7 +1907,11 @@ function Setup({
           <button
             type="button"
             // The key typed for this session is let go with it: it was for this session, and this ends its use.
-            onClick={() => source.setOwn(false)}
+            // Brainstorm AI, if named, is let go too: the saved key is what was asked for.
+            onClick={() => {
+              source.setOwn(false);
+              source.backToSaved();
+            }}
             className="text-brand-link hover:underline"
             data-testid="assistant-use-saved"
           >

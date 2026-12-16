@@ -77,6 +77,8 @@ import { useHasMywot } from "@/hooks/useHasMywot";
 import { useAgentKeys } from "@/hooks/useAgentKeys";
 import { useHouseModel } from "@/hooks/useHouseModel";
 import { HOUSE_MAX_TOKENS, HOUSE_NAME, houseKey, isHouse } from "@/lib/houseModel";
+import { useHouseChoice } from "@/hooks/useHouseChoice";
+import { FEATURES } from "@/config/featureFlags";
 import { usePrefersReducedMotion } from "@/hooks/usePrefersReducedMotion";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { logout } from "@/accounts/login-flow";
@@ -98,8 +100,10 @@ import {
   observerEffort,
   observerKeyChoice,
   observerModel,
+  namesHouse,
   pickObserverKey,
   printedTodayZone,
+  withHouseKey,
   withObserverEffort,
   withObserverKey,
   withObserverModel,
@@ -266,6 +270,8 @@ function FrontPageBody({ user }: { user: ReturnType<typeof useActiveAccountDispl
   const keys = useAgentKeys();
   // Brainstorm AI prints for a reader with no AI key of their own (lib/houseModel).
   const house = useHouseModel(pubkey);
+  // Brainstorm AI named as this account's model, over any key it saved (lib/houseChoice).
+  const [houseNamed, nameHouse] = useHouseChoice(pubkey);
   const mywot = useHasMywot();
   const { canUseMywot, hasMywot, isSearchObserver, observerCheckedAt } = useCanSearchMywot();
   const queryClient = useQueryClient();
@@ -379,12 +385,19 @@ function FrontPageBody({ user }: { user: ReturnType<typeof useActiveAccountDispl
     pickedKey && pickedKey.eventId === scheduleEventId && allKeys.some((k) => sameKey(k, pickedKey.key))
       ? pickedKey.key
       : null;
-  const ownKey = keys.status === "ready" ? (picked ?? pickObserverKey(syncedSchedule, allKeys)) : null;
+  // Brainstorm AI prints over the reader's keys when they named it, here or in Settings, or
+  // the schedule does (its `key` is HOUSE_KEY_URL); a key picked here since wins.
+  const houseWins = house.status === "ready" && !picked && (houseNamed || namesHouse(syncedSchedule));
+  const ownKey =
+    keys.status === "ready" && !houseWins
+      ? (picked ?? pickObserverKey(syncedSchedule, allKeys) ?? allKeys[0] ?? null)
+      : null;
   // With none of their own, Brainstorm AI prints: held still, as a key is, across renders.
   const houseEntry = useMemo(() => (house.status === "ready" ? houseKey() : null), [house.status]);
   // Nothing saved, or nothing this account can read: Brainstorm AI. A key that is there but
   // locked, or whose signer didn't answer, is asked for instead (its row says how).
-  const noOwnKey = keys.status === "none" || keys.status === "unreadable" || (keys.status === "ready" && !ownKey);
+  const noOwnKey =
+    houseWins || keys.status === "none" || keys.status === "unreadable" || (keys.status === "ready" && !ownKey);
   const key = ownKey ?? (noOwnKey ? houseEntry : null);
   const printsWithHouse = !!key && isHouse(key.url);
   // Whether the schedule's settings are this key's: no `key` (the default applies) or one
@@ -598,6 +611,7 @@ function FrontPageBody({ user }: { user: ReturnType<typeof useActiveAccountDispl
   };
   const chooseKey = (next: AgentKey) => {
     if (setting.saving || (key && sameKey(next, key))) return;
+    nameHouse(false);
     committedModel.current = null;
     setPickedKey({ eventId: scheduleEventId, key: next });
     void saveSetting((d) => {
@@ -608,6 +622,32 @@ function FrontPageBody({ user }: { user: ReturnType<typeof useActiveAccountDispl
       return prev && apiRoot(prev.url) === apiRoot(next.url) ? out : withObserverModel(out, null);
     });
   };
+
+  /**
+   * Brainstorm AI, picked here: named for this account, and, where the Observer service can
+   * write with it, for the schedule too (its `key` is HOUSE_KEY_URL, its `model` goes), so
+   * every app and the Assistant print with it. A schedule not made yet isn't made for it.
+   */
+  const scheduleHouse = () => {
+    if (!FEATURES.observerFallback || !syncedSchedule || namesHouse(syncedSchedule)) return;
+    committedModel.current = null;
+    void saveSetting((d) => withObserverModel(withHouseKey(d), null));
+  };
+  const chooseHouse = () => {
+    if (setting.saving) return;
+    setPickedKey(null);
+    nameHouse(true);
+    scheduleHouse();
+  };
+  /** Back to the reader's key: the schedule's, or, where it names Brainstorm AI, their first. */
+  const chooseOwnKey = () => {
+    if (setting.saving) return;
+    nameHouse(false);
+    if (namesHouse(syncedSchedule) && allKeys[0]) chooseKey(allKeys[0]);
+  };
+  // Brainstorm AI prints here while the schedule names one of the reader's keys.
+  const scheduleOwnKey =
+    FEATURES.observerFallback && !!syncedSchedule && !!observerKeyChoice(syncedSchedule) && !namesHouse(syncedSchedule);
 
   // The writing effort: the schedule's `effort` (one choice for every app, the Assistant
   // included). One picked here shows at once, until the schedule it was written to lands (or
@@ -827,13 +867,47 @@ function FrontPageBody({ user }: { user: ReturnType<typeof useActiveAccountDispl
   const picker =
     key && blocker === null && printsWithHouse ? (
       <div className="flex flex-col gap-2">
-        <p className="text-xs text-muted-foreground" data-testid="front-page-house">
-          Printed by {HOUSE_NAME}, counted against your plan. To print with a model of your own,{" "}
-          <Link href={AI_SETTINGS} className="text-brand-link hover:underline">
-            add its key
-          </Link>
-          .
-        </p>
+        {allKeys.length > 0 ? (
+          <p className="text-xs text-muted-foreground" data-testid="front-page-house">
+            Printed by {HOUSE_NAME}, counted against your plan, over your saved key.
+            {scheduleOwnKey && " Your scheduled papers still print with the key the schedule names."}
+          </p>
+        ) : (
+          <p className="text-xs text-muted-foreground" data-testid="front-page-house">
+            Printed by {HOUSE_NAME}, counted against your plan. To print with a model of your own,{" "}
+            <Link href={AI_SETTINGS} className="text-brand-link hover:underline">
+              add its key
+            </Link>
+            .
+          </p>
+        )}
+        {(allKeys.length > 0 || scheduleOwnKey) && (
+          <div className="flex flex-wrap gap-2">
+            {allKeys.length > 0 && (
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={setting.saving}
+                onClick={chooseOwnKey}
+                data-testid="front-page-own-key"
+              >
+                Print with your key
+              </Button>
+            )}
+            {scheduleOwnKey && (
+              <Button
+                size="sm"
+                variant="ghost"
+                disabled={setting.saving}
+                onClick={scheduleHouse}
+                data-testid="front-page-schedule-house"
+              >
+                Schedule {HOUSE_NAME} too
+              </Button>
+            )}
+          </div>
+        )}
+        <SettingNote saving={setting.saving} error={setting.error} />
       </div>
     ) : (
       key &&
@@ -853,6 +927,18 @@ function FrontPageBody({ user }: { user: ReturnType<typeof useActiveAccountDispl
           />
           <EffortPicker effort={effort} saving={setting.saving} onChoose={chooseEffort} />
           <RoutstrPrintNote entry={key} model={routstrModel} effort={effort} />
+          {house.status === "ready" && (
+            <Button
+              size="sm"
+              variant="ghost"
+              className="self-start"
+              disabled={setting.saving}
+              onClick={chooseHouse}
+              data-testid="front-page-use-house"
+            >
+              Print with {HOUSE_NAME}, on your plan
+            </Button>
+          )}
           <SettingNote saving={setting.saving} error={setting.error} />
         </div>
       )

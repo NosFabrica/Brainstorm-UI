@@ -4027,6 +4027,28 @@ describe("the Brainstorm Assistant, thinking with Brainstorm AI", () => {
     await open({ ownKey: false });
     expect(screen.getByTestId("assistant-key-in-use")).toHaveTextContent("your saved OpenRouter key");
   });
+
+  it("thinks with Brainstorm AI over a saved key once it's asked for by name, and goes back to the key when asked", async () => {
+    state.saved = { status: "ready", keys: [OPENROUTER_KEY] };
+    anywhere();
+    const user = await open({ ownKey: false });
+    await user.click(screen.getByTestId("assistant-change-model"));
+    // Offered beside the saved key, not only to a person with none.
+    await user.click(screen.getByTestId("assistant-use-house"));
+    expect(screen.getByTestId("assistant-key-in-use")).toHaveTextContent("counts toward your plan");
+
+    state.replies = [says("Hello.")];
+    await say(user, "hi");
+    expect(state.keys.at(-1)).toEqual({ url: HOUSE_URL, key: "", model: "brainstorm-observer" });
+
+    await user.click(screen.getByTestId("assistant-change-model"));
+    expect(screen.getByTestId("assistant-setup")).toHaveTextContent(
+      "Brainstorm AI is thinking for you, counted against your plan, over your saved key.",
+    );
+    await user.click(screen.getByTestId("assistant-back-to-saved"));
+    await user.click(screen.getByTestId("assistant-setup-done"));
+    expect(screen.getByTestId("assistant-key-in-use")).toHaveTextContent("your saved OpenRouter key");
+  });
 });
 
 describe("The chat, named Brainstorm: its name, and who runs it", () => {
