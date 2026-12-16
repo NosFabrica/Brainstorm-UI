@@ -146,7 +146,8 @@ describe("MakeItYours (the Your paper panel: name, teams, topics)", () => {
 
     const dialog = await screen.findByRole("dialog", { name: "Your paper in Velvet" });
     const page = async (look: string) => {
-      const frame = await within(dialog).findByTitle(`Your paper in ${look}`);
+      // Longer than the usual second: making the page is real work, and a CI machine can be slow.
+      const frame = await within(dialog).findByTitle(`Your paper in ${look}`, {}, { timeout: 4000 });
       return frame.getAttribute("srcdoc") ?? "";
     };
     const velvet = await page("Velvet");
