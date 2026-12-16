@@ -70,7 +70,7 @@ import {
 } from "@/components/items/assistant/modelSource";
 import { useAgentKeys } from "@/hooks/useAgentKeys";
 import { useHouseModel } from "@/hooks/useHouseModel";
-import { HOUSE_NAME, HOUSE_RUNNER } from "@/lib/houseModel";
+import { HOUSE_NAME } from "@/lib/houseModel";
 import { maskKey, providerName, type AgentKey } from "@/lib/agentKeys";
 import { AI_MODEL_SETTINGS_PATH } from "@/lib/openRouterOAuth";
 // PROTOTYPE, throwaway (prototype/whoRuns): nothing of it runs outside a development build.
@@ -1936,7 +1936,7 @@ function Setup({
         <div className="flex items-start justify-between gap-2">
           <p className="text-xs text-slate-500 dark:text-slate-400">
             {source.using.from === "house" && !typed
-              ? `${HOUSE_NAME} is run by ${HOUSE_RUNNER}, which sees what you send it.`
+              ? `${HOUSE_NAME} comes with your plan and counts against its tokens.`
               : !typed
                 ? "Your saved key is read from your AI model settings, and goes only to your provider."
                 : import.meta.env.DEV

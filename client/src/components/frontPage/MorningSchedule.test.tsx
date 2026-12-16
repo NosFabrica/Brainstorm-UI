@@ -746,7 +746,9 @@ describe("who prints: devices or the Brainstorm Assistant (NIP-FB runner)", () =
       assistantKeys.value = { status: "ready", keys: [] };
       card();
       const notice = screen.getByTestId("front-page-schedule-who-fallback");
-      expect(notice).toHaveTextContent("Brainstorm's model writes your paper, once a day. GetSoundAI runs it");
+      expect(notice).toHaveTextContent("Brainstorm AI writes your paper, once a day, counted against your plan.");
+      expect(notice).not.toHaveTextContent("doesn't have a key");
+      expect(notice).not.toHaveTextContent("GetSoundAI");
       expect(notice.querySelector("a")?.getAttribute("href")).toBe("/settings?tab=assistants&view=ai");
       expect(screen.queryByTestId("front-page-schedule-who-no-key")).toBeNull();
       // The note above it no longer says the Assistant prints only with keys it is given.
@@ -787,7 +789,7 @@ describe("who prints: devices or the Brainstorm Assistant (NIP-FB runner)", () =
         // Matched as the service matches it: trimmed, without a trailing slash.
         const named = card([["param", "key", " https://brainstorm.world/ai/ "]]);
         expect(screen.getByTestId("front-page-schedule-who-house")).toHaveTextContent(
-          "Brainstorm AI writes your paper, once a day, counted against your plan. GetSoundAI runs it",
+          "Brainstorm AI writes your paper, once a day, counted against your plan.",
         );
         expect(screen.queryByTestId("front-page-schedule-who-no-key")).toBeNull();
         expect(screen.queryByTestId("front-page-schedule-who-fallback")).toBeNull();

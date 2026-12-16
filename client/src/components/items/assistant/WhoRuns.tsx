@@ -12,7 +12,6 @@ import { Info } from "lucide-react";
 import { Link } from "wouter";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { WhoDoesWhat } from "@/components/WhoDoesWhat";
-import { HOUSE_RUNNER } from "@/lib/houseModel";
 import { AI_MODEL_SETTINGS_PATH } from "@/lib/openRouterOAuth";
 
 /**
@@ -34,9 +33,9 @@ export function WhoRuns({
 }) {
   const key = `${provider ?? "AI model"} key`;
   const local = keyless && provider;
-  const thinker = house ? `${provider}, by ${HOUSE_RUNNER}` : local ? `${provider}, on this computer` : `your ${key}`;
+  const thinker = house ? `${provider}` : local ? `${provider}, on this computer` : `your ${key}`;
   const pays = house
-    ? `Your plan: ${provider} counts against the AI it includes. ${HOUSE_RUNNER} sees what you send it`
+    ? `Your plan: ${provider} counts against the AI it includes`
     : local
       ? `No one: ${provider} runs on this computer`
       : `Your ${key}`;

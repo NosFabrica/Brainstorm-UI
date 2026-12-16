@@ -3971,9 +3971,7 @@ describe("the Brainstorm Assistant, thinking with Brainstorm AI", () => {
     expect(screen.queryByTestId("assistant-own-model")).toBeNull();
     expect(screen.getByTestId("assistant-welcome")).toBeInTheDocument();
     expect(screen.getByTestId("assistant-key-in-use")).toHaveTextContent("counts toward your plan");
-    expect(screen.getByTestId("assistant-who-runs")).toHaveTextContent(
-      "Runs in this tab · Brainstorm AI, by GetSoundAI · you sign",
-    );
+    expect(screen.getByTestId("assistant-who-runs")).toHaveTextContent("Runs in this tab · Brainstorm AI · you sign");
 
     state.replies = [says("Hello.")];
     const user = userEvent.setup();

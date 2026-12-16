@@ -839,11 +839,12 @@ function AssistantKeyCheck({
 type ToHouse = { busy: boolean; onHouse: () => void } | null;
 
 /**
- * The Assistant holds no key and the schedule names none: observer-service has Brainstorm's
- * model write the paper, run by GetSoundAI, unless the reader keeps a key list of their own
+ * The Assistant holds no key and the schedule names none: observer-service has Brainstorm AI
+ * write the paper, run by GetSoundAI, unless the reader keeps a key list of their own
  * (a kind 12000 of any content: then it waits for that key to reach the Assistant, and the
  * warning stands). Their own list is only looked for, never opened. Said before the first
- * paper, the notice the reader gets before their papers go to GetSoundAI.
+ * paper. It says what writes the paper, as HouseCheck does, not that a key is missing:
+ * Brainstorm AI is the default, and readers know it by that name alone.
  */
 function FallbackCheck({ toHouse = null }: { toHouse?: ToHouse }) {
   const own = useAgentKeys();
@@ -857,8 +858,7 @@ function FallbackCheck({ toHouse = null }: { toHouse?: ToHouse }) {
     >
       <Info className="mt-px h-3.5 w-3.5 shrink-0 text-brand-primary" aria-hidden="true" />
       <span>
-        Your Assistant doesn&apos;t have a key, so Brainstorm&apos;s model writes your paper, once a day. GetSoundAI
-        runs it and sees what goes into it.{" "}
+        Brainstorm AI writes your paper, once a day, counted against your plan.{" "}
         <Link href={AI_SETTINGS} className="font-medium text-brand-primary hover:underline">
           Use your own model
         </Link>
@@ -877,10 +877,7 @@ function HouseCheck() {
   return (
     <p className="flex items-start gap-1.5 text-xs text-muted-foreground" data-testid="front-page-schedule-who-house">
       <Info className="mt-px h-3.5 w-3.5 shrink-0 text-brand-primary" aria-hidden="true" />
-      <span>
-        Brainstorm AI writes your paper, once a day, counted against your plan. GetSoundAI runs it and sees what goes
-        into it.
-      </span>
+      <span>Brainstorm AI writes your paper, once a day, counted against your plan.</span>
     </p>
   );
 }
