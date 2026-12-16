@@ -1,6 +1,12 @@
 import { describe, expect, it } from "vitest";
 import { readTask, type TaskTags } from "@/lib/scheduledTasks";
-import { emptyObserverSchedule, observerPlace, observerPublishing, observerUnderstands } from "./observerSchedule";
+import {
+  emptyObserverSchedule,
+  namesHouse,
+  observerPlace,
+  observerPublishing,
+  observerUnderstands,
+} from "./observerSchedule";
 import { observerList, observerMasthead, observerMotto } from "./readerSettings";
 import { FIRST_ANSWERS, firstRunSummary, withFirstRunAnswers, type FirstRunAnswers } from "./firstRun";
 
@@ -73,6 +79,18 @@ describe("the first-run answers, written to the schedule in one edit", () => {
     expect(tags.public).toEqual([["p", ASSISTANT]]);
   });
 
+  it("Brainstorm AI as the Assistant's writer is named in the schedule; a model of the reader's own names nothing", () => {
+    const house = readTask(found({ printer: "assistant", writer: "house" }), READER);
+    expect(namesHouse(house)).toBe(true);
+    expect(observerUnderstands(house)).toBe(true);
+    expect(namesHouse(readTask(found({ printer: "assistant", writer: "own" }), READER))).toBe(false);
+    // Only the Assistant's print is written by Brainstorm's service.
+    expect(namesHouse(readTask(found({ printer: "devices", writer: "house" }), READER))).toBe(false);
+    expect(namesHouse(readTask(found({ printer: "assistant", writer: "house" }, { assistant: null }), READER))).toBe(
+      false,
+    );
+  });
+
   it("the Assistant with none to name is the reader's devices", () => {
     const task = readTask(found({ printer: "assistant" }, { assistant: null }), READER);
     expect(task.enabled).toBe(true);
@@ -117,6 +135,9 @@ describe("the first-run answers, written to the schedule in one edit", () => {
     );
     expect(firstRunSummary(answers({ printer: "assistant", time: "06:00" }), "en-US")).toBe(
       "Every morning at 6:00 AM, printed by your Assistant.",
+    );
+    expect(firstRunSummary(answers({ printer: "assistant", writer: "house", time: "06:00" }), "en-US")).toBe(
+      "Every morning at 6:00 AM, written by Brainstorm AI and printed by your Assistant.",
     );
   });
 });

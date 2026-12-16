@@ -146,15 +146,106 @@ describe("FirstRun (the questions before a reader's first paper)", () => {
     );
   });
 
-  it("says Brainstorm AI can write the paper without keys, where the service has the fallback writer", () => {
-    features.observerFallback = true;
-    state.noticeSeen = true;
-    show({ assistant: ASSISTANT });
-    to(3);
-    expect(screen.getByTestId("first-run-keys")).toHaveTextContent(
-      "It prints with keys you give it. Without them, Brainstorm AI can write it, counted against your plan.",
-    );
-    expect(screen.getByTestId("first-run-keys")).not.toHaveTextContent("paid from them");
+  describe("where Brainstorm AI can write the scheduled paper", () => {
+    beforeEach(() => {
+      features.observerFallback = true;
+    });
+    const setup = () => screen.getByTestId("first-run-default");
+
+    it("starts on the Assistant and Brainstorm AI, and waits for the reader's yes to a public Observer", async () => {
+      const { onFound } = show({ assistant: ASSISTANT });
+      to(3);
+      expect(setup()).toHaveTextContent("My Brainstorm Assistant");
+      expect(setup()).toHaveTextContent("Brainstorm AI");
+      expect(setup()).toHaveTextContent("counted against your plan");
+      expect(screen.queryByRole("radiogroup")).toBeNull();
+      // The yes is the way on: nothing is taken for granted by pressing Next.
+      const notice = screen.getByRole("group", { name: "Your Observer is public" });
+      expect(screen.queryByRole("button", { name: "Next" })).toBeNull();
+      expect(state.accept).not.toHaveBeenCalled();
+
+      fireEvent.click(within(notice).getByRole("button", { name: "Let it print" }));
+      expect(state.accept).toHaveBeenCalledWith(READER);
+      expect(screen.queryByRole("group", { name: "Your Observer is public" })).toBeNull();
+      expect(screen.getByRole("button", { name: "Next" })).toHaveFocus();
+      next();
+      expect(title()).toBe("When, and who can read it?");
+      next();
+      await act(async () => fireEvent.click(screen.getByRole("button", { name: "Found my paper" })));
+      expect(onFound).toHaveBeenCalledWith(expect.objectContaining({ printer: "assistant", writer: "house" }));
+      expect(screen.getByTestId("first-run-summary")).toHaveTextContent(
+        "written by Brainstorm AI and printed by your Assistant.",
+      );
+    });
+
+    it("Not now names nobody, and shows the other ways to print", async () => {
+      const { onFound } = show({ assistant: ASSISTANT });
+      to(3);
+      fireEvent.click(screen.getByRole("button", { name: "Not now" }));
+      expect(state.accept).not.toHaveBeenCalled();
+      const who = screen.getByRole("radiogroup", { name: "Who prints it?" });
+      expect(within(who).getByRole("radio", { name: /Only when I ask/ })).toBeChecked();
+      next();
+      next();
+      await act(async () => fireEvent.click(screen.getByRole("button", { name: "Found my paper" })));
+      expect(onFound).toHaveBeenCalledWith(expect.objectContaining({ printer: "ask" }));
+    });
+
+    it("leaving the question unanswered names nobody, and it is still asked on the way back", () => {
+      show({ assistant: ASSISTANT });
+      to(3);
+      fireEvent.click(screen.getByRole("button", { name: "When" }));
+      expect(title()).toBe("Who can read it?");
+      fireEvent.click(screen.getByRole("button", { name: "Back" }));
+      expect(screen.getByRole("group", { name: "Your Observer is public" })).toBeInTheDocument();
+    });
+
+    it("who prints is behind Change", () => {
+      show({ assistant: ASSISTANT });
+      to(3);
+      fireEvent.click(screen.getByRole("button", { name: "Change who prints" }));
+      const who = screen.getByRole("radiogroup", { name: "Who prints it?" });
+      fireEvent.click(within(who).getByRole("radio", { name: /My devices/ }));
+      expect(screen.queryByTestId("first-run-writer")).toBeNull();
+      next();
+      expect(title()).toBe("When, and who can read it?");
+    });
+
+    it("who writes is behind Change: a model of the reader's own, whose key is given after", async () => {
+      state.noticeSeen = true;
+      const { onFound } = show({ assistant: ASSISTANT });
+      to(3);
+      fireEvent.click(screen.getByRole("button", { name: "Change who writes" }));
+      const writes = screen.getByRole("radiogroup", { name: "Who writes it?" });
+      expect(within(writes).getByRole("radio", { name: /Brainstorm AI/ })).toBeChecked();
+      fireEvent.click(within(writes).getByRole("radio", { name: /My own model/ }));
+      next();
+      next();
+      await act(async () => fireEvent.click(screen.getByRole("button", { name: "Found my paper" })));
+      expect(onFound).toHaveBeenCalledWith(expect.objectContaining({ printer: "assistant", writer: "own" }));
+      // Leaving for Settings mid-way would lose the answers: the way there is on the last screen.
+      expect(screen.getByRole("link", { name: "Give your Assistant a key" })).toHaveAttribute(
+        "href",
+        "/settings?tab=assistants&view=ai",
+      );
+    });
+
+    it("a reader who already said yes is asked nothing: Next goes on", () => {
+      state.noticeSeen = true;
+      show({ assistant: ASSISTANT });
+      to(3);
+      expect(setup()).toBeInTheDocument();
+      expect(screen.queryByRole("group", { name: "Your Observer is public" })).toBeNull();
+      next();
+      expect(title()).toBe("When, and who can read it?");
+    });
+
+    it("without an Assistant there is no such start", () => {
+      show();
+      to(3);
+      expect(screen.queryByTestId("first-run-default")).toBeNull();
+      expect(screen.getByRole("radio", { name: /Only when I ask/ })).toBeChecked();
+    });
   });
 
   it("a reader who already said yes starts with their Assistant", () => {
@@ -196,6 +287,7 @@ describe("FirstRun (the questions before a reader's first paper)", () => {
       teams: ["Chicago Bulls"],
       topics: ["Space"],
       printer: "devices",
+      writer: "own",
       time: "07:30",
       publish: false,
       name: "The Daily Me",

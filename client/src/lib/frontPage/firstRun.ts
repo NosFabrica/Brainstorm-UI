@@ -13,7 +13,8 @@ import {
   type LocalSimple,
   type TaskTags,
 } from "@/lib/scheduledTasks";
-import { withObserverPlace, withObserverPublishing } from "@/lib/frontPage/observerSchedule";
+import { HOUSE_NAME } from "@/lib/houseModel";
+import { withHouseKey, withObserverPlace, withObserverPublishing } from "@/lib/frontPage/observerSchedule";
 import type { ObserverPlace } from "@/lib/frontPage/place";
 import {
   TEAMS_TAG,
@@ -32,11 +33,16 @@ export const FIRST_MORNING: LocalSimple = { time: "06:00", days: [...WEEKDAYS] }
  */
 export type FirstRunPrinter = "assistant" | "devices" | "ask";
 
+/** Who writes what the Assistant prints: Brainstorm AI, or a model the reader gives it a key for. */
+export type FirstRunWriter = "house" | "own";
+
 export interface FirstRunAnswers {
   place: ObserverPlace | null;
   teams: string[];
   topics: string[];
   printer: FirstRunPrinter;
+  /** Read only when the Assistant prints. */
+  writer: FirstRunWriter;
   /** `HH:MM`, on the reader's own clock. Unused when they print only when they ask. */
   time: string;
   publish: boolean;
@@ -52,6 +58,7 @@ export const FIRST_ANSWERS: FirstRunAnswers = {
   teams: [],
   topics: [],
   printer: "ask",
+  writer: "own",
   time: FIRST_MORNING.time,
   publish: true,
   name: "",
@@ -83,14 +90,22 @@ export function withFirstRunAnswers(
   if (answers.printer !== "ask" && readTask(out).cron === null) {
     out = setEnabled(out, true, at.now);
     out = setSimpleSchedule(out, { time: answers.time, days: FIRST_MORNING.days }, at.zone, at.now);
-    if (answers.printer === "assistant" && at.assistant) out = setRunner(out, at.assistant, at.now);
+    if (answers.printer === "assistant" && at.assistant) {
+      out = setRunner(out, at.assistant, at.now);
+      // By name, never by leaving the key out: the service can't tell that from a key it waits for (ADR 0014).
+      if (answers.writer === "house") out = withHouseKey(out);
+    }
   }
   return out;
 }
 
-/** One line saying when the paper prints and who prints it. */
-export function firstRunSummary(answers: Pick<FirstRunAnswers, "printer" | "time">, locale?: string): string {
+/** One line saying when the paper prints, who prints it, and who writes it where Brainstorm AI does. */
+export function firstRunSummary(
+  answers: Pick<FirstRunAnswers, "printer" | "writer" | "time">,
+  locale?: string,
+): string {
   if (answers.printer === "ask") return "It prints when you press Print.";
   const who = answers.printer === "assistant" ? "your Assistant" : "your devices";
-  return `Every morning at ${formatTimeOfDay(answers.time, locale)}, printed by ${who}.`;
+  const writes = answers.printer === "assistant" && answers.writer === "house" ? `written by ${HOUSE_NAME} and ` : "";
+  return `Every morning at ${formatTimeOfDay(answers.time, locale)}, ${writes}printed by ${who}.`;
 }

@@ -1,7 +1,7 @@
-import { useId, useMemo, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 import * as RadioGroup from "@radix-ui/react-radio-group";
 import { Link } from "wouter";
-import { Bot, Check, Loader2, Info, MonitorSmartphone, Printer } from "lucide-react";
+import { Bot, Check, KeyRound, Loader2, Info, MonitorSmartphone, Printer, Sparkles } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { FEATURES } from "@/config/featureFlags";
 import { HOUSE_NAME } from "@/lib/houseModel";
@@ -12,7 +12,13 @@ import { ListField } from "@/components/frontPage/ListField";
 import { useTeamListed, useTeamSuggestions } from "@/hooks/useTeamSuggestions";
 import { Where } from "@/components/frontPage/Where";
 import { MASTHEAD } from "@/lib/frontPage/edition";
-import { FIRST_ANSWERS, firstRunSummary, type FirstRunAnswers, type FirstRunPrinter } from "@/lib/frontPage/firstRun";
+import {
+  FIRST_ANSWERS,
+  firstRunSummary,
+  type FirstRunAnswers,
+  type FirstRunPrinter,
+  type FirstRunWriter,
+} from "@/lib/frontPage/firstRun";
 import { observerUrl } from "@/lib/frontPage/observerSite";
 import { MOTTO_MAX, NAME_MAX, oneLine } from "@/lib/frontPage/readerSettings";
 import { checkReaderInterest } from "@/services/interestCheck";
@@ -23,6 +29,7 @@ import { pageWidth } from "@/lib/pageWidth";
 import { cn } from "@/lib/utils";
 
 const STEPS = ["Where", "Teams", "Topics", "Who prints", "When", "Name"] as const;
+const WHO = STEPS.indexOf("Who prints");
 const AI_SETTINGS = "/settings?tab=assistants&view=ai";
 
 /** Ideas under "What do you love reading about?". */
@@ -42,7 +49,13 @@ const TOPIC_IDEAS = [
   "AI",
 ];
 
-const PRINTERS: Record<FirstRunPrinter, { title: string; line: string; icon: typeof Bot }> = {
+interface Way {
+  title: string;
+  line: string;
+  icon: typeof Bot;
+}
+
+const PRINTERS: Record<FirstRunPrinter, Way> = {
   assistant: {
     title: "My Brainstorm Assistant",
     line: "Prints every morning, with every device of yours switched off.",
@@ -56,6 +69,16 @@ const PRINTERS: Record<FirstRunPrinter, { title: string; line: string; icon: typ
   ask: { title: "Only when I ask", line: "Press Print here whenever you want one. Nothing recurring.", icon: Printer },
 };
 
+/** Who writes what the Assistant prints, where Brainstorm's service can (`FEATURES.observerFallback`). */
+const WRITERS: Record<FirstRunWriter, Way> = {
+  house: { title: HOUSE_NAME, line: "Writes it once a day, counted against your plan.", icon: Sparkles },
+  own: {
+    title: "My own model",
+    line: "With a key you give your Assistant, once your paper is set.",
+    icon: KeyRound,
+  },
+};
+
 export type FoundOutcome = { ok: true } | { ok: false; error?: string | null };
 
 /**
@@ -65,7 +88,9 @@ export type FoundOutcome = { ok: true } | { ok: false; error?: string | null };
  *
  * Nothing is written until the last screen: "Found my paper" hands every answer to
  * `onFound`, which writes them to the schedule in one edit (lib/frontPage/firstRun), so
- * founding is one signature. Beside the questions a sketch of the paper fills in as they
+ * founding is one signature. Where Brainstorm AI can write the scheduled paper, who prints
+ * starts as the Assistant with Brainstorm AI, each behind Change, and waits only for the
+ * reader's yes to a public Observer; until then nobody is named. Beside the questions a sketch of the paper fills in as they
  * are answered. A paper printed here uses the teams, the topics and the name
  * (lib/frontPage/interests, services/printJob); the Assistant's print and Amethyst's don't
  * read them yet, and each of those questions says so.
@@ -94,6 +119,7 @@ export function FirstRun({
     // The Assistant publishes the reader's Observer: it starts chosen only for a reader
     // who has already said yes to a public one.
     printer: assistant && observerNoticeSeen(reader) ? "assistant" : "ask",
+    writer: FEATURES.observerFallback ? "house" : "own",
   }));
   const set = (patch: Partial<FirstRunAnswers>) => setAnswers((a) => ({ ...a, ...patch }));
   // Each team and topic is checked as it is added: what a print would find for it this week.
@@ -104,10 +130,22 @@ export function FirstRun({
   );
   const [step, setStep] = useState(0);
   const [asking, setAsking] = useState(false);
+  // The Assistant and Brainstorm AI, ready to go, until the reader presses Change or Not now.
+  const [choosing, setChoosing] = useState({ printer: false, writer: false });
+  const ready = !!assistant && FEATURES.observerFallback && !choosing.printer;
+  const consenting = asking || (ready && answers.printer !== "assistant");
+  const nextRef = useRef<HTMLButtonElement>(null);
+  const answered = useRef(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [founded, setFounded] = useState(false);
+  // Answering takes the notice away, and Next comes in its place: a keyboard goes on from there.
+  useEffect(() => {
+    if (answered.current && !consenting) nextRef.current?.focus();
+    answered.current = false;
+  }, [consenting]);
   const whoId = useId();
+  const writesId = useId();
   const timeId = useId();
   const publishId = useId();
   const last = step === STEPS.length - 1;
@@ -121,8 +159,12 @@ export function FirstRun({
     set({ printer: next });
   };
   const consent = (yes: boolean) => {
+    answered.current = true;
     setAsking(false);
-    if (!yes) return;
+    if (!yes) {
+      setChoosing((c) => ({ ...c, printer: true }));
+      return;
+    }
     acceptObserverNotice(reader);
     set({ printer: "assistant" });
   };
@@ -212,48 +254,56 @@ export function FirstRun({
       help: "You can change this any morning.",
       body: (
         <div className="space-y-2">
-          <span id={whoId} className="sr-only">
-            Who prints it?
-          </span>
-          <RadioGroup.Root
-            value={answers.printer}
-            onValueChange={(v) => choosePrinter(v as FirstRunPrinter)}
-            aria-labelledby={whoId}
-            disabled={saving}
-            className="grid gap-2"
-          >
-            {printers.map((key) => {
-              const { title, line, icon: Icon } = PRINTERS[key];
-              const on = answers.printer === key;
-              return (
-                <RadioGroup.Item
-                  key={key}
-                  value={key}
-                  className={cn(
-                    "flex w-full items-start gap-3 rounded-xl border p-3.5 text-left transition-colors",
-                    "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60",
-                    on
-                      ? "border-brand-accent bg-brand-accent/5 ring-1 ring-brand-accent"
-                      : "border-border hover:border-brand-accent/40",
-                  )}
-                  data-testid={`first-run-printer-${key}`}
-                >
-                  <span className="mt-0.5 grid h-8 w-8 shrink-0 place-items-center rounded-lg bg-muted text-muted-foreground">
-                    <Icon className="h-4 w-4" aria-hidden="true" />
-                  </span>
-                  <span className="min-w-0 flex-1">
-                    <span className="flex flex-wrap items-center gap-2 text-sm font-semibold text-foreground">
-                      {title}
-                      {key === "assistant" && <Chip tone="emerald">Recommended</Chip>}
-                    </span>
-                    <span className="block text-sm text-muted-foreground">{line}</span>
-                  </span>
-                  {on && <Check className="mt-1 h-4 w-4 shrink-0 text-brand-accent" aria-hidden="true" />}
-                </RadioGroup.Item>
-              );
-            })}
-          </RadioGroup.Root>
-          {asking && (
+          {ready ? (
+            <div
+              className="divide-y divide-border rounded-xl border border-border bg-card"
+              data-testid="first-run-default"
+            >
+              <Settled
+                way={PRINTERS.assistant}
+                change="Change who prints"
+                onChange={() => setChoosing((c) => ({ ...c, printer: true }))}
+                disabled={saving}
+              />
+              {!choosing.writer && (
+                <Settled
+                  way={WRITERS[answers.writer]}
+                  change="Change who writes"
+                  onChange={() => setChoosing((c) => ({ ...c, writer: true }))}
+                  disabled={saving}
+                />
+              )}
+            </div>
+          ) : (
+            <Ways
+              id={whoId}
+              label="Who prints it?"
+              ways={PRINTERS}
+              keys={printers}
+              recommended="assistant"
+              value={answers.printer}
+              onChoose={choosePrinter}
+              disabled={saving}
+              testId="first-run-printer"
+            />
+          )}
+          {FEATURES.observerFallback && (ready ? choosing.writer : answers.printer === "assistant") && (
+            <div className="pt-3" data-testid="first-run-writer">
+              <p className="mb-2 text-sm font-medium text-foreground">Who writes it?</p>
+              <Ways
+                id={writesId}
+                label="Who writes it?"
+                ways={WRITERS}
+                keys={["house", "own"]}
+                recommended="house"
+                value={answers.writer}
+                onChoose={(writer) => set({ writer })}
+                disabled={saving}
+                testId="first-run-writer"
+              />
+            </div>
+          )}
+          {consenting && (
             <div
               className="space-y-2 rounded-lg border border-border p-3 text-sm text-muted-foreground"
               role="group"
@@ -283,16 +333,13 @@ export function FirstRun({
               </div>
             </div>
           )}
-          {answers.printer === "assistant" && (
+          {answers.printer === "assistant" && !FEATURES.observerFallback && (
             <p className="text-sm text-muted-foreground" data-testid="first-run-keys">
               It prints with keys you{" "}
               <Link href={AI_SETTINGS} className="font-medium text-brand-primary hover:underline">
                 give it
               </Link>
-              {/* Where observer-service has a fallback writer, a key given is not the only way it prints. */}
-              {FEATURES.observerFallback
-                ? `. Without them, ${HOUSE_NAME} can write it, counted against your plan.`
-                : ", and each morning's paper is paid from them."}
+              , and each morning's paper is paid from them.
             </p>
           )}
         </div>
@@ -388,6 +435,15 @@ export function FirstRun({
             <p className="mt-2 text-muted-foreground" data-testid="first-run-summary">
               {firstRunSummary(answers)} Change any of it from "Your paper" on the page.
             </p>
+            {FEATURES.observerFallback && answers.printer === "assistant" && answers.writer === "own" && (
+              <p className="mt-2 text-sm text-muted-foreground">
+                It needs a key before it can print.{" "}
+                <Link href={AI_SETTINGS} className="font-medium text-brand-primary hover:underline">
+                  Give your Assistant a key
+                </Link>
+                .
+              </p>
+            )}
             <Button className="mt-6" onClick={onDone}>
               Go to your paper
             </Button>
@@ -446,9 +502,12 @@ export function FirstRun({
                   )}
                 </Button>
               ) : (
-                <Button onClick={() => go(step + 1)} className="min-w-28">
-                  Next
-                </Button>
+                // The notice's own buttons are the way on while it asks.
+                !(step === WHO && consenting) && (
+                  <Button ref={nextRef} onClick={() => go(step + 1)} className="min-w-28">
+                    Next
+                  </Button>
+                )
               )}
               <button
                 type="button"
@@ -464,6 +523,110 @@ export function FirstRun({
       </section>
       <PaperSketch answers={answers} step={founded ? -1 : step} />
     </div>
+  );
+}
+
+/** A choice already made for the reader, with the way to make another. */
+function Settled({
+  way: { title, line, icon: Icon },
+  change,
+  onChange,
+  disabled,
+}: {
+  way: Way;
+  change: string;
+  onChange: () => void;
+  disabled: boolean;
+}) {
+  return (
+    <div className="flex items-start gap-3 p-3.5">
+      <span className="mt-0.5 grid h-8 w-8 shrink-0 place-items-center rounded-lg bg-muted text-muted-foreground">
+        <Icon className="h-4 w-4" aria-hidden="true" />
+      </span>
+      <span className="min-w-0 flex-1">
+        <span className="block text-sm font-semibold text-foreground">{title}</span>
+        <span className="block text-sm text-muted-foreground">{line}</span>
+      </span>
+      <Button
+        size="sm"
+        variant="ghost"
+        className="-mr-1.5 shrink-0"
+        onClick={onChange}
+        disabled={disabled}
+        aria-label={change}
+      >
+        Change
+      </Button>
+    </div>
+  );
+}
+
+/** One question's answers as cards, one of them picked. */
+function Ways<K extends string>({
+  id,
+  label,
+  ways,
+  keys,
+  recommended,
+  value,
+  onChoose,
+  disabled,
+  testId,
+}: {
+  id: string;
+  label: string;
+  ways: Record<K, Way>;
+  keys: readonly K[];
+  recommended: K;
+  value: K;
+  onChoose: (key: K) => void;
+  disabled: boolean;
+  testId: string;
+}) {
+  return (
+    <>
+      <span id={id} className="sr-only">
+        {label}
+      </span>
+      <RadioGroup.Root
+        value={value}
+        onValueChange={(v) => onChoose(v as K)}
+        aria-labelledby={id}
+        disabled={disabled}
+        className="grid gap-2"
+      >
+        {keys.map((key) => {
+          const { title, line, icon: Icon } = ways[key];
+          const on = value === key;
+          return (
+            <RadioGroup.Item
+              key={key}
+              value={key}
+              className={cn(
+                "flex w-full items-start gap-3 rounded-xl border p-3.5 text-left transition-colors",
+                "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60",
+                on
+                  ? "border-brand-accent bg-brand-accent/5 ring-1 ring-brand-accent"
+                  : "border-border hover:border-brand-accent/40",
+              )}
+              data-testid={`${testId}-${key}`}
+            >
+              <span className="mt-0.5 grid h-8 w-8 shrink-0 place-items-center rounded-lg bg-muted text-muted-foreground">
+                <Icon className="h-4 w-4" aria-hidden="true" />
+              </span>
+              <span className="min-w-0 flex-1">
+                <span className="flex flex-wrap items-center gap-2 text-sm font-semibold text-foreground">
+                  {title}
+                  {key === recommended && <Chip tone="emerald">Recommended</Chip>}
+                </span>
+                <span className="block text-sm text-muted-foreground">{line}</span>
+              </span>
+              {on && <Check className="mt-1 h-4 w-4 shrink-0 text-brand-accent" aria-hidden="true" />}
+            </RadioGroup.Item>
+          );
+        })}
+      </RadioGroup.Root>
+    </>
   );
 }
 
