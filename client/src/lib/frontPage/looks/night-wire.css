@@ -1,0 +1,528 @@
+/* "Night Wire": the paper opened in a good editor. Deep petrol, warm type, and colour
+ * that means something, as syntax colouring does: coral names a section, yellow is what somebody
+ * said, aqua is a way out, green is a figure. The lead has line numbers. Set over house.css. */
+:root {
+  color-scheme: dark;
+  --paper: #0f232c;
+  --paper-2: #17313c;
+  --ink: #f6eedd;
+  --ink-2: #cdd3c8;
+  --ink-3: #93abad;
+  --rule: #2d4b57;
+  --rule-soft: #21404b;
+  --accent: #ff9470;
+  --spot: #ff9470;
+  --said: #f5d88f;
+  --out: #83dace;
+  --figure: #b2da92;
+  --reverse-bg: #ff9470;
+  --reverse-ink: #0f232c;
+  --reverse-ink-2: #2b2a26;
+  --reverse-spot: #0f232c;
+  --serif:
+    "Avenir Next Condensed", "Bahnschrift SemiCondensed", Bahnschrift, "Roboto Condensed", "Arial Narrow", system-ui,
+    sans-serif;
+  --body: "Avenir Next", "Segoe UI", Roboto, system-ui, sans-serif;
+  --util: ui-monospace, "SF Mono", "Cascadia Code", Consolas, "Roboto Mono", monospace;
+}
+body {
+  font-size: 16px;
+  line-height: 1.55;
+}
+.sheet {
+  --pad: max(32px, calc(50vw - 618px));
+  max-width: none;
+  padding: 0 var(--pad) 64px;
+}
+h1,
+h2,
+h3,
+h4 {
+  line-height: 1.1;
+  letter-spacing: 0.003em;
+}
+
+/* The status bar, edge to edge. */
+.sheet > .folio {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 2px 20px;
+  margin: 0 calc(-1 * var(--pad));
+  padding: 8px var(--pad);
+  background: var(--paper-2);
+  color: var(--ink-2);
+  font-size: 0.76rem;
+  letter-spacing: 0;
+  text-transform: none;
+}
+.folio > :nth-child(2):not(:last-child),
+.folio > :first-child:nth-last-child(2) {
+  color: var(--ink);
+}
+.sheet > .masthead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 6px 28px;
+  border: 0;
+  padding: 26px 0 16px;
+  text-align: left;
+}
+.masthead h1 {
+  font-size: clamp(2.5rem, 5.6vw, 4.4rem);
+  letter-spacing: -0.005em;
+  text-transform: none;
+  line-height: 0.95;
+}
+.masthead .the {
+  display: inline;
+  margin: 0 0.2em 0 0;
+  font-size: 1em;
+  letter-spacing: 0;
+  text-indent: 0;
+  color: inherit;
+}
+/* The cursor, waiting for tomorrow's. */
+.masthead h1::after {
+  content: "";
+  display: inline-block;
+  width: 0.42em;
+  height: 0.74em;
+  margin-left: 0.14em;
+  background: var(--accent);
+  animation: wait 1.2s steps(1) infinite;
+}
+@keyframes wait {
+  50% {
+    opacity: 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .masthead h1::after {
+    animation: none;
+  }
+}
+.masthead .motto {
+  text-wrap: balance;
+  margin: 0;
+  font-size: 0.84rem;
+  letter-spacing: 0;
+  text-transform: none;
+}
+.sheet > .dateline {
+  padding: 9px 0;
+  border: 0;
+  border-top: 1px solid var(--rule);
+  border-bottom: 1px solid var(--rule);
+  font-size: 0.76rem;
+  letter-spacing: 0;
+  text-transform: none;
+  color: var(--ink-3);
+}
+.sheet > .forecast {
+  padding: 16px 0 12px;
+  border-bottom-color: var(--rule);
+}
+.forecast .forecast-place,
+.forecast .forecast-day {
+  letter-spacing: 0;
+  text-transform: none;
+}
+.forecast .forecast-words,
+.forecast .forecast-sky {
+  font-family: var(--body);
+}
+.forecast .forecast-temp,
+.forecast .forecast-range {
+  color: var(--figure);
+}
+.forecast .forecast-range .low {
+  color: var(--ink-3);
+}
+
+.fold {
+  border-bottom: 1px solid var(--rule);
+}
+.col {
+  padding: 28px 30px 32px;
+  border-left-color: var(--rule);
+}
+.lead-head {
+  font-size: clamp(2.4rem, 4.5vw, 3.8rem);
+  line-height: 0.98;
+}
+.main-head {
+  font-size: clamp(1.8rem, 2.5vw, 2.3rem);
+}
+.sub-head {
+  font-size: 1.65rem;
+}
+.small-head {
+  font-size: 1.42rem;
+}
+/* A kicker is a comment on the code below it. */
+.kicker {
+  font-size: 0.8rem;
+  font-weight: 500;
+  letter-spacing: 0;
+  text-transform: none;
+  color: var(--ink-3);
+}
+.kicker::before {
+  content: "// ";
+}
+.byline {
+  font-size: 0.78rem;
+  letter-spacing: 0;
+  text-transform: none;
+}
+.byline a {
+  color: var(--out);
+}
+.dek {
+  font-style: normal;
+  font-size: 1.08rem;
+  line-height: 1.45;
+  color: var(--ink);
+}
+.note {
+  font-size: 0.92rem;
+  font-style: normal;
+  line-height: 1.5;
+  color: var(--ink-2);
+}
+.story {
+  gap: 11px;
+}
+.story p {
+  font-size: 0.97rem;
+  line-height: 1.6;
+  hyphens: manual;
+  max-width: 74ch;
+  color: var(--ink-2);
+}
+.story p.dek {
+  font-size: 1.08rem;
+  line-height: 1.45;
+  color: var(--ink);
+}
+.story p.kicker {
+  font-size: 0.8rem;
+  color: var(--ink-3);
+}
+.story p.byline {
+  font-size: 0.78rem;
+  color: var(--ink-3);
+}
+.story p.first::first-letter {
+  float: none;
+  padding: 0;
+  font: inherit;
+  color: inherit;
+}
+q,
+blockquote {
+  color: var(--said);
+}
+a {
+  color: var(--out);
+  border-bottom-color: transparent;
+}
+a:hover {
+  color: var(--ink);
+  border-bottom-color: var(--accent);
+}
+q + a,
+td a,
+blockquote + .note a {
+  font-family: var(--util);
+  font-size: 0.8em;
+}
+blockquote {
+  margin: 8px 0;
+  font-size: 1.9rem;
+  font-weight: 600;
+  line-height: 1.12;
+  text-wrap: balance;
+}
+h2 a,
+h3 a,
+h4 a {
+  color: inherit;
+}
+
+/* Line numbers beside the lead. */
+@media (min-width: 721px) {
+  .fold > .col:first-child {
+    counter-reset: line;
+  }
+  .fold > .col:first-child .story > p:not(.kicker):not(.dek):not(.byline):not(.note) {
+    position: relative;
+    margin-left: 46px;
+    counter-increment: line;
+  }
+  .fold > .col:first-child .story > p:not(.kicker):not(.dek):not(.byline):not(.note)::before {
+    content: counter(line, decimal-leading-zero);
+    position: absolute;
+    left: -46px;
+    top: 0.15em;
+    font-family: var(--util);
+    font-size: 0.8rem;
+    color: var(--ink-3);
+  }
+  .fold > .col:first-child .story > :is(h3, blockquote, .note) {
+    margin-left: 46px;
+  }
+}
+
+/* The rail: a section's name at the left, staying while its items pass. */
+.band,
+.band.tinted {
+  display: grid;
+  grid-template-columns: 190px minmax(0, 1fr);
+  column-gap: 32px;
+  margin: 0;
+  padding: 30px 0 34px;
+  background: none;
+  border-bottom: 1px solid var(--rule);
+}
+.band > * {
+  grid-column: 2;
+}
+.band > * + .cols3,
+.band > * + .cols2 {
+  row-gap: 24px;
+}
+.band > .band-head {
+  grid-column: 1;
+  grid-row: 1 / span 20;
+  display: block;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.band-head h2 {
+  font-size: 1.65rem;
+  letter-spacing: 0;
+  text-transform: none;
+  line-height: 1.05;
+  color: var(--accent);
+}
+.band > .band-head .note {
+  margin-top: 8px;
+  font-size: 0.86rem;
+  color: var(--ink-3);
+}
+.cell .band-head {
+  margin-bottom: 8px;
+  padding-bottom: 8px;
+  border-bottom-color: var(--rule);
+}
+/* A section with no name of its own takes the full width. */
+.band:not(:has(> .band-head)) > * {
+  grid-column: 1 / -1;
+}
+.cols2 {
+  gap: 26px 0;
+}
+.cols3,
+.cols4,
+.cols5 {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 28px 0;
+}
+.cell {
+  padding: 0 26px;
+  border-left-color: var(--rule);
+}
+.cols3 > .cell:nth-child(odd),
+.cols4 > .cell:nth-child(odd),
+.cols5 > .cell:nth-child(odd) {
+  padding-left: 0;
+  border-left: 0;
+}
+.cols3 > .cell:nth-child(even),
+.cols4 > .cell:nth-child(even),
+.cols5 > .cell:nth-child(even) {
+  padding-right: 0;
+}
+.cols3 > .cell:nth-child(odd):last-child,
+.cell:only-child {
+  grid-column: 1 / -1;
+  padding-right: 0;
+}
+.spread {
+  margin-bottom: 24px;
+}
+
+.box {
+  gap: 4px;
+  padding: 20px 24px;
+  border: 0;
+  border-radius: 6px;
+  background: var(--paper-2);
+}
+.box-head,
+.agate .box-head {
+  padding-bottom: 9px;
+  border-bottom-color: var(--rule);
+  font-size: 0.86rem;
+  letter-spacing: 0;
+  text-transform: none;
+  color: var(--accent);
+}
+.wire-item,
+.agate .wire-item {
+  padding: 11px 0;
+  border-bottom: 1px solid var(--rule-soft);
+}
+.box .wire-item {
+  border-bottom-color: var(--rule);
+}
+.wire-item p {
+  font-size: 0.93rem;
+  line-height: 1.5;
+}
+.wire-item:last-child,
+.box .wire-item:last-child,
+.agate .wire-item:last-child {
+  border-bottom: 0;
+  padding-bottom: 0;
+}
+.wire-item strong,
+.wire-item b {
+  color: var(--ink);
+}
+.agate {
+  margin-top: 0;
+  padding-top: 28px;
+  border: 0;
+}
+.agate .cell {
+  padding: 0 18px;
+  gap: 6px;
+}
+.agate .wire-item p,
+.agate .note,
+.agate p {
+  font-size: 0.85rem;
+  line-height: 1.45;
+}
+th,
+td {
+  border-bottom: 1px solid var(--rule-soft);
+}
+th {
+  letter-spacing: 0;
+  text-transform: none;
+  border-bottom-color: var(--rule);
+}
+td.num {
+  color: var(--figure);
+}
+figure img {
+  border: 0;
+  border-radius: 6px;
+}
+figcaption {
+  font-size: 0.84rem;
+  font-style: normal;
+}
+figcaption .credit {
+  font-size: 0.76rem;
+  letter-spacing: 0;
+  text-transform: none;
+}
+.reverse {
+  border-radius: 6px;
+}
+.reverse :is(p, q, a, blockquote):nth-child(n) {
+  color: inherit;
+}
+@media (min-width: 721px) {
+  .cols3 > .cell:nth-child(odd):last-child,
+  .cols3 > .cell:nth-child(odd):last-child > .story {
+    display: block;
+  }
+  .cols3 > .cell:nth-child(odd):last-child:not(:has(figure)) {
+    columns: 2;
+    column-gap: 52px;
+  }
+  .cols3 > .cell:nth-child(odd):last-child :is(.kicker, h3, .byline) {
+    column-span: all;
+    margin-bottom: 8px;
+  }
+  .cols3 > .cell:nth-child(odd):last-child p + p {
+    margin-top: 10px;
+  }
+}
+@media (max-width: 1000px) {
+  .band,
+  .band.tinted {
+    grid-template-columns: 136px minmax(0, 1fr);
+    column-gap: 22px;
+  }
+  .band-head h2 {
+    font-size: 1.35rem;
+  }
+  .agate .cell:nth-child(3n + 1) {
+    padding-left: 0;
+    border-left: 0;
+  }
+}
+@media (max-width: 720px) {
+  .sheet {
+    --pad: 16px;
+    padding-bottom: 48px;
+  }
+  .sheet > .folio {
+    justify-content: flex-start;
+  }
+  .sheet > .masthead {
+    padding: 20px 0 14px;
+  }
+  .sheet > .dateline {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 2px 16px;
+  }
+  .dateline > :nth-child(n) {
+    text-align: left;
+  }
+  .col {
+    padding: 24px 0;
+  }
+  .band,
+  .band.tinted {
+    display: block;
+    margin: 0;
+    padding: 26px 0;
+  }
+  .band > .band-head {
+    margin-bottom: 18px;
+  }
+  .band-head h2 {
+    font-size: 1.75rem;
+  }
+  .cols2,
+  .cols3,
+  .cols4,
+  .cols5,
+  .agate {
+    gap: 0;
+  }
+  .cell,
+  .agate .cell {
+    padding: 20px 0;
+    border-top-color: var(--rule);
+  }
+  .cell:first-child,
+  .agate .cell:first-child {
+    padding-top: 0;
+  }
+  .spread {
+    gap: 18px;
+  }
+}

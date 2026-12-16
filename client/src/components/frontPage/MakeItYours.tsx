@@ -5,11 +5,20 @@ import { Input } from "@/components/ui/input";
 import { ListField } from "@/components/frontPage/ListField";
 import { useOutletSuggestions } from "@/hooks/useOutletSuggestions";
 import { useTeamListed, useTeamSuggestions } from "@/hooks/useTeamSuggestions";
+import { LookPicker } from "@/components/frontPage/LookPicker";
 import { Nameplate } from "@/components/frontPage/Nameplate";
 import { Shown } from "@/components/frontPage/Shown";
 import { MASTHEAD } from "@/lib/frontPage/edition";
 import { outletFor } from "@/lib/frontPage/outletSuggestions";
-import { MOTTO_MAX, NAME_MAX, SITE_MAX, oneLine, type Outlet } from "@/lib/frontPage/readerSettings";
+import {
+  MOTTO_MAX,
+  NAME_MAX,
+  SITE_MAX,
+  oneLine,
+  type LookId,
+  type Outlet,
+  type PersonalSection,
+} from "@/lib/frontPage/readerSettings";
 import { checkReaderInterest } from "@/services/interestCheck";
 
 /** The sections this form lets the reader keep out of the paper they publish. */
@@ -20,6 +29,8 @@ export interface PaperExtras {
   name: string;
   /** The reader's own line under the name; blank for the paper's own. */
   motto: string;
+  /** The look of the paper the reader publishes (lib/frontPage/looks). */
+  look: LookId;
   teams: string[];
   topics: string[];
   /** The outlets the reader follows, each by its site and its name. */
@@ -35,8 +46,9 @@ const sameOutlets = (a: readonly Outlet[], b: readonly Outlet[]) =>
   a.length === b.length && a.every((o, i) => o.site === b[i].site && o.name === b[i].name);
 
 /**
- * What makes the paper the reader's own, in the Your paper panel: its name, the teams they
- * follow, what they love reading about (lib/frontPage/readerSettings). The three are edited
+ * What makes the paper the reader's own, in the Your paper panel: its name, its look once
+ * published, the teams they follow, what they love reading about
+ * (lib/frontPage/readerSettings). They are edited
  * as one draft and saved together, so a few changes are one signature. A paper printed here
  * uses them (services/printJob); the Assistant's print and Amethyst's don't read them yet,
  * and the section says so.
@@ -47,10 +59,12 @@ const sameOutlets = (a: readonly Outlet[], b: readonly Outlet[]) =>
 export function MakeItYours({
   name,
   motto,
+  look,
   teams,
   topics,
   outlets,
   keptPrivate,
+  paper,
   schedule,
   saving,
   error,
@@ -60,11 +74,14 @@ export function MakeItYours({
 }: {
   name: string;
   motto: string;
+  look: LookId;
   teams: readonly string[];
   topics: readonly string[];
   outlets: readonly Outlet[];
   /** Which of teams, topics and outlets the schedule keeps out of the published paper. */
   keptPrivate: readonly OwnSection[];
+  /** The reader's latest paper, to preview a look on, and every section the schedule keeps out of the published one. */
+  paper?: { html: string; keptPrivate: readonly PersonalSection[] } | null;
   schedule: "readable" | "locked" | "unknown";
   saving: boolean;
   error: string | null;
@@ -99,15 +116,24 @@ export function MakeItYours({
   const [draft, setDraft] = useState<PaperExtras>({
     name,
     motto,
+    look,
     teams: [...teams],
     topics: [...topics],
     outlets: [...outlets],
     keptPrivate: [...keptPrivate],
   });
-  const held = JSON.stringify([name, motto, teams, topics, keptPrivate, outlets]);
+  const held = JSON.stringify([name, motto, teams, topics, keptPrivate, outlets, look]);
   useEffect(() => {
-    const [n, m, t, o, k, u] = JSON.parse(held) as [string, string, string[], string[], OwnSection[], Outlet[]];
-    setDraft({ name: n, motto: m, teams: t, topics: o, outlets: u, keptPrivate: k });
+    const [n, m, t, o, k, u, l] = JSON.parse(held) as [
+      string,
+      string,
+      string[],
+      string[],
+      OwnSection[],
+      Outlet[],
+      LookId,
+    ];
+    setDraft({ name: n, motto: m, look: l, teams: t, topics: o, outlets: u, keptPrivate: k });
   }, [held]);
   sites.current = draft.outlets;
   const show = (section: OwnSection, shown: boolean) =>
@@ -144,14 +170,14 @@ export function MakeItYours({
     return schedule === "locked" ? (
       <div className="space-y-2" data-testid="front-page-yours-locked">
         <p className="text-sm text-muted-foreground">
-          Your paper's name, teams, topics and outlets are locked with your schedule.
+          Your paper's name, look, teams, topics and outlets are locked with your schedule.
         </p>
         {onUnlock && (
           <Button
             size="sm"
             variant="secondary"
             onClick={onUnlock}
-            aria-label="Unlock to edit your paper's name, teams, topics and outlets"
+            aria-label="Unlock to edit your paper's name, look, teams, topics and outlets"
           >
             <Lock /> Unlock to edit
           </Button>
@@ -159,7 +185,7 @@ export function MakeItYours({
       </div>
     ) : (
       <p className="text-sm text-muted-foreground" data-testid="front-page-yours-unknown">
-        Your paper's name, teams, topics and outlets show here once your schedule has been read.
+        Your paper's name, look, teams, topics and outlets show here once your schedule has been read.
       </p>
     );
   }
@@ -172,6 +198,7 @@ export function MakeItYours({
   const changed =
     next.name !== name ||
     next.motto !== motto ||
+    next.look !== look ||
     !same(next.teams, teams) ||
     !same(next.topics, topics) ||
     !sameOutlets(next.outlets, outlets) ||
@@ -209,6 +236,18 @@ export function MakeItYours({
           className="h-9"
         />
       </div>
+      <LookPicker
+        look={draft.look}
+        onChange={(picked) => setDraft((d) => ({ ...d, look: picked }))}
+        name={name}
+        paper={
+          paper && {
+            html: paper.html,
+            keptPrivate: [...paper.keptPrivate.filter((s) => s === "weather"), ...draft.keptPrivate],
+          }
+        }
+        disabled={saving}
+      />
       <div className="space-y-1.5">
         <div className="flex items-center justify-between gap-3">
           <span className="text-xs font-medium text-muted-foreground">Teams you follow</span>

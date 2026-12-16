@@ -238,6 +238,30 @@ describe("what a reader keeps private stays out of the paper they publish", () =
     expect(sent).toContain("The relay held");
   });
 
+  it("the published copy wears the look the reader chose, without their private sections", async () => {
+    const schedule = withPrivate("teams");
+    holdSchedule(A, 100, { public: [], private: [...schedule.private, ["look", "metro"]] });
+
+    const sent = await published();
+
+    expect(sent).toContain('<style data-paper-look="metro">');
+    expect(sent).not.toContain("Benfica");
+    expect(sent).toContain("The relay held");
+    // The edition kept here stays as it was printed.
+    await vi.waitFor(() => expect(readWhole(A)).toHaveLength(1));
+    expect(readWhole(A)[0].html).toBe(html);
+  });
+
+  it("goes out in the look the reader has when it is published, not the one they had when it printed", async () => {
+    holdSchedule(A, 100, withPrivate());
+    offerPublish(A, paper, "Reader", { ask: true });
+    holdSchedule(A, 200, { public: [], private: [...withPrivate().private, ["look", "velvet"]] });
+    confirmPublish(A, "Reader");
+    await vi.waitFor(() => expect(engine.publishToObserver).toHaveBeenCalled());
+
+    expect(engine.publishToObserver.mock.calls[0][0].html).toContain('<style data-paper-look="velvet">');
+  });
+
   it("the headline listed for the edition is the published paper's, never one from a private section", async () => {
     holdSchedule(A, 100, withPrivate("teams"));
     const teamsFirst = `<!doctype html><html><head><title>The Lisbon Morning</title></head><body>

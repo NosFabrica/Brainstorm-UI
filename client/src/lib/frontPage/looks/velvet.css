@@ -1,0 +1,488 @@
+/* "Velvet": the paper as the programme on opening night. Deep wine, gold leaf, and
+ * sections numbered as acts are. Dark for the evening and set for reading, not for a terminal. */
+:root {
+  color-scheme: dark;
+  --paper: #2c0f1f;
+  --paper-2: #3b182b;
+  --ink: #fbeee4;
+  --ink-2: #ecd9d0;
+  --ink-3: #c8a9a9;
+  --rule: #6b3a4e;
+  --rule-soft: #552c3e;
+  --gold: #e6c07a;
+  --accent: #e6c07a;
+  --spot: #e6c07a;
+  --reverse-bg: #f4e3d3;
+  --reverse-ink: #2b0f1d;
+  --reverse-ink-2: #5b3142;
+  --reverse-spot: #8a1f3c;
+  --serif: Didot, "Bodoni 72", "Bodoni MT", "Playfair Display", "Noto Serif Display", "Times New Roman", serif;
+  --body: "Iowan Old Style", Palatino, "Palatino Linotype", "Book Antiqua", Georgia, "Noto Serif", serif;
+  --util: Futura, "Century Gothic", "Avenir Next", "Segoe UI", system-ui, sans-serif;
+}
+body {
+  font-size: 17px;
+  line-height: 1.6;
+  counter-reset: act;
+}
+.sheet {
+  max-width: 1180px;
+  padding: 0 44px 64px;
+}
+h1,
+h2,
+h3,
+h4 {
+  line-height: 1.12;
+  font-weight: 700;
+}
+
+/* The programme's cover: the name in gold with the house lights low behind it, between fine rules. */
+body {
+  background: radial-gradient(ellipse 62rem 25rem at 50% 8rem, #54203a, transparent 72%) no-repeat var(--paper);
+}
+.sheet > .folio {
+  padding: 20px 0 14px;
+  border: 0;
+  border-bottom: 1px solid var(--gold);
+  font-size: 0.8rem;
+  letter-spacing: 0.02em;
+  text-transform: none;
+  color: var(--ink-2);
+}
+.sheet > .masthead {
+  margin-top: 3px;
+  padding: 50px 0 46px;
+  border: 0;
+  border-top: 1px solid #8f6d4a;
+  text-align: center;
+}
+.masthead h1 {
+  font-size: clamp(2.8rem, 8.8vw, 6.9rem);
+  letter-spacing: -0.012em;
+  line-height: 0.98;
+  text-transform: none;
+  color: #f3d596;
+}
+.masthead .the {
+  display: block;
+  margin: 0 0 8px;
+  font-size: 0.32em;
+  font-style: italic;
+  font-weight: 400;
+  letter-spacing: 0.02em;
+  text-indent: 0;
+  color: var(--gold);
+}
+.masthead .motto {
+  margin-top: 20px;
+  font-family: var(--body);
+  font-style: italic;
+  font-size: 1.16rem;
+  letter-spacing: 0;
+  text-transform: none;
+  color: var(--ink-2);
+}
+.sheet > .dateline {
+  padding: 14px 0;
+  border: 0;
+  border-top: 1px solid var(--rule);
+  font-size: 0.8rem;
+  letter-spacing: 0.02em;
+  text-transform: none;
+  color: var(--ink-3);
+}
+.sheet > .forecast {
+  padding: 18px 0 14px;
+  border-top: 1px solid var(--rule);
+  border-bottom: 1px solid var(--rule);
+}
+.forecast .forecast-place,
+.forecast .forecast-day {
+  letter-spacing: 0.03em;
+  text-transform: none;
+  color: var(--gold);
+}
+
+.fold {
+  border: 0;
+  padding-bottom: 8px;
+}
+.col {
+  padding: 48px 38px 20px;
+  border-left-color: var(--rule);
+}
+.col:first-child .story:first-child > :is(.kicker, .lead-head, .dek, .byline) {
+  text-align: center;
+  text-wrap: balance;
+}
+.col:first-child .story:first-child > .byline {
+  margin-bottom: 12px;
+}
+.lead-head {
+  font-size: clamp(2.3rem, 4.5vw, 3.7rem);
+  line-height: 1.04;
+  letter-spacing: -0.012em;
+}
+.main-head {
+  font-size: clamp(1.7rem, 2.5vw, 2.2rem);
+}
+.sub-head {
+  font-size: 1.62rem;
+}
+.small-head {
+  font-size: 1.42rem;
+}
+.kicker,
+.story p.kicker {
+  font-size: 0.82rem;
+  font-weight: 500;
+  letter-spacing: 0.04em;
+  text-transform: none;
+  color: var(--gold);
+}
+.byline,
+.story p.byline {
+  font-size: 0.82rem;
+  letter-spacing: 0.01em;
+  text-transform: none;
+}
+.dek,
+.story p.dek {
+  font-size: 1.16rem;
+  line-height: 1.42;
+  color: var(--ink-2);
+}
+.note {
+  font-style: normal;
+  font-size: 0.98rem;
+  line-height: 1.54;
+  color: var(--ink-2);
+}
+.story {
+  gap: 12px;
+}
+.story p {
+  font-size: 1rem;
+  line-height: 1.62;
+}
+.story p.first::first-letter {
+  font-size: 3.9em;
+  line-height: 0.74;
+  padding: 0.07em 0.1em 0 0;
+  color: var(--gold);
+}
+.story + .story {
+  margin-top: 26px;
+  padding-top: 26px;
+  border-top-color: var(--rule);
+}
+a {
+  border-bottom-color: #8d6467;
+}
+q + a,
+td a,
+blockquote + .note a {
+  font-family: var(--util);
+  font-size: 0.74em;
+  color: var(--ink-3);
+  border: 0;
+}
+
+/* Each act is announced: its numeral, its name, a gold rule with a diamond at the centre. */
+.band,
+.band.tinted {
+  margin: 0;
+  padding: 60px 0 0;
+  border: 0;
+  background: none;
+}
+.band:has(> .band-head) {
+  counter-increment: act;
+}
+.band-head {
+  position: relative;
+  display: block;
+  margin: 0 0 34px;
+  padding: 0 0 22px;
+  border: 0;
+  text-align: center;
+}
+.band-head::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 11px;
+  background: linear-gradient(
+      90deg,
+      transparent,
+      var(--gold) 12%,
+      var(--gold) calc(50% - 16px),
+      transparent calc(50% - 16px) calc(50% + 16px),
+      var(--gold) calc(50% + 16px),
+      var(--gold) 88%,
+      transparent
+    )
+    0 50% / 100% 1px no-repeat;
+}
+.band-head::before {
+  content: "";
+  position: absolute;
+  left: 50%;
+  bottom: 1px;
+  width: 8px;
+  height: 8px;
+  background: var(--gold);
+  transform: translateX(-50%) rotate(45deg);
+}
+.band-head h2 {
+  font-size: clamp(2rem, 3.4vw, 2.7rem);
+  letter-spacing: -0.005em;
+  text-transform: none;
+  line-height: 1.05;
+}
+.band > .band-head h2::before {
+  content: counter(act, upper-roman);
+  display: block;
+  margin-bottom: 8px;
+  font-family: var(--serif);
+  font-weight: 400;
+  font-size: 0.55em;
+  letter-spacing: 0.06em;
+  color: var(--gold);
+}
+.band-head .note {
+  margin-top: 6px;
+  font-style: italic;
+}
+.cell .band-head {
+  margin-bottom: 18px;
+}
+.cell .band-head h2 {
+  font-size: 1.8rem;
+}
+.cols4,
+.cols5 {
+  grid-template-columns: repeat(2, 1fr);
+  row-gap: 38px;
+}
+.cell {
+  padding: 0 32px;
+  gap: 10px;
+  border-left-color: var(--rule);
+}
+.cols4 > .cell:nth-child(odd),
+.cols5 > .cell:nth-child(odd) {
+  padding-left: 0;
+  border-left: 0;
+}
+.cols4 > .cell:nth-child(even),
+.cols5 > .cell:nth-child(even) {
+  padding-right: 0;
+}
+.cell:only-child {
+  grid-column: 1 / -1;
+  padding: 0;
+}
+.spread {
+  gap: 24px 28px;
+  margin-bottom: 40px;
+}
+
+blockquote {
+  margin: 20px 0 14px;
+  font-style: italic;
+  font-weight: 400;
+  font-size: 2.05rem;
+  line-height: 1.18;
+  text-align: center;
+  color: #ffe3ab;
+}
+blockquote + .note {
+  text-align: center;
+}
+/* Framed in gold, with a breath between the picture and the frame. */
+figure {
+  gap: 14px;
+}
+figure img,
+.spread > figure img {
+  padding: 6px;
+  border: 1px solid var(--gold);
+  background: none;
+}
+figcaption {
+  font-size: 0.94rem;
+  text-align: center;
+}
+figcaption .credit {
+  font-size: 0.78rem;
+  letter-spacing: 0.01em;
+  text-transform: none;
+}
+.box {
+  gap: 4px;
+  padding: 28px 32px;
+  border: 1px solid var(--gold);
+  outline: 1px solid var(--rule);
+  outline-offset: 5px;
+  background: var(--paper-2);
+}
+.box-head,
+.agate .box-head {
+  padding: 0 0 10px;
+  border-bottom-color: var(--rule);
+  font-family: var(--serif);
+  font-size: 1.35rem;
+  letter-spacing: 0;
+  text-transform: none;
+  color: var(--gold);
+}
+.box-head {
+  text-align: center;
+}
+.wire-item,
+.agate .wire-item {
+  padding: 13px 0;
+  border-bottom: 1px solid var(--rule-soft);
+}
+.box .wire-item {
+  border-bottom-color: var(--rule);
+}
+.wire-item p {
+  font-size: 1rem;
+  line-height: 1.52;
+}
+.agate {
+  grid-template-columns: repeat(6, 1fr);
+  row-gap: 44px;
+  margin-top: 68px;
+  padding-top: 40px;
+  border-top: 1px solid var(--gold);
+}
+.agate .cell,
+.agate .cell:first-child,
+.agate .cell:last-child {
+  grid-column: span 2;
+  padding: 0 22px;
+  gap: 6px;
+  border: 0;
+}
+.agate .cell:nth-last-child(2):nth-child(3n + 1),
+.agate .cell:nth-last-child(1):nth-child(3n + 2) {
+  grid-column: span 3;
+}
+.agate .box-head:nth-child(n) {
+  font-size: 1.35rem;
+}
+.agate .wire-item p,
+.agate .note,
+.agate p {
+  font-size: 0.92rem;
+  line-height: 1.48;
+}
+th,
+td {
+  border-bottom: 1px solid var(--rule-soft);
+}
+th,
+.agate th {
+  letter-spacing: 0.01em;
+  text-transform: none;
+  border-bottom-color: var(--rule);
+}
+.agate th,
+.agate td {
+  font-size: 0.88rem;
+}
+td.num {
+  font-family: var(--util);
+  font-size: 0.84rem;
+  color: #ffe3ab;
+}
+.reverse:nth-child(n) {
+  background: var(--reverse-bg);
+  color: var(--reverse-ink);
+  padding: 34px 32px;
+}
+.reverse :is(p, q, blockquote, a):nth-child(n) {
+  color: inherit;
+}
+.reverse p.kicker:nth-child(n) {
+  color: var(--reverse-spot);
+}
+@media (max-width: 1000px) {
+  .col.span-8,
+  .col.span-4 {
+    grid-column: 1 / -1;
+    padding: 40px 0 10px;
+    border: 0;
+  }
+  .cols3 {
+    grid-template-columns: 1fr;
+  }
+  .cols3 > .cell {
+    padding: 0;
+    border: 0;
+  }
+  .cols3 {
+    row-gap: 36px;
+  }
+  .agate .cell:nth-child(n) {
+    grid-column: span 3;
+  }
+  .agate .cell:nth-child(odd):last-child {
+    grid-column: 1 / -1;
+  }
+}
+@media (max-width: 720px) {
+  body {
+    font-size: 16.5px;
+  }
+  .sheet {
+    padding: 0 20px 48px;
+  }
+  .sheet > .folio,
+  .sheet > .dateline {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 0 16px;
+  }
+  .sheet > .masthead {
+    padding: 32px 0 30px;
+  }
+  .masthead .motto {
+    font-size: 1.05rem;
+    padding: 0 12px;
+  }
+  .band,
+  .band.tinted {
+    margin: 0;
+    padding: 48px 0 0;
+  }
+  .band-head {
+    margin-bottom: 24px;
+  }
+  .cols2,
+  .cols3,
+  .cols4,
+  .cols5,
+  .agate {
+    gap: 30px;
+  }
+  .cell:nth-child(n),
+  .agate .cell:nth-child(n) {
+    padding: 0;
+    border: 0;
+  }
+  .box {
+    padding: 22px 18px;
+    margin: 0 5px;
+  }
+  blockquote {
+    font-size: 1.7rem;
+  }
+}

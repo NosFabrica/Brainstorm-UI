@@ -17,6 +17,7 @@
 import lookCss from "./skin/look.css?raw";
 import { setFaces, sourcesIn, type PaperFaces, type PaperPerson } from "./skin/faces";
 import { setSectionBar } from "./skin/sections";
+import { takeOffLook } from "./looks";
 import { PAPER_CSP, parsePage, serialize } from "./validate";
 import { restoreLinks, setLinks, type PaperApp } from "./skin/links";
 
@@ -64,6 +65,8 @@ export function dressPaper(
     doc.head.prepend(meta);
   }
 
+  // A published paper may wear a look of its reader's choosing (./looks); in here it wears this one.
+  takeOffLook(doc);
   doc.head.querySelectorAll(`style[${LOOK}]`).forEach((el) => el.remove());
   const look = doc.createElement("style");
   look.setAttribute(LOOK, "");
