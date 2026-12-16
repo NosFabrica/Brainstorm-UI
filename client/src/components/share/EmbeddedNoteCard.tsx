@@ -36,6 +36,7 @@ import { EmbeddedSealed, EmbeddedStructural } from "@/components/share/embed/Emb
 import { EmbeddedWords } from "@/components/share/embed/EmbeddedWords";
 import { repostedEvent } from "@/components/share/embed/repostedEvent";
 import { nameIn } from "@/lib/displayName";
+import { linkHref } from "@/lib/safeHref";
 
 type ProfileLite = { name?: string; display_name?: string; picture?: string; nip05?: string };
 
@@ -91,7 +92,7 @@ function EmbeddedNoteCardInner(props: EmbeddedNoteCardProps) {
   // Past its NIP-40 expiration, whatever it is: its author meant it gone by now.
   if (isExpired(props.event, Math.floor(Date.now() / 1000)))
     return <DeletedStub expired className="mt-2" testId="embedded-expired" />;
-  return <EmbeddedNoteCardShaped {...props} />;
+  return <EmbeddedNoteCardShaped {...props} href={linkHref(props.href)} />;
 }
 
 function EmbeddedNoteCardShaped(props: EmbeddedNoteCardProps) {

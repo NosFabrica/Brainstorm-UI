@@ -101,26 +101,28 @@ function primalUrl(e: OpenEntity): string {
  * is not offered — a dead link is worse than none.
  */
 type EventEntity = Extract<OpenEntity, { kind: "event" | "article" }>;
-const ORIGIN_CLIENTS: Record<string, { label: string; url: (e: EventEntity) => string }> = {
-  primal: { label: "Primal", url: primalUrl },
-  ditto: { label: "Ditto", url: (e) => `https://ditto.pub/${e.bech32}` },
-  damus: { label: "Damus", url: (e) => `https://damus.io/${e.bech32}` },
-  coracle: { label: "Coracle", url: (e) => `https://coracle.social/notes/${e.bech32}` },
-  snort: { label: "Snort", url: (e) => `https://snort.social/${e.bech32}` },
-  iris: { label: "Iris", url: (e) => `https://iris.to/${e.bech32}` },
-  nostter: { label: "Nostter", url: (e) => `https://nostter.app/${e.bech32}` },
-  jumble: { label: "Jumble", url: (e) => `https://jumble.social/notes/${e.bech32}` },
-  yakihonne: {
-    label: "YakiHonne",
-    url: (e) =>
-      e.kind === "article" ? `https://yakihonne.com/article/${e.bech32}` : `https://yakihonne.com/notes/${e.bech32}`,
-  },
-  habla: { label: "Habla", url: (e) => `https://habla.news/a/${e.bech32}` },
-  "habla.news": { label: "Habla", url: (e) => `https://habla.news/a/${e.bech32}` },
-  highlighter: { label: "Highlighter", url: (e) => `https://highlighter.com/a/${e.bech32}` },
-  "zap.stream": { label: "zap.stream", url: (e) => `https://zap.stream/${e.bech32}` },
-  nostrudel: { label: "noStrudel", url: (e) => `https://nostrudel.ninja/l/${e.bech32}` },
-};
+const ORIGIN_CLIENTS = new Map<string, { label: string; url: (e: EventEntity) => string }>(
+  Object.entries({
+    primal: { label: "Primal", url: primalUrl },
+    ditto: { label: "Ditto", url: (e) => `https://ditto.pub/${e.bech32}` },
+    damus: { label: "Damus", url: (e) => `https://damus.io/${e.bech32}` },
+    coracle: { label: "Coracle", url: (e) => `https://coracle.social/notes/${e.bech32}` },
+    snort: { label: "Snort", url: (e) => `https://snort.social/${e.bech32}` },
+    iris: { label: "Iris", url: (e) => `https://iris.to/${e.bech32}` },
+    nostter: { label: "Nostter", url: (e) => `https://nostter.app/${e.bech32}` },
+    jumble: { label: "Jumble", url: (e) => `https://jumble.social/notes/${e.bech32}` },
+    yakihonne: {
+      label: "YakiHonne",
+      url: (e) =>
+        e.kind === "article" ? `https://yakihonne.com/article/${e.bech32}` : `https://yakihonne.com/notes/${e.bech32}`,
+    },
+    habla: { label: "Habla", url: (e) => `https://habla.news/a/${e.bech32}` },
+    "habla.news": { label: "Habla", url: (e) => `https://habla.news/a/${e.bech32}` },
+    highlighter: { label: "Highlighter", url: (e) => `https://highlighter.com/a/${e.bech32}` },
+    "zap.stream": { label: "zap.stream", url: (e) => `https://zap.stream/${e.bech32}` },
+    nostrudel: { label: "noStrudel", url: (e) => `https://nostrudel.ninja/l/${e.bech32}` },
+  }),
+);
 
 /** The NIP-89 `client` tag's name, as stamped: `["client", "<name>", "31990:<pubkey>:<d>", "<relay>"]`. */
 export function originClientOf(event: { tags: string[][] }): string | undefined {
@@ -129,7 +131,7 @@ export function originClientOf(event: { tags: string[][] }): string | undefined 
 
 function originLink(entity: EventEntity, offered: AppLink[]): AppLink | null {
   const name = entity.origin?.trim().toLowerCase();
-  const client = name && ORIGIN_CLIENTS[name];
+  const client = name ? ORIGIN_CLIENTS.get(name) : undefined;
   if (!client) return null;
   if (offered.some((l) => l.label === client.label)) return null;
   return { id: "origin", label: client.label, href: client.url(entity), external: true };

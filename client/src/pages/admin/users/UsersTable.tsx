@@ -23,6 +23,7 @@ import { CopyButton } from "../CopyButton";
 import { SortHeader } from "../SortHeader";
 import { isFailedStatus } from "../failures";
 import { formatTimestamp, timeAgo } from "../format";
+import { recordedClient } from "../loginClients";
 import { getUserHealth } from "../metrics";
 import { type AdminUserListItem } from "../types";
 import { UserHistoryRow } from "./UserHistoryRow";
@@ -74,7 +75,7 @@ export function UsersTable({
     <div className="hidden md:block">
       <ScrollableTable>
         <table
-          className="w-full min-w-[900px] border-collapse border border-slate-200 text-left dark:border-slate-800"
+          className="w-full min-w-[1100px] border-collapse border border-slate-200 text-left dark:border-slate-800"
           data-testid="table-users"
         >
           <thead>
@@ -135,6 +136,16 @@ export function UsersTable({
               <th className="whitespace-nowrap border-r border-slate-200 px-2 py-2.5 align-middle dark:border-slate-800">
                 <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
                   Tier
+                </span>
+              </th>
+              <th className="whitespace-nowrap border-r border-slate-200 px-2 py-2.5 align-middle dark:border-slate-800">
+                <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                  Signup client
+                </span>
+              </th>
+              <th className="whitespace-nowrap border-r border-slate-200 px-2 py-2.5 align-middle dark:border-slate-800">
+                <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                  Last client
                 </span>
               </th>
               <th className="whitespace-nowrap border-r border-slate-200 px-2 py-2.5 align-middle dark:border-slate-800">
@@ -352,6 +363,22 @@ export function UsersTable({
                       </td>
                       <td
                         className="border-r border-slate-100 px-2 py-2.5 dark:border-slate-800/60"
+                        data-testid={`cell-signup-client-${i}`}
+                      >
+                        <span className="text-[10px] text-slate-600 dark:text-slate-300">
+                          {recordedClient(u.signup_client)}
+                        </span>
+                      </td>
+                      <td
+                        className="border-r border-slate-100 px-2 py-2.5 dark:border-slate-800/60"
+                        data-testid={`cell-last-client-${i}`}
+                      >
+                        <span className="text-[10px] text-slate-600 dark:text-slate-300">
+                          {recordedClient(u.last_client)}
+                        </span>
+                      </td>
+                      <td
+                        className="border-r border-slate-100 px-2 py-2.5 dark:border-slate-800/60"
                         data-testid={`cell-times-calc-${i}`}
                       >
                         <span className="font-mono text-[10px] tabular-nums text-slate-600 dark:text-slate-300">
@@ -397,7 +424,7 @@ export function UsersTable({
                         className="border-b border-red-100 bg-red-50/40 dark:border-red-500/25 dark:bg-red-500/10"
                         data-testid={`row-failure-summary-${i}`}
                       >
-                        <td colSpan={8} className="px-3 py-1.5">
+                        <td colSpan={10} className="px-3 py-1.5">
                           <div className="flex flex-wrap items-center gap-2">
                             <AlertTriangle className="h-3 w-3 shrink-0 text-red-500" />
                             <span className="text-[10px] font-medium text-red-800 dark:text-red-300">

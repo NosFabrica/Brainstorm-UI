@@ -24,7 +24,8 @@ import { useToast } from "@/hooks/use-toast";
 import { useAuthorRanks } from "@/hooks/useLensRanks";
 import { houseObserverQuery } from "@/lib/houseObserverQuery";
 import type { AdminRange } from "@/pages/adminRange";
-import { growthCohorts, type GrowthCohorts, type GrowthPerson, type RunRecord } from "./growthCohorts";
+import { loginClientName } from "@/pages/admin/loginClients";
+import { countByClient, growthCohorts, type GrowthCohorts, type GrowthPerson, type RunRecord } from "./growthCohorts";
 
 type Profile = { name?: string; picture?: string };
 type Segment = keyof Omit<GrowthCohorts, "active">;
@@ -75,6 +76,7 @@ export function GrowthCard({
   isLoading,
   profiles,
   tiers,
+  signupClients,
   onOpenPerson,
 }: {
   records: RunRecord[];
@@ -83,6 +85,8 @@ export function GrowthCard({
   profiles: Map<string, Profile>;
   /** Each person's scheduling tier, from the users directory. */
   tiers: Map<string, string>;
+  /** Each person's signup client, from the users directory. */
+  signupClients: ReadonlyMap<string, string | null>;
   /** A row's click: the person, to open in the Users tab. */
   onOpenPerson: (pubkey: string) => void;
 }) {
@@ -99,6 +103,7 @@ export function GrowthCard({
     [records, range, observer.data],
   );
   const segmentPeople = cohorts[segment];
+  const newByClient = useMemo(() => countByClient(cohorts.fresh, signupClients), [cohorts.fresh, signupClients]);
   const pubkeys = useMemo(() => segmentPeople.map((p) => p.pubkey), [segmentPeople]);
   // The house lens, from the store: its 10040, then its scorer's ranks (hooks/useLensRanks).
   const ranks = useAuthorRanks(pubkeys, "house", { minMs: 300_000 });
@@ -219,6 +224,11 @@ export function GrowthCard({
           admin's "Trigger recalculation" still counts as self until the server stamps it apart). Score: Brainstorm's
           own view, 0–100.
         </p>
+        {newByClient.length > 0 && (
+          <p className="mt-1 text-[11px] text-slate-500 dark:text-slate-400" data-testid="growth-new-by-client">
+            New by signup client: {newByClient.map(([client, n]) => `${loginClientName(client)} ${n}`).join(" · ")}
+          </p>
+        )}
       </div>
       {isLoading && segmentPeople.length === 0 ? (
         <p className="px-5 py-6 text-xs text-slate-500">Loading the year's runs…</p>

@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { describe, expect, it } from "vitest";
-import { httpsHref, safeHref, sameOriginPath } from "./safeHref";
+import { httpsHref, linkHref, safeHref, sameOriginPath } from "./safeHref";
 
 describe("safeHref", () => {
   it("passes web addresses through, trimmed", () => {
@@ -88,5 +88,37 @@ describe("sameOriginPath", () => {
   it("defaults to the page's own origin", () => {
     expect(sameOriginPath("/x?y=1")).toBe("/x?y=1");
     expect(sameOriginPath("//evil.example")).toBeNull();
+  });
+});
+
+describe("linkHref", () => {
+  it("passes our own paths and web addresses", () => {
+    expect(linkHref("/e/nevent1abc")).toBe("/e/nevent1abc");
+    expect(linkHref(" https://example.com ")).toBe("https://example.com");
+  });
+
+  it("refuses script, other hosts written as paths, and schemes the caller did not name", () => {
+    for (const bad of [
+      "javascript:alert(1)",
+      " JaVaScript:alert(1)",
+      "//evil.example",
+      "/\\evil.example",
+      "magnet:?xt=1",
+      "",
+      undefined,
+    ]) {
+      expect(linkHref(bad)).toBeUndefined();
+    }
+  });
+
+  it("passes a scheme the caller names, and only that one", () => {
+    expect(linkHref("magnet:?xt=urn:btih:abc", ["magnet:"])).toBe("magnet:?xt=urn:btih:abc");
+    expect(linkHref("javascript:alert(1)", ["magnet:"])).toBeUndefined();
+  });
+
+  it("refuses a path that normalises to //host", () => {
+    for (const bad of ["/\t/evil.example", "/\n/evil.example", "/.//evil.example"]) {
+      expect(linkHref(bad)).toBeUndefined();
+    }
   });
 });

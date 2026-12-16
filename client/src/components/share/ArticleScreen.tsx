@@ -15,6 +15,7 @@ import { clientRef } from "@/lib/clientLinks";
 import { ClientLink } from "@/components/share/ClientLink";
 import { NostrRef } from "@/components/share/NostrRef";
 import { VideoEmbed, videoEmbedFor } from "@/components/share/VideoEmbed";
+import { sameOriginPath } from "@/lib/safeHref";
 import { LinkChip } from "@/components/share/LinkPreview";
 import { nip19 } from "nostr-tools";
 import { ArrowRight, ExternalLink } from "lucide-react";
@@ -117,8 +118,14 @@ function ArticleVideo({ url }: { url: string }) {
   );
 }
 
-/** A path inside Brainstorm: one slash, then anything but another slash or a backslash. */
-const IN_APP_PATH = /^\/(?![/\\])/;
+/** A labelled link as written, when the browser would read it as the web or `nostr:` (relative and `#` links resolve to the web). */
+function outsideHref(url: string): string | undefined {
+  try {
+    return ["http:", "https:", "nostr:"].includes(new URL(url, window.location.origin).protocol) ? url : undefined;
+  } catch {
+    return undefined;
+  }
+}
 
 /** Markdown's sanitizer, taught that a `nostr:` link is a link. */
 const SANITIZE_SCHEMA = {
@@ -181,7 +188,8 @@ const mdComponents: Components = {
     const url = typeof href === "string" ? href : "";
     // A link into Brainstorm itself (a wiki topic's articles search) stays here.
     // Not `//host` or `/\host`: those leave the app while looking like they stay.
-    if (IN_APP_PATH.test(url)) return <InAppLink href={url}>{children}</InAppLink>;
+    const inApp = sameOriginPath(url);
+    if (inApp) return <InAppLink href={inApp}>{children}</InAppLink>;
     const text = Array.isArray(children)
       ? children.map((c) => (typeof c === "string" ? c : "")).join("")
       : String(children ?? "");
@@ -208,7 +216,7 @@ const mdComponents: Components = {
     if (url && bare) return <LinkChip url={url} />;
     return (
       <a
-        href={url || undefined}
+        href={outsideHref(url)}
         target="_blank"
         rel="noopener"
         className="font-medium text-brand-link underline decoration-brand-link/40 underline-offset-2 hover:decoration-brand-link"
