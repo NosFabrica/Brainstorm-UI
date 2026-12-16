@@ -14,6 +14,7 @@
  * Brainstorm's own: a paper printed by Amethyst or by the Assistant carries no such parts.
  */
 import { INTERESTS_DESK, type Corpus } from "./corpus";
+import { flowFold } from "./flow";
 import type { InterestKind } from "./interests";
 import { PERSONAL_ATTR, PERSONAL_SECTIONS, type PersonalSection } from "./readerSettings";
 
@@ -57,7 +58,8 @@ function takeOut(el: Element): void {
 
 /**
  * [html] as it is published: every element marked as part of a section in [keptPrivate]
- * taken out, with whatever that leaves empty. For a section the paper marks nowhere, the
+ * taken out, with whatever that leaves empty, and a front page left with a gap beside its
+ * lead set across the page (./flow). For a section the paper marks nowhere, the
  * element its heading sits in. `removed` names the sections something was taken out for;
  * with none, `html` is the paper itself, unchanged.
  */
@@ -68,6 +70,13 @@ export function publishedCopy(
   if (keptPrivate.length === 0) return { html, removed: [] };
   const doc = parsePage(html);
   const removed = new Set<PersonalSection>();
+  // The front pages something was taken out of, to be set again if that left a gap.
+  const folds = new Set<Element>();
+  const remove = (el: Element) => {
+    const fold = el.closest(".fold");
+    if (fold) folds.add(fold);
+    takeOut(el);
+  };
 
   const marked = new Set<PersonalSection>();
   for (const el of Array.from(doc.querySelectorAll(`[${PERSONAL_ATTR}]`))) {
@@ -76,7 +85,7 @@ export function publishedCopy(
     const hit = sections.filter((s) => keptPrivate.includes(s));
     if (hit.length === 0 || !el.isConnected) continue;
     hit.forEach((s) => removed.add(s));
-    takeOut(el);
+    remove(el);
   }
 
   for (const section of keptPrivate) {
@@ -86,11 +95,12 @@ export function publishedCopy(
       const container = heading.closest(CONTAINERS);
       if (!container) continue;
       removed.add(section);
-      takeOut(container);
+      remove(container);
     }
   }
 
   if (removed.size === 0) return { html, removed: [] };
+  folds.forEach((fold) => fold.isConnected && flowFold(fold));
   return { html: serialize(doc), removed: PERSONAL_SECTIONS.filter((s) => removed.has(s)) };
 }
 

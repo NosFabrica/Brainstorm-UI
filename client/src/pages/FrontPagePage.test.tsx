@@ -2534,6 +2534,29 @@ describe("FrontPagePage: settings and the Assistant through the schedule", () =>
       expect(reveal).toHaveBeenCalledTimes(3);
     });
 
+    it("the second click of a double-click on Unlock prints nothing and turns nothing off", async () => {
+      vi.useFakeTimers({ toFake: ["Date"] });
+      try {
+        state.schedule = { status: "locked", reveal: vi.fn() };
+        state.print.mockReturnValue(new Promise(() => {}));
+        const { rerender } = renderWithProviders(<FrontPagePage />);
+        await waitFor(() => expect(screen.getByTestId("front-page-print")).not.toBeDisabled());
+        // Unlocked between the two clicks: Print and the morning's switch are where Unlock was.
+        state.schedule = scheduleWith([["cron", "0 6 * * *", "UTC", "1"]]);
+        rerender(<FrontPagePage />);
+        fireEvent.click(screen.getByTestId("front-page-print"));
+        fireEvent.click(screen.getByTestId("front-page-schedule-switch"));
+        expect(state.print).not.toHaveBeenCalled();
+        expect(state.updateSchedule).not.toHaveBeenCalled();
+
+        vi.setSystemTime(Date.now() + 700);
+        fireEvent.click(screen.getByTestId("front-page-print"));
+        await waitFor(() => expect(state.print).toHaveBeenCalledTimes(1));
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
     it("says nothing beside Print when the schedule is open, or there is none", async () => {
       renderWithProviders(<FrontPagePage />);
       const panel = await screen.findByTestId("front-page-panel");

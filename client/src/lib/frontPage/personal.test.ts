@@ -104,6 +104,59 @@ describe("the copy of a paper that is published", () => {
   });
 });
 
+describe("the front page where a private section was taken out beside the lead", () => {
+  const LONG = "The harbour bridge opens on Friday after two years of work, and the trams go back to their old line. ";
+  const teams = `<div class="box" data-personal="teams"><p class="box-head">Your teams</p><p>They drew at home.</p></div>`;
+  const outlets = (words: string) =>
+    `<div class="box" data-personal="outlets"><p class="box-head">Your outlets</p><p>${words}</p></div>`;
+  const front = (rail: string, lead = LONG.repeat(20)) =>
+    paper(`
+  <section class="fold">
+    <div class="col span-8"><article class="story"><figure class="lead-art"><img src="https://example.com/b.jpg" alt=""></figure>
+      <p class="kicker">The Lead</p><h2 class="lead-head">The Bridge Opens</h2><p class="byline">City desk</p><p class="first">${lead}</p></article></div>
+    <div class="col span-4">${rail}</div>
+  </section>`);
+  const foldOf = (html: string) => parsePage(html).querySelector(".fold")!;
+
+  it("sets the lead across the page, with what is left beside it flowing in after", () => {
+    const out = publishedCopy(front(outlets(LONG.repeat(8)) + teams), ["outlets"]).html;
+    const fold = foldOf(out);
+
+    expect(fold.querySelectorAll(".col")).toHaveLength(1);
+    expect(fold.querySelector(".col")!.lastElementChild!.textContent).toBe("Your teamsThey drew at home.");
+    expect(text(out)).toContain(LONG.repeat(20).trim());
+    expect(text(out)).not.toContain("Your outlets");
+    // The headline leads, the picture under it: a picture above would hold a column of its own.
+    expect([...fold.querySelector(".story")!.children].map((el) => el.className)).toEqual([
+      "kicker",
+      "lead-head",
+      "byline",
+      "lead-art",
+      "first",
+    ]);
+  });
+
+  it("does so where the private section was all there was beside the lead", () => {
+    const out = publishedCopy(front(outlets(LONG)), ["outlets"]).html;
+    expect(foldOf(out).classList).toContain("flowed");
+    expect(foldOf(out).querySelectorAll(".col")).toHaveLength(1);
+  });
+
+  it("leaves two columns that still stand side by side", () => {
+    const beside = `<div class="box"><p class="box-head">Conditions</p><p>${LONG.repeat(16)}</p></div>`;
+    const out = publishedCopy(front(beside + outlets(LONG)), ["outlets"]).html;
+    expect(foldOf(out).classList).not.toContain("flowed");
+    expect(foldOf(out).querySelectorAll(".col")).toHaveLength(2);
+  });
+
+  it("never touches a short column the paper was printed with", () => {
+    const page = front(teams).replace("</section>", `</section>${outlets(LONG)}`);
+    const out = publishedCopy(page, ["outlets"]).html;
+    expect(text(out)).not.toContain("Your outlets");
+    expect(foldOf(out).querySelectorAll(".col")).toHaveLength(2);
+  });
+});
+
 describe("marking a printed page", () => {
   const ev = (id: string, content: string) =>
     ({ id: id.repeat(64), kind: 1, pubkey: "aa".repeat(32), created_at: 0, tags: [], sig: "", content }) as NostrEvent;

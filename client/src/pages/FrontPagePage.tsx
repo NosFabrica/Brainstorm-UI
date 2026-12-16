@@ -1,4 +1,4 @@
-import { memo, useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Link, useLocation, useSearch } from "wouter";
 import { AnimatePresence, motion } from "framer-motion";
 import {
@@ -333,6 +333,7 @@ function FrontPageBody({ user }: { user: ReturnType<typeof useActiveAccountDispl
   // the page turns over at midnight.
   const now = useNow(60_000);
   const scheduleState = useObserverSchedule();
+  const swallowStrayClick = useUnlockGuard(scheduleState.status);
   const syncedSchedule = scheduleState.status === "ready" ? scheduleState.schedule : null;
   const todayZone = printedTodayZone(syncedSchedule, browserTimeZone());
 
@@ -1094,7 +1095,7 @@ function FrontPageBody({ user }: { user: ReturnType<typeof useActiveAccountDispl
         ? "locked"
         : "unknown";
   const panelBody = (
-    <div className="space-y-5">
+    <div className="space-y-5" onClickCapture={swallowStrayClick}>
       {/* What stands between the reader and a paper leads, while anything does. */}
       {setupCard}
       {checkingLine}
@@ -1334,6 +1335,29 @@ function FrontPageBody({ user }: { user: ReturnType<typeof useActiveAccountDispl
 
 /** Below this the panel has no room beside the paper (Tailwind's lg). */
 const PANEL_BESIDE = 1024;
+
+/** As long as a double-click takes, and shorter than reading what just appeared. */
+const UNLOCK_GUARD_MS = 600;
+
+/**
+ * Unlocking puts other controls where Unlock was: Print, and the switch that turns the mornings
+ * off. The second click of a double-click would land on them, so for a moment after the
+ * schedule opens the panel takes no click.
+ */
+function useUnlockGuard(status: string): (e: React.MouseEvent) => void {
+  const locked = useRef(false);
+  const openedAt = useRef(0);
+  useLayoutEffect(() => {
+    if (locked.current && status === "ready") openedAt.current = Date.now();
+    // Opening may pass through a load: it is still the same unlock.
+    locked.current = status === "locked" || (locked.current && status === "loading");
+  }, [status]);
+  return useCallback((e) => {
+    if (Date.now() - openedAt.current >= UNLOCK_GUARD_MS) return;
+    e.preventDefault();
+    e.stopPropagation();
+  }, []);
+}
 
 /** One part of the "Your paper" panel, named for a screen reader as it is for the eye. */
 /** A relay as a reader names it: its host, without the scheme or a trailing slash. */
