@@ -127,6 +127,15 @@ describe("MakeItYours (the Your paper panel: name, teams, topics)", () => {
   });
 
   it("previews the reader's own paper as it would be published: the look picked, their private sections out", async () => {
+    // The preview loads these when first opened. Cold, on a busy machine, that alone can outlast
+    // the second a query waits, so they are loaded before anything is timed.
+    const [{ loadLook }] = await Promise.all([
+      import("@/lib/frontPage/looks"),
+      import("@/lib/frontPage/personal"),
+      import("@/lib/frontPage/validate"),
+    ]);
+    await Promise.all([loadLook("velvet"), loadLook("airmail")]);
+
     const html = `<!doctype html><html><head><title>The Daily Me</title></head><body><h1>The Daily Me</h1><p>All night.</p>
 <section data-personal="topics"><h2>Your topics</h2><p>A quartet played.</p></section>
 <aside data-personal="weather"><p>Clear sky in Lisbon.</p></aside></body></html>`;
@@ -137,7 +146,8 @@ describe("MakeItYours (the Your paper panel: name, teams, topics)", () => {
 
     const dialog = await screen.findByRole("dialog", { name: "Your paper in Velvet" });
     const page = async (look: string) => {
-      const frame = await within(dialog).findByTitle(`Your paper in ${look}`);
+      // Longer than the usual second: making the page is real work, and a CI machine can be slow.
+      const frame = await within(dialog).findByTitle(`Your paper in ${look}`, {}, { timeout: 4000 });
       return frame.getAttribute("srcdoc") ?? "";
     };
     const velvet = await page("Velvet");
