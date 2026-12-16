@@ -30,5 +30,6 @@ describe("isVideoFileUrl", () => {
     expect(isVideoFileUrl("https://cdn.example/clip.mov#t=1")).toBe(true);
     expect(isVideoFileUrl("https://cdn.example/photo.jpg")).toBe(false);
     expect(isVideoFileUrl("https://rfi.fr/story")).toBe(false);
+    expect(isVideoFileUrl("javascript:alert(1)//https://cdn.example/clip.mp4")).toBe(false);
   });
 });

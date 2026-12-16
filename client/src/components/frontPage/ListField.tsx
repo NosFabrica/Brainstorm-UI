@@ -9,6 +9,15 @@ import type { InterestCheck } from "@/services/frontPage";
 /** What is known of one item: still being asked, or the check's answer. */
 type Checked = InterestCheck | { state: "checking" };
 
+/** One thing the field can offer while the reader types. */
+export interface Suggestion {
+  name: string;
+  /** What pressing it adds, where that isn't the name: a team as people write it. */
+  adds?: string;
+  /** A line that tells it from its namesakes: a team's sport and country. */
+  line?: string;
+}
+
 const posts = (n: number) => `${n} ${n === 1 ? "post" : "posts"}`;
 
 /**
@@ -19,8 +28,9 @@ const posts = (n: number) => `${n} ${n === 1 ? "post" : "posts"}`;
  *
  * With `check`, each item is asked about once, as it appears: how many posts a print would
  * have found for it this week, shown on the item, or a warning under the list when there
- * were none (a misspelling looks exactly like that). A warning never refuses an item: a
- * team can simply have had a quiet week. A check that couldn't be made says nothing.
+ * were none (a misspelling looks exactly like that, so the warning says to check it, unless
+ * the name is `listed`). A warning never refuses an item: a team can simply have had a quiet
+ * week. A check that couldn't be made says nothing.
  */
 export function ListField({
   label,
@@ -31,6 +41,8 @@ export function ListField({
   disabled = false,
   large = false,
   check,
+  suggest,
+  listed,
 }: {
   /** Names the field and the list for a screen reader. */
   label: string;
@@ -44,8 +56,14 @@ export function ListField({
   large?: boolean;
   /** What a print would find for an item (services/interestCheck). */
   check?: (item: string, signal: AbortSignal) => Promise<InterestCheck>;
+  /** What matches the text typed so far. Only ever an offer: anything typed can still be added. */
+  suggest?: (text: string) => readonly Suggestion[];
+  /** Whether an item is a name the suggestions' list holds: its spelling is then not in doubt. */
+  listed?: (item: string) => boolean;
 }) {
   const [text, setText] = useState("");
+  const field = useRef<HTMLInputElement>(null);
+  const offers = useRef<HTMLDivElement>(null);
   const [checked, setChecked] = useState<Record<string, Checked>>({});
   // One check an item for as long as the field is shown; answers still out when it goes are dropped.
   const asked = useRef(new Set<string>());
@@ -84,6 +102,16 @@ export function ListField({
     if (!held(item)) onChange([...items, item]);
   };
   const offered = ideas.filter((idea) => !held(idea));
+  const suggested = suggest && !full ? suggest(text).filter((s) => !held(s.adds ?? s.name)) : [];
+  // Arrow keys walk from the field down the suggestions and back; Escape returns to the field.
+  const offer = (n: number) => offers.current?.querySelectorAll<HTMLButtonElement>("button")[n];
+  const walk = (e: React.KeyboardEvent, from: number) => {
+    const to = e.key === "ArrowDown" ? Math.min(from + 1, suggested.length - 1) : e.key === "ArrowUp" ? from - 1 : null;
+    if (to === null && e.key !== "Escape") return;
+    if (from < 0 && (e.key !== "ArrowDown" || suggested.length === 0)) return;
+    e.preventDefault();
+    (to === null || to < 0 ? field.current : offer(to))?.focus();
+  };
   return (
     <div className="flex flex-col gap-2" data-testid="list-field">
       {items.length > 0 && (
@@ -147,7 +175,7 @@ export function ListField({
                   ) : (
                     <>
                       Nothing about <strong className="font-semibold">{item}</strong> from the people you trust this
-                      week. Check the spelling, or keep it if it has only been quiet.
+                      week. {listed?.(item) ? "Keep it" : "Check the spelling, or keep it"} if it has only been quiet.
                     </>
                   )}
                 </li>
@@ -165,6 +193,8 @@ export function ListField({
           }}
         >
           <Input
+            ref={field}
+            onKeyDown={(e) => walk(e, -1)}
             value={text}
             onChange={(e) => setText(e.target.value)}
             placeholder={placeholder}
@@ -185,6 +215,32 @@ export function ListField({
             Add
           </Button>
         </form>
+      )}
+      {suggested.length > 0 && (
+        <div
+          ref={offers}
+          role="group"
+          aria-label="Suggestions"
+          className="flex flex-col overflow-hidden rounded-lg border border-border"
+        >
+          {suggested.map((s, n) => (
+            <button
+              onKeyDown={(e) => walk(e, n)}
+              // Two clubs can share a name; the line is what tells them apart.
+              key={`${s.name}|${s.line ?? ""}`}
+              type="button"
+              disabled={disabled}
+              onClick={() => {
+                add(s.adds ?? s.name);
+                field.current?.focus();
+              }}
+              className="flex min-w-0 flex-col items-start px-3 py-1.5 text-left hover:bg-muted focus-visible:bg-muted focus-visible:outline-none disabled:opacity-40"
+            >
+              <span className="max-w-full truncate text-sm text-foreground">{s.name}</span>
+              {s.line && <span className="max-w-full truncate text-xs text-muted-foreground">{s.line}</span>}
+            </button>
+          ))}
+        </div>
       )}
       <span className="text-xs text-muted-foreground" data-testid="list-field-count">
         {items.length} of {LIST_MOST}

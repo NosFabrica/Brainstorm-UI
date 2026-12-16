@@ -4,6 +4,7 @@
  * short text) can reuse it without pulling in the whole profile page.
  */
 import { EmojiText } from "@/components/ui/custom-emoji";
+import { safeHref } from "@/lib/safeHref";
 
 const URL_REGEX = /(https?:\/\/[^\s<>"')\]]+)/g;
 
@@ -19,7 +20,7 @@ export function LinkedText({ text, tags }: { text: string; tags?: string[][] }) 
           return (
             <a
               key={i}
-              href={part}
+              href={safeHref(part)}
               target="_blank"
               rel="noopener"
               className="break-all text-brand-link underline decoration-brand-link/[0.4] underline-offset-2"
