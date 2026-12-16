@@ -67,8 +67,9 @@ needs no key of their own for either: Brainstorm AI thinks for them, and they do
     your plan. GetSoundAI runs it and sees what goes into it", not "your Assistant doesn't have this key".
   - **Written only where the reader picks it for the schedule**, and only where `VITE_FEATURE_OBSERVER_FALLBACK` is
     on: the front page's "Print with Brainstorm AI" (which also drops the schedule's `model`, Brainstorm AI having
-    one), its "Schedule Brainstorm AI too", and the schedule card's "Use Brainstorm AI" beside the warning that the
-    Assistant has no key. Naming Brainstorm AI in Settings or the chat never rewrites the schedule; the front page
+    one), its "Schedule Brainstorm AI too", the schedule card's "Use Brainstorm AI" beside the warning that the
+    Assistant has no key, and the questions before a first paper, which start on the Assistant and Brainstorm AI,
+    show both with a Change, and write them only once the reader has agreed to a public Observer and founds the paper. Naming Brainstorm AI in Settings or the chat never rewrites the schedule; the front page
     says, then, that scheduled papers still print with the key the schedule names. A schedule not made yet isn't
     made for it. The schedule's `model` is still never read for Brainstorm AI, and no model picker is shown for it.
   - **Offered on that flag alone** (2026-12-16): the schedule card's "Use Brainstorm AI" no longer waits for
