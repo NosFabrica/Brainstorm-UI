@@ -10,10 +10,11 @@
  * list's own page says it's the one on screen (`useAssistant().setPageList`),
  * which the model is told: a thing named there is likelier meant for it.
  *
- * A signed-in admin's for now: nothing of it shows to anyone else, signed in
- * or not.
+ * A signed-in admin's, or every signed-in reader's where FEATURES.assistantForAll
+ * is on: nothing of it shows to anyone else, signed in or not.
  */
 import { createContext, Suspense, useContext, useMemo, useState, type ReactNode } from "react";
+import { FEATURES } from "@/config/featureFlags";
 import { useActiveAccountDisplay } from "@/hooks/useActiveAccountDisplay";
 import { AssistantPageContext, type AssistantPage } from "@/hooks/useAssistantPage";
 import type { HeaderEvent } from "@/lib/conceptResolution";
@@ -74,8 +75,8 @@ export function AssistantProvider({ children }: { children: ReactNode }) {
     }),
     [],
   );
-  // Signed in, and an admin: nobody else has an assistant yet, and no setting of a browser's says otherwise.
-  const mine = !!me?.pubkey && me.isAdmin === true;
+  // Signed in, and an admin, or anyone signed in where it's open to all: no setting of a browser's says otherwise.
+  const mine = !!me?.pubkey && (me.isAdmin === true || FEATURES.assistantForAll);
   return (
     <AssistantContext.Provider value={mine ? api : null}>
       <AssistantPageContext.Provider value={mine ? page : null}>{children}</AssistantPageContext.Provider>

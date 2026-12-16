@@ -813,7 +813,9 @@ describe("who prints: devices or the Brainstorm Assistant (NIP-FB runner)", () =
       expect(out.private).toEqual([["param", "key", "https://brainstorm.world/ai"]]);
     });
 
-    it("doesn't offer Brainstorm AI to a reader it isn't offered to", () => {
+    it("offers Brainstorm AI by name even where it doesn't answer the reader in this tab", () => {
+      // The schedule's print goes through observer-service and the gateway's service route, not the
+      // reader route: with readers off (the house check off or still checking) it is offered all the same.
       features.observerFallback = true;
       assistantKeys.value = { status: "ready", keys: [] };
       ownKeys.value = { status: "ready", keys: [] };
@@ -821,7 +823,7 @@ describe("who prints: devices or the Brainstorm Assistant (NIP-FB runner)", () =
         houseModel.value = { status };
         const c = card();
         expect(screen.getByTestId("front-page-schedule-who-no-key")).toBeTruthy();
-        expect(screen.queryByTestId("front-page-schedule-who-use-house")).toBeNull();
+        expect(screen.getByTestId("front-page-schedule-who-use-house")).toBeTruthy();
         c.unmount();
       }
     });

@@ -71,6 +71,9 @@ needs no key of their own for either: Brainstorm AI thinks for them, and they do
     Assistant has no key. Naming Brainstorm AI in Settings or the chat never rewrites the schedule; the front page
     says, then, that scheduled papers still print with the key the schedule names. A schedule not made yet isn't
     made for it. The schedule's `model` is still never read for Brainstorm AI, and no model picker is shown for it.
+  - **Offered on that flag alone** (2026-12-16): the schedule card's "Use Brainstorm AI" no longer waits for
+    Brainstorm AI to answer the reader in the tab (`useHouseModel`, the server's reader route). The scheduled print
+    goes through observer-service and the service-key route, so a deployment with readers off still offers it.
 
 ## Not decided here
 

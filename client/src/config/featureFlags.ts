@@ -40,6 +40,12 @@ export const FEATURES = {
    */
   observerFallback: boolEnv(env.VITE_FEATURE_OBSERVER_FALLBACK, false),
   /**
+   * The Assistant's chat for every signed-in reader, not only admins (AssistantProvider). On
+   * where Brainstorm AI answers readers (the server's AI_GATEWAY_READERS_ENABLED), so a reader
+   * with no key of their own can talk to it at once; off, it stays an admin's.
+   */
+  assistantForAll: boolEnv(env.VITE_FEATURE_ASSISTANT_FOR_ALL, false),
+  /**
    * All's tag filters and the tabs of the tags the words name. Staging only: the
    * filters are found among the results loaded so far, not every result, and
    * that can't ship to production (2026-11-18). Delete the host check to ship.

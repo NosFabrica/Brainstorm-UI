@@ -40,15 +40,17 @@ container additionally substitutes them into `config.js` at container start
 read through [`client/src/lib/runtimeEnv.ts`](client/src/lib/runtimeEnv.ts), which
 prefers the runtime value and falls back to the build-time one.
 
-| Variable                        | Meaning                                                                                            |
-| ------------------------------- | -------------------------------------------------------------------------------------------------- |
-| `VITE_API_URL`                  | Base URL of the brainstorm_server API                                                              |
-| `VITE_NIP85_RELAY_URL`          | Relay where the deployment's Trusted Assertions live                                               |
-| `VITE_SEARCH_RELAY_URL`         | SearchOverTrust relay (NIP-50) behind search and admin people search — unset disables both         |
-| `VITE_TAG_RELAY_URLS`           | Comma-separated tag relays; unset falls back to the hub in `client/src/config/tagging.config.json` |
-| `VITE_FEATURE_AGENT_SUITE`      | Feature flag — agent suite (default off)                                                           |
-| `VITE_FEATURE_ASSISTANTS_ADMIN` | Feature flag — assistants admin (default off)                                                      |
-| `VITE_HOUSE_OBSERVER`           | House observer (64-hex) logged-out search ranks through; unset → looked up via NIP-05 `_`          |
+| Variable                         | Meaning                                                                                                                             |
+| -------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
+| `VITE_API_URL`                   | Base URL of the brainstorm_server API                                                                                               |
+| `VITE_NIP85_RELAY_URL`           | Relay where the deployment's Trusted Assertions live                                                                                |
+| `VITE_SEARCH_RELAY_URL`          | SearchOverTrust relay (NIP-50) behind search and admin people search — unset disables both                                          |
+| `VITE_TAG_RELAY_URLS`            | Comma-separated tag relays; unset falls back to the hub in `client/src/config/tagging.config.json`                                  |
+| `VITE_FEATURE_AGENT_SUITE`       | Feature flag — agent suite (default off)                                                                                            |
+| `VITE_FEATURE_ASSISTANTS_ADMIN`  | Feature flag — assistants admin (default off)                                                                                       |
+| `VITE_FEATURE_OBSERVER_FALLBACK` | Feature flag — the morning card says Brainstorm AI writes a paper the Assistant has no key for, and offers it by name (default off) |
+| `VITE_FEATURE_ASSISTANT_FOR_ALL` | Feature flag — the Assistant's chat for every signed-in reader, not only admins (default off)                                       |
+| `VITE_HOUSE_OBSERVER`            | House observer (64-hex) logged-out search ranks through; unset → looked up via NIP-05 `_`                                           |
 
 ## Deploying to staging
 
