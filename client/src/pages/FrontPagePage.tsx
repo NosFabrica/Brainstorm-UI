@@ -113,7 +113,15 @@ import {
   observerPlace,
   withObserverPlace,
 } from "@/lib/frontPage/observerSchedule";
-import { browserTimeZone, formatClock, readTask, type TaskTags } from "@/lib/scheduledTasks";
+import {
+  browserTimeZone,
+  formatClock,
+  formatNext,
+  nextRunAt,
+  readTask,
+  type ScheduledTask,
+  type TaskTags,
+} from "@/lib/scheduledTasks";
 import { updateObserverSchedule } from "@/services/observerSchedule";
 import { useObserverSchedule } from "@/hooks/useObserverSchedule";
 import { DayStrip, TODAY, type StripDay } from "@/components/frontPage/DayStrip";
@@ -981,7 +989,7 @@ function FrontPageBody({ user }: { user: ReturnType<typeof useActiveAccountDispl
     >
       <Lock className="mt-0.5 h-3 w-3 shrink-0" aria-hidden="true" />
       <span className="min-w-0 flex-1">
-        Your paper's settings are locked: a paper printed now leaves out any name, topics or teams you gave it.
+        Your paper's settings are locked: a paper printed now leaves out any name, look, topics or teams you gave it.
       </span>
       <Button
         size="sm"
@@ -994,6 +1002,10 @@ function FrontPageBody({ user }: { user: ReturnType<typeof useActiveAccountDispl
       </Button>
     </div>
   );
+  // The mornings are the Assistant's, and Print still prints here: said at the button, so
+  // pressing it is never mistaken for asking the Assistant. Who prints is public in the
+  // schedule, so this is known while its time is still locked.
+  const assistantPrints = named !== null && named === mywot.taPubkey;
   // Whose site the links lead to: the one the newest paper is on. An Assistant prints on its
   // own site, so the reader's own address there would be an older paper, or none at all.
   const newestByRunner = mergeSiteEditions(site?.editions ?? [], runnerShown?.editions ?? [])[0]?.byRunner;
@@ -1100,6 +1112,7 @@ function FrontPageBody({ user }: { user: ReturnType<typeof useActiveAccountDispl
             busy={busy}
             canPrint={!!model}
             again={!!shown}
+            assistant={assistantPrints ? assistantPrintsNext(syncedSchedule, now) : null}
             printRef={printRef}
             onPrint={print}
           />
@@ -1415,6 +1428,16 @@ function whatToName(keyUrl: string): string {
   return !preset || preset.keyless ? "e.g. llama3.3" : `as ${preset.name} names it`;
 }
 
+/** When the reader's Assistant prints next, or why it doesn't; no time while their schedule is locked. */
+function assistantPrintsNext(schedule: ScheduledTask | null, now: number): string {
+  if (!schedule) return "Your Assistant prints on your schedule.";
+  if (!schedule.enabled) return "Your schedule is off, so your Assistant isn't printing.";
+  if (schedule.cron === null) return "Your schedule has no time yet, so your Assistant isn't printing.";
+  const next = nextRunAt(schedule, now);
+  if (next === null) return "This app can't tell from your schedule when your Assistant prints next.";
+  return `Your Assistant prints your next paper ${formatNext(next, now)}.`;
+}
+
 /** The panel's Print: the model, the reason Print is off when it is, and Print. */
 function PrintControls({
   picker,
@@ -1423,6 +1446,7 @@ function PrintControls({
   busy,
   canPrint,
   again,
+  assistant,
   printRef,
   onPrint,
 }: {
@@ -1434,6 +1458,8 @@ function PrintControls({
   canPrint: boolean;
   /** Today's paper exists: this prints it again. */
   again: boolean;
+  /** When the Assistant prints next (`assistantPrintsNext`), while it prints the mornings; null when it doesn't. */
+  assistant: string | null;
   printRef: React.Ref<HTMLButtonElement>;
   onPrint: () => void;
 }) {
@@ -1446,6 +1472,11 @@ function PrintControls({
         </p>
       )}
       {printedHint}
+      {assistant && (
+        <p className="text-xs text-muted-foreground" data-testid="front-page-print-assistant">
+          {assistant} This button prints one now, while Brainstorm is open.
+        </p>
+      )}
       <Button
         ref={printRef}
         size="lg"
@@ -1462,7 +1493,13 @@ function PrintControls({
             <BrainLogo size={16} mono />
           </span>
         )}
-        {again ? "Print again" : "Print today's paper"}
+        {assistant
+          ? again
+            ? "Print again on this device"
+            : "Print on this device"
+          : again
+            ? "Print again"
+            : "Print today's paper"}
       </Button>
     </div>
   );

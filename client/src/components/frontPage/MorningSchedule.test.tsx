@@ -555,6 +555,19 @@ describe("who prints: devices or the Brainstorm Assistant (NIP-FB runner)", () =
     expect(readTask(timed).setAt).toBeGreaterThanOrEqual(Math.floor(before / 1000));
   });
 
+  it("explains the devices' choice, and what the Assistant would change", () => {
+    render(
+      <MorningSchedule
+        schedule={ready("0 6 * * *") as unknown as ObserverSchedule}
+        reader={READER}
+        assistant={ASSISTANT}
+      />,
+    );
+    expect(screen.getByTestId("front-page-schedule-who-note")).toHaveTextContent(
+      "It prints from whichever of your devices runs Amethyst with printing on. Your Assistant prints it even when they are all off.",
+    );
+  });
+
   it("switching back to devices removes the runner", async () => {
     update.mockResolvedValue({ success: true });
     render(<MorningSchedule schedule={withRunner([ASSISTANT])} assistant={ASSISTANT} sites={NO_SITES} />);

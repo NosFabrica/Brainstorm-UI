@@ -744,6 +744,12 @@ function WhoPrintsChoice({
           ))}
         </ToggleGroup>
       </div>
+      {who === "devices" && (
+        <p className="text-xs text-muted-foreground" data-testid="front-page-schedule-who-note">
+          It prints from whichever of your devices runs Amethyst with printing on. Your Assistant prints it even when
+          they are all off.
+        </p>
+      )}
       {who === "assistant" && (
         <p className="text-xs text-muted-foreground" data-testid="front-page-schedule-who-note">
           {FEATURES.observerFallback ? (
