@@ -78,7 +78,7 @@ import { useAgentKeys } from "@/hooks/useAgentKeys";
 import { usePrefersReducedMotion } from "@/hooks/usePrefersReducedMotion";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { logout } from "@/accounts/login-flow";
-import { apiRoot, providerName, type AgentKey } from "@/lib/agentKeys";
+import { apiRoot, presetForUrl, providerName, type AgentKey } from "@/lib/agentKeys";
 import { keyName, sameKey } from "@/lib/assistantKeys";
 import { rankModels, type ModelLimits } from "@/lib/frontPage/writer";
 import { noteworthy, type ResolveChange } from "@/lib/frontPage/resolve";
@@ -934,7 +934,7 @@ function FrontPageBody({ user }: { user: ReturnType<typeof useActiveAccountDispl
                 {printLocked}
               </>
             }
-            hint={models.status === "unlisted" && !model}
+            hint={models.status === "unlisted" && !model && key ? whatToName(key.url) : null}
             busy={busy}
             canPrint={!!model}
             again={!!shown}
@@ -1240,6 +1240,17 @@ function Fade({ children }: { children: React.ReactNode }) {
   );
 }
 
+/**
+ * What to name in an empty model box: a model the reader's provider is known to have, else whose
+ * names to use. A model that runs on the reader's own computer is the example only where the
+ * provider is one of those, or an address of the reader's own.
+ */
+function whatToName(keyUrl: string): string {
+  const preset = presetForUrl(keyUrl);
+  if (preset?.model) return `e.g. ${preset.model}`;
+  return !preset || preset.keyless ? "e.g. llama3.3" : `as ${preset.name} names it`;
+}
+
 /** The panel's Print: the model, the reason Print is off when it is, and Print. */
 function PrintControls({
   picker,
@@ -1253,7 +1264,8 @@ function PrintControls({
 }: {
   picker: React.ReactNode;
   printedHint: React.ReactNode;
-  hint: boolean;
+  /** What to name, while the reader has yet to type a model (`whatToName`); null when there is nothing to say. */
+  hint: string | null;
   busy: boolean;
   canPrint: boolean;
   /** Today's paper exists: this prints it again. */
@@ -1266,7 +1278,7 @@ function PrintControls({
       {picker}
       {hint && (
         <p className="text-xs text-muted-foreground" data-testid="front-page-model-hint">
-          Name a model to print, e.g. llama3.3
+          Name a model to print, {hint}
         </p>
       )}
       {printedHint}

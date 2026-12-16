@@ -52,12 +52,8 @@ export interface Provider {
 }
 
 /** What the chat knows of a provider beyond the shared list: it drafts by tool calls, with a key typed here. */
-const CHAT_KNOWS: Record<
-  string,
-  Partial<Pick<Provider, "hint" | "model" | "open" | "speaks" | "keysSays" | "note">>
-> = {
-  openrouter: { hint: "Many models with one key", model: "anthropic/claude-opus-5.5", open: true },
-  anthropic: { model: "claude-opus-5-5" },
+const CHAT_KNOWS: Record<string, Partial<Pick<Provider, "hint" | "open" | "speaks" | "keysSays" | "note">>> = {
+  openrouter: { hint: "Many models with one key", open: true },
   // A Routstr node's list of models is anyone's to read, and names them as that node does: no
   // model is chosen. Each node holds its own balances against its own keys.
   routstr: {
@@ -81,7 +77,7 @@ export const PROVIDERS: readonly Provider[] = AGENT_PRESETS.map((preset) => ({
   hint: preset.hint ?? "",
   url: preset.url || null,
   keysAt: preset.keyPage ?? null,
-  model: null,
+  model: preset.model ?? null,
   open: !!preset.keyless,
   keyless: !!preset.keyless,
   ...CHAT_KNOWS[preset.id],
