@@ -21,6 +21,7 @@ import {
   observerList,
   observerMasthead,
   observerMotto,
+  observerOutlets,
   privateSections,
   type PersonalSection,
 } from "@/lib/frontPage/readerSettings";
@@ -443,18 +444,19 @@ export function startPrint(start: StartPrint) {
 }
 
 /**
- * The paper's own name, topics and teams, from the schedule this session has open for the
+ * The paper's own name, topics, teams and outlets, from the schedule this session has open for the
  * account (`heldScheduleTags`): what "Make it yours" and the first-run questions saved. None
  * of them while the schedule is locked or absent, and the paper then prints as it always did.
  */
 function readerPaper(pubkey: string) {
   const tags = heldScheduleTags(pubkey);
-  if (!tags) return { masthead: null, motto: null, topics: [], teams: [] };
+  if (!tags) return { masthead: null, motto: null, topics: [], teams: [], outlets: [] };
   return {
     masthead: observerMasthead(tags),
     motto: observerMotto(tags),
     topics: observerList(tags, TOPICS_TAG),
     teams: observerList(tags, TEAMS_TAG),
+    outlets: observerOutlets(tags),
   };
 }
 

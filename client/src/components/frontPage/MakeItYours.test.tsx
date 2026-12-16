@@ -11,6 +11,18 @@ vi.mock("@/hooks/useTeamSuggestions", () => ({
   useTeamSuggestions: () => offered.suggest,
   useTeamListed: () => offered.listed,
 }));
+const listed = vi.hoisted(() => ({
+  outlets: [] as { name: string; site: string; type?: string; country?: string }[],
+}));
+vi.mock("@/hooks/useOutletSuggestions", async () => {
+  const { suggestOutlets } = await import("@/lib/frontPage/outletSuggestions");
+  return {
+    useOutletSuggestions: () => ({
+      listed: listed.outlets,
+      suggest: listed.outlets.length ? (text: string) => suggestOutlets(listed.outlets, text) : undefined,
+    }),
+  };
+});
 vi.mock("@/services/interestCheck", () => ({ checkReaderInterest: (...args: unknown[]) => checked(...args) }));
 
 const saved = {
@@ -18,8 +30,10 @@ const saved = {
   motto: "",
   teams: ["Chicago Bulls"],
   topics: ["Jazz"],
-  keptPrivate: [] as ("teams" | "topics")[],
+  outlets: [] as { site: string; name: string }[],
+  keptPrivate: [] as ("teams" | "topics" | "outlets")[],
 };
+const GUARDIAN = { site: "theguardian.com", name: "The Guardian" };
 const show = (props: Partial<Parameters<typeof MakeItYours>[0]> = {}) => {
   const onSave = vi.fn();
   const view = render(
@@ -36,7 +50,7 @@ describe("MakeItYours (the Your paper panel: name, teams, topics)", () => {
     expect(screen.getByRole("button", { name: "Remove Chicago Bulls" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Remove Jazz" })).toBeInTheDocument();
     expect(screen.getByTestId("front-page-yours-note")).toHaveTextContent(
-      "Papers you print here use these: your name and tagline on the paper, and what the people you trust said about your topics and teams. A private section is left out of the paper you publish, from the next one, and is read on this device only. Your Assistant and Amethyst don't use these yet.",
+      "Papers you print here use these: your name and tagline on the paper, what the people you trust said about your topics and teams, and what they shared from your outlets. A private section is left out of the paper you publish, from the next one, and is read on this device only. Your Assistant and Amethyst don't use these yet.",
     );
     // Nothing changed: nothing to save.
     expect(save()).toBeDisabled();
@@ -56,6 +70,7 @@ describe("MakeItYours (the Your paper panel: name, teams, topics)", () => {
       motto: "",
       teams: ["Chicago Bulls", "Chicago Cubs"],
       topics: [],
+      outlets: [],
       keptPrivate: [],
     });
   });
@@ -113,10 +128,10 @@ describe("MakeItYours (the Your paper panel: name, teams, topics)", () => {
     const onUnlock = vi.fn();
     const { view } = show({ schedule: "locked", onUnlock });
     expect(screen.getByTestId("front-page-yours-locked")).toHaveTextContent(
-      "Your paper's name, teams and topics are locked with your schedule.",
+      "Your paper's name, teams, topics and outlets are locked with your schedule.",
     );
     expect(screen.queryByRole("textbox", { name: "Paper's name" })).toBeNull();
-    const unlock = screen.getByRole("button", { name: "Unlock to edit your paper's name, teams and topics" });
+    const unlock = screen.getByRole("button", { name: "Unlock to edit your paper's name, teams, topics and outlets" });
     expect(unlock).toHaveTextContent("Unlock to edit");
     fireEvent.click(unlock);
     expect(onUnlock).toHaveBeenCalledTimes(1);
@@ -175,6 +190,118 @@ describe("MakeItYours (the Your paper panel: name, teams, topics)", () => {
       expect(onSave).toHaveBeenCalledWith(expect.objectContaining({ teams: ["Chicago Bulls", "Borussia Dortmund"] }));
     } finally {
       offered.suggest = undefined;
+    }
+  });
+
+  it("shows the outlets the schedule holds by name, and that they are kept out of the published paper", () => {
+    show({ outlets: [GUARDIAN], keptPrivate: ["outlets"] });
+    expect(screen.getByRole("button", { name: "Remove The Guardian" })).toBeInTheDocument();
+    expect(screen.getByTestId("front-page-yours-outlets-shown")).toHaveTextContent("Private");
+    expect(save()).toBeDisabled();
+  });
+
+  it("offers outlets from the News Outlets list as the reader types, and saves a pick as its site and its name", () => {
+    listed.outlets = [{ name: "The Guardian", site: "theguardian.com", type: "Newspaper", country: "United Kingdom" }];
+    try {
+      const { onSave } = show({ keptPrivate: ["outlets"] });
+      const field = screen.getByRole("textbox", { name: "Outlets" });
+      fireEvent.change(field, { target: { value: "guar" } });
+      const offer = within(screen.getByRole("group", { name: "Suggestions" })).getByRole("button");
+      expect(offer).toHaveTextContent("Newspaper · United Kingdom · theguardian.com");
+      fireEvent.click(offer);
+      expect(screen.getByRole("button", { name: "Remove The Guardian" })).toBeInTheDocument();
+      fireEvent.click(save());
+      expect(onSave).toHaveBeenCalledWith(expect.objectContaining({ outlets: [GUARDIAN] }));
+    } finally {
+      listed.outlets = [];
+    }
+  });
+
+  it("follows a site the list does not have by its address, and takes nothing that is neither", () => {
+    const { onSave } = show({ keptPrivate: ["outlets"] });
+    const field = screen.getByRole("textbox", { name: "Outlets" });
+    fireEvent.change(field, { target: { value: "my favourite paper" } });
+    fireEvent.submit(field.closest("form")!);
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "Pick an outlet from the suggestions, or type its site’s address, like example.com.",
+    );
+    fireEvent.change(field, {
+      target: { value: "https://www.Example-News.org/world/a-long-story-address-well-past-forty-characters" },
+    });
+    fireEvent.submit(field.closest("form")!);
+    fireEvent.click(save());
+    expect(onSave).toHaveBeenCalledWith(
+      expect.objectContaining({ outlets: [{ site: "example-news.org", name: "example-news.org" }] }),
+    );
+  });
+
+  it("keeps a reader’s first outlet out of the published paper unless they choose to publish it", () => {
+    // A reader who had chosen to publish everything: nothing is named private.
+    const { onSave } = show({ keptPrivate: [] });
+    expect(screen.getByTestId("front-page-yours-outlets-shown")).toHaveTextContent("Published");
+    const field = screen.getByRole("textbox", { name: "Outlets" });
+    fireEvent.change(field, { target: { value: "npr.org" } });
+    fireEvent.submit(field.closest("form")!);
+    expect(screen.getByTestId("front-page-yours-outlets-shown")).toHaveTextContent("Private");
+    fireEvent.click(save());
+    expect(onSave).toHaveBeenLastCalledWith(expect.objectContaining({ keptPrivate: ["outlets"] }));
+    // The choice is still theirs.
+    fireEvent.click(screen.getByRole("switch", { name: "Show your outlets in the paper you publish" }));
+    fireEvent.click(save());
+    expect(onSave).toHaveBeenLastCalledWith(expect.objectContaining({ keptPrivate: [] }));
+  });
+
+  it("leaves the choice alone for a reader who already follows outlets and publishes them", () => {
+    const { onSave } = show({ outlets: [GUARDIAN], keptPrivate: [] });
+    const field = screen.getByRole("textbox", { name: "Outlets" });
+    fireEvent.change(field, { target: { value: "npr.org" } });
+    fireEvent.submit(field.closest("form")!);
+    fireEvent.click(save());
+    expect(onSave).toHaveBeenCalledWith(expect.objectContaining({ keptPrivate: [] }));
+  });
+
+  it("checks each outlet by its site, and says so plainly when nobody the reader trusts shared from it", async () => {
+    checked
+      .mockReset()
+      .mockImplementation(async (_reader: string, _name: string, _signal: unknown, site?: string) =>
+        site === "theguardian.com" ? { state: "found", posts: 5 } : { state: "quiet" },
+      );
+    show({
+      reader: "a".repeat(64),
+      teams: [],
+      topics: [],
+      outlets: [GUARDIAN, { site: "npr.org", name: "NPR" }],
+      keptPrivate: ["outlets"],
+    });
+    expect(await screen.findByText("5 posts")).toBeInTheDocument();
+    expect(await screen.findByTestId("list-field-quiet")).toHaveTextContent(
+      "Nothing shared from NPR by the people you trust this week. Keep it if it has only been quiet.",
+    );
+    expect(checked.mock.calls.map((c) => [c[0], c[1], c[3]])).toEqual([
+      ["a".repeat(64), "The Guardian", "theguardian.com"],
+      ["a".repeat(64), "NPR", "npr.org"],
+    ]);
+  });
+
+  it("follows a site once: another listing of a site it holds is neither offered nor added", () => {
+    listed.outlets = [
+      { name: "BBC News", site: "bbc.com" },
+      { name: "BBC", site: "bbc.com" },
+    ];
+    try {
+      const { onSave } = show({ outlets: [{ site: "bbc.com", name: "BBC News" }], keptPrivate: ["outlets"] });
+      const field = screen.getByRole("textbox", { name: "Outlets" });
+      fireEvent.change(field, { target: { value: "bbc" } });
+      expect(screen.queryByRole("group", { name: "Suggestions" })).toBeNull();
+      fireEvent.submit(field.closest("form")!);
+      fireEvent.change(field, { target: { value: "www.bbc.com/news" } });
+      fireEvent.submit(field.closest("form")!);
+      expect(screen.queryByRole("button", { name: "Remove BBC" })).toBeNull();
+      expect(screen.getByRole("button", { name: "Remove BBC News" })).toBeInTheDocument();
+      expect(save()).toBeDisabled();
+      expect(onSave).not.toHaveBeenCalled();
+    } finally {
+      listed.outlets = [];
     }
   });
 });

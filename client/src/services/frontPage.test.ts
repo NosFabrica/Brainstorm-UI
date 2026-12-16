@@ -1210,6 +1210,26 @@ describe("printFrontPage", () => {
   });
 });
 
+describe("pullCorpus for a reader who follows outlets", () => {
+  const STORY = ev({
+    id: "6".repeat(64),
+    pubkey: "cc".repeat(32),
+    content: "Read this: https://www.npr.org/2026/12/01/story",
+  });
+  const NAMED = ev({ id: "7".repeat(64), content: "NPR had it first, I think" });
+
+  it("searches each outlet by its site and keeps the posts that link there", async () => {
+    const { relay, asked } = fakeRelay({ searches: { "npr.org": [STORY, NAMED] } });
+    const interests = readerInterests({ topics: [], teams: [], outlets: [{ site: "npr.org", name: "NPR" }] });
+    const corpus = await pullCorpus({ relay: relay as never, observer: OBSERVER, until: 1_786_900_000, interests });
+    const lens = `observer:${OBSERVER} sort:rank filter:rank:gte:20`;
+    expect(asked.map((f) => f.search)).toContain(`${lens} npr.org`);
+    expect(corpus.interests?.map((i) => [i.interest.kind, i.interest.name, i.events.map((e) => e.id)])).toEqual([
+      ["outlet", "NPR", [STORY.id]],
+    ]);
+  });
+});
+
 describe("checkInterest (what a print would find for a team or a topic the reader is adding)", () => {
   const NOW = 1_787_000_000;
   const about = (id: string, content: string) => ev({ id: id.repeat(64), content });
@@ -1234,6 +1254,30 @@ describe("checkInterest (what a print would find for a team or a topic the reade
     );
     expect(asked[0].until).toBe(NOW);
     expect(asked[0].since).toBe(NOW - 7 * 24 * 60 * 60);
+  });
+
+  it("counts, for an outlet, the posts that link to its site", async () => {
+    const { relay, asked } = fakeRelay({
+      searches: {
+        "theguardian.com": [
+          about("6", "A good read: https://www.theguardian.com/world/2026/dec/01/a-story"),
+          // Named, not linked: as often another outlet's story quoting it.
+          about("7", "The Guardian says so, apparently."),
+        ],
+      },
+    });
+    const found = await checkInterest({
+      observer: OBSERVER,
+      name: "The Guardian",
+      site: "theguardian.com",
+      relay: relay as never,
+      now: NOW,
+    });
+    expect(found).toEqual({ state: "found", posts: 1 });
+    // The site is what is searched, not the name.
+    expect(String(asked[0].search)).toMatch(
+      new RegExp(`^observer:${OBSERVER} sort:rank filter:rank:gte:\\d+ theguardian\\.com$`),
+    );
   });
 
   it("says a quiet week apart from a relay that didn't answer", async () => {

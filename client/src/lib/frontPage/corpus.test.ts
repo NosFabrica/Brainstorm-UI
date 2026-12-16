@@ -301,6 +301,28 @@ describe("the reader's topics and teams", () => {
     expect(lede).toMatch(/truncated in this digest/);
   });
 
+  it("an outlet the reader follows is listed by its name, under a heading that says outlets are there", async () => {
+    const GUARDIAN = {
+      kind: "outlet" as const,
+      name: "The Guardian",
+      words: "theguardian.com",
+      site: "theguardian.com",
+    };
+    const story = ev({ id: "3".repeat(64), content: "Read this https://www.theguardian.com/a-story" });
+    const corpus = await assemble({
+      ...base,
+      desks: { notes: [note] },
+      interests: [
+        { interest: MUSIC, events: [song] },
+        { interest: GUARDIAN, events: [story] },
+      ],
+    });
+    const text = digest(corpus);
+    expect(text).toMatch(/## The reader's topics, teams and outlets \(2 posts\)/);
+    expect(text).toContain(`### Outlet: The Guardian (1)\n- [${story.id}] kind 1`);
+    expect(text).toContain("### Topic: Music (1)");
+  });
+
   it("a paper without them reads as it always did", async () => {
     const without = await assemble({ ...base, desks: { notes: [note] } });
     expect(without.interests).toBeUndefined();

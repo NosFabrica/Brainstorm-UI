@@ -1,18 +1,20 @@
 /**
  * The parts of a paper that are about its reader: their weather (and so where they are),
- * their teams and their topics. A reader may keep any of them out of the copy they publish
+ * their teams, their topics and the outlets they follow (and so what they read). A reader
+ * may keep any of them out of the copy they publish
  * (./readerSettings `privateSections`): the paper they read here is the whole one, and the
  * one on their public Observer is that paper with those parts taken out.
  *
  * A part is known by its mark, `data-personal`, naming the sections it belongs to. The
  * writer is asked to mark each section's outermost element (./writer), and the print marks
- * any passage outside one that cites a post found only for the reader's topics or teams
+ * any passage outside one that cites a post found only for the reader's topics, teams or outlets
  * (`markPersonal`), so the mark doesn't rest on a model remembering it. A paper printed
  * before there were marks is read by its headings, as the writer was asked to head them.
  *
  * Brainstorm's own: a paper printed by Amethyst or by the Assistant carries no such parts.
  */
 import { INTERESTS_DESK, type Corpus } from "./corpus";
+import type { InterestKind } from "./interests";
 import { PERSONAL_ATTR, PERSONAL_SECTIONS, type PersonalSection } from "./readerSettings";
 
 export { PERSONAL_ATTR };
@@ -32,6 +34,7 @@ const HEADED: Record<PersonalSection, RegExp> = {
   weather: /^(your )?weather\b/i,
   teams: /^your teams\b/i,
   topics: /^your topics\b/i,
+  outlets: /^your outlets\b/i,
 };
 
 /** A heading, or a line set as one: where a section says what it is. */
@@ -91,13 +94,16 @@ export function publishedCopy(
   return { html: serialize(doc), removed: PERSONAL_SECTIONS.filter((s) => removed.has(s)) };
 }
 
+/** The section each kind of interest belongs to. */
+const SECTION_OF: Record<InterestKind, PersonalSection> = { topic: "topics", team: "teams", outlet: "outlets" };
+
 /** A passage: the smallest block a citation sits in. */
 const PASSAGES = "p, li, blockquote, figure, dd, td";
 
 /**
  * Marks [doc], a page the check passed, so `publishedCopy` can tell what is the reader's own.
  * A mark the writer set keeps the sections it names and loses anything else it said. A
- * passage that cites a post found only for the reader's topics or teams (the corpus's own
+ * passage that cites a post found only for the reader's topics, teams or outlets (the corpus's own
  * desk for them), outside an element already marked for it, is marked itself: those posts
  * are in the paper because of what the reader follows, wherever the writer used them.
  */
@@ -112,7 +118,7 @@ export function markPersonal(doc: Document, corpus: Corpus): void {
   if (onlyForReader.size === 0) return;
   const foundFor = new Map<string, Set<PersonalSection>>();
   for (const { interest, events } of corpus.interests ?? []) {
-    const section: PersonalSection = interest.kind === "team" ? "teams" : "topics";
+    const section = SECTION_OF[interest.kind];
     for (const event of events) {
       if (!onlyForReader.has(event.id)) continue;
       const sections = foundFor.get(event.id) ?? new Set<PersonalSection>();

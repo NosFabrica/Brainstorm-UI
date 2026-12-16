@@ -121,10 +121,12 @@ import {
   observerList,
   observerMasthead,
   observerMotto,
+  observerOutlets,
   privateSections,
   withObserverList,
   withObserverMasthead,
   withObserverMotto,
+  withObserverOutlets,
   withPrivateSections,
 } from "@/lib/frontPage/readerSettings";
 import type { ObserverPlace } from "@/lib/frontPage/place";
@@ -627,9 +629,9 @@ function FrontPageBody({ user }: { user: ReturnType<typeof useActiveAccountDispl
     });
   };
 
-  // What makes the paper the reader's own: its name, their teams and topics, plain tags on
-  // the schedule that a print made here reads (lib/frontPage/readerSettings). The panel edits
-  // the three as one draft; a save that landed shows at once, until its event does.
+  // What makes the paper the reader's own: its name, their teams and topics and the outlets they
+  // follow, plain tags on the schedule that a print made here reads (lib/frontPage/readerSettings).
+  // The panel edits them as one draft; a save that landed shows at once, until its event does.
   const scheduleDoc = scheduleState.status === "ready" ? scheduleState.doc : null;
   const scheduledExtras = useMemo<PaperExtras>(
     () => ({
@@ -637,6 +639,7 @@ function FrontPageBody({ user }: { user: ReturnType<typeof useActiveAccountDispl
       motto: (scheduleDoc && observerMotto(scheduleDoc)) ?? "",
       teams: scheduleDoc ? observerList(scheduleDoc, TEAMS_TAG) : [],
       topics: scheduleDoc ? observerList(scheduleDoc, TOPICS_TAG) : [],
+      outlets: scheduleDoc ? observerOutlets(scheduleDoc) : [],
       keptPrivate: scheduleDoc ? privateSections(scheduleDoc).filter((s) => s !== "weather") : [],
     }),
     [scheduleDoc],
@@ -655,12 +658,15 @@ function FrontPageBody({ user }: { user: ReturnType<typeof useActiveAccountDispl
       withPrivateSections(
         withObserverMotto(
           withObserverMasthead(
-            withObserverList(withObserverList(d, TEAMS_TAG, next.teams), TOPICS_TAG, next.topics),
+            withObserverOutlets(
+              withObserverList(withObserverList(d, TEAMS_TAG, next.teams), TOPICS_TAG, next.topics),
+              next.outlets,
+            ),
             next.name,
           ),
           next.motto,
         ),
-        // This form decides for teams and topics; what the schedule says of the weather stays.
+        // This form decides for teams, topics and outlets; what the schedule says of the weather stays.
         [...privateSections(d).filter((s) => s === "weather"), ...next.keptPrivate],
       ),
     ).then((outcome) => {
@@ -960,6 +966,7 @@ function FrontPageBody({ user }: { user: ReturnType<typeof useActiveAccountDispl
           motto={extras.motto}
           teams={extras.teams}
           topics={extras.topics}
+          outlets={extras.outlets}
           keptPrivate={extras.keptPrivate}
           schedule={scheduleReadable}
           saving={extrasSave.saving || placeSave.saving || setting.saving}

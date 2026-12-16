@@ -156,6 +156,13 @@ describe("a print uses the paper's own name, topics and teams", () => {
     expect(context.paper.masthead).toBe("The Evening Relay");
   });
 
+  it("reads the outlets the reader follows from it too, each to be searched by its site", async () => {
+    holdSchedule(A, 10, { public: SCHEDULE.public, private: [...SCHEDULE.private, ["outlet", "npr.org", "NPR"]] });
+    start(A);
+    const { interests } = await asked();
+    expect(interests).toContainEqual({ kind: "outlet", name: "NPR", words: "npr.org", site: "npr.org" });
+  });
+
   it("prints as it always did when the schedule is locked, or holds none of them", async () => {
     start(A);
     const locked = await asked();

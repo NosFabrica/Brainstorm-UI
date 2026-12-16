@@ -297,6 +297,36 @@ describe("the reader's own name, topics and teams in the edition's header", () =
     expect(header).not.toMatch(/<corpus>/);
   });
 
+  it("names the outlets with posts, asks for one box for them all, and holds the writer to what the posts say", () => {
+    const GUARDIAN = {
+      kind: "outlet" as const,
+      name: "The Guardian",
+      words: "theguardian.com",
+      site: "theguardian.com",
+    };
+    const NPR = { kind: "outlet" as const, name: "NPR", words: "npr.org", site: "npr.org" };
+    const header = editionHeader(
+      "Vitor",
+      null,
+      emptyContext(),
+      corpusWith([
+        { interest: MUSIC, events: [post] },
+        { interest: GUARDIAN, events: [post] },
+        { interest: NPR, events: [] },
+      ]),
+    );
+    expect(header).toContain("The reader's outlets with posts today: The Guardian");
+    expect(header).toContain("Quiet today, leave out: NPR");
+    expect(header).toMatch(/a box headed "Your outlets" with a short item for each outlet named above/);
+    expect(header).toContain(`data-personal="outlets" on the outlets box's outermost element`);
+    expect(header).toContain(`from "The reader's topics, teams and outlets" in the corpus`);
+    // The writer reads the post, not the story it links to.
+    expect(header).toContain(
+      "An outlet's posts each link to a story on its site: say who shared it and what they said of it, " +
+        "and report nothing of the story that the post does not say.",
+    );
+  });
+
   it("asks only for what there is: no box without a team's posts, nothing at all on a quiet day", () => {
     const topicsOnly = editionHeader("Vitor", null, emptyContext(), corpusWith([{ interest: MUSIC, events: [post] }]));
     expect(topicsOnly).toMatch(/a band headed "Your topics"/);

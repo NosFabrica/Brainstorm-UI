@@ -28,8 +28,8 @@ export type ConceptRole = "url-templates";
 /** A community concept the app draws with a page of its own (ADR 0007): a tier-three view. */
 export type ConceptViewKey = "github-account" | "place" | "book" | "url";
 
-/** A list the Observer offers a reader's choices from: the teams they can pick. */
-export type ObserverList = "teams";
+/** A list the Observer offers a reader's choices from: the teams they can pick, the outlets they can follow. */
+export type ObserverList = "teams" | "outlets";
 
 const config = raw as {
   curatorTag: string;

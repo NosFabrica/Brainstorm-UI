@@ -10,7 +10,7 @@
 import type { NostrEvent } from "nostr-tools";
 import { nameIn } from "@/lib/displayName";
 import { DESKS, WINDOW_SECONDS, isEventIdHex, lookbackOf, shortNpub, tagValue, tagsNamed, toNpub } from "./desks";
-import { INTEREST_LEDE, type InterestPosts } from "./interests";
+import { INTEREST_LEDE, type InterestKind, type InterestPosts } from "./interests";
 import { EditionClock } from "./edition";
 import { BRAINSTORM_LINKS, type PaperLinkSet } from "./links";
 
@@ -63,6 +63,19 @@ export interface Corpus {
  * and counted like any other. Not one of `DESKS`: the digest prints them under their topic.
  */
 export const INTERESTS_DESK = "interests";
+
+const INTEREST_LABEL: Record<InterestKind, string> = { topic: "Topic", team: "Team", outlet: "Outlet" };
+
+/**
+ * What the digest calls its part for what the reader asked the paper to watch, and so what
+ * the writer is told to cite from (./writer). It names outlets only when the reader follows
+ * some: a paper without them reads as it always did.
+ */
+export function interestsTitle(interests: readonly InterestPosts[]): string {
+  return interests.some((i) => i.interest.kind === "outlet")
+    ? "The reader's topics, teams and outlets"
+    : "The reader's topics and teams";
+}
 
 /** Every desk event, never the control run: that measures the network, it is not the paper. */
 export function corpusEvents(corpus: Pick<Corpus, "desks">): NostrEvent[] {
@@ -350,13 +363,13 @@ export function digest(corpus: Corpus, budget = DEFAULT_DIGEST_BUDGET, clock: Ed
   const interests = corpus.interests ?? [];
   if (interests.length > 0) {
     const posts = new Set(interests.flatMap((i) => i.events.map((e) => e.id))).size;
-    p(`## The reader's topics and teams (${posts} ${posts === 1 ? "post" : "posts"})`);
+    p(`## ${interestsTitle(interests)} (${posts} ${posts === 1 ? "post" : "posts"})`);
     p("");
     p("What the reader asked this paper to watch, each searched through the same lens.");
     p("A post here may also be under its desk below: it is one post.");
     p("");
     for (const { interest, events } of interests) {
-      const label = `${interest.kind === "team" ? "Team" : "Topic"}: ${interest.name}`;
+      const label = `${INTEREST_LABEL[interest.kind]}: ${interest.name}`;
       if (events.length === 0) {
         p(`### ${label}: quiet today`);
         p("");

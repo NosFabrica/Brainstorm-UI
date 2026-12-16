@@ -125,13 +125,81 @@ export function withObserverMotto(tags: TaskTags, line: string | null): TaskTags
   return putOne(tags, MOTTO_TAG, kept ? [MOTTO_TAG, kept] : null);
 }
 
+// --- the outlets a reader follows --------------------------------------------------------
+
+/** One outlet the reader follows: `["outlet", site, name]`, a tag each. */
+export const OUTLET_TAG = "outlet";
+
+/** An outlet as a paper needs it: the site its stories are linked from, and what to call it. */
+export interface Outlet {
+  /** The site's host, without `www.`: what a print searches for and looks for in a link. */
+  site: string;
+  name: string;
+}
+
+/** How long a site may be. */
+export const SITE_MAX = 100;
+const HOST = /^(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z](?:[a-z0-9-]*[a-z0-9])?$/;
+
+/**
+ * The site in what was written, as a bare host: an address with or without its scheme, `www.`
+ * and path. Null for anything that isn't one, so nothing but a host is ever saved or searched.
+ */
+export function siteOf(text: string): string | null {
+  const host = text
+    .trim()
+    .toLowerCase()
+    .replace(/^[a-z][a-z0-9+.-]*:\/\//, "")
+    .replace(/[/?#].*$/, "")
+    .replace(/:\d+$/, "")
+    .replace(/^www\./, "");
+  return host.length <= SITE_MAX && HOST.test(host) ? host : null;
+}
+
+/** How long an outlet's name may be: the list's longest is 70. */
+export const OUTLET_NAME_MAX = 80;
+
+/** Outlets as they are kept: a real site each, each site once, five at most, each named (by its site, with no name). */
+function tidyOutlets(outlets: readonly { site?: unknown; name?: unknown }[]): Outlet[] {
+  const out: Outlet[] = [];
+  for (const o of outlets) {
+    const site = typeof o.site === "string" ? siteOf(o.site) : null;
+    if (!site || out.some((kept) => kept.site === site)) continue;
+    out.push({ site, name: (typeof o.name === "string" && oneLine(o.name, OUTLET_NAME_MAX)) || site });
+    if (out.length === LIST_MOST) break;
+  }
+  return out;
+}
+
+/** The reader's outlets, in the order they keep them; none is an empty list. */
+export function observerOutlets(tags: TaskTags): Outlet[] {
+  return tidyOutlets(
+    [...tags.private, ...tags.public].filter((t) => t[0] === OUTLET_TAG).map((t) => ({ site: t[1], name: t[2] })),
+  );
+}
+
+/**
+ * The reader's outlets set to `outlets`, tidied: a tag each on the private side, in place of
+ * every one there was on either side. None removes them all. The same tags come back when
+ * there is nothing to change.
+ */
+export function withObserverOutlets(tags: TaskTags, outlets: readonly Outlet[]): TaskTags {
+  const is = (t: string[]) => t[0] === OUTLET_TAG;
+  const next = tidyOutlets(outlets).map((o) => [OUTLET_TAG, o.site, o.name]);
+  const held = tags.private.filter(is);
+  const same = held.length === next.length && held.every((t, i) => sameTag(t, next[i]));
+  if (same && !tags.public.some(is)) return tags;
+  return { public: tags.public.filter((t) => !is(t)), private: [...tags.private.filter((t) => !is(t)), ...next] };
+}
+
 // --- what of the paper is kept out of the copy that is published -----------------------
 
 /**
  * The parts of a paper that are about its reader, in the order they are listed to them:
- * their weather (and so where they are), their teams and their topics (./personal).
+ * their weather (and so where they are), their teams, their topics and the outlets they
+ * follow (./personal).
  */
-export const PERSONAL_SECTIONS = ["weather", "teams", "topics"] as const;
+export const PERSONAL_SECTIONS = ["weather", "teams", "topics", "outlets"] as const;
 export type PersonalSection = (typeof PERSONAL_SECTIONS)[number];
 
 /** The sections a reader keeps out of the paper they publish: `["private", section, …]`. */
@@ -139,8 +207,11 @@ export type PersonalSection = (typeof PERSONAL_SECTIONS)[number];
 export const PERSONAL_ATTR = "data-personal";
 export const PRIVATE_TAG = "private";
 
-/** With nothing said: the weather, which says where the reader is. Their teams and topics show. */
-export const PRIVATE_BY_DEFAULT: readonly PersonalSection[] = ["weather"];
+/**
+ * With nothing said: the weather, which says where the reader is, and their outlets, which say
+ * what they read. Their teams and topics show.
+ */
+export const PRIVATE_BY_DEFAULT: readonly PersonalSection[] = ["weather", "outlets"];
 
 const inOrder = (sections: readonly string[]): PersonalSection[] => {
   const said = new Set(sections.map((s) => (typeof s === "string" ? s.toLowerCase() : "")));

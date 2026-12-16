@@ -13,14 +13,14 @@ export interface Team {
 }
 
 /** Lower case, accents off, so "koln" finds "Köln". */
-const plain = (s: string) =>
+export const plain = (s: string) =>
   s
     .normalize("NFD")
     .replace(/[\u0300-\u036f]/g, "")
     .toLowerCase();
 
 /** A name as words; an abbreviation reads as one ("F.C." is "fc"). */
-const words = (s: string) =>
+export const words = (s: string) =>
   plain(s)
     .replace(/\./g, "")
     .split(/[^a-z0-9]+/)

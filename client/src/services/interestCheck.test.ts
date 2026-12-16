@@ -32,6 +32,19 @@ describe("checkReaderInterest (a team or a topic, checked as the reader adds it)
     expect(engine.checkInterest).toHaveBeenCalledTimes(2);
   });
 
+  it("asks about an outlet by its site, and keeps its answer apart from a topic of the same words", async () => {
+    engine.checkInterest.mockResolvedValue({ state: "found", posts: 4 });
+    const signal = new AbortController().signal;
+    expect(await checkReaderInterest(A, "NPR", signal, "npr.org")).toEqual({ state: "found", posts: 4 });
+    expect(engine.checkInterest).toHaveBeenCalledWith({ observer: A, name: "NPR", site: "npr.org", signal });
+    // Asked once for the site, whatever the outlet is called.
+    await checkReaderInterest(A, "National Public Radio", signal, "npr.org");
+    expect(engine.checkInterest).toHaveBeenCalledTimes(1);
+    // The topic "npr org" is another question.
+    await checkReaderInterest(A, "npr org", signal);
+    expect(engine.checkInterest).toHaveBeenCalledTimes(2);
+  });
+
   it("asks again after a check that couldn't be made, and after sign-out", async () => {
     engine.checkInterest.mockResolvedValueOnce({ state: "unknown" }).mockResolvedValue({ state: "found", posts: 3 });
     expect(await checkReaderInterest(A, "Jazz")).toEqual({ state: "unknown" });

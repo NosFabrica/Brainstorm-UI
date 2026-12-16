@@ -22,7 +22,7 @@ const posts = (n: number) => `${n} ${n === 1 ? "post" : "posts"}`;
 
 /**
  * A short list a reader keeps about their paper (their teams, what they love reading
- * about): what it holds, each with its own Remove, a field that adds one, and optionally a
+ * about, the outlets they follow): what it holds, each with its own Remove, a field that adds one, and optionally a
  * few ideas to press. It holds five at most (lib/frontPage/readerSettings). Controlled: the
  * caller keeps the list and decides when it is saved.
  *
@@ -43,6 +43,10 @@ export function ListField({
   check,
   suggest,
   listed,
+  accept,
+  refusal,
+  quiet,
+  max = ITEM_MAX,
 }: {
   /** Names the field and the list for a screen reader. */
   label: string;
@@ -56,12 +60,24 @@ export function ListField({
   large?: boolean;
   /** What a print would find for an item (services/interestCheck). */
   check?: (item: string, signal: AbortSignal) => Promise<InterestCheck>;
-  /** What matches the text typed so far. Only ever an offer: anything typed can still be added. */
+  /** What matches the text typed so far. Only ever an offer: anything `accept` takes can still be added. */
   suggest?: (text: string) => readonly Suggestion[];
   /** Whether an item is a name the suggestions' list holds: its spelling is then not in doubt. */
   listed?: (item: string) => boolean;
+  /**
+   * What typed text, or a pressed suggestion, is added as; null when the list can't take it
+   * (an outlet needs a site). Without it, anything typed is added as it stands.
+   */
+  accept?: (text: string) => string | null;
+  /** What to say when `accept` takes nothing. */
+  refusal?: string;
+  /** What to say of an item a check found nothing for, in place of the line about its spelling. */
+  quiet?: (item: string) => React.ReactNode;
+  /** How much can be typed: an address is longer than a name. */
+  max?: number;
 }) {
   const [text, setText] = useState("");
+  const [refused, setRefused] = useState(false);
   const field = useRef<HTMLInputElement>(null);
   const offers = useRef<HTMLDivElement>(null);
   const [checked, setChecked] = useState<Record<string, Checked>>({});
@@ -96,8 +112,11 @@ export function ListField({
   const held = (item: string) => items.some((i) => i.toLowerCase() === item.toLowerCase());
   const full = items.length >= LIST_MOST;
   const add = (raw: string) => {
-    const item = raw.trim();
-    if (!item || full) return;
+    const typed = raw.trim();
+    if (!typed || full) return;
+    const item = accept ? accept(typed) : typed;
+    setRefused(item === null);
+    if (item === null) return;
     setText("");
     if (!held(item)) onChange([...items, item]);
   };
@@ -172,6 +191,8 @@ export function ListField({
                       <strong className="font-semibold">{item}</strong> has nothing a paper can search for, so a print
                       skips it.
                     </>
+                  ) : quiet ? (
+                    quiet(item)
                   ) : (
                     <>
                       Nothing about <strong className="font-semibold">{item}</strong> from the people you trust this
@@ -196,10 +217,13 @@ export function ListField({
             ref={field}
             onKeyDown={(e) => walk(e, -1)}
             value={text}
-            onChange={(e) => setText(e.target.value)}
+            onChange={(e) => {
+              setText(e.target.value);
+              setRefused(false);
+            }}
             placeholder={placeholder}
             aria-label={label}
-            maxLength={ITEM_MAX}
+            maxLength={max}
             autoComplete="off"
             enterKeyHint="done"
             disabled={disabled}
@@ -215,6 +239,11 @@ export function ListField({
             Add
           </Button>
         </form>
+      )}
+      {refused && refusal && (
+        <p className="text-xs text-amber-700 dark:text-amber-300" role="alert">
+          {refusal}
+        </p>
       )}
       {suggested.length > 0 && (
         <div

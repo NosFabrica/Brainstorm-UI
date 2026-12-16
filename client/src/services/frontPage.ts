@@ -23,9 +23,11 @@ import {
   INTEREST_KEPT,
   firstOfCopies,
   isAbout,
+  linksTo,
   searchWords,
   type ReaderInterest,
 } from "@/lib/frontPage/interests";
+import { siteOf } from "@/lib/frontPage/readerSettings";
 import { markPersonal } from "@/lib/frontPage/personal";
 import { setForecast } from "@/lib/frontPage/weather";
 import {
@@ -213,18 +215,19 @@ export async function probeRanking(
   return anonymous.events.length > 0 && observed.events.length === 0 ? "projection-pending" : "ready";
 }
 
-// --- a reader's topics and teams ---------------------------------------------
+// --- a reader's topics, teams and outlets ------------------------------------
 
 /**
- * The posts about `words` (`searchWords`) in the window, through the reader's own lens,
- * best-ranked first: the relay's loose matches, cut to the ones really about them
- * (`isAbout`), the reader's own and copies left out. `note` is the relay's when it didn't
- * answer cleanly: then the list says nothing about the window.
+ * The posts about what is `sought` in the window, through the reader's own lens, best-ranked
+ * first: the relay's loose matches for its words, cut to the ones really about it (`isAbout`
+ * for a topic or a team, `linksTo` for an outlet's site), the reader's own and copies left
+ * out. `note` is the relay's when it didn't answer cleanly: then the list says nothing about
+ * the window.
  */
 async function searchInterest(
   relay: ReqRelay,
   observer: string,
-  words: string,
+  sought: Pick<ReaderInterest, "words" | "site">,
   since: number,
   until: number,
   floor: number,
@@ -234,10 +237,11 @@ async function searchInterest(
   const lens = filterFor([1, 30023], since, until, INTEREST_FETCH, observer, floor);
   const { events: found, note } = await askRelay(
     relay,
-    { ...lens, search: `${lens.search} ${words}` },
+    { ...lens, search: `${lens.search} ${sought.words}` },
     { signal, ...(idleMs ? { idleMs } : {}) },
   );
-  return { events: firstOfCopies(found.filter((e) => e.pubkey !== observer && isAbout(e, words))), note };
+  const about = (e: NostrEvent) => (sought.site ? linksTo(e, sought.site) : isAbout(e, sought.words));
+  return { events: firstOfCopies(found.filter((e) => e.pubkey !== observer && about(e))), note };
 }
 
 /** What a print would find for a team or a topic, asked before the reader keeps it. */
@@ -263,6 +267,7 @@ export const INTEREST_CHECK_DAYS = 7;
 export async function checkInterest({
   observer,
   name,
+  site,
   relay = searchRelay(),
   floor = DEFAULT_TRUST_FLOOR,
   now = Math.floor(Date.now() / 1000),
@@ -270,18 +275,22 @@ export async function checkInterest({
 }: {
   observer: string;
   name: string;
+  /** For an outlet: its site, which is what is searched and what a post must link to. */
+  site?: string;
   relay?: ReqRelay | null;
   floor?: number;
   /** Seconds. */
   now?: number;
   signal?: AbortSignal;
 }): Promise<InterestCheck> {
-  const words = searchWords(name);
+  const host = site === undefined ? undefined : siteOf(site);
+  const words = site === undefined ? searchWords(name) : host;
   if (!words) return { state: "unsearchable" };
+  const sought = host ? { words, site: host } : { words };
   if (!relay) return { state: "unknown" };
   try {
     const since = now - INTEREST_CHECK_DAYS * 24 * 60 * 60;
-    const { events, note } = await searchInterest(relay, observer, words, since, now, floor, signal, 10_000);
+    const { events, note } = await searchInterest(relay, observer, sought, since, now, floor, signal, 10_000);
     if (note !== null) return { state: "unknown" };
     return events.length > 0 ? { state: "found", posts: events.length } : { state: "quiet" };
   } catch {
@@ -379,7 +388,7 @@ export async function pullCorpus({
   // really about each is picked here (`isAbout`). One that didn't answer is named and left
   // out: it is never written up as a quiet day for it. These never stop a print.
   const searched = await pool([...interests], 3, async (interest) => {
-    const { events: about, note } = await searchInterest(relay, observer, interest.words, since, until, floor, signal);
+    const { events: about, note } = await searchInterest(relay, observer, interest, since, until, floor, signal);
     const kept = about.slice(0, INTEREST_KEPT);
     report(kept.length);
     return { interest, events: kept, note };
