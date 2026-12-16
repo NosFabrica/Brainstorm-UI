@@ -309,6 +309,58 @@ describe("what goes to disk", () => {
     );
   });
 
+  /**
+   * The Observer's card and the AI model settings show what the reader set on the first
+   * render: their schedule and keys list, ciphertext as their relays hold it. Theirs only,
+   * and only the schedule's one address.
+   */
+  it("keeps the signed-in account's schedule and AI keys list, and nobody else's", async () => {
+    await cache.hydrateEventStore(ME);
+    await cache.writeEvents([
+      signed(34817, [["d", "observer"]]),
+      signed(34817, [["d", "another-task"]]),
+      signed(12000),
+      signed(34817, [["d", "observer"]], OTHER_SECRET),
+      signed(12000, [], OTHER_SECRET),
+    ]);
+
+    const kept = (await readAll()).map((e) => [e.kind, e.pubkey, e.tags.find((t) => t[0] === "d")?.[1]]);
+    expect(kept).toHaveLength(2);
+    expect(kept).toEqual(
+      expect.arrayContaining([
+        [34817, ME, "observer"],
+        [12000, ME, undefined],
+      ]),
+    );
+  });
+
+  it("hydrates the schedule and keys list back into the store, and refreshes the schedule at its address", async () => {
+    await cache.hydrateEventStore(ME);
+    await cache.writeEvents([signed(34817, [["d", "observer"]]), signed(12000)]);
+
+    cache.__resetEventCache(); // as a page unload would
+    vi.resetModules();
+    const fresh = await import("./eventCache");
+    const added = await fresh.hydrateEventStore(ME);
+    cache = fresh;
+
+    expect(added).toBe(2);
+    expect(storeAdd.mock.calls.map((c) => c[0].kind)).toEqual(expect.arrayContaining([34817, 12000]));
+    await vi.waitFor(() =>
+      expect(loadReplaceableMock).toHaveBeenCalledWith(34817, ME, expect.objectContaining({ identifier: "observer" })),
+    );
+  });
+
+  it("removing an account from the device drops its schedule and Observer site at their address", async () => {
+    await cache.hydrateEventStore(ME);
+    await cache.writeEvents([signed(34817, [["d", "observer"]]), signed(35128, [["d", "observer"]]), signed(12000)]);
+    expect(await readAll()).toHaveLength(3);
+
+    await cache.forgetEventCacheFor(ME);
+
+    expect(await readAll()).toHaveLength(0);
+  });
+
   describe("the site their runner prints for them", () => {
     /** A device's localStorage, kept across the "reloads" below. */
     const local = new Map<string, string>();

@@ -5,12 +5,20 @@
  *
  * An edit is NIP-FB's Editing, on the user's NIP-65 write relays and nothing else (never
  * our fallback set, which the devices don't race on): read the newest copy to EOSE (or
- * the store's, when that is newer), change it, publish it back to the same relays. More
- * than half of them must answer the read and more than half must take the write, or the
- * edit fails: the devices claim each morning on those relays, and an edit built without a
- * claim one of them holds would, being newer, cancel that run. With no relay list, or one
- * naming no write relay, nothing is written. Nor is anything written when the content
- * doesn't decrypt to a tag array.
+ * the store's, when that is newer), change it, publish it back to the same relays. At least
+ * half of them must answer the read and at least half must take the write (two of four,
+ * one of two), or the edit fails: the devices claim each morning on those relays, and an
+ * edit built without a claim one of them holds would, being newer, cancel that run. Half,
+ * not more than half, so one relay that is down doesn't stop every edit of a reader with
+ * four: a claim on only the two that didn't answer can be missed, and that morning's run
+ * then repeats or is skipped, which is the smaller harm. With no relay list, or one naming
+ * no write relay, nothing is written. Nor is anything written when the content doesn't
+ * decrypt to a tag array.
+ *
+ * A read settles once half have answered, and a second for the rest (`requestNewestWithReach`'s
+ * `enough`), not when the slowest is done. An edit within a minute of a read or a write that
+ * half answered (`known`) builds on that, the store's copy, without reading again: the card
+ * has just shown it, and each press on it is an edit.
  *
  * When the schedule names a runner (a public `p`, NIP-FB Runner: the reader's Brainstorm
  * Assistant), its private tags are NIP-44 between the reader and that key; with none, to
@@ -69,9 +77,24 @@ const settled = new Map<string, ScheduleRead>();
 const pending = new Map<string, Promise<ScheduleRead>>();
 const MAX_HELD = 16;
 // Sign-out forgets them, with the held schedules (`clearHydratedStore`).
-onForgetSchedules(() => settled.clear());
+onForgetSchedules(() => {
+  settled.clear();
+  known.clear();
+});
 
-const majority = (n: number) => Math.floor(n / 2) + 1;
+/** At least half of `n`: one of one, one of two, two of three, two of four. */
+const half = (n: number) => Math.max(1, Math.ceil(n / 2));
+
+/** How long a read or write that half the write relays answered stands in for the next edit's read. */
+const KNOWN_FOR_MS = 60_000;
+
+/**
+ * Per author: the write relays the last read or write that at least half of them answered
+ * went to, when, and the newest copy it came to (none: they said there is none). An edit
+ * within KNOWN_FOR_MS of it builds on that copy, or the store's when newer, instead of
+ * reading again. Any failed edit forgets it, so the next one reads.
+ */
+const known = new Map<string, { relays: string[]; at: number; newest: NostrEvent | undefined }>();
 
 function remember(id: string, read: ScheduleRead) {
   settled.set(id, read);
@@ -87,7 +110,7 @@ export function scheduleFilter(pubkey: string) {
 const answeredAt = new Map<string, number>();
 
 /**
- * When the relays last answered for `pubkey`'s schedule (ms): more than half of their write
+ * When the relays last answered for `pubkey`'s schedule (ms): at least half of their write
  * relays (or, with no relay list, of those asked) reached EOSE. Null before any did. A read
  * that timed out isn't an answer, so it never moves this: what a missed-run warning rests on.
  */
@@ -100,7 +123,7 @@ export function scheduleCheckedAt(pubkey: string): number | null {
  * the relays, never only the store's copy: what a device wrote this morning (its `ran`) is
  * the point of reading it, and a copy kept from yesterday would read as a missed morning.
  * Read to EOSE on their write relays (and the profile floor), newest wins, and the time is
- * recorded only when most of the write relays answered (`scheduleCheckedAt`).
+ * recorded only when at least half of the write relays answered (`scheduleCheckedAt`).
  */
 export async function loadObserverSchedule(pubkey: string, timeoutMs = 6000): Promise<NostrEvent | undefined> {
   const list = await loadRelayList(pubkey, { timeoutMs: Math.min(timeoutMs, 2500) }).catch(() => null);
@@ -108,12 +131,14 @@ export async function loadObserverSchedule(pubkey: string, timeoutMs = 6000): Pr
   const relays = dedupeRelays([...write, ...PROFILE_RELAYS]);
   // Settled by their own relays: a fallback relay that is slow or down keeps looking in
   // the background, and a copy only it holds lands in the store when it comes.
+  const counted = write.length ? write : relays;
   const { newest, reach } = await requestNewestWithReach(relays, scheduleFilter(pubkey), timeoutMs, {
     settleOn: write,
+    enough: half(counted.length),
   });
-  const counted = write.length ? write : relays;
-  if (reach.answered.filter((url) => counted.includes(url)).length >= majority(counted.length)) {
+  if (reach.answered.filter((url) => counted.includes(url)).length >= half(counted.length)) {
     answeredAt.set(pubkey, Date.now());
+    if (write.length) known.set(pubkey, { relays: write, at: Date.now(), newest });
   }
   return newest ?? (eventStore.getReplaceable(SCHEDULE_KIND, pubkey, SCHEDULE_D) as NostrEvent | undefined);
 }
@@ -277,10 +302,10 @@ function publishTo(relays: string[], event: NostrEvent, need: (refusing: number)
 /**
  * Rewrites the schedule as `change(current)`: every tag `change` leaves alone stays as
  * it was, on its side (public or private). Fails, writing nothing, without write relays,
- * when half or fewer of them answered the read, when the newest copy can't be read, or
- * when `change` refuses (it throws on a time that isn't one); and fails when half or fewer
+ * when fewer than half of them answered the read, when the newest copy can't be read, or
+ * when `change` refuses (it throws on a time that isn't one); and fails when fewer than half
  * took the write. Succeeds, signing nothing, when `change` hands back the tags it was
- * given, once the copy it read is on more than half of them (republished, as it is, to
+ * given, once the copy it read is on at least half of them (republished, as it is, to
  * those that lack it). `claim` and `ran` are only ever carried over; a public `client` tag is the one
  * tag dropped. Edits run one after another, never two at once, each as the account active
  * when it was asked: another one active at its turn writes nothing.
@@ -299,7 +324,14 @@ export function updateObserverSchedule(
   // wrote. A failed edit doesn't stop the next. Whose edit it is is fixed now: a switch while
   // it waits must not write this account's change into another's schedule.
   const asker = activeAccount()?.pubkey ?? null;
-  const run = editQueue.then(() => updateNow(change, asker, existingOnly));
+  const run = editQueue.then(async () => {
+    const out = await updateNow(change, asker, existingOnly, true);
+    // Built on the copy shown, it changed nothing, so whether most relays hold that copy is
+    // the question: asked of the relays (`sentBy`), which only a read says.
+    if (out === READ_AGAIN) return updateNow(change, asker, existingOnly, false);
+    if (!out.success) known.delete(asker ?? "");
+    return out;
+  });
   editQueue = run.then(
     () => undefined,
     () => undefined,
@@ -310,18 +342,36 @@ export function updateObserverSchedule(
 /** The last edit asked for: the next one starts when it has settled. */
 let editQueue: Promise<void> = Promise.resolve();
 
+/** An edit built on the copy known, that changed nothing: read the relays and run it again. */
+const READ_AGAIN = Symbol("read again");
+
 async function updateNow(
   change: (doc: TaskTags) => TaskTags,
   asker: string | null,
   existingOnly: boolean,
-): Promise<ScheduleSave> {
+  useKnown: false,
+): Promise<ScheduleSave>;
+async function updateNow(
+  change: (doc: TaskTags) => TaskTags,
+  asker: string | null,
+  existingOnly: boolean,
+  useKnown: boolean,
+): Promise<ScheduleSave | typeof READ_AGAIN>;
+async function updateNow(
+  change: (doc: TaskTags) => TaskTags,
+  asker: string | null,
+  existingOnly: boolean,
+  useKnown: boolean,
+): Promise<ScheduleSave | typeof READ_AGAIN> {
   const account = activeAccount();
   if (!account) return { success: false, error: "Not logged in" };
   if (account.pubkey !== asker) {
     return { success: false, error: "You've switched accounts since, so nothing was changed." };
   }
   try {
-    const found = await writeRelaysOf(account.pubkey);
+    const recent = known.get(account.pubkey);
+    const fresh = useKnown && recent && Date.now() - recent.at < KNOWN_FOR_MS ? recent : null;
+    const found = fresh ? ({ status: "ok", relays: fresh.relays } as const) : await writeRelaysOf(account.pubkey);
     if (found.status === "unavailable") {
       return {
         success: false,
@@ -337,13 +387,16 @@ async function updateNow(
       };
     }
     const relays = found.relays;
-    const need = majority(relays.length);
+    const need = half(relays.length);
+    // Known: the store holds what the relays last said (and anything this session wrote since).
     const {
       newest: fetched,
       reach,
       sentBy,
-    } = await requestNewestWithReach(relays, scheduleFilter(account.pubkey), 6000);
-    // "Nothing there" means no schedule only when most of them said so.
+    } = fresh
+      ? { newest: fresh.newest, reach: { asked: relays, answered: relays }, sentBy: undefined }
+      : await requestNewestWithReach(relays, scheduleFilter(account.pubkey), 6000, { enough: need });
+    // "Nothing there" means no schedule only when at least half of them said so.
     if (reach.answered.length < need) {
       return {
         success: false,
@@ -351,6 +404,7 @@ async function updateNow(
         error: `Only ${reach.answered.length} of your ${relays.length} write relays answered, so nothing was changed. Try again.`,
       };
     }
+    if (!fresh) known.set(account.pubkey, { relays, at: Date.now(), newest: fetched });
     // The store can hold a newer copy than the relays that answered (one this session
     // just wrote): rewriting from the older read would undo it.
     const held = eventStore.getReplaceable(SCHEDULE_KIND, account.pubkey, SCHEDULE_D) as NostrEvent | undefined;
@@ -380,6 +434,7 @@ async function updateNow(
     // most relays never took (a save that reached one of three, retried): then it goes, the
     // same event, to the relays that lack it, and the quorum holds for it as for an edit.
     if (changed === doc) {
+      if (fresh && newest) return READ_AGAIN;
       if (!newest) return { success: true };
       const holding = (sentBy?.[newest.id] ?? []).filter((url) => reach.answered.includes(url));
       if (holding.length >= need) return { success: true };
@@ -387,13 +442,13 @@ async function updateNow(
       const { accepted, failed } = await publishTo(
         missing,
         newest,
-        (refused) => majority(relays.length - refused) - holding.length,
+        (refused) => half(relays.length - refused) - holding.length,
       );
       const total = holding.length + accepted.length;
-      // As for an edit: a relay that never takes this kind is no part of "more than half".
+      // As for an edit: a relay that never takes this kind is no part of "at least half".
       const refusing = failed.filter(refusesForGood).map((f) => f.from);
       const rest = relays.length - refusing.length;
-      if (total < majority(rest)) {
+      if (total < half(rest)) {
         return {
           success: false,
           // With none that would take it, sending it again changes nothing.
@@ -444,11 +499,11 @@ async function updateNow(
     });
     remember(signed.id, { status: "ready", tags: next });
 
-    const { accepted, failed } = await publishTo(relays, signed, (refused) => majority(relays.length - refused));
+    const { accepted, failed } = await publishTo(relays, signed, (refused) => half(relays.length - refused));
     // A relay that says it never takes this kind can't hold the schedule whatever is sent, so
-    // it is no part of "more than half": the count is of the relays that would take it.
+    // it is no part of "at least half": the count is of the relays that would take it.
     const refusing = failed.filter(refusesForGood).map((f) => f.from);
-    const needOfRest = majority(relays.length - refusing.length);
+    const needOfRest = half(relays.length - refusing.length);
     // Not into the store unless it took: a write the reader is told failed shouldn't show
     // as saved, and their edit stays to save again (the relays that did take it hand it
     // to the next read, which builds on it).
@@ -484,6 +539,7 @@ async function updateNow(
     }
     eventStore.add(signed);
     holdSchedule(account.pubkey, signed.created_at, next);
+    known.set(account.pubkey, { relays, at: Date.now(), newest: signed });
     return {
       success: true,
       relay: accepted[0],

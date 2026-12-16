@@ -17,9 +17,6 @@ import { authenticatedFetch, getBrainstormApi, optionalAuthFetch } from "@/servi
 
 export const HOUSE_NAME = "Brainstorm AI";
 
-/** Who runs it, for the reader to know before they send it anything. */
-export const HOUSE_RUNNER = "GetSoundAI";
-
 /** The most one answer may run to: SoundAI's own limit, which the gateway holds every call to. */
 export const HOUSE_MAX_TOKENS = 32_000;
 

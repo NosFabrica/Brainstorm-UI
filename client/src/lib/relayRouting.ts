@@ -189,7 +189,12 @@ export async function loadFreshRelayList(
   let fetched: NostrEvent | undefined;
   let answered = 0;
   try {
-    const read = await requestNewestWithReach(ask, { kinds: [RELAY_LIST_KIND], authors: [pubkey] }, timeoutMs);
+    // Settled once most have answered, and a second for the rest: a relay that never speaks
+    // costs that second, not the whole deadline. A newer copy only it holds still lands in
+    // the store when it comes.
+    const read = await requestNewestWithReach(ask, { kinds: [RELAY_LIST_KIND], authors: [pubkey] }, timeoutMs, {
+      enough: Math.floor(ask.length / 2) + 1,
+    });
     fetched = read.newest;
     answered = read.reach.answered.length;
   } catch {

@@ -56,7 +56,7 @@ import { useAgentKeys } from "@/hooks/useAgentKeys";
 import { useActiveAccountDisplay } from "@/hooks/useActiveAccountDisplay";
 import { useHouseChoice } from "@/hooks/useHouseChoice";
 import { useHouseModel } from "@/hooks/useHouseModel";
-import { HOUSE_NAME, HOUSE_RUNNER } from "@/lib/houseModel";
+import { HOUSE_NAME } from "@/lib/houseModel";
 import { keySuffix } from "@/lib/assistantKeys";
 import { useAssistantAgentKeys } from "@/hooks/useAssistantAgentKeys";
 import { AssistantKeys } from "@/components/settings/AssistantKeys";
@@ -304,9 +304,7 @@ function HouseRow({ named, onChoose }: { named: boolean; onChoose: (chosen: bool
       </span>
       <div className="min-w-0 flex-1">
         <p className="text-sm font-medium text-foreground">{HOUSE_NAME}</p>
-        <p className="text-xs text-muted-foreground">
-          Comes with your plan and counts against its tokens. Run by {HOUSE_RUNNER}, which sees what you send it.
-        </p>
+        <p className="text-xs text-muted-foreground">Comes with your plan and counts against its tokens.</p>
       </div>
       {named ? (
         <div className="flex shrink-0 items-center gap-2">
