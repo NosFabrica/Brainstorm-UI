@@ -1,0 +1,154 @@
+[
+  {
+    "why": "everything a reader can choose",
+    "tags": [
+      ["topics", "open source", "bitcoin mining"],
+      ["teams", "Benfica"],
+      ["outlet", "theguardian.com", "The Guardian"],
+      ["outlet", "publico.pt", "Público"],
+      ["masthead", "The Lisbon Reader"],
+      ["motto", "All the news before coffee"],
+      ["look", "night-wire"],
+      ["private", "weather", "teams"]
+    ],
+    "reads": {
+      "topics": ["open source", "bitcoin mining"],
+      "teams": ["Benfica"],
+      "outlets": [
+        {
+          "site": "theguardian.com",
+          "name": "The Guardian"
+        },
+        {
+          "site": "publico.pt",
+          "name": "Público"
+        }
+      ],
+      "masthead": "The Lisbon Reader",
+      "motto": "All the news before coffee",
+      "look": "night-wire",
+      "private": ["weather", "teams"]
+    }
+  },
+  {
+    "why": "nothing chosen: weather and outlets stay private",
+    "tags": [],
+    "reads": {
+      "topics": [],
+      "teams": [],
+      "outlets": [],
+      "masthead": null,
+      "motto": null,
+      "look": "newsprint",
+      "private": ["weather", "outlets"]
+    }
+  },
+  {
+    "why": "private naming nothing is a choice: everything shows",
+    "tags": [["private"]],
+    "reads": {
+      "topics": [],
+      "teams": [],
+      "outlets": [],
+      "masthead": null,
+      "motto": null,
+      "look": "newsprint",
+      "private": []
+    }
+  },
+  {
+    "why": "private sections in any case; a word that isn't a section is ignored",
+    "tags": [["private", "Teams", "shoes"]],
+    "reads": {
+      "topics": [],
+      "teams": [],
+      "outlets": [],
+      "masthead": null,
+      "motto": null,
+      "look": "newsprint",
+      "private": ["teams"]
+    }
+  },
+  {
+    "why": "five at most, each once whatever its case, blanks dropped",
+    "tags": [["teams", "Benfica", "benfica", " ", "Porto", "Braga", "Ajax", "Celtic", "Lyon"]],
+    "reads": {
+      "topics": [],
+      "teams": ["Benfica", "Porto", "Braga", "Ajax", "Celtic"],
+      "outlets": [],
+      "masthead": null,
+      "motto": null,
+      "look": "newsprint",
+      "private": ["weather", "outlets"]
+    }
+  },
+  {
+    "why": "one plain line each: no markup, no line breaks",
+    "tags": [
+      ["masthead", "<b>The</b>\nLisbon   Reader"],
+      ["motto", "  News <i>first</i> "]
+    ],
+    "reads": {
+      "topics": [],
+      "teams": [],
+      "outlets": [],
+      "masthead": "The Lisbon Reader",
+      "motto": "News first",
+      "look": "newsprint",
+      "private": ["weather", "outlets"]
+    }
+  },
+  {
+    "why": "a topic or a team is cut at 40 characters",
+    "tags": [["topics", "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"]],
+    "reads": {
+      "topics": ["xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"],
+      "teams": [],
+      "outlets": [],
+      "masthead": null,
+      "motto": null,
+      "look": "newsprint",
+      "private": ["weather", "outlets"]
+    }
+  },
+  {
+    "why": "an outlet is a site: a written address is reduced to one, anything else is dropped, each site once, named by its site when it has no name",
+    "tags": [
+      ["outlet", "https://www.Publico.pt/mundo", "Público"],
+      ["outlet", "publico.pt", "Again"],
+      ["outlet", "not a site", "Nope"],
+      ["outlet", "theguardian.com"]
+    ],
+    "reads": {
+      "topics": [],
+      "teams": [],
+      "outlets": [
+        {
+          "site": "publico.pt",
+          "name": "Público"
+        },
+        {
+          "site": "theguardian.com",
+          "name": "theguardian.com"
+        }
+      ],
+      "masthead": null,
+      "motto": null,
+      "look": "newsprint",
+      "private": ["weather", "outlets"]
+    }
+  },
+  {
+    "why": "a look this app doesn't know prints as newsprint",
+    "tags": [["look", "hologram"]],
+    "reads": {
+      "topics": [],
+      "teams": [],
+      "outlets": [],
+      "masthead": null,
+      "motto": null,
+      "look": "newsprint",
+      "private": ["weather", "outlets"]
+    }
+  }
+]
