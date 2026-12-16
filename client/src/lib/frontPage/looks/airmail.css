@@ -539,3 +539,8 @@ th {
     font-size: 1.45rem;
   }
 }
+
+/* A letter is one column, also where a paper is set again around a gap (../flow). */
+.fold.flowed > .col {
+  columns: auto;
+}
