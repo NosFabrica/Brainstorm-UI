@@ -8,7 +8,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { fireEvent, render, screen } from "@testing-library/react";
 import { stubVisibleIntersectionObserver } from "@/test/visibleIntersectionObserver";
 import { __resetConnectionSpeed } from "@/lib/connection";
-import { __resetFavicons, Favicon, LinkPreviewCard } from "./LinkPreview";
+import { __resetFavicons, Favicon, LinkChip, LinkPreviewCard } from "./LinkPreview";
 
 // Fountain's page, answered or not — the card is the player, not a fetch test.
 const fountainItemMock = vi.fn<
@@ -373,5 +373,12 @@ describe("the plain-link card", () => {
     // Whoever posted the link chose this host; it learns the reader's IP
     // either way, but not what they were reading.
     expect(image).toHaveAttribute("referrerpolicy", "no-referrer");
+  });
+});
+
+describe("LinkChip", () => {
+  it("renders a script url as no link at all", () => {
+    render(<LinkChip url="javascript:alert(1)//https://example.com" />);
+    expect(screen.getByTestId("link-chip").getAttribute("href")).toBeNull();
   });
 });

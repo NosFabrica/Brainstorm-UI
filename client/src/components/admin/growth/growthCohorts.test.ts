@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { growthCohorts } from "./growthCohorts";
+import { countByClient, growthCohorts, type GrowthPerson } from "./growthCohorts";
 
 const NOW = Date.UTC(2026, 9, 22, 12, 0, 0);
 const HOUR = 3_600_000;
@@ -62,5 +62,25 @@ describe("growthCohorts", () => {
   it("orders each list newest first", () => {
     const c = growthCohorts(records, { ...opts, range: "7d" });
     expect(c.active.map((p) => p.pubkey)).toEqual([A, B, C]);
+  });
+});
+
+describe("countByClient", () => {
+  const people = ["a", "b", "c", "d"].map((pubkey) => ({ pubkey }) as GrowthPerson);
+
+  it("counts a null client apart from a client named unknown, and skips people it has no answer for", () => {
+    const clientOf = new Map<string, string | null>([
+      ["a", "unknown"],
+      ["b", null],
+      ["c", null],
+    ]);
+    expect(countByClient(people, clientOf)).toEqual([
+      [null, 2],
+      ["unknown", 1],
+    ]);
+  });
+
+  it("is empty while the user list hasn't loaded", () => {
+    expect(countByClient(people, new Map())).toEqual([]);
   });
 });

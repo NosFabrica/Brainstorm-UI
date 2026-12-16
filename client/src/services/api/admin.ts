@@ -82,6 +82,17 @@ export interface DictionaryRunData {
   concepts: DictionaryConceptResult[];
 }
 
+/** GET /admin/users/{pubkey}/clients: one client a user logged in from. */
+export interface AdminLoginClient {
+  /** What we resolved the client to: the tag, else the origin host. */
+  client: string | null;
+  client_tag: string | null;
+  origin_host: string | null;
+  login_count: number;
+  first_seen: string;
+  last_seen: string;
+}
+
 export interface AdminUserDetail {
   pubkey: string;
   scheduling_id: number | null;
@@ -275,6 +286,10 @@ export const adminApi = {
     }
     const json = await response.json();
     return json?.data ?? json;
+  },
+
+  getAdminUserClients(pubkey: string): Promise<AdminLoginClient[]> {
+    return adminJson(`/admin/users/${pubkey}/clients`, "Failed to fetch login clients");
   },
 
   async getAdminActivity(params: { page?: number; size?: number; days?: number } = {}) {

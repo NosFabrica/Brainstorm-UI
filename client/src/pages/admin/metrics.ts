@@ -421,6 +421,12 @@ export function tierByPubkey(users: readonly { pubkey: string; scheduling_name: 
   return m;
 }
 
+export function signupClientByPubkey(
+  users: readonly { pubkey: string; signup_client: string | null }[],
+): Map<string, string | null> {
+  return new Map(users.map((u) => [u.pubkey, u.signup_client]));
+}
+
 export type PipelineMetrics = NonNullable<ReturnType<typeof computePipelineMetrics>>;
 
 /**

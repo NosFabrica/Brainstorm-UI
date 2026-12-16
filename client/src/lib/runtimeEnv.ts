@@ -5,6 +5,7 @@ type EnvKey =
   | "VITE_TAG_RELAY_URLS"
   | "VITE_FEATURE_AGENT_SUITE"
   | "VITE_FEATURE_ASSISTANTS_ADMIN"
+  | "VITE_FEATURE_OBSERVER_FALLBACK"
   | "VITE_IMG_PROXY"
   | "VITE_PUBLIC_ORIGIN"
   | "VITE_HOUSE_OBSERVER"
@@ -33,6 +34,8 @@ export const env = {
   VITE_TAG_RELAY_URLS: read("VITE_TAG_RELAY_URLS") ?? "",
   VITE_FEATURE_AGENT_SUITE: read("VITE_FEATURE_AGENT_SUITE") ?? "",
   VITE_FEATURE_ASSISTANTS_ADMIN: read("VITE_FEATURE_ASSISTANTS_ADMIN") ?? "",
+  // On where observer-service runs with a fallback writer (FALLBACK_URL): a schedule with no key prints anyway.
+  VITE_FEATURE_OBSERVER_FALLBACK: read("VITE_FEATURE_OBSERVER_FALLBACK") ?? "",
   // Same-origin image proxy prefix (/img). Unset → original image URLs.
   VITE_IMG_PROXY: read("VITE_IMG_PROXY") ?? "",
   // Origin for links others open and for /link-preview. Unset → this page's origin; the APK sets it.

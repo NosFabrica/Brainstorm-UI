@@ -27,6 +27,7 @@ export interface FountainItem {
 export function fountainRef(url: string): { kind: FountainKind; id: string } | null {
   try {
     const u = new URL(url);
+    if (u.protocol !== "https:" && u.protocol !== "http:") return null;
     if (!/(^|\.)fountain\.fm$/i.test(u.hostname)) return null;
     const m = u.pathname.match(/^\/(episode|track|show|live)\/([A-Za-z0-9_-]+)/);
     return m ? { kind: m[1] as FountainKind, id: m[2] } : null;
