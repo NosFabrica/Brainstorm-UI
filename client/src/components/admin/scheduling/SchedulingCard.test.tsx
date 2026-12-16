@@ -110,6 +110,23 @@ describe("SchedulingCard", () => {
     expect(row).toHaveTextContent(/enabled/i);
   });
 
+  it("shows each policy's Brainstorm AI allowance", async () => {
+    vi.spyOn(apiClient, "getSchedulingPolicies").mockResolvedValue([
+      { ...DAILY, id: 11, name: "Metered", ai_token_limit: 200000, ai_token_window_seconds: 2592000 },
+      { ...DAILY, id: 12, name: "Open", ai_token_limit: null, ai_token_window_seconds: 2592000 },
+      { ...DAILY, id: 13, name: "Free", ai_token_limit: 0, ai_token_window_seconds: 2592000 },
+      { ...DAILY, id: 14, name: "Old server" },
+    ]);
+
+    renderWithProviders(<SchedulingCard active />);
+    await screen.findByText("Metered");
+
+    expect(screen.getByTestId("policy-ai-11")).toHaveTextContent("200K tokens / 30d");
+    expect(screen.getByTestId("policy-ai-12")).toHaveTextContent("No limit");
+    expect(screen.getByTestId("policy-ai-13")).toHaveTextContent("Off");
+    expect(screen.getByTestId("policy-ai-14")).toHaveTextContent("—");
+  });
+
   it("shows an empty state when there are no policies", async () => {
     vi.spyOn(apiClient, "getSchedulingPolicies").mockResolvedValue([]);
 
