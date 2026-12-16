@@ -9,7 +9,6 @@ import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import type { ObserverSchedule } from "@/hooks/useObserverSchedule";
 import { useAssistantAgentKeys } from "@/hooks/useAssistantAgentKeys";
 import { useAgentKeys } from "@/hooks/useAgentKeys";
-import { useHouseModel } from "@/hooks/useHouseModel";
 import { FEATURES } from "@/config/featureFlags";
 import { useNow } from "@/hooks/useNow";
 import { observerUrl } from "@/lib/frontPage/observerSite";
@@ -367,7 +366,6 @@ export const MorningSchedule = memo(function MorningSchedule({
               asking={asking && !!reader ? reader : null}
               onConsent={consent}
               schedule={schedule}
-              reader={reader}
               // Brainstorm AI as the schedule's writer: the `key` param names it, and the model goes.
               onHouse={() => void save((d) => withObserverModel(withHouseKey(d), null))}
             />
@@ -692,7 +690,6 @@ function WhoPrintsChoice({
   asking = null,
   onConsent,
   schedule,
-  reader = null,
   onHouse,
 }: {
   who: WhoPrints;
@@ -702,7 +699,6 @@ function WhoPrintsChoice({
   asking?: string | null;
   onConsent?: (yes: boolean) => void;
   schedule?: ScheduledTask | null;
-  reader?: string | null;
   /** Names Brainstorm AI as the schedule's writer (its `key` param). */
   onHouse?: () => void;
 }) {
@@ -764,9 +760,7 @@ function WhoPrintsChoice({
           )}
         </p>
       )}
-      {who === "assistant" && schedule && (
-        <AssistantKeyCheck schedule={schedule} reader={reader} busy={busy} onHouse={onHouse} />
-      )}
+      {who === "assistant" && schedule && <AssistantKeyCheck schedule={schedule} busy={busy} onHouse={onHouse} />}
       {asking && (
         <div
           className="mt-1 space-y-2 rounded-lg border border-border p-3 text-xs text-muted-foreground"
@@ -817,19 +811,18 @@ function WhoPrintsChoice({
  */
 function AssistantKeyCheck({
   schedule,
-  reader,
   busy,
   onHouse,
 }: {
   schedule: ScheduledTask;
-  reader: string | null;
   busy: boolean;
   onHouse?: () => void;
 }) {
   const keys = useAssistantAgentKeys();
-  // Offered only where the Observer service writes with it, and to a reader it's offered to.
-  const house = useHouseModel(FEATURES.observerFallback ? reader : null);
-  const toHouse = house.status === "ready" && onHouse ? { busy, onHouse } : null;
+  // Offered where the Observer service writes with it (its fallback writer, through the server's
+  // metered gateway), whether or not Brainstorm AI answers the reader in this tab: that is the
+  // server's reader route, a separate switch, and this print never goes through it.
+  const toHouse = FEATURES.observerFallback && onHouse ? { busy, onHouse } : null;
   if (namesHouse(schedule)) return <HouseCheck />;
   if (keys.status !== "ready" || holdsObserverKey(schedule, keys.keys)) return null;
   if (FEATURES.observerFallback && !observerKeyChoice(schedule)) return <FallbackCheck toHouse={toHouse} />;

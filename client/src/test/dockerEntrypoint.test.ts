@@ -25,6 +25,7 @@ const ENV = {
   VITE_HOUSE_OBSERVER: "</script><script>window.pwned=1</script><!-- & | /",
   VITE_MCP_URL: "https://staging.example.test/mcp",
   VITE_FEATURE_OBSERVER_FALLBACK: "true",
+  VITE_FEATURE_ASSISTANT_FOR_ALL: "true",
 };
 
 let dir: string;
@@ -76,6 +77,8 @@ describe("docker-entrypoint.sh's inline config", () => {
     expect(env.VITE_MCP_URL).toBe(ENV.VITE_MCP_URL);
     // Staging's observer-service falls back to Brainstorm's model (the morning card says so).
     expect(env.VITE_FEATURE_OBSERVER_FALLBACK).toBe("true");
+    // Staging opens the Assistant to every signed-in reader, not only admins.
+    expect(env.VITE_FEATURE_ASSISTANT_FOR_ALL).toBe("true");
     // Every page the SPA can be served as, not only index.html.
     expect(fs.readFileSync(path.join(dir, "200.html"), "utf8")).toBe(html);
   });
