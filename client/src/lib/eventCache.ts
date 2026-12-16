@@ -30,10 +30,20 @@
  *   their runner prints for them (NIP-FB: their Brainstorm Assistant's own
  *   kind 35128, `["p", reader]`): one row, by the runner their own signed
  *   schedule last named (`rememberObserverRunner`), tagging them.
+ * - **The signed-in account's morning schedule (kind 34817, `d=observer`) and
+ *   AI keys list (kind 12000).** So the Observer's card and the AI model
+ *   settings show what the reader set on the first render, while the relays
+ *   are asked behind them. Theirs ONLY. Both are encrypted to the reader (the
+ *   schedule to their Assistant too, when it prints), so what sits here is the
+ *   same ciphertext their relays hold, never the decrypted tags or keys; it is
+ *   dropped on sign-out with the rest, and an edit still reads the relays
+ *   before it builds on a copy (services/observerSchedule).
  *
  * What may NOT be kept: kind 30078. It is per-account data encrypted to self
  * and scoped by an `authors` filter alone, so persisting it would carry one
- * account's ciphertext across a switch into shared browser storage. Anything
+ * account's ciphertext across a switch into shared browser storage. (The
+ * schedule and keys list are kept as the mute list is: one coordinate each, for
+ * the account being hydrated only, and hydrated for that account alone.) Anything
  * else new is unbounded, or nothing waits on it.
  *
  * The copy is advisory, never authoritative: these are replaceable kinds, so a
@@ -86,15 +96,30 @@ const BLOSSOM_SERVER_LIST_KIND = 10063;
 const OBSERVER_SITE_KIND = 35128;
 const OBSERVER_D = "observer";
 
+/** NIP-FB scheduled task (the morning schedule, `d=observer`) and NIP-FA AI keys list, restated likewise. */
+const SCHEDULE_KIND = 34817;
+const AGENT_KEYS_KIND = 12000;
+
 /** Kinds worth a disk read. Everything else is unbounded or nobody waits on it. */
-export const CACHED_KINDS = [0, 3, 10000, 10002, 10040, 10050, BLOSSOM_SERVER_LIST_KIND, OBSERVER_SITE_KIND];
+export const CACHED_KINDS = [
+  0,
+  3,
+  10000,
+  10002,
+  10040,
+  10050,
+  BLOSSOM_SERVER_LIST_KIND,
+  OBSERVER_SITE_KIND,
+  SCHEDULE_KIND,
+  AGENT_KEYS_KIND,
+];
 const CACHED = new Set(CACHED_KINDS);
 
 /** Cached for the account being hydrated only — see the module comment. */
-const OWN_ONLY = new Set([10000, BLOSSOM_SERVER_LIST_KIND, OBSERVER_SITE_KIND]);
+const OWN_ONLY = new Set([10000, BLOSSOM_SERVER_LIST_KIND, OBSERVER_SITE_KIND, SCHEDULE_KIND, AGENT_KEYS_KIND]);
 
 /** The one `d` kept for an addressable kind. A replaceable kind's `d`, if it has one, means nothing. */
-const KEPT_D: Record<number, string> = { [OBSERVER_SITE_KIND]: OBSERVER_D };
+const KEPT_D: Record<number, string> = { [OBSERVER_SITE_KIND]: OBSERVER_D, [SCHEDULE_KIND]: OBSERVER_D };
 
 const dOf = (event: NostrEvent) => event.tags.find((tag) => tag[0] === "d")?.[1] ?? "";
 
@@ -781,14 +806,16 @@ export async function clearEventCache(): Promise<void> {
 }
 
 /**
- * An account removed from this device: its own rows go (its mute list is kept
- * for the signed-in account only, and is private). Everyone else's stay.
+ * An account removed from this device: its own rows go (its mute list, schedule
+ * and keys list are kept for the signed-in account only, and are private).
+ * Everyone else's stay.
  */
 export async function forgetEventCacheFor(pubkey: string): Promise<void> {
   const s = device();
   if (!s) return;
   try {
-    await s.remove(CACHED_KINDS.map((kind) => `${kind}:${pubkey}:`));
+    // At the one address kept of each kind: the Observer site and the schedule sit at `observer`.
+    await s.remove(CACHED_KINDS.map((kind) => `${kind}:${pubkey}:${KEPT_D[kind] ?? ""}`));
   } catch {
     /* nothing to do */
   }

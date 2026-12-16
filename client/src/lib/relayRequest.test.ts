@@ -493,6 +493,66 @@ describe("asking the newest, and who answered", () => {
     });
   });
 
+  describe("settled once enough relays answered", () => {
+    const FOUR = ["wss://one", "wss://two", "wss://three", "wss://four"];
+
+    it("waits the grace for the rest once enough answered, then answers without the silent one", async () => {
+      const { subject, torndown } = messages();
+
+      let settled = false;
+      const pending = requestNewestWithReach(FOUR, FILTER, 60_000, { enough: 2, graceMs: 1000 }).then((r) => {
+        settled = true;
+        return r;
+      });
+      subject.next(eose("wss://one"));
+      subject.next(eose("wss://two"));
+      await vi.advanceTimersByTimeAsync(999);
+      expect(settled).toBe(false);
+      await vi.advanceTimersByTimeAsync(1);
+
+      expect(settled).toBe(true);
+      await expect(pending).resolves.toMatchObject({ reach: { answered: ["wss://one/", "wss://two/"] } });
+      // The two still out are asked on, in the background.
+      expect(torndown.count).toBe(0);
+    });
+
+    it("takes a relay that answers within the grace, and settles as soon as every one is done", async () => {
+      const { subject } = messages();
+
+      let settled = false;
+      const pending = requestNewestWithReach(FOUR, FILTER, 60_000, { enough: 2, graceMs: 1000 }).then((r) => {
+        settled = true;
+        return r;
+      });
+      subject.next(eose("wss://one"));
+      subject.next(eose("wss://two"));
+      await vi.advanceTimersByTimeAsync(300);
+      subject.next(arrived("wss://three", event("newer", 9)));
+      subject.next(eose("wss://three"));
+      subject.next(failed("wss://four"));
+      await vi.advanceTimersByTimeAsync(0);
+
+      expect(settled).toBe(true);
+      await expect(pending).resolves.toMatchObject({
+        newest: { id: "newer" },
+        reach: { answered: ["wss://one/", "wss://two/", "wss://three/"] },
+      });
+    });
+
+    it("doesn't start the grace on relays that failed: only answers count", async () => {
+      const { subject } = messages();
+
+      let settled = false;
+      void requestNewestWithReach(FOUR, FILTER, 60_000, { enough: 2, graceMs: 1000 }).then(() => {
+        settled = true;
+      });
+      subject.next(eose("wss://one"));
+      subject.next(failed("wss://two"));
+      await vi.advanceTimersByTimeAsync(5000);
+      expect(settled).toBe(false);
+    });
+  });
+
   it("feeds the shared store like every other read", async () => {
     const { subject } = messages();
 

@@ -125,7 +125,8 @@ describe("loading the schedule", () => {
     const [relays, , , opts] = requestNewestWithReach.mock.calls.at(-1)!;
     expect(relays).toEqual(expect.arrayContaining(["wss://r0/", "wss://r1/"]));
     expect((relays as string[]).length).toBeGreaterThan(2);
-    expect(opts).toEqual({ settleOn: ["wss://r0/", "wss://r1/"] });
+    // Settled once half of them answered (and a grace for the other), not by the slowest.
+    expect(opts).toEqual({ settleOn: ["wss://r0/", "wss://r1/"], enough: 1 });
   });
 });
 
@@ -165,17 +166,41 @@ describe("no write without a read", () => {
     expect(heldScheduleTags(event.pubkey)).toBeNull();
   });
 
-  it("writes nothing when only half of the relays answered", async () => {
+  it("writes nothing when fewer than half of the relays answered", async () => {
+    const four = ["wss://r0", "wss://r1", "wss://r2", "wss://r3"];
+    relayListIs({ write: four, read: [] });
     requestNewestWithReach.mockResolvedValue({
       newest: scheduleEvent(amethystPrivate),
-      reach: { ...reachAll, answered: ["wss://r0"] },
+      reach: { asked: four, answered: ["wss://r0/"] },
     });
 
     const res = await service.updateObserverSchedule((d) => tasks.setEnabled(d, false, NOW));
 
-    expect(res.success).toBe(false);
+    expect(res).toMatchObject({
+      success: false,
+      retryable: true,
+      error: "Only 1 of your 4 write relays answered, so nothing was changed. Try again.",
+    });
     expect(signAs).not.toHaveBeenCalled();
     expect(publish).not.toHaveBeenCalled();
+  });
+
+  it("writes when half of the relays answered, and is saved once half of them took it: two of four", async () => {
+    const four = ["wss://r0/", "wss://r1/", "wss://r2/", "wss://r3/"];
+    relayListIs({ write: four, read: [] });
+    requestNewestWithReach.mockResolvedValue({
+      newest: scheduleEvent(amethystPrivate),
+      reach: { asked: four, answered: ["wss://r0/", "wss://r1/"] },
+    });
+    publish.mockImplementation(async ([url]: string[]) => [
+      { ok: url === "wss://r0/" || url === "wss://r1/", from: url, message: "" },
+    ]);
+
+    const res = await service.updateObserverSchedule((d) => tasks.setEnabled(d, false, NOW));
+
+    expect(res).toMatchObject({ success: true, accepted: 2, total: 4 });
+    // The read is told two is enough, so a silent relay doesn't hold it to the deadline.
+    expect(requestNewestWithReach.mock.calls.at(-1)![3]).toEqual({ enough: 2 });
   });
 
   it("writes nothing when no relay answered, even with a copy in the store", async () => {
@@ -429,7 +454,7 @@ describe("NIP-FB's quorum: the user's write relays and nothing else", () => {
     expect(publish).not.toHaveBeenCalled();
   });
 
-  it("publishes to the write relays only, and needs more than half of them to take it", async () => {
+  it("publishes to the write relays only, and needs at least half of them to take it", async () => {
     relayListIs({ write: ["wss://r0", "wss://r1", "wss://r2"], read: [] });
     requestNewestWithReach.mockImplementation(async (relays: string[]) => ({
       newest: scheduleEvent(amethystPrivate),
@@ -467,13 +492,15 @@ describe("NIP-FB's quorum: the user's write relays and nothing else", () => {
       }));
     });
 
-    it("are left out of the count: saved once more than half of the rest took it, and named", async () => {
+    it("are left out of the count: saved once half of the rest took it, and named", async () => {
       publish.mockImplementation(answers(["wss://r0/", "wss://r1/"]));
 
       const res = await service.updateObserverSchedule((d) => tasks.setEnabled(d, false, NOW));
 
-      // Two of the three that would take it: under the old count, two of five was a failure.
-      expect(res).toMatchObject({ success: true, accepted: 2, total: 5, refusing: ["wss://r3/", "wss://r4/"] });
+      // Two of the three that would take it: under the old count, two of five was a failure. Saved
+      // as soon as two took it, whether or not the last refusal had come in by then.
+      expect(res).toMatchObject({ success: true, accepted: 2, total: 5 });
+      expect(res.refusing).toEqual(expect.arrayContaining(["wss://r3/"]));
       expect(store.eventStore.getReplaceable(34817, PUBKEY, "observer")?.id).toBe(res.id);
     });
 
@@ -488,7 +515,7 @@ describe("NIP-FB's quorum: the user's write relays and nothing else", () => {
       );
     });
 
-    it("a retry lands once more than half of the rest hold it, whatever the refusing ones say again", async () => {
+    it("a retry lands once half of the rest hold it, whatever the refusing ones say again", async () => {
       const paused = (d: import("@/lib/scheduledTasks").TaskTags) => tasks.setEnabled(d, false, NOW);
       publish.mockImplementation(answers(["wss://r0/"]));
       expect((await service.updateObserverSchedule(paused)).success).toBe(false);
@@ -506,7 +533,8 @@ describe("NIP-FB's quorum: the user's write relays and nothing else", () => {
       const res = await service.updateObserverSchedule(paused);
 
       expect(signAs).not.toHaveBeenCalled();
-      expect(res).toMatchObject({ success: true, accepted: 2, total: 5, refusing: ["wss://r3/", "wss://r4/"] });
+      expect(res).toMatchObject({ success: true, accepted: 2, total: 5 });
+      expect(res.refusing).toEqual(expect.arrayContaining(["wss://r3/"]));
     });
 
     it("one that asked for a login nobody made is one of them, though all it says is that time ran out", async () => {
@@ -545,6 +573,99 @@ describe("NIP-FB's quorum: the user's write relays and nothing else", () => {
     expect(res.id).toBe((published() as unknown as { id: string }).id);
     expect(res.createdAt).toBe(published().created_at);
     expect(store.eventStore.getReplaceable(34817, PUBKEY, "observer")?.id).toBe(res.id);
+  });
+});
+
+describe("an edit just after a read builds on it, without reading again", () => {
+  const paused = (d: import("@/lib/scheduledTasks").TaskTags) => tasks.setEnabled(d, false, NOW);
+  const resumed = (d: import("@/lib/scheduledTasks").TaskTags) => tasks.setEnabled(d, true, NOW);
+
+  beforeEach(() => {
+    requestNewestWithReach.mockImplementation(async (relays: string[]) => ({
+      newest: scheduleEvent(amethystPrivate),
+      reach: { asked: relays, answered: relays },
+    }));
+    publish.mockImplementation(async ([url]: string[]) => [{ ok: true, from: url, message: "" }]);
+  });
+
+  it("the next edit within a minute signs on the copy it wrote, asking the relays nothing", async () => {
+    expect((await service.updateObserverSchedule(paused)).success).toBe(true);
+    const first = published();
+    requestNewestWithReach.mockClear();
+    loadFreshRelayList.mockClear();
+    publish.mockClear();
+
+    const res = await service.updateObserverSchedule(resumed);
+
+    expect(res.success).toBe(true);
+    expect(requestNewestWithReach).not.toHaveBeenCalled();
+    expect(loadFreshRelayList).not.toHaveBeenCalled();
+    // Built on the first edit, so it lands after it with everything it kept.
+    expect(published().created_at).toBeGreaterThan(first.created_at);
+    expect(decrypted()).toEqual(
+      expect.arrayContaining([["claim", "1794398400", "3f1c9a0e5b7d4c21", "Desktop (Linux)"]]),
+    );
+  });
+
+  it("after the card's own read, too: the first press doesn't read again", async () => {
+    await service.loadObserverSchedule(PUBKEY);
+    requestNewestWithReach.mockClear();
+    loadFreshRelayList.mockClear();
+
+    expect((await service.updateObserverSchedule(paused)).success).toBe(true);
+    expect(requestNewestWithReach).not.toHaveBeenCalled();
+    expect(loadFreshRelayList).not.toHaveBeenCalled();
+    expect(publish.mock.calls.map((c) => c[0][0]).sort()).toEqual(["wss://r0/", "wss://r1/"]);
+  });
+
+  it("past a minute, it reads again", async () => {
+    const now = vi.spyOn(Date, "now");
+    try {
+      now.mockReturnValue(NOW);
+      expect((await service.updateObserverSchedule(paused)).success).toBe(true);
+      requestNewestWithReach.mockClear();
+      now.mockReturnValue(NOW + 61_000);
+
+      await service.updateObserverSchedule(resumed);
+
+      expect(requestNewestWithReach).toHaveBeenCalledTimes(1);
+    } finally {
+      now.mockRestore();
+    }
+  });
+
+  it("after a failed edit, the next one reads again", async () => {
+    expect((await service.updateObserverSchedule(paused)).success).toBe(true);
+    publish.mockImplementation(async ([url]: string[]) => [{ ok: false, from: url, message: "error: try later" }]);
+    expect((await service.updateObserverSchedule(resumed)).success).toBe(false);
+    requestNewestWithReach.mockClear();
+    publish.mockImplementation(async ([url]: string[]) => [{ ok: true, from: url, message: "" }]);
+
+    await service.updateObserverSchedule(resumed);
+
+    expect(requestNewestWithReach).toHaveBeenCalledTimes(1);
+  });
+
+  it("an edit that changes nothing reads the relays, to see whether most hold the copy", async () => {
+    expect((await service.updateObserverSchedule(paused)).success).toBe(true);
+    requestNewestWithReach.mockClear();
+    publish.mockClear();
+
+    const res = await service.updateObserverSchedule(paused);
+
+    expect(res.success).toBe(true);
+    expect(requestNewestWithReach).toHaveBeenCalledTimes(1);
+  });
+
+  it("sign-out forgets it", async () => {
+    expect((await service.updateObserverSchedule(paused)).success).toBe(true);
+    const { forgetHeldSchedules } = await import("@/lib/frontPage/heldSchedule");
+    forgetHeldSchedules();
+    requestNewestWithReach.mockClear();
+
+    await service.updateObserverSchedule(resumed);
+
+    expect(requestNewestWithReach).toHaveBeenCalledTimes(1);
   });
 });
 
