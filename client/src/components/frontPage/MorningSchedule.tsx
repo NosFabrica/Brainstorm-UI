@@ -9,6 +9,7 @@ import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import type { ObserverSchedule } from "@/hooks/useObserverSchedule";
 import { useAssistantAgentKeys } from "@/hooks/useAssistantAgentKeys";
 import { useAgentKeys } from "@/hooks/useAgentKeys";
+import { useHouseModel } from "@/hooks/useHouseModel";
 import { FEATURES } from "@/config/featureFlags";
 import { useNow } from "@/hooks/useNow";
 import { observerUrl } from "@/lib/frontPage/observerSite";
@@ -16,7 +17,10 @@ import { acceptObserverNotice, observerNoticeSeen } from "@/services/printJob";
 import {
   emptyObserverSchedule,
   holdsObserverKey,
+  namesHouse,
   observerKeyChoice,
+  withHouseKey,
+  withObserverModel,
   lastPrinted,
   missedOnSites,
   whoPrints,
@@ -363,6 +367,9 @@ export const MorningSchedule = memo(function MorningSchedule({
               asking={asking && !!reader ? reader : null}
               onConsent={consent}
               schedule={schedule}
+              reader={reader}
+              // Brainstorm AI as the schedule's writer: the `key` param names it, and the model goes.
+              onHouse={() => void save((d) => withObserverModel(withHouseKey(d), null))}
             />
           )}
           <p
@@ -685,6 +692,8 @@ function WhoPrintsChoice({
   asking = null,
   onConsent,
   schedule,
+  reader = null,
+  onHouse,
 }: {
   who: WhoPrints;
   busy: boolean;
@@ -693,6 +702,9 @@ function WhoPrintsChoice({
   asking?: string | null;
   onConsent?: (yes: boolean) => void;
   schedule?: ScheduledTask | null;
+  reader?: string | null;
+  /** Names Brainstorm AI as the schedule's writer (its `key` param). */
+  onHouse?: () => void;
 }) {
   const id = useId();
   const value = who === "devices" || who === "assistant" ? who : "";
@@ -752,7 +764,9 @@ function WhoPrintsChoice({
           )}
         </p>
       )}
-      {who === "assistant" && schedule && <AssistantKeyCheck schedule={schedule} />}
+      {who === "assistant" && schedule && (
+        <AssistantKeyCheck schedule={schedule} reader={reader} busy={busy} onHouse={onHouse} />
+      )}
       {asking && (
         <div
           className="mt-1 space-y-2 rounded-lg border border-border p-3 text-xs text-muted-foreground"
@@ -801,12 +815,29 @@ function WhoPrintsChoice({
  * Model tab's endpoint): it prints with its keys, never the reader's. Said only when its
  * list was read; a locked or unreachable list says nothing here.
  */
-function AssistantKeyCheck({ schedule }: { schedule: ScheduledTask }) {
+function AssistantKeyCheck({
+  schedule,
+  reader,
+  busy,
+  onHouse,
+}: {
+  schedule: ScheduledTask;
+  reader: string | null;
+  busy: boolean;
+  onHouse?: () => void;
+}) {
   const keys = useAssistantAgentKeys();
+  // Offered only where the Observer service writes with it, and to a reader it's offered to.
+  const house = useHouseModel(FEATURES.observerFallback ? reader : null);
+  const toHouse = house.status === "ready" && onHouse ? { busy, onHouse } : null;
+  if (namesHouse(schedule)) return <HouseCheck />;
   if (keys.status !== "ready" || holdsObserverKey(schedule, keys.keys)) return null;
-  if (FEATURES.observerFallback && !observerKeyChoice(schedule)) return <FallbackCheck />;
-  return <NoKeyWarning schedule={schedule} />;
+  if (FEATURES.observerFallback && !observerKeyChoice(schedule)) return <FallbackCheck toHouse={toHouse} />;
+  return <NoKeyWarning schedule={schedule} toHouse={toHouse} />;
 }
+
+/** Naming Brainstorm AI as the schedule's writer, where it's offered. */
+type ToHouse = { busy: boolean; onHouse: () => void } | null;
 
 /**
  * The Assistant holds no key and the schedule names none: observer-service has Brainstorm's
@@ -815,10 +846,11 @@ function AssistantKeyCheck({ schedule }: { schedule: ScheduledTask }) {
  * warning stands). Their own list is only looked for, never opened. Said before the first
  * paper, the notice the reader gets before their papers go to GetSoundAI.
  */
-function FallbackCheck() {
+function FallbackCheck({ toHouse = null }: { toHouse?: ToHouse }) {
   const own = useAgentKeys();
   if (own.status === "loading") return null;
-  if (own.status !== "none") return <NoKeyWarning schedule={null} />;
+  // A list of their own the service can't read: it writes with Brainstorm AI only by name.
+  if (own.status !== "none") return <NoKeyWarning schedule={null} toHouse={toHouse} />;
   return (
     <p
       className="flex items-start gap-1.5 text-xs text-muted-foreground"
@@ -837,18 +869,51 @@ function FallbackCheck() {
   );
 }
 
-function NoKeyWarning({ schedule }: { schedule: ScheduledTask | null }) {
+/**
+ * The schedule names Brainstorm AI (its `key` param is HOUSE_KEY_URL): observer-service
+ * writes the paper through the metered gateway, on the reader's plan, whatever keys the
+ * Assistant or the reader hold. Said like FallbackCheck, since the same runner sees it.
+ */
+function HouseCheck() {
   return (
-    <p className="flex items-start gap-1.5 text-xs text-muted-foreground" data-testid="front-page-schedule-who-no-key">
-      <AlertTriangle className="mt-px h-3.5 w-3.5 shrink-0 text-amber-600 dark:text-amber-400" aria-hidden="true" />
+    <p className="flex items-start gap-1.5 text-xs text-muted-foreground" data-testid="front-page-schedule-who-house">
+      <Info className="mt-px h-3.5 w-3.5 shrink-0 text-brand-primary" aria-hidden="true" />
       <span>
-        Your Assistant doesn&apos;t have {observerKeyChoice(schedule) ? "this key" : "a key"}:{" "}
-        <Link href={AI_SETTINGS} className="font-medium text-brand-primary hover:underline">
-          give it one
-        </Link>
-        .
+        Brainstorm AI writes your paper, once a day, counted against your plan. GetSoundAI runs it and sees what goes
+        into it.
       </span>
     </p>
+  );
+}
+
+function NoKeyWarning({ schedule, toHouse = null }: { schedule: ScheduledTask | null; toHouse?: ToHouse }) {
+  return (
+    <div className="space-y-1">
+      <p
+        className="flex items-start gap-1.5 text-xs text-muted-foreground"
+        data-testid="front-page-schedule-who-no-key"
+      >
+        <AlertTriangle className="mt-px h-3.5 w-3.5 shrink-0 text-amber-600 dark:text-amber-400" aria-hidden="true" />
+        <span>
+          Your Assistant doesn&apos;t have {observerKeyChoice(schedule) ? "this key" : "a key"}:{" "}
+          <Link href={AI_SETTINGS} className="font-medium text-brand-primary hover:underline">
+            give it one
+          </Link>
+          {toHouse ? ", or let Brainstorm AI write it, counted against your plan." : "."}
+        </span>
+      </p>
+      {toHouse && (
+        <Button
+          size="sm"
+          variant="outline"
+          disabled={toHouse.busy}
+          onClick={toHouse.onHouse}
+          data-testid="front-page-schedule-who-use-house"
+        >
+          Use Brainstorm AI
+        </Button>
+      )}
+    </div>
   );
 }
 

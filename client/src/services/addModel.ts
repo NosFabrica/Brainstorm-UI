@@ -8,9 +8,14 @@
  * Anthropic answers this format through its compatibility endpoint, which it
  * offers for comparing models rather than as its main way in; it wants a
  * version, a limit, and a header saying a web page means to call it directly.
+ *
+ * Brainstorm AI (lib/houseModel) is reached the same way, at Brainstorm's own server with the
+ * reader's session in place of a key: it needs a limit too, and says why it refuses in its own
+ * headers.
  */
 import type { AgentMessage, Model, ModelReply, ModelRequest, ToolCall } from "@/lib/addAgent";
 import { isSecureAgentUrl, modelsRequest } from "@/lib/agentKeys";
+import { houseCall, houseFailure, houseFetch, isHouse } from "@/lib/houseModel";
 
 export interface ModelKey {
   /** The provider's API root, as `https://host/v1`. */
@@ -75,6 +80,45 @@ function replyOf(body: unknown): ModelReply {
   };
 }
 
+/** One draft's request, as every provider takes it. */
+function requestBody(model: string, request: ModelRequest) {
+  return {
+    model,
+    messages: [{ role: "system", content: request.system }, ...request.messages.map(wireMessage)],
+    tools: request.tools.map((tool) => ({
+      type: "function",
+      function: { name: tool.name, description: tool.description, parameters: tool.inputSchema },
+    })),
+    // The model decides whether to draft or to ask: some models refuse a forced call outright.
+    tool_choice: "auto",
+  };
+}
+
+/**
+ * Brainstorm AI: the reader's session goes with each call (`houseCall`), and the gateway holds
+ * every call to a limit, so one is always sent, as small as Anthropic's: a draft fits well inside it.
+ */
+function houseModel({ url, model }: { url: string; model: string }, fetcher: Fetcher): Model {
+  return async (request: ModelRequest) => {
+    const response = await houseCall(
+      `${url.replace(/\/+$/, "")}/chat/completions`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ ...requestBody(model, request), max_tokens: ANTHROPIC_MAX_TOKENS }),
+      },
+      fetcher,
+    );
+    if (!response.ok) {
+      const failed = await houseFailure(response);
+      if (failed.said && NOT_AS_ASKED.includes(response.status) && NO_TOOLS.test(failed.said))
+        throw new Error(`Brainstorm AI can't use tools here, and adding to a list needs them. It said: ${failed.said}`);
+      throw new Error(failed.message);
+    }
+    return replyOf(await response.json().catch(() => null));
+  };
+}
+
 /** What of a provider's own words is passed on: enough to say what is wrong, not a page of it. */
 const SAID_AT_MOST = 200;
 
@@ -114,10 +158,9 @@ const NO_TOOLS = new RegExp(
 /** The answers a provider gives a request it can't run as asked. A 403 is about the account, not the model. */
 const NOT_AS_ASKED = [400, 404, 422];
 
-export function chatCompletionsModel(
-  { url, key, model }: ModelKey,
-  fetcher: Fetcher = (u, init) => fetch(u, init),
-): Model {
+export function chatCompletionsModel({ url, key, model }: ModelKey, fetcher?: Fetcher): Model {
+  if (isHouse(url)) return houseModel({ url, model }, fetcher ?? houseFetch);
+  const send: Fetcher = fetcher ?? ((u, init) => fetch(u, init));
   return async (request: ModelRequest) => {
     const root = hostOf(url);
     // A key in cleartext is a key given away: the one rule for a saved key's address (lib/agentKeys).
@@ -131,20 +174,13 @@ export function chatCompletionsModel(
       "Content-Type": "application/json",
     };
     const body = {
-      model,
-      messages: [{ role: "system", content: request.system }, ...request.messages.map(wireMessage)],
-      tools: request.tools.map((tool) => ({
-        type: "function",
-        function: { name: tool.name, description: tool.description, parameters: tool.inputSchema },
-      })),
-      // The model decides whether to draft or to ask: some models refuse a forced call outright.
-      tool_choice: "auto",
+      ...requestBody(model, request),
       ...(anthropic && { max_tokens: ANTHROPIC_MAX_TOKENS }),
     };
 
     let response: Response;
     try {
-      response = await fetcher(`${url.replace(/\/+$/, "")}/chat/completions`, {
+      response = await send(`${url.replace(/\/+$/, "")}/chat/completions`, {
         method: "POST",
         headers,
         body: JSON.stringify(body),

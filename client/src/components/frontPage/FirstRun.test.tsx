@@ -9,6 +9,12 @@ const state = vi.hoisted(() => ({
   search: vi.fn(),
   checked: vi.fn(),
 }));
+// observer-service's fallback writer, on or off for this deployment (VITE_FEATURE_OBSERVER_FALLBACK).
+const features = vi.hoisted(() => ({ observerFallback: false }));
+vi.mock("@/config/featureFlags", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/config/featureFlags")>()),
+  FEATURES: features,
+}));
 vi.mock("@/services/interestCheck", () => ({
   checkReaderInterest: (...args: unknown[]) => state.checked(...args),
 }));
@@ -55,6 +61,7 @@ describe("FirstRun (the questions before a reader's first paper)", () => {
   beforeEach(() => {
     state.checked.mockReset().mockResolvedValue({ state: "unknown" });
     state.noticeSeen = false;
+    features.observerFallback = false;
     state.accept.mockReset();
     state.search.mockReset().mockResolvedValue([lisbon]);
   });
@@ -134,7 +141,20 @@ describe("FirstRun (the questions before a reader's first paper)", () => {
     expect(state.accept).toHaveBeenCalledWith(READER);
     expect(within(who).getByRole("radio", { name: /My Brainstorm Assistant/ })).toBeChecked();
     // It prints with the reader's keys: the step says so.
-    expect(screen.getByTestId("first-run-keys")).toHaveTextContent("It prints with keys you give it");
+    expect(screen.getByTestId("first-run-keys")).toHaveTextContent(
+      "It prints with keys you give it, and each morning's paper is paid from them.",
+    );
+  });
+
+  it("says Brainstorm AI can write the paper without keys, where the service has the fallback writer", () => {
+    features.observerFallback = true;
+    state.noticeSeen = true;
+    show({ assistant: ASSISTANT });
+    to(3);
+    expect(screen.getByTestId("first-run-keys")).toHaveTextContent(
+      "It prints with keys you give it. Without them, Brainstorm AI can write it, counted against your plan.",
+    );
+    expect(screen.getByTestId("first-run-keys")).not.toHaveTextContent("paid from them");
   });
 
   it("a reader who already said yes starts with their Assistant", () => {

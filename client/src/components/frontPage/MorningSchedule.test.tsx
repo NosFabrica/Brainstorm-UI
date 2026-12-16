@@ -56,6 +56,11 @@ vi.mock("@/hooks/useAssistantAgentKeys", () => ({
 // The reader's own NIP-FA list (hooks/useAgentKeys): only whether there is one matters here.
 const ownKeys = vi.hoisted(() => ({ value: { status: "none" } as Record<string, unknown> }));
 vi.mock("@/hooks/useAgentKeys", () => ({ useAgentKeys: () => ({ reveal: () => {}, ...ownKeys.value }) }));
+// Whether Brainstorm AI is offered to the reader (hooks/useHouseModel).
+const houseModel = vi.hoisted(() => ({ value: { status: "off" } as Record<string, unknown> }));
+vi.mock("@/hooks/useHouseModel", () => ({
+  useHouseModel: (pubkey: string | null) => (pubkey ? houseModel.value : { status: "off" }),
+}));
 // observer-service's fallback writer, on or off for this deployment (VITE_FEATURE_OBSERVER_FALLBACK).
 const features = vi.hoisted(() => ({ observerFallback: false }));
 vi.mock("@/config/featureFlags", async (importOriginal) => ({
@@ -108,6 +113,7 @@ beforeEach(() => {
   assistantKeys.value = { status: "loading" };
   ownKeys.value = { status: "none" };
   features.observerFallback = false;
+  houseModel.value = { status: "off" };
 });
 
 describe("calm by default", () => {
@@ -713,7 +719,14 @@ describe("who prints: devices or the Brainstorm Assistant (NIP-FB runner)", () =
   describe("Brainstorm's fallback writer (VITE_FEATURE_OBSERVER_FALLBACK)", () => {
     const OR = "https://openrouter.ai/api/v1";
     const card = (extra: string[][] = []) =>
-      render(<MorningSchedule schedule={withRunner([ASSISTANT], extra)} assistant={ASSISTANT} sites={NO_SITES} />);
+      render(
+        <MorningSchedule
+          schedule={withRunner([ASSISTANT], extra)}
+          reader={READER}
+          assistant={ASSISTANT}
+          sites={NO_SITES}
+        />,
+      );
 
     it("says who writes the paper instead of asking for a key, linking to where the reader's own model goes", () => {
       features.observerFallback = true;
@@ -750,6 +763,66 @@ describe("who prints: devices or the Brainstorm Assistant (NIP-FB runner)", () =
         expect(screen.getByTestId("front-page-schedule-who-no-key")).toHaveTextContent("doesn't have a key");
         expect(screen.queryByTestId("front-page-schedule-who-fallback")).toBeNull();
         own.unmount();
+      }
+    });
+
+    it("says Brainstorm AI writes it when the schedule names it, whatever keys anyone holds (ADR 0014)", () => {
+      features.observerFallback = true;
+      ownKeys.value = { status: "ready", keys: [{ key: "sk-or-v1-mine-0000", url: OR }] };
+      for (const keys of [[], [{ key: "sk-or-v1-given-a3f9", url: OR }]]) {
+        assistantKeys.value = { status: "ready", keys };
+        // Matched as the service matches it: trimmed, without a trailing slash.
+        const named = card([["param", "key", " https://brainstorm.world/ai/ "]]);
+        expect(screen.getByTestId("front-page-schedule-who-house")).toHaveTextContent(
+          "Brainstorm AI writes your paper, once a day, counted against your plan. GetSoundAI runs it",
+        );
+        expect(screen.queryByTestId("front-page-schedule-who-no-key")).toBeNull();
+        expect(screen.queryByTestId("front-page-schedule-who-fallback")).toBeNull();
+        named.unmount();
+      }
+    });
+
+    it("offers Brainstorm AI where the service won't fall back, naming it in the schedule's key", async () => {
+      update.mockResolvedValue({ success: true });
+      assistantKeys.value = { status: "ready", keys: [] };
+      // The reader keeps a list of their own, which the service can't read.
+      ownKeys.value = { status: "ready", keys: [] };
+      houseModel.value = { status: "ready", model: "brainstorm-observer" };
+      // Not where the service has no fallback writer.
+      const off = card();
+      expect(screen.queryByTestId("front-page-schedule-who-use-house")).toBeNull();
+      off.unmount();
+
+      features.observerFallback = true;
+      card([
+        ["param", "key", OR, "a3f9"],
+        ["param", "model", "gpt"],
+      ]);
+      expect(screen.getByTestId("front-page-schedule-who-no-key")).toHaveTextContent(
+        "or let Brainstorm AI write it, counted against your plan",
+      );
+      await act(async () => fireEvent.click(screen.getByTestId("front-page-schedule-who-use-house")));
+      const change = update.mock.calls[0][0] as (d: TaskTags) => TaskTags;
+      const out = change({
+        public: [],
+        private: [
+          ["param", "key", OR, "a3f9"],
+          ["param", "model", "gpt"],
+        ],
+      });
+      expect(out.private).toEqual([["param", "key", "https://brainstorm.world/ai"]]);
+    });
+
+    it("doesn't offer Brainstorm AI to a reader it isn't offered to", () => {
+      features.observerFallback = true;
+      assistantKeys.value = { status: "ready", keys: [] };
+      ownKeys.value = { status: "ready", keys: [] };
+      for (const status of ["off", "checking"]) {
+        houseModel.value = { status };
+        const c = card();
+        expect(screen.getByTestId("front-page-schedule-who-no-key")).toBeTruthy();
+        expect(screen.queryByTestId("front-page-schedule-who-use-house")).toBeNull();
+        c.unmount();
       }
     });
 

@@ -8,6 +8,10 @@
  * hero that says whether an AI is connected, a grid of providers, and a key field
  * that tests itself as you type, so a typo or a provider that won't answer a web
  * page shows up here rather than mid-task. The same layout as Amethyst's screen.
+ *
+ * A key here is optional: with none, Brainstorm AI thinks for the reader, on their plan
+ * (lib/houseModel, docs/adr/0014). One saved here is used in its place, unless the reader names
+ * Brainstorm AI as their model here (lib/houseChoice): their keys then stay saved for other apps.
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
@@ -49,6 +53,10 @@ import {
 } from "@/components/ui/alert-dialog";
 import { useToast } from "@/hooks/use-toast";
 import { useAgentKeys } from "@/hooks/useAgentKeys";
+import { useActiveAccountDisplay } from "@/hooks/useActiveAccountDisplay";
+import { useHouseChoice } from "@/hooks/useHouseChoice";
+import { useHouseModel } from "@/hooks/useHouseModel";
+import { HOUSE_NAME, HOUSE_RUNNER } from "@/lib/houseModel";
 import { keySuffix } from "@/lib/assistantKeys";
 import { useAssistantAgentKeys } from "@/hooks/useAssistantAgentKeys";
 import { AssistantKeys } from "@/components/settings/AssistantKeys";
@@ -200,7 +208,19 @@ function ConnectButton({
   );
 }
 
-function Hero({ connectedTo, children }: { connectedTo: string | null; children?: React.ReactNode }) {
+function Hero({
+  connectedTo,
+  house,
+  named = false,
+  children,
+}: {
+  connectedTo: string | null;
+  /** Brainstorm AI thinks for the reader: while no key is saved, or because they named it. */
+  house: boolean;
+  /** Named over keys that are saved: those stay, for the reader's other apps. */
+  named?: boolean;
+  children?: React.ReactNode;
+}) {
   return (
     <Card accent className="relative overflow-hidden p-5 sm:p-6" data-testid="ai-model-hero">
       {/* The page's one bespoke surface (a hero, per the design system): two soft Aurora
@@ -239,13 +259,23 @@ function Hero({ connectedTo, children }: { connectedTo: string | null; children?
               </TooltipContent>
             </Tooltip>
           </div>
-          <p className="text-sm text-muted-foreground">Bring your own AI. Encrypted to you.</p>
+          <p className="text-sm text-muted-foreground" data-testid="ai-model-lede">
+            {house && named
+              ? `Brainstorm uses ${HOUSE_NAME}, on your plan. Your keys stay saved for your other apps.`
+              : house && !connectedTo
+                ? `${HOUSE_NAME} comes with your plan. Bring your own to use it instead, encrypted to you.`
+                : "Bring your own AI. Encrypted to you."}
+          </p>
           <div className="mt-3" data-testid="ai-model-status">
             {/* "Using", not "Connected": saving a key says which one apps use, not that it
                 answers. A key that can't be reached would otherwise wear a green check. */}
             {connectedTo ? (
               <Chip tone="neutral" icon={KeyRound}>
                 Using {connectedTo}
+              </Chip>
+            ) : house ? (
+              <Chip tone="neutral" icon={CheckCircle2}>
+                Using {HOUSE_NAME}
               </Chip>
             ) : (
               <Chip tone="slate" dot>
@@ -256,6 +286,42 @@ function Hero({ connectedTo, children }: { connectedTo: string | null; children?
         </div>
       </div>
       {children && <div className="relative mt-5">{children}</div>}
+    </Card>
+  );
+}
+
+/**
+ * Brainstorm AI beside the reader's saved keys, to name as their model or let go: named, it thinks
+ * for them in Brainstorm (the chat, the paper) over their keys, which stay saved for other apps.
+ */
+function HouseRow({ named, onChoose }: { named: boolean; onChoose: (chosen: boolean) => void }) {
+  return (
+    <Card accent={named} className="flex items-center gap-3 p-3" data-testid="ai-model-house">
+      <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-gradient-to-br from-brand-primary to-brand-accent text-white">
+        <span aria-hidden className="flex">
+          <BrainLogo size={18} mono />
+        </span>
+      </span>
+      <div className="min-w-0 flex-1">
+        <p className="text-sm font-medium text-foreground">{HOUSE_NAME}</p>
+        <p className="text-xs text-muted-foreground">
+          Comes with your plan and counts against its tokens. Run by {HOUSE_RUNNER}, which sees what you send it.
+        </p>
+      </div>
+      {named ? (
+        <div className="flex shrink-0 items-center gap-2">
+          <Chip tone="neutral" icon={CheckCircle2}>
+            In use
+          </Chip>
+          <Button variant="ghost" size="sm" onClick={() => onChoose(false)} data-testid="ai-model-house-off">
+            Use my key
+          </Button>
+        </div>
+      ) : (
+        <Button variant="outline" size="sm" onClick={() => onChoose(true)} data-testid="ai-model-house-on">
+          Use {HOUSE_NAME}
+        </Button>
+      )}
     </Card>
   );
 }
@@ -730,6 +796,9 @@ function KeyCard({
 
 export function AiModelTab() {
   const keys = useAgentKeys();
+  const pubkey = useActiveAccountDisplay()?.pubkey ?? null;
+  const house = useHouseModel(pubkey);
+  const [houseNamed, nameHouse] = useHouseChoice(pubkey);
   const assistantKeys = useAssistantAgentKeys();
   const { toast } = useToast();
   const [busy, setBusy] = useState(false);
@@ -764,11 +833,25 @@ export function AiModelTab() {
   };
 
   const showHeroActions = canEdit && saved.length === 0 && !adding;
+  // Named over saved keys, where it is offered: the chat and the paper read the same answer.
+  const houseOverKeys = house.status === "ready" && houseNamed && saved.length > 0;
 
   return (
     <TooltipProvider delayDuration={300}>
       <div className="flex flex-col gap-4" data-testid="card-ai-model">
-        <Hero connectedTo={saved.length ? providerName(saved[0].url) : null}>
+        <Hero
+          connectedTo={saved.length && !houseOverKeys ? providerName(saved[0].url) : null}
+          // As the chat and the paper have it: named, or while nothing of the reader's own is saved,
+          // or what is can't be read by this account. A key still opening, or locked, is theirs.
+          house={
+            house.status === "ready" &&
+            (houseNamed ||
+              keys.status === "none" ||
+              keys.status === "unreadable" ||
+              (keys.status === "ready" && saved.length === 0))
+          }
+          named={houseOverKeys}
+        >
           {showHeroActions && (
             <div className="flex flex-col gap-2 sm:flex-row">
               <ConnectButton size="lg" connecting={openRouter.connecting} onClick={() => void openRouter.connect()} />
@@ -817,6 +900,8 @@ export function AiModelTab() {
           </Alert>
         )}
 
+        {house.status === "ready" && saved.length > 0 && <HouseRow named={houseNamed} onChoose={nameHouse} />}
+
         {saved.length > 0 && (
           <section className="flex flex-col gap-2">
             <div className="flex items-center justify-between px-1">
@@ -840,10 +925,15 @@ export function AiModelTab() {
                     // As AssistantKeys names a row: never the whole key, even in the DOM's bookkeeping.
                     key={`${i}|${entry.url}|${keySuffix(entry)}`}
                     entry={entry}
-                    preferred={i === 0}
+                    // Under Brainstorm AI no key is in use: each is there to pick.
+                    preferred={i === 0 && !houseOverKeys}
                     busy={busy}
                     delay={i * 0.04}
-                    onPrefer={() => void apply((cur) => makePreferred(cur, entry), "Preferred key changed")}
+                    onPrefer={() => {
+                      // A key picked is the model asked for: Brainstorm AI, if named, is let go.
+                      nameHouse(false);
+                      if (i > 0) void apply((cur) => makePreferred(cur, entry), "Preferred key changed");
+                    }}
                     onRemove={() => setRemoving(entry)}
                   />
                 ))}
