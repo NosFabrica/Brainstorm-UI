@@ -61,6 +61,9 @@ const houseModel = vi.hoisted(() => ({ value: { status: "off" } as Record<string
 vi.mock("@/hooks/useHouseModel", () => ({
   useHouseModel: (pubkey: string | null) => (pubkey ? houseModel.value : { status: "off" }),
 }));
+// What the reader's plan has left of Brainstorm AI (hooks/useAiUsage); null until it is known.
+const aiUsage = vi.hoisted(() => ({ value: null as Record<string, unknown> | null }));
+vi.mock("@/hooks/useAiUsage", () => ({ useAiUsage: () => ({ usage: aiUsage.value, available: true }) }));
 // observer-service's fallback writer, on or off for this deployment (VITE_FEATURE_OBSERVER_FALLBACK).
 const features = vi.hoisted(() => ({ observerFallback: false }));
 vi.mock("@/config/featureFlags", async (importOriginal) => ({
@@ -114,6 +117,7 @@ beforeEach(() => {
   ownKeys.value = { status: "none" };
   features.observerFallback = false;
   houseModel.value = { status: "off" };
+  aiUsage.value = null;
 });
 
 describe("calm by default", () => {
@@ -857,6 +861,99 @@ describe("who prints: devices or the Brainstorm Assistant (NIP-FB runner)", () =
       card();
       expect(screen.queryByTestId("front-page-schedule-who-fallback")).toBeNull();
       expect(screen.queryByTestId("front-page-schedule-who-no-key")).toBeNull();
+    });
+  });
+
+  describe("what the reader's plan has left for it", () => {
+    const HOUSE = ["param", "key", "https://brainstorm.world/ai"];
+    const RESET = "2027-01-09T12:00:00Z";
+    const plan = (usedTokens: number, limitTokens: number | null, resetsAt: string | null = null) => ({
+      usedTokens,
+      limitTokens,
+      resetsAt,
+      windowSeconds: 2_592_000,
+      policy: "Free",
+    });
+    const card = (extra: string[][] = [HOUSE]) =>
+      render(
+        <MorningSchedule
+          schedule={withRunner([ASSISTANT], extra)}
+          reader={READER}
+          assistant={ASSISTANT}
+          sites={NO_SITES}
+        />,
+      );
+    const limit = () => screen.queryByTestId("front-page-schedule-limit");
+    beforeEach(() => {
+      features.observerFallback = true;
+      assistantKeys.value = { status: "ready", keys: [] };
+    });
+
+    it("used up: says the paper won't print, when it can again, and where a model of their own goes", () => {
+      aiUsage.value = plan(200_000, 200_000, RESET);
+      card();
+      expect(limit()).toHaveTextContent(
+        /^You've used the Brainstorm AI your plan includes, so your paper won't print before Jan 9, 2027, .+\. Use your own model or see your usage\.$/,
+      );
+      const [model, usage] = [...limit()!.querySelectorAll("a")].map((a) => a.getAttribute("href"));
+      expect(model).toBe("/settings?tab=assistants&view=ai");
+      expect(usage).toBe("/settings?tab=billing");
+      // In place of the line it contradicts.
+      expect(screen.queryByTestId("front-page-schedule-who-house")).toBeNull();
+    });
+
+    it("says it too where Brainstorm AI writes by default, with no model named", () => {
+      aiUsage.value = plan(200_000, 200_000, RESET);
+      card([]);
+      expect(limit()).toHaveTextContent("won't print before Jan 9, 2027");
+      expect(screen.queryByTestId("front-page-schedule-who-fallback")).toBeNull();
+    });
+
+    it("a plan without it: says so, with no time to wait for", () => {
+      aiUsage.value = plan(0, 0);
+      card();
+      expect(limit()).toHaveTextContent(
+        /^Your plan doesn't include Brainstorm AI, so your paper won't print\. Use your own model or see your usage\.$/,
+      );
+    });
+
+    it("nearly used up: still says who writes it, and that the next one may not print", () => {
+      aiUsage.value = plan(170_000, 200_000);
+      card();
+      expect(limit()).toHaveTextContent(
+        /^Brainstorm AI writes your paper, but you've used most of what your plan includes, so the next one may not print\. Use your own model or see your usage\.$/,
+      );
+    });
+
+    it("used up with no time given: says only that it won't print for now", () => {
+      aiUsage.value = plan(200_000, 200_000);
+      card();
+      expect(limit()).toHaveTextContent("so your paper won't print for now. Use");
+    });
+
+    it("says nothing of it while the schedule is paused: no paper is coming anyway", () => {
+      aiUsage.value = plan(200_000, 200_000, RESET);
+      card([HOUSE, ["paused"]]);
+      expect(limit()).toBeNull();
+      expect(screen.getByTestId("front-page-schedule-who-house")).toBeTruthy();
+    });
+
+    it("says nothing of a plan that has enough, or whose usage isn't known", () => {
+      for (const usage of [null, plan(10_000, 200_000), plan(900_000, null)]) {
+        aiUsage.value = usage;
+        const c = card();
+        expect(limit()).toBeNull();
+        expect(screen.getByTestId("front-page-schedule-who-house")).toBeTruthy();
+        c.unmount();
+      }
+    });
+
+    it("says nothing of the plan where the reader's own key writes it", () => {
+      const OR = "https://openrouter.ai/api/v1";
+      assistantKeys.value = { status: "ready", keys: [{ key: "sk-or-v1-given-a3f9", url: OR }] };
+      aiUsage.value = plan(200_000, 200_000, RESET);
+      card([["param", "key", OR, "a3f9"]]);
+      expect(limit()).toBeNull();
     });
   });
 

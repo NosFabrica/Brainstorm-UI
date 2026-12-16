@@ -1,12 +1,12 @@
 import { useQuery } from "@tanstack/react-query";
 import { useHasSession } from "@/hooks/useHasSession";
-// Imported directly, not through the `@/services/api` barrel: only the lazy
-// Settings page needs it, and the barrel ships in the entry chunk (LAZY_ONLY).
+// Imported directly, not through the `@/services/api` barrel: only lazy pages
+// (Settings, the front page) need it, and the barrel ships in the entry chunk (LAZY_ONLY).
 import { aiUsageApi } from "@/services/api/aiUsage";
 import { normalizeAiUsage, type AiUsage } from "@/lib/aiUsage";
 
 /**
- * The signed-in reader's AI usage, for the meter in Settings › Billing.
+ * The signed-in reader's AI usage, for the meter in Settings › Billing and the front page's schedule.
  *
  * `usage` is null both while nothing is known and when this server has no AI
  * gateway (`available: false`, its 404): the meter is then not shown at all.
