@@ -7,6 +7,8 @@ import { grapeRankApi } from "./graperank";
 import { adminApi } from "./admin";
 import { passkeyVaultApi } from "./passkeyVault";
 import { compromisedApi } from "./compromised";
+// Not here: ./aiUsage, read only by Settings › Billing (a lazy page), for the
+// same reason as what follows.
 // Not here: ./oauth, the `/connect` consent page's calls. Only that page and
 // Settings › Connected apps load them, so they import the module itself; through
 // this barrel they would ship to every visitor in the entry chunk

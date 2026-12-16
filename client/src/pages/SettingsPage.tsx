@@ -17,6 +17,7 @@ import { grapeRankResultOptions } from "@/services/queries/graperank";
 import { useToast } from "@/hooks/use-toast";
 import { Footer } from "@/components/Footer";
 import { BillingCard } from "@/components/billing/BillingCard";
+import { AiUsageCard } from "@/components/billing/AiUsageCard";
 import { BrainstormAssistantCard } from "@/components/BrainstormAssistantCard";
 import { MessagesSettingsCard } from "@/components/settings/MessagesSettingsCard";
 import {
@@ -415,6 +416,7 @@ export default function SettingsPage() {
           {activeTab === "billing" && (
             <div className="space-y-6" data-testid="tab-content-billing">
               <BillingCard />
+              <AiUsageCard />
             </div>
           )}
         </div>

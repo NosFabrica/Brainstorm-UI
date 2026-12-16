@@ -16,6 +16,7 @@ import {
 } from "lucide-react";
 import { apiClient, type CreateSchedulingBody, type SchedulingItem, type UpdateSchedulingBody } from "@/services/api";
 import { formatDuration } from "@/lib/schedulingDurations";
+import { formatAiLimit } from "./aiLimit";
 import { useToast } from "@/hooks/use-toast";
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
@@ -517,7 +518,7 @@ export function SchedulingCard({ active }: { active: boolean }) {
         </div>
       ) : (
         <div className="overflow-x-auto">
-          <table className="w-full min-w-[760px] text-left" data-testid="table-scheduling-policies">
+          <table className="w-full min-w-[860px] text-left" data-testid="table-scheduling-policies">
             <thead>
               <tr className="border-b border-slate-200/60 dark:border-slate-800/60">
                 <th className="w-8 px-2 py-2" />
@@ -532,6 +533,9 @@ export function SchedulingCard({ active }: { active: boolean }) {
                 </th>
                 <th className="px-2 py-2 text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
                   Manual quota
+                </th>
+                <th className="px-2 py-2 text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                  AI tokens
                 </th>
                 <th className="px-2 py-2 text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
                   Users
@@ -634,6 +638,21 @@ export function SchedulingCard({ active }: { active: boolean }) {
                       >
                         {p.manual_quota_limit} / {formatDuration(p.manual_quota_window_seconds)}
                       </td>
+                      <td
+                        className="whitespace-nowrap px-2 py-2.5 text-[13px] text-slate-700 dark:text-slate-200"
+                        data-testid={`policy-ai-${p.id}`}
+                        title={
+                          p.ai_token_limit === undefined
+                            ? "This server doesn't meter Brainstorm AI yet"
+                            : p.ai_token_limit === null
+                              ? "Brainstorm AI with no token limit"
+                              : p.ai_token_limit === 0
+                                ? "Brainstorm AI is off for this policy"
+                                : `${p.ai_token_limit.toLocaleString("en")} tokens per ${p.ai_token_window_seconds ?? 0}s`
+                        }
+                      >
+                        {formatAiLimit(p.ai_token_limit, p.ai_token_window_seconds)}
+                      </td>
                       <td className="px-2 py-2.5">
                         <button
                           type="button"
@@ -686,7 +705,7 @@ export function SchedulingCard({ active }: { active: boolean }) {
                     {isExpanded && (
                       <tr data-testid={`row-policy-users-${p.id}`}>
                         <td
-                          colSpan={8}
+                          colSpan={9}
                           className="border-b border-slate-100 bg-slate-50/60 px-4 py-4 dark:border-slate-800/60 dark:bg-slate-900/60"
                         >
                           <PolicyUsersInline policy={p} policies={policies} />
