@@ -3,6 +3,8 @@ import * as RadioGroup from "@radix-ui/react-radio-group";
 import { Link } from "wouter";
 import { Bot, Check, Loader2, Info, MonitorSmartphone, Printer } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { FEATURES } from "@/config/featureFlags";
+import { HOUSE_NAME } from "@/lib/houseModel";
 import { Chip } from "@/components/ui/chip";
 import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
@@ -287,7 +289,10 @@ export function FirstRun({
               <Link href={AI_SETTINGS} className="font-medium text-brand-primary hover:underline">
                 give it
               </Link>
-              , and each morning's paper is paid from them.
+              {/* Where observer-service has a fallback writer, a key given is not the only way it prints. */}
+              {FEATURES.observerFallback
+                ? `. Without them, ${HOUSE_NAME} can write it, counted against your plan.`
+                : ", and each morning's paper is paid from them."}
             </p>
           )}
         </div>

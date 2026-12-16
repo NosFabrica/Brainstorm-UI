@@ -76,6 +76,10 @@ import { wotStepOf, type WotStep } from "@/lib/frontPage/setupSteps";
 import { pageWidth } from "@/lib/pageWidth";
 import { useHasMywot } from "@/hooks/useHasMywot";
 import { useAgentKeys } from "@/hooks/useAgentKeys";
+import { useHouseModel } from "@/hooks/useHouseModel";
+import { HOUSE_MAX_TOKENS, HOUSE_NAME, houseKey, isHouse } from "@/lib/houseModel";
+import { useHouseChoice } from "@/hooks/useHouseChoice";
+import { FEATURES } from "@/config/featureFlags";
 import { usePrefersReducedMotion } from "@/hooks/usePrefersReducedMotion";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { logout } from "@/accounts/login-flow";
@@ -97,8 +101,10 @@ import {
   observerEffort,
   observerKeyChoice,
   observerModel,
+  namesHouse,
   pickObserverKey,
   printedTodayZone,
+  withHouseKey,
   withObserverEffort,
   withObserverKey,
   withObserverModel,
@@ -193,7 +199,29 @@ type Models =
   | { status: "listed"; ids: string[]; routstr: Map<string, RoutstrModel> | null; limits: Map<string, ModelLimits> }
   | { status: "unlisted" };
 
-function useModels(key: AgentKey | null): Models {
+/**
+ * The models a key can print with. Brainstorm AI's one model is known already, from the check
+ * that offered it (hooks/useHouseModel): it isn't asked for again, so a second ask failing can't
+ * leave a reader who has no model field with no model.
+ */
+function useModels(key: AgentKey | null, houseModel: string | null): Models {
+  const listed = useListedModels(houseModel ? null : key);
+  const house = useMemo<Models | null>(
+    () =>
+      houseModel
+        ? {
+            status: "listed",
+            ids: [houseModel],
+            routstr: null,
+            limits: new Map([[houseModel, { maxOutputTokens: HOUSE_MAX_TOKENS }]]),
+          }
+        : null,
+    [houseModel],
+  );
+  return house ?? listed;
+}
+
+function useListedModels(key: AgentKey | null): Models {
   const [models, setModels] = useState<Models>({ status: "loading" });
   useEffect(() => {
     if (!key) return;
@@ -246,6 +274,10 @@ function FrontPageBody({ user }: { user: ReturnType<typeof useActiveAccountDispl
   const pubkey = user?.pubkey ?? null;
   const readerName = user?.displayName || (pubkey ? shortNpub(pubkey) : "");
   const keys = useAgentKeys();
+  // Brainstorm AI prints for a reader with no AI key of their own (lib/houseModel).
+  const house = useHouseModel(pubkey);
+  // Brainstorm AI named as this account's model, over any key it saved (lib/houseChoice).
+  const [houseNamed, nameHouse] = useHouseChoice(pubkey);
   const mywot = useHasMywot();
   const { canUseMywot, hasMywot, isSearchObserver, observerCheckedAt } = useCanSearchMywot();
   const queryClient = useQueryClient();
@@ -359,11 +391,26 @@ function FrontPageBody({ user }: { user: ReturnType<typeof useActiveAccountDispl
     pickedKey && pickedKey.eventId === scheduleEventId && allKeys.some((k) => sameKey(k, pickedKey.key))
       ? pickedKey.key
       : null;
-  const key = keys.status === "ready" ? (picked ?? pickObserverKey(syncedSchedule, allKeys)) : null;
+  // Brainstorm AI prints over the reader's keys when they named it, here or in Settings, or
+  // the schedule does (its `key` is HOUSE_KEY_URL); a key picked here since wins.
+  const houseWins = house.status === "ready" && !picked && (houseNamed || namesHouse(syncedSchedule));
+  const ownKey =
+    keys.status === "ready" && !houseWins
+      ? (picked ?? pickObserverKey(syncedSchedule, allKeys) ?? allKeys[0] ?? null)
+      : null;
+  // With none of their own, Brainstorm AI prints: held still, as a key is, across renders.
+  const houseEntry = useMemo(() => (house.status === "ready" ? houseKey() : null), [house.status]);
+  // Nothing saved, or nothing this account can read: Brainstorm AI. A key that is there but
+  // locked, or whose signer didn't answer, is asked for instead (its row says how).
+  const noOwnKey =
+    houseWins || keys.status === "none" || keys.status === "unreadable" || (keys.status === "ready" && !ownKey);
+  const key = ownKey ?? (noOwnKey ? houseEntry : null);
+  const printsWithHouse = !!key && isHouse(key.url);
   // Whether the schedule's settings are this key's: no `key` (the default applies) or one
-  // naming this key's endpoint. Another endpoint's model is not this one's.
+  // naming this key's endpoint. Another endpoint's model is not this one's, nor is any
+  // Brainstorm AI's, which answers as the one model it has.
   const keyChoice = observerKeyChoice(syncedSchedule);
-  const keyFits = !!key && !picked && (!keyChoice || apiRoot(keyChoice.url) === apiRoot(key.url));
+  const keyFits = !!key && !printsWithHouse && !picked && (!keyChoice || apiRoot(keyChoice.url) === apiRoot(key.url));
   // The plan's migration: Brainstorm's first edit writes the model this account remembered
   // in this browser, and never one remembered before the key named its account.
   useEffect(dropUnownedModels, []);
@@ -487,7 +534,7 @@ function FrontPageBody({ user }: { user: ReturnType<typeof useActiveAccountDispl
   };
   const displayName = user?.displayName ?? "";
 
-  const models = useModels(key);
+  const models = useModels(key, printsWithHouse && house.status === "ready" ? house.model : null);
   // The model is one provider's: when the key changes, the last provider's choice is
   // not sent to the new one while its list loads. The schedule's `model` (one choice for
   // every app) comes first, when it is for this key's endpoint; then what this browser
@@ -497,7 +544,7 @@ function FrontPageBody({ user }: { user: ReturnType<typeof useActiveAccountDispl
   const model = key && chosen?.url === key.url ? chosen.id : "";
   useEffect(() => {
     if (!key) return;
-    const remembered = scheduledModel ?? (pubkey ? readModel(pubkey, key.url) : null);
+    const remembered = scheduledModel ?? (pubkey && !isHouse(key.url) ? readModel(pubkey, key.url) : null);
     if (models.status === "listed") {
       const usable = remembered && (remembered === scheduledModel || models.ids.includes(remembered));
       setChosen({ url: key.url, id: usable ? remembered : models.ids[0] });
@@ -546,12 +593,15 @@ function FrontPageBody({ user }: { user: ReturnType<typeof useActiveAccountDispl
   const chooseModel = (id: string) => {
     if (!key) return;
     setChosen({ url: key.url, id });
-    if (pubkey) writeModel(pubkey, key.url, id);
+    if (pubkey && !isHouse(key.url)) writeModel(pubkey, key.url, id);
   };
-  /** The model as picked, written to the schedule (a typed id once the field is left). */
+  /**
+   * The model as picked, written to the schedule (a typed id once the field is left). Never
+   * Brainstorm AI's: the schedule is for the reader's own key, which a server may print with.
+   */
   const commitModel = (typed: string) => {
     const id = typed.trim();
-    if (!key || !id || id === scheduledModel) return;
+    if (!key || isHouse(key.url) || !id || id === scheduledModel) return;
     const last = committedModel.current;
     if (last && last.url === key.url && last.id === id) return;
     const commit = { url: key.url, id };
@@ -567,6 +617,7 @@ function FrontPageBody({ user }: { user: ReturnType<typeof useActiveAccountDispl
   };
   const chooseKey = (next: AgentKey) => {
     if (setting.saving || (key && sameKey(next, key))) return;
+    nameHouse(false);
     committedModel.current = null;
     setPickedKey({ eventId: scheduleEventId, key: next });
     void saveSetting((d) => {
@@ -577,6 +628,32 @@ function FrontPageBody({ user }: { user: ReturnType<typeof useActiveAccountDispl
       return prev && apiRoot(prev.url) === apiRoot(next.url) ? out : withObserverModel(out, null);
     });
   };
+
+  /**
+   * Brainstorm AI, picked here: named for this account, and, where the Observer service can
+   * write with it, for the schedule too (its `key` is HOUSE_KEY_URL, its `model` goes), so
+   * every app and the Assistant print with it. A schedule not made yet isn't made for it.
+   */
+  const scheduleHouse = () => {
+    if (!FEATURES.observerFallback || !syncedSchedule || namesHouse(syncedSchedule)) return;
+    committedModel.current = null;
+    void saveSetting((d) => withObserverModel(withHouseKey(d), null));
+  };
+  const chooseHouse = () => {
+    if (setting.saving) return;
+    setPickedKey(null);
+    nameHouse(true);
+    scheduleHouse();
+  };
+  /** Back to the reader's key: the schedule's, or, where it names Brainstorm AI, their first. */
+  const chooseOwnKey = () => {
+    if (setting.saving) return;
+    nameHouse(false);
+    if (namesHouse(syncedSchedule) && allKeys[0]) chooseKey(allKeys[0]);
+  };
+  // Brainstorm AI prints here while the schedule names one of the reader's keys.
+  const scheduleOwnKey =
+    FEATURES.observerFallback && !!syncedSchedule && !!observerKeyChoice(syncedSchedule) && !namesHouse(syncedSchedule);
 
   // The writing effort: the schedule's `effort` (one choice for every app, the Assistant
   // included). One picked here shows at once, until the schedule it was written to lands (or
@@ -713,8 +790,11 @@ function FrontPageBody({ user }: { user: ReturnType<typeof useActiveAccountDispl
   const routstrModel = (models.status === "listed" && models.routstr?.get(model)) || null;
   // Held still between renders: the schedule card is memoized against the streamed chunks.
   const scheduleKeyNote = useMemo(
-    () => <RoutstrPrintNote entry={key} model={routstrModel} variant="schedule" effort={effort} />,
-    [key, routstrModel, effort],
+    // Brainstorm AI is no Routstr node: nothing is asked of it as one.
+    () => (
+      <RoutstrPrintNote entry={printsWithHouse ? null : key} model={routstrModel} variant="schedule" effort={effort} />
+    ),
+    [key, printsWithHouse, routstrModel, effort],
   );
 
   const print = () => {
@@ -752,7 +832,7 @@ function FrontPageBody({ user }: { user: ReturnType<typeof useActiveAccountDispl
       : keys.status === "failed"
         ? { state: "failed" }
         : key
-          ? { state: "done", provider: providerName(key.url) }
+          ? { state: "done", provider: printsWithHouse ? HOUSE_NAME : providerName(key.url), house: printsWithHouse }
           : { state: "todo" };
   // `hasMywot` is the assistant the server mints at sign-in, so it says nothing about
   // scores: the scoring status says whether a calculation is running, failed or never ran.
@@ -773,6 +853,8 @@ function FrontPageBody({ user }: { user: ReturnType<typeof useActiveAccountDispl
   }, [run, turnedAway, pubkey]);
   const checking =
     keys.status === "loading" ||
+    // A reader with no key of their own waits on whether Brainstorm AI will print for them.
+    (noOwnKey && house.status === "checking") ||
     (!mywot.known && mywot.isLoading) ||
     // The scoring status decides the row only while search doesn't rank yet.
     (hasMywot && !ranked && scoringStatus.isLoading);
@@ -802,23 +884,85 @@ function FrontPageBody({ user }: { user: ReturnType<typeof useActiveAccountDispl
   }, []);
   const onCommitModel = useCallback((id: string) => modelHandlers.current.commitModel(id), []);
 
-  const picker = key && blocker === null && (
-    <div className="flex flex-col gap-2">
-      {allKeys.length > 1 && <KeyPicker keys={allKeys} chosen={key} disabled={setting.saving} onChoose={chooseKey} />}
-      <ModelPicker
-        keyUrl={key.url}
-        models={models}
-        model={model}
-        saving={setting.saving}
-        onChoose={onChooseModel}
-        onCommit={onCommitModel}
-        effort={effort}
-      />
-      <EffortPicker effort={effort} saving={setting.saving} onChoose={chooseEffort} />
-      <RoutstrPrintNote entry={key} model={routstrModel} effort={effort} />
-      <SettingNote saving={setting.saving} error={setting.error} />
-    </div>
-  );
+  const picker =
+    key && blocker === null && printsWithHouse ? (
+      <div className="flex flex-col gap-2">
+        {allKeys.length > 0 ? (
+          <p className="text-xs text-muted-foreground" data-testid="front-page-house">
+            Printed by {HOUSE_NAME}, counted against your plan, over your saved key.
+            {scheduleOwnKey && " Your scheduled papers still print with the key the schedule names."}
+          </p>
+        ) : (
+          <p className="text-xs text-muted-foreground" data-testid="front-page-house">
+            Printed by {HOUSE_NAME}, counted against your plan. To print with a model of your own,{" "}
+            <Link href={AI_SETTINGS} className="text-brand-link hover:underline">
+              add its key
+            </Link>
+            .
+          </p>
+        )}
+        {(allKeys.length > 0 || scheduleOwnKey) && (
+          <div className="flex flex-wrap gap-2">
+            {allKeys.length > 0 && (
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={setting.saving}
+                onClick={chooseOwnKey}
+                data-testid="front-page-own-key"
+              >
+                Print with your key
+              </Button>
+            )}
+            {scheduleOwnKey && (
+              <Button
+                size="sm"
+                variant="ghost"
+                disabled={setting.saving}
+                onClick={scheduleHouse}
+                data-testid="front-page-schedule-house"
+              >
+                Schedule {HOUSE_NAME} too
+              </Button>
+            )}
+          </div>
+        )}
+        <SettingNote saving={setting.saving} error={setting.error} />
+      </div>
+    ) : (
+      key &&
+      blocker === null && (
+        <div className="flex flex-col gap-2">
+          {allKeys.length > 1 && (
+            <KeyPicker keys={allKeys} chosen={key} disabled={setting.saving} onChoose={chooseKey} />
+          )}
+          <ModelPicker
+            keyUrl={key.url}
+            models={models}
+            model={model}
+            saving={setting.saving}
+            onChoose={onChooseModel}
+            onCommit={onCommitModel}
+            effort={effort}
+          />
+          <EffortPicker effort={effort} saving={setting.saving} onChoose={chooseEffort} />
+          <RoutstrPrintNote entry={key} model={routstrModel} effort={effort} />
+          {house.status === "ready" && (
+            <Button
+              size="sm"
+              variant="ghost"
+              className="self-start"
+              disabled={setting.saving}
+              onClick={chooseHouse}
+              data-testid="front-page-use-house"
+            >
+              Print with {HOUSE_NAME}, on your plan
+            </Button>
+          )}
+          <SettingNote saving={setting.saving} error={setting.error} />
+        </div>
+      )
+    );
   const publishSwitch = <PublishSwitch on={publish} onChange={choosePublish} saveError={publishSaveError} />;
   // Today's paper is the hint, above Print. Open is offered where it does something: from
   // another day it goes to today's, and in the sheet it uncovers the paper.
@@ -1928,7 +2072,9 @@ function EffortPicker({
   );
 }
 
-type KeyStep = { state: "done"; provider: string } | { state: "todo" } | { state: "locked" } | { state: "failed" };
+type KeyStep =
+  /** `house`: Brainstorm AI prints, as the reader has no key of their own. */
+  { state: "done"; provider: string; house: boolean } | { state: "todo" } | { state: "locked" } | { state: "failed" };
 
 /**
  * What a first paper needs, both at once: the reader's AI key and their web of trust.
@@ -1958,14 +2104,14 @@ function SetupChecklist({
       <ul className="mt-3 divide-y divide-border" aria-label={title}>
         <SetupRow
           testId="front-page-setup-key"
-          label="AI key"
+          label={keyStep.state === "done" && keyStep.house ? "AI" : "AI key"}
           state={keyStep.state === "done" ? "done" : "todo"}
           dataState={keyStep.state}
           action={
             keyStep.state === "done" ? (
               <ChangeLink
                 href={AI_SETTINGS}
-                label={`AI key: using ${keyStep.provider}. Change`}
+                label={`${keyStep.house ? "AI" : "AI key"}: using ${keyStep.provider}. Change`}
                 testId="front-page-setup-key-change"
               >
                 Using {keyStep.provider}

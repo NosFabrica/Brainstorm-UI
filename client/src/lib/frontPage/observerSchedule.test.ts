@@ -4,6 +4,9 @@ import { SCHEDULED_TASK_KIND, readTask } from "@/lib/scheduledTasks";
 import {
   emptyObserverSchedule,
   holdsObserverKey,
+  HOUSE_KEY_URL,
+  namesHouse,
+  withHouseKey,
   keyParamValues,
   lastPrinted,
   missedOnSites,
@@ -170,6 +173,27 @@ describe("the Observer's settings, as params", () => {
     expect(JSON.stringify(tags)).not.toContain("sk-or-v1-second");
     expect(pickObserverKey(readTask(tags), keys)).toBe(keys[1]);
     expect(withObserverKey(tags, null)).toEqual(emptyObserverSchedule());
+  });
+
+  it("names Brainstorm AI by its reserved key URL, which no key of the reader's prints (ADR 0014)", () => {
+    expect(HOUSE_KEY_URL).toBe("https://brainstorm.world/ai");
+    // Matched as the service matches it: trimmed, without trailing slashes.
+    for (const url of [HOUSE_KEY_URL, ` ${HOUSE_KEY_URL}// `])
+      expect(namesHouse(task([["param", "key", url]]))).toBe(true);
+    for (const url of ["https://brainstorm.world/ai/v1", "https://BRAINSTORM.world/ai", OR]) {
+      expect(namesHouse(task([["param", "key", url]]))).toBe(false);
+    }
+    expect(namesHouse(task([]))).toBe(false);
+    expect(namesHouse(null)).toBe(false);
+
+    const tags = withHouseKey(withObserverKey(emptyObserverSchedule(), keys[1]));
+    expect(observerKeyChoice(readTask(tags))).toEqual({ url: HOUSE_KEY_URL, suffix: null });
+    // Not one of the reader's keys: the front page prints with Brainstorm AI, and nothing migrates.
+    expect(pickObserverKey(readTask(tags), keys)).toBeNull();
+    expect(withRememberedModel(tags, keys, () => "meta/llama-3.3")).toBe(tags);
+    // The Assistant needs no key for it: Brainstorm's service writes the paper.
+    expect(holdsObserverKey(readTask(tags), [])).toBe(true);
+    expect(observerUnderstands(readTask(tags))).toBe(true);
   });
 
   it("writes the model, and a blank one removes it", () => {

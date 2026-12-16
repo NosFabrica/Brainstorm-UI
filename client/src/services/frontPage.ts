@@ -18,6 +18,7 @@ import type { Relay } from "applesauce-relay";
 import { searchRelay } from "@/lib/searchRelay";
 import { isRoutstrModels, parseModels, readRoutstrError, routstrProblem, type RoutstrModel } from "@/lib/routstr";
 import { apiRoot, type AgentKey } from "@/lib/agentKeys";
+import { HouseError, houseCall, houseFailure, isHouse } from "@/lib/houseModel";
 import {
   INTEREST_FETCH,
   INTEREST_KEPT,
@@ -444,7 +445,7 @@ export class WriterError extends Error {
   constructor(
     message: string,
     readonly status: number | null = null,
-    /** A Routstr node's error code, when it gave one (`insufficient_balance`, `payment_settlement_failed`, …). */
+    /** A Routstr node's error code (`insufficient_balance`, `payment_settlement_failed`, …), or Brainstorm AI's `X-Reason`. */
     readonly code: string | null = null,
   ) {
     super(message);
@@ -471,6 +472,45 @@ function failure(status: number, body: string): WriterError {
 }
 
 /**
+ * A failed answer from wherever the key reaches. Brainstorm AI says why it refuses in its own
+ * headers: its reason is the error's code, so a plan's AI used up ends the print as a balance
+ * run out does (`planFailureFallsBack`).
+ */
+async function failureOf(key: AgentKey, response: Response): Promise<WriterError> {
+  if (isHouse(key.url)) {
+    const failed = await houseFailure(response);
+    return new WriterError(failed.message, response.status, failed.code);
+  }
+  return failure(response.status, await response.text().catch(() => ""));
+}
+
+/** The code of a print Brainstorm AI couldn't be asked for, the reader's session in the way. */
+const HOUSE_SESSION = "house-session";
+
+/**
+ * A call to where the key reaches: Brainstorm AI with the reader's session (lib/houseModel
+ * `houseCall`), any other provider as it is. Only a fetch that fails outright is a connection
+ * lost, which a print picks up again; a session in the way ends it, in the reader's words.
+ */
+async function reach(key: AgentKey, url: string, init: RequestInit): Promise<Response> {
+  if (isHouse(key.url)) {
+    try {
+      return await houseCall(url, init);
+    } catch (err) {
+      if (!(err instanceof HouseError)) throw err;
+      if (err.kind === "network") throw new ConnectionLostError(err.message);
+      throw new WriterError(err.message, err.status, HOUSE_SESSION);
+    }
+  }
+  try {
+    return await fetch(url, init);
+  } catch (err) {
+    if (init.signal?.aborted) throw err;
+    throw new ConnectionLostError("Couldn't reach your AI provider from this page.");
+  }
+}
+
+/**
  * Whether a failed plan call leaves the page to be written from the digest alone: a provider
  * error, a cut-off or empty answer, the network, a busy or down upstream. A refused or
  * unfunded key, an unknown model or a charge withheld would fail the page call too (and a
@@ -480,6 +520,9 @@ function failure(status: number, body: string): WriterError {
 export function planFailureFallsBack(err: WriterError): boolean {
   const code = err.code;
   if (code === "insufficient_balance" || code === "key_not_found" || code === "payment_settlement_failed") return false;
+  // Brainstorm AI's plan used up, or the reader's session in the way, refuses the page call as
+  // it refused the plan's.
+  if (code === "ai-token-quota" || code === HOUSE_SESSION) return false;
   if (err.status === 503 && /settle/i.test(err.message)) return false;
   if (code === "upstream_unavailable" || code === "upstream_rate_limit") return true;
   return err.status === null || ![401, 402, 403, 404].includes(err.status);
@@ -522,10 +565,10 @@ export interface ModelList {
 
 /** The models a key can use, with a Routstr node's prices; best guess first is the caller's job (`rankModels`). */
 export async function fetchModelList(key: AgentKey, signal?: AbortSignal): Promise<ModelList> {
-  const response = await fetch(`${apiRoot(key.url)}/models`, { headers: authHeaders(key), signal });
-  if (!response.ok) {
-    throw failure(response.status, await response.text().catch(() => ""));
-  }
+  const url = `${apiRoot(key.url)}/models`;
+  const init = { headers: authHeaders(key), signal };
+  const response = await reach(key, url, init);
+  if (!response.ok) throw await failureOf(key, response);
   const json = await response.json().catch(() => null);
   return {
     ids: readModelIds(json),
@@ -576,14 +619,8 @@ export async function writePage({
     return written;
   };
   const streamed = chatRequest(key, model, messages, true, options);
-  let response: Response;
   onEvent?.({ type: "sent", streamed: true });
-  try {
-    response = await fetch(streamed.url, { ...streamed.init, signal });
-  } catch (err) {
-    if (signal?.aborted) throw err;
-    throw new ConnectionLostError("Couldn't reach your AI provider from this page.");
-  }
+  const response = await reach(key, streamed.url, { ...streamed.init, signal });
 
   const isStream = (response.headers.get("content-type") ?? "").includes("text/event-stream");
   if (response.ok && isStream && response.body) {
@@ -596,27 +633,18 @@ export async function writePage({
     onEvent?.({ type: "whole" });
     return whole(completed(await response.json().catch(() => null)));
   }
-  if (![400, 415, 422].includes(response.status)) {
-    throw failure(response.status, await response.text().catch(() => ""));
-  }
+  if (![400, 415, 422].includes(response.status)) throw await failureOf(key, response);
 
   const send = async (request: ReturnType<typeof chatRequest>) => {
     onEvent?.({ type: "sent", streamed: false });
-    try {
-      return await fetch(request.url, { ...request.init, signal });
-    } catch (err) {
-      if (signal?.aborted) throw err;
-      throw new ConnectionLostError("Couldn't reach your AI provider from this page.");
-    }
+    return reach(key, request.url, { ...request.init, signal });
   };
   const second = await send(chatRequest(key, model, messages, false, options));
   if (second.ok) return whole(completed(await second.json().catch(() => null)));
-  if (!carriesExtras(key.url, options) || ![400, 422].includes(second.status)) {
-    throw failure(second.status, await second.text().catch(() => ""));
-  }
+  if (!carriesExtras(key.url, options) || ![400, 422].includes(second.status)) throw await failureOf(key, second);
   // Refused with the limit or Deep: once more as the plain request every provider took.
   const third = await send(chatRequest(key, model, messages, false));
-  if (!third.ok) throw failure(third.status, await third.text().catch(() => ""));
+  if (!third.ok) throw await failureOf(key, third);
   return whole(completed(await third.json().catch(() => null)));
 }
 

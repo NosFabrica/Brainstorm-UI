@@ -10,6 +10,7 @@
  * and no fixed model: the reader's key decides the provider, and the reader picks the model.
  */
 import { apiRoot, isSecureAgentUrl, type AgentKey } from "@/lib/agentKeys";
+import { HOUSE_MAX_TOKENS, isHouse } from "@/lib/houseModel";
 import type { WritingEffort } from "./observerSchedule";
 import { interestsTitle, type Corpus } from "./corpus";
 import type { InterestPosts } from "./interests";
@@ -356,6 +357,12 @@ export function chatRequestBody(
     stream,
   };
   if (stream) body.stream_options = { include_usage: true };
+  // Brainstorm AI takes every call with a limit, and no more than its own, and nothing it doesn't
+  // know: Deep has no knob there, so it is written as Standard is (brainstorm_server ADR ai-gateway/0002).
+  if (isHouse(url)) {
+    body.max_tokens = Math.min(maxTokens ?? HOUSE_MAX_TOKENS, HOUSE_MAX_TOKENS);
+    return body;
+  }
   const limit = maxTokens ?? (isAnthropic(url) ? DEFAULT_OUTPUT_TOKENS : null);
   if (limit !== null) body[isOpenAI(url) ? "max_completion_tokens" : "max_tokens"] = limit;
   if (effort === "deep") {
@@ -374,6 +381,8 @@ export function chatRequestBody(
  * limit (Anthropic's is required, so not counted there) or Deep.
  */
 export function carriesExtras(url: string, { maxTokens = null, effort = "standard" }: CallOptions = {}): boolean {
+  // Brainstorm AI's limit is required, and Deep is never sent there: nothing to take away.
+  if (isHouse(url)) return false;
   return (maxTokens !== null && !isAnthropic(url)) || effort === "deep";
 }
 

@@ -62,6 +62,9 @@ const NAMESPACES = {
   // Which of the account's saved AI model keys it last used there, and the model picked for each
   // provider (components/items/assistant/modelSource). Never a key.
   brainstorm_assistant_model: "device",
+  // Whether the account named Brainstorm AI as its model, over any key it saved (lib/houseChoice):
+  // the chat, the paper and the AI model settings read the same answer.
+  brainstorm_house_chosen: "device",
   brainstorm_relay_auth: "device",
   // What the reader read, accepted, pinned and hid in Messages, and their timers.
   // Keyed by the people they talk to, so it goes at sign-out with the sealed

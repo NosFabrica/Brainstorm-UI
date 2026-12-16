@@ -1,5 +1,6 @@
 import { useSyncExternalStore } from "react";
 import { providerName, type AgentKey } from "@/lib/agentKeys";
+import { HOUSE_NAME, isHouse } from "@/lib/houseModel";
 import { accountKey, tabKey } from "@/lib/accountStorage";
 import { EditionClock, emptyContext } from "@/lib/frontPage/edition";
 import type { EditionEntry } from "@/lib/frontPage/observerSite";
@@ -441,7 +442,12 @@ export function startPrint(start: StartPrint) {
     id,
     pubkey,
     run: { state: "running" },
-    progress: startProgress(providerName(start.key.url), model, now, readerPaper(pubkey).masthead),
+    progress: startProgress(
+      isHouse(start.key.url) ? HOUSE_NAME : providerName(start.key.url),
+      model,
+      now,
+      readerPaper(pubkey).masthead,
+    ),
     paper,
     publish: { state: "idle" },
     published: null,

@@ -420,10 +420,12 @@ lists, importing and combining sources) arrive as more things it can do, not as 
   - Still to be seen: any of it on a real phone. On Android, where the keyboard can be put away
     with focus left in the box, the lists' row and the model line stay away until a press
     elsewhere: what steps aside follows focus, the one signal iOS gives.
-- The model is the person's to bring (team, 2026-12-01). There is no house model: one shared by
-  everyone was raised as possible, costs us per request, and would hold many people's words in one
-  place, so it is not planned for now. Setup says so, and links to the provider's own page where a
-  key is made.
+- Brainstorm AI thinks for the person until they bring a model of their own
+  ([ADR 0014](../adr/0014-brainstorm-ai-is-the-default-model.md), 2026-12-15, replacing "the model is the
+  person's to bring", team, 2026-12-01). It is GetSoundAI's model, metered per reader against their plan by
+  Brainstorm's server; GetSoundAI sees what is sent, and the chat says so where it says who runs it. A key
+  saved in Settings, or typed for a session, is used in its place. Where the server doesn't offer it, setup
+  says the model is theirs to bring, and links to the provider's own page where a key is made.
 - One name, one concept: this is how a person talks to their Brainstorm Assistant, the same Assistant
   CONTEXT.md names (the key the server holds for them). The difference is said in the UI until it
   goes away: today what the chat drafts is signed by the person, with their own key; what the

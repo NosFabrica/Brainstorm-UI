@@ -117,14 +117,35 @@ export function observerKeyChoice(task: ScheduledTask | null | undefined): KeyCh
 const atUrl = (choice: KeyChoice, key: AgentKey) => apiRoot(key.url.trim()) === apiRoot(choice.url);
 
 /**
+ * The `key` param's reserved value for Brainstorm AI (ADR 0014): the paper is written by
+ * Brainstorm's Observer service, through the metered gateway and on the reader's plan, not
+ * with a NIP-FA key. Nothing is ever called at this URL and no key holds it; the service
+ * matches it exactly, trimmed and without trailing slashes.
+ */
+export const HOUSE_KEY_URL = "https://brainstorm.world/ai";
+
+/** Whether the schedule names Brainstorm AI as its writer (the `key` param is HOUSE_KEY_URL). */
+export function namesHouse(task: ScheduledTask | null | undefined): boolean {
+  const url = observerKeyChoice(task)?.url.replace(/\/+$/, "");
+  return url === HOUSE_KEY_URL;
+}
+
+/** Printing with Brainstorm AI: the `key` param is HOUSE_KEY_URL, alone. */
+export function withHouseKey(tags: TaskTags): TaskTags {
+  return setParam(tags, KEY_PARAM, [HOUSE_KEY_URL]);
+}
+
+/**
  * The key to print with, out of `keys` (the reader's usable NIP-FA keys, in their order):
  * the one at the `key` param's URL ending with its suffix, else the first at that URL,
  * else NIP-FA's default, the first. Null only when there are none. Only usable keys
  * count: pass `parseAgentKeys`' list, which drops a key NIP-FA forbids sending to its URL.
  * URLs compare trimmed, without a trailing `/`; the suffix by `endsWith` (quartz
- * `ObserverParams.key`).
+ * `ObserverParams.key`). Null too when the schedule names Brainstorm AI (`namesHouse`):
+ * no key of the reader's prints it.
  */
 export function pickObserverKey(task: ScheduledTask | null | undefined, keys: readonly AgentKey[]): AgentKey | null {
+  if (namesHouse(task)) return null;
   const choice = observerKeyChoice(task);
   if (!choice) return keys[0] ?? null;
   const { suffix } = choice;
@@ -141,8 +162,11 @@ export function pickObserverKey(task: ScheduledTask | null | undefined, keys: re
  * the reader's) hold the key the schedule names: one at the `key` param's URL ending with
  * its suffix (any key there, for a param without one). With no `key` param, any key at all
  * (NIP-FA's default, the first). False means the runner prints with another key, or none.
+ * True when the schedule names Brainstorm AI (`namesHouse`): Brainstorm's service prints
+ * it, so the runner needs no key of its own.
  */
 export function holdsObserverKey(task: ScheduledTask | null | undefined, keys: readonly AgentKey[]): boolean {
+  if (namesHouse(task)) return true;
   const choice = observerKeyChoice(task);
   if (!choice) return keys.length > 0;
   const { suffix } = choice;

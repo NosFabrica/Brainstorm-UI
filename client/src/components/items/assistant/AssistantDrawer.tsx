@@ -69,6 +69,8 @@ import {
   type SavedKeys,
 } from "@/components/items/assistant/modelSource";
 import { useAgentKeys } from "@/hooks/useAgentKeys";
+import { useHouseModel } from "@/hooks/useHouseModel";
+import { HOUSE_NAME, HOUSE_RUNNER } from "@/lib/houseModel";
 import { maskKey, providerName, type AgentKey } from "@/lib/agentKeys";
 import { AI_MODEL_SETTINGS_PATH } from "@/lib/openRouterOAuth";
 // PROTOTYPE, throwaway (prototype/whoRuns): nothing of it runs outside a development build.
@@ -232,8 +234,10 @@ export function AssistantDrawer({
   const onRead = useCallback((whose: string | null, keys: SavedKeys) => setRead({ whose, keys }), []);
   // One account's saved keys are never the next one's: until this account's are read, they're being read.
   const saved = read && read.whose === me ? read.keys : SAVED_UNREAD;
+  // Brainstorm AI answers where the person has no key of their own: asked about once this is opened.
+  const house = useHouseModel(opened ? me : null);
   // The model is the assistant's: one key, whatever is added to whichever list.
-  const source = useModelSource(me, saved);
+  const source = useModelSource(me, saved, house);
   const [inHand, setInHand] = useState<Record<string, ListInHand>>({});
   const report = useCallback<Report>(
     (at, list) =>
@@ -410,10 +414,14 @@ function Conversation({
   // The setup card stays until the person says they're done with it: a key is typed a character at a
   // time. A saved key is whole when it comes: with one, and a model for it, there is nothing to set up.
   const [setup, setSetup] = useState<"unasked" | "open" | "done">(() => (source.connected ? "done" : "unasked"));
-  const settingUp = setup === "open" || (setup === "unasked" && !(source.connected && source.using.from === "saved"));
+  const settingUp =
+    setup === "open" ||
+    (setup === "unasked" && !(source.connected && (source.using.from === "saved" || source.using.from === "house")));
   const setSettingUp = (open: boolean) => setSetup(open ? "open" : "done");
   // The saved keys are on their way: nothing is asked for that they may be about to answer.
   const readingSaved = source.saved.status === "loading" && setup === "unasked" && !source.connected;
+  // Nor while it is asked whether Brainstorm AI is offered here, which answers in a moment.
+  const checkingHouse = source.house === "checking" && setup === "unasked" && !source.connected;
   const [said, setSaid] = useState("");
   const saying = useRef<HTMLTextAreaElement>(null);
   // Opened with something to say: it waits in the message box, the person's to send or change.
@@ -584,11 +592,13 @@ function Conversation({
   // Whose key it thinks with, by its provider's name: none until one is connected.
   // A route of the person's own has no name of ours: its key is spoken of as their AI model key.
   const thinksWith =
-    source.using.from === "saved"
-      ? providerName(source.using.key.url)
-      : source.connected && source.provider !== "custom"
-        ? providerOf(source.provider).name
-        : undefined;
+    source.using.from === "house"
+      ? HOUSE_NAME
+      : source.using.from === "saved"
+        ? providerName(source.using.key.url)
+        : source.connected && source.provider !== "custom"
+          ? providerOf(source.provider).name
+          : undefined;
   // A model that runs on this computer takes no key: nobody pays, and no key is named.
   const noKey =
     source.using.from === "saved" ? !source.using.key.key : source.connected && providerOf(source.provider).keyless;
@@ -600,7 +610,11 @@ function Conversation({
   // Who runs it (WhoRuns), which steps aside with the line over it while a phone's keyboard is up.
   const whoRunsBelow = proto
     ? proto.variant !== "C" && tried
-    : !typing && <WhoRuns provider={thinksWith} keyless={noKey} onManage={stepAside} />;
+    : // Not said while it is asked whether Brainstorm AI thinks here: it would name a key for a moment.
+      !typing &&
+      !checkingHouse && (
+        <WhoRuns provider={thinksWith} keyless={noKey} house={source.using.from === "house"} onManage={stepAside} />
+      );
   // A press on a button would take focus from the box, and the hold over the keyboard lets go with
   // it: everything moves under the finger and the press lands on nothing. The box keeps focus, as
   // messages/Composer has it. What was said is no button: a press there still puts the keyboard away.
@@ -1054,10 +1068,11 @@ function Conversation({
           }}
         />
       )}
-      {!readingSaved && !source.connected && source.saved.keys.length === 0 && (
+      {!readingSaved && !checkingHouse && !source.connected && source.saved.keys.length === 0 && (
         <Bubble testId="assistant-own-model">
-          First I need an AI model to think with. Brainstorm doesn't run a model of its own, so you bring one: your key,
-          your account with the provider.
+          {source.house === "ready"
+            ? "Connect your own model here, or use Brainstorm AI."
+            : "First I need an AI model to think with. Brainstorm AI isn't offered here, so bring one: your key, your account with the provider."}
         </Bubble>
       )}
       {/* Said only while the saved key is the one that will answer: not while another is being connected in its place. */}
@@ -1067,7 +1082,7 @@ function Conversation({
           start.
         </Bubble>
       )}
-      {!readingSaved && (
+      {!readingSaved && !checkingHouse && (
         <Setup
           source={source}
           onDone={() => setSettingUp(false)}
@@ -1309,11 +1324,13 @@ function Conversation({
             {source.connected && (
               <>
                 <span data-testid="assistant-key-in-use">
-                  {noKey
-                    ? "no key needed"
-                    : source.using.from === "saved"
-                      ? `your saved ${providerName(source.using.key.url)} key`
-                      : "a key for this session"}
+                  {source.using.from === "house"
+                    ? "counts toward your plan"
+                    : noKey
+                      ? "no key needed"
+                      : source.using.from === "saved"
+                        ? `your saved ${providerName(source.using.key.url)} key`
+                        : "a key for this session"}
                 </span>
                 <span aria-hidden>·</span>
               </>
@@ -1824,8 +1841,11 @@ function Setup({
   // The box for a key of this session only: there once asked for. A saved key leads, so with none
   // saved the card says where to save one first. It is open from the start where there is no other
   // way in or it is already the way in: what is saved can't be read in this browser, or a model is
-  // in use with nothing saved (one on this computer takes no key, and is remembered).
-  const typed = source.own || (!hasSaved && (source.connected || source.saved.status === "unreadable"));
+  // in use with nothing saved (one on this computer takes no key, and is remembered). Brainstorm AI
+  // takes no key either: while it thinks, a key is asked for only with a press.
+  const typed =
+    source.own ||
+    (!hasSaved && source.using.from !== "house" && (source.connected || source.saved.status === "unreadable"));
   return (
     <Card
       className="space-y-2 p-3"
@@ -1834,6 +1854,44 @@ function Setup({
       data-testid="assistant-setup"
     >
       <Label>Connect a model</Label>
+      {/* Brainstorm AI answers where nothing of the person's own does, or where they named it over
+          their saved keys: said, with a way back to it, and from it to their saved key. */}
+      {source.house === "ready" &&
+        (source.using.from === "house" ? (
+          hasSaved ? (
+            <p className="text-xs text-slate-600 dark:text-slate-300" data-testid="assistant-using-house">
+              {HOUSE_NAME} is thinking for you, counted against your plan, over your saved key.{" "}
+              <button
+                type="button"
+                onClick={() => source.backToSaved()}
+                className="text-brand-link hover:underline"
+                data-testid="assistant-back-to-saved"
+              >
+                Use your saved key
+              </button>
+            </p>
+          ) : (
+            <p className="text-xs text-slate-600 dark:text-slate-300" data-testid="assistant-using-house">
+              {HOUSE_NAME} is thinking for you, counted against your plan. To use a model of your own instead, add its
+              key in your AI model settings or just for this session.
+            </p>
+          )
+        ) : (
+          <p className="text-xs text-slate-600 dark:text-slate-300">
+            <button
+              type="button"
+              // The key typed for this session is let go with it, as going back to a saved key lets it go.
+              onClick={() => {
+                source.pickHouse();
+                onDone();
+              }}
+              className="text-brand-link hover:underline"
+              data-testid="assistant-use-house"
+            >
+              Use {HOUSE_NAME}
+            </button>
+          </p>
+        ))}
       {hasSaved && source.using.from === "saved" && !source.own && (
         <SavedKeySetup
           source={source}
@@ -1849,7 +1907,11 @@ function Setup({
           <button
             type="button"
             // The key typed for this session is let go with it: it was for this session, and this ends its use.
-            onClick={() => source.setOwn(false)}
+            // Brainstorm AI, if named, is let go too: the saved key is what was asked for.
+            onClick={() => {
+              source.setOwn(false);
+              source.backToSaved();
+            }}
             className="text-brand-link hover:underline"
             data-testid="assistant-use-saved"
           >
@@ -1870,14 +1932,16 @@ function Setup({
       )}
       {typed && <TypedKeySetup source={source} />}
       {/* With nothing saved and no box open there is nothing yet to connect. */}
-      {(hasSaved || typed) && (
+      {(hasSaved || typed || source.using.from === "house") && (
         <div className="flex items-start justify-between gap-2">
           <p className="text-xs text-slate-500 dark:text-slate-400">
-            {!typed
-              ? "Your saved key is read from your AI model settings, and goes only to your provider."
-              : import.meta.env.DEV
-                ? "Development build: your key is kept in this tab until you close it, and goes only to your provider."
-                : "Your key stays in this tab and goes only to your provider. It isn't saved: reload and it's gone."}
+            {source.using.from === "house" && !typed
+              ? `${HOUSE_NAME} is run by ${HOUSE_RUNNER}, which sees what you send it.`
+              : !typed
+                ? "Your saved key is read from your AI model settings, and goes only to your provider."
+                : import.meta.env.DEV
+                  ? "Development build: your key is kept in this tab until you close it, and goes only to your provider."
+                  : "Your key stays in this tab and goes only to your provider. It isn't saved: reload and it's gone."}
           </p>
           <Button size="sm" onClick={onDone} disabled={!source.connected} data-testid="assistant-setup-done">
             {typed ? "Connect" : "Done"}

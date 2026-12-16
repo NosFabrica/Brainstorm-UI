@@ -18,6 +18,12 @@ vi.mock("@/services/assistantAgentKeys", () => ({
   editAssistantKeys: (...args: unknown[]) => editAssistantKeys(...args),
 }));
 vi.mock("@/services/agentKeys", () => ({ updateAgentKeys: (...args: unknown[]) => updateAgentKeys(...args) }));
+// observer-service's fallback writer, on or off for this deployment (VITE_FEATURE_OBSERVER_FALLBACK).
+const features = vi.hoisted(() => ({ observerFallback: false }));
+vi.mock("@/config/featureFlags", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/config/featureFlags")>()),
+  FEATURES: features,
+}));
 vi.mock("@/hooks/use-toast", () => ({ useToast: () => ({ toast }) }));
 vi.mock("@/accounts/signing", () => ({ activeAccount: () => ({ pubkey: "a".repeat(64) }) }));
 vi.mock("wouter", () => ({
@@ -68,6 +74,28 @@ beforeEach(() => {
     id: "2".repeat(64),
   }));
   updateAgentKeys.mockResolvedValue({ success: true });
+});
+
+describe("what it prints with", () => {
+  beforeEach(() => {
+    features.observerFallback = false;
+  });
+
+  it("names the keys given to it, where Brainstorm's service has no writer of its own", () => {
+    render(<AssistantKeys mine={mine([])} assistant={ready([])} />);
+    expect(screen.getByTestId("ai-model-assistant")).toHaveTextContent(
+      "It prints your Observer when your devices are off, with keys you give it.",
+    );
+    expect(screen.getByTestId("ai-model-assistant")).not.toHaveTextContent("Brainstorm AI");
+  });
+
+  it("says Brainstorm AI can write it without them, where the service has the fallback writer", () => {
+    features.observerFallback = true;
+    render(<AssistantKeys mine={mine([])} assistant={ready([])} />);
+    expect(screen.getByTestId("ai-model-assistant")).toHaveTextContent(
+      "with keys you give it. Without them, Brainstorm AI can write it, counted against your plan.",
+    );
+  });
 });
 
 describe("the two lists", () => {
