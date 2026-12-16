@@ -21,6 +21,15 @@ vi.mock("@/services/printJob", () => ({
   },
 }));
 
+const offered = vi.hoisted(() => ({
+  suggest: undefined as ((text: string) => { name: string; line?: string }[]) | undefined,
+  listed: undefined as ((name: string) => boolean) | undefined,
+}));
+vi.mock("@/hooks/useTeamSuggestions", () => ({
+  useTeamSuggestions: () => offered.suggest,
+  useTeamListed: () => offered.listed,
+}));
+
 const READER = "a".repeat(64);
 const ASSISTANT = "b".repeat(64);
 const lisbon = { name: "Lisbon, Portugal", latitude: 38.72509, longitude: -9.1498, fahrenheit: false };
@@ -236,5 +245,37 @@ describe("FirstRun (the questions before a reader's first paper)", () => {
     expect(state.checked.mock.calls[0].slice(0, 2)).toEqual([READER, "Chicago Bul"]);
     // A warning, not a gate.
     expect(screen.getByRole("button", { name: "Next" })).toBeEnabled();
+  });
+
+  it("does not question the spelling of a quiet team the Sports Teams list holds", async () => {
+    state.checked.mockResolvedValue({ state: "quiet" });
+    offered.listed = (name) => name === "Borussia Dortmund";
+    try {
+      show();
+      fireEvent.click(screen.getByRole("button", { name: "Next" }));
+      addTo("Teams", "Borussia Dortmund");
+      const warning = await screen.findByTestId("list-field-quiet");
+      expect(warning.textContent).toBe(
+        "Nothing about Borussia Dortmund from the people you trust this week. Keep it if it has only been quiet.",
+      );
+    } finally {
+      offered.listed = undefined;
+    }
+  });
+
+  it("offers teams from the Sports Teams list on the teams question, and adds the one pressed", () => {
+    offered.suggest = (text) => (text ? [{ name: "Borussia Dortmund", line: "Football · Germany" }] : []);
+    try {
+      show();
+      next();
+      fireEvent.change(screen.getByRole("textbox", { name: "Teams" }), { target: { value: "bor" } });
+      fireEvent.click(within(screen.getByRole("group", { name: "Suggestions" })).getByRole("button"));
+      expect(screen.getByRole("button", { name: "Remove Borussia Dortmund" })).toBeInTheDocument();
+      next();
+      fireEvent.change(screen.getByRole("textbox", { name: "Topics" }), { target: { value: "bor" } });
+      expect(screen.queryByRole("group", { name: "Suggestions" })).toBeNull();
+    } finally {
+      offered.suggest = undefined;
+    }
   });
 });

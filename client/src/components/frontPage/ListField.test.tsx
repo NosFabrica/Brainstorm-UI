@@ -66,6 +66,7 @@ describe("ListField (a reader's teams or topics)", () => {
     const answers: Record<string, unknown> = {
       "Chicago Bulls": { state: "found", posts: 12 },
       "Chicago Bul": { state: "quiet" },
+      "Borussia Dortmund": { state: "quiet" },
       "!!!": { state: "unsearchable" },
       Jazz: { state: "unknown" },
     };
@@ -93,6 +94,21 @@ describe("ListField (a reader's teams or topics)", () => {
       // It stays in the list: the reader decides.
       expect(item("Chicago Bul")).toBeInTheDocument();
       expect(onChange).not.toHaveBeenCalled();
+    });
+
+    it("does not question the spelling of a quiet one the list holds", async () => {
+      show(["Borussia Dortmund", "Chicago Bul"], {
+        check: check(),
+        listed: (name) => name === "Borussia Dortmund",
+      });
+      const said = () => within(screen.getByTestId("list-field-quiet")).getAllByRole("listitem");
+      await waitFor(() => expect(said()).toHaveLength(2));
+      const warnings = said();
+      expect(warnings[0].textContent).toBe(
+        "Nothing about Borussia Dortmund from the people you trust this week. Keep it if it has only been quiet.",
+      );
+      // One the reader typed themselves can still be a slip.
+      expect(warnings[1]).toHaveTextContent("Check the spelling, or keep it if it has only been quiet.");
     });
 
     it("says when a name has nothing a paper can search for", async () => {
@@ -129,5 +145,74 @@ describe("ListField (a reader's teams or topics)", () => {
       await screen.findByTestId("list-field-quiet");
       expect(asked.mock.calls.map((c) => c[0])).toEqual(["Chicago Bulls", "Chicago Bul"]);
     });
+  });
+
+  it("suggests what matches as the reader types, and adds the one they press by its name", () => {
+    const suggest = (text: string) =>
+      text.toLowerCase().startsWith("bor") ? [{ name: "Borussia Dortmund", line: "Football · Germany" }] : [];
+    const onChange = show(["Jazz"], { suggest });
+    expect(screen.queryByRole("group", { name: "Suggestions" })).toBeNull();
+    fireEvent.change(screen.getByRole("textbox", { name: "Teams" }), { target: { value: "Bor" } });
+    const offered = screen.getByRole("group", { name: "Suggestions" });
+    expect(within(offered).getByRole("button", { name: /Borussia Dortmund/ })).toHaveTextContent("Football · Germany");
+    fireEvent.click(within(offered).getByRole("button", { name: /Borussia Dortmund/ }));
+    expect(onChange).toHaveBeenCalledWith(["Jazz", "Borussia Dortmund"]);
+    expect(screen.getByRole("textbox", { name: "Teams" })).toHaveValue("");
+  });
+
+  it("doesn't suggest one it already holds", () => {
+    const suggest = () => [{ name: "Borussia Dortmund" }, { name: "Borussia Mönchengladbach" }];
+    show(["borussia dortmund"], { suggest });
+    fireEvent.change(screen.getByRole("textbox", { name: "Teams" }), { target: { value: "Bor" } });
+    const offered = within(screen.getByRole("group", { name: "Suggestions" })).getAllByRole("button");
+    expect(offered.map((b) => b.textContent)).toEqual(["Borussia Mönchengladbach"]);
+  });
+
+  it("adds a suggestion by what it says it adds, and never offers one whose addition it holds", () => {
+    const suggest = () => [
+      { name: "Manchester United F.C.", adds: "Manchester United" },
+      { name: "Manchester City F.C.", adds: "Manchester City" },
+    ];
+    const onChange = show(["manchester city"], { suggest });
+    fireEvent.change(screen.getByRole("textbox", { name: "Teams" }), { target: { value: "man" } });
+    const offered = within(screen.getByRole("group", { name: "Suggestions" })).getAllByRole("button");
+    expect(offered.map((b) => b.textContent)).toEqual(["Manchester United F.C."]);
+    fireEvent.click(offered[0]);
+    expect(onChange).toHaveBeenCalledWith(["manchester city", "Manchester United"]);
+  });
+
+  it("reaches the suggestions from the field with the arrow keys, and comes back to it", () => {
+    const suggest = () => [{ name: "Borussia Dortmund" }, { name: "Borussia Mönchengladbach" }];
+    show([], { suggest });
+    const field = screen.getByRole("textbox", { name: "Teams" });
+    fireEvent.change(field, { target: { value: "bor" } });
+    field.focus();
+    const [first, second] = within(screen.getByRole("group", { name: "Suggestions" })).getAllByRole("button");
+    fireEvent.keyDown(field, { key: "ArrowDown" });
+    expect(first).toHaveFocus();
+    fireEvent.keyDown(first, { key: "ArrowDown" });
+    expect(second).toHaveFocus();
+    // The last one is the end of the list.
+    fireEvent.keyDown(second, { key: "ArrowDown" });
+    expect(second).toHaveFocus();
+    fireEvent.keyDown(second, { key: "ArrowUp" });
+    expect(first).toHaveFocus();
+    fireEvent.keyDown(first, { key: "ArrowUp" });
+    expect(field).toHaveFocus();
+    fireEvent.keyDown(field, { key: "ArrowDown" });
+    fireEvent.keyDown(first, { key: "Escape" });
+    expect(field).toHaveFocus();
+  });
+
+  it("after a suggestion is pressed, the field is ready for the next one", () => {
+    const suggest = (text: string) => (text ? [{ name: "Borussia Dortmund" }] : []);
+    show([], { suggest });
+    const field = screen.getByRole("textbox", { name: "Teams" });
+    fireEvent.change(field, { target: { value: "bor" } });
+    const offered = within(screen.getByRole("group", { name: "Suggestions" })).getByRole("button");
+    offered.focus();
+    fireEvent.click(offered);
+    expect(field).toHaveValue("");
+    expect(field).toHaveFocus();
   });
 });
