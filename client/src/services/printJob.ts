@@ -804,7 +804,7 @@ async function publishPaper(pubkey: string, printed: Printed, displayName: strin
       html: copy.html,
       name: displayName,
       printedAt: printed.printedAt,
-      headline: leadHeadline(printed.html),
+      headline: leadHeadline(copy.html),
       code: printed.code,
       posts: printed.events,
       quotesVerified: printed.quotes,

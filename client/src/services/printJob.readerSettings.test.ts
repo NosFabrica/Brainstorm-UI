@@ -16,6 +16,7 @@ vi.mock("@/accounts/signing", async (importOriginal) => ({
 vi.mock("@/services/observerSchedule", () => ({ updateObserverSchedule: async () => ({ success: true }) }));
 vi.mock("@/services/printEngine", async () => {
   const { emptyContext } = await import("@/lib/frontPage/edition");
+  const { leadHeadline } = await vi.importActual<typeof import("@/services/observerSite")>("@/services/observerSite");
   return {
     WriterError: class WriterError extends Error {},
     printFrontPage: engine.printFrontPage,
@@ -26,7 +27,7 @@ vi.mock("@/services/printEngine", async () => {
       paper: { masthead: "The Evening Relay", motto: null, sections: [] },
     }),
     rememberLocalPrint: () => {},
-    leadHeadline: () => null,
+    leadHeadline,
     utcDay: () => "2026-12-09",
   };
 });
@@ -191,13 +192,14 @@ describe("what a reader keeps private stays out of the paper they publish", () =
     public: [],
     private: [...SCHEDULE.private, ["private", ...sections]],
   });
-  /** The page that went to the reader's Observer, once the reader has said yes to a public site. */
-  async function published(): Promise<string> {
-    offerPublish(A, paper, "Reader");
+  /** What went to the reader's Observer, once the reader has said yes to a public site. */
+  async function sentToObserver(printed: Printed): Promise<{ html: string; headline: string | null }> {
+    offerPublish(A, printed, "Reader");
     confirmPublish(A, "Reader");
     await vi.waitFor(() => expect(engine.publishToObserver).toHaveBeenCalled());
-    return (engine.publishToObserver.mock.calls[0][0] as { html: string }).html;
+    return engine.publishToObserver.mock.calls[0][0] as { html: string; headline: string | null };
   }
+  const published = async () => (await sentToObserver(paper)).html;
 
   beforeEach(() => {
     localStorage.clear();
@@ -234,5 +236,19 @@ describe("what a reader keeps private stays out of the paper they publish", () =
     expect(sent).not.toContain("Benfica");
     expect(sent).not.toContain("quartet");
     expect(sent).toContain("The relay held");
+  });
+
+  it("the headline listed for the edition is the published paper's, never one from a private section", async () => {
+    holdSchedule(A, 100, withPrivate("teams"));
+    const teamsFirst = `<!doctype html><html><head><title>The Lisbon Morning</title></head><body>
+<header class="masthead"><h1>The Lisbon Morning</h1></header>
+<section class="band" data-personal="teams"><h2>Benfica take the cup</h2><p>At home.</p></section>
+<section class="lead"><h2>The relay held</h2><p>All night.</p></section>
+</body></html>`;
+
+    const sent = await sentToObserver({ ...paper, html: teamsFirst });
+
+    expect(sent.html).not.toContain("Benfica");
+    expect(sent.headline).toBe("The relay held");
   });
 });
