@@ -1894,6 +1894,65 @@ describe("FrontPagePage: settings and the Assistant through the schedule", () =>
     state.user = { pubkey: "a".repeat(64), npub: "npub1lira", displayName: "Lira" };
   });
 
+  describe("Print, while the Assistant prints the mornings", () => {
+    const named = [["p", ASSISTANT]];
+    const mornings = ["cron", "0 6 * * *", Intl.DateTimeFormat().resolvedOptions().timeZone, "1"];
+    // Only Date is frozen: the next morning is read off the wall clock.
+    beforeEach(() => {
+      vi.useFakeTimers({ toFake: ["Date"] });
+      vi.setSystemTime(new Date(2026, 10, 12, 13, 0, 0));
+      state.assistant = ASSISTANT;
+    });
+    afterEach(() => {
+      vi.useRealTimers();
+      state.assistant = "t";
+    });
+
+    it("says Print is this device's, and when the Assistant prints next", async () => {
+      state.schedule = scheduleWith([mornings], named);
+      renderWithProviders(<FrontPagePage />);
+      const press = await screen.findByTestId("front-page-print");
+      expect(press).toHaveTextContent("Print on this device");
+      expect(screen.getByTestId("front-page-print-assistant")).toHaveTextContent(
+        "Your Assistant prints your next paper Fri 6:00 AM. This button prints one now, while Brainstorm is open.",
+      );
+    });
+
+    it.each([
+      ["paused", [mornings, ["paused"]], "Your schedule is off, so your Assistant isn't printing."],
+      ["with no time yet", [], "Your schedule has no time yet, so your Assistant isn't printing."],
+      [
+        "it can't read",
+        [["cron", "@sunrise", "UTC", "1"]],
+        "This app can't tell from your schedule when your Assistant prints next.",
+      ],
+    ])("never promises a paper from a schedule %s", async (_, tags, says) => {
+      state.schedule = scheduleWith(tags, named);
+      renderWithProviders(<FrontPagePage />);
+      expect(await screen.findByTestId("front-page-print-assistant")).toHaveTextContent(says);
+      expect(screen.getByTestId("front-page-print")).toHaveTextContent("Print on this device");
+    });
+
+    it("says so while the schedule is locked, without a time it can't read", async () => {
+      state.schedule = { status: "locked", reveal: vi.fn(), runners: [ASSISTANT] };
+      renderWithProviders(<FrontPagePage />);
+      expect(await screen.findByTestId("front-page-print-assistant")).toHaveTextContent(
+        "Your Assistant prints on your schedule. This button prints one now",
+      );
+      expect(screen.getByTestId("front-page-print")).toHaveTextContent("Print on this device");
+    });
+
+    it.each([
+      ["their own devices", []],
+      ["a key that isn't their Assistant", [["p", "c".repeat(64)]]],
+    ])("keeps Print as it was for a schedule printed by %s", async (_, runners) => {
+      state.schedule = scheduleWith([mornings], runners);
+      renderWithProviders(<FrontPagePage />);
+      expect(await screen.findByTestId("front-page-print")).toHaveTextContent("Print today's paper");
+      expect(screen.queryByTestId("front-page-print-assistant")).toBeNull();
+    });
+  });
+
   describe("with Brainstorm AI, for a reader with no AI key of their own", () => {
     const HOUSE_URL = "http://test.invalid/user/ai/v1";
     beforeEach(() => {
@@ -2469,7 +2528,7 @@ describe("FrontPagePage: settings and the Assistant through the schedule", () =>
       // A print reads the name, topics and teams from the open schedule: locked, it has none.
       const note = within(panel).getByTestId("front-page-print-locked");
       expect(note).toHaveTextContent(
-        "Your paper's settings are locked: a paper printed now leaves out any name, topics or teams you gave it.",
+        "Your paper's settings are locked: a paper printed now leaves out any name, look, topics or teams you gave it.",
       );
       fireEvent.click(within(note).getByRole("button", { name: "Unlock your paper's settings" }));
       expect(reveal).toHaveBeenCalledTimes(3);
