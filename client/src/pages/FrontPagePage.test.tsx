@@ -2461,7 +2461,9 @@ describe("FrontPagePage: settings and the Assistant through the schedule", () =>
       const panel = await screen.findByTestId("front-page-panel");
       fireEvent.click(within(panel).getByRole("button", { name: "Unlock to edit where you are" }));
       fireEvent.click(
-        within(panel).getByRole("button", { name: "Unlock to edit your paper's name, teams, topics and outlets" }),
+        within(panel).getByRole("button", {
+          name: "Unlock to edit your paper's name, look, teams, topics and outlets",
+        }),
       );
       expect(reveal).toHaveBeenCalledTimes(2);
       // A print reads the name, topics and teams from the open schedule: locked, it has none.
@@ -2545,6 +2547,61 @@ describe("FrontPagePage: settings and the Assistant through the schedule", () =>
       // What was saved stays on show.
       await waitFor(() => expect(within(section).getByRole("button", { name: "Save" })).toBeDisabled());
       expect(within(section).getByRole("textbox", { name: "Paper's name" })).toHaveValue("The Daily Me");
+    });
+
+    it("shows the look the schedule holds, and Save writes the one picked as its own tag", async () => {
+      state.schedule = scheduleWith([["look", "metro"]]);
+      renderWithProviders(<FrontPagePage />);
+      const section = await yours();
+      expect(within(section).getByRole("radio", { name: "Metro" })).toBeChecked();
+      fireEvent.click(within(section).getByRole("radio", { name: "Funnies" }));
+      fireEvent.click(within(section).getByRole("button", { name: "Save" }));
+      await waitFor(() => expect(state.updateSchedule).toHaveBeenCalledTimes(1));
+      const change = state.updateSchedule.mock.calls[0][0] as (doc: unknown) => { private: string[][] };
+      expect(change((state.schedule as { doc: unknown }).doc).private).toEqual([
+        ["task", "observer"],
+        ["look", "funnies"],
+      ]);
+      await waitFor(() => expect(within(section).getByRole("radio", { name: "Funnies" })).toBeChecked());
+    });
+
+    it("on a phone, previews today's paper in a look over the sheet, and closing it leaves the sheet open", async () => {
+      const width = window.innerWidth;
+      window.innerWidth = 390;
+      try {
+        sessionStorage.setItem(
+          `frontPage:last:${"a".repeat(64)}`,
+          JSON.stringify({
+            html: `<!doctype html><html><head><title>The Daily Me</title></head><body><h1>The Daily Me</h1><p>All night.</p><aside data-personal="weather"><p>Clear sky.</p></aside></body></html>`,
+            code: "4F2A9C",
+            model: "m",
+            printedAt: Date.now(),
+            events: 1,
+            quotes: 1,
+            rounds: 1,
+            usage: null,
+            changes: [],
+            published: true,
+          }),
+        );
+        state.schedule = scheduleWith([["look", "metro"]]);
+        renderWithProviders(<FrontPagePage />);
+        await screen.findByTestId("front-page-frame");
+        if (!screen.queryByTestId("front-page-panel")) fireEvent.click(screen.getByTestId("front-page-panel-toggle"));
+        const section = await yours();
+        fireEvent.click(within(section).getByRole("button", { name: "Preview your paper" }));
+        const preview = await screen.findByRole("dialog", { name: "Your paper in Metro" });
+        const shown = (await within(preview).findByTitle("Your paper in Metro")).getAttribute("srcdoc");
+        expect(shown).toContain("All night.");
+        // The weather is private until the reader says otherwise, so it isn't in what people would see.
+        expect(shown).not.toContain("Clear sky.");
+        fireEvent.click(within(preview).getByRole("button", { name: "Close" }));
+        await waitFor(() => expect(screen.queryByRole("dialog", { name: "Your paper in Metro" })).toBeNull());
+        expect(screen.getByTestId("front-page-panel-toggle")).toHaveAttribute("aria-expanded", "true");
+      } finally {
+        window.innerWidth = width;
+        sessionStorage.clear();
+      }
     });
 
     it("shows the outlets the schedule holds, and saves one the reader adds as its own tag on the private side", async () => {

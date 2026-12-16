@@ -5,6 +5,7 @@ import {
   LIST_MOST,
   NAME_MAX,
   observerList,
+  observerLook,
   observerMasthead,
   observerMotto,
   OUTLET_NAME_MAX,
@@ -13,6 +14,7 @@ import {
   oneLine,
   privateSections,
   withObserverList,
+  withObserverLook,
   withObserverMasthead,
   withObserverMotto,
   withObserverOutlets,
@@ -29,6 +31,24 @@ describe("a reader's own teams, topics and paper name, as plain tags on the sche
     // A cut that lands on a space leaves none at the end.
     expect(oneLine("abc def", 4)).toBe("abc");
     expect(oneLine("   ", 60)).toBe("");
+  });
+
+  it("the look of the published paper is one private tag, and newsprint, the standing one, is none", () => {
+    expect(observerLook(base)).toBe("newsprint");
+    const metro = withObserverLook(base, "metro");
+    expect(metro).toEqual({ public: [], private: [["task", "observer"], ["paused"], ["look", "metro"]] });
+    expect(observerLook(metro)).toBe("metro");
+    expect(withObserverLook(metro, "velvet").private).toContainEqual(["look", "velvet"]);
+    expect(withObserverLook(metro, "newsprint")).toEqual(base);
+    // It says nothing about how the task runs, so every printer still runs it.
+    expect(observerUnderstands(readTask(metro))).toBe(true);
+  });
+
+  it("a look this app doesn't know prints as newsprint, and is kept until the reader picks another", () => {
+    const later: TaskTags = { public: [], private: [...base.private, ["look", "hologram"]] };
+    expect(observerLook(later)).toBe("newsprint");
+    expect(withObserverLook(later, "newsprint")).toBe(later);
+    expect(withObserverLook(later, "funnies").private).toEqual([...base.private, ["look", "funnies"]]);
   });
 
   it("a list is written to the private side as one tag, and reads back", () => {

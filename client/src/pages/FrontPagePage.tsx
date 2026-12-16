@@ -123,16 +123,19 @@ import { MakeItYours, type PaperExtras } from "@/components/frontPage/MakeItYour
 import { withFirstRunAnswers, type FirstRunAnswers } from "@/lib/frontPage/firstRun";
 import { firstRunSeen, markFirstRunSeen } from "@/lib/frontPage/firstRunSeen";
 import {
+  STANDING_LOOK,
   TEAMS_TAG,
   TOPICS_TAG,
   observerList,
   observerMasthead,
   observerMotto,
+  observerLook,
   observerOutlets,
   privateSections,
   withObserverList,
   withObserverMasthead,
   withObserverMotto,
+  withObserverLook,
   withObserverOutlets,
   withPrivateSections,
 } from "@/lib/frontPage/readerSettings";
@@ -715,12 +718,19 @@ function FrontPageBody({ user }: { user: ReturnType<typeof useActiveAccountDispl
     () => ({
       name: (scheduleDoc && observerMasthead(scheduleDoc)) ?? "",
       motto: (scheduleDoc && observerMotto(scheduleDoc)) ?? "",
+      look: scheduleDoc ? observerLook(scheduleDoc) : STANDING_LOOK,
       teams: scheduleDoc ? observerList(scheduleDoc, TEAMS_TAG) : [],
       topics: scheduleDoc ? observerList(scheduleDoc, TOPICS_TAG) : [],
       outlets: scheduleDoc ? observerOutlets(scheduleDoc) : [],
       keptPrivate: scheduleDoc ? privateSections(scheduleDoc).filter((s) => s !== "weather") : [],
     }),
     [scheduleDoc],
+  );
+  // What a look is previewed on: the paper on the page, else the newest there is.
+  const newestPaper = viewed?.html || (latest ? paperOf(latest).html : "");
+  const lookPaper = useMemo(
+    () => (newestPaper && scheduleDoc ? { html: newestPaper, keptPrivate: privateSections(scheduleDoc) } : null),
+    [newestPaper, scheduleDoc],
   );
   const [savedExtras, setSavedExtras] = useState<{ eventId: string | null; extras: PaperExtras } | null>(null);
   const extras = savedExtras && savedExtras.eventId === scheduleEventId ? savedExtras.extras : scheduledExtras;
@@ -734,15 +744,18 @@ function FrontPageBody({ user }: { user: ReturnType<typeof useActiveAccountDispl
     setExtrasSave({ saving: true, error: null });
     void writeSetting((d) =>
       withPrivateSections(
-        withObserverMotto(
-          withObserverMasthead(
-            withObserverOutlets(
-              withObserverList(withObserverList(d, TEAMS_TAG, next.teams), TOPICS_TAG, next.topics),
-              next.outlets,
+        withObserverLook(
+          withObserverMotto(
+            withObserverMasthead(
+              withObserverOutlets(
+                withObserverList(withObserverList(d, TEAMS_TAG, next.teams), TOPICS_TAG, next.topics),
+                next.outlets,
+              ),
+              next.name,
             ),
-            next.name,
+            next.motto,
           ),
-          next.motto,
+          next.look,
         ),
         // This form decides for teams, topics and outlets; what the schedule says of the weather stays.
         [...privateSections(d).filter((s) => s === "weather"), ...next.keptPrivate],
@@ -1113,10 +1126,12 @@ function FrontPageBody({ user }: { user: ReturnType<typeof useActiveAccountDispl
         <MakeItYours
           name={extras.name}
           motto={extras.motto}
+          look={extras.look}
           teams={extras.teams}
           topics={extras.topics}
           outlets={extras.outlets}
           keptPrivate={extras.keptPrivate}
+          paper={lookPaper}
           schedule={scheduleReadable}
           saving={extrasSave.saving || placeSave.saving || setting.saving}
           error={extrasSave.error}

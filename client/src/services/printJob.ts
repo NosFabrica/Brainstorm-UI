@@ -20,11 +20,14 @@ import {
   TEAMS_TAG,
   TOPICS_TAG,
   observerList,
+  observerLook,
   observerMasthead,
   observerMotto,
   observerOutlets,
   privateSections,
   type PersonalSection,
+  STANDING_LOOK,
+  type LookId,
 } from "@/lib/frontPage/readerSettings";
 import { eventStore } from "@/lib/eventStore";
 import { readTask, type TaskTags } from "@/lib/scheduledTasks";
@@ -195,6 +198,12 @@ function keepWhole(pubkey: string, paper: Printed) {
 function keptPrivate(pubkey: string): readonly PersonalSection[] {
   const tags = heldScheduleTags(pubkey);
   return tags ? privateSections(tags) : PERSONAL_SECTIONS;
+}
+
+/** The look the account's published paper wears; the standing one while their schedule isn't open. */
+function chosenLook(pubkey: string): LookId {
+  const tags = heldScheduleTags(pubkey);
+  return tags ? observerLook(tags) : STANDING_LOOK;
 }
 
 const publishKey = (pubkey: string) => accountKey("frontPage:publish", pubkey);
@@ -804,10 +813,15 @@ async function publishPaper(pubkey: string, printed: Printed, displayName: strin
     if (controller.signal.aborted) return;
     // Read now, as the paper goes out: what the reader keeps private stays here.
     const copy = publishedCopy(printed.html, keptPrivate(pubkey));
+    // And it goes out in the look they chose; the edition kept here stays as it was printed.
+    const look = chosenLook(pubkey);
+    const html =
+      look === STANDING_LOOK ? copy.html : await (await import("@/lib/frontPage/looks")).wearLook(copy.html, look);
+    if (controller.signal.aborted) return;
     const out = await publishToObserver({
       signal: controller.signal,
       pubkey,
-      html: copy.html,
+      html,
       name: displayName,
       printedAt: printed.printedAt,
       headline: leadHeadline(copy.html),

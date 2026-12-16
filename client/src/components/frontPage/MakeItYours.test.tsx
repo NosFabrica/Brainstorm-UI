@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { fireEvent, render, screen, within } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MakeItYours } from "./MakeItYours";
 
 const checked = vi.hoisted(() => vi.fn());
@@ -28,6 +28,7 @@ vi.mock("@/services/interestCheck", () => ({ checkReaderInterest: (...args: unkn
 const saved = {
   name: "The Daily Me",
   motto: "",
+  look: "newsprint" as const,
   teams: ["Chicago Bulls"],
   topics: ["Jazz"],
   outlets: [] as { site: string; name: string }[],
@@ -68,6 +69,7 @@ describe("MakeItYours (the Your paper panel: name, teams, topics)", () => {
     expect(onSave).toHaveBeenCalledWith({
       name: "The Morning Me",
       motto: "",
+      look: "newsprint",
       teams: ["Chicago Bulls", "Chicago Cubs"],
       topics: [],
       outlets: [],
@@ -87,6 +89,73 @@ describe("MakeItYours (the Your paper panel: name, teams, topics)", () => {
     expect(plate).not.toHaveTextContent("writes its own line");
     fireEvent.click(save());
     expect(onSave).toHaveBeenCalledWith({ ...saved, motto: "News from the people I trust" });
+  });
+
+  it("offers six looks for the published paper, the standing one chosen, and saves the one picked", () => {
+    const { onSave } = show();
+    const looks = screen.getByRole("radiogroup", { name: "Look of your published paper" });
+    expect(
+      within(looks)
+        .getAllByRole("radio")
+        .map((r) => r.getAttribute("aria-label")),
+    ).toEqual(["Newsprint", "Airmail", "Metro", "Night Wire", "Velvet", "Funnies"]);
+    expect(within(looks).getByRole("radio", { name: "Newsprint" })).toBeChecked();
+    expect(screen.getByTestId("front-page-look-line")).toHaveTextContent("The classic front page.");
+    // Where it shows and where it doesn't: the paper in the app never changes with it.
+    expect(screen.getByTestId("front-page-look-note")).toHaveTextContent(
+      "Your published paper wears it from the next one you print here. In the app your paper keeps Brainstorm's look, and your Assistant prints in Newsprint.",
+    );
+
+    fireEvent.click(within(looks).getByRole("radio", { name: "Metro" }));
+    expect(screen.getByTestId("front-page-look-line")).toHaveTextContent("The day as a transit map. Sharp and modern.");
+    expect(onSave).not.toHaveBeenCalled();
+    fireEvent.click(save());
+    expect(onSave).toHaveBeenCalledWith({ ...saved, look: "metro" });
+  });
+
+  it("the arrow keys pick a look too", async () => {
+    show();
+    const newsprint = screen.getByRole("radio", { name: "Newsprint" });
+    newsprint.focus();
+    fireEvent.keyDown(newsprint, { key: "ArrowDown" });
+    await waitFor(() => expect(screen.getByRole("radio", { name: "Airmail" })).toBeChecked());
+  });
+
+  it("with no paper yet there is nothing to preview", () => {
+    show();
+    expect(screen.queryByRole("button", { name: "Preview your paper" })).toBeNull();
+  });
+
+  it("previews the reader's own paper as it would be published: the look picked, their private sections out", async () => {
+    const html = `<!doctype html><html><head><title>The Daily Me</title></head><body><h1>The Daily Me</h1><p>All night.</p>
+<section data-personal="topics"><h2>Your topics</h2><p>A quartet played.</p></section>
+<aside data-personal="weather"><p>Clear sky in Lisbon.</p></aside></body></html>`;
+    const { onSave } = show({ paper: { html, keptPrivate: ["weather"] } });
+    fireEvent.click(screen.getByRole("radio", { name: "Velvet" }));
+    fireEvent.click(screen.getByRole("switch", { name: "Show your topics in the paper you publish" }));
+    fireEvent.click(screen.getByRole("button", { name: "Preview your paper" }));
+
+    const dialog = await screen.findByRole("dialog", { name: "Your paper in Velvet" });
+    const page = async (look: string) => {
+      const frame = await within(dialog).findByTitle(`Your paper in ${look}`);
+      return frame.getAttribute("srcdoc") ?? "";
+    };
+    const velvet = await page("Velvet");
+    expect(velvet).toContain('data-paper-look="velvet"');
+    expect(velvet).toContain("All night.");
+    expect(velvet).not.toContain("quartet");
+    expect(velvet).not.toContain("Lisbon");
+    // Nothing in it runs, and it holds to the published page's own policy.
+    expect(within(dialog).getByTitle("Your paper in Velvet")).toHaveAttribute("sandbox", "");
+    expect(velvet).toContain("default-src 'none'");
+
+    // Another look is one press away, and is the one picked when the preview closes.
+    fireEvent.click(within(dialog).getByRole("button", { name: "Airmail" }));
+    expect(await page("Airmail")).toContain('data-paper-look="airmail"');
+    fireEvent.click(within(dialog).getByRole("button", { name: "Close" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(screen.getByRole("radio", { name: "Airmail" })).toBeChecked();
+    expect(onSave).not.toHaveBeenCalled();
   });
 
   it("with no name of its own the nameplate shows the standing one", () => {
@@ -128,10 +197,12 @@ describe("MakeItYours (the Your paper panel: name, teams, topics)", () => {
     const onUnlock = vi.fn();
     const { view } = show({ schedule: "locked", onUnlock });
     expect(screen.getByTestId("front-page-yours-locked")).toHaveTextContent(
-      "Your paper's name, teams, topics and outlets are locked with your schedule.",
+      "Your paper's name, look, teams, topics and outlets are locked with your schedule.",
     );
     expect(screen.queryByRole("textbox", { name: "Paper's name" })).toBeNull();
-    const unlock = screen.getByRole("button", { name: "Unlock to edit your paper's name, teams, topics and outlets" });
+    const unlock = screen.getByRole("button", {
+      name: "Unlock to edit your paper's name, look, teams, topics and outlets",
+    });
     expect(unlock).toHaveTextContent("Unlock to edit");
     fireEvent.click(unlock);
     expect(onUnlock).toHaveBeenCalledTimes(1);

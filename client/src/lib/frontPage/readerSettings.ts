@@ -1,6 +1,7 @@
 /**
  * What a reader says about their own paper beyond the schedule's params: the teams they
- * follow, what they love reading about, a name for the paper and the line under it.
+ * follow, what they love reading about, a name for the paper, the line under it and the look
+ * of the copy they publish.
  *
  * Each is a plain tag on the schedule's private side, not a `param`. NIP-FB has a printer
  * refuse a schedule holding a param it doesn't know, and the Assistant's print and Amethyst's
@@ -20,6 +21,8 @@ export const TOPICS_TAG = "topics";
 export const MASTHEAD_TAG = "masthead";
 /** The reader's own line under the paper's name: `["motto", line]`. */
 export const MOTTO_TAG = "motto";
+/** The look of the paper the reader publishes (./looks): `["look", id]`. */
+export const LOOK_TAG = "look";
 export type ListTag = typeof TEAMS_TAG | typeof TOPICS_TAG;
 
 /** How many a list holds. */
@@ -123,6 +126,23 @@ export function observerMotto(tags: TaskTags): string | null {
 export function withObserverMotto(tags: TaskTags, line: string | null): TaskTags {
   const kept = line ? oneLine(line, MOTTO_MAX) : "";
   return putOne(tags, MOTTO_TAG, kept ? [MOTTO_TAG, kept] : null);
+}
+
+/** The looks a published paper can wear, as they are offered: the standing one first (./looks sets them). */
+export const LOOKS = ["newsprint", "airmail", "metro", "night-wire", "velvet", "funnies"] as const;
+export type LookId = (typeof LOOKS)[number];
+export const STANDING_LOOK = LOOKS[0];
+
+/** The look of the paper the reader publishes; the standing one when they chose none, or one this app doesn't know. */
+export function observerLook(tags: TaskTags): LookId {
+  const value = firstTag(tags, LOOK_TAG)?.[1];
+  return LOOKS.find((id) => id === value) ?? STANDING_LOOK;
+}
+
+/** The look set to `look`; the standing one removes the tag. The same tags come back when that is already the look. */
+export function withObserverLook(tags: TaskTags, look: LookId): TaskTags {
+  if (observerLook(tags) === look) return tags;
+  return putOne(tags, LOOK_TAG, look === STANDING_LOOK ? null : [LOOK_TAG, look]);
 }
 
 // --- the outlets a reader follows --------------------------------------------------------
