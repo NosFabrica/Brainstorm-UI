@@ -11,6 +11,7 @@ import {
   Globe,
   Hourglass,
   Info,
+  Link2,
   Loader2,
   Lock,
   RotateCcw,
@@ -32,7 +33,7 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import { Switch } from "@/components/ui/switch";
 import { copyToClipboard } from "@/lib/clipboard";
-import { observerNaddr, observerUrl, type EditionEntry } from "@/lib/frontPage/observerSite";
+import { mergeSiteEditions, observerNaddr, observerUrl, type EditionEntry } from "@/lib/frontPage/observerSite";
 import { observerToday, type Edition } from "@/lib/frontPage/today";
 import { fetchBlob, leadHeadline } from "@/services/observerSite";
 import { useObserverSite } from "@/hooks/useObserverSite";
@@ -836,7 +837,11 @@ function FrontPageBody({ user }: { user: ReturnType<typeof useActiveAccountDispl
       </Button>
     </div>
   );
-  const observerLinks = pubkey && (site?.exists || publishState.state === "published") ? pubkey : null;
+  // Whose site the links lead to: the one the newest paper is on. An Assistant prints on its
+  // own site, so the reader's own address there would be an older paper, or none at all.
+  const newestByRunner = mergeSiteEditions(site?.editions ?? [], runnerShown?.editions ?? [])[0]?.byRunner;
+  const observerLinks =
+    runner && newestByRunner ? runner : site?.exists || publishState.state === "published" ? pubkey : null;
   const busy = run.state === "running";
 
   // This tab's paper for today that never reached the site (the tab was reloaded before it
@@ -1660,39 +1665,35 @@ function EditionInfo({ page, zone }: { page: Printed; zone: string }) {
   );
 }
 
-/** Open, copy or share the reader's Observer site. */
+/** Open, copy or share the reader's Observer site: its web address for people, its naddr for Nostr apps. */
 function ObserverLinks({ pubkey }: { pubkey: string }) {
-  const [copied, setCopied] = useState(false);
+  const [copied, setCopied] = useState<"link" | "naddr" | null>(null);
   const url = observerUrl(pubkey);
   const canShare = typeof navigator !== "undefined" && typeof navigator.share === "function";
+  const copy = (what: "link" | "naddr", text: string) => {
+    void copyToClipboard(text).then((copiedNow) => {
+      if (!copiedNow) return;
+      setCopied(what);
+      setTimeout(() => setCopied((held) => (held === what ? null : held)), 1500);
+    });
+  };
   return (
     <div className="space-y-2" data-testid="front-page-observer-links">
-      <Button asChild size="sm" variant="secondary" className="w-full justify-start">
-        <a href={url} target="_blank" rel="noopener noreferrer" data-testid="front-page-observer-open">
-          <ExternalLink className="mr-2 h-4 w-4" /> Open my Observer
-        </a>
-      </Button>
       <div className="flex gap-2">
         <Button
           size="sm"
-          variant="ghost"
+          variant="secondary"
           className="flex-1 justify-start"
-          onClick={() => {
-            void copyToClipboard(observerNaddr(pubkey)).then((copiedNow) => {
-              if (!copiedNow) return;
-              setCopied(true);
-              setTimeout(() => setCopied(false), 1500);
-            });
-          }}
-          data-testid="front-page-observer-copy"
+          onClick={() => copy("link", url)}
+          data-testid="front-page-observer-copy-link"
         >
-          {copied ? <Check className="mr-2 h-4 w-4" /> : <Copy className="mr-2 h-4 w-4" />}
-          {copied ? "Copied" : "Copy naddr"}
+          {copied === "link" ? <Check className="mr-2 h-4 w-4" /> : <Link2 className="mr-2 h-4 w-4" />}
+          {copied === "link" ? "Link copied" : "Copy link"}
         </Button>
         {canShare && (
           <Button
             size="sm"
-            variant="ghost"
+            variant="secondary"
             className="flex-1 justify-start"
             onClick={() => void navigator.share({ title: "My Observer", url }).catch(() => undefined)}
             data-testid="front-page-observer-share"
@@ -1700,6 +1701,24 @@ function ObserverLinks({ pubkey }: { pubkey: string }) {
             <Share2 className="mr-2 h-4 w-4" /> Share
           </Button>
         )}
+      </div>
+      {/* Wraps: the two names don't fit side by side in the panel beside the paper. */}
+      <div className="flex flex-wrap gap-x-2 gap-y-1">
+        <Button asChild size="sm" variant="ghost" className="flex-1 justify-start">
+          <a href={url} target="_blank" rel="noopener noreferrer" data-testid="front-page-observer-open">
+            <ExternalLink className="mr-2 h-4 w-4" /> Open my Observer
+          </a>
+        </Button>
+        <Button
+          size="sm"
+          variant="ghost"
+          className="flex-1 justify-start"
+          onClick={() => copy("naddr", observerNaddr(pubkey))}
+          data-testid="front-page-observer-copy"
+        >
+          {copied === "naddr" ? <Check className="mr-2 h-4 w-4" /> : <Copy className="mr-2 h-4 w-4" />}
+          {copied === "naddr" ? "Copied" : "Copy naddr"}
+        </Button>
       </div>
     </div>
   );

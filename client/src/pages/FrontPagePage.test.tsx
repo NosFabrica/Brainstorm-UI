@@ -2024,6 +2024,67 @@ describe("FrontPagePage: settings and the Assistant through the schedule", () =>
     expect(theirs.value).toBe("");
   });
 
+  describe("the link to the published Observer, beside the publish switch", () => {
+    // NIP-5A: the key in base36, then the site's name, at the gateway.
+    const MINE = "https://494rtk7ddoepe5ru2lx4oc855i6lc23p3apolh04feq8q517saobserver.nsite.lol";
+    const ASSISTANTS = "https://4og1sx0wpug6bz5f2vb8qruk2geg9nwv786ngf3qgy79ljxqkbobserver.nsite.lol";
+    const copied = vi.fn();
+    const openPublishing = async () => {
+      if (!screen.queryByTestId("front-page-panel"))
+        fireEvent.click(await screen.findByTestId("front-page-panel-toggle"));
+      return screen.findByRole("region", { name: "Publishing" });
+    };
+    beforeEach(() => {
+      copied.mockReset().mockResolvedValue(undefined);
+      vi.stubGlobal("isSecureContext", true);
+      Object.defineProperty(navigator, "clipboard", { value: { writeText: copied }, configurable: true });
+    });
+    afterEach(() => {
+      vi.unstubAllGlobals();
+      Reflect.deleteProperty(navigator, "clipboard");
+    });
+
+    it("copies the web address people open, and says so", async () => {
+      state.site = { ...siteWith([todayEntry("b")]), reached: true };
+      renderWithProviders(<FrontPagePage />);
+      const publishing = await openPublishing();
+      fireEvent.click(await within(publishing).findByRole("button", { name: "Copy link" }));
+      expect(await within(publishing).findByRole("button", { name: "Link copied" })).toBeInTheDocument();
+      expect(copied).toHaveBeenCalledWith(MINE);
+    });
+
+    it("leads to the Assistant's site when the Assistant prints the paper", async () => {
+      state.schedule = scheduleWith([["cron", "0 6 * * *", "UTC", "1"]], [["p", ASSISTANT]]);
+      state.runnerSite = { ...siteWith([todayEntry("c")]), reached: true };
+      renderWithProviders(<FrontPagePage />);
+      const publishing = await openPublishing();
+      fireEvent.click(await within(publishing).findByRole("button", { name: "Copy link" }));
+      await waitFor(() => expect(copied).toHaveBeenCalledWith(ASSISTANTS));
+      expect(within(publishing).getByRole("link", { name: "Open my Observer" })).toHaveAttribute("href", ASSISTANTS);
+    });
+
+    it.each([
+      ["the Assistant's, over an older paper the reader printed", 3600, 60, () => ASSISTANTS],
+      ["the reader's own, printed after the Assistant's", 60, 3600, () => MINE],
+    ])("with papers on both sites, leads to the newest: %s", async (_case, mineAgo, theirsAgo, expected) => {
+      state.schedule = scheduleWith([["cron", "0 6 * * *", "UTC", "1"]], [["p", ASSISTANT]]);
+      state.site = { ...siteWith([todayEntry("b", { printedAt: nowSec() - mineAgo })]), reached: true };
+      state.runnerSite = { ...siteWith([todayEntry("c", { printedAt: nowSec() - theirsAgo })]), reached: true };
+      renderWithProviders(<FrontPagePage />);
+      const publishing = await openPublishing();
+      fireEvent.click(await within(publishing).findByRole("button", { name: "Copy link" }));
+      await waitFor(() => expect(copied).toHaveBeenCalledWith(expected()));
+    });
+
+    it("is not offered before anything is published", async () => {
+      // The panel opens by itself for a reader with no papers yet.
+      renderWithProviders(<FrontPagePage />);
+      const publishing = await screen.findByRole("region", { name: "Publishing" });
+      expect(within(publishing).getByTestId("front-page-publish-switch")).toBeInTheDocument();
+      expect(within(publishing).queryByRole("button", { name: "Copy link" })).toBeNull();
+    });
+  });
+
   it("with no runner, reads only the reader's own site", async () => {
     renderWithProviders(<FrontPagePage />);
     await screen.findByTestId("front-page-no-paper");
