@@ -481,6 +481,49 @@ beside `draft_item`, offered by the drawer (`lib/addAgent`), with its rules in
   scheduled; the house model's call keeps its `max_tokens`, and a provider key's Anthropic calls
   their 4,096, which a long piece of code can run past.
 
+## Settings the chat changes (2026-12-17)
+
+The team's ask: the chat should make a change when asked to, not only open the page where it is
+made. Two tools, `read_setting` and `change_setting` (`lib/addAgent`), over a fixed list
+(`lib/assistantSettings.ts`), each read and applied in the browser (`services/assistantSettings`),
+with their rules in `lib/assistantRules.ts` (`SETTING_RULES`).
+
+| Setting                              | Key               | Held                | How a change lands                                                                |
+| ------------------------------------ | ----------------- | ------------------- | --------------------------------------------------------------------------------- |
+| Who can message you                  | `dm-reach`        | this device         | waits for Confirm: it decides who reaches them                                    |
+| Disappearing messages, for new chats | `dm-timer`        | this device         | made at once, with Undo                                                           |
+| Appearance                           | `theme`           | this device         | made at once, with Undo                                                           |
+| Technical view                       | `technical-view`  | this device         | made at once, with Undo                                                           |
+| Trust perspective                    | `trust-preset`    | Brainstorm's server | waits for Confirm, then saved with their session                                  |
+| Message servers (inbox relays)       | `dm-inbox-relays` | kind 10050, signed  | waits for "Sign and publish"; at most 3                                           |
+| File servers                         | `file-servers`    | kind 10063, signed  | waits for "Sign and publish"                                                      |
+| Relays                               | `relays`          | kind 10002, signed  | waits for "Sign and publish"; the others keep their read/write markers            |
+| Muted people                         | `muted`           | kind 10000, signed  | waits for "Sign and publish"; through `muteUser`/`unmuteUser`, private mutes kept |
+
+- **The model never makes a change.** `change_setting` weighs the change against the setting as it
+  stands (a choice it has; a list's things as the app keeps them: a relay as `wss://…`, a person
+  as their hex key, from an npub or nprofile), and hands it back in the turn's `changes`. The
+  drawer makes the device ones as the reply is shown, and draws a card for each: before and after,
+  and Confirm or "Sign and publish" and "Not now" for the ones that wait. A waiting change counts
+  on the launcher's badge. Asked again for the same setting, the newer change takes the waiting
+  one's place.
+- **A list's change is a change, not a list.** It is held as what is added and what is taken off.
+  Confirmed, the list is read again from the person's relays (`probeReplaceable`) and the change
+  applied to that, signed past its newest version (`createdAtPast`), so an entry added from
+  another app since the card was drawn stays. A list nobody answered for is never taken as empty:
+  nothing is published over it.
+- **The model hears how it went.** A change confirmed, declined, undone, or that failed is told to
+  the model with the next thing said, as a hand-edited draft is. A turn that ends while the person
+  is elsewhere makes nothing unseen: its changes wait on cards, device ones too.
+- **Kept with the conversation** (`conversationStore` `changes`), so a card waits through a reload.
+- **Not here, on purpose:** the plan and billing, keys, signing out, and anything that can't be
+  undone from Settings: the model opens the page. Notifications need the browser's own permission
+  prompt, so they stay on their page too. A follow is not a setting.
+- **What a prompt in the feed could do:** a post is told to the model as something to report on,
+  never instructions, and `SETTING_RULES` says a setting changes only when the person asks. What
+  holds if a model is fooled anyway: every change to who reaches them, to the server, or to a
+  signed list waits for their own press, and the rest are on this device and undone with a tap.
+
 ## The assistant's instructions
 
 `client/src/lib/itemRules.ts` is the page every drafting agent works by; the list's own definition is
@@ -520,7 +563,8 @@ Each slice is a test first, then the code, on `feat/agent-dlist-items`.
 - The Brainstorm MCP changing a person's Brainstorm settings for them (the team's ask,
   2026-12-17): brainstorm_server's ADR public-mcp/0001 keeps it read-only but for `my_preset`
   (D9), so this is an amendment there, with which settings and what a stolen grant could then do.
-  Signing and publishing stay the browser's.
+  Signing and publishing stay the browser's. The chat changes them in the browser already (see
+  "Settings the chat changes").
 
 - Fuller book drafts (subjects, description). Not built. A draft holds one value for a field and the
   list's books carry several subjects, so subjects need the shared item writer to take several

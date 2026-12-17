@@ -15,68 +15,73 @@ import type { ModelReply } from "@/lib/addAgent";
 import { AGENT_PRESETS } from "@/lib/agentKeys";
 import { eventStore } from "@/lib/eventStore";
 
-const { CURATOR, HOUSE, ME, state, publish, endorse, toast, postNote, feedRead } = vi.hoisted(() => ({
-  CURATOR: "b83a28b7e4e5d20bd960c5faeb6625f95529166b8bdb045d42634a2f35919450",
-  HOUSE: "be7bf5de068c1d842ed34a7c270507ec940f5ea51671cfd062a95e9d09420d0a",
-  ME: "1".repeat(64),
-  state: {
-    admin: true,
-    signedIn: true,
-    me: "1".repeat(64),
-    defs: null as unknown,
-    header: null as unknown,
-    replies: [] as unknown[],
-    items: [] as unknown[],
-    exists: true as boolean | null,
-    facts: null as { name: string | null } | null,
-    keys: [] as unknown[],
-    asked: [] as unknown[],
-    // What a provider was asked for its models with, and what it answers: nothing to pick from, unless a test says.
-    listed: [] as { url: string; key: string }[],
-    models: ((): unknown => ({ status: "unreachable" })) as (at: { url: string; key: string }) => unknown,
-    // What the map has for a search, and for a lookup by its id; null is the map not answering.
-    onTheMap: [] as unknown[] | null,
-    // The list's items at the address asked for, and those a word search finds.
-    itemsAt: [] as unknown[],
-    itemsNamed: [] as unknown[],
-    soughtAt: [] as unknown[],
-    // Where the map puts a street address (services/osm `locateAddress`), and what it was asked.
-    spot: [] as unknown[] | null,
-    located: [] as string[],
-    // The websites asked for their own picture.
-    siteAsked: [] as string[],
-    // What Open Library's search has for a book; null is Open Library not answering.
-    inTheLibrary: [] as unknown[] | null,
-    // Lists by their `d`, for a test with more than one.
-    lists: {} as Record<string, { header: unknown; defs: unknown }>,
-    // Who has vouched for an item that's on a list already (kind 7), as the relays have it.
-    vouched: [] as { pubkey: string; at: number }[] | Promise<{ pubkey: string; at: number }[]>,
-    // How often the relays were asked who has.
-    vouchReads: 0,
-    // The concepts the house dictionary holds, where a test says; whether it has been read yet.
-    dictionary: null as string[] | null,
-    dictionaryKnown: true,
-    // A model that says only what the test scripted: it opens no list unless the script does.
-    rude: false,
-    // Whether Brainstorm AI is offered (hooks/useHouseModel): not, unless a test says.
-    house: { status: "off" } as { status: "off" | "checking" } | { status: "ready"; model: string },
-    // The person's saved AI model keys as hooks/useAgentKeys has them, and how often they were read.
-    saved: { status: "none" } as {
-      status: string;
-      keys?: { key: string; url: string }[];
-      error?: string;
-      opening?: boolean;
+const { CURATOR, HOUSE, ME, state, publish, endorse, toast, postNote, feedRead, settingNow, settingApply } = vi.hoisted(
+  () => ({
+    CURATOR: "b83a28b7e4e5d20bd960c5faeb6625f95529166b8bdb045d42634a2f35919450",
+    HOUSE: "be7bf5de068c1d842ed34a7c270507ec940f5ea51671cfd062a95e9d09420d0a",
+    ME: "1".repeat(64),
+    state: {
+      admin: true,
+      signedIn: true,
+      me: "1".repeat(64),
+      defs: null as unknown,
+      header: null as unknown,
+      replies: [] as unknown[],
+      items: [] as unknown[],
+      exists: true as boolean | null,
+      facts: null as { name: string | null } | null,
+      keys: [] as unknown[],
+      asked: [] as unknown[],
+      // What a provider was asked for its models with, and what it answers: nothing to pick from, unless a test says.
+      listed: [] as { url: string; key: string }[],
+      models: ((): unknown => ({ status: "unreachable" })) as (at: { url: string; key: string }) => unknown,
+      // What the map has for a search, and for a lookup by its id; null is the map not answering.
+      onTheMap: [] as unknown[] | null,
+      // The list's items at the address asked for, and those a word search finds.
+      itemsAt: [] as unknown[],
+      itemsNamed: [] as unknown[],
+      soughtAt: [] as unknown[],
+      // Where the map puts a street address (services/osm `locateAddress`), and what it was asked.
+      spot: [] as unknown[] | null,
+      located: [] as string[],
+      // The websites asked for their own picture.
+      siteAsked: [] as string[],
+      // What Open Library's search has for a book; null is Open Library not answering.
+      inTheLibrary: [] as unknown[] | null,
+      // Lists by their `d`, for a test with more than one.
+      lists: {} as Record<string, { header: unknown; defs: unknown }>,
+      // Who has vouched for an item that's on a list already (kind 7), as the relays have it.
+      vouched: [] as { pubkey: string; at: number }[] | Promise<{ pubkey: string; at: number }[]>,
+      // How often the relays were asked who has.
+      vouchReads: 0,
+      // The concepts the house dictionary holds, where a test says; whether it has been read yet.
+      dictionary: null as string[] | null,
+      dictionaryKnown: true,
+      // A model that says only what the test scripted: it opens no list unless the script does.
+      rude: false,
+      // Whether Brainstorm AI is offered (hooks/useHouseModel): not, unless a test says.
+      house: { status: "off" } as { status: "off" | "checking" } | { status: "ready"; model: string },
+      // The person's saved AI model keys as hooks/useAgentKeys has them, and how often they were read.
+      saved: { status: "none" } as {
+        status: string;
+        keys?: { key: string; url: string }[];
+        error?: string;
+        opening?: boolean;
+      },
+      savedReads: 0,
+      unlock: (() => {}) as () => void,
     },
-    savedReads: 0,
-    unlock: (() => {}) as () => void,
-  },
-  publish: vi.fn(),
-  endorse: vi.fn(),
-  toast: vi.fn(),
-  // A post signed and sent (services/notes), and the feed read from the relays (services/assistantFeed).
-  postNote: vi.fn(),
-  feedRead: vi.fn(),
-}));
+    publish: vi.fn(),
+    endorse: vi.fn(),
+    toast: vi.fn(),
+    // A post signed and sent (services/notes), and the feed read from the relays (services/assistantFeed).
+    postNote: vi.fn(),
+    feedRead: vi.fn(),
+    // A setting read and a change applied, in the browser (services/assistantSettings).
+    settingNow: vi.fn(),
+    settingApply: vi.fn(),
+  }),
+);
 
 vi.mock("@/hooks/useActiveAccountDisplay", () => ({
   // Nobody signed in is no account at all, as the hook has it.
@@ -98,6 +103,10 @@ vi.mock("@/hooks/useLinkTemplates", () => {
 vi.mock("@/services/lists", () => ({ publishListEvent: (t: unknown) => publish(t) }));
 vi.mock("@/services/notes", () => ({ publishNote: (text: string) => postNote(text) }));
 vi.mock("@/services/assistantFeed", () => ({ readFeed: (...args: unknown[]) => feedRead(...args) }));
+vi.mock("@/services/assistantSettings", () => ({
+  readSetting: (...args: unknown[]) => settingNow(...args),
+  applySetting: (...args: unknown[]) => settingApply(...args),
+}));
 // The feed's authors' names: asked of no relay here.
 vi.mock("@/hooks/useLiveProfile", async (original) => ({
   ...(await original<typeof import("@/hooks/useLiveProfile")>()),
@@ -4257,5 +4266,88 @@ describe("the Brainstorm Assistant, besides lists", () => {
     expect(await screen.findByTestId("assistant-reply-code")).toHaveTextContent("console.log(1);");
     const { system } = state.asked[0] as { system: string };
     expect(system).toContain("Writing and debugging code is welcome");
+  });
+});
+
+describe("the Brainstorm Assistant, changing settings", () => {
+  beforeEach(() => {
+    settingNow.mockReset();
+    settingApply.mockReset();
+    settingApply.mockResolvedValue({ ok: true });
+    window.history.replaceState({}, "", "/");
+  });
+
+  it("makes a device change as the reply is shown, and undoes it", async () => {
+    settingNow.mockResolvedValue({ kind: "choice", value: "light" });
+    state.replies = [
+      { text: null, toolCalls: [{ id: "s1", name: "change_setting", input: { setting: "theme", value: "dark" } }] },
+      says("Dark it is."),
+    ];
+    anywhere();
+    const user = await ask("dark mode please");
+    await screen.findByText("Dark it is.");
+    await waitFor(() => expect(settingApply).toHaveBeenCalledTimes(1));
+    expect(settingApply.mock.calls[0][0]).toMatchObject({ setting: "theme", from: "light", to: "dark" });
+    const card = within(screen.getByTestId("assistant-setting"));
+    expect(card.getByTestId("assistant-setting-choice")).toHaveTextContent("Light → Dark");
+    await user.click(card.getByTestId("assistant-setting-undo"));
+    await waitFor(() => expect(settingApply).toHaveBeenCalledTimes(2));
+    expect(settingApply.mock.calls[1][0]).toMatchObject({ setting: "theme", from: "dark", to: "light" });
+    expect(await card.findByText("Undone.")).toBeInTheDocument();
+  });
+
+  it("holds a signed list's change for the person, shows it before and after, and signs it once confirmed", async () => {
+    settingNow.mockResolvedValue({ kind: "list", values: ["wss://nos.lol/"] });
+    state.replies = [
+      {
+        text: null,
+        toolCalls: [
+          { id: "s1", name: "change_setting", input: { setting: "dm-inbox-relays", add: ["wss://auth.nostr1.com"] } },
+        ],
+      },
+      says("Confirm it on the card."),
+      says("Noted."),
+    ];
+    anywhere();
+    const user = await ask("add auth.nostr1.com to my inbox relays");
+    await screen.findByText("Confirm it on the card.");
+    // Nothing is signed until the person says so.
+    expect(settingApply).not.toHaveBeenCalled();
+    expect(screen.getByTestId("assistant-waiting")).toHaveTextContent("1");
+    const card = within(screen.getByTestId("assistant-setting"));
+    expect(card.getByTestId("assistant-setting-after")).toHaveTextContent(
+      "Afterwards: wss://nos.lol/, wss://auth.nostr1.com/",
+    );
+    settingApply.mockResolvedValue({ ok: true, after: ["wss://nos.lol/", "wss://auth.nostr1.com/"] });
+    await user.click(card.getByTestId("assistant-setting-confirm"));
+    expect(settingApply.mock.calls[0][0]).toMatchObject({
+      setting: "dm-inbox-relays",
+      add: ["wss://auth.nostr1.com/"],
+    });
+    expect(await card.findByText("Changed.")).toBeInTheDocument();
+
+    // The model hears it was made with the next thing said.
+    await user.type(screen.getByLabelText("Message the assistant"), "thanks{Enter}");
+    await screen.findByText("Noted.");
+    const last = (state.asked.at(-1) as { messages: { role: string; text?: string }[] }).messages.at(-1)!;
+    expect(last.text).toContain("these settings changes stand otherwise than you were told");
+    expect(last.text).toContain('"now":"made"');
+  });
+
+  it("leaves it as it was when the person declines", async () => {
+    settingNow.mockResolvedValue({ kind: "choice", value: "default" });
+    state.replies = [
+      {
+        text: null,
+        toolCalls: [{ id: "s1", name: "change_setting", input: { setting: "trust-preset", value: "strict" } }],
+      },
+      says("Confirm to switch to Strict."),
+    ];
+    anywhere();
+    const user = await ask("make my trust strict");
+    await screen.findByText("Confirm to switch to Strict.");
+    await user.click(screen.getByTestId("assistant-setting-decline"));
+    expect(await screen.findByText("Left as it was.")).toBeInTheDocument();
+    expect(settingApply).not.toHaveBeenCalled();
   });
 });

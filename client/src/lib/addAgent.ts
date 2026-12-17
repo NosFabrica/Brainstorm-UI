@@ -19,7 +19,10 @@
  * `read_feed` reads their feed, the latest posts of whom they follow, for the
  * model to sum up and for whoever shows the turn to show, and `open_page`
  * names a page of Brainstorm (lib/assistantPages) for whoever shows the turn
- * to take the person to. None of them publishes.
+ * to take the person to. `read_setting` and `change_setting` read and change
+ * the person's settings (lib/assistantSettings): a change is handed back for
+ * whoever shows the turn to apply, at once or once the person confirms it.
+ * None of them publishes.
  *
  * The model is a function: whoever calls this says how one is reached.
  */
@@ -34,7 +37,17 @@ import {
   type ListBrief,
 } from "@/lib/itemDraft";
 import { ITEM_RULES } from "@/lib/itemRules";
-import { FEED_RULES, GENERAL_RULES, PAGE_RULES, POST_RULES } from "@/lib/assistantRules";
+import { FEED_RULES, GENERAL_RULES, PAGE_RULES, POST_RULES, SETTING_RULES } from "@/lib/assistantRules";
+import {
+  ASSISTANT_SETTINGS,
+  applyDelta,
+  choiceLabel,
+  normalizeAll,
+  settingOf,
+  waitsForConfirm,
+  type SettingChange,
+  type SettingValue,
+} from "@/lib/assistantSettings";
 import { ASSISTANT_PAGES, pageFor } from "@/lib/assistantPages";
 import type { NostrEvent } from "nostr-tools";
 import type { ItemValues } from "@/lib/listItem";
@@ -102,6 +115,7 @@ export type AddOutcome<T> = { list: string; names: string | null } &
 export type AddStep =
   | { at: "model" }
   | { at: "feed" }
+  | { at: "settings" }
   | { at: "dictionary"; list: string }
   | { at: "list"; list: string; names: string | null }
   | { at: "exists"; list: string; names: string | null };
@@ -197,6 +211,11 @@ export interface AddDeps<T extends { tags: string[][] }> {
   feed?: (ask: { limit: number }) => Promise<FeedRead>;
   /** Whether it may name a page of Brainstorm to take the person to (`open_page`). */
   pages?: boolean;
+  /**
+   * Reads the person's settings, where it may read and change them (`read_setting`, `change_setting`).
+   * A change is not made here: it is handed back in the turn's `changes`.
+   */
+  settings?: (key: string) => Promise<SettingValue>;
   /** The lists the turn can add to. One whose community list can't be found is left out. */
   lists: AddList<T>[];
   /**
@@ -230,6 +249,8 @@ export interface AddTurn<T> {
   feed: FeedRead | null;
   /** The page the turn named to take the person to, where it named one: the last it named. */
   page: { path: string; name: string } | null;
+  /** The settings changes the turn asked for, one a setting: the last asked for each. */
+  changes: SettingChange[];
 }
 
 /**
@@ -243,6 +264,9 @@ const OPEN_LIST = "open_list";
 const DRAFT_POST = "draft_post";
 const READ_FEED = "read_feed";
 const OPEN_PAGE = "open_page";
+const READ_SETTING = "read_setting";
+const CHANGE_SETTING = "change_setting";
+const SETTINGS_QUEUE = "\u0000settings";
 /** Posts the model is shown of a feed read, at most, and of each post's text. */
 const FEED_MOST = 20;
 const FEED_DEFAULT = 10;
@@ -377,6 +401,146 @@ function openPageTool(): ToolSpec {
   };
 }
 
+/** Each setting as the model is told it: what it decides, where it is kept, its choices or what it holds. */
+function settingsIndex(): string {
+  return ASSISTANT_SETTINGS.map((s) => {
+    const takes =
+      s.type === "choice"
+        ? `Choices: ${s.choices.map((c) => `${c.value} (${c.label})`).join(", ")}.`
+        : `A list of ${s.entry}${s.most ? `, at most ${s.most}` : ""}.`;
+    const lands = waitsForConfirm(s) ? "The person confirms a change." : "A change is made at once, with Undo.";
+    return `- ${s.key}: ${s.name}. ${s.about} ${takes} ${lands}`;
+  }).join("\n");
+}
+
+function readSettingTool(): ToolSpec {
+  return {
+    name: READ_SETTING,
+    description: `Read what one of the person's settings is set to. Reading changes nothing. The settings, by key:\n${settingsIndex()}`,
+    inputSchema: {
+      type: "object",
+      properties: {
+        setting: {
+          type: "string",
+          enum: ASSISTANT_SETTINGS.map((s) => s.key),
+          description: "Which setting, by its key.",
+        },
+      },
+      required: ["setting"],
+      additionalProperties: false,
+    },
+  };
+}
+
+function changeSettingTool(): ToolSpec {
+  return {
+    name: CHANGE_SETTING,
+    description:
+      "Change one of the person's settings (listed with read_setting). For a setting of choices, give value. For a list, give add and remove: what is on it already and not named stays. Reports changed (made as your reply is shown, with Undo), waiting (shown to the person on a card to confirm), unchanged, or what is wrong.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        setting: {
+          type: "string",
+          enum: ASSISTANT_SETTINGS.map((s) => s.key),
+          description: "Which setting, by its key.",
+        },
+        value: { type: "string", description: "For a setting of choices: the choice, by its value." },
+        add: { type: "array", items: { type: "string" }, description: "For a list: what to put on it." },
+        remove: { type: "array", items: { type: "string" }, description: "For a list: what to take off it." },
+      },
+      required: ["setting"],
+      additionalProperties: false,
+    },
+  };
+}
+
+/** A setting as the model reads it. */
+function settingOutput(key: string, value: SettingValue) {
+  const setting = settingOf(key)!;
+  return value.kind === "choice"
+    ? { status: "read", setting: key, name: setting.name, value: value.value, means: choiceLabel(setting, value.value) }
+    : { status: "read", setting: key, name: setting.name, holds: value.values, count: value.values.length };
+}
+
+/** What a call to change_setting comes to: a change to hand back, or what to tell the model instead. */
+async function settingChange(
+  input: unknown,
+  read: (key: string) => Promise<SettingValue>,
+  id: string,
+): Promise<{ change: SettingChange | null; output: unknown }> {
+  const { setting: key, value, add, remove } = (input ?? {}) as Record<string, unknown>;
+  const setting = typeof key === "string" ? settingOf(key.trim()) : undefined;
+  if (!setting)
+    return {
+      change: null,
+      output: {
+        status: "error",
+        message: `There is no such setting. They are: ${ASSISTANT_SETTINGS.map((s) => s.key).join(", ")}.`,
+      },
+    };
+  const confirm = waitsForConfirm(setting);
+  const told = (change: SettingChange) => ({
+    change,
+    output: confirm
+      ? {
+          status: "waiting",
+          id,
+          message:
+            "Shown to the person on a card to confirm. Nothing has changed until they do: ask them to look it over.",
+        }
+      : { status: "changed", id, message: "Changed as your reply is shown. They can undo it beside your reply." },
+  });
+  if (setting.type === "choice") {
+    const to = typeof value === "string" ? value.trim() : "";
+    if (!setting.choices.some((c) => c.value === to))
+      return {
+        change: null,
+        output: {
+          status: "problems",
+          message: `Nothing was changed: give value as one of ${setting.choices.map((c) => `"${c.value}"`).join(", ")}.`,
+        },
+      };
+    const now = await read(setting.key);
+    const from = now.kind === "choice" ? now.value : "";
+    if (from === to)
+      return { change: null, output: { status: "unchanged", message: `It is ${choiceLabel(setting, to)} already.` } };
+    return told({ id, setting: setting.key, type: "choice", from, to });
+  }
+  const adding = normalizeAll(setting, add);
+  const removing = normalizeAll(setting, remove);
+  const bad = [...adding.bad, ...removing.bad];
+  if (bad.length)
+    return {
+      change: null,
+      output: { status: "problems", message: `Nothing was changed: ${JSON.stringify(bad)} isn't ${setting.entry}.` },
+    };
+  if (!adding.ok.length && !removing.ok.length)
+    return { change: null, output: { status: "problems", message: "Nothing was changed: say what to add or remove." } };
+  const now = await read(setting.key);
+  const before = now.kind === "list" ? now.values : [];
+  const after = applyDelta(before, { add: adding.ok, remove: removing.ok });
+  if (setting.most && after.length > setting.most)
+    return {
+      change: null,
+      output: {
+        status: "problems",
+        message: `Nothing was changed: that would make ${after.length}, and it holds at most ${setting.most}. It holds ${JSON.stringify(before)}.`,
+      },
+    };
+  if (after.length === before.length && after.every((x, i) => x === before[i]))
+    return { change: null, output: { status: "unchanged", message: "The list is that way already.", holds: before } };
+  return told({
+    id,
+    setting: setting.key,
+    type: "list",
+    add: adding.ok.filter((x) => !before.includes(x)),
+    remove: removing.ok.filter((x) => before.includes(x)),
+    before,
+    after,
+  });
+}
+
 /** The feed as the model reads it: who, when and what, each post's text cut short where it is long. */
 function feedOutput(read: FeedRead) {
   if (!read.follows)
@@ -416,7 +580,7 @@ function postsDrafted(history: AgentMessage[]): Set<string> {
 export function addSystemPrompt(
   lists: { name: string; brief: ListBrief }[],
   here: string | null = null,
-  also: { posting?: boolean; feed?: boolean; pages?: boolean } = {},
+  also: { posting?: boolean; feed?: boolean; pages?: boolean; settings?: boolean } = {},
 ): string {
   const index = Object.fromEntries(
     lists.map(({ name, brief }) => [
@@ -436,6 +600,7 @@ export function addSystemPrompt(
     ...(also.posting ? [POST_RULES] : []),
     ...(also.feed ? [FEED_RULES] : []),
     ...(also.pages ? [PAGE_RULES] : []),
+    ...(also.settings ? [SETTING_RULES] : []),
     GENERAL_RULES,
     ...(open && lists.length > 1
       ? [
@@ -595,8 +760,15 @@ function inPlainWords<T extends { tags: string[][] }>(
     posts = [],
     feed = null,
     page = null,
-  }: { posts?: PostDraft[]; feed?: FeedRead | null; page?: { name: string } | null } = {},
+    changes = [],
+  }: { posts?: PostDraft[]; feed?: FeedRead | null; page?: { name: string } | null; changes?: SettingChange[] } = {},
 ): string {
+  if (!outcomes.length && !posts.length && !feed && changes.length) {
+    const waiting = changes.filter((c) => waitsForConfirm(settingOf(c.setting)!));
+    return waiting.length
+      ? "That change is yours to confirm on its card."
+      : "Done. You can undo it beside this message.";
+  }
   if (!outcomes.length && !posts.length && !feed && page) return `Here's ${page.name}.`;
   if (!outcomes.length && posts.length)
     return posts.length > 1
@@ -642,7 +814,8 @@ export async function addTurn<T extends { tags: string[][] }>(
   });
   const posting = !!deps.posting;
   const reading = deps.feed;
-  if (!lists.length && !posting && !reading && !deps.pages) {
+  const readSetting = deps.settings;
+  if (!lists.length && !posting && !reading && !deps.pages && !readSetting) {
     return {
       messages,
       reply: "This list's community list couldn't be found, so there's nowhere to add to.",
@@ -650,16 +823,18 @@ export async function addTurn<T extends { tags: string[][] }>(
       posts: [],
       feed: null,
       page: null,
+      changes: [],
     };
   }
   const pages = !!deps.pages;
-  const system = addSystemPrompt(lists, deps.here, { posting, feed: !!reading, pages });
+  const system = addSystemPrompt(lists, deps.here, { posting, feed: !!reading, pages, settings: !!readSetting });
   const names = lists.map((l) => l.name);
   const tools = [
     ...(lists.length ? [openListTool(names), draftItemTool(names)] : []),
     ...(posting ? [draftPostTool()] : []),
     ...(reading ? [readFeedTool()] : []),
     ...(pages ? [openPageTool()] : []),
+    ...(readSetting ? [readSettingTool(), changeSettingTool()] : []),
   ];
   const offered = tools.map((t) => t.name);
   // The posts drafted this turn, by key; a draft put right takes the place of the one it replaces.
@@ -667,6 +842,7 @@ export async function addTurn<T extends { tags: string[][] }>(
   const draftedBefore = postsDrafted(history);
   let feed: FeedRead | null = null;
   let page: { path: string; name: string } | null = null;
+  const changes: SettingChange[] = [];
   /** The list a call is for: the one it names, or the only one there is. */
   const listOf = (input: unknown) => {
     const name = (input as { list?: unknown } | null)?.list;
@@ -741,9 +917,9 @@ export async function addTurn<T extends { tags: string[][] }>(
     if (!reply.toolCalls.length) {
       // What the person is shown is what the conversation holds: a model that ends without a word
       // would otherwise leave an empty message behind, which a provider refuses on every turn after.
-      const ending = reply.text?.trim() || inPlainWords(outcomes, lists, { posts, feed, page });
+      const ending = reply.text?.trim() || inPlainWords(outcomes, lists, { posts, feed, page, changes });
       messages.push({ role: "assistant", text: ending, toolCalls: [] });
-      return { messages, reply: ending, outcomes, posts, feed, page };
+      return { messages, reply: ending, outcomes, posts, feed, page, changes };
     }
     messages.push({ role: "assistant", text: reply.text, toolCalls: reply.toolCalls });
 
@@ -808,6 +984,46 @@ export async function addTurn<T extends { tags: string[][] }>(
             outcome: null,
           };
         }
+      } else if (call.name === READ_SETTING || call.name === CHANGE_SETTING) {
+        // One at a time: a change is weighed against the setting as it stands, a change before it in the turn counted.
+        queues.set(
+          SETTINGS_QUEUE,
+          (queues.get(SETTINGS_QUEUE) ?? Promise.resolve()).then(async () => {
+            if (ended) return;
+            doing({ at: "settings" });
+            const key = (call.input as { setting?: unknown } | null)?.setting;
+            try {
+              if (call.name === READ_SETTING) {
+                const setting = typeof key === "string" ? settingOf(key.trim()) : undefined;
+                results[i] = {
+                  output: setting
+                    ? settingOutput(setting.key, await readSetting!(setting.key))
+                    : {
+                        status: "error",
+                        message: `There is no such setting. They are: ${ASSISTANT_SETTINGS.map((s) => s.key).join(", ")}.`,
+                      },
+                  outcome: null,
+                };
+                return;
+              }
+              const made = await settingChange(call.input, readSetting!, `setting-${deps.tail()}`);
+              if (made.change) {
+                const at = changes.findIndex((c) => c.setting === made.change!.setting);
+                if (at >= 0) changes.splice(at, 1);
+                changes.push(made.change);
+              }
+              results[i] = { output: made.output, outcome: null };
+            } catch (e) {
+              results[i] = {
+                output: {
+                  status: "error",
+                  message: `That setting couldn't be read just now (${e instanceof Error ? e.message : String(e)}). Nothing was changed: say so, and that it can be asked for again.`,
+                },
+                outcome: null,
+              };
+            }
+          }),
+        );
       } else if (call.name === READ_FEED) {
         const asked = (call.input as { limit?: unknown } | null)?.limit;
         const limit =
@@ -890,7 +1106,7 @@ export async function addTurn<T extends { tags: string[][] }>(
     );
   }
   // Stopped, not finished: what the person is told is kept in the conversation here too.
-  const ending = inPlainWords(outcomes, lists, { posts, feed, page });
+  const ending = inPlainWords(outcomes, lists, { posts, feed, page, changes });
   messages.push({ role: "assistant", text: ending, toolCalls: [] });
-  return { messages, reply: ending, outcomes, posts, feed, page };
+  return { messages, reply: ending, outcomes, posts, feed, page, changes };
 }

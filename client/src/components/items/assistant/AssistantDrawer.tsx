@@ -97,10 +97,15 @@ import {
   type ChatSummary,
   type Entry,
   type HeldDraft,
+  type HeldChange,
   type HeldPost,
   type SavedConversation,
 } from "@/components/items/assistant/conversationStore";
 import { FeedCards, PostCard } from "@/components/items/assistant/PostCards";
+import { SettingCard } from "@/components/items/assistant/SettingCards";
+import { choiceLabel, settingOf, waitsForConfirm, type SettingChange } from "@/lib/assistantSettings";
+import { useOptionalTheme } from "@/lib/theme";
+import { applySetting, readSetting, type SettingsEnv } from "@/services/assistantSettings";
 import { askAnswer } from "@/lib/askOnce";
 import { readFeed } from "@/services/assistantFeed";
 import { publishNote } from "@/services/notes";
@@ -349,11 +354,40 @@ const postEntries = (
   posts: PostDraft[],
   feed: FeedRead | null,
   page: { path: string; name: string } | null = null,
+  changes: SettingChange[] = [],
 ): Entry[] => [
   ...(feed?.notes.length ? [{ kind: "feed" as const, notes: feed.notes.map((n) => n.event) }] : []),
   ...posts.map((p) => ({ kind: "post" as const, key: p.key })),
+  ...changes.map((c) => ({ kind: "setting" as const, id: c.id })),
   ...(page ? [{ kind: "page" as const, ...page }] : []),
 ];
+/**
+ * The changes held, with those a turn asked for: a change waiting on a setting gives way to a newer
+ * one asked for it, which is what the model meant by asking again.
+ */
+const withChanges = (fresh: HeldChange[]) => (was: HeldChange[]) => [
+  ...was.filter((c) => !(c.state === "waiting" && fresh.some((f) => f.setting === c.setting))),
+  ...fresh,
+];
+/** A change as the model is told it stands now, where it stands otherwise than the model heard. */
+function changeNews(c: HeldChange) {
+  const setting = settingOf(c.setting);
+  const what =
+    c.type === "choice"
+      ? `${setting?.name ?? c.setting}: ${choiceLabel(setting!, c.from)} to ${choiceLabel(setting!, c.to)}`
+      : `${setting?.name ?? c.setting}: add ${JSON.stringify(c.add)}, remove ${JSON.stringify(c.remove)}`;
+  const now =
+    c.state === "applied"
+      ? "made"
+      : c.state === "declined"
+        ? "declined by the person: nothing changed"
+        : c.state === "undone"
+          ? "undone by the person: it is as it was before"
+          : c.state === "failed"
+            ? `not made: ${c.error ?? "it failed"}`
+            : "waiting for the person to confirm it on its card";
+  return { id: c.id, change: what, now };
+}
 /** A path of this site's own: a page entry is drawn only for one (a kept conversation is read back from the browser). */
 const ownPath = (path: string) => path.startsWith("/") && !path.startsWith("//") && !path.startsWith("/\\");
 
@@ -502,6 +536,8 @@ function Conversation({
   const [held, setHeld] = useState<HeldDraft[]>(kept.drafts);
   // The posts it drafted, until each is published or thrown away.
   const [posts, setPosts] = useState<HeldPost[]>(kept.posts ?? []);
+  // The settings changes it asked for: those waiting on the person, and how the rest went.
+  const [changes, setChanges] = useState<HeldChange[]>(kept.changes ?? []);
   // What was published, by the draft it was.
   const [added, setAdded] = useState<Record<string, NostrEvent>>(kept.added);
   // What was said to a turn the model failed at, and not tried again: it stands in the conversation,
@@ -509,8 +545,16 @@ function Conversation({
   // heard part ways. Kept with the conversation: it is as unheard after a reload.
   const [unheard, setUnheard] = useState<SavedConversation["unheard"] | null>(kept.unheard ?? null);
   useEffect(() => {
-    saveConversation(me, chatId, { entries, messages, drafts: held, posts, added, ...(unheard && { unheard }) });
-  }, [me, chatId, entries, messages, held, posts, added, unheard]);
+    saveConversation(me, chatId, {
+      entries,
+      messages,
+      drafts: held,
+      posts,
+      changes,
+      added,
+      ...(unheard && { unheard }),
+    });
+  }, [me, chatId, entries, messages, held, posts, changes, added, unheard]);
   // A turn sent from an earlier showing of this conversation finishes into what is kept of it
   // (`send`): this showing reads it from there.
   useEffect(
@@ -521,6 +565,7 @@ function Conversation({
         setMessages(now.messages);
         setHeld(now.drafts);
         setPosts(now.posts ?? []);
+        setChanges(now.changes ?? []);
         setAdded(now.added);
         setUnheard(now.unheard ?? null);
       }),
@@ -664,6 +709,13 @@ function Conversation({
   };
   const drawer = useRef<HTMLDivElement>(null);
   const [, navigate] = useLocation();
+  // The theme is a setting the chat can change, and lives in React.
+  const theme = useOptionalTheme();
+  const settingsEnv = (): SettingsEnv => ({
+    pubkey: me,
+    theme: theme?.choice ?? "light",
+    setTheme: theme?.setChoice ?? (() => {}),
+  });
   useKeyboardViewport(editing && isOpen && !slot, drawer, { layer: true });
 
   // Which conversation is open, and whether any is on screen: a turn, or a signing, belongs to the
@@ -692,6 +744,7 @@ function Conversation({
     setMessages(now.messages);
     setHeld(now.drafts);
     setPosts(now.posts ?? []);
+    setChanges(now.changes ?? []);
     setAdded(now.added);
     setUnheard(now.unheard ?? null);
     // One gone back to still shows its turn working, and takes nothing more until it's done: two
@@ -705,7 +758,8 @@ function Conversation({
     setGoBy(null);
   };
   // A new one, unless this one is: nothing has been said in it.
-  const newChat = () => openChat(entries.length || held.length || posts.length ? newChatId() : chatId);
+  const newChat = () =>
+    openChat(entries.length || held.length || posts.length || changes.length ? newChatId() : chatId);
   /** Lets a conversation go, with what waits in it. The one that's open gives way to a new one. */
   const letGo = (id: string) => {
     deleteChat(me, id);
@@ -777,9 +831,17 @@ function Conversation({
       // The model hears of edits made by hand with the next thing said, so it doesn't draft over them.
       const told = edits;
       const changed = Object.values(told);
+      // And of the settings changes that stand otherwise than it was told: confirmed, declined, undone.
+      const news = changes.filter((c) => c.state !== c.heard);
+      const newsOf = new Map(news.map((c) => [c.id, c.state]));
       const heard = [
         toModel,
         ...(aside ? [aside] : []),
+        ...(news.length
+          ? [
+              `[Since your last message, these settings changes stand otherwise than you were told: ${JSON.stringify(news.map(changeNews))}.]`,
+            ]
+          : []),
         ...(changed.length
           ? [
               `[Since your last message the person changed these drafts by hand: ${JSON.stringify(changed)}. Keep their changes unless they ask for others.]`,
@@ -863,6 +925,10 @@ function Conversation({
         model: chatCompletionsModel(source.connection()),
         posting: true,
         pages: true,
+        // Read here, in the browser: a device's from this device, a list from the person's relays,
+        // newest, as a change to it is weighed against it.
+        // eslint-disable-next-line no-restricted-syntax -- relay probe: the list a change is asked against, read before the person signs it
+        settings: (key) => readSetting(settingOf(key)!, settingsEnv()),
         // Read here, in the browser, from the relays of whom they follow: one ask a window, as a page's.
         feed: async ({ limit }) => {
           const read = await askAnswer(`assistant-feed:${me}:${limit}`, FEED_WINDOW, () => readFeed(me, { limit }));
@@ -916,9 +982,15 @@ function Conversation({
       const postsMade = (published: Record<string, NostrEvent>) =>
         turn.posts.map((p) => (published[p.key] ? { ...p, key: `post-${randomTail()}` } : p));
       const madePosts = postsMade(added);
+      // Held as the model was told: made at once, or waiting on the person.
+      const heldAs = (c: SettingChange, here: boolean): HeldChange => {
+        const told = waitsForConfirm(settingOf(c.setting)!) ? "waiting" : "applied";
+        // Away from it, nothing is changed unseen: it waits for them, as the model will hear.
+        return { ...c, state: here ? told : "waiting", heard: told };
+      };
       const came: Entry[] = [
         ...results,
-        ...postEntries(madePosts, turn.feed, turn.page),
+        ...postEntries(madePosts, turn.feed, turn.page, turn.changes),
         { kind: "assistant", text: turn.reply },
         ...choices,
       ];
@@ -941,9 +1013,12 @@ function Conversation({
           {
             ...left,
             posts: withPosts(keptPosts)(left.posts ?? []),
+            changes: withChanges(turn.changes.map((c) => heldAs(c, false)))(
+              (left.changes ?? []).map((c) => (newsOf.has(c.id) ? { ...c, heard: newsOf.get(c.id)! } : c)),
+            ),
             entries: withTurn(left.entries, [
               ...results,
-              ...postEntries(keptPosts, turn.feed, turn.page),
+              ...postEntries(keptPosts, turn.feed, turn.page, turn.changes),
               { kind: "assistant", text: turn.reply },
               ...choices,
             ]),
@@ -962,6 +1037,18 @@ function Conversation({
       setMessages(turn.messages);
       setUnheard(null);
       setPosts(withPosts(madePosts));
+      // Those made at once are made now, as the reply is shown; one that fails is told with the next thing said.
+      const madeChanges = await Promise.all(
+        turn.changes.map(async (c) => {
+          const now = heldAs(c, true);
+          if (now.state !== "applied") return now;
+          const result = await applySetting(c, settingsEnv());
+          return result.ok ? now : { ...now, state: "failed" as const, error: result.error };
+        }),
+      );
+      setChanges((was) =>
+        withChanges(madeChanges)(was.map((c) => (newsOf.has(c.id) ? { ...c, heard: newsOf.get(c.id)! } : c))),
+      );
       // The page it named opens beside the chat, which stays open to say what to do there. Not from
       // the assistant's own page, which the chat would leave: there the page is a link in the reply.
       if (turn.page && !slot) navigate(turn.page.path);
@@ -1115,6 +1202,49 @@ function Conversation({
     setPosts((was) => was.map((p) => (p.key === post.key ? { ...p, text } : p)));
     setEdits((e) => ({ ...e, [post.key]: { post: post.key, text } }));
   };
+  /** A settings change put the way it now stands, in the conversation it was asked in, whichever is open. */
+  const settleChange = (asked: string, id: string, patch: Partial<HeldChange>) => {
+    const put = (was: HeldChange[]) => was.map((c) => (c.id === id ? ({ ...c, ...patch } as HeldChange) : c));
+    if (onScreen(asked)) setChanges(put);
+    else if (hasConversation(me, asked)) {
+      const left = loadConversation(me, asked);
+      saveConversation(me, asked, { ...left, changes: put(left.changes ?? []) }, true);
+    }
+  };
+  /** Makes a change the person confirmed, as them: a list is signed and published from here. */
+  const confirmChange = async (change: HeldChange) => {
+    const asked = chatId;
+    const done = holdSigning(me, asked, change.id);
+    if (!done) return;
+    try {
+      const result = await applySetting(change, settingsEnv());
+      // A signer they said no to leaves it waiting, as a post is left a draft.
+      if (!result.ok && result.cancelled) return;
+      settleChange(
+        asked,
+        change.id,
+        result.ok
+          ? {
+              state: "applied",
+              error: undefined,
+              ...(result.after && change.type === "list" && { after: result.after }),
+            }
+          : { state: "failed", error: result.error },
+      );
+    } finally {
+      done();
+    }
+  };
+  const declineChange = (change: HeldChange) => settleChange(chatId, change.id, { state: "declined" });
+  /** A change made at once, put back: the same change, the other way. */
+  const undoChange = async (change: HeldChange) => {
+    if (change.type !== "choice") return;
+    const asked = chatId;
+    const result = await applySetting({ ...change, from: change.to, to: change.from }, settingsEnv());
+    if (result.ok) settleChange(asked, change.id, { state: "undone" });
+    else if (onScreen(asked)) setError(result.error);
+  };
+
   // A post drafted in more than one turn is shown once, in the last turn that drafted it.
   const lastPostTurnOf = new Map<string, number>();
   entries.forEach((entry, i) => {
@@ -1250,7 +1380,8 @@ function Conversation({
             </h2>
             <p className="max-w-[18rem] text-sm text-slate-600 dark:text-slate-300">
               Pick a list, or just name the thing. I&apos;ll find it, check the list for it, and hand you a draft. I can
-              also write a post for you, or catch you up on your feed. Nothing is published until you press Publish.
+              also write a post for you, catch you up on your feed, or change a setting. Nothing is published until you
+              press Publish or confirm.
             </p>
             <div className="mt-1 flex flex-wrap justify-center gap-2">
               {ways.map((l) => (
@@ -1344,6 +1475,23 @@ function Conversation({
                 onOpen={stepAside}
               />
             )
+          ) : entry.kind === "setting" ? (
+            (() => {
+              const change = changes.find((c) => c.id === entry.id);
+              return (
+                change && (
+                  <SettingCard
+                    key={i}
+                    change={change}
+                    working={publishing === change.id}
+                    onConfirm={() => void confirmChange(change)}
+                    onDecline={() => declineChange(change)}
+                    onUndo={() => void undoChange(change)}
+                    onOpen={stepAside}
+                  />
+                )
+              );
+            })()
           ) : entry.kind === "feed" ? (
             <FeedCards key={i} notes={entry.notes} onOpen={stepAside} />
           ) : entry.kind === "page" ? (
@@ -1407,13 +1555,15 @@ function Conversation({
             <Mark working />
             {step?.at === "feed"
               ? "Reading your feed…"
-              : step?.at === "list"
-                ? `Looking for ${saidAs(step.names)} on the list…`
-                : step?.at === "exists"
-                  ? `Asking ${byAt.get(step.list)?.ready.asks ?? "around"} about ${saidAs(step.names)}…`
-                  : step?.at === "dictionary"
-                    ? `Reading ${allOf(step.lists.flatMap((at) => byAt.get(at)?.list.plural ?? [])) || "the list"} in the Dictionary…`
-                    : "Thinking…"}
+              : step?.at === "settings"
+                ? "Reading your settings…"
+                : step?.at === "list"
+                  ? `Looking for ${saidAs(step.names)} on the list…`
+                  : step?.at === "exists"
+                    ? `Asking ${byAt.get(step.list)?.ready.asks ?? "around"} about ${saidAs(step.names)}…`
+                    : step?.at === "dictionary"
+                      ? `Reading ${allOf(step.lists.flatMap((at) => byAt.get(at)?.list.plural ?? [])) || "the list"} in the Dictionary…`
+                      : "Thinking…"}
           </p>
         )}
         {error && (
@@ -1629,7 +1779,11 @@ function Conversation({
     <>
       <Launcher
         onOpen={() => onOpenChange(true)}
-        waiting={held.filter((h) => !off.has(h.list)).length + posts.length}
+        waiting={
+          held.filter((h) => !off.has(h.list)).length +
+          posts.length +
+          changes.filter((c) => c.state === "waiting").length
+        }
       />
       <Sheet open={isOpen} onOpenChange={onOpenChange}>
         <SheetContent
