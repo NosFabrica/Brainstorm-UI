@@ -11,6 +11,7 @@
  * there are, what each is called, and when it was last written.
  */
 import type { NostrEvent } from "nostr-tools";
+import { bytesToHex, hexToBytes } from "@noble/hashes/utils.js";
 import type { AgentMessage } from "@/lib/addAgent";
 import { settingOf, type SettingChange } from "@/lib/assistantSettings";
 import { accountKey } from "@/lib/accountStorage";
@@ -114,6 +115,50 @@ const TITLE_LENGTH = 60;
 const oldRow = (pubkey: string) => accountKey("brainstorm_assistant_chat", pubkey);
 const listRow = (pubkey: string) => `${oldRow(pubkey)}:chats`;
 const rowOf = (pubkey: string, id: string) => `${oldRow(pubkey)}:chat:${id}`;
+
+/** A conversation's test keys (services/relayLab): kept beside it, and gone with it or at sign-out. */
+const keysRow = (pubkey: string, id: string) => `${oldRow(pubkey)}:testkeys:${id}`;
+
+const TEST_KEYS = new Map<string, Map<string, Uint8Array>>();
+
+/**
+ * The throwaway keys a conversation's relay checks sign with, by name: the same keys after a
+ * reload, so a later turn's `test:bob` is the key an earlier turn wrapped for. They are no
+ * account's and sign nothing of the person's; kept as the conversation is, under the Account.
+ */
+export function testKeysFor(pubkey: string, id: string): Map<string, Uint8Array> {
+  const row = keysRow(pubkey, id);
+  const held = TEST_KEYS.get(row);
+  if (held) return held;
+  const keys = new KeptKeys(row);
+  TEST_KEYS.set(row, keys);
+  return keys;
+}
+
+class KeptKeys extends Map<string, Uint8Array> {
+  constructor(private row: string) {
+    super();
+    try {
+      const kept = JSON.parse(localStorage.getItem(row) ?? "{}") as Record<string, unknown>;
+      for (const [name, hex] of Object.entries(kept))
+        if (typeof hex === "string" && /^[0-9a-f]{64}$/.test(hex)) super.set(name, hexToBytes(hex));
+    } catch {
+      // None kept, or kept by something else: these start afresh.
+    }
+  }
+  override set(name: string, key: Uint8Array): this {
+    super.set(name, key);
+    try {
+      localStorage.setItem(
+        this.row,
+        JSON.stringify(Object.fromEntries([...this.entries()].map(([n, k]) => [n, bytesToHex(k)]))),
+      );
+    } catch {
+      // A browser that keeps nothing: they last as long as the page.
+    }
+    return this;
+  }
+}
 
 /** An id for a conversation that is about to start. */
 export const newChatId = (): string => `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`;
@@ -286,7 +331,10 @@ function writeList(pubkey: string, chats: ChatSummary[], writing?: string) {
       : [];
   const kept = newestFirst.filter((chat) => !gone.includes(chat.id));
   try {
-    gone.forEach((id) => localStorage.removeItem(rowOf(pubkey, id)));
+    gone.forEach((id) => {
+      localStorage.removeItem(rowOf(pubkey, id));
+      localStorage.removeItem(keysRow(pubkey, id));
+    });
     if (kept.length) localStorage.setItem(listRow(pubkey), JSON.stringify(kept));
     else localStorage.removeItem(listRow(pubkey));
   } catch {
@@ -331,6 +379,8 @@ export function loadConversation(pubkey: string, id: string): SavedConversation 
 export function deleteChat(pubkey: string, id: string): void {
   try {
     localStorage.removeItem(rowOf(pubkey, id));
+    localStorage.removeItem(keysRow(pubkey, id));
+    TEST_KEYS.delete(keysRow(pubkey, id));
   } catch {
     // Nothing was kept to let go of.
   }

@@ -91,6 +91,7 @@ import {
   newChatId,
   saveConversation,
   signingIn,
+  testKeysFor,
   watchChats,
   watchConversation,
   watchWorking,
@@ -117,7 +118,7 @@ import { ItemFieldInputs } from "@/components/lists/ItemFieldInputs";
 import { dictionaryRelays } from "@/config/dictionary";
 import { activePubkey } from "@/accounts/display";
 import { activeAccount, signAs, signingProblem } from "@/accounts/signing";
-import { RelayLab, testKeysFor, type LabAction } from "@/services/relayLab";
+import { RelayLab, type LabAction } from "@/services/relayLab";
 import { DCOSL_RELAY, SEARCH_RELAY } from "@/lib/relays";
 import { env } from "@/lib/runtimeEnv";
 import { toast } from "@/hooks/use-toast";
@@ -931,7 +932,7 @@ function Conversation({
       // The turn's relay bench: its own sockets, closed when the turn ends, and the conversation's test keys.
       lab = new RelayLab({
         me,
-        keys: testKeysFor(`${me}:${asked}`),
+        keys: testKeysFor(me, asked),
         signAsMe: async (template) => {
           const account = activeAccount();
           if (!account || account.pubkey !== me) throw new Error("this account isn't the one signed in");
@@ -1092,13 +1093,17 @@ function Conversation({
     } catch (e) {
       // What was said stands in the conversation, to be tried again as it was, or told with the next.
       const stands = { text: toModel, ...(aside && { aside }) };
+      // What it did on relays before it failed is shown all the same: an AUTH as them among it.
+      const didOnRelays: Entry[] = lab?.log.length ? [{ kind: "relays", actions: [...lab.log] }] : [];
       if (onScreen(asked)) {
         setError(e instanceof Error ? e.message : String(e));
         setFailed(stands);
         setUnheard(stands);
+        if (didOnRelays.length) setEntries((was) => [...was, ...didOnRelays]);
       } else if (hasConversation(me, asked)) {
         // Nobody is there to read why. It is still unheard, for whoever says the next thing in it.
-        saveConversation(me, asked, { ...loadConversation(me, asked), unheard: stands }, true);
+        const left = loadConversation(me, asked);
+        saveConversation(me, asked, { ...left, entries: [...left.entries, ...didOnRelays], unheard: stands }, true);
       }
     } finally {
       lab?.close();

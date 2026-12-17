@@ -1018,12 +1018,13 @@ export async function addTurn<T extends { tags: string[][] }>(
     else outcomes.push(outcome);
   };
 
-  const steps = MAX_STEPS + lists.length + (bench ? RELAY_STEPS : 0);
   let relayWork = false;
-  for (let step = 0; step < steps; step++) {
+  // Only a turn that has started on relays gets the steps a check of them takes.
+  const steps = () => MAX_STEPS + lists.length + (relayWork ? RELAY_STEPS : 0);
+  for (let step = 0; step < steps(); step++) {
     doing({ at: "model" });
     // A check of relays can run long: its last step is the model's to report on, not a stop mid-way.
-    const last = bench && relayWork && step === steps - 1;
+    const last = relayWork && step === steps() - 1;
     const reply = await deps.model({ system: last ? `${system}\n\n${LAST_STEP}` : system, messages, tools });
     if (last && reply.toolCalls.length) {
       const ending = reply.text?.trim() || RELAYS_STOPPED;

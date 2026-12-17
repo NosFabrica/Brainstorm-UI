@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { NIP_PART, nipFile, readNip } from "./nipText";
+import { NIP_PART, NIP_WAIT_MS, nipFile, readNip } from "./nipText";
 
 describe("nipFile", () => {
   it("names a NIP's file as the repository does", () => {
@@ -23,7 +23,10 @@ describe("readNip", () => {
     expect(rest.text).toHaveLength(10);
     expect(rest.moreFrom).toBeUndefined();
     expect(fetcher).toHaveBeenCalledOnce();
-    expect(fetcher).toHaveBeenCalledWith("https://raw.githubusercontent.com/nostr-protocol/nips/master/44.md");
+    expect(fetcher).toHaveBeenCalledWith(
+      "https://raw.githubusercontent.com/nostr-protocol/nips/master/44.md",
+      expect.objectContaining({ signal: expect.any(AbortSignal) }),
+    );
   });
 
   it("says there's no such NIP, and asks again after a failure", async () => {
@@ -31,5 +34,23 @@ describe("readNip", () => {
     await expect(readNip("E1", 0, missing as typeof fetch)).rejects.toThrow(/There is no NIP E1/);
     await expect(readNip("E1", 0, missing as typeof fetch)).rejects.toThrow();
     expect(missing).toHaveBeenCalledTimes(2);
+  });
+
+  it("gives up on a repository that doesn't answer", async () => {
+    vi.useFakeTimers();
+    try {
+      const hangs = vi.fn(
+        (_url: string, init?: RequestInit) =>
+          new Promise<Response>((_, reject) =>
+            init?.signal?.addEventListener("abort", () => reject(new DOMException("aborted", "AbortError"))),
+          ),
+      );
+      const read = readNip("65", 0, hangs as unknown as typeof fetch);
+      const failed = expect(read).rejects.toThrow(/didn't answer in time/);
+      await vi.advanceTimersByTimeAsync(NIP_WAIT_MS);
+      await failed;
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

@@ -25,9 +25,10 @@
 import type { EventTemplate, NostrEvent } from "nostr-tools";
 // Test keys sign here, never the person: signAs (accounts/signing) is the person's
 // signer, and these keys are no account's.
-import { finalizeEvent, generateSecretKey, getPublicKey, verifyEvent } from "nostr-tools/pure";
+import { finalizeEvent, generateSecretKey, getEventHash, getPublicKey, verifyEvent } from "nostr-tools/pure";
+import { decrypt as nip44Decrypt, getConversationKey } from "nostr-tools/nip44";
 import { makeAuthEvent } from "nostr-tools/nip42";
-import { unwrapEvent, wrapEvent } from "nostr-tools/nip59";
+import { wrapEvent } from "nostr-tools/nip59";
 import { isUnreachableLocalRelay } from "@/lib/localNetwork";
 import { readNip, type NipPart } from "@/services/nipText";
 
@@ -75,7 +76,7 @@ export interface LabEnv {
   signAsMe?: (template: EventTemplate) => Promise<NostrEvent>;
   /** The relays the person may authenticate on as themselves: their own lists' and the app's. */
   ownRelays: () => Promise<string[]>;
-  /** Test keys by name, kept for the conversation: one made in a turn is there for the next. */
+  /** Test keys by name, kept with the conversation (conversationStore `testKeysFor`): one made in a turn is there for the next. */
   keys: Map<string, Uint8Array>;
   /** Opens a socket. The browser's WebSocket, unless a test says otherwise. */
   socket?: (url: string) => LabSocket;
@@ -141,6 +142,17 @@ export interface LabAuth {
   message?: string;
 }
 
+/** A gift wrap opened: what was inside, who signed the seal, and whether each layer holds up. */
+export interface OpenedWrap {
+  rumor: NostrEvent & { sig?: string };
+  /** The seal's own pubkey: NIP-17 says it must be the rumor's, or the message is someone posing. */
+  sealedBy: string;
+  /** The seal is a kind 13 with a good signature. */
+  sealValid: boolean;
+  /** The rumor's id is the hash of its content. */
+  rumorIdValid: boolean;
+}
+
 /** Thrown for what the bench won't do: the model is told why, and nothing was sent. */
 export class LabRefusal extends Error {}
 
@@ -178,16 +190,6 @@ export function sameRelay(a: string, b: string): boolean {
   return key(a) === key(b);
 }
 
-/** Test keys by conversation, for as long as the page is open: never written anywhere. */
-const KEYS = new Map<string, Map<string, Uint8Array>>();
-
-/** The test keys of one conversation (`who` names it): the same Map each turn of it. */
-export function testKeysFor(who: string): Map<string, Uint8Array> {
-  let keys = KEYS.get(who);
-  if (!keys) KEYS.set(who, (keys = new Map()));
-  return keys;
-}
-
 /** A subscription id nobody else's is. */
 const subId = () => `lab-${Math.random().toString(36).slice(2, 10)}`;
 
@@ -198,6 +200,8 @@ class Connection {
   readonly opened: Promise<void>;
   challenge: string | null = null;
   authed = false;
+  /** The challenge last answered, and how: one the relay refused isn't signed for again. */
+  answered: { challenge: string; auth: LabAuth } | null = null;
   notices: string[] = [];
   closedWith: string | null = null;
   private socket: LabSocket;
@@ -254,8 +258,9 @@ class Connection {
       const sub = this.subs.get(a);
       if (!sub) return;
       const event = b as NostrEvent;
-      if (!event || typeof event !== "object" || !safeVerify(event)) sub.invalid++;
-      else if (sub.events.length >= LAB_LIMITS.events) sub.dropped++;
+      // Past the cap an event is only counted: checking a signature nobody keeps is time spent for nothing.
+      if (sub.events.length >= LAB_LIMITS.events) sub.dropped++;
+      else if (!event || typeof event !== "object" || !safeVerify(event)) sub.invalid++;
       else sub.events.push(event);
     } else if (type === "EOSE" && typeof a === "string") {
       this.subs.get(a)?.done.resolve({ ended: "eose" });
@@ -313,7 +318,10 @@ class Connection {
     const done = new Promise<{ ended: LabRead["ended"]; message?: string; count?: number }>((r) => (resolve = r));
     const sub = { events: [] as NostrEvent[], invalid: 0, dropped: 0, done: { resolve } };
     this.subs.set(id, sub);
-    this.send([verb, id, ...filters]);
+    if (!this.send([verb, id, ...filters])) {
+      this.subs.delete(id);
+      return { ended: "error", message: this.closedWith ?? "", events: [], invalid: 0, dropped: 0 };
+    }
     const timer = setTimeout(() => resolve({ ended: "timeout" }), waitMs);
     const end = await done;
     clearTimeout(timer);
@@ -334,7 +342,7 @@ class Connection {
         },
       });
       this.oks.set(event.id, waiting);
-      this.send(["EVENT", event]);
+      if (!this.send(["EVENT", event])) this.unsent(event.id);
     });
   }
 
@@ -352,12 +360,25 @@ class Connection {
         },
       });
       this.oks.set(event.id, waiting);
-      this.send(["AUTH", event]);
+      if (!this.send(["AUTH", event])) this.unsent(event.id);
     });
   }
 
-  private send(msg: unknown[]) {
-    if (this.socket.readyState === 1) this.socket.send(JSON.stringify(msg));
+  /** Whether it could be sent: a socket that has closed sends nothing, and says why. */
+  private send(msg: unknown[]): boolean {
+    if (this.socket.readyState !== 1) {
+      this.closedWith ??= "the relay closed the connection";
+      return false;
+    }
+    this.socket.send(JSON.stringify(msg));
+    return true;
+  }
+
+  /** The OKs waited on for an event that was never sent: answered now, with why. */
+  private unsent(id: string) {
+    const message = this.closedWith ?? "the connection isn't open";
+    this.oks.get(id)?.forEach((w) => w.resolve({ accepted: false, message, replied: false }));
+    this.oks.delete(id);
   }
 
   close() {
@@ -399,7 +420,7 @@ export class RelayLab {
   }
 
   /** A test key, made the first time it's named. */
-  testKey(name: string): { name: string; pubkey: string } {
+  testKey(name: string): { name: string; pubkey: string; made?: boolean } {
     const clean = name
       .trim()
       .replace(/^test:/i, "")
@@ -407,11 +428,12 @@ export class RelayLab {
     if (!/^[a-z0-9_-]{1,24}$/.test(clean))
       throw new LabRefusal("Name a test key with up to 24 letters, digits, - or _.");
     let key = this.env.keys.get(clean);
+    const made = !key;
     if (!key) {
       key = generateSecretKey();
       this.env.keys.set(clean, key);
     }
-    return { name: `test:${clean}`, pubkey: getPublicKey(key) };
+    return { name: `test:${clean}`, pubkey: getPublicKey(key), ...(made && { made }) };
   }
 
   /** The test keys made so far, by name. */
@@ -482,14 +504,24 @@ export class RelayLab {
    * A gift wrap opened, where it is for a test key: what was sealed inside and who sealed it. Null
    * for one that's no wrap or for no test key; the person's are never opened here.
    */
-  openWrap(event: NostrEvent): { rumor: NostrEvent & { sig?: string }; sealedBy: string } | { problem: string } | null {
+  openWrap(event: NostrEvent): OpenedWrap | { problem: string } | null {
     if (event.kind !== 1059) return null;
     const to = event.tags.find((t) => t[0] === "p")?.[1];
     const key = [...this.env.keys.values()].find((k) => getPublicKey(k) === to);
     if (!key) return null;
     try {
-      const rumor = unwrapEvent(event, key) as NostrEvent;
-      return { rumor, sealedBy: rumor.pubkey };
+      // Each layer opened and checked, as NIP-59 has a client do: the seal is an event of its own,
+      // signed by whoever wrote the rumor, and the rumor's id is the hash of what it says.
+      const seal = JSON.parse(nip44Decrypt(event.content, getConversationKey(key, event.pubkey))) as NostrEvent;
+      const sealValid = seal?.kind === 13 && safeVerify(seal);
+      const rumor = JSON.parse(nip44Decrypt(seal.content, getConversationKey(key, seal.pubkey))) as NostrEvent;
+      let rumorIdValid = false;
+      try {
+        rumorIdValid = getEventHash(rumor) === rumor.id;
+      } catch {
+        // A rumor without the fields an id is made of has no id of its own.
+      }
+      return { rumor, sealedBy: seal.pubkey, sealValid, rumorIdValid };
     } catch (e) {
       return { problem: `It couldn't be opened: ${e instanceof Error ? e.message : String(e)}` };
     }
@@ -688,6 +720,9 @@ export class RelayLab {
       this.note(conn.url, "AUTH", as, "the relay sent no challenge", "failed");
       return { challenged: false };
     }
+    // Answered already and refused: signing the same challenge again (as the person, a second
+    // prompt on their signer) gets the same answer. A new challenge is answered afresh.
+    if (conn.answered?.challenge === challenge) return conn.answered.auth;
     const template = makeAuthEvent(conn.url, challenge);
     let signed: NostrEvent;
     if (as === "me") {
@@ -704,7 +739,9 @@ export class RelayLab {
       ok.accepted ? "accepted" : ok.replied ? `refused${ok.message ? ` (${ok.message})` : ""}` : "no OK",
       ok.accepted ? "answered" : ok.replied ? "refused" : "failed",
     );
-    return { challenged: true, as: signed.pubkey, accepted: ok.accepted, message: ok.message };
+    const auth: LabAuth = { challenged: true, as: signed.pubkey, accepted: ok.accepted, message: ok.message };
+    conn.answered = { challenge, auth };
+    return auth;
   }
 
   private note(relay: string, op: LabAction["op"], as: LabIdentity, result: string, outcome: LabOutcome) {

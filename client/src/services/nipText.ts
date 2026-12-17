@@ -13,6 +13,8 @@ const NIPS_AT = "https://raw.githubusercontent.com/nostr-protocol/nips/master/";
 export const NIP_PART = 14_000;
 
 const cache = new Map<string, Promise<string>>();
+/** How long a NIP is waited for. */
+export const NIP_WAIT_MS = 10_000;
 
 /** Which file a NIP is: "17" → 17.md, "1" → 01.md, "7d" → 7D.md, "index" → README.md. */
 export function nipFile(nip: string): string | null {
@@ -36,10 +38,20 @@ export async function readNip(nip: string, from = 0, fetcher: typeof fetch = fet
   let text = cache.get(file);
   if (!text) {
     text = (async () => {
-      const res = await fetcher(NIPS_AT + file);
-      if (res.status === 404) throw new Error(`There is no NIP ${file.replace(/\.md$/, "")}.`);
-      if (!res.ok) throw new Error(`the NIPs repository answered HTTP ${res.status}`);
-      return res.text();
+      // A repository that doesn't answer mustn't hold up the turn: the model hears it didn't.
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), NIP_WAIT_MS);
+      try {
+        const res = await fetcher(NIPS_AT + file, { signal: controller.signal });
+        if (res.status === 404) throw new Error(`There is no NIP ${file.replace(/\.md$/, "")}.`);
+        if (!res.ok) throw new Error(`the NIPs repository answered HTTP ${res.status}`);
+        return await res.text();
+      } catch (e) {
+        if (controller.signal.aborted) throw new Error("the NIPs repository didn't answer in time");
+        throw e;
+      } finally {
+        clearTimeout(timer);
+      }
     })();
     cache.set(file, text);
     // One that failed is asked again next time.

@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { finalizeEvent, generateSecretKey, getPublicKey, verifyEvent } from "nostr-tools/pure";
+import { createRumor, createSeal, createWrap } from "nostr-tools/nip59";
 import { inboxRelay } from "@/test/fakeInboxRelay";
 import { LabRefusal, RelayLab, labRelayUrl } from "./relayLab";
 
@@ -150,6 +151,61 @@ describe("RelayLab on a DM inbox relay", () => {
       ["REQ", "me", "answered"],
       ["REQ", "none", "refused"],
     ]);
+  });
+});
+
+describe("RelayLab, where a relay misbehaves", () => {
+  it("doesn't sign a refused challenge again", async () => {
+    const { lab, signAsMe } = labWith(inboxRelay(RELAY, { refuseAuth: true }));
+    const read = await lab.request(RELAY, [{ kinds: [1059] }], { as: "me" });
+    expect(read.ended).toBe("closed");
+    expect(read.auth).toMatchObject({ challenged: true, accepted: false });
+    expect(signAsMe).toHaveBeenCalledOnce();
+    expect(lab.log.filter((a) => a.op === "AUTH")).toHaveLength(1);
+  });
+
+  it("says a socket closed, at once, where it closed before it was asked", async () => {
+    const { lab } = labWith(inboxRelay(RELAY, { closeOnOpen: true }));
+    const started = Date.now();
+    const read = await lab.request(RELAY, [{ kinds: [1] }], { as: "test:bob", waitMs: 10_000 });
+    expect(read.ended).toBe("error");
+    expect(read.message).toMatch(/closed/);
+    const sent = await lab.publish(RELAY, lab.sign({ kind: 1 }, "test:bob"), { waitMs: 10_000 });
+    expect(sent).toMatchObject({ accepted: false, message: expect.stringMatching(/closed/) });
+    expect(Date.now() - started).toBeLessThan(5_000);
+  });
+
+  it("counts events past the cap as dropped, without checking them", async () => {
+    const sk = generateSecretKey();
+    const good = Array.from({ length: 200 }, (_, i) =>
+      finalizeEvent({ kind: 1, content: `n${i}`, tags: [], created_at: 1_700_000_000 + i }, sk),
+    );
+    const bad = Array.from({ length: 5 }, (_, i) => ({ ...good[i], content: "forged" }));
+    const { lab } = labWith(inboxRelay(RELAY, { extra: [...good, ...bad] }));
+    const read = await lab.request(RELAY, [{ kinds: [1] }]);
+    expect(read.events).toHaveLength(200);
+    expect(read).toMatchObject({ dropped: 5, invalid: 0 });
+  });
+
+  it("tells a wrap whose seal another key signed from one its author sealed", () => {
+    const { lab } = labWith();
+    const bob = lab.testKey("bob").pubkey;
+    const alice = generateSecretKey();
+    const mallory = generateSecretKey();
+    // Mallory seals a rumor that says it is Alice's.
+    const rumor = createRumor({ kind: 14, content: "it's alice", tags: [["p", bob]] }, alice);
+    const forged = createWrap(createSeal(rumor, mallory, bob), bob);
+    const opened = lab.openWrap(forged);
+    expect(opened && "rumor" in opened && opened).toMatchObject({
+      sealedBy: getPublicKey(mallory),
+      sealValid: true,
+      rumorIdValid: true,
+      rumor: { pubkey: getPublicKey(alice) },
+    });
+
+    const honest = lab.openWrap(lab.wrap({ kind: 14, content: "hi" }, "test:alice", "test:bob").wrap);
+    expect(honest && "rumor" in honest && honest.sealedBy).toBe(lab.testKey("alice").pubkey);
+    expect(honest && "rumor" in honest && honest.rumor.pubkey).toBe(lab.testKey("alice").pubkey);
   });
 });
 

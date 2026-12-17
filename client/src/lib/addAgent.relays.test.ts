@@ -114,6 +114,8 @@ describe("relays in the chat", () => {
               opened: {
                 sealed_by: "test:alice",
                 rumor: { kind: 14, content: "relay test" },
+                seal_signature_valid: true,
+                rumor_id_valid: true,
                 seal_pubkey_matches_rumor: true,
               },
             },
@@ -157,6 +159,38 @@ describe("relays in the chat", () => {
     expect(model.asked[0].system).not.toContain("last step");
     expect(turn.reply).toMatch(/ran out of steps/);
     expect(turn.messages.at(-1)).toMatchObject({ role: "assistant", toolCalls: [] });
+  });
+
+  it("gives a turn the steps of a check only once it starts on relays", async () => {
+    const { lab } = bench();
+    // A turn that never touches a relay stops where any turn does: 6 steps, here with no list.
+    const looping = scripted(...Array.from({ length: 30 }, () => calls(["open_page", { page: "settings-profile" }])));
+    await addTurn([], "go", deps(looping, { relays: lab, pages: true }));
+    expect(looping.asked).toHaveLength(6);
+    expect(looping.asked.at(-1)!.system).not.toContain("last step");
+  });
+
+  it("says a test key made now is new, and one named again is the same", async () => {
+    const { lab } = bench();
+    const model = scripted(calls(["test_key", { name: "bob" }], ["test_key", { name: "bob" }]), says("Ok."));
+    const turn = await addTurn([], "keys", deps(model, { relays: lab }));
+    const [first, again] = outputs(turn.messages);
+    expect(first).toMatchObject({ name: "test:bob", made: "now" });
+    expect(again).toMatchObject({ name: "test:bob", made: "earlier in this conversation", pubkey: first.pubkey });
+  });
+
+  it("dates a sent wrap, and says how to find it", async () => {
+    const { lab } = bench();
+    const model = scripted(
+      calls(["relay_publish", { relays: [RELAY], as: "test:alice", event: { kind: 14 }, gift_wrap_for: "test:bob" }]),
+      says("Sent."),
+    );
+    const turn = await addTurn([], "send", deps(model, { relays: lab }));
+    const [sent] = outputs(turn.messages) as unknown as [
+      { event: { created_at: number; gift_wrap: { dated: string } } },
+    ];
+    expect(sent.event.created_at).toBeLessThanOrEqual(Math.floor(Date.now() / 1000));
+    expect(sent.event.gift_wrap.dated).toMatch(/never by since or until/);
   });
 
   it("carries earlier relay answers without their events or NIP text", async () => {

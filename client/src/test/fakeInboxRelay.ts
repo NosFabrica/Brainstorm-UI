@@ -8,7 +8,17 @@ import { sameRelay, type LabSocket } from "@/services/relayLab";
  */
 export function inboxRelay(
   url: string,
-  opts: { challenge?: boolean; challengeOnReq?: boolean; silent?: boolean } = {},
+  opts: {
+    challenge?: boolean;
+    challengeOnReq?: boolean;
+    silent?: boolean;
+    /** Refuses every AUTH. */
+    refuseAuth?: boolean;
+    /** Closes the socket as it opens, once its challenge is sent. */
+    closeOnOpen?: boolean;
+    /** Sent to every REQ before what's stored, whoever asks. */
+    extra?: NostrEvent[];
+  } = {},
 ) {
   const stored: NostrEvent[] = [];
   const sockets: FakeSocket[] = [];
@@ -27,6 +37,7 @@ export function inboxRelay(
         this.readyState = 1;
         this.onopen?.({});
         if (opts.challenge !== false) this.say(["AUTH", this.challenge]);
+        if (opts.closeOnOpen) queueMicrotask(() => (this.readyState = 3));
       });
     }
     say(msg: unknown[]) {
@@ -44,8 +55,8 @@ export function inboxRelay(
           ev.kind === 22242 &&
           ev.tags.some((t) => t[0] === "challenge" && t[1] === this.challenge) &&
           ev.tags.some((t) => t[0] === "relay" && sameRelay(t[1], url));
-        if (ok) this.authed = ev.pubkey;
-        this.say(["OK", ev.id, ok, ok ? "" : "invalid: bad auth"]);
+        if (ok && !opts.refuseAuth) this.authed = ev.pubkey;
+        this.say(["OK", ev.id, ok && !opts.refuseAuth, ok && !opts.refuseAuth ? "" : "restricted: not a member"]);
       } else if (type === "EVENT") {
         const ev = msg[1] as NostrEvent;
         if (ev.kind !== 1059) return this.say(["OK", ev.id, false, "restricted: only gift wraps here"]);
@@ -53,6 +64,8 @@ export function inboxRelay(
         this.say(["OK", ev.id, true, ""]);
       } else if (type === "REQ") {
         const [, id] = msg as [string, string];
+        opts.extra?.forEach((e) => this.say(["EVENT", id, e]));
+        if (opts.extra) return this.say(["EOSE", id]);
         if (!this.authed) {
           if (opts.challengeOnReq) this.say(["AUTH", this.challenge]);
           return this.say(["CLOSED", id, "auth-required: this inbox is for its owner"]);

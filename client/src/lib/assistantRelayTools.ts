@@ -14,13 +14,13 @@
  */
 import type { NostrEvent } from "nostr-tools";
 import type { ToolSpec } from "@/lib/addAgent";
-import type { LabAuth, LabIdentity, LabRead, LabWrite } from "@/services/relayLab";
+import type { LabAuth, LabIdentity, LabRead, LabWrite, OpenedWrap } from "@/services/relayLab";
 import type { NipPart } from "@/services/nipText";
 
 /** The bench as the tools use it: services/relayLab's `RelayLab`, with services/nipText's reader. */
 export interface RelayBench {
   me: string;
-  testKey(name: string): { name: string; pubkey: string };
+  testKey(name: string): { name: string; pubkey: string; made?: boolean };
   testKeys(): { name: string; pubkey: string }[];
   pubkeyOf(who: string): string;
   identity(as: unknown): LabIdentity;
@@ -30,7 +30,7 @@ export interface RelayBench {
     from: string,
     to: string,
   ): { wrap: NostrEvent; rumorId: string; recipient: string };
-  openWrap(event: NostrEvent): { rumor: NostrEvent & { sig?: string }; sealedBy: string } | { problem: string } | null;
+  openWrap(event: NostrEvent): OpenedWrap | { problem: string } | null;
   request(
     relay: string,
     filters: Record<string, unknown>[],
@@ -100,7 +100,7 @@ export function relayTools(): ToolSpec[] {
     {
       name: TEST_KEY,
       description:
-        'Make a throwaway test key, or get one made earlier, by name ("alice" is "test:alice"). Test keys sign whatever you publish, and authenticate where the person shouldn\'t. They are kept for this conversation only, in this browser.',
+        'Make a throwaway test key, or get one made earlier, by name ("alice" is "test:alice"). Test keys sign whatever you publish, and authenticate where the person shouldn\'t. They are kept with this conversation, in this browser.',
       inputSchema: {
         type: "object",
         properties: { name: { type: "string", description: "Its name: letters, digits, - or _." } },
@@ -110,7 +110,7 @@ export function relayTools(): ToolSpec[] {
     },
     {
       name: RELAY_REQUEST,
-      description: `Ask relays for events, as a client does: a REQ with your filters (NIP-01), or a COUNT (NIP-45). Reports, for each relay, how it ended (EOSE, CLOSED and its message, or no answer), the events it sent, NOTICEs, and how any AUTH went. In authors and #p you can write "me" or a test key's name for its pubkey. A filter with no limit gets ${DEFAULT_LIMIT}. Gift wraps to a test key are opened for you; the person's are not.`,
+      description: `Ask relays for events, as a client does: a REQ with your filters (NIP-01), or a COUNT (NIP-45). Reports, for each relay, how it ended (EOSE, CLOSED and its message, or no answer), the events it sent, NOTICEs, and how any AUTH went. In authors and #p you can write "me" or a test key's name for its pubkey. A gift wrap is dated at random up to two days back (NIP-59): find one by ids or #p, not since or until. A filter with no limit gets ${DEFAULT_LIMIT}. Gift wraps to a test key are opened for you; the person's are not.`,
       inputSchema: {
         type: "object",
         properties: {
@@ -214,6 +214,8 @@ function shownEvent(event: NostrEvent, bench: RelayBench, names: Map<string, str
                 tags: opened.rumor.tags.slice(0, TAGS_SHOWN),
                 content: cut(opened.rumor.content, CONTENT_SHOWN),
               },
+              seal_signature_valid: opened.sealValid,
+              rumor_id_valid: opened.rumorIdValid,
               seal_pubkey_matches_rumor: opened.sealedBy === opened.rumor.pubkey,
             },
           })),
@@ -319,7 +321,12 @@ export async function runRelayTool(name: string, input: unknown, bench: RelayBen
     }
     if (name === TEST_KEY) {
       const key = bench.testKey(String(given.name ?? ""));
-      return { status: "ready", name: key.name, pubkey: key.pubkey };
+      return {
+        status: "ready",
+        name: key.name,
+        pubkey: key.pubkey,
+        made: key.made ? "now" : "earlier in this conversation",
+      };
     }
     if (name === RELAY_REQUEST) {
       const relays = relaysOf(given);
@@ -384,10 +391,13 @@ export async function runRelayTool(name: string, input: unknown, bench: RelayBen
           id: event.id,
           kind: event.kind,
           pubkey: names.get(event.pubkey) ?? event.pubkey,
+          created_at: event.created_at,
           ...(made && {
             gift_wrap: {
               for: names.get(made.recipient) ?? made.recipient,
               wrap_pubkey: "a one-time key",
+              dated:
+                "NIP-59 dates a wrap at random up to two days back: look it up by its id, or by #p, never by since or until.",
               rumor_id: made.rumorId || undefined,
               sealed_by: names.get(bench.pubkeyOf(as)) ?? as,
             },

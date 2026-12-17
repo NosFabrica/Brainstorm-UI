@@ -542,13 +542,13 @@ the DM NIPs, designs test cases, and runs them against the person's relays. Five
 (`lib/assistantRelayTools.ts`, with their rules), on a bench of their own (`services/relayLab.ts`),
 in the browser:
 
-| Tool            | What it does                                                                                   |
-| --------------- | ---------------------------------------------------------------------------------------------- |
-| `read_nip`      | A NIP's text from nostr-protocol/nips, 14k characters a part; `index` lists every NIP and kind |
-| `relay_info`    | A relay's NIP-11 document                                                                      |
-| `test_key`      | A throwaway key, by name (`test:alice`), kept for the conversation in this tab                 |
-| `relay_request` | REQ or COUNT to up to 6 relays at once, as nobody, the person, or a test key                   |
-| `relay_publish` | An EVENT signed by a test key, or a NIP-59 gift wrap of it for a pubkey, `me` or a test key    |
+| Tool            | What it does                                                                                         |
+| --------------- | ---------------------------------------------------------------------------------------------------- |
+| `read_nip`      | A NIP's text from nostr-protocol/nips, 14k characters a part; `index` lists every NIP and kind       |
+| `relay_info`    | A relay's NIP-11 document                                                                            |
+| `test_key`      | A throwaway key, by name (`test:alice`), kept with the conversation, and gone with it or at sign-out |
+| `relay_request` | REQ or COUNT to up to 6 relays at once, as nobody, the person, or a test key                         |
+| `relay_publish` | An EVENT signed by a test key, or a NIP-59 gift wrap of it for a pubkey, `me` or a test key          |
 
 - **Its own sockets.** Nothing it reads or sends reaches the app's relay pool or the EventStore: a
   test wrap must not turn up on the Messages page, nor a test key's note in a feed. One socket a
@@ -558,10 +558,10 @@ in the browser:
 - **What it holds back, in code:** it signs events as test keys only, never the person. It
   authenticates as the person only on relays in their relay list, their DM inbox list, or
   Brainstorm's own (search, DCOSL, NIP-85): an AUTH tells a relay who is asking, and a post, a NIP
-  or a relay's NOTICE could ask the model for one. It opens gift wraps for test keys only. wss://
+  or a relay's NOTICE could ask the model for one. It opens gift wraps for test keys only, checking each layer as NIP-59 has a client do: the seal's signature, the rumor's id, and that the seal's signer is the rumor's author. wss://
   only (ws:// on this computer), nothing on the person's own network unless they've let the app
   reach it, and a turn talks to at most 8 relays with 40 asks and 16 events.
-- **Room to finish.** A turn with the bench has 14 more steps, and where it would run out the
+- **Room to finish.** A turn that has started on relays has 14 more steps, and where it would run out the
   model's last step is to report what it found and what's left, not a stop mid-way.
 - **Shown.** Each REQ, COUNT, EVENT, AUTH and NIP-11 read is listed under the reply (`RelayCard`),
   answered, refused (a CLOSED or a refused OK, which a case may be checking for) or unanswered. An

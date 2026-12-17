@@ -2145,6 +2145,28 @@ describe("the Brainstorm Assistant", () => {
     await waitFor(() => expect(publish).toHaveBeenCalledTimes(1));
   });
 
+  it("shows what a turn did on relays when the model fails after it", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => new Response(JSON.stringify({ name: "Example", supported_nips: [1, 42] }), { status: 200 })),
+    );
+    try {
+      state.replies = [
+        { text: null, toolCalls: [{ id: "r1", name: "relay_info", input: { relay: "wss://relay.example.com" } }] },
+        () => {
+          throw new Error("The model didn't answer.");
+        },
+      ];
+      anywhere();
+      const user = await ask("check relay.example.com");
+      expect(await screen.findByTestId("add-by-asking-error")).toHaveTextContent("The model didn't answer.");
+      expect(screen.getByTestId("assistant-relays")).toHaveTextContent("NIP-11 relay.example.com: read");
+      void user;
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it("offers to try again when the model fails, saying it once, and a way to the model and key", async () => {
     state.replies = [
       () => {
