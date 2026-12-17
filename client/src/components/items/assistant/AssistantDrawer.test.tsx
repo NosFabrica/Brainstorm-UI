@@ -1000,7 +1000,7 @@ describe("the Brainstorm Assistant", () => {
       ["assistant", expect.stringMatching(/^Which account\?/)],
       ["user", "octocat"],
     ]);
-    expect(box).toHaveAttribute("placeholder", "Say what to add");
+    expect(box).toHaveAttribute("placeholder", "Ask anything, or say what to add");
   });
 
   it("shows a draft as a card in the conversation, and signs nothing until Publish is pressed", async () => {

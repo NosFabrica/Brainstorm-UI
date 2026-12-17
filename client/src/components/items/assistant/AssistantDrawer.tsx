@@ -987,6 +987,13 @@ function Conversation({
     }
   };
 
+  /** A post is said in the person's words: the box waits for what it is about. */
+  const startPost = () => {
+    setSaid("Write a post about ");
+    saying.current?.focus();
+  };
+  const askFeed = () => void send({ text: "What's new in my feed?" });
+
   /** A draft that is one no longer has no change left to tell the model of. */
   const forget = (key: string) => setEdits(({ [key]: _gone, ...rest }) => rest);
   // Nor has one a turn put another in the place of: what was changed on it went with it.
@@ -1265,10 +1272,7 @@ function Conversation({
                 type="button"
                 variant="outline"
                 size="sm"
-                onClick={() => {
-                  setSaid("Write a post about ");
-                  saying.current?.focus();
-                }}
+                onClick={startPost}
                 className="gap-1 rounded-full"
                 data-testid="assistant-way-post"
               >
@@ -1279,7 +1283,7 @@ function Conversation({
                 type="button"
                 variant="outline"
                 size="sm"
-                onClick={() => void send({ text: "What's new in my feed?" })}
+                onClick={askFeed}
                 disabled={busy || !settled}
                 className="gap-1 rounded-full"
                 data-testid="assistant-way-feed"
@@ -1446,9 +1450,9 @@ function Conversation({
 
       <div className="border-t border-border px-4 pb-2 pt-3" data-testid="assistant-composer">
         {/* The lists stay in reach once the welcome has gone: the next thing can be started the same way. */}
-        {!settingUp && source.connected && entries.length > 0 && ways.length > 0 && !typing && (
-          <div className="mb-2 flex flex-wrap items-center gap-1.5" role="group" aria-label="Add to a list">
-            <span className="text-[11px] text-slate-400 dark:text-slate-500">Add</span>
+        {!settingUp && source.connected && entries.length > 0 && !typing && (
+          <div className="mb-2 flex flex-wrap items-center gap-1.5" role="group" aria-label="Ways to start">
+            {ways.length > 0 && <span className="text-[11px] text-slate-400 dark:text-slate-500">Add</span>}
             {ways.map((l) => (
               <Button
                 key={l.at}
@@ -1464,6 +1468,31 @@ function Conversation({
                 {l.ready.way.chip}
               </Button>
             ))}
+            {/* The rest it does, in reach as the lists are: a post, and the feed. */}
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={startPost}
+              disabled={busy}
+              className="h-7 gap-1 rounded-full px-2.5 text-xs"
+              data-testid="assistant-way-post-again"
+            >
+              <PenLine aria-hidden />
+              Post
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={askFeed}
+              disabled={busy || !settled}
+              className="h-7 gap-1 rounded-full px-2.5 text-xs"
+              data-testid="assistant-way-feed-again"
+            >
+              <Rss aria-hidden />
+              My feed
+            </Button>
           </div>
         )}
         <form
@@ -1485,9 +1514,13 @@ function Conversation({
               void send();
             }}
             placeholder={
-              !source.connected ? "Connect a model to start" : goBy ? `For example: ${goBy}` : "Say what to add"
+              !source.connected
+                ? "Connect a model to start"
+                : goBy
+                  ? `For example: ${goBy}`
+                  : "Ask anything, or say what to add"
             }
-            aria-label="Say what to add"
+            aria-label="Message the assistant"
             className="max-h-[132px] min-h-0 flex-1 resize-none border-0 bg-transparent px-0 py-1.5 shadow-none focus-visible:ring-0 focus-visible:ring-offset-0"
             data-testid="add-by-asking-input"
           />
