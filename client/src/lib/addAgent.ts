@@ -22,7 +22,11 @@
  * to take the person to. `read_setting` and `change_setting` read and change
  * the person's settings (lib/assistantSettings): a change is handed back for
  * whoever shows the turn to apply, at once or once the person confirms it.
- * None of them publishes.
+ * None of them publishes as the person.
+ *
+ * Where the caller hands it a relay bench (lib/assistantRelayTools), a turn can
+ * also work with relays as a client does: read a NIP, ask relays for events and
+ * send them events signed by throwaway test keys, to check how they behave.
  *
  * The model is a function: whoever calls this says how one is reached.
  */
@@ -50,6 +54,15 @@ import {
   type SettingValue,
 } from "@/lib/assistantSettings";
 import { ASSISTANT_PAGES, pageFor } from "@/lib/assistantPages";
+import {
+  RELAY_TOOLS,
+  READ_NIP,
+  relayOutputShort,
+  relayRules,
+  relayTools,
+  runRelayTool,
+  type RelayBench,
+} from "@/lib/assistantRelayTools";
 import type { NostrEvent } from "nostr-tools";
 import type { ItemValues } from "@/lib/listItem";
 
@@ -117,6 +130,8 @@ export type AddStep =
   | { at: "model" }
   | { at: "feed" }
   | { at: "settings" }
+  | { at: "relays" }
+  | { at: "nip"; nip: string }
   | { at: "dictionary"; list: string }
   | { at: "list"; list: string; names: string | null }
   | { at: "exists"; list: string; names: string | null };
@@ -217,6 +232,11 @@ export interface AddDeps<T extends { tags: string[][] }> {
    * A change is not made here: it is handed back in the turn's `changes`.
    */
   settings?: (key: string) => Promise<SettingValue>;
+  /**
+   * The relay bench, where it may work with relays itself (lib/assistantRelayTools): read NIPs, ask
+   * relays, and send them events signed by test keys. It never signs as the person but to authenticate.
+   */
+  relays?: RelayBench;
   /** The lists the turn can add to. One whose community list can't be found is left out. */
   lists: AddList<T>[];
   /**
@@ -259,6 +279,13 @@ export interface AddTurn<T> {
  * each list it can add to, which it may have to read first (`open_list`).
  */
 const MAX_STEPS = 6;
+/** And this many more where it works with relays: reading the NIPs, then a case or two a call. */
+const RELAY_STEPS = 14;
+const RELAY_QUEUE = "\u0000relays";
+const LAST_STEP =
+  "This is your last step this turn: call no more tools. Report what you have found so far, and what is still to check, which they can ask you to carry on with.";
+const RELAYS_STOPPED =
+  "I ran out of steps before I could finish. The relay checks I ran are listed above: ask me to carry on and I'll pick up from there.";
 
 const DRAFT_ITEM = "draft_item";
 const OPEN_LIST = "open_list";
@@ -646,7 +673,7 @@ function postsDrafted(history: AgentMessage[]): Set<string> {
 export function addSystemPrompt(
   lists: { name: string; brief: ListBrief }[],
   here: string | null = null,
-  also: { posting?: boolean; feed?: boolean; pages?: boolean; settings?: boolean } = {},
+  also: { posting?: boolean; feed?: boolean; pages?: boolean; settings?: boolean; relaysFor?: string } = {},
 ): string {
   const index = Object.fromEntries(
     lists.map(({ name, brief }) => [
@@ -667,6 +694,7 @@ export function addSystemPrompt(
     ...(also.feed ? [FEED_RULES] : []),
     ...(also.pages ? [PAGE_RULES] : []),
     ...(also.settings ? [SETTING_RULES] : []),
+    ...(also.relaysFor ? [relayRules(also.relaysFor)] : []),
     GENERAL_RULES,
     ...(open && lists.length > 1
       ? [
@@ -872,7 +900,12 @@ export async function addTurn<T extends { tags: string[][] }>(
   said: string,
   deps: AddDeps<T>,
 ): Promise<AddTurn<T>> {
-  const messages: AgentMessage[] = [...withFeedsShort(history), { role: "user", text: said }];
+  const messages: AgentMessage[] = [
+    ...withFeedsShort(history).map((m) =>
+      m.role === "tool" && RELAY_TOOLS.includes(m.name) ? { ...m, output: relayOutputShort(m.name, m.output) } : m,
+    ),
+    { role: "user", text: said },
+  ];
   // Nothing is published inside a turn, so a list is the same list for every thing the turn drafts.
   const lists = named(deps.lists).map((one) => {
     let read: Promise<T[]> | null = null;
@@ -881,7 +914,8 @@ export async function addTurn<T extends { tags: string[][] }>(
   const posting = !!deps.posting;
   const reading = deps.feed;
   const readSetting = deps.settings;
-  if (!lists.length && !posting && !reading && !deps.pages && !readSetting) {
+  const bench = deps.relays;
+  if (!lists.length && !posting && !reading && !deps.pages && !readSetting && !bench) {
     return {
       messages,
       reply: "This list's community list couldn't be found, so there's nowhere to add to.",
@@ -893,7 +927,13 @@ export async function addTurn<T extends { tags: string[][] }>(
     };
   }
   const pages = !!deps.pages;
-  const system = addSystemPrompt(lists, deps.here, { posting, feed: !!reading, pages, settings: !!readSetting });
+  const system = addSystemPrompt(lists, deps.here, {
+    posting,
+    feed: !!reading,
+    pages,
+    settings: !!readSetting,
+    relaysFor: bench?.me,
+  });
   const names = lists.map((l) => l.name);
   const tools = [
     ...(lists.length ? [openListTool(names), draftItemTool(names)] : []),
@@ -901,6 +941,7 @@ export async function addTurn<T extends { tags: string[][] }>(
     ...(reading ? [readFeedTool()] : []),
     ...(pages ? [openPageTool()] : []),
     ...(readSetting ? [readSettingTool(), changeSettingTool()] : []),
+    ...(bench ? relayTools() : []),
   ];
   const offered = tools.map((t) => t.name);
   // The posts drafted this turn, by key; a draft put right takes the place of the one it replaces.
@@ -977,9 +1018,19 @@ export async function addTurn<T extends { tags: string[][] }>(
     else outcomes.push(outcome);
   };
 
-  for (let step = 0; step < MAX_STEPS + lists.length; step++) {
+  let relayWork = false;
+  // Only a turn that has started on relays gets the steps a check of them takes.
+  const steps = () => MAX_STEPS + lists.length + (relayWork ? RELAY_STEPS : 0);
+  for (let step = 0; step < steps(); step++) {
     doing({ at: "model" });
-    const reply = await deps.model({ system, messages, tools });
+    // A check of relays can run long: its last step is the model's to report on, not a stop mid-way.
+    const last = relayWork && step === steps() - 1;
+    const reply = await deps.model({ system: last ? `${system}\n\n${LAST_STEP}` : system, messages, tools });
+    if (last && reply.toolCalls.length) {
+      const ending = reply.text?.trim() || RELAYS_STOPPED;
+      messages.push({ role: "assistant", text: ending, toolCalls: [] });
+      return { messages, reply: ending, outcomes, posts, feed, page, changes };
+    }
     if (!reply.toolCalls.length) {
       // What the person is shown is what the conversation holds: a model that ends without a word
       // would otherwise leave an empty message behind, which a provider refuses on every turn after.
@@ -1088,6 +1139,18 @@ export async function addTurn<T extends { tags: string[][] }>(
                 outcome: null,
               };
             }
+          }),
+        );
+      } else if (RELAY_TOOLS.includes(call.name)) {
+        relayWork = true;
+        // In the order asked: a case that reads what the call before it sent finds it sent.
+        queues.set(
+          RELAY_QUEUE,
+          (queues.get(RELAY_QUEUE) ?? Promise.resolve()).then(async () => {
+            if (ended) return;
+            const nip = (call.input as { nip?: unknown } | null)?.nip;
+            doing(call.name === READ_NIP ? { at: "nip", nip: String(nip ?? "") } : { at: "relays" });
+            results[i] = { output: await runRelayTool(call.name, call.input, bench!), outcome: null };
           }),
         );
       } else if (call.name === READ_FEED) {

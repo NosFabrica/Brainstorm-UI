@@ -534,6 +534,47 @@ with their rules in `lib/assistantRules.ts` (`SETTING_RULES`).
   holds if a model is fooled anyway: every change to who reaches them, to the server, or to a
   signed list waits for their own press, and the rest are on this device and undone with a tap.
 
+## Relays the chat works with itself (2026-12-17)
+
+The team's ask: the chat should "run any query on a nostr relay, performing login and downloading
+reviewing events as if it knew what nostr is", so that asked "are my DM relays working?" it reads
+the DM NIPs, designs test cases, and runs them against the person's relays. Five tools
+(`lib/assistantRelayTools.ts`, with their rules), on a bench of their own (`services/relayLab.ts`),
+in the browser:
+
+| Tool            | What it does                                                                                         |
+| --------------- | ---------------------------------------------------------------------------------------------------- |
+| `read_nip`      | A NIP's text from nostr-protocol/nips, 14k characters a part; `index` lists every NIP and kind       |
+| `relay_info`    | A relay's NIP-11 document                                                                            |
+| `test_key`      | A throwaway key, by name (`test:alice`), kept with the conversation, and gone with it or at sign-out |
+| `relay_request` | REQ or COUNT to up to 6 relays at once, as nobody, the person, or a test key                         |
+| `relay_publish` | An EVENT signed by a test key, or a NIP-59 gift wrap of it for a pubkey, `me` or a test key          |
+
+- **Its own sockets.** Nothing it reads or sends reaches the app's relay pool or the EventStore: a
+  test wrap must not turn up on the Messages page, nor a test key's note in a feed. One socket a
+  relay and identity, so an ask as nobody isn't answered on a socket that authenticated earlier.
+- **NIP-42 as a client does it.** A challenge sent on connecting is answered before the ask; a
+  CLOSED or OK with `auth-required:` is answered once and the ask sent again.
+- **What it holds back, in code:** it signs events as test keys only, never the person. It
+  authenticates as the person only on relays in their relay list, their DM inbox list, or
+  Brainstorm's own (search, DCOSL, NIP-85): an AUTH tells a relay who is asking, and a post, a NIP
+  or a relay's NOTICE could ask the model for one. It opens gift wraps for test keys only, checking each layer as NIP-59 has a client do: the seal's signature, the rumor's id, and that the seal's signer is the rumor's author. wss://
+  only (ws:// on this computer), nothing on the person's own network unless they've let the app
+  reach it, and a turn talks to at most 8 relays with 40 asks and 16 events.
+- **Room to finish.** A turn that has started on relays has 14 more steps, and where it would run out the
+  model's last step is to report what it found and what's left, not a stop mid-way.
+- **Shown.** Each REQ, COUNT, EVENT, AUTH and NIP-11 read is listed under the reply (`RelayCard`),
+  answered, refused (a CLOSED or a refused OK, which a case may be checking for) or unanswered. An
+  AUTH as the person says "as you".
+- **In the history.** Later turns carry a relay's answer without its events, and a NIP without its
+  text (`relayOutputShort`), as a kept conversation does.
+- **Run on 2026-12-17** against the house model, asked to test auth.nostr1.com and nos.lol as DM
+  inbox relays: it read NIP-11 of both, sent wraps from `test:alice` to `test:eve`, asked as
+  nobody, as the recipient and as the sender, and reported correctly that auth.nostr1.com stores
+  wraps and hands them only to the authenticated recipient (CLOSED `auth-required` otherwise) and
+  that nos.lol hands them to anyone. 16 relay actions, 75 s. It then offered to change the inbox
+  list. Asked with no inbox list, it said there was nothing to test and why, from NIP-17.
+
 ## The assistant's instructions
 
 `client/src/lib/itemRules.ts` is the page every drafting agent works by; the list's own definition is

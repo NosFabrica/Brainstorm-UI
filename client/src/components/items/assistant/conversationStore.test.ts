@@ -18,6 +18,7 @@ import {
   newChatId,
   saveConversation,
   signingIn,
+  testKeysFor,
   watchChats,
   watchConversation,
   watchWorking,
@@ -236,5 +237,32 @@ describe("the conversations kept for an Account", () => {
       ["4a", "4b"],
     ]);
     expect(kept.slice(1).every((e) => e.kind === "feed" && e.notes.every((n) => n.sig === ""))).toBe(true);
+  });
+});
+
+describe("a conversation's test keys", () => {
+  it("are kept with it, the same keys after a reload, and go when it does", () => {
+    const id = newChatId();
+    saveConversation(ME, id, saying("check my relays"));
+    const key = new Uint8Array(32).fill(7);
+    testKeysFor(ME, id).set("bob", key);
+    const row = `${accountKey("brainstorm_assistant_chat", ME)}:testkeys:${id}`;
+    expect(JSON.parse(localStorage.getItem(row)!)).toEqual({ bob: "07".repeat(32) });
+
+    deleteChat(ME, id);
+    expect(localStorage.getItem(row)).toBeNull();
+    // Gone from this page too: the same id starts with none.
+    expect(testKeysFor(ME, id).size).toBe(0);
+  });
+
+  it("are read back from what was kept", () => {
+    const id = newChatId();
+    localStorage.setItem(
+      `${accountKey("brainstorm_assistant_chat", ME)}:testkeys:${id}`,
+      JSON.stringify({ alice: "0a".repeat(32), junk: "nothex" }),
+    );
+    const keys = testKeysFor(ME, id);
+    expect([...keys.keys()]).toEqual(["alice"]);
+    expect(keys.get("alice")).toEqual(new Uint8Array(32).fill(10));
   });
 });
