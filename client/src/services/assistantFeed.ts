@@ -14,6 +14,7 @@ import type { NostrEvent } from "nostr-tools";
 import type { FeedRead } from "@/lib/addAgent";
 import { analyzeNote } from "@/lib/noteRefs";
 import { nameOf } from "@/lib/displayName";
+import { probeReplaceable } from "@/lib/replaceableDraft";
 import { fetchEventsByAuthors, fetchProfileMap } from "@/services/nostr";
 import { fetchContactList, fetchMuteList, getFollowedPubkeys, getMutedPubkeys } from "@/services/socialActions";
 
@@ -48,9 +49,22 @@ export function pickFeed(
     .slice(0, limit);
 }
 
+/**
+ * Their follow list, or null where they have none. Relays that didn't answer are not "none": that
+ * throws, so the reader is told it couldn't be read, never that they follow no one.
+ */
+async function followListOf(pubkey: string): Promise<object | null> {
+  const held = await fetchContactList(pubkey);
+  if (held) return held;
+  const probe = await probeReplaceable(3, pubkey);
+  if (probe.event) return probe.event;
+  if (probe.provenAbsent) return null;
+  throw new Error("their follow list couldn't be read from their relays");
+}
+
 /** The latest posts of the people `pubkey` follows, at most `limit`, each with its author's name. */
 export async function readFeed(pubkey: string, { limit }: { limit: number }): Promise<FeedRead> {
-  const [contacts, mutes] = await Promise.all([fetchContactList(pubkey), fetchMuteList(pubkey).catch(() => null)]);
+  const [contacts, mutes] = await Promise.all([followListOf(pubkey), fetchMuteList(pubkey).catch(() => null)]);
   const muted = getMutedPubkeys(mutes as never);
   const follows = [...getFollowedPubkeys(contacts as never)].filter((pk) => !muted.has(pk) && pk !== pubkey);
   if (!follows.length) return { notes: [], follows: 0 };

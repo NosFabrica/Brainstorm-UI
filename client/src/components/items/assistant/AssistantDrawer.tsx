@@ -1493,7 +1493,20 @@ function Conversation({
               );
             })()
           ) : entry.kind === "feed" ? (
-            <FeedCards key={i} notes={entry.notes} onOpen={stepAside} />
+            entry.notes.length ? (
+              <FeedCards key={i} notes={entry.notes} onOpen={stepAside} />
+            ) : (
+              // An earlier read, kept as which posts it showed: the latest are a question away.
+              !!entry.ids?.length && (
+                <p
+                  key={i}
+                  className="pl-8 text-xs text-slate-500 dark:text-slate-400"
+                  data-testid="assistant-feed-earlier"
+                >
+                  {entry.ids.length === 1 ? "A post" : `${entry.ids.length} posts`} from your feed were shown here.
+                </p>
+              )
+            )
           ) : entry.kind === "page" ? (
             ownPath(entry.path) && (
               <p key={i} className="pl-8 text-xs text-slate-500 dark:text-slate-400" data-testid="assistant-page">

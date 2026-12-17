@@ -32,8 +32,11 @@ export type Entry =
     }
   /** A post drafted, by its key: shown in the last turn that drafted it. */
   | { kind: "post"; key: string }
-  /** The feed as a turn read it: its posts, newest first, as they were then. */
-  | { kind: "feed"; notes: NostrEvent[] }
+  /**
+   * The feed as a turn read it: its posts, newest first, as they were then. Only the latest reads of
+   * a conversation keep their posts; an earlier one keeps which they were (`ids`).
+   */
+  | { kind: "feed"; notes: NostrEvent[]; ids?: string[] }
   /** A page of Brainstorm a turn took the person to (lib/assistantPages): its path and its name. */
   | { kind: "page"; path: string; name: string }
   /** A settings change a turn asked for, by its id: its card stands where it was asked. */
@@ -334,6 +337,27 @@ export function deleteChat(pubkey: string, id: string): void {
   tell(rowOf(pubkey, id));
 }
 
+/** This many feed reads of a conversation keep their posts. Each is up to twenty, and the browser's room is small. */
+const FEEDS_KEPT = 3;
+
+/**
+ * The entries as they are kept: the latest feed reads with their posts, less the signatures nothing
+ * here checks again; an earlier one with only which posts it showed.
+ */
+function feedsKept(entries: Entry[]): Entry[] {
+  let seen = 0;
+  return entries
+    .slice()
+    .reverse()
+    .map((entry): Entry => {
+      if (entry.kind !== "feed" || !entry.notes.length) return entry;
+      seen++;
+      if (seen > FEEDS_KEPT) return { kind: "feed", notes: [], ids: entry.notes.map((n) => n.id) };
+      return { kind: "feed", notes: entry.notes.map((n) => (n.sig ? { ...n, sig: "" } : n)) };
+    })
+    .reverse();
+}
+
 export function saveConversation(
   pubkey: string,
   id: string,
@@ -361,7 +385,7 @@ export function saveConversation(
       const long = conversation.entries.length > MAX_ENTRIES;
       const kept: SavedConversation = {
         ...conversation,
-        entries: conversation.entries.slice(-MAX_ENTRIES),
+        entries: feedsKept(conversation.entries.slice(-MAX_ENTRIES)),
         // The model's own record can't be cut mid-exchange, so past the limit it starts again.
         messages: long ? [] : conversation.messages,
       };

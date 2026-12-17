@@ -154,4 +154,47 @@ describe("applying the chat's settings changes", () => {
     expect(env.setTheme).toHaveBeenCalledWith("dark");
     expect(await readSetting(settingOf("theme")!, env)).toEqual({ kind: "choice", value: "light" });
   });
+
+  it("takes one off an inbox list already past its most, and refuses to grow it", async () => {
+    const five = ["a", "b", "c", "d", "e"].map((x) => ["relay", `wss://${x}.example.com/`]);
+    h.probe.mockResolvedValue({ event: list(10050, five), provenAbsent: false });
+    const cut = await applySetting(
+      {
+        id: "s1",
+        setting: "dm-inbox-relays",
+        type: "list",
+        add: [],
+        remove: ["wss://e.example.com/"],
+        before: [],
+        after: [],
+      },
+      env,
+    );
+    expect(cut.ok).toBe(true);
+    const grow = await applySetting(
+      {
+        id: "s2",
+        setting: "dm-inbox-relays",
+        type: "list",
+        add: ["wss://f.example.com/"],
+        remove: [],
+        before: [],
+        after: [],
+      },
+      env,
+    );
+    expect(grow.ok).toBe(false);
+  });
+
+  it("says a mute list has a private part it can't read", async () => {
+    h.probe.mockResolvedValue({
+      event: { ...list(10000, [["p", "b".repeat(64)]]), content: "sealed?iv=x" },
+      provenAbsent: false,
+    });
+    expect(await readSetting(settingOf("muted")!, env)).toEqual({
+      kind: "list",
+      values: ["b".repeat(64)],
+      hidden: true,
+    });
+  });
 });

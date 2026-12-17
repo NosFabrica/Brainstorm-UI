@@ -143,4 +143,23 @@ describe("the chat's tools besides lists", () => {
     const person = scripted(calls("open_page", { page: "person", about: "not a key" }), says("Which?"));
     expect((await addTurn([], "open bob", deps(person))).page).toBeNull();
   });
+
+  it("sends an earlier feed read cut down, and this turn's whole", async () => {
+    const long = "x".repeat(500);
+    const feed = async () => ({ notes: [{ event: note("1".padEnd(64, "0"), long), author: "alice" }], follows: 1 });
+    const first = scripted(calls("read_feed", {}), says("Alice posted."));
+    const one = await addTurn([], "what's new?", deps(first, { feed }));
+    expect((first.asked[1].messages.at(-1) as { output: { posts: { text: string }[] } }).output.posts[0].text).toBe(
+      long,
+    );
+
+    const next = scripted(says("Sure."));
+    await addTurn(one.messages, "thanks", deps(next, { feed }));
+    const earlier = next.asked[0].messages.find((m) => m.role === "tool") as {
+      output: { earlier?: string; posts: { starts: string; text?: string }[] };
+    };
+    expect(earlier.output.earlier).toBeTruthy();
+    expect(earlier.output.posts[0].text).toBeUndefined();
+    expect(earlier.output.posts[0].starts.length).toBeLessThan(100);
+  });
 });

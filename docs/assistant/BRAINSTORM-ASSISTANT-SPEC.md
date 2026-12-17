@@ -511,7 +511,17 @@ with their rules in `lib/assistantRules.ts` (`SETTING_RULES`).
   Confirmed, the list is read again from the person's relays (`probeReplaceable`) and the change
   applied to that, signed past its newest version (`createdAtPast`), so an entry added from
   another app since the card was drawn stays. A list nobody answered for is never taken as empty:
-  nothing is published over it.
+  nothing is published over it. A thing named both to add and to take off is refused, so the card
+  and what is signed agree. A limit (three inbox relays) stops only a change that lengthens the
+  list: one already past it, made elsewhere, can still be cut down.
+- **A mute list's private part isn't read** (it is sealed to the person). The model is told it is
+  there, and asked to unmute someone not on the public part it says it can't see them, never that
+  they aren't muted.
+- **The feed in the history.** A feed read is told whole to the turn that made it; later turns
+  carry it cut down to who posted, when, and how each post starts (`withFeedsShort`). A kept
+  conversation keeps the posts of its three latest reads, without signatures; an earlier one keeps
+  only which posts it showed. A follow list nobody answered for is said to be unread, never that
+  they follow no one.
 - **The model hears how it went.** A change confirmed, declined, undone, or that failed is told to
   the model with the next thing said, as a hand-edited draft is. A turn that ends while the person
   is elsewhere makes nothing unseen: its changes wait on cards, device ones too.

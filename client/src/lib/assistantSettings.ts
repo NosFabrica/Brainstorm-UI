@@ -208,7 +208,18 @@ export function choiceLabel(setting: AssistantSetting, value: string): string {
 }
 
 /** A setting as it stands: one of its choices, or what is on the list. */
-export type SettingValue = { kind: "choice"; value: string } | { kind: "list"; values: string[] };
+export type SettingValue =
+  | { kind: "choice"; value: string }
+  /** `hidden`: the list has a private part too, sealed to the person, which isn't read here. */
+  | { kind: "list"; values: string[]; hidden?: boolean };
+
+/**
+ * Whether a change takes a list past the most it holds. Only a change that makes it longer: a list
+ * already past it (made in another app) can still be cut down.
+ */
+export function growsPast(setting: ListSetting, before: string[], after: string[]): boolean {
+  return !!setting.most && after.length > setting.most && after.length > before.length;
+}
 
 /** A change the chat has asked for: of a choice, from one value to another; of a list, what's added and taken off. */
 export type SettingChange =

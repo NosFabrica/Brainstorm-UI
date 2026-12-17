@@ -7,7 +7,7 @@
 import { useState } from "react";
 import { Check } from "lucide-react";
 import { copyToClipboard } from "@/lib/clipboard";
-import { technicalView } from "@/lib/technicalView";
+import { useTechnicalView } from "@/lib/technicalView";
 import { nipForKind } from "@/lib/kindNip";
 
 export interface TechnicalId {
@@ -28,7 +28,8 @@ export function TechnicalStrip({
 }) {
   // Which id was just copied, and whether the copy landed.
   const [copied, setCopied] = useState<{ label: string; ok: boolean } | null>(null);
-  if (!technicalView()) return null;
+  const on = useTechnicalView();
+  if (!on) return null;
   const nip = nipForKind(event.kind);
   const copy = async (id: TechnicalId) => {
     const ok = await copyToClipboard(id.value);

@@ -12,6 +12,7 @@ import { invalidatePresetDrivenReads, trustPresetQueryKey } from "@/hooks/useTru
 import {
   TIMER_VALUES,
   applyDelta,
+  growsPast,
   settingOf,
   type AssistantSetting,
   type ListSetting,
@@ -72,7 +73,10 @@ async function readList(setting: ListSetting, pubkey: string): Promise<NostrEven
 
 export async function readSetting(setting: AssistantSetting, env: SettingsEnv): Promise<SettingValue> {
   if (setting.type === "list") {
-    return { kind: "list", values: entriesOf(setting.key, await readList(setting, env.pubkey)) };
+    const event = await readList(setting, env.pubkey);
+    // A mute list's content is its private part, sealed to the person (NIP-51).
+    const hidden = setting.key === "muted" && !!event?.content.trim();
+    return { kind: "list", values: entriesOf(setting.key, event), ...(hidden && { hidden }) };
   }
   const choice = (value: string): SettingValue => ({ kind: "choice", value });
   switch (setting.key) {
@@ -152,7 +156,7 @@ async function applyList(setting: ListSetting, add: string[], remove: string[], 
   const now = entriesOf(setting.key, event);
   const after = applyDelta(now, { add, remove });
   if (after.length === now.length && after.every((x, i) => x === now[i])) return { ok: true, after };
-  if (setting.most && after.length > setting.most)
+  if (growsPast(setting, now, after))
     return { ok: false, error: `That would make ${after.length}; it holds at most ${setting.most}.` };
   const createdAt = createdAtPast(event);
   const outcome =

@@ -42,6 +42,7 @@ import {
   ASSISTANT_SETTINGS,
   applyDelta,
   choiceLabel,
+  growsPast,
   normalizeAll,
   settingOf,
   waitsForConfirm,
@@ -455,12 +456,22 @@ function changeSettingTool(): ToolSpec {
   };
 }
 
+/** What the model is told of a list's private part, which it can't see. */
+const PRIVATE_PART = "It has a private part too, which can't be read or changed here: anyone on it is not in holds.";
+
 /** A setting as the model reads it. */
 function settingOutput(key: string, value: SettingValue) {
   const setting = settingOf(key)!;
   return value.kind === "choice"
     ? { status: "read", setting: key, name: setting.name, value: value.value, means: choiceLabel(setting, value.value) }
-    : { status: "read", setting: key, name: setting.name, holds: value.values, count: value.values.length };
+    : {
+        status: "read",
+        setting: key,
+        name: setting.name,
+        holds: value.values,
+        count: value.values.length,
+        ...(value.hidden && { private: PRIVATE_PART }),
+      };
 }
 
 /** What a call to change_setting comes to: a change to hand back, or what to tell the model instead. */
@@ -515,12 +526,36 @@ async function settingChange(
       change: null,
       output: { status: "problems", message: `Nothing was changed: ${JSON.stringify(bad)} isn't ${setting.entry}.` },
     };
-  if (!adding.ok.length && !removing.ok.length)
-    return { change: null, output: { status: "problems", message: "Nothing was changed: say what to add or remove." } };
+  // Named both to add and to take off, a thing is neither: what the card shows and what is signed must agree.
+  const both = adding.ok.filter((x) => removing.ok.includes(x));
+  const toAdd = adding.ok.filter((x) => !both.includes(x));
+  const toRemove = removing.ok.filter((x) => !both.includes(x));
+  if (!toAdd.length && !toRemove.length)
+    return {
+      change: null,
+      output: {
+        status: "problems",
+        message: both.length
+          ? `Nothing was changed: ${JSON.stringify(both)} was named both to add and to remove. Say which.`
+          : "Nothing was changed: say what to add or remove.",
+      },
+    };
   const now = await read(setting.key);
   const before = now.kind === "list" ? now.values : [];
-  const after = applyDelta(before, { add: adding.ok, remove: removing.ok });
-  if (setting.most && after.length > setting.most)
+  const hidden = now.kind === "list" && !!now.hidden;
+  // One to take off that isn't on the part that can be read may be on the private part: it can't
+  // be told from not being on the list, so it isn't said to be either.
+  const unseen = hidden ? toRemove.filter((x) => !before.includes(x)) : [];
+  if (unseen.length)
+    return {
+      change: null,
+      output: {
+        status: "problems",
+        message: `Nothing was changed: ${JSON.stringify(unseen)} isn't on the public part of the list. ${PRIVATE_PART} Say so: don't say they aren't on it.`,
+      },
+    };
+  const after = applyDelta(before, { add: toAdd, remove: toRemove });
+  if (growsPast(setting, before, after))
     return {
       change: null,
       output: {
@@ -534,8 +569,8 @@ async function settingChange(
     id,
     setting: setting.key,
     type: "list",
-    add: adding.ok.filter((x) => !before.includes(x)),
-    remove: removing.ok.filter((x) => before.includes(x)),
+    add: toAdd.filter((x) => !before.includes(x)),
+    remove: toRemove.filter((x) => before.includes(x)),
     before,
     after,
   });
@@ -559,6 +594,37 @@ function feedOutput(read: FeedRead) {
       text: event.content.length > FEED_TEXT ? `${event.content.slice(0, FEED_TEXT)}…` : event.content,
     })),
   };
+}
+
+/** Of an earlier feed read, what the model keeps: who posted, when, and the start of each post. */
+const FEED_TEXT_KEPT = 80;
+
+/**
+ * The conversation with each feed read before this turn cut down to who posted, when, and how each
+ * post starts. A read is told whole to the turn that made it, and every later call would otherwise
+ * carry it again (twenty posts of 600 characters a read), paid for on the reader's plan.
+ */
+export function withFeedsShort(history: AgentMessage[]): AgentMessage[] {
+  return history.map((m) => {
+    if (m.role !== "tool" || m.name !== READ_FEED) return m;
+    const output = m.output as { status?: unknown; posts?: unknown; earlier?: unknown } | null;
+    if (!Array.isArray(output?.posts) || output.earlier) return m;
+    return {
+      ...m,
+      output: {
+        status: output.status,
+        earlier: "Read earlier, and shown to the person then. Read the feed again for what it says now.",
+        posts: (output.posts as { author?: unknown; posted?: unknown; text?: unknown }[]).map((p) => ({
+          author: p.author,
+          posted: p.posted,
+          starts:
+            typeof p.text === "string" && p.text.length > FEED_TEXT_KEPT
+              ? `${p.text.slice(0, FEED_TEXT_KEPT)}…`
+              : p.text,
+        })),
+      },
+    };
+  });
 }
 
 /** The ids of the posts drafted earlier in the conversation, as the model was told them. */
@@ -806,7 +872,7 @@ export async function addTurn<T extends { tags: string[][] }>(
   said: string,
   deps: AddDeps<T>,
 ): Promise<AddTurn<T>> {
-  const messages: AgentMessage[] = [...history, { role: "user", text: said }];
+  const messages: AgentMessage[] = [...withFeedsShort(history), { role: "user", text: said }];
   // Nothing is published inside a turn, so a list is the same list for every thing the turn drafts.
   const lists = named(deps.lists).map((one) => {
     let read: Promise<T[]> | null = null;

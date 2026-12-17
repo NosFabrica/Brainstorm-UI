@@ -36,7 +36,9 @@ function personPath(about: string): string | null {
   try {
     const decoded = nip19.decode(said);
     if (decoded.type === "npub") return profilePath(decoded.data);
-    if (decoded.type === "nprofile") return profilePath(decoded.data.pubkey, decoded.data.relays ?? []);
+    // Its key alone: relays named by the model, which may have read them in someone's post, are not
+    // where the reader's browser is sent.
+    if (decoded.type === "nprofile") return profilePath(decoded.data.pubkey);
   } catch {
     // Not a key: no profile to open.
   }

@@ -164,4 +164,38 @@ describe("settings in the chat", () => {
     const turn = await addTurn([], "anyone", deps(model));
     expect(turn.reply).toBe("That change is yours to confirm on its card.");
   });
+
+  it("can take one off a list that is already past its most", async () => {
+    const five = ["a", "b", "c", "d", "e"].map((x) => `wss://${x}.example.com/`);
+    const model = scripted(
+      calls("change_setting", { setting: "dm-inbox-relays", remove: ["wss://e.example.com"] }),
+      says("Confirm it."),
+    );
+    const turn = await addTurn([], "drop e", deps(model, { settings: async () => ({ kind: "list", values: five }) }));
+    expect(turn.changes[0]).toMatchObject({ remove: ["wss://e.example.com/"], after: five.slice(0, 4) });
+  });
+
+  it("refuses a thing named both to add and to remove, so the card and what's signed agree", async () => {
+    const model = scripted(
+      calls("change_setting", { setting: "dm-inbox-relays", add: ["wss://nos.lol"], remove: ["wss://nos.lol/"] }),
+      says("Which?"),
+    );
+    const turn = await addTurn([], "nos.lol", deps(model));
+    expect(turn.changes).toEqual([]);
+    expect(String(toolSaid(turn).message)).toContain("both to add and to remove");
+  });
+
+  it("doesn't call someone not muted who may be on the private part of the list", async () => {
+    const hex = "e".repeat(64);
+    const hidden = async () => ({ kind: "list" as const, values: [], hidden: true });
+    const read = scripted(calls("read_setting", { setting: "muted" }), says("Ok."));
+    const one = await addTurn([], "who's muted?", deps(read, { settings: hidden }));
+    expect(toolSaid(one)).toHaveProperty("private");
+
+    const unmute = scripted(calls("change_setting", { setting: "muted", remove: [hex] }), says("Can't see it."));
+    const two = await addTurn([], "unmute them", deps(unmute, { settings: hidden }));
+    expect(two.changes).toEqual([]);
+    expect(toolSaid(two)).toMatchObject({ status: "problems" });
+    expect(String(toolSaid(two).message)).toContain("private part");
+  });
 });

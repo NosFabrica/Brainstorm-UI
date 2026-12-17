@@ -20,4 +20,13 @@ describe("a reply as words and code", () => {
       { code: true, text: "print(1)" },
     ]);
   });
+
+  it("keeps the code of a fence on one line, which has no language", () => {
+    expect(replyParts("Run ```npm install foo``` then restart.")).toEqual([
+      { code: false, text: "Run" },
+      { code: true, text: "npm install foo" },
+      { code: false, text: "then restart." },
+    ]);
+    expect(replyParts("```js title=x.js\nlet a;\n```")).toEqual([{ code: true, text: "let a;" }]);
+  });
 });

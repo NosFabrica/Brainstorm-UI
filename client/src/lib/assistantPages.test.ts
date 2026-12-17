@@ -18,6 +18,9 @@ describe("the pages the Assistant can open", () => {
     expect(pageFor("person", npub)).toEqual({ path: `/p/${npub}`, name: "A profile" });
     expect(pageFor("person", HEX)).toMatchObject({ path: `/p/${npub}` });
     expect(pageFor("person", "javascript:alert(1)")).toHaveProperty("problem");
+    // An nprofile's relays are left behind: the model may have read them in someone's post.
+    const nprofile = nip19.nprofileEncode({ pubkey: HEX, relays: ["wss://evil.example.com"] });
+    expect(pageFor("person", nprofile)).toMatchObject({ path: `/p/${npub}` });
     expect(pageFor("person")).toHaveProperty("problem");
   });
 
