@@ -44,6 +44,18 @@ export interface DaySize {
 }
 
 /**
+ * At most this many events kept: a thin day, set in one column. The brief says a quiet day is
+ * a short single-column edition, but a writer left with a post or two still builds the grid
+ * and rails a box beside a lead with nothing to fill either.
+ */
+export const THIN_DAY = 3;
+
+/** What the writer is told on a thin day. Brainstorm's own: Amethyst's header has no such line. */
+export const THIN_DAY_LINE =
+  "A thin day: set it as the brief's short single-column edition. The front page is one column " +
+  'across the page (`<div class="col span-12">`), with anything else below the lead, not beside it.';
+
+/**
  * What the writer is told about the edition, above the corpus and outside it, because it is
  * ours: the paper as the last edition left it, the reader, the language (a BCP 47 tag,
  * "pt-BR": the brief says what to do with one), the edition's number and code, the date and
@@ -81,7 +93,10 @@ export function editionHeader(
       `Window: the 24 hours to ${clock.time(corpus.until)}, on the reader's clock (${clock.zoneLabel(corpus.until)}). Every time below is on that clock.`,
     );
   }
-  if (size) lines.push(`The day: ${size.read} events read, ${size.voices} voices, ${size.kept} kept in the digest.`);
+  if (size) {
+    lines.push(`The day: ${size.read} events read, ${size.voices} voices, ${size.kept} kept in the digest.`);
+    if (size.kept <= THIN_DAY) lines.push(THIN_DAY_LINE);
+  }
   if (corpus?.interests?.length) lines.push(...interestLines(corpus.interests));
   if (context.recent.length > 0) {
     lines.push("Recent front pages (do not run a story again unless it moved):");

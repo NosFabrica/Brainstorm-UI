@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
+  THIN_DAY,
+  THIN_DAY_LINE,
   authHeaders,
   chatRequest,
   editionHeader,
@@ -346,5 +348,13 @@ describe("the reader's own name, topics and teams in the edition's header", () =
 
     const none = editionHeader("Vitor", null, emptyContext(), corpusWith(undefined));
     expect(none).not.toMatch(/topics|teams/);
+  });
+
+  it("tells the writer a thin day is one column, and only a thin day", () => {
+    const at = (kept: number) => editionHeader("Vitor", null, emptyContext(), null, { read: kept, voices: 1, kept });
+    expect(at(1).split("\n")).toContain(THIN_DAY_LINE);
+    expect(at(THIN_DAY).split("\n")).toContain(THIN_DAY_LINE);
+    expect(at(THIN_DAY + 1)).not.toContain(THIN_DAY_LINE);
+    expect(editionHeader("Vitor", null, emptyContext())).not.toContain(THIN_DAY_LINE);
   });
 });

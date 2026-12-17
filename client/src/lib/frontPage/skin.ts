@@ -17,6 +17,7 @@
 import lookCss from "./skin/look.css?raw";
 import { setFaces, sourcesIn, type PaperFaces, type PaperPerson } from "./skin/faces";
 import { setSectionBar } from "./skin/sections";
+import { setGrid } from "./grid";
 import { takeOffLook } from "./looks";
 import { PAPER_CSP, parsePage, serialize } from "./validate";
 import { restoreLinks, setLinks, type PaperApp } from "./skin/links";
@@ -73,6 +74,8 @@ export function dressPaper(
   look.textContent = `${fonts}\n${skinCss}`;
   doc.head.append(look);
 
+  // A paper printed before ./grid, with a column across a width the house sheet lacks.
+  setGrid(doc);
   restoreLinks(doc);
   setSectionBar(doc);
   setFaces(doc, faces);

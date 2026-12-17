@@ -31,6 +31,7 @@ import {
 import { siteOf } from "@/lib/frontPage/readerSettings";
 import { markPersonal } from "@/lib/frontPage/personal";
 import { setForecast } from "@/lib/frontPage/weather";
+import { setGrid } from "@/lib/frontPage/grid";
 import {
   DEFAULT_TRUST_FLOOR,
   DESKS,
@@ -1016,6 +1017,8 @@ export async function printFrontPage({
       // The reader's weather is the app's to set, after the check: the service's own figures,
       // always under the nameplate, always marked as theirs. No model is sent where they are.
       setForecast(verdict.doc, context.forecast);
+      // A column set across a width the house stylesheet has no rule for gets one (./grid).
+      setGrid(verdict.doc);
       const html = withPaperCsp(serialize(verdict.doc));
       return {
         status: "printed",

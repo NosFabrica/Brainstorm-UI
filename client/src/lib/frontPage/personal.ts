@@ -15,6 +15,7 @@
  */
 import { INTERESTS_DESK, type Corpus } from "./corpus";
 import { flowFold } from "./flow";
+import { mightSpan, setGrid } from "./grid";
 import type { InterestKind } from "./interests";
 import { PERSONAL_ATTR, PERSONAL_SECTIONS, type PersonalSection } from "./readerSettings";
 
@@ -60,15 +61,18 @@ function takeOut(el: Element): void {
  * [html] as it is published: every element marked as part of a section in [keptPrivate]
  * taken out, with whatever that leaves empty, and a front page left with a gap beside its
  * lead set across the page (./flow). For a section the paper marks nowhere, the
- * element its heading sits in. `removed` names the sections something was taken out for;
- * with none, `html` is the paper itself, unchanged.
+ * element its heading sits in. A column across a width the house stylesheet has no rule for
+ * gets one (./grid). `removed` names the sections something was taken out for; with none and
+ * no such column, `html` is the paper itself, unchanged.
  */
 export function publishedCopy(
   html: string,
   keptPrivate: readonly PersonalSection[],
 ): { html: string; removed: PersonalSection[] } {
-  if (keptPrivate.length === 0) return { html, removed: [] };
+  if (keptPrivate.length === 0 && !mightSpan(html)) return { html, removed: [] };
   const doc = parsePage(html);
+  // A paper printed before ./grid goes out with the rule for any width the house sheet lacks.
+  const gridded = setGrid(doc);
   const removed = new Set<PersonalSection>();
   // The front pages something was taken out of, to be set again if that left a gap.
   const folds = new Set<Element>();
@@ -99,7 +103,7 @@ export function publishedCopy(
     }
   }
 
-  if (removed.size === 0) return { html, removed: [] };
+  if (removed.size === 0) return { html: gridded ? serialize(doc) : html, removed: [] };
   folds.forEach((fold) => fold.isConnected && flowFold(fold));
   return { html: serialize(doc), removed: PERSONAL_SECTIONS.filter((s) => removed.has(s)) };
 }
