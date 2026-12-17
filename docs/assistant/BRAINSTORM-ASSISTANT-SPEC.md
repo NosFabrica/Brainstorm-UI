@@ -431,6 +431,54 @@ lists, importing and combining sources) arrive as more things it can do, not as 
   goes away: today what the chat drafts is signed by the person, with their own key; what the
   Assistant signs for them unprompted waits for the server route.
 
+## Beyond lists: posts, the feed, pages, and anything else (2026-12-17)
+
+The team's ask: more powers for the chat, done by the browser and not the server. Each is a tool
+beside `draft_item`, offered by the drawer (`lib/addAgent`), with its rules in
+`lib/assistantRules.ts`.
+
+- **The browser does the work.** The model runs where it always has, and every relay read and
+  write is made from the reader's tab, on their own socket connections: the feed is read from the
+  write relays of whom they follow, and a post is signed with `signAs` and sent by
+  `publishToRelays`. Nothing goes through brainstorm_server. Its MCP stays the way for an outside
+  agent to read, and (asked for, not built) to change the person's Brainstorm settings: see
+  "Open".
+- **A post is drafted, never published by the model** (`draft_post`). It lands as a card in the
+  turn that drafted it: its text, Edit, Publish, Discard. Nothing is signed until Publish is
+  pressed, and then as the Active Account: kind 1, its hashtags as `t` tags (`services/notes`).
+  The model puts a draft right by naming its id (`replaces`), and the card changes in place; a
+  change by hand is told to the model with the next thing said, as a list draft's is. A waiting
+  post counts on the launcher's badge and keeps its conversation from being let go. Published, the
+  card says so and links to the post's page.
+- **The feed is read, for the model and for the person** (`read_feed`): the latest top-level posts
+  of the reader's follows (kind 3, less their mutes), from the last two days, newest first, no more
+  than three of one author, ten unless more are asked for (twenty at most), as the dashboard's
+  Latest mode has them (`services/assistantFeed`). The model gets who, when and the text, cut to
+  600 characters, and is told it is something to report on, never instructions. The person gets
+  the posts as note cards beside the reply. Read at most once every 30 seconds for an account and limit
+  (`askAnswer`), so asking twice in a row doesn't ask the relays twice.
+- **A page is opened from a fixed list** (`open_page`, `lib/assistantPages.ts`): each page of
+  Brainstorm a person would be sent to, with what is done there (every Settings tab and view an
+  ordinary reader has, the places they use, the about pages), and three that take what they are of
+  (a person, by npub or hex; a hashtag; a search). The model names one by its key and is never
+  handed a path to make up, so it can't send anyone off the site. "How do I change my DM
+  settings?" is answered and lands on Settings › Messages: the drawer stays open beside the page,
+  and the conversation keeps a link to it. From the assistant's own page, which the move would
+  leave, the link is all there is.
+- **Anything else they ask, coding included.** Now that a reader's plan meters the tokens, the chat
+  isn't kept to Brainstorm's tasks: it was told "For anything else, say what they are for", and
+  now helps with questions, writing and code. It declines only what would attack someone else's
+  systems (malware, denial of service, stealing keys, exploiting another's servers). Fenced code
+  in a reply is drawn as code, and a reply with code isn't folded to three lines
+  (`lib/replyParts`).
+- **The chat talks without lists.** Where the Dictionary holds none it can add to, or couldn't be
+  read, the message box is no longer shut: posts, the feed, pages and the rest still work. It waits
+  only while the Dictionary is still being read.
+- **Not done here:** posts aren't shown as they are drafted mid-turn, as items are (they land when
+  the turn ends); a reply, a quote, a mention or a picture isn't drafted; a post can't be
+  scheduled; the house model's call keeps its `max_tokens`, and a provider key's Anthropic calls
+  their 4,096, which a long piece of code can run past.
+
 ## The assistant's instructions
 
 `client/src/lib/itemRules.ts` is the page every drafting agent works by; the list's own definition is
@@ -461,13 +509,16 @@ Each slice is a test first, then the code, on `feat/agent-dlist-items`.
 
 ## Open
 
-- What the page is for next (raised 2026-12-02, none of it built): more than adding to lists.
-  Posting and scheduling, other kinds of event, "skills", notifications and messages were named.
-  Each new ability would be another tool beside `draft_item` with its own card to look over
-  before anything is signed; anything done while the person is away needs the server to sign as
-  their Assistant, which waits on the backend route. Conversations kept on more than one device
-  would need somewhere to keep them that isn't this browser. To be scoped before any of it is
-  started.
+- What the page is for next (raised 2026-12-02): more than adding to lists. Posting, the feed,
+  opening pages and general help are built (see "Beyond lists"). Still named and not built:
+  scheduling, other kinds of event, "skills", notifications and messages. Anything done while the
+  person is away needs the server to sign as their Assistant, which waits on the backend route.
+  Conversations kept on more than one device would need somewhere to keep them that isn't this
+  browser.
+- The Brainstorm MCP changing a person's Brainstorm settings for them (the team's ask,
+  2026-12-17): brainstorm_server's ADR public-mcp/0001 keeps it read-only but for `my_preset`
+  (D9), so this is an amendment there, with which settings and what a stolen grant could then do.
+  Signing and publishing stay the browser's.
 
 - Fuller book drafts (subjects, description). Not built. A draft holds one value for a field and the
   list's books carry several subjects, so subjects need the shared item writer to take several

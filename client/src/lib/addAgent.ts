@@ -14,6 +14,13 @@
  * model that skips a step can't skip it. Nothing here signs or publishes, and
  * the model is given nothing that does.
  *
+ * Where the caller offers them, a turn can do two things more (lib/assistantRules):
+ * `draft_post` drafts a post for the person to read over and publish, and
+ * `read_feed` reads their feed, the latest posts of whom they follow, for the
+ * model to sum up and for whoever shows the turn to show, and `open_page`
+ * names a page of Brainstorm (lib/assistantPages) for whoever shows the turn
+ * to take the person to. None of them publishes.
+ *
  * The model is a function: whoever calls this says how one is reached.
  */
 import type { EventTemplate } from "@/lib/conceptCopy";
@@ -27,6 +34,9 @@ import {
   type ListBrief,
 } from "@/lib/itemDraft";
 import { ITEM_RULES } from "@/lib/itemRules";
+import { FEED_RULES, GENERAL_RULES, PAGE_RULES, POST_RULES } from "@/lib/assistantRules";
+import { ASSISTANT_PAGES, pageFor } from "@/lib/assistantPages";
+import type { NostrEvent } from "nostr-tools";
 import type { ItemValues } from "@/lib/listItem";
 
 export interface ToolCall {
@@ -91,6 +101,7 @@ export type AddOutcome<T> = { list: string; names: string | null } &
  */
 export type AddStep =
   | { at: "model" }
+  | { at: "feed" }
   | { at: "dictionary"; list: string }
   | { at: "list"; list: string; names: string | null }
   | { at: "exists"; list: string; names: string | null };
@@ -160,8 +171,32 @@ export interface AddList<T extends { tags: string[][] }> extends Pick<
   tidy?: (values: ItemValues) => ItemValues;
 }
 
+/** A post drafted for the person to read over and publish. `key` is which draft: one put right keeps its key. */
+export interface PostDraft {
+  key: string;
+  text: string;
+}
+
+/** One post of the person's feed, and who wrote it as they'd name them. */
+export interface FeedNote {
+  event: NostrEvent;
+  author: string;
+}
+
+/** The feed as it was read: its posts, newest first, and how many people it was read for. */
+export interface FeedRead {
+  notes: FeedNote[];
+  follows: number;
+}
+
 export interface AddDeps<T extends { tags: string[][] }> {
   model: Model;
+  /** Whether it may draft posts for the person (`draft_post`). Drafting publishes nothing. */
+  posting?: boolean;
+  /** Reads the person's feed, where it may (`read_feed`): the latest posts of the people they follow. */
+  feed?: (ask: { limit: number }) => Promise<FeedRead>;
+  /** Whether it may name a page of Brainstorm to take the person to (`open_page`). */
+  pages?: boolean;
   /** The lists the turn can add to. One whose community list can't be found is left out. */
   lists: AddList<T>[];
   /**
@@ -189,6 +224,12 @@ export interface AddTurn<T> {
    * only talked. A thing drafted twice in a turn is here once, as it last was.
    */
   outcomes: AddOutcome<T>[];
+  /** The posts drafted in the turn, in the order drafted: one drafted again is here once, as it last was. */
+  posts: PostDraft[];
+  /** The feed, where the turn read it: as it was last read. */
+  feed: FeedRead | null;
+  /** The page the turn named to take the person to, where it named one: the last it named. */
+  page: { path: string; name: string } | null;
 }
 
 /**
@@ -199,6 +240,14 @@ const MAX_STEPS = 6;
 
 const DRAFT_ITEM = "draft_item";
 const OPEN_LIST = "open_list";
+const DRAFT_POST = "draft_post";
+const READ_FEED = "read_feed";
+const OPEN_PAGE = "open_page";
+/** Posts the model is shown of a feed read, at most, and of each post's text. */
+const FEED_MOST = 20;
+const FEED_DEFAULT = 10;
+const FEED_TEXT = 600;
+const FEED_QUEUE = "\u0000feed";
 
 /** A list as a turn holds it: what the model calls it, what it records, and what it knows of its things. */
 interface Named<T extends { tags: string[][] }> {
@@ -272,13 +321,103 @@ function draftItemTool(names: string[]): ToolSpec {
   };
 }
 
+function draftPostTool(): ToolSpec {
+  return {
+    name: DRAFT_POST,
+    description:
+      "Draft a post (a public note) for the person to publish under their own name, from the whole text it should say. To change a post drafted earlier, give its id as replaces. Reports drafted, with the draft's id. Drafting publishes nothing: the person reads it over, can change it, and publishes it.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        text: { type: "string", description: "The post's whole text, as it would be published." },
+        replaces: { type: "string", description: "The id of a post drafted earlier that this one takes the place of." },
+      },
+      required: ["text"],
+      additionalProperties: false,
+    },
+  };
+}
+
+function readFeedTool(): ToolSpec {
+  return {
+    name: READ_FEED,
+    description:
+      "Read the person's feed: the latest posts (the last two days) of the people they follow, newest first, each with its author, when it was posted, and its text. The posts are shown to the person as cards beside your reply. Reading changes nothing.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        limit: {
+          type: "integer",
+          minimum: 1,
+          maximum: FEED_MOST,
+          description: `How many posts, at most. ${FEED_DEFAULT} unless they asked for more or fewer.`,
+        },
+      },
+      additionalProperties: false,
+    },
+  };
+}
+
+function openPageTool(): ToolSpec {
+  const pages = ASSISTANT_PAGES.map(
+    (p) => `- ${p.key}: ${p.name}. ${p.holds}${p.about ? ` (about: ${p.about})` : ""}`,
+  ).join("\n");
+  return {
+    name: OPEN_PAGE,
+    description: `Open a page of Brainstorm for the person, beside this chat. The pages, by key, with what is done on each:\n${pages}`,
+    inputSchema: {
+      type: "object",
+      properties: {
+        page: { type: "string", enum: ASSISTANT_PAGES.map((p) => p.key), description: "Which page, by its key." },
+        about: { type: "string", description: "For a page that needs it: who or what the page is of." },
+      },
+      required: ["page"],
+      additionalProperties: false,
+    },
+  };
+}
+
+/** The feed as the model reads it: who, when and what, each post's text cut short where it is long. */
+function feedOutput(read: FeedRead) {
+  if (!read.follows)
+    return { status: "no-follows", message: "They follow no one yet, so their feed has nothing in it." };
+  if (!read.notes.length)
+    return {
+      status: "empty",
+      message: "Nobody they follow has posted in the last two days, as far as their relays say.",
+    };
+  return {
+    status: "read",
+    shown: "The person sees these posts as cards beside your reply.",
+    posts: read.notes.map(({ event, author }) => ({
+      author,
+      posted: new Date(event.created_at * 1000).toISOString(),
+      text: event.content.length > FEED_TEXT ? `${event.content.slice(0, FEED_TEXT)}…` : event.content,
+    })),
+  };
+}
+
+/** The ids of the posts drafted earlier in the conversation, as the model was told them. */
+function postsDrafted(history: AgentMessage[]): Set<string> {
+  return new Set(
+    history.flatMap((m) => {
+      const output = m.role === "tool" && m.name === DRAFT_POST ? (m.output as { id?: unknown } | null) : null;
+      return typeof output?.id === "string" ? [output.id] : [];
+    }),
+  );
+}
+
 /**
  * What the model is told: the rules, then the house dictionary's lists by the name each is said by
  * and what it holds, and which is on screen. What a list records isn't here: that is read from the
  * list's own definition when the model opens it (`open_list`), one list at a time, so what a turn
  * costs doesn't grow with the dictionary.
  */
-export function addSystemPrompt(lists: { name: string; brief: ListBrief }[], here: string | null = null): string {
+export function addSystemPrompt(
+  lists: { name: string; brief: ListBrief }[],
+  here: string | null = null,
+  also: { posting?: boolean; feed?: boolean; pages?: boolean } = {},
+): string {
   const index = Object.fromEntries(
     lists.map(({ name, brief }) => [
       name,
@@ -286,9 +425,18 @@ export function addSystemPrompt(lists: { name: string; brief: ListBrief }[], her
     ]),
   );
   const open = here ? lists.find((l) => l.brief.list === here) : null;
+  // With no list to add to, the list rules would only promise what can't be done.
+  const listing = lists.length
+    ? [ITEM_RULES, `The house dictionary's lists you can add to, by name:\n${JSON.stringify(index, null, 2)}`]
+    : [
+        "You help someone on Brainstorm. There are no lists to add to just now: say so if they ask to add something to one.",
+      ];
   return [
-    ITEM_RULES,
-    `The house dictionary's lists you can add to, by name:\n${JSON.stringify(index, null, 2)}`,
+    ...listing,
+    ...(also.posting ? [POST_RULES] : []),
+    ...(also.feed ? [FEED_RULES] : []),
+    ...(also.pages ? [PAGE_RULES] : []),
+    GENERAL_RULES,
     ...(open && lists.length > 1
       ? [
           `The person has "${open.name}" open on their screen. A thing they name without saying where it goes is likelier meant for that list; one that plainly belongs on another goes there.`,
@@ -440,7 +588,26 @@ async function draft<T extends { tags: string[][] }>(
 }
 
 /** How a turn ended, said plainly: what the person reads when the model ends one without a word. */
-function inPlainWords<T extends { tags: string[][] }>(outcomes: AddOutcome<T>[], lists: Named<T>[]): string {
+function inPlainWords<T extends { tags: string[][] }>(
+  outcomes: AddOutcome<T>[],
+  lists: Named<T>[],
+  {
+    posts = [],
+    feed = null,
+    page = null,
+  }: { posts?: PostDraft[]; feed?: FeedRead | null; page?: { name: string } | null } = {},
+): string {
+  if (!outcomes.length && !posts.length && !feed && page) return `Here's ${page.name}.`;
+  if (!outcomes.length && posts.length)
+    return posts.length > 1
+      ? `I've drafted ${posts.length} posts. They're yours to read over and publish.`
+      : "I've drafted a post. It's yours to read over and publish.";
+  if (!outcomes.length && feed)
+    return !feed.follows
+      ? "You don't follow anyone yet, so your feed is empty."
+      : feed.notes.length
+        ? "Here's the latest from the people you follow."
+        : "Nobody you follow has posted in the last two days.";
   if (!outcomes.length) return "I couldn't get that drafted. Try saying what to add another way.";
   if (outcomes.length > 1) {
     const count = (kind: AddOutcome<T>["kind"]) => outcomes.filter((o) => o.kind === kind).length;
@@ -473,16 +640,33 @@ export async function addTurn<T extends { tags: string[][] }>(
     let read: Promise<T[]> | null = null;
     return { ...one, list: { ...one.list, items: () => (read ??= one.list.items()) } };
   });
-  if (!lists.length) {
+  const posting = !!deps.posting;
+  const reading = deps.feed;
+  if (!lists.length && !posting && !reading && !deps.pages) {
     return {
       messages,
       reply: "This list's community list couldn't be found, so there's nowhere to add to.",
       outcomes: [],
+      posts: [],
+      feed: null,
+      page: null,
     };
   }
-  const system = addSystemPrompt(lists, deps.here);
+  const pages = !!deps.pages;
+  const system = addSystemPrompt(lists, deps.here, { posting, feed: !!reading, pages });
   const names = lists.map((l) => l.name);
-  const tools = [openListTool(names), draftItemTool(names)];
+  const tools = [
+    ...(lists.length ? [openListTool(names), draftItemTool(names)] : []),
+    ...(posting ? [draftPostTool()] : []),
+    ...(reading ? [readFeedTool()] : []),
+    ...(pages ? [openPageTool()] : []),
+  ];
+  const offered = tools.map((t) => t.name);
+  // The posts drafted this turn, by key; a draft put right takes the place of the one it replaces.
+  const posts: PostDraft[] = [];
+  const draftedBefore = postsDrafted(history);
+  let feed: FeedRead | null = null;
+  let page: { path: string; name: string } | null = null;
   /** The list a call is for: the one it names, or the only one there is. */
   const listOf = (input: unknown) => {
     const name = (input as { list?: unknown } | null)?.list;
@@ -557,9 +741,9 @@ export async function addTurn<T extends { tags: string[][] }>(
     if (!reply.toolCalls.length) {
       // What the person is shown is what the conversation holds: a model that ends without a word
       // would otherwise leave an empty message behind, which a provider refuses on every turn after.
-      const ending = reply.text?.trim() || inPlainWords(outcomes, lists);
+      const ending = reply.text?.trim() || inPlainWords(outcomes, lists, { posts, feed, page });
       messages.push({ role: "assistant", text: ending, toolCalls: [] });
-      return { messages, reply: ending, outcomes };
+      return { messages, reply: ending, outcomes, posts, feed, page };
     }
     messages.push({ role: "assistant", text: reply.text, toolCalls: reply.toolCalls });
 
@@ -586,11 +770,70 @@ export async function addTurn<T extends { tags: string[][] }>(
     };
     const queues = new Map<string, Promise<void>>();
     calls.forEach(({ call, list }, i) => {
-      if (call.name !== DRAFT_ITEM && call.name !== OPEN_LIST) {
+      if (!offered.includes(call.name)) {
         results[i] = {
-          output: { status: "error", message: `There is no ${call.name}. You can open_list and draft_item.` },
+          output: { status: "error", message: `There is no ${call.name}. You can ${offered.join(", ")}.` },
           outcome: null,
         };
+      } else if (call.name === DRAFT_POST) {
+        const input = call.input as { text?: unknown; replaces?: unknown } | null;
+        const text = typeof input?.text === "string" ? input.text.trim() : "";
+        const replaces = typeof input?.replaces === "string" ? input.replaces.trim() : "";
+        if (!text) {
+          results[i] = {
+            output: { status: "problems", message: "Nothing was drafted: give the post's whole text as text." },
+            outcome: null,
+          };
+        } else {
+          // One put right keeps its key, so its card is the one that changes; any other is a new draft.
+          const known = replaces && (draftedBefore.has(replaces) || posts.some((p) => p.key === replaces));
+          const key = known ? replaces : `post-${deps.tail()}`;
+          const at = posts.findIndex((p) => p.key === key);
+          if (at >= 0) posts.splice(at, 1);
+          posts.push({ key, text });
+          results[i] = { output: { status: "drafted", id: key, published: false }, outcome: null };
+        }
+      } else if (call.name === OPEN_PAGE) {
+        const input = call.input as { page?: unknown; about?: unknown } | null;
+        const found = pageFor(
+          typeof input?.page === "string" ? input.page.trim() : "",
+          typeof input?.about === "string" ? input.about : undefined,
+        );
+        if ("problem" in found) {
+          results[i] = { output: { status: "error", message: `${found.problem} Nothing was opened.` }, outcome: null };
+        } else {
+          page = found;
+          results[i] = {
+            output: { status: "opened", page: found.name, message: "It opens beside the chat as your reply is shown." },
+            outcome: null,
+          };
+        }
+      } else if (call.name === READ_FEED) {
+        const asked = (call.input as { limit?: unknown } | null)?.limit;
+        const limit =
+          typeof asked === "number" && Number.isFinite(asked)
+            ? Math.min(FEED_MOST, Math.max(1, Math.round(asked)))
+            : FEED_DEFAULT;
+        // Under a key no list's name can be: a list's queue is its name.
+        queues.set(
+          FEED_QUEUE,
+          (queues.get(FEED_QUEUE) ?? Promise.resolve()).then(async () => {
+            if (ended) return;
+            doing({ at: "feed" });
+            try {
+              feed = await reading!({ limit });
+              results[i] = { output: feedOutput(feed), outcome: null };
+            } catch (e) {
+              results[i] = {
+                output: {
+                  status: "error",
+                  message: `The feed couldn't be read just now (${e instanceof Error ? e.message : String(e)}). Say so, and that it can be asked for again.`,
+                },
+                outcome: null,
+              };
+            }
+          }),
+        );
       } else if (!list) {
         results[i] = {
           output: {
@@ -647,7 +890,7 @@ export async function addTurn<T extends { tags: string[][] }>(
     );
   }
   // Stopped, not finished: what the person is told is kept in the conversation here too.
-  const ending = inPlainWords(outcomes, lists);
+  const ending = inPlainWords(outcomes, lists, { posts, feed, page });
   messages.push({ role: "assistant", text: ending, toolCalls: [] });
-  return { messages, reply: ending, outcomes };
+  return { messages, reply: ending, outcomes, posts, feed, page };
 }

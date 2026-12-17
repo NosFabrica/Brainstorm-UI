@@ -15,7 +15,7 @@ import type { ModelReply } from "@/lib/addAgent";
 import { AGENT_PRESETS } from "@/lib/agentKeys";
 import { eventStore } from "@/lib/eventStore";
 
-const { CURATOR, HOUSE, ME, state, publish, endorse, toast } = vi.hoisted(() => ({
+const { CURATOR, HOUSE, ME, state, publish, endorse, toast, postNote, feedRead } = vi.hoisted(() => ({
   CURATOR: "b83a28b7e4e5d20bd960c5faeb6625f95529166b8bdb045d42634a2f35919450",
   HOUSE: "be7bf5de068c1d842ed34a7c270507ec940f5ea51671cfd062a95e9d09420d0a",
   ME: "1".repeat(64),
@@ -73,6 +73,9 @@ const { CURATOR, HOUSE, ME, state, publish, endorse, toast } = vi.hoisted(() => 
   publish: vi.fn(),
   endorse: vi.fn(),
   toast: vi.fn(),
+  // A post signed and sent (services/notes), and the feed read from the relays (services/assistantFeed).
+  postNote: vi.fn(),
+  feedRead: vi.fn(),
 }));
 
 vi.mock("@/hooks/useActiveAccountDisplay", () => ({
@@ -93,6 +96,17 @@ vi.mock("@/hooks/useLinkTemplates", () => {
   return { useLinkTemplates: () => ({ data }) };
 });
 vi.mock("@/services/lists", () => ({ publishListEvent: (t: unknown) => publish(t) }));
+vi.mock("@/services/notes", () => ({ publishNote: (text: string) => postNote(text) }));
+vi.mock("@/services/assistantFeed", () => ({ readFeed: (...args: unknown[]) => feedRead(...args) }));
+// The feed's authors' names: asked of no relay here.
+vi.mock("@/hooks/useLiveProfile", async (original) => ({
+  ...(await original<typeof import("@/hooks/useLiveProfile")>()),
+  useLiveProfiles: () => new Map(),
+}));
+// A note of the feed as its card: what it says, and nothing asked of a relay.
+vi.mock("@/components/share/ShareNoteCard", () => ({
+  ShareNoteCard: ({ event }: { event: { content: string } }) => <p data-testid="feed-note-card">{event.content}</p>,
+}));
 // Which Account is the active one, asked outside a component (accounts/display).
 vi.mock("@/accounts/display", async (original) => ({
   ...(await original<typeof import("@/accounts/display")>()),
@@ -3485,10 +3499,12 @@ describe("the Brainstorm Assistant, one conversation for every list", () => {
       // The model is told of those, and can draft for no other.
       const { system, tools } = state.asked[0] as {
         system: string;
-        tools: { name: string; inputSchema: { properties: { list: { enum: string[] } } } }[];
+        tools: { name: string; inputSchema: { properties: { list?: { enum: string[] } } } }[];
       };
       expect(system).not.toContain("github-accounts");
-      expect(tools.map((t) => t.inputSchema.properties.list.enum)).toEqual([
+      // Its list tools, that is: posting, the feed and pages are for no list.
+      const listTools = tools.filter((t) => t.inputSchema.properties.list);
+      expect(listTools.map((t) => t.inputSchema.properties.list!.enum)).toEqual([
         ["food-and-drink-places", "books"],
         ["food-and-drink-places", "books"],
       ]);
@@ -3503,7 +3519,7 @@ describe("the Brainstorm Assistant, one conversation for every list", () => {
       expect(screen.queryByTestId("add-by-asking-here")).toBeNull();
     });
 
-    it("says the Dictionary couldn't be read, where it came back with nothing at all: an empty one is no one's intent", async () => {
+    it("says the Dictionary couldn't be read, where it came back with nothing at all, and still talks: an empty one is no one's intent", async () => {
       state.dictionary = [];
       anywhere();
       const user = await open();
@@ -3512,8 +3528,9 @@ describe("the Brainstorm Assistant, one conversation for every list", () => {
       );
       await user.type(screen.getByTestId("add-by-asking-key"), "sk-test");
       await user.click(screen.getByTestId("assistant-setup-done"));
+      // Nothing to add to, but posting, the feed, pages and the rest still work.
       await user.type(screen.getByTestId("add-by-asking-input"), "add octocat");
-      expect(screen.getByTestId("add-by-asking-send")).toBeDisabled();
+      expect(screen.getByTestId("add-by-asking-send")).toBeEnabled();
     });
 
     it("drafts nothing for a model that skips the Dictionary, until it has been handed the list's definition", async () => {
@@ -3576,7 +3593,7 @@ describe("the Brainstorm Assistant, one conversation for every list", () => {
       expect(screen.getByTestId("add-by-asking-send")).toBeDisabled();
     });
 
-    it("says so where the Dictionary holds none of the lists it can add to", async () => {
+    it("says so where the Dictionary holds none of the lists it can add to, and still talks", async () => {
       state.dictionary = [`39998:${CURATOR}:divine-videos`];
       anywhere();
       const user = await open();
@@ -3587,7 +3604,7 @@ describe("the Brainstorm Assistant, one conversation for every list", () => {
       await user.click(screen.getByTestId("assistant-setup-done"));
       expect(screen.queryByTestId("assistant-way")).toBeNull();
       await user.type(screen.getByTestId("add-by-asking-input"), "add octocat");
-      expect(screen.getByTestId("add-by-asking-send")).toBeDisabled();
+      expect(screen.getByTestId("add-by-asking-send")).toBeEnabled();
     });
 
     it("still says which list it read where the model opened it beside a draft for another", async () => {
@@ -4136,5 +4153,109 @@ describe("The chat, named Brainstorm: its name, and who runs it", () => {
 
     await user.click(manage);
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  });
+});
+
+describe("the Brainstorm Assistant, besides lists", () => {
+  const feedNote = (id: string, content: string) => ({
+    id: id.padEnd(64, "0"),
+    pubkey: "a".repeat(64),
+    kind: 1,
+    created_at: 1_700_000_000,
+    content,
+    tags: [],
+    sig: "",
+  });
+
+  beforeEach(async () => {
+    (await import("@/lib/askOnce")).__resetAsks();
+    postNote.mockReset();
+    postNote.mockImplementation(async (text: string) => ({ ...feedNote("e", text), pubkey: ME }));
+    feedRead.mockReset();
+    window.history.replaceState({}, "", "/");
+  });
+
+  it("drafts a post as a card, publishes nothing until pressed, and publishes it as changed by hand", async () => {
+    state.replies = [
+      { text: null, toolCalls: [{ id: "p1", name: "draft_post", input: { text: "gm nostr" } }] },
+      says("Here's your post to look over."),
+    ];
+    anywhere();
+    const user = await ask("write a gm post");
+    await screen.findByText("Here's your post to look over.");
+    const card = within(screen.getByTestId("assistant-post-draft"));
+    expect(card.getByTestId("assistant-post-says")).toHaveTextContent("gm nostr");
+    expect(postNote).not.toHaveBeenCalled();
+    // Waiting on the person, as an item's draft does.
+    expect(screen.getByTestId("assistant-waiting")).toHaveTextContent("1");
+
+    await user.click(card.getByTestId("assistant-post-edit"));
+    const box = card.getByTestId("assistant-post-text");
+    await user.clear(box);
+    await user.type(box, "gm everyone");
+    await user.click(card.getByTestId("assistant-post-publish"));
+
+    expect(postNote).toHaveBeenCalledWith("gm everyone");
+    const posted = await screen.findByTestId("assistant-post-published");
+    expect(posted).toHaveTextContent("gm everyone");
+    expect(screen.queryByTestId("assistant-post-draft")).toBeNull();
+  });
+
+  it("leaves a post a draft where the signer says no, and says why", async () => {
+    postNote.mockRejectedValueOnce(new Error("The signer said no."));
+    state.replies = [
+      { text: null, toolCalls: [{ id: "p1", name: "draft_post", input: { text: "gm" } }] },
+      says("Drafted."),
+    ];
+    anywhere();
+    const user = await ask("post gm");
+    await screen.findByText("Drafted.");
+    await user.click(screen.getByTestId("assistant-post-publish"));
+    expect(await screen.findByTestId("add-by-asking-error")).toHaveTextContent("The signer said no.");
+    expect(screen.getByTestId("assistant-post-draft")).toBeInTheDocument();
+  });
+
+  it("reads the feed in the browser and shows its posts beside the reply", async () => {
+    feedRead.mockResolvedValue({
+      notes: [
+        { event: feedNote("1", "Shipped a relay today"), author: "alice" },
+        { event: feedNote("2", "Coffee time"), author: "bob" },
+      ],
+      follows: 2,
+    });
+    state.replies = [
+      { text: null, toolCalls: [{ id: "f1", name: "read_feed", input: {} }] },
+      says("Alice shipped a relay; Bob's having coffee."),
+    ];
+    anywhere();
+    await ask("what's new?");
+    await screen.findByText("Alice shipped a relay; Bob's having coffee.");
+    expect(feedRead).toHaveBeenCalledWith(ME, { limit: 10 });
+    expect(screen.getAllByTestId("feed-note-card").map((n) => n.textContent)).toEqual([
+      "Shipped a relay today",
+      "Coffee time",
+    ]);
+  });
+
+  it("takes the person to the page a question is about, and stays open to say what to do there", async () => {
+    state.replies = [
+      { text: null, toolCalls: [{ id: "o1", name: "open_page", input: { page: "settings-messages" } }] },
+      says("Your DM settings are under Messages: pick who goes straight to your chats."),
+    ];
+    anywhere();
+    await ask("how do I change my DM settings?");
+    await screen.findByText(/Your DM settings are under Messages/);
+    await waitFor(() => expect(window.location.pathname + window.location.search).toBe("/settings?tab=messages"));
+    expect(screen.getByRole("dialog")).toBeInTheDocument();
+    expect(screen.getByTestId("assistant-page")).toHaveTextContent("Opened Settings › Messages");
+  });
+
+  it("tells the model it may help with code, and shows code as code", async () => {
+    state.replies = [says("Like this:\n```js\nconsole.log(1);\n```\nThat logs 1.")];
+    anywhere();
+    await ask("how do I log in js?");
+    expect(await screen.findByTestId("assistant-reply-code")).toHaveTextContent("console.log(1);");
+    const { system } = state.asked[0] as { system: string };
+    expect(system).toContain("Writing and debugging code is welcome");
   });
 });

@@ -1,8 +1,8 @@
 /**
  * The conversations an Account has with its Brainstorm Assistant, kept in this
  * browser so a reload doesn't lose one and an earlier one can be gone back to:
- * what was said, what the model was told, the drafts that wait, and what was
- * published. They are the Account's, whatever lists they added to
+ * what was said, what the model was told, the drafts that wait (items and
+ * posts), the feed as it was read, and what was published. They are the Account's, whatever lists they added to
  * (lib/accountStorage: they go when the Account signs out), and nowhere but
  * here: nothing of them is sent to a server. The model's key is no part of
  * them.
@@ -28,7 +28,19 @@ export type Entry =
       listed: DictionaryItem[];
       /** More than one thing it could have been, each as it is said and as its values: one is picked by a tap. */
       choices?: { label: string; values: ItemValues }[];
-    };
+    }
+  /** A post drafted, by its key: shown in the last turn that drafted it. */
+  | { kind: "post"; key: string }
+  /** The feed as a turn read it: its posts, newest first, as they were then. */
+  | { kind: "feed"; notes: NostrEvent[] }
+  /** A page of Brainstorm a turn took the person to (lib/assistantPages): its path and its name. */
+  | { kind: "page"; path: string; name: string };
+
+/** A post as it is held, until it is published or thrown away. */
+export interface HeldPost {
+  key: string;
+  text: string;
+}
 
 /** A draft as it is held: what it says, and what its address was made with. The item is written from these. */
 export interface HeldDraft {
@@ -47,7 +59,9 @@ export interface SavedConversation {
   /** What the model has been told and has said, to carry into the next turn. */
   messages: AgentMessage[];
   drafts: HeldDraft[];
-  /** What was published, by the draft it was. */
+  /** The posts that wait to be published: none, where it has none (kept by a version that drafted none). */
+  posts?: HeldPost[];
+  /** What was published, by the draft it was: an item, or a post. */
   added: Record<string, NostrEvent>;
   /**
    * What was said that no model answered: the turn failed, and it wasn't tried again. It stands in
@@ -65,7 +79,7 @@ export interface ChatSummary {
   title: string;
   /** When it was last written, in milliseconds. */
   at: number;
-  /** How many drafts wait in it. */
+  /** How many drafts wait in it, items and posts. */
   drafts: number;
 }
 
@@ -196,6 +210,9 @@ const conversationOf = (kept: unknown): SavedConversation | null => {
         entries: c.entries,
         messages: c.messages,
         drafts: c.drafts,
+        ...(Array.isArray(c.posts) && {
+          posts: c.posts.filter((p) => typeof p?.key === "string" && typeof p.text === "string"),
+        }),
         added: c.added ?? {},
         ...(typeof c.unheard?.text === "string" && { unheard: c.unheard }),
       }
@@ -213,7 +230,7 @@ const summaryOf = (id: string, conversation: SavedConversation): ChatSummary => 
   id,
   title: titleOf(conversation),
   at: Date.now(),
-  drafts: conversation.drafts.length,
+  drafts: conversation.drafts.length + (conversation.posts?.length ?? 0),
 });
 
 function listed(pubkey: string): ChatSummary[] {
@@ -257,7 +274,7 @@ export function listChats(pubkey: string): ChatSummary[] {
     const old = conversationOf(parsed(oldRow(pubkey)));
     if (localStorage.getItem(oldRow(pubkey)) !== null) {
       localStorage.removeItem(oldRow(pubkey));
-      if (old && (old.entries.length || old.drafts.length)) {
+      if (old && (old.entries.length || old.drafts.length || old.posts?.length)) {
         const id = newChatId();
         localStorage.setItem(rowOf(pubkey, id), JSON.stringify(old));
         writeList(pubkey, [...listed(pubkey), summaryOf(id, old)]);
@@ -305,7 +322,7 @@ export function saveConversation(
 ): void {
   const row = rowOf(pubkey, id);
   try {
-    if (!conversation.entries.length && !conversation.drafts.length) {
+    if (!conversation.entries.length && !conversation.drafts.length && !conversation.posts?.length) {
       // Nothing in it is nothing to go back to.
       if (localStorage.getItem(row) !== null || listed(pubkey).some((chat) => chat.id === id)) {
         localStorage.removeItem(row);
