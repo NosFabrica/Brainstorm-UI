@@ -1,5 +1,5 @@
 import { getSeenRelays } from "applesauce-core/helpers/relays";
-import { technicalView } from "@/lib/technicalView";
+import { useTechnicalView } from "@/lib/technicalView";
 
 // ViaRelay — which relay served this event, in the technical view only: the
 // line for anyone asking "why can't others see my post". applesauce records
@@ -11,7 +11,8 @@ import { technicalView } from "@/lib/technicalView";
 const host = (url: string) => url.replace(/^wss?:\/\//, "").replace(/\/+$/, "");
 
 export function ViaRelay({ event, className }: { event: { kind: number; id: string }; className?: string }) {
-  if (!technicalView()) return null;
+  const on = useTechnicalView();
+  if (!on) return null;
   const seen = [...(getSeenRelays(event as Parameters<typeof getSeenRelays>[0]) ?? [])].map(host).filter(Boolean);
   if (!seen.length) return null;
   return (

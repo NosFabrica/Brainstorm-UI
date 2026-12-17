@@ -1,6 +1,6 @@
 import { Chip, type ChipProps } from "@/components/ui/chip";
 import { kindLabel, type KindEvent } from "@/lib/kindLabel";
-import { technicalView } from "@/lib/technicalView";
+import { useTechnicalView } from "@/lib/technicalView";
 import { nipForKind } from "@/lib/kindNip";
 
 // KindPill — the pill that says what a thing is: Spec, Article, Listing, App …
@@ -30,7 +30,7 @@ export function KindPill({
   label?: string;
   /** Whether this surface mixes kinds. Where it holds one, the pill stays away — unless the reader asked for labels everywhere. */ mixed?: boolean;
 } & Omit<ChipProps, "children">) {
-  const everywhere = technicalView();
+  const everywhere = useTechnicalView();
   // By default only a spec is named, and only where it sits among other
   // kinds — the case with no NIP number to lean on. Everything else waits
   // for the switch (Benjamin, 2026-09-24: "these should not be showing

@@ -7,18 +7,15 @@
  * The team and technical readers turn this on for the full view, on this
  * device (lib/kindLabelsPref).
  */
-import { useState } from "react";
 import { Tags } from "lucide-react";
 import { Card } from "@/components/ui/card";
 import { Switch } from "@/components/ui/switch";
-import { technicalViewOn, setTechnicalView } from "@/lib/technicalView";
+import { setTechnicalView, useTechnicalViewOn } from "@/lib/technicalView";
 
 export function TechnicalViewCard() {
-  const [on, setOn] = useState(() => technicalViewOn());
-  const change = (next: boolean) => {
-    setTechnicalView(next);
-    setOn(next);
-  };
+  // The device's, as it is now: the Assistant's chat can switch it too.
+  const on = useTechnicalViewOn();
+  const change = (next: boolean) => setTechnicalView(next);
   return (
     <Card className="overflow-hidden" data-testid="card-technical-view">
       <div className="flex items-start gap-3 border-b border-border bg-slate-50 px-5 py-4 dark:bg-slate-900">

@@ -1,8 +1,8 @@
 /**
  * The conversations an Account has with its Brainstorm Assistant, kept in this
  * browser so a reload doesn't lose one and an earlier one can be gone back to:
- * what was said, what the model was told, the drafts that wait, and what was
- * published. They are the Account's, whatever lists they added to
+ * what was said, what the model was told, the drafts that wait (items and
+ * posts), the feed as it was read, the settings changes asked for, and what was published. They are the Account's, whatever lists they added to
  * (lib/accountStorage: they go when the Account signs out), and nowhere but
  * here: nothing of them is sent to a server. The model's key is no part of
  * them.
@@ -12,6 +12,7 @@
  */
 import type { NostrEvent } from "nostr-tools";
 import type { AgentMessage } from "@/lib/addAgent";
+import { settingOf, type SettingChange } from "@/lib/assistantSettings";
 import { accountKey } from "@/lib/accountStorage";
 import type { ItemValues } from "@/lib/listItem";
 import type { DictionaryItem } from "@/services/dictionary";
@@ -28,7 +29,33 @@ export type Entry =
       listed: DictionaryItem[];
       /** More than one thing it could have been, each as it is said and as its values: one is picked by a tap. */
       choices?: { label: string; values: ItemValues }[];
-    };
+    }
+  /** A post drafted, by its key: shown in the last turn that drafted it. */
+  | { kind: "post"; key: string }
+  /**
+   * The feed as a turn read it: its posts, newest first, as they were then. Only the latest reads of
+   * a conversation keep their posts; an earlier one keeps which they were (`ids`).
+   */
+  | { kind: "feed"; notes: NostrEvent[]; ids?: string[] }
+  /** A page of Brainstorm a turn took the person to (lib/assistantPages): its path and its name. */
+  | { kind: "page"; path: string; name: string }
+  /** A settings change a turn asked for, by its id: its card stands where it was asked. */
+  | { kind: "setting"; id: string };
+
+/** How a settings change stands: waiting for the person, made, or not. */
+export type ChangeState = "waiting" | "applied" | "declined" | "undone" | "failed";
+
+/**
+ * A settings change as it is held: how it stands, and how the model last heard it stood. One that
+ * stands otherwise than the model heard is told it with the next thing said.
+ */
+export type HeldChange = SettingChange & { state: ChangeState; heard: ChangeState; error?: string };
+
+/** A post as it is held, until it is published or thrown away. */
+export interface HeldPost {
+  key: string;
+  text: string;
+}
 
 /** A draft as it is held: what it says, and what its address was made with. The item is written from these. */
 export interface HeldDraft {
@@ -47,7 +74,11 @@ export interface SavedConversation {
   /** What the model has been told and has said, to carry into the next turn. */
   messages: AgentMessage[];
   drafts: HeldDraft[];
-  /** What was published, by the draft it was. */
+  /** The posts that wait to be published: none, where it has none (kept by a version that drafted none). */
+  posts?: HeldPost[];
+  /** The settings changes asked for in it: none, where it has none. */
+  changes?: HeldChange[];
+  /** What was published, by the draft it was: an item, or a post. */
   added: Record<string, NostrEvent>;
   /**
    * What was said that no model answered: the turn failed, and it wasn't tried again. It stands in
@@ -65,7 +96,7 @@ export interface ChatSummary {
   title: string;
   /** When it was last written, in milliseconds. */
   at: number;
-  /** How many drafts wait in it. */
+  /** How many drafts wait in it, items and posts. */
   drafts: number;
 }
 
@@ -196,6 +227,13 @@ const conversationOf = (kept: unknown): SavedConversation | null => {
         entries: c.entries,
         messages: c.messages,
         drafts: c.drafts,
+        ...(Array.isArray(c.posts) && {
+          posts: c.posts.filter((p) => typeof p?.key === "string" && typeof p.text === "string"),
+        }),
+        ...(Array.isArray(c.changes) && {
+          // Only a setting there still is: one a later version took out is no change to make.
+          changes: c.changes.filter((h) => typeof h?.id === "string" && !!settingOf(h.setting)),
+        }),
         added: c.added ?? {},
         ...(typeof c.unheard?.text === "string" && { unheard: c.unheard }),
       }
@@ -213,7 +251,10 @@ const summaryOf = (id: string, conversation: SavedConversation): ChatSummary => 
   id,
   title: titleOf(conversation),
   at: Date.now(),
-  drafts: conversation.drafts.length,
+  drafts:
+    conversation.drafts.length +
+    (conversation.posts?.length ?? 0) +
+    (conversation.changes?.filter((c) => c.state === "waiting").length ?? 0),
 });
 
 function listed(pubkey: string): ChatSummary[] {
@@ -257,7 +298,7 @@ export function listChats(pubkey: string): ChatSummary[] {
     const old = conversationOf(parsed(oldRow(pubkey)));
     if (localStorage.getItem(oldRow(pubkey)) !== null) {
       localStorage.removeItem(oldRow(pubkey));
-      if (old && (old.entries.length || old.drafts.length)) {
+      if (old && (old.entries.length || old.drafts.length || old.posts?.length || old.changes?.length)) {
         const id = newChatId();
         localStorage.setItem(rowOf(pubkey, id), JSON.stringify(old));
         writeList(pubkey, [...listed(pubkey), summaryOf(id, old)]);
@@ -296,6 +337,27 @@ export function deleteChat(pubkey: string, id: string): void {
   tell(rowOf(pubkey, id));
 }
 
+/** This many feed reads of a conversation keep their posts. Each is up to twenty, and the browser's room is small. */
+const FEEDS_KEPT = 3;
+
+/**
+ * The entries as they are kept: the latest feed reads with their posts, less the signatures nothing
+ * here checks again; an earlier one with only which posts it showed.
+ */
+function feedsKept(entries: Entry[]): Entry[] {
+  let seen = 0;
+  return entries
+    .slice()
+    .reverse()
+    .map((entry): Entry => {
+      if (entry.kind !== "feed" || !entry.notes.length) return entry;
+      seen++;
+      if (seen > FEEDS_KEPT) return { kind: "feed", notes: [], ids: entry.notes.map((n) => n.id) };
+      return { kind: "feed", notes: entry.notes.map((n) => (n.sig ? { ...n, sig: "" } : n)) };
+    })
+    .reverse();
+}
+
 export function saveConversation(
   pubkey: string,
   id: string,
@@ -305,7 +367,12 @@ export function saveConversation(
 ): void {
   const row = rowOf(pubkey, id);
   try {
-    if (!conversation.entries.length && !conversation.drafts.length) {
+    if (
+      !conversation.entries.length &&
+      !conversation.drafts.length &&
+      !conversation.posts?.length &&
+      !conversation.changes?.length
+    ) {
       // Nothing in it is nothing to go back to.
       if (localStorage.getItem(row) !== null || listed(pubkey).some((chat) => chat.id === id)) {
         localStorage.removeItem(row);
@@ -318,7 +385,7 @@ export function saveConversation(
       const long = conversation.entries.length > MAX_ENTRIES;
       const kept: SavedConversation = {
         ...conversation,
-        entries: conversation.entries.slice(-MAX_ENTRIES),
+        entries: feedsKept(conversation.entries.slice(-MAX_ENTRIES)),
         // The model's own record can't be cut mid-exchange, so past the limit it starts again.
         messages: long ? [] : conversation.messages,
       };
