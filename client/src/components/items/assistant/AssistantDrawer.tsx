@@ -103,6 +103,7 @@ import {
 } from "@/components/items/assistant/conversationStore";
 import { FeedCards, PostCard } from "@/components/items/assistant/PostCards";
 import { SettingCard } from "@/components/items/assistant/SettingCards";
+import { RelayCard } from "@/components/items/assistant/RelayCard";
 import { choiceLabel, settingOf, waitsForConfirm, type SettingChange } from "@/lib/assistantSettings";
 import { useOptionalTheme } from "@/lib/theme";
 import { applySetting, readSetting, type SettingsEnv } from "@/services/assistantSettings";
@@ -115,7 +116,10 @@ import type { Voice } from "@/components/items/WhoStandsBehindIt";
 import { ItemFieldInputs } from "@/components/lists/ItemFieldInputs";
 import { dictionaryRelays } from "@/config/dictionary";
 import { activePubkey } from "@/accounts/display";
-import { signingProblem } from "@/accounts/signing";
+import { activeAccount, signAs, signingProblem } from "@/accounts/signing";
+import { RelayLab, testKeysFor, type LabAction } from "@/services/relayLab";
+import { DCOSL_RELAY, SEARCH_RELAY } from "@/lib/relays";
+import { env } from "@/lib/runtimeEnv";
 import { toast } from "@/hooks/use-toast";
 import { useDictionaryConcepts } from "@/hooks/useDictionaryConcepts";
 import { useEditingText } from "@/hooks/useEditingText";
@@ -355,7 +359,9 @@ const postEntries = (
   feed: FeedRead | null,
   page: { path: string; name: string } | null = null,
   changes: SettingChange[] = [],
+  relays: LabAction[] = [],
 ): Entry[] => [
+  ...(relays.length ? [{ kind: "relays" as const, actions: relays }] : []),
   ...(feed?.notes.length ? [{ kind: "feed" as const, notes: feed.notes.map((n) => n.event) }] : []),
   ...posts.map((p) => ({ kind: "post" as const, key: p.key })),
   ...changes.map((c) => ({ kind: "setting" as const, id: c.id })),
@@ -827,6 +833,7 @@ function Conversation({
         ...e.map((entry) => (entry.kind === "results" && entry.choices ? { ...entry, choices: undefined } : entry)),
         { kind: "you", text },
       ]);
+    let lab: RelayLab | null = null;
     try {
       // The model hears of edits made by hand with the next thing said, so it doesn't draft over them.
       const told = edits;
@@ -921,6 +928,31 @@ function Conversation({
         ...part,
       ];
       const read: string[] = [];
+      // The turn's relay bench: its own sockets, closed when the turn ends, and the conversation's test keys.
+      lab = new RelayLab({
+        me,
+        keys: testKeysFor(`${me}:${asked}`),
+        signAsMe: async (template) => {
+          const account = activeAccount();
+          if (!account || account.pubkey !== me) throw new Error("this account isn't the one signed in");
+          return signAs(account, template);
+        },
+        // Where an AUTH as the person may go: their own lists' relays, and Brainstorm's.
+        ownRelays: async () => {
+          const lists = await Promise.all(
+            ["relays", "dm-inbox-relays"].map((key) =>
+              // eslint-disable-next-line no-restricted-syntax -- relay probe: the person's own lists, newest, before an AUTH as them
+              readSetting(settingOf(key)!, settingsEnv()).catch(() => null),
+            ),
+          );
+          return [
+            ...lists.flatMap((v) => (v?.kind === "list" ? v.values : [])),
+            SEARCH_RELAY,
+            DCOSL_RELAY,
+            ...(env.VITE_NIP85_RELAY_URL.trim() ? [env.VITE_NIP85_RELAY_URL.trim()] : []),
+          ];
+        },
+      });
       const turn = await addTurn(messages, heard, {
         model: chatCompletionsModel(source.connection()),
         posting: true,
@@ -929,6 +961,7 @@ function Conversation({
         // newest, as a change to it is weighed against it.
         // eslint-disable-next-line no-restricted-syntax -- relay probe: the list a change is asked against, read before the person signs it
         settings: (key) => readSetting(settingOf(key)!, settingsEnv()),
+        relays: lab,
         // Read here, in the browser, from the relays of whom they follow: one ask a window, as a page's.
         feed: async ({ limit }) => {
           const read = await askAnswer(`assistant-feed:${me}:${limit}`, FEED_WINDOW, () => readFeed(me, { limit }));
@@ -990,7 +1023,7 @@ function Conversation({
       };
       const came: Entry[] = [
         ...results,
-        ...postEntries(madePosts, turn.feed, turn.page, turn.changes),
+        ...postEntries(madePosts, turn.feed, turn.page, turn.changes, lab.log),
         { kind: "assistant", text: turn.reply },
         ...choices,
       ];
@@ -1018,7 +1051,7 @@ function Conversation({
             ),
             entries: withTurn(left.entries, [
               ...results,
-              ...postEntries(keptPosts, turn.feed, turn.page, turn.changes),
+              ...postEntries(keptPosts, turn.feed, turn.page, turn.changes, lab.log),
               { kind: "assistant", text: turn.reply },
               ...choices,
             ]),
@@ -1068,6 +1101,7 @@ function Conversation({
         saveConversation(me, asked, { ...loadConversation(me, asked), unheard: stands }, true);
       }
     } finally {
+      lab?.close();
       // Whoever shows the conversation hears it's done (`watchWorking`).
       done();
       if (onScreen(asked)) setStep(null);
@@ -1507,6 +1541,8 @@ function Conversation({
                 </p>
               )
             )
+          ) : entry.kind === "relays" ? (
+            <RelayCard key={i} actions={entry.actions} />
           ) : entry.kind === "page" ? (
             ownPath(entry.path) && (
               <p key={i} className="pl-8 text-xs text-slate-500 dark:text-slate-400" data-testid="assistant-page">
@@ -1568,15 +1604,19 @@ function Conversation({
             <Mark working />
             {step?.at === "feed"
               ? "Reading your feed…"
-              : step?.at === "settings"
-                ? "Reading your settings…"
-                : step?.at === "list"
-                  ? `Looking for ${saidAs(step.names)} on the list…`
-                  : step?.at === "exists"
-                    ? `Asking ${byAt.get(step.list)?.ready.asks ?? "around"} about ${saidAs(step.names)}…`
-                    : step?.at === "dictionary"
-                      ? `Reading ${allOf(step.lists.flatMap((at) => byAt.get(at)?.list.plural ?? [])) || "the list"} in the Dictionary…`
-                      : "Thinking…"}
+              : step?.at === "relays"
+                ? "Talking to relays…"
+                : step?.at === "nip"
+                  ? `Reading NIP-${step.nip}…`
+                  : step?.at === "settings"
+                    ? "Reading your settings…"
+                    : step?.at === "list"
+                      ? `Looking for ${saidAs(step.names)} on the list…`
+                      : step?.at === "exists"
+                        ? `Asking ${byAt.get(step.list)?.ready.asks ?? "around"} about ${saidAs(step.names)}…`
+                        : step?.at === "dictionary"
+                          ? `Reading ${allOf(step.lists.flatMap((at) => byAt.get(at)?.list.plural ?? [])) || "the list"} in the Dictionary…`
+                          : "Thinking…"}
           </p>
         )}
         {error && (

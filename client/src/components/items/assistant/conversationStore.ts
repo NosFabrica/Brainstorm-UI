@@ -16,6 +16,8 @@ import { settingOf, type SettingChange } from "@/lib/assistantSettings";
 import { accountKey } from "@/lib/accountStorage";
 import type { ItemValues } from "@/lib/listItem";
 import type { DictionaryItem } from "@/services/dictionary";
+import type { LabAction } from "@/services/relayLab";
+import { RELAY_TOOLS, relayOutputShort } from "@/lib/assistantRelayTools";
 
 /** The conversation, in order: what was said, and what came of each request. */
 export type Entry =
@@ -40,7 +42,9 @@ export type Entry =
   /** A page of Brainstorm a turn took the person to (lib/assistantPages): its path and its name. */
   | { kind: "page"; path: string; name: string }
   /** A settings change a turn asked for, by its id: its card stands where it was asked. */
-  | { kind: "setting"; id: string };
+  | { kind: "setting"; id: string }
+  /** What a turn did on relays itself (services/relayLab), in the order done: shown, so it's seen. */
+  | { kind: "relays"; actions: LabAction[] };
 
 /** How a settings change stands: waiting for the person, made, or not. */
 export type ChangeState = "waiting" | "applied" | "declined" | "undone" | "failed";
@@ -337,6 +341,10 @@ export function deleteChat(pubkey: string, id: string): void {
   tell(rowOf(pubkey, id));
 }
 
+/** A relay tool's answer as it is kept (lib/assistantRelayTools `relayOutputShort`). */
+const relaysShort = (m: AgentMessage): AgentMessage =>
+  m.role === "tool" && RELAY_TOOLS.includes(m.name) ? { ...m, output: relayOutputShort(m.name, m.output) } : m;
+
 /** This many feed reads of a conversation keep their posts. Each is up to twenty, and the browser's room is small. */
 const FEEDS_KEPT = 3;
 
@@ -386,8 +394,9 @@ export function saveConversation(
       const kept: SavedConversation = {
         ...conversation,
         entries: feedsKept(conversation.entries.slice(-MAX_ENTRIES)),
-        // The model's own record can't be cut mid-exchange, so past the limit it starts again.
-        messages: long ? [] : conversation.messages,
+        // The model's own record can't be cut mid-exchange, so past the limit it starts again. A
+        // NIP's text and a relay's events are kept as the next turn would send them: without.
+        messages: long ? [] : conversation.messages.map(relaysShort),
       };
       const written = JSON.stringify(kept);
       // Saved as it already was (opened, and nothing said): it isn't the last one written for that.
