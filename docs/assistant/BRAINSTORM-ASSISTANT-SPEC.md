@@ -461,7 +461,9 @@ beside `draft_item`, offered by the drawer (`lib/addAgent`), with its rules in
   Brainstorm a person would be sent to, with what is done there (every Settings tab and view an
   ordinary reader has, the places they use, the about pages), and three that take what they are of
   (a person, by npub or hex; a hashtag; a search). The model names one by its key and is never
-  handed a path to make up, so it can't send anyone off the site. "How do I change my DM
+  handed a path to make up, so it can't send anyone off the site. The model knows no page that isn't on the list, so the list is
+  kept whole by a test: every route in `App.tsx` is a page on it or is in `LEFT_OUT`, with why
+  (admins', development tools, callbacks, redirects, the parts of a page reached from it). "How do I change my DM
   settings?" is answered and lands on Settings › Messages: the drawer stays open beside the page,
   and the conversation keeps a link to it. From the assistant's own page, which the move would
   leave, the link is all there is.

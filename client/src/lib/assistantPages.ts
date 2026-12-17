@@ -9,7 +9,9 @@
  * search) takes it as `about`, checked here. Admins' pages are left out, as are
  * the Settings tabs and views that are admins' only (lib/settingsTab).
  *
- * A page moved or renamed in App.tsx is moved here too.
+ * Every route in App.tsx is here or in `LEFT_OUT`, with why
+ * (lib/assistantPages.test.ts fails otherwise): a page added to the app is
+ * added here, or said not to be one to send anyone to.
  */
 import { nip19 } from "nostr-tools";
 import { profilePath } from "@/lib/shareId";
@@ -163,6 +165,31 @@ export const ASSISTANT_PAGES: readonly AssistantPage[] = [
   { key: "tags", name: "Tags", holds: "Every tag on Brainstorm.", path: "/tags" },
   { key: "support", name: "Support", holds: "Asking Brainstorm's team for help.", path: "/support" },
   { key: "assistant", name: "Assistant", holds: "This chat, full size, with every conversation.", path: "/assistant" },
+  // Setting up their account.
+  {
+    key: "setup",
+    name: "Finish setup",
+    holds: "The checklist of what is left to set up their account and their Assistant.",
+    path: "/setup",
+  },
+  {
+    key: "setup-activate",
+    name: "Finish setup › Activate Brainstorm",
+    holds: "Activating their Brainstorm account, so their trust scores are worked out and published.",
+    path: "/setup/activate",
+  },
+  {
+    key: "setup-duty-menu",
+    name: "Finish setup › Duty Menu",
+    holds: "Publishing their Assistant's Duty Menu: what it tells other apps it can do.",
+    path: "/setup/duty-menu",
+  },
+  {
+    key: "setup-treasure-map",
+    name: "Finish setup › Treasure Map",
+    holds: "Publishing their Assistant's Treasure Map, step by step.",
+    path: "/setup/treasure-map",
+  },
   // About Brainstorm.
   { key: "pricing", name: "Pricing", holds: "Brainstorm's plans and what each costs.", path: "/pricing" },
   { key: "faq", name: "FAQ", holds: "Common questions about Brainstorm.", path: "/faq" },
@@ -185,6 +212,33 @@ export const ASSISTANT_PAGES: readonly AssistantPage[] = [
     path: "/developers",
   },
   { key: "privacy", name: "Privacy", holds: "Brainstorm's privacy policy.", path: "/privacy" },
+  { key: "terms", name: "Terms", holds: "Brainstorm's terms of service.", path: "/terms" },
+  { key: "about", name: "About", holds: "What Brainstorm is and who makes it.", path: "/about" },
+  { key: "roadmap", name: "Roadmap", holds: "What Brainstorm is building next.", path: "/roadmap" },
+  {
+    key: "how-tags-work",
+    name: "How tags work",
+    holds: "What tags are and how they're trusted, explained.",
+    path: "/how-tags-work",
+  },
+  {
+    key: "personalization",
+    name: "How personalization works",
+    holds: "Whose opinions shape what they see, signed out and signed in.",
+    path: "/personalization",
+  },
+  {
+    key: "nostr",
+    name: "What is Nostr?",
+    holds: "Nostr, the network Brainstorm is built on: one key, many apps.",
+    path: "/nostr",
+  },
+  {
+    key: "developers-mcp",
+    name: "Developers › MCP",
+    holds: "Connecting an AI agent (Claude, Cursor and others) to Brainstorm through its MCP servers.",
+    path: "/developers/mcp",
+  },
   // Pages of something.
   {
     key: "person",
@@ -202,6 +256,44 @@ export const ASSISTANT_PAGES: readonly AssistantPage[] = [
     about: "what to search for",
   },
 ];
+
+/**
+ * The routes of App.tsx that no one is sent to from the chat, by why. A route is here or it is a page
+ * above (lib/assistantPages.test.ts).
+ */
+export const LEFT_OUT: Readonly<Record<string, string>> = {
+  "/login": "they're signed in to be chatting",
+  "/onboarding": "a step of signing up, which it leads to itself",
+  "/welcome": "a step of signing up",
+  "/start": "the first run, offered once",
+  "/activate": "the first run for an existing Nostr account, offered once",
+  "/search": "a redirect to the search, which is `search`",
+  "/open": "a redirect for links from other apps",
+  "/profile/:npub": "admins only",
+  "/s/:code": "a short link, made by sharing",
+  "/p/:id/hops": "part of a profile, reached from it",
+  "/p/:id/selling": "part of a profile, reached from it",
+  "/p/:id/:type": "part of a profile, reached from it",
+  "/a/:id": "an event's address, reached from where it's shown",
+  "/e/:id": "a post's page, reached from its card",
+  "/messages/:slug": "one conversation, reached from Messages",
+  "/tags/:author/:slug": "one tag, reached from Tags",
+  "/hero-lab": "a design lab, in development builds",
+  "/settings/openrouter": "where OpenRouter sends them back after connecting",
+  "/billing/return": "where payment sends them back",
+  "/billing": "a redirect to `settings-billing`",
+  "/connect": "the consent page an AI app sends them to",
+  "/developers/nip-50": "for developers, reached from Developers",
+  "/developers/open-ranking": "for developers, reached from Developers",
+  "/developers/trusted-assertions": "for developers, reached from Developers",
+  "/agentsuite": "behind a feature flag",
+  "/admin": "admins only",
+  "/dev/renderers": "a development tool",
+  "/dev/messages": "a development tool",
+  "/dev/who-runs": "a development tool",
+  "/dev/links": "a development tool",
+  "/:entity": "a redirect for a bare npub, note or naddr",
+};
 
 /** Where a page is, for what the model asked: its path and name, or why there is none. */
 export function pageFor(key: string, about?: string): { path: string; name: string } | { problem: string } {
