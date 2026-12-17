@@ -24,7 +24,7 @@ import { readerInterests } from "@/lib/frontPage/interests";
 import { EditionClock, emptyContext } from "@/lib/frontPage/edition";
 import { BRAINSTORM_LINKS } from "@/lib/frontPage/links";
 import { HOUSE_CSS, PLAN_INSTRUCTION, PLAN_MAX_TOKENS, WRITE_INSTRUCTION } from "@/lib/frontPage/plan";
-import { systemPrompt } from "@/lib/frontPage/writer";
+import { systemPrompt, THIN_DAY_LINE } from "@/lib/frontPage/writer";
 
 // The fixtures aren't signed: a signature fails only when a test says so (`sig: "forged"`).
 vi.mock("nostr-tools", async (importOriginal) => ({
@@ -799,6 +799,7 @@ describe("printFrontPage", () => {
       "Date: Friday, November 13, 2026",
       "Window: the 24 hours to 07:47, on the reader's clock (America/New_York, UTC-05:00). Every time below is on that clock.",
       "The day: 2 events read, 1 voices, 2 kept in the digest.",
+      THIN_DAY_LINE,
       "Recent front pages (do not run a story again unless it moved):",
       "- Thursday, November 12, 2026: Bitcoin loses seventy thousand",
     ]);
