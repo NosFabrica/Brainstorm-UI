@@ -1,0 +1,87 @@
+/**
+ * What the Assistant's model is told before anything is said: the system prompt and every tool's
+ * definition, for the ways the drawer offers them. Recorded in addAgent.prompt.snapshot.md beside
+ * this file before the chat's tools and rules moved into one registry
+ * (docs/assistant/ASSISTANT-ARCHITECTURE.md): the file is the contract a move keeps. A change to
+ * it is a change to what every model call carries, and what each call costs the reader's plan:
+ * review the diff, then update it on purpose with `-u`.
+ */
+import { describe, expect, it } from "vitest";
+import { addTurn, type AddDeps, type ModelRequest } from "./addAgent";
+import type { RelayBench } from "./assistantRelayTools";
+import { BOOKS, LISTS } from "@/test/assistantEval/fixtures";
+
+type Listed = { id: string; tags: string[][] };
+
+/** What the model is asked first, for these deps: the turn ends on the model's first word. */
+async function firstAsk(over: Partial<AddDeps<Listed>>): Promise<ModelRequest> {
+  let asked: ModelRequest | null = null;
+  await addTurn([], "hi", {
+    model: async (request) => {
+      asked = request;
+      return { text: "ok", toolCalls: [] };
+    },
+    lists: [],
+    tail: () => "t",
+    ...over,
+  });
+  return asked!;
+}
+
+/** The drawer's offer, as it is made today (components/items/assistant/AssistantDrawer). */
+const EVERYTHING: Partial<AddDeps<Listed>> = {
+  lists: LISTS,
+  posting: true,
+  pages: true,
+  feed: async () => ({ notes: [], follows: 0 }),
+  settings: async () => ({ kind: "choice", value: "" }),
+  search: { run: async () => ({ found: [], more: false }) },
+  relays: { me: "a".repeat(64) } as RelayBench,
+};
+
+const CONFIGS: [string, Partial<AddDeps<Listed>>][] = [
+  ["Everything the drawer offers, a list on screen", { ...EVERYTHING, here: BOOKS }],
+  ["Everything but lists (the Dictionary holds none)", { ...EVERYTHING, lists: [] }],
+  ["Lists alone", { lists: LISTS }],
+];
+
+function recorded(name: string, request: ModelRequest): string {
+  const tools = request.tools.map((t) => JSON.stringify(t));
+  const size = request.system.length + tools.reduce((n, t) => n + t.length, 0);
+  return [
+    `## ${name}`,
+    "",
+    `${request.system.length} characters of system prompt, ${size - request.system.length} of tools (${request.tools.length}): ${size} in all.`,
+    "",
+    "### System prompt",
+    "",
+    "````text",
+    request.system,
+    "````",
+    "",
+    "### Tools",
+    "",
+    ...request.tools.map((t, i) => `- \`${t.name}\` (${tools[i].length} characters)`),
+    "",
+    "````json",
+    JSON.stringify(request.tools, null, 2),
+    "````",
+    "",
+  ].join("\n");
+}
+
+describe("what the Assistant's model is told before anything is said", () => {
+  it("is as recorded, for each way the drawer offers its tools", async () => {
+    const parts: string[] = [];
+    for (const [name, over] of CONFIGS) parts.push(recorded(name, await firstAsk(over)));
+    await expect(
+      [
+        "# What the Assistant's model is told",
+        "",
+        "Written by addAgent.prompt.characterisation.test.ts.",
+        "",
+        ...parts,
+      ].join("\n"),
+    ).toMatchFileSnapshot("./addAgent.prompt.snapshot.md");
+  });
+});

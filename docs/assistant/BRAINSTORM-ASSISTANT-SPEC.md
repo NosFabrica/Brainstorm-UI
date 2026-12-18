@@ -614,6 +614,9 @@ results, and process what it finds into pages, charts and the like. Three tools
 
 ## The assistant's instructions
 
+Where every tool and instruction is headed, and the plan to get there (2026-12-18):
+[ASSISTANT-ARCHITECTURE.md](ASSISTANT-ARCHITECTURE.md) and [ADR 0015](../adr/0015-the-assistant-is-capabilities-and-instructions.md).
+
 `client/src/lib/itemRules.ts` is the page every drafting agent works by; the list's own definition is
 read by it when it opens the list (`listBrief`, through `open_list`). From the team's proposed instruction set:
 
