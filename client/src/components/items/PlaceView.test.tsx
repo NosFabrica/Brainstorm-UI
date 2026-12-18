@@ -313,6 +313,20 @@ describe("PlaceView", () => {
     expect(rows[2]).toHaveTextContent(/Saturday\s*Closed/);
   });
 
+  it("credits the map only for a place that is the map's record", () => {
+    // Added by someone who knows it, from what they said: no map id, no licence of the map's.
+    const said = {
+      ...ilSole,
+      id: "7".repeat(64),
+      tags: ilSole.tags
+        .filter((t) => !["osm-id", "btcmap-id", "license", "source"].includes(t[0]))
+        .concat([["source", "website"]]),
+    };
+    renderWithProviders(<Page event={said} />);
+    expect(screen.getByTestId("place-attribution")).not.toHaveTextContent("OpenStreetMap contributors");
+    expect(screen.getByTestId("place-attribution")).toHaveTextContent("isn't from OpenStreetMap");
+  });
+
   it("a sparse place still reads whole: no hours badge, no call, the country in place of an address", () => {
     renderWithProviders(<Page event={elSapo} />);
     expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("El Sapo");
@@ -400,6 +414,9 @@ describe("PlaceView", () => {
     const post = within(composer).getByRole("button", { name: "Post review" });
     await userEvent.type(within(composer).getByRole("textbox"), "Best pizza on the key.");
     await userEvent.click(within(composer).getByRole("button", { name: "$$" }));
+    // The price and payment pills are the design system's ToggleChip: pressed, with a focus ring.
+    expect(within(composer).getByRole("button", { name: "$$" })).toHaveAttribute("aria-pressed", "true");
+    expect(within(composer).getByRole("button", { name: "$$" })).toHaveClass("focus-visible:ring-2");
     await userEvent.click(within(composer).getByRole("button", { name: "Lightning" }));
     // A review of a place gives stars: words alone don't post.
     await userEvent.click(within(composer).getByRole("button", { name: "4 stars" }));

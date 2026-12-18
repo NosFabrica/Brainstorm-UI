@@ -13,7 +13,11 @@
 import { accountManager } from "@/accounts";
 import { clearEventCache, dropLegacyProfileDb, hydrateEventStore, startEventCacheSync } from "@/lib/eventCache";
 import { clearDmCache } from "@/lib/dm/cache";
+import { clearBlobCache } from "@/lib/blobCache";
+import { warmOwnAccount } from "@/services/ownAccountWarmup";
 import { forgetDmPrefs } from "@/lib/dm/prefs";
+import { forgetHeldSchedules } from "@/lib/frontPage/heldSchedule";
+import { startStorePruning } from "@/lib/storePruning";
 
 let hydratedFor: string | null = null;
 
@@ -22,6 +26,9 @@ export function startStoreHydration(): void {
   startEventCacheSync();
   // Profiles and routing share one database now; the profile-only one is dead.
   dropLegacyProfileDb();
+  // The other end of the store's life: a tab open for days is pruned when idle,
+  // never of the events of the accounts signed in here (lib/storePruning).
+  startStorePruning(() => accountManager.accounts.map((account) => account.pubkey));
   hydrateFor(accountManager.active?.pubkey ?? null);
 
   accountManager.active$.subscribe((account) => {
@@ -36,7 +43,13 @@ function hydrateFor(pubkey: string | null): void {
   // `clearEventCache` stops the writer on sign-out, so signing back in has to
   // start it again. Idempotent, so the boot call above costs nothing.
   startEventCacheSync();
-  void hydrateEventStore(pubkey).catch(() => 0);
+  // After hydration, so the REQ goes to the relay list the device kept rather than
+  // the default set; ahead of every page, so they find what they read in the store.
+  void hydrateEventStore(pubkey)
+    .catch(() => 0)
+    .then(() => {
+      if (hydratedFor === pubkey) void warmOwnAccount(pubkey);
+    });
 }
 
 /**
@@ -46,9 +59,14 @@ function hydrateFor(pubkey: string | null): void {
 export function clearHydratedStore(): void {
   hydratedFor = null;
   void clearEventCache().catch(() => undefined);
+  // The Observer papers read here, by hash: as much a trail as the profiles.
+  void clearBlobCache().catch(() => undefined);
   // Private messages too — sealed to this device, but a shared device should not
   // keep anyone's conversations past their session.
   void clearDmCache().catch(() => undefined);
   // …and what this tab remembers of their prefs, whose rows sign-out just removed.
   forgetDmPrefs();
+  // The schedules this session decrypted (and the choices read from them): in memory only,
+  // but a shared device should not keep them past the session either.
+  forgetHeldSchedules();
 }

@@ -9,7 +9,7 @@
  * an exhausted event is also an unresolved signup — one says what is wrong,
  * the other says nothing will fix it on its own.
  */
-import type { AdminBillingDivergenceSection, DivergenceKind } from "@/services/api";
+import type { AdminBillingDivergenceSection, DivergenceKind, UnmappedPlanRow } from "@/services/api";
 
 export type DivergenceTier = "fault" | "record";
 
@@ -218,6 +218,38 @@ export function groupSignups(rows: ReadonlyArray<unknown>, exhausted: ReadonlyAr
       byId.set(sid, g);
       groups.push(g);
     }
+  }
+  return groups;
+}
+
+/** One subscription's deliveries under Plans not mapped. */
+export interface UnmappedGroup {
+  /** Null for a delivery that carries no Flash id; it stands alone and cannot be dismissed. */
+  subscriptionId: string | null;
+  /** The delivery shown: the first that names the plan, so Create mapping has its ids. */
+  lead: UnmappedPlanRow;
+  rows: UnmappedPlanRow[];
+}
+
+/** One subscription reads as one entry: its renewals and notices share one
+ *  Flash id, and a dismiss settles them together. Order of first appearance. */
+export function groupUnmapped(rows: ReadonlyArray<unknown>): UnmappedGroup[] {
+  const groups: UnmappedGroup[] = [];
+  const byId = new Map<string, UnmappedGroup>();
+  for (const raw of rows) {
+    const row = raw as UnmappedPlanRow;
+    const sid =
+      typeof row.flash_subscription_id === "string" && row.flash_subscription_id ? row.flash_subscription_id : null;
+    const existing = sid ? byId.get(sid) : undefined;
+    if (!existing) {
+      const group = { subscriptionId: sid, lead: row, rows: [row] };
+      if (sid) byId.set(sid, group);
+      groups.push(group);
+      continue;
+    }
+    existing.rows.push(row);
+    const named = (r: UnmappedPlanRow) => !!r.flash_service_id && !!r.flash_plan_id;
+    if (!named(existing.lead) && named(row)) existing.lead = row;
   }
   return groups;
 }

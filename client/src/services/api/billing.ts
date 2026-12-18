@@ -573,6 +573,17 @@ export const billingApi = {
     return writeUnresolved(subscriptionId, "dismiss", {}, "dismiss the signup");
   },
 
+  /** Write off a subscription's deliveries that named a subscriber and will
+   *  never apply here. Grants nothing, maps nothing, never asks Flash. */
+  async dismissAdminBillingUnmapped(subscriptionId: string): Promise<AdminBillingResolution> {
+    return adminJson(
+      `/admin/billing/unmapped/${encodeURIComponent(subscriptionId)}/dismiss`,
+      "Couldn't dismiss the deliveries",
+      jsonBody("POST", {}),
+      30000,
+    );
+  },
+
   /**
    * "Everything nobody has settled" — sections of billing disagreements keyed
    * by kind (server-defined), each with free-form rows. This is where

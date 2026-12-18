@@ -7,13 +7,17 @@
  * undefined and the label could only ever say "In progress".
  */
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { fireEvent, screen, waitFor } from "@testing-library/react";
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { renderWithProviders } from "@/test/utils";
+import { ApiError } from "@/services/api";
 
 const PUBKEY = "a".repeat(64);
 const runMock = vi.fn<() => Promise<unknown>>();
 const triggerMock = vi.fn<() => Promise<unknown>>();
-vi.mock("@/services/api", () => ({
+/** What /user/history answers. */
+let selfHistory: Record<string, unknown> = {};
+vi.mock("@/services/api", async () => ({
+  ApiError: (await import("@/services/api/error")).ApiError,
   apiClient: new Proxy(
     {},
     {
@@ -22,8 +26,8 @@ vi.mock("@/services/api", () => ({
           ? () => runMock()
           : prop === "triggerGrapeRank"
             ? () => triggerMock()
-            : prop === "getHouseInfluence"
-              ? async () => 0.42
+            : prop === "getUserOverview"
+              ? async () => ({ data: { influence: 0.42 } })
               : async () => null,
     },
   ),
@@ -35,19 +39,15 @@ vi.mock("@/hooks/useActiveAccountDisplay", () => ({
 vi.mock("@/hooks/useSelf", () => ({
   useSelfOverview: () => ({ data: { data: { counts: {} } } }),
   useSelfStats: () => ({ data: { data: {} } }),
-  useSelfHistory: () => ({ data: { data: { last_time_calculated_graperank: "2026-09-30T00:10:00" } } }),
+  useSelfHistory: () => ({ data: { data: selfHistory } }),
 }));
 vi.mock("@/hooks/useTrustPresetSync", () => ({ useTrustPresetSync: () => ({ preset: null }) }));
+// The Assistant is `ta_pubkey` from the history above, asked only with a Session.
+vi.mock("@/hooks/useHasSession", () => ({ useHasSession: () => true }));
 vi.mock("@/accounts/login-flow", () => ({ logout: vi.fn() }));
 vi.mock("@/components/AppHeader", () => ({ AppHeader: () => null }));
 vi.mock("@/components/billing/PlanCard", () => ({ PlanCard: () => null }));
 vi.mock("@/components/DeferredSession", () => ({ DeferredSessionNotice: () => null }));
-// No published journal: hydrating keeps the local one, as the real merge does.
-// Resolving [] here would wipe a seeded journal whenever it lands after render.
-vi.mock("@/lib/scoreJournal", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("@/lib/scoreJournal")>();
-  return { ...actual, hydrateScoreJournal: async (pubkey: string) => actual.getScoreJournal(pubkey) };
-});
 
 import InsightsPage from "./InsightsPage";
 
@@ -70,6 +70,7 @@ const cell = (label: string) => screen.getByText(label, { selector: "dt" }).next
 beforeEach(() => {
   runMock.mockReset();
   triggerMock.mockReset();
+  selfHistory = { last_time_calculated_graperank: "2026-09-30T00:10:00" };
   localStorage.clear();
 });
 
@@ -151,21 +152,6 @@ describe("Insights → Calculation", () => {
     expect(cell("Status")).not.toHaveTextContent("In progress");
   });
 
-  it("folds the runs that changed nothing into one line of the history", async () => {
-    const DAY = 86_400_000;
-    const t0 = Date.UTC(2026, 8, 1);
-    localStorage.setItem(
-      `brainstorm_score_journal:${PUBKEY}`,
-      JSON.stringify([0, 7, 14, 21].map((d) => ({ t: t0 + d * DAY, score: 0.5 }))),
-    );
-    runMock.mockResolvedValue(envelope(run()));
-    renderWithProviders(<InsightsPage />);
-    const fold = await screen.findByTestId("insights-score-fold");
-    expect(fold).toHaveTextContent(/2 runs, no change/);
-    // Newest and first stay as rows; the two between them are the fold.
-    expect(screen.getAllByTestId("insights-score-row").length).toBeGreaterThanOrEqual(2);
-  });
-
   it("reads a bare run too, as the page's own poll already does", async () => {
     runMock.mockResolvedValue(run());
     renderWithProviders(<InsightsPage />);
@@ -188,11 +174,23 @@ describe("Insights → Recalculate", () => {
     expect(screen.getByTestId("insights-recalculate")).toBeDisabled();
   });
 
-  it("says the server's own words when it is too soon, and leaves the status alone", async () => {
+  it("too soon is a notice, not an error, and leaves the status alone", async () => {
     runMock.mockResolvedValue(envelope(run()));
-    triggerMock.mockRejectedValue(
-      new Error("Please wait a few minutes before recalculating. The server needs time between requests."),
+    triggerMock.mockRejectedValue(new ApiError("The last triggered Graperank was too recent", 403));
+    renderWithProviders(<InsightsPage />);
+    await waitFor(() => expect(cell("Status")).toHaveTextContent("Complete"));
+    fireEvent.click(screen.getByTestId("insights-recalculate"));
+    expect(await screen.findByTestId("insights-recalculate-notice")).toHaveTextContent(
+      /calculation started a short while ago/,
     );
+    expect(screen.queryByTestId("insights-recalculate-error")).toBeNull();
+    expect(cell("Status")).toHaveTextContent("Complete");
+    expect(screen.getByTestId("insights-recalculate")).not.toBeDisabled();
+  });
+
+  it("says the server's own words when it fails", async () => {
+    runMock.mockResolvedValue(envelope(run()));
+    triggerMock.mockRejectedValue(new Error("Please wait a few minutes before recalculating."));
     renderWithProviders(<InsightsPage />);
     await waitFor(() => expect(cell("Status")).toHaveTextContent("Complete"));
     fireEvent.click(screen.getByTestId("insights-recalculate"));
@@ -205,5 +203,31 @@ describe("Insights → Recalculate", () => {
     runMock.mockResolvedValue(envelope(run()));
     renderWithProviders(<InsightsPage />);
     expect(await screen.findByTestId("insights-preset-settings")).toHaveTextContent(/preset/i);
+  });
+});
+
+// The history is the server's run log. The browser keeps none of its own (#270).
+describe("Insights → Calculation history", () => {
+  it("lists the runs /user/history returns", async () => {
+    selfHistory = {
+      ...selfHistory,
+      items: [
+        run({ trigger_source: "manual" }),
+        run({ private_id: 6, created_at: "2026-09-01T00:00:00", trigger_source: "scheduled", status: "failure" }),
+      ],
+    };
+    runMock.mockResolvedValue(envelope(run()));
+    renderWithProviders(<InsightsPage />);
+    const [, newest, older] = within(await screen.findByRole("table")).getAllByRole("row");
+    expect(newest).toHaveTextContent(/manual\s*Complete/);
+    expect(older).toHaveTextContent(/scheduled\s*Failed/);
+    expect(screen.getByText("2 records")).toBeInTheDocument();
+  });
+
+  it("is left out while /user/history returns no runs", async () => {
+    runMock.mockResolvedValue(envelope(run()));
+    renderWithProviders(<InsightsPage />);
+    await waitFor(() => expect(cell("Status")).toHaveTextContent("Complete"));
+    expect(screen.queryByText("Calculation history")).toBeNull();
   });
 });

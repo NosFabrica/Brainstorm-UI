@@ -34,6 +34,24 @@ describe("appLinksFor", () => {
     expect(links.every((l) => l.external)).toBe(true);
   });
 
+  it("a publication or a section opens in Alexandria, the NKBIP-01 reader; a shelf does not", () => {
+    const naddr = nip19.naddrEncode({ kind: 30040, pubkey: "a".repeat(64), identifier: "constitution" });
+    const book: OpenEntity = { kind: "article", eventKind: 30040, bech32: naddr, uri: `nostr:${naddr}` };
+    expect(appLinksFor(book, MAC)).toContainEqual({
+      id: "alexandria",
+      label: "Alexandria",
+      href: `https://alexandria.gitcitadel.eu/publication/naddr/${naddr}`,
+      external: true,
+    });
+    const section: OpenEntity = { kind: "event", eventKind: 30041, bech32: nevent, uri: `nostr:${nevent}` };
+    expect(appLinksFor(section, MAC).find((l) => l.id === "alexandria")?.href).toBe(
+      `https://alexandria.gitcitadel.eu/publication/nevent/${nevent}`,
+    );
+    const shelf: OpenEntity = { kind: "article", eventKind: 30045, bech32: naddr, uri: `nostr:${naddr}` };
+    expect(appLinksFor(shelf, MAC).some((l) => l.id === "alexandria")).toBe(false);
+    expect(appLinksFor(profile, MAC).some((l) => l.id === "alexandria")).toBe(false);
+  });
+
   it("a note never offers Nostria, and Primal takes its event path", () => {
     const links = appLinksFor(note, MAC);
     expect(links.map((l) => l.id)).toEqual(["ditto", "primal"]);
@@ -136,6 +154,12 @@ describe("appLinksFor — the client that published it", () => {
     expect(appLinksFor(generic("Some Wallet"), MAC).map((l) => l.id)).not.toContain("origin");
     const primalNote: OpenEntity = { ...note, origin: "Primal" };
     expect(appLinksFor(primalNote, MAC).filter((l) => l.id === "origin" || l.id === "primal")).toHaveLength(1);
+  });
+
+  it("a client tag naming an Object builtin adds nothing", () => {
+    for (const name of ["constructor", "toString", "__proto__"]) {
+      expect(appLinksFor(generic(name), MAC).map((l) => l.id)).not.toContain("origin");
+    }
   });
 
   it("an article opens at the client's article route", () => {

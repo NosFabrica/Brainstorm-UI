@@ -13,6 +13,7 @@ import { useToast } from "@/hooks/use-toast";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { tone } from "@/lib/tones";
+import { copyToClipboard, dialogOf } from "@/lib/clipboard";
 
 /**
  * One card, two messages: what the chain says depends only on what the Account is
@@ -29,6 +30,20 @@ export const BACKUP_MESSAGE: Record<BackupNeed, { title: string; body: string }>
     body: "Your backup file is the only way back in if you lose this browser — there's no reset.",
   },
 };
+
+/**
+ * The ask for an Account that already unlocks with a passkey. It isn't
+ * browser-bound — the passkey travels with its provider — so "only exists in
+ * this browser" would be false; what it lacks is a copy that doesn't depend on
+ * that provider.
+ */
+export function backupMessage(need: BackupNeed, passkey?: string): { title: string; body: string } {
+  if (need !== "recovery-password" || !passkey) return BACKUP_MESSAGE[need];
+  return {
+    title: "Keep a copy that's only yours",
+    body: `${passkey} signs you in wherever your passkeys sync. A backup file works everywhere else: another browser, another kind of phone, or if you ever leave your password manager.`,
+  };
+}
 
 /**
  * The ask itself, wherever the chain makes it — the post-signup card and the
@@ -89,15 +104,16 @@ export function BackupPrompt({ need, onDelivered }: { need: BackupNeed | null; o
     }
   };
 
-  const copyKey = async () => {
+  // Through lib/clipboard, whose fallback copies where the clipboard API is missing (in-app
+  // webviews); from inside the dialog this may sit in, which traps focus.
+  const copyKey = async (from: Element) => {
     if (!credential) return;
-    try {
-      await navigator.clipboard.writeText(credential.ncryptsec);
+    if (await copyToClipboard(credential.ncryptsec, { container: dialogOf(from) })) {
       toast({
         title: "Recovery key copied",
         description: "Paste it somewhere safe — you'll need your password to open it.",
       });
-    } catch {
+    } else {
       toast({ variant: "destructive", title: "Couldn't copy", description: "Download the file instead." });
     }
   };
@@ -122,7 +138,13 @@ export function BackupPrompt({ need, onDelivered }: { need: BackupNeed | null; o
           >
             <Download className="h-4 w-4" /> Download again
           </Button>
-          <Button type="button" variant="outline" size="sm" onClick={copyKey} data-testid="backup-prompt-copy">
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={(e) => void copyKey(e.currentTarget)}
+            data-testid="backup-prompt-copy"
+          >
             <Copy className="h-4 w-4" /> Copy recovery key
           </Button>
         </div>

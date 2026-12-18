@@ -18,6 +18,9 @@ import { eventPath } from "@/lib/shareId";
 import { hashtagShortLink, useMintShortLink } from "@/hooks/useShortLink";
 import type { MinimalEvent } from "@/lib/noteRefs";
 import { useNoteRefs } from "@/hooks/useNoteRefs";
+import { PUBLICATION_INDEX_KIND } from "@/lib/publication";
+import { pageWidth } from "@/lib/pageWidth";
+import { cn } from "@/lib/utils";
 
 // Tag hygiene for the "related topics" row — mirror the profile "Posts about" rules.
 const VALID_TAG = /^[\p{L}\p{N}][\p{L}\p{N} _-]*$/u;
@@ -125,7 +128,7 @@ export default function HashtagPage() {
   const [sort, setSort] = useState<SortMode>("latest");
   const [preset, setPreset] = useState<TrustPreset>(() => getActivePreset());
 
-  const hashtagFilter = useMemo(() => ({ kinds: [1, 30023], "#t": [tag], limit: 100 }), [tag]);
+  const hashtagFilter = useMemo(() => ({ kinds: [1, 30023, PUBLICATION_INDEX_KIND], "#t": [tag], limit: 100 }), [tag]);
   const notes = useStoreEvents(
     tag ? `hashtag:${tag}` : null,
     tag ? [hashtagFilter] : null,
@@ -183,7 +186,11 @@ export default function HashtagPage() {
   // quoted, and the quoted notes themselves — through the shared hook; the
   // authors ride along as extra pubkeys.
   const authorPubkeys = useMemo(() => [...new Set(events.map((ev) => ev.pubkey))], [events]);
-  const { profiles, eventsById, addrByCoord } = useNoteRefs(events as MinimalEvent[], { extraPubkeys: authorPubkeys });
+  const { profiles, eventsById, addrByCoord } = useNoteRefs(events as MinimalEvent[], {
+    extraPubkeys: authorPubkeys,
+    // Once the feed's notes are in: a REQ per arriving note otherwise.
+    ready: notes.settled,
+  });
 
   const loading = notes.loading || (scoredAuthors.length > 0 && scoresQuery.isLoading);
   const { canonicalUrl: shareUrl, ...shortLink } = hashtagShortLink(tag);
@@ -192,12 +199,9 @@ export default function HashtagPage() {
   return (
     <ShareNavProvider>
       <div className="flex min-h-page flex-col bg-[#F8FAFC] font-sans text-slate-900 dark:bg-slate-950 dark:text-slate-100">
-        <PublicPageHeader
-          maxWidthClass="max-w-2xl"
-          actions={<ShareButton url={shareUrl} title={`#${tag} · Brainstorm`} mint={mintShortUrl} />}
-        />
+        <PublicPageHeader actions={<ShareButton url={shareUrl} title={`#${tag} · Brainstorm`} mint={mintShortUrl} />} />
 
-        <main className="mx-auto w-full max-w-2xl flex-1 px-4 py-8 sm:px-6" data-testid="hashtag-page">
+        <main className={cn(pageWidth("standard"), "flex-1 py-8")} data-testid="hashtag-page">
           <PageHeader
             kicker="Topic"
             title={
@@ -305,7 +309,7 @@ export default function HashtagPage() {
                   </div>
                 )}
                 {events.map((ev) =>
-                  ev.kind === 30023 ? (
+                  ev.kind === 30023 || ev.kind === PUBLICATION_INDEX_KIND ? (
                     <EmbeddedArticleCard key={ev.id} event={ev as MinimalEvent} author={profiles.get(ev.pubkey)} />
                   ) : (
                     <div

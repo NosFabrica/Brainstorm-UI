@@ -27,4 +27,4 @@ export function youtubeThumbnail(url: string): string | null {
 }
 
 /** A URL that points straight at a video file. */
-export const isVideoFileUrl = (url: string): boolean => /\.(?:mp4|webm|mov|m4v)(?:[?#]|$)/i.test(url);
+export const isVideoFileUrl = (url: string): boolean => /^https?:\/\/.*\.(?:mp4|webm|mov|m4v)(?:[?#]|$)/i.test(url);

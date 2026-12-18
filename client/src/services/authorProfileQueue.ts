@@ -1,8 +1,11 @@
 import type { NostrEvent } from "nostr-tools";
 import { searchRelay } from "@/lib/searchRelay";
 import { eventStore } from "@/lib/eventStore";
-import { PROFILE_FRESH_MS, claimRefresh, readProfileRows } from "@/lib/eventCache";
+import { PROFILE_FRESH_MS, claimRefresh, deviceLearnedAt, readProfileRows } from "@/lib/eventCache";
 import { loadReplaceable } from "@/lib/loaders";
+import { searchOnce } from "@/lib/searchOnce";
+import { Subject } from "rxjs";
+import { sweepMap } from "@/lib/boundedMap";
 
 /**
  * One queue of author kind-0 lookups on the search relay, shared by every
@@ -30,6 +33,8 @@ const inFlight = new Map<string, Lookup>();
 const open = new Set<Lookup>();
 /** Relay answered without a profile: don't ask again until then. */
 const noProfileUntil = new Map<string, number>();
+/** "Nobody there" answers remembered at most; the expired go first. */
+const MAX_NO_PROFILE = 5000;
 /** Authors already given their one retry after an unfinished lookup. */
 const retried = new Set<string>();
 /** Authors shown from an old device copy and being asked after it. */
@@ -69,6 +74,7 @@ function settle(lookup: Lookup, answered: Set<string>): void {
       continue;
     }
     noProfileUntil.set(a, Date.now() + NO_PROFILE_TTL_MS);
+    sweepMap(noProfileUntil, (until) => until, MAX_NO_PROFILE);
     tell(a, null);
   }
   flush();
@@ -102,30 +108,25 @@ function send(authors: string[]): void {
     return;
   }
   const answered = new Set<string>();
-  let sub: { unsubscribe: () => void } | undefined;
-  const deadline = setTimeout(() => abort(lookup), LOOKUP_DEADLINE_MS);
-  const lookup: Lookup = {
-    authors,
-    close: () => {
-      clearTimeout(deadline);
-      sub?.unsubscribe();
-    },
-  };
+  const closed = new Subject<void>();
+  const lookup: Lookup = { authors, close: () => closed.next() };
   open.add(lookup);
   for (const a of authors) inFlight.set(a, lookup);
-  sub = relay.req({ kinds: [0], authors, search: "include:spam", limit: authors.length }).subscribe({
-    next: (msg: { type: string; event?: NostrEvent }) => {
-      if (msg.type === "EVENT" && msg.event?.kind === 0) {
-        const profile = msg.event;
+  // Only the store's kept copy is handed on: a profile it refused (a bad
+  // signature) never reaches a listener, and its author counts unanswered.
+  void searchOnce(
+    { kinds: [0], authors, search: "include:spam", limit: authors.length },
+    {
+      relay,
+      timeoutMs: LOOKUP_DEADLINE_MS,
+      stop: closed,
+      onEvent: (profile) => {
+        if (profile.kind !== 0) return;
         answered.add(profile.pubkey);
-        deliver(profile);
-      } else if (msg.type === "EOSE") {
-        settle(lookup, answered);
-      }
+        tell(profile.pubkey, profile);
+      },
     },
-    error: () => abort(lookup),
-  });
-  if (!open.has(lookup)) sub.unsubscribe();
+  ).then(({ answered: finished }) => (finished ? settle(lookup, answered) : abort(lookup)));
 }
 
 /** Tell whoever is waiting: the profile, or null for "there isn't one". */
@@ -141,13 +142,26 @@ function tell(pubkey: string, profile: NostrEvent | null): void {
   });
 }
 
-function deliver(profile: NostrEvent): void {
+/** Into the store, and on to whoever waits — the store's kept copy, or nothing if it refused. */
+function deliver(profile: NostrEvent): boolean {
+  let kept: NostrEvent | null;
   try {
-    eventStore.add(profile);
+    kept = eventStore.add(profile) as NostrEvent | null;
   } catch {
-    return; // not a real event
+    kept = null; // not a real event
   }
-  tell(profile.pubkey, profile);
+  if (!kept || kept.kind !== 0) return false;
+  tell(kept.pubkey, kept);
+  return true;
+}
+
+/**
+ * A copy this session read off the device, learned long enough ago to have
+ * changed. One that came from a relay this session is fresh by definition.
+ */
+function isOldDeviceCopy(profile: NostrEvent): boolean {
+  const at = deviceLearnedAt(profile);
+  return at !== undefined && at < Date.now() - PROFILE_FRESH_MS;
 }
 
 /** Batches being looked up on the device, which are about to hold a slot. */
@@ -165,30 +179,49 @@ async function ask(authors: string[]): Promise<void> {
   // starting another: between flush() and send() they are in neither queue.
   const reservation: Lookup = { authors, close: () => {} };
   for (const a of authors) inFlight.set(a, reservation);
-  let missing = authors;
+  // Whoever the store already holds — a search's own peek at the device put
+  // them there a moment ago — is answered from it: the device is not read for
+  // them a second time.
+  const inStore = new Map<string, NostrEvent>();
+  for (const a of authors) {
+    const held = eventStore.getReplaceable(0, a);
+    if (held) inStore.set(a, held);
+  }
+  const onDisk = authors.filter((a) => !inStore.has(a));
+  let missing = onDisk;
   let refresh: string[] = [];
   try {
-    const held = await Promise.race([
-      readProfileRows(authors),
-      new Promise<Awaited<ReturnType<typeof readProfileRows>>>((resolve) =>
-        setTimeout(() => resolve(new Map()), READ_DEADLINE_MS),
-      ),
-    ]);
+    const held = onDisk.length
+      ? await Promise.race([
+          readProfileRows(onDisk),
+          new Promise<Awaited<ReturnType<typeof readProfileRows>>>((resolve) =>
+            setTimeout(() => resolve(new Map()), READ_DEADLINE_MS),
+          ),
+        ])
+      : new Map<string, never>();
     if (held.size > 0) {
       const old = Date.now() - PROFILE_FRESH_MS;
-      missing = authors.filter((a) => !held.has(a));
+      // A device copy the store refuses is no copy: that person is asked of the relay.
+      const kept = new Map([...held].filter(([, row]) => deliver(row.event)));
+      missing = onDisk.filter((a) => !kept.has(a));
       // Claimed, so a copy the loader is already refreshing isn't asked twice.
-      refresh = [...held.values()]
+      refresh = [...kept.values()]
         .filter((row) => row.at < old && claimRefresh(`0:${row.event.pubkey}:`, 0))
         .map((row) => row.event.pubkey);
       refresh.forEach((a) => refreshing.add(a));
-      for (const row of held.values()) deliver(row.event);
     }
   } catch {
     /* no copy to read — ask the relay for all of them */
   } finally {
     reading -= 1;
     for (const a of authors) if (inFlight.get(a) === reservation) inFlight.delete(a);
+  }
+  // The store's copies: an old one read off the device is still refreshed, as
+  // the device's own rows are just above.
+  for (const [a, held] of inStore) {
+    if (!refreshing.has(a) && isOldDeviceCopy(held) && claimRefresh(`0:${a}:`, 0)) refreshing.add(a);
+    if (refreshing.has(a)) refresh.push(a);
+    tell(a, held);
   }
   // Nobody is listening for a refresh — it is for the next visit, not this one.
   const wanted = [...missing.filter((a) => listeners.has(a)), ...refresh];
@@ -211,6 +244,20 @@ function flush(): void {
  * The returned function withdraws the ask, closing a lookup nobody waits on.
  */
 export function wantProfile(pubkey: string, onProfile: Listener): () => void {
+  // Already in the store this session: answered now, with no disk read and no
+  // REQ — and an old copy from the device is still asked after, behind it.
+  const held = eventStore.getReplaceable(0, pubkey);
+  if (held) {
+    if (isOldDeviceCopy(held) && claimRefresh(`0:${pubkey}:`, 0)) {
+      refreshing.add(pubkey);
+      if (!inFlight.has(pubkey)) {
+        queued.add(pubkey);
+        flushTimer ??= setTimeout(flush, FLUSH_MS);
+      }
+    }
+    onProfile(held);
+    return () => {};
+  }
   // Asked recently and the relay had nobody: say so now rather than wait again.
   if ((noProfileUntil.get(pubkey) ?? 0) > Date.now()) {
     onProfile(null);

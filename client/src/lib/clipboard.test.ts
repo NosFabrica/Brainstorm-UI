@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 /** Copying a link still being minted: the write starts inside the tap, the long link stands in. */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { copyPromisedText } from "./clipboard";

@@ -9,7 +9,7 @@
  */
 import { isReady, useItemView } from "@/hooks/useItemView";
 import { DLIST_ITEM_KINDS } from "@/lib/dlistFields";
-import { useEffect, useMemo, useState } from "react";
+import { memo, useEffect, useMemo, useRef, useState } from "react";
 import { nip19, type NostrEvent } from "nostr-tools";
 import { AllResultRow } from "@/components/search/AllResultRow";
 import { useStoreEvents } from "@/hooks/useStoreEvents";
@@ -19,6 +19,7 @@ import { summaryOf, type ResultSummary } from "@/lib/resultSummary";
 import { fetchAddressableEvents, fetchEventsByIds } from "@/services/nostr";
 import { wantProfile } from "@/services/authorProfileQueue";
 import { kind0ToSearchResult, type SearchHit } from "@/services/search";
+import { resultName } from "@/lib/displayName";
 
 type Coord = { kind: number; pubkey: string; identifier: string };
 
@@ -48,7 +49,7 @@ function mentionedIn(text: string | null | undefined, into: Set<string>): void {
 type Person = { name?: string; picture?: string };
 const personOf = (profile: NostrEvent): Person => {
   const r = kind0ToSearchResult(profile);
-  return { name: r.displayName || r.name || undefined, picture: r.picture || undefined };
+  return { name: resultName(r), picture: r.picture || undefined };
 };
 
 /**
@@ -80,19 +81,29 @@ function usePeople(pubkeys: string[]): Map<string, Person> {
   return found;
 }
 
+/**
+ * A row skips layout and paint while it is far off screen; `auto` remembers the height it
+ * last rendered at, so the scrollbar settles as the reader goes. 120px is a row with a line
+ * of text under its byline, before then.
+ */
+const OFFSCREEN_ROW = "[content-visibility:auto] [contain-intrinsic-size:auto_120px]";
+
 const eventCoord = (e: NostrEvent) => `${e.kind}:${e.pubkey}:${e.tags.find((t) => t[0] === "d")?.[1] ?? ""}`;
 
-export function AllResults({
+export const AllResults = memo(function AllResults({
   hits,
   settled,
   scoreOf,
   query,
+  skipOffscreen = true,
 }: {
   hits: SearchHit[];
   /** The page has ended (EOSE) and no further page is streaming: only then are references asked for. */
   settled: boolean;
   scoreOf: (pubkey: string) => number | null | undefined;
   query: string;
+  /** Off while the page puts a reader back where they were: estimated heights would move them. */
+  skipOffscreen?: boolean;
 }) {
   const refs = useMemo(() => {
     const ids = new Set<string>();
@@ -109,11 +120,16 @@ export function AllResults({
     return { ids: [...ids].sort(), coords: [...coords.values()].sort((a, b) => keyOf(a).localeCompare(keyOf(b))) };
   }, [hits, settled]);
 
+  // What has been asked already: a "More" page asks for the targets it adds, not every earlier
+  // one again (the store holds what those found, and the filters below read it).
+  const asked = useRef({ ids: new Set<string>(), coords: new Set<string>() });
   const idsKey = refs.ids.join(",");
   const idFilters = useMemo(() => (idsKey ? [{ ids: idsKey.split(",") }] : null), [idsKey]);
-  const byIdAsk = useStoreEvents(idsKey ? `all-refs:${idsKey}` : null, idFilters, () =>
-    fetchEventsByIds(idsKey.split(",")),
-  );
+  const byIdAsk = useStoreEvents(idsKey ? `all-refs:${idsKey}` : null, idFilters, () => {
+    const fresh = idsKey.split(",").filter((id) => !asked.current.ids.has(id));
+    for (const id of fresh) asked.current.ids.add(id);
+    return fresh.length ? fetchEventsByIds(fresh) : Promise.resolve([]);
+  });
 
   // Addresses read from the store, live — a held copy shows at once and stays shown while
   // a later page's ask is out — and only the ones it lacks go to the relays.
@@ -124,7 +140,10 @@ export function AllResults({
     [coordsKey],
   );
   const byAddrAsk = useStoreEvents(coordsKey ? `all-addrs:${coordsKey}` : null, addrFilters, async () => {
-    const missing = refs.coords.filter((c) => !eventStore.getReplaceable(c.kind, c.pubkey, c.identifier));
+    const missing = refs.coords.filter(
+      (c) => !asked.current.coords.has(keyOf(c)) && !eventStore.getReplaceable(c.kind, c.pubkey, c.identifier),
+    );
+    for (const c of missing) asked.current.coords.add(keyOf(c));
     if (!missing.length) return [];
     return Array.from((await fetchAddressableEvents(missing).catch(() => new Map<string, NostrEvent>())).values());
   });
@@ -176,35 +195,37 @@ export function AllResults({
         // A list item reads as its own list draws it (ListItemAllRow).
         if ((DLIST_ITEM_KINDS as readonly number[]).includes(event.kind))
           return (
-            <ListItemAllRow
-              key={event.id}
+            <div key={event.id} className={skipOffscreen ? OFFSCREEN_ROW : undefined}>
+              <ListItemAllRow
+                event={event}
+                author={author}
+                name={person?.name}
+                picture={person?.picture}
+                score={scoreOf(from)}
+                query={query}
+                summary={summary}
+              />
+            </div>
+          );
+        return (
+          <div key={event.id} className={skipOffscreen ? OFFSCREEN_ROW : undefined}>
+            <AllResultRow
               event={event}
-              author={author}
+              author={summary.by ? null : author}
+              pubkey={from}
               name={person?.name}
               picture={person?.picture}
               score={scoreOf(from)}
               query={query}
               summary={summary}
+              target={target}
             />
-          );
-        return (
-          <AllResultRow
-            key={event.id}
-            event={event}
-            author={summary.by ? null : author}
-            pubkey={from}
-            name={person?.name}
-            picture={person?.picture}
-            score={scoreOf(from)}
-            query={query}
-            summary={summary}
-            target={target}
-          />
+          </div>
         );
       })}
     </div>
   );
-}
+});
 
 /**
  * A list item's row: read through its own definition (hooks/useItemView) —
@@ -217,7 +238,7 @@ function ListItemAllRow({
   event,
   summary,
   ...row
-}: Omit<Parameters<typeof AllResultRow>[0], "kindName" | "portrait"> & { summary: ResultSummary }) {
+}: Omit<Parameters<typeof AllResultRow>[0], "kindName" | "portrait" | "wide"> & { summary: ResultSummary }) {
   const view = useItemView(event);
   if (!isReady(view)) return <AllResultRow event={event} summary={summary} {...row} />;
   const { shown } = view;
@@ -234,6 +255,7 @@ function ListItemAllRow({
       summary={read}
       kindName={view.resolved.governing.singular}
       portrait={!!shown.image && shown.imageShape === "portrait"}
+      wide={!!shown.image && shown.imageShape === "wide"}
       {...row}
     />
   );

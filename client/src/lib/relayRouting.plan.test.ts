@@ -15,6 +15,9 @@ const held = new Map<string, NostrEvent>();
 const loadReplaceableMock = vi.fn(async () => undefined as NostrEvent | undefined);
 
 vi.mock("@/lib/eventStore", () => ({
+  // lib/eventStore's verified-deletion seam (useStoreEvents reads it): nothing deleted here.
+  isDeleted: () => false,
+  deletions$: { subscribe: () => ({ unsubscribe: () => {} }) },
   eventStore: { getReplaceable: (k: number, p: string) => held.get(`${k}:${p}`) },
 }));
 vi.mock("@/lib/loaders", () => ({
@@ -25,7 +28,7 @@ vi.mock("@/lib/relays", () => ({
   CONTENT_RELAYS: ["wss://floor.example/"],
 }));
 
-import { planOutboxReads, resetRelayRoutingCache } from "./relayRouting";
+import { planInboxReads, planOutboxReads, resetRelayRoutingCache } from "./relayRouting";
 
 const pk = (c: string) => c.repeat(64);
 const ALICE = pk("a");
@@ -164,5 +167,30 @@ describe("planning a multi-author read", () => {
 
     expect(plan).toEqual({ relays: [], outboxes: {} });
     expect(loadReplaceableMock).not.toHaveBeenCalled();
+  });
+});
+
+describe("planning a read of what was sent to people (their inbox)", () => {
+  it("routes by each person's READ relays, not their write relays", async () => {
+    seed({
+      ...relayList(ALICE, []),
+      tags: [
+        ["r", "wss://alice-in.example", "read"],
+        ["r", "wss://alice-out.example", "write"],
+      ],
+    });
+    seed({ ...relayList(BOB, []), tags: [["r", "wss://both.example"]] });
+
+    const plan = await planInboxReads([ALICE, BOB], []);
+
+    expect(authorsOn(plan, normalizeURL("wss://alice-in.example"))).toEqual([ALICE]);
+    expect(plan.outboxes[normalizeURL("wss://alice-out.example")]).toBeUndefined();
+    // No marker is both: Bob reads there too.
+    expect(authorsOn(plan, normalizeURL("wss://both.example"))).toEqual([BOB]);
+  });
+
+  it("puts someone with no relay list on the floor, as the outbox plan does", async () => {
+    const plan = await planInboxReads([CAROL], ["wss://floor.example/"]);
+    expect(authorsOn(plan, "wss://floor.example/")).toEqual([CAROL]);
   });
 });

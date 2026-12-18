@@ -1,0 +1,738 @@
+/* How a paper looks inside Brainstorm. Set over house.css by `dressPaper` (../skin.ts), on the
+ * copy the reader's frame shows and on no other: the edition that is saved, downloaded and
+ * published is the validated one, in the house look every other printer and reader shares.
+ * A page that loses this block is exactly that edition.
+ *
+ * The look is the News and Other Stuff fork's (of NosFabrica/the-nostr-observer, MIT, see
+ * ../LICENSE.observer): its `reference/living.css` and `reference/brands/brainstorm/brand.css`,
+ * read 2026-12-09. Ported here are the type, the nameplate, the colours and the cards, and two
+ * things that fork's script draws and `dressPaper` sets into the markup instead: the section
+ * bar (./sections.ts) and a face beside a quotation, with what is known of the person behind
+ * it (./faces.ts). Left behind is what only a script can do (live times, the reader panel):
+ * none runs in the frame. Layout
+ * stays house.css's, which is newer here than the one that fork was written over.
+ *
+ * Tokens are Brainstorm's own (docs/design-system.md, client/src/index.css). Its rules, kept:
+ * colour communicates, so purple and cyan mark interaction and labels and all else is ink,
+ * Balanced White and slate; ONE gradient, purple to cyan, never under text; Figtree for the
+ * brand, IBM Plex Mono for labels. The serifs are the paper's, and what keep it a paper.
+ *
+ * THEMES: light on bare :root, dark under [data-theme="dark"], which `dressPaper` stamps from
+ * the app's own theme. Never the device's setting: the frame sits inside the app, and a dark
+ * paper in a light app (or the reverse) would be a hole in the page.
+ *
+ * It fetches nothing: no address anywhere in it (skin.test.ts holds it to that). The fonts
+ * arrive as files carried in the page, set in a block before this one.
+ */
+
+:root {
+  color-scheme: light;
+  --bs-purple: #7237ff;
+  --bs-cyan: #13d2e5;
+  /* Cyan's darker shade, deep enough that small labels clear 4.5:1 on the paper. */
+  --bs-teal: #267882;
+  --brand: "Figtree", system-ui, -apple-system, "Segoe UI", sans-serif;
+
+  --paper: #f2f3f0;
+  --paper-2: #ffffff;
+  --ink: #0a0e18;
+  --ink-2: #2b3442;
+  --ink-3: #555d69;
+  --rule: #d6d9db;
+  --rule-soft: #e8eae7;
+  --accent: #7237ff;
+  --spot: #7237ff;
+  --reverse-bg: #0a0e18;
+  --reverse-ink: #f2f3f0;
+  --reverse-ink-2: #9aa1ac;
+  --reverse-spot: #13d2e5;
+  --box-shadow: 0 1px 2px rgba(10, 14, 24, 0.05);
+
+  --serif: "Playfair Display", "Times New Roman", Times, serif;
+  --body: "Source Serif 4", Georgia, "Times New Roman", serif;
+  --util: "IBM Plex Mono", ui-monospace, "SF Mono", Menlo, monospace;
+  --mono: "IBM Plex Mono", ui-monospace, "SF Mono", Menlo, monospace;
+}
+
+/* The dark edition, to the app's own `.dark` tokens: ink ground, card, border, foreground,
+ * muted, links. Cyan is unchanged: the bright brand colours already read on dark. */
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --bs-teal: #13d2e5;
+  --paper: #0a0e18;
+  --paper-2: #151c29;
+  --ink: #f3f3f1;
+  --ink-2: #cfd1d5;
+  --ink-3: #a1a1aa;
+  --rule: #2a3441;
+  --rule-soft: #1d2533;
+  --accent: #a78bfa;
+  --spot: #a78bfa;
+  --reverse-bg: #151c29;
+  --reverse-ink: #f3f3f1;
+  --reverse-ink-2: #a1a1aa;
+  --reverse-spot: #13d2e5;
+  --box-shadow: 0 1px 3px rgba(0, 0, 0, 0.4);
+}
+
+/* Old-style figures in running text, as a book face sets them. Full-height ones in a
+ * headline, where "2.0" in old style reads as a misprint, and ones that line up wherever
+ * they are read down a column. */
+body {
+  font-variant-numeric: oldstyle-nums;
+}
+h1,
+h2,
+h3,
+h4 {
+  font-variant-numeric: lining-nums;
+}
+table,
+.folio,
+.dateline {
+  font-variant-numeric: lining-nums tabular-nums;
+}
+
+/* Mono runs wide: the house letter-spacing was tuned for Helvetica. */
+.byline,
+.folio,
+.dateline,
+.motto,
+.box-head,
+th,
+figcaption .credit {
+  letter-spacing: 0.08em;
+}
+
+/* --- the nameplate ---------------------------------------------------- */
+/* A front page opens the way a news site does: the date at the top left, darkest, and the
+ * edition's number and window at the right, in one thin line. Beneath it the name, flush
+ * left in a heavy serif, the motto under it. The one gradient is the rule above the name;
+ * one heavy rule closes the header, and the dateline sits between two hairlines a breath
+ * below it. The markup is untouched: the writer typed three spans, or two, and here they
+ * stay. */
+.sheet > .folio {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 0;
+  padding: 0 0 7px;
+  text-align: left;
+}
+/* The date leads. It is the middle span of three (number, date, window) and the first of
+ * two (date, window), which is what a paper with no edition number carries. */
+.sheet > .folio > :nth-child(2):not(:last-child),
+.sheet > .folio > :first-child:nth-last-child(2) {
+  order: -1;
+  margin-right: auto;
+  padding-right: 16px;
+  font-weight: 600;
+  letter-spacing: 0.1em;
+  color: var(--ink);
+  text-align: left;
+}
+.sheet > .folio > :nth-child(3)::before {
+  content: "·";
+  margin: 0 0.7em;
+  color: var(--ink-3);
+}
+
+.sheet > .masthead {
+  position: relative;
+  padding: 16px 0 14px;
+  border-top: 0;
+  border-bottom: 3px solid var(--ink);
+  text-align: left;
+}
+.sheet > .masthead::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 0;
+  height: 2px;
+  background: linear-gradient(90deg, var(--bs-purple), var(--bs-cyan));
+}
+.masthead h1 {
+  font-weight: 900;
+  font-size: clamp(2.3rem, 6.2vw, 5.1rem);
+  line-height: 0.95;
+  letter-spacing: -0.018em;
+  text-transform: none;
+}
+.masthead .the {
+  display: inline;
+  margin: 0 0.2em 0 0;
+  font-size: 1em;
+  letter-spacing: 0;
+  text-indent: 0;
+  color: inherit;
+}
+.masthead .motto {
+  margin-top: 9px;
+  font-family: var(--body);
+  font-size: 1.06rem;
+  letter-spacing: 0.005em;
+  text-transform: none;
+  color: var(--ink-2);
+}
+.sheet > .dateline {
+  margin-top: 2px;
+  padding: 8px 0;
+  border-top: 1px solid var(--ink);
+  border-bottom: 1px solid var(--ink);
+}
+@media (max-width: 720px) {
+  .sheet > .masthead {
+    padding: 12px 0 10px;
+  }
+  .masthead .motto {
+    font-size: 0.98rem;
+  }
+}
+/* Stacked on a narrow phone, the dateline keeps the nameplate's left edge: house.css
+ * centres it there, under a name that is centred too, and this one is not. */
+@media (max-width: 430px) {
+  .sheet > .dateline,
+  .sheet > .dateline > * {
+    text-align: left;
+  }
+}
+
+/* --- labels: Brainstorm's section kicker, mono caps in teal ------------ */
+
+.kicker {
+  font-family: var(--mono);
+  font-weight: 600;
+  letter-spacing: 0.2em;
+  color: var(--bs-teal);
+}
+/* The heaviest mono the page carries is 600: asked for more, a browser smears one. */
+.box-head,
+th {
+  font-weight: 600;
+}
+.band-head {
+  position: relative;
+  border-bottom: 0;
+}
+/* The kicker's fading line, as the app's section headers draw it: cyan into nothing. */
+.band-head::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 1px;
+  background: linear-gradient(90deg, rgba(19, 210, 229, 0.55), rgba(19, 210, 229, 0));
+}
+.band-head h2 {
+  font-family: var(--brand);
+  font-weight: 800;
+  letter-spacing: 0.08em;
+}
+
+/* --- cards: rounded, on the card colour, a hairline and the softest shadow --- */
+
+.box {
+  background: var(--paper-2);
+  border: 1px solid var(--rule);
+  border-radius: 12px;
+  box-shadow: var(--box-shadow);
+}
+.box-head {
+  border-bottom-color: var(--rule);
+  color: var(--ink-2);
+}
+figure img {
+  border-radius: 6px;
+  border-color: var(--rule);
+}
+
+/* --- the pull quote ---------------------------------------------------- */
+
+blockquote {
+  padding: 12px 0;
+  border-top: 2px solid var(--ink);
+  border-bottom: 1px solid var(--ink);
+  border-left: 0;
+  font-style: italic;
+  font-size: 1.3rem;
+  line-height: 1.25;
+}
+blockquote::before {
+  content: "\201C";
+  display: block;
+  height: 0.45em;
+  margin-bottom: 4px;
+  font-family: var(--serif);
+  font-style: normal;
+  font-weight: 900;
+  font-size: 2.6em;
+  line-height: 1;
+  color: var(--accent);
+}
+
+/* --- newsprint setting -------------------------------------------------- */
+/* Type is hyphenated, and in the wide columns justified, the way it is set for a
+ * newspaper. Only where the page says what language it is in: a browser hyphenates by
+ * language, and without hyphens a justified line opens into rivers. A narrow column
+ * (a rail, a band's cell) stays ragged for the same reason: at thirty characters a line
+ * there is no room to justify without them, hyphens or not. */
+
+:root[lang] .story p:not(.kicker):not(.byline),
+:root[lang] .band .cell > p:not(.kicker):not(.byline) {
+  hyphens: auto;
+  -webkit-hyphens: auto;
+}
+:root[lang] .col.span-6 .story p:not(.kicker):not(.byline):not(.dek):not(.note),
+:root[lang] .col.span-8 .story p:not(.kicker):not(.byline):not(.dek):not(.note),
+:root[lang] .col.span-12 .story p:not(.kicker):not(.byline):not(.dek):not(.note) {
+  text-align: justify;
+}
+
+/* --- inside today: the section bar -------------------------------------- */
+/* One row under the nameplate at every width: the sections slide sideways, never wrap. It
+ * shares the dateline's lower hairline when there is one, and closes on its own. */
+
+.bs-sections {
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: stretch;
+  margin-top: 2px;
+  border-top: 1px solid var(--ink);
+  border-bottom: 1px solid var(--ink);
+  font-family: var(--mono);
+  font-size: 0.66rem;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  overflow-x: auto;
+  overflow-y: hidden;
+  overscroll-behavior-x: contain;
+  scrollbar-width: none;
+}
+.bs-sections::-webkit-scrollbar {
+  display: none;
+}
+.dateline + .bs-sections {
+  margin-top: 0;
+  border-top: 0;
+}
+.bs-sections a {
+  flex: none;
+  padding: 9px 16px;
+  border: 0;
+  border-left: 1px solid var(--rule);
+  color: var(--ink);
+  font-weight: 600;
+  white-space: nowrap;
+  text-decoration: none;
+}
+.bs-sections a:first-child {
+  padding-left: 0;
+  border-left: 0;
+}
+/* Under a pointer only: on a touch screen a tapped name would stay lit. */
+@media (hover: hover) {
+  .bs-sections a:hover {
+    color: var(--accent);
+  }
+}
+/* The ring is drawn inside the link: the row clips what is outside it. */
+.bs-sections a:focus-visible {
+  outline-offset: -2px;
+}
+[data-bs-section] {
+  scroll-margin-top: 14px;
+}
+/* On a phone the bar stays at the top of the screen, its paper running to the screen's
+ * edges: a paper this long needs its sections within reach from anywhere in it. Each name
+ * is tall enough for a finger. */
+@media (max-width: 720px) {
+  .bs-sections {
+    position: sticky;
+    top: 0;
+    z-index: 20;
+    margin-left: -15px;
+    margin-right: -15px;
+    padding: 0 15px;
+    background: var(--paper);
+    font-size: 0.62rem;
+  }
+  .bs-sections a {
+    display: flex;
+    align-items: center;
+    min-height: 44px;
+    padding: 0 12px;
+    border-left: 0;
+  }
+  [data-bs-section] {
+    scroll-margin-top: 58px;
+  }
+}
+
+/* --- a face beside a quotation ------------------------------------------ */
+/* A half-column portrait in halftone grey, set into the paragraph that quotes the person,
+ * their name beneath. Colour comes back under the pointer. */
+
+.bs-person {
+  position: relative;
+  float: right;
+  width: 58px;
+  margin: 4px 0 4px 12px;
+  text-indent: 0;
+}
+.bs-face {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  width: 100%;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  font: inherit;
+  color: inherit;
+  text-align: center;
+  text-decoration: none;
+  cursor: pointer;
+  -webkit-appearance: none;
+  appearance: none;
+}
+.bs-face > img {
+  display: block;
+  width: 100%;
+  aspect-ratio: 4 / 5;
+  object-fit: cover;
+  object-position: 50% 30%;
+  border: 1px solid var(--rule);
+  border-radius: 3px;
+  background: var(--paper-2);
+  filter: grayscale(1) contrast(1.12) brightness(1.02);
+  transition: filter 0.2s ease;
+}
+.bs-face-name {
+  font-family: var(--mono);
+  font-size: 0.56rem;
+  font-weight: 500;
+  line-height: 1.3;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+  text-indent: 0;
+  color: var(--ink-3);
+  overflow-wrap: anywhere;
+  hyphens: manual;
+  -webkit-hyphens: manual;
+}
+a.bs-face:hover > img,
+a.bs-face:focus-visible > img {
+  filter: grayscale(0.2) contrast(1.05);
+}
+a.bs-face:hover .bs-face-name {
+  color: var(--accent);
+}
+/* A narrow column gives the portrait less room, but never so little that a short name breaks. */
+.col.span-3 .bs-person,
+.col.span-4 .bs-person,
+.band .cell .bs-person {
+  width: 54px;
+  margin-left: 10px;
+}
+
+/* --- what is known of the person, behind their face ---------------------- */
+/* Two faces are set for each person (./faces.ts) and one is shown. A pointer gets the link to
+ * their page, with a card while it rests there. A finger has nowhere to rest and a new tab is
+ * a long way from the paper, so it gets a button that opens a sheet over the foot of the page:
+ * the browser's own popover, which needs no script. A browser without popovers keeps the link. */
+
+button.bs-face {
+  display: none;
+}
+@media (hover: none) {
+  @supports selector(:popover-open) {
+    a.bs-face {
+      display: none;
+    }
+    button.bs-face {
+      display: flex;
+    }
+  }
+}
+button.bs-face:focus-visible {
+  outline: 2px solid rgba(19, 210, 229, 0.55);
+  outline-offset: 2px;
+}
+
+.bs-card,
+.bs-sheet {
+  font-family: var(--body);
+  font-size: 1rem;
+  font-style: normal;
+  font-weight: 400;
+  letter-spacing: 0;
+  text-align: left;
+  text-indent: 0;
+  text-transform: none;
+  color: var(--ink);
+}
+.bs-about {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.bs-about-pic {
+  flex: none;
+  width: 44px;
+  height: 44px;
+  border: 1px solid var(--rule);
+  border-radius: 50%;
+  background: var(--paper);
+  object-fit: cover;
+}
+.bs-about-who {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+.bs-about-name {
+  font-family: var(--serif);
+  font-size: 1.02rem;
+  font-weight: 700;
+  line-height: 1.2;
+  overflow-wrap: anywhere;
+}
+.bs-about-standing {
+  font-family: var(--mono);
+  font-size: 0.6rem;
+  font-weight: 500;
+  line-height: 1.4;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--bs-teal);
+}
+.bs-about-words {
+  display: -webkit-box;
+  overflow: hidden;
+  font-size: 0.84rem;
+  line-height: 1.45;
+  color: var(--ink-2);
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 4;
+  line-clamp: 4;
+}
+.bs-about-go {
+  font-family: var(--mono);
+  font-size: 0.6rem;
+  font-weight: 500;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--accent);
+}
+
+/* The card hangs from the face, inside the link: moving onto it keeps it, and it is the link. */
+.bs-card {
+  position: absolute;
+  top: 100%;
+  right: 0;
+  z-index: 30;
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  width: 248px;
+  padding: 12px;
+  border: 1px solid var(--rule);
+  border-radius: 8px;
+  background: var(--paper-2);
+  box-shadow: 0 10px 28px rgba(10, 14, 24, 0.16);
+  visibility: hidden;
+  opacity: 0;
+  transition:
+    opacity 0.14s ease,
+    visibility 0s linear 0.14s;
+}
+@media (hover: hover) {
+  a.bs-face:hover .bs-card,
+  a.bs-face:focus-visible .bs-card {
+    visibility: visible;
+    opacity: 1;
+    /* A pointer on its way somewhere else shows nothing. */
+    transition-delay: 0.3s;
+  }
+}
+
+/* The sheet is shut until its face opens it, in a browser that has popovers and one that has
+ * not. Open, it covers the page: the dimmed part is a button that shuts it (./faces.ts), and
+ * the sheet itself rises from the foot. */
+.bs-sheet {
+  display: none;
+}
+.bs-sheet:popover-open {
+  position: fixed;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
+  width: auto;
+  max-width: none;
+  height: auto;
+  max-height: none;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  border: 0;
+  background: none;
+}
+.bs-sheet::backdrop {
+  background: none;
+}
+.bs-sheet-shade {
+  flex: 1;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: rgba(10, 14, 24, 0.45);
+  cursor: default;
+  -webkit-appearance: none;
+  appearance: none;
+  -webkit-tap-highlight-color: transparent;
+}
+.bs-sheet-body {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: 12px;
+  box-sizing: border-box;
+  max-height: 80%;
+  /* Over the shade's foot, so the rounded corners show the dimmed page and not a gap. */
+  margin-top: -16px;
+  padding: 20px 18px calc(18px + env(safe-area-inset-bottom, 0px));
+  overflow-y: auto;
+  border-top: 1px solid var(--rule);
+  border-radius: 16px 16px 0 0;
+  background: var(--paper-2);
+  box-shadow: 0 -12px 32px rgba(10, 14, 24, 0.22);
+}
+.bs-sheet .bs-about-pic {
+  width: 56px;
+  height: 56px;
+}
+.bs-sheet .bs-about-name {
+  font-size: 1.2rem;
+}
+.bs-sheet .bs-about-standing {
+  font-size: 0.66rem;
+}
+.bs-sheet .bs-about-words {
+  font-size: 0.95rem;
+  -webkit-line-clamp: 6;
+  line-clamp: 6;
+}
+.bs-sheet-acts {
+  display: flex;
+  gap: 10px;
+  margin-top: 4px;
+}
+.bs-sheet-go,
+.bs-sheet-close {
+  display: inline-flex;
+  flex: 1;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  min-height: 44px;
+  margin: 0;
+  padding: 0 14px;
+  border: 1px solid var(--rule);
+  border-radius: 10px;
+  background: none;
+  font-family: var(--brand);
+  font-size: 0.95rem;
+  font-weight: 600;
+  line-height: 1;
+  text-decoration: none;
+  color: var(--ink);
+  cursor: pointer;
+  -webkit-appearance: none;
+  appearance: none;
+}
+.bs-sheet-go,
+.bs-sheet-go:hover {
+  border-color: var(--bs-purple);
+  background: var(--bs-purple);
+  color: #ffffff;
+}
+.bs-sheet-close:focus-visible {
+  outline: 2px solid rgba(19, 210, 229, 0.55);
+  outline-offset: 2px;
+}
+@keyframes bs-rise {
+  from {
+    opacity: 0;
+    transform: translateY(28px);
+  }
+}
+@keyframes bs-dim {
+  from {
+    opacity: 0;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .bs-sheet:popover-open .bs-sheet-body {
+    animation: bs-rise 0.2s ease-out;
+  }
+  .bs-sheet:popover-open .bs-sheet-shade {
+    animation: bs-dim 0.2s ease-out;
+  }
+}
+
+/* --- the forecast ----------------------------------------------------- */
+/* The strip the app sets under the nameplate (../weather.ts carries its own rules, in the
+ * house's tokens). Here its figures and its sky are in the app's sans: the display serif's
+ * degree sign rides high and loose beside a numeral, and a row of readings is an instrument,
+ * not a headline. Its labels stay in mono, spaced as the dateline above them is. */
+.forecast-temp,
+.forecast-range,
+.forecast-words,
+.forecast-sky {
+  font-family: var(--brand);
+}
+.forecast-temp,
+.forecast-range {
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  font-variant-numeric: lining-nums tabular-nums;
+}
+.forecast-range .low {
+  font-weight: 500;
+}
+.forecast-place,
+.forecast-day {
+  letter-spacing: 0.08em;
+}
+.forecast-credit {
+  letter-spacing: 0;
+}
+
+/* --- links and focus: purple, the interaction colour; cyan, the ring ---- */
+
+a {
+  transition:
+    color 0.2s ease,
+    border-color 0.2s ease;
+}
+a:focus-visible {
+  outline: 2px solid rgba(19, 210, 229, 0.55);
+  outline-offset: 2px;
+}
+@media (prefers-reduced-motion: reduce) {
+  a,
+  .bs-face > img,
+  .bs-card {
+    transition: none;
+  }
+}

@@ -15,6 +15,7 @@
  * services/placeReviews.
  */
 import { starsOf } from "@/lib/thing";
+import { safeHref } from "@/lib/safeHref";
 
 export type Paid = "lightning" | "onchain" | "card" | "cash";
 export const PAID_LABELS: Record<Paid, string> = {
@@ -73,16 +74,21 @@ const tagOf = (tags: string[][], name: string) => tags.find((t) => t[0] === name
 
 const PAID = new Set<string>(Object.keys(PAID_LABELS));
 
-/** Each photo's address: the `url` of an `imeta` tag (NIP-92). */
+/**
+ * Each photo's address: the `url` of an `imeta` tag (NIP-92), web addresses
+ * only. The photos are links (PlaceReviews, BookReviews), so a `javascript:`
+ * url someone wrote is no photo at all.
+ */
 function photosOf(tags: string[][]): string[] {
   const urls = tags
     .filter((t) => t[0] === "imeta")
     .map((t) =>
-      t
-        .slice(1)
-        .find((part) => part.startsWith("url "))
-        ?.slice(4)
-        .trim(),
+      safeHref(
+        t
+          .slice(1)
+          .find((part) => part.startsWith("url "))
+          ?.slice(4),
+      ),
     )
     .filter((url): url is string => !!url);
   return [...new Set(urls)];
@@ -123,10 +129,10 @@ function namesThing(event: EventLike, address: string, mark: ReviewMark): boolea
   return tagOf(event.tags, "a") === address || d === address || d === `${mark}:${address}`;
 }
 
-/** NIP-01's order for one address: the later wins; on a tie, the lower id. */
 /** How far ahead of the reader's clock a record may be dated: a day. */
 const MAX_AHEAD_S = 86_400;
 
+/** NIP-01's order for one address: the later wins; on a tie, the lower id. */
 const isNewer = (a: EventLike, b: EventLike) =>
   a.created_at > b.created_at || (a.created_at === b.created_at && a.id < b.id);
 
@@ -134,16 +140,23 @@ const isNewer = (a: EventLike, b: EventLike) =>
  * The reviews of a place that stand, from what the relays gave: records of
  * this place, dated no more than a day ahead of `now` (unix seconds), and of
  * each person only their newest — one person, one voice, whichever `d` they
- * wrote it under — less any whose removal is among them.
+ * wrote it under — less any whose removal is among them. `removed` are
+ * records already taken down, which the store no longer holds: one of them
+ * can still be a person's newest, and then none of theirs stands (the
+ * contracts' section 4, steps 5 and 6).
  */
 export function standingReviews(
   events: EventLike[],
   address: string,
   now: number,
   mark: ReviewMark = "place",
+  removed: readonly EventLike[] = [],
 ): PlaceReview[] {
   const newest = new Map<string, EventLike>();
-  for (const e of events) {
+  // Records already taken down (lib/eventStore `removedRecords`) still count as a person's newest
+  // (steps 4 and 5), and never stand (step 6).
+  const takenDown = new Set(removed.map((e) => e.id));
+  for (const e of [...events, ...removed]) {
     if (e.kind !== PLACE_REVIEW_KIND || !namesThing(e, address, mark)) continue;
     // One from the future is ignored altogether: it must not replace the real review it would be newer than.
     if (e.created_at > now + MAX_AHEAD_S) continue;
@@ -152,7 +165,7 @@ export function standingReviews(
   }
   const removals = events.filter((e) => e.kind === 5);
   return [...newest.values()]
-    .filter((e) => !removals.some((r) => removes(r, e)))
+    .filter((e) => !takenDown.has(e.id) && !removals.some((r) => removes(r, e)))
     .map(readReview)
     .sort((a, b) => b.at - a.at);
 }
@@ -361,6 +374,7 @@ export function reviewsByPlace(
   events: EventLike[],
   addresses: readonly string[],
   now: number,
+  removed: readonly EventLike[] = [],
 ): Map<string, PlaceReview[]> {
-  return new Map(addresses.map((a) => [a, standingReviews(events, a, now)]));
+  return new Map(addresses.map((a) => [a, standingReviews(events, a, now, "place", removed)]));
 }

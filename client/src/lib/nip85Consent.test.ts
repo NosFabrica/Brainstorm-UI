@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 import { beforeEach, describe, expect, it } from "vitest";
 
 import { getNip85Consent, hasDeclinedNip85, hasNip85Consent, recordNip85Consent } from "./nip85Consent";

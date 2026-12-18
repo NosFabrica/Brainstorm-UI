@@ -1,0 +1,564 @@
+/* "Metro": the day as a transit map. The nameplate is a station sign, every section a
+ * line with its own colour and letter, every story a stop on it, the small print a departures board.
+ * White, black and one hard-working sans; colour only ever says which line you are on. */
+:root {
+  --paper: #ffffff;
+  --paper-2: #f1f2f3;
+  --ink: #111214;
+  --ink-2: #3c3f44;
+  --ink-3: #62666d;
+  --rule: #d3d6da;
+  --rule-soft: #e6e8ea;
+  --accent: #111214;
+  --spot: #d3281c;
+  --line: #d3281c;
+  --reverse-bg: #111214;
+  --reverse-ink: #ffffff;
+  --reverse-ink-2: #c9ccd1;
+  --reverse-spot: #ffc53d;
+  --serif: "Helvetica Neue", Helvetica, Arial, Roboto, "Liberation Sans", sans-serif;
+  --body: "Helvetica Neue", Helvetica, Arial, Roboto, "Liberation Sans", sans-serif;
+  --util: "Helvetica Neue", Helvetica, Arial, Roboto, "Liberation Sans", sans-serif;
+}
+body {
+  font-size: 16px;
+  line-height: 1.5;
+  counter-reset: route;
+}
+/* The margins hold the page to 1240px, so the sign and the board can run edge to edge. */
+.sheet {
+  --pad: max(40px, calc(50vw - 620px));
+  max-width: none;
+  padding: 0 var(--pad);
+}
+h1,
+h2,
+h3,
+h4 {
+  letter-spacing: -0.025em;
+  line-height: 1.08;
+}
+
+/* The sign over the platform: black enamel, one white stripe. */
+.sheet > .folio,
+.sheet > .masthead,
+.sheet > .dateline {
+  margin: 0 calc(-1 * var(--pad));
+  padding-left: var(--pad);
+  padding-right: var(--pad);
+  background: var(--ink);
+  color: #fff;
+  border: 0;
+}
+.sheet > .folio {
+  padding-top: 24px;
+  padding-bottom: 0;
+  font-size: 0.86rem;
+  font-weight: 500;
+  letter-spacing: 0;
+  text-transform: none;
+  background: linear-gradient(var(--ink) 9px, #fff 9px 12px, var(--ink) 12px);
+}
+.sheet > .masthead {
+  padding-top: 34px;
+  padding-bottom: 22px;
+  text-align: left;
+}
+.masthead h1 {
+  font-size: clamp(3rem, 9.4vw, 7.6rem);
+  letter-spacing: -0.055em;
+  line-height: 0.88;
+  text-transform: none;
+  margin-left: -0.05em;
+}
+.masthead .the {
+  display: inline;
+  margin: 0 0.2em 0 0;
+  font-size: 1em;
+  letter-spacing: inherit;
+  text-indent: 0;
+  color: inherit;
+}
+.masthead .motto {
+  margin-top: 18px;
+  font-size: 1.12rem;
+  letter-spacing: -0.005em;
+  text-transform: none;
+  color: #fff;
+}
+.sheet > .dateline {
+  padding-top: 0;
+  padding-bottom: 20px;
+  font-size: 0.86rem;
+  letter-spacing: 0;
+  text-transform: none;
+  color: #c9ccd1;
+}
+.sheet > .forecast {
+  padding: 22px 0 18px;
+  border-bottom: 0;
+}
+.forecast .forecast-place,
+.forecast .forecast-day {
+  font-size: 0.86rem;
+  letter-spacing: 0;
+  text-transform: none;
+  color: var(--ink);
+}
+.forecast .forecast-temp,
+.forecast .forecast-range {
+  letter-spacing: -0.03em;
+}
+
+/* A line, and the stops on it. Cells touch, so the line runs unbroken from stop to stop. */
+.fold {
+  margin-top: 24px;
+  border: 0;
+}
+.col,
+.col:first-child,
+.col:last-child,
+.cell,
+.cell:first-child,
+.cell:last-child {
+  position: relative;
+  border: 0;
+  border-top: 9px solid var(--line);
+  padding: 34px 36px 0 0;
+}
+.col:last-child,
+.cell:last-child {
+  padding-right: 0;
+}
+.col::before,
+.cell::before {
+  content: "";
+  position: absolute;
+  top: -17px;
+  left: 0;
+  width: 17px;
+  height: 17px;
+  border: 4px solid var(--ink);
+  border-radius: 50%;
+  background: #fff;
+}
+.col:first-child::before {
+  width: 25px;
+  height: 25px;
+  top: -21px;
+}
+.cell {
+  gap: 9px;
+}
+.band,
+.band.tinted {
+  margin: 0;
+  padding: 72px 0 0;
+  border: 0;
+  background: none;
+}
+.band:has(> .band-head) {
+  counter-increment: route;
+}
+.band:nth-of-type(6n + 2) {
+  --line: #0b5fc0;
+}
+.band:nth-of-type(6n + 3) {
+  --line: #0a7a3d;
+}
+.band:nth-of-type(6n + 4) {
+  --line: #b65300;
+}
+.band:nth-of-type(6n + 5) {
+  --line: #7a2fb5;
+}
+.band:nth-of-type(6n + 6) {
+  --line: #00748a;
+}
+.band-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 16px;
+  margin: 0 0 30px;
+  padding: 0;
+  border: 0;
+}
+.band-head h2 {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  font-size: clamp(1.8rem, 3.2vw, 2.6rem);
+  letter-spacing: -0.04em;
+  text-transform: none;
+  line-height: 1;
+}
+.band > .band-head h2::before {
+  content: counter(route, upper-alpha);
+  flex: none;
+  width: 1.32em;
+  height: 1.32em;
+  border-radius: 50%;
+  background: var(--line);
+  color: #fff;
+  font-size: 0.92em;
+  line-height: 1.34em;
+  letter-spacing: 0;
+  text-align: center;
+}
+.band-head .note {
+  font-size: 1rem;
+  color: var(--ink-3);
+}
+.cell:only-child {
+  grid-column: 1 / -1;
+}
+.cell:nth-child(n):has(> .box:only-child) {
+  padding: 0;
+  border: 0;
+}
+.cell:has(> .box:only-child)::before {
+  display: none;
+}
+.cell .band-head {
+  margin-bottom: 12px;
+}
+.cell .band-head h2 {
+  font-size: 1.8rem;
+}
+.cols4,
+.cols5 {
+  grid-template-columns: repeat(4, 1fr);
+}
+.cols2,
+.cols3,
+.cols4,
+.cols5 {
+  row-gap: 46px;
+}
+.spread + [class^="cols"] {
+  margin-top: 48px;
+}
+
+.lead-head {
+  font-size: clamp(2.3rem, 4.9vw, 4.1rem);
+  letter-spacing: -0.045em;
+  line-height: 0.98;
+}
+.main-head {
+  font-size: clamp(1.6rem, 2.4vw, 2.1rem);
+  letter-spacing: -0.035em;
+}
+.sub-head {
+  font-size: 1.5rem;
+}
+.small-head {
+  font-size: 1.28rem;
+}
+.kicker,
+.story p.kicker {
+  font-size: 0.88rem;
+  letter-spacing: 0;
+  text-transform: none;
+  color: var(--line);
+}
+.byline,
+.story p.byline {
+  font-size: 0.86rem;
+  letter-spacing: 0;
+  text-transform: none;
+}
+.dek,
+.story p.dek {
+  font-style: normal;
+  font-size: 1.22rem;
+  line-height: 1.36;
+  letter-spacing: -0.012em;
+  color: var(--ink);
+  max-width: 60ch;
+}
+.note {
+  font-style: normal;
+  font-size: 0.95rem;
+  line-height: 1.5;
+  color: var(--ink-2);
+}
+.story {
+  gap: 12px;
+}
+.story p {
+  font-size: 1rem;
+  line-height: 1.55;
+  max-width: 70ch;
+  hyphens: manual;
+}
+.col.span-4 .story p {
+  font-size: 0.95rem;
+}
+.col.span-4 .story p.dek {
+  font-size: 1.08rem;
+}
+.story p.first::first-letter {
+  float: none;
+  padding: 0;
+  font: inherit;
+  color: inherit;
+}
+.story + .story {
+  margin-top: 26px;
+  padding-top: 26px;
+  border-top: 1px solid var(--rule);
+}
+a {
+  border-bottom-color: #a9adb4;
+}
+q + a,
+td a,
+blockquote + .note a {
+  font-size: 0.8em;
+  font-weight: 600;
+  color: var(--ink-3);
+  border: 0;
+}
+
+/* A pull quote is a service notice. */
+blockquote {
+  margin: 10px 0 6px;
+  padding: 30px 26px 24px;
+  background: linear-gradient(var(--ink) 8px, #fff 8px 10px, var(--ink) 10px);
+  color: #fff;
+  font-weight: 700;
+  font-size: 1.6rem;
+  line-height: 1.16;
+  letter-spacing: -0.028em;
+}
+.box {
+  gap: 0;
+  padding: 0 22px 20px;
+  border: 0;
+  background: var(--paper-2);
+}
+.box-head {
+  margin: 0 -22px 8px;
+  padding: 11px 22px 10px;
+  border: 0;
+  background: var(--ink);
+  color: #fff;
+  font-size: 1.02rem;
+  letter-spacing: -0.01em;
+  text-transform: none;
+}
+.wire-item,
+.agate .wire-item {
+  padding: 12px 0;
+  border-bottom: 1px solid var(--rule);
+}
+.wire-item p {
+  font-size: 0.95rem;
+  line-height: 1.48;
+  max-width: 80ch;
+}
+figure img {
+  border: 0;
+}
+figcaption {
+  font-style: normal;
+  font-size: 0.88rem;
+}
+figcaption .credit {
+  font-size: 0.82rem;
+  letter-spacing: 0;
+  text-transform: none;
+}
+
+/* The departures board closes the page. */
+.agate {
+  margin: 80px calc(-1 * var(--pad)) 0;
+  padding: 40px var(--pad) 44px;
+  border: 0;
+  background: var(--ink);
+  color: #fff;
+  --ink-2: #d4d7db;
+  --ink-3: #a9adb4;
+  --rule: #3b3e44;
+}
+.agate .cell,
+.agate .cell:first-child,
+.agate .cell:last-child {
+  padding: 0 26px 0 0;
+  border: 0;
+  gap: 4px;
+}
+.agate .cell::before {
+  display: none;
+}
+.agate .box-head {
+  margin: 0 0 4px;
+  padding: 0 0 12px;
+  border-bottom: 2px solid #fff;
+  font-size: 1.05rem;
+  background: none;
+}
+.agate .wire-item p,
+.agate .note,
+.agate p {
+  font-size: 0.87rem;
+  line-height: 1.45;
+}
+.agate .box-head:nth-child(n) {
+  font-size: 1.05rem;
+  color: #fff;
+}
+.agate strong,
+.agate b,
+.agate td.num {
+  color: #ffc53d;
+}
+.agate a {
+  border-bottom-color: #5a5e65;
+}
+.agate th,
+.agate td {
+  border-bottom: 1px solid var(--rule);
+  font-size: 0.85rem;
+}
+th {
+  letter-spacing: 0;
+  text-transform: none;
+}
+td.num {
+  font-family: var(--util);
+  font-weight: 700;
+  font-size: 0.9rem;
+}
+.sheet > .agate + .note {
+  margin: 0 calc(-1 * var(--pad)) !important;
+  padding: 0 var(--pad) 34px;
+  background: var(--ink);
+  color: #a9adb4;
+  text-align: left !important;
+}
+.reverse:nth-child(n) {
+  background: var(--reverse-bg);
+  color: var(--reverse-ink);
+  padding: 30px 28px;
+}
+.reverse :is(p, q, blockquote, a):nth-child(n) {
+  color: inherit;
+}
+.reverse p.kicker:nth-child(n) {
+  color: var(--reverse-spot);
+}
+
+@media (max-width: 1000px) {
+  .cols3,
+  .cols4,
+  .cols5 {
+    grid-template-columns: repeat(2, 1fr);
+  }
+  .col.span-8,
+  .col.span-4 {
+    grid-column: 1 / -1;
+  }
+  .col + .col {
+    margin-top: 48px;
+  }
+  .agate {
+    grid-template-columns: repeat(2, 1fr);
+    row-gap: 36px;
+  }
+}
+/* On a phone the line turns and runs down the page, as it does on the map by the doors. */
+@media (max-width: 720px) {
+  .sheet {
+    --pad: 18px;
+  }
+  .sheet > .folio,
+  .sheet > .dateline {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0 16px;
+  }
+  .dateline > :nth-child(n),
+  .folio > :nth-child(n) {
+    text-align: left;
+  }
+  .sheet > .masthead {
+    padding-top: 22px;
+    padding-bottom: 16px;
+  }
+  .masthead h1 {
+    font-size: 3.5rem;
+  }
+  .masthead .motto {
+    font-size: 1rem;
+  }
+  .band,
+  .band.tinted {
+    margin: 0;
+    padding: 48px 0 0;
+  }
+  .band-head {
+    margin-bottom: 20px;
+  }
+  .cols2,
+  .cols3,
+  .cols4,
+  .cols5,
+  .fold {
+    gap: 0;
+  }
+  .fold {
+    margin-top: 12px;
+  }
+  .col,
+  .col:first-child,
+  .col:last-child,
+  .cell,
+  .cell:first-child,
+  .cell:last-child {
+    margin: 0 0 0 5px;
+    padding: 0 0 36px 24px;
+    border-top: 0;
+    border-left: 7px solid var(--line);
+  }
+  .col:last-child,
+  .cell:last-child {
+    padding-bottom: 6px;
+  }
+  .col::before,
+  .cell::before,
+  .col:first-child::before {
+    top: 0;
+    left: -14px;
+    width: 13px;
+    height: 13px;
+  }
+  .cell:has(> .box:only-child) {
+    margin: 0;
+    padding: 0;
+    border: 0;
+  }
+  .cell:has(> .box:only-child)::before {
+    display: none;
+  }
+  .agate {
+    margin: 56px calc(-1 * var(--pad)) 0;
+    padding: 30px var(--pad) 32px;
+    gap: 32px;
+  }
+  .agate .cell:nth-child(n) {
+    margin: 0;
+    padding: 0;
+    border: 0;
+  }
+  blockquote {
+    font-size: 1.4rem;
+  }
+  .spread {
+    gap: 20px;
+  }
+  .spread + [class^="cols"] {
+    margin-top: 32px;
+  }
+}

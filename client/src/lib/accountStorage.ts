@@ -25,13 +25,15 @@ const NAMESPACES = {
   brainstorm_calc_active: "session",
   brainstorm_scores_ready_nudge: "session",
 
-  // "at most one automatic scoring kick per account, ever" — a promise about the
-  // identity, not the Session. Clearing it on sign-out re-arms the kick, which is
-  // the loop `AutoScoreReturning` exists to stop.
+  // Nothing writes it now: the app no longer starts a calculation on its own
+  // (the server's scheduler takes any account that follows somebody). Older
+  // versions left the marker, and an Account leaving the device takes it along.
   brainstorm_auto_score_kicked: "device",
   brainstorm_known_follows: "device",
   brainstorm_known_followers: "device",
   brainstorm_invite_card_seen: "device",
+  // Nothing writes it since #270, but older versions left a score history here,
+  // and an Account leaving the device takes that with it too.
   brainstorm_score_journal: "device",
   brainstorm_network_alerts_ignored: "device",
   brainstorm_network_alerts_seen: "device",
@@ -47,12 +49,22 @@ const NAMESPACES = {
   brainstorm_recent_searches: "device",
   brainstorm_trust_preset: "device",
   brainstorm_postsignup_dismissed: "device",
+  // The first run (/start) was finished or skipped: never sent there again.
+  brainstorm_first_run: "device",
   brainstorm_activate_nudge_dismissed: "device",
   brainstorm_invite_cta_dismissed: "device",
   brainstorm_activate_seen: "device",
   brainstorm_nip85_dismissed_at: "device",
   brainstorm_nip85_consent: "device",
   brainstorm_assistant: "device",
+  // What was said to the Brainstorm Assistant, and the drafts it holds (components/items/assistant).
+  brainstorm_assistant_chat: "session",
+  // Which of the account's saved AI model keys it last used there, and the model picked for each
+  // provider (components/items/assistant/modelSource). Never a key.
+  brainstorm_assistant_model: "device",
+  // Whether the account named Brainstorm AI as its model, over any key it saved (lib/houseChoice):
+  // the chat, the paper and the AI model settings read the same answer.
+  brainstorm_house_chosen: "device",
   brainstorm_relay_auth: "device",
   // What the reader read, accepted, pinned and hid in Messages, and their timers.
   // Keyed by the people they talk to, so it goes at sign-out with the sealed
@@ -60,7 +72,51 @@ const NAMESPACES = {
   // muted and accepted come back at the next sign-in from the account's own
   // encrypted copy (lib/dm/prefsSync).
   brainstorm_dm_prefs: "session",
+  // Today's front page: whether this account publishes to its Observer, and whether it
+  // has seen (and accepted) the notice that the Observer is public.
+  "frontPage:publish": "device",
+  "frontPage:observerNotice": "device",
+  // Whether this account has been through, or left, the Observer's first-run questions.
+  "frontPage:firstRun": "device",
+  // The runner (their Brainstorm Assistant) the account's own schedule last named: whose
+  // Observer site for them the device keeps (lib/eventCache).
+  brainstorm_observer_runner: "device",
+  // The model this account last printed with per endpoint (`frontPage:model:<pubkey>:<url>`):
+  // what the schedule's first edit migrates as its `model`.
+  "frontPage:model": "device",
+  // The papers this account printed in this browser (day, lead headline, the Kitchen's
+  // recipe): the next edition's number, recent headlines and recipes not to run again.
+  "frontPage:prints": "device",
+  // The papers this account printed here whose published copy leaves out what the reader
+  // keeps private (services/printJob `readWhole`), whole. Signing out ends them: a shared
+  // device keeps no copy of what was kept off the public site.
+  "frontPage:whole": "session",
+  // A Routstr purchase in flight (lib/routstrPurchase): the bolt11 and invoice id, and a
+  // bought key only until it is saved to kind 12000. The one payment record the app keeps
+  // here; it outlives a sign-out, since money in flight must, and goes with the Account.
+  "routstr:pending": "device",
 } as const satisfies Record<string, Lifetime>;
+
+/**
+ * sessionStorage rows (this tab only) that belong to one Account: they go at sign-out
+ * too, so the next person to sign in on this tab doesn't find the last one's paper.
+ */
+const TAB_NAMESPACES = ["frontPage:last"] as const;
+
+export type TabNamespace = (typeof TAB_NAMESPACES)[number];
+
+/** The sessionStorage row this namespace keeps for one Account. */
+export function tabKey(namespace: TabNamespace, pubkey: string): string {
+  return `${namespace}:${pubkey}`;
+}
+
+function clearTab(pubkey: string): void {
+  try {
+    for (const ns of TAB_NAMESPACES) sessionStorage.removeItem(tabKey(ns, pubkey));
+  } catch {
+    /* private browsing, or storage already gone */
+  }
+}
 
 export type AccountNamespace = keyof typeof NAMESPACES;
 
@@ -99,9 +155,11 @@ function clear(pubkey: string, lifetimes: readonly Lifetime[]): void {
  */
 export function clearSessionScopedStorage(pubkey: string): void {
   clear(pubkey, ["session"]);
+  clearTab(pubkey);
 }
 
 /** The Account is leaving this device — everything it kept here goes with it. */
 export function clearAccountStorage(pubkey: string): void {
   clear(pubkey, ["session", "device"]);
+  clearTab(pubkey);
 }

@@ -5,13 +5,21 @@
  */
 import type { NostrEvent } from "nostr-tools";
 import { accountManager } from "@/accounts";
+import type { BrainstormAccount } from "@/accounts/metadata";
 import { activeAccount, signAs, signingFailure, type PublishOutcome } from "@/accounts/signing";
 import { eventStore } from "@/lib/eventStore";
 import { BLOSSOM_SERVER_LIST_KIND, blossomServerTags } from "@/lib/blossomServers";
 import { publishToRelays } from "@/services/nostr";
 
-export async function nostrAuthHeader(template: { kind: number; tags: string[][]; content: string }): Promise<string> {
-  const account = activeAccount();
+/**
+ * A BUD-11 `Authorization` header, signed by `account`, else by the Active Account. A flow
+ * that outlives a moment (publishing the Observer) passes the account it started for: an
+ * account switched in meanwhile must never sign for the other one's files.
+ */
+export async function nostrAuthHeader(
+  template: { kind: number; tags: string[][]; content: string },
+  account: BrainstormAccount | undefined = activeAccount(),
+): Promise<string> {
   if (!account) throw new Error("Sign in to upload a file.");
   const signed = await signAs(account, template);
   return `Nostr ${btoa(JSON.stringify(signed))}`;
@@ -80,12 +88,21 @@ export async function uploadToBlossom(
 }
 
 /** Publish the account's Blossom server list (BUD-03, kind 10063) to its outbox relays. */
-export async function publishBlossomServers(servers: string[]): Promise<PublishOutcome> {
+export async function publishBlossomServers(
+  servers: string[],
+  /** Seconds: past the version this edit replaces (hooks/useReplaceableListDraft). */
+  { createdAt }: { createdAt?: number } = {},
+): Promise<PublishOutcome> {
   const account = accountManager.active;
   if (!account) return { success: false, error: "Sign in first." };
   let signed: NostrEvent;
   try {
-    signed = await signAs(account, { kind: BLOSSOM_SERVER_LIST_KIND, tags: blossomServerTags(servers), content: "" });
+    signed = await signAs(account, {
+      kind: BLOSSOM_SERVER_LIST_KIND,
+      tags: blossomServerTags(servers),
+      content: "",
+      ...(createdAt ? { created_at: createdAt } : {}),
+    });
   } catch (error) {
     return signingFailure(error);
   }

@@ -8,16 +8,14 @@ import {
   advertisedRelays,
   appMetadata,
   FALLBACK_NIP46_RELAY,
-  isRemoteSignerTimeout,
   NIP46_PERMISSIONS,
   NSEC_APP_RELAY,
   REQUEST_TIMEOUT_MS,
   RemoteAccount,
   RemoteSigner,
   SIGNED_KINDS,
-  subscribeRelays,
-  withTimeout,
 } from "./remote-signer";
+import { isRemoteSignerTimeout, withTimeout } from "./signer-timeout";
 import { installRemoteTransport } from "./remote-transport";
 import { signerApproval$ } from "./signer-approval";
 
@@ -25,10 +23,12 @@ describe("what we ask a signer for", () => {
   it("names every kind the app signs, so nothing becomes a later prompt", () => {
     // NIP-46 has no way to ask for more later, and under Amber's default policy
     // an omitted kind is a notification its owner may never see.
-    for (const kind of [0, 3, 5, 13, 1984, 9734, 10000, 10002, 10040, 10050, 22242, 24242, 27235, 30078]) {
+    for (const kind of [
+      0, 3, 5, 13, 1984, 9734, 10000, 10002, 10040, 10050, 10063, 12000, 22242, 24242, 27235, 30078, 34817, 35128,
+    ]) {
       expect(NIP46_PERMISSIONS).toContain(`sign_event:${kind}`);
     }
-    expect(SIGNED_KINDS).toHaveLength(14);
+    expect(SIGNED_KINDS).toHaveLength(18);
   });
 
   it("asks for NIP-44 explicitly — buildSigningPermissions never does", () => {
@@ -67,7 +67,7 @@ describe("relays", () => {
   // became a permanent background reconnect loop. nsec.app can still be paired by
   // pasting its `bunker://` link, which carries its own relays.
   it("does not carry a relay only one signer needs", () => {
-    expect(subscribeRelays()).not.toContain(NSEC_APP_RELAY);
+    expect(advertisedRelays()).not.toContain(NSEC_APP_RELAY);
   });
 
   it("advertises only ours, so no other signer's traffic routes through it", () => {
@@ -106,7 +106,7 @@ describe("relays", () => {
 
   it("puts the narrow set in the URI even though the signer listens broadly", () => {
     installRemoteTransport(createFakeRemoteSigner().pool);
-    const signer = new RemoteSigner({ relays: subscribeRelays(), requireConnectSecret: true });
+    const signer = new RemoteSigner({ relays: advertisedRelays(), requireConnectSecret: true });
     const uri = parseNostrConnectURI(signer.nostrConnectURI());
 
     expect(uri.relays).toEqual(advertisedRelays());

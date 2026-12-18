@@ -6,22 +6,31 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import type { apiClient } from "@/services/api";
 
+type Api = typeof apiClient;
 const api = vi.hoisted(() => ({
-  getAdminStats: vi.fn(async () => ({ scoredUsers: 0, spAdopters: 0, queueDepth: 0, totalUsers: 0 })),
-  getAdminUsers: vi.fn(async () => ({ items: [], total: 0, pages: 1 })),
-  getAdminActivity: vi.fn(async () => ({ items: [], total: 0, pages: 1 })),
-  getSchedulingPolicies: vi.fn(async () => []),
-  getGrapeRankResult: vi.fn(async () => null),
-  getAdminUserHistory: vi.fn(async () => ({ items: [] })),
-  getBrainstormPubkey: vi.fn(async () => null),
-  triggerUserGraperank: vi.fn(),
+  getAdminStats: vi.fn<Api["getAdminStats"]>(async () => ({
+    scoredUsers: 0,
+    spAdopters: 0,
+    queueDepth: 0,
+    totalUsers: 0,
+    totalReports: 0,
+  })),
+  getAdminUsers: vi.fn<Api["getAdminUsers"]>(async () => ({ items: [], total: 0, pages: 1 })),
+  getAdminActivity: vi.fn<Api["getAdminActivity"]>(async () => ({ items: [], total: 0, pages: 1 })),
+  getSchedulingPolicies: vi.fn<Api["getSchedulingPolicies"]>(async () => []),
+  getGrapeRankResult: vi.fn<Api["getGrapeRankResult"]>(async () => null),
+  getAdminUserHistory: vi.fn<Api["getAdminUserHistory"]>(async () => ({ items: [] })),
+  getAdminUserClients: vi.fn<Api["getAdminUserClients"]>(async () => []),
+  getBrainstormPubkey: vi.fn<Api["getBrainstormPubkey"]>(async () => null),
+  triggerUserGraperank: vi.fn<Api["triggerUserGraperank"]>(),
 }));
 vi.mock("@/services/api", () => ({ apiClient: api, isAuthRedirecting: () => false }));
 vi.mock("@/services/support", () => ({ ADMIN_SUPPORT_QUERY_KEY: ["support"], adminListTickets: async () => [] }));
 vi.mock("@/services/nostr", () => ({ fetchProfile: async () => null, searchNostrProfiles: async () => [] }));
+vi.mock("@/hooks/useLiveProfile", () => ({ useLiveProfiles: () => new Map() }));
 vi.mock("@/services/trustSource", () => ({ resolveHouseObserver: async () => null }));
-vi.mock("@/services/wotRanks", () => ({ fetchAuthorRanks: async () => ({ ranks: new Map(), source: null }) }));
 vi.mock("@/hooks/useActiveAccountDisplay", () => ({
   useActiveAccountDisplay: () => ({ isAdmin: true, pubkey: "a".repeat(64) }),
 }));
@@ -33,6 +42,10 @@ vi.mock("@/components/Footer", () => ({ Footer: () => null }));
 vi.mock("@/components/PageBackground", () => ({ default: () => null }));
 vi.mock("@/components/DeferredSession", () => ({ DeferredSessionNotice: () => null }));
 vi.mock("@/components/admin/NostrHealthCard", () => ({ NostrHealthCard: () => null }));
+// The Health tab times a socket to each relay on open.
+vi.mock("@/pages/admin/health/useRelayLatency", () => ({
+  useRelayLatency: () => ({ relayLatencies: [], relayCheckRunning: false, runRelayCheck: () => {} }),
+}));
 vi.mock("@/components/admin/support/AdminSupportCards", () => ({ AdminSupportCards: () => null }));
 vi.mock("@/components/admin/billing/AdminBillingCards", () => ({ AdminBillingCards: () => null }));
 vi.mock("@/components/admin/billing/PlanMappingsCard", () => ({ PlanMappingsCard: () => null }));
@@ -93,7 +106,7 @@ describe("the admin dashboard's time range", () => {
     });
     // The backend pages at 100 rows: 4,856 records in the last 7 days span 49 pages.
     const TOTAL = 4856;
-    api.getAdminActivity.mockImplementation(async ({ page = 1 }: { page?: number }) => {
+    api.getAdminActivity.mockImplementation(async ({ page = 1 } = {}) => {
       const from = (page - 1) * 100;
       const items = Array.from({ length: Math.max(0, Math.min(100, TOTAL - from)) }, (_, i) => record(from + i));
       return { items, total: TOTAL, pages: 49 };
@@ -128,7 +141,7 @@ describe("the admin dashboard's time range", () => {
   it("shows the header cards' state now, from every user, whatever the range", async () => {
     // 271 users, all scored, over three backend pages; the range is one hour.
     const TOTAL = 271;
-    api.getAdminUsers.mockImplementation(async ({ page = 1, days }: { page?: number; days?: number }) => {
+    api.getAdminUsers.mockImplementation(async ({ page = 1, days } = {}) => {
       if (days !== 9999) return { items: [], total: 0, pages: 1 };
       const from = (page - 1) * 100;
       const items = Array.from({ length: Math.max(0, Math.min(100, TOTAL - from)) }, (_, i) => ({
@@ -153,7 +166,7 @@ describe("the admin dashboard's time range", () => {
   it("reads success rate, failed count and queue depth off every user's latest run", async () => {
     // Ten users: eight succeeded, one failed, one still waiting.
     const statuses = [...Array(8).fill("success"), "failed", "waiting"];
-    api.getAdminUsers.mockImplementation(async ({ days }: { days?: number }) => {
+    api.getAdminUsers.mockImplementation(async ({ days } = {}) => {
       if (days !== 9999) return { items: [], total: 0, pages: 1 };
       const items = statuses.map((latest_status, i) => ({
         pubkey: String(i).padStart(64, "0"),
@@ -224,7 +237,7 @@ describe("the admin dashboard's time range", () => {
       times_calculated: 1,
       last_updated: new Date().toISOString(),
     });
-    api.getAdminUsers.mockImplementation(async ({ page = 1, size = 25 }: { page?: number; size?: number }) => {
+    api.getAdminUsers.mockImplementation(async ({ page = 1, size = 25 } = {}) => {
       const from = (page - 1) * size;
       const items = Array.from({ length: Math.max(0, Math.min(size, TOTAL - from)) }, (_, i) => user(from + i));
       return { items, total: TOTAL, pages: Math.ceil(TOTAL / size) };
@@ -255,7 +268,7 @@ describe("the admin dashboard's time range", () => {
   });
 
   it("keeps the header cards for the Overview and folds them to one line elsewhere, badges gone", async () => {
-    api.getAdminUsers.mockImplementation(async ({ days }: { days?: number }) => {
+    api.getAdminUsers.mockImplementation(async ({ days } = {}) => {
       if (days !== 9999) return { items: [], total: 0, pages: 1 };
       const items = Array.from({ length: 3 }, (_, i) => ({
         pubkey: String(i).padStart(64, "0"),
@@ -318,7 +331,7 @@ describe("the admin dashboard's time range", () => {
     expect(card.querySelectorAll("div").length).toBeLessThan(6);
   });
 
-  it("keeps the Users directory to six named columns", async () => {
+  it("keeps the Users directory to eight named columns, signup and last client among them", async () => {
     api.getAdminUsers.mockResolvedValue({
       items: [
         {
@@ -331,6 +344,8 @@ describe("the admin dashboard's time range", () => {
           last_triggered: new Date().toISOString(),
           last_updated: new Date().toISOString(),
           scheduling_name: "Free",
+          signup_client: "nostria.app",
+          last_client: null,
         },
       ],
       total: 1,
@@ -345,11 +360,44 @@ describe("the admin dashboard's time range", () => {
       .getAllByRole("columnheader")
       .map((th) => th.textContent?.trim())
       .filter(Boolean);
-    expect(labels).toEqual(["Person", "Status", "Tier", "Runs", "Last run", "Actions"]);
+    expect(labels).toEqual(["Person", "Status", "Tier", "Signup client", "Last client", "Runs", "Last run", "Actions"]);
+    expect(within(panel).getByTestId("cell-signup-client-0")).toHaveTextContent("nostria.app");
+    expect(within(panel).getByTestId("cell-last-client-0")).toHaveTextContent("—");
     // The run and the publication read as one status; the algorithm and TA key live in the expanded row.
     const row = within(panel).getByTestId("row-user-0");
     expect(row).toHaveTextContent(/scored · published/i);
     expect(row).not.toHaveTextContent(/graperank/);
+  });
+
+  it("narrows the Users directory by signup client", async () => {
+    const person = (c: string, signup_client: string | null) => ({
+      pubkey: c.repeat(64),
+      ta_pubkey: null,
+      latest_status: "success",
+      latest_ta_status: "success",
+      latest_algorithm: "graperank",
+      times_calculated: 1,
+      last_triggered: new Date().toISOString(),
+      last_updated: new Date().toISOString(),
+      scheduling_id: null,
+      scheduling_name: "Free",
+      signup_client,
+      last_client: null,
+    });
+    api.getAdminUsers.mockResolvedValue({
+      items: [person("1", "nostria.app"), person("2", null)],
+      total: 2,
+      pages: 1,
+    });
+    renderPage();
+    fireEvent.click(await screen.findByTestId("tab-users"));
+    const panel = await screen.findByTestId("panel-users");
+    await waitFor(() => expect(within(panel).getByTestId("row-user-1")).toBeInTheDocument());
+
+    fireEvent.change(within(panel).getByTestId("select-signup-client"), { target: { value: "none" } });
+
+    await waitFor(() => expect(within(panel).queryByTestId("row-user-1")).toBeNull());
+    expect(within(panel).getByTestId("cell-signup-client-0")).toHaveTextContent("—");
   });
 
   it("sets no text smaller than 10px, on any tab", async () => {
@@ -407,5 +455,43 @@ describe("the admin dashboard's time range", () => {
     await waitFor(() => expect(api.getAdminUsers).toHaveBeenLastCalledWith(expect.objectContaining({ days: 14 })));
     expect(new URLSearchParams(window.location.search).get("range")).toBe("14d");
     expect(screen.getByTestId("system-state-note")).toHaveTextContent(/last 14 days/i);
+  });
+});
+
+describe("runs that fail because of the user's own graph", () => {
+  const run = (id: number, error: Record<string, unknown>) => ({
+    private_id: id,
+    created_at: new Date().toISOString(),
+    updated_at: new Date().toISOString(),
+    status: "failure",
+    ta_status: "failure",
+    internal_publication_status: "failure",
+    error,
+    count_values: null,
+    password: "",
+    algorithm: "graperank",
+    parameters: "",
+    how_many_others_with_priority: 0,
+    pubkey: String(id).repeat(64).slice(0, 64),
+    trigger_source: "scheduled",
+  });
+
+  it("show as warnings, not failures", async () => {
+    api.getAdminActivity.mockResolvedValue({
+      items: [
+        run(1, { code: "NO_ELIGIBLE_USERS", message: "Observer is not connected", severity: "warning" }),
+        run(2, { code: "NEO4J_ERROR", message: "neo4j down", severity: "error" }),
+      ],
+      total: 2,
+      pages: 1,
+    } as never);
+    window.history.replaceState({}, "", "/admin?range=24h&tab=activity");
+    renderPage();
+    const card = await screen.findByTestId("card-failure-breakdown");
+    await waitFor(() => expect(card).toHaveTextContent(/1 failed request/i));
+    expect(card).not.toHaveTextContent(/not connected/i);
+    expect(await screen.findByTestId("row-activity-warning-preview-1")).toHaveTextContent(/not connected/i);
+    expect(screen.queryByTestId("row-activity-failure-preview-1")).toBeNull();
+    expect(screen.getByTestId("row-activity-failure-preview-2")).toBeInTheDocument();
   });
 });

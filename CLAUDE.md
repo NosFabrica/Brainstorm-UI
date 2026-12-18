@@ -7,11 +7,12 @@ in `NosFabrica/protocols`.
 
 ## Orientation
 
-- **Architecture overview** — [ARCHITECTURE.md](ARCHITECTURE.md): the routing model (anonymous search-first vs. authenticated), `RequireAuth`/`optionalAuthFetch` data paths, the staging/production API switcher, known backend gaps. Read it before structural work.
+- **Architecture overview** — [ARCHITECTURE.md](ARCHITECTURE.md): the routing model (anonymous search-first vs. authenticated), `RequireAuth`/`optionalAuthFetch` data paths, which API each deployment points at, known backend gaps. Read it before structural work.
 - **Domain model** — [CONTEXT.md](CONTEXT.md) for the vocabulary, [docs/adr/](docs/adr/) for recorded decisions.
 - **Wire formats this UI consumes** — kind-30382 Trusted Assertions and kind-10040 designation are specified in [NosFabrica/protocols](https://github.com/NosFabrica/protocols) ([trusted-assertions.md](https://github.com/NosFabrica/protocols/blob/main/specs/trusted-assertions.md); GrapeRank semantics in [graperank.md](https://github.com/NosFabrica/protocols/blob/main/specs/graperank.md)).
+- **Assistants and the Treasure Map** — [docs/agents/assistants.md](docs/agents/assistants.md): read before writing a kind 10040, changing setup/Activate or the Treasure Map editor, or naming an Assistant to people.
 - **Reading Nostr data** — from the EventStore; react-query is for the HTTP API: [ADR 0005](docs/adr/0005-nostr-reads-from-the-event-store.md). Review rules: [CODING_STANDARDS.md](CODING_STANDARDS.md).
-- **R&D counterpart** — [nous-clawds4/tapestry](https://github.com/nous-clawds4/tapestry), where protocols are piloted before adoption here.
+- **R&D counterpart** — [TapestryProtocol/tapestry](https://github.com/TapestryProtocol/tapestry), where protocols are piloted before adoption here.
 
 ## Agent skills
 
@@ -31,11 +32,18 @@ Single-context layout — [`CONTEXT.md`](CONTEXT.md) + [`docs/adr/`](docs/adr/) 
 
 Locally against staging, for a browser check: `docs/agents/run-ui.md`. The installed app
 (PWA) — service worker, manifest, notifications — is in ARCHITECTURE.md; real-device
-checks: `docs/agents/pwa-checklist.md`.
+checks: `docs/agents/pwa-checklist.md`. Passkeys: every flow against the real backend
+with `npm run e2e:local`; what only a phone can tell: `docs/agents/passkey-checklist.md`.
 
 ### Shipping to staging
 
-PR → merge into `staging` → deploy staging from brainstorm-k8s. By default create the PR and walk the user through the rest. See `docs/agents/staging-deploy.md`.
+PR → merge into `staging`, which deploys staging automatically once CI has rebuilt the image. By default create the PR and walk the user through the merge. See `docs/agents/staging-deploy.md`.
+
+### Where skills load
+
+Skills are installed into `.agents/skills/` with the `skills` CLI and pinned in `skills-lock.json`; Codex, Cursor, Copilot and Gemini CLI read that folder. Claude Code reads only `.claude/skills/`, so a skill Claude Code should load is linked there as well: today `applesauce`, `dlist-builder` and `dlist-items`.
+
+Skills written here, to share outside the repo, live in `skills/`: `dlist-builder` designs a DList header, and `dlist-items` fits gathered material to one as items (`docs/dictionary/building-lists-with-claude.md`). They share one helper, `skills/dlist-builder/scripts/dlist.mjs`: edit it there, never in `dlist-items/scripts/`, which is a copy. `npm run build:dlist-skill` rebuilds `scripts/lib/lists.js` from the list code and copies the scripts across; run it after changing either.
 
 ## Probing Nostr data
 
@@ -55,12 +63,13 @@ New UI uses the shared primitives (`Chip`, `StatTile`, `Card`, `SectionHeader`, 
 
 ## E2E smoke (`e2e/`)
 
-Playwright happy-path checks against **live staging**, not local — CI runs them on PRs into `main` and manual dispatch (`.github/workflows/e2e.yml`).
+Playwright happy-path checks against **live staging**, not local — CI runs them on PRs into `main`, after each merge into `staging` once staging serves it, and on manual dispatch (`.github/workflows/e2e.yml`).
 
 - Run: `E2E_TEST_NSEC=nsec1… npm run e2e` (`-- --ui` to watch). Signed-in specs skip without the key.
 - Locally, any staging account with follows and calculated scores works — the shared CI key isn't handed out. Use a throwaway, never your real nsec.
 - Specs select by `data-testid`; renaming one used under `e2e/` means updating the spec in the same change.
 - Scope is happy paths only: no onboarding, payments, admin, or flows that publish to relays.
+- `e2e/local/` is the exception, and never runs against staging: `npm run e2e:local` starts Postgres, Redis, a `brainstorm_server` checkout (`BRAINSTORM_SERVER_DIR`, default `../brainstorm_server`) and vite here, then drives every passkey flow — signup included, with all external hosts unresolvable. `-- --serve` keeps that stack up for a manual check.
 - The test account is an ordinary non-admin user; its nsec lives only in the `staging-e2e` GitHub environment — never in files or logs.
 - A failure can be staging (mid-deploy, relay/backend down) rather than the UI — check the trace before changing code.
 
@@ -68,7 +77,7 @@ Playwright happy-path checks against **live staging**, not local — CI runs the
 
 - `staging` is the default branch and what the staging env runs; `main` is prod.
 - Branch off `staging`, PR into `staging`.
-- Asked to ship a change: follow `docs/agents/staging-deploy.md` (PR → merge into `staging` → deploy via brainstorm-k8s). Default is to create the PR, then walk the user through merge and deploy, confirming before each.
+- Asked to ship a change: follow `docs/agents/staging-deploy.md` (PR → merge into `staging`; the merge deploys, so there's no deploy script to run). Default is to create the PR, then walk the user through the merge, confirming first.
 - Prod: `staging` → `main` as a merge commit, never squash. Core team's call.
 - Hotfix: branch off `main`, PR into `main`, then merge `main` back into `staging`.
 - Never create temp/join branches for staging or ask for `ui.image.tag` to be repinned; it stays `staging`.

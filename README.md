@@ -34,26 +34,29 @@ docker run -d -p 3000:3000 --name brainstorm-ui brnstui
 
 ## Configuration
 
-Six variables configure a deployment. Vite bakes them in at build time; the production
+Seven variables configure a deployment. Vite bakes them in at build time; the production
 container additionally substitutes them into `config.js` at container start
 (`docker-entrypoint.sh`), so one image can serve several environments. Both paths are
 read through [`client/src/lib/runtimeEnv.ts`](client/src/lib/runtimeEnv.ts), which
 prefers the runtime value and falls back to the build-time one.
 
-| Variable                        | Meaning                                                                                            |
-| ------------------------------- | -------------------------------------------------------------------------------------------------- |
-| `VITE_API_URL`                  | Base URL of the brainstorm_server API                                                              |
-| `VITE_NIP85_RELAY_URL`          | Relay where the deployment's Trusted Assertions live                                               |
-| `VITE_SEARCH_RELAY_URL`         | SearchOverTrust relay (NIP-50) behind search and admin people search — unset disables both         |
-| `VITE_TAG_RELAY_URLS`           | Comma-separated tag relays; unset falls back to the hub in `client/src/config/tagging.config.json` |
-| `VITE_FEATURE_AGENT_SUITE`      | Feature flag — agent suite (default off)                                                           |
-| `VITE_FEATURE_ASSISTANTS_ADMIN` | Feature flag — assistants admin (default off)                                                      |
+| Variable                         | Meaning                                                                                                                             |
+| -------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
+| `VITE_API_URL`                   | Base URL of the brainstorm_server API                                                                                               |
+| `VITE_NIP85_RELAY_URL`           | Relay where the deployment's Trusted Assertions live                                                                                |
+| `VITE_SEARCH_RELAY_URL`          | SearchOverTrust relay (NIP-50) behind search and admin people search — unset disables both                                          |
+| `VITE_TAG_RELAY_URLS`            | Comma-separated tag relays; unset falls back to the hub in `client/src/config/tagging.config.json`                                  |
+| `VITE_FEATURE_AGENT_SUITE`       | Feature flag — agent suite (default off)                                                                                            |
+| `VITE_FEATURE_ASSISTANTS_ADMIN`  | Feature flag — assistants admin (default off)                                                                                       |
+| `VITE_FEATURE_OBSERVER_FALLBACK` | Feature flag — the morning card says Brainstorm AI writes a paper the Assistant has no key for, and offers it by name (default off) |
+| `VITE_FEATURE_ASSISTANT_FOR_ALL` | Feature flag — the Assistant's chat for every signed-in reader, not only admins (default off)                                       |
+| `VITE_HOUSE_OBSERVER`            | House observer (64-hex) logged-out search ranks through; unset → looked up via NIP-05 `_`                                           |
 
 ## Deploying to staging
 
 This repo uses a long-lived `staging` branch (the default branch) for the
 staging environment; `main` is production. Branch off `staging` and open PRs
-into it. The step-by-step flow (PR → merge → deploy) is in
+into it. The step-by-step flow (PR → merge, which deploys) is in
 [docs/agents/staging-deploy.md](docs/agents/staging-deploy.md).
 
 The core team promotes `staging` to `main` with a merge commit (never a
@@ -62,15 +65,15 @@ into `staging`.
 
 CI builds `ghcr.io/nosfabrica/brainstorm-ui:staging` from the branch; the
 [brainstorm-k8s](https://github.com/NosFabrica/brainstorm-k8s) charts pin
-`ui.image.tag: staging` and roll it out with `./deploy_staging.sh --ui`.
-Details in
+`ui.image.tag: staging`, and staging rolls each new build out automatically —
+there is no deploy script to run. Details in
 [brainstorm-k8s `docs/staging-workflow.md`](https://github.com/NosFabrica/brainstorm-k8s/blob/master/docs/staging-workflow.md).
 
 ## Documentation
 
 | Doc                                                                                                                                                            | What it covers                                                                                                                            |
 | -------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
-| [ARCHITECTURE.md](ARCHITECTURE.md)                                                                                                                             | The architecture overview: routing model, anonymous vs. authenticated data paths, the staging/production API switcher, known backend gaps |
+| [ARCHITECTURE.md](ARCHITECTURE.md)                                                                                                                             | The architecture overview: routing model, anonymous vs. authenticated data paths, which API each deployment points at, known backend gaps |
 | [CONTEXT.md](CONTEXT.md), [docs/adr/](docs/adr/)                                                                                                               | The domain vocabulary, and the decisions behind it                                                                                        |
 | [CLAUDE.md](CLAUDE.md)                                                                                                                                         | Conventions for AI agents working in this repo: issue triage, domain docs, and the design-system rules                                    |
 | [docs/design-system.md](docs/design-system.md)                                                                                                                 | The shared UI primitives (Chip, StatTile, Card, SectionHeader, tones) and what stays bespoke                                              |
@@ -81,7 +84,7 @@ Details in
 
 ## The wider estate
 
-This repository is the production UI of a two-organization estate operated by one team. Protocols and features are piloted in the R&D counterpart, [`nous-clawds4/tapestry`](https://github.com/nous-clawds4/tapestry), then adopted here. The canonical map of the estate — every repository, deployment, and role — is [ECOSYSTEM.md](https://github.com/NosFabrica/protocols/blob/main/ECOSYSTEM.md) in [`NosFabrica/protocols`](https://github.com/NosFabrica/protocols), which also houses the wire-format specifications this UI consumes.
+This repository is the production UI of a two-organization estate operated by one team. Protocols and features are piloted in the R&D counterpart, [`TapestryProtocol/tapestry`](https://github.com/TapestryProtocol/tapestry), then adopted here. The canonical map of the estate — every repository, deployment, and role — is [ECOSYSTEM.md](https://github.com/NosFabrica/protocols/blob/main/ECOSYSTEM.md) in [`NosFabrica/protocols`](https://github.com/NosFabrica/protocols), which also houses the wire-format specifications this UI consumes.
 
 ## License
 

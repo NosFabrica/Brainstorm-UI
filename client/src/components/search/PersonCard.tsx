@@ -4,6 +4,9 @@
  * follower pill, npub copy), extracted from landing.tsx so every vertical
  * shares it.
  */
+import { memo } from "react";
+import { useCompromisedRing } from "@/hooks/useCompromised";
+import { CompromisedMark } from "@/components/compromised/CompromisedMark";
 import { HandleOwnerWarning } from "@/components/Nip05Check";
 import { MessageButton } from "@/components/messages/MessageButton";
 import { PersonTagChips } from "@/components/search/PersonTagChips";
@@ -20,9 +23,11 @@ import {
 } from "@/components/score/VerificationCoin";
 import { FlaggedChip, PersonCardSlot } from "@/components/search/EndorsementLine";
 import { copyToClipboard } from "@/lib/clipboard";
+import { useToast } from "@/hooks/use-toast";
 import { getDisplayLabel, type SearchResult } from "@/lib/profileSearch";
 import { useNip05 } from "@/hooks/useNip05";
 import { ProfileEmojiText } from "@/components/ui/custom-emoji";
+import { safeHref } from "@/lib/safeHref";
 
 function truncateAbout(text: string, maxLen = 120): string {
   if (text.length <= maxLen) return text;
@@ -37,7 +42,7 @@ function formatFollowers(n: number): string {
       : String(n);
 }
 
-export function PersonCard({
+export const PersonCard = memo(function PersonCard({
   result,
   idx,
   pov,
@@ -49,7 +54,8 @@ export function PersonCard({
   pointedBy,
 }: {
   result: SearchResult;
-  idx: number;
+  /** The row's place in the list, for its test ids; a row put in by hand (a new account) names itself. */
+  idx: number | string;
   pov: "nosfabrica" | "mywot";
   onOpen: (result: SearchResult) => void;
   onPrefetchEnter?: (result: SearchResult) => void;
@@ -66,11 +72,19 @@ export function PersonCard({
   tag?: TagChip;
 }) {
   const tierRing = useTierRing();
+  const { toast } = useToast();
+  const compromisedRing = useCompromisedRing(result.pubkey);
   const quiet = useQuietTrustChrome();
   const coinReplaced = useCoinReplacedByRing();
   // The kind-0 nip05 is only a claim: shown once its domain confirms it, and not otherwise.
   const nip05Status = useNip05(result.nip05, result.pubkey);
-  const websiteDisplay = result.website ? result.website.replace(/^https?:\/\//, "").replace(/\/$/, "") : null;
+  const website = result.website
+    ? /^https?:\/\//i.test(result.website)
+      ? result.website
+      : `https://${result.website}`
+    : null;
+  const websiteHref = safeHref(website);
+  const websiteDisplay = website ? website.replace(/^https?:\/\//i, "").replace(/\/$/, "") : null;
   return (
     <div
       role="button"
@@ -92,7 +106,7 @@ export function PersonCard({
       <div className="flex items-start gap-3 p-3 sm:gap-4 sm:p-4">
         <div className="relative shrink-0">
           <Avatar
-            className={`h-10 w-10 border-2 border-slate-200/80 dark:border-slate-800/80 sm:h-12 sm:w-12 ${tierRing(result.wotRank) ?? ""}`}
+            className={`h-10 w-10 border-2 border-slate-200/80 dark:border-slate-800/80 sm:h-12 sm:w-12 ${compromisedRing ?? tierRing(result.wotRank) ?? ""}`}
           >
             {result.picture ? (
               <AvatarImage src={result.picture} alt={getDisplayLabel(result)} className="object-cover" />
@@ -122,6 +136,7 @@ export function PersonCard({
             </span>
             <TierWordChip score01={result.wotRank} />
             <FlaggedChip pubkey={result.pubkey} testId={`person-flagged-${idx}`} />
+            <CompromisedMark pubkey={result.pubkey} />
           </div>
           {result.nip05 && nip05Status === "verified" && (
             <p
@@ -160,7 +175,7 @@ export function PersonCard({
             >
               <Globe className="h-2.5 w-2.5 shrink-0 text-slate-400 dark:text-slate-500" />
               <a
-                href={result.website!.startsWith("http") ? result.website! : `https://${result.website}`}
+                href={websiteHref}
                 target="_blank"
                 rel="noopener"
                 className="truncate hover:underline"
@@ -208,7 +223,13 @@ export function PersonCard({
                 data-testid={`button-copy-npub-${idx}`}
                 onClick={(e) => {
                   e.stopPropagation();
-                  copyToClipboard(result.npub);
+                  void copyToClipboard(result.npub).then((ok) =>
+                    toast(
+                      ok
+                        ? { title: "Copied", description: `${result.npub.slice(0, 20)}…`, duration: 1500 }
+                        : { title: "Couldn't copy", description: "Copy the npub by hand.", variant: "destructive" },
+                    ),
+                  );
                 }}
               >
                 <Copy className="h-2.5 w-2.5 text-slate-400 hover:text-slate-600 dark:text-slate-500 dark:hover:text-slate-300" />
@@ -226,4 +247,4 @@ export function PersonCard({
       </div>
     </div>
   );
-}
+});

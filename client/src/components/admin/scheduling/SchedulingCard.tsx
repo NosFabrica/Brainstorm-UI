@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useMemo, useState } from "react";
+import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   ChevronDown,
@@ -16,6 +16,7 @@ import {
 } from "lucide-react";
 import { apiClient, type CreateSchedulingBody, type SchedulingItem, type UpdateSchedulingBody } from "@/services/api";
 import { formatDuration } from "@/lib/schedulingDurations";
+import { formatAiLimit } from "./aiLimit";
 import { useToast } from "@/hooks/use-toast";
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
@@ -120,22 +121,29 @@ function PolicyUsersInline({ policy, policies }: { policy: SchedulingItem; polic
   const pageItems = filtered.slice((clampedPage - 1) * CLIENT_PAGE, clampedPage * CLIENT_PAGE);
 
   function refetchUsers() {
-    queryClient.invalidateQueries({ queryKey: usersKey });
-    queryClient.invalidateQueries({ queryKey: STATS_KEY });
+    void queryClient.invalidateQueries({ queryKey: usersKey });
+    void queryClient.invalidateQueries({ queryKey: STATS_KEY });
   }
 
+  // A release, not an assign to the default tier: an assign records the admin
+  // as its source, and billing would never take a later paid tier back.
   async function handleRemove(pubkey: string) {
-    if (defaultId == null) return;
     setRemovingPk(pubkey);
     try {
-      await apiClient.assignUserScheduling(pubkey, defaultId);
+      const out = await apiClient.clearUserSchedulingOverride(pubkey);
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: usersKey }),
         queryClient.invalidateQueries({ queryKey: POLICIES_KEY }),
         queryClient.invalidateQueries({ queryKey: STATS_KEY }),
         queryClient.invalidateQueries({ queryKey: USERS_KEY }),
       ]);
-      toast({ title: "Moved to the default tier" });
+      const stayed = out.scheduling_id === policy.id;
+      toast({
+        title: stayed ? `Still on ${out.scheduling_name}` : `Moved to ${out.scheduling_name}`,
+        description: stayed
+          ? "Their subscription pays for this tier, so billing put them back. Block or cancel it in Billing to move them."
+          : "Billing decides their tier from here.",
+      });
     } catch (e) {
       toast({
         title: "Couldn't remove user",
@@ -319,7 +327,7 @@ function PolicyUsersInline({ policy, policies }: { policy: SchedulingItem; polic
         onOpenChange={setAssignOpen}
         policyId={policy.id}
         policyName={policy.name}
-        onAssigned={() => queryClient.invalidateQueries({ queryKey: usersKey })}
+        onAssigned={() => void queryClient.invalidateQueries({ queryKey: usersKey })}
       />
 
       <Dialog open={!!confirmRemove} onOpenChange={(o) => !o && setConfirmRemove(null)}>
@@ -328,7 +336,7 @@ function PolicyUsersInline({ policy, policies }: { policy: SchedulingItem; polic
             <DialogTitle>Move user to the default tier?</DialogTitle>
             <DialogDescription>
               {confirmRemove
-                ? `“${confirmRemove.name || confirmRemove.npub.slice(0, 16) + "…"}” will move from “${policy.name}” to the default “${defaultName}” tier. They stay in scheduled sync — just on the default cadence.`
+                ? `“${confirmRemove.name || confirmRemove.npub.slice(0, 16) + "…"}” will move from “${policy.name}” to the default “${defaultName}” tier, and billing decides their tier from here: a paying subscriber goes back to the tier they pay for.`
                 : ""}
             </DialogDescription>
           </DialogHeader>
@@ -338,10 +346,10 @@ function PolicyUsersInline({ policy, policies }: { policy: SchedulingItem; polic
             </Button>
             <Button
               className="no-default-hover-elevate no-default-active-elevate bg-brand-deep text-white hover:bg-brand-primary"
-              onClick={async () => {
+              onClick={() => {
                 const pk = confirmRemove?.pubkey;
                 setConfirmRemove(null);
-                if (pk) await handleRemove(pk);
+                if (pk) void handleRemove(pk);
               }}
             >
               Move to {defaultName}
@@ -410,20 +418,37 @@ export function SchedulingCard({ active }: { active: boolean }) {
     });
   }
 
+  // One PATCH per policy at a time. A quick double toggle sent two with opposite
+  // `enabled`, and whichever landed last won; now the switch flips at once and
+  // the requests go in order, the last one carrying the last intent.
+  const sendingEnabled = useRef(new Set<number>());
+  const wantedEnabled = useRef(new Map<number, boolean>());
+
   async function handleToggleEnabled(p: SchedulingItem) {
-    const next = !(pendingEnabled[p.id] ?? p.enabled);
+    const next = !(wantedEnabled.current.get(p.id) ?? pendingEnabled[p.id] ?? p.enabled);
+    wantedEnabled.current.set(p.id, next);
     setPendingEnabled((m) => ({ ...m, [p.id]: next }));
+    if (sendingEnabled.current.has(p.id)) return; // the request in flight sends it next
+    sendingEnabled.current.add(p.id);
     try {
-      await apiClient.updateSchedulingPolicy(p.id, { enabled: next });
+      let sent: boolean | undefined;
+      while (wantedEnabled.current.get(p.id) !== sent) {
+        sent = wantedEnabled.current.get(p.id)!;
+        await apiClient.updateSchedulingPolicy(p.id, { enabled: sent });
+      }
       await queryClient.invalidateQueries({ queryKey: POLICIES_KEY });
       clearPending(p.id);
     } catch (e) {
       clearPending(p.id); // revert to server truth
+      await queryClient.invalidateQueries({ queryKey: POLICIES_KEY });
       toast({
         title: "Couldn't update policy",
         description: e instanceof Error ? e.message : "Unknown error",
         variant: "destructive",
       });
+    } finally {
+      sendingEnabled.current.delete(p.id);
+      wantedEnabled.current.delete(p.id);
     }
   }
 
@@ -474,7 +499,7 @@ export function SchedulingCard({ active }: { active: boolean }) {
           <p className="text-sm text-slate-500 dark:text-slate-400">Failed to load scheduling policies.</p>
           <button
             type="button"
-            onClick={() => refetch()}
+            onClick={() => void refetch()}
             className="mt-2 inline-flex items-center rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-600 transition-colors hover:bg-slate-50 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-300 dark:hover:bg-slate-800"
           >
             Retry
@@ -493,7 +518,7 @@ export function SchedulingCard({ active }: { active: boolean }) {
         </div>
       ) : (
         <div className="overflow-x-auto">
-          <table className="w-full min-w-[760px] text-left" data-testid="table-scheduling-policies">
+          <table className="w-full min-w-[860px] text-left" data-testid="table-scheduling-policies">
             <thead>
               <tr className="border-b border-slate-200/60 dark:border-slate-800/60">
                 <th className="w-8 px-2 py-2" />
@@ -508,6 +533,9 @@ export function SchedulingCard({ active }: { active: boolean }) {
                 </th>
                 <th className="px-2 py-2 text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
                   Manual quota
+                </th>
+                <th className="px-2 py-2 text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                  AI tokens
                 </th>
                 <th className="px-2 py-2 text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
                   Users
@@ -610,6 +638,21 @@ export function SchedulingCard({ active }: { active: boolean }) {
                       >
                         {p.manual_quota_limit} / {formatDuration(p.manual_quota_window_seconds)}
                       </td>
+                      <td
+                        className="whitespace-nowrap px-2 py-2.5 text-[13px] text-slate-700 dark:text-slate-200"
+                        data-testid={`policy-ai-${p.id}`}
+                        title={
+                          p.ai_token_limit === undefined
+                            ? "This server doesn't meter Brainstorm AI yet"
+                            : p.ai_token_limit === null
+                              ? "Brainstorm AI with no token limit"
+                              : p.ai_token_limit === 0
+                                ? "Brainstorm AI is off for this policy"
+                                : `${p.ai_token_limit.toLocaleString("en")} tokens per ${p.ai_token_window_seconds ?? 0}s`
+                        }
+                      >
+                        {formatAiLimit(p.ai_token_limit, p.ai_token_window_seconds)}
+                      </td>
                       <td className="px-2 py-2.5">
                         <button
                           type="button"
@@ -623,7 +666,7 @@ export function SchedulingCard({ active }: { active: boolean }) {
                         <div className="flex items-center gap-2">
                           <Switch
                             checked={on}
-                            onCheckedChange={() => handleToggleEnabled(p)}
+                            onCheckedChange={() => void handleToggleEnabled(p)}
                             aria-label={`Toggle ${p.name}`}
                             className="data-[state=checked]:!bg-brand-deep"
                           />
@@ -662,7 +705,7 @@ export function SchedulingCard({ active }: { active: boolean }) {
                     {isExpanded && (
                       <tr data-testid={`row-policy-users-${p.id}`}>
                         <td
-                          colSpan={8}
+                          colSpan={9}
                           className="border-b border-slate-100 bg-slate-50/60 px-4 py-4 dark:border-slate-800/60 dark:bg-slate-900/60"
                         >
                           <PolicyUsersInline policy={p} policies={policies} />
@@ -701,7 +744,7 @@ export function SchedulingCard({ active }: { active: boolean }) {
             <Button variant="outline" onClick={() => setConfirmDelete(null)}>
               Cancel
             </Button>
-            <Button variant="destructive" disabled={deleting} onClick={handleDelete}>
+            <Button variant="destructive" disabled={deleting} onClick={() => void handleDelete()}>
               Delete policy
             </Button>
           </DialogFooter>

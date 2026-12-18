@@ -16,15 +16,17 @@ const C = "c".repeat(64);
 const D = "d".repeat(64);
 const OBSERVER = "0".repeat(64);
 const copied = vi.hoisted(() => vi.fn(async () => true));
-vi.mock("@/lib/clipboard", () => ({ copyToClipboard: copied }));
+vi.mock("@/lib/clipboard", () => ({ dialogOf: () => null, copyToClipboard: copied }));
 vi.mock("@/services/trustSource", () => ({ resolveHouseObserver: async () => OBSERVER }));
-vi.mock("@/services/wotRanks", () => ({
-  fetchAuthorRanks: async () => ({
+// The house lens's ranks, as the store holds them (hooks/useLensRanks).
+vi.mock("@/hooks/useLensRanks", () => ({
+  useAuthorRanks: () => ({
     ranks: new Map([
       [A, 42],
       [C, 10],
     ]),
     source: "house",
+    pending: false,
   }),
 }));
 
@@ -74,6 +76,13 @@ function renderCard(range: "24h" | "7d" = "24h") {
             [D, "Priority"],
           ])
         }
+        signupClients={
+          new Map([
+            [A, "nostria.app"],
+            [B, "Brainstorm"],
+            [C, null],
+          ])
+        }
         onOpenPerson={opened}
       />
     </QueryClientProvider>,
@@ -94,6 +103,14 @@ describe("GrowthCard", () => {
     expect(screen.getByTestId("growth-segment-dormant")).toHaveTextContent("1");
     expect(screen.getByTestId("growth-segments").querySelector("svg")).toBeNull();
     expect(screen.queryByText(nip19.npubEncode(OBSERVER).slice(0, 12), { exact: false })).toBeNull();
+  });
+
+  it("splits the new people by the client they signed up from", async () => {
+    renderCard("7d");
+    const split = await screen.findByTestId("growth-new-by-client");
+    await waitFor(() => expect(split).toHaveTextContent("nostria.app 1"));
+    expect(split).toHaveTextContent("Unidentified app 1");
+    expect(split).not.toHaveTextContent("Brainstorm");
   });
 
   it("opens on the new people, named with their house score, and copies them as npubs", async () => {

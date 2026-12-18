@@ -18,6 +18,7 @@ import { EXTENSION_COLD_BOOT_WAIT_MS, waitForExtension } from "@/accounts/login"
 import { accountManager } from "@/accounts";
 import { activeAccount } from "@/accounts/signing";
 import { observeApiFetch } from "@/lib/serverStatus";
+import { ApiError } from "./error";
 
 const RAW_API_URL = env.VITE_API_URL;
 const API_BASE_URL = RAW_API_URL.replace(/\/+$/, "");
@@ -215,19 +216,20 @@ async function fetchWithSession(url: string, options: RequestInit, onLost: LostS
         ...options,
         headers: { ...options.headers, access_token: newToken! },
       });
-      if (retryResponse.status === 401 || retryResponse.status === 403) {
-        throw sessionLost(onLost, "Session expired. Please log in again.");
-      }
-      return retryResponse;
+      if (retryResponse.status === 401) throw sessionLost(onLost, "Session expired. Please log in again.");
+      // Signed in, and still not allowed: forbidden, not a lost Session.
+      return refuseForbidden(retryResponse);
     }
     throw sessionLost(onLost, detail || "Session expired. Please log in again.");
   }
-  if (response.status === 403) {
-    const data = await response.json().catch(() => null);
-    const detail = data?.detail || data?.message || "";
-    throw new Error(detail || `Request forbidden (${response.status})`);
-  }
-  return response;
+  return refuseForbidden(response);
+}
+
+/** A 403 is "you may not": the server's reason, with the Session left as it is. */
+async function refuseForbidden(response: Response): Promise<Response> {
+  if (response.status !== 403) return response;
+  const { message, code } = await readApiError(response);
+  throw new ApiError(message || `Request forbidden (${response.status})`, 403, code);
 }
 
 /**
@@ -258,13 +260,23 @@ export async function optionalAuthFetch(url: string, options: RequestInit = {}):
   return fetch(url, options);
 }
 
+const text = (v: unknown) => (typeof v === "string" ? v : "");
+
 /**
- * Pull the backend's `detail`/`message` off a non-ok JSON response so 4xx/5xx
- * (incl. 409/422) surface a human error. Returns "" if the body isn't JSON.
+ * The backend's error off a non-ok JSON response: `detail` as text or as
+ * `{ code, message }`, else the body's own `message`/`code`. "" when there is none.
  */
-export async function extractApiError(response: Response): Promise<string> {
+export async function readApiError(response: Response): Promise<{ message: string; code?: string }> {
   const data = await response.json().catch(() => null);
-  return data?.detail || data?.message || "";
+  const detail = data?.detail;
+  const from = detail && typeof detail === "object" && !Array.isArray(detail) ? detail : data;
+  const message = text(detail) || text(from?.message);
+  return { message, code: text(from?.code) || undefined };
+}
+
+/** `readApiError`'s message, so 4xx/5xx (incl. 409/422) surface a human error. */
+export async function extractApiError(response: Response): Promise<string> {
+  return (await readApiError(response)).message;
 }
 
 /**

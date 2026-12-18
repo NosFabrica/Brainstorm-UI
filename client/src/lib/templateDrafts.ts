@@ -1,6 +1,6 @@
 /**
  * URL templates drafted alongside a list's definition (List Management, and
- * "Publish my own version"): written in the form, linked and bound like an
+ * a Dictionary entry's "Edit"): written in the form, linked and bound like an
  * existing template, previewed live — and published, as items of the URL
  * Templates list, just before the header that pins them (lib/listPublish).
  *
@@ -8,7 +8,7 @@
  * preview as any other; publishing swaps in the id its signed event has.
  * Templates are kind 9999, never 39999: a header pins one by id, and an
  * addressable template could be edited out from under every list that
- * depends on it (the team, 2026-10-11).
+ * depends on it.
  *
  * A draft that builds the same links as an existing template (lib/linkTemplates
  * `similarTemplates`) isn't published: the form offers the existing one.

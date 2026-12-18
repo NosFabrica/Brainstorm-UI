@@ -26,6 +26,7 @@ vi.mock("@/hooks/useLinkTemplates", () => ({ useLinkTemplates: () => ({ data: ne
 vi.mock("@/hooks/useSpecsForKind", () => ({ useSpecsForKind: () => [] }));
 
 import { DListHeaderHero, ownDefinition } from "./DListHeaderHero";
+import { ListPageAddOnContext } from "@/hooks/useListPageAddOn";
 
 const HEADER = {
   id: "h".repeat(64),
@@ -89,6 +90,23 @@ describe("DListHeaderHero", () => {
     expect(screen.getByTestId("dlist-header-count").textContent).toBe("2 items");
     // Read by the header's own coordinate — the address its items name with `z`.
     expect(loadListItems).toHaveBeenCalledWith([COORD]);
+  });
+
+  it("draws what the app's root adds to a list's page above the items, where it's found without scrolling past them", async () => {
+    answer([place(1, "El Sapo"), place(2, "Café Bitcoin")]);
+    const AddOn = ({ header }: { header: { id: string } }) => <p data-testid="add-on">{header.id.slice(0, 4)}</p>;
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <QueryClientProvider client={client}>
+        <ListPageAddOnContext.Provider value={AddOn}>
+          <DListHeaderHero event={HEADER} />
+        </ListPageAddOnContext.Provider>
+      </QueryClientProvider>,
+    );
+    const addOn = screen.getByTestId("add-on");
+    expect(addOn.textContent).toBe("hhhh");
+    const items = await screen.findByTestId("dlist-header-items");
+    expect(addOn.compareDocumentPosition(items) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
   it("says so when nothing is filed under the list", async () => {

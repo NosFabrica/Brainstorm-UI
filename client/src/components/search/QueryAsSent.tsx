@@ -7,7 +7,7 @@
  */
 import { liftQuery } from "@/lib/searchSyntax";
 import { CLASSIC_VINE_KIND, VINE_ARCHIVE_LABEL, mediaFacetOf } from "@/lib/mediaFacet";
-import { technicalView } from "@/lib/technicalView";
+import { useTechnicalView } from "@/lib/technicalView";
 import { kindsForTab, tagsForTab, type SearchPov, type SearchTab } from "@/services/search";
 
 export function QueryAsSent({
@@ -21,7 +21,8 @@ export function QueryAsSent({
   pov: SearchPov;
   timeMs: number | null | undefined;
 }) {
-  if (!technicalView()) return null;
+  const on = useTechnicalView();
+  if (!on) return null;
   const lifted = liftQuery(query);
   // …and on Media `#vine-archive` is Classic Vines: their one kind, asked by label.
   const vines = tab === "media" && mediaFacetOf(query) === "vines";

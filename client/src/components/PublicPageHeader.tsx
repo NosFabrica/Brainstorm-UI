@@ -12,19 +12,17 @@ import { logout } from "@/accounts/login-flow";
  */
 export function PublicPageHeader({
   actions,
-  maxWidthClass = "max-w-4xl",
   search,
   back,
 }: {
   actions?: ReactNode;
-  maxWidthClass?: string;
   search?: boolean;
   back?: { label: string; onClick: () => void };
 }) {
   const user = useActiveAccountDisplay();
 
   return (
-    <HeaderBar maxWidthClass={maxWidthClass} search={search} back={back} testId="public-header">
+    <HeaderBar search={search} back={back} testId="public-header">
       {actions}
       {user && <AccountMenu user={user} onLogout={() => logout()} />}
     </HeaderBar>

@@ -3,6 +3,7 @@
 **Status:** accepted, 2026-10-12. Amends [ADR 0004](0004-renderers-read-the-governing-concept.md).
 Amended 2026-10-13: tier two imports nothing from tier three; tier three plugs in from above
 (see "Tier two doesn't know of tier three" below).
+Amended 2026-12-01: a third place tier three plugs in, a list's own page (same section).
 
 ADR 0004 decided that no concept has code of its own: a list item is drawn from its
 governing definition's fields, display hints and URL templates, and a registry of
@@ -69,6 +70,14 @@ A tier-three view is a presentation of the tier-two view, not a way around it.
   - DList item cards, rows and tiles: tier two's view (`useItemView`) leaves one generic
     override open (`PresentationOverrideContext`), and `components/items/TierThreeProvider`,
     at the app's root, fills it with the views' `present`.
+
+  - a list's own page (2026-12-01): `DListHeaderHero` draws whatever `hooks/useListPageAddOn` holds above
+    the list's items, and `TierThreeProvider` fills it with `components/items/listAddOn`: the way in to
+    adding to that list by asking. The page names no concept and no feature.
+
+  `TierThreeProvider` also mounts the Brainstorm Assistant (`components/items/assistant`), the drawer
+  that way in opens, on every page. It is among tier three because it knows which lists it can add
+  to, and what each can look up of its own things (`assistant/readyLists`).
 
   Take tier three out (`components/items/`, the provider at the root, `ItemPage` back to
   `DListItemHero`) and every DList item reads exactly as it did before, everywhere. Lint holds

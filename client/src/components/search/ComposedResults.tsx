@@ -6,9 +6,12 @@
  * lives); Articles keep best-match; Happening collapses recurring events;
  * Media rides a compact row. Sections with nothing to show don't render.
  */
+import { useCompromisedRing } from "@/hooks/useCompromised";
+import { CompromisedMark } from "@/components/compromised/CompromisedMark";
 import { type PreviewSlot, useListKinds, type ListKindSearch } from "@/hooks/useListKinds";
+import { useSearchEmptyAddOn } from "@/hooks/useSearchEmptyAddOn";
 import { mergePointedHits, useHandlePointers } from "@/hooks/useHandlePointers";
-import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { Fragment, memo, useEffect, useMemo, useRef, type ReactNode } from "react";
 import { isKey } from "@/lib/searchQuery";
 import { orderTopSections, type TopSection } from "@/lib/topOrder";
 import { ListingCard, PodcastIndexSongCard, TrackCard, WavlakeSongCard } from "@/components/search/cards";
@@ -40,7 +43,7 @@ import type { PanelSections } from "@/components/search/KnowledgePanel";
 import { takeHeadStart, type HeadStartResult } from "@/lib/headStart";
 import { EventRow } from "@/components/search/EventRow";
 import { ListItemResults } from "@/components/search/ListItemResults";
-import { fetchEventRsvps, type EventRsvps } from "@/services/search";
+import { useEventRsvps } from "@/hooks/useEventRsvps";
 import { isMediaFile, isSoundtrackFile } from "@/lib/fileMetadata";
 
 /** A file-metadata hit stays in Media only when the file is a picture, a video or a sound. */
@@ -55,7 +58,7 @@ import { isFeedAccount } from "@/lib/feedAccount";
 import type { HitCluster } from "@/lib/searchCollapse";
 import { filterEventsByWhen } from "@/lib/eventFilters";
 import { clientFilterHits, countBelowLine } from "@/lib/clientFilters";
-import { applyFilters, liftQuery, queryWords, readFilters } from "@/lib/searchSyntax";
+import { applyFilters, latestFloor, liftQuery, queryWords, readFilters } from "@/lib/searchSyntax";
 import { Link } from "wouter";
 import { useNetworkReach } from "@/hooks/useNetworkReach";
 import { useSpecsForKind } from "@/hooks/useSpecsForKind";
@@ -105,6 +108,7 @@ function PersonChip({
   onOpen: (p: SearchResult) => void;
 }) {
   const tierRing = useTierRing();
+  const compromisedRing = useCompromisedRing(person.pubkey);
   const pk8 = person.pubkey.slice(0, 8);
   // Nearly everyone here is verified by construction — the relay ranks
   // through the web of trust — so the strip says nothing about it. Only the
@@ -119,7 +123,9 @@ function PersonChip({
       data-testid={`serp-person-${pk8}`}
     >
       <span className="relative">
-        <Avatar className={`h-12 w-12 border-2 border-slate-200/80 dark:border-slate-800/80 ${tierRing(score) ?? ""}`}>
+        <Avatar
+          className={`h-12 w-12 border-2 border-slate-200/80 dark:border-slate-800/80 ${compromisedRing ?? tierRing(score) ?? ""}`}
+        >
           {person.picture ? <AvatarImage src={person.picture} alt="" className="object-cover" /> : null}
           <AvatarFallback className="overflow-hidden">
             <DefaultAvatarImg />
@@ -138,6 +144,7 @@ function PersonChip({
       <span className="w-full truncate text-center text-xs font-semibold text-slate-800 dark:text-slate-100">
         {getDisplayLabel(person)}
       </span>
+      <CompromisedMark pubkey={person.pubkey} />
       {/* The strip has no right edge, so the tag sits under the name; the
           card is a button, so the tag is a label here — the People tab and
           the tag row above are the way in. */}
@@ -191,9 +198,6 @@ function stillLoading(snapshot: SearchSnapshot | null): boolean {
 
 const TOP: SearchGroup = "search-top";
 
-/** How long the Happening list must stop changing before its RSVPs are asked for. */
-const RSVP_SETTLE_MS = 400;
-
 /**
  * What the Top page asks each section for. index.html's head start asks
  * the same thing before the bundle lands, so the two must agree — headStart.test
@@ -243,13 +247,13 @@ const EMPTY_SEEDS: Seeds = {
 const FADE = "motion-safe:animate-[fadeIn_0.3s_ease-out]";
 
 /** Search's composed page — quiet trust chrome wherever it is mounted. */
-export function ComposedResults(props: ComposedResultsProps) {
+export const ComposedResults = memo(function ComposedResults(props: ComposedResultsProps) {
   return (
     <QuietTrustChrome>
       <ComposedResultsBody {...props} />
     </QuietTrustChrome>
   );
-}
+});
 
 type ComposedResultsProps = Parameters<typeof ComposedResultsBody>[0];
 
@@ -290,6 +294,8 @@ function ComposedResultsBody({
   // Taking the head start is a one-shot with a side effect — it hands the
   // events over and closes the socket — so it happens once per query in a ref,
   // never inside a memo React is free to re-run or throw away.
+  // What the app's root offers under a search that found nothing (TierThreeProvider), where it offers anything.
+  const EmptyAddOn = useSearchEmptyAddOn();
   const headRef = useRef<{ query: string; head: HeadStartResult } | null>(null);
   if (headRef.current?.query !== query) headRef.current = { query, head: takeHeadStart(query) };
   const head = headRef.current.head;
@@ -347,7 +353,8 @@ function ComposedResultsBody({
   // scattered timestamps read as random) — the relay sorts, we ask for
   // recent. People stays trust-ranked; there are no timestamps to scatter.
   const fresh = `${query} sort:recent`.trim();
-  const latest = useSectionStream(fresh, "notes", pov, userPubkey, TOP_SECTIONS.notes.limit, {
+  // Latest is the raw newest posts, so it alone reads above a trust floor (lib/searchSyntax).
+  const latest = useSectionStream(latestFloor(fresh), "notes", pov, userPubkey, TOP_SECTIONS.notes.limit, {
     group: TOP,
     seed: seeds.notes,
     since: sinceFor("notes"),
@@ -653,7 +660,6 @@ function ComposedResultsBody({
     [articleClusters, coveredArticles],
   );
   // Who is going to what Happening shows — one request for the section.
-  const [happeningRsvps, setHappeningRsvps] = useState<Map<string, EventRsvps>>(new Map());
   const calendarAddr = (e: { kind: number; pubkey: string; tags: string[][] }) =>
     `${e.kind}:${e.pubkey}:${e.tags.find((t) => t[0] === "d")?.[1] ?? ""}`;
   const happeningEventAddrs = useMemo(
@@ -665,26 +671,7 @@ function ComposedResultsBody({
         : [],
     [happeningF],
   );
-  const happeningAddrKey = happeningEventAddrs.join(",");
-  useEffect(() => {
-    if (!happeningAddrKey) {
-      setHappeningRsvps(new Map());
-      return;
-    }
-    let alive = true;
-    // The list fills in bursts as events arrive, and each burst changes this
-    // key: asking on every one sent five requests for the same page (measured
-    // on staging 2026-09-17), each for up to 500 RSVPs. Ask once it settles.
-    const timer = setTimeout(() => {
-      void fetchEventRsvps(happeningAddrKey.split(",")).then((m) => {
-        if (alive) setHappeningRsvps(m);
-      });
-    }, RSVP_SETTLE_MS);
-    return () => {
-      alive = false;
-      clearTimeout(timer);
-    };
-  }, [happeningAddrKey]);
+  const happeningRsvps = useEventRsvps(happeningEventAddrs);
   const happeningClusters = useMemo(
     () => (happeningF ? collapseHits(happeningF.hits, undefined, { maxPerAuthor: 2 }) : []),
     [happeningF],
@@ -966,12 +953,16 @@ function ComposedResultsBody({
   return (
     <div data-testid="composed-results">
       {!anyContent && allSettled && (
-        <p className="py-6 text-sm text-slate-500 dark:text-slate-400" data-testid="composed-empty">
-          {unplacedKinds.length > 0
-            ? // The relay indexes the kinds it is configured for; an empty here is the corpus, not the words.
-              `Nothing indexed for kind ${unplacedKinds.join(", ")} yet.`
-            : "Nothing found — try different words, or a specific tab."}
-        </p>
+        <div className="space-y-3 py-6">
+          <p className="text-sm text-slate-500 dark:text-slate-400" data-testid="composed-empty">
+            {unplacedKinds.length > 0
+              ? // The relay indexes the kinds it is configured for; an empty here is the corpus, not the words.
+                `Nothing indexed for kind ${unplacedKinds.join(", ")} yet.`
+              : "Nothing found — try different words, or a specific tab."}
+          </p>
+          {/* Words that found nothing may name a thing no list has yet: whoever has an assistant can add it. */}
+          {unplacedKinds.length === 0 && EmptyAddOn && <EmptyAddOn words={query} />}
+        </div>
       )}
 
       {order.map((id) => (

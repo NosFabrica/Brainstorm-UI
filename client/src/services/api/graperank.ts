@@ -3,7 +3,9 @@
  * house-perspective trust signals every ring and flag chip reads.
  */
 
-import { authenticatedFetch, fetch, getBrainstormApi, optionalAuthFetch } from "./core";
+import { authenticatedFetch, extractApiError, fetch, getBrainstormApi, optionalAuthFetch, readApiError } from "./core";
+import { isManualQuota } from "@/lib/scoringStart";
+import { ApiError } from "./error";
 
 /** An author's Influence and Flagged verdict, as a ring and a flag chip draw them. */
 export interface TrustSignals {
@@ -11,11 +13,14 @@ export interface TrustSignals {
   flagged: boolean;
 }
 
+const HEX_PUBKEY = /^[0-9a-f]{64}$/i;
+
+/** null when the request failed — not the same answer as "nobody here is rated". */
 async function postTrustSignals(
   send: (url: string, options: RequestInit) => Promise<Response>,
   pubkeys: string[],
   timeoutMs: number,
-): Promise<Map<string, TrustSignals>> {
+): Promise<Map<string, TrustSignals> | null> {
   const out = new Map<string, TrustSignals>();
   try {
     const response = await send(`${getBrainstormApi()}/user/trustSignals`, {
@@ -24,7 +29,7 @@ async function postTrustSignals(
       body: JSON.stringify({ pubkeys }),
       signal: AbortSignal.timeout(timeoutMs),
     });
-    if (!response.ok) return out;
+    if (!response.ok) return null;
     const json = (await response.json()) as {
       data?: { results?: { pubkey?: unknown; influence?: unknown; flagged?: unknown }[] };
     };
@@ -36,7 +41,7 @@ async function postTrustSignals(
       });
     }
   } catch {
-    // unrated, like a failed overview
+    return null;
   }
   return out;
 }
@@ -47,14 +52,14 @@ export const grapeRankApi = {
       method: "POST",
     });
     if (!response.ok) {
-      const errorData = await response.json().catch(() => null);
-      let detail = errorData?.detail || errorData?.message || "";
-      if (typeof detail === "object") detail = JSON.stringify(detail);
+      const { message: detail, code } = await readApiError(response);
       const status = response.status;
       const lowerDetail = detail.toLowerCase();
       let friendlyMessage: string;
       if (status === 502 || status === 503 || status === 504) {
-        friendlyMessage = "The Brainstorm server is temporarily unavailable. Please wait a few minutes and try again.";
+        friendlyMessage = "Brainstorm is temporarily unavailable. Please wait a few minutes and try again.";
+      } else if (status === 429 && isManualQuota(detail)) {
+        friendlyMessage = detail;
       } else if (
         status === 429 ||
         lowerDetail.includes("rate") ||
@@ -62,11 +67,11 @@ export const grapeRankApi = {
         lowerDetail.includes("wait") ||
         lowerDetail.includes("cooldown")
       ) {
-        friendlyMessage = "Please wait a few minutes before recalculating. The server needs time between requests.";
+        friendlyMessage = "Please wait a few minutes before recalculating.";
       } else {
         friendlyMessage = "Something went wrong. Please wait a moment and try again.";
       }
-      throw new Error(friendlyMessage);
+      throw new ApiError(friendlyMessage, status, code);
     }
     return await response.json();
   },
@@ -80,15 +85,20 @@ export const grapeRankApi = {
   },
 
   /**
-   * `influence` (0..1) — from our own backend. Issues an *unauthenticated*
-   * `/user/{pubkey}/overview` request so the result is always the house POV
-   * (the default observer), regardless of whether a viewer is logged in. Used
-   * by the Profile page's dual meter and the share page's network-trust score.
-   * Returns null if the backend has no overview for the pubkey (not yet indexed
-   * by Brainstorm) or the request fails.
+   * `influence` (0..1) — from our own backend, always the house POV (an
+   * *unauthenticated* request), regardless of whether a viewer is logged in.
+   * Asks Trust signals, not `/overview`: on production `/overview` also counts
+   * followers and took 22–37s for large accounts (2026-11-17), where Trust
+   * signals answers in ~0.2s. A non-hex key (Trust signals rejects it) still
+   * goes through `/overview`. Returns null if the backend has no score for the
+   * pubkey (not yet indexed by Brainstorm) or the request fails.
    */
   async getHouseInfluence(pubkey: string, timeoutMs: number = 8000): Promise<number | null> {
     if (!pubkey) return null;
+    if (HEX_PUBKEY.test(pubkey)) {
+      const found = await postTrustSignals(fetch, [pubkey.toLowerCase()], timeoutMs);
+      return found?.get(pubkey.toLowerCase())?.influence ?? null;
+    }
     try {
       // Plain fetch (no session token) → NosFabrica/house perspective.
       const response = await fetch(`${getBrainstormApi()}/user/${pubkey}/overview`, {
@@ -105,14 +115,15 @@ export const grapeRankApi = {
 
   /**
    * Trust signals for many authors in one unauthenticated call (house
-   * Perspective). Never throws: a failed batch answers an empty map.
+   * Perspective). Never throws: a failed batch answers null, so a caller that
+   * remembers answers can tell "unrated" from "couldn't ask".
    */
-  async getTrustSignals(pubkeys: string[], timeoutMs: number = 8000): Promise<Map<string, TrustSignals>> {
+  async getTrustSignals(pubkeys: string[], timeoutMs: number = 8000): Promise<Map<string, TrustSignals> | null> {
     return postTrustSignals(fetch, pubkeys, timeoutMs);
   },
 
-  /** The same batch from the signed-in viewer's Perspective (house when signed out). */
-  async getMyTrustSignals(pubkeys: string[], timeoutMs: number = 8000): Promise<Map<string, TrustSignals>> {
+  /** The same batch from the signed-in viewer's Perspective (house when signed out); null when it failed. */
+  async getMyTrustSignals(pubkeys: string[], timeoutMs: number = 8000): Promise<Map<string, TrustSignals> | null> {
     return postTrustSignals(optionalAuthFetch, pubkeys, timeoutMs);
   },
 
@@ -148,10 +159,7 @@ export const grapeRankApi = {
       { method: "POST", signal: AbortSignal.timeout(15000) },
     );
     if (!response.ok) {
-      const errorData = await response.json().catch(() => null);
-      let detail = errorData?.detail || errorData?.message || "";
-      if (typeof detail === "object") detail = JSON.stringify(detail);
-      throw new Error(detail || `Failed to trigger GrapeRank (${response.status})`);
+      throw new Error((await extractApiError(response)) || `Failed to trigger GrapeRank (${response.status})`);
     }
     return await response.json();
   },

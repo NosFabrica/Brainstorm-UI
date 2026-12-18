@@ -6,7 +6,15 @@
  * instead of on it.
  */
 import { afterEach, describe, expect, it } from "vitest";
-import { bottomChromeTotal, registerBottomChrome, __resetBottomChrome } from "./bottomChrome";
+import {
+  bottomChromeTotal,
+  cornerDock,
+  offerCornerDock,
+  registerBottomChrome,
+  registerCornerChrome,
+  watchCornerDock,
+  __resetBottomChrome,
+} from "./bottomChrome";
 
 const root = () => document.documentElement.style;
 
@@ -32,6 +40,51 @@ describe("bottomChrome — the stack of things at the bottom of the window", () 
     expect(bottomChromeTotal()).toBe("");
     expect(root().getPropertyValue("--bs-bottom-chrome")).toBe("");
     expect(document.body.style.paddingBottom).toBe("");
+  });
+
+  it("says how much of the corner is taken, apart from the stack: only what floats there moves for it", () => {
+    // A button that floats in the bottom corner on every page. What is anchored across the foot
+    // (a bar, the page's own padding) has nothing to make room for.
+    const off = registerCornerChrome("3.5rem");
+    expect(root().getPropertyValue("--bs-corner-chrome")).toBe("3.5rem");
+    expect(bottomChromeTotal()).toBe("");
+    expect(document.body.style.paddingBottom).toBe("");
+    off();
+    expect(root().getPropertyValue("--bs-corner-chrome")).toBe("");
+  });
+
+  it("leaves the corner to whoever took it last", () => {
+    const first = registerCornerChrome("3.5rem");
+    registerCornerChrome("4rem");
+    first();
+    expect(root().getPropertyValue("--bs-corner-chrome")).toBe("4rem");
+  });
+
+  it("lets a page offer the corner's button a place of its own, and says so to whoever is watching", () => {
+    // A page that fills the window with something to read has no corner to spare: the button
+    // would stand over the text. The page offers a place in its own bar and the button goes there.
+    const place = document.createElement("span");
+    let told = 0;
+    const unwatch = watchCornerDock(() => told++);
+    expect(cornerDock()).toBeNull();
+    const withdraw = offerCornerDock(place);
+    expect(cornerDock()).toBe(place);
+    expect(told).toBe(1);
+    withdraw();
+    expect(cornerDock()).toBeNull();
+    expect(told).toBe(2);
+    unwatch();
+    offerCornerDock(place)();
+    expect(told).toBe(2);
+  });
+
+  it("leaves the dock to the page that offered last", () => {
+    const first = document.createElement("span");
+    const second = document.createElement("span");
+    const withdrawFirst = offerCornerDock(first);
+    offerCornerDock(second);
+    withdrawFirst();
+    expect(cornerDock()).toBe(second);
   });
 
   it("re-registering a key replaces its height", () => {

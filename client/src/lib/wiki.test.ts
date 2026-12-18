@@ -8,6 +8,8 @@
  */
 import { describe, expect, it } from "vitest";
 import { articleBrief, articleSummary, wikiPlainText, wikiToMarkdown } from "./wiki";
+import { expectLinear } from "@/test/linearTime";
+import { articleTitle } from "./publication";
 
 describe("wikiToMarkdown", () => {
   it("a labelled wikilink reads as its label and searches the topic's articles here", () => {
@@ -111,5 +113,46 @@ describe("articleBrief — a publisher's placeholder is no summary", () => {
     expect(articleBrief(article("A day at the orphanage."))).toBe("A day at the orphanage.");
     expect(articleSummary(article("No description available"))).toBe("");
     expect(articleSummary(article("A day at the orphanage."))).toBe("A day at the orphanage.");
+  });
+});
+
+describe("articleTitle", () => {
+  it("is the title tag, else a publication's slug, else nothing", () => {
+    expect(articleTitle({ kind: 30023, tags: [["title", "Zaps"]] })).toBe("Zaps");
+    expect(articleTitle({ kind: 30041, tags: [["d", "article-iv-section-3"]] })).toBe("Article IV Section 3");
+    expect(articleTitle({ kind: 30045, tags: [["d", "root"]] })).toBe("Bookshelf");
+    expect(articleTitle({ kind: 30023, tags: [["d", "zaps"]] })).toBe("");
+  });
+});
+
+describe("hostile pages", () => {
+  it.each([
+    ["https://", 500],
+    ["[[a", 500],
+    ["[", 1500],
+  ])("stays linear on a long line of would-be links (%s)", (unit, n) => {
+    const page = (reps: number) => `== Title\n${unit === "[" ? "image::a" : ""}${unit.repeat(reps)}`;
+    expectLinear(page, (text) => (wikiToMarkdown(text), wikiPlainText(text)), n);
+  });
+});
+
+describe("NIP-54 wikilinks (Djot reference links with no reference)", () => {
+  it("a reference-style link the page never defines names the article on that topic", () => {
+    const md = wikiToMarkdown(
+      "Bitcoin is a [cryptocurrency][] invented by [Satoshi Nakamoto][].\n\n" +
+        "See [lightning network][Lightning Network].\n\n[Satoshi Nakamoto]: nostr:npub1satoshi",
+    );
+    expect(md).toContain("[cryptocurrency](/?q=cryptocurrency&t=articles)");
+    expect(md).toContain("[lightning network](/?q=Lightning%20Network&t=articles)");
+    // Defined, it is an ordinary link and stays one.
+    expect(md).toContain("[Satoshi Nakamoto][]");
+  });
+
+  it("a card's words read a wikilink as its label", () => {
+    expect(wikiPlainText("See [proof of work][] for more.")).toBe("See proof of work for more.");
+  });
+
+  it("an image reference stays an image", () => {
+    expect(wikiToMarkdown("![a map][map]")).toBe("![a map][map]");
   });
 });

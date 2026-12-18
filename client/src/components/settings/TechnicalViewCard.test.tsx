@@ -5,8 +5,8 @@
  * technical readers turn this on for the full view, on this device.
  */
 import { beforeEach, describe, expect, it } from "vitest";
-import { fireEvent, render, screen } from "@testing-library/react";
-import { technicalViewOn } from "@/lib/technicalView";
+import { act, fireEvent, render, screen } from "@testing-library/react";
+import { setTechnicalView, technicalViewOn } from "@/lib/technicalView";
 import { TechnicalViewCard } from "./TechnicalViewCard";
 
 beforeEach(() => localStorage.clear());
@@ -21,5 +21,12 @@ describe("TechnicalViewCard", () => {
     expect(technicalViewOn()).toBe(true);
     fireEvent.click(toggle);
     expect(technicalViewOn()).toBe(false);
+  });
+
+  it("shows a switch made elsewhere, as the Assistant's chat makes one", () => {
+    render(<TechnicalViewCard />);
+    const toggle = screen.getByRole("switch", { name: /^technical view$/i });
+    act(() => setTechnicalView(true));
+    expect(toggle).toHaveAttribute("aria-checked", "true");
   });
 });

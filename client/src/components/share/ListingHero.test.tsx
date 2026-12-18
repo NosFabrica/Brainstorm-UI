@@ -449,6 +449,24 @@ describe("ListingHero", () => {
       expect(screen.queryByTestId("listing-hero-buybar")).toBeNull();
     });
 
+    it("takes its place at the foot of the window, so what floats there stands over it and the page ends above it", () => {
+      const part = () => document.documentElement.style.getPropertyValue("--bs-chrome-buybar");
+      render(<ListingHero event={conduit()} />);
+      expect(part()).toBe("");
+
+      // In the ledger (lib/bottomChrome): a floating button was drawn over the way to buy.
+      act(() => report(false));
+      expect(part()).not.toBe("");
+      expect(document.body.style.paddingBottom).toContain(part());
+      // Itself it stays on the tab bar: lifted by everything under it, not by its own height.
+      expect(screen.getByTestId("listing-hero-buybar").className).toContain(
+        "bottom-[calc(var(--bs-bottom-chrome,0px)-var(--bs-chrome-buybar,0px))]",
+      );
+
+      act(() => report(true));
+      expect(part()).toBe("");
+    });
+
     it("is not offered when there is nowhere to buy, or nothing for sale", () => {
       // No address: not even Conduit can open it.
       const unaddressed = listing([]);

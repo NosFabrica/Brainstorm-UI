@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 /**
  * The three public read endpoints send no client-supplied verified threshold —
  * the server resolves the observer's saved trust preset instead. The frontend's

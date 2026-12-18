@@ -8,23 +8,22 @@ import { installSoloPlayback } from "@/lib/playback";
 import { queryClient } from "./lib/queryClient";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { Toaster } from "@/components/ui/toaster";
-import { DemoScoreDisplaySwitcher } from "@/components/score/DemoScoreDisplaySwitcher";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { LightboxProvider } from "@/components/share/Lightbox";
 import { trackHistoryEntry } from "@/lib/historyState";
-import { AutoScoreReturning } from "@/components/AutoScoreReturning";
 import { AutoActivateBrainstorm } from "@/components/AutoActivateBrainstorm";
-import { AutoPublishAssistant } from "@/components/AutoPublishAssistant";
+import { AutoAssistantSetup } from "@/components/AutoAssistantSetup";
+import { FirstRunGate } from "@/components/FirstRunGate";
 import NotFound from "@/pages/not-found";
 import ShortLinkPage from "@/pages/ShortLinkPage";
 import { SHORT_LINK_ROUTE } from "@/lib/shortLink";
 import Landing from "@/pages/landing";
 import SharePage from "@/pages/SharePage";
 import { ScoringStatusBar } from "@/components/ScoringStatusBar";
-import { AdminRoute } from "@/pages/AdminRoute";
+import { AdminProfileRoute, AdminRoute } from "@/pages/AdminRoute";
 import { lazyWithReload } from "@/lib/lazyWithReload";
 import { RouteFallback } from "@/components/RouteFallback";
-import { warmRoutes } from "@/lib/warmRoutes";
+import { warmAppRoutes } from "@/lib/warmRoutes";
 import { FEATURES } from "@/config/featureFlags";
 import { PovAutoDefault } from "@/components/PovBadge";
 import { MobileTabBar } from "@/components/MobileTabBar";
@@ -34,27 +33,45 @@ import { DmNotifications } from "@/components/messages/DmNotifications";
 import { AppUpdatePrompt } from "@/components/AppUpdatePrompt";
 import { InstallAppDialog } from "@/components/InstallApp";
 import { openTarget } from "@/lib/openTarget";
+import { entityPathForSegment } from "@/lib/resolveNostrEntity";
 import { DmShelvesProvider } from "@/hooks/useDirectMessages";
 import { MobileSearchOverlay } from "@/components/MobileSearchOverlay";
 import { UnlockModal } from "@/components/UnlockModal";
+import { PasskeyOffer } from "@/components/PasskeyOffer";
 import { CrossTabIdentity } from "@/components/CrossTabIdentity";
 import { SignerApprovalModal } from "@/components/SignerApprovalModal";
-import { useActiveAccountDisplay } from "@/hooks/useActiveAccountDisplay";
 import { RequireAuth } from "@/components/RequireAuth";
 import { ErrorBoundary } from "@/components/ErrorBoundary";
 import { TierThreeProvider } from "@/components/items/TierThreeProvider";
-import { isAdminPubkey } from "@/config/adminAccess";
 
 // Every route but the search home, a shared profile, the 404 and the admin
 // guard is its own download.
 const AboutPage = lazyWithReload(() => import("@/pages/AboutPage"));
+// App-wide, but kept out of the entry chunk (ENTRY_BUDGET_GZ): the Observer's print job and
+// the Routstr purchase poller carry the schedule, print and Routstr code with them, and
+// the demo display switcher only shows on ?demo=display.
+const PrintJobHost = lazyWithReload(() =>
+  import("@/components/frontPage/PrintJobHost").then((m) => ({ default: m.PrintJobHost })),
+);
+const RoutstrPurchaseHost = lazyWithReload(() =>
+  import("@/components/settings/RoutstrPurchaseHost").then((m) => ({ default: m.RoutstrPurchaseHost })),
+);
+const DemoScoreDisplaySwitcher = lazyWithReload(() =>
+  import("@/components/score/DemoScoreDisplaySwitcher").then((m) => ({ default: m.DemoScoreDisplaySwitcher })),
+);
 const ActivateBrainstormPage = lazyWithReload(() => import("@/pages/ActivateBrainstormPage"));
+const DutyMenuSetupPage = lazyWithReload(() => import("@/pages/DutyMenuSetupPage"));
+const OpenRouterCallbackPage = lazyWithReload(() => import("@/pages/OpenRouterCallbackPage"));
+const TreasureMapSetupPage = lazyWithReload(() => import("@/pages/TreasureMapSetupPage"));
 const ActivatePage = lazyWithReload(() => import("@/pages/ActivatePage"));
 const AlertsPage = lazyWithReload(() => import("@/pages/AlertsPage"));
 const BillingReturnPage = lazyWithReload(() => import("@/pages/BillingReturnPage"));
+const ConnectPage = lazyWithReload(() => import("@/pages/ConnectPage"));
 const ConnectionListPage = lazyWithReload(() => import("@/pages/ConnectionListPage"));
 const DashboardPage = lazyWithReload(() => import("@/pages/DashboardPage"));
 const MessagesPage = lazyWithReload(() => import("@/pages/MessagesPage"));
+const AssistantPage = lazyWithReload(() => import("@/pages/AssistantPage"));
+const DeveloperMcpPage = lazyWithReload(() => import("@/pages/DeveloperMcpPage"));
 const DeveloperNip50Page = lazyWithReload(() => import("@/pages/DeveloperNip50Page"));
 const DeveloperOpenRankingPage = lazyWithReload(() => import("@/pages/DeveloperOpenRankingPage"));
 const DeveloperTrustedAssertionsPage = lazyWithReload(() => import("@/pages/DeveloperTrustedAssertionsPage"));
@@ -64,23 +81,27 @@ const AddressRedirect = lazyWithReload(() => import("@/pages/EventPage").then((m
 const FaqPage = lazyWithReload(() => import("@/pages/FaqPage"));
 const FinishSetupPage = lazyWithReload(() => import("@/pages/FinishSetupPage"));
 const HashtagPage = lazyWithReload(() => import("@/pages/HashtagPage"));
-const HeroLab = lazyWithReload(() => import("@/pages/HeroLab"));
+// Dev only, like the playgrounds below: the hero lab and its candidate photos stay out of a production build.
+const HeroLab = import.meta.env.DEV ? lazyWithReload(() => import("@/pages/HeroLab")) : null;
 const HopsPathPage = lazyWithReload(() => import("@/pages/HopsPathPage"));
 const HowSearchWorksPage = lazyWithReload(() => import("@/pages/HowSearchWorksPage"));
 const HowTagsWorkPage = lazyWithReload(() => import("@/pages/HowTagsWorkPage"));
 const InsightsPage = lazyWithReload(() => import("@/pages/InsightsPage"));
+const FrontPagePage = lazyWithReload(() => import("@/pages/FrontPagePage"));
 const LoginPage = lazyWithReload(() => import("@/pages/LoginPage"));
 const MyTagsPage = lazyWithReload(() => import("@/pages/MyTagsPage"));
 // Dev only: `import.meta.env.DEV` is false in a production build, so this and its chunk drop out.
 const RendererPlayground = import.meta.env.DEV ? lazyWithReload(() => import("@/pages/dev/RendererPlayground")) : null;
 const MessagesPlayground = import.meta.env.DEV ? lazyWithReload(() => import("@/pages/dev/MessagesPlayground")) : null;
+// PROTOTYPE, throwaway: the "who is running this AI" marker's variants side by side.
+const WhoRunsPrototype = import.meta.env.DEV ? lazyWithReload(() => import("@/pages/dev/WhoRunsPrototype")) : null;
+const LinkGallery = import.meta.env.DEV ? lazyWithReload(() => import("@/pages/dev/LinkGallery")) : null;
 const NetworkPage = lazyWithReload(() => import("@/pages/NetworkPage"));
 const NostrPage = lazyWithReload(() => import("@/pages/NostrPage"));
 const OnboardingPage = lazyWithReload(() => import("@/pages/OnboardingPage"));
 const PersonalizationPage = lazyWithReload(() => import("@/pages/PersonalizationPage"));
 const PricingPage = lazyWithReload(() => import("@/pages/PricingPage"));
 const PrivacyPage = lazyWithReload(() => import("@/pages/PrivacyPage"));
-const ProfilePage = lazyWithReload(() => import("@/pages/ProfilePage"));
 const ReadingPage = lazyWithReload(() => import("@/pages/ReadingPage"));
 const RoadmapPage = lazyWithReload(() => import("@/pages/RoadmapPage"));
 const SellingPage = lazyWithReload(() => import("@/pages/SellingPage"));
@@ -91,6 +112,7 @@ const TagPage = lazyWithReload(() => import("@/pages/TagPage"));
 const TermsPage = lazyWithReload(() => import("@/pages/TermsPage"));
 const UserPanelPage = lazyWithReload(() => import("@/pages/UserPanelPage"));
 const WelcomePage = lazyWithReload(() => import("@/pages/WelcomePage"));
+const FirstRunPage = lazyWithReload(() => import("@/pages/FirstRunPage"));
 const WhatIsWotPage = lazyWithReload(() => import("@/pages/WhatIsWotPage"));
 
 /**
@@ -184,45 +206,25 @@ function OpenRedirect() {
   return <Redirect to={openTarget(search)} replace />;
 }
 
+/**
+ * `/<bech32>`, the njump shape: a person's id opens `/p/`, an event's `/e/`
+ * (whose own redirect already covers `/a/`). Anything else in a root segment is
+ * a page we do not have. nginx answers this with a 301 in production, so a
+ * crawler reaches the card in one hop; this covers dev and in-app links.
+ */
+function RootEntityRedirect() {
+  const params = useParams<{ entity: string }>();
+  const path = entityPathForSegment(params.entity || "");
+  if (!path) return <NotFound />;
+  return <Redirect to={`${path}${window.location.search}${window.location.hash}`} replace />;
+}
+
 function SearchRedirect() {
   let search = "";
   try {
     search = window.location.search || "";
   } catch {}
   return <Redirect to={`/${search}`} replace />;
-}
-
-/**
- * `/profile/:npub` — the old analytics view, now admin-only.
- *
- * `/p/:id` is the profile page. This one survives as operator telemetry
- * (audience quality, network position, GrapeRank parameters, reports in both
- * directions) that no normal user asked for, and it is deliberately NOT the
- * place a user lands when they click someone's name.
- *
- * ## Why the guard is here and not just on the links
- *
- * Eight call sites pointed at this route and four of them were user-facing;
- * the Deep dive on the dashboard's Network Alerts was the one that surfaced
- * it. Repointing links alone fixes today and nothing else — it can't catch a
- * bookmark, a shared URL, or the ninth link someone adds next month. A rule at
- * the route is one thing to keep true instead of an audit to repeat.
- *
- * The links were repointed as well, so a user never eats a redirect on the way
- * to a page they wanted; this is the backstop, not the mechanism.
- *
- * `replace` for the same reason RequireAuth uses it: pushing would leave the
- * deprecated URL in history, and Back would bounce you forward again.
- */
-function ProfileRoute() {
-  const params = useParams<{ npub: string }>();
-  // `getCurrentUser()` went with the v1 auth layer; the Active Account answers the
-  // same question, and `isAdminPubkey` reads the Session's own admin claim.
-  const user = useActiveAccountDisplay();
-  if (!isAdminPubkey(user?.pubkey)) {
-    return <Redirect to={`/p/${params.npub}`} replace />;
-  }
-  return <ProfilePage />;
 }
 
 function Router() {
@@ -243,13 +245,15 @@ function Router() {
             <Route path="/alerts">{() => <RequireAuth component={AlertsPage} />}</Route>
             <Route path="/reading">{() => <RequireAuth component={ReadingPage} />}</Route>
             <Route path="/insights">{() => <RequireAuth component={InsightsPage} />}</Route>
+            <Route path="/front-page">{() => <RequireAuth component={FrontPagePage} />}</Route>
             <Route path="/support">{() => <RequireAuth component={SupportPage} />}</Route>
             <Route path="/messages">{() => <RequireAuth component={MessagesPage} />}</Route>
             <Route path="/messages/:slug">{() => <RequireAuth component={MessagesPage} />}</Route>
+            <Route path="/assistant">{() => <RequireAuth component={AssistantPage} />}</Route>
             <Route path="/search" component={SearchRedirect} />
             <Route path="/open" component={OpenRedirect} />
             {/* Deprecated for users — see ProfileRoute. /p/:id is THE profile page. */}
-            <Route path="/profile/:npub">{() => <RequireAuth component={ProfileRoute} />}</Route>
+            <Route path="/profile/:npub" component={AdminProfileRoute} />
             {/* Short share links resolve here, then continue to /p/. */}
             <Route path={SHORT_LINK_ROUTE} component={ShortLinkPage} />
             <Route path="/p/:id/hops" component={HopsPathPage} />
@@ -268,11 +272,16 @@ function Router() {
             rather than the redirect this used to be. */}
             <Route path="/tags/mine">{() => <RequireAuth component={MyTagsPage} />}</Route>
             <Route path="/tags/:author/:slug" component={TagPage} />
-            <Route path="/hero-lab" component={HeroLab} />
+            {HeroLab && <Route path="/hero-lab" component={HeroLab} />}
             <Route path="/welcome" component={WelcomePage} />
+            <Route path="/start" component={FirstRunPage} />
             <Route path="/setup/activate">{() => <RequireAuth component={ActivateBrainstormPage} />}</Route>
+            <Route path="/setup/duty-menu">{() => <RequireAuth component={DutyMenuSetupPage} />}</Route>
+            <Route path="/setup/treasure-map">{() => <RequireAuth component={TreasureMapSetupPage} />}</Route>
             <Route path="/setup">{() => <RequireAuth component={FinishSetupPage} />}</Route>
             <Route path="/activate" component={ActivatePage} />
+            {/* "Connect with OpenRouter" comes back here (lib/openRouterOAuth). Before /settings. */}
+            <Route path="/settings/openrouter">{() => <RequireAuth component={OpenRouterCallbackPage} />}</Route>
             <Route path="/settings">{() => <RequireAuth component={SettingsRoute} />}</Route>
             <Route path="/network">{() => <RequireAuth component={NetworkPage} />}</Route>
             <Route path="/what-is-wot" component={WhatIsWotPage} />
@@ -284,10 +293,14 @@ function Router() {
             {/* Flash's registered redirect target — a bare path on purpose
             (redirect_uri matching is exact, query string included). */}
             <Route path="/billing/return" component={BillingReturnPage} />
+            {/* The MCP's OAuth consent page (docs/adr/0012): public, so a lost Session
+            here offers Reconnect instead of bouncing home and losing the request. */}
+            <Route path="/connect" component={ConnectPage} />
             {/* The alias receipts and support links point at. */}
             <Route path="/billing">{() => <Redirect to="/settings?tab=billing" replace />}</Route>
             <Route path="/roadmap" component={RoadmapPage} />
             <Route path="/developers" component={DevelopersPage} />
+            <Route path="/developers/mcp" component={DeveloperMcpPage} />
             <Route path="/developers/nip-50" component={DeveloperNip50Page} />
             <Route path="/developers/open-ranking" component={DeveloperOpenRankingPage} />
             <Route path="/developers/trusted-assertions" component={DeveloperTrustedAssertionsPage} />
@@ -299,6 +312,10 @@ function Router() {
             <Route path="/admin">{() => <RequireAuth component={AdminRoute} />}</Route>
             {RendererPlayground && <Route path="/dev/renderers" component={RendererPlayground} />}
             {MessagesPlayground && <Route path="/dev/messages" component={MessagesPlayground} />}
+            {WhoRunsPrototype && <Route path="/dev/who-runs" component={WhoRunsPrototype} />}
+            {LinkGallery && <Route path="/dev/links" component={LinkGallery} />}
+            {/* Last before NotFound: any single segment matches, and only an entity redirects. */}
+            <Route path="/:entity" component={RootEntityRedirect} />
             <Route component={NotFound} />
           </Switch>
         </Suspense>
@@ -307,12 +324,21 @@ function Router() {
   );
 }
 
-/** The pages most reached from search and the header, warmed once the app is idle (lib/warmRoutes). */
-const WARM_PAGES = [EventPage, HashtagPage, LoginPage, DashboardPage];
+/**
+ * The pages most reached from search and the header, warmed once the app is
+ * idle (lib/warmRoutes), by who is visiting: the light ones for everyone; the
+ * post page (the markdown stack) once a reader starts using the app, or at once
+ * when signed in; the dashboard only for someone signed in, whose page it is.
+ */
+const WARM_PAGES = {
+  always: [HashtagPage, LoginPage],
+  signedIn: [EventPage, DashboardPage],
+  onInteraction: [EventPage],
+};
 
 function App() {
   // Their code arrives before the reader moves to them: the page, not the loading screen.
-  useEffect(() => warmRoutes(WARM_PAGES), []);
+  useEffect(() => warmAppRoutes(WARM_PAGES, { active$: accountManager.active$ }), []);
   return (
     <AccountsProvider manager={accountManager}>
       <EventStoreProvider eventStore={eventStore}>
@@ -322,8 +348,8 @@ function App() {
             <TooltipProvider delayDuration={300} skipDelayDuration={100}>
               <DmShelvesProvider>
                 <Toaster />
-                <DemoScoreDisplaySwitcher />
                 <UnlockModal />
+                <PasskeyOffer />
                 <SignerApprovalModal />
                 <CrossTabIdentity />
                 <PovAutoDefault />
@@ -331,13 +357,18 @@ function App() {
                 <NowPlayingBar />
                 <CommandPalette />
                 <DmNotifications />
+                <Suspense fallback={null}>
+                  <PrintJobHost />
+                  <RoutstrPurchaseHost />
+                  <DemoScoreDisplaySwitcher />
+                </Suspense>
                 <AppUpdatePrompt />
                 <InstallAppDialog />
                 <MobileSearchOverlay />
                 <ScoringStatusBar />
-                <AutoScoreReturning />
                 <AutoActivateBrainstorm />
-                <AutoPublishAssistant />
+                <AutoAssistantSetup />
+                <FirstRunGate />
                 <LightboxProvider>
                   <Router />
                 </LightboxProvider>

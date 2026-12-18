@@ -31,4 +31,13 @@ describe("BackToTop", () => {
     fireEvent.click(pill);
     expect(jump).toHaveBeenCalledWith(expect.objectContaining({ top: 0 }));
   });
+
+  it("stands over a button that floats in the same corner, and not under it", () => {
+    Object.defineProperty(window, "innerHeight", { value: 800, configurable: true });
+    render(<BackToTop />);
+    scrollTo(1700);
+    // The assistant's button is on every page, in this corner: it says how much of it it takes
+    // (lib/bottomChrome), and the pill is lifted by that. Under it the pill could not be pressed.
+    expect(screen.getByTestId("back-to-top").className).toContain("var(--bs-corner-chrome,0px)");
+  });
 });

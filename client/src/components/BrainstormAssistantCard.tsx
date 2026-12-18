@@ -4,35 +4,52 @@ import { publicOrigin } from "@/lib/publicOrigin";
 import { useLocation } from "wouter";
 import { useMutation } from "@tanstack/react-query";
 import { nip19 } from "nostr-tools";
-import { motion } from "framer-motion";
+import { m, Motion } from "@/lib/motion";
 import { usePrefersReducedMotion } from "@/hooks/usePrefersReducedMotion";
 import { useLiveProfile } from "@/hooks/useLiveProfile";
+import { useTrustProviderList } from "@/hooks/useTrustProviderStatus";
+import { assistantsOf, sidekickLine } from "@/lib/assistantDuties";
 import { getProfilePicture, type ProfileContent } from "applesauce-core/helpers/profile";
-import { ArrowRight, Copy, ExternalLink, Globe, Info, Loader2, Quote, RefreshCw, Wand2 } from "lucide-react";
+import {
+  ArrowRight,
+  ChevronDown,
+  Copy,
+  ExternalLink,
+  Globe,
+  Info,
+  Loader2,
+  Quote,
+  RefreshCw,
+  Wand2,
+} from "lucide-react";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import { BrainLogo } from "@/components/BrainLogo";
 import { apiClient } from "@/services/api";
-import { fetchAssistantPointer } from "@/services/nostr";
-import { activePubkey } from "@/accounts/display";
+import { refreshProfileEvent } from "@/services/nostr";
 import { useActiveAccountDisplay } from "@/hooks/useActiveAccountDisplay";
-import { followUser } from "@/services/socialActions";
+import { useBrainstormAssistant } from "@/hooks/useBrainstormAssistant";
 import { ensureAssistantPublished } from "@/lib/assistantPublish";
 import { FEATURES } from "@/config/featureFlags";
+import { InternalChip } from "@/components/InternalChip";
 import { useToast } from "@/hooks/use-toast";
-import { Tooltip as UITooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import {
   ASSISTANT_UPDATED_EVENT,
   readAssistantProfile,
   writeAssistantProfile,
-  readPublishedAssistant,
   writePublishedAssistant,
   readFirstPublishDone,
   setFirstPublishDone,
   readPictureSet,
   setPictureSet,
   type AssistantProfile,
-  type PublishedAssistantState as PublishedState,
 } from "@/lib/assistantStorage";
+import { nameIn } from "@/lib/displayName";
 
 /**
  * A kind-0 as this card stores it. `AssistantProfile` is a storage shape — it is
@@ -100,18 +117,23 @@ export function BrainstormAssistantCard({
   const [, navigate] = useLocation();
   const { toast } = useToast();
   const reduceMotion = usePrefersReducedMotion();
-  const [published, setPublished] = useState<PublishedState | null>(() => readPublishedAssistant());
-  const [profile, setProfile] = useState<AssistantProfile | null>(() => readAssistantProfile());
-  const userPubkey = useActiveAccountDisplay()?.pubkey ?? null;
+  // The Assistant is the server's `ta_pubkey`; `published` is this browser's cache of its publish (#269).
+  const { taPubkey, published } = useBrainstormAssistant();
+  // The cached kind 0 is only ever the confirmed Assistant's.
+  const confirmed = !!published;
+  const [profile, setProfile] = useState<AssistantProfile | null>(() => (confirmed ? readAssistantProfile() : null));
+  const me = useActiveAccountDisplay();
+  const userPubkey = me?.pubkey ?? null;
+  // Customizing an Assistant is internal first: only admins see Customize, the
+  // way Settings keeps operator views. A rollout step — this is the switch to
+  // turn off once the flow has run internally (docs/assistant/PROFILE-EDIT-ASK.md).
+  const isAdmin = me?.isAdmin === true;
   const [error, setError] = useState<string | null>(null);
   const [showInfo, setShowInfo] = useState(false);
   const [showCelebration, setShowCelebration] = useState(false);
 
   useEffect(() => {
-    const refresh = () => {
-      setPublished(readPublishedAssistant());
-      setProfile(readAssistantProfile());
-    };
+    const refresh = () => setProfile(confirmed ? readAssistantProfile() : null);
     // Cross-tab key changes still arrive via the legacy `storage` listener,
     // and the per-user keys we now use share the same `brainstorm_assistant:`
     // prefix so we just refresh on any matching update.
@@ -125,49 +147,34 @@ export function BrainstormAssistantCard({
       window.removeEventListener("storage", onStorage);
       window.removeEventListener(ASSISTANT_UPDATED_EVENT, refresh as EventListener);
     };
-  }, [userPubkey]);
-
-  // Cross-device sync (Task #86): when this device has no local pointer for
-  // the current user, query Nostr for the user's NIP-78 assistant pointer
-  // event. If one exists, hydrate local state so the active card appears
-  // automatically without re-publishing.
-  useEffect(() => {
-    if (!userPubkey || published) return;
-    let cancelled = false;
-    (async () => {
-      const remote = await fetchAssistantPointer(userPubkey);
-      if (cancelled || !remote) return;
-      // Re-check local in case a publish raced us.
-      if (readPublishedAssistant()) return;
-      // Make sure the user hasn't changed while we were awaiting.
-      if (activePubkey() !== userPubkey) return;
-      let npub = remote.pubkey;
-      try {
-        npub = nip19.npubEncode(remote.pubkey);
-      } catch {}
-      const state: PublishedState = {
-        pubkey: remote.pubkey,
-        npub,
-        eventId: remote.eventId,
-        publishedAt: remote.publishedAt,
-      };
-      writePublishedAssistant(state);
-      setPublished(state);
-      // Ensure the user follows their own (already-published) assistant.
-      followUser(state.pubkey).catch(() => {});
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, [userPubkey, published]);
+  }, [userPubkey, confirmed]);
 
   // The assistant's kind-0, live: a later republish reaches this card without a reload.
-  const { profile: assistantProfile } = useLiveProfile(published?.pubkey);
+  // Its id and created_at are what "View on Nostr" and "Published" show.
+  const { event: assistantEvent, profile: assistantProfile } = useLiveProfile(taPubkey ?? undefined);
+
+  // Published from another device, or by the server before its first scores:
+  // its kind 0 is out, so cache it here as published. No follow — following is
+  // only ever the reader's own click.
+  useEffect(() => {
+    if (!taPubkey || published || assistantEvent?.pubkey !== taPubkey) return;
+    let npub = taPubkey;
+    try {
+      npub = nip19.npubEncode(taPubkey);
+    } catch {}
+    writePublishedAssistant({
+      pubkey: taPubkey,
+      npub,
+      eventId: assistantEvent.id,
+      publishedAt: assistantEvent.created_at * 1000,
+    });
+  }, [taPubkey, published, assistantEvent]);
 
   useEffect(() => {
-    if (!published?.pubkey || !assistantProfile) return;
+    // The profile-default POST publishes for this server's key, so only for `ta_pubkey`.
+    if (!taPubkey || published?.pubkey !== taPubkey || !assistantProfile) return;
     let cancelled = false;
-    (async () => {
+    void (async () => {
       try {
         const next = toAssistantProfile(assistantProfile);
         setProfile(next);
@@ -177,11 +184,11 @@ export function BrainstormAssistantCard({
         // update once with the Brainstorm-branded defaults so other Nostr
         // clients see a consistent identity. Best-effort: silently swallow
         // failures and keep the local fallback rendering.
-        const alreadyTried = readPictureSet(published.pubkey);
+        const alreadyTried = readPictureSet(taPubkey);
         const needsPicture = !next.picture;
         const needsBanner = !next.banner;
         if ((needsPicture || needsBanner) && !alreadyTried) {
-          setPictureSet(published.pubkey);
+          setPictureSet(taPubkey);
           const defaultPicture = needsPicture ? getDefaultAssistantPictureUrl() : next.picture;
           const defaultBanner = needsBanner ? getDefaultAssistantBannerUrl() : next.banner;
           try {
@@ -206,15 +213,20 @@ export function BrainstormAssistantCard({
     return () => {
       cancelled = true;
     };
-  }, [published?.pubkey, published?.publishedAt, assistantProfile]);
+  }, [taPubkey, published?.pubkey, published?.publishedAt, assistantProfile]);
 
   const publishMutation = useMutation({
     // Explicit user action: always (re)publish, and DO follow the bot (consent).
-    // Side-effects (persist + NIP-78 pointer + follow) live in the shared helper.
-    mutationFn: async () => ensureAssistantPublished({ follow: true, skipIfPublished: false }),
+    // Side-effects (cache + follow) live in the shared helper.
+    mutationFn: async () => {
+      if (!taPubkey) throw new Error("Your assistant isn't ready yet. Please try again in a moment.");
+      return ensureAssistantPublished({ taPubkey, follow: true, skipIfPublished: false });
+    },
     onSuccess: ({ state, name }) => {
-      setPublished(state);
       setError(null);
+      // Fetch the kind 0 just published, so its link and age replace the old one's.
+      // eslint-disable-next-line no-restricted-syntax -- relay probe: the kind 0 just published, read back into the store
+      void refreshProfileEvent(state.pubkey).catch(() => {});
 
       const isFirst = !readFirstPublishDone();
       if (isFirst) {
@@ -242,14 +254,14 @@ export function BrainstormAssistantCard({
 
   const handleCopyNpub = useCallback(() => {
     if (!published?.npub) return;
-    copyToClipboard(published.npub).then(
-      () => toast({ title: "Copied!", description: "Assistant npub copied to clipboard." }),
-      () =>
-        toast({
-          title: "Copy failed",
-          description: "Could not copy to clipboard. Please copy manually.",
-          variant: "destructive",
-        }),
+    void copyToClipboard(published.npub).then((ok) =>
+      ok
+        ? toast({ title: "Copied!", description: "Assistant npub copied to clipboard." })
+        : toast({
+            title: "Copy failed",
+            description: "Could not copy to clipboard. Please copy manually.",
+            variant: "destructive",
+          }),
     );
   }, [published?.npub, toast]);
 
@@ -258,8 +270,8 @@ export function BrainstormAssistantCard({
   }, [navigate]);
 
   const njumpUrl = useMemo(
-    () => (published?.eventId ? `https://njump.me/${published.eventId}` : null),
-    [published?.eventId],
+    () => (assistantEvent?.id ? `https://njump.me/${assistantEvent.id}` : null),
+    [assistantEvent?.id],
   );
 
   const lastCalcTs = useMemo(() => {
@@ -275,6 +287,11 @@ export function BrainstormAssistantCard({
   const isPending = publishMutation.isPending;
   const isActive = !!published;
   const isHighlighted = prominence === "highlighted" && !isActive;
+  // What the User's Treasure Map gives this Assistant — its line says that, not
+  // "publishing your scores" whenever its profile is out. Null until read.
+  const ownMap = useTrustProviderList(isActive ? userPubkey : null);
+  const ownDuties =
+    taPubkey && (ownMap.event || ownMap.settled) ? assistantsOf(ownMap.event, taPubkey)[0].categories : null;
 
   return (
     <div
@@ -451,7 +468,7 @@ export function BrainstormAssistantCard({
           }
           data-testid={`text-assistant-tagline-${variant}`}
         >
-          {isActive ? "Your sidekick is publishing your scores." : "Give your scores a voice — one click."}
+          {isActive ? sidekickLine(ownDuties) : "Give your scores a voice — one click."}
         </p>
 
         {isActive ? (
@@ -463,7 +480,7 @@ export function BrainstormAssistantCard({
                   : "space-y-3"
               }
             >
-              {(profile?.display_name || profile?.name || profile?.about || profile?.website) && (
+              {(nameIn(profile) || profile?.about || profile?.website) && (
                 <div
                   className="relative overflow-hidden rounded-xl border border-brand-accent/20 bg-gradient-to-br from-white to-brand-primary/10 px-4 py-3.5 dark:from-slate-900"
                   data-testid={`profile-assistant-${variant}`}
@@ -477,10 +494,10 @@ export function BrainstormAssistantCard({
                       <div className="min-w-0">
                         <h4
                           className="truncate text-sm font-bold leading-tight tracking-tight text-slate-900 dark:text-slate-100 sm:text-[15px]"
-                          title={profile?.display_name || profile?.name}
+                          title={nameIn(profile)}
                           data-testid={`text-assistant-display-name-${variant}`}
                         >
-                          {profile?.display_name || profile?.name}
+                          {nameIn(profile)}
                         </h4>
                         {profile?.nip05 && (
                           <p
@@ -554,7 +571,7 @@ export function BrainstormAssistantCard({
                     <Copy className="h-3 w-3 opacity-50 group-hover/copy:opacity-100" />
                   </button>
                 </div>
-                {published?.publishedAt && (
+                {assistantEvent && (
                   <div className="flex items-center justify-between gap-2">
                     <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 dark:text-slate-500">
                       Published
@@ -563,7 +580,7 @@ export function BrainstormAssistantCard({
                       className="text-[11px] text-slate-600 dark:text-slate-300"
                       data-testid={`text-assistant-published-${variant}`}
                     >
-                      {formatRelative(published.publishedAt)}
+                      {formatRelative(assistantEvent.created_at * 1000)}
                     </span>
                   </div>
                 )}
@@ -605,7 +622,7 @@ export function BrainstormAssistantCard({
               <button
                 type="button"
                 onClick={handlePublish}
-                disabled={isPending}
+                disabled={isPending || !taPubkey}
                 className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 transition-colors hover:bg-slate-50 disabled:pointer-events-none disabled:opacity-50 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800"
                 data-testid={`button-assistant-republish-${variant}`}
               >
@@ -635,30 +652,47 @@ export function BrainstormAssistantCard({
                   <Wand2 className="h-3.5 w-3.5" />
                   Customize
                 </button>
-              ) : (
-                <TooltipProvider delayDuration={150}>
-                  <UITooltip>
-                    <TooltipTrigger asChild>
-                      <span
-                        className="inline-flex min-h-[44px] cursor-not-allowed items-center gap-1.5 rounded-xl border border-brand-accent/20 bg-white px-3 py-2 text-xs font-semibold text-brand-deep/60 opacity-70 dark:bg-slate-900"
-                        aria-disabled="true"
-                        tabIndex={0}
-                        data-testid={`button-assistant-customize-${variant}`}
-                      >
-                        <Wand2 className="h-3.5 w-3.5" />
-                        Customize (soon)
-                      </span>
-                    </TooltipTrigger>
-                    <TooltipContent
-                      side="top"
-                      className="text-xs"
-                      data-testid={`tooltip-assistant-customize-${variant}`}
+              ) : isAdmin ? (
+                // Internal, offering only what's real: what it does is the
+                // Treasure Map, editable today; its name, picture and bio wait
+                // for the server, which holds its key, to sign them
+                // (docs/assistant/PROFILE-EDIT-ASK.md).
+                <DropdownMenu>
+                  <DropdownMenuTrigger asChild>
+                    <button
+                      type="button"
+                      className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl border border-brand-accent/30 bg-white px-3 py-2 text-xs font-semibold text-brand-deep transition-colors hover:bg-brand-accent/5 dark:bg-slate-900"
+                      data-testid={`button-assistant-customize-${variant}`}
                     >
-                      Coming soon in Agent Suite
-                    </TooltipContent>
-                  </UITooltip>
-                </TooltipProvider>
-              )}
+                      <Wand2 className="h-3.5 w-3.5" />
+                      Customize
+                      <InternalChip />
+                      <ChevronDown className="h-3 w-3" />
+                    </button>
+                  </DropdownMenuTrigger>
+                  <DropdownMenuContent align="start" className="w-64">
+                    <DropdownMenuItem
+                      onSelect={() => navigate("/settings?tab=assistants&view=map")}
+                      data-testid="menu-assistant-duties"
+                    >
+                      <div>
+                        <p className="text-sm font-medium">Choose what it does</p>
+                        <p className="text-xs text-slate-500 dark:text-slate-400">Scores, lists and concepts</p>
+                      </div>
+                    </DropdownMenuItem>
+                    <DropdownMenuItem disabled data-testid="menu-assistant-profile">
+                      <div>
+                        <p className="text-sm font-medium">
+                          Name, picture &amp; bio <span className="text-xs font-normal text-slate-400">soon</span>
+                        </p>
+                        <p className="text-xs text-slate-500 dark:text-slate-400">
+                          Brainstorm holds its key, so the server signs these
+                        </p>
+                      </div>
+                    </DropdownMenuItem>
+                  </DropdownMenuContent>
+                </DropdownMenu>
+              ) : null}
             </div>
           </div>
         ) : (
@@ -686,55 +720,57 @@ export function BrainstormAssistantCard({
               }
             >
               {isHighlighted ? (
-                <motion.div
-                  className="relative flex-1 sm:flex-none"
-                  initial={false}
-                  animate={
-                    reduceMotion
-                      ? undefined
-                      : {
-                          boxShadow: [
-                            "0 0 0px 0px rgb(var(--brand-accent)/0.00), 0 14px 30px -14px rgb(var(--brand-link)/0.45)",
-                            "0 0 22px 6px rgb(var(--brand-accent)/0.28), 0 18px 36px -14px rgb(var(--brand-link)/0.55)",
-                            "0 0 0px 0px rgb(var(--brand-accent)/0.00), 0 14px 30px -14px rgb(var(--brand-link)/0.45)",
-                          ],
-                        }
-                  }
-                  transition={reduceMotion ? undefined : { duration: 2.8, repeat: Infinity, ease: "easeInOut" }}
-                  style={{ borderRadius: "0.75rem" }}
-                  whileHover={reduceMotion ? undefined : { y: -1.5 }}
-                  whileTap={reduceMotion ? undefined : { y: 0, scale: 0.985 }}
-                >
-                  <button
-                    type="button"
-                    onClick={handlePublish}
-                    disabled={isPending}
-                    className="group/cta relative inline-flex min-h-[48px] w-full items-center justify-center gap-2 overflow-hidden rounded-xl bg-[linear-gradient(110deg,rgb(var(--brand-primary))_0%,rgb(var(--brand-primary-hover))_40%,rgb(var(--brand-accent))_100%)] bg-[length:200%_100%] px-6 py-3 text-sm font-bold text-white transition-[filter,background-position] duration-300 hover:bg-[position:100%_0] hover:brightness-110 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-accent/70 focus-visible:ring-offset-2 focus-visible:ring-offset-white disabled:pointer-events-none disabled:opacity-60"
-                    data-testid={`button-assistant-publish-${variant}`}
+                <Motion>
+                  <m.div
+                    className="relative flex-1 sm:flex-none"
+                    initial={false}
+                    animate={
+                      reduceMotion
+                        ? undefined
+                        : {
+                            boxShadow: [
+                              "0 0 0px 0px rgb(var(--brand-accent)/0.00), 0 14px 30px -14px rgb(var(--brand-link)/0.45)",
+                              "0 0 22px 6px rgb(var(--brand-accent)/0.28), 0 18px 36px -14px rgb(var(--brand-link)/0.55)",
+                              "0 0 0px 0px rgb(var(--brand-accent)/0.00), 0 14px 30px -14px rgb(var(--brand-link)/0.45)",
+                            ],
+                          }
+                    }
+                    transition={reduceMotion ? undefined : { duration: 2.8, repeat: Infinity, ease: "easeInOut" }}
+                    style={{ borderRadius: "0.75rem" }}
+                    whileHover={reduceMotion ? undefined : { y: -1.5 }}
+                    whileTap={reduceMotion ? undefined : { y: 0, scale: 0.985 }}
                   >
-                    <span
-                      aria-hidden="true"
-                      className="pointer-events-none absolute inset-0 -translate-x-full bg-[linear-gradient(120deg,transparent_30%,rgba(255,255,255,0.35)_50%,transparent_70%)] transition-transform duration-700 ease-out group-hover/cta:translate-x-full motion-reduce:hidden"
-                    />
-                    {isPending ? (
-                      <>
-                        <Loader2 className="relative z-10 h-4 w-4 animate-spin" />
-                        <span className="relative z-10">Publishing...</span>
-                      </>
-                    ) : (
-                      <>
-                        <BrainLogo mono size={14} className="relative z-10 text-white" />
-                        <span className="relative z-10">Publish my Assistant</span>
-                        <ArrowRight className="relative z-10 h-4 w-4 transition-transform duration-300 group-hover/cta:translate-x-0.5" />
-                      </>
-                    )}
-                  </button>
-                </motion.div>
+                    <button
+                      type="button"
+                      onClick={handlePublish}
+                      disabled={isPending || !taPubkey}
+                      className="group/cta relative inline-flex min-h-[48px] w-full items-center justify-center gap-2 overflow-hidden rounded-xl bg-[linear-gradient(110deg,rgb(var(--brand-primary))_0%,rgb(var(--brand-primary-hover))_40%,rgb(var(--brand-accent))_100%)] bg-[length:200%_100%] px-6 py-3 text-sm font-bold text-white transition-[filter,background-position] duration-300 hover:bg-[position:100%_0] hover:brightness-110 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-accent/70 focus-visible:ring-offset-2 focus-visible:ring-offset-white disabled:pointer-events-none disabled:opacity-60"
+                      data-testid={`button-assistant-publish-${variant}`}
+                    >
+                      <span
+                        aria-hidden="true"
+                        className="pointer-events-none absolute inset-0 -translate-x-full bg-[linear-gradient(120deg,transparent_30%,rgba(255,255,255,0.35)_50%,transparent_70%)] transition-transform duration-700 ease-out group-hover/cta:translate-x-full motion-reduce:hidden"
+                      />
+                      {isPending ? (
+                        <>
+                          <Loader2 className="relative z-10 h-4 w-4 animate-spin" />
+                          <span className="relative z-10">Publishing...</span>
+                        </>
+                      ) : (
+                        <>
+                          <BrainLogo mono size={14} className="relative z-10 text-white" />
+                          <span className="relative z-10">Publish my Assistant</span>
+                          <ArrowRight className="relative z-10 h-4 w-4 transition-transform duration-300 group-hover/cta:translate-x-0.5" />
+                        </>
+                      )}
+                    </button>
+                  </m.div>
+                </Motion>
               ) : (
                 <button
                   type="button"
                   onClick={handlePublish}
-                  disabled={isPending}
+                  disabled={isPending || !taPubkey}
                   className="inline-flex min-h-[44px] flex-1 items-center justify-center gap-2 rounded-xl bg-brand-primary px-5 py-2.5 text-sm font-bold text-white shadow-lg shadow-brand-primary/20 transition-colors hover:bg-brand-primary-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-accent/70 focus-visible:ring-offset-2 focus-visible:ring-offset-white disabled:pointer-events-none disabled:opacity-50 sm:flex-none"
                   data-testid={`button-assistant-publish-${variant}`}
                 >

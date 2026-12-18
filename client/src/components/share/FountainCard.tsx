@@ -1,8 +1,9 @@
-import { useState, type MouseEvent } from "react";
+import { memo, useState, type MouseEvent } from "react";
 import { AlertCircle, ExternalLink, Headphones, Loader2, Pause, Play } from "lucide-react";
 import { Favicon } from "@/components/share/LinkPreview";
 import { formatTime, seekTrack, toggleTrack, useTrackDuration, useTrackPlayer } from "@/lib/audioPlayer";
 import { useFountainItem, type FountainItem } from "@/lib/fountain";
+import { safeHref } from "@/lib/safeHref";
 
 /**
  * A Fountain episode or track under a note: artwork, the show or artist, the
@@ -12,12 +13,15 @@ import { useFountainItem, type FountainItem } from "@/lib/fountain";
  * Until the page has answered, and whenever it cannot (a network that blocks
  * fountain.fm, a deleted episode), the card is the plain "Listen on Fountain"
  * link it replaced — never a blank, never a dead button.
+ *
+ * Memoised: it is drawn many to a feed or a results list, and the list re-renders
+ * as hits and profiles stream in; a card whose props didn't change is skipped.
  */
-export function FountainCard({ url }: { url: string }) {
+export const FountainCard = memo(function FountainCard({ url }: { url: string }) {
   const { loading, item } = useFountainItem(url);
   if (!item) return <FountainLinkCard url={url} pending={loading} />;
   return <FountainItemCard item={item} />;
-}
+});
 
 /** Past this, three lines will not hold it and a More is worth its row. */
 const FOLD_CHARS = 200;
@@ -150,7 +154,7 @@ function FountainItemCard({ item }: { item: FountainItem }) {
 export function FountainLinkCard({ url, pending = false }: { url: string; pending?: boolean }) {
   return (
     <a
-      href={url}
+      href={safeHref(url)}
       target="_blank"
       rel="noopener"
       className="mt-2 flex items-center gap-3 rounded-xl border border-slate-200 bg-white px-3 py-2.5 no-underline transition-colors hover:border-slate-300 dark:border-slate-800 dark:bg-slate-900 dark:hover:border-slate-700"

@@ -1,3 +1,8 @@
+import { CompromisedMark } from "@/components/compromised/CompromisedMark";
+import { CompromisedWatermark, WATERMARK_HOST } from "@/components/compromised/CompromisedWatermark";
+import { CompromisedAuthorNotice } from "@/components/compromised/CompromisedAuthorNotice";
+import { RetiredAuthorNotice } from "@/components/retired/RetiredAuthorNotice";
+import { useCompromisedRing } from "@/hooks/useCompromised";
 import { memo, useMemo, useState, type ReactNode } from "react";
 import type { NoteToken } from "@/lib/noteContent";
 import { Link, useLocation } from "wouter";
@@ -10,6 +15,7 @@ import { clientRef } from "@/lib/clientLinks";
 import { ClientLink } from "@/components/share/ClientLink";
 import { NostrRef } from "@/components/share/NostrRef";
 import { VideoEmbed, videoEmbedFor } from "@/components/share/VideoEmbed";
+import { sameOriginPath } from "@/lib/safeHref";
 import { LinkChip } from "@/components/share/LinkPreview";
 import { nip19 } from "nostr-tools";
 import { ArrowRight, ExternalLink } from "lucide-react";
@@ -21,8 +27,8 @@ import {
   useCoinReplacedByRing,
 } from "@/components/score/VerificationCoin";
 import { useLiveProfile } from "@/hooks/useLiveProfile";
-import { apiClient } from "@/services/api";
-import { npubFromPubkey } from "@/lib/shareId";
+import { lookupTrustSignals } from "@/services/trustSignals";
+import { LONG_FORM_DRAFT_KIND, npubFromPubkey } from "@/lib/shareId";
 import { sourceAppFor } from "@/lib/sourceApp";
 import { articleSummary, wikiToMarkdown } from "@/lib/wiki";
 import { prepareArticleBody } from "@/lib/articleBody";
@@ -36,6 +42,9 @@ import { initialsFor } from "@/lib/profileDefaults";
 import { useShareMeta } from "@/hooks/useShareMeta";
 import { eventShortLink, useMintShortLink } from "@/hooks/useShortLink";
 import { EventThread } from "@/components/share/EventThread";
+import { NoteTagChips } from "@/components/share/NoteTagChips";
+import { tagAddressOf } from "@/lib/tagTarget";
+import { useActiveAccountDisplay } from "@/hooks/useActiveAccountDisplay";
 import { EntityMenu } from "@/components/share/EntityMenu";
 import { TechnicalStrip } from "@/components/share/TechnicalStrip";
 import { ShareButton } from "@/components/share/ShareButton";
@@ -46,6 +55,27 @@ import { useHasSession } from "@/hooks/useHasSession";
 import { useConnectionSpeed, videoPreload } from "@/lib/connection";
 import { Nip05Check } from "@/components/Nip05Check";
 import { publicPageUrl } from "@/lib/publicOrigin";
+import {
+  PublicationContents,
+  PublicationHeader,
+  PublicationPager,
+  PublicationTrail,
+  type RenderBody,
+} from "@/components/share/PublicationReader";
+import {
+  articleTitle,
+  BOOKSHELF_KIND,
+  PUBLICATION_INDEX_KIND,
+  PUBLICATION_SECTION_KIND,
+  sectionMarkdown,
+  shelfLine,
+} from "@/lib/publication";
+import { BookshelfContents, BookshelfHeader } from "@/components/share/BookshelfReader";
+import { useBookScope } from "@/hooks/usePublication";
+import { ARTICLE_PROSE_CLASS } from "@/lib/articleProse";
+import { pageWidth } from "@/lib/pageWidth";
+import { cn } from "@/lib/utils";
+import { nameIn } from "@/lib/displayName";
 
 const IMG_RE = /\.(png|jpe?g|gif|webp|avif|bmp|svg)(\?.*)?$/i;
 const VID_RE = /\.(mp4|webm|mov|m4v|ogv)(\?.*)?$/i;
@@ -86,6 +116,15 @@ function ArticleVideo({ url }: { url: string }) {
       className="my-3 block w-full rounded-xl border border-slate-200 bg-slate-900 dark:border-slate-800"
     />
   );
+}
+
+/** A labelled link as written, when the browser would read it as the web or `nostr:` (relative and `#` links resolve to the web). */
+function outsideHref(url: string): string | undefined {
+  try {
+    return ["http:", "https:", "nostr:"].includes(new URL(url, window.location.origin).protocol) ? url : undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 /** Markdown's sanitizer, taught that a `nostr:` link is a link. */
@@ -148,7 +187,9 @@ const mdComponents: Components = {
   a({ href, children }) {
     const url = typeof href === "string" ? href : "";
     // A link into Brainstorm itself (a wiki topic's articles search) stays here.
-    if (url.startsWith("/")) return <InAppLink href={url}>{children}</InAppLink>;
+    // Not `//host` or `/\host`: those leave the app while looking like they stay.
+    const inApp = sameOriginPath(url);
+    if (inApp) return <InAppLink href={inApp}>{children}</InAppLink>;
     const text = Array.isArray(children)
       ? children.map((c) => (typeof c === "string" ? c : "")).join("")
       : String(children ?? "");
@@ -175,7 +216,7 @@ const mdComponents: Components = {
     if (url && bare) return <LinkChip url={url} />;
     return (
       <a
-        href={url || undefined}
+        href={outsideHref(url)}
         target="_blank"
         rel="noopener"
         className="font-medium text-brand-link underline decoration-brand-link/40 underline-offset-2 hover:decoration-brand-link"
@@ -215,15 +256,18 @@ export const ArticleBody = memo(function ArticleBody({
   body,
   fromHtml,
   tags,
+  markdown = false,
 }: {
   body: string;
   fromHtml: boolean;
   /** The article's tags: its NIP-30 emoji are drawn in the text. */
   tags?: string[][];
+  /** Markdown whatever it looks like: converted from AsciiDoc, its plain paragraphs are still paragraphs. */
+  markdown?: boolean;
 }) {
   // An article without emoji tags keeps the module-level plugins and components.
   const { remarkPlugins, components, tags: emoji } = useMarkdownEmoji(tags, REMARK_PLUGINS, mdComponents);
-  return !fromHtml && isMarkdown(body) ? (
+  return markdown || (!fromHtml && isMarkdown(body)) ? (
     // `nostr:` references stay links (the sanitizer would strip the scheme), and
     // bare ones in the text are linked first — feat/client-links-native.
     <ReactMarkdown
@@ -301,6 +345,11 @@ export type ArticleEvent = {
   sig?: string;
 };
 
+/** A publication's chapters, each read as an article body. */
+const renderPublicationBody: RenderBody = (markdown, tags) => (
+  <ArticleBody body={markdown} fromHtml={false} tags={tags} markdown />
+);
+
 /** The article layout's page: header, column, footer. */
 export function ArticleShell({
   title,
@@ -314,11 +363,8 @@ export function ArticleShell({
 }) {
   return (
     <div className="min-h-page bg-gradient-to-b from-slate-50 to-white dark:from-slate-950 dark:to-slate-900">
-      <PublicPageHeader
-        maxWidthClass="max-w-3xl"
-        actions={<ShareButton url={publicPageUrl()} title={title} mint={mint} />}
-      />
-      <main className="mx-auto max-w-3xl px-4 py-6 sm:px-6 sm:py-10">
+      <PublicPageHeader actions={<ShareButton url={publicPageUrl()} title={title} mint={mint} />} />
+      <main className={cn(pageWidth("reading"), "py-6 sm:py-10")}>
         {children}
         <div className="mt-10 text-center">
           <p className="text-xs text-slate-400 dark:text-slate-500">
@@ -339,35 +385,58 @@ export function ArticleShell({
  * address's latest version) or a `nevent` (one exact version).
  */
 export function ArticleScreen({ ev, naddr, ptr }: { ev: ArticleEvent; naddr: string; ptr: AddressPointer }) {
+  // Holding an account is holding a signer; a session alone can't sign a tagging.
+  const canTag = !!useActiveAccountDisplay()?.pubkey;
   const tierRing = useTierRing();
+  const compromisedRing = useCompromisedRing(ev.pubkey);
   const coinReplaced = useCoinReplacedByRing();
 
   const author = useLiveProfile(ptr?.pubkey, ptr?.relays);
 
   const authorPk = ptr?.pubkey;
   const trustQuery = useQuery({
-    queryKey: ["article-author-trust", authorPk],
-    queryFn: () => (authorPk ? apiClient.getHouseInfluence(authorPk) : null),
+    // The ring every author list draws (services/trustSignals): the house
+    // overview's own influence, batched with the page's other authors and
+    // asked once a session, instead of a whole overview for one number.
+    queryKey: ["author-trust-signals", authorPk],
+    queryFn: async () => (authorPk ? (await lookupTrustSignals(authorPk)).influence : null),
     enabled: !!authorPk,
-    staleTime: 5 * 60_000,
-    retry: false,
   });
 
   // Where this piece lives, when an app we know published it (a zap.cooking recipe).
   const sourceApp = ev ? sourceAppFor(ev) : null;
   const tag = (k: string) => ev?.tags.find((t) => t[0] === k)?.[1];
-  const title = tag("title") || "Untitled article";
+  // NKBIP-01: an index reads as a book, a section as one of its chapters (PublicationReader).
+  const isIndex = ev.kind === PUBLICATION_INDEX_KIND;
+  const isSection = ev.kind === PUBLICATION_SECTION_KIND;
+  // A shelf of books: covers, not text (BookshelfReader).
+  const isShelf = ev.kind === BOOKSHELF_KIND;
+  const isPublication = isIndex || isSection || isShelf;
+  // Comments on a book are mostly on its chapters; its thread shows those too.
+  const bookScope = useBookScope(isIndex ? ev : null, ptr?.relays);
+  const shelfFacts = useMemo(() => (isShelf ? shelfLine(ev) : ""), [ev, isShelf]);
+  const title = articleTitle(ev) || (isPublication ? "Untitled" : "Untitled article");
   // The page shows the title above the byline; a spec's `# Title` and its
   // `draft` `optional` status line leave the body and read as themselves.
   // Whatever the text came in: AsciiDoc (wiki) as markdown, HTML converted,
   // stray HTML in markdown cleaned.
   const source = useMemo(
-    () => (ev ? (ev.kind === 30818 ? wikiToMarkdown(ev.content || "") : ev.content || "") : ""),
+    () =>
+      ev
+        ? ev.kind === 30818
+          ? wikiToMarkdown(ev.content || "")
+          : ev.kind === PUBLICATION_SECTION_KIND
+            ? sectionMarkdown(ev)
+            : ev.kind === PUBLICATION_INDEX_KIND || ev.kind === BOOKSHELF_KIND
+              ? ""
+              : ev.content || ""
+        : "",
     [ev],
   );
   // HTML converted to text is text: its decoded "<div>" and "2*3*4" must
   // not be read again as markdown, so it goes to the reading renderer.
-  const fromHtml = useMemo(() => looksLikeHtml(source), [source]);
+  // A section's AsciiDoc was made markdown already.
+  const fromHtml = useMemo(() => !isSection && looksLikeHtml(source), [source, isSection]);
   const prepared = useMemo(
     () => prepareArticleBody(fromHtml ? htmlToText(source) : stripStrayHtml(source), title, { identifier: tag("d") }),
     [source, fromHtml, title], // eslint-disable-line react-hooks/exhaustive-deps
@@ -413,8 +482,7 @@ export function ArticleScreen({ ev, naddr, ptr }: { ev: ArticleEvent; naddr: str
     picture?: string;
     nip05?: string;
   };
-  const authorName =
-    profile.display_name || profile.name || (ptr ? nip19.npubEncode(ptr.pubkey).slice(0, 12) + "…" : "Unknown");
+  const authorName = nameIn(profile) || (ptr ? nip19.npubEncode(ptr.pubkey).slice(0, 12) + "…" : "Unknown");
   const authorNpub = ptr
     ? (() => {
         try {
@@ -440,7 +508,15 @@ export function ArticleScreen({ ev, naddr, ptr }: { ev: ArticleEvent; naddr: str
     ev
       ? {
           title: `${title} — Brainstorm`,
-          description: summary || `A long-form article by ${authorName}.`,
+          description:
+            summary ||
+            (isIndex
+              ? `A publication by ${tag("author") || authorName}.`
+              : isShelf
+                ? `${authorName}'s bookshelf${shelfFacts ? `: ${shelfFacts}` : ""}.`
+                : isSection
+                  ? `A section of a publication by ${authorName}.`
+                  : `A long-form article by ${authorName}.`),
           image,
           url: publicPageUrl(),
         }
@@ -450,32 +526,62 @@ export function ArticleScreen({ ev, naddr, ptr }: { ev: ArticleEvent; naddr: str
   return (
     <ArticleShell title={`${title} — Brainstorm`} mint={mintShortUrl}>
       <ShareNavProvider>
-        <article>
-          {image && (
-            <img
-              src={image}
-              alt=""
-              className="max-h-80 w-full rounded-2xl border border-slate-200 object-cover dark:border-slate-800"
-            />
-          )}
-          {/* A spec says so before its title (Benjamin, 2026-09-24: only a spec —
-                an essay, a wiki page or a recipe looks like what it is). */}
-          <KindPill event={ev} mixed={ev.kind === 30817} className="mt-5" />
-          <h1
-            className="mt-2 text-3xl font-extrabold tracking-tight text-slate-900 dark:text-slate-100 sm:text-4xl"
-            style={{ fontFamily: "var(--font-display)" }}
-          >
-            <EmojiText text={title} tags={ev} />
-          </h1>
-          {summaryEmbed ? (
-            <div className="mt-3" data-testid="article-summary">
-              <NostrRef bech32={summaryEmbed} url={summary} />
+        <article className={WATERMARK_HOST}>
+          <CompromisedWatermark pubkey={ev.pubkey} postedAt={ev.created_at} eventId={ev.id} />
+          {/* The book a section or a part belongs to; the shelf a shelf sits on. */}
+          {isPublication && (
+            <div className="mb-4">
+              <PublicationTrail ev={ev} relays={ptr?.relays} />
             </div>
-          ) : summary ? (
-            <p className="mt-2 text-lg leading-snug text-slate-500 dark:text-slate-400" data-testid="article-summary">
-              <EmojiText text={summary} tags={ev} />
-            </p>
-          ) : null}
+          )}
+          {isIndex ? (
+            <PublicationHeader ev={ev} />
+          ) : isShelf ? (
+            <BookshelfHeader ev={ev} />
+          ) : (
+            <>
+              {image && (
+                <img
+                  src={image}
+                  alt=""
+                  className="max-h-80 w-full rounded-2xl border border-slate-200 object-cover dark:border-slate-800"
+                />
+              )}
+              {/* A spec says so before its title (Benjamin, 2026-09-24: only a spec —
+                an essay, a wiki page or a recipe looks like what it is). */}
+              <KindPill event={ev} mixed={ev.kind === 30817} className="mt-5" />
+              {/* NIP-23: a 30024 is a long-form draft, same format as 30023 — never read as published. */}
+              {ev.kind === LONG_FORM_DRAFT_KIND && (
+                <p
+                  className="mt-5 flex flex-wrap items-center gap-2 text-sm text-slate-500 dark:text-slate-400"
+                  data-testid="article-draft"
+                >
+                  <Chip tone="warning" size="sm">
+                    Draft
+                  </Chip>
+                  Not published yet — its author may still change it.
+                </p>
+              )}
+              <h1
+                className="mt-2 text-3xl font-extrabold tracking-tight text-slate-900 dark:text-slate-100 sm:text-4xl"
+                style={{ fontFamily: "var(--font-display)" }}
+              >
+                <EmojiText text={title} tags={ev} />
+              </h1>
+              {summaryEmbed ? (
+                <div className="mt-3" data-testid="article-summary">
+                  <NostrRef bech32={summaryEmbed} url={summary} />
+                </div>
+              ) : summary ? (
+                <p
+                  className="mt-2 text-lg leading-snug text-slate-500 dark:text-slate-400"
+                  data-testid="article-summary"
+                >
+                  <EmojiText text={summary} tags={ev} />
+                </p>
+              ) : null}
+            </>
+          )}
           {/* A spec's details, read out of its front matter and tags: its
                 standing, the kinds it defines (each a search for that kind),
                 and the tags it defines. */}
@@ -552,7 +658,7 @@ export function ArticleScreen({ ev, naddr, ptr }: { ev: ArticleEvent; naddr: str
             >
               <span className="relative shrink-0">
                 <Avatar
-                  className={`h-11 w-11 rounded-full border border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900 ${tierRing(score01) ?? ""}`}
+                  className={`h-11 w-11 rounded-full border border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900 ${compromisedRing ?? tierRing(score01) ?? ""}`}
                 >
                   {profile.picture ? (
                     <AvatarImage src={profile.picture} alt={authorName} className="object-cover" />
@@ -580,6 +686,7 @@ export function ArticleScreen({ ev, naddr, ptr }: { ev: ArticleEvent; naddr: str
                     <ProfileEmojiText pubkey={ev.pubkey} text={authorName} />
                   </span>
                   <TierWordChip score01={score01} />
+                  <CompromisedMark pubkey={ev.pubkey} />
                   <Nip05Check nip05={profile.nip05} pubkey={ev.pubkey} className="h-4 w-4 shrink-0 text-sky-500" />
                 </div>
                 <span className="text-xs text-slate-400 dark:text-slate-500">{publishedAgo(ev)}</span>
@@ -614,18 +721,38 @@ export function ArticleScreen({ ev, naddr, ptr }: { ev: ArticleEvent; naddr: str
               )}
             </div>
           </div>
+          <CompromisedAuthorNotice pubkey={ev.pubkey} postedAt={ev.created_at} className="mt-4" />
+          <RetiredAuthorNotice pubkey={ev.pubkey} className="mt-4" />
           {/* The technical view's line: kind, ids, a click to copy. Nothing with it off. */}
           <TechnicalStrip event={ev} ids={naddr ? [{ label: "naddr", value: naddr }] : []} className="mt-2" />
 
           {/* Full article body — Brainstorm is the reading destination. */}
           {/* Inline code wears no decorative backticks (the typography plugin's
                 default) and wraps — a spec's example URIs used to push the page sideways. */}
-          <div
-            className="article-prose prose prose-slate mt-6 max-w-none dark:prose-invert prose-headings:font-bold prose-a:text-brand-link prose-code:before:content-none prose-code:after:content-none prose-pre:overflow-x-auto prose-img:rounded-xl"
-            data-testid="article-body"
-          >
-            <ArticleBody body={prepared.body} fromHtml={fromHtml} tags={ev.tags} />
-          </div>
+          {isIndex ? (
+            // A book: its contents, then every chapter in order.
+            <PublicationContents index={ev} relays={ptr?.relays} renderBody={renderPublicationBody} />
+          ) : isShelf ? (
+            <BookshelfContents shelf={ev} relays={ptr?.relays} />
+          ) : (
+            <div className={`${ARTICLE_PROSE_CLASS} mt-6`} data-testid="article-body">
+              <ArticleBody body={prepared.body} fromHtml={fromHtml} tags={ev.tags} markdown={isSection} />
+            </div>
+          )}
+          {/* A chapter's or a part's neighbours, in the book's order. */}
+          {(isIndex || isSection) && <PublicationPager ev={ev} relays={ptr?.relays} />}
+
+          {/* What the network says this article is about, and the way to say so: the row a
+              post has, under the thing a reader has just finished. Tagged by its address, so
+              a tag survives the article's next edit (#334), and named as what it is: an
+              article, a recipe, a spec (lib/taggable). */}
+          <NoteTagChips
+            eventId={ev.id}
+            address={tagAddressOf(ev)}
+            relayHint={ptr?.relays?.[0]}
+            canTag={canTag}
+            item={ev}
+          />
 
           {/* Comments — teaser-gated for anon, trust-filterable for members (same as /e). */}
           {ev && (
@@ -635,6 +762,7 @@ export function ArticleScreen({ ev, naddr, ptr }: { ev: ArticleEvent; naddr: str
               authorNpub={authorNpub}
               relayHints={ptr?.relays ?? []}
               onGateChange={setThreadGated}
+              scope={bookScope}
             />
           )}
 

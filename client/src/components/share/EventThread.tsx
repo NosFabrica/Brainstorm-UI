@@ -1,9 +1,9 @@
-import { useMemo, useState, useRef, useEffect, useCallback } from "react";
+import { memo, useMemo, useState, useRef, useEffect, useCallback } from "react";
 import type { Filter } from "applesauce-core/helpers/filter";
 import { useStoreEvents } from "@/hooks/useStoreEvents";
 import { Link } from "wouter";
 import { MessageSquare, ArrowRight, SlidersHorizontal, Loader2 } from "lucide-react";
-import { fetchEventsByFilter } from "@/services/nostr";
+import { fetchEventsByFilter, fetchFromSearchRelayByFilters } from "@/services/nostr";
 import { useLiveProfiles } from "@/hooks/useLiveProfile";
 import { fetchCommentsByAddress } from "@/services/search";
 import { PROFILE_RELAYS } from "@/lib/relays";
@@ -54,17 +54,71 @@ const SIMPLE_TRUST_FILTERS = [
  * game-changer: a decentralized, user-owned discussion filter). House scores
  * come from one batched lookup; personal scores are still per-pubkey.
  */
+/** The name of the scoped coordinate a comment is on — its parent's (`a`) before its root's (`A`) — unless it is on the page's own. */
+function scopeOf(reply: MinimalEvent, scope: ReadonlyMap<string, string>, own?: string): string | null {
+  for (const name of ["a", "A"]) {
+    for (const t of reply.tags) {
+      if (t[0] !== name || !t[1]) continue;
+      if (t[1] === own) return null;
+      const label = scope.get(t[1]);
+      if (label) return label;
+    }
+  }
+  return null;
+}
+
+/**
+ * One comment. Memoised, and handed its own score as a value: each batch of
+ * scores (setScoreVersion) re-renders the thread, and only the rows whose
+ * commenter was just scored draw again.
+ *
+ * Skipped while offscreen (`content-visibility: auto`), a thread can hold a
+ * few hundred: nothing in a row measures its layout or the scroll, and the
+ * remembered size (`auto`) keeps the scrollbar from jumping once a row has
+ * been seen.
+ */
+const CommentRow = memo(function CommentRow({
+  reply,
+  on,
+  author,
+  profiles,
+  href,
+  score,
+}: {
+  reply: MinimalEvent;
+  on: string | null;
+  author: ProfileLite | undefined;
+  profiles: Map<string, ProfileLite>;
+  href: string;
+  score: number | null | undefined;
+}) {
+  return (
+    <div className="[contain-intrinsic-size:auto_180px] [content-visibility:auto]" data-testid="thread-comment">
+      {on && (
+        <p className="mb-1 text-xs text-slate-500 dark:text-slate-400" data-testid="thread-comment-on">
+          on <span className="font-semibold text-slate-700 dark:text-slate-200">{on}</span>
+        </p>
+      )}
+      <EmbeddedNoteCard event={reply} author={author} profiles={profiles} href={href} trustScore01={score} />
+    </div>
+  );
+});
+
 export function EventThread({
   eventId,
   addressCoord,
   authorNpub,
   relayHints,
   onGateChange,
+  scope,
 }: {
   eventId: string;
   /** For addressable roots (e.g. NIP-23 articles): the `kind:pubkey:dtag`
       coordinate, so NIP-22 comments tagging `#A`/`#a` are fetched too. */
   addressCoord?: string;
+  /** More coordinates whose comments belong in this thread — a book's
+      sections and parts — each with the name it is shown under ("on Section 3"). */
+  scope?: ReadonlyMap<string, string>;
   authorNpub: string;
   relayHints: string[];
   /** Reports whether the anon signup gate is showing, so the page can hide its
@@ -84,7 +138,7 @@ export function EventThread({
   const loginHref = `/login?${[authorNpub ? `invite=${authorNpub}` : "", nextQ].filter(Boolean).join("&")}`;
   const buildWotHref = `/welcome${nextQ ? `?${nextQ}` : ""}`;
 
-  // Existing users with follows just need to CALCULATE; brand-new accounts need to
+  // Existing users with follows just need to CALCULATE; an Account with no follows yet needs to
   // build a network first. Relay-verified rather than the raw local floor (which
   // is 0 whenever the login-time fetch failed); while the check runs, offer the
   // calculate CTA — /welcome is guarded now anyway, so misrouting there is the
@@ -99,6 +153,16 @@ export function EventThread({
   const [confirmCalc, setConfirmCalc] = useState(false);
 
   const relays = useMemo(() => Array.from(new Set([...relayHints, ...PROFILE_RELAYS])), [relayHints]);
+  // The scope as a value: a new Map with the same coordinates is the same ask.
+  const scopeKey = scope ? [...scope.keys()].sort().join("\n") : "";
+  const scopeFilters = useMemo((): Filter[] => {
+    if (!scopeKey) return [];
+    const coords = scopeKey.split("\n");
+    return [
+      { "#A": coords, kinds: NIP22_KINDS, limit: 150 },
+      { "#a": coords, kinds: NIP22_KINDS, limit: 150 },
+    ];
+  }, [scopeKey]);
 
   // kind-1 = NIP-10 replies (notes); kind-1111 = NIP-22 comments (pictures,
   // videos, articles, …); kind-1244 = voice replies (NIP-A0), which thread by
@@ -131,11 +195,28 @@ export function EventThread({
     },
     { minMs: 60_000 },
   );
+  // A book's chapters' comments, asked on their own once the book knows its
+  // chapters: joining the thread's own ask would send it again, and bring its
+  // spinner back, when the scope arrives. The search relay holds most of them.
+  const scopeQuery = useStoreEvents(
+    eventId && scopeKey ? `thread-scope:${eventId}:${scopeKey}` : null,
+    scopeFilters.length ? scopeFilters : null,
+    async () => {
+      const [results, indexed] = await Promise.all([
+        Promise.all(scopeFilters.map((f) => fetchEventsByFilter(f as Record<string, unknown>, relays, 7000))),
+        fetchFromSearchRelayByFilters(scopeFilters as Record<string, unknown>[], 7000).catch(() => []),
+      ]);
+      return [...results.flat(), ...indexed];
+    },
+    { minMs: 60_000 },
+  );
 
   const replies = useMemo(() => {
-    const evs = ((repliesQuery.events ?? []) as MinimalEvent[]).filter((e) => e.id !== eventId);
-    return evs.sort((a, b) => a.created_at - b.created_at);
-  }, [repliesQuery.events, eventId]);
+    const byId = new Map<string, MinimalEvent>();
+    for (const e of [...repliesQuery.events, ...scopeQuery.events] as MinimalEvent[])
+      if (e.id !== eventId) byId.set(e.id, e);
+    return [...byId.values()].sort((a, b) => a.created_at - b.created_at);
+  }, [repliesQuery.events, scopeQuery.events, eventId]);
 
   const refs = useMemo(() => collectRefs(replies), [replies]);
   const authorPubkeys = useMemo(
@@ -304,13 +385,15 @@ export function EventThread({
 
       <div className="space-y-2">
         {shown.map((reply) => (
-          <EmbeddedNoteCard
+          <CommentRow
             key={reply.id}
-            event={reply}
+            reply={reply}
+            // A comment left on one of the scope's parts says which.
+            on={scope ? scopeOf(reply, scope, addressCoord) : null}
             author={profiles.get(reply.pubkey)}
             profiles={profiles}
             href={eventPath(reply, relayHints)}
-            trustScore01={scoreFor(reply.pubkey)}
+            score={scoreFor(reply.pubkey)}
           />
         ))}
       </div>
@@ -366,8 +449,9 @@ export function EventThread({
                 ev.preventDefault();
                 setConfirmCalc(false);
                 if (myPubkey) {
-                  void triggerScoringAndAnchor(myPubkey);
-                  setCalcTriggered(true);
+                  void triggerScoringAndAnchor(myPubkey).then((start) => {
+                    if (start.status === "queued") setCalcTriggered(true);
+                  });
                 }
               }}
               data-testid="button-thread-calc-confirm"

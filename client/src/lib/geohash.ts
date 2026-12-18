@@ -4,8 +4,9 @@
  * longitude first, so a longer hash is a smaller cell (6 characters ≈ 1 km,
  * 9 ≈ 5 m). Nostr carries places this way — NIP-52's `g` tags, often one per
  * precision on the same event — and the `location` display role reads it
- * (lib/itemPresentation). It encodes only to ask for an area: the cells that
- * cover a map's view (cellsCovering), for a relay's `#g` filter.
+ * (lib/itemPresentation). It encodes to ask for an area, the cells that cover
+ * a map's view (cellsCovering) for a relay's `#g` filter, and to say where a
+ * drafted place is.
  */
 const BASE32 = "0123456789bcdefghjkmnpqrstuvwxyz";
 
@@ -78,7 +79,7 @@ export function osmPageUrl(c: GeohashCell): string {
 }
 
 /** The geohash of a point, to `precision` characters. */
-function encodeGeohash(lat: number, lon: number, precision: number): string {
+export function encodeGeohash(lat: number, lon: number, precision: number): string {
   let [south, north, west, east] = [-90, 90, -180, 180];
   let hash = "";
   let bits = 0;
@@ -106,12 +107,20 @@ function encodeGeohash(lat: number, lon: number, precision: number): string {
   return hash;
 }
 
+/** A map's view in degrees, its longitudes as Leaflet gives them: past ±180 when the world repeats. */
+export interface GeohashView {
+  south: number;
+  west: number;
+  north: number;
+  east: number;
+}
+
 /**
  * The cells that together cover a map's view, as fine as `max` of them allow
  * (6 characters at most: a neighbourhood): what a relay's `#g` filter asks for,
  * since events tag their spot at several precisions (NIP-52).
  */
-export function cellsCovering(view: { south: number; west: number; north: number; east: number }, max = 8): string[] {
+export function cellsCovering(view: GeohashView, max = 8): string[] {
   for (let precision = 6; precision >= 1; precision--) {
     const lonSpan = 360 / 2 ** Math.ceil((5 * precision) / 2);
     const latSpan = 180 / 2 ** Math.floor((5 * precision) / 2);
@@ -125,4 +134,12 @@ export function cellsCovering(view: { south: number; west: number; north: number
     return cells;
   }
   return [];
+}
+
+/** Whether a cell's box and a map's view share any ground, wherever the world repeats in it. */
+export function cellInView(cell: string, view: GeohashView): boolean {
+  const box = decodeGeohash(cell);
+  if (!box || box.south >= view.north || box.north <= view.south) return false;
+  if (view.east - view.west >= 360) return true;
+  return [-360, 0, 360].some((shift) => box.west + shift < view.east && box.east + shift > view.west);
 }

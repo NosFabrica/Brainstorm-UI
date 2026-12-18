@@ -2,10 +2,12 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { fireEvent, screen, waitFor } from "@testing-library/react";
 
 import { renderWithProviders } from "@/test/utils";
+import { scoringNotice } from "@/lib/scoringStart";
 
 const PUBKEY = "a".repeat(64);
 
 const toast = vi.fn();
+const trigger = vi.fn(async (..._a: unknown[]): Promise<{ status: string }> => ({ status: "queued" }));
 const followPubkeys = vi.fn(
   async (_pks: string[], _opts?: { allowFromScratch?: boolean }): Promise<Record<string, unknown>> => ({
     success: true,
@@ -21,7 +23,7 @@ vi.mock("@/services/socialActions", () => ({
   recoverFollowListFromRelay: vi.fn(async () => ({ found: false })),
 }));
 vi.mock("@/services/trustAnchor", () => ({
-  triggerScoringAndAnchor: vi.fn(async () => {}),
+  triggerScoringAndAnchor: (...a: unknown[]) => trigger(...a),
   publishBrainstormTrustAnchor: vi.fn(async () => ({ status: "success" })),
   checkExistingTrustProvider: vi.fn(async () => "none"),
 }));
@@ -50,7 +52,85 @@ import { FollowToCalculateCard } from "./FollowToCalculateCard";
 beforeEach(() => {
   vi.clearAllMocks();
   localStorage.clear();
-  followPubkeys.mockResolvedValue({ success: true });
+  followPubkeys.mockResolvedValue({ success: true, followList: "ingested" });
+  trigger.mockResolvedValue({ status: "queued" });
+});
+
+describe("after the follows are saved", () => {
+  it("a queued run says it's calculating", async () => {
+    renderWithProviders(<FollowToCalculateCard onDone={vi.fn()} />);
+    fireEvent.click(screen.getByTestId("follow-card-commit"));
+
+    await waitFor(() =>
+      expect(toast).toHaveBeenCalledWith(expect.objectContaining({ description: "Calculating — about 5 minutes." })),
+    );
+  });
+
+  it("follows the server didn't take in: no trigger, scores left to start on their own", async () => {
+    followPubkeys.mockResolvedValue({ success: true, followList: "notIngested" });
+    renderWithProviders(<FollowToCalculateCard onDone={vi.fn()} />);
+    fireEvent.click(screen.getByTestId("follow-card-commit"));
+
+    await waitFor(() =>
+      expect(toast).toHaveBeenCalledWith(
+        expect.objectContaining({ description: "Your scores will start automatically." }),
+      ),
+    );
+    expect(trigger).not.toHaveBeenCalled();
+  });
+
+  it("picks all already followed: nothing new reached the server, so no trigger", async () => {
+    followPubkeys.mockResolvedValue({ success: true, followList: "unchanged" });
+    const onDone = vi.fn();
+    renderWithProviders(<FollowToCalculateCard onDone={onDone} />);
+    fireEvent.click(screen.getByTestId("follow-card-commit"));
+
+    await waitFor(() => expect(onDone).toHaveBeenCalledWith({ status: "followsNotReady" }));
+    expect(trigger).not.toHaveBeenCalled();
+    expect(toast).toHaveBeenCalledWith(scoringNotice({ status: "followsNotReady" }));
+  });
+
+  it("tells the dashboard what the trigger came to, so only a queued run reads as calculating", async () => {
+    const onDone = vi.fn();
+    renderWithProviders(<FollowToCalculateCard onDone={onDone} />);
+    fireEvent.click(screen.getByTestId("follow-card-commit"));
+    await waitFor(() => expect(onDone).toHaveBeenCalledWith({ status: "queued" }));
+  });
+
+  it.each([[{ status: "tooRecent" }], [{ status: "rateLimited" }], [{ status: "failed", message: "nope" }]])(
+    "a run that didn't start (%o) reaches the dashboard as such, and the card is usable again",
+    async (start) => {
+      trigger.mockResolvedValue(start);
+      const onDone = vi.fn();
+      renderWithProviders(<FollowToCalculateCard onDone={onDone} />);
+      fireEvent.click(screen.getByTestId("follow-card-commit"));
+      await waitFor(() => expect(onDone).toHaveBeenCalledWith(start));
+      expect(screen.getByTestId("follow-card-commit")).not.toBeDisabled();
+    },
+  );
+
+  it("never marks a calculation itself; a refused run leaves no Calculating behind", async () => {
+    trigger.mockResolvedValue({ status: "tooRecent" });
+    renderWithProviders(<FollowToCalculateCard onDone={vi.fn()} />);
+    fireEvent.click(screen.getByTestId("follow-card-commit"));
+
+    await waitFor(() => expect(trigger).toHaveBeenCalled());
+    expect(localStorage.getItem(`brainstorm_calc_triggered_at:${PUBKEY}`)).toBeNull();
+  });
+
+  it("a run the server can't start yet says the scores will start on their own", async () => {
+    trigger.mockResolvedValue({ status: "followsNotReady" });
+    renderWithProviders(<FollowToCalculateCard onDone={vi.fn()} />);
+    fireEvent.click(screen.getByTestId("follow-card-commit"));
+
+    await waitFor(() =>
+      expect(toast).toHaveBeenCalledWith({
+        title: "Your follows are on their way",
+        description: "Your scores will start automatically.",
+      }),
+    );
+    expect(JSON.stringify(toast.mock.calls)).not.toMatch(/calculating/i);
+  });
 });
 
 /**

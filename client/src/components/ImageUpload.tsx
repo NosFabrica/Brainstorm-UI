@@ -120,6 +120,21 @@ async function uploadImage(blob: Blob): Promise<string> {
   throw new Error("Couldn't upload your image right now. Please try again in a moment.");
 }
 
+/**
+ * Resize and upload one image the way the picker does, for a caller with its
+ * own file input — /setup adds a photo or banner straight from the user's files.
+ */
+export async function uploadProfileImage(file: File, aspect: "square" | "banner"): Promise<string> {
+  const square = aspect === "square";
+  const blob = await resizeImage(
+    file,
+    square ? MAX_AVATAR_SIZE : MAX_BANNER_WIDTH,
+    square ? MAX_AVATAR_SIZE : MAX_BANNER_HEIGHT,
+    JPEG_QUALITY,
+  );
+  return uploadImage(blob);
+}
+
 export function ImageUpload({
   value,
   onChange,
@@ -171,7 +186,7 @@ export function ImageUpload({
       e.preventDefault();
       setDragOver(false);
       const file = e.dataTransfer.files[0];
-      if (file) handleFile(file);
+      if (file) void handleFile(file);
     },
     [handleFile],
   );
@@ -228,7 +243,7 @@ export function ImageUpload({
           className="hidden"
           onChange={(e) => {
             const f = e.target.files?.[0];
-            if (f) handleFile(f);
+            if (f) void handleFile(f);
           }}
         />
       </div>
@@ -279,7 +294,7 @@ export function ImageUpload({
           className="hidden"
           onChange={(e) => {
             const f = e.target.files?.[0];
-            if (f) handleFile(f);
+            if (f) void handleFile(f);
           }}
         />
       </div>
@@ -319,7 +334,7 @@ export function ImageUpload({
         className="hidden"
         onChange={(e) => {
           const f = e.target.files?.[0];
-          if (f) handleFile(f);
+          if (f) void handleFile(f);
         }}
       />
     </div>

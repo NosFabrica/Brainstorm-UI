@@ -1,4 +1,5 @@
-import { useMemo } from "react";
+import { useCallback, useMemo } from "react";
+import type { TagTarget } from "@/lib/tagTarget";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   fetchProfileTags,
@@ -16,6 +17,8 @@ import {
   publishTagComment,
   applyTagToProfile,
   applyTagToEvent,
+  fetchTaggingHeaderFor,
+  editTagDescription,
   predictedTagKey,
   type ApplyTagArgs,
   type ProfileTag,
@@ -32,6 +35,7 @@ import {
 import { useActiveAccountDisplay } from "@/hooks/useActiveAccountDisplay";
 import { useActivePerspective } from "@/hooks/useActivePerspective";
 import type { TrustObserver } from "@/services/tags";
+import { taggingExtrasOf, type TaggingExtras } from "@/lib/taggingExtras";
 
 /**
  * React Query bindings for decentralized tagging. Thin on purpose — the relay
@@ -174,7 +178,7 @@ export function usePostTagComment(authorPubkey: string | undefined, slug: string
       if (ctx?.previous !== undefined) queryClient.setQueryData(key, ctx.previous);
     },
     onSuccess: () => {
-      setTimeout(() => queryClient.invalidateQueries({ queryKey: key }), 2500);
+      setTimeout(() => void queryClient.invalidateQueries({ queryKey: key }), 2500);
     },
   });
 }
@@ -202,8 +206,32 @@ export function useTagDetail(authorPubkey: string | undefined, slug: string | un
   });
 }
 
+/**
+ * Change a tag's description, as its creator (services/tags `editTagDescription`).
+ *
+ * The page it is saved from shows the new words at once: every cached reading
+ * of this tag, whoever's lens it was read through, takes them. The lists that
+ * print a tag's meaning (the pickers, chips' tooltips) read again.
+ */
+export function useEditTagDescription(authorPubkey: string | undefined, slug: string | undefined) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (description: string) => editTagDescription(slug!, description),
+    onSuccess: ({ description }) => {
+      queryClient.setQueriesData<TagDetail>({ queryKey: ["tag-detail", authorPubkey, slug] }, (old) =>
+        old ? { ...old, tag: { ...old.tag, description } } : old,
+      );
+      for (const key of ["tag-picker-options", "tag-index", "profile-tags", "event-tags"]) {
+        void queryClient.invalidateQueries({ queryKey: [key] });
+      }
+    },
+  });
+}
+
 export const eventTagsKey = (eventId: string, viewerPubkey?: string, observer?: TrustObserver) =>
   ["event-tags", eventId, viewerPubkey ?? "anon", observer ?? "house"] as const;
+// The coordinate, when there is one, rides after these so the key's prefix — what
+// `useApplyEventTag` invalidates — is unchanged.
 
 /**
  * Every tag applied to one note (rung C2).
@@ -211,12 +239,13 @@ export const eventTagsKey = (eventId: string, viewerPubkey?: string, observer?: 
  * Anon-safe like the profile read. The viewer is part of the key because their
  * own stances ride along and must not leak between accounts via a shared entry.
  */
-export function useEventTags(eventId: string | undefined) {
+export function useEventTags(eventId: string | undefined, address?: string) {
   const viewerPubkey = useActiveAccountDisplay()?.pubkey;
   const observer = useTagObserver();
   return useQuery<NoteTagsResult>({
-    queryKey: eventTagsKey(eventId ?? "", viewerPubkey, observer),
-    queryFn: () => fetchEventTags(eventId!, viewerPubkey, observer),
+    // An addressable event's coordinate: read its taggings by it too (#334).
+    queryKey: [...eventTagsKey(eventId ?? "", viewerPubkey, observer), address ?? null],
+    queryFn: () => fetchEventTags(eventId!, viewerPubkey, observer, address),
     enabled: !!eventId,
     staleTime: 5 * 60_000,
     gcTime: 30 * 60_000,
@@ -296,7 +325,7 @@ export function useTogglePin() {
       void queryClient.invalidateQueries({ queryKey: key });
       // Relays settle a beat after the publish resolves — and a deletion needs
       // longer to propagate than a write does.
-      setTimeout(() => queryClient.invalidateQueries({ queryKey: key }), 2500);
+      setTimeout(() => void queryClient.invalidateQueries({ queryKey: key }), 2500);
     },
   });
 }
@@ -331,7 +360,7 @@ export function useTagNotes(authorPubkey: string | undefined, slug: string | und
  * the assertion landed would be claiming something we don't know. The refetch
  * below is the honest version, and the caller shows pending state meanwhile.
  */
-export function useApplyEventTag(eventId: string | undefined, relayHint?: string) {
+export function useApplyEventTag(eventId: string | undefined, relayHint?: string, target?: TagTarget) {
   const queryClient = useQueryClient();
   const viewerPubkey = useActiveAccountDisplay()?.pubkey;
   const observer = useTagObserver();
@@ -340,12 +369,16 @@ export function useApplyEventTag(eventId: string | undefined, relayHint?: string
     mutationFn: (args: {
       tag: { authorPubkey: string; slug: string } | { name: string; description?: string };
       polarity?: 1 | -1;
+      /** What the tag's tagging header lets a tagging say besides, filled (`useTaggingExtras`). */
+      extraTags?: string[][];
     }) =>
       applyTagToEvent({
         tag: args.tag,
-        eventId: eventId!,
+        // An addressable event by its coordinate, a note by its id (#334).
+        target: target ?? { id: eventId! },
         relayHint,
         polarity: args.polarity ?? 1,
+        extraTags: args.extraTags,
       }),
     onSuccess: () => {
       // Same key the read uses, observer included — invalidating the default
@@ -355,10 +388,39 @@ export function useApplyEventTag(eventId: string | undefined, relayHint?: string
       void queryClient.invalidateQueries({ queryKey: key });
       // Relays settle a beat after the publish resolves; one delayed re-read
       // stops a just-applied tag from appearing to not have worked.
-      setTimeout(() => queryClient.invalidateQueries({ queryKey: key }), 2500);
+      setTimeout(() => void queryClient.invalidateQueries({ queryKey: key }), 2500);
       // The tag's own page now lists this note.
       void queryClient.invalidateQueries({ queryKey: ["tag-notes"] });
     },
+  });
+}
+
+/** The query `useTaggingExtras` runs, for a caller that has to wait for it (`queryClient.fetchQuery`). */
+export const taggingExtrasQuery = ({ authorPubkey, slug }: { authorPubkey: string; slug: string }) => ({
+  queryKey: ["tagging-extras", authorPubkey, slug] as const,
+  queryFn: async () => taggingExtrasOf(await fetchTaggingHeaderFor({ authorPubkey, slug })),
+  staleTime: 10 * 60_000,
+  gcTime: 30 * 60_000,
+});
+
+/**
+ * What a tagging of `tag` may say besides (lib/taggingExtras), from the
+ * tagging header it will be filed under: News's areas. Off while `tag` is
+ * null, so a picker asks only for the tag in hand.
+ */
+/** `useTaggingExtras` for a caller that has to wait for the answer: the picker, after a tag is confirmed. */
+export function useLoadTaggingExtras() {
+  const queryClient = useQueryClient();
+  return useCallback(
+    (tag: { authorPubkey: string; slug: string }) => queryClient.fetchQuery(taggingExtrasQuery(tag)),
+    [queryClient],
+  );
+}
+
+export function useTaggingExtras(tag: { authorPubkey: string; slug: string } | null | undefined) {
+  return useQuery<TaggingExtras>({
+    ...taggingExtrasQuery(tag ?? { authorPubkey: "", slug: "" }),
+    enabled: !!tag?.authorPubkey && !!tag?.slug,
   });
 }
 
@@ -454,9 +516,9 @@ export function useTagVote(authorPubkey: string | undefined, slug: string | unde
 
     onSuccess: (_r, { targetPubkey }) => {
       setTimeout(() => {
-        queryClient.invalidateQueries({ queryKey: key });
-        queryClient.invalidateQueries({ queryKey: ["profile-tags", targetPubkey] });
-        queryClient.invalidateQueries({ queryKey: tagIndexKey });
+        void queryClient.invalidateQueries({ queryKey: key });
+        void queryClient.invalidateQueries({ queryKey: ["profile-tags", targetPubkey] });
+        void queryClient.invalidateQueries({ queryKey: tagIndexKey });
       }, 2500);
     },
   });
@@ -635,7 +697,7 @@ export function useApplyTag(targetPubkey: string | undefined) {
         addToCatalogues(queryClient, viewerPubkey, args);
       }
       setTimeout(() => {
-        queryClient.invalidateQueries({ queryKey: key });
+        void queryClient.invalidateQueries({ queryKey: key });
       }, 2500);
     },
   });

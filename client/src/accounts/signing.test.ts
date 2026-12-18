@@ -18,7 +18,7 @@ import {
   signingFailure,
   signingProblem,
 } from "./signing";
-import { RemoteSignerTimeoutError } from "./remote-signer";
+import { RemoteSignerTimeoutError } from "./signer-timeout";
 import { SignerDeclinedError } from "./signer-errors";
 import { SignerMismatchError } from "applesauce-accounts";
 import { createFakeUnlockCache, fakePrompt, LOW_LOGN, PASSWORD } from "./test-fakes";
@@ -83,6 +83,13 @@ describe("signing as an account", () => {
       const event = await signAs(account, { kind, tags: [["u", "https://x"]], content: "" });
       expect(event.tags).toEqual([["u", "https://x"]]);
     }
+  });
+
+  it("leaves a NIP-FB scheduled task with its `d` alone: no other public tag is allowed", async () => {
+    const account = signableAccount();
+
+    const event = await signAs(account, { kind: 34817, tags: [["d", "observer"]], content: "x" });
+    expect(event.tags).toEqual([["d", "observer"]]);
   });
 
   it("defaults created_at to now, and lets a caller pin it", async () => {

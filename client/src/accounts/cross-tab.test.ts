@@ -199,6 +199,35 @@ describe("mirroring a removed account", () => {
     expect(inB.signer.unlocked).toBe(false);
   });
 
+  // A bunker row removed in one tab kept its relay subscription in every other.
+  it("shuts down the removed account's signer here too", () => {
+    const tabs = twoTabs();
+    const { a, b } = tabs;
+    const held = sharedAccounts(a.manager, b.manager, ["bunker"]);
+    const destroy = vi.fn();
+    (held.bunker.b as unknown as { signer: { destroy: () => void } }).signer.destroy = destroy;
+    tabs.settled();
+
+    a.manager.removeAccount("bunker");
+
+    expect(destroy).toHaveBeenCalledTimes(1);
+  });
+
+  it("retires it the app's one way, when given one", () => {
+    const bus = createBus();
+    const managerA = new AccountManager<AccountMetadata>();
+    const managerB = new AccountManager<AccountMetadata>();
+    createMirror({ manager: managerA, channel: bus.open() });
+    const retire = vi.fn((account: BrainstormAccount) => managerB.removeAccount(account));
+    createMirror({ manager: managerB, channel: bus.open(), retire });
+    const held = sharedAccounts(managerA, managerB, ["alice"]);
+
+    managerA.removeAccount("alice");
+
+    expect(retire).toHaveBeenCalledWith(held.alice.b);
+    expect(managerB.accounts).toEqual([]);
+  });
+
   it("removes an account this tab isn't signed in as, quietly", () => {
     const tabs = twoTabs();
     const { a, b } = tabs;
@@ -388,5 +417,57 @@ describe("mirroring an added account", () => {
 
     // only what the other tab said — adopting it must not announce it back
     expect(bus.sent).toEqual([told]);
+  });
+});
+
+describe("mirroring passkey seals", () => {
+  /** One key, held as two in-memory Accounts — a tab each. */
+  async function sharedLocal(tabs: ReturnType<typeof twoTabs>) {
+    const secretKey = generateSecretKey();
+    const make = async () => {
+      const account = await LocalAccount.fromKey(secretKey, { unlockCache: createFakeUnlockCache() });
+      account.id = "local";
+      account.metadata = { remembered: true };
+      return account;
+    };
+    const inA = await make();
+    const inB = await make();
+    tabs.a.manager.addAccount(inA);
+    tabs.b.manager.addAccount(inB);
+    tabs.settled();
+    return { inA, inB };
+  }
+
+  it("hands a passkey added in one tab to the other, so its next save keeps it", async () => {
+    const tabs = twoTabs();
+    const { inA, inB } = await sharedLocal(tabs);
+
+    const stored = await inA.signer.addPasskey("Y3JlZA", new Uint8Array(32).fill(1), {
+      provider: "iCloud Keychain",
+      device: "iPhone",
+      addedAt: 1,
+    });
+
+    expect(inB.signer.data.passkeys).toEqual([stored]);
+    expect(tabs.bus.sent.filter((m) => m.type === "passkeys-changed")).toHaveLength(1);
+  });
+
+  it("says nothing for a change that isn't about passkeys", async () => {
+    const tabs = twoTabs();
+    const { inA } = await sharedLocal(tabs);
+
+    await inA.signer.setRecoveryPassword(PASSWORD, LOW_LOGN);
+
+    expect(tabs.bus.sent.filter((m) => m.type === "passkeys-changed")).toEqual([]);
+  });
+
+  it("hands a removal across too", async () => {
+    const tabs = twoTabs();
+    const { inA, inB } = await sharedLocal(tabs);
+    await inA.signer.addPasskey("Y3JlZA", new Uint8Array(32).fill(1), { provider: "P", device: "D", addedAt: 1 });
+
+    inA.signer.removePasskey("Y3JlZA");
+
+    expect(inB.signer.data.passkeys).toBeUndefined();
   });
 });

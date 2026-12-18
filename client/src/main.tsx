@@ -5,10 +5,11 @@ import { installErrorBuffer } from "./lib/errorBuffer";
 import { startStoreHydration } from "./services/storeHydration";
 import { resolveHouseObserver } from "./services/trustSource";
 import { startRelayAuth } from "./services/relayAuth";
-import { startDirectMessages } from "./services/dm";
+import { startDirectMessagesWhenSignedIn } from "./services/dm/boot";
 import { pool } from "./lib/relayPool";
 import { SEARCH_RELAY } from "./lib/relays";
 import { warmSearchRelay } from "./lib/searchRelay";
+import { preloadSearchResults } from "./components/search/lazySearchResults";
 import { accountManager } from "./accounts";
 import { canSignSilently, canSignUnasked, signAs } from "./accounts/signing";
 import { signerSaidNo } from "./accounts/signer-errors";
@@ -16,6 +17,9 @@ import { registerServiceWorker } from "./lib/serviceWorker";
 import { startAppResume } from "./services/appResume";
 import { keepStorageForInstalledApp } from "./lib/persistentStorage";
 import { startInstallPrompt } from "./lib/installPrompt";
+import { watchActiveAccount } from "./lib/accountScoped";
+import { queryClient } from "./lib/queryClient";
+import { startQueryPersistence } from "./lib/queryPersist";
 // Brand fonts, bundled: Figtree (interface, upright and italic) + IBM Plex Mono
 // (technical/metadata). Each face's subsets load only when a page uses them.
 import "@fontsource-variable/figtree/wght.css";
@@ -36,19 +40,30 @@ installErrorBuffer();
 // names, avatars and relay lists alike (lib/eventCache).
 startStoreHydration();
 
+// The caches that answer for one viewer forget it when the Active Account
+// changes (lib/accountScoped), and the signed-in reader's own slow reads are
+// restored from the device and kept as they land (lib/queryPersist).
+watchActiveAccount(accountManager.active$);
+if (typeof indexedDB !== "undefined") startQueryPersistence(queryClient, accountManager);
+
 if (typeof window !== "undefined" && "scrollRestoration" in window.history) {
   window.history.scrollRestoration = "manual";
 }
 
-// The relay refuses a lens-less read, so every search waits on this lookup.
-// Asking now means the first search doesn't wait for it in series.
+// The relay refuses a lens-less read, so every search waits on the house observer.
+// Configured (VITE_HOUSE_OBSERVER) it is already in hand; discovered, asking now
+// means the first search doesn't wait for the lookup in series.
 void resolveHouseObserver();
 
 // A page opened on a search (`?q=`) opens the search socket now, not when the results
 // mount: its handshake (and, signed in, its NIP-42 login below) overlaps the app's own
 // start instead of standing in front of the first REQ. Other routes open it when a
-// search box is focused (SearchBox), as before.
-if (new URLSearchParams(window.location.search).get("q")) warmSearchRelay();
+// search box is focused (SearchBox), as before. The results' own code (a chunk of its own,
+// components/search/lazySearchResults) starts downloading here too, beside the app's, and for
+// the home's browse links (`/?t=notes`), which show results without any words.
+const opening = new URLSearchParams(window.location.search);
+if (opening.get("q")) warmSearchRelay();
+if (opening.get("q") || (window.location.pathname === "/" && opening.get("t"))) preloadSearchResults();
 
 // Relays that gate reads or writes behind a NIP-42 login: never waited on
 // (lib/relayPool), answered with the account's signer wherever they ask.
@@ -70,7 +85,7 @@ startRelayAuth({
 // Private messages (NIP-17) follow the Active Account from sign-in, not from the
 // first visit to Messages: the live subscription warms the inbox and the unread
 // badge while the reader is elsewhere (services/dm).
-startDirectMessages();
+startDirectMessagesWhenSignedIn();
 
 // The installed app's offline shell, its updates and its notifications (lib/serviceWorker).
 registerServiceWorker();

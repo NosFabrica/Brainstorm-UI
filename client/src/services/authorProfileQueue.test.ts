@@ -17,15 +17,31 @@ vi.mock("@/lib/searchRelay", () => ({
     },
   }),
 }));
-vi.mock("@/lib/eventStore", () => ({ eventStore: { add: (e: unknown) => e } }));
+/** What the memory store holds, by pubkey. */
+const inStore = new Map<string, NostrEvent>();
+/** What the store answers an add with: by default the event, as if kept. */
+const addMock = vi.fn((e: unknown) => e);
+vi.mock("@/lib/eventStore", () => ({
+  // lib/eventStore's verified-deletion seam (useStoreEvents reads it): nothing deleted here.
+  isDeleted: () => false,
+  deletions$: { subscribe: () => ({ unsubscribe: () => {} }) },
+  eventStore: { add: (e: unknown) => addMock(e), getReplaceable: (_kind: number, pk: string) => inStore.get(pk) },
+}));
 const loadReplaceableMock = vi.fn(async (..._args: unknown[]) => undefined);
 vi.mock("@/lib/loaders", () => ({ loadReplaceable: (...args: unknown[]) => loadReplaceableMock(...args) }));
 const held = new Map<string, { event: NostrEvent; at: number }>();
+const readsMock = vi.fn();
+/** When the device learned the store's copies that came off it, by event id. */
+const learned = new Map<string, number>();
 vi.mock("@/lib/eventCache", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/lib/eventCache")>();
   return {
     ...actual,
-    readProfileRows: (pubkeys: string[]) => Promise.resolve(new Map([...held].filter(([pk]) => pubkeys.includes(pk)))),
+    readProfileRows: (pubkeys: string[]) => {
+      readsMock(pubkeys);
+      return Promise.resolve(new Map([...held].filter(([pk]) => pubkeys.includes(pk))));
+    },
+    deviceLearnedAt: (event: NostrEvent) => learned.get(event.id),
   };
 });
 
@@ -42,8 +58,13 @@ const settle = async () => {
 beforeEach(() => {
   vi.useFakeTimers();
   reqMock.mockClear();
+  addMock.mockReset();
+  addMock.mockImplementation((e) => e);
   loadReplaceableMock.mockClear();
+  readsMock.mockClear();
   held.clear();
+  inStore.clear();
+  learned.clear();
   __resetAuthorProfileQueue();
 });
 afterEach(() => vi.useRealTimers());
@@ -51,10 +72,10 @@ afterEach(() => vi.useRealTimers());
 describe("the author queue and the device's own copy", () => {
   it("answers from the device without asking the relay", async () => {
     held.set("a".repeat(64), { event: profile("a".repeat(64)), at: Date.now() });
-    const got: NostrEvent[] = [];
+    const got: (NostrEvent | null)[] = [];
     wantProfile("a".repeat(64), (p) => got.push(p));
     await settle();
-    expect(got.map((p) => p.pubkey)).toEqual(["a".repeat(64)]);
+    expect(got.map((p) => p?.pubkey)).toEqual(["a".repeat(64)]);
     expect(reqMock).not.toHaveBeenCalled();
   });
 
@@ -70,7 +91,7 @@ describe("the author queue and the device's own copy", () => {
   it("shows an old copy at once and asks after it, so the next visit is right", async () => {
     const stale = Date.now() - PROFILE_FRESH_MS - 1;
     held.set("d".repeat(64), { event: profile("d".repeat(64)), at: stale });
-    const got: NostrEvent[] = [];
+    const got: (NostrEvent | null)[] = [];
     wantProfile("d".repeat(64), (p) => got.push(p));
     await settle();
     expect(got).toHaveLength(1);
@@ -106,10 +127,87 @@ describe("the author queue and the device's own copy", () => {
     const pk = "9".repeat(64);
     expect(claimRefresh(`0:${pk}:`, 0)).toBe(true); // the loader got there first
     held.set(pk, { event: profile(pk), at: Date.now() - PROFILE_FRESH_MS - 1 });
-    const got: NostrEvent[] = [];
+    const got: (NostrEvent | null)[] = [];
     wantProfile(pk, (p) => got.push(p));
     await settle();
     expect(got).toHaveLength(1); // still shown
     expect(reqMock).not.toHaveBeenCalled(); // not asked twice
+  });
+});
+
+describe("the author queue and the store", () => {
+  it("answers someone the store holds at once, without reading the device or asking a relay", async () => {
+    const pk = "1".repeat(64);
+    inStore.set(pk, profile(pk));
+    const got: (NostrEvent | null)[] = [];
+    wantProfile(pk, (p) => got.push(p));
+    expect(got).toHaveLength(1); // no flush to wait for
+    await settle();
+    expect(readsMock).not.toHaveBeenCalled();
+    expect(reqMock).not.toHaveBeenCalled();
+  });
+
+  it("still asks after an old device copy the store holds", async () => {
+    const pk = "2".repeat(64);
+    const copy = profile(pk);
+    inStore.set(pk, copy);
+    learned.set(copy.id, Date.now() - PROFILE_FRESH_MS - 1);
+    const got: (NostrEvent | null)[] = [];
+    wantProfile(pk, (p) => got.push(p));
+    expect(got).toHaveLength(1);
+    await settle();
+    expect(readsMock).not.toHaveBeenCalled();
+    expect(reqMock).toHaveBeenCalledTimes(1);
+    expect((reqMock.mock.calls[0][0] as { authors: string[] }).authors).toEqual([pk]);
+  });
+
+  it("reads the device only for the queued people the store did not get meanwhile", async () => {
+    const a = "3".repeat(64);
+    const b = "4".repeat(64);
+    const got: string[] = [];
+    wantProfile(a, (p) => p && got.push(p.pubkey));
+    wantProfile(b, () => {});
+    inStore.set(a, profile(a)); // a search's device peek, before the queue flushes
+    await settle();
+    expect(got).toEqual([a]);
+    expect(readsMock).toHaveBeenCalledWith([b]);
+    expect((reqMock.mock.calls[0][0] as { authors: string[] }).authors).toEqual([b]);
+  });
+});
+
+describe("the author queue and what the relay sends", () => {
+  it("never hands on a profile the store refused, and counts its author unanswered", async () => {
+    const pk = "5".repeat(64);
+    addMock.mockImplementation(() => null);
+    const got: (NostrEvent | null)[] = [];
+    wantProfile(pk, (p) => got.push(p));
+    await settle();
+    frames.next({ type: "EVENT", event: profile(pk) });
+    frames.next({ type: "EOSE" });
+    await Promise.resolve();
+    expect(got).toEqual([null]);
+  });
+
+  it("hands on the store's kept copy, not the relay's", async () => {
+    const pk = "6".repeat(64);
+    const winner = { ...profile(pk), id: "winner", created_at: 9 };
+    addMock.mockImplementation(() => winner);
+    const got: (NostrEvent | null)[] = [];
+    wantProfile(pk, (p) => got.push(p));
+    await settle();
+    frames.next({ type: "EVENT", event: profile(pk) });
+    frames.next({ type: "EOSE" });
+    await Promise.resolve();
+    expect(got).toEqual([winner]);
+  });
+
+  it("never hands on a device copy the store refused", async () => {
+    const pk = "7".repeat(64);
+    held.set(pk, { event: profile(pk), at: Date.now() });
+    addMock.mockImplementation(() => null);
+    const got: (NostrEvent | null)[] = [];
+    wantProfile(pk, (p) => got.push(p));
+    await settle();
+    expect(got.filter(Boolean)).toEqual([]);
   });
 });

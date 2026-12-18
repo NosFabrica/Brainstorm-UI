@@ -1,14 +1,23 @@
 /**
- * "Publish my own version": the draft the form starts from, and the event
- * it publishes — a copy that points at the community concept.
+ * A reader's own copy: the exact copy "Add to my own Dictionary" publishes,
+ * the draft "Edit" starts from, and the event it publishes — a copy that
+ * points at the community concept.
  */
 import { describe, expect, it } from "vitest";
-import { bLinksOf, definitionOf, pointsAt, type HeaderEvent } from "./conceptResolution";
-import { copyTemplate, draftProblems, fieldsSeenOnItems, initialDraft, withdrawnTemplate } from "./conceptCopy";
+import { bLinksOf, definitionOf, pointsAt, resolveConcept, type HeaderEvent } from "./conceptResolution";
+import {
+  copyTemplate,
+  draftProblems,
+  exactCopyTemplate,
+  fieldsSeenOnItems,
+  initialDraft,
+  withdrawnTemplate,
+  type DraftField,
+} from "./conceptCopy";
 
-const AVI = "b83a28b7e4e5d20bd960c5faeb6625f95529166b8bdb045d42634a2f35919450";
+const CURATOR = "b83a28b7e4e5d20bd960c5faeb6625f95529166b8bdb045d42634a2f35919450";
 const ME = "1".repeat(64);
-const COMMUNITY = `39998:${AVI}:github-accounts`;
+const COMMUNITY = `39998:${CURATOR}:github-accounts`;
 
 const header = (pubkey: string, tags: string[][]): HeaderEvent => ({
   id: pubkey.slice(0, 8).padEnd(64, "0"),
@@ -18,7 +27,7 @@ const header = (pubkey: string, tags: string[][]): HeaderEvent => ({
   tags: [["d", "github-accounts"], ...tags],
 });
 const community = definitionOf(
-  header(AVI, [
+  header(CURATOR, [
     ["names", "GitHub Account", "GitHub Accounts"],
     ["description", "A list of github handles/accounts"],
     ["required", "github-username"],
@@ -28,11 +37,11 @@ const community = definitionOf(
 const items = [
   {
     tags: [
-      ["github-username", "wds4"],
-      ["description", "David Strayhorn"],
+      ["github-username", "octocat"],
+      ["description", "The Octocat"],
     ],
   },
-  { tags: [["github-username", "vitorpamplona"]] },
+  { tags: [["github-username", "hubot"]] },
   {
     tags: [
       ["github-username", "beep-boop"],
@@ -171,7 +180,7 @@ describe("draftProblems", () => {
   });
 
   it("catches unnamed, malformed, reserved and repeated fields", () => {
-    const add = (name: string) => ({ name, enabled: true, requirement: "optional", origin: "custom" as const });
+    const add = (name: string): DraftField => ({ name, enabled: true, requirement: "optional", origin: "custom" });
     expect(draftProblems({ ...draft, fields: [...draft.fields, add("")] })).toEqual(["Every field needs a name."]);
     expect(draftProblems({ ...draft, fields: [...draft.fields, add("two words"), add("z")] })[0]).toMatch(
       /two words, z/,
@@ -182,12 +191,59 @@ describe("draftProblems", () => {
   });
 
   it("a disabled row can be anything", () => {
-    const add = { name: "", enabled: false, requirement: "optional", origin: "custom" as const };
+    const add: DraftField = { name: "", enabled: false, requirement: "optional", origin: "custom" };
     expect(draftProblems({ ...draft, fields: [...draft.fields, add] })).toEqual([]);
   });
 
   it("needs both names", () => {
     expect(draftProblems({ ...draft, plural: " " })).toEqual(["Give the concept a singular and a plural name."]);
+  });
+});
+
+describe("exactCopyTemplate", () => {
+  const full = definitionOf(
+    header(CURATOR, [
+      ["names", "GitHub Account", "GitHub Accounts"],
+      ["json", "{}"],
+      ["description", "A list of github handles/accounts"],
+      ["concept-graph", "x"],
+      ["required", "github-username"],
+      ["field-type", "github-username", "text"],
+      ["optional", "description", "Who it belongs to"],
+      ["display", "title", "github-username"],
+      ["image", "https://example.com/gh.png"],
+      ["link", "f".repeat(64), "wss://dcosl.brainstorm.world", "username", "github-username"],
+      ["license", "CC0"],
+      ["alt", "GitHub accounts"],
+      ["client", "Tapestry"],
+      ["b", COMMUNITY, "pointer"],
+    ]),
+  );
+
+  it("takes the definition's tags verbatim and in order, at the community's d, pointing back last", () => {
+    expect(exactCopyTemplate(full)).toEqual({
+      kind: 39998,
+      content: "",
+      tags: [
+        ["d", "github-accounts"],
+        ["names", "GitHub Account", "GitHub Accounts"],
+        ["description", "A list of github handles/accounts"],
+        ["required", "github-username"],
+        ["field-type", "github-username", "text"],
+        ["optional", "description", "Who it belongs to"],
+        ["display", "title", "github-username"],
+        ["image", "https://example.com/gh.png"],
+        ["link", "f".repeat(64), "wss://dcosl.brainstorm.world", "username", "github-username"],
+        ["b", COMMUNITY, "pointer"],
+      ],
+    });
+  });
+
+  it("agrees with the community once signed", () => {
+    const copy = { ...header(ME, []), tags: exactCopyTemplate(full).tags };
+    const r = resolveConcept({ community: full.event, communityCoordinate: COMMUNITY, personal: copy });
+    expect(r?.source).toBe("personal");
+    expect(r?.agreement).toBe("agrees");
   });
 });
 
@@ -209,6 +265,20 @@ describe("withdrawnTemplate", () => {
     expect(pointsAt(withdrawn, COMMUNITY)).toBe(false);
     expect(bLinksOf(withdrawn)).toEqual([]);
   });
+
+  it("is exactly these tags: brainstorm_server signs the Assistant's withdrawn copy from the same list", () => {
+    // A cross-repo constant (brainstorm_server ADR assistant-dictionary/0001): its
+    // tests/test_dictionary_copy_build.py copies this expectation verbatim.
+    expect(withdrawnTemplate(definitionOf(header(ME, [["b", COMMUNITY, "pointer"]])))).toEqual({
+      kind: 39998,
+      content: "",
+      tags: [
+        ["d", "github-accounts"],
+        ["b", "b-tag-deferred"],
+        ["alt", "A withdrawn concept copy: considered, and affiliated with no community concept."],
+      ],
+    });
+  });
 });
 
 describe("display hints in the copy (provisional)", () => {
@@ -219,6 +289,9 @@ describe("display hints in the copy (provisional)", () => {
       title: "description",
       summary: null,
       image: null,
+      link: null,
+      media: null,
+      location: null,
       facts: [],
       listImage: " https://x.example/gh.svg ",
     };
@@ -232,7 +305,16 @@ describe("display hints in the copy (provisional)", () => {
 
   it("drops a role whose field this version doesn't include", () => {
     const draft = initialDraft(community, null, items);
-    draft.display = { title: "description", summary: null, image: null, facts: [], listImage: "" };
+    draft.display = {
+      title: "description",
+      summary: null,
+      image: null,
+      link: null,
+      media: null,
+      location: null,
+      facts: [],
+      listImage: "",
+    };
     expect(copyTemplate(community, draft).tags.some((t) => t[0] === "display")).toBe(false);
   });
 
@@ -382,9 +464,9 @@ describe("facts in the copy (provisional)", () => {
 });
 
 describe("field descriptions in the copy", () => {
-  // Avi's Food and Drink Places: its fields carry descriptions, which label its links.
+  // A Food and Drink Places list: its fields carry descriptions, which label its links.
   const places = definitionOf(
-    header(AVI, [
+    header(CURATOR, [
       ["names", "Food and Drink Place", "Food and Drink Places"],
       ["required", "name", "Name of the business"],
       ["optional", "website", "Website"],

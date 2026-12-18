@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 /**
- * The screen in issue #72: a new account picks who to follow and presses
+ * The screen in issue #72: an Account with no follows yet picks who to follow and presses
  * "Follow & calculate my scores". It had no tests at all, which is why the
  * dead end behind that button went unnoticed — the equivalent branches were
  * only covered through the dashboard card.
@@ -22,7 +22,7 @@ const followPubkeys = vi.fn(
   async (_pks: string[], _opts?: Record<string, unknown>): Promise<Record<string, unknown>> => ({ success: true }),
 );
 const recoverFollowListFromRelay = vi.fn(async () => ({ found: false }));
-const triggerScoringAndAnchor = vi.fn(async () => {});
+const triggerScoringAndAnchor = vi.fn(async (): Promise<{ status: string }> => ({ status: "queued" }));
 
 vi.mock("wouter", () => ({ useLocation: () => ["/welcome", navigate] }));
 vi.mock("@/hooks/use-toast", () => ({ useToast: () => ({ toast }) }));
@@ -68,7 +68,8 @@ const dialog = () => screen.queryByTestId("dialog-confirm-new-follow-list");
 describe("finishing the welcome screen", () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    followPubkeys.mockResolvedValue({ success: true });
+    followPubkeys.mockResolvedValue({ success: true, followList: "ingested" });
+    triggerScoringAndAnchor.mockResolvedValue({ status: "queued" });
   });
 
   it("wears the B mark, not the brand name in a typeface", () => {
@@ -79,12 +80,74 @@ describe("finishing the welcome screen", () => {
     expect(header.textContent).not.toMatch(/Brainstorm/);
   });
 
-  it("publishes and moves on, asking a new account nothing", async () => {
+  it("publishes and moves on, asking an Account with no follows yet nothing", async () => {
     await pressFollow();
 
     expect(followPubkeys).toHaveBeenCalledWith([THEM], undefined);
     await waitFor(() => expect(navigate).toHaveBeenCalled());
     expect(dialog()).toBeNull();
+  });
+
+  it("a queued run is the only one promised in about 5 minutes", async () => {
+    await pressFollow();
+
+    await waitFor(() =>
+      expect(toast).toHaveBeenCalledWith({
+        title: "Follow list published",
+        description: "Calculating — about 5 minutes.",
+      }),
+    );
+  });
+
+  it("follows the server hasn't got yet: says they're on their way, promises no calculation", async () => {
+    triggerScoringAndAnchor.mockResolvedValue({ status: "followsNotReady" });
+
+    await pressFollow();
+
+    await waitFor(() =>
+      expect(toast).toHaveBeenCalledWith({
+        title: "Your follows are on their way",
+        description: "Your scores will start automatically.",
+      }),
+    );
+    expect(JSON.stringify(toast.mock.calls)).not.toMatch(/calculating/i);
+  });
+
+  it("follows the server didn't take in: no trigger, scores left to start on their own", async () => {
+    followPubkeys.mockResolvedValue({ success: true, followList: "notIngested" });
+
+    await pressFollow();
+
+    await waitFor(() =>
+      expect(toast).toHaveBeenCalledWith(
+        expect.objectContaining({ description: "Your scores will start automatically." }),
+      ),
+    );
+    expect(triggerScoringAndAnchor).not.toHaveBeenCalled();
+  });
+
+  it("picks all already followed: nothing new reached the server, so no trigger", async () => {
+    followPubkeys.mockResolvedValue({ success: true, followList: "unchanged" });
+
+    await pressFollow();
+
+    await waitFor(() =>
+      expect(toast).toHaveBeenCalledWith({
+        title: "Your follows are on their way",
+        description: "Your scores will start automatically.",
+      }),
+    );
+    expect(triggerScoringAndAnchor).not.toHaveBeenCalled();
+  });
+
+  it("never marks a calculation itself; a refused run leaves no Calculating behind", async () => {
+    localStorage.clear();
+    triggerScoringAndAnchor.mockResolvedValue({ status: "tooRecent" });
+
+    await pressFollow();
+
+    await waitFor(() => expect(triggerScoringAndAnchor).toHaveBeenCalled());
+    expect(localStorage.getItem(`brainstorm_calc_triggered_at:${ME}`)).toBeNull();
   });
 
   it("asks only when the publish came back unproven", async () => {

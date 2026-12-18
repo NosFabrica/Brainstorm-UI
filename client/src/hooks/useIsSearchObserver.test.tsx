@@ -54,7 +54,7 @@ describe("useIsSearchObserver", () => {
   it("does not ask without an assistant", () => {
     taPubkey = null;
     const { result } = renderHook(() => useIsSearchObserver(), { wrapper: queryWrapper() });
-    expect(result.current).toEqual({ isSearchObserver: false, isLoading: false, known: true });
+    expect(result.current).toEqual({ isSearchObserver: false, isLoading: false, known: true, checkedAt: 0 });
     expect(onRelay).not.toHaveBeenCalled();
   });
 
@@ -62,14 +62,14 @@ describe("useIsSearchObserver", () => {
     taPubkey = null;
     mywotLoading = true;
     const { result } = renderHook(() => useIsSearchObserver(), { wrapper: queryWrapper() });
-    expect(result.current).toEqual({ isSearchObserver: false, isLoading: true, known: false });
+    expect(result.current).toEqual({ isSearchObserver: false, isLoading: true, known: false, checkedAt: 0 });
     expect(onRelay).not.toHaveBeenCalled();
   });
 
   it("does not ask when logged out", () => {
     user = null;
     const { result } = renderHook(() => useIsSearchObserver(), { wrapper: queryWrapper() });
-    expect(result.current).toEqual({ isSearchObserver: false, isLoading: false, known: false });
+    expect(result.current).toEqual({ isSearchObserver: false, isLoading: false, known: false, checkedAt: 0 });
     expect(onRelay).not.toHaveBeenCalled();
   });
 
@@ -81,6 +81,25 @@ describe("useIsSearchObserver", () => {
     onRelay.mockResolvedValue(true);
     await act(() => vi.advanceTimersByTimeAsync(60_000));
     expect(onRelay).toHaveBeenCalledTimes(2);
+  });
+
+  it("backs off a 'no' that keeps coming: one minute, then five, then fifteen", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    onRelay.mockResolvedValue(false);
+    renderHook(() => useIsSearchObserver(), { wrapper: queryWrapper() });
+    await waitFor(() => expect(onRelay).toHaveBeenCalledTimes(1));
+    await act(() => vi.advanceTimersByTimeAsync(60_000));
+    expect(onRelay).toHaveBeenCalledTimes(2);
+    await act(() => vi.advanceTimersByTimeAsync(4 * 60_000));
+    expect(onRelay).toHaveBeenCalledTimes(2);
+    await act(() => vi.advanceTimersByTimeAsync(60_000));
+    expect(onRelay).toHaveBeenCalledTimes(3);
+    await act(() => vi.advanceTimersByTimeAsync(14 * 60_000));
+    expect(onRelay).toHaveBeenCalledTimes(3);
+    await act(() => vi.advanceTimersByTimeAsync(60_000));
+    expect(onRelay).toHaveBeenCalledTimes(4);
+    await act(() => vi.advanceTimersByTimeAsync(15 * 60_000));
+    expect(onRelay).toHaveBeenCalledTimes(5);
   });
 
   it("keeps a 'yes' without re-asking", async () => {

@@ -79,6 +79,20 @@ export type EventTagTarget =
   | { id: string; relays?: string[] }
   | { address: string };
 
+/**
+ * The unsigned tagging assertion (kind 39999) applying or disputing a tag on a target. `hash8`
+ * (first 8 hex of SHA-256 over the coordinate) is required for an `address` target.
+ */
+export function buildEventTaggingAssertion(args: {
+  headerAuthorPubkey: string;
+  slug: string;
+  target: EventTagTarget;
+  polarity: 1 | -1;
+  asserterPubkey: string;
+  taPubkeys: string[];
+  hash8?: (coordinate: string) => string;
+}): UnsignedPartialEvent;
+
 /** Candidates that tag a given event. Results are candidates, not truth. */
 export function filterTagsAppliedToEvent(args: { target: EventTagTarget }): Record<string, unknown>;
 
@@ -156,6 +170,14 @@ export function groupTaggingsByTarget(args: {
 };
 
 /**
+ * Which of a tag's tagging headers an assertion names, when there are several:
+ * the one under the canonical authority (`taPubkeys[0]`), else the lowest
+ * author. `applyEventTagging` chooses with it, so a reader choosing the same
+ * way reads the header a new tagging will be filed under.
+ */
+export function pickHeader<T extends { author: string }>(headers: T[], taPubkeys: string[]): T | null;
+
+/**
  * Apply (or dispute) a tag on an event, minting whatever intermediate objects
  * are missing. 1, 2 or 3 publishes — everything is signed before anything is
  * published, so cancelling the signer aborts cleanly.
@@ -171,6 +193,8 @@ export function applyEventTagging(args: {
     sign: (unsigned: Record<string, unknown>) => Promise<Record<string, unknown>>;
     publish: (signed: Record<string, unknown>) => Promise<unknown>;
     now: () => number;
+    /** First 8 lowercase hex of SHA-256 over a string's UTF-8 bytes: an `a` target's tagging `d` carries it. */
+    hash8: (s: string) => string | Promise<string>;
   };
 }): Promise<{
   sequence: "a" | "b" | "c";

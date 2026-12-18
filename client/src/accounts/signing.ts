@@ -69,19 +69,58 @@ const SIGNER_DECLINED = "Your signer declined the request.";
 const SIGNER_OTHER_PROFILE =
   "Your signer is on a different profile than this account. Switch back to it in your signer, then try again.";
 
-export function signingFailure(error: unknown, fallback = "Signing failed"): PublishOutcome {
+/**
+ * What a failed signer request means for whoever asked — a publish here, an open
+ * in the DM engine (services/dm) — decided once, from `classifySignerError`.
+ */
+export type SignerFailure =
+  /** The reader dismissed our own unlock prompt. */
+  | "cancelled"
+  /** No answer in time: worth asking again, once someone opens the signer. */
+  | "unreachable"
+  /** No signer to ask: the extension isn't in this browser (yet). */
+  | "missing"
+  /** The signer said no. */
+  | "refused"
+  /** It failed without asking anyone (Alby locked since the page enabled it). */
+  | "failed"
+  /** The signer answered as another profile. */
+  | "wrong-account"
+  /** The payload, not the signer: it will never open. */
+  | "broken"
+  /** The signer asked us to slow down: a pace, never a fault. */
+  | "rate-limited";
+
+/**
+ * `heldHere`: a key held on this device, which can't say no — once unlocked,
+ * any failure that isn't a pace or a profile mix-up is the payload's.
+ */
+export function signerFailure(error: unknown, { heldHere = false }: { heldHere?: boolean } = {}): SignerFailure {
   const kind = classifySignerError(error);
-  if (kind === "cancelled") return { success: false, cancelled: true };
+  if (kind === "cancelled") return "cancelled";
+  if (kind === "timeout") return "unreachable";
+  if (kind === "missing") return "missing";
+  if (kind === "rate-limited") return "rate-limited";
+  if (kind === "wrong-account") return "wrong-account";
+  if (heldHere || kind === "bad-payload") return "broken";
+  // Only a "no" is a no: anything else failed without asking anyone, and calling it
+  // a decline told the reader they had refused a prompt they never saw.
+  return kind === "declined" ? "refused" : "failed";
+}
+
+export function signingFailure(error: unknown, fallback = "Signing failed"): PublishOutcome {
+  const failure = signerFailure(error);
+  if (failure === "cancelled") return { success: false, cancelled: true };
   // Flagged, not just worded: a signer that has gone quiet is waiting on a person
   // to open or re-pair it, so a caller with a retry timer must stop rather than
   // re-ask every few seconds — each attempt burning another 30s deadline.
-  if (kind === "timeout") {
+  if (failure === "unreachable") {
     return { success: false, error: SIGNER_SILENT, signerUnreachable: true };
   }
-  if (kind === "wrong-account") return { success: false, error: SIGNER_OTHER_PROFILE, declined: true };
+  if (failure === "wrong-account") return { success: false, error: SIGNER_OTHER_PROFILE, declined: true };
   // Amber's clipboard flow rejects with a bare string, not an Error.
   const message = error instanceof Error ? error.message : typeof error === "string" ? error : fallback;
-  if (kind === "declined") return { success: false, error: message || SIGNER_DECLINED, declined: true };
+  if (failure === "refused") return { success: false, error: message || SIGNER_DECLINED, declined: true };
   return { success: false, error: message };
 }
 
@@ -110,18 +149,20 @@ export function requireActiveAccount(): BrainstormAccount {
 }
 
 /** NIP-89: which app published an event. */
-const CLIENT_TAG = ["client", "Brainstorm"];
+export const CLIENT_TAG: readonly [string, string] = ["client", "Brainstorm"];
 
 /**
- * Auth proofs (NIP-98, Blossom, NIP-42) are never published, so they carry no
- * client tag. Nor does a NIP-59 seal (13): its tags MUST be empty, because
- * anything in them travels to the recipient beside the message.
+ * Auth proofs (NIP-98, Blossom, NIP-42) are never published, so signAs adds no
+ * client tag (the Brainstorm login builds its own, on purpose: see
+ * loginTemplate). Nor does a NIP-59 seal (13): its tags MUST be empty, because
+ * anything in them travels to the recipient beside the message. Nor does a
+ * NIP-FB scheduled task (34817), whose only public tag is its `d`.
  */
-const UNTAGGED_KINDS = new Set([13, 22242, 24242, 27235]);
+const UNTAGGED_KINDS = new Set([13, 22242, 24242, 27235, 34817]);
 
 /** Replace any existing client tag with ours. */
 function withClientTag(tags: string[][]): string[][] {
-  return [...tags.filter((t) => t[0] !== "client"), CLIENT_TAG];
+  return [...tags.filter((t) => t[0] !== "client"), [...CLIENT_TAG]];
 }
 
 /** Sign as `account`, stamped with our client tag. A Locked local key unlocks on the way through. */
@@ -141,8 +182,19 @@ export function signAs(account: BrainstormAccount, template: UnsignedTemplate): 
  * a ciphertext from here must never be kept or sent unsigned.
  */
 export async function encryptToSelf(account: BrainstormAccount, plaintext: string): Promise<string | null> {
+  return encryptFor(account, account.pubkey, plaintext);
+}
+
+/**
+ * NIP-44 encrypt from the Account to `peer` (itself, or another key both sides read with,
+ * such as the reader's Brainstorm Assistant). Through the Account, as `encryptToSelf`. An
+ * extension on another profile seals it with the wrong key here too: a signed event
+ * catches that, and a ciphertext sent unsigned (to Brainstorm's server, for the Assistant's
+ * keys) fails to open there, since the server opens it only as the owner's.
+ */
+export async function encryptFor(account: BrainstormAccount, peer: string, plaintext: string): Promise<string | null> {
   try {
-    return (await account.nip44?.encrypt(account.pubkey, plaintext)) ?? null;
+    return (await account.nip44?.encrypt(peer, plaintext)) ?? null;
   } catch (error) {
     // "They declined to unlock" is not "this key can't encrypt" — let the caller
     // abandon the action instead of reporting that the encryption failed.

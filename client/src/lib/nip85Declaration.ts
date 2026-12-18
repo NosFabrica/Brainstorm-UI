@@ -1,4 +1,6 @@
 import type { NostrEvent } from "applesauce-core/helpers";
+import { treasureMapDuties, type Duty } from "@/lib/treasureMap";
+import { appliesTo, CATEGORIES, entryOf, type MapCategory } from "@/lib/treasureMapCards";
 
 /**
  * Does this kind-10040 declare `taPubkey` (publishing on `relayUrl`) as the
@@ -33,9 +35,26 @@ export function trustProviderStatusOf(
 ): "none" | "brainstorm" | "other" {
   if (!event) return "none";
   if (taPubkey && declaresTrustProvider(event as NostrEvent, taPubkey, relayUrl)) return "brainstorm";
-  const rankTarget = event.tags.find((t) => t[0] === "30382:rank")?.[1];
-  if (!rankTarget) return "none";
-  return rankTarget === taPubkey ? "brainstorm" : "other";
+  // Who the Map resolves the rank duty to — by its own row or a broader key.
+  const holder = holderOf(event.tags, "30382:rank");
+  if (!holder) return "none";
+  return holder === taPubkey?.toLowerCase() ? "brainstorm" : "other";
+}
+
+/**
+ * Who publishes the reader's scores today: the Assistant their Map gives the
+ * rank duty to, and the relay it names. Null when no rank duty is given — no
+ * Map, or a deactivation. The Activate page names this Assistant, so "another
+ * provider" never goes nameless.
+ */
+export function rankProviderOf(
+  event: Pick<NostrEvent, "tags"> | null | undefined,
+): { pubkey: string; relay: string } | null {
+  const duty = dutyOf(event?.tags ?? [], "30382:rank");
+  const holder = duty?.assistants[0];
+  // The row that gives it: the rank row itself, or the broader key covering it.
+  const row = holder ? duty.entries.find((t) => String(t[1]).toLowerCase() === holder) : undefined;
+  return row ? { pubkey: row[1], relay: String(row[2] ?? "") } : null;
 }
 
 /**
@@ -66,6 +85,92 @@ export function mergeDesignation(existing: string[][], rows: string[][]): string
   return [...existing.filter((t) => !ours.has(t[0])), ...rows];
 }
 
+/** The Duty group (Scores, Lists, Concepts) a row's key falls in, as the Treasure Map reads it; null for a key that isn't a Duty. */
+function categoryOfKey(key: string): MapCategory | null {
+  const entry = entryOf([key, "0".repeat(64)]);
+  return entry ? (CATEGORIES.find((c) => appliesTo(c, entry)) ?? null) : null;
+}
+
+const NOBODY = "0".repeat(64);
+
+/**
+ * The Assistant a Treasure Map gives this key's Duty to: its Preferred, found
+ * the way the Map is read — through the most specific key that reaches it
+ * (Treasure Maps § 6), so a Duty given through `*`, a family (`3038x`) or a
+ * whole kind is held, not empty. Null when nobody holds it, or the key names
+ * no Duty. Lowercase.
+ */
+export function holderOf(tags: string[][], key: string): string | null {
+  return dutyOf(tags, key)?.assistants[0] ?? null;
+}
+
+/** This key's Duty as the Map reads it: its own rows, or those of the most specific key covering it. */
+function dutyOf(tags: string[][], key: string): Duty | null {
+  const asked = entryOf([key, NOBODY]);
+  if (!asked) return null;
+  return treasureMapDuties({ tags }, [{ key, pubkey: NOBODY }]).find((d) => d.key === asked.norm) ?? null;
+}
+
+interface PlanOptions {
+  /** This deployment's Assistant. */
+  self: string;
+  /** The Duty groups the person chose to move here. */
+  take?: readonly MapCategory[];
+}
+
+/**
+ * The rows of `rows` that may be set on this Map: those whose Duty nobody
+ * holds, or `self` already does — or whose Duty group is in `take`. What the
+ * lists pill offers and what a publish writes both ask this, so they agree.
+ */
+export function fillableRows(existing: string[][], rows: string[][], { self, take = [] }: PlanOptions): string[][] {
+  const me = self.toLowerCase();
+  return rows.filter((r) => {
+    const holder = holderOf(existing, r[0]);
+    if (holder === null || holder === me) return true;
+    const category = categoryOfKey(r[0]);
+    return category !== null && take.includes(category);
+  });
+}
+
+/**
+ * Fill empty, never take. The user's 10040 tags with this deployment's
+ * Assistant (`self`) set in `rows` — but a row is only set where nobody holds
+ * that Duty, or `self` already does (`fillableRows`). A Duty another
+ * Assistant holds (another deployment's, or an external service's), by its own
+ * key or a broader one, is kept as it is unless its Duty group is in `take`:
+ * the groups the person chose to move. Rows it isn't setting are kept.
+ * Compares keys, never hosts.
+ *
+ * A row of ours is refreshed where it stands, so a Preferred stays Preferred
+ * and its Alternates stay beside it. Taking a Duty drops the other
+ * Assistants' rows of that same key; a broader key of theirs is kept — it
+ * still gives them everything ours doesn't name.
+ */
+export function planDesignation(existing: string[][], rows: string[][], options: PlanOptions): string[][] {
+  const me = options.self.toLowerCase();
+  const mine = (t: string[]) => typeof t[1] === "string" && t[1].toLowerCase() === me;
+  let tags = existing;
+  for (const row of fillableRows(existing, rows, options)) {
+    const taking = (holderOf(existing, row[0]) ?? me) !== me;
+    let placed = false;
+    tags = tags.flatMap((t) => {
+      if (t[0] !== row[0]) return [t];
+      if (!mine(t)) return taking ? [] : [t];
+      if (placed) return [];
+      placed = true;
+      return [row];
+    });
+    if (!placed) tags = [...tags, row];
+  }
+  return tags;
+}
+
+/** The user's 10040 tags without the rows naming `key`; every other provider's rows are kept. */
+export function withoutProvider(existing: string[][], key: string): string[][] {
+  return existing.filter((t) => t[1] !== key);
+}
+
 const sameRelay = (a: unknown, b: string) =>
   String(a ?? "")
     .trim()
@@ -77,7 +182,12 @@ export function declaresLists(
   { key, relay }: ListDesignation,
 ): boolean {
   if (!event || !key || !relay) return false;
-  return LIST_KINDS.every((kind) => event.tags.some((t) => t[0] === kind && t[1] === key && sameRelay(t[2], relay)));
+  return undeclaredRows(event.tags, listRows({ key, relay })).length === 0;
+}
+
+/** The `rows` the Map doesn't carry yet: same key and Assistant, on the same relay. */
+export function undeclaredRows(existing: string[][], rows: string[][]): string[][] {
+  return rows.filter((r) => !existing.some((t) => t[0] === r[0] && t[1] === r[1] && sameRelay(t[2], r[2])));
 }
 
 /** What a 10040 says, read for people — a row's line, a page's card. */
@@ -87,41 +197,97 @@ export interface DesignationDescription {
   /** Whether any Trusted List kind is designated. */
   lists: boolean;
   providers: { pubkey: string; relay: string; brainstorm: boolean }[];
+  /**
+   * A self-Map: every row it reads names the Map's own author, as an
+   * Assistant's own Treasure Map does (treasure-maps.md § 9.2). It entrusts
+   * no one, so it is no activation: it says what its author publishes, and
+   * where. Its `providers` are the author at those relays.
+   */
+  self: boolean;
   /** One line: "Activated Brainstorm trust signals · Rank, Followers". */
   summary: string;
 }
 
-const SIGNAL_LABEL: Record<string, string> = { "30382:rank": "Rank", "30382:followers": "Followers" };
+/** The metrics Brainstorm's assistant signs, as `30382:<metric>` keys (NIP-85). */
+const SIGNAL_LABEL: Record<string, string> = {
+  "30382:rank": "Rank",
+  "30382:followers": "Followers",
+  "30382:reporters": "Reporters",
+  "30382:muters": "Muters",
+  "30382:hops": "Hops",
+};
+
+/**
+ * Every assertion signal the Assistant publishes, in the order the spec lists
+ * them. A Treasure Map gives the Assistant all five (issue #313): one naming
+ * rank and followers alone left the other three with no provider.
+ */
+export const BRAINSTORM_SIGNALS = Object.keys(SIGNAL_LABEL);
+
+/** A signal's name for people: `30382:hops` is "Hops". Unknown keys read as they are. */
+export function signalLabel(signal: string): string {
+  return SIGNAL_LABEL[signal] ?? signal;
+}
+
+/** The 10040 rows naming the assistant for every signal it publishes. */
+export function signalRows(key: string, relay: string): string[][] {
+  return BRAINSTORM_SIGNALS.map((signal) => [signal, key, relay]);
+}
+
+/**
+ * The signals a Map leaves without a provider, when it gives the rank duty to
+ * `taPubkey` on `relayUrl`: the ones among BRAINSTORM_SIGNALS that don't name
+ * it there. A Map that gives rank to another Assistant is that service's to
+ * complete, so nothing is missing from ours; no Map, no Assistant — nothing.
+ * The remedy is a re-sign (useFinishSetup counts it as the Activate step).
+ */
+export function missingSignals(
+  event: Pick<NostrEvent, "tags"> | null | undefined,
+  taPubkey: string | null | undefined,
+  relayUrl: string,
+): string[] {
+  if (!event || !taPubkey || !relayUrl) return [];
+  const names = (signal: string) =>
+    event.tags.some((t) => t[0] === signal && t[1] === taPubkey && sameRelay(t[2], relayUrl));
+  if (!names("30382:rank")) return [];
+  return BRAINSTORM_SIGNALS.filter((signal) => !names(signal));
+}
 const LIST_KIND_SET = new Set<string>(LIST_KINDS);
 const isBrainstormRelay = (relay: string) => /(^|\.)brainstorm\.world\/?$/.test(relay.replace(/^wss?:\/\//, ""));
 
 /**
  * A 10040 has no content — it is its rows: `[<what>, <provider pubkey>,
- * <relay>]`. Every one on the search relay is a Brainstorm activation, and
- * rendered as a blank "Post"; this is what it says instead.
+ * <relay>]`. Most on the search relay are Brainstorm activations, and were
+ * rendered as a blank "Post"; this is what one says instead. A row naming the
+ * Map's own author is a self-entry, which entrusts no one (§ 9.2): a Map of
+ * nothing else is its author saying what it publishes, as an Assistant's own
+ * Map does, never an activation; beside rows naming others it is left out.
  */
-export function describeDesignation(event: { tags: string[][] }): DesignationDescription {
+export function describeDesignation(event: { pubkey: string; tags: string[][] }): DesignationDescription {
+  const author = event.pubkey.toLowerCase();
+  const rows = event.tags.filter(([what, pubkey]) => pubkey && (SIGNAL_LABEL[what] || LIST_KIND_SET.has(what)));
+  const others = rows.filter(([, pubkey]) => pubkey.toLowerCase() !== author);
+  const self = rows.length > 0 && others.length === 0;
   const signals: string[] = [];
   let lists = false;
   const providers = new Map<string, { pubkey: string; relay: string; brainstorm: boolean }>();
-  for (const [what, pubkey, relay = ""] of event.tags) {
-    if (!pubkey) continue;
+  for (const [what, pubkey, relay = ""] of self ? rows : others) {
     const label = SIGNAL_LABEL[what];
     if (label && !signals.includes(label)) signals.push(label);
-    else if (LIST_KIND_SET.has(what)) lists = true;
-    else if (!label) continue;
+    if (LIST_KIND_SET.has(what)) lists = true;
     const key = `${pubkey}@${relay}`;
     if (!providers.has(key)) providers.set(key, { pubkey, relay, brainstorm: isBrainstormRelay(relay) });
   }
-  const named = [...signals, ...(lists ? ["Trusted Lists"] : [])];
+  const named = [...signals, ...(lists ? ["Trusted Lists"] : [])].join(", ");
   const provs = [...providers.values()];
-  const summary =
-    provs.length === 0
+  const summary = self
+    ? `Publishes and keeps up to date · ${named}`
+    : provs.length === 0
       ? "No trust provider designated"
       : provs.every((p) => p.brainstorm)
-        ? `Activated Brainstorm trust signals · ${named.join(", ")}`
-        : `Trusts a provider for ${named.join(", ")}`;
-  return { signals, lists, providers: provs, summary };
+        ? `Activated Brainstorm trust signals · ${named}`
+        : `Trusts a provider for ${named}`;
+  return { signals, lists, providers: provs, self, summary };
 }
 
 /**

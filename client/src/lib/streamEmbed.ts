@@ -38,7 +38,7 @@ export function streamEmbedUrl(streaming: string, parentHost: string): string | 
 }
 
 /** An HLS manifest the in-app video player can take. */
-export const isHlsUrl = (url: string): boolean => /\.m3u8(\?|$)/i.test(url);
+export const isHlsUrl = (url: string): boolean => /^https?:\/\/.*\.m3u8(\?|$)/i.test(url);
 
 /**
  * Where a RECORDING plays inside an iframe: YouTube through the cookieless host

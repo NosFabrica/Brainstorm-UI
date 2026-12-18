@@ -11,9 +11,9 @@ import { distinctUntilChanged, map, of, startWith, switchMap, type Observable } 
 
 import { extractAdminFlag } from "@/lib/jwt";
 import { withTabLock } from "./cross-tab";
-import { withTimeout } from "./remote-signer";
+import { withTimeout } from "./signer-timeout";
 import { getMetadata, updateMetadata, type AccountMetadata, type BrainstormAccount } from "./metadata";
-import { activeAccount, canSignSilently } from "./signing";
+import { CLIENT_TAG, activeAccount, canSignSilently, signAs } from "./signing";
 
 export const LOGIN_KIND = 22242;
 
@@ -27,14 +27,20 @@ export const LOGIN_KIND = 22242;
  */
 export const SESSION_SIGN_TIMEOUT_MS = 90_000;
 
-/** The one kind-22242 builder. Every login and re-auth signs exactly this. */
+/**
+ * The one kind-22242 builder. Every login and re-auth signs exactly this.
+ *
+ * A NIP-42 relay login is kind 22242 with a `challenge` tag too, so this one
+ * carries `["t", "brainstorm_login"]`: brainstorm_server's /verify refuses a
+ * 22242 without it (app/services/auth_service.py), which is what keeps a relay
+ * login, signed by services/relayAuth for any relay, from passing as a
+ * Brainstorm sign-in. It also carries our client tag, on purpose, so the
+ * backend can tell a Brainstorm login from a partner app's.
+ */
 export function loginTemplate(challenge: string): EventTemplate {
   return {
     kind: LOGIN_KIND,
-    tags: [
-      ["t", "brainstorm_login"],
-      ["challenge", challenge],
-    ],
+    tags: [["t", "brainstorm_login"], ["challenge", challenge], [...CLIENT_TAG]],
     content: "",
     created_at: Math.floor(Date.now() / 1000),
   };
@@ -154,7 +160,7 @@ export function createSessions(
     // A deadline, so a signer that never answers releases the lock instead of holding it for good.
     // Signers with their own, shorter deadline (NIP-46, Amber) still fail first, in their own words.
     const signed = await withTimeout(
-      account.signEvent(loginTemplate(challenge)),
+      signAs(account, loginTemplate(challenge)),
       signTimeoutMs,
       "Your signer didn't answer the sign-in request. Open it, approve the request, and try again.",
     );

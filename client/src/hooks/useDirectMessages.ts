@@ -12,7 +12,7 @@ import {
   type ReactNode,
 } from "react";
 import { useStoreReplaceable } from "@/hooks/useStoreReplaceable";
-import { dmEngine, subscribeDmEngine } from "@/services/dm";
+import { dmEngine, subscribeDmEngine } from "@/services/dm/current";
 import type { DmEngine, DmEngineState } from "@/services/dm/engine";
 import type { DmRoom } from "@/lib/dm/store";
 import { readDmPrefs, subscribeDmPrefs, type DmPrefs } from "@/lib/dm/prefs";
@@ -51,6 +51,20 @@ export function useDmState(engine: DmEngine | null): DmEngineState {
     subscribe,
     () => engine?.state() ?? IDLE,
     () => IDLE,
+  );
+}
+
+/**
+ * The engine's status alone, for a surface that only asks whether messages are on
+ * (the setup model, under every header): it re-renders when that changes, not per message.
+ */
+export function useDmStatus(): DmEngineState["status"] {
+  const engine = useDmEngine();
+  const subscribe = useCallback((l: () => void) => (engine ? engine.subscribe(l) : () => {}), [engine]);
+  return useSyncExternalStore(
+    subscribe,
+    () => engine?.state().status ?? IDLE.status,
+    () => IDLE.status,
   );
 }
 

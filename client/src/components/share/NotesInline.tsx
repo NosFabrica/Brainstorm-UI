@@ -7,6 +7,7 @@
  */
 import { MentionChip } from "@/components/share/MentionChip";
 import { Favicon, LinkChip } from "@/components/share/LinkPreview";
+import { safeHref } from "@/lib/safeHref";
 
 // Bare domains people type without a scheme — "www.relayop.xyz", "relayop.xyz/docs".
 // A www. prefix or a common ending qualifies; "e.g." and "etc." do not.
@@ -58,7 +59,7 @@ function PrChip({ url, n }: { url: string; n: string }) {
   }
   return (
     <a
-      href={url}
+      href={safeHref(url)}
       target="_blank"
       rel="noopener"
       className="inline-flex items-center gap-1 rounded-md bg-slate-100 px-1.5 py-0.5 align-middle text-[12px] font-medium text-slate-600 no-underline transition-colors hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700"

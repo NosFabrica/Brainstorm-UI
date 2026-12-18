@@ -1,6 +1,6 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useLocation } from "wouter";
-import { AlertCircle, Check, Loader2, Lock } from "lucide-react";
+import { AlertCircle, Bot, Check, Loader2, Lock } from "lucide-react";
 import { AppHeader } from "@/components/AppHeader";
 import { BrainLogo } from "@/components/BrainLogo";
 import { Card } from "@/components/ui/card";
@@ -11,6 +11,8 @@ import { useActiveAccountDisplay } from "@/hooks/useActiveAccountDisplay";
 import { useFinishSetup } from "@/hooks/useFinishSetup";
 import { useSelfHistory } from "@/hooks/useSelf";
 import { useTrustProviderStatus } from "@/hooks/useTrustProviderStatus";
+import { useRankProvider } from "@/hooks/useRankProvider";
+import { useVerifiedHost } from "@/hooks/useVerifiedHost";
 import { useTrustListsStatus } from "@/hooks/useTrustListsStatus";
 import { ListsUpdateLine } from "@/components/ListsUpdate";
 
@@ -21,9 +23,14 @@ import { ListsUpdateLine } from "@/components/ListsUpdate";
  * dashboard's ActivateBrainstormModal performs, reframed for the setup flow —
  * the motivator is the two real clients (Nostria, Ditto) shown locked out
  * until the note exists.
+ *
+ * Where their Treasure Map gives the rank duty to another Assistant, the step
+ * already counts as done (their choice) and this is /setup's optional switch
+ * instead: same publish, said as a swap — nothing here is locked out.
  */
 
-type Phase = "idle" | "signing" | "publishing";
+/** `preparing`: reading their Treasure Map and Trusted Lists before the signer is asked. */
+type Phase = "idle" | "preparing" | "signing" | "publishing";
 
 /** The clients whose logos make "other apps can't see your scores" concrete. */
 const SHOWCASE_CLIENTS = SUPPORTED_CLIENTS.filter((c) => c.name === "Nostria" || c.name === "Ditto");
@@ -37,24 +44,49 @@ export default function ActivateBrainstormPage() {
   const taPubkey = (historyQuery.data as { data?: { ta_pubkey?: string | null } } | undefined)?.data?.ta_pubkey;
   // Warn before a silent overwrite: a kind-10040 naming a different provider
   // already exists, and continuing replaces it (same bar as the modal).
-  const hasOtherProvider = useTrustProviderStatus(user?.pubkey, taPubkey).data === "other";
+  const providerStatus = useTrustProviderStatus(user?.pubkey, taPubkey).data;
+  const hasOtherProvider = providerStatus === "other";
+  // Until it's known, the button can't say whether it activates or switches, so it waits.
+  const providerKnown = providerStatus !== undefined;
+  // Who publishes their scores today, by name: "another provider" is never
+  // nameless — often it is Brainstorm's own Assistant on another deployment.
+  const provider = useRankProvider(hasOtherProvider ? user?.pubkey : null);
+  const providerName = provider?.name ?? "your current Assistant";
+  // Which site it belongs to, proven by NIP-05 — never the relay, which is plumbing.
+  const providerHost = useVerifiedHost(provider?.pubkey) ?? "";
   // A first activation names their Trusted Lists too, when they have some —
   // one signature rather than an update later.
+  // Not known yet is `undefined`: publishBrainstormTrustAnchor looks them up itself. `null` names none.
   const lists = useTrustListsStatus(user?.pubkey, taPubkey).data;
-  const listsToName = lists?.status === "missing" ? lists.designation : null;
+  const listsToName = lists === undefined ? undefined : lists.status === "missing" ? lists.designation : null;
 
   const [phase, setPhase] = useState<Phase>("idle");
+  // Set before the first await: a second click in the same tick sees it, where `phase` hasn't re-rendered yet.
+  const inFlight = useRef(false);
   const [error, setError] = useState("");
   const [justActivated, setJustActivated] = useState(false);
-  const done = justActivated || activateDone;
+  // The step counts another Assistant as done; this page is done only once Brainstorm's has the duty.
+  const done = justActivated || (activateDone && !hasOtherProvider);
 
   if (!user) return null;
 
   const handleActivate = async () => {
-    if (phase !== "idle" || !user.pubkey || !taPubkey) return;
+    if (inFlight.current || phase !== "idle" || !user.pubkey || !taPubkey || !providerKnown) return;
+    inFlight.current = true;
     setError("");
-    const result = await publishBrainstormTrustAnchor(user.pubkey, taPubkey, setPhase, { lists: listsToName });
-    setPhase("idle");
+    setPhase("preparing");
+    // "Switch" moves Scores and only Scores, and only when the button said Switch:
+    // lists another Assistant holds stay theirs, and nothing is taken unannounced.
+    let result: Awaited<ReturnType<typeof publishBrainstormTrustAnchor>>;
+    try {
+      result = await publishBrainstormTrustAnchor(user.pubkey, taPubkey, setPhase, {
+        lists: listsToName,
+        take: hasOtherProvider ? ["scores"] : [],
+      });
+    } finally {
+      inFlight.current = false;
+      setPhase("idle");
+    }
     if (result.status === "success") {
       setJustActivated(true);
     } else if (result.status === "cancelled") {
@@ -122,7 +154,7 @@ export default function ActivateBrainstormPage() {
             <div className="p-6 sm:p-8">
               <div className="mb-3 flex items-center gap-2.5">
                 <span className="font-mono text-[11px] font-bold uppercase tracking-[0.25em] text-brand-link">
-                  {followDone ? "One step left" : "Almost there"}
+                  {hasOtherProvider ? "Optional" : followDone ? "One step left" : "Almost there"}
                 </span>
                 <div className="h-px w-10 bg-brand-link/30" />
               </div>
@@ -131,32 +163,66 @@ export default function ActivateBrainstormPage() {
                 style={{ fontFamily: "var(--font-display)" }}
                 data-testid="text-activate-page-title"
               >
-                Activate your <span className="text-brand-link">Brainstorm</span> account
+                {hasOtherProvider ? (
+                  <>
+                    Use your <span className="text-brand-link">Brainstorm</span> Assistant for scores
+                  </>
+                ) : (
+                  <>
+                    Activate your <span className="text-brand-link">Brainstorm</span> account
+                  </>
+                )}
               </h1>
               <p className="mt-2.5 text-[15px] leading-relaxed text-slate-600 dark:text-slate-300">
-                Sign a note that tells other apps where to find your Brainstorm scores.
+                {hasOtherProvider
+                  ? "One signature moves your scores to your Brainstorm Assistant."
+                  : "Your Treasure Map tells other apps where to find your scores. You sign it — one signature."}
               </p>
 
-              <div className="mt-6 flex items-center gap-4 rounded-xl border border-slate-200/80 bg-slate-50/80 px-4 py-3 dark:border-slate-800 dark:bg-slate-900/60">
-                <div className="flex shrink-0 items-center gap-2">
-                  {SHOWCASE_CLIENTS.map((client) => (
-                    <span key={client.name} className="relative block">
-                      <img
-                        src={client.logo}
-                        alt={client.name}
-                        className="block h-10 w-10 rounded-xl border border-slate-200 bg-white object-contain opacity-75 grayscale dark:border-slate-700"
-                        draggable={false}
-                      />
-                      <span className="absolute -bottom-1 -right-1 flex h-4 w-4 items-center justify-center rounded-full border border-white bg-slate-300 dark:border-slate-900 dark:bg-slate-600">
-                        <Lock className="h-2.5 w-2.5 text-slate-600 dark:text-slate-300" />
-                      </span>
-                    </span>
-                  ))}
+              {/* Who holds the rank duty today: a named thing, not "another provider". */}
+              {hasOtherProvider && provider && (
+                <div
+                  className="mt-5 flex items-center gap-3 rounded-xl border border-slate-200/80 bg-slate-50/80 px-4 py-3 dark:border-slate-800 dark:bg-slate-900/60"
+                  data-testid="activate-page-provider"
+                >
+                  <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-400 dark:border-slate-700 dark:bg-slate-900">
+                    <Bot className="h-5 w-5" />
+                  </span>
+                  <div className="min-w-0">
+                    <p className="truncate text-sm font-semibold text-slate-900 dark:text-slate-100">{providerName}</p>
+                    <p className="truncate text-xs text-slate-500 dark:text-slate-400">
+                      publishes your scores today{providerHost ? ` · ${providerHost}` : ""}
+                    </p>
+                  </div>
                 </div>
-                <p className="text-[13px] leading-relaxed text-slate-500 dark:text-slate-400">
-                  Nostria and Ditto can't see your scores yet.
-                </p>
-              </div>
+              )}
+
+              {/* Another Assistant's scores already reach these apps: nothing to show locked. */}
+              {!hasOtherProvider && (
+                <div
+                  className="mt-6 flex items-center gap-4 rounded-xl border border-slate-200/80 bg-slate-50/80 px-4 py-3 dark:border-slate-800 dark:bg-slate-900/60"
+                  data-testid="activate-page-locked-clients"
+                >
+                  <div className="flex shrink-0 items-center gap-2">
+                    {SHOWCASE_CLIENTS.map((client) => (
+                      <span key={client.name} className="relative block">
+                        <img
+                          src={client.logo}
+                          alt={client.name}
+                          className="block h-10 w-10 rounded-xl border border-slate-200 bg-white object-contain opacity-75 grayscale dark:border-slate-700"
+                          draggable={false}
+                        />
+                        <span className="absolute -bottom-1 -right-1 flex h-4 w-4 items-center justify-center rounded-full border border-white bg-slate-300 dark:border-slate-900 dark:bg-slate-600">
+                          <Lock className="h-2.5 w-2.5 text-slate-600 dark:text-slate-300" />
+                        </span>
+                      </span>
+                    ))}
+                  </div>
+                  <p className="text-[13px] leading-relaxed text-slate-500 dark:text-slate-400">
+                    Nostria and Ditto can't see your scores yet.
+                  </p>
+                </div>
+              )}
 
               {hasOtherProvider && (
                 <div
@@ -165,9 +231,8 @@ export default function ActivateBrainstormPage() {
                 >
                   <AlertCircle className="mt-px h-4 w-4 shrink-0 text-amber-600 dark:text-amber-400" />
                   <p className="text-xs leading-relaxed text-amber-800 dark:text-amber-200">
-                    Another provider is already publishing your scores. Continuing will{" "}
-                    <strong className="font-bold">replace it</strong> with Brainstorm for your trusted assertions going
-                    forward.
+                    This <strong className="font-bold">replaces {providerName}</strong> for your scores. Only your
+                    scores move: lists and concepts another Assistant keeps stay with it.
                   </p>
                 </div>
               )}
@@ -183,12 +248,17 @@ export default function ActivateBrainstormPage() {
 
               <button
                 type="button"
-                onClick={handleActivate}
-                disabled={phase !== "idle" || !taPubkey}
+                onClick={() => void handleActivate()}
+                disabled={phase !== "idle" || !taPubkey || !providerKnown}
                 className="mt-6 flex h-12 w-full items-center justify-center gap-2 rounded-xl bg-brand-primary text-sm font-bold tracking-wide text-white shadow-lg shadow-brand-primary/20 transition-colors hover:bg-brand-primary-hover disabled:cursor-not-allowed disabled:opacity-70"
                 data-testid="button-activate-page-confirm"
               >
-                {phase === "signing" ? (
+                {phase === "preparing" || (!!taPubkey && !providerKnown) ? (
+                  <>
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                    {phase === "preparing" ? "Getting ready…" : "Reading your Treasure Map…"}
+                  </>
+                ) : phase === "signing" ? (
                   <>
                     <Loader2 className="h-4 w-4 animate-spin" />
                     Waiting for your signature…
@@ -201,7 +271,7 @@ export default function ActivateBrainstormPage() {
                 ) : (
                   <>
                     <BrainLogo mono size={16} className="text-white" />
-                    Activate Brainstorm
+                    {hasOtherProvider ? "Switch to Brainstorm" : "Activate Brainstorm"}
                   </>
                 )}
               </button>
@@ -220,7 +290,9 @@ export default function ActivateBrainstormPage() {
                   className="text-xs text-slate-400 transition-colors hover:text-slate-600 dark:text-slate-500 dark:hover:text-slate-300"
                   data-testid="button-activate-page-later"
                 >
-                  Maybe later — my scores stay invisible in other apps for now
+                  {hasOtherProvider
+                    ? `Maybe later — keep ${providerName}`
+                    : "Maybe later — my scores stay invisible in other apps for now"}
                 </button>
               </div>
             </div>

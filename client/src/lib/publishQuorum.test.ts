@@ -30,6 +30,23 @@ describe("publishUntilEnough", () => {
     expect(res.failed).toEqual([{ ok: false, from: "wss://slow", message: "timed out" }]);
   });
 
+  it("needs fewer as relays refuse for good, so a silent one isn't waited on for them", async () => {
+    const send = (r: string): Promise<PublishOutcome> => {
+      if (r === "wss://slow") return silent();
+      if (r === "wss://profiles") return Promise.resolve({ ok: false, from: r, message: "blocked: kind not accepted" });
+      if (r === "wss://members") return Promise.resolve({ ok: false, from: r, message: "restricted: members only" });
+      return ok(r);
+    };
+    const relays = ["wss://a", "wss://b", "wss://slow", "wss://profiles", "wss://members"];
+    // More than half of the relays that would take it: three of five, then two of three.
+    const need = (refusing: number) => Math.floor((relays.length - refusing) / 2) + 1;
+
+    const res = await publishUntilEnough(relays, send, { need, timeoutMs: 60_000 });
+
+    expect(res.accepted).toEqual(["wss://a", "wss://b"]);
+    expect(res.failed.map((f) => f.from)).toEqual(["wss://profiles", "wss://members"]);
+  });
+
   it("reports nothing accepted when every relay refuses", async () => {
     const res = await publishUntilEnough(["wss://a", "wss://b"], refused, { need: 2, timeoutMs: 1000 });
 

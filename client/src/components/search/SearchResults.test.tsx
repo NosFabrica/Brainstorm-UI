@@ -13,17 +13,18 @@ import { scopedSearchHref } from "@/lib/searchSyntax";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import type { NostrEvent } from "nostr-tools";
-import type { SearchSnapshot } from "@/services/search";
+import type { RepoCounts, SearchSnapshot } from "@/services/search";
+import type { ServerStatus } from "@/lib/serverStatus";
 import type { RibbonList } from "@/hooks/useListRibbon";
 
 const streamMock = vi.fn();
 const moreMock = vi.fn();
-const serverStatusMock = vi.fn(() => ({
-  api: "ok" as const,
-  search: "ok" as const,
+const serverStatusMock = vi.fn<() => ServerStatus>(() => ({
+  api: "ok",
+  search: "ok",
   recovery: 0,
   checking: false,
-  nextProbeAt: null as number | null,
+  nextProbeAt: null,
 }));
 const retryNowMock = vi.fn();
 // List items among results read the Dictionary through the account; they have their own tests.
@@ -70,8 +71,12 @@ vi.mock("@/services/search", async (importOriginal) => {
       return cancelMock;
     },
     suggestProfiles: (...args: unknown[]) => suggestMock(...(args as [])),
-    fetchRepoCounts: (...args: unknown[]) => repoCountsMock(...(args as [])),
-    fetchGitStatuses: (ids: string[]) => gitStatusesMock(ids),
+    fetchRepoCounts: (address: string) => repoCountsMock(address),
+    // Handed the items themselves (whose status counts is their author's), recorded by id.
+    fetchGitStatuses: (items: (string | { id: string })[]) => {
+      gitItemsAsked.push(...items);
+      return gitStatusesMock(items.map((i) => (typeof i === "string" ? i : i.id)));
+    },
     fetchGitCommentCounts: (ids: string[]) => gitCommentsMock(ids),
     fetchEventRsvps: (addresses: string[]) => eventRsvpsMock(addresses),
     fetchGoalProgress: (ids: string[]) => goalProgressMock(ids),
@@ -84,8 +89,23 @@ vi.mock("@/services/search", async (importOriginal) => {
       tabCountAsks.push({ query, tabs, onCount });
       return () => {};
     },
+    countCategories: (
+      query: string,
+      categories: readonly { key: string; kinds: number[]; tags?: Record<string, string[]> }[],
+      _lens: unknown,
+      onCounts: (counts: Map<string, number | null>) => void,
+    ) => {
+      categoryCountAsks.push({ query, categories, onCounts });
+      return () => {};
+    },
   };
 });
+// All's categories counted (services/search countCategories): nothing answers unless a test says so.
+const categoryCountAsks: {
+  query: string;
+  categories: readonly { key: string; kinds: number[]; tags?: Record<string, string[]> }[];
+  onCounts: (counts: Map<string, number | null>) => void;
+}[] = [];
 // The tab counts asked (services/search countTabs): nothing answers unless a test calls `onCount`.
 const tabCountAsks: { query: string; tabs: readonly string[]; onCount: (tab: string, count: number | null) => void }[] =
   [];
@@ -104,11 +124,12 @@ const eventRsvpsMock = vi.fn<(addresses: string[]) => Promise<Map<string, { goin
 );
 const gitCommentsMock = vi.fn<(ids: string[]) => Promise<Map<string, number>>>(() => Promise.resolve(new Map()));
 // Issue / patch states for the Repos tab — none unless a test says otherwise.
+const gitItemsAsked: (string | { id: string })[] = [];
 const gitStatusesMock = vi.fn<(ids: string[]) => Promise<Map<string, { kind: number; at: number }>>>(() =>
   Promise.resolve(new Map()),
 );
-const repoCountsMock = vi.fn<() => Promise<{ issues: number; patches: number }>>(() =>
-  Promise.resolve({ issues: 0, patches: 0 }),
+const repoCountsMock = vi.fn<(address: string) => Promise<RepoCounts>>(() =>
+  Promise.resolve({ issues: 0, patches: 0, contributors: [], lastAt: null }),
 );
 
 // Member piles hydrate through fetchProfileMap — stubbed so jsdom never
@@ -258,10 +279,17 @@ const reachMock = vi.fn<(pk?: string | null) => { direct: Set<string>; ready: bo
 }));
 vi.mock("@/hooks/useNetworkReach", () => ({ useNetworkReach: (pk?: string | null) => reachMock(pk) }));
 
-import { ListKindsContext } from "@/hooks/useListKinds";
-import { SearchResults, __resetSearchMemory } from "./SearchResults";
+import { ListKindsContext, type ListKindSearch } from "@/hooks/useListKinds";
+import { SearchResults } from "./SearchResults";
+import { __resetSearchMemory } from "@/lib/searchMemory";
+import { KIND_FIXTURES } from "@/test/kindFixtures";
+import { FEATURES } from "@/config/featureFlags";
 import { __forgetTabCounts } from "@/hooks/useTabCounts";
+import { __forgetAllCategories } from "@/hooks/useAllCategories";
+import { __forgetResultTags } from "@/hooks/useResultTags";
 import { NowPlayingBar } from "./NowPlayingBar";
+import { stubControllableIntersectionObserver } from "@/test/controllableIntersectionObserver";
+import { __resetNearViewport } from "@/hooks/useNearViewport";
 
 // Offline: a profile's NIP-05 domain is never asked; the handle shows unverified.
 // Offline by default: no domain confirms a handle unless a test says it does.
@@ -278,11 +306,57 @@ vi.mock("@/lib/nip05", async (orig) => ({
   handleOwner: (nip05: string, pubkey: string) => handleOwnerMock(nip05, pubkey),
   peekHandleOwner: () => undefined,
 }));
+// The tags a page of results carry (hooks/useResultTags): none, unless a test says.
+const resultTagsMock = vi.hoisted(() => ({
+  events: vi.fn(async (_targets: string[]) => new Map<string, { tags: unknown[] }>()),
+  people: vi.fn(async (_pubkeys: string[]) => new Map<string, { tags: unknown[] }>()),
+}));
+vi.mock("@/services/tags", async (orig) => ({
+  ...(await orig<typeof import("@/services/tags")>()),
+  fetchEventTagsBatch: (targets: string[]) => resultTagsMock.events(targets),
+  fetchProfileTagsBatch: (pubkeys: string[]) => resultTagsMock.people(pubkeys),
+}));
+// Who and what a pressed tag's Trusted Lists say carry it (services/tagLists): no list, unless a test says.
+const tagMembersMock = vi.hoisted(() =>
+  vi.fn(
+    async (_tag: { key: string; name: string }) =>
+      null as null | { pubkeys: string[]; ids: string[]; addresses: string[] },
+  ),
+);
+// The tags kept on a Dictionary list's items (services/tagLists): none, unless a test says.
+const listTagsMock = vi.hoisted(() =>
+  vi.fn(
+    async (_list: { coordinate: string; name: string }) =>
+      [] as { key: string; authorPubkey: string; slug: string; name: string; items: number }[],
+  ),
+);
+vi.mock("@/services/tagLists", async (orig) => ({
+  ...(await orig<typeof import("@/services/tagLists")>()),
+  fetchTagMembers: (tag: { key: string; name: string }) => tagMembersMock(tag),
+  fetchListTags: (list: { coordinate: string; name: string }) => listTagsMock(list),
+}));
+// The tags the words name, each a tab in All's row (services/namedTags): none, unless a test says.
+const namedTagsMock = vi.hoisted(() => ({
+  tags: vi.fn(async (_query: string) => [] as unknown[]),
+  rows: vi.fn(async (_tag: unknown) => [] as unknown[]),
+}));
+vi.mock("@/services/namedTags", async (orig) => ({
+  ...(await orig<typeof import("@/services/namedTags")>()),
+  fetchNamedTags: (query: string) => namedTagsMock.tags(query),
+  fetchNamedTagRows: (tag: unknown) => namedTagsMock.rows(tag),
+}));
 // The accounts a search's handles point at, as the face cache reads them.
 const pillProfilesMock = vi.hoisted(() => vi.fn(async (_pks: string[]) => new Map()));
 vi.mock("@/services/searchFaces", async (orig) => ({
   ...(await orig<typeof import("@/services/searchFaces")>()),
   fetchPillProfiles: (pks: string[]) => pillProfilesMock(pks),
+}));
+
+// One Retired account for the suite: RETIRED_PK's owner is at CURRENT_PK now (config/retired).
+const RETIRED_PK = "7e".repeat(32);
+const CURRENT_PK = "8e".repeat(32);
+vi.mock("@/config/retired", () => ({
+  KNOWN_RETIRED: [{ pubkey: "7e".repeat(32), currentPubkey: "8e".repeat(32) }],
 }));
 
 function ev(id: string, kind: number, pubkey = "a".repeat(64), content = "", tags: string[][] = []): NostrEvent {
@@ -316,7 +390,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   recentByKindsMock.mockResolvedValue([]);
   profileMapMock.clear();
-  repoCountsMock.mockResolvedValue({ issues: 0, patches: 0 });
+  repoCountsMock.mockResolvedValue({ issues: 0, patches: 0, contributors: [], lastAt: null });
   endorsementsMock.mockReturnValue(null);
   followsMock = new Set();
   personEndorsementsMock.mockReturnValue(null);
@@ -377,6 +451,33 @@ describe("SearchResults", () => {
     expect(within(second).getByTestId("tier-word-chip")).toHaveTextContent("Outside your network");
     // Nothing else in the results wears a ring either.
     expect(visibleRing(screen.getByTestId("search-results"))).toBeNull();
+  });
+
+  // A Retired account outranks nobody on purpose, but it can outrank its owner's Current account
+  // for a name search: years of followers on one, the same name on both. The page puts the
+  // Current account first, says why, and doesn't repeat it further down.
+  it("puts a retired account's owner's current account above it, once", async () => {
+    setUrlTab("people");
+    render(<SearchResults query="pip" pov="nosfabrica" />);
+    emit({
+      hits: [
+        { event: person("p1", RETIRED_PK, "pip (old)"), author: author(RETIRED_PK, "pip (old)"), rank: null },
+        { event: person("p2", "1".repeat(64), "pippa"), author: author("1".repeat(64), "pippa"), rank: null },
+        { event: person("p3", CURRENT_PK, "pip"), author: author(CURRENT_PK, "pip"), rank: null },
+      ],
+      eose: true,
+      timeMs: 100,
+    });
+    const lead = await screen.findByTestId("current-account-result");
+    expect(lead).toHaveTextContent("Their current account");
+    expect(within(lead).getByTestId("result-profile-current-account")).toHaveTextContent("pip");
+    // The retired account follows it, marked; then everyone else, the current account not repeated.
+    const retired = screen.getByTestId("result-profile-0");
+    expect(retired).toHaveTextContent("pip (old)");
+    expect(within(retired).getByTestId("retired-mark")).toBeInTheDocument();
+    expect(lead.compareDocumentPosition(retired) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(screen.getByTestId("result-profile-1")).toHaveTextContent("pippa");
+    expect(screen.queryByTestId("result-profile-2")).toBeNull();
   });
 
   it("streams people into profile cards, skeleton first, count line at EOSE", async () => {
@@ -574,6 +675,23 @@ describe("SearchResults", () => {
       expect(results).toHaveTextContent("La Tarantella - Recoleta");
       expect(screen.queryByTestId("media-card-place1")).toBeNull();
     });
+  });
+
+  // NIP-84: the Notes tab drew a highlight as a note of its passage, with no source. It is the
+  // highlight row the Top page and the All tab draw: the passage marked, and where it is from.
+  it("draws a highlight on the Notes tab as its passage and its source, not as a note", async () => {
+    setUrlTab("notes");
+    render(<SearchResults query="essay" pov="nosfabrica" />);
+    const highlight = ev("hl1", 9802, "4".repeat(64), "the words they marked", [
+      ["r", "https://source.example/essay", "source"],
+      ["r", "https://other.example", "mention"],
+    ]);
+    emit({ hits: [{ event: highlight, author: null, rank: null }], eose: true, timeMs: 100 });
+    const passage = await screen.findByTestId("serp-highlight-passage");
+    expect(passage).toHaveTextContent("the words they marked");
+    expect(screen.getByTestId("serp-highlight-source")).toHaveTextContent("source.example");
+    expect(screen.getByTestId("serp-highlight-source")).not.toHaveTextContent("other.example");
+    expect(screen.queryByTestId("note-card")).toBeNull();
   });
 
   // Content tabs land on what's fresh by default; a typed sort: always wins,
@@ -987,6 +1105,33 @@ describe("SearchResults", () => {
       expect(tonight).toHaveTextContent(/By\s*club/);
     });
 
+    // The results arrive in bursts; asking RSVPs on each one sent a request per
+    // burst for the same page. One ask, for the list it settles on.
+    it("asks for RSVPs once the result list settles, not per burst", async () => {
+      setUrlTab("events");
+      render(<SearchResults query="liverpool" pov="nosfabrica" />);
+      const tonight = {
+        event: cal("e-tonight", "Bitcoin Liverpool Meetup", nowSec + 5 * 3600),
+        author: author("c".repeat(64), "club"),
+        rank: null,
+      };
+      const nextMonth = {
+        event: cal("e-next-month", "Bitcoin Liverpool Conference", nowSec + 20 * DAY, [], "d".repeat(64)),
+        author: author("d".repeat(64), "conf"),
+        rank: null,
+      };
+      emit({ hits: [tonight] });
+      await screen.findByTestId("event-card-e-tonight");
+      emit({ hits: [tonight, nextMonth], eose: true, timeMs: 300 });
+      await screen.findByTestId("event-card-e-next-month");
+      await vi.waitFor(
+        () =>
+          expect(eventRsvpsMock).toHaveBeenCalledWith(expect.arrayContaining([expect.anything(), expect.anything()])),
+        { timeout: 2000 },
+      );
+      expect(eventRsvpsMock).toHaveBeenCalledTimes(1);
+    });
+
     // Luma's list is a timeline: a header per day, cards under it that lead
     // with the start time — the date is said once — and the guests who said
     // they are going, as faces with a count.
@@ -1007,7 +1152,7 @@ describe("SearchResults", () => {
       );
       // The date is in the header, not repeated on every card.
       expect(within(screen.getByTestId("event-card-e-tonight")).queryByTestId("event-date-tile")).toBeNull();
-      expect(eventRsvpsMock).toHaveBeenCalledWith(expect.arrayContaining([addr]));
+      await vi.waitFor(() => expect(eventRsvpsMock).toHaveBeenCalledWith(expect.arrayContaining([addr])));
       const going = await within(screen.getByTestId("event-card-e-tonight")).findByTestId("event-going-e-tonight");
       expect(going).toHaveTextContent("3 going");
       expect(going.querySelectorAll('[data-testid^="event-going-face-"]')).toHaveLength(3);
@@ -1022,6 +1167,25 @@ describe("SearchResults", () => {
     // card's corner was squeezing titles to "Kansas City Sovereign…" on a
     // phone, where the event page has the real button: it hides below sm and
     // the title takes the width.
+    // A date-only event (31922) today starts at local midnight, before now: it is today's, not ongoing.
+    it("a date-only event today is filed under Today, not Ongoing", async () => {
+      setUrlTab("events");
+      render(<SearchResults query="raystown" pov="nosfabrica" />);
+      const pk = "c".repeat(64);
+      const now = new Date();
+      const today = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
+      const fair = ev("e-fair", 31922, pk, "", [
+        ["d", "fair"],
+        ["title", "County Fair"],
+        ["start", today],
+      ]);
+      emit({ hits: [{ event: fair, author: author(pk, "Raystown Events"), rank: null }], eose: true, timeMs: 120 });
+      await screen.findByTestId("event-card-e-fair");
+      const [day] = screen.getAllByTestId(/^event-day-/);
+      expect(day.getAttribute("data-testid")).toBe(`event-day-${today}`);
+      expect(day).toHaveTextContent("Today");
+    });
+
     it('an event already running leads Upcoming under "Ongoing", and phones give the title its width', async () => {
       setUrlTab("events");
       render(<SearchResults query="raystown" pov="nosfabrica" />);
@@ -2511,6 +2675,20 @@ describe("SearchResults", () => {
     expect(screen.queryByTestId("query-as-sent")).toBeNull();
   });
 
+  // The kinds the kind-surfaces work covers (test/kindFixtures), on the grid: each its own card,
+  // never the generic row or a blank media tile. The other surfaces: share/kindSurfaces.test.tsx.
+  it.each(KIND_FIXTURES)("draws $name on the grid as its own card", async (fx) => {
+    setUrlTab("code");
+    render(<SearchResults query="relay" pov="nosfabrica" />);
+    emit({
+      hits: [{ event: fx.event, author: author(fx.event.pubkey, "maker"), rank: null }],
+      eose: true,
+      timeMs: 200,
+    });
+    const card = await screen.findByTestId(fx.grid === "embedded-note" ? fx.grid : `${fx.grid}${fx.event.id}`);
+    expect((card.textContent ?? "").replace(/\s+/g, " ")).toMatch(fx.cardText);
+  });
+
   it("renders a git repo with name and description", async () => {
     setUrlTab("code");
     render(<SearchResults query="relay" pov="nosfabrica" />);
@@ -2810,6 +2988,7 @@ describe("SearchResults", () => {
     expect(card).toHaveTextContent("Pull request");
     expect(within(card).getByTestId("git-state-pr1")).toHaveTextContent("Merged");
     expect(gitStatusesMock).toHaveBeenCalledWith([pr.id]);
+    expect(gitItemsAsked.at(-1)).toMatchObject({ id: pr.id, pubkey: pr.pubkey });
   });
 
   // NIP-34 marks a codebase by its earliest unique commit; two announcements
@@ -3006,13 +3185,24 @@ describe("SearchResults", () => {
       contributors: ["1".repeat(64), "2".repeat(64), "3".repeat(64), "4".repeat(64)],
       lastAt: now - 3 * 3600,
     });
-    render(<SearchResults query="relay" pov="nosfabrica" />);
-    const repo = ev("rc1", 30617, "f".repeat(64), "", [
-      ["d", "ngit"],
-      ["name", "ngit"],
-    ]);
-    emit({ hits: [{ event: repo, author: author(repo.pubkey, "dan"), rank: null }], eose: true, timeMs: 200 });
-    const card = await screen.findByTestId("repo-card-rc1");
+    __resetNearViewport();
+    const io = stubControllableIntersectionObserver();
+    try {
+      render(<SearchResults query="relay" pov="nosfabrica" />);
+      const repo = ev("rc1", 30617, "f".repeat(64), "", [
+        ["d", "ngit"],
+        ["name", "ngit"],
+      ]);
+      emit({ hits: [{ event: repo, author: author(repo.pubkey, "dan"), rank: null }], eose: true, timeMs: 200 });
+      await screen.findByTestId("repo-card-rc1");
+      // Asked once the card comes near the screen, not for every card on mount.
+      expect(repoCountsMock).not.toHaveBeenCalled();
+      io.bringAllIntoView();
+    } finally {
+      vi.unstubAllGlobals();
+      __resetNearViewport();
+    }
+    const card = screen.getByTestId("repo-card-rc1");
     expect(repoCountsMock).toHaveBeenCalledWith("30617:" + "f".repeat(64) + ":ngit");
     expect(await within(card).findByText(/12 issues/)).toBeInTheDocument();
     expect(within(card).getByText(/3 patches/)).toBeInTheDocument();
@@ -3490,6 +3680,7 @@ describe("SearchResults", () => {
       ],
       eose: true,
       timeMs: 140,
+      error: null,
     });
 
     const card = await screen.findByTestId("media-card-ep395");
@@ -4330,6 +4521,7 @@ describe("SearchResults", () => {
             artist: {
               id: "wl-handled",
               name: "Handled",
+              url: "https://wavlake.com/artist/wl-handled",
               artworkUrl: "https://img/handled.jpg",
               artistNpub: handled.npub,
             },
@@ -4709,7 +4901,9 @@ describe("when the search relay is down", () => {
     const { rerender } = render(<SearchResults query="nostr" pov="nosfabrica" />);
     const before = allStreams.filter((c) => !isPanelProbe(c.query, c.params)).length;
     serverStatusMock.mockReturnValue({ api: "ok", search: "ok", recovery: 1, checking: false, nextProbeAt: null });
-    rerender(<SearchResults query="nostr" pov="nosfabrica" />);
+    // SearchResults is memoised, and this mock has no subscription to re-render it the way
+    // lib/serverStatus does: a new prop stands in for that.
+    rerender(<SearchResults query="nostr" pov="nosfabrica" onTabChange={() => {}} />);
     expect(allStreams.filter((c) => !isPanelProbe(c.query, c.params)).length).toBe(before + 1);
   });
 });
@@ -4901,7 +5095,8 @@ describe("a People search whose words match a tag", () => {
     expect(screen.queryByTestId("result-profile-0")).toBeNull();
     expect(screen.queryByText(/Nothing found/i)).toBeNull();
     carriersMock.mockReturnValue(carriersOf([carrier("a", "Avi")]));
-    rerender(<SearchResults query="verified human" pov="nosfabrica" />);
+    // Memoised: the mocked hook cannot re-render it the way the real one does, so a new prop does.
+    rerender(<SearchResults query="verified human" pov="nosfabrica" onTabChange={() => {}} />);
     await screen.findByTestId("result-profile-1");
     expect([0, 1].map(nameOf)).toEqual(["Avi", "Human Verifier"]);
   });
@@ -4915,7 +5110,8 @@ describe("a People search whose words match a tag", () => {
     expect([0, 1].map(nameOf)).toEqual(["Avi", "Bill"]);
     // Bill's score arrives higher a moment later — the block does not jump.
     scoreOfMock.mockImplementation((p) => (p === pk("a") ? 0.9 : p === pk("b") ? 0.95 : 0.7));
-    rerender(<SearchResults query="verified human" pov="nosfabrica" />);
+    // Memoised: the mocked scores cannot re-render it the way the real hook does, so a new prop does.
+    rerender(<SearchResults query="verified human" pov="nosfabrica" onTabChange={() => {}} />);
     await act(async () => {});
     expect([0, 1].map(nameOf)).toEqual(["Avi", "Bill"]);
   });
@@ -5249,13 +5445,15 @@ describe("a person's handle on their search card", () => {
 // The kinds with a look of their own (Books, Places, GitHub accounts) are handed down from the
 // app's root; each has a page of its own, listed under More with its neighbours.
 describe("a kind's own page", () => {
-  const kinds = [
+  const kinds: ListKindSearch[] = [
     {
       key: "books",
       label: "Books",
       group: "Read & listen",
       community: "39998:b:books",
       Preview: () => null,
+      Warm: () => null,
+      Suggestion: () => null,
       Page: ({ query }: { query: string }) => <div data-testid="kind-page-books">{query}</div>,
     },
     {
@@ -5264,6 +5462,8 @@ describe("a kind's own page", () => {
       group: "Out & about",
       community: "39998:p:places",
       Preview: () => null,
+      Warm: () => null,
+      Suggestion: () => null,
       Page: ({ query }: { query: string }) => <div data-testid="kind-page-places">{query}</div>,
     },
   ];
@@ -5332,7 +5532,7 @@ describe("a kind's own page", () => {
   });
 });
 
-describe("All's lists", () => {
+describe("All's categories", () => {
   const PLACES = `39998:${"b".repeat(64)}:food-and-drink-places`;
   const forkAndCoin = ev("f".repeat(64), 39999, "c".repeat(64), "", [
     ["d", "fork-and-coin"],
@@ -5346,90 +5546,243 @@ describe("All's lists", () => {
     hits: [{ event: forkAndCoin, author: null, rank: null }],
     more: false,
     href: "/e/naddr1places",
+    headers: [PLACES],
+    whole: false,
   };
+  const row = (n: string, kind: number) => ({
+    event: ev(n.repeat(64), kind, "a".repeat(64), "fork & coin burgers"),
+    author: null,
+    rank: null,
+  });
+  // A note, a video, an article, a photo and a wiki on All's page; Places from the lists.
+  const page = [row("1", 1), row("2", 21), row("3", 30023), row("4", 20), row("5", 30818)];
+  const COUNTS: [string, number][] = [
+    ["kind:Note", 50],
+    ["kind:Video", 900],
+    ["kind:Article", 10],
+    [PLACES, 400],
+    ["kind:Photo", 5],
+    ["kind:Wiki", 3],
+  ];
+  const answerCounts = async () => {
+    await waitFor(() => expect(categoryCountAsks.length).toBeGreaterThan(0));
+    act(() => categoryCountAsks.forEach((a) => a.onCounts(new Map(COUNTS))));
+  };
+  const rowTabs = () =>
+    within(screen.getByTestId("search-tabs"))
+      .getAllByRole("tab")
+      .map((t) => t.textContent);
+  const lastMain = () => mainStreamCalls().at(-1)![1] as { tab?: string; kinds?: number[]; tags?: unknown };
+  const listInUrl = () => new URLSearchParams(window.location.search).get("list");
 
   beforeEach(() => {
+    __forgetAllCategories();
+    categoryCountAsks.length = 0;
     ribbonMock.mockImplementation((_q, { enabled }) => (enabled ? [places] : []));
     ribbonSettled = true;
   });
-  const listInUrl = () => new URLSearchParams(window.location.search).get("list");
 
-  it("a tile narrows All to its list's items, says how many, and links the whole list; pressed again, it lets go", async () => {
+  it("the row holds All's categories once counted, most results first, the rest behind More", async () => {
     setUrlTab("all");
     render(<SearchResults query="fork & coin" pov="nosfabrica" />);
-    emit({
-      hits: [{ event: ev("1".repeat(64), 1, "a".repeat(64), "fork & coin burgers"), author: null, rank: null }],
-      eose: true,
-    });
-    const tile = await screen.findByTestId("list-tile-food-and-drink-places");
-    expect(tile).toHaveTextContent("Food and Drink Places");
-    expect(tile).toHaveTextContent("1");
-    expect(screen.getByTestId(`all-row-${"1".repeat(64)}`)).toBeInTheDocument();
-
-    fireEvent.click(tile);
-    expect(tile).toHaveAttribute("aria-pressed", "true");
-    expect(screen.getByTestId(`all-row-${forkAndCoin.id}`)).toBeInTheDocument();
-    expect(screen.queryByTestId(`all-row-${"1".repeat(64)}`)).not.toBeInTheDocument();
-    expect(screen.getByTestId("list-narrowing")).toHaveTextContent("1 found in Food and Drink Places");
-    expect(screen.getByTestId("list-see-all")).toHaveAttribute("href", "/e/naddr1places");
-
-    fireEvent.click(tile);
-    expect(screen.queryByTestId("list-narrowing")).not.toBeInTheDocument();
-    expect(screen.getByTestId(`all-row-${"1".repeat(64)}`)).toBeInTheDocument();
+    emit({ hits: page, eose: true });
+    expect(rowTabs()).toEqual(["Top", "All"]);
+    // Until counted, the row says they are coming.
+    expect(screen.getByTestId("search-categories-loading")).toBeInTheDocument();
+    await answerCounts();
+    expect(screen.queryByTestId("search-categories-loading")).not.toBeInTheDocument();
+    // Notes lead, then People (none here) and the biggest list, then the rest by their results.
+    expect(rowTabs()).toEqual(["Top", "All", "Notes", "Food and Drink Places", "Videos", "Articles"]);
+    // A long name ends in an ellipsis in the row, and says itself whole on hover.
+    expect(screen.getByTestId("search-category-food-and-drink-places")).toHaveAttribute(
+      "title",
+      "Food and Drink Places",
+    );
+    fireEvent.click(screen.getByTestId("search-tab-more"));
+    expect(
+      within(screen.getByRole("menu"))
+        .getAllByRole("menuitem")
+        .map((m) => m.textContent),
+    ).toEqual(["Photos", "Wikis"]);
+    // Under Top's More headings: a photo is Media, a wiki is read.
+    expect(
+      within(screen.getByRole("menu"))
+        .getAllByRole("group")
+        .map((g) => [
+          g.getAttribute("aria-label"),
+          within(g)
+            .getAllByRole("menuitem")
+            .map((m) => m.textContent),
+        ]),
+    ).toEqual([
+      ["Media", ["Photos"]],
+      ["Read & listen", ["Wikis"]],
+    ]);
   });
 
-  it("the link keeps the pressed list, and lets it go with it", async () => {
+  it("an open More holds still while counts land, and settles when it closes", async () => {
     setUrlTab("all");
     render(<SearchResults query="fork & coin" pov="nosfabrica" />);
-    const tile = await screen.findByTestId("list-tile-food-and-drink-places");
-    fireEvent.click(tile);
-    expect(listInUrl()).toBe(PLACES);
-    fireEvent.click(tile);
+    emit({ hits: page, eose: true });
+    await answerCounts();
+    const menu = () =>
+      within(screen.getByRole("menu"))
+        .getAllByRole("menuitem")
+        .map((m) => m.textContent);
+    fireEvent.click(screen.getByTestId("search-tab-more"));
+    expect(menu()).toEqual(["Photos", "Wikis"]);
+    // Wikis now outnumber everything: they would take a place in the row, and Articles go behind More.
+    act(() => categoryCountAsks.forEach((a) => a.onCounts(new Map([...COUNTS, ["kind:Wiki", 5000]]))));
+    expect(menu()).toEqual(["Photos", "Wikis"]);
+    fireEvent.click(screen.getByTestId("search-tab-more"));
+    fireEvent.click(screen.getByTestId("search-tab-more"));
+    expect(menu()).toEqual(["Photos", "Articles"]);
+  });
+
+  it("each is counted as its own page asks it: a kind by its kinds, a list by the headers its items are filed under", async () => {
+    setUrlTab("all");
+    render(<SearchResults query="fork & coin" pov="nosfabrica" />);
+    emit({ hits: page, eose: true });
+    await waitFor(() => expect(categoryCountAsks.length).toBeGreaterThan(0));
+    const asked = new Map(categoryCountAsks.flatMap((a) => a.categories).map((c) => [c.key, c]));
+    expect(asked.get("kind:Video")?.kinds).toEqual([21, 22, 34235, 34236]);
+    expect(asked.get(PLACES)).toMatchObject({ kinds: [39999, 9999], tags: { "#z": [PLACES] } });
+    // A list item a list holds is its list's, not one more kind.
+    expect(asked.has("kind:List item")).toBe(false);
+  });
+
+  it("pressed, a category is a search of its own — All's, of its kinds alone — that turns its pages; All lets go", async () => {
+    setUrlTab("all");
+    render(<SearchResults query="fork & coin" pov="nosfabrica" />);
+    emit({ hits: page, eose: true });
+    await answerCounts();
+    fireEvent.click(screen.getByTestId("search-category-video"));
+    expect(listInUrl()).toBe("kind:Video");
+    await waitFor(() => expect(lastMain()).toMatchObject({ tab: "all", kinds: [21, 22, 34235, 34236] }));
+    emit({ hits: [row("2", 21), row("6", 34235), row("7", 1)], eose: true });
+    // A kind's page keeps the rows its label names.
+    // Its count is its page's: the whole of it, not what has come so far.
+    expect(await screen.findByTestId("category-count")).toHaveTextContent(/^900 Videos$/);
+    expect(screen.queryByTestId(`all-row-${"7".repeat(64)}`)).not.toBeInTheDocument();
+    expect(screen.getByTestId("search-category-video")).toHaveAttribute("aria-selected", "true");
+    fireEvent.click(screen.getByTestId("search-more"));
+    expect(moreMock).toHaveBeenCalled();
+
+    fireEvent.click(screen.getByTestId("search-tab-all"));
     expect(listInUrl()).toBeNull();
+    await waitFor(() => expect(lastMain().kinds).toBeUndefined());
+    expect(screen.queryByTestId("category-count")).not.toBeInTheDocument();
   });
 
-  it("coming back to a link with a list opens narrowed to it, waiting for the ribbon rather than showing all of All", async () => {
+  it("a list's page asks its items by its headers", async () => {
+    setUrlTab("all");
+    render(<SearchResults query="fork & coin" pov="nosfabrica" />);
+    emit({ hits: page, eose: true });
+    await answerCounts();
+    fireEvent.click(screen.getByTestId("search-category-food-and-drink-places"));
+    expect(listInUrl()).toBe(PLACES);
+    await waitFor(() => expect(lastMain()).toMatchObject({ kinds: [39999, 9999], tags: { "#z": [PLACES] } }));
+  });
+
+  it("a list's page offers the tags kept on its items, though no row loaded carries them", async () => {
+    listTagsMock.mockImplementation(async (list) =>
+      list.coordinate === PLACES
+        ? [{ key: `${"a".repeat(64)}|vegan`, authorPubkey: "a".repeat(64), slug: "vegan", name: "Vegan", items: 40 }]
+        : [],
+    );
+    setUrlTab("all");
+    render(<SearchResults query="fork & coin" pov="nosfabrica" />);
+    emit({ hits: page, eose: true });
+    await answerCounts();
+    fireEvent.click(screen.getByTestId("search-category-food-and-drink-places"));
+    expect(await screen.findByTestId("tag-facet-vegan")).toHaveTextContent("Vegan");
+    expect(listTagsMock).toHaveBeenCalledWith({ coordinate: PLACES, name: "Food and Drink Places" });
+    listTagsMock.mockReset();
+    listTagsMock.mockImplementation(async () => []);
+  });
+
+  it("where All's own tag filters are off (production), a list's tab still offers its lists' tags, and All none", async () => {
+    const flags = FEATURES as { searchTagFilters: boolean };
+    flags.searchTagFilters = false;
+    try {
+      listTagsMock.mockImplementation(async (list) =>
+        list.coordinate === PLACES
+          ? [{ key: `${"a".repeat(64)}|vegan`, authorPubkey: "a".repeat(64), slug: "vegan", name: "Vegan", items: 40 }]
+          : [],
+      );
+      setUrlTab("all");
+      render(<SearchResults query="fork & coin" pov="nosfabrica" />);
+      emit({ hits: page, eose: true });
+      await answerCounts();
+      expect(screen.queryByTestId("tag-facets")).toBeNull();
+      fireEvent.click(screen.getByTestId("search-category-food-and-drink-places"));
+      expect(await screen.findByTestId("tag-facet-vegan")).toHaveTextContent("Vegan");
+    } finally {
+      flags.searchTagFilters = true;
+      listTagsMock.mockReset();
+      listTagsMock.mockImplementation(async () => []);
+    }
+  });
+
+  it("coming back to a link with a kind opens on it at once: the kinds Top's tabs ask are known before any page", async () => {
+    window.history.replaceState({}, "", "/?q=jack&t=all&list=kind%3AVideo");
+    render(<SearchResults query="fork & coin" pov="nosfabrica" />);
+    await waitFor(() => expect(lastMain().kinds).toEqual([21, 22, 34235, 34236]));
+    expect(mainStreamCalls().some(([, p]) => !(p as { kinds?: number[] }).kinds)).toBe(false);
+    // Pressed, it stands in the row before it is counted.
+    expect(screen.getByTestId("search-category-video")).toHaveAttribute("aria-selected", "true");
+  });
+
+  it("coming back to a link with a list waits for the lists to find it rather than showing all of All", async () => {
     window.history.replaceState({}, "", `/?q=jack&t=all&list=${encodeURIComponent(PLACES)}`);
     ribbonSettled = false;
     ribbonMock.mockImplementation(() => []);
     const { rerender } = render(<SearchResults query="fork & coin" pov="nosfabrica" />);
-    emit({
-      hits: [{ event: ev("1".repeat(64), 1, "a".repeat(64), "fork & coin burgers"), author: null, rank: null }],
-      eose: true,
-    });
+    emit({ hits: page, eose: true });
     expect(screen.getByTestId("container-search-loading")).toBeInTheDocument();
-    expect(screen.queryByTestId(`all-row-${"1".repeat(64)}`)).not.toBeInTheDocument();
-
     ribbonSettled = true;
     ribbonMock.mockImplementation((_q, { enabled }) => (enabled ? [places] : []));
-    rerender(<SearchResults query="fork & coin" pov="nosfabrica" />);
-    expect(screen.getByTestId("list-narrowing")).toBeInTheDocument();
-    expect(screen.getByTestId("list-tile-food-and-drink-places")).toHaveAttribute("aria-pressed", "true");
+    // Memoised: the mocked hook cannot re-render it the way the real one does, so a new prop does.
+    rerender(<SearchResults query="fork & coin" pov="nosfabrica" onTabChange={() => {}} />);
+    await waitFor(() => expect(lastMain()).toMatchObject({ kinds: [39999, 9999], tags: { "#z": [PLACES] } }));
   });
 
-  it("new words let go of the list", async () => {
-    setUrlTab("all");
-    const { rerender } = render(<SearchResults query="fork & coin" pov="nosfabrica" />);
-    fireEvent.click(await screen.findByTestId("list-tile-food-and-drink-places"));
-    expect(screen.getByTestId("list-narrowing")).toBeInTheDocument();
-    // A new search leaves the list out of the link (pages/landing).
-    window.history.pushState({}, "", "/?q=coffee&t=all");
-    rerender(<SearchResults query="coffee" pov="nosfabrica" />);
-    expect(screen.queryByTestId("list-narrowing")).not.toBeInTheDocument();
-  });
-
-  it("another tab leaves the list out of the link", async () => {
+  it("Events, which All's rows don't show, follows what they do, and pressed is asked as the Events tab asks it — Event Index's items with it — and stays on All", async () => {
     setUrlTab("all");
     render(<SearchResults query="fork & coin" pov="nosfabrica" />);
-    fireEvent.click(await screen.findByTestId("list-tile-food-and-drink-places"));
+    emit({ hits: page, eose: true });
+    await waitFor(() => expect(categoryCountAsks.length).toBeGreaterThan(0));
+    act(() => categoryCountAsks.forEach((a) => a.onCounts(new Map([...COUNTS, ["kind:Event", 1000]]))));
+    expect(rowTabs().slice(2, 5)).toEqual(["Notes", "Food and Drink Places", "Videos"]);
+    expect(rowTabs()).not.toContain("Events");
+    fireEvent.click(screen.getByTestId("search-tab-more"));
+    fireEvent.click(await screen.findByTestId("search-category-event"));
+    await waitFor(() => expect(lastMain()).toMatchObject({ tab: "events" }));
+    expect(lastMain().kinds).toBeUndefined();
+    expect(new URLSearchParams(window.location.search).get("t")).toBe("all");
+  });
+
+  it("new words let go of the category, and another tab leaves it out of the link", async () => {
+    setUrlTab("all");
+    const { rerender } = render(<SearchResults query="fork & coin" pov="nosfabrica" />);
+    emit({ hits: page, eose: true });
+    await answerCounts();
+    fireEvent.click(screen.getByTestId("search-category-video"));
+    // A new search leaves the category out of the link (pages/landing).
+    window.history.pushState({}, "", "/?q=coffee&t=all");
+    rerender(<SearchResults query="coffee" pov="nosfabrica" />);
+    await waitFor(() => expect(lastMain().kinds).toBeUndefined());
+
     fireEvent.click(screen.getByTestId("search-tab-top"));
     expect(listInUrl()).toBeNull();
   });
 
-  it("is All's alone: Top asks for none", () => {
+  it("Top keeps its own row, and asks for no categories", () => {
     render(<SearchResults query="fork & coin" pov="nosfabrica" />);
     expect(ribbonMock).toHaveBeenCalledWith(expect.any(String), expect.objectContaining({ enabled: false }));
-    expect(screen.queryByTestId("list-ribbon")).not.toBeInTheDocument();
+    expect(screen.getByTestId("search-tab-people")).toBeInTheDocument();
+    expect(screen.getByTestId("search-tab-more")).toBeInTheDocument();
+    expect(categoryCountAsks).toEqual([]);
   });
 });
 
@@ -5620,5 +5973,269 @@ describe("SearchResults: tabs the words find nothing under", () => {
     emit({ eose: true, timeMs: 5 });
     await act(async () => {});
     expect(tabCountAsks).toHaveLength(1);
+  });
+});
+
+describe("All's tag filters", () => {
+  const AUTHOR = "b".repeat(64);
+  const tag = (slug: string, name: string, counted = true) => ({
+    key: `${AUTHOR}|${slug}`,
+    authorPubkey: AUTHOR,
+    slug,
+    name,
+    counted,
+  });
+  const stoicism = tag("stoicism", "Stoicism");
+  const artist = tag("artist", "Artist");
+  const row = (n: string, kind: number, tags: string[][] = []) => ({
+    event: ev(n.repeat(64), kind, "a".repeat(64), "the obstacle is the way", tags),
+    author: null,
+    rank: null,
+  });
+  // A note and an article carry Stoicism, the article Artist too; a video only an uncounted tag.
+  const note = row("1", 1);
+  const article = row("2", 30023, [["d", "meditations"]]);
+  const video = row("3", 21);
+  const ARTICLE = `30023:${"a".repeat(64)}:meditations`;
+  const resultRows = () => screen.getByTestId("container-search-results").children.length;
+  const tagged = () => new URLSearchParams(window.location.search).get("tagged");
+
+  beforeEach(() => {
+    __forgetResultTags();
+    resultTagsMock.events.mockImplementation(
+      async () =>
+        new Map([
+          [note.event.id, { tags: [stoicism] }],
+          [ARTICLE, { tags: [artist, stoicism] }],
+          [video.event.id, { tags: [tag("spam", "Spam", false)] }],
+        ]),
+    );
+  });
+  // Back to none, not to nothing: a page still asking after the test gets an answer.
+  afterEach(() => resultTagsMock.events.mockImplementation(async () => new Map()));
+
+  it("offers the results' tags, most carried first; pressing one keeps the results carrying it", async () => {
+    setUrlTab("all");
+    render(<SearchResults query="stoicism" pov="nosfabrica" />);
+    emit({ hits: [note, article, video], eose: true });
+
+    const facets = await screen.findByTestId("tag-facets");
+    // The note's id and the article's coordinate were asked; a tag nobody's support carries isn't offered.
+    expect(resultTagsMock.events).toHaveBeenCalledWith(expect.arrayContaining([note.event.id, ARTICLE]));
+    expect(
+      within(facets)
+        .getAllByRole("button")
+        .map((b) => b.textContent),
+    ).toEqual(["Stoicism", "Artist"]);
+    expect(resultRows()).toBe(3);
+
+    fireEvent.click(screen.getByTestId("tag-facet-stoicism"));
+    expect(resultRows()).toBe(2);
+    expect(tagged()).toBe(stoicism.key);
+    // What the tag found, not "of" the rows loaded: those are a page of the search, not its whole.
+    expect(screen.getByTestId("text-search-stats")).toHaveTextContent(/^2 results tagged Stoicism so far$/);
+
+    fireEvent.click(screen.getByTestId("tag-facet-artist"));
+    expect(resultRows()).toBe(1);
+    expect(screen.getByTestId("text-search-stats")).toHaveTextContent(/^1 result tagged Artist so far$/);
+    // Once the search has no more to load, what it found is all there is.
+    emit({ hits: [note, article, video], eose: true, exhausted: true });
+    await waitFor(() => expect(screen.getByTestId("text-search-stats")).toHaveTextContent(/^1 result tagged Artist$/));
+    fireEvent.click(screen.getByTestId("tag-facet-artist"));
+    expect(resultRows()).toBe(3);
+    expect(tagged()).toBeNull();
+  });
+
+  it("a tag the link names waits for the results' tags, then keeps those carrying it", async () => {
+    window.history.replaceState({}, "", `/?q=jack&t=all&tagged=${encodeURIComponent(artist.key)}`);
+    render(<SearchResults query="stoicism" pov="nosfabrica" />);
+    emit({ hits: [note, article, video], eose: true });
+    // Not "nothing found" while the tags are still coming.
+    expect(screen.queryByTestId("container-search-results")).not.toBeInTheDocument();
+    await waitFor(() => expect(resultRows()).toBe(1));
+    expect(screen.getByTestId("tag-facet-artist")).toHaveAttribute("aria-pressed", "true");
+  });
+
+  it("a tag with lists asks the search again, of everything carrying it, and shows that answer", async () => {
+    const PERSON = "d".repeat(64);
+    const PLACE = `39999:${"e".repeat(64)}:cafe`;
+    tagMembersMock.mockImplementation(async () => ({ pubkeys: [PERSON], ids: ["9".repeat(64)], addresses: [PLACE] }));
+    setUrlTab("all");
+    render(<SearchResults query="stoicism" pov="nosfabrica" />);
+    emit({ hits: [note, article, video], eose: true });
+    await screen.findByTestId("tag-facets");
+    const asked = allStreams.length;
+
+    fireEvent.click(screen.getByTestId("tag-facet-stoicism"));
+    expect(tagMembersMock).toHaveBeenCalledWith({ key: stoicism.key, name: "Stoicism" });
+    await waitFor(() => expect(allStreams.length).toBeGreaterThan(asked));
+    const narrowed = allStreams[allStreams.length - 1].params as { members?: unknown };
+    expect(narrowed.members).toEqual({ pubkeys: [PERSON], ids: ["9".repeat(64)], addresses: [PLACE] });
+    // The relay's answer is the tag's, not thinned again by what the loaded rows were tagged — and
+    // the loaded rows that carried it stay, though the relay sent only one of them again.
+    const place = row("4", 39999, [["d", "cafe"]]);
+    emit({ hits: [place, note], eose: true, exhausted: true });
+    await waitFor(() => expect(resultRows()).toBe(3));
+    expect(screen.getByTestId("text-search-stats")).toHaveTextContent(/^3 results tagged Stoicism$/);
+
+    // Let go, All's own search again.
+    fireEvent.click(screen.getByTestId("tag-facet-stoicism"));
+    await waitFor(() =>
+      expect((allStreams[allStreams.length - 1].params as { members?: unknown }).members).toBeUndefined(),
+    );
+    tagMembersMock.mockReset();
+    tagMembersMock.mockImplementation(async () => null);
+  });
+
+  it("a tag with no list keeps thinning the loaded rows, and asks nothing again", async () => {
+    setUrlTab("all");
+    render(<SearchResults query="stoicism" pov="nosfabrica" />);
+    emit({ hits: [note, article, video], eose: true });
+    await screen.findByTestId("tag-facets");
+    const asked = allStreams.length;
+    fireEvent.click(screen.getByTestId("tag-facet-stoicism"));
+    await waitFor(() => expect(tagMembersMock).toHaveBeenCalled());
+    await new Promise((r) => setTimeout(r, 0));
+    expect(allStreams.length).toBe(asked);
+    expect(resultRows()).toBe(2);
+  });
+
+  it("shows the first few, and the rest on asking", async () => {
+    const many = Array.from({ length: 8 }, (_, i) => tag(`t${i}`, `Tag ${i}`));
+    resultTagsMock.events.mockImplementation(async () => new Map([[note.event.id, { tags: many }]]));
+    setUrlTab("all");
+    render(<SearchResults query="stoicism" pov="nosfabrica" />);
+    emit({ hits: [note], eose: true });
+
+    const more = await screen.findByTestId("tag-facets-more");
+    expect(more).toHaveTextContent("+2 more");
+    expect(within(screen.getByTestId("tag-facets")).getAllByRole("button")).toHaveLength(7);
+    fireEvent.click(more);
+    expect(within(screen.getByTestId("tag-facets")).getAllByRole("button")).toHaveLength(8);
+  });
+
+  it("isn't offered off All", async () => {
+    setUrlTab("notes");
+    render(<SearchResults query="stoicism" pov="nosfabrica" />);
+    emit({ hits: [note], eose: true });
+    await screen.findByTestId("container-search-results");
+    await new Promise((r) => setTimeout(r, 400));
+    expect(resultTagsMock.events).not.toHaveBeenCalled();
+    expect(screen.queryByTestId("tag-facets")).not.toBeInTheDocument();
+  });
+});
+
+describe("A tag's tab in All's row", () => {
+  const AUTHOR = "b".repeat(64);
+  const GITHUB = `39998:${"c".repeat(64)}:github-accounts`;
+  const vh = {
+    key: `${AUTHOR}|verified-human`,
+    authorPubkey: AUTHOR,
+    slug: "verified-human",
+    name: "Verified Human",
+    people: [{ pubkey: "d".repeat(64), applications: 2, addedAt: 1 }],
+    things: [{ address: `39999:${"e".repeat(64)}:vcavallo`, applications: 1, addedAt: 1, relays: [] }],
+  };
+  const profile = ev("1".repeat(64), 0, "d".repeat(64), JSON.stringify({ name: "Avi" }));
+  const account = ev("2".repeat(64), 39999, "e".repeat(64), "", [
+    ["d", "vcavallo"],
+    ["z", GITHUB],
+    ["name", "vcavallo"],
+  ]);
+  const note = { event: ev("3".repeat(64), 1, "a".repeat(64), "verified human"), author: null, rank: null };
+  const rowTabs = () =>
+    within(screen.getByTestId("search-tabs"))
+      .getAllByRole("tab")
+      .map((t) => t.textContent);
+  const answerCounts = async () => {
+    await waitFor(() => expect(categoryCountAsks.length).toBeGreaterThan(0));
+    act(() => categoryCountAsks.forEach((a) => a.onCounts(new Map([["kind:Note", 5]]))));
+  };
+
+  beforeEach(() => {
+    __forgetAllCategories();
+    categoryCountAsks.length = 0;
+    ribbonMock.mockImplementation(() => []);
+    ribbonSettled = true;
+    namedTagsMock.tags.mockImplementation(async () => [vh]);
+    namedTagsMock.rows.mockImplementation(async () => [profile, account]);
+  });
+  afterEach(() => {
+    namedTagsMock.tags.mockReset();
+    namedTagsMock.rows.mockReset();
+  });
+
+  it("stands after Notes and People when the words name a tag, and holds everything carrying it", async () => {
+    setUrlTab("all");
+    render(<SearchResults query="verified human" pov="nosfabrica" />);
+    emit({ hits: [note], eose: true });
+    await answerCounts();
+    await waitFor(() => expect(rowTabs()).toEqual(["Top", "All", "Notes", "Verified Human"]));
+
+    fireEvent.click(screen.getByTestId("search-category-verified-human"));
+    expect(new URLSearchParams(window.location.search).get("list")).toBe(`tag:${AUTHOR}:verified-human`);
+    const page = await screen.findByTestId("tag-tab-results");
+    expect(within(page).getByTestId("tag-tab-count")).toHaveTextContent("2 tagged Verified Human");
+    await waitFor(() => expect(within(page).getByTestId("container-search-results").children).toHaveLength(2));
+    // The words' own results aren't the tag's page, and neither are their tag filters.
+    expect(screen.queryByTestId("tag-facets")).not.toBeInTheDocument();
+  });
+
+  it("keeps one kind of thing carrying the tag: its people, or one list's items", async () => {
+    window.history.replaceState({}, "", `/?q=jack&t=all&list=${encodeURIComponent(`tag:${AUTHOR}:verified-human`)}`);
+    render(<SearchResults query="verified human" pov="nosfabrica" />);
+    emit({ hits: [note], eose: true });
+
+    const kinds = await screen.findByTestId("tag-tab-kinds");
+    expect(
+      within(kinds)
+        .getAllByRole("button")
+        .map((b) => b.textContent),
+    ).toEqual([
+      "All",
+      // A tie goes by name; a list is named by its header once read, its `d` until then.
+      "github-accounts 1",
+      "People 1",
+    ]);
+    fireEvent.click(within(kinds).getByText("People"));
+    expect(screen.getByTestId("container-search-results").children).toHaveLength(1);
+    expect(screen.getByTestId("tag-tab-count")).toHaveTextContent("1 of 2 tagged Verified Human");
+  });
+
+  it("offers the other tags what carries it carry, and keeps those carrying the one pressed", async () => {
+    __forgetResultTags();
+    const own = { key: vh.key, authorPubkey: AUTHOR, slug: vh.slug, name: vh.name, counted: true };
+    const podcaster = {
+      key: `${AUTHOR}|podcaster`,
+      authorPubkey: AUTHOR,
+      slug: "podcaster",
+      name: "Podcaster",
+      counted: true,
+    };
+    resultTagsMock.people.mockImplementation(async () => new Map([["d".repeat(64), { tags: [own, podcaster] }]]));
+    window.history.replaceState({}, "", `/?q=jack&t=all&list=${encodeURIComponent(`tag:${AUTHOR}:verified-human`)}`);
+    render(<SearchResults query="verified human" pov="nosfabrica" />);
+    emit({ hits: [note], eose: true });
+
+    const facets = await screen.findByTestId("tag-facets");
+    // The tab's own tag is on every row: not a filter.
+    expect(
+      within(facets)
+        .getAllByRole("button")
+        .map((b) => b.textContent),
+    ).toEqual(["Podcaster"]);
+    fireEvent.click(within(facets).getByText("Podcaster"));
+    expect(screen.getByTestId("container-search-results").children).toHaveLength(1);
+    expect(screen.getByTestId("tag-tab-count")).toHaveTextContent("1 of 2 tagged Verified Human");
+    resultTagsMock.people.mockImplementation(async () => new Map());
+  });
+
+  it("isn't there when the words name no tag", async () => {
+    namedTagsMock.tags.mockImplementation(async () => []);
+    setUrlTab("all");
+    render(<SearchResults query="verified human" pov="nosfabrica" />);
+    emit({ hits: [note], eose: true });
+    await answerCounts();
+    await waitFor(() => expect(rowTabs()).toEqual(["Top", "All", "Notes"]));
   });
 });

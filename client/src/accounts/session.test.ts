@@ -18,7 +18,7 @@ import {
   toSessionTransportError,
 } from "./session";
 import { createFakeUnlockCache, fakePrompt, LOW_LOGN, PASSWORD } from "./test-fakes";
-import { isRemoteSignerTimeout } from "./remote-signer";
+import { isRemoteSignerTimeout } from "./signer-timeout";
 
 function base64url(value: unknown): string {
   return btoa(JSON.stringify(value)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
@@ -97,6 +97,7 @@ describe("the login challenge template", () => {
     expect(template.tags).toEqual([
       ["t", "brainstorm_login"],
       ["challenge", "abc123"],
+      ["client", "Brainstorm"],
     ]);
     expect(template.created_at).toBeCloseTo(Math.floor(Date.now() / 1000), -1);
   });
@@ -116,6 +117,21 @@ describe("authenticate", () => {
     expect(event.kind).toBe(LOGIN_KIND);
     expect(event.tags).toContainEqual(["challenge", transport.challenges[0]]);
     expect(verifyEvent(event)).toBe(true);
+  });
+
+  // A NIP-42 relay login is kind 22242 with a challenge too: the sign-in is told apart
+  // by its `t` tag and the `relay` tag it never has. The client tag names us to the backend.
+  it("signs a login no relay login can pass for: its t tag, its challenge, our client tag", async () => {
+    const transport = createFakeTransport();
+    const sessions = createSessions(transport);
+
+    await sessions.authenticate(signableAccount());
+
+    expect(transport.verified[0].event.tags).toEqual([
+      ["t", "brainstorm_login"],
+      ["challenge", transport.challenges[0]],
+      ["client", "Brainstorm"],
+    ]);
   });
 
   it("writes isAdmin onto the session at the moment the token is minted", async () => {

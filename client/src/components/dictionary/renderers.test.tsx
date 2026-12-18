@@ -3,7 +3,7 @@
  * page — title, kind, link — from the governing definition.
  */
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { screen } from "@testing-library/react";
+import { fireEvent, screen } from "@testing-library/react";
 import type { NostrEvent } from "nostr-tools";
 import { renderWithProviders } from "@/test/utils";
 import { resolveConcept, type HeaderEvent, type ResolvedConcept } from "@/lib/conceptResolution";
@@ -47,6 +47,23 @@ const asCover = (ui: ReactElement) =>
         summary: "Michael Duncan",
         image: COVER,
         imageShape: "portrait",
+      })}
+    >
+      {ui}
+    </PresentationOverrideContext.Provider>,
+  );
+
+const LEAD = "https://www.example-times.com/img/harbour-bridge.jpg";
+/** An override that says the picture runs wide, as a page's own lead picture does: a landscape tile, never a circle. */
+const asStory = (ui: ReactElement) =>
+  renderWithProviders(
+    <PresentationOverrideContext.Provider
+      value={(_item, _resolved, shown) => ({
+        ...shown,
+        title: "Harbour bridge reopens",
+        summary: "Example Times",
+        image: LEAD,
+        imageShape: "wide",
       })}
     >
       {ui}
@@ -126,6 +143,22 @@ describe("DListItemCard", () => {
     expect(img.parentElement?.className).not.toMatch(/rounded-full/);
   });
 
+  it("a page's lead picture is a wide tile, as a front page runs one", () => {
+    asStory(<DListItemCard event={item} />);
+    const img = screen.getByTestId("dlist-item-card-image");
+    expect(img).toHaveAttribute("src", expect.stringContaining("harbour-bridge.jpg"));
+    expect(img.parentElement).toHaveAttribute("data-shape", "wide");
+    expect(img.parentElement?.className).not.toMatch(/rounded-full/);
+  });
+
+  it("a picture that won't load leaves the tile of an item without one", () => {
+    asStory(<DListItemCard event={item} />);
+    const tile = screen.getByTestId("dlist-item-card-image").parentElement!;
+    fireEvent.error(screen.getByTestId("dlist-item-card-image"));
+    expect(screen.queryByTestId("dlist-item-card-image")).toBeNull();
+    expect(tile).not.toHaveAttribute("data-shape");
+  });
+
   it("says so while the definition loads", () => {
     concept = { data: null, isPending: true };
     renderWithProviders(<DListItemCard event={item} />);
@@ -156,6 +189,21 @@ describe("DListSuggestionRow", () => {
     expect(tile).toHaveAttribute("data-shape", "portrait");
     expect(tile.className).not.toMatch(/rounded-full/);
     expect(screen.getByTestId("dlist-suggestion-line")).toHaveTextContent("Michael Duncan");
+  });
+
+  it("a page's lead picture is a wide tile in the popup row too", () => {
+    asStory(<DListSuggestionRow event={item} />);
+    const tile = screen.getByTestId("dlist-suggestion-tile");
+    expect(tile).toHaveAttribute("data-shape", "wide");
+    expect(tile.className).not.toMatch(/rounded-full/);
+  });
+
+  it("a picture that won't load leaves the popup row the tile of an item without one", () => {
+    asStory(<DListSuggestionRow event={item} />);
+    const tile = screen.getByTestId("dlist-suggestion-tile");
+    fireEvent.error(tile.querySelector("img")!);
+    expect(tile.querySelector("img")).toBeNull();
+    expect(tile).not.toHaveAttribute("data-shape");
   });
 
   it("shows nothing until it can name the item", () => {

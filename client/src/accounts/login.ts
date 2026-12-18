@@ -6,11 +6,13 @@
  * timeouts, and neither built anything the rest of the app could hold onto — the
  * extension was re-discovered at every signature instead.
  */
-import { accountManager } from "@/accounts";
+import { accountManager, accounts } from "@/accounts";
 import { BrainstormExtensionAccount } from "./extension";
 import { LocalAccount } from "./local-account";
 import type { LocalSignerOptions } from "./local-signer";
+import type { StoredPasskey } from "./passkey";
 import { getMetadata, updateMetadata, type AccountMetadata, type BrainstormAccount } from "./metadata";
+import { retireAccount } from "./retire";
 
 declare global {
   interface Window {
@@ -71,7 +73,12 @@ export async function extensionAccount(): Promise<BrainstormExtensionAccount<Acc
  */
 export function localAccount(
   key: Uint8Array,
-  options: LocalSignerOptions & { password?: string; logn?: number; ncryptsec?: string } = {},
+  options: LocalSignerOptions & {
+    password?: string;
+    logn?: number;
+    ncryptsec?: string;
+    passkeys?: StoredPasskey[];
+  } = {},
 ): Promise<LocalAccount> {
   return LocalAccount.fromKey(key, { ...options, requirePersistable: false });
 }
@@ -89,9 +96,13 @@ export function localAccount(
  *
  * Only fills a gap. A row that brought its own Backup keeps it: that one was
  * minted under a password the user chose more recently.
+ *
+ * Passkey seals follow the same way, for the same reason: re-pasting an nsec
+ * must not quietly cost this device its Face ID unlock.
  */
 function carryBackup(from: BrainstormAccount, to: BrainstormAccount): void {
   if (!(from instanceof LocalAccount) || !(to instanceof LocalAccount)) return;
+  if (!to.signer.hasPasskeys && from.signer.hasPasskeys) to.signer.data.passkeys = from.signer.data.passkeys;
   if (to.signer.data.ncryptsec || !from.signer.data.ncryptsec) return;
   to.signer.data.ncryptsec = from.signer.data.ncryptsec;
 }
@@ -113,7 +124,7 @@ export function adoptAccount(account: BrainstormAccount, metadata: AccountMetada
     const { session: _session, remembered: _remembered, ...rest } = getMetadata(held as BrainstormAccount);
     carried = rest;
     carryBackup(held as BrainstormAccount, account);
-    forgetAccount(held as BrainstormAccount);
+    forgetAccount(held as BrainstormAccount, { replaced: true });
   }
 
   // metadata first: adding is what triggers a save, and one save is enough
@@ -151,6 +162,16 @@ export function localAccountFor(pubkey: string): LocalAccount | undefined {
     LocalAccount | undefined;
 }
 
+/** The Account this device holds a seal for under one passkey, and the seal. */
+export function localAccountWithPasskey(credentialId: string): { account: LocalAccount; sealed: StoredPasskey } | null {
+  for (const account of accountManager.accounts) {
+    if (!(account instanceof LocalAccount)) continue;
+    const sealed = account.signer.data.passkeys?.find((passkey) => passkey.credentialId === credentialId);
+    if (sealed) return { account, sealed };
+  }
+  return null;
+}
+
 /** Make an Account this device already holds the one that signs — the picker's act. */
 export function activateAccount(account: BrainstormAccount): void {
   accountManager.setActive(account);
@@ -167,23 +188,9 @@ export function activateAccount(account: BrainstormAccount): void {
  * `visibilitychange` listener that would read the clipboard on every return to
  * the app, for an identity we no longer have.
  */
-export function forgetAccount(account: BrainstormAccount): void {
-  accountManager.removeAccount(account);
-  if (account instanceof LocalAccount) account.signer.lock();
-  // `logout` is a courtesy the spec makes optional and nsec.app doesn't
-  // implement, so it is sent without waiting and without caring.
-  releaseSigner(account);
-}
-
-/** Shut down whatever the Signer was holding open. Best effort, always. */
-function releaseSigner(account: BrainstormAccount): void {
-  const signer = account.signer as { logout?: () => Promise<void>; destroy?: () => void };
-  try {
-    signer.destroy?.();
-    void signer.logout?.().catch(() => {});
-  } catch {
-    /* a Signer that can't be shut down cleanly still has to leave */
-  }
+export function forgetAccount(account: BrainstormAccount, { replaced = false }: { replaced?: boolean } = {}): void {
+  // The one path out (accounts/retire): memory, signer, backup, caches, device key.
+  retireAccount(account, { manager: accountManager, persistence: accounts.persistence, replaced });
 }
 
 /**

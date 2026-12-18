@@ -8,7 +8,7 @@
  * The pool is faked rather than mocked at the network layer, because what is
  * being asserted is subscription lifetime, and only the source can report that.
  */
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Observable, Subject, timeout } from "rxjs";
 import type { NostrEvent } from "nostr-tools";
 
@@ -37,7 +37,8 @@ const REACHED = ["wss://one/", "wss://two/"];
 const FILTER = { kinds: [0], authors: ["a".repeat(64)] };
 
 function event(id: string, created_at = 0): NostrEvent {
-  return { id, created_at, kind: 0, pubkey: "p", tags: [], content: "", sig: "s" } as NostrEvent;
+  // By the filter's author, of its kind: what a relay that answers the REQ honestly sends.
+  return { id, created_at, kind: 0, pubkey: "a".repeat(64), tags: [], content: "", sig: "s" } as NostrEvent;
 }
 
 /**
@@ -67,6 +68,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   vi.useFakeTimers();
 });
+afterEach(() => vi.useRealTimers());
 
 describe("a request that no relay answers", () => {
   it("tears the subscription down instead of leaving the REQ open", async () => {
@@ -245,6 +247,19 @@ describe("asking for everything", () => {
     await expect(pending).resolves.toHaveLength(1);
   });
 
+  // An event page's relay leg, once the search relay already had the event.
+  it("stops when told to, keeping what arrived and closing the REQ", async () => {
+    const { subject, torndown } = controllable();
+    const stop = new Subject<void>();
+
+    const pending = requestAll(RELAYS, FILTER, 60_000, { stop });
+    subject.next(event("one"));
+    stop.next();
+
+    await expect(pending).resolves.toHaveLength(1);
+    expect(torndown.count).toBe(1);
+  });
+
   it("is empty when nothing answers", async () => {
     controllable();
 
@@ -332,6 +347,59 @@ describe("asking the newest, and who answered", () => {
     expect(newest?.id).toBe("newer");
   });
 
+  it("a copy the store refuses (a bad signature) never wins, however new it claims to be", async () => {
+    const { subject } = messages();
+    // EventStore.add answers null for an event whose signature fails.
+    storeAdd.mockImplementation((e: unknown) => ((e as NostrEvent).sig === "forged" ? null : e) as never);
+
+    const pending = requestNewestWithReach(RELAYS, FILTER, 1000);
+    subject.next(arrived("wss://one", event("real", 10)));
+    subject.next(arrived("wss://two", { ...event("forged", 99), sig: "forged" }));
+    subject.next(eose("wss://one"));
+    subject.next(eose("wss://two"));
+    await vi.advanceTimersByTimeAsync(0);
+
+    const { newest, sentBy } = await pending;
+    expect(newest?.id).toBe("real");
+    expect(sentBy).not.toHaveProperty("forged");
+    storeAdd.mockImplementation((e: unknown) => e);
+  });
+
+  it("a validly signed event the filter didn't ask for never wins: another author, another kind", async () => {
+    const { subject } = messages();
+
+    const pending = requestNewestWithReach(RELAYS, FILTER, 1000);
+    subject.next(arrived("wss://one", event("real", 10)));
+    // A relay that answers with someone else's newer event, or another kind of the author's.
+    subject.next(arrived("wss://two", { ...event("stranger", 99), pubkey: "b".repeat(64) }));
+    subject.next(arrived("wss://two", { ...event("other-kind", 98), kind: 3 }));
+    subject.next(eose("wss://one"));
+    subject.next(eose("wss://two"));
+    await vi.advanceTimersByTimeAsync(0);
+
+    const { newest, sentBy } = await pending;
+    expect(newest?.id).toBe("real");
+    expect(sentBy).not.toHaveProperty("stranger");
+    expect(sentBy).not.toHaveProperty("other-kind");
+  });
+
+  // The store said no (a bad signature, a deleted event): the read must not
+  // take the relay's copy anyway. It used to fall back to it.
+  it("never takes an event the store refused as the newest", async () => {
+    const { subject } = messages();
+    storeAdd.mockImplementationOnce(() => null as never);
+
+    const pending = requestNewestWithReach(RELAYS, FILTER, 1000);
+    subject.next(arrived("wss://one", event("forged", 99)));
+    subject.next(arrived("wss://two", event("genuine", 20)));
+    subject.next(eose("wss://one"));
+    subject.next(eose("wss://two"));
+    await vi.advanceTimersByTimeAsync(0);
+
+    const { newest } = await pending;
+    expect(newest?.id).toBe("genuine");
+  });
+
   it("answers as soon as every relay is accounted for, without waiting out the window", async () => {
     const { subject, torndown } = messages();
 
@@ -352,6 +420,137 @@ describe("asking the newest, and who answered", () => {
 
     await expect(pending).resolves.toMatchObject({ reach: { answered: [] } });
     expect(torndown.count).toBe(1);
+  });
+
+  describe("settled by the author's own relays", () => {
+    const OWN = "wss://own";
+    const FLOOR = "wss://floor";
+
+    it("answers once the author's relays are done, while a fallback relay is still silent", async () => {
+      const { subject, torndown } = messages();
+
+      let settled = false;
+      const pending = requestNewestWithReach([OWN, FLOOR], FILTER, 60_000, { settleOn: [OWN] }).then((r) => {
+        settled = true;
+        return r;
+      });
+      subject.next(eose(OWN));
+      await vi.advanceTimersByTimeAsync(0);
+
+      expect(settled).toBe(true);
+      await expect(pending).resolves.toMatchObject({ newest: undefined, reach: { answered: ["wss://own/"] } });
+      // The fallback is still being asked.
+      expect(torndown.count).toBe(0);
+    });
+
+    it("keeps the fallback's late copy coming: it lands in the store, then the REQ closes", async () => {
+      const { subject, torndown } = messages();
+
+      const pending = requestNewestWithReach([OWN, FLOOR], FILTER, 60_000, { settleOn: [OWN] });
+      subject.next(eose(OWN));
+      await vi.advanceTimersByTimeAsync(0);
+      await pending;
+
+      storeAdd.mockClear();
+      const late = event("late", 30);
+      subject.next(arrived(FLOOR, late));
+      subject.next(eose(FLOOR));
+      await vi.advanceTimersByTimeAsync(0);
+
+      expect(storeAdd).toHaveBeenCalledWith(late);
+      expect(torndown.count).toBe(1);
+    });
+
+    it("still waits for an author's relay that hasn't answered", async () => {
+      const { subject } = messages();
+
+      let settled = false;
+      void requestNewestWithReach([OWN, FLOOR], FILTER, 60_000, { settleOn: [OWN] }).then(() => {
+        settled = true;
+      });
+      subject.next(eose(FLOOR));
+      await vi.advanceTimersByTimeAsync(0);
+
+      expect(settled).toBe(false);
+      subject.next(failed(OWN));
+      await vi.advanceTimersByTimeAsync(0);
+      expect(settled).toBe(true);
+    });
+
+    it("with none of the author's relays asked, every relay decides as before", async () => {
+      const { subject } = messages();
+
+      let settled = false;
+      void requestNewestWithReach([OWN, FLOOR], FILTER, 60_000, { settleOn: [] }).then(() => {
+        settled = true;
+      });
+      subject.next(eose(OWN));
+      await vi.advanceTimersByTimeAsync(0);
+      expect(settled).toBe(false);
+      subject.next(eose(FLOOR));
+      await vi.advanceTimersByTimeAsync(0);
+      expect(settled).toBe(true);
+    });
+  });
+
+  describe("settled once enough relays answered", () => {
+    const FOUR = ["wss://one", "wss://two", "wss://three", "wss://four"];
+
+    it("waits the grace for the rest once enough answered, then answers without the silent one", async () => {
+      const { subject, torndown } = messages();
+
+      let settled = false;
+      const pending = requestNewestWithReach(FOUR, FILTER, 60_000, { enough: 2, graceMs: 1000 }).then((r) => {
+        settled = true;
+        return r;
+      });
+      subject.next(eose("wss://one"));
+      subject.next(eose("wss://two"));
+      await vi.advanceTimersByTimeAsync(999);
+      expect(settled).toBe(false);
+      await vi.advanceTimersByTimeAsync(1);
+
+      expect(settled).toBe(true);
+      await expect(pending).resolves.toMatchObject({ reach: { answered: ["wss://one/", "wss://two/"] } });
+      // The two still out are asked on, in the background.
+      expect(torndown.count).toBe(0);
+    });
+
+    it("takes a relay that answers within the grace, and settles as soon as every one is done", async () => {
+      const { subject } = messages();
+
+      let settled = false;
+      const pending = requestNewestWithReach(FOUR, FILTER, 60_000, { enough: 2, graceMs: 1000 }).then((r) => {
+        settled = true;
+        return r;
+      });
+      subject.next(eose("wss://one"));
+      subject.next(eose("wss://two"));
+      await vi.advanceTimersByTimeAsync(300);
+      subject.next(arrived("wss://three", event("newer", 9)));
+      subject.next(eose("wss://three"));
+      subject.next(failed("wss://four"));
+      await vi.advanceTimersByTimeAsync(0);
+
+      expect(settled).toBe(true);
+      await expect(pending).resolves.toMatchObject({
+        newest: { id: "newer" },
+        reach: { answered: ["wss://one/", "wss://two/", "wss://three/"] },
+      });
+    });
+
+    it("doesn't start the grace on relays that failed: only answers count", async () => {
+      const { subject } = messages();
+
+      let settled = false;
+      void requestNewestWithReach(FOUR, FILTER, 60_000, { enough: 2, graceMs: 1000 }).then(() => {
+        settled = true;
+      });
+      subject.next(eose("wss://one"));
+      subject.next(failed("wss://two"));
+      await vi.advanceTimersByTimeAsync(5000);
+      expect(settled).toBe(false);
+    });
   });
 
   it("feeds the shared store like every other read", async () => {

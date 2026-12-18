@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { __resetInstallPrompt, installOffer, promptInstall, startInstallPrompt } from "./installPrompt";
 

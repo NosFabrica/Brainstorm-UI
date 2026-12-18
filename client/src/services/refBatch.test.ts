@@ -1,7 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import type { fetchAddressableEvents, fetchEventsByIds } from "@/services/nostr";
 
-const fetchIds = vi.hoisted(() => vi.fn((_ids: string[], _relays?: string[]) => Promise.resolve([])));
-const fetchAddrs = vi.hoisted(() => vi.fn((_coords: unknown[]) => Promise.resolve(new Map())));
+const fetchIds = vi.hoisted(() => vi.fn<typeof fetchEventsByIds>(() => Promise.resolve([])));
+const fetchAddrs = vi.hoisted(() => vi.fn<typeof fetchAddressableEvents>(() => Promise.resolve(new Map())));
 vi.mock("@/services/nostr", () => ({ fetchEventsByIds: fetchIds, fetchAddressableEvents: fetchAddrs }));
 
 import { fetchRefBatched } from "./refBatch";
@@ -48,5 +49,19 @@ describe("fetchRefBatched", () => {
     expect(await fetchRefBatched({ addr: "not-an-address" })).toEqual([]);
     expect(fetchIds).not.toHaveBeenCalled();
     expect(fetchAddrs).not.toHaveBeenCalled();
+  });
+});
+
+describe("fetchRefBatched — a page's worth at once", () => {
+  it("splits a thousand references into relay-sized asks, and dials a handful of hints, not a thousand", async () => {
+    fetchAddrs.mockClear();
+    await Promise.all(
+      Array.from({ length: 250 }, (_, i) =>
+        fetchRefBatched({ addr: `30041:${PK}:s${i}`, relay: `wss://r${i}.evil.example` }),
+      ),
+    );
+    expect(fetchAddrs.mock.calls.map((c) => c[0].length)).toEqual([100, 100, 50]);
+    const dialled = new Set(fetchAddrs.mock.calls.flatMap((c) => c[0].flatMap((x) => x.relays ?? [])));
+    expect(dialled.size).toBe(8);
   });
 });

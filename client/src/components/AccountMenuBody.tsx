@@ -20,8 +20,10 @@ import {
   Gauge,
   MessageCircle,
   Smartphone,
+  ListChecks,
+  Newspaper,
 } from "lucide-react";
-import { ThemeToggle } from "@/components/ThemeToggle";
+import { Chip } from "@/components/ui/chip";
 import { PovToggle } from "@/components/score/TrustScorePov";
 import { ShareProfileModal } from "@/components/ShareProfileModal";
 import { profileShortLink, useShortLink } from "@/hooks/useShortLink";
@@ -30,11 +32,13 @@ import { useBillingPlans } from "@/hooks/useBillingPlans";
 import { AccountSwitcher } from "@/components/AccountSwitcherPane";
 import { copyToClipboard } from "@/lib/clipboard";
 import { useToast } from "@/hooks/use-toast";
+import { useFinishSetup } from "@/hooks/useFinishSetup";
 import { removeAccountFromDevice } from "@/accounts/login-flow";
+import { HeldPurchasesWarning } from "@/components/HeldPurchasesWarning";
 import { removalLosesKey } from "@/accounts/picker";
 import type { BrainstormAccount } from "@/accounts/metadata";
 import type { AccountDisplay } from "@/accounts/display";
-import { apiClient } from "@/services/api";
+import { influenceOptions } from "@/services/queries/userReads";
 import { SUPPORT_QUERY_KEY, fetchSupport } from "@/services/support";
 import { unreadCount } from "@/lib/supportSeen";
 import {
@@ -50,6 +54,7 @@ import {
 import type { AppKey } from "@/components/AppsLauncher";
 import { Nip05Handle } from "@/components/Nip05Check";
 import { useInstallApp } from "@/components/InstallApp";
+import { hasOwnScores } from "@/lib/ownScores";
 
 /**
  * Where "add another account" goes. Adding one is an errand, not a destination, so
@@ -89,11 +94,8 @@ export function useAccountMenu(user: AccountDisplay, onLogout: () => void, close
   // Own house Web-of-Trust score for the invite card — fetched lazily when the
   // invite sheet opens (cached). Sharing your standing is a credible flex.
   const houseScoreQuery = useQuery({
-    queryKey: ["self-house-influence", user?.pubkey],
-    queryFn: () => (user?.pubkey ? apiClient.getHouseInfluence(user.pubkey) : null),
+    ...influenceOptions(user?.pubkey ?? "", "house"),
     enabled: !!user?.pubkey && inviteOpen,
-    staleTime: 5 * 60_000,
-    retry: false,
   });
 
   const inviteUrl = useShortLink({ ...profileShortLink(user?.npub ?? ""), enabled: inviteOpen });
@@ -153,6 +155,7 @@ export function useAccountMenu(user: AccountDisplay, onLogout: () => void, close
                   This account's key lives in this browser and nowhere else. Removing it deletes the key — without a
                   backup file it can't be recovered, here or anywhere. It takes a few seconds.
                 </AlertDialogDescription>
+                <HeldPurchasesWarning account={removing.account} />
               </AlertDialogHeader>
               <AlertDialogFooter>
                 <AlertDialogCancel
@@ -186,6 +189,7 @@ export function useAccountMenu(user: AccountDisplay, onLogout: () => void, close
                     ? "This account's key lives in this browser and nowhere else, and removing it deletes the key. Without a backup file it can't be recovered, here or anywhere."
                     : "Everything this browser holds for it goes, including its npub. Anyone holding the key elsewhere can add it again; nobody else can."}
                 </AlertDialogDescription>
+                <HeldPurchasesWarning account={removing?.account} />
               </AlertDialogHeader>
               <AlertDialogFooter>
                 <AlertDialogCancel>Keep it</AlertDialogCancel>
@@ -213,6 +217,8 @@ export function useAccountMenu(user: AccountDisplay, onLogout: () => void, close
 interface AccountMenuBodyProps {
   user: AccountDisplay;
   isAdmin: boolean;
+  /** The four destination tiles. The phone's sheet leaves them out: its bottom bar has them. */
+  tiles?: boolean;
   active?: AppKey;
   onNavigate: (path: string) => void;
   onInvite: () => void;
@@ -235,6 +241,7 @@ interface AccountMenuBodyProps {
 export function AccountMenuBody({
   user,
   isAdmin,
+  tiles = true,
   active,
   onNavigate,
   onInvite,
@@ -261,13 +268,7 @@ export function AccountMenuBody({
   // Same gate every other PovToggle uses: you need a finished calculation
   // before "my perspective" means anything. Without it the control renders as
   // an honest single Brainstorm chip rather than a switch that does nothing.
-  const calcDone = (() => {
-    try {
-      return localStorage.getItem("brainstorm_calc_completed") === "true";
-    } catch {
-      return false;
-    }
-  })();
+  const calcDone = hasOwnScores(user.pubkey);
   const canPersonalize = !!user.pubkey && calcDone;
 
   if (pane === "switcher") {
@@ -331,9 +332,14 @@ export function AccountMenuBody({
         <button
           type="button"
           className="ml-[3.75rem] mt-1 flex items-center gap-1 text-xs text-slate-500 transition-colors hover:text-brand-deep dark:text-slate-400 dark:hover:text-brand-link"
-          onClick={async () => {
-            await copyToClipboard(user.npub);
-            toast({ title: "Copied!", description: "npub copied to clipboard" });
+          onClick={() => {
+            void copyToClipboard(user.npub).then((ok) =>
+              toast(
+                ok
+                  ? { title: "Copied!", description: "npub copied to clipboard" }
+                  : { title: "Couldn't copy", description: "Copy the npub by hand.", variant: "destructive" },
+              ),
+            );
           }}
           data-testid="button-copy-npub"
         >
@@ -404,41 +410,43 @@ export function AccountMenuBody({
       </div>
 
       {/* Primary destinations as tiles */}
-      <div className="grid grid-cols-4 gap-2 px-3 pb-3">
-        {NAV_TILES.map((t) => {
-          const Icon = t.icon;
-          const isActive = active === t.key;
-          return (
-            <button
-              key={t.key}
-              type="button"
-              onClick={() => onNavigate(t.path)}
-              className={
-                "flex flex-col items-center justify-center gap-1.5 rounded-xl border px-2 py-3 text-center outline-none transition-colors focus-visible:ring-2 focus-visible:ring-brand-accent/50 " +
-                (isActive
-                  ? "border-brand-accent/40 bg-brand-primary/[0.10] ring-1 ring-inset ring-brand-primary/25 dark:bg-brand-primary/25"
-                  : "border-white/60 bg-white/[0.55] hover:bg-white/80 dark:border-white/10 dark:bg-white/[0.06] dark:hover:bg-white/[0.12]")
-              }
-              data-testid={`account-nav-${t.key}`}
-            >
-              <Icon
+      {tiles && (
+        <div className="grid grid-cols-4 gap-2 px-3 pb-3">
+          {NAV_TILES.map((t) => {
+            const Icon = t.icon;
+            const isActive = active === t.key;
+            return (
+              <button
+                key={t.key}
+                type="button"
+                onClick={() => onNavigate(t.path)}
                 className={
-                  "h-5 w-5 " +
-                  (isActive ? "text-brand-primary dark:text-brand-link" : "text-slate-500 dark:text-slate-300")
+                  "flex flex-col items-center justify-center gap-1.5 rounded-xl border px-2 py-3 text-center outline-none transition-colors focus-visible:ring-2 focus-visible:ring-brand-accent/50 " +
+                  (isActive
+                    ? "border-brand-accent/40 bg-brand-primary/[0.10] ring-1 ring-inset ring-brand-primary/25 dark:bg-brand-primary/25"
+                    : "border-white/60 bg-white/[0.55] hover:bg-white/80 dark:border-white/10 dark:bg-white/[0.06] dark:hover:bg-white/[0.12]")
                 }
-              />
-              <span
-                className={
-                  "text-[11px] font-medium leading-none " +
-                  (isActive ? "text-brand-deep dark:text-brand-link" : "text-slate-600 dark:text-slate-200")
-                }
+                data-testid={`account-nav-${t.key}`}
               >
-                {t.label}
-              </span>
-            </button>
-          );
-        })}
-      </div>
+                <Icon
+                  className={
+                    "h-5 w-5 " +
+                    (isActive ? "text-brand-primary dark:text-brand-link" : "text-slate-500 dark:text-slate-300")
+                  }
+                />
+                <span
+                  className={
+                    "text-[11px] font-medium leading-none " +
+                    (isActive ? "text-brand-deep dark:text-brand-link" : "text-slate-600 dark:text-slate-200")
+                  }
+                >
+                  {t.label}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+      )}
 
       <MenuDivider />
 
@@ -447,6 +455,9 @@ export function AccountMenuBody({
           trust product. So: the user's own state first, then the one offer,
           then growth, then utilities.
 
+          0. The Observer — today's paper, written from the user's own web of
+             trust by their own AI. Theirs before anything else, and above
+             Insights so the Insights → Get Priority pair below stays adjacent.
           1. Insights — the thing you CHECK, and the most-opened row here. Also
              the only always-on door to the account page: the dashboard link is
              11px and gated behind NIP-85 activation.
@@ -457,9 +468,17 @@ export function AccountMenuBody({
              Insights and change it in Settings → Billing.
           3. Invite friends — the growth loop, and stronger AFTER someone has
              engaged with their own standing than as a cold opener.
-          4. Settings, then Help — utilities live at the bottom by convention,
-             ordered by frequency. */}
+          4. Account setup, Settings, then Help — utilities live at the bottom
+             by convention, ordered by frequency. Account setup sits with
+             Settings: both are about the account itself, and it's the way back
+             to /setup once the header pill has gone — until nothing remains. */}
       <div className="p-1.5">
+        <MenuRow
+          icon={Newspaper}
+          label="The Observer"
+          onClick={() => onNavigate("/front-page")}
+          testId="dropdown-front-page"
+        />
         <MenuRow icon={Gauge} label="Insights" onClick={() => onNavigate("/insights")} testId="dropdown-insights" />
         {isFree && billingAvailable !== false && (
           // NOT a lightning bolt. On a Nostr client ⚡ means zaps and Lightning,
@@ -477,6 +496,7 @@ export function AccountMenuBody({
           />
         )}
         <MenuRow icon={UserPlus} label="Invite friends" onClick={onInvite} testId="dropdown-invite" />
+        <AccountSetupRow onNavigate={onNavigate} />
         <MenuRow
           icon={SettingsIcon}
           label="Settings"
@@ -494,13 +514,8 @@ export function AccountMenuBody({
         />
       </div>
 
-      {/* Appearance — compact full-width segmented row */}
-      <div className="px-3 pb-2" onClick={(e) => e.stopPropagation()} onKeyDown={(e) => e.stopPropagation()}>
-        <p className="px-1 pb-1.5 text-[11px] font-semibold uppercase tracking-wide text-slate-400 dark:text-slate-500">
-          Appearance
-        </p>
-        <ThemeToggle size="sm" className="w-full" />
-      </div>
+      {/* Theme lives on Settings › Profile › Appearance, with every other setting;
+          the menu's duplicate row went (2026-11-02), a band shorter on a phone. */}
 
       {isAdmin && (
         <div className="px-3 pb-2 pt-1">
@@ -533,6 +548,37 @@ function MenuDivider() {
   return <div className="mx-3 border-t border-slate-900/[0.16] dark:border-white/[0.16]" />;
 }
 
+/**
+ * /setup, always. While required steps are left it counts them in the header
+ * pill's amber; once they're done it is the one place optional steps (messages)
+ * are counted — muted, and only here, never as a dot on the avatar.
+ */
+function AccountSetupRow({ onNavigate }: { onNavigate: (path: string) => void }) {
+  const { remaining, optionalRemaining } = useFinishSetup();
+  // A to-do, not a fixture: once nothing remains, required or optional, the row
+  // goes, as the header pill, the dashboard card and the count do. /setup stays.
+  if (remaining <= 0 && optionalRemaining <= 0) return null;
+  const count =
+    remaining > 0 ? (
+      <Chip tone="amber" size="sm" className="tabular-nums" data-testid="dropdown-account-setup-count">
+        {remaining} {remaining === 1 ? "step" : "steps"} left
+      </Chip>
+    ) : optionalRemaining > 0 ? (
+      <Chip tone="slate" size="sm" className="tabular-nums" data-testid="dropdown-account-setup-count">
+        {optionalRemaining} optional {optionalRemaining === 1 ? "step" : "steps"}
+      </Chip>
+    ) : null;
+  return (
+    <MenuRow
+      icon={ListChecks}
+      label="Account setup"
+      onClick={() => onNavigate("/setup")}
+      testId="dropdown-account-setup"
+      badge={count}
+    />
+  );
+}
+
 /** "Install the app", where this browser can — never inside the installed app itself. */
 function InstallAppRow({ close }: { close: () => void }) {
   const { offer, install } = useInstallApp();
@@ -557,6 +603,7 @@ function MenuRow({
   tone = "default",
   testId,
   dot = false,
+  badge,
 }: {
   icon: React.ComponentType<{ className?: string }>;
   label: string;
@@ -565,6 +612,8 @@ function MenuRow({
   testId?: string;
   /** Attention dot after the label — e.g. an unread support reply. */
   dot?: boolean;
+  /** A small count at the row's end — e.g. setup steps left. */
+  badge?: ReactNode;
 }) {
   const toneCls =
     tone === "danger"
@@ -582,6 +631,7 @@ function MenuRow({
     >
       <Icon className="h-4 w-4 shrink-0" />
       <span>{label}</span>
+      {badge && <span className="ml-auto flex shrink-0">{badge}</span>}
       {dot && (
         <span
           className="ml-auto h-2 w-2 shrink-0 rounded-full bg-brand-accent"

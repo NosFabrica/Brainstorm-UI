@@ -22,6 +22,10 @@ export interface RibbonList {
   more: boolean;
   /** The list's own page. */
   href: string;
+  /** The headers its items are filed under (`#z`): its own, and its copies'. */
+  headers: string[];
+  /** The words are the list's own name ("github accounts"): all its items are what they find. */
+  whole: boolean;
 }
 
 /** The most items asked of each list. */
@@ -139,6 +143,8 @@ export function useListRibbon(
         hits: items.map((item) => ({ event: item as NostrEvent, author: null, rank: null })),
         more: answer?.full ?? false,
         href: eventPath(resolved.community?.event ?? definition.event, dictionaryRelays()),
+        headers,
+        whole,
       });
     }
     return found.sort(

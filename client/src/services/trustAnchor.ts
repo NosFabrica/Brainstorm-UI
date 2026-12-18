@@ -8,16 +8,28 @@
  * both, and it is what the dashboard CTA, Settings and the self-healing app-load
  * effect all call.
  */
-import { apiClient } from "./api";
-import { fetchOutboxRelayList, fetchTrustProviderList, getNip85RelayUrl, publishToRelays, signNip85 } from "./nostr";
+import { ApiError, apiClient } from "@/services/api";
+import {
+  fetchOutboxRelayList,
+  fetchTrustProviderList,
+  getNip85RelayUrl,
+  probeTrustProviderList,
+  publishToRelays,
+  signNip85,
+  signNip85Deactivation,
+} from "./nostr";
 import { activeAccount, canSignSilently } from "@/accounts/signing";
-import { isUnlockCancelled } from "@/accounts/local-signer";
+import { keyAccessMessage } from "@/accounts/backup";
 import { identityHas } from "@/accounts/display";
-import { accountKey } from "@/lib/accountStorage";
 import { clearNip85Activated, isNip85Activated, markNip85Activated } from "@/lib/nip85Activation";
 import { hasDeclinedNip85, hasNip85Consent, recordNip85Consent } from "@/lib/nip85Consent";
 import { declaresTrustProvider, trustProviderStatusOf, type ListDesignation } from "@/lib/nip85Declaration";
+import type { MapCategory } from "@/lib/treasureMapCards";
 import { checkUserLists, listsToName } from "./trustLists";
+import { queryClient } from "@/lib/queryClient";
+import { historyKey } from "@/services/queries/userReads";
+import { grapeRankQueued } from "@/services/queries/graperank";
+import { isManualQuota, quotaReached, ScoringNotStartedError, type ScoringStart } from "@/lib/scoringStart";
 
 /**
  * Whether the automatic (non-user-initiated) NIP-85 publish paths may run for
@@ -46,18 +58,57 @@ export function shouldAutoPublishNip85(pubkey: string): boolean {
  * The poll here is only the fallback for when the caller couldn't publish
  * immediately (ta_pubkey not fetched yet); the calculate surfaces try
  * `publishBrainstormTrustAnchor` first, while the user is present to sign.
+ * Never throws: resolves with `startScoring`'s outcome.
  */
-export async function triggerScoringAndAnchor(pubkey: string, opts?: { nip85Consent?: boolean }): Promise<void> {
+export async function triggerScoringAndAnchor(
+  pubkey: string,
+  opts?: { nip85Consent?: boolean },
+): Promise<ScoringStart> {
   if (opts?.nip85Consent !== undefined) recordNip85Consent(pubkey, opts.nip85Consent);
-  // Mark the start so the global status chip can show "Calculating…" immediately,
-  // before the backend's graperankResult reflects an in-progress record.
-  try {
-    localStorage.setItem(accountKey("brainstorm_calc_triggered_at", pubkey), String(Date.now()));
-  } catch {}
-  try {
-    await apiClient.triggerGrapeRank();
-  } catch {}
-  if (shouldAutoPublishNip85(pubkey)) void pollAndPublishTrustAnchor(pubkey);
+  const { start, response } = await startScoring();
+  // A first run can finish in under a second: the pill must ask again to see it end.
+  if (start.status === "queued") grapeRankQueued(queryClient, pubkey, response);
+  if ((start.status === "queued" || start.status === "tooRecent") && shouldAutoPublishNip85(pubkey)) {
+    void pollAndPublishTrustAnchor(pubkey);
+  }
+  return start;
+}
+
+/** Waits before asking again while the server hasn't the follow list (409). */
+const FOLLOWS_NOT_READY_RETRY_MS = [5000, 10000, 15000];
+
+type QueuedRun = Awaited<ReturnType<typeof apiClient.triggerGrapeRank>>;
+
+const followsNotReady = (e: unknown) => e instanceof ApiError && e.status === 409 && e.code === "FOLLOWS_NOT_READY";
+
+/** `POST /user/graperank`, told apart by answer; unready follows are asked again a few times, then left to the Scheduler. */
+export async function startScoring(): Promise<{ start: ScoringStart; response?: QueuedRun }> {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      return { start: { status: "queued" }, response: await apiClient.triggerGrapeRank() };
+    } catch (e) {
+      if (followsNotReady(e)) {
+        if (attempt === FOLLOWS_NOT_READY_RETRY_MS.length) return { start: { status: "followsNotReady" } };
+        await new Promise((r) => setTimeout(r, FOLLOWS_NOT_READY_RETRY_MS[attempt]));
+        continue;
+      }
+      const status = e instanceof ApiError ? e.status : undefined;
+      if (status === 403) return { start: { status: "tooRecent" } };
+      if (status === 429) {
+        const message = e instanceof Error ? e.message : "";
+        return { start: isManualQuota(message) ? quotaReached(message) : { status: "rateLimited" } };
+      }
+      const message = (e instanceof Error && e.message) || "Something went wrong. Please wait a moment and try again.";
+      return { start: { status: "failed", message } };
+    }
+  }
+}
+
+/** `startScoring` for react-query mutations: resolves with the queued run's body, throws `ScoringNotStartedError` otherwise. */
+export async function startScoringOrThrow(): Promise<QueuedRun> {
+  const { start, response } = await startScoring();
+  if (start.status !== "queued") throw new ScoringNotStartedError(start);
+  return response;
 }
 
 /**
@@ -93,29 +144,46 @@ export async function checkExistingTrustProvider(
   taPubkey?: string | null,
 ): Promise<TrustProviderStatus> {
   try {
-    const event = await askTrustProviderList(pubkey);
-    const relay = getNip85RelayUrl();
-    const status = trustProviderStatusOf(event, taPubkey, relay);
-    // Published from another device — record it so nothing re-asks. Only the
-    // exact declaration is recorded as fact. A foreign declaration is definitive
-    // contrary evidence (unlike a relay MISS): the local flag is now a lie.
-    if (event && taPubkey && declaresTrustProvider(event, taPubkey, relay)) markNip85Activated(pubkey);
-    else if (status === "other" && taPubkey) clearNip85Activated(pubkey);
-    return status;
+    return statusOfRead(pubkey, taPubkey, await askTrustProviderList(pubkey));
   } catch {
     return "unknown";
   }
 }
 
+/** What a 10040 that was read says, with the local "activated" flag brought in line with it. */
+function statusOfRead(
+  pubkey: string,
+  taPubkey: string | null | undefined,
+  event: Awaited<ReturnType<typeof fetchTrustProviderList>>,
+): "none" | "brainstorm" | "other" {
+  const relay = getNip85RelayUrl();
+  const status = trustProviderStatusOf(event, taPubkey, relay);
+  // Published from another device — record it so nothing re-asks. Only the
+  // exact declaration is recorded as fact. A foreign declaration is definitive
+  // contrary evidence (unlike a relay MISS): the local flag is now a lie.
+  if (event && taPubkey && declaresTrustProvider(event, taPubkey, relay)) markNip85Activated(pubkey);
+  else if (status === "other" && taPubkey) clearNip85Activated(pubkey);
+  return status;
+}
+
+/** Said when a publish stops because the Map it would be merged into couldn't be read. */
+const MAP_UNREADABLE = "Couldn't read your current Treasure Map. Nothing was changed.";
+
 export type TrustAnchorPublishResult =
   | { status: "success" }
-  | { status: "cancelled"; unlockDeclined: boolean }
+  /** `message` is why signing failed; null when the user declined. */
+  | { status: "cancelled"; unlockDeclined: boolean; message: string | null }
   | {
       status: "error";
       message: string;
       /** Re-send the SAME signed update — no second signature. */
       retry?: () => Promise<TrustAnchorPublishResult>;
     };
+
+const cancelled = (err: unknown): TrustAnchorPublishResult => {
+  const message = keyAccessMessage(err);
+  return { status: "cancelled", unlockDeclined: message === null, message };
+};
 
 /**
  * The 10040 goes out without waiting on the slowest relay: two confirmations,
@@ -125,19 +193,18 @@ export type TrustAnchorPublishResult =
 const ANCHOR_PUBLISH = { need: 2, timeoutMs: 8000 } as const;
 
 async function publishSignedAnchor(
-  pubkey: string,
   signed: Awaited<ReturnType<typeof signNip85>>,
-  lists: ListDesignation | null,
+  onSuccess: () => void,
 ): Promise<TrustAnchorPublishResult> {
   const result = await publishToRelays(signed, undefined, ANCHOR_PUBLISH);
   if (result.success) {
-    markNip85Activated(pubkey);
+    onSuccess();
     return { status: "success" };
   }
   return {
     status: "error",
     message: result.error || "Failed to publish to relays. Please try again.",
-    retry: () => publishSignedAnchor(pubkey, signed, lists),
+    retry: () => publishSignedAnchor(signed, onSuccess),
   };
 }
 
@@ -157,7 +224,12 @@ export async function publishBrainstormTrustAnchor(
   pubkey: string,
   taPubkey: string,
   onPhase?: (phase: "signing" | "publishing") => void,
-  opts: { lists?: ListDesignation | null } = {},
+  /**
+   * `take`: the Duty groups this publish may move away from another
+   * Assistant — the Activate page's "Switch" chooses Scores. Nothing by
+   * default: fill empty, never take.
+   */
+  opts: { lists?: ListDesignation | null; take?: readonly MapCategory[] } = {},
 ): Promise<TrustAnchorPublishResult> {
   let nip85Relay: string;
   try {
@@ -166,29 +238,65 @@ export async function publishBrainstormTrustAnchor(
     return { status: "error", message: (err as Error | undefined)?.message || "NIP-85 relay URL is not configured." };
   }
 
+  // Merge into what's there: naming Brainstorm (and the user's Trusted Lists)
+  // must never cost them another provider's rows. The new 10040 replaces the
+  // whole Map, so "what's there" has to be known: the Map as the relays hold it
+  // (newest wins), or their word that there is none. A read that came back
+  // empty because they didn't answer is neither — "not loaded" and "declared
+  // nothing" look the same, and publishing on a guess would wipe rows declared
+  // elsewhere. Deactivating refuses on the same ground.
+  const map = await probeTrustProviderList(pubkey).catch(() => ({ event: undefined, provenAbsent: false }));
+  if (!map.event && !map.provenAbsent) return { status: "error", message: MAP_UNREADABLE };
+  const existing = map.event?.tags ?? [];
+
   const lists = opts.lists === undefined ? await listsToName(pubkey, taPubkey) : opts.lists;
 
-  // Merge into what's there: naming Brainstorm (and the user's Trusted Lists)
-  // must never cost them another provider's rows.
-  let existing: string[][] = [];
+  onPhase?.("signing");
+  let signed;
   try {
-    // From the relays, newest wins (fetchTrustProviderList): this is merged
-    // into and published back, so an older copy would cost rows declared elsewhere.
-    existing = (await fetchTrustProviderList(pubkey))?.tags ?? [];
-  } catch {
-    // Unreadable relays: publish ours alone, as before.
+    signed = await signNip85(taPubkey, nip85Relay, { lists, existing, take: opts.take ?? [] });
+  } catch (err) {
+    return cancelled(err);
+  }
+
+  onPhase?.("publishing");
+  return publishSignedAnchor(signed, () => markNip85Activated(pubkey));
+}
+
+/**
+ * Stop naming Brainstorm in the user's 10040: re-sign it without the rows naming
+ * their assistant, keeping every other provider's. Refuses when the current
+ * 10040 can't be read: "not loaded" and "declared nothing" look the same here,
+ * and publishing on a guess would wipe rows declared elsewhere.
+ */
+export async function deactivateBrainstormTrustAnchor(
+  pubkey: string,
+  taPubkey: string,
+  onPhase?: (phase: "signing" | "publishing") => void,
+): Promise<TrustAnchorPublishResult> {
+  const { event, provenAbsent } = await probeTrustProviderList(pubkey);
+  if (!event) {
+    // No 10040 anywhere: nothing names Brainstorm, so only the local flag is left.
+    if (provenAbsent) {
+      clearNip85Activated(pubkey);
+      return { status: "success" };
+    }
+    return {
+      status: "error",
+      message: "Couldn't read your current declaration from your relays. Nothing was changed.",
+    };
   }
 
   onPhase?.("signing");
   let signed;
   try {
-    signed = await signNip85(taPubkey, nip85Relay, { lists, existing });
+    signed = await signNip85Deactivation(taPubkey, event.tags);
   } catch (err) {
-    return { status: "cancelled", unlockDeclined: isUnlockCancelled(err) };
+    return cancelled(err);
   }
 
   onPhase?.("publishing");
-  return publishSignedAnchor(pubkey, signed, lists);
+  return publishSignedAnchor(signed, () => clearNip85Activated(pubkey));
 }
 
 /**
@@ -198,7 +306,21 @@ export async function publishBrainstormTrustAnchor(
  * 10040 already exists on relays; never throws. Shared by the post-score poll
  * and the self-healing app-load effect (AutoActivateBrainstorm).
  */
-export async function ensureBrainstormTrustAnchor(pubkey: string, taPubkey: string): Promise<void> {
+export function ensureBrainstormTrustAnchor(pubkey: string, taPubkey: string): Promise<void> {
+  // One run per account at a time: the post-score poll and the app-load
+  // self-heal can both arrive while the other is still reading, and each would
+  // read "none" and sign its own kind 10040.
+  const key = `${pubkey}:${taPubkey}`;
+  const running = ensuring.get(key);
+  if (running) return running;
+  const run = ensureOnce(pubkey, taPubkey).finally(() => ensuring.delete(key));
+  ensuring.set(key, run);
+  return run;
+}
+
+const ensuring = new Map<string, Promise<void>>();
+
+async function ensureOnce(pubkey: string, taPubkey: string): Promise<void> {
   if (!pubkey || !taPubkey) return;
   if (isNip85Activated(pubkey)) return;
   // Nobody asked for this publish, so it must never raise the unlock modal. A
@@ -214,10 +336,21 @@ export async function ensureBrainstormTrustAnchor(pubkey: string, taPubkey: stri
   // "declared someone else", which is how a foreign 10040 could get silently
   // overwritten. Replacement happens only on the explicit surfaces (consent
   // card / modal), behind the replace warning.
+  //
+  // And it only ever adds to a Map it knows: one it read, or one the relays
+  // prove absent. "Found nothing" is also what a missed read looks like, and
+  // nobody is here to try again — started from nothing, our rows would replace
+  // their whole Map. The effect re-runs on the next app load.
+  let existing: string[][];
   try {
-    const existing = await checkExistingTrustProvider(pubkey, taPubkey);
-    if (existing === "brainstorm" || existing === "other") return;
-  } catch {}
+    await fetchOutboxRelayList(pubkey).catch(() => undefined);
+    const map = await probeTrustProviderList(pubkey);
+    if (statusOfRead(pubkey, taPubkey, map.event) !== "none") return;
+    if (!map.event && !map.provenAbsent) return;
+    existing = map.event?.tags ?? [];
+  } catch {
+    return;
+  }
   // A first declaration names their Trusted Lists too, when they have some —
   // one signature rather than a second prompt later.
   let lists: ListDesignation | null = null;
@@ -226,7 +359,7 @@ export async function ensureBrainstormTrustAnchor(pubkey: string, taPubkey: stri
     if (found.status === "missing") lists = found.designation;
   } catch {}
   try {
-    const signed = await signNip85(taPubkey, getNip85RelayUrl(), { lists, existing: [] });
+    const signed = await signNip85(taPubkey, getNip85RelayUrl(), { lists, existing, take: [] });
     const res = await publishToRelays(signed);
     if (res.success) {
       markNip85Activated(pubkey);
@@ -249,6 +382,10 @@ async function pollAndPublishTrustAnchor(pubkey: string): Promise<void> {
     try {
       const history = await apiClient.getUserHistory();
       taPubkey = history?.data?.ta_pubkey ?? null;
+      // The same answer `useSelfHistory` holds, which never refetches on its
+      // own (services/queries/userReads): writing it in is how the pages see
+      // the Assistant arrive. Only while it's still this Account's cache.
+      if (activeAccount()?.pubkey === pubkey) queryClient.setQueryData(historyKey(pubkey), history);
     } catch {
       continue;
     }

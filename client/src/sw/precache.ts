@@ -34,6 +34,15 @@ export const APP_SCREENS = [
 ];
 
 /**
+ * App-wide parts the entry loads lazily (App.tsx mounts them on every page):
+ * without them in the shell, an offline launch fails on their import.
+ */
+export const SHELL_PARTS = ["PrintJobHost", "RoutstrPurchaseHost"];
+
+/** A lazy chunk's module name: `/…/pages/MessagesPage.tsx` → `MessagesPage`. */
+const moduleName = (file: BuiltFile) => (file.facadeModuleId ?? "").replace(/^.*\//, "").replace(/\.[jt]sx?$/, "");
+
+/**
  * Fonts belong in the shell, or an offline launch draws in the fallback face —
  * the Latin subset of each, which is what the app's own words need. The other
  * subsets (Cyrillic, Greek, Vietnamese, Latin Extended) load when a page shows
@@ -54,6 +63,7 @@ function closure(bundle: Record<string, BuiltFile>, start: string, into: Set<str
 export function precacheLists(
   bundle: Record<string, BuiltFile>,
   screens: string[] = APP_SCREENS,
+  shellParts: string[] = SHELL_PARTS,
 ): { entry: string; shell: string[]; routes: string[]; missing: string[] } {
   const shell = new Set<string>();
   const entries = Object.values(bundle).filter((file) => file.type === "chunk" && file.isEntry);
@@ -63,11 +73,20 @@ export function precacheLists(
   for (const file of Object.values(bundle))
     if (file.type === "asset" && SHELL_FONT.test(file.fileName)) shell.add(file.fileName);
 
-  const routes = new Set<string>();
+  const lazyChunks = Object.values(bundle).filter(
+    (file) => file.type === "chunk" && file.isDynamicEntry && file.facadeModuleId,
+  );
   const found = new Set<string>();
-  for (const file of Object.values(bundle)) {
-    if (file.type !== "chunk" || !file.isDynamicEntry || !file.facadeModuleId) continue;
-    const name = file.facadeModuleId.replace(/^.*\//, "").replace(/\.[jt]sx?$/, "");
+  for (const file of lazyChunks) {
+    const name = moduleName(file);
+    if (!shellParts.includes(name)) continue;
+    found.add(name);
+    closure(bundle, file.fileName, shell);
+  }
+
+  const routes = new Set<string>();
+  for (const file of lazyChunks) {
+    const name = moduleName(file);
     if (!screens.includes(name)) continue;
     found.add(name);
     closure(bundle, file.fileName, routes);
@@ -77,6 +96,6 @@ export function precacheLists(
     entry: entries[0].fileName,
     shell: [...shell].sort(),
     routes: [...routes].sort(),
-    missing: screens.filter((name) => !found.has(name)),
+    missing: [...screens, ...shellParts].filter((name) => !found.has(name)),
   };
 }

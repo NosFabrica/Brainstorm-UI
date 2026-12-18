@@ -1,7 +1,8 @@
 import { useQuery } from "@tanstack/react-query";
 import { useScorePov, type ScorePov } from "@/components/score/TrustScorePov";
 import { useActiveAccountDisplay } from "@/hooks/useActiveAccountDisplay";
-import { resolveHouseObserver } from "@/services/trustSource";
+import { houseObserverQuery } from "@/lib/houseObserverQuery";
+import { hasOwnScores } from "@/lib/ownScores";
 
 /**
  * Whose distance are we showing, and is that the perspective the user picked?
@@ -12,7 +13,7 @@ import { resolveHouseObserver } from "@/services/trustSource";
  *  - anything else → the House observer, `originPov: "global"` — and
  *    `isFallback: true` when the toggle SAID personalized but no usable
  *    personal origin exists (the chrome tells the truth even when it
- *    disagrees with the toggle). `brainstorm_calc_completed` is a localStorage
+ *    disagrees with the toggle). `hasOwnScores` is a per-Account localStorage
  *    breadcrumb, not server truth — a second browser has it false.
  */
 export interface HopsOrigin {
@@ -39,18 +40,9 @@ export function resolveHopsOrigin(input: {
 export function useHopsOrigin(): HopsOrigin {
   const { pov } = useScorePov();
   const me = useActiveAccountDisplay();
-  // Resolves once per app load (module-memoized promise underneath too);
-  // both surfaces share this cache entry.
-  const houseQuery = useQuery({
-    queryKey: ["house-observer"],
-    queryFn: resolveHouseObserver,
-    staleTime: Infinity,
-    retry: 1,
-  });
-  let calcDone = false;
-  try {
-    calcDone = localStorage.getItem("brainstorm_calc_completed") === "true";
-  } catch {}
+  // Shared with every surface that asks (lib/houseObserverQuery); a miss is retried, not kept.
+  const houseQuery = useQuery({ ...houseObserverQuery, retry: 1 });
+  const calcDone = hasOwnScores(me?.pubkey);
   const resolved = resolveHopsOrigin({
     pov,
     viewerPubkey: me?.pubkey ?? null,

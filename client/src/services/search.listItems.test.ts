@@ -11,7 +11,15 @@ const HOUSE = "f".repeat(64);
 const ME = "1".repeat(64);
 const reqMock = vi.fn();
 vi.mock("@/lib/searchRelay", () => ({ searchRelay: () => ({ req: (...args: unknown[]) => reqMock(...args) }) }));
-vi.mock("@/services/trustSource", () => ({ resolveHouseObserver: () => Promise.resolve(HOUSE) }));
+const houseMock = vi.fn(() => Promise.resolve<string | null>(HOUSE));
+vi.mock("@/services/trustSource", () => ({ resolveHouseObserver: () => houseMock() }));
+// Every event goes through the store, which verifies; these carry no signature.
+vi.mock("@/lib/eventStore", async () => ({
+  // lib/eventStore's verified-deletion seam (useStoreEvents reads it): nothing deleted here.
+  isDeleted: () => false,
+  deletions$: { subscribe: () => ({ unsubscribe: () => {} }) },
+  eventStore: { ...(await import("@/test/fakeEventStore")).eventStoreDefaults },
+}));
 
 import { searchListItems } from "./search";
 
@@ -40,6 +48,13 @@ beforeEach(() => {
 });
 
 describe("searchListItems", () => {
+  it("asks nothing when the house can't be found, rather than every list's unranked items", async () => {
+    houseMock.mockResolvedValueOnce(null);
+    const answers = await searchListItems("fork coin", [{ key: PLACES, headers: [PLACES] }], { pov: "nosfabrica" });
+    expect(reqMock).not.toHaveBeenCalled();
+    expect(answers.get(PLACES)).toEqual({ events: [], full: false });
+  });
+
   it("asks every list in one REQ, each capped on its own, through the house's lens", async () => {
     const pending = searchListItems(
       `fork coin from:${nip19.npubEncode(ME)}`,

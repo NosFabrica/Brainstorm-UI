@@ -18,6 +18,8 @@
  * - PlaylistCard    music playlists and albums
  * - LearningCard    learning resources
  * - TorrentCard     NIP-35 torrents, with a magnet link
+ * - OpenFumesCard   OpenFumes gas and charging prices, points, bounties, station names, key moves
+ *                   (its own module, components/search/OpenFumesCard, loaded the first time one shows)
  *
  * Every card keeps the same frame as its neighbours (CardShell, the author
  * footer, slate chips) and `thing-card-<id>` as its root, so a tab that mixes
@@ -55,7 +57,7 @@ import {
   Vote,
   type LucideIcon,
 } from "lucide-react";
-import { useMemo, useState } from "react";
+import { memo, useMemo, useState } from "react";
 import type { NostrEvent } from "nostr-tools";
 import { nip19 } from "nostr-tools";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
@@ -86,10 +88,11 @@ import { EmojiText } from "@/components/ui/custom-emoji";
 import { useAddressedEvents } from "@/hooks/useAddressedEvents";
 import { formatListingPrice, parseListing } from "@/lib/listing";
 import { countriesLabel, durationLabel, serviceLabel } from "@/lib/marketplace";
+import { LazyOpenFumesCard } from "@/components/search/LazyOpenFumesCard";
 
-type Detail<T extends ThingDetail["type"]> = Extract<ThingDetail, { type: T }>;
+export type Detail<T extends ThingDetail["type"]> = Extract<ThingDetail, { type: T }>;
 
-interface CardProps<T extends ThingDetail["type"]> {
+export interface CardProps<T extends ThingDetail["type"]> {
   event: NostrEvent;
   author: SearchResult | null;
   score?: number | null;
@@ -102,7 +105,7 @@ interface CardProps<T extends ThingDetail["type"]> {
  * nothing for one it cannot — the tabs gate on the same read, so a tab never
  * asks it to.
  */
-export function ThingCard({
+export const ThingCard = memo(function ThingCard({
   event,
   author,
   score,
@@ -159,8 +162,10 @@ export function ThingCard({
       return <LearningCard {...base} detail={d} />;
     case "torrent":
       return <TorrentCard {...base} detail={d} />;
+    case "openfumes":
+      return <LazyOpenFumesCard {...base} detail={d} quoted={quoted} />;
   }
-}
+});
 
 // ——— Shared pieces ———
 
@@ -193,7 +198,7 @@ export function Stars({ stars, size = "sm", testId }: { stars: number; size?: "s
 }
 
 /** A thing's own picture in a fixed box, or its kind's icon on the quiet ground when it has none (or it fails). */
-function Picture({
+export function Picture({
   src,
   icon: Icon,
   shape = "rounded",
@@ -238,7 +243,7 @@ function Picture({
 }
 
 /** The name, with the reader's optional kind label beside it. */
-function Title({ event, thing, clamp = 1 }: { event: NostrEvent; thing: Thing; clamp?: 1 | 2 }) {
+export function Title({ event, thing, clamp = 1 }: { event: NostrEvent; thing: Thing; clamp?: 1 | 2 }) {
   return (
     <div className="flex min-w-0 items-start gap-2">
       <p
@@ -252,7 +257,7 @@ function Title({ event, thing, clamp = 1 }: { event: NostrEvent; thing: Thing; c
   );
 }
 
-function Description({ event, text, lines = 2 }: { event: NostrEvent; text: string | null; lines?: 2 | 3 | 4 }) {
+export function Description({ event, text, lines = 2 }: { event: NostrEvent; text: string | null; lines?: 2 | 3 | 4 }) {
   if (!text) return null;
   const clamp = lines === 4 ? "line-clamp-4" : lines === 3 ? "line-clamp-3" : "line-clamp-2";
   return (
@@ -266,7 +271,7 @@ function Description({ event, text, lines = 2 }: { event: NostrEvent; text: stri
 }
 
 /** One quiet line of meta, parts joined by a middle dot. */
-function MetaLine({ parts, icon: Icon }: { parts: (string | null | false | undefined)[]; icon?: LucideIcon }) {
+export function MetaLine({ parts, icon: Icon }: { parts: (string | null | false | undefined)[]; icon?: LucideIcon }) {
   const shown = parts.filter((p): p is string => !!p);
   if (shown.length === 0) return null;
   return (
@@ -323,7 +328,7 @@ export function Faces({ pubkeys, max = 4, testId }: { pubkeys: string[]; max?: n
 }
 
 /** The footer every card closes on, pushed to the bottom so a grid row lines up; room kept for a link in its corner. */
-function Footer({
+export function Footer({
   kicker,
   author,
   score,
@@ -402,19 +407,21 @@ export function CommunityCard(props: CardProps<"community">) {
 
 // ——— Fundraisers ———
 
-const sats = (n: number) => new Intl.NumberFormat("en-US").format(n);
+// One formatter each for every card: building an Intl formatter is the expensive part of using one.
+const SATS = new Intl.NumberFormat("en-US");
+const ONE_DECIMAL = new Intl.NumberFormat("en-US", { maximumFractionDigits: 1 });
+const WHOLE = new Intl.NumberFormat("en-US", { maximumFractionDigits: 0 });
+const MONTH_DAY = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric" });
+
+const sats = (n: number) => SATS.format(n);
 const satsWord = (n: number) => `${sats(n)} ${n === 1 ? "sat" : "sats"}`;
 const compactSats = (n: number) =>
-  n >= 1_000_000
-    ? `${new Intl.NumberFormat("en-US", { maximumFractionDigits: 1 }).format(n / 1_000_000)}M`
-    : n >= 10_000
-      ? `${new Intl.NumberFormat("en-US", { maximumFractionDigits: 0 }).format(n / 1000)}k`
-      : sats(n);
+  n >= 1_000_000 ? `${ONE_DECIMAL.format(n / 1_000_000)}M` : n >= 10_000 ? `${WHOLE.format(n / 1000)}k` : sats(n);
 
 /** "Ends in 3 days", "Ends today", "Ended Sep 4". */
 function deadlineWords(deadline: number, now = Date.now()): string {
   const ms = deadline * 1000 - now;
-  const date = new Date(deadline * 1000).toLocaleDateString(undefined, { month: "short", day: "numeric" });
+  const date = MONTH_DAY.format(new Date(deadline * 1000));
   if (ms <= 0) return `Ended ${date}`;
   const days = Math.floor(ms / 86_400_000);
   if (days === 0) return "Ends today";
@@ -715,7 +722,7 @@ export const MARKET_STATUS_CHIP: Record<MarketStatus, { word: string; tone: Tone
 
 export function marketCloseWords(closes: number, now = Date.now()): string {
   const ms = closes * 1000 - now;
-  const date = new Date(closes * 1000).toLocaleDateString(undefined, { month: "short", day: "numeric" });
+  const date = MONTH_DAY.format(new Date(closes * 1000));
   if (ms <= 0) return `Closed ${date}`;
   const hours = Math.floor(ms / 3_600_000);
   if (hours < 24)

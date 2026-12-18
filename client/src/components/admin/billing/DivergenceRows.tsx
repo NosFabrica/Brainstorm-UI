@@ -4,7 +4,7 @@
  * status chip, a date, an error — and, where the server has one, the action.
  * Rows read every field tolerantly: a lagging server may omit some.
  */
-import { Loader2, Plus, RefreshCw, RotateCcw, User, ExternalLink } from "lucide-react";
+import { Ban, Loader2, Plus, RefreshCw, RotateCcw, User, ExternalLink } from "lucide-react";
 import { eventLabel, eventTone, failureLabel, sourceLabel, statusLabel } from "./billingEventCopy";
 import { FlashFactsStrip } from "./FlashFactsStrip";
 import type { SignupGroup } from "./divergenceSections";
@@ -386,15 +386,23 @@ export function ExhaustedEventRowView({
 /** A paying signup on a plan with no mapping: the ids to map, and the button that maps them. */
 export function UnmappedPlanRowView({
   row,
+  others = [],
   profile,
   flashUrl,
+  busy = false,
   onCreateMapping,
+  onDismiss,
 }: {
   row: UnmappedPlanRow;
+  /** The same subscription's other deliveries; a dismiss settles them with this one. */
+  others?: UnmappedPlanRow[];
   profile?: ProfileBits;
   flashUrl: (id: string) => string;
+  busy?: boolean;
   onCreateMapping: (row: UnmappedPlanRow) => void;
+  onDismiss?: (subscriptionId: string) => void;
 }) {
+  const subscriptionId = row.flash_subscription_id;
   return (
     <li className={rowClass} data-testid={`billing-unmapped-${row.id}`}>
       <span className="flex min-w-0 flex-col gap-1">
@@ -426,17 +434,41 @@ export function UnmappedPlanRowView({
             </a>
           )}
         </span>
+        {others.length > 0 && (
+          <ul className={`space-y-0.5 ${meta}`}>
+            {others.map((o) => (
+              <li key={o.id} data-testid={`billing-unmapped-delivery-${o.id}`}>
+                {o.event ?? "event"} #{o.id}
+                {o.created_at ? ` · ${formatBillingDate(o.created_at)}` : ""}
+              </li>
+            ))}
+          </ul>
+        )}
       </span>
-      <button
-        type="button"
-        onClick={() => onCreateMapping(row)}
-        disabled={!row.flash_service_id || !row.flash_plan_id}
-        title="Map this Flash plan to a scheduling policy; the event replays on the next sweep"
-        className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-brand-primary px-2.5 py-1 text-[11px] font-semibold text-white transition-opacity hover:opacity-90 disabled:opacity-50"
-        data-testid={`billing-unmapped-create-${row.id}`}
-      >
-        <Plus className="h-3 w-3" /> Create mapping
-      </button>
+      <span className="flex shrink-0 items-center gap-1.5">
+        {onDismiss && subscriptionId && (
+          <button
+            type="button"
+            onClick={() => onDismiss(subscriptionId)}
+            disabled={busy}
+            title="Write these deliveries off without granting or mapping anything — for a plan this deployment will never map"
+            className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-2.5 py-1 text-[11px] font-semibold text-slate-600 transition-colors hover:bg-slate-50 disabled:opacity-50 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800"
+            data-testid={`billing-unmapped-dismiss-${row.id}`}
+          >
+            <Ban className="h-3 w-3" /> Dismiss
+          </button>
+        )}
+        <button
+          type="button"
+          onClick={() => onCreateMapping(row)}
+          disabled={!row.flash_service_id || !row.flash_plan_id}
+          title="Map this Flash plan to a scheduling policy; the event replays on the next sweep"
+          className="inline-flex items-center gap-1 rounded-lg bg-brand-primary px-2.5 py-1 text-[11px] font-semibold text-white transition-opacity hover:opacity-90 disabled:opacity-50"
+          data-testid={`billing-unmapped-create-${row.id}`}
+        >
+          <Plus className="h-3 w-3" /> Create mapping
+        </button>
+      </span>
     </li>
   );
 }

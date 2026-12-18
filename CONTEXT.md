@@ -71,6 +71,13 @@ Recovery password. Holds no authority the Backup does not already hold, and its
 absence costs convenience only.
 _Avoid_: vault, keystore, device key
 
+**Passkey**:
+A way to unlock an Account's key with Face ID, Touch ID or another device check
+instead of the Recovery password. It seals the key; it is not a copy of it, so it
+is never the Backup. Synced passkeys also sign the User in on a new device, from a
+sealed copy the backend keeps and cannot open.
+_Avoid_: biometric login, Face ID login, passwordless
+
 ### Sessions
 
 **Session**:
@@ -79,6 +86,16 @@ as a bearer token. Per-Account and short-lived; refreshed by signing again, not
 by a refresh token. Not the same as being signed in — the app can know its Active
 Account while holding no valid Session.
 _Avoid_: token, login, auth
+
+**Connected app**:
+An AI app — Claude, ChatGPT, Cursor, an agent on the User's own computer — that the
+User allowed, on `/connect`, to use the Brainstorm MCP as one of their Accounts. It
+holds the server's grant for that Account, not its Session and never its key: it
+reads as the Account and signs nothing. Its access goes back to a website, to an
+app listening on this device, or to an app on this device that registered a scheme
+of its own (`cursor:`). Settings › Connected apps lists them and disconnects one;
+signing out everywhere ends every one.
+_Avoid_: integration, connector, OAuth client, authorized app
 
 ### Trust signals
 
@@ -100,6 +117,67 @@ An account enough verified people have reported, past the backend's threshold
 The UI says who reported it — people the User follows, verified accounts,
 unverified ones — never what the account is.
 _Avoid_: scammer, bad actor, dangerous
+
+**Compromised**:
+An account whose key is in someone else's hands. A fact about the key, recorded
+by the server with the event that proves it (the owner saying so) and, once
+known, the owner's new account — not a verdict the network reached, which is
+**Flagged**. The UI says so wherever the account is shown and tells the reader
+what not to do; it describes the key, never the person. What the owner posted
+before the key changed hands is still theirs: the UI tells that apart from what
+came after, and never hides either.
+_Avoid_: hacked user, lost key, scammer, bad actor
+
+**New account** (of a Compromised account):
+The account the owner of a Compromised account moved to, recorded beside it.
+Shown wherever the old one is, with a Follow, and marked "New account" where it
+appears itself — it has few followers and no score yet, so without the mark the
+real account reads as the copy.
+_Avoid_: successor (code only), replacement, backup account
+
+**Retired**:
+An account its owner no longer uses, by the owner's own word. Not **Compromised**:
+the owner still holds the key, and nothing it posted is in doubt. The UI says so
+quietly wherever the account is shown, in the page's neutral tone and never as a
+warning, and sends the reader on to the owner's **Current account**.
+_Avoid_: abandoned, dead, inactive (an account can be quiet without being retired), deprecated
+
+**Current account** (of a Retired account):
+The account the owner of a Retired account uses now, recorded beside it. Shown
+wherever the retired one is, with a Follow, and placed above it in a list of
+people. It carries no mark of its own: it is simply them.
+_Avoid_: new account (that is a Compromised account's), main account, real account
+
+### Assistants and the Treasure Map
+
+**Deployment**:
+One running Brainstorm — staging, production — with its own backend and its
+own Assistant for each User. Named to people by the host its Assistant's NIP-05
+verifies on (`brainstorm.nosfabrica.com`), never by "staging"/"production".
+_Avoid_: environment, instance, server
+
+**This deployment's Assistant**:
+The Assistant this Deployment runs for the User: `ta_pubkey`, its one source.
+Another Deployment's Assistant for the same User is a different key — "another
+Assistant", exactly like an external service's.
+_Avoid_: the Assistant, your bot, service provider
+
+**Duty**:
+One row of the User's Treasure Map (kind 10040): a key such as `30382:rank`,
+the Assistant given it, and the relay it publishes to. A Duty is held by the
+Assistant the Map resolves it to — its own row, or the most specific broader
+key that reaches it (`3038x`, `*`). Fill empty, never take: a path adding this
+Deployment's Assistant fills a Duty nobody holds, and moves one another
+Assistant holds only in a Duty group the User chose to move.
+_Avoid_: tag, row, designation, assertion
+
+**Duty group**:
+Scores, Lists or Concepts — how the Treasure Map groups Duties (kinds
+30380–30389, 30390–30399, 39998/39999), and the unit a User moves from one
+Assistant to another. `DutyGroup` in `lib/treasureMap`, which adds Everything
+(a bare `*`). Not the Treasure Maps drafts' "category", which is the content a
+key reaches (the Profiles category).
+_Avoid_: Duty category, type, kind, role
 
 ### Concepts and the Dictionary
 
@@ -124,8 +202,9 @@ _Avoid_: self-reference, self-b (in prose)
 **Local copy**:
 Someone's own header for a community concept, pointing at it with
 `["b", <community coordinate>, "pointer"]`. A User's are authored by their
-Brainstorm Assistant. Today a copy repeats the community's definition; one day
-it may change it.
+Brainstorm Assistant or by the User themselves: a Dictionary entry's "Add to my
+Dictionary" offers both. An added copy repeats the community's definition; the
+User's own can be edited to change it.
 _Avoid_: fork, clone, override
 
 **Tier-three view**:

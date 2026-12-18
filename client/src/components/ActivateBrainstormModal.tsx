@@ -3,6 +3,8 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } f
 import { BrainLogo } from "@/components/BrainLogo";
 import { ChevronDown, Check, Loader2, ExternalLink, AlertCircle } from "lucide-react";
 import { checkExistingTrustProvider, publishBrainstormTrustAnchor } from "@/services/trustAnchor";
+import { useRankProvider } from "@/hooks/useRankProvider";
+import { useVerifiedHost } from "@/hooks/useVerifiedHost";
 import { useActiveAccountDisplay } from "@/hooks/useActiveAccountDisplay";
 import { nip85ExplainerSections } from "@/components/nip85Explainer";
 
@@ -24,6 +26,10 @@ export function ActivateBrainstormModal({ open, onOpenChange, serviceKey, onActi
   // WoT provider (a kind-10040 whose rank target isn't Brainstorm's). If so, we
   // warn that continuing replaces it — informed consent, not a silent overwrite.
   const [hasOtherProvider, setHasOtherProvider] = useState(false);
+  // Who holds the rank duty today, by name, and the site its NIP-05 verifies on.
+  const holder = useRankProvider(hasOtherProvider ? user?.pubkey : null);
+  const holderSite = useVerifiedHost(holder?.pubkey);
+  const holderLabel = holder ? `${holder.name}${holderSite ? ` (${holderSite})` : ""}` : "your current Assistant";
 
   useEffect(() => {
     // Cleared on every run, not only on close. Now that the Account is a
@@ -33,9 +39,11 @@ export function ActivateBrainstormModal({ open, onOpenChange, serviceKey, onActi
     setHasOtherProvider(false);
     if (!open) return;
     let cancelled = false;
-    (async () => {
+    // checkExistingTrustProvider never rejects: a failed read is "unknown".
+    void (async () => {
       if (!user?.pubkey) return;
       // "unknown"/"none" fall back to the generic disclaimer — best-effort.
+      // eslint-disable-next-line no-restricted-syntax -- relay probe: what the relays hold now, before a 10040 is written over it
       const status = await checkExistingTrustProvider(user.pubkey, serviceKey);
       if (!cancelled && status === "other") setHasOtherProvider(true);
     })();
@@ -71,7 +79,8 @@ export function ActivateBrainstormModal({ open, onOpenChange, serviceKey, onActi
       return;
     }
 
-    const result = await publishBrainstormTrustAnchor(user.pubkey, serviceKey, setActivateState);
+    // Activating moves Scores and only Scores; lists another Assistant holds stay theirs.
+    const result = await publishBrainstormTrustAnchor(user.pubkey, serviceKey, setActivateState, { take: ["scores"] });
 
     if (result.status === "success") {
       setActivateState("success");
@@ -242,7 +251,7 @@ export function ActivateBrainstormModal({ open, onOpenChange, serviceKey, onActi
                   </div>
                   <button
                     type="button"
-                    onClick={handleActivate}
+                    onClick={() => void handleActivate()}
                     className="flex h-11 w-full items-center justify-center gap-2 rounded-xl bg-brand-primary text-xs font-bold tracking-wide text-white shadow-lg shadow-brand-primary/20 transition-all duration-200 hover:bg-brand-primary-hover sm:h-12 sm:text-sm"
                     data-testid="button-activate-retry"
                   >
@@ -262,7 +271,7 @@ export function ActivateBrainstormModal({ open, onOpenChange, serviceKey, onActi
                   </div>
                   <button
                     type="button"
-                    onClick={handleActivate}
+                    onClick={() => void handleActivate()}
                     className="flex h-11 w-full items-center justify-center gap-2 rounded-xl bg-brand-primary text-xs font-bold tracking-wide text-white shadow-lg shadow-brand-primary/20 transition-all duration-200 hover:bg-brand-primary-hover sm:h-12 sm:text-sm"
                     data-testid="button-activate-retry"
                   >
@@ -279,9 +288,8 @@ export function ActivateBrainstormModal({ open, onOpenChange, serviceKey, onActi
                       >
                         <AlertCircle className="mt-px h-4 w-4 shrink-0 text-amber-600 dark:text-amber-400" />
                         <p className="text-[12px] leading-relaxed text-amber-800 dark:text-amber-200">
-                          Another provider is already publishing your scores. Continuing will{" "}
-                          <strong className="font-bold">replace it</strong> with Brainstorm for your trusted assertions
-                          going forward.
+                          This <strong className="font-bold">replaces {holderLabel}</strong> for your scores. Only your
+                          scores move: lists and concepts another Assistant keeps stay with it.
                         </p>
                       </div>
                     ) : (
@@ -296,7 +304,7 @@ export function ActivateBrainstormModal({ open, onOpenChange, serviceKey, onActi
                     ))}
                   <button
                     type="button"
-                    onClick={handleActivate}
+                    onClick={() => void handleActivate()}
                     disabled={activateState === "signing" || activateState === "publishing"}
                     className="flex h-11 w-full items-center justify-center gap-2 rounded-xl bg-brand-primary text-xs font-bold tracking-wide text-white shadow-lg shadow-brand-primary/20 transition-all duration-200 hover:bg-brand-primary-hover disabled:cursor-not-allowed disabled:opacity-70 sm:h-12 sm:text-sm"
                     data-testid="button-activate-confirm"

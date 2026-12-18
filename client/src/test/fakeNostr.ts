@@ -16,6 +16,7 @@ export const nostrReadDefaults = {
   fetchEventsByAuthors: async () => [],
   fetchAddressableEvents: async () => new Map(),
   fetchCollectionProducts: async () => [],
+  fetchIndexesListing: async () => [],
   fetchRecentByKinds: async () => [],
   fetchLiveStreams: async () => [],
   fetchNotesByHashtag: async () => [],
@@ -25,8 +26,13 @@ export const nostrReadDefaults = {
   refreshProfileEvent: async () => null,
   fetchProfilePrefs: async () => null,
   fetchAlertPrefs: async () => null,
+  // Nothing read, so nothing private is published over it.
+  fetchPrivateAppData: async () => ({ status: "unknown" }),
+  ALERT_PREFS_D_TAG: "brainstorm.world/alert-prefs",
   fetchOutboxRelayList: async () => undefined,
   fetchTrustProviderList: async () => undefined,
+  // The relays answered and hold no 10040: a first one may be written.
+  probeTrustProviderList: async () => ({ event: undefined, provenAbsent: true }),
   fetchReportsForPubkey: async () => [],
   getNip85RelayUrl: () => "wss://nip85.test",
 };

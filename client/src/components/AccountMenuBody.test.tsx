@@ -7,7 +7,7 @@ import type { BrainstormAccount } from "@/accounts/metadata";
 import type { PickerIdentity } from "@/accounts/picker";
 import { AccountMenuBody, useAccountMenu } from "./AccountMenuBody";
 
-const removeAccountFromDevice = vi.fn(() => false);
+const removeAccountFromDevice = vi.fn((_account: BrainstormAccount) => false);
 const navigate = vi.fn();
 /** The dialog turns on whether a copy of the key exists off this device. */
 const losesKey = vi.fn(() => false);
@@ -27,7 +27,9 @@ vi.mock("@/accounts/picker", async (original) => ({
 vi.mock("wouter", () => ({ useLocation: () => ["/dashboard", (to: string) => navigate(to)] }));
 vi.mock("@/components/ShareProfileModal", () => ({ ShareProfileModal: () => null }));
 vi.mock("@/components/ThemeToggle", () => ({ ThemeToggle: () => null }));
-vi.mock("@/services/api", () => ({ apiClient: { getHouseInfluence: async () => 0 } }));
+vi.mock("@/services/api", () => ({
+  apiClient: { getHouseInfluence: async () => 0, getUserOverview: async () => ({ data: { influence: 0 } }) },
+}));
 // The menu's "see plans" row reads the subscription; these tests are about
 // accounts, so pin it to "no policy" rather than standing up the session hook.
 const subState = vi.hoisted(() => ({ isFree: true, isError: false }));
@@ -46,6 +48,9 @@ vi.mock("@/hooks/useSubscription", () => ({
     refetch: () => {},
   }),
 }));
+// The Account setup row's counts — the one part of the menu that reads the setup model.
+const setup = vi.hoisted(() => ({ remaining: 0, optionalRemaining: 0 }));
+vi.mock("@/hooks/useFinishSetup", () => ({ useFinishSetup: () => setup }));
 
 const USER: AccountDisplay = {
   pubkey: "a".repeat(64),
@@ -57,13 +62,22 @@ const USER: AccountDisplay = {
 const account = { id: "bob-key", pubkey: "b".repeat(64) } as unknown as BrainstormAccount;
 
 /** The panel as a host renders it: the body, plus the modals that live outside it. */
-function Panel({ onLogout = () => {}, close = () => {} }: { onLogout?: () => void; close?: () => void }) {
+function Panel({
+  onLogout = () => {},
+  close = () => {},
+  tiles,
+}: {
+  onLogout?: () => void;
+  close?: () => void;
+  tiles?: boolean;
+}) {
   const menu = useAccountMenu(USER, onLogout, close);
   return (
     <>
       <AccountMenuBody
         user={USER}
         isAdmin={false}
+        tiles={tiles}
         onNavigate={menu.onNavigate}
         onInvite={menu.onInvite}
         onRequestLogout={menu.onRequestLogout}
@@ -81,6 +95,8 @@ beforeEach(() => {
   vi.clearAllMocks();
   losesKey.mockReturnValue(false);
   removeAccountFromDevice.mockReturnValue(false);
+  setup.remaining = 0;
+  setup.optionalRemaining = 0;
 });
 
 describe("the identity card", () => {
@@ -235,5 +251,62 @@ describe("the plan row", () => {
       subState.isFree = true;
       subState.isError = false;
     }
+  });
+});
+
+// The way back to /setup once the header pill has gone, and the one place the
+// optional steps are counted — quietly, inside the menu, never on the avatar.
+describe("the Account setup row", () => {
+  it("counts the required steps left, as the header pill does", () => {
+    setup.remaining = 2;
+    setup.optionalRemaining = 1;
+    renderWithProviders(<Panel />);
+
+    expect(screen.getByTestId("dropdown-account-setup-count")).toHaveTextContent("2 steps left");
+  });
+
+  it("counts the optional steps once the required ones are done", () => {
+    setup.optionalRemaining = 1;
+    renderWithProviders(<Panel />);
+
+    expect(screen.getByTestId("dropdown-account-setup-count")).toHaveTextContent("1 optional step");
+  });
+
+  // The row is a to-do, not a fixture: once nothing remains, required or optional,
+  // it goes — as the header pill, the dashboard card and the count already do.
+  // The checklist stays at /setup for anyone who wants it.
+  it("goes once everything is done, optional included", () => {
+    renderWithProviders(<Panel close={vi.fn()} />);
+    expect(screen.queryByTestId("dropdown-account-setup")).toBeNull();
+  });
+
+  it("stays, uncounted on the avatar, while an optional step remains", () => {
+    setup.optionalRemaining = 1;
+    renderWithProviders(<Panel close={vi.fn()} />);
+    expect(screen.getByTestId("dropdown-account-setup")).toBeInTheDocument();
+  });
+});
+
+// Theme lives on Settings › Profile › Appearance, where every other setting is;
+// the menu's duplicate row went (2026-11-02), a band shorter on a phone.
+describe("AccountMenuBody — no Appearance row", () => {
+  it("has no theme control of its own", () => {
+    renderWithProviders(<Panel close={vi.fn()} />);
+    expect(screen.queryByText(/^appearance$/i)).toBeNull();
+    expect(screen.queryByTestId("dropdown-appearance")).toBeNull();
+  });
+});
+
+// The phone's bottom bar already has Search · Dashboard · Network · Messages, a
+// thumb away, so the phone's sheet leaves the four tiles out; the desktop menu,
+// with no bar beneath it, keeps them.
+describe("AccountMenuBody — the destination tiles", () => {
+  it("shows them by default, and leaves them out when told the bar has them", () => {
+    const { unmount } = renderWithProviders(<Panel close={vi.fn()} />);
+    expect(screen.getByTestId("account-nav-dashboard")).toBeInTheDocument();
+    unmount();
+    renderWithProviders(<Panel close={vi.fn()} tiles={false} />);
+    expect(screen.queryByTestId("account-nav-dashboard")).toBeNull();
+    expect(screen.getByTestId("dropdown-insights")).toBeInTheDocument();
   });
 });

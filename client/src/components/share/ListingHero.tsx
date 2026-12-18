@@ -18,6 +18,7 @@ import { ListingOptions } from "@/components/share/ListingOptions";
 import { ListingShipping } from "@/components/share/ListingShipping";
 import type { NostrEvent } from "nostr-tools";
 import { EmojiText } from "@/components/ui/custom-emoji";
+import { registerBottomChrome } from "@/lib/bottomChrome";
 
 type ListingEvent = Pick<NostrEvent, "id" | "pubkey" | "kind" | "created_at" | "tags">;
 
@@ -83,6 +84,28 @@ export function ListingHero({
     return () => observer.disconnect();
     // Re-attached when the listing changes: the buttons are a new node.
   }, [event.id]);
+  // That bar takes its place at the foot of the window while it is drawn (lib/bottomChrome): the
+  // page ends above it, and what floats down there stands over it. A floating button was drawn
+  // over the way to buy. Above a phone's width it is not drawn, and takes none.
+  const [buyBar, setBuyBar] = useState<HTMLDivElement | null>(null);
+  useEffect(() => {
+    if (!buyBar) return;
+    let release = () => {};
+    const take = () => {
+      release();
+      release =
+        getComputedStyle(buyBar).display === "none"
+          ? () => {}
+          : registerBottomChrome("buybar", `${buyBar.offsetHeight || 56}px`);
+    };
+    take();
+    const watch = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(take);
+    watch?.observe(buyBar);
+    return () => {
+      watch?.disconnect();
+      release();
+    };
+  }, [buyBar]);
   // A long description opens folded: its start, and the rest on request.
   const [wholeStory, setWholeStory] = useState(false);
   // A handful of categories is enough to say what this is; the rest are one tap away.
@@ -335,10 +358,12 @@ export function ListingHero({
 
       {/* Phones only: the way to buy, kept in reach while the story is read.
           The same link out as the button above — payment stays with the
-          seller. It sits on top of the tab bar (lib/bottomChrome). */}
+          seller. It sits on top of the tab bar (lib/bottomChrome): on what
+          else stands at the foot, not on its own height. */}
       {sellable && buy && actionsGone && (
         <div
-          className="fixed inset-x-0 bottom-[var(--bs-bottom-chrome,0px)] z-30 flex items-center justify-between gap-3 border-t border-slate-200 bg-white/95 px-4 py-2 backdrop-blur dark:border-slate-800 dark:bg-slate-900/95 sm:hidden"
+          ref={setBuyBar}
+          className="fixed inset-x-0 bottom-[calc(var(--bs-bottom-chrome,0px)-var(--bs-chrome-buybar,0px))] z-30 flex items-center justify-between gap-3 border-t border-slate-200 bg-white/95 px-4 py-2 backdrop-blur dark:border-slate-800 dark:bg-slate-900/95 sm:hidden"
           data-testid="listing-hero-buybar"
         >
           <span className="min-w-0">

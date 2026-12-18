@@ -78,6 +78,19 @@ export function bookOf(item: Item, definition: ConceptDefinition): Book | null {
 }
 
 /**
+ * An ISBN in its thirteen digits, whichever way it was written ("0-441-17271-7", "9780441172719"):
+ * the one form two ISBNs are compared in. Null for what isn't an ISBN's worth of digits.
+ */
+export function isbn13Of(raw: string | null | undefined): string | null {
+  const digits = (raw ?? "").replace(/[^0-9Xx]/g, "").toUpperCase();
+  if (/^\d{13}$/.test(digits)) return digits;
+  if (!/^\d{9}[\dX]$/.test(digits)) return null;
+  const body = `978${digits.slice(0, 9)}`;
+  const sum = [...body].reduce((total, d, i) => total + Number(d) * (i % 2 ? 3 : 1), 0);
+  return `${body}${(10 - (sum % 10)) % 10}`;
+}
+
+/**
  * "Duncan, Michael (Podcaster)" → "Michael Duncan"; "Kennedy, X. & Gioia, D."
  * → "X. Kennedy & D. Gioia". A name already in cover order is left alone.
  */

@@ -43,6 +43,13 @@ export interface SchedulingItem {
   support_included?: boolean;
   manual_quota_limit: number;
   manual_quota_window_seconds: number;
+  /**
+   * Brainstorm AI tokens a user on this policy may spend per window: null is
+   * no limit, 0 is no AI. Optional: servers older than the AI gateway don't send it.
+   */
+  ai_token_limit?: number | null;
+  /** The rolling window `ai_token_limit` counts over. Optional, as above. */
+  ai_token_window_seconds?: number;
 }
 
 export interface CreateSchedulingBody {
@@ -57,6 +64,10 @@ export interface CreateSchedulingBody {
   support_included?: boolean;
   manual_quota_limit?: number;
   manual_quota_window_seconds?: number;
+  /** null is no limit, 0 is no AI. On an update, an explicit null lifts the limit; left out keeps it. */
+  ai_token_limit?: number | null;
+  /** Never null: the server refuses one. */
+  ai_token_window_seconds?: number;
 }
 
 export type UpdateSchedulingBody = Partial<CreateSchedulingBody>;
@@ -148,7 +159,8 @@ export const schedulingApi = {
     return adminJson(`/admin/scheduling/${id}/users${suffix}`, "Failed to fetch policy users");
   },
 
-  async assignPolicyUsers(id: number, pubkeys: string[]): Promise<{ assigned: number }> {
+  /** `skipped` are users something else was updating; they were left as they were. */
+  async assignPolicyUsers(id: number, pubkeys: string[]): Promise<{ assigned: number; skipped?: string[] }> {
     return adminJson(`/admin/scheduling/${id}/users`, "Failed to assign users", jsonBody("PUT", { pubkeys }), 30000);
   },
 };

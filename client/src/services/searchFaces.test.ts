@@ -10,10 +10,17 @@ import { Observable } from "rxjs";
 const reqMock = vi.fn();
 vi.mock("@/lib/searchRelay", () => ({ searchRelay: () => ({ req: (...a: unknown[]) => reqMock(...a) }) }));
 
-const storeGet = vi.fn<() => NostrEvent | undefined>(() => undefined);
-const storeAdd = vi.fn();
+const storeGet = vi.fn<(pubkey?: string) => NostrEvent | undefined>(() => undefined);
+/** The store's answer to an add: by default the event, kept. */
+const storeAdd = vi.fn((e: NostrEvent): NostrEvent | null => e);
 vi.mock("@/lib/eventStore", () => ({
-  eventStore: { getReplaceable: () => storeGet(), add: (e: NostrEvent) => storeAdd(e) },
+  // lib/eventStore's verified-deletion seam (useStoreEvents reads it): nothing deleted here.
+  isDeleted: () => false,
+  deletions$: { subscribe: () => ({ unsubscribe: () => {} }) },
+  eventStore: {
+    getReplaceable: (_kind: number, pubkey: string) => storeGet(pubkey),
+    add: (e: NostrEvent) => storeAdd(e),
+  },
 }));
 
 const loadReplaceableMock = vi.fn<() => Promise<NostrEvent | undefined>>(() => Promise.resolve(undefined));
@@ -21,6 +28,7 @@ vi.mock("@/lib/loaders", () => ({ loadReplaceable: (...a: unknown[]) => loadRepl
 
 const outboxMock = vi.fn<(pk: string, fallback: string[]) => string[]>((_pk, fallback) => fallback);
 vi.mock("@/lib/relayRouting", () => ({
+  setRelayListWarmGate: () => {},
   outboxRelays: async (pk: string, fallback: string[]) => outboxMock(pk, fallback),
 }));
 vi.mock("@/lib/relays", () => ({ PROFILE_RELAYS: ["wss://default.example/"] }));
@@ -49,6 +57,7 @@ const answers = (events: NostrEvent[]) =>
 
 beforeEach(() => {
   vi.clearAllMocks();
+  storeAdd.mockImplementation((e) => e);
   storeGet.mockReturnValue(undefined);
   loadReplaceableMock.mockResolvedValue(undefined);
   outboxMock.mockImplementation((_pk, fallback) => fallback);
@@ -91,11 +100,26 @@ describe("fetchPillProfiles", () => {
     expect((await fetchPillProfiles([JOE])).get(JOE)?.displayName).toBe("New Name");
   });
 
-  it("what the store already holds is the starting point, and every answer goes back into it", async () => {
-    storeGet.mockReturnValue(profile("Held Already", 300));
+  it("every answer goes into the store, and the face is the store's kept copy", async () => {
+    const kept = profile("Kept Copy", 300);
+    storeAdd.mockImplementation(() => kept);
+    reqMock.mockImplementation(() => answers([profile("Relay Copy", 100)]));
     const found = await fetchPillProfiles([JOE]);
-    expect(found.get(JOE)?.displayName).toBe("Held Already");
     expect(storeAdd).toHaveBeenCalled();
+    expect(found.get(JOE)?.displayName).toBe("Kept Copy");
+  });
+
+  // The search relay's answers were drawn whether the store kept them or not,
+  // and keyed by whoever signed them, asked for or not.
+  it("never draws a kind-0 the store refused, nor one for a key not asked", async () => {
+    const ana = "a".repeat(64);
+    const forged = profile("Forged", 500);
+    storeAdd.mockImplementation((e) => (e.id === forged.id ? null : e));
+    reqMock.mockImplementation(() => answers([forged, profile("Stranger", 600, ana)]));
+    loadReplaceableMock.mockResolvedValue(profile("Genuine", 100));
+    const found = await fetchPillProfiles([JOE]);
+    expect(found.get(JOE)?.displayName).toBe("Genuine");
+    expect(found.has(ana)).toBe(false);
   });
 
   // A pill whose profile is already in hand must not sit on its skeleton while two network
@@ -107,6 +131,18 @@ describe("fetchPillProfiles", () => {
     expect(found.get(JOE)?.displayName).toBe("Held Already");
     expect(reqMock).not.toHaveBeenCalled();
     expect(loadReplaceableMock).not.toHaveBeenCalled();
+  });
+
+  it("asks only for the faces it is missing", async () => {
+    const ana = "a".repeat(64);
+    storeGet.mockImplementation((pubkey) => (pubkey === JOE ? profile("Held Already", 300) : undefined));
+    reqMock.mockImplementation(() => answers([profile("Ana", 100, ana)]));
+    const found = await fetchPillProfiles([JOE, ana]);
+    expect(found.get(ana)?.displayName).toBe("Ana");
+    expect((reqMock.mock.calls[0][0] as { authors: string[] }).authors).toEqual([ana]);
+    expect(loadReplaceableMock).toHaveBeenCalledTimes(1);
+    storeGet.mockReset();
+    storeGet.mockReturnValue(undefined);
   });
 
   it("does not wait on the slower source once it has a face for everybody", async () => {

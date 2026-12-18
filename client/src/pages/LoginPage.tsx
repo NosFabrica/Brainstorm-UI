@@ -18,12 +18,15 @@ import { HERO_SOLO } from "@/lib/heroScenes";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
+import { PasskeySignInButton } from "@/components/PasskeySignInButton";
+import { usePasskeySupport } from "@/hooks/usePasskeySupport";
+import { sameOriginPath } from "@/lib/safeHref";
 
 function getNextPath(): string {
   try {
     const params = new URLSearchParams(window.location.search);
-    const next = params.get("next");
-    if (next && next.startsWith("/") && !next.startsWith("//") && next !== "/login") return next;
+    const next = sameOriginPath(params.get("next"), window.location.origin, ["/login"]);
+    if (next) return next;
   } catch {}
   return "/";
 }
@@ -78,6 +81,8 @@ export default function LoginPage() {
   // Installed to a phone's home screen with no extension in it: the signer app leads
   // instead of a button that can only fail. One that is there keeps its button.
   const installedApp = useExtensionUnreachable();
+  const passkey = usePasskeySupport();
+  const passkeyLeads = !!passkey.support?.supported;
   const nextPath = getNextPath();
   const inviterPubkey = getInviterPubkey();
 
@@ -145,7 +150,7 @@ export default function LoginPage() {
 
   const handleRetryExtension = () => {
     setFailureOpen(false);
-    setTimeout(() => onLogin(), 100);
+    setTimeout(() => void onLogin(), 100);
   };
 
   return (
@@ -158,8 +163,10 @@ export default function LoginPage() {
         <div className="absolute inset-0 z-0" aria-hidden="true">
           {/* The panel is always dark editorial (violet→ink), so force the DARK
               (lit-constellation) scene variant regardless of app theme. The
-              gradient base shows through until the first photo decodes. */}
-          <HeroSceneRotator variant="dark" scenes={HERO_SOLO} />
+              gradient base shows through until the first photo decodes.
+              `media` is the panel's own `lg:` breakpoint: below it the panel is
+              hidden, and a phone must not download a photo it never shows. */}
+          <HeroSceneRotator variant="dark" scenes={HERO_SOLO} media="(min-width: 1024px)" sizes="45vw" />
           {/* Ink scrim for legibility + a faint Aurora tint at the top. */}
           <div className="absolute inset-0 bg-gradient-to-t from-slate-950 via-slate-950/70 to-slate-950/25" />
           <div className="absolute inset-0 bg-brand-primary/10 mix-blend-overlay" />
@@ -261,11 +268,20 @@ export default function LoginPage() {
             )}
 
             <div className={hasAccounts ? "space-y-3" : "mt-6 space-y-3"}>
+              {/* A passkey leads wherever the browser can use one: one tap, on this
+                device or a brand-new one. It hides itself where it can't. */}
+              <PasskeySignInButton
+                primary
+                support={passkey.support}
+                method={passkey.method}
+                onSignedIn={routeAfterLogin}
+                onUseKey={openNsec}
+              />
               {!installedApp && (
                 <Button
-                  onClick={onLogin}
+                  onClick={() => void onLogin()}
                   disabled={loading}
-                  variant="neutral"
+                  variant={passkeyLeads ? "outline" : "neutral"}
                   size="lg"
                   className="w-full"
                   data-testid="button-signin-extension"
@@ -297,7 +313,7 @@ export default function LoginPage() {
                 choices there are. */}
               <Button
                 type="button"
-                variant={installedApp ? "neutral" : "outline"}
+                variant={installedApp && !passkeyLeads ? "neutral" : "outline"}
                 size="lg"
                 onClick={() => setRemoteOpen(true)}
                 className="w-full"
@@ -445,12 +461,12 @@ export default function LoginPage() {
         inviterPubkey={inviterPubkey}
         onCreated={() => {
           setCreateOpen(false);
-          // Every new account goes through the guided onboarding wizard (profile
-          // photo/banner/bio → follow → backup) — including invitees, who used to
-          // skip it. If they came from a value gate / invite link with ?next=, we
-          // thread it so onboarding returns them there (e.g. the inviter's profile,
-          // now connected) when it finishes. Onboarding is skippable.
-          const dest = nextPath !== "/" ? `/setup?next=${encodeURIComponent(nextPath)}` : "/setup";
+          // Every new account goes through the first run (/start: what you're
+          // into → people to follow → all set) — invitees included. A ?next=
+          // from a value gate or invite link is threaded through, so finishing
+          // returns them there (e.g. the inviter's profile, now connected).
+          // The first run is skippable.
+          const dest = nextPath !== "/" ? `/start?next=${encodeURIComponent(nextPath)}` : "/start";
           navigate(dest, { replace: true });
         }}
       />
