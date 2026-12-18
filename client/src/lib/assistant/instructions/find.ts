@@ -47,8 +47,13 @@ export interface Found {
 
 /** A word in what it's asked by says most; in its summary, less; in its id, least. */
 const WEIGHTS = { asks: 3, summary: 2, id: 1 } as const;
-/** Below this, a match is a word in common, not an instruction for what was said. */
-export const FOUND_LEAST = 6;
+/**
+ * Below this, a match is a word in common, not an instruction for what was said. A word's rarity is
+ * counted against the most a word can have in this library, so the bar is the same however many
+ * instructions are offered: a word only one instruction asks by clears it, as does one only its
+ * summary says; a word only its id has, or one many share, does not.
+ */
+export const FOUND_LEAST = 1.5;
 
 /** The instructions a search can find: the ones read when asked about. */
 export interface Library {
@@ -74,7 +79,8 @@ export function libraryOf(
   const seen = new Map<string, number>();
   for (const s of searched)
     for (const word of new Set([...s.asks, ...s.summary, ...s.id])) seen.set(word, (seen.get(word) ?? 0) + 1);
-  const rarity = (word: string) => Math.log(1 + searched.length / (seen.get(word) ?? searched.length));
+  const rarest = Math.log(1 + searched.length);
+  const rarity = (word: string) => Math.log(1 + searched.length / (seen.get(word) ?? searched.length)) / rarest;
   const ids = new Set(instructions.map((i) => i.id));
   return {
     all: instructions,

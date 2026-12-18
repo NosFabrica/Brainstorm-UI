@@ -138,4 +138,24 @@ describe("a behaviour case", () => {
     expect(toolTableOf(rows)).toContain("| m | all | 1/1 | 0 |");
     expect(withheldTableOf(rows)).toContain("| m | search.or-feed | 1/1 | 0/1 | earns its place |");
   });
+
+  it("gives no verdict on an instruction the model was never told or read", async () => {
+    // search.trending is read when asked about, and nothing here asks about it.
+    const unasked: ToolCase = {
+      id: "u",
+      capability: "core",
+      says: "hello there",
+      replyHas: [/hi/i],
+      instruction: "search.trending",
+    };
+    const rows = await runToolEval({
+      models: [{ name: "m", make: () => ({ model: scripted(says("Hi!"), says("Hi!")) }) }],
+      cases: [unasked],
+      instructions,
+    });
+    expect(rows[0].results[0]).toMatchObject({ arm: "with", reached: false });
+    expect(withheldTableOf(rows)).toContain(
+      "| m | search.trending | 0/0 | 0/0 | not reached: never told or read, so not measured (1 case not reached) |",
+    );
+  });
 });

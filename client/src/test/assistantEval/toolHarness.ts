@@ -58,6 +58,11 @@ export interface ToolResult {
   arm: ToolArm;
   /** The instruction the case is for, where it names one. */
   instruction?: string;
+  /**
+   * Under `with`, for a case that names an instruction: whether its body reached the model, in the
+   * system prompt or a read_instruction answer. A case it never reached says nothing of it.
+   */
+  reached?: boolean;
   passed: boolean;
   /** What failed, said plainly, for reading the run. */
   why: string[];
@@ -164,7 +169,16 @@ export async function runToolCase({
 }): Promise<ToolResult> {
   const made: ToolCall[] = [];
   const shown = arm === "without" && body ? withholding(model, body) : model;
+  let reached = false;
   const counted: Model = async (request) => {
+    if (
+      body &&
+      (request.system.includes(body) ||
+        request.messages.some(
+          (m) => m.role === "tool" && (m.output as { instruction?: unknown } | null)?.instruction === body,
+        ))
+    )
+      reached = true;
     const reply = await shown(request);
     made.push(...reply.toolCalls);
     return reply;
@@ -177,6 +191,7 @@ export async function runToolCase({
     passed: false,
     why: [],
     calls: made.map((c) => c.name),
+    ...(arm === "with" && body && { reached }),
     ...over,
   });
   try {
@@ -282,22 +297,33 @@ export function withheldTableOf(rows: ToolRow[]): string {
     const withIt = of("with");
     const without = of("without");
     const ids = [...new Set(without.map((r) => r.case))];
-    const byInstruction = new Map<string, { with: number; without: number; n: number }>();
+    const byInstruction = new Map<string, { with: number; without: number; n: number; unreached: number }>();
     for (const id of ids) {
       const w = withIt.find((r) => r.case === id);
       const o = without.find((r) => r.case === id);
       if (!w || !o || w.error || o.error || !o.instruction) continue;
       const key = o.instruction;
-      const row = byInstruction.get(key) ?? { with: 0, without: 0, n: 0 };
+      const row = byInstruction.get(key) ?? { with: 0, without: 0, n: 0, unreached: 0 };
+      // Never told it nor read it, the model was asked the same both times: no verdict on it.
+      if (w.reached === false) {
+        row.unreached++;
+        byInstruction.set(key, row);
+        continue;
+      }
       row.n++;
       row.with += +w.passed;
       row.without += +o.passed;
       byInstruction.set(key, row);
     }
-    for (const [id, r] of byInstruction)
-      lines.push(
-        `| ${model} | ${id} | ${r.with}/${r.n} | ${r.without}/${r.n} | ${r.without >= r.with ? "known: a candidate to cut" : "earns its place"} |`,
-      );
+    for (const [id, r] of byInstruction) {
+      const verdict = !r.n
+        ? "not reached: never told or read, so not measured"
+        : r.without >= r.with
+          ? "known: a candidate to cut"
+          : "earns its place";
+      const unreached = r.unreached ? ` (${r.unreached} case${r.unreached > 1 ? "s" : ""} not reached)` : "";
+      lines.push(`| ${model} | ${id} | ${r.with}/${r.n} | ${r.without}/${r.n} | ${verdict}${unreached} |`);
+    }
   }
   return lines.join("\n");
 }

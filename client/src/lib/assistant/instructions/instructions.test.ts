@@ -12,6 +12,7 @@ import { LISTS } from "@/test/assistantEval/fixtures";
 import { parseInstruction } from "./format";
 import { readInstructions } from "./plugin";
 import { INSTRUCTIONS, libraryFor, readInstruction } from "./registry";
+import { guideFor, READ_INSTRUCTION } from "./guide";
 import { ASSISTANT_PAGES } from "@/lib/assistant/pages/catalog";
 import { pageInstruction } from "@/lib/assistant/pages/pages";
 
@@ -111,6 +112,19 @@ describe("finding an instruction by what is said (no model)", () => {
     expect(library.find("hi")).toEqual([]);
   });
 
+  it("finds each by its asks however few others are offered with it", () => {
+    // The smallest library it can be in: only its own tools offered, and no pages beside it.
+    const missed = all
+      .filter((i) => i.load === "asked")
+      .flatMap((i) => {
+        const alone = libraryFor(new Set(i.tools));
+        return i.asks
+          .filter((ask) => !alone.find(ask, TOP).some((f) => f.meta.id === i.id))
+          .map((ask) => `${i.id} isn't found for "${ask}" among ${alone.all.length}`);
+      });
+    expect(missed).toEqual([]);
+  });
+
   it("finds only what its tools are offered for", () => {
     const bare = libraryFor(new Set());
     expect(bare.all.map((i) => i.id)).not.toContain("search.trending");
@@ -163,5 +177,28 @@ describe("an instruction file", () => {
     expect("problems" in wrong && wrong.problems).toEqual([
       "It is read when asked about, so it needs asks: what a person says that it's for.",
     ]);
+  });
+});
+
+describe("an instruction that can't be loaded", () => {
+  // As after a deploy, or offline: the area's bodies are a chunk the browser can't fetch.
+  const unloadable = () => {
+    const library = libraryFor(new Set(["search_relay", "chart_search"]));
+    return { ...library, read: () => Promise.reject(new Error("Failed to fetch dynamically imported module")) };
+  };
+  const turn = { history: [], said: "what's trending on nostr", tail: () => "t", doing: () => {}, ended: false };
+
+  it("is told by its summary before the first call, and the turn goes on", async () => {
+    const guide = guideFor(unloadable, turn);
+    await guide.prepare();
+    expect(guide.context?.join("")).toContain("search.trending: What's trending");
+  });
+
+  it("is answered as not loaded when the model reads it", async () => {
+    const guide = guideFor(unloadable, turn);
+    expect(await guide.run({ id: "c", name: READ_INSTRUCTION, input: { id: "search.trending" } }, 0)).toMatchObject({
+      status: "error",
+      message: expect.stringContaining("couldn't be loaded"),
+    });
   });
 });

@@ -119,6 +119,8 @@ model is told.
 
 - A new instruction comes with at least one case naming it.
 - Its verdict is in the withheld table: **earns its place**, or **known: a candidate to cut** (as well without).
+  A case where the instruction never reached the model (not told, not read) gets no verdict: it is counted as
+  **not reached**, which usually means its asks don't match how the case is said.
   A cut is a PR with the table in it.
 
 It spends credit on the key it's given, so it runs only by hand. Use your own key, and the house model plus a

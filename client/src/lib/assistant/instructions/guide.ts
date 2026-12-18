@@ -50,7 +50,9 @@ async function told(found: Found[], library: Library): Promise<string | null> {
   let room = TOLD_WHOLE;
   const parts: string[] = [];
   for (const { meta } of found) {
-    const whole = await library.read(meta.id);
+    // One whose body can't be loaded just now (offline, or a deploy since the page loaded) is told
+    // by its summary: the turn goes on without it.
+    const whole = await library.read(meta.id).catch(() => undefined);
     if (whole && whole.body.length <= room) {
       room -= whole.body.length;
       parts.push(`${meta.id}:\n${whole.body}`);
@@ -108,7 +110,15 @@ export function guideFor<T>(
             };
       }
       const id = typeof input.id === "string" ? input.id.trim() : "";
-      const whole = id ? await library().read(id) : undefined;
+      let whole: Awaited<ReturnType<Library["read"]>>;
+      try {
+        whole = id ? await library().read(id) : undefined;
+      } catch (e) {
+        return {
+          status: "error",
+          message: `That instruction couldn't be loaded just now (${e instanceof Error ? e.message : String(e)}): go on without it.`,
+        };
+      }
       return whole
         ? { status: "read", id: whole.id, instruction: whole.body }
         : { status: "error", message: `There is no instruction "${id}" here: find_instructions gives their ids.` };
