@@ -2610,6 +2610,8 @@ describe("the Brainstorm Assistant, adding a place", () => {
     await user.click(screen.getAllByTestId("assistant-choice")[1]);
     // Said as a person would say it; which one exactly is told to the model beside it.
     expect(await screen.findByText("Coque · El Pregón · Salta")).toBeInTheDocument();
+    // The text shows as soon as it's sent; the model is asked a moment later.
+    await waitFor(() => expect(state.asked[2]).toBeDefined());
     const heard = (state.asked[2] as { messages: { role: string; text?: string }[] }).messages.at(-1)!;
     expect(heard.text).toContain("node:2");
     expect(await screen.findByTestId("place-draft-name")).toHaveTextContent("Coque");
@@ -2622,7 +2624,8 @@ describe("the Brainstorm Assistant, adding a place", () => {
     state.replies = [drafts({ name: "nowhere cafe" }), says("I couldn't find it.")];
     const first = onListPage(placesList);
     await ask("add nowhere cafe");
-    await screen.findByText("I couldn't find it.");
+    // Two model turns and a map lookup: more than findBy's one second on a loaded runner.
+    await screen.findByText("I couldn't find it.", undefined, { timeout: 5000 });
     expect(screen.queryByTestId("draft-card")).toBeNull();
     const none = (state.asked[1] as { messages: { output?: { status: string; why: string } }[] }).messages.at(-1)!;
     expect(none.output).toMatchObject({ status: "not-found", why: expect.stringContaining("no food or drink place") });
@@ -2633,7 +2636,7 @@ describe("the Brainstorm Assistant, adding a place", () => {
     state.replies = [drafts({ name: "coque" }), says("The map isn't answering.")];
     onListPage(placesList);
     await say(await open(), "add coque");
-    await screen.findByText("The map isn't answering.");
+    await screen.findByText("The map isn't answering.", undefined, { timeout: 5000 });
     const down = (state.asked[1] as { messages: { output?: { status: string; why: string } }[] }).messages.at(-1)!;
     expect(down.output).toMatchObject({ status: "not-found", why: expect.stringContaining("couldn't be reached") });
   });
