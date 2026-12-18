@@ -4,7 +4,7 @@ Written by prompt.characterisation.test.ts.
 
 ## Everything the drawer offers, a list on screen
 
-8790 characters of system prompt, 13988 of tools (13): 22778 in all.
+8790 characters of system prompt, 14425 of tools (13): 23215 in all.
 
 ### System prompt
 
@@ -108,8 +108,8 @@ Today is 2026-01-01. Reckon since: and until: from it for "this week", "yesterda
 - `open_page` (2839 characters)
 - `read_setting` (2705 characters)
 - `change_setting` (940 characters)
-- `search_relay` (2133 characters)
-- `chart_search` (1124 characters)
+- `search_relay` (2378 characters)
+- `chart_search` (1316 characters)
 - `feature_results` (716 characters)
 - `work_with_relays` (443 characters)
 - `find_instructions` (443 characters)
@@ -411,9 +411,10 @@ Today is 2026-01-01. Reckon since: and until: from it for "this week", "yesterda
           "type": "string",
           "enum": [
             "best",
-            "recent"
+            "recent",
+            "trending"
           ],
-          "description": "best: the best matches through their trust. recent: the newest first, for what's new or a chart over time."
+          "description": "best: the best matches through their trust. recent: the newest first, for what's new or a chart over time. trending: what's being talked about: the posts ranked highest through their trust since yesterday (or since: a day you give), ordered by the replies, reposts, reactions and zaps each has from anyone. Query may be empty for all of it."
         },
         "limit": {
           "type": "integer",
@@ -430,7 +431,7 @@ Today is 2026-01-01. Reckon since: and until: from it for "this week", "yesterda
   },
   {
     "name": "chart_search",
-    "description": "Draw a chart of a search's results, counted here from what the search returned: never from numbers of yours. Shown to the person beside your reply. Reports what each bar came to. Count by:\n- time: when they were posted, over the span the results cover\n- weekday: the day of the week they were posted\n- hour-of-day: the hour of the day they were posted (the person's own time)\n- author: who posted them\n- kind: what kind of thing each is\n- hashtag: the hashtags they carry (a result counts once for each)",
+    "description": "Draw a chart of a search's results, counted here from what the search returned: never from numbers of yours. Shown to the person beside your reply. Reports what each bar came to. Count by:\n- time: when they were posted, over the span the results cover\n- weekday: the day of the week they were posted\n- hour-of-day: the hour of the day they were posted (the person's own time)\n- author: who posted them\n- kind: what kind of thing each is\n- hashtag: the hashtags they carry (a result counts once for each)\n- hashtag-engagement: the hashtags they carry, each weighed by how much its results were talked about: replies, reposts, reactions and zaps (a trending search only)",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -446,7 +447,8 @@ Today is 2026-01-01. Reckon since: and until: from it for "this week", "yesterda
             "hour-of-day",
             "author",
             "kind",
-            "hashtag"
+            "hashtag",
+            "hashtag-engagement"
           ],
           "description": "What to count the results by."
         },
@@ -458,7 +460,7 @@ Today is 2026-01-01. Reckon since: and until: from it for "this week", "yesterda
           "type": "integer",
           "minimum": 3,
           "maximum": 20,
-          "description": "For author, kind and hashtag: how many bars, the rest counted as Others. 10 unless asked."
+          "description": "For author, kind and the hashtags: how many bars, the rest counted as Others. 10 unless asked."
         }
       },
       "required": [
@@ -548,7 +550,7 @@ Today is 2026-01-01. Reckon since: and until: from it for "this week", "yesterda
 
 ## Everything but lists (the Dictionary holds none)
 
-6343 characters of system prompt, 12718 of tools (11): 19061 in all.
+6343 characters of system prompt, 13155 of tools (11): 19498 in all.
 
 ### System prompt
 
@@ -617,8 +619,8 @@ Today is 2026-01-01. Reckon since: and until: from it for "this week", "yesterda
 - `open_page` (2839 characters)
 - `read_setting` (2705 characters)
 - `change_setting` (940 characters)
-- `search_relay` (2133 characters)
-- `chart_search` (1124 characters)
+- `search_relay` (2378 characters)
+- `chart_search` (1316 characters)
 - `feature_results` (716 characters)
 - `work_with_relays` (443 characters)
 - `find_instructions` (443 characters)
@@ -866,9 +868,10 @@ Today is 2026-01-01. Reckon since: and until: from it for "this week", "yesterda
           "type": "string",
           "enum": [
             "best",
-            "recent"
+            "recent",
+            "trending"
           ],
-          "description": "best: the best matches through their trust. recent: the newest first, for what's new or a chart over time."
+          "description": "best: the best matches through their trust. recent: the newest first, for what's new or a chart over time. trending: what's being talked about: the posts ranked highest through their trust since yesterday (or since: a day you give), ordered by the replies, reposts, reactions and zaps each has from anyone. Query may be empty for all of it."
         },
         "limit": {
           "type": "integer",
@@ -885,7 +888,7 @@ Today is 2026-01-01. Reckon since: and until: from it for "this week", "yesterda
   },
   {
     "name": "chart_search",
-    "description": "Draw a chart of a search's results, counted here from what the search returned: never from numbers of yours. Shown to the person beside your reply. Reports what each bar came to. Count by:\n- time: when they were posted, over the span the results cover\n- weekday: the day of the week they were posted\n- hour-of-day: the hour of the day they were posted (the person's own time)\n- author: who posted them\n- kind: what kind of thing each is\n- hashtag: the hashtags they carry (a result counts once for each)",
+    "description": "Draw a chart of a search's results, counted here from what the search returned: never from numbers of yours. Shown to the person beside your reply. Reports what each bar came to. Count by:\n- time: when they were posted, over the span the results cover\n- weekday: the day of the week they were posted\n- hour-of-day: the hour of the day they were posted (the person's own time)\n- author: who posted them\n- kind: what kind of thing each is\n- hashtag: the hashtags they carry (a result counts once for each)\n- hashtag-engagement: the hashtags they carry, each weighed by how much its results were talked about: replies, reposts, reactions and zaps (a trending search only)",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -901,7 +904,8 @@ Today is 2026-01-01. Reckon since: and until: from it for "this week", "yesterda
             "hour-of-day",
             "author",
             "kind",
-            "hashtag"
+            "hashtag",
+            "hashtag-engagement"
           ],
           "description": "What to count the results by."
         },
@@ -913,7 +917,7 @@ Today is 2026-01-01. Reckon since: and until: from it for "this week", "yesterda
           "type": "integer",
           "minimum": 3,
           "maximum": 20,
-          "description": "For author, kind and hashtag: how many bars, the rest counted as Others. 10 unless asked."
+          "description": "For author, kind and the hashtags: how many bars, the rest counted as Others. 10 unless asked."
         }
       },
       "required": [

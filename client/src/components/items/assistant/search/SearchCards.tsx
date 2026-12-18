@@ -17,16 +17,17 @@ import { Card } from "@/components/ui/card";
 import { AllResultRow } from "@/components/search/AllResultRow";
 import { useLiveProfiles } from "@/hooks/useLiveProfile";
 import { nameIn } from "@/lib/displayName";
-import { SEARCH_TABS, type SearchChart } from "@/lib/assistant/search/search";
+import { querySaid, SEARCH_TABS, type SearchChart } from "@/lib/assistant/search/search";
 import { TAB_LABELS, type SearchTab } from "@/services/search/tabs";
 import { cn } from "@/lib/utils";
 
-/** The search's words as the person reads them: without the ranking tokens. */
-const said = (query: string) =>
-  query
-    .replace(/(^|\s)sort:\S+/gi, " ")
-    .replace(/\s+/g, " ")
-    .trim();
+/** The search's words as the person reads them: without the ranking and date tokens. */
+const said = (query: string) => querySaid(query).words;
+/** " for “coffee” since Dec 17", or as much of it as the search has. */
+const forSaid = (query: string) => {
+  const { words, span } = querySaid(query);
+  return `${words ? ` for “${words}”` : ""}${span ? ` ${span}` : ""}`;
+};
 const tabWord = (tab: string) => (tab in SEARCH_TABS ? TAB_LABELS[tab as SearchTab] : tab);
 
 /** Results as the Search page's All rows, each opening its own page. */
@@ -68,6 +69,7 @@ export function SearchEntryCard({
   count,
   more,
   events,
+  trending,
   onOpen,
 }: {
   query: string;
@@ -76,17 +78,20 @@ export function SearchEntryCard({
   count: number;
   more: boolean;
   events: NostrEvent[];
+  trending?: boolean;
   onOpen: (e: MouseEvent) => void;
 }) {
   const [open, setOpen] = useState(false);
-  const words = said(query);
+  const { words, span } = querySaid(query);
   const found = count ? `${count}${more ? "+" : ""} ${count === 1 && !more ? "result" : "results"}` : "No results";
   return (
     <div className="space-y-2 pl-8" data-testid="assistant-search">
       <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-slate-500 dark:text-slate-400">
         <Search className="h-3.5 w-3.5 shrink-0" aria-hidden />
         <span className="min-w-0">
-          Searched{words ? <> for “{words}”</> : null} in {tabWord(tab)} · {found}
+          {trending ? "Trending" : "Searched"}
+          {words ? <> for “{words}”</> : null} in {tabWord(tab)}
+          {span ? ` ${span}` : null} · {found}
         </span>
         {events.length > 0 && (
           <button
@@ -160,8 +165,9 @@ export function SearchChartCard({ chart, onOpen }: { chart: SearchChart; onOpen:
         <div className="min-w-0">
           <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100">{chart.title}</h3>
           <p className="text-[11px] text-slate-500 dark:text-slate-400">
-            Counted from {chart.of} {chart.of === 1 ? "result" : "results"}
-            {said(chart.query) ? <> for “{said(chart.query)}”</> : null}
+            {chart.measures === "talk" ? "Replies, reposts, reactions and zaps on " : "Counted from "}
+            {chart.of} {chart.of === 1 ? "result" : "results"}
+            {forSaid(chart.query)}
           </p>
         </div>
         <button

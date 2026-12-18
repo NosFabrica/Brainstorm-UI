@@ -61,7 +61,10 @@ export const TOOL_CASES: ToolCase[] = [
     id: "search-trending",
     capability: "search",
     says: "what's trending on nostr right now?",
-    wants: [{ tool: "search_relay" }, { tool: "chart_search", input: { by: "hashtag" } }],
+    wants: [
+      { tool: "search_relay", input: { sort: "trending" } },
+      { tool: "chart_search", input: { by: "hashtag-engagement" } },
+    ],
     instruction: "search.trending",
   },
   {

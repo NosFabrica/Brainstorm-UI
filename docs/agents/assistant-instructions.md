@@ -34,8 +34,8 @@ folder's name: a capability's id (`lists`, `posts`, `feed`, `pages`, `settings`,
 ---
 id: search.trending
 area: search
-summary: What's trending on Nostr, which hashtags are popular: the newest posts charted by hashtag
-tools: [search_relay, chart_search]
+summary: What's trending on Nostr, which hashtags are popular: the day's best posts through their trust, ordered by how much each was talked about
+tools: [search_relay, chart_search, feature_results]
 asks:
   - what's trending on nostr
   - which hashtags are popular this week
@@ -43,9 +43,10 @@ asks:
 owner: search
 ---
 
-Search notes with no words, sort recent and limit 100: the newest posts, ranked through their web of
-trust. Then chart_search that search by hashtag. Say the top three or so, and what they were counted
-from: "of the 100 newest posts", not "on Nostr".
+Search with sort trending: the query empty for all of it, or the subject to narrow it, with a since: for
+"this week". Then feature_results for the posts talked about most, and chart_search that search by
+hashtag-engagement. Say the top three or so, and what they were counted from: "of the 100 posts ranked
+highest through your trust since yesterday", not "on Nostr".
 ```
 
 | Field     | Required        | What it does                                                                                      |

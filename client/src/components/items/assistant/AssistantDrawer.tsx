@@ -100,7 +100,7 @@ import { SettingCard } from "@/components/items/assistant/settings/SettingCards"
 import { turnEntries } from "@/components/items/assistant/entries";
 import { ShownEntry } from "@/components/items/assistant/EntryCard";
 import type { SearchRead } from "@/lib/assistant/search/search";
-import { runAssistantSearch, searchPovNow } from "@/services/assistant/search";
+import { readEngagement, runAssistantSearch, searchPovNow } from "@/services/assistant/search";
 import { choiceLabel, settingOf, waitsForConfirm, type SettingChange } from "@/lib/assistant/settings/catalog";
 import { useOptionalTheme } from "@/lib/theme";
 import { applySetting, readSetting, type SettingsEnv } from "@/services/assistant/settings";
@@ -955,6 +955,13 @@ function Conversation({
             );
             if (!answer) throw new Error("the search relay didn't answer");
             return answer;
+          },
+          // The talk about a trending search's posts, from anyone: one ask a window for the same posts.
+          engagement: async (posts) => {
+            const ids = posts.map((p) => p.id).join(",");
+            const talk = await askAnswer(`assistant-engagement:${ids}`, SEARCH_WINDOW, () => readEngagement(posts));
+            if (!talk) throw new Error("the relays didn't answer");
+            return talk;
           },
           recall: (id) => searched.current.get(id),
         },

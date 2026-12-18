@@ -7,9 +7,12 @@
  * The stream adds what it finds to the EventStore (ADR 0005), so a result the
  * chat shows is the copy every other surface reads.
  */
+import type { NostrEvent } from "nostr-tools";
 import type { SearchAsk, SearchFound } from "@/lib/assistant/search/search";
+import { ENGAGEMENT_KINDS } from "@/lib/assistant/search/trending";
 import { nameOf, resultName, type NamedProfile } from "@/lib/displayName";
-import { fetchProfileMap } from "@/services/nostr";
+import { CONTENT_RELAYS } from "@/lib/relays";
+import { fetchEventsByFilter, fetchProfileMap } from "@/services/nostr";
 import { accountManager } from "@/accounts";
 import { getMetadata, type BrainstormAccount } from "@/accounts/metadata";
 import { getActivePerspective } from "@/hooks/useActivePerspective";
@@ -86,4 +89,21 @@ export async function runAssistantSearch(
     })),
     more,
   };
+}
+
+/** How long the talk about a trending search's posts may take to read. */
+export const ENGAGEMENT_DEADLINE_MS = 8000;
+
+/**
+ * The replies, reposts, reactions and zaps about these posts, from anyone: Brainstorm's relay (the
+ * whole corpus, unranked: lib/relayPool adds its token) and the public relays that carry notes,
+ * which hold talk it may not. A relay that doesn't answer adds nothing; none answering is none.
+ */
+export function readEngagement(posts: NostrEvent[]): Promise<NostrEvent[]> {
+  if (!posts.length) return Promise.resolve([]);
+  return fetchEventsByFilter(
+    { kinds: ENGAGEMENT_KINDS, "#e": posts.map((p) => p.id), limit: 2000 },
+    CONTENT_RELAYS,
+    ENGAGEMENT_DEADLINE_MS,
+  );
 }

@@ -183,7 +183,7 @@ describe("an instruction file", () => {
 describe("an instruction that can't be loaded", () => {
   // As after a deploy, or offline: the area's bodies are a chunk the browser can't fetch.
   const unloadable = () => {
-    const library = libraryFor(new Set(["search_relay", "chart_search"]));
+    const library = libraryFor(new Set(["search_relay", "chart_search", "feature_results"]));
     return { ...library, read: () => Promise.reject(new Error("Failed to fetch dynamically imported module")) };
   };
   const turn = { history: [], said: "what's trending on nostr", tail: () => "t", doing: () => {}, ended: false };

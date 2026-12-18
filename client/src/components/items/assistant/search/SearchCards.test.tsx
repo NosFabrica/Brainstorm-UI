@@ -37,6 +37,39 @@ describe("the chat's search cards", () => {
     expect(screen.queryByTestId("assistant-search-toggle")).toBeNull();
   });
 
+  it("says a trending search is trending, its dates in words, and what its chart was weighed by", () => {
+    const year = new Date().getFullYear();
+    render(
+      <SearchEntryCard
+        query={`sort:rank since:${year}-12-17`}
+        tab="notes"
+        href="/"
+        count={100}
+        more
+        events={[]}
+        trending
+        onOpen={() => {}}
+      />,
+    );
+    expect(screen.getByTestId("assistant-search")).toHaveTextContent("Trending in Notes since Dec 17 · 100+ results");
+    render(
+      <SearchChartCard
+        chart={chart({
+          measures: "talk",
+          by: "hashtag-engagement",
+          of: 100,
+          query: "nostr sort:rank since:2025-12-01 until:2025-12-08",
+        })}
+        onOpen={() => {}}
+      />,
+    );
+    expect(
+      screen.getByText(
+        "Replies, reposts, reactions and zaps on 100 results for “nostr” from Dec 1, 2025 to Dec 8, 2025",
+      ),
+    ).toBeTruthy();
+  });
+
   it("draws a column a bar, reads one out on hover, and has its table a tap away", () => {
     const onOpen = vi.fn();
     render(<SearchChartCard chart={chart()} onOpen={onOpen} />);

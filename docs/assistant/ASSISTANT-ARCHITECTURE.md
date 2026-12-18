@@ -261,8 +261,8 @@ asks:
 owner: search
 ---
 
-Search notes with sort recent and limit 100, then chart_search by hashtag. Say the top three and
-what they were counted from.
+Search with sort trending, then chart_search by hashtag-engagement. Say the top three and what they
+were counted from.
 ```
 
 - `tools`: sent only when all of them are offered. An instruction can't name a tool that isn't there.

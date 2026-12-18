@@ -99,6 +99,25 @@ describe("what a search asks", () => {
     expect(searchAskOf({ query: "x", tab: "spaceships" })).toHaveProperty("problem");
   });
 
+  it("asks what's trending as the day's best through their trust, all that can be had, notes unless a tab is given", () => {
+    const now = new Date(2026, 0, 1, 9, 0);
+    expect(searchAskOf({ query: "", sort: "trending" }, now)).toEqual({
+      query: "sort:rank since:2025-12-31",
+      tab: "notes",
+      limit: 100,
+      trending: true,
+    });
+    // A subject narrows it; a since: they gave stands; a sort of their own gives way to the rank.
+    expect(
+      searchAskOf({ query: "bitcoin sort:recent since:2025-12-25", sort: "trending", tab: "articles" }, now),
+    ).toEqual({
+      query: "bitcoin since:2025-12-25 sort:rank",
+      tab: "articles",
+      limit: 100,
+      trending: true,
+    });
+  });
+
   it("links to the Search page with the box's words in q and the panel's tokens in f", () => {
     expect(searchHref("coffee #espresso sort:recent", "notes")).toBe("/?q=coffee+%23espresso&t=notes&f=sort%3Arecent");
     expect(searchHref("sort:recent", "live")).toBe("/?t=live&f=sort%3Arecent");
@@ -216,6 +235,77 @@ describe("a turn that searches", () => {
     });
     expect(told[2]).toMatchObject({ status: "shown", count: 1 });
     expect(turn.reply).toBe("Coffee talk peaked on Dec 1.");
+  });
+
+  it("orders a trending search by how much each was talked about, says so, and charts its hashtags by it", async () => {
+    const [one, , three] = results.map((f) => f.event);
+    const react = (target: NostrEvent, pubkey: string, i: number): NostrEvent => ({
+      ...note(100 + i, pubkey, 1),
+      kind: 7,
+      content: "+",
+      tags: [["e", target.id]],
+    });
+    const engagement = vi.fn(async () => [
+      { ...note(200, A, 1), tags: [["e", three.id, "", "root"]] }, // a reply: 3
+      react(three, A, 1), // 1
+      react(one, B, 2), // 1
+    ]);
+    const search = { ...bench(), engagement };
+    const model = scripted(
+      calls(
+        ["search_relay", { query: "", sort: "trending" }],
+        ["chart_search", { search: "search-t1", by: "hashtag-engagement" }],
+      ),
+      says("#espresso is the talk."),
+    );
+    const turn = await assistantTurn([], "what's trending", deps(model, { search }));
+    expect(engagement).toHaveBeenCalledWith(results.map((f) => f.event));
+    expect(turn.searches[0]).toMatchObject({ talk: "counted" });
+    const told = model.asked[1].messages.filter((m) => m.role === "tool").map((m) => m.output) as Record<
+      string,
+      unknown
+    >[];
+    expect(told[0].ranked).toMatch(/^Trending: the 3 posts the relay ranks highest through their trust/);
+    // The most talked about first; the two not talked about keep the relay's order.
+    expect((told[0].results as { author: string; talk: unknown }[]).map((r) => r.talk)).toEqual([
+      { replies: 1, reposts: 0, reactions: 1, zaps: 0 },
+      { replies: 0, reposts: 0, reactions: 1, zaps: 0 },
+      { replies: 0, reposts: 0, reactions: 0, zaps: 0 },
+    ]);
+    // Post 3 (#espresso) weighs 4, post 1 (#coffee) 1, post 2 nothing.
+    expect(told[1]).toMatchObject({
+      status: "charted",
+      points: [
+        { label: "#espresso", value: 4 },
+        { label: "#coffee", value: 1 },
+      ],
+    });
+    expect(told[1].measures).toMatch(/Not a count of posts/);
+    expect(turn.shown[1]).toMatchObject({ kind: "chart", chart: { measures: "talk" } });
+  });
+
+  it("says a trending search couldn't be counted when the relays don't answer, and won't weigh its chart", async () => {
+    const search = { ...bench(), engagement: vi.fn(async () => Promise.reject(new Error("timeout"))) };
+    const model = scripted(
+      calls(
+        ["search_relay", { query: "", sort: "trending" }],
+        ["chart_search", { search: "search-t1", by: "hashtag-engagement" }],
+      ),
+      says("Couldn't tell."),
+    );
+    const turn = await assistantTurn([], "what's trending", deps(model, { search }));
+    const told = model.asked[1].messages.filter((m) => m.role === "tool").map((m) => m.output) as Record<
+      string,
+      unknown
+    >[];
+    expect(turn.searches[0]).toMatchObject({ talk: "unread", found: results });
+    expect(told[0].ranked).toMatch(/not trending\. Say so\./);
+    expect(told[1]).toMatchObject({ status: "error", message: expect.stringMatching(/chart by hashtag instead/) });
+    // A search that wasn't trending can't be weighed either.
+    expect(chartOf(readOf(), { by: "hashtag-engagement" }).output).toMatchObject({
+      status: "error",
+      message: expect.stringMatching(/sort trending first/),
+    });
   });
 
   it("tells the model today's date, since it can't know it and since: is reckoned from it", async () => {

@@ -3,7 +3,8 @@
  * (the search capability, below): `search_relay` asks the search relay what the Search page
  * would ask, through the person's own perspective, and hands the results to
  * the model to read and to whoever shows the turn to show; `chart_search` counts
- * a search's results over time, authors, kinds or hashtags; `feature_results`
+ * a search's results over time, authors, kinds or hashtags; a trending search is ordered by how
+ * much each result was talked about, counted here (./trending); `feature_results`
  * picks the results worth showing, under a heading of the model's; and the
  * Search page itself is one `open_page` away (`searchHref`).
  *
@@ -19,6 +20,7 @@ import { kindLabel } from "@/lib/kindLabel";
 import { summarizeResult } from "@/lib/resultSummary";
 import { splitFilters } from "@/lib/searchSyntax";
 import type { CapabilityModule, SearchShown, ToolCall } from "@/lib/assistant/types";
+import { byTalk, engagementOf, talkOf, type Engagement } from "@/lib/assistant/search/trending";
 
 export const SEARCH_RELAY = "search_relay";
 export const CHART_SEARCH = "chart_search";
@@ -51,10 +53,15 @@ export type SearchTabName = keyof typeof SEARCH_TABS;
 const TAB_NAMES = Object.keys(SEARCH_TABS) as SearchTabName[];
 
 export interface SearchAsk {
-  /** What is asked, in the search's own grammar, with `sort:recent` where the newest were asked for. */
+  /**
+   * What is asked, in the search's own grammar, with `sort:recent` where the newest were asked
+   * for, and `sort:rank` and a `since:` where what's trending was.
+   */
   query: string;
   tab: SearchTabName;
   limit: number;
+  /** Ordered here by how much each was talked about, once found (./trending). */
+  trending?: true;
 }
 
 /** One result, and who wrote it as the person would name them. */
@@ -63,6 +70,8 @@ export interface SearchFound {
   author: string;
   /** The author's rank through the person's trust, 0..1, where the relay said. */
   rank: number | null;
+  /** How much it was talked about, where a trending search counted it. */
+  engagement?: Engagement;
 }
 
 /** A search as it was run: what was asked, what came back, and whether the relay holds more. */
@@ -74,11 +83,21 @@ export interface SearchRead {
   more: boolean;
   /** The Search page with these results. */
   href: string;
+  /**
+   * Of a trending search: `counted`, ordered by how much each was talked about; `unread`, the
+   * relays didn't say, and the results are in the relay's order.
+   */
+  talk?: "counted" | "unread";
 }
 
 export interface SearchBench {
   /** Runs one search: the results in the relay's order, at most `limit`. */
   run: (ask: SearchAsk) => Promise<{ found: SearchFound[]; more: boolean }>;
+  /**
+   * The replies, reposts, reactions and zaps the relays hold about these posts, from anyone
+   * (./trending `ENGAGEMENT_KINDS`). Without it, a trending search says it couldn't be counted.
+   */
+  engagement?: (posts: NostrEvent[]) => Promise<NostrEvent[]>;
   /** A search run in an earlier turn, while it is still in hand. */
   recall?: (id: string) => SearchRead | undefined;
 }
@@ -91,6 +110,8 @@ export const CHART_BY = {
   author: "who posted them",
   kind: "what kind of thing each is",
   hashtag: "the hashtags they carry (a result counts once for each)",
+  "hashtag-engagement":
+    "the hashtags they carry, each weighed by how much its results were talked about: replies, reposts, reactions and zaps (a trending search only)",
 } as const;
 export type ChartBy = keyof typeof CHART_BY;
 
@@ -105,6 +126,8 @@ export interface SearchChart {
   by: ChartBy;
   /** How many results it was counted from. */
   of: number;
+  /** What a bar is: a count of results, or how much they were talked about. */
+  measures?: "results" | "talk";
   /** What was searched for, as the person reads it. */
   query: string;
   points: ChartPoint[];
@@ -142,14 +165,37 @@ export function searchHref(query: string, tab: string = "all"): string {
   return `/?${params.toString()}`;
 }
 
-/** The ask a call makes, or why it can't be made. */
-export function searchAskOf(input: unknown): SearchAsk | { problem: string } {
+/** A day as since: and until: are written, in the person's own time. */
+const dayOf = (at: Date) =>
+  [at.getFullYear(), at.getMonth() + 1, at.getDate()].map((n) => String(n).padStart(2, "0")).join("-");
+
+/**
+ * The ask a call makes, or why it can't be made. What's trending is the posts the relay ranks
+ * highest through their trust (`sort:rank`) over a span, since yesterday unless one is given: with
+ * no order of its own the relay hands back the newest, which is what is being said this minute,
+ * not what is being talked about. All of them that can be had, to be ordered here.
+ */
+export function searchAskOf(input: unknown, now = new Date()): SearchAsk | { problem: string } {
   const { query, tab, sort, limit } = (input ?? {}) as Record<string, unknown>;
   const words = typeof query === "string" ? query.replace(/\s+/g, " ").trim().slice(0, 300) : "";
   const on =
     typeof tab === "string" && TAB_NAMES.includes(tab.trim() as SearchTabName) ? (tab.trim() as SearchTabName) : null;
   if (typeof tab === "string" && tab.trim() && !on)
     return { problem: `There is no tab "${tab}". They are: ${TAB_NAMES.join(", ")}.` };
+  if (sort === "trending") {
+    const yesterday = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1);
+    const query = [
+      words
+        .replace(/(^|\s)sort:\S+/gi, " ")
+        .replace(/\s+/g, " ")
+        .trim(),
+      "sort:rank",
+      ...(/(^|\s)since:/i.test(words) ? [] : [`since:${dayOf(yesterday)}`]),
+    ]
+      .filter(Boolean)
+      .join(" ");
+    return { query, tab: on && on !== "all" ? on : "notes", limit: SEARCH_MOST, trending: true };
+  }
   if (!words && (!on || on === "all"))
     return { problem: "Give query: what to search for. Only a tab other than all can be browsed with no words." };
   // Newest first is a token of the grammar; one they wrote stands.
@@ -174,9 +220,9 @@ export function searchRelayTool() {
         tab: { type: "string", enum: TAB_NAMES, description: "Which tab: all unless they asked for a kind of thing." },
         sort: {
           type: "string",
-          enum: ["best", "recent"],
+          enum: ["best", "recent", "trending"],
           description:
-            "best: the best matches through their trust. recent: the newest first, for what's new or a chart over time.",
+            "best: the best matches through their trust. recent: the newest first, for what's new or a chart over time. trending: what's being talked about: the posts ranked highest through their trust since yesterday (or since: a day you give), ordered by the replies, reposts, reactions and zaps each has from anyone. Query may be empty for all of it.",
         },
         limit: {
           type: "integer",
@@ -206,7 +252,7 @@ export function chartSearchTool() {
           type: "integer",
           minimum: 3,
           maximum: CHART_TOP_MOST,
-          description: `For author, kind and hashtag: how many bars, the rest counted as Others. ${CHART_TOP} unless asked.`,
+          description: `For author, kind and the hashtags: how many bars, the rest counted as Others. ${CHART_TOP} unless asked.`,
         },
       },
       required: ["search", "by"],
@@ -256,7 +302,26 @@ function foundOutput(found: SearchFound, i: number) {
     ...(summary.facts.length && { facts: summary.facts.slice(0, 3) }),
     ...(tags.length && { hashtags: tags }),
     ...(rank != null && { rank: Math.round(rank * 100) }),
+    ...(found.engagement && { talk: talkedOf(found.engagement) }),
   };
+}
+
+/** How much a result was talked about, as the model reads it: only what it has. */
+function talkedOf(e: Engagement) {
+  return {
+    replies: e.replies,
+    reposts: e.reposts,
+    reactions: e.reactions,
+    zaps: e.zaps,
+    ...(e.sats && { sats: e.sats }),
+  };
+}
+
+/** What a trending search's order is, as the model is told it: so it says what was counted, and from what. */
+function rankedOf(read: SearchRead) {
+  if (read.talk === "unread")
+    return "The relays didn't say how much these were talked about, so they are in the search's own order, through their trust, not trending. Say so.";
+  return `Trending: the ${read.found.length} posts the relay ranks highest through their trust for ${read.ask.query}, ordered by how much each was talked about (talk: replies, reposts, reactions and zaps from anyone, as Brainstorm's relay and the public ones have them). Say what they were counted from, not "on all of Nostr".`;
 }
 
 /** A search as the model reads it. */
@@ -276,6 +341,7 @@ export function searchOutput(read: SearchRead) {
     tab: read.ask.tab,
     count: read.found.length,
     more: read.more,
+    ...(read.ask.trending && { ranked: rankedOf(read) }),
     shown: "The person sees these as a collapsed list beside your reply, with a link to the whole search.",
     results: read.found.map(foundOutput),
   };
@@ -303,10 +369,13 @@ export function searchOutputShort(output: unknown): unknown {
   };
 }
 
-/** Counted by a key, the biggest first, past `top` folded into Others. */
-function tally(keys: string[][], top: number): ChartPoint[] {
+/** Counted by a key, the biggest first, past `top` folded into Others. Each row counts once, or its weight. */
+function tally(keys: string[][], top: number, weights?: number[]): ChartPoint[] {
   const counts = new Map<string, number>();
-  for (const ks of keys) for (const k of ks) counts.set(k, (counts.get(k) ?? 0) + 1);
+  keys.forEach((ks, i) => {
+    const w = weights ? weights[i] : 1;
+    if (w) for (const k of ks) counts.set(k, (counts.get(k) ?? 0) + w);
+  });
   const sorted = [...counts].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
   const points = sorted.slice(0, top).map(([label, value]) => ({ label, value }));
   const rest = sorted.slice(top).reduce((n, [, v]) => n + v, 0);
@@ -315,6 +384,33 @@ function tally(keys: string[][], top: number): ChartPoint[] {
 
 const WEEKDAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+
+/**
+ * A search as the person reads it: its words, without the ranking and date tokens, and the span
+ * those dates give, in words ("since Dec 17"). A date that can't be read stays in the words.
+ */
+export function querySaid(query: string): { words: string; span: string } {
+  const days: Record<string, string> = {};
+  const words = query
+    .replace(/(^|\s)sort:\S+/gi, " ")
+    .replace(/(^|\s)(since|until):(\d{4})-(\d{2})-(\d{2})(?=\s|$)/gi, (all, lead, which, y, m, d) => {
+      const month = MONTHS[Number(m) - 1];
+      if (!month || !Number(d)) return all;
+      days[which.toLowerCase()] = `${month} ${Number(d)}${Number(y) === new Date().getFullYear() ? "" : `, ${y}`}`;
+      return lead;
+    })
+    .replace(/\s+/g, " ")
+    .trim();
+  const span =
+    days.since && days.until
+      ? `from ${days.since} to ${days.until}`
+      : days.since
+        ? `since ${days.since}`
+        : days.until
+          ? `until ${days.until}`
+          : "";
+  return { words, span };
+}
 
 /** "10min" for an hour or two of posts, the newest of a busy search. */
 type Unit = "10min" | "hour" | "day" | "week" | "month" | "year";
@@ -422,12 +518,16 @@ export function chartPoints(found: SearchFound[], by: ChartBy, top = CHART_TOP):
       most,
     );
   return tally(
-    found.map((f) => [
-      ...new Set(f.event.tags.filter((t) => t[0] === "t" && t[1]?.trim()).map((t) => `#${t[1].trim().toLowerCase()}`)),
-    ]),
+    found.map((f) => hashtagsOf(f.event)),
     most,
+    // Weighed, each result's hashtags count as much as it was talked about; else once.
+    by === "hashtag-engagement" ? found.map((f) => (f.engagement ? talkOf(f.engagement) : 0)) : undefined,
   );
 }
+
+const hashtagsOf = (event: NostrEvent) => [
+  ...new Set(event.tags.filter((t) => t[0] === "t" && t[1]?.trim()).map((t) => `#${t[1].trim().toLowerCase()}`)),
+];
 
 /** What a call to chart_search comes to: a chart to show, or what to tell the model instead. */
 export function chartOf(read: SearchRead, input: unknown): { chart: SearchChart | null; output: unknown } {
@@ -439,19 +539,36 @@ export function chartOf(read: SearchRead, input: unknown): { chart: SearchChart 
     };
   if (!read.found.length)
     return { chart: null, output: { status: "error", message: "That search found nothing to count." } };
+  if (by === "hashtag-engagement" && read.talk !== "counted")
+    return {
+      chart: null,
+      output: {
+        status: "error",
+        message:
+          read.talk === "unread"
+            ? "How much these were talked about couldn't be read: chart by hashtag instead, and say so."
+            : "Only a trending search knows how much its results were talked about: search with sort trending first.",
+      },
+    };
   const points = chartPoints(read.found, by as ChartBy, typeof top === "number" ? top : CHART_TOP);
   if (!points.some((p) => p.value))
     return {
       chart: null,
       output: {
         status: "empty",
-        message: `None of the results has ${by === "hashtag" ? "a hashtag" : "that"} to count.`,
+        message:
+          by === "hashtag-engagement"
+            ? "None of the results talked about has a hashtag to count."
+            : `None of the results has ${by === "hashtag" ? "a hashtag" : "that"} to count.`,
       },
     };
   const chart: SearchChart = {
-    title: (typeof title === "string" && title.trim().slice(0, 120)) || `Results by ${by}`,
+    title:
+      (typeof title === "string" && title.trim().slice(0, 120)) ||
+      (by === "hashtag-engagement" ? "Hashtags by how much they were talked about" : `Results by ${by}`),
     by: by as ChartBy,
     of: read.found.length,
+    measures: by === "hashtag-engagement" ? "talk" : "results",
     query: read.ask.query,
     points,
     layout: by === "time" || by === "weekday" || by === "hour-of-day" ? "columns" : "rows",
@@ -463,6 +580,10 @@ export function chartOf(read: SearchRead, input: unknown): { chart: SearchChart 
       status: "charted",
       shown: "Drawn beside your reply.",
       of: read.found.length,
+      ...(by === "hashtag-engagement" && {
+        measures:
+          "Each bar is how much its hashtag's results were talked about: replies count 3, reposts and zaps 2, reactions 1. Not a count of posts.",
+      }),
       // The relay held more than were counted: the chart is of these, not of everything.
       ...(read.more && {
         partial: `Counted from the ${read.found.length} results the search returned; the relay holds more.`,
@@ -523,6 +644,16 @@ export const search: CapabilityModule = {
       const key = typeof id === "string" ? id.trim() : "";
       return searches.find((s) => s.id === key) ?? (key ? bench.recall?.(key) : undefined);
     };
+    /** A trending search's results, ordered by how much each was talked about, or as they came where that can't be read. */
+    const talkAbout = async (found: SearchFound[]): Promise<{ found: SearchFound[]; talk: "counted" | "unread" }> => {
+      if (!bench.engagement || !found.length) return { found, talk: "unread" };
+      try {
+        const posts = found.map((f) => f.event);
+        return { found: byTalk(found, engagementOf(await bench.engagement(posts), posts)), talk: "counted" };
+      } catch {
+        return { found, talk: "unread" };
+      }
+    };
     /** What a search_relay, chart_search or feature_results call comes to, as the model is told it. */
     const run = async (call: ToolCall): Promise<unknown> => {
       if (call.name === SEARCH_RELAY) {
@@ -531,12 +662,15 @@ export const search: CapabilityModule = {
         turn.doing({ at: "search", query: ask.query });
         try {
           const { found, more } = await bench.run(ask);
+          const kept = found.slice(0, ask.limit);
+          const talk = ask.trending ? await talkAbout(kept) : null;
           const read: SearchRead = {
             id: `search-${turn.tail()}`,
             ask,
-            found: found.slice(0, ask.limit),
+            found: talk?.found ?? kept,
             more: more || found.length > ask.limit,
             href: searchHref(ask.query, ask.tab),
+            ...(talk && { talk: talk.talk }),
           };
           searches.push(read);
           shown.push({ kind: "search", read });
