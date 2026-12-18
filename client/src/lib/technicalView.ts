@@ -7,9 +7,12 @@
  * the device holds the flag — a shared machine signed out shows nothing.
  *
  * Plain reads, no React context: a pill renders inside cards on every
- * surface, and the accounts hooks need a provider. The active account's id
+ * surface, and the accounts hooks need a provider. A component reads it
+ * with `useTechnicalView`, which draws it again when it is switched. The active account's id
  * is what the accounts module keeps on the device (accounts/persist).
  */
+import { useSyncExternalStore } from "react";
+
 const KEY = "brainstorm_technical_view";
 /** The accounts module's own row: present while someone is signed in. */
 const ACTIVE_ACCOUNT_KEY = "brainstorm_active_account";
@@ -30,6 +33,33 @@ export function setTechnicalView(on: boolean): void {
   } catch {
     /* private window, full quota — the default stands */
   }
+  // Whatever shows it hears, wherever it was switched: Settings, or the Assistant's chat.
+  listeners.forEach((heard) => heard());
+}
+
+const listeners = new Set<() => void>();
+
+function subscribe(heard: () => void): () => void {
+  listeners.add(heard);
+  // Switched in another tab, or signed in or out there.
+  const fromElsewhere = (e: StorageEvent) => {
+    if (e.key === KEY || e.key === ACTIVE_ACCOUNT_KEY || e.key === null) heard();
+  };
+  window.addEventListener("storage", fromElsewhere);
+  return () => {
+    listeners.delete(heard);
+    window.removeEventListener("storage", fromElsewhere);
+  };
+}
+
+/** The device's flag, as a component shows it: drawn again when it is switched. */
+export function useTechnicalViewOn(): boolean {
+  return useSyncExternalStore(subscribe, technicalViewOn, () => false);
+}
+
+/** `technicalView()`, as a component shows it: drawn again when it is switched. */
+export function useTechnicalView(): boolean {
+  return useSyncExternalStore(subscribe, technicalView, () => false);
 }
 
 /** Whether this render shows the technical view: the flag, and a signed-in reader. */

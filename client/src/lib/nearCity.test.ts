@@ -4,7 +4,7 @@
  * The cells below are the well-known ones for their cities.
  */
 import { describe, expect, it } from "vitest";
-import { areasSaid, cityNear } from "./nearCity";
+import { areaLabel, areasSaid, citiesMatching, cityNear } from "./nearCity";
 import { MAJOR_CITIES } from "./majorCities";
 
 describe("cityNear", () => {
@@ -74,5 +74,33 @@ describe("MAJOR_CITIES", () => {
       expect(Math.abs(lat), name).toBeLessThanOrEqual(90);
       expect(Math.abs(lon), name).toBeLessThanOrEqual(180);
     }
+  });
+});
+
+describe("areaLabel", () => {
+  it("names an area by its city and its size", () => {
+    expect(areaLabel("dr5")).toMatchObject({ name: "New York", size: "Region" });
+    expect(areaLabel("gcpv")).toMatchObject({ name: "London", size: "City" });
+  });
+
+  it("names a country-sized cell by the best-known city inside it", () => {
+    expect(areaLabel("xn")).toMatchObject({ name: "Around Tokyo", size: "Country" });
+  });
+
+  it("names no city where none is near, never the geohash, and says where it is in degrees", () => {
+    expect(areaLabel("2m")).toMatchObject({ name: null, size: "Country" });
+    // The cell's centre: dr5 runs from 39.4° to 40.8° N.
+    expect(areaLabel("dr5").where).toBe("40.1° N, 73.8° W");
+  });
+});
+
+describe("citiesMatching", () => {
+  it("puts the names that start with what was typed first", () => {
+    expect(citiesMatching("lon").map(([name]) => name)).toEqual(["London", "Barcelona", "Thessaloniki"]);
+    expect(citiesMatching("york").map(([name]) => name)).toEqual(["New York"]);
+  });
+
+  it("matches nothing for nothing typed", () => {
+    expect(citiesMatching("  ")).toEqual([]);
   });
 });

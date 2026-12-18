@@ -71,6 +71,7 @@ export const TAG_QUERY_ROOTS: ReadonlySet<string> = new Set([
   "my-assertions",
   "pinned-tags",
   "tag-notes",
+  "tagging-extras",
 ]);
 
 function keepsItsOwnTime(query: { queryKey: readonly unknown[] }): boolean {

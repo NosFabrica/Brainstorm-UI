@@ -22,6 +22,7 @@ const api = vi.hoisted(() => ({
   getSchedulingPolicies: vi.fn<Api["getSchedulingPolicies"]>(async () => []),
   getGrapeRankResult: vi.fn<Api["getGrapeRankResult"]>(async () => null),
   getAdminUserHistory: vi.fn<Api["getAdminUserHistory"]>(async () => ({ items: [] })),
+  getAdminUserClients: vi.fn<Api["getAdminUserClients"]>(async () => []),
   getBrainstormPubkey: vi.fn<Api["getBrainstormPubkey"]>(async () => null),
   triggerUserGraperank: vi.fn<Api["triggerUserGraperank"]>(),
 }));
@@ -330,7 +331,7 @@ describe("the admin dashboard's time range", () => {
     expect(card.querySelectorAll("div").length).toBeLessThan(6);
   });
 
-  it("keeps the Users directory to six named columns", async () => {
+  it("keeps the Users directory to eight named columns, signup and last client among them", async () => {
     api.getAdminUsers.mockResolvedValue({
       items: [
         {
@@ -343,6 +344,8 @@ describe("the admin dashboard's time range", () => {
           last_triggered: new Date().toISOString(),
           last_updated: new Date().toISOString(),
           scheduling_name: "Free",
+          signup_client: "nostria.app",
+          last_client: null,
         },
       ],
       total: 1,
@@ -357,11 +360,44 @@ describe("the admin dashboard's time range", () => {
       .getAllByRole("columnheader")
       .map((th) => th.textContent?.trim())
       .filter(Boolean);
-    expect(labels).toEqual(["Person", "Status", "Tier", "Runs", "Last run", "Actions"]);
+    expect(labels).toEqual(["Person", "Status", "Tier", "Signup client", "Last client", "Runs", "Last run", "Actions"]);
+    expect(within(panel).getByTestId("cell-signup-client-0")).toHaveTextContent("nostria.app");
+    expect(within(panel).getByTestId("cell-last-client-0")).toHaveTextContent("—");
     // The run and the publication read as one status; the algorithm and TA key live in the expanded row.
     const row = within(panel).getByTestId("row-user-0");
     expect(row).toHaveTextContent(/scored · published/i);
     expect(row).not.toHaveTextContent(/graperank/);
+  });
+
+  it("narrows the Users directory by signup client", async () => {
+    const person = (c: string, signup_client: string | null) => ({
+      pubkey: c.repeat(64),
+      ta_pubkey: null,
+      latest_status: "success",
+      latest_ta_status: "success",
+      latest_algorithm: "graperank",
+      times_calculated: 1,
+      last_triggered: new Date().toISOString(),
+      last_updated: new Date().toISOString(),
+      scheduling_id: null,
+      scheduling_name: "Free",
+      signup_client,
+      last_client: null,
+    });
+    api.getAdminUsers.mockResolvedValue({
+      items: [person("1", "nostria.app"), person("2", null)],
+      total: 2,
+      pages: 1,
+    });
+    renderPage();
+    fireEvent.click(await screen.findByTestId("tab-users"));
+    const panel = await screen.findByTestId("panel-users");
+    await waitFor(() => expect(within(panel).getByTestId("row-user-1")).toBeInTheDocument());
+
+    fireEvent.change(within(panel).getByTestId("select-signup-client"), { target: { value: "none" } });
+
+    await waitFor(() => expect(within(panel).queryByTestId("row-user-1")).toBeNull());
+    expect(within(panel).getByTestId("cell-signup-client-0")).toHaveTextContent("—");
   });
 
   it("sets no text smaller than 10px, on any tab", async () => {

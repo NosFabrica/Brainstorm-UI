@@ -13,7 +13,7 @@ import { extractAdminFlag } from "@/lib/jwt";
 import { withTabLock } from "./cross-tab";
 import { withTimeout } from "./signer-timeout";
 import { getMetadata, updateMetadata, type AccountMetadata, type BrainstormAccount } from "./metadata";
-import { activeAccount, canSignSilently, signAs } from "./signing";
+import { CLIENT_TAG, activeAccount, canSignSilently, signAs } from "./signing";
 
 export const LOGIN_KIND = 22242;
 
@@ -34,16 +34,13 @@ export const SESSION_SIGN_TIMEOUT_MS = 90_000;
  * carries `["t", "brainstorm_login"]`: brainstorm_server's /verify refuses a
  * 22242 without it (app/services/auth_service.py), which is what keeps a relay
  * login, signed by services/relayAuth for any relay, from passing as a
- * Brainstorm sign-in. Signed through signAs, which leaves 22242 without the
- * client tag: an auth proof is never published.
+ * Brainstorm sign-in. It also carries our client tag, on purpose, so the
+ * backend can tell a Brainstorm login from a partner app's.
  */
 export function loginTemplate(challenge: string): EventTemplate {
   return {
     kind: LOGIN_KIND,
-    tags: [
-      ["t", "brainstorm_login"],
-      ["challenge", challenge],
-    ],
+    tags: [["t", "brainstorm_login"], ["challenge", challenge], [...CLIENT_TAG]],
     content: "",
     created_at: Math.floor(Date.now() / 1000),
   };

@@ -2,6 +2,7 @@ import { Link } from "wouter";
 import { relativeEventTime } from "@/lib/calendarEvent";
 import { EventDateTile } from "@/components/share/EventDateTile";
 import eventDefault from "@/assets/event-default.webp";
+import { linkHref } from "@/lib/safeHref";
 
 interface EventRowItem {
   id: string;
@@ -18,12 +19,10 @@ interface EventRowItem {
  * (Google Calendar / LinkedIn) and works without an image.
  */
 export function EventRow({ event, href, past = false }: { event: EventRowItem; href: string; past?: boolean }) {
-  return (
-    <Link
-      href={href}
-      className={`flex items-center gap-3 rounded-xl border bg-white p-2.5 transition-all dark:bg-slate-900 ${past ? "border-slate-200 opacity-75 hover:opacity-100 dark:border-slate-800" : "border-slate-200 hover:border-slate-300 dark:border-slate-800 dark:hover:border-slate-700"}`}
-      data-testid="share-event-row"
-    >
+  const to = linkHref(href);
+  const className = `flex items-center gap-3 rounded-xl border bg-white p-2.5 transition-all dark:bg-slate-900 ${past ? "border-slate-200 opacity-75 hover:opacity-100 dark:border-slate-800" : "border-slate-200 hover:border-slate-300 dark:border-slate-800 dark:hover:border-slate-700"}`;
+  const body = (
+    <>
       <EventDateTile startSec={event.start} past={past} />
       <img
         src={event.image || eventDefault}
@@ -41,6 +40,15 @@ export function EventRow({ event, href, past = false }: { event: EventRowItem; h
           {event.location ? ` · ${event.location}` : ""}
         </p>
       </div>
+    </>
+  );
+  return to ? (
+    <Link href={to} className={className} data-testid="share-event-row">
+      {body}
     </Link>
+  ) : (
+    <div className={className} data-testid="share-event-row">
+      {body}
+    </div>
   );
 }

@@ -29,6 +29,8 @@ const user = (over: Partial<AdminUserListItem> = {}): AdminUserListItem => ({
   latest_algorithm: "graperank",
   scheduling_id: null,
   scheduling_name: "Free",
+  signup_client: null,
+  last_client: null,
   ...over,
 });
 const run = (id: number, status: string, createdMs: number): BrainstormRequestInstance => ({

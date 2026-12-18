@@ -2,27 +2,32 @@
 import { describe, expect, it } from "vitest";
 import { SCHEDULED_TASK_KIND, readTask } from "@/lib/scheduledTasks";
 import {
-  OBSERVER_TASK,
-  SCHEDULE_D,
-  SCHEDULE_KIND,
   emptyObserverSchedule,
   holdsObserverKey,
+  HOUSE_KEY_URL,
+  namesHouse,
+  withHouseKey,
   keyParamValues,
   lastPrinted,
-  observerUnderstands,
-  observerPublishing,
-  unknownObserverParams,
-  withObserverPublishing,
   missedOnSites,
+  OBSERVER_TASK,
   observerKeyChoice,
   observerModel,
+  observerPlace,
+  observerPublishing,
+  observerUnderstands,
   pickObserverKey,
   printedFor,
   printedToday,
   printedTodayZone,
+  SCHEDULE_D,
+  SCHEDULE_KIND,
+  unknownObserverParams,
   whoPrints,
   withObserverKey,
   withObserverModel,
+  withObserverPlace,
+  withObserverPublishing,
   withRememberedModel,
 } from "./observerSchedule";
 import { setEnabled, setParam, setRunner, type TaskTags } from "@/lib/scheduledTasks";
@@ -170,6 +175,27 @@ describe("the Observer's settings, as params", () => {
     expect(withObserverKey(tags, null)).toEqual(emptyObserverSchedule());
   });
 
+  it("names Brainstorm AI by its reserved key URL, which no key of the reader's prints (ADR 0014)", () => {
+    expect(HOUSE_KEY_URL).toBe("https://brainstorm.world/ai");
+    // Matched as the service matches it: trimmed, without trailing slashes.
+    for (const url of [HOUSE_KEY_URL, ` ${HOUSE_KEY_URL}// `])
+      expect(namesHouse(task([["param", "key", url]]))).toBe(true);
+    for (const url of ["https://brainstorm.world/ai/v1", "https://BRAINSTORM.world/ai", OR]) {
+      expect(namesHouse(task([["param", "key", url]]))).toBe(false);
+    }
+    expect(namesHouse(task([]))).toBe(false);
+    expect(namesHouse(null)).toBe(false);
+
+    const tags = withHouseKey(withObserverKey(emptyObserverSchedule(), keys[1]));
+    expect(observerKeyChoice(readTask(tags))).toEqual({ url: HOUSE_KEY_URL, suffix: null });
+    // Not one of the reader's keys: the front page prints with Brainstorm AI, and nothing migrates.
+    expect(pickObserverKey(readTask(tags), keys)).toBeNull();
+    expect(withRememberedModel(tags, keys, () => "meta/llama-3.3")).toBe(tags);
+    // The Assistant needs no key for it: Brainstorm's service writes the paper.
+    expect(holdsObserverKey(readTask(tags), [])).toBe(true);
+    expect(observerUnderstands(readTask(tags))).toBe(true);
+  });
+
   it("writes the model, and a blank one removes it", () => {
     const tags = withObserverModel(emptyObserverSchedule(), "openai/gpt-4o-mini");
     expect(observerModel(readTask(tags))).toBe("openai/gpt-4o-mini");
@@ -213,7 +239,7 @@ describe("publishing and the weather's place, as params (Amethyst's `publish` an
     const both = setParam(setParam(base, "publish", ["no"]), "place", ["Lisboa, Portugal", "38.72", "-9.13", "metric"]);
     expect(unknownObserverParams(t(both))).toEqual([]);
     expect(observerUnderstands(t(both))).toBe(true);
-    // An edit here keeps the place, which Brainstorm doesn't use.
+    // An edit to something else keeps the place.
     expect(withObserverPublishing(both, { publish: true, noticeSeen: true }).private).toContainEqual([
       "param",
       "place",
@@ -222,6 +248,57 @@ describe("publishing and the weather's place, as params (Amethyst's `publish` an
       "-9.13",
       "metric",
     ]);
+  });
+
+  it("reads the schedule's place: a name, where it is, and °F only for `us`", () => {
+    const at = (...values: string[]) => observerPlace(t(setParam(base, "place", values)));
+    expect(at("Lisboa, Portugal", "38.72", "-9.13", "metric")).toEqual({
+      name: "Lisboa, Portugal",
+      latitude: 38.72,
+      longitude: -9.13,
+      fahrenheit: false,
+    });
+    expect(at("Somerville, Massachusetts, United States", "42.39", "-71.1", "US ")?.fahrenheit).toBe(true);
+    // No units is metric, as the reference app reads it.
+    expect(at("Lisboa", "38.72", "-9.13")?.fahrenheit).toBe(false);
+    // None, or one that can't be read, is no place.
+    expect(observerPlace(t(base))).toBeNull();
+    expect(observerPlace(null)).toBeNull();
+    expect(at(" ", "38.72", "-9.13", "metric")).toBeNull();
+    expect(at("Lisboa", "north", "-9.13", "metric")).toBeNull();
+    expect(at("Lisboa", "", "-9.13", "metric")).toBeNull();
+    expect(at("Lisboa", "91", "-9.13", "metric")).toBeNull();
+    expect(at("Lisboa", "38.72", "-181", "metric")).toBeNull();
+    expect(at("Lisboa")).toBeNull();
+  });
+
+  it("writes a place as the reference app does, on the private side, and none removes it", () => {
+    const somerville = { name: " Somerville, Massachusetts, United States ", latitude: 42.3876, longitude: -71.0995 };
+    const us = withObserverPlace(base, { ...somerville, fahrenheit: true });
+    expect(us.public).toEqual([]);
+    expect(us.private).toContainEqual([
+      "param",
+      "place",
+      "Somerville, Massachusetts, United States",
+      "42.39",
+      "-71.1",
+      "us",
+    ]);
+    const metric = withObserverPlace(us, { ...somerville, fahrenheit: false });
+    expect(metric.private.filter((x) => x[1] === "place")).toEqual([
+      ["param", "place", "Somerville, Massachusetts, United States", "42.39", "-71.1", "metric"],
+    ]);
+    // Every other tag stays, and what was written reads back.
+    expect(metric.private).toContainEqual(["task", "observer"]);
+    expect(observerPlace(t(metric))).toEqual({
+      name: "Somerville, Massachusetts, United States",
+      latitude: 42.39,
+      longitude: -71.1,
+      fahrenheit: false,
+    });
+    expect(withObserverPlace(metric, null)).toEqual(base);
+    // Saying what it already says is no edit.
+    expect(withObserverPlace(metric, { ...somerville, fahrenheit: false })).toBe(metric);
   });
 });
 

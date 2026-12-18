@@ -8,6 +8,7 @@ import { useLocation } from "wouter";
 import { CopyButton } from "../CopyButton";
 import { isFailedStatus } from "../failures";
 import { formatTimestamp, timeAgo } from "../format";
+import { recordedClient } from "../loginClients";
 import { getUserHealth } from "../metrics";
 
 /** The directory on a phone: a card a user (the wide table is md+ only). */
@@ -163,6 +164,9 @@ export function UserCards({
                 </span>
                 <span className="text-[10px] text-slate-400 dark:text-slate-500">
                   · Updated {timeAgo(u.last_updated) || formatTimestamp(u.last_updated)}
+                </span>
+                <span className="text-[10px] text-slate-400 dark:text-slate-500">
+                  · Client {recordedClient(u.signup_client)} → {recordedClient(u.last_client)}
                 </span>
               </div>
 

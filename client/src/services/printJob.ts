@@ -1,20 +1,38 @@
 import { useSyncExternalStore } from "react";
 import { providerName, type AgentKey } from "@/lib/agentKeys";
+import { HOUSE_NAME, isHouse } from "@/lib/houseModel";
 import { accountKey, tabKey } from "@/lib/accountStorage";
 import { EditionClock, emptyContext } from "@/lib/frontPage/edition";
 import type { EditionEntry } from "@/lib/frontPage/observerSite";
 import {
   SCHEDULE_D,
   SCHEDULE_KIND,
+  observerPlace,
   observerPublishing,
   withObserverPublishing,
   type ObserverPublishing,
   type WritingEffort,
 } from "@/lib/frontPage/observerSchedule";
 import { heldScheduleAt, heldScheduleTags, onForgetSchedules } from "@/lib/frontPage/heldSchedule";
+import { readerInterests } from "@/lib/frontPage/interests";
+import {
+  PERSONAL_SECTIONS,
+  TEAMS_TAG,
+  TOPICS_TAG,
+  observerList,
+  observerLook,
+  observerMasthead,
+  observerMotto,
+  observerOutlets,
+  privateSections,
+  type PersonalSection,
+  STANDING_LOOK,
+  type LookId,
+} from "@/lib/frontPage/readerSettings";
 import { eventStore } from "@/lib/eventStore";
 import { readTask, type TaskTags } from "@/lib/scheduledTasks";
 import { activeAccount } from "@/accounts/signing";
+import { fetchForecast } from "@/services/observerPlace";
 import type { ScheduleSave } from "@/services/observerSchedule";
 import { reduceProgress, startProgress, type PrintEvent, type PrintProgress } from "@/lib/frontPage/printProgress";
 import type { ResolveChange } from "@/lib/frontPage/resolve";
@@ -24,6 +42,7 @@ import type { ModelLimits, Usage } from "@/lib/frontPage/writer";
 // publisher are loaded when a print or a publish starts, not with the app: this store is
 // mounted on every page (PrintJobHost, the header's indicator), and most visitors never print.
 import type { EditionHistory } from "@/services/editionContext";
+import type { PrintCheckpoint, PrintResult } from "@/services/frontPage";
 import type { PublishFailure } from "@/services/observerSite";
 
 const loadEngine = () => import("@/services/printEngine");
@@ -51,7 +70,7 @@ export interface Printed {
   rounds: number;
   usage: Usage | null;
   changes: ResolveChange[];
-  /** Desks the search relay didn't answer this run: their sections may be thin. */
+  /** Desks, and searches for the reader's topics and teams, the search relay didn't answer this run: their sections may be thin. */
   unanswered?: number;
   /** It is on the account's Observer site: a publish of it went through. */
   published?: boolean;
@@ -131,6 +150,60 @@ function writeLast(pubkey: string, page: Printed | null) {
   } catch {
     // private window or full storage: the page still shows, it just won't survive a reload
   }
+}
+
+// --- the whole paper, when the published one is not all of it ---------------------------
+
+const wholeKey = (pubkey: string) => accountKey("frontPage:whole", pubkey);
+
+/** How many whole papers a device keeps: a week of them. */
+export const WHOLE_KEPT = 7;
+
+/**
+ * The papers this device printed whose published copy left something out (the reader's
+ * private sections, lib/frontPage/personal), whole, newest first. Only here: every other
+ * device reads the published copy. They go when the account signs out.
+ */
+export function readWhole(pubkey: string): Printed[] {
+  try {
+    const raw = localStorage.getItem(wholeKey(pubkey));
+    const papers = raw ? (JSON.parse(raw) as Printed[]) : [];
+    return Array.isArray(papers) ? papers : [];
+  } catch {
+    return [];
+  }
+}
+
+function keepWhole(pubkey: string, paper: Printed) {
+  let papers = [paper, ...readWhole(pubkey).filter((p) => p.printedAt !== paper.printedAt)]
+    .sort((a, b) => b.printedAt - a.printedAt)
+    .slice(0, WHOLE_KEPT);
+  // Storage that is full keeps fewer, oldest dropped first; with room for none, the tab's
+  // own copy still shows the whole paper until it closes.
+  while (papers.length > 0) {
+    try {
+      localStorage.setItem(wholeKey(pubkey), JSON.stringify(papers));
+      return;
+    } catch {
+      papers = papers.slice(0, -1);
+    }
+  }
+}
+
+/**
+ * What the reader keeps out of the copy they publish: their choice in the schedule this
+ * session has open. While that can't be read (locked, not loaded), everything of theirs:
+ * nothing about them goes out on a guess.
+ */
+function keptPrivate(pubkey: string): readonly PersonalSection[] {
+  const tags = heldScheduleTags(pubkey);
+  return tags ? privateSections(tags) : PERSONAL_SECTIONS;
+}
+
+/** The look the account's published paper wears; the standing one while their schedule isn't open. */
+function chosenLook(pubkey: string): LookId {
+  const tags = heldScheduleTags(pubkey);
+  return tags ? observerLook(tags) : STANDING_LOOK;
 }
 
 const publishKey = (pubkey: string) => accountKey("frontPage:publish", pubkey);
@@ -369,7 +442,12 @@ export function startPrint(start: StartPrint) {
     id,
     pubkey,
     run: { state: "running" },
-    progress: startProgress(providerName(start.key.url), model, now),
+    progress: startProgress(
+      isHouse(start.key.url) ? HOUSE_NAME : providerName(start.key.url),
+      model,
+      now,
+      readerPaper(pubkey).masthead,
+    ),
     paper,
     publish: { state: "idle" },
     published: null,
@@ -378,6 +456,148 @@ export function startPrint(start: StartPrint) {
   };
   notifyNow();
   void runPrint(id, controller, start);
+}
+
+/**
+ * The paper's own name, topics, teams and outlets, from the schedule this session has open for the
+ * account (`heldScheduleTags`): what "Make it yours" and the first-run questions saved. None
+ * of them while the schedule is locked or absent, and the paper then prints as it always did.
+ */
+function readerPaper(pubkey: string) {
+  const tags = heldScheduleTags(pubkey);
+  if (!tags) return { masthead: null, motto: null, topics: [], teams: [], outlets: [] };
+  return {
+    masthead: observerMasthead(tags),
+    motto: observerMotto(tags),
+    topics: observerList(tags, TOPICS_TAG),
+    teams: observerList(tags, TEAMS_TAG),
+    outlets: observerOutlets(tags),
+  };
+}
+
+/**
+ * The forecast for where the reader is, from the same schedule: none while it is locked or
+ * names no place, and none when the weather service doesn't answer. Only the place's point
+ * and units leave the browser, and only when a print starts.
+ */
+function readerForecast(pubkey: string, signal: AbortSignal) {
+  const tags = heldScheduleTags(pubkey);
+  const place = tags ? observerPlace(readTask(tags)) : null;
+  return place ? fetchForecast(place, signal) : Promise.resolve(null);
+}
+
+// --- a print cut off -------------------------------------------------------------------
+//
+// A phone suspends an app seconds after it leaves the screen and closes its connections: the
+// model's answer stops arriving and the run fails. That is not the print failing. The run is
+// picked up once the app is back on screen, from what it had done (`PrintCheckpoint`).
+
+/** How often one print is picked up before it is called a failure: each pick-up may pay for a page again. */
+export const MAX_PICKUPS = 3;
+
+const CUT_OFF =
+  "The print kept stopping because Brainstorm left the screen. Keep it open on screen until the paper is ready, then try again.";
+
+/**
+ * How long after it started a print may still be picked up. Past that the posts it read are no
+ * longer the day's, and a reader back hours later has not asked for money to be spent now.
+ */
+export const PICKUP_WITHIN_MS = 30 * 60_000;
+
+const TOO_LONG_AGO =
+  "The print stopped while Brainstorm was off the screen, too long ago to pick up. Print again for today's paper.";
+
+class CutOffError extends Error {}
+
+const offScreen = () => typeof document !== "undefined" && document.visibilityState === "hidden";
+
+/** Whether the app has been off the screen at any moment since this was called. */
+function watchScreen() {
+  let left = offScreen();
+  const onChange = () => {
+    if (offScreen()) left = true;
+  };
+  document.addEventListener("visibilitychange", onChange);
+  return {
+    left: () => left || offScreen(),
+    stop: () => document.removeEventListener("visibilitychange", onChange),
+  };
+}
+
+/**
+ * How long the app must have been back on screen before a print is picked up: a phone just
+ * woken can refuse the first connection it is asked for, and the relay's socket is still
+ * coming back.
+ */
+const BACK_FOR_MS = 1_500;
+
+/** Settles once the app has been on screen for a moment, or the print is stopped. */
+function backOnScreen(signal: AbortSignal): Promise<void> {
+  return new Promise((resolve) => {
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    const done = () => {
+      if (timer !== null) clearTimeout(timer);
+      document.removeEventListener("visibilitychange", check);
+      signal.removeEventListener("abort", done);
+      resolve();
+    };
+    const check = () => {
+      if (timer !== null) clearTimeout(timer);
+      timer = offScreen() ? null : setTimeout(done, BACK_FOR_MS);
+    };
+    document.addEventListener("visibilitychange", check);
+    signal.addEventListener("abort", done);
+    if (signal.aborted) done();
+    else check();
+  });
+}
+
+/**
+ * Runs `print` to its end, through the app leaving the screen: a run that fails after the
+ * app was away is run again once it is back, with what the last one kept. Null when stopped.
+ */
+async function throughInterruptions(
+  id: number,
+  signal: AbortSignal,
+  print: (resume: PrintCheckpoint | undefined, keep: (kept: PrintCheckpoint) => void) => Promise<PrintResult>,
+  /** Whether a failure is a connection that was lost, not an answer that was given. */
+  lostConnection: (err: unknown) => boolean,
+): Promise<PrintResult | null> {
+  let kept: PrintCheckpoint | undefined;
+  const startedAt = Date.now();
+  for (let pickups = 0; ; pickups++) {
+    const screen = watchScreen();
+    // What a run did once the app had left the screen may be half done (posts read with desks
+    // unanswered, a plan call cut off and taken as "no plan"), so it is not kept. A plan that
+    // did come back, over posts already kept, is: it is whole, and paid for. So is a page that
+    // came back to be fixed, written from such a plan or from the one already kept.
+    const keep = (checkpoint: PrintCheckpoint) => {
+      const samePosts = checkpoint.corpus === kept?.corpus;
+      const planHolds = !!checkpoint.planned?.plan || checkpoint.planned === kept?.planned;
+      if (!screen.left() || (samePosts && planHolds)) kept = checkpoint;
+    };
+    try {
+      const result = await print(kept, keep);
+      // The ranking check says "unreachable" where the writer would throw: with the app off
+      // the screen that is the same cut-off, not the relay's outage.
+      const relayCutOff = result.status === "not-ready" && result.reason === "relay-unreachable" && screen.left();
+      if (!relayCutOff) return result;
+      if (pickups >= MAX_PICKUPS) return result;
+    } catch (err) {
+      if (signal.aborted) return null;
+      // On screen the whole time, or an answer the provider gave (a key refused, a charge
+      // withheld): the print's own failure, said as it always was and never asked for again.
+      if (!screen.left() || !lostConnection(err)) throw err;
+      if (pickups >= MAX_PICKUPS) throw new CutOffError(CUT_OFF);
+    } finally {
+      screen.stop();
+    }
+    log(id, { type: "interrupted" });
+    await backOnScreen(signal);
+    if (signal.aborted) return null;
+    if (Date.now() - startedAt > PICKUP_WITHIN_MS) throw new CutOffError(TOO_LONG_AGO);
+    log(id, { type: "picked-up" });
+  }
 }
 
 async function runPrint(id: number, controller: AbortController, opts: StartPrint) {
@@ -390,25 +610,49 @@ async function runPrint(id: number, controller: AbortController, opts: StartPrin
       await loadEngine();
     isWriterError = (err) => err instanceof WriterError;
     if (controller.signal.aborted) return;
+    const paper = readerPaper(pubkey);
+    const forecast = readerForecast(pubkey, controller.signal);
     // Gathered while the ranking is checked: a site's page may be fetched for it.
     const context = loadEditionContext({
       pubkey,
       history: { site: [], servers: [], ...opts.history, session: readLast(pubkey) ?? opts.history?.session ?? null },
       zone: opts.zone ?? null,
       signal: controller.signal,
-    }).catch(() => emptyContext(EditionClock.forReader(opts.zone ?? null)));
-    const result = await printFrontPage({
-      key,
-      model,
-      observer: pubkey,
-      readerName,
-      effort: opts.effort ?? "standard",
-      limits: opts.limits ?? null,
-      context,
-      signal: controller.signal,
-      onEvent: (event) => log(id, event, event.type === "write" || event.type === "pull"),
-    });
-    if (controller.signal.aborted) return;
+    })
+      .catch(() => emptyContext(EditionClock.forReader(opts.zone ?? null)))
+      // The reader's own name for the paper stands over whatever the last edition left.
+      .then(async (gathered) => {
+        const weather = await forecast;
+        return {
+          ...gathered,
+          ...(paper.masthead ? { readerMasthead: paper.masthead } : {}),
+          ...(paper.motto ? { readerMotto: paper.motto } : {}),
+          ...(weather ? { forecast: weather } : {}),
+        };
+      });
+    const result = await throughInterruptions(
+      id,
+      controller.signal,
+      (resume, onCheckpoint) =>
+        printFrontPage({
+          key,
+          model,
+          observer: pubkey,
+          readerName,
+          effort: opts.effort ?? "standard",
+          limits: opts.limits ?? null,
+          context,
+          interests: readerInterests(paper),
+          resume,
+          onCheckpoint,
+          signal: controller.signal,
+          onEvent: (event) => log(id, event, event.type === "write" || event.type === "pull"),
+        }),
+      // The engine marks the failures of a connection; anything that is not its own error is
+      // one too (a stream's read that was cut).
+      (err) => !isWriterError(err) || (err as { connectionLost?: boolean }).connectionLost === true,
+    );
+    if (!result || controller.signal.aborted) return;
     if (result.status === "not-ready") {
       if (result.reason === "relay-unreachable") {
         const message = "The search relay didn't answer, so nothing was sent to your AI. Try again in a few minutes.";
@@ -454,7 +698,10 @@ async function runPrint(id: number, controller: AbortController, opts: StartPrin
     }
   } catch (err) {
     if (controller.signal.aborted) return;
-    const message = isWriterError(err) ? (err as Error).message : "Something went wrong while printing. Try again.";
+    const message =
+      isWriterError(err) || err instanceof CutOffError
+        ? (err as Error).message
+        : "Something went wrong while printing. Try again.";
     log(id, { type: "end", outcome: "error", message });
     finish("error", { state: "error", message });
   } finally {
@@ -558,16 +805,26 @@ async function publishPaper(pubkey: string, printed: Printed, displayName: strin
   update(id, (j) => ({ ...j, publish: { state: "publishing" } }));
   let reasonOf = (_err: unknown): PublishFailure | null | undefined => undefined;
   try {
-    const { PublishError, leadHeadline, publishToObserver } = await loadEngine();
+    const [{ PublishError, leadHeadline, publishToObserver }, { publishedCopy }] = await Promise.all([
+      loadEngine(),
+      import("@/lib/frontPage/personal"),
+    ]);
     reasonOf = (err) => (err instanceof PublishError ? err.reason : undefined);
+    if (controller.signal.aborted) return;
+    // Read now, as the paper goes out: what the reader keeps private stays here.
+    const copy = publishedCopy(printed.html, keptPrivate(pubkey));
+    // And it goes out in the look they chose; the edition kept here stays as it was printed.
+    const look = chosenLook(pubkey);
+    const html =
+      look === STANDING_LOOK ? copy.html : await (await import("@/lib/frontPage/looks")).wearLook(copy.html, look);
     if (controller.signal.aborted) return;
     const out = await publishToObserver({
       signal: controller.signal,
       pubkey,
-      html: printed.html,
+      html,
       name: displayName,
       printedAt: printed.printedAt,
-      headline: leadHeadline(printed.html),
+      headline: leadHeadline(copy.html),
       code: printed.code,
       posts: printed.events,
       quotesVerified: printed.quotes,
@@ -577,6 +834,8 @@ async function publishPaper(pubkey: string, printed: Printed, displayName: strin
     // The paper is on the site now: a reload of the tab doesn't offer it again.
     const onSite: Printed = { ...printed, published: true };
     if (readLast(pubkey)?.printedAt === printed.printedAt) writeLast(pubkey, onSite);
+    // The site holds less than the paper: this device keeps the whole one.
+    if (copy.removed.length > 0) keepWhole(pubkey, onSite);
     log(id, { type: "publish", state: "published" });
     update(id, (j) => ({
       ...j,

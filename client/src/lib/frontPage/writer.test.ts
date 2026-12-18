@@ -1,7 +1,10 @@
 import { describe, expect, it } from "vitest";
 import {
+  THIN_DAY,
+  THIN_DAY_LINE,
   authHeaders,
   chatRequest,
+  editionHeader,
   extractDocument,
   parseStreamLine,
   rankModels,
@@ -12,6 +15,9 @@ import {
   systemPrompt,
   userMessage,
 } from "./writer";
+import type { Corpus } from "./corpus";
+import { emptyContext } from "./edition";
+import type { InterestPosts } from "./interests";
 import brief from "./editorial.md?raw";
 import { createHash } from "node:crypto";
 import { HOUSE_CSS, HOUSE_CSS_FOR_WRITER, houseCssForWriter } from "./plan";
@@ -43,7 +49,8 @@ describe("the prompt", () => {
     expect(prompt).not.toMatch(/Corrections for this harness/);
     expect(prompt).toMatch(/You are the editor of a one-reader daily newspaper/);
     expect(prompt).toMatch(/color-scheme: light/);
-    // The paper is always newsprint: no dark theme can reach the frame.
+    // The edition is light only, and the writer is shown no dark theme. The reader's frame
+    // has one of its own, set over the edition afterwards (./skin.ts).
     expect(prompt).not.toMatch(/@media \(prefers-color-scheme: dark\)/);
     expect(prompt).not.toMatch(/data-theme="dark"\] \{/);
   });
@@ -200,5 +207,154 @@ describe("parseStreamLine: thinking", () => {
   it("reads DeepSeek's reasoning_content", () => {
     expect(parseStreamLine(line({ content: null, reasoning_content: "step one" })).reasoning).toBe("step one");
     expect(parseStreamLine(line({ content: "<p>", reasoning_content: null })).reasoning).toBe("");
+  });
+});
+
+describe("the reader's own name, topics and teams in the edition's header", () => {
+  const MUSIC = { kind: "topic" as const, name: "Music", words: "music" };
+  const SPACE = { kind: "topic" as const, name: "Space", words: "space" };
+  const BENFICA = { kind: "team" as const, name: "Benfica", words: "benfica" };
+  const post = { id: "1".repeat(64), pubkey: "bb".repeat(32), kind: 1, created_at: 1, content: "x", tags: [], sig: "" };
+  const corpusWith = (interests: InterestPosts[] | undefined) =>
+    ({
+      observer: "aa".repeat(32),
+      observerNpub: "npub1x",
+      relay: "r",
+      floor: 20,
+      since: 0,
+      until: 86_400,
+      code: "ABC123",
+      desks: {},
+      control: [],
+      overlap: 0,
+      profiles: {},
+      art: [],
+      ...(interests ? { interests } : {}),
+    }) as Corpus;
+
+  it("prints the reader's name for the paper as its masthead, and says it is theirs to keep", () => {
+    const standing = { masthead: "The Evening Relay", motto: null, sections: [] };
+    const header = editionHeader("Vitor", null, {
+      ...emptyContext(),
+      paper: standing,
+      readerMasthead: "The Lisbon Morning",
+    });
+    const lines = header.split("\n");
+    expect(lines[0]).toBe("Masthead: The Lisbon Morning");
+    expect(lines[1]).toBe("The reader named this paper: print that name, and do not announce another.");
+    expect(header).not.toMatch(/The Evening Relay/);
+  });
+
+  it("prints the reader's own line under the name, over the standing motto, and has no other announced", () => {
+    const standing = { masthead: "The Evening Relay", motto: "All the news that fits a relay", sections: [] };
+    const header = editionHeader("Vitor", null, {
+      ...emptyContext(),
+      paper: standing,
+      readerMotto: "News from the people I trust",
+    });
+    const lines = header.split("\n");
+    expect(lines[1]).toBe("Motto: News from the people I trust");
+    expect(lines[2]).toBe(
+      "The reader wrote this motto: print it under the name as it is, whatever the plan says, and do not announce another.",
+    );
+    expect(header).not.toMatch(/fits a relay/);
+    // None from the reader: the standing one, and nothing said about it.
+    const plain = editionHeader("Vitor", null, { ...emptyContext(), paper: standing, readerMotto: null });
+    expect(plain.split("\n")[1]).toBe("Motto: All the news that fits a relay");
+    expect(plain).not.toMatch(/reader wrote/);
+  });
+
+  it("keeps the standing name, and says nothing more, when the reader named none", () => {
+    const standing = { masthead: "The Evening Relay", motto: null, sections: [] };
+    const header = editionHeader("Vitor", null, { ...emptyContext(), paper: standing });
+    expect(header.split("\n")[0]).toBe("Masthead: The Evening Relay");
+    expect(header).not.toMatch(/reader named/);
+    expect(editionHeader("Vitor", null, { ...emptyContext(), paper: standing, readerMasthead: null })).toBe(header);
+  });
+
+  it("names the topics and teams that have posts, asks for a band and a box, and forbids invented scores", () => {
+    const header = editionHeader(
+      "Vitor",
+      null,
+      emptyContext(),
+      corpusWith([
+        { interest: MUSIC, events: [post] },
+        { interest: SPACE, events: [] },
+        { interest: BENFICA, events: [post] },
+      ]),
+    );
+    expect(header).toContain("The reader's topics with posts today: Music");
+    expect(header).toContain("The reader's teams with posts today: Benfica");
+    expect(header).toContain("Quiet today, leave out: Space");
+    expect(header).toMatch(/a band headed "Your topics"/);
+    expect(header).toMatch(/a box headed "Your teams"/);
+    expect(header).toMatch(/never give a fixture, a score, a result or a date that is not in a post/);
+    // The search matches words, not meanings: a person called Chelsea is not the club.
+    expect(header).toContain(
+      "The posts were found by their words, so check each is about what the reader means: " +
+        "leave out one about a person, a place or a thing that only shares the name, " +
+        "and if that leaves a topic or a team with nothing, leave it out too.",
+    );
+    // Ours, so above the corpus and outside it.
+    expect(header).not.toMatch(/<corpus>/);
+  });
+
+  it("names the outlets with posts, asks for one box for them all, and holds the writer to what the posts say", () => {
+    const GUARDIAN = {
+      kind: "outlet" as const,
+      name: "The Guardian",
+      words: "theguardian.com",
+      site: "theguardian.com",
+    };
+    const NPR = { kind: "outlet" as const, name: "NPR", words: "npr.org", site: "npr.org" };
+    const header = editionHeader(
+      "Vitor",
+      null,
+      emptyContext(),
+      corpusWith([
+        { interest: MUSIC, events: [post] },
+        { interest: GUARDIAN, events: [post] },
+        { interest: NPR, events: [] },
+      ]),
+    );
+    expect(header).toContain("The reader's outlets with posts today: The Guardian");
+    expect(header).toContain("Quiet today, leave out: NPR");
+    expect(header).toMatch(/a box headed "Your outlets" with a short item for each outlet named above/);
+    expect(header).toContain(`data-personal="outlets" on the outlets box's outermost element`);
+    expect(header).toContain(`from "The reader's topics, teams and outlets" in the corpus`);
+    // The writer reads the post, not the story it links to.
+    expect(header).toContain(
+      "An outlet's posts each link to a story on its site: say who shared it and what they said of it, " +
+        "and report nothing of the story that the post does not say.",
+    );
+  });
+
+  it("asks only for what there is: no box without a team's posts, nothing at all on a quiet day", () => {
+    const topicsOnly = editionHeader("Vitor", null, emptyContext(), corpusWith([{ interest: MUSIC, events: [post] }]));
+    expect(topicsOnly).toMatch(/a band headed "Your topics"/);
+    expect(topicsOnly).not.toMatch(/Your teams/);
+
+    const quiet = editionHeader(
+      "Vitor",
+      null,
+      emptyContext(),
+      corpusWith([
+        { interest: MUSIC, events: [] },
+        { interest: BENFICA, events: [] },
+      ]),
+    );
+    expect(quiet).toContain("The reader's topics and teams were quiet today (Music · Benfica): run nothing for them.");
+    expect(quiet).not.toMatch(/Your topics|Your teams/);
+
+    const none = editionHeader("Vitor", null, emptyContext(), corpusWith(undefined));
+    expect(none).not.toMatch(/topics|teams/);
+  });
+
+  it("tells the writer a thin day is one column, and only a thin day", () => {
+    const at = (kept: number) => editionHeader("Vitor", null, emptyContext(), null, { read: kept, voices: 1, kept });
+    expect(at(1).split("\n")).toContain(THIN_DAY_LINE);
+    expect(at(THIN_DAY).split("\n")).toContain(THIN_DAY_LINE);
+    expect(at(THIN_DAY + 1)).not.toContain(THIN_DAY_LINE);
+    expect(editionHeader("Vitor", null, emptyContext())).not.toContain(THIN_DAY_LINE);
   });
 });

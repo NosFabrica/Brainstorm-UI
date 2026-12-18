@@ -189,7 +189,12 @@ export async function loadFreshRelayList(
   let fetched: NostrEvent | undefined;
   let answered = 0;
   try {
-    const read = await requestNewestWithReach(ask, { kinds: [RELAY_LIST_KIND], authors: [pubkey] }, timeoutMs);
+    // Settled once most have answered, and a second for the rest: a relay that never speaks
+    // costs that second, not the whole deadline. A newer copy only it holds still lands in
+    // the store when it comes.
+    const read = await requestNewestWithReach(ask, { kinds: [RELAY_LIST_KIND], authors: [pubkey] }, timeoutMs, {
+      enough: Math.floor(ask.length / 2) + 1,
+    });
     fetched = read.newest;
     answered = read.reach.answered.length;
   } catch {
@@ -286,14 +291,35 @@ export interface OutboxPlan {
   outboxes: OutboxMap;
 }
 
-export async function planOutboxReads(
+type PlanOptions = { maxConnections?: number; maxRelaysPerUser?: number; timeoutMs?: number };
+
+export function planOutboxReads(
   pubkeys: string[],
   fallback: string[] = PROFILE_RELAYS,
-  {
-    maxConnections = MAX_CONNECTIONS,
-    maxRelaysPerUser = MAX_RELAYS_PER_AUTHOR,
-    timeoutMs,
-  }: { maxConnections?: number; maxRelaysPerUser?: number; timeoutMs?: number } = {},
+  opts: PlanOptions = {},
+): Promise<OutboxPlan> {
+  return planReads("write", pubkeys, fallback, opts);
+}
+
+/**
+ * The same plan over the people's READ relays (their inbox): where to look for
+ * what was sent TO them — a zap receipt goes to the zapped person's relays, a
+ * reply to its author's. Same set cover, same caps, same floor for anyone
+ * left uncovered; `outboxes` then maps each relay to the people it is asked about.
+ */
+export function planInboxReads(
+  pubkeys: string[],
+  fallback: string[] = PROFILE_RELAYS,
+  opts: PlanOptions = {},
+): Promise<OutboxPlan> {
+  return planReads("read", pubkeys, fallback, opts);
+}
+
+async function planReads(
+  side: "write" | "read",
+  pubkeys: string[],
+  fallback: string[],
+  { maxConnections = MAX_CONNECTIONS, maxRelaysPerUser = MAX_RELAYS_PER_AUTHOR, timeoutMs }: PlanOptions,
 ): Promise<OutboxPlan> {
   const authors = Array.from(new Set(pubkeys.filter(Boolean)));
   if (!authors.length) return { relays: [], outboxes: {} };
@@ -302,7 +328,7 @@ export async function planOutboxReads(
   const lists = await loadRelayLists(authors, { timeoutMs });
   const pointers = authors.map((pubkey) => ({
     pubkey,
-    relays: lists.get(pubkey)?.write ?? [],
+    relays: lists.get(pubkey)?.[side] ?? [],
   }));
 
   // Fallback BEFORE selection, so an author with no relay list still competes

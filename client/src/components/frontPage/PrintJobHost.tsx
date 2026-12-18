@@ -2,8 +2,8 @@
  * Mounted once for the whole app, beside the other global surfaces: what a running
  * Observer print needs while the reader is elsewhere in Brainstorm (services/printJob).
  * It cancels the print (and a publish) when another account signs in, asks before the tab
- * closes while one runs or its paper waits to be published, and says how it ended when the
- * reader isn't on the Observer page.
+ * closes while one runs or its paper waits to be published, keeps the screen awake while
+ * one runs, and says how it ended when the reader isn't on the Observer page.
  */
 import { useEffect, useRef } from "react";
 import { Link, useLocation } from "wouter";
@@ -22,6 +22,7 @@ import {
   usePrintJob,
   type PrintJob,
 } from "@/services/printJob";
+import { keepScreenAwake } from "@/lib/screenAwake";
 import { cn } from "@/lib/utils";
 
 export const FRONT_PAGE_PATH = "/front-page";
@@ -50,6 +51,10 @@ export function PrintJobHost() {
     window.addEventListener("beforeunload", onBeforeUnload);
     return () => window.removeEventListener("beforeunload", onBeforeUnload);
   }, [holding]);
+
+  // A phone that dims and locks takes the app off the screen, and the print with it.
+  const running = isRunning(job);
+  useEffect(() => (running ? keepScreenAwake() : undefined), [running]);
 
   // How it ended, said where the reader is: the Observer page says it itself.
   useEffect(() => {

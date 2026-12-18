@@ -14,5 +14,10 @@
     "book": "39998:6aca05b812da97601151776d13de04ae71afc9d86da1408f0e72cffef72ece4b:books",
     "url": "39998:2efaa715bbb46dd5be6b7da8d7700266d11674b913b8178addb5c2e63d987331:urls"
   },
-  "_views": "Concepts with a tier-three view (ADR 0007): a hand-made page for a community concept, keyed by its coordinate so every copy of it (the house's, the reader's) gets the same page. The view still reads fields through the governing definition; it only decides how they look. A concept not listed here renders the tier-two way (DListItemHero); tier three plugs in from above (components/items/ItemPage, TierThreeProvider), never from inside tier two."
+  "_views": "Concepts with a tier-three view (ADR 0007): a hand-made page for a community concept, keyed by its coordinate so every copy of it (the house's, the reader's) gets the same page. The view still reads fields through the governing definition; it only decides how they look. A concept not listed here renders the tier-two way (DListItemHero); tier three plugs in from above (components/items/ItemPage, TierThreeProvider), never from inside tier two.",
+  "observer": {
+    "teams": "39998:dabe380b225adf262f3e2cf96460d4879b15fafd2f4325939600fc5c3b50a122:sports-teams",
+    "outlets": "39998:dabe380b225adf262f3e2cf96460d4879b15fafd2f4325939600fc5c3b50a122:news-outlets"
+  },
+  "_observer": "Lists the Observer offers a reader's choices from (2026-12-13). `teams`: Sports Teams, whose items the Teams field in Make it yours and the first-run questions suggests as a reader types (hooks/useTeamSuggestions). Only items filed by the list's own author are offered, and a reader can still type any name. `outlets` (2026-12-14): News Outlets, whose items the Outlets field in Make it yours suggests the same way (hooks/useOutletSuggestions); a reader can also type a site's address. A reader's choices are saved as plain text, never as an item's address, so pointing an entry at another copy of a list changes what is offered and nothing a reader saved. Not a role: the list stays in the Dictionary's view and search."
 }

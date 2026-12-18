@@ -4,7 +4,7 @@
  * #334): an addressable event — a listing, an article, a DList item — by its
  * coordinate, so a tag survives its next edit; a note by its id.
  */
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 
 const h = vi.hoisted(() => ({
@@ -14,11 +14,21 @@ const h = vi.hoisted(() => ({
   apply: vi.fn((..._a: unknown[]) => ({ mutate: vi.fn(), mutateAsync: h.publish, isPending: false })),
   options: [] as unknown[],
   loading: false,
+  // What the picked tag's tagging header declares (lib/taggingExtras): nothing, unless a test says.
+  extras: { areas: null, unsupported: [] } as unknown,
 }));
 vi.mock("@/hooks/useTags", () => ({
   useEventTags: (...a: unknown[]) => h.read(...a),
   useApplyEventTag: (...a: unknown[]) => h.apply(...a),
   usePickerTags: () => ({ data: h.loading ? undefined : h.options, isPending: h.loading }),
+  useTaggingExtras: (tag: unknown) => ({ data: tag ? h.extras : undefined }),
+  useLoadTaggingExtras: () => async () => h.extras,
+}));
+vi.mock("@/components/maps/AreaPickerMap", () => ({
+  AreaPickerMap: ({ onToggle }: { onToggle: (cell: string) => void }) => (
+    <button type="button" data-testid="area-picker-map" onClick={() => onToggle("dr5")} />
+  ),
+  zoomForSize: () => 6,
 }));
 vi.mock("@/hooks/use-toast", () => ({ useToast: () => ({ toast: h.toast }) }));
 
@@ -382,5 +392,157 @@ describe("inSentence", () => {
     expect(inSentence("GitHub Account")).toBe("GitHub account");
     expect(inSentence("Food and Drink Place")).toBe("food and drink place");
     expect(inSentence("NIP")).toBe("NIP");
+  });
+});
+
+// A tag whose tagging header declares areas (lib/taggingExtras) asks where after the confirm,
+// and the reader's own tagging can change what it says later. News, on the hub, is the first.
+describe("NoteTagChips — a tag whose header asks where", () => {
+  const news = {
+    key: `${"a".repeat(64)}|news`,
+    authorPubkey: "a".repeat(64),
+    slug: "news",
+    name: "News",
+    description: "Reporting on current events.",
+    people: 0,
+    vouches: 1,
+    sharesName: 1,
+    unverified: false,
+    band: "content",
+  };
+  const AREAS = { areas: { name: "g", requirement: "optional", geoRefs: true }, unsupported: [] };
+  beforeEach(() => {
+    Element.prototype.scrollIntoView = () => {};
+    h.publish.mockClear();
+    h.toast.mockClear();
+    h.options = [news];
+    h.loading = false;
+    h.extras = AREAS;
+  });
+  afterEach(() => {
+    h.extras = { areas: null, unsupported: [] };
+  });
+  const confirmNews = async () => {
+    fireEvent.click(screen.getByTestId("note-add-tag"));
+    await screen.findByTestId("note-tag-search");
+    fireEvent.click(screen.getByTestId("note-tag-existing"));
+    // A step follows, so the button says what pressing it does: not "Add tag".
+    expect(screen.getByTestId("note-tag-confirm-add")).toHaveTextContent("Next");
+    fireEvent.click(screen.getByTestId("note-tag-confirm-add"));
+    return screen.findByTestId("area-picker");
+  };
+
+  it("asks where before publishing, and tags without areas when none are chosen", async () => {
+    render(<NoteTagChips eventId={ID} canTag />);
+    const step = await confirmNews();
+    expect(step).toHaveTextContent("Where does “News” apply?");
+    expect(h.publish).not.toHaveBeenCalled();
+    expect(within(step).getByTestId("area-picker-done")).toHaveTextContent("Tag without areas");
+    fireEvent.click(within(step).getByTestId("area-picker-done"));
+    await waitFor(() =>
+      expect(h.publish).toHaveBeenCalledWith({
+        tag: { authorPubkey: "a".repeat(64), slug: "news" },
+        polarity: 1,
+        extraTags: [],
+      }),
+    );
+  });
+
+  it("writes the areas chosen on the map or by city, each with its prefixes and as geo:", async () => {
+    render(<NoteTagChips eventId={ID} canTag />);
+    const step = await confirmNews();
+    fireEvent.click(within(step).getByTestId("area-picker-map"));
+    fireEvent.change(within(step).getByTestId("area-picker-search"), { target: { value: "lond" } });
+    fireEvent.click(within(step).getAllByTestId("area-picker-city")[0]);
+    expect(
+      within(step)
+        .getAllByTestId("area-picker-chip")
+        .map((c) => c.dataset.area),
+    ).toEqual(["dr5", "gcp"]);
+    expect(within(step).getByTestId("area-picker-done")).toHaveTextContent("Tag with 2 areas");
+    fireEvent.click(within(step).getByTestId("area-picker-done"));
+    await waitFor(() =>
+      expect(h.publish).toHaveBeenCalledWith({
+        tag: { authorPubkey: "a".repeat(64), slug: "news" },
+        polarity: 1,
+        extraTags: [
+          ["g", "dr5"],
+          ["g", "dr"],
+          ["g", "d"],
+          ["g", "gcp"],
+          ["g", "gc"],
+          ["g", "g"],
+          ["i", "geo:dr5"],
+          ["i", "geo:gcp"],
+        ],
+      }),
+    );
+  });
+
+  it("publishes nothing when the step is cancelled", async () => {
+    render(<NoteTagChips eventId={ID} canTag />);
+    const step = await confirmNews();
+    fireEvent.click(within(step).getByTestId("area-picker-cancel"));
+    await waitFor(() => expect(screen.queryByTestId("area-picker")).toBeNull());
+    expect(h.publish).not.toHaveBeenCalled();
+  });
+
+  it("publishes a tag whose header declares nothing at once, with no step", async () => {
+    h.extras = { areas: null, unsupported: [] };
+    render(<NoteTagChips eventId={ID} canTag />);
+    fireEvent.click(screen.getByTestId("note-add-tag"));
+    await screen.findByTestId("note-tag-search");
+    fireEvent.click(screen.getByTestId("note-tag-existing"));
+    expect(screen.getByTestId("note-tag-confirm-add")).toHaveTextContent("Add tag");
+    fireEvent.click(screen.getByTestId("note-tag-confirm-add"));
+    await waitFor(() =>
+      expect(h.publish).toHaveBeenCalledWith({ tag: { authorPubkey: "a".repeat(64), slug: "news" }, polarity: 1 }),
+    );
+    expect(screen.queryByTestId("area-picker")).toBeNull();
+  });
+
+  it("lets the reader change the areas their own tagging names", async () => {
+    h.read.mockReturnValue({
+      data: {
+        tags: [
+          {
+            key: news.key,
+            name: "News",
+            slug: "news",
+            authorPubkey: news.authorPubkey,
+            applications: 1,
+            counted: true,
+            myStance: "apply",
+            myAreas: ["dr5"],
+          },
+        ],
+        mine: [],
+        unverifiable: 0,
+        trustUnverified: false,
+      },
+    } as never);
+    render(<NoteTagChips eventId={ID} canTag />);
+    fireEvent.click(screen.getByTestId("note-add-tag"));
+    const row = await screen.findByTestId("note-tag-areas");
+    expect(row).toHaveTextContent('Change where "News" applies');
+    expect(row).toHaveTextContent("Near New York");
+    fireEvent.click(row);
+    const step = await screen.findByTestId("area-picker");
+    // Started from what the tagging says; taking New York off leaves none.
+    fireEvent.click(within(step).getByRole("button", { name: "Remove New York" }));
+    expect(within(step).getByTestId("area-picker-done")).toHaveTextContent("Save without areas");
+    fireEvent.click(within(step).getByTestId("area-picker-done"));
+    await waitFor(() =>
+      expect(h.publish).toHaveBeenCalledWith({
+        tag: { authorPubkey: "a".repeat(64), slug: "news" },
+        polarity: 1,
+        extraTags: [],
+      }),
+    );
+    await waitFor(() =>
+      expect(h.toast).toHaveBeenCalledWith(expect.objectContaining({ title: 'Areas taken off "News"' })),
+    );
+    h.read.mockReset();
+    h.read.mockImplementation(() => ({ data: { tags: [], mine: [], unverifiable: 0, trustUnverified: false } }));
   });
 });

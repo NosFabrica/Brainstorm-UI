@@ -39,7 +39,13 @@ export interface AdminUserListItem {
   latest_algorithm: string | null;
   scheduling_id: number | null;
   scheduling_name: string;
+  /** The client a user first logged in from; null when no client said. */
+  signup_client: string | null;
+  last_client: string | null;
 }
+
+/** A filter on the Users tab's client columns: a name, null for none recorded, absent for any. */
+export type ClientFilter = { signup?: string | null; last?: string | null };
 
 export interface AdminUsersPage {
   items: AdminUserListItem[];

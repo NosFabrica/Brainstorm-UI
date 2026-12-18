@@ -7,9 +7,11 @@ import {
   RelayOutageError,
   WriterError,
   askRelay,
+  checkInterest,
   citedRecipe,
   planFailureFallsBack,
   printFrontPage,
+  type PrintCheckpoint,
   pullCorpus,
   probeRanking,
   readStream,
@@ -18,10 +20,11 @@ import {
 import type { ServiceEvent, WriteEvent } from "@/lib/frontPage/printProgress";
 import { PAPER_CSP, parsePage } from "@/lib/frontPage/validate";
 import { toNevent } from "@/lib/frontPage/desks";
+import { readerInterests } from "@/lib/frontPage/interests";
 import { EditionClock, emptyContext } from "@/lib/frontPage/edition";
 import { BRAINSTORM_LINKS } from "@/lib/frontPage/links";
 import { HOUSE_CSS, PLAN_INSTRUCTION, PLAN_MAX_TOKENS, WRITE_INSTRUCTION } from "@/lib/frontPage/plan";
-import { systemPrompt } from "@/lib/frontPage/writer";
+import { systemPrompt, THIN_DAY_LINE } from "@/lib/frontPage/writer";
 
 // The fixtures aren't signed: a signature fails only when a test says so (`sig: "forged"`).
 vi.mock("nostr-tools", async (importOriginal) => ({
@@ -71,6 +74,8 @@ function fakeRelay({
   articles = [] as NostrEvent[],
   highlights = [] as NostrEvent[],
   profiles = [PROFILE],
+  /** What a ranked search with words added returns, by those words. */
+  searches = {} as Record<string, NostrEvent[]>,
 } = {}) {
   const asked: Record<string, unknown>[] = [];
   return {
@@ -87,11 +92,13 @@ function fakeRelay({
           let events: NostrEvent[] = [];
           if (kinds.includes(0)) events = search.includes("include:spam") ? profiles : [];
           else if (search.startsWith("observer:")) {
+            const words = /filter:rank:gte:\d+ (.+)$/.exec(search)?.[1];
             if (kinds.includes(1)) events = observedNotes;
             if (kinds.includes(20)) events = [PICTURE];
             if (kinds.includes(9802)) events = highlights;
             // The Kitchen asks for its hashtags; Long-form doesn't.
             if (kinds.includes(30023)) events = filter["#t"] ? recipes : articles;
+            if (words !== undefined) events = searches[words] ?? [];
           } else if (search.startsWith("include:spam") && kinds.includes(1)) events = anonymousNotes;
           else {
             sub.next({ type: "CLOSED", reason: "auth-required: no observer" });
@@ -264,14 +271,79 @@ describe("pullCorpus", () => {
   });
 });
 
+describe("pullCorpus for a reader with topics and teams", () => {
+  const SONG = ev({ id: "6".repeat(64), pubkey: "cc".repeat(32), content: "Music is back on the radio" });
+  const CHAIRS = ev({ id: "7".repeat(64), content: "Musical chairs at the office" });
+  const OWN = ev({ id: "8".repeat(64), pubkey: OBSERVER, content: "Music, by me" });
+  const COPY = ev({ id: "9".repeat(64), content: "music is back on the radio" });
+  const interests = readerInterests({ topics: ["Music"], teams: ["Benfica"] });
+
+  it("asks one ranked search each, the words added, and keeps the posts that are about it", async () => {
+    const { relay, asked } = fakeRelay({ searches: { music: [SONG, CHAIRS, OWN, COPY] } });
+    const progress: number[] = [];
+    const corpus = await pullCorpus({
+      relay: relay as never,
+      observer: OBSERVER,
+      until: 1_786_900_000,
+      interests,
+      onProgress: (p) => progress.push(p.desksTotal),
+    });
+
+    const lens = `observer:${OBSERVER} sort:rank filter:rank:gte:20`;
+    const searched = asked.filter((f) => String(f.search).startsWith(`${lens} `));
+    expect(searched.map((f) => f.search)).toEqual([`${lens} music`, `${lens} benfica`]);
+    for (const f of searched) {
+      expect(f.kinds).toEqual([1, 30023]);
+      expect(f.limit).toBe(50);
+      expect((f.until as number) - (f.since as number)).toBe(86_400);
+    }
+    // The fifteen desks are asked exactly as before.
+    expect(asked.filter((f) => f.search === lens)).toHaveLength(15);
+    expect(progress.at(-1)).toBe(18);
+
+    expect(corpus.interests?.map((i) => [i.interest.name, i.events.map((e) => e.id)])).toEqual([
+      ["Music", [SONG.id]],
+      ["Benfica", []],
+    ]);
+    expect(corpus.desks.interests.map((e) => e.id)).toEqual([SONG.id]);
+    // Its author's name is read with the other bylines.
+    const bylines = asked.find((f) => (f.kinds as number[])[0] === 0)!;
+    expect(bylines.authors).toContain(SONG.pubkey);
+  });
+
+  it("keeps at most eight posts for one", async () => {
+    const many = Array.from({ length: 20 }, (_, i) =>
+      ev({ id: `${String(i).padStart(2, "0")}${"e".repeat(62)}`, content: `Music, take ${i}` }),
+    );
+    const { relay } = fakeRelay({ searches: { music: many } });
+    const corpus = await pullCorpus({ relay: relay as never, observer: OBSERVER, until: 1_786_900_000, interests });
+    expect(corpus.interests?.[0].events.map((e) => e.id)).toEqual(many.slice(0, 8).map((e) => e.id));
+  });
+
+  it("a search the relay didn't answer is named, never called a quiet day, and doesn't stop the print", async () => {
+    const { relay } = closingRelay((f) => String(f.search).endsWith(" music"), { searches: { benfica: [] } });
+    const corpus = await pullCorpus({ relay: relay as never, observer: OBSERVER, until: 1_786_900_000, interests });
+    expect(corpus.interests?.map((i) => i.interest.name)).toEqual(["Benfica"]);
+    expect(corpus.unanswered).toEqual(["topic: Music"]);
+  });
+
+  it("a reader with neither is asked nothing more", async () => {
+    const { relay, asked } = fakeRelay();
+    const corpus = await pullCorpus({ relay: relay as never, observer: OBSERVER, until: 1_786_900_000, interests: [] });
+    expect(asked).toHaveLength(17);
+    expect(corpus.interests).toBeUndefined();
+  });
+});
+
 describe("pullCorpus when the relay fails", () => {
   it("stops before the model when most desks didn't answer", async () => {
     const { relay } = closingRelay(
       (f) => String(f.search).startsWith("observer:") && !(f.kinds as number[]).includes(1),
     );
-    await expect(pullCorpus({ relay: relay as never, observer: OBSERVER, until: 1_786_900_000 })).rejects.toThrow(
-      RelayOutageError,
-    );
+    const outage = pullCorpus({ relay: relay as never, observer: OBSERVER, until: 1_786_900_000 });
+    await expect(outage).rejects.toThrow(RelayOutageError);
+    // A relay that didn't answer is a connection lost, not an answer.
+    await expect(outage).rejects.toMatchObject({ connectionLost: true });
   });
 
   it("names the desks that didn't answer when they are a few", async () => {
@@ -501,6 +573,24 @@ describe("writePage", () => {
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response("nope", { status: 401 })));
     await expect(writePage({ key, model: "m", messages: [] })).rejects.toThrow(/AI key was rejected/);
   });
+
+  it("tells a connection that was lost from an answer that was given", async () => {
+    // What a print cut off by a phone leaves, and what may be asked for again: no answer came.
+    const failed = (fetch: unknown) => {
+      vi.stubGlobal("fetch", fetch);
+      return writePage({ key, model: "m", messages: [] }).then(
+        () => null,
+        (err: { connectionLost?: boolean }) => err.connectionLost === true,
+      );
+    };
+    // Never reached, and reached but cut off halfway.
+    expect(await failed(vi.fn().mockRejectedValue(new TypeError("Load failed")))).toBe(true);
+    expect(await failed(vi.fn().mockResolvedValue(rawSse([delta("<p>half")])))).toBe(true);
+    // The provider answered: a key refused, a balance spent, an answer cut short by its own limit.
+    expect(await failed(vi.fn().mockResolvedValue(new Response("nope", { status: 401 })))).toBe(false);
+    expect(await failed(vi.fn().mockResolvedValue(new Response("pay", { status: 402 })))).toBe(false);
+    expect(await failed(vi.fn().mockResolvedValue(rawSse([delta("<p>long", "length")])))).toBe(false);
+  });
 });
 
 /** The request a fetch call sent. */
@@ -709,9 +799,100 @@ describe("printFrontPage", () => {
       "Date: Friday, November 13, 2026",
       "Window: the 24 hours to 07:47, on the reader's clock (America/New_York, UTC-05:00). Every time below is on that clock.",
       "The day: 2 events read, 1 voices, 2 kept in the digest.",
+      THIN_DAY_LINE,
       "Recent front pages (do not run a story again unless it moved):",
       "- Thursday, November 12, 2026: Bitcoin loses seventy thousand",
     ]);
+  });
+
+  it("a reader's own name, topics and teams reach the writer, and a post found for a topic can be quoted", async () => {
+    const song = ev({ id: "6".repeat(64), content: "Music is back on the radio, and nobody saw it coming." });
+    const page = `<!doctype html><html><head><meta charset="utf-8"><title>The Lisbon Morning</title></head><body>
+<header class="masthead"><h1>The Lisbon Morning</h1></header>
+<h2>Your topics</h2>
+<p>Alice wrote: <q>Music is back on the radio</q> <a href="${toPermalink(song.id)}">source</a></p>
+</body></html>`;
+    const fetch = provider({ pages: [page] });
+    vi.stubGlobal("fetch", fetch);
+    const { relay } = fakeRelay({ searches: { music: [song] } });
+    const result = await printFrontPage({
+      key,
+      model: "m",
+      observer: OBSERVER,
+      readerName: "Alice",
+      relay: relay as never,
+      context: { ...emptyContext(), readerMasthead: "The Lisbon Morning" },
+      interests: readerInterests({ topics: ["Music"], teams: ["Benfica"] }),
+    });
+
+    const message = textOf(bodyOf(fetch.mock.calls[0]).messages[1]);
+    const [header, corpus] = message.split("\n\n<corpus>");
+    expect(header.split("\n").slice(0, 2)).toEqual([
+      "Masthead: The Lisbon Morning",
+      "The reader named this paper: print that name, and do not announce another.",
+    ]);
+    expect(header).toContain("The reader's topics with posts today: Music");
+    expect(header).toContain("Quiet today, leave out: Benfica");
+    expect(corpus).toContain(`### Topic: Music (1)\n- [${song.id}] kind 1`);
+    expect(corpus).toContain("### Team: Benfica: quiet today");
+
+    // The validator knows the post: quoting and citing it is a page, not a refusal.
+    expect(result.status).toBe("printed");
+    if (result.status !== "printed") return;
+    expect(result.quotes).toBe(1);
+    expect(result.corpus.interests?.[0].events.map((e) => e.id)).toEqual([song.id]);
+
+    // The writer is asked to mark what is the reader's own, and the print marks what it left
+    // unmarked: the passage citing a post found only for their topic. So the copy that is
+    // published can leave it out (lib/frontPage/personal).
+    expect(header).toContain('data-personal="topics"');
+    const printed = new DOMParser().parseFromString(result.html, "text/html");
+    expect(printed.querySelector("q")?.closest("p")?.getAttribute("data-personal")).toBe("topics");
+  });
+
+  it("sets the reader's forecast under the nameplate of the page that passes, and tells the writer nothing of it", async () => {
+    const page = PAGE.replace(
+      "<h1>The Nostr Observer</h1>",
+      '<header class="masthead"><h1>The Nostr Observer</h1></header>',
+    );
+    const fetch = provider({ pages: [page] });
+    vi.stubGlobal("fetch", fetch);
+    const { relay } = fakeRelay();
+    const result = await printFrontPage({
+      key,
+      model: "m",
+      observer: OBSERVER,
+      readerName: "Alice",
+      relay: relay as never,
+      context: {
+        ...emptyContext(),
+        forecast: {
+          place: "Lisbon, Lisbon, Portugal",
+          unit: "°C",
+          now: { temp: 13, words: "Clear sky" },
+          today: {
+            date: "2026-12-10",
+            high: 14,
+            low: 6,
+            rain: 0,
+            words: "Clear sky",
+            sunrise: "07:43",
+            sunset: "17:14",
+          },
+          ahead: [{ date: "2026-12-11", high: 14, low: 5, rain: 0, words: "Mainly clear" }],
+        },
+      },
+    });
+
+    expect(result.status).toBe("printed");
+    if (result.status !== "printed") return;
+    const printed = new DOMParser().parseFromString(result.html, "text/html");
+    const strip = printed.querySelector(".forecast");
+    expect(strip?.previousElementSibling?.className).toBe("masthead");
+    expect(strip?.getAttribute("data-personal")).toBe("weather");
+    expect(strip?.textContent).toContain("13°C");
+    // Where the reader is stays in the browser and at the weather service: no model is sent it.
+    for (const call of fetch.mock.calls) expect(JSON.stringify(bodyOf(call))).not.toContain("Lisbon,");
   });
 
   it("sends a refused page back with what to fix, up to three times, and prints the fixed one", async () => {
@@ -878,6 +1059,142 @@ describe("printFrontPage", () => {
     expect(fetch).not.toHaveBeenCalled();
   });
 
+  it("picks up a print cut off while writing: the posts aren't read again, nor the plan paid for twice", async () => {
+    // The page call dies as a phone's does when the app leaves the screen.
+    let cut = true;
+    const answers = provider();
+    const fetch = vi.fn().mockImplementation((url: string, init: RequestInit) => {
+      if (!isPlanCall([url, init]) && cut) return Promise.reject(new TypeError("Load failed"));
+      return answers(url, init);
+    });
+    vi.stubGlobal("fetch", fetch);
+    const first = fakeRelay();
+    const kept: PrintCheckpoint[] = [];
+    await expect(
+      printFrontPage({
+        key,
+        model: "m",
+        observer: OBSERVER,
+        readerName: "Reader",
+        relay: first.relay as never,
+        onCheckpoint: (checkpoint) => kept.push(checkpoint),
+      }),
+    ).rejects.toThrow();
+    expect(first.asked.length).toBeGreaterThan(0);
+    // Kept twice: once the posts were read, and again once the plan was in.
+    expect(kept.map((k) => k.planned !== undefined)).toEqual([false, true]);
+
+    cut = false;
+    const again = fakeRelay();
+    const steps: string[] = [];
+    const events: ServiceEvent[] = [];
+    const result = await printFrontPage({
+      key,
+      model: "m",
+      observer: OBSERVER,
+      readerName: "Reader",
+      relay: again.relay as never,
+      resume: kept.at(-1),
+      onStep: (s) => steps.push(s.step),
+      onEvent: (e) => events.push(e),
+    });
+    expect(result.status).toBe("printed");
+    if (result.status !== "printed") return;
+    // Nothing asked of the relay, and one plan call in all.
+    expect(again.asked).toEqual([]);
+    expect(fetch.mock.calls.filter(isPlanCall)).toHaveLength(1);
+    expect([...new Set(steps)]).toEqual(["write", "check"]);
+    expect(events.some((e) => e.type === "probe" || e.type === "pull" || e.type === "planned")).toBe(false);
+    // The same paper as an unbroken print: written from the plan, quoting what was read.
+    expect(result.planned).toBe(true);
+    expect(result.quotes).toBe(1);
+    expect(result.html).toContain(`href="${toPermalink(NOTE_ID)}"`);
+    // What the plan cost is still counted, with the page's.
+    expect(result.usage?.completionTokens).toBe(1600);
+  });
+
+  it("picks up a print cut off while fixing a page at the fix: the page isn't written, or paid for, from nothing again", async () => {
+    const bad = PAGE.replace(QUOTE, "A sentence nobody ever posted");
+    const answers = provider({ pages: [bad, PAGE] });
+    // The first page comes back and is refused; the call that fixes it dies with the screen.
+    let cut = true;
+    let asked = 0;
+    const fetch = vi.fn().mockImplementation((url: string, init: RequestInit) => {
+      if (!isPlanCall([url, init]) && ++asked === 2 && cut) return Promise.reject(new TypeError("Load failed"));
+      return answers(url, init);
+    });
+    vi.stubGlobal("fetch", fetch);
+    const kept: PrintCheckpoint[] = [];
+    await expect(
+      printFrontPage({
+        key,
+        model: "m",
+        observer: OBSERVER,
+        readerName: "Reader",
+        relay: fakeRelay().relay as never,
+        onCheckpoint: (checkpoint) => kept.push(checkpoint),
+      }),
+    ).rejects.toThrow();
+    const written = pageCalls(fetch).map(bodyOf);
+    expect(written).toHaveLength(2);
+
+    cut = false;
+    const again = fakeRelay();
+    const result = await printFrontPage({
+      key,
+      model: "m",
+      observer: OBSERVER,
+      readerName: "Reader",
+      relay: again.relay as never,
+      resume: kept.at(-1),
+    });
+    expect(result.status).toBe("printed");
+    if (result.status !== "printed") return;
+    expect(again.asked).toEqual([]);
+    expect(fetch.mock.calls.filter(isPlanCall)).toHaveLength(1);
+    // One call more, and it is the fix that was cut off, asked again as it was.
+    const calls = pageCalls(fetch).map(bodyOf);
+    expect(calls).toHaveLength(3);
+    expect(calls[2].messages).toEqual(written[1].messages);
+    expect(calls[2].messages[2].content).toContain("A sentence nobody ever posted");
+    // The second round of the same print, not the first of a new one.
+    expect(result.rounds).toBe(2);
+    // Counted: the plan, the page that was refused, and its fix.
+    expect(result.usage?.completionTokens).toBe(2400);
+  });
+
+  it("a pick-up gets no fresh rounds: three repairs in all, counted across it", async () => {
+    const bad = PAGE.replace(QUOTE, "A sentence nobody ever posted");
+    const answers = provider({ pages: [bad] });
+    // Two pages are refused; the second repair is cut off.
+    let cut = true;
+    let asked = 0;
+    const fetch = vi.fn().mockImplementation((url: string, init: RequestInit) => {
+      if (!isPlanCall([url, init]) && ++asked === 3 && cut) return Promise.reject(new TypeError("Load failed"));
+      return answers(url, init);
+    });
+    vi.stubGlobal("fetch", fetch);
+    const kept: PrintCheckpoint[] = [];
+    const print = (resume?: PrintCheckpoint) =>
+      printFrontPage({
+        key,
+        model: "m",
+        observer: OBSERVER,
+        readerName: "Reader",
+        relay: fakeRelay().relay as never,
+        resume,
+        onCheckpoint: (checkpoint) => kept.push(checkpoint),
+      });
+    await expect(print()).rejects.toThrow();
+    expect(kept.at(-1)?.refused?.round).toBe(2);
+
+    cut = false;
+    const result = await print(kept.at(-1));
+    expect(result.status).toBe("refused");
+    // Rounds 3 and 4, then no page: five calls with the one that was cut, not seven.
+    expect(pageCalls(fetch)).toHaveLength(5);
+  });
+
   it("stops when cancelled", async () => {
     const controller = new AbortController();
     controller.abort();
@@ -891,5 +1208,102 @@ describe("printFrontPage", () => {
         signal: controller.signal,
       }),
     ).rejects.toThrow();
+  });
+});
+
+describe("pullCorpus for a reader who follows outlets", () => {
+  const STORY = ev({
+    id: "6".repeat(64),
+    pubkey: "cc".repeat(32),
+    content: "Read this: https://www.npr.org/2026/12/01/story",
+  });
+  const NAMED = ev({ id: "7".repeat(64), content: "NPR had it first, I think" });
+
+  it("searches each outlet by its site and keeps the posts that link there", async () => {
+    const { relay, asked } = fakeRelay({ searches: { "npr.org": [STORY, NAMED] } });
+    const interests = readerInterests({ topics: [], teams: [], outlets: [{ site: "npr.org", name: "NPR" }] });
+    const corpus = await pullCorpus({ relay: relay as never, observer: OBSERVER, until: 1_786_900_000, interests });
+    const lens = `observer:${OBSERVER} sort:rank filter:rank:gte:20`;
+    expect(asked.map((f) => f.search)).toContain(`${lens} npr.org`);
+    expect(corpus.interests?.map((i) => [i.interest.kind, i.interest.name, i.events.map((e) => e.id)])).toEqual([
+      ["outlet", "NPR", [STORY.id]],
+    ]);
+  });
+});
+
+describe("checkInterest (what a print would find for a team or a topic the reader is adding)", () => {
+  const NOW = 1_787_000_000;
+  const about = (id: string, content: string) => ev({ id: id.repeat(64), content });
+
+  it("counts the past week's posts from the people the reader trusts that are really about it", async () => {
+    const { relay, asked } = fakeRelay({
+      searches: {
+        benfica: [
+          about("6", "Benfica won again last night, and the stadium knew it."),
+          about("7", "Benfica's new signing trained with the squad today."),
+          // The relay matches loosely: a word in passing, deep in a post, is not about it.
+          about("8", `${"A long essay about other things entirely. ".repeat(12)} benfica`),
+        ],
+      },
+    });
+    const found = await checkInterest({ observer: OBSERVER, name: "Benfica", relay: relay as never, now: NOW });
+    expect(found).toEqual({ state: "found", posts: 2 });
+    // One read, the reader's own lens with the words added, over seven days.
+    expect(asked).toHaveLength(1);
+    expect(String(asked[0].search)).toMatch(
+      new RegExp(`^observer:${OBSERVER} sort:rank filter:rank:gte:\\d+ benfica$`),
+    );
+    expect(asked[0].until).toBe(NOW);
+    expect(asked[0].since).toBe(NOW - 7 * 24 * 60 * 60);
+  });
+
+  it("counts, for an outlet, the posts that link to its site", async () => {
+    const { relay, asked } = fakeRelay({
+      searches: {
+        "theguardian.com": [
+          about("6", "A good read: https://www.theguardian.com/world/2026/dec/01/a-story"),
+          // Named, not linked: as often another outlet's story quoting it.
+          about("7", "The Guardian says so, apparently."),
+        ],
+      },
+    });
+    const found = await checkInterest({
+      observer: OBSERVER,
+      name: "The Guardian",
+      site: "theguardian.com",
+      relay: relay as never,
+      now: NOW,
+    });
+    expect(found).toEqual({ state: "found", posts: 1 });
+    // The site is what is searched, not the name.
+    expect(String(asked[0].search)).toMatch(
+      new RegExp(`^observer:${OBSERVER} sort:rank filter:rank:gte:\\d+ theguardian\\.com$`),
+    );
+  });
+
+  it("says a quiet week apart from a relay that didn't answer", async () => {
+    const quiet = fakeRelay({ searches: { benfika: [] } });
+    expect(await checkInterest({ observer: OBSERVER, name: "Benfika", relay: quiet.relay as never, now: NOW })).toEqual(
+      {
+        state: "quiet",
+      },
+    );
+    const closed = closingRelay(() => true);
+    expect(
+      await checkInterest({ observer: OBSERVER, name: "Benfica", relay: closed.relay as never, now: NOW }),
+    ).toEqual({
+      state: "unknown",
+    });
+    expect(await checkInterest({ observer: OBSERVER, name: "Benfica", relay: null, now: NOW })).toEqual({
+      state: "unknown",
+    });
+  });
+
+  it("asks nothing for a name with nothing in it to search for", async () => {
+    const { relay, asked } = fakeRelay();
+    expect(await checkInterest({ observer: OBSERVER, name: "!!! ???", relay: relay as never, now: NOW })).toEqual({
+      state: "unsearchable",
+    });
+    expect(asked).toHaveLength(0);
   });
 });

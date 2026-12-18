@@ -84,6 +84,25 @@ colons.
   the coordinate even when an `naddr` is pasted. It's an assertion made ahead of a spec, in
   the hope that one takes it up. `event`, for event ids, would be its sibling, but no list
   uses one yet.
+- **`geohash`** (**Provisional**, Brainstorm 2026-12-07) means the field's values are areas,
+  as geohashes. An item form asks for one with a map, not a text box, and writes each area
+  chosen as its own value **and every shorter prefix of it**, each value once, so a relay's
+  filter for a wider region (`#g: ["dr"]`) finds it. When the header also declares `i`, the
+  form writes each area once more as NIP-73 `["i", "geo:<area>"]` and asks nothing for `i`
+  itself: the two are one input. Readers take the areas from the `i`s, since the prefixes
+  can't say which values were chosen. First use: the News tag's tagging header
+  (`39999:2efaa715…:tagging:news-tagging`), whose taggings name the areas a piece of news
+  affects:
+
+  ```
+  ["optional", "g", "Every prefix of each area the news affects, down to the area itself"]
+  ["optional", "i", "Each area the news affects, as geo:<geohash>"]
+  ["field-type", "g", "geohash"]
+  ```
+
+  Brainstorm's tag picker reads a tag's tagging header for fields like this one, and asks for
+  them when the tag is applied (`lib/taggingExtras`).
+
 - Unknown types render as text.
 
 The **tag** is emitted by the curate client (curate-psi.vercel.app) and tracked by

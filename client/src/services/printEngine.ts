@@ -3,7 +3,7 @@
  * single dynamic import when a print starts: the writer, the brief, the house stylesheet, the
  * paper boundary and the site's publisher. None of it is in the app's first chunk.
  */
-export { WriterError, printFrontPage } from "@/services/frontPage";
+export { WriterError, checkInterest, printFrontPage, type InterestCheck } from "@/services/frontPage";
 export { loadEditionContext, rememberLocalPrint } from "@/services/editionContext";
 export { PublishError, leadHeadline, publishToObserver } from "@/services/observerSite";
 export { utcDay } from "@/lib/frontPage/observerSite";

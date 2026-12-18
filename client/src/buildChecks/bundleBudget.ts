@@ -30,6 +30,7 @@ export const ENTRY_BUDGET_GZ = 400 * 1024;
  */
 export const LAZY_ONLY: readonly RegExp[] = [
   /\/client\/src\/services\/api\/oauth\.ts$/,
+  /\/client\/src\/services\/api\/aiUsage\.ts$/,
   /\/client\/src\/lib\/oauthConsent\.ts$/,
 ];
 

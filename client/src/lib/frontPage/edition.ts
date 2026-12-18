@@ -7,6 +7,7 @@
  * Matched to Amethyst's `commons/.../frontpage/FrontPageEdition.kt`.
  */
 import { browserTimeZone, isValidTimeZone, zoneOffset } from "@/lib/scheduledTasks";
+import type { Forecast } from "./weather";
 
 /** The paper's house name: its masthead until an edition announces another (`standingPaper`). */
 export const MASTHEAD = "The Nostr Observer";
@@ -151,6 +152,20 @@ export const HOUSE_PAPER: StandingPaper = { masthead: MASTHEAD, motto: null, sec
 /** Everything about the edition beyond its posts, for the writer's message. */
 export interface EditionContext {
   paper: StandingPaper;
+  /**
+   * The name the reader gave their paper (the schedule's `masthead` tag), when they gave one:
+   * it is printed in place of the standing name, and the writer is told not to announce
+   * another. Brainstorm's own: Amethyst's print doesn't read the tag yet.
+   */
+  readerMasthead?: string | null;
+  /** The line the reader wrote to go under it (the schedule's `motto` tag): printed in place of the standing motto. */
+  readerMotto?: string | null;
+  /**
+   * The forecast for where the reader is (the schedule's `place`), when they said where and
+   * the weather service answered: the app sets it under the nameplate of the page that
+   * passes (./weather). The writer is not sent it.
+   */
+  forecast?: Forecast | null;
   /** `Vol. I · No. N`'s N; null when it can't be counted (then none is printed). */
   number: number | null;
   recent: RecentHeadline[];

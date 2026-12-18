@@ -1,5 +1,6 @@
 import type { NostrEvent } from "nostr-tools";
 import { EmojiText } from "@/components/ui/custom-emoji";
+import { safeHref } from "@/lib/safeHref";
 
 /** The about text with its links made clickable and its custom emoji drawn. */
 function renderLinkedText(text: string, emojiTags: NostrEvent | undefined) {
@@ -12,7 +13,7 @@ function renderLinkedText(text: string, emojiTags: NostrEvent | undefined) {
       return (
         <a
           key={i}
-          href={part}
+          href={safeHref(part)}
           target="_blank"
           rel="noopener"
           className="break-all text-brand-primary underline decoration-brand-primary/25 underline-offset-2"

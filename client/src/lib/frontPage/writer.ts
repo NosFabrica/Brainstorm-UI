@@ -10,8 +10,10 @@
  * and no fixed model: the reader's key decides the provider, and the reader picks the model.
  */
 import { apiRoot, isSecureAgentUrl, type AgentKey } from "@/lib/agentKeys";
+import { HOUSE_MAX_TOKENS, isHouse } from "@/lib/houseModel";
 import type { WritingEffort } from "./observerSchedule";
-import type { Corpus } from "./corpus";
+import { interestsTitle, type Corpus } from "./corpus";
+import type { InterestPosts } from "./interests";
 import { MASTHEAD as HOUSE_MASTHEAD, emptyContext, longDay, type EditionContext } from "./edition";
 import { BRAINSTORM_LINKS, linksLine } from "./links";
 import { FULL_BLOCK_CHARS, HOUSE_CSS_FOR_WRITER, PLAN_MAX_TOKENS, PLAN_OUTPUT_TOKENS, WRITE_INSTRUCTION } from "./plan";
@@ -42,6 +44,18 @@ export interface DaySize {
 }
 
 /**
+ * At most this many events kept: a thin day, set in one column. The brief says a quiet day is
+ * a short single-column edition, but a writer left with a post or two still builds the grid
+ * and rails a box beside a lead with nothing to fill either.
+ */
+export const THIN_DAY = 3;
+
+/** What the writer is told on a thin day. Brainstorm's own: Amethyst's header has no such line. */
+export const THIN_DAY_LINE =
+  "A thin day: set it as the brief's short single-column edition. The front page is one column " +
+  'across the page (`<div class="col span-12">`), with anything else below the lead, not beside it.';
+
+/**
  * What the writer is told about the edition, above the corpus and outside it, because it is
  * ours: the paper as the last edition left it, the reader, the language (a BCP 47 tag,
  * "pt-BR": the brief says what to do with one), the edition's number and code, the date and
@@ -55,8 +69,16 @@ export function editionHeader(
   corpus: Corpus | null = null,
   size: DaySize | null = null,
 ): string {
-  const lines: string[] = [`Masthead: ${context.paper.masthead}`];
-  if (context.paper.motto) lines.push(`Motto: ${context.paper.motto}`);
+  const named = context.readerMasthead?.trim() || null;
+  const lines: string[] = [`Masthead: ${named ?? context.paper.masthead}`];
+  if (named) lines.push("The reader named this paper: print that name, and do not announce another.");
+  const motto = context.readerMotto?.trim() || null;
+  if (motto) {
+    lines.push(
+      `Motto: ${motto}`,
+      "The reader wrote this motto: print it under the name as it is, whatever the plan says, and do not announce another.",
+    );
+  } else if (context.paper.motto) lines.push(`Motto: ${context.paper.motto}`);
   if (context.paper.sections.length > 0) lines.push(`Standing sections: ${context.paper.sections.join(" \u00b7 ")}`);
   lines.push(`Reader: ${readerName}`);
   const tag = language?.trim();
@@ -71,12 +93,75 @@ export function editionHeader(
       `Window: the 24 hours to ${clock.time(corpus.until)}, on the reader's clock (${clock.zoneLabel(corpus.until)}). Every time below is on that clock.`,
     );
   }
-  if (size) lines.push(`The day: ${size.read} events read, ${size.voices} voices, ${size.kept} kept in the digest.`);
+  if (size) {
+    lines.push(`The day: ${size.read} events read, ${size.voices} voices, ${size.kept} kept in the digest.`);
+    if (size.kept <= THIN_DAY) lines.push(THIN_DAY_LINE);
+  }
+  if (corpus?.interests?.length) lines.push(...interestLines(corpus.interests));
   if (context.recent.length > 0) {
     lines.push("Recent front pages (do not run a story again unless it moved):");
     for (const r of context.recent) lines.push(`- ${longDay(r.day)}: ${r.headline}`);
   }
   return lines.join("\n");
+}
+
+/**
+ * What the writer is told about the reader's topics, teams and outlets (./interests): which
+ * have posts in the corpus's part for them, what to set them in, and which were quiet. Ours,
+ * so in the header and not in the corpus. The brief is Amethyst's text and says nothing of
+ * these, so everything the writer needs is here. There is no sports wire and no news wire: a
+ * team's news is what a post says, and so is an outlet's story.
+ */
+function interestLines(interests: readonly InterestPosts[]): string[] {
+  const names = (kind: InterestPosts["interest"]["kind"], withPosts: boolean) =>
+    interests.filter((i) => i.interest.kind === kind && i.events.length > 0 === withPosts).map((i) => i.interest.name);
+  const topics = names("topic", true);
+  const teams = names("team", true);
+  const outlets = names("outlet", true);
+  const quiet = [...names("topic", false), ...names("team", false), ...names("outlet", false)];
+  const dot = " \u00b7 ";
+  const title = interestsTitle(interests);
+  if (topics.length === 0 && teams.length === 0 && outlets.length === 0) {
+    return [`${title} were quiet today (${quiet.join(dot)}): run nothing for them.`];
+  }
+  const lines: string[] = [];
+  if (topics.length > 0) lines.push(`The reader's topics with posts today: ${topics.join(dot)}`);
+  if (teams.length > 0) lines.push(`The reader's teams with posts today: ${teams.join(dot)}`);
+  if (outlets.length > 0) lines.push(`The reader's outlets with posts today: ${outlets.join(dot)}`);
+  if (quiet.length > 0) lines.push(`Quiet today, leave out: ${quiet.join(dot)}`);
+  const asks = [
+    ...(topics.length > 0 ? ['a band headed "Your topics" with a short item for each topic named above'] : []),
+    ...(teams.length > 0 ? ['a box headed "Your teams" with a short item for each team named above'] : []),
+    ...(outlets.length > 0 ? ['a box headed "Your outlets" with a short item for each outlet named above'] : []),
+  ];
+  // The reader may keep any of them out of the copy they publish (./personal): the mark says what goes.
+  const marks = [
+    ...(topics.length > 0 ? ['data-personal="topics" on the band\'s outermost element'] : []),
+    ...(teams.length > 0
+      ? [`data-personal="teams" on the ${outlets.length > 0 ? "teams " : ""}box's outermost element`]
+      : []),
+    ...(outlets.length > 0 ? ['data-personal="outlets" on the outlets box\'s outermost element'] : []),
+  ];
+  lines.push(
+    `These are what the reader asked this paper to watch. Run ${asks.join(", and ")}, high on the page, ` +
+      `each item quoting and citing its posts from "${title}" in the corpus the usual way. ` +
+      "Report only what the posts say: never give a fixture, a score, a result or a date that is not in a post." +
+      (topics.length > 0 || teams.length > 0
+        ? " The posts were found by their words, so check each is about what the reader means: " +
+          "leave out one about a person, a place or a thing that only shares the name, " +
+          "and if that leaves a topic or a team with nothing, leave it out too."
+        : "") +
+      // The writer reads the post, never the story: nothing of the story is in the corpus.
+      (outlets.length > 0
+        ? " An outlet's posts each link to a story on its site: say who shared it and what they said of it, " +
+          "and report nothing of the story that the post does not say."
+        : ""),
+  );
+  lines.push(
+    `Set ${marks.join(" and ")}, and use those posts nowhere else on the page: ` +
+      "the reader may keep these sections out of the copy they publish.",
+  );
+  return lines;
 }
 
 /**
@@ -287,6 +372,12 @@ export function chatRequestBody(
     stream,
   };
   if (stream) body.stream_options = { include_usage: true };
+  // Brainstorm AI takes every call with a limit, and no more than its own, and nothing it doesn't
+  // know: Deep has no knob there, so it is written as Standard is (brainstorm_server ADR ai-gateway/0002).
+  if (isHouse(url)) {
+    body.max_tokens = Math.min(maxTokens ?? HOUSE_MAX_TOKENS, HOUSE_MAX_TOKENS);
+    return body;
+  }
   const limit = maxTokens ?? (isAnthropic(url) ? DEFAULT_OUTPUT_TOKENS : null);
   if (limit !== null) body[isOpenAI(url) ? "max_completion_tokens" : "max_tokens"] = limit;
   if (effort === "deep") {
@@ -305,6 +396,8 @@ export function chatRequestBody(
  * limit (Anthropic's is required, so not counted there) or Deep.
  */
 export function carriesExtras(url: string, { maxTokens = null, effort = "standard" }: CallOptions = {}): boolean {
+  // Brainstorm AI's limit is required, and Deep is never sent there: nothing to take away.
+  if (isHouse(url)) return false;
   return (maxTokens !== null && !isAnthropic(url)) || effort === "deep";
 }
 

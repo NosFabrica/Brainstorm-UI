@@ -1,0 +1,546 @@
+/* "Airmail": the paper as a letter from far away. The envelope's striped edge, the date
+ * as a postmark, photographs as postage stamps. A calm single column for the lead, then pairs.
+ * Set over house.css; same markup, fonts already on the reader's device, no images of its own. */
+:root {
+  --ground: #cfdce8;
+  --paper: #fbfcfe;
+  --paper-2: #edf3f9;
+  --ink: #15233d;
+  --ink-2: #3b4a66;
+  --ink-3: #596883;
+  --rule: #c3d0df;
+  --rule-soft: #dde6ef;
+  --accent: #1c4c9c;
+  --spot: #bf2a30;
+  --reverse-bg: #1c4c9c;
+  --reverse-ink: #ffffff;
+  --reverse-ink-2: #d5e2f5;
+  --reverse-spot: #ffd2d0;
+  --serif: Palatino, "Palatino Linotype", "Book Antiqua", "URW Palladio L", Georgia, serif;
+  --body: Charter, "Bitstream Charter", Georgia, "Noto Serif", serif;
+  --util: "Gill Sans", "Gill Sans MT", "Trebuchet MS", "Segoe UI", system-ui, sans-serif;
+}
+body {
+  background: var(--ground);
+  font-size: 17px;
+  line-height: 1.6;
+}
+.sheet {
+  position: relative;
+  max-width: 1000px;
+  margin: 28px auto;
+  padding: 34px 56px 56px;
+  background: var(--paper);
+  border: 14px solid var(--accent);
+  border-image: repeating-linear-gradient(
+      135deg,
+      var(--spot) 0 18px,
+      var(--paper) 18px 34px,
+      var(--accent) 34px 52px,
+      var(--paper) 52px 68px
+    )
+    14;
+  box-shadow: 0 18px 40px -18px rgba(21, 35, 61, 0.45);
+}
+h1,
+h2,
+h3,
+h4 {
+  line-height: 1.14;
+}
+
+/* The front of the envelope: the name written large, the postmark at the right. */
+.sheet > .folio {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 18px;
+  padding: 0 190px 0 0;
+  font-size: 0.82rem;
+  letter-spacing: 0.02em;
+  text-transform: none;
+}
+.folio > :nth-child(n) {
+  text-align: left;
+}
+.folio > :nth-child(2):not(:last-child),
+.folio > :first-child:nth-last-child(2) {
+  position: absolute;
+  top: 30px;
+  right: 52px;
+  display: grid;
+  place-items: center;
+  width: 124px;
+  height: 124px;
+  padding: 16px;
+  border: 2px solid var(--spot);
+  border-radius: 50%;
+  outline: 1px solid var(--spot);
+  outline-offset: -8px;
+  color: var(--spot);
+  font-weight: 700;
+  font-size: 0.82rem;
+  line-height: 1.25;
+  letter-spacing: 0.03em;
+  text-align: center;
+  transform: rotate(-10deg);
+}
+/* The cancelling bars that run off a postmark. */
+.folio > :nth-child(2):not(:last-child)::after,
+.folio > :first-child:nth-last-child(2)::after {
+  content: "";
+  position: absolute;
+  right: 100%;
+  top: 50%;
+  width: 64px;
+  height: 46px;
+  margin: -23px 6px 0 0;
+  background: repeating-linear-gradient(var(--spot) 0 2px, transparent 2px 11px);
+}
+.sheet > .masthead {
+  border: 0;
+  padding: 26px 210px 0 0;
+  text-align: left;
+}
+.masthead h1 {
+  font-size: clamp(2.5rem, 6.4vw, 4.3rem);
+  font-style: italic;
+  letter-spacing: -0.02em;
+  text-transform: none;
+  line-height: 1;
+}
+.masthead .the {
+  display: inline;
+  margin: 0 0.2em 0 0;
+  font-size: 1em;
+  letter-spacing: inherit;
+  text-indent: 0;
+  color: inherit;
+}
+.masthead .motto {
+  text-wrap: balance;
+  margin-top: 12px;
+  font-family: var(--body);
+  font-size: 1.05rem;
+  letter-spacing: 0;
+  text-transform: none;
+  color: var(--ink-2);
+}
+.sheet > .dateline {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 22px;
+  margin-top: 26px;
+  padding: 9px 0;
+  border: 0;
+  border-top: 1px solid var(--rule);
+  border-bottom: 1px solid var(--rule);
+  font-size: 0.82rem;
+  letter-spacing: 0.02em;
+  text-transform: none;
+}
+.dateline > :nth-child(n) {
+  text-align: left;
+}
+.sheet > .forecast {
+  border-bottom-color: var(--rule);
+  padding: 16px 0 14px;
+}
+.forecast .forecast-place,
+.forecast .forecast-day {
+  letter-spacing: 0.06em;
+}
+
+/* The lead has the page to itself; what stood beside it is enclosed below. */
+.fold {
+  display: block;
+  border: 0;
+}
+.col {
+  border: 0;
+  padding: 0;
+}
+.col:first-child {
+  max-width: 680px;
+  margin: 0 auto;
+  padding: 46px 0 8px;
+}
+.col:first-child .story:first-child > :is(.kicker, .lead-head, .dek, .byline) {
+  text-align: center;
+  text-wrap: balance;
+}
+.col:first-child .story:first-child > .byline {
+  margin-bottom: 10px;
+}
+.col + .col {
+  margin-top: 34px;
+  padding: 30px 34px 32px;
+  background: var(--paper-2);
+  border-radius: 4px;
+}
+.col + .col:last-child {
+  padding-right: 34px;
+}
+.lead-head {
+  font-size: clamp(2rem, 4.6vw, 3.1rem);
+  line-height: 1.08;
+  letter-spacing: -0.015em;
+}
+.main-head {
+  font-size: clamp(1.6rem, 3vw, 2.1rem);
+}
+.sub-head {
+  font-size: 1.5rem;
+}
+.small-head {
+  font-size: 1.28rem;
+}
+
+.band,
+.band.tinted {
+  margin: 0;
+  padding: 44px 0 0;
+  border: 0;
+  background: none;
+}
+/* A section opens with the blue label an airmail letter carries. */
+.band-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 16px;
+  margin-bottom: 24px;
+  padding: 0;
+  border: 0;
+}
+.band-head h2 {
+  padding: 7px 16px 6px;
+  background: var(--accent);
+  border-radius: 3px;
+  color: #fff;
+  font-family: var(--util);
+  font-size: 1rem;
+  letter-spacing: 0.04em;
+  text-transform: none;
+}
+.band:nth-of-type(odd) .band-head h2 {
+  background: var(--spot);
+}
+.band-head .note {
+  font-family: var(--serif);
+  font-size: 1.02rem;
+}
+.cols2,
+.cols3,
+.cols4,
+.cols5 {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 34px 44px;
+}
+.cell,
+.cell:first-child,
+.cell:last-child {
+  border: 0;
+  padding: 0;
+  gap: 10px;
+}
+.cols3 > .cell:nth-child(odd):last-child,
+.cell:only-child {
+  grid-column: 1 / -1;
+}
+.story {
+  gap: 11px;
+}
+.story + .story {
+  margin-top: 28px;
+  padding-top: 28px;
+}
+
+.kicker {
+  font-size: 0.86rem;
+  letter-spacing: 0.02em;
+  text-transform: none;
+  color: var(--spot);
+}
+.byline {
+  font-size: 0.86rem;
+  letter-spacing: 0;
+  text-transform: none;
+}
+.dek {
+  font-family: var(--serif);
+  font-size: 1.16rem;
+  line-height: 1.42;
+}
+.note {
+  font-style: normal;
+  font-size: 0.94rem;
+  line-height: 1.56;
+  color: var(--ink-2);
+}
+.story p {
+  font-size: 1rem;
+  line-height: 1.62;
+}
+.story p.kicker,
+.story p.byline {
+  font-size: 0.86rem;
+  line-height: 1.4;
+}
+.story p.dek {
+  font-size: 1.16rem;
+  line-height: 1.42;
+}
+.story p.first::first-letter {
+  font-size: 3.5em;
+  line-height: 0.78;
+  padding: 0.06em 0.1em 0 0;
+  color: var(--spot);
+}
+a {
+  border-bottom-color: var(--rule);
+}
+/* The link that follows a quotation is its reference: quiet, until it is wanted. */
+q + a,
+td a,
+blockquote + .note a {
+  font-family: var(--util);
+  font-size: 0.82em;
+  color: var(--accent);
+  border: 0;
+}
+
+blockquote {
+  margin: 18px 0;
+  font-style: italic;
+  font-size: 1.75rem;
+  line-height: 1.25;
+  color: var(--accent);
+  text-wrap: balance;
+}
+
+/* Postage stamps: a white border with a perforated edge. */
+figure {
+  gap: 10px;
+}
+figure img,
+figure.lead-art img,
+figure.crop-4x3 img,
+figure.crop-16x9 img,
+.spread > figure img {
+  --r: 5px;
+  --edge: #fff;
+  padding: calc(2.4 * var(--r));
+  border: 0;
+  background:
+    radial-gradient(var(--r), #0000 96%, var(--edge)) round calc(-1.5 * var(--r)) calc(-1.5 * var(--r)) /
+      calc(3 * var(--r)) calc(3 * var(--r)),
+    linear-gradient(var(--edge) 0 0) no-repeat 50% / calc(100% - 3 * var(--r)) calc(100% - 3 * var(--r));
+  filter: drop-shadow(0 1px 2px rgba(21, 35, 61, 0.4));
+}
+.spread {
+  gap: 24px 22px;
+  margin-bottom: 30px;
+}
+figcaption {
+  font-size: 0.88rem;
+}
+figcaption .credit {
+  font-size: 0.8rem;
+  letter-spacing: 0;
+  text-transform: none;
+}
+
+.box {
+  gap: 4px;
+  padding: 22px 26px;
+  border: 0;
+  border-radius: 4px;
+}
+.box-head,
+.agate .box-head {
+  padding: 0 0 8px;
+  border-bottom-color: var(--rule);
+  font-size: 1rem;
+  letter-spacing: 0.02em;
+  text-transform: none;
+  color: var(--accent);
+}
+.wire-item,
+.agate .wire-item {
+  padding: 12px 0;
+  border-bottom: 1px solid var(--rule);
+}
+.wire-item p {
+  font-size: 0.95rem;
+  line-height: 1.5;
+}
+.wire-item:last-child,
+.box .wire-item:last-child,
+.agate .wire-item:last-child {
+  border-bottom: 0;
+  padding-bottom: 0;
+}
+.agate {
+  grid-template-columns: repeat(6, 1fr);
+  gap: 34px 40px;
+  margin-top: 50px;
+  padding-top: 34px;
+  border-top: 1px solid var(--ink);
+}
+.agate .cell,
+.agate .cell:first-child,
+.agate .cell:last-child {
+  grid-column: span 2;
+  padding: 0;
+  gap: 6px;
+}
+.agate .cell:nth-last-child(2):nth-child(3n + 1),
+.agate .cell:nth-last-child(1):nth-child(3n + 2) {
+  grid-column: span 3;
+}
+.agate .wire-item p,
+.agate .note,
+.agate p {
+  font-size: 0.88rem;
+  line-height: 1.48;
+}
+.agate .box-head {
+  font-size: 1rem;
+}
+.agate th,
+.agate td {
+  font-size: 0.86rem;
+}
+th {
+  letter-spacing: 0;
+  text-transform: none;
+}
+.col.reverse:nth-child(n),
+.cell.reverse:nth-child(n),
+.reverse:nth-child(n) {
+  background: var(--reverse-bg);
+  color: var(--reverse-ink);
+}
+.reverse :is(p, q, blockquote, a):nth-child(n) {
+  color: inherit;
+}
+.col.reverse:nth-child(n) {
+  padding: 30px 34px 32px;
+}
+.reverse p.kicker:nth-child(n) {
+  color: var(--reverse-spot);
+}
+.reverse {
+  border-radius: 4px;
+}
+@media (min-width: 721px) {
+  .cols3 > .cell:nth-child(odd):last-child,
+  .cols3 > .cell:nth-child(odd):last-child > .story {
+    display: block;
+  }
+  .cols3 > .cell:nth-child(odd):last-child:not(:has(figure)) {
+    columns: 2;
+    column-gap: 44px;
+  }
+  .cols3 > .cell:nth-child(odd):last-child :is(.kicker, h3, .byline) {
+    column-span: all;
+    margin-bottom: 8px;
+  }
+  .cols3 > .cell:nth-child(odd):last-child p + p {
+    margin-top: 10px;
+  }
+}
+@media (max-width: 1000px) {
+  .sheet {
+    margin: 0;
+  }
+  .spread > figure,
+  .spread > figure:first-child {
+    grid-column: span 6;
+  }
+}
+@media (max-width: 720px) {
+  body {
+    font-size: 16px;
+  }
+  .sheet {
+    padding: 20px 18px 44px;
+    border-width: 10px 0;
+    border-image-slice: 10 0;
+    box-shadow: none;
+  }
+  .sheet > .folio {
+    padding-right: 118px;
+    display: block;
+    min-height: 40px;
+  }
+  .folio > span {
+    display: block;
+  }
+  .folio > :nth-child(2):not(:last-child),
+  .folio > :first-child:nth-last-child(2) {
+    display: grid;
+    top: 18px;
+    right: 16px;
+    width: 102px;
+    height: 102px;
+    padding: 12px;
+    font-size: 0.7rem;
+    outline-offset: -6px;
+  }
+  .folio > :nth-child(n)::after {
+    display: none;
+  }
+  .sheet > .masthead {
+    padding: 14px 112px 0 0;
+  }
+  .masthead h1 {
+    font-size: 2.35rem;
+  }
+  .masthead .motto {
+    margin-right: -112px;
+    padding-top: 4px;
+  }
+  .sheet > .dateline {
+    margin-top: 16px;
+  }
+  .col:first-child {
+    padding-top: 30px;
+  }
+  .col:first-child .story:first-child > :is(.kicker, .lead-head, .dek, .byline) {
+    text-align: left;
+    text-wrap: initial;
+  }
+  .col + .col,
+  .col + .col:last-child {
+    padding: 22px 18px 24px;
+    margin: 28px -18px 0;
+    border-radius: 0;
+  }
+  .band,
+  .band.tinted {
+    margin: 0;
+    padding: 38px 0 0;
+  }
+  .cols2,
+  .cols3,
+  .cols4,
+  .cols5,
+  .agate,
+  .spread {
+    gap: 28px;
+  }
+  .box {
+    margin: 0 -18px;
+    padding: 20px 18px;
+    border-radius: 0;
+  }
+  blockquote {
+    font-size: 1.45rem;
+  }
+}
+
+/* A letter is one column, also where a paper is set again around a gap (../flow). */
+.fold.flowed > .col {
+  columns: auto;
+}

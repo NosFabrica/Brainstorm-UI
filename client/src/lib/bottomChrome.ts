@@ -51,6 +51,33 @@ export function registerCornerChrome(height: string): () => void {
   };
 }
 
+/**
+ * A page that fills the window with something to read (the Observer's paper) has no corner to
+ * spare: whatever floats there stands over the text, wherever the reader scrolls. Such a page
+ * offers a place in its own bar instead (components/CornerDock), and the button is drawn there
+ * and takes no corner. One dock at a time, the last offered; returns the withdrawal.
+ */
+let dock: HTMLElement | null = null;
+const dockWatchers = new Set<() => void>();
+const setDock = (next: HTMLElement | null) => {
+  if (dock === next) return;
+  dock = next;
+  for (const told of [...dockWatchers]) told();
+};
+export function offerCornerDock(place: HTMLElement): () => void {
+  setDock(place);
+  return () => {
+    if (dock === place) setDock(null); // a newer offer owns the dock
+  };
+}
+/** The place offered, if a page offers one. */
+export const cornerDock = (): HTMLElement | null => dock;
+/** Told whenever the dock is offered or withdrawn (a `useSyncExternalStore` subscription); returns the release. */
+export function watchCornerDock(told: () => void): () => void {
+  dockWatchers.add(told);
+  return () => void dockWatchers.delete(told);
+}
+
 /** The stack's total as registered — the same string the page is padded by. */
 export function bottomChromeTotal(): string {
   return parts.size === 0 ? "" : `calc(0px + ${[...parts.values()].join(" + ")})`;
@@ -63,6 +90,8 @@ export function __resetBottomChrome() {
     if (typeof document !== "undefined") document.documentElement.style.removeProperty(`--bs-chrome-${key}`);
   }
   corner = null;
+  dock = null;
+  dockWatchers.clear();
   if (typeof document !== "undefined") document.documentElement.style.removeProperty("--bs-corner-chrome");
   publish();
 }

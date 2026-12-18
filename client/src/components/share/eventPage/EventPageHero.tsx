@@ -111,6 +111,8 @@ const HEROES: Record<EventHeroId, (p: EventPageHeroProps) => ReactNode> = {
   // Communities, fundraisers, reviews, shops, apps, calendars,
   // badges, emoji packs, playlists, lessons, torrents (lib/thing).
   thing: ({ note }) => <ThingHero event={note} />,
+  // A thing earned for another event (OpenFumes' points, a bounty won): the same hero, which quotes that event.
+  "thing-award": ({ note }) => <ThingHero event={note} />,
   video: ({ note, profile }) => <VideoHero event={note} nip05={profile.nip05} />,
   // A NIP-84 highlight: the passage marked in its paragraph, and the text it is from.
   highlight: ({ note }) => <HighlightHero event={note} />,

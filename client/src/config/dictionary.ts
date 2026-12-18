@@ -28,11 +28,15 @@ export type ConceptRole = "url-templates";
 /** A community concept the app draws with a page of its own (ADR 0007): a tier-three view. */
 export type ConceptViewKey = "github-account" | "place" | "book" | "url";
 
+/** A list the Observer offers a reader's choices from: the teams they can pick, the outlets they can follow. */
+export type ObserverList = "teams" | "outlets";
+
 const config = raw as {
   curatorTag: string;
   newsTag?: string;
   roles: Partial<Record<ConceptRole, string>>;
   views?: Partial<Record<ConceptViewKey, string>>;
+  observer?: Partial<Record<ObserverList, string>>;
 };
 
 /** The tag the house applies to make someone a curator, by its address (`#a` on a person tagging). */
@@ -63,6 +67,15 @@ export function conceptViewOf(coordinate: string | null | undefined): ConceptVie
 /** The community concept a tier-three view is of, by the view's key: `conceptViewOf` the other way round. */
 export function conceptOfView(view: ConceptViewKey): string | null {
   return (config.views as Partial<Record<ConceptViewKey, string>> | undefined)?.[view] ?? null;
+}
+
+/**
+ * The list the Observer offers choices from, if one is configured. Not a role: the list stays in
+ * the Dictionary's view and search like any other, and the Observer only ever suggests from it.
+ */
+export function observerList(name: ObserverList): string | null {
+  const coordinate = config.observer?.[name];
+  return coordinate && parseCoordinate(coordinate)?.kind === 39998 ? coordinate : null;
 }
 
 /**

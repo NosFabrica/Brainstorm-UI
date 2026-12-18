@@ -10,6 +10,7 @@ import { CopyButton } from "../CopyButton";
 import { FAILURE_STAGE_HINTS, pickFailureStage } from "../failures";
 import { formatTimestamp, formatLatencyMs } from "../format";
 import { type AdminUserHistoryPage } from "../types";
+import { UserClients } from "./UserClients";
 
 export function UserHistoryRow({
   pubkey,
@@ -33,7 +34,7 @@ export function UserHistoryRow({
       className="bg-gradient-to-r from-slate-50/80 to-brand-primary/10 dark:bg-slate-900/40 dark:bg-none"
       data-testid={`row-user-detail-${pubkey.slice(0, 8)}`}
     >
-      <td colSpan={8} className="px-5 py-4">
+      <td colSpan={10} className="px-5 py-4">
         <div className="space-y-4 text-[10px]">
           <div>
             <p className="mb-2 text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
@@ -65,6 +66,8 @@ export function UserHistoryRow({
               )}
             </div>
           </div>
+
+          <UserClients pubkey={pubkey} />
 
           <div className="mt-2 rounded-xl border border-brand-primary/15 bg-white p-4 shadow-sm dark:border-brand-primary/25 dark:bg-slate-900 dark:shadow-none">
             <div className="mb-3 flex items-center justify-between">

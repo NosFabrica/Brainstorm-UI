@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { cellsCovering, decodeGeohash, encodeGeohash, isSpot, osmEmbedUrl, osmPageUrl } from "./geohash";
+import { cellInView, cellsCovering, decodeGeohash, encodeGeohash, isSpot, osmEmbedUrl, osmPageUrl } from "./geohash";
 
 describe("decodeGeohash", () => {
   it("decodes to the cell's centre (Wikipedia's examples)", () => {
@@ -95,5 +95,29 @@ describe("encodeGeohash", () => {
     expect(encodeGeohash(57.64911, 10.40744, 11)).toBe("u4pruydqqvj");
     expect(encodeGeohash(-24.172492, -65.3713545, 9)).toBe("6e9w2rw11");
     expect(encodeGeohash(-24.172492, -65.3713545, 4)).toBe("6e9w");
+  });
+});
+
+// Which of a tag's areas a map shows: the places offered under it follow the view.
+describe("cellInView", () => {
+  const newYork = { south: 40, west: -76, north: 42, east: -72 };
+
+  it("tells an area in view from one that isn't", () => {
+    expect(cellInView("dr5", newYork)).toBe(true);
+    expect(cellInView("dr5r", newYork)).toBe(true);
+    expect(cellInView("gcp", newYork)).toBe(false);
+  });
+
+  it("counts an area the view only touches part of", () => {
+    expect(cellInView("dr5", { south: 40.5, west: -74, north: 45, east: -60 })).toBe(true);
+  });
+
+  it("finds an area where the world repeats, as Leaflet's longitudes run past 180", () => {
+    expect(cellInView("dr5", { south: 0, west: 100, north: 60, east: 300 })).toBe(true);
+    expect(cellInView("gcp", { south: 0, west: -370, north: 60, east: -350 })).toBe(true);
+  });
+
+  it("finds nothing for a word that isn't a geohash", () => {
+    expect(cellInView("", newYork)).toBe(false);
   });
 });

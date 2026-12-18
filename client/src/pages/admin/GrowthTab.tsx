@@ -5,7 +5,7 @@ import { readEveryPage } from "@/components/admin/useAdminHeaderMetrics";
 import { apiClient } from "@/services/api";
 import { BACKEND_MAX_DAYS, type AdminRange } from "../adminRange";
 import { NONE } from "./constants";
-import { tierByPubkey } from "./metrics";
+import { signupClientByPubkey, tierByPubkey } from "./metrics";
 import type { AdminUserHistoryPage, AdminUserListItem } from "./types";
 
 /** The Growth tab: who arrived when, from the year's runs, cut to the dashboard's range. */
@@ -18,7 +18,7 @@ export function GrowthTab({
 }: {
   isAdmin: boolean;
   range: AdminRange;
-  /** Every user, for each person's tier. */
+  /** Every user, for each person's tier and signup client. */
   allUsers: readonly AdminUserListItem[];
   profiles: Map<string, { name?: string; picture?: string }>;
   onOpenPerson: (pubkey: string) => void;
@@ -34,6 +34,7 @@ export function GrowthTab({
   });
   // pubkey → scheduling tier, for the rows and the tier filter.
   const tiersByPubkey = useMemo(() => tierByPubkey(allUsers), [allUsers]);
+  const signupClients = useMemo(() => signupClientByPubkey(allUsers), [allUsers]);
 
   return (
     <div data-testid="panel-growth">
@@ -43,6 +44,7 @@ export function GrowthTab({
         isLoading={yearActivityQuery.isLoading}
         profiles={profiles}
         tiers={tiersByPubkey}
+        signupClients={signupClients}
         onOpenPerson={(pk) => {
           onOpenPerson(pk);
         }}

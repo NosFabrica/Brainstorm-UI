@@ -11,7 +11,7 @@ export type Edition<S> =
   | { from: "site"; entry: EditionEntry; day: string; printedAt?: number; byRunner?: boolean };
 
 export interface TodayView<S> {
-  /** Today's paper, shown as the page; null when none is printed today: the print view. */
+  /** Today's paper, shown as the page; null when none is printed today: the latest of `past` is then. */
   today: Edition<S> | null;
   /** Every other paper the reader can open, newest first. */
   past: Edition<S>[];
@@ -21,8 +21,8 @@ const sortKey = (e: Edition<unknown>) =>
   e.printedAt !== undefined ? e.printedAt * 1000 : Date.parse(`${e.day}T12:00:00Z`);
 
 /**
- * What the Observer page shows: today's paper, or the print view and the papers before it.
- * An older paper is never shown as the current one.
+ * What the Observer page shows: today's paper, and the papers before it. With none today the
+ * page shows the latest of those, dated; an older paper is never shown as today's.
  *
  * "Today" is the rule of the "Already printed today" hint (`printedToday`): a calendar day
  * in `zone`, which the caller picks with `printedTodayZone` (the schedule's zone when it has

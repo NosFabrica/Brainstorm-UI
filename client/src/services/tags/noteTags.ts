@@ -6,6 +6,7 @@ import {
   filterTaggingHeadersForTag,
   filterTagsAppliedToEvent,
   groupTaggingsByTarget,
+  pickHeader,
 } from "@/lib/tagging-sdk/event-tagging/index.js";
 import type { Polarity } from "@/lib/tagging-sdk/profile-tagging.js";
 import { stanceOnlyRefs } from "@/lib/tagCounts";
@@ -57,6 +58,8 @@ export interface NoteTag extends TagIdentity {
    * where (News does: the areas the news affects). Absent when none does.
    */
   areas?: string[];
+  /** The areas the viewer's own application names, so they can be changed. Absent when it names none. */
+  myAreas?: string[];
 }
 
 export interface NoteTagsResult {
@@ -260,6 +263,14 @@ export async function fetchEventTagsBatch(
     const mine = new Map(
       classified.mine.map((m) => [`${m.tag.authorPubkey}|${m.tag.slug}`, m.stance as "apply" | "dispute"]),
     );
+    const myAreasFor = new Map(
+      classified.mine
+        .filter((m) => m.stance === "apply")
+        .map((m) => [
+          `${m.tag.authorPubkey}|${m.tag.slug}`,
+          areasOf(taggings.get(m.eventId) ?? ({ tags: [] } as never)),
+        ]),
+    );
 
     // `classified.tags` is trust-filtered; `classified.mine` is not. A tag whose
     // only asserter is the viewer — and whom the POV doesn't count — is absent
@@ -284,6 +295,7 @@ export async function fetchEventTagsBatch(
         const areas = Array.from(
           new Set(t.applications.flatMap((a) => areasOf(taggings.get(a.eventId) ?? ({ tags: [] } as never)))),
         );
+        const myAreas = myAreasFor.get(key) ?? [];
         return {
           key,
           authorPubkey: t.tag.authorPubkey,
@@ -296,6 +308,7 @@ export async function fetchEventTagsBatch(
           counted: netPositive(applied.size, disputed.size),
           myStance: mine.get(key),
           ...(areas.length ? { areas } : {}),
+          ...(myAreas.length ? { myAreas } : {}),
         };
       })
       // Same rule as the profile chips: carried by the network, or the viewer
@@ -352,6 +365,8 @@ export interface TaggedNote {
    * publisher currently attaches none, so this is often empty.
    */
   relays: string[];
+  /** The areas its applications name, as geohashes, each once (News's). Absent when none does. */
+  areas?: string[];
 }
 
 /**
@@ -442,10 +457,25 @@ export async function fetchTagNotes(
     .filter((m) => m.stance === "apply" && !countedKeys.has(m.target.id ?? m.target.address ?? ""))
     .map((m) => ({ target: m.target, applications: [], disputes: [], mineAt: m.createdAt }));
 
+  // The areas each application names (News's): the taggings by id, the viewer's own among them.
+  const taggingById = new Map(deduped.map((ev) => [ev.id, ev]));
+  const myApplicationFor = new Map(
+    grouped.mine.filter((m) => m.stance === "apply").map((m) => [m.target.id ?? m.target.address ?? "", m.eventId]),
+  );
+
   return [...grouped.targets.map((t) => ({ ...t, mineAt: 0 })), ...mineOnly]
     .map((t) => {
       const applied = new Set(t.applications.map((a) => a.authorPubkey));
       const disputed = new Set(t.disputes.map((d) => d.authorPubkey));
+      const mine = myApplicationFor.get(t.target.id ?? t.target.address ?? "");
+      const areas = Array.from(
+        new Set(
+          [...t.applications.map((a) => a.eventId), ...(mine ? [mine] : [])].flatMap((id) => {
+            const ev = taggingById.get(id);
+            return ev ? areasOf(ev) : [];
+          }),
+        ),
+      );
       return {
         id: t.target.id,
         address: t.target.address,
@@ -455,6 +485,7 @@ export async function fetchTagNotes(
         myStance: mineFor.get(t.target.id ?? t.target.address ?? ""),
         addedAt: t.applications.reduce((max, a) => Math.max(max, a.createdAt ?? 0), t.mineAt),
         relays: Array.from(hintsFor.get(t.target.id ?? "") ?? []),
+        ...(areas.length ? { areas } : {}),
       };
     })
     .filter((n) => netPositive(n.applications, n.disputes) || !!n.myStance)
@@ -478,15 +509,22 @@ export async function applyTagToEvent({
   target,
   relayHint,
   polarity = 1,
+  extraTags = [],
 }: {
   tag: { authorPubkey: string; slug: string } | { name: string; description?: string };
   /** What the tagging names (`tagTargetOf`): a note by id, an addressable event by coordinate (#334). */
   target: TagTarget;
   relayHint?: string;
   polarity?: Polarity;
+  /**
+   * The fields the tag's tagging header declares, filled (lib/taggingExtras): News's areas. On an
+   * application only; a dispute says the tag doesn't fit, so it says nothing of where.
+   */
+  extraTags?: string[][];
 }) {
   const user = activeAccount();
   if (!user?.pubkey) throw new Error("Sign in to tag.");
+  const extras = polarity === 1 ? extraTags : [];
 
   const result = await applyEventTagging({
     tagInput: tag,
@@ -498,22 +536,16 @@ export async function applyTagToEvent({
       // Which tagging headers already exist for this tag — decides whether the
       // asserter has to mint one (sequence b) or can reference an existing one
       // (sequence a).
-      findHeaders: async ({ tagAuthorPubkey, slug }) => {
-        const found = await Promise.all(
-          Z_HANDLE_PUBKEYS.map((ta) =>
-            fetchTagEvents(
-              filterTaggingHeadersForTag({ tagAuthorPubkey, slug, taPubkey: ta }) as Record<string, unknown>,
-            ).catch(() => [] as NostrEvent[]),
-          ),
-        );
-        const byAuthor = new Map<string, { author: string }>();
-        for (const ev of found.flat()) {
-          holdHeader(ev);
-          byAuthor.set(ev.pubkey, { author: ev.pubkey });
-        }
-        return Array.from(byAuthor.values());
+      findHeaders: async ({ tagAuthorPubkey, slug }) =>
+        (await findTaggingHeaders({ authorPubkey: tagAuthorPubkey, slug })).map((ev) => ({ author: ev.pubkey })),
+      // The SDK builds the assertion and has no place for a header's fields, so they join it
+      // here, before it is signed: the assertion is the one event with a `polarity`.
+      sign: (template: unknown) => {
+        const t = template as { tags: string[][] };
+        const filled =
+          extras.length && t.tags.some((x) => x[0] === "polarity") ? { ...t, tags: [...t.tags, ...extras] } : t;
+        return signAs(requireActiveAccount(), filled as never);
       },
-      sign: (template: unknown) => signAs(requireActiveAccount(), template as never),
       publish: publishTagEvent,
       now: () => Math.floor(Date.now() / 1000),
       hash8,
@@ -521,6 +553,38 @@ export async function applyTagToEvent({
   });
   // Read back from the relays: whether it is there, not only whether one said OK.
   return readBack(result);
+}
+
+/** A tag's tagging headers, one per author (the newest): whichever honored namespace each joins. */
+async function findTaggingHeaders(tag: { authorPubkey: string; slug: string }): Promise<NostrEvent[]> {
+  const found = await Promise.all(
+    Z_HANDLE_PUBKEYS.map((ta) =>
+      fetchTagEvents(
+        filterTaggingHeadersForTag({ tagAuthorPubkey: tag.authorPubkey, slug: tag.slug, taPubkey: ta }) as Record<
+          string,
+          unknown
+        >,
+      ).catch(() => [] as NostrEvent[]),
+    ),
+  );
+  const byAuthor = new Map<string, NostrEvent>();
+  for (const ev of found.flat()) {
+    holdHeader(ev);
+    const held = byAuthor.get(ev.pubkey);
+    if (!held || ev.created_at > held.created_at) byAuthor.set(ev.pubkey, ev);
+  }
+  return Array.from(byAuthor.values());
+}
+
+/**
+ * The tagging header a new tagging of `tag` will be filed under, chosen as
+ * `applyEventTagging` chooses (`pickHeader`), so the fields it declares are
+ * the ones that tagging can carry (lib/taggingExtras). Null when the tag has
+ * none yet: the first tagging mints it, declaring nothing.
+ */
+export async function fetchTaggingHeaderFor(tag: { authorPubkey: string; slug: string }): Promise<NostrEvent | null> {
+  const headers = (await findTaggingHeaders(tag)).map((ev) => ({ author: ev.pubkey, ev }));
+  return pickHeader(headers, Z_HANDLE_PUBKEYS)?.ev ?? null;
 }
 
 /**

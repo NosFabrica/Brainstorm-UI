@@ -1,4 +1,5 @@
 import { useId, useState } from "react";
+import { ChevronRight } from "lucide-react";
 import { TAG_DESCRIPTION_MAX } from "@/lib/tagEdit";
 
 /**
@@ -44,10 +45,17 @@ export function TagConfirmPanel({
   reach,
   known = [],
   testId,
+  asksMore = false,
   onCancel,
   onConfirm,
 }: {
   pending: PendingTag;
+  /**
+   * The tag's tagging header declares fields to fill before it is published
+   * (lib/taggingExtras: News's areas), so pressing on opens that step rather
+   * than adding the tag, and the button says "Next".
+   */
+  asksMore?: boolean;
   /** What is being tagged: "this profile", "this post". */
   target: string;
   /** Who sees it and where: "Anyone can see this on the post". */
@@ -182,10 +190,19 @@ export function TagConfirmPanel({
         <button
           type="submit"
           disabled={blocked}
-          className="rounded-lg bg-brand-primary px-3 py-1.5 text-xs font-semibold text-white hover:bg-brand-primary-hover disabled:cursor-not-allowed disabled:opacity-50"
+          className="inline-flex items-center gap-1 rounded-lg bg-brand-primary px-3 py-1.5 text-xs font-semibold text-white hover:bg-brand-primary-hover disabled:cursor-not-allowed disabled:opacity-50"
           data-testid={`${testId}-confirm-add`}
         >
-          {isNew && !match ? "Create tag" : "Add tag"}
+          {asksMore && !isNew ? (
+            <>
+              Next
+              <ChevronRight className="h-3.5 w-3.5" aria-hidden="true" />
+            </>
+          ) : isNew && !match ? (
+            "Create tag"
+          ) : (
+            "Add tag"
+          )}
         </button>
       </div>
     </form>

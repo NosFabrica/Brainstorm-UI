@@ -45,6 +45,7 @@ import { GrowthTab } from "./admin/GrowthTab";
 import { AssistantsTab } from "./admin/assistants/AssistantsTab";
 import { ActivityTab } from "./admin/activity/ActivityTab";
 import { useActivityLog } from "./admin/activity/useActivityLog";
+import { filtersLocally } from "./admin/users/filterUsers";
 import { useUsersDirectory } from "./admin/users/useUsersDirectory";
 import { useTriggers } from "./admin/useTriggers";
 import { UsersTab } from "./admin/users/UsersTab";
@@ -103,6 +104,7 @@ export default function AdminPage() {
     setUserPage,
     kpiFilter,
     setKpiFilter,
+    clients,
     setHighlightedPubkey,
     setSelectedUserPubkeys,
     lookupOpen,
@@ -204,7 +206,7 @@ export default function AdminPage() {
   const needsAllUsers =
     activeTab === "overview" ||
     activeTab === "growth" ||
-    (activeTab === "users" && (activeNameSearch || !!kpiFilter || lookupOpen));
+    (activeTab === "users" && (filtersLocally({ nameSearch: activeNameSearch, kpiFilter, clients }) || lookupOpen));
   const needsRangeActivity = activeTab === "overview" || activeTab === "activity";
   const { allUsersQuery, overviewActivityQuery } = useAdminHeaderMetrics<AdminUsersPage, AdminUserHistoryPage>({
     rangeDays,
@@ -247,7 +249,7 @@ export default function AdminPage() {
   useEffect(() => {
     setSelectedUserPubkeys(new Set());
     dismissBulkFrom("users");
-  }, [userSearch, debouncedSearch, kpiFilter, dismissBulkFrom, setSelectedUserPubkeys]);
+  }, [userSearch, debouncedSearch, kpiFilter, clients, dismissBulkFrom, setSelectedUserPubkeys]);
 
   useEffect(() => {
     setSelectedActivityRows(new Map());

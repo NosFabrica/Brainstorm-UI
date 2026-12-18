@@ -62,6 +62,9 @@ const NAMESPACES = {
   // Which of the account's saved AI model keys it last used there, and the model picked for each
   // provider (components/items/assistant/modelSource). Never a key.
   brainstorm_assistant_model: "device",
+  // Whether the account named Brainstorm AI as its model, over any key it saved (lib/houseChoice):
+  // the chat, the paper and the AI model settings read the same answer.
+  brainstorm_house_chosen: "device",
   brainstorm_relay_auth: "device",
   // What the reader read, accepted, pinned and hid in Messages, and their timers.
   // Keyed by the people they talk to, so it goes at sign-out with the sealed
@@ -73,6 +76,8 @@ const NAMESPACES = {
   // has seen (and accepted) the notice that the Observer is public.
   "frontPage:publish": "device",
   "frontPage:observerNotice": "device",
+  // Whether this account has been through, or left, the Observer's first-run questions.
+  "frontPage:firstRun": "device",
   // The runner (their Brainstorm Assistant) the account's own schedule last named: whose
   // Observer site for them the device keeps (lib/eventCache).
   brainstorm_observer_runner: "device",
@@ -82,6 +87,10 @@ const NAMESPACES = {
   // The papers this account printed in this browser (day, lead headline, the Kitchen's
   // recipe): the next edition's number, recent headlines and recipes not to run again.
   "frontPage:prints": "device",
+  // The papers this account printed here whose published copy leaves out what the reader
+  // keeps private (services/printJob `readWhole`), whole. Signing out ends them: a shared
+  // device keeps no copy of what was kept off the public site.
+  "frontPage:whole": "session",
   // A Routstr purchase in flight (lib/routstrPurchase): the bolt11 and invoice id, and a
   // bought key only until it is saved to kind 12000. The one payment record the app keeps
   // here; it outlives a sign-out, since money in flight must, and goes with the Account.

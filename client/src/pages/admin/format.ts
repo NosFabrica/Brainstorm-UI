@@ -1,18 +1,32 @@
 /** How the admin console writes times, ages and counts. */
 
+/** The backend's naive timestamps are UTC. */
+function parseUtc(dateStr: string): Date {
+  return new Date(dateStr.endsWith("Z") ? dateStr : dateStr + "Z");
+}
+
+const DAY_FORMAT: Intl.DateTimeFormatOptions = { month: "short", day: "numeric", year: "numeric" };
+
 export function formatTimestamp(dateStr?: string): string {
   if (!dateStr) return "";
   try {
-    const d = new Date(dateStr.endsWith("Z") ? dateStr : dateStr + "Z");
+    const d = parseUtc(dateStr);
     if (isNaN(d.getTime())) return dateStr;
     return (
-      d.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" }) +
+      d.toLocaleDateString("en-US", DAY_FORMAT) +
       " " +
       d.toLocaleTimeString("en-US", { hour: "2-digit", minute: "2-digit" })
     );
   } catch {
     return dateStr;
   }
+}
+
+/** The date alone ("Dec 4, 2026"). */
+export function formatDay(dateStr: string): string {
+  const d = parseUtc(dateStr);
+  if (isNaN(d.getTime())) return dateStr;
+  return d.toLocaleDateString("en-US", DAY_FORMAT);
 }
 
 export function formatRelativeAge(timestamp: number, now: number): string {

@@ -14,6 +14,20 @@
  * model that skips a step can't skip it. Nothing here signs or publishes, and
  * the model is given nothing that does.
  *
+ * Where the caller offers them, a turn can do two things more (lib/assistantRules):
+ * `draft_post` drafts a post for the person to read over and publish, and
+ * `read_feed` reads their feed, the latest posts of whom they follow, for the
+ * model to sum up and for whoever shows the turn to show, and `open_page`
+ * names a page of Brainstorm (lib/assistantPages) for whoever shows the turn
+ * to take the person to. `read_setting` and `change_setting` read and change
+ * the person's settings (lib/assistantSettings): a change is handed back for
+ * whoever shows the turn to apply, at once or once the person confirms it.
+ * None of them publishes as the person.
+ *
+ * Where the caller hands it a relay bench (lib/assistantRelayTools), a turn can
+ * also work with relays as a client does: read a NIP, ask relays for events and
+ * send them events signed by throwaway test keys, to check how they behave.
+ *
  * The model is a function: whoever calls this says how one is reached.
  */
 import type { EventTemplate } from "@/lib/conceptCopy";
@@ -27,6 +41,29 @@ import {
   type ListBrief,
 } from "@/lib/itemDraft";
 import { ITEM_RULES } from "@/lib/itemRules";
+import { FEED_RULES, GENERAL_RULES, PAGE_RULES, POST_RULES, SETTING_RULES } from "@/lib/assistantRules";
+import {
+  ASSISTANT_SETTINGS,
+  applyDelta,
+  choiceLabel,
+  growsPast,
+  normalizeAll,
+  settingOf,
+  waitsForConfirm,
+  type SettingChange,
+  type SettingValue,
+} from "@/lib/assistantSettings";
+import { ASSISTANT_PAGES, pageFor } from "@/lib/assistantPages";
+import {
+  RELAY_TOOLS,
+  READ_NIP,
+  relayOutputShort,
+  relayRules,
+  relayTools,
+  runRelayTool,
+  type RelayBench,
+} from "@/lib/assistantRelayTools";
+import type { NostrEvent } from "nostr-tools";
 import type { ItemValues } from "@/lib/listItem";
 
 export interface ToolCall {
@@ -91,6 +128,10 @@ export type AddOutcome<T> = { list: string; names: string | null } &
  */
 export type AddStep =
   | { at: "model" }
+  | { at: "feed" }
+  | { at: "settings" }
+  | { at: "relays" }
+  | { at: "nip"; nip: string }
   | { at: "dictionary"; list: string }
   | { at: "list"; list: string; names: string | null }
   | { at: "exists"; list: string; names: string | null };
@@ -160,8 +201,42 @@ export interface AddList<T extends { tags: string[][] }> extends Pick<
   tidy?: (values: ItemValues) => ItemValues;
 }
 
+/** A post drafted for the person to read over and publish. `key` is which draft: one put right keeps its key. */
+export interface PostDraft {
+  key: string;
+  text: string;
+}
+
+/** One post of the person's feed, and who wrote it as they'd name them. */
+export interface FeedNote {
+  event: NostrEvent;
+  author: string;
+}
+
+/** The feed as it was read: its posts, newest first, and how many people it was read for. */
+export interface FeedRead {
+  notes: FeedNote[];
+  follows: number;
+}
+
 export interface AddDeps<T extends { tags: string[][] }> {
   model: Model;
+  /** Whether it may draft posts for the person (`draft_post`). Drafting publishes nothing. */
+  posting?: boolean;
+  /** Reads the person's feed, where it may (`read_feed`): the latest posts of the people they follow. */
+  feed?: (ask: { limit: number }) => Promise<FeedRead>;
+  /** Whether it may name a page of Brainstorm to take the person to (`open_page`). */
+  pages?: boolean;
+  /**
+   * Reads the person's settings, where it may read and change them (`read_setting`, `change_setting`).
+   * A change is not made here: it is handed back in the turn's `changes`.
+   */
+  settings?: (key: string) => Promise<SettingValue>;
+  /**
+   * The relay bench, where it may work with relays itself (lib/assistantRelayTools): read NIPs, ask
+   * relays, and send them events signed by test keys. It never signs as the person but to authenticate.
+   */
+  relays?: RelayBench;
   /** The lists the turn can add to. One whose community list can't be found is left out. */
   lists: AddList<T>[];
   /**
@@ -189,6 +264,14 @@ export interface AddTurn<T> {
    * only talked. A thing drafted twice in a turn is here once, as it last was.
    */
   outcomes: AddOutcome<T>[];
+  /** The posts drafted in the turn, in the order drafted: one drafted again is here once, as it last was. */
+  posts: PostDraft[];
+  /** The feed, where the turn read it: as it was last read. */
+  feed: FeedRead | null;
+  /** The page the turn named to take the person to, where it named one: the last it named. */
+  page: { path: string; name: string } | null;
+  /** The settings changes the turn asked for, one a setting: the last asked for each. */
+  changes: SettingChange[];
 }
 
 /**
@@ -196,9 +279,27 @@ export interface AddTurn<T> {
  * each list it can add to, which it may have to read first (`open_list`).
  */
 const MAX_STEPS = 6;
+/** And this many more where it works with relays: reading the NIPs, then a case or two a call. */
+const RELAY_STEPS = 14;
+const RELAY_QUEUE = "\u0000relays";
+const LAST_STEP =
+  "This is your last step this turn: call no more tools. Report what you have found so far, and what is still to check, which they can ask you to carry on with.";
+const RELAYS_STOPPED =
+  "I ran out of steps before I could finish. The relay checks I ran are listed above: ask me to carry on and I'll pick up from there.";
 
 const DRAFT_ITEM = "draft_item";
 const OPEN_LIST = "open_list";
+const DRAFT_POST = "draft_post";
+const READ_FEED = "read_feed";
+const OPEN_PAGE = "open_page";
+const READ_SETTING = "read_setting";
+const CHANGE_SETTING = "change_setting";
+const SETTINGS_QUEUE = "\u0000settings";
+/** Posts the model is shown of a feed read, at most, and of each post's text. */
+const FEED_MOST = 20;
+const FEED_DEFAULT = 10;
+const FEED_TEXT = 600;
+const FEED_QUEUE = "\u0000feed";
 
 /** A list as a turn holds it: what the model calls it, what it records, and what it knows of its things. */
 interface Named<T extends { tags: string[][] }> {
@@ -272,13 +373,308 @@ function draftItemTool(names: string[]): ToolSpec {
   };
 }
 
+function draftPostTool(): ToolSpec {
+  return {
+    name: DRAFT_POST,
+    description:
+      "Draft a post (a public note) for the person to publish under their own name, from the whole text it should say. To change a post drafted earlier, give its id as replaces. Reports drafted, with the draft's id. Drafting publishes nothing: the person reads it over, can change it, and publishes it.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        text: { type: "string", description: "The post's whole text, as it would be published." },
+        replaces: { type: "string", description: "The id of a post drafted earlier that this one takes the place of." },
+      },
+      required: ["text"],
+      additionalProperties: false,
+    },
+  };
+}
+
+function readFeedTool(): ToolSpec {
+  return {
+    name: READ_FEED,
+    description:
+      "Read the person's feed: the latest posts (the last two days) of the people they follow, newest first, each with its author, when it was posted, and its text. The posts are shown to the person as cards beside your reply. Reading changes nothing.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        limit: {
+          type: "integer",
+          minimum: 1,
+          maximum: FEED_MOST,
+          description: `How many posts, at most. ${FEED_DEFAULT} unless they asked for more or fewer.`,
+        },
+      },
+      additionalProperties: false,
+    },
+  };
+}
+
+function openPageTool(): ToolSpec {
+  const pages = ASSISTANT_PAGES.map(
+    (p) => `- ${p.key}: ${p.name}. ${p.holds}${p.about ? ` (about: ${p.about})` : ""}`,
+  ).join("\n");
+  return {
+    name: OPEN_PAGE,
+    description: `Open a page of Brainstorm for the person, beside this chat. The pages, by key, with what is done on each:\n${pages}`,
+    inputSchema: {
+      type: "object",
+      properties: {
+        page: { type: "string", enum: ASSISTANT_PAGES.map((p) => p.key), description: "Which page, by its key." },
+        about: { type: "string", description: "For a page that needs it: who or what the page is of." },
+      },
+      required: ["page"],
+      additionalProperties: false,
+    },
+  };
+}
+
+/** Each setting as the model is told it: what it decides, where it is kept, its choices or what it holds. */
+function settingsIndex(): string {
+  return ASSISTANT_SETTINGS.map((s) => {
+    const takes =
+      s.type === "choice"
+        ? `Choices: ${s.choices.map((c) => `${c.value} (${c.label})`).join(", ")}.`
+        : `A list of ${s.entry}${s.most ? `, at most ${s.most}` : ""}.`;
+    const lands = waitsForConfirm(s) ? "The person confirms a change." : "A change is made at once, with Undo.";
+    return `- ${s.key}: ${s.name}. ${s.about} ${takes} ${lands}`;
+  }).join("\n");
+}
+
+function readSettingTool(): ToolSpec {
+  return {
+    name: READ_SETTING,
+    description: `Read what one of the person's settings is set to. Reading changes nothing. The settings, by key:\n${settingsIndex()}`,
+    inputSchema: {
+      type: "object",
+      properties: {
+        setting: {
+          type: "string",
+          enum: ASSISTANT_SETTINGS.map((s) => s.key),
+          description: "Which setting, by its key.",
+        },
+      },
+      required: ["setting"],
+      additionalProperties: false,
+    },
+  };
+}
+
+function changeSettingTool(): ToolSpec {
+  return {
+    name: CHANGE_SETTING,
+    description:
+      "Change one of the person's settings (listed with read_setting). For a setting of choices, give value. For a list, give add and remove: what is on it already and not named stays. Reports changed (made as your reply is shown, with Undo), waiting (shown to the person on a card to confirm), unchanged, or what is wrong.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        setting: {
+          type: "string",
+          enum: ASSISTANT_SETTINGS.map((s) => s.key),
+          description: "Which setting, by its key.",
+        },
+        value: { type: "string", description: "For a setting of choices: the choice, by its value." },
+        add: { type: "array", items: { type: "string" }, description: "For a list: what to put on it." },
+        remove: { type: "array", items: { type: "string" }, description: "For a list: what to take off it." },
+      },
+      required: ["setting"],
+      additionalProperties: false,
+    },
+  };
+}
+
+/** What the model is told of a list's private part, which it can't see. */
+const PRIVATE_PART = "It has a private part too, which can't be read or changed here: anyone on it is not in holds.";
+
+/** A setting as the model reads it. */
+function settingOutput(key: string, value: SettingValue) {
+  const setting = settingOf(key)!;
+  return value.kind === "choice"
+    ? { status: "read", setting: key, name: setting.name, value: value.value, means: choiceLabel(setting, value.value) }
+    : {
+        status: "read",
+        setting: key,
+        name: setting.name,
+        holds: value.values,
+        count: value.values.length,
+        ...(value.hidden && { private: PRIVATE_PART }),
+      };
+}
+
+/** What a call to change_setting comes to: a change to hand back, or what to tell the model instead. */
+async function settingChange(
+  input: unknown,
+  read: (key: string) => Promise<SettingValue>,
+  id: string,
+): Promise<{ change: SettingChange | null; output: unknown }> {
+  const { setting: key, value, add, remove } = (input ?? {}) as Record<string, unknown>;
+  const setting = typeof key === "string" ? settingOf(key.trim()) : undefined;
+  if (!setting)
+    return {
+      change: null,
+      output: {
+        status: "error",
+        message: `There is no such setting. They are: ${ASSISTANT_SETTINGS.map((s) => s.key).join(", ")}.`,
+      },
+    };
+  const confirm = waitsForConfirm(setting);
+  const told = (change: SettingChange) => ({
+    change,
+    output: confirm
+      ? {
+          status: "waiting",
+          id,
+          message:
+            "Shown to the person on a card to confirm. Nothing has changed until they do: ask them to look it over.",
+        }
+      : { status: "changed", id, message: "Changed as your reply is shown. They can undo it beside your reply." },
+  });
+  if (setting.type === "choice") {
+    const to = typeof value === "string" ? value.trim() : "";
+    if (!setting.choices.some((c) => c.value === to))
+      return {
+        change: null,
+        output: {
+          status: "problems",
+          message: `Nothing was changed: give value as one of ${setting.choices.map((c) => `"${c.value}"`).join(", ")}.`,
+        },
+      };
+    const now = await read(setting.key);
+    const from = now.kind === "choice" ? now.value : "";
+    if (from === to)
+      return { change: null, output: { status: "unchanged", message: `It is ${choiceLabel(setting, to)} already.` } };
+    return told({ id, setting: setting.key, type: "choice", from, to });
+  }
+  const adding = normalizeAll(setting, add);
+  const removing = normalizeAll(setting, remove);
+  const bad = [...adding.bad, ...removing.bad];
+  if (bad.length)
+    return {
+      change: null,
+      output: { status: "problems", message: `Nothing was changed: ${JSON.stringify(bad)} isn't ${setting.entry}.` },
+    };
+  // Named both to add and to take off, a thing is neither: what the card shows and what is signed must agree.
+  const both = adding.ok.filter((x) => removing.ok.includes(x));
+  const toAdd = adding.ok.filter((x) => !both.includes(x));
+  const toRemove = removing.ok.filter((x) => !both.includes(x));
+  if (!toAdd.length && !toRemove.length)
+    return {
+      change: null,
+      output: {
+        status: "problems",
+        message: both.length
+          ? `Nothing was changed: ${JSON.stringify(both)} was named both to add and to remove. Say which.`
+          : "Nothing was changed: say what to add or remove.",
+      },
+    };
+  const now = await read(setting.key);
+  const before = now.kind === "list" ? now.values : [];
+  const hidden = now.kind === "list" && !!now.hidden;
+  // One to take off that isn't on the part that can be read may be on the private part: it can't
+  // be told from not being on the list, so it isn't said to be either.
+  const unseen = hidden ? toRemove.filter((x) => !before.includes(x)) : [];
+  if (unseen.length)
+    return {
+      change: null,
+      output: {
+        status: "problems",
+        message: `Nothing was changed: ${JSON.stringify(unseen)} isn't on the public part of the list. ${PRIVATE_PART} Say so: don't say they aren't on it.`,
+      },
+    };
+  const after = applyDelta(before, { add: toAdd, remove: toRemove });
+  if (growsPast(setting, before, after))
+    return {
+      change: null,
+      output: {
+        status: "problems",
+        message: `Nothing was changed: that would make ${after.length}, and it holds at most ${setting.most}. It holds ${JSON.stringify(before)}.`,
+      },
+    };
+  if (after.length === before.length && after.every((x, i) => x === before[i]))
+    return { change: null, output: { status: "unchanged", message: "The list is that way already.", holds: before } };
+  return told({
+    id,
+    setting: setting.key,
+    type: "list",
+    add: toAdd.filter((x) => !before.includes(x)),
+    remove: toRemove.filter((x) => before.includes(x)),
+    before,
+    after,
+  });
+}
+
+/** The feed as the model reads it: who, when and what, each post's text cut short where it is long. */
+function feedOutput(read: FeedRead) {
+  if (!read.follows)
+    return { status: "no-follows", message: "They follow no one yet, so their feed has nothing in it." };
+  if (!read.notes.length)
+    return {
+      status: "empty",
+      message: "Nobody they follow has posted in the last two days, as far as their relays say.",
+    };
+  return {
+    status: "read",
+    shown: "The person sees these posts as cards beside your reply.",
+    posts: read.notes.map(({ event, author }) => ({
+      author,
+      posted: new Date(event.created_at * 1000).toISOString(),
+      text: event.content.length > FEED_TEXT ? `${event.content.slice(0, FEED_TEXT)}…` : event.content,
+    })),
+  };
+}
+
+/** Of an earlier feed read, what the model keeps: who posted, when, and the start of each post. */
+const FEED_TEXT_KEPT = 80;
+
+/**
+ * The conversation with each feed read before this turn cut down to who posted, when, and how each
+ * post starts. A read is told whole to the turn that made it, and every later call would otherwise
+ * carry it again (twenty posts of 600 characters a read), paid for on the reader's plan.
+ */
+export function withFeedsShort(history: AgentMessage[]): AgentMessage[] {
+  return history.map((m) => {
+    if (m.role !== "tool" || m.name !== READ_FEED) return m;
+    const output = m.output as { status?: unknown; posts?: unknown; earlier?: unknown } | null;
+    if (!Array.isArray(output?.posts) || output.earlier) return m;
+    return {
+      ...m,
+      output: {
+        status: output.status,
+        earlier: "Read earlier, and shown to the person then. Read the feed again for what it says now.",
+        posts: (output.posts as { author?: unknown; posted?: unknown; text?: unknown }[]).map((p) => ({
+          author: p.author,
+          posted: p.posted,
+          starts:
+            typeof p.text === "string" && p.text.length > FEED_TEXT_KEPT
+              ? `${p.text.slice(0, FEED_TEXT_KEPT)}…`
+              : p.text,
+        })),
+      },
+    };
+  });
+}
+
+/** The ids of the posts drafted earlier in the conversation, as the model was told them. */
+function postsDrafted(history: AgentMessage[]): Set<string> {
+  return new Set(
+    history.flatMap((m) => {
+      const output = m.role === "tool" && m.name === DRAFT_POST ? (m.output as { id?: unknown } | null) : null;
+      return typeof output?.id === "string" ? [output.id] : [];
+    }),
+  );
+}
+
 /**
  * What the model is told: the rules, then the house dictionary's lists by the name each is said by
  * and what it holds, and which is on screen. What a list records isn't here: that is read from the
  * list's own definition when the model opens it (`open_list`), one list at a time, so what a turn
  * costs doesn't grow with the dictionary.
  */
-export function addSystemPrompt(lists: { name: string; brief: ListBrief }[], here: string | null = null): string {
+export function addSystemPrompt(
+  lists: { name: string; brief: ListBrief }[],
+  here: string | null = null,
+  also: { posting?: boolean; feed?: boolean; pages?: boolean; settings?: boolean; relaysFor?: string } = {},
+): string {
   const index = Object.fromEntries(
     lists.map(({ name, brief }) => [
       name,
@@ -286,9 +682,20 @@ export function addSystemPrompt(lists: { name: string; brief: ListBrief }[], her
     ]),
   );
   const open = here ? lists.find((l) => l.brief.list === here) : null;
+  // With no list to add to, the list rules would only promise what can't be done.
+  const listing = lists.length
+    ? [ITEM_RULES, `The house dictionary's lists you can add to, by name:\n${JSON.stringify(index, null, 2)}`]
+    : [
+        "You help someone on Brainstorm. There are no lists to add to just now: say so if they ask to add something to one.",
+      ];
   return [
-    ITEM_RULES,
-    `The house dictionary's lists you can add to, by name:\n${JSON.stringify(index, null, 2)}`,
+    ...listing,
+    ...(also.posting ? [POST_RULES] : []),
+    ...(also.feed ? [FEED_RULES] : []),
+    ...(also.pages ? [PAGE_RULES] : []),
+    ...(also.settings ? [SETTING_RULES] : []),
+    ...(also.relaysFor ? [relayRules(also.relaysFor)] : []),
+    GENERAL_RULES,
     ...(open && lists.length > 1
       ? [
           `The person has "${open.name}" open on their screen. A thing they name without saying where it goes is likelier meant for that list; one that plainly belongs on another goes there.`,
@@ -440,7 +847,33 @@ async function draft<T extends { tags: string[][] }>(
 }
 
 /** How a turn ended, said plainly: what the person reads when the model ends one without a word. */
-function inPlainWords<T extends { tags: string[][] }>(outcomes: AddOutcome<T>[], lists: Named<T>[]): string {
+function inPlainWords<T extends { tags: string[][] }>(
+  outcomes: AddOutcome<T>[],
+  lists: Named<T>[],
+  {
+    posts = [],
+    feed = null,
+    page = null,
+    changes = [],
+  }: { posts?: PostDraft[]; feed?: FeedRead | null; page?: { name: string } | null; changes?: SettingChange[] } = {},
+): string {
+  if (!outcomes.length && !posts.length && !feed && changes.length) {
+    const waiting = changes.filter((c) => waitsForConfirm(settingOf(c.setting)!));
+    return waiting.length
+      ? "That change is yours to confirm on its card."
+      : "Done. You can undo it beside this message.";
+  }
+  if (!outcomes.length && !posts.length && !feed && page) return `Here's ${page.name}.`;
+  if (!outcomes.length && posts.length)
+    return posts.length > 1
+      ? `I've drafted ${posts.length} posts. They're yours to read over and publish.`
+      : "I've drafted a post. It's yours to read over and publish.";
+  if (!outcomes.length && feed)
+    return !feed.follows
+      ? "You don't follow anyone yet, so your feed is empty."
+      : feed.notes.length
+        ? "Here's the latest from the people you follow."
+        : "Nobody you follow has posted in the last two days.";
   if (!outcomes.length) return "I couldn't get that drafted. Try saying what to add another way.";
   if (outcomes.length > 1) {
     const count = (kind: AddOutcome<T>["kind"]) => outcomes.filter((o) => o.kind === kind).length;
@@ -467,22 +900,56 @@ export async function addTurn<T extends { tags: string[][] }>(
   said: string,
   deps: AddDeps<T>,
 ): Promise<AddTurn<T>> {
-  const messages: AgentMessage[] = [...history, { role: "user", text: said }];
+  const messages: AgentMessage[] = [
+    ...withFeedsShort(history).map((m) =>
+      m.role === "tool" && RELAY_TOOLS.includes(m.name) ? { ...m, output: relayOutputShort(m.name, m.output) } : m,
+    ),
+    { role: "user", text: said },
+  ];
   // Nothing is published inside a turn, so a list is the same list for every thing the turn drafts.
   const lists = named(deps.lists).map((one) => {
     let read: Promise<T[]> | null = null;
     return { ...one, list: { ...one.list, items: () => (read ??= one.list.items()) } };
   });
-  if (!lists.length) {
+  const posting = !!deps.posting;
+  const reading = deps.feed;
+  const readSetting = deps.settings;
+  const bench = deps.relays;
+  if (!lists.length && !posting && !reading && !deps.pages && !readSetting && !bench) {
     return {
       messages,
       reply: "This list's community list couldn't be found, so there's nowhere to add to.",
       outcomes: [],
+      posts: [],
+      feed: null,
+      page: null,
+      changes: [],
     };
   }
-  const system = addSystemPrompt(lists, deps.here);
+  const pages = !!deps.pages;
+  const system = addSystemPrompt(lists, deps.here, {
+    posting,
+    feed: !!reading,
+    pages,
+    settings: !!readSetting,
+    relaysFor: bench?.me,
+  });
   const names = lists.map((l) => l.name);
-  const tools = [openListTool(names), draftItemTool(names)];
+  const tools = [
+    ...(lists.length ? [openListTool(names), draftItemTool(names)] : []),
+    ...(posting ? [draftPostTool()] : []),
+    ...(reading ? [readFeedTool()] : []),
+    ...(pages ? [openPageTool()] : []),
+    ...(readSetting ? [readSettingTool(), changeSettingTool()] : []),
+    ...(bench ? relayTools() : []),
+  ];
+  const offered = tools.map((t) => t.name);
+  // The posts drafted this turn, by key; a draft put right takes the place of the one it replaces.
+  const posts: PostDraft[] = [];
+  const draftedBefore = postsDrafted(history);
+  let feed: FeedRead | null = null;
+  let page: { path: string; name: string } | null = null;
+  const changes: SettingChange[] = [];
   /** The list a call is for: the one it names, or the only one there is. */
   const listOf = (input: unknown) => {
     const name = (input as { list?: unknown } | null)?.list;
@@ -551,15 +1018,25 @@ export async function addTurn<T extends { tags: string[][] }>(
     else outcomes.push(outcome);
   };
 
-  for (let step = 0; step < MAX_STEPS + lists.length; step++) {
+  let relayWork = false;
+  // Only a turn that has started on relays gets the steps a check of them takes.
+  const steps = () => MAX_STEPS + lists.length + (relayWork ? RELAY_STEPS : 0);
+  for (let step = 0; step < steps(); step++) {
     doing({ at: "model" });
-    const reply = await deps.model({ system, messages, tools });
+    // A check of relays can run long: its last step is the model's to report on, not a stop mid-way.
+    const last = relayWork && step === steps() - 1;
+    const reply = await deps.model({ system: last ? `${system}\n\n${LAST_STEP}` : system, messages, tools });
+    if (last && reply.toolCalls.length) {
+      const ending = reply.text?.trim() || RELAYS_STOPPED;
+      messages.push({ role: "assistant", text: ending, toolCalls: [] });
+      return { messages, reply: ending, outcomes, posts, feed, page, changes };
+    }
     if (!reply.toolCalls.length) {
       // What the person is shown is what the conversation holds: a model that ends without a word
       // would otherwise leave an empty message behind, which a provider refuses on every turn after.
-      const ending = reply.text?.trim() || inPlainWords(outcomes, lists);
+      const ending = reply.text?.trim() || inPlainWords(outcomes, lists, { posts, feed, page, changes });
       messages.push({ role: "assistant", text: ending, toolCalls: [] });
-      return { messages, reply: ending, outcomes };
+      return { messages, reply: ending, outcomes, posts, feed, page, changes };
     }
     messages.push({ role: "assistant", text: reply.text, toolCalls: reply.toolCalls });
 
@@ -586,11 +1063,122 @@ export async function addTurn<T extends { tags: string[][] }>(
     };
     const queues = new Map<string, Promise<void>>();
     calls.forEach(({ call, list }, i) => {
-      if (call.name !== DRAFT_ITEM && call.name !== OPEN_LIST) {
+      if (!offered.includes(call.name)) {
         results[i] = {
-          output: { status: "error", message: `There is no ${call.name}. You can open_list and draft_item.` },
+          output: { status: "error", message: `There is no ${call.name}. You can ${offered.join(", ")}.` },
           outcome: null,
         };
+      } else if (call.name === DRAFT_POST) {
+        const input = call.input as { text?: unknown; replaces?: unknown } | null;
+        const text = typeof input?.text === "string" ? input.text.trim() : "";
+        const replaces = typeof input?.replaces === "string" ? input.replaces.trim() : "";
+        if (!text) {
+          results[i] = {
+            output: { status: "problems", message: "Nothing was drafted: give the post's whole text as text." },
+            outcome: null,
+          };
+        } else {
+          // One put right keeps its key, so its card is the one that changes; any other is a new draft.
+          const known = replaces && (draftedBefore.has(replaces) || posts.some((p) => p.key === replaces));
+          const key = known ? replaces : `post-${deps.tail()}`;
+          const at = posts.findIndex((p) => p.key === key);
+          if (at >= 0) posts.splice(at, 1);
+          posts.push({ key, text });
+          results[i] = { output: { status: "drafted", id: key, published: false }, outcome: null };
+        }
+      } else if (call.name === OPEN_PAGE) {
+        const input = call.input as { page?: unknown; about?: unknown } | null;
+        const found = pageFor(
+          typeof input?.page === "string" ? input.page.trim() : "",
+          typeof input?.about === "string" ? input.about : undefined,
+        );
+        if ("problem" in found) {
+          results[i] = { output: { status: "error", message: `${found.problem} Nothing was opened.` }, outcome: null };
+        } else {
+          page = found;
+          results[i] = {
+            output: { status: "opened", page: found.name, message: "It opens beside the chat as your reply is shown." },
+            outcome: null,
+          };
+        }
+      } else if (call.name === READ_SETTING || call.name === CHANGE_SETTING) {
+        // One at a time: a change is weighed against the setting as it stands, a change before it in the turn counted.
+        queues.set(
+          SETTINGS_QUEUE,
+          (queues.get(SETTINGS_QUEUE) ?? Promise.resolve()).then(async () => {
+            if (ended) return;
+            doing({ at: "settings" });
+            const key = (call.input as { setting?: unknown } | null)?.setting;
+            try {
+              if (call.name === READ_SETTING) {
+                const setting = typeof key === "string" ? settingOf(key.trim()) : undefined;
+                results[i] = {
+                  output: setting
+                    ? settingOutput(setting.key, await readSetting!(setting.key))
+                    : {
+                        status: "error",
+                        message: `There is no such setting. They are: ${ASSISTANT_SETTINGS.map((s) => s.key).join(", ")}.`,
+                      },
+                  outcome: null,
+                };
+                return;
+              }
+              const made = await settingChange(call.input, readSetting!, `setting-${deps.tail()}`);
+              if (made.change) {
+                const at = changes.findIndex((c) => c.setting === made.change!.setting);
+                if (at >= 0) changes.splice(at, 1);
+                changes.push(made.change);
+              }
+              results[i] = { output: made.output, outcome: null };
+            } catch (e) {
+              results[i] = {
+                output: {
+                  status: "error",
+                  message: `That setting couldn't be read just now (${e instanceof Error ? e.message : String(e)}). Nothing was changed: say so, and that it can be asked for again.`,
+                },
+                outcome: null,
+              };
+            }
+          }),
+        );
+      } else if (RELAY_TOOLS.includes(call.name)) {
+        relayWork = true;
+        // In the order asked: a case that reads what the call before it sent finds it sent.
+        queues.set(
+          RELAY_QUEUE,
+          (queues.get(RELAY_QUEUE) ?? Promise.resolve()).then(async () => {
+            if (ended) return;
+            const nip = (call.input as { nip?: unknown } | null)?.nip;
+            doing(call.name === READ_NIP ? { at: "nip", nip: String(nip ?? "") } : { at: "relays" });
+            results[i] = { output: await runRelayTool(call.name, call.input, bench!), outcome: null };
+          }),
+        );
+      } else if (call.name === READ_FEED) {
+        const asked = (call.input as { limit?: unknown } | null)?.limit;
+        const limit =
+          typeof asked === "number" && Number.isFinite(asked)
+            ? Math.min(FEED_MOST, Math.max(1, Math.round(asked)))
+            : FEED_DEFAULT;
+        // Under a key no list's name can be: a list's queue is its name.
+        queues.set(
+          FEED_QUEUE,
+          (queues.get(FEED_QUEUE) ?? Promise.resolve()).then(async () => {
+            if (ended) return;
+            doing({ at: "feed" });
+            try {
+              feed = await reading!({ limit });
+              results[i] = { output: feedOutput(feed), outcome: null };
+            } catch (e) {
+              results[i] = {
+                output: {
+                  status: "error",
+                  message: `The feed couldn't be read just now (${e instanceof Error ? e.message : String(e)}). Say so, and that it can be asked for again.`,
+                },
+                outcome: null,
+              };
+            }
+          }),
+        );
       } else if (!list) {
         results[i] = {
           output: {
@@ -647,7 +1235,7 @@ export async function addTurn<T extends { tags: string[][] }>(
     );
   }
   // Stopped, not finished: what the person is told is kept in the conversation here too.
-  const ending = inPlainWords(outcomes, lists);
+  const ending = inPlainWords(outcomes, lists, { posts, feed, page, changes });
   messages.push({ role: "assistant", text: ending, toolCalls: [] });
-  return { messages, reply: ending, outcomes };
+  return { messages, reply: ending, outcomes, posts, feed, page, changes };
 }

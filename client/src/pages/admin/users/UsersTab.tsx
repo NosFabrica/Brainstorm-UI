@@ -6,15 +6,27 @@ import { ChevronLeft, ChevronRight, Loader2 } from "lucide-react";
 import { useState, useMemo, useCallback, useDeferredValue } from "react";
 import { AdminSearchInput } from "@/components/admin/users/AdminSearchInput";
 import { type BulkRetrigger } from "@/components/admin/users/useBulkRetrigger";
-import { type AdminUserListItem } from "../types";
+import { type AdminUserListItem, type ClientFilter } from "../types";
 import { LookupOnboardDialog } from "./LookupOnboardDialog";
-import { filterUsers, pageOfUsers } from "./filterUsers";
+import { clientOptions, filterUsers, filtersLocally, pageOfUsers } from "./filterUsers";
 import { type UsersDirectory } from "./useUsersDirectory";
 import { KpiFilterBadge } from "./KpiFilterBadge";
 import { TriggerConfirmDialog } from "./TriggerConfirmDialog";
 import { UserCards } from "./UserCards";
 import { UsersBulkBar } from "./UsersBulkBar";
 import { type UserRowsProps, UsersTable } from "./UsersTable";
+
+const CLIENT_SELECT_LABELS: Record<keyof ClientFilter, { label: string; any: string }> = {
+  signup: { label: "Signup client", any: "Any signup client" },
+  last: { label: "Last client", any: "Any last client" },
+};
+
+// Select values: "" any, "none" none recorded, "c:<name>" a client. The prefix keeps a client named "none" apart.
+const NONE_RECORDED = "none";
+const toSelectValue = (c: string | null | undefined): string =>
+  c === undefined ? "" : c === null ? NONE_RECORDED : `c:${c}`;
+const fromSelectValue = (v: string): string | null | undefined =>
+  v === "" ? undefined : v === NONE_RECORDED ? null : v.slice(2);
 
 /**
  * The Users tab: the user database, searched by name or key, filtered by a
@@ -52,6 +64,8 @@ export function UsersTab({
     pageSize,
     kpiFilter,
     setKpiFilter,
+    clients,
+    setClients,
     setExpandedRows,
     setHighlightedPubkey,
     selectedUserPubkeys,
@@ -70,7 +84,7 @@ export function UsersTab({
 
   // A header card's filter or a name search narrows every user (loaded
   // whole), paged here; otherwise the directory is the backend's page.
-  const clientFilteredUsers = activeNameSearch || !!kpiFilter;
+  const clientFilteredUsers = filtersLocally({ nameSearch: activeNameSearch, kpiFilter, clients });
   // Deferred: a long directory filters without holding up the box being typed in.
   const deferredUserSearch = useDeferredValue(userSearch);
   const filteredUsersList = useMemo(
@@ -78,11 +92,12 @@ export function UsersTab({
       filterUsers({
         search: deferredUserSearch,
         kpiFilter,
+        clients,
         allUsers,
         pageUsers: adminUsersList,
         profiles: userProfiles,
       }),
-    [adminUsersList, allUsers, kpiFilter, deferredUserSearch, userProfiles],
+    [adminUsersList, allUsers, kpiFilter, clients, deferredUserSearch, userProfiles],
   );
   const usersPage = pageOfUsers({
     list: filteredUsersList,
@@ -93,12 +108,15 @@ export function UsersTab({
     backendPages: adminUsersTotalPages,
   });
   const totalPages = usersPage.totalPages;
+  // The page's clients until every user is loaded.
+  const clientChoices = useMemo(() => clientOptions([...adminUsersList, ...allUsers]), [adminUsersList, allUsers]);
 
   const jumpToUser = useCallback(
     (pubkey: string, displayName?: string) => {
       setUserSearch(pubkey);
       setUserPage(0);
       setKpiFilter(null);
+      setClients({});
       setLookupOpen(false);
       setHighlightedPubkey(pubkey);
       setExpandedRows(new Set([pubkey]));
@@ -112,6 +130,7 @@ export function UsersTab({
       setUserSearch,
       setUserPage,
       setKpiFilter,
+      setClients,
       setLookupOpen,
       setHighlightedPubkey,
       setExpandedRows,
@@ -175,6 +194,26 @@ export function UsersTab({
                 clearTestId="button-clear-search"
               />
             </div>
+            {(Object.keys(CLIENT_SELECT_LABELS) as (keyof ClientFilter)[]).map((which) => (
+              <select
+                key={which}
+                value={toSelectValue(clients[which])}
+                onChange={(e) => {
+                  setClients((prev) => ({ ...prev, [which]: fromSelectValue(e.target.value) }));
+                  setUserPage(0);
+                }}
+                className="h-8 rounded-xl border border-slate-200 bg-white/80 px-2 text-xs dark:border-slate-800 dark:bg-slate-900/80"
+                aria-label={CLIENT_SELECT_LABELS[which].label}
+                data-testid={`select-${which}-client`}
+              >
+                <option value="">{CLIENT_SELECT_LABELS[which].any}</option>
+                {clientChoices.map((c) => (
+                  <option key={toSelectValue(c)} value={toSelectValue(c)}>
+                    {c ?? "None recorded"}
+                  </option>
+                ))}
+              </select>
+            ))}
             <Select value={pageSize.toString()} onValueChange={handlePageSizeChange}>
               <SelectTrigger
                 className="h-8 w-20 rounded-xl border-slate-200 text-xs dark:border-slate-800"

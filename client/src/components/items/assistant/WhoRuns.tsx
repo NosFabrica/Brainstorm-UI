@@ -17,19 +17,28 @@ import { AI_MODEL_SETTINGS_PATH } from "@/lib/openRouterOAuth";
 /**
  * `provider`: whose key it thinks with, by its provider's name. None until one is connected.
  * `keyless`: the model runs on the person's own computer and takes no key, so none is named.
+ * `house`: it thinks with Brainstorm AI (lib/houseModel), named by `provider`: no key, the person's plan pays.
  * `onManage`: the person is leaving for where their keys are kept, so whatever holds this can step aside.
  */
 export function WhoRuns({
   provider,
   keyless,
+  house,
   onManage,
 }: {
   provider?: string;
   keyless?: boolean;
+  house?: boolean;
   onManage?: (e: MouseEvent) => void;
 }) {
   const key = `${provider ?? "AI model"} key`;
   const local = keyless && provider;
+  const thinker = house ? `${provider}` : local ? `${provider}, on this computer` : `your ${key}`;
+  const pays = house
+    ? `Your plan: ${provider} counts against the AI it includes`
+    : local
+      ? `No one: ${provider} runs on this computer`
+      : `Your ${key}`;
   return (
     <Popover>
       <PopoverTrigger
@@ -37,16 +46,12 @@ export function WhoRuns({
         className="inline-flex items-center gap-1 self-start text-left text-xs text-slate-500 hover:text-brand-link dark:text-slate-400"
         data-testid="assistant-who-runs"
       >
-        Runs in this tab · {local ? `${provider}, on this computer` : `your ${key}`} · you sign
+        Runs in this tab · {thinker} · you sign
         <Info className="h-3.5 w-3.5 shrink-0" aria-hidden />
       </PopoverTrigger>
       <PopoverContent align="start" className="w-72" data-testid="assistant-who-does-what">
         <p className="pb-2 text-xs font-medium text-slate-500 dark:text-slate-400">Who runs this</p>
-        <WhoDoesWhat
-          runner="you"
-          pays={local ? `No one: ${provider} runs on this computer` : `Your ${key}`}
-          prefix="assistant"
-        />
+        <WhoDoesWhat runner="you" pays={pays} prefix="assistant" />
         {/* The key that pays is kept in one place, a press away: to change it, add one or take it back. */}
         <Link
           href={AI_MODEL_SETTINGS_PATH}
@@ -54,7 +59,7 @@ export function WhoRuns({
           className="mt-3 block border-t border-border pt-2 text-xs text-brand-link hover:underline"
           data-testid="assistant-who-manage"
         >
-          Manage your AI model keys
+          {house ? "Use a model of your own" : "Manage your AI model keys"}
         </Link>
       </PopoverContent>
     </Popover>

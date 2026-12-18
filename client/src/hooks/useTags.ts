@@ -1,4 +1,4 @@
-import { useMemo } from "react";
+import { useCallback, useMemo } from "react";
 import type { TagTarget } from "@/lib/tagTarget";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
@@ -17,6 +17,7 @@ import {
   publishTagComment,
   applyTagToProfile,
   applyTagToEvent,
+  fetchTaggingHeaderFor,
   editTagDescription,
   predictedTagKey,
   type ApplyTagArgs,
@@ -34,6 +35,7 @@ import {
 import { useActiveAccountDisplay } from "@/hooks/useActiveAccountDisplay";
 import { useActivePerspective } from "@/hooks/useActivePerspective";
 import type { TrustObserver } from "@/services/tags";
+import { taggingExtrasOf, type TaggingExtras } from "@/lib/taggingExtras";
 
 /**
  * React Query bindings for decentralized tagging. Thin on purpose — the relay
@@ -367,6 +369,8 @@ export function useApplyEventTag(eventId: string | undefined, relayHint?: string
     mutationFn: (args: {
       tag: { authorPubkey: string; slug: string } | { name: string; description?: string };
       polarity?: 1 | -1;
+      /** What the tag's tagging header lets a tagging say besides, filled (`useTaggingExtras`). */
+      extraTags?: string[][];
     }) =>
       applyTagToEvent({
         tag: args.tag,
@@ -374,6 +378,7 @@ export function useApplyEventTag(eventId: string | undefined, relayHint?: string
         target: target ?? { id: eventId! },
         relayHint,
         polarity: args.polarity ?? 1,
+        extraTags: args.extraTags,
       }),
     onSuccess: () => {
       // Same key the read uses, observer included — invalidating the default
@@ -387,6 +392,35 @@ export function useApplyEventTag(eventId: string | undefined, relayHint?: string
       // The tag's own page now lists this note.
       void queryClient.invalidateQueries({ queryKey: ["tag-notes"] });
     },
+  });
+}
+
+/** The query `useTaggingExtras` runs, for a caller that has to wait for it (`queryClient.fetchQuery`). */
+export const taggingExtrasQuery = ({ authorPubkey, slug }: { authorPubkey: string; slug: string }) => ({
+  queryKey: ["tagging-extras", authorPubkey, slug] as const,
+  queryFn: async () => taggingExtrasOf(await fetchTaggingHeaderFor({ authorPubkey, slug })),
+  staleTime: 10 * 60_000,
+  gcTime: 30 * 60_000,
+});
+
+/**
+ * What a tagging of `tag` may say besides (lib/taggingExtras), from the
+ * tagging header it will be filed under: News's areas. Off while `tag` is
+ * null, so a picker asks only for the tag in hand.
+ */
+/** `useTaggingExtras` for a caller that has to wait for the answer: the picker, after a tag is confirmed. */
+export function useLoadTaggingExtras() {
+  const queryClient = useQueryClient();
+  return useCallback(
+    (tag: { authorPubkey: string; slug: string }) => queryClient.fetchQuery(taggingExtrasQuery(tag)),
+    [queryClient],
+  );
+}
+
+export function useTaggingExtras(tag: { authorPubkey: string; slug: string } | null | undefined) {
+  return useQuery<TaggingExtras>({
+    ...taggingExtrasQuery(tag ?? { authorPubkey: "", slug: "" }),
+    enabled: !!tag?.authorPubkey && !!tag?.slug,
   });
 }
 

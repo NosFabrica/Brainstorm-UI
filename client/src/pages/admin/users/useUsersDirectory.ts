@@ -3,7 +3,7 @@ import { useCallback, useState } from "react";
 import { ALL_USERS_DAYS } from "@/components/admin/useAdminHeaderMetrics";
 import { apiClient } from "@/services/api";
 import { BOOST_INTERVAL_MS, NONE, POLL_USERS_MS } from "../constants";
-import type { AdminSortKey, AdminUsersPage, KpiFilter, PageSizeOption, SortState } from "../types";
+import type { AdminSortKey, AdminUsersPage, ClientFilter, KpiFilter, PageSizeOption, SortState } from "../types";
 
 /** A name, rather than a pubkey or npub (or a piece of one), which the backend's search can't match. */
 export function isNameSearch(q: string): boolean {
@@ -40,6 +40,7 @@ export function useUsersDirectory({
   const [userPage, setUserPage] = useState(0);
   const [pageSize, setPageSize] = useState<PageSizeOption>(25);
   const [kpiFilter, setKpiFilter] = useState<KpiFilter | null>(null);
+  const [clients, setClients] = useState<ClientFilter>({});
   const [expandedRows, setExpandedRows] = useState<Set<string>>(() => {
     const params = new URLSearchParams(window.location.search);
     const hl = params.get("highlight");
@@ -93,6 +94,7 @@ export function useUsersDirectory({
   const focusUser = (pubkey: string) => {
     setUserSearch(pubkey);
     setKpiFilter(null);
+    setClients({});
     setUserPage(0);
     setExpandedRows(new Set([pubkey]));
     setHighlightedPubkey(pubkey);
@@ -108,6 +110,8 @@ export function useUsersDirectory({
     pageSize,
     kpiFilter,
     setKpiFilter,
+    clients,
+    setClients,
     expandedRows,
     setExpandedRows,
     highlightedPubkey,

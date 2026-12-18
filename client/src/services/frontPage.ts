@@ -18,6 +18,20 @@ import type { Relay } from "applesauce-relay";
 import { searchRelay } from "@/lib/searchRelay";
 import { isRoutstrModels, parseModels, readRoutstrError, routstrProblem, type RoutstrModel } from "@/lib/routstr";
 import { apiRoot, type AgentKey } from "@/lib/agentKeys";
+import { HouseError, houseCall, houseFailure, isHouse } from "@/lib/houseModel";
+import {
+  INTEREST_FETCH,
+  INTEREST_KEPT,
+  firstOfCopies,
+  isAbout,
+  linksTo,
+  searchWords,
+  type ReaderInterest,
+} from "@/lib/frontPage/interests";
+import { siteOf } from "@/lib/frontPage/readerSettings";
+import { markPersonal } from "@/lib/frontPage/personal";
+import { setForecast } from "@/lib/frontPage/weather";
+import { setGrid } from "@/lib/frontPage/grid";
 import {
   DEFAULT_TRUST_FLOOR,
   DESKS,
@@ -203,6 +217,89 @@ export async function probeRanking(
   return anonymous.events.length > 0 && observed.events.length === 0 ? "projection-pending" : "ready";
 }
 
+// --- a reader's topics, teams and outlets ------------------------------------
+
+/**
+ * The posts about what is `sought` in the window, through the reader's own lens, best-ranked
+ * first: the relay's loose matches for its words, cut to the ones really about it (`isAbout`
+ * for a topic or a team, `linksTo` for an outlet's site), the reader's own and copies left
+ * out. `note` is the relay's when it didn't answer cleanly: then the list says nothing about
+ * the window.
+ */
+async function searchInterest(
+  relay: ReqRelay,
+  observer: string,
+  sought: Pick<ReaderInterest, "words" | "site">,
+  since: number,
+  until: number,
+  floor: number,
+  signal?: AbortSignal,
+  idleMs?: number,
+): Promise<RelayAnswer> {
+  const lens = filterFor([1, 30023], since, until, INTEREST_FETCH, observer, floor);
+  const { events: found, note } = await askRelay(
+    relay,
+    { ...lens, search: `${lens.search} ${sought.words}` },
+    { signal, ...(idleMs ? { idleMs } : {}) },
+  );
+  const about = (e: NostrEvent) => (sought.site ? linksTo(e, sought.site) : isAbout(e, sought.words));
+  return { events: firstOfCopies(found.filter((e) => e.pubkey !== observer && about(e))), note };
+}
+
+/** What a print would find for a team or a topic, asked before the reader keeps it. */
+export type InterestCheck =
+  /** Posts about it this week from the people the reader trusts: how many, of the fifty best-ranked matches read. */
+  | { state: "found"; posts: number }
+  /** The relay answered, and none was about it: a quiet week, or a name nobody writes that way. */
+  | { state: "quiet" }
+  /** Nothing in the name can be searched for: a print would skip it. */
+  | { state: "unsearchable" }
+  /** The relay didn't answer: nothing can be said either way. */
+  | { state: "unknown" };
+
+/** A check looks back a week: a team or a topic can be quiet for a day and still be the right name. */
+export const INTEREST_CHECK_DAYS = 7;
+
+/**
+ * Whether the people `observer` trusts wrote about `name` lately: the search a print makes
+ * for a topic or a team (`pullCorpus`), over a week instead of a day, so a name can be
+ * checked when it is typed and a misspelling shows before a paper is paid for. One relay
+ * read, no model. Never throws: a relay that doesn't answer is `unknown`.
+ */
+export async function checkInterest({
+  observer,
+  name,
+  site,
+  relay = searchRelay(),
+  floor = DEFAULT_TRUST_FLOOR,
+  now = Math.floor(Date.now() / 1000),
+  signal,
+}: {
+  observer: string;
+  name: string;
+  /** For an outlet: its site, which is what is searched and what a post must link to. */
+  site?: string;
+  relay?: ReqRelay | null;
+  floor?: number;
+  /** Seconds. */
+  now?: number;
+  signal?: AbortSignal;
+}): Promise<InterestCheck> {
+  const host = site === undefined ? undefined : siteOf(site);
+  const words = site === undefined ? searchWords(name) : host;
+  if (!words) return { state: "unsearchable" };
+  const sought = host ? { words, site: host } : { words };
+  if (!relay) return { state: "unknown" };
+  try {
+    const since = now - INTEREST_CHECK_DAYS * 24 * 60 * 60;
+    const { events, note } = await searchInterest(relay, observer, sought, since, now, floor, signal, 10_000);
+    if (note !== null) return { state: "unknown" };
+    return events.length > 0 ? { state: "found", posts: events.length } : { state: "quiet" };
+  } catch {
+    return { state: "unknown" };
+  }
+}
+
 // --- the corpus ------------------------------------------------------------
 
 export interface PullProgress {
@@ -217,6 +314,7 @@ export async function pullCorpus({
   until = Math.floor(Date.now() / 1000),
   floor = DEFAULT_TRUST_FLOOR,
   recentRecipes = new Set<string>(),
+  interests = [],
   links = BRAINSTORM_LINKS,
   signal,
   onProgress,
@@ -225,6 +323,8 @@ export async function pullCorpus({
   observer: string;
   until?: number;
   floor?: number;
+  /** The reader's topics and teams (`readerInterests`): one more ranked search each. */
+  interests?: readonly ReaderInterest[];
   /** The Kitchen's recipes recent editions ran: it keeps the best-ranked one not among them. */
   recentRecipes?: ReadonlySet<string>;
   /** Where this app's citations and bylines point. */
@@ -233,7 +333,7 @@ export async function pullCorpus({
   onProgress?: (p: PullProgress) => void;
 }): Promise<Corpus> {
   const since = until - WINDOW_SECONDS;
-  const total = DESKS.length + 1;
+  const total = DESKS.length + 1 + interests.length;
   let desksDone = 0;
   let events = 0;
   const report = (n: number) => {
@@ -285,15 +385,30 @@ export async function pullCorpus({
     else desks[result.key] = result.events;
   }
 
+  // The reader's topics and teams: the same lens over the same window, the words added, so
+  // the relay keeps only posts that match and ranks them. Its match is loose, so what is
+  // really about each is picked here (`isAbout`). One that didn't answer is named and left
+  // out: it is never written up as a quiet day for it. These never stop a print.
+  const searched = await pool([...interests], 3, async (interest) => {
+    const { events: about, note } = await searchInterest(relay, observer, interest, since, until, floor, signal);
+    const kept = about.slice(0, INTEREST_KEPT);
+    report(kept.length);
+    return { interest, events: kept, note };
+  });
+  signal?.throwIfAborted();
+  const silent = searched.filter((r) => r.note !== null).map((r) => `${r.interest.kind}: ${r.interest.name}`);
+  const answered = searched.filter((r) => r.note === null).map(({ interest, events }) => ({ interest, events }));
+
   // Bylines. Chunked: one REQ carrying every author of a busy day is the largest frame
   // this builds, and going over the cap would drop it in silence. `include:spam`
   // because a profile read names no observer and the relay closes it without one.
   // A highlight's names include who wrote what it marked.
   const authors = [
     ...new Set(
-      Object.values(desks)
-        .flat()
-        .flatMap((e) => [e.pubkey, ...highlightAuthorKeys(e)]),
+      [...Object.values(desks).flat(), ...answered.flatMap((i) => i.events)].flatMap((e) => [
+        e.pubkey,
+        ...highlightAuthorKeys(e),
+      ]),
     ),
   ];
   const perChunk = Math.max(1, Math.floor((MAX_REQ_BYTES * 0.8) / 70));
@@ -318,8 +433,10 @@ export async function pullCorpus({
     control,
     profiles: profilesFrom(found),
     links,
+    interests: answered,
   });
-  return unanswered.length ? { ...corpus, unanswered } : corpus;
+  const missing = [...unanswered, ...silent];
+  return missing.length ? { ...corpus, unanswered: missing } : corpus;
 }
 
 // --- the writer ------------------------------------------------------------
@@ -329,7 +446,7 @@ export class WriterError extends Error {
   constructor(
     message: string,
     readonly status: number | null = null,
-    /** A Routstr node's error code, when it gave one (`insufficient_balance`, `payment_settlement_failed`, …). */
+    /** A Routstr node's error code (`insufficient_balance`, `payment_settlement_failed`, …), or Brainstorm AI's `X-Reason`. */
     readonly code: string | null = null,
   ) {
     super(message);
@@ -337,9 +454,61 @@ export class WriterError extends Error {
   }
 }
 
+/**
+ * No answer came: the provider was never reached, or its answer stopped arriving. Unlike an
+ * answer (a key refused, a charge withheld), asking again can help, and a phone that suspends
+ * the app leaves exactly these: `services/printJob` picks such a print up (`connectionLost`).
+ */
+export class ConnectionLostError extends WriterError {
+  readonly connectionLost = true;
+  constructor(message: string) {
+    super(message);
+    this.name = "ConnectionLostError";
+  }
+}
+
 /** A provider's failed answer, as a WriterError: the words for the reader, the status and the node's code. */
 function failure(status: number, body: string): WriterError {
   return new WriterError(explain(status, body), status, readRoutstrError(status, body).code);
+}
+
+/**
+ * A failed answer from wherever the key reaches. Brainstorm AI says why it refuses in its own
+ * headers: its reason is the error's code, so a plan's AI used up ends the print as a balance
+ * run out does (`planFailureFallsBack`).
+ */
+async function failureOf(key: AgentKey, response: Response): Promise<WriterError> {
+  if (isHouse(key.url)) {
+    const failed = await houseFailure(response);
+    return new WriterError(failed.message, response.status, failed.code);
+  }
+  return failure(response.status, await response.text().catch(() => ""));
+}
+
+/** The code of a print Brainstorm AI couldn't be asked for, the reader's session in the way. */
+const HOUSE_SESSION = "house-session";
+
+/**
+ * A call to where the key reaches: Brainstorm AI with the reader's session (lib/houseModel
+ * `houseCall`), any other provider as it is. Only a fetch that fails outright is a connection
+ * lost, which a print picks up again; a session in the way ends it, in the reader's words.
+ */
+async function reach(key: AgentKey, url: string, init: RequestInit): Promise<Response> {
+  if (isHouse(key.url)) {
+    try {
+      return await houseCall(url, init);
+    } catch (err) {
+      if (!(err instanceof HouseError)) throw err;
+      if (err.kind === "network") throw new ConnectionLostError(err.message);
+      throw new WriterError(err.message, err.status, HOUSE_SESSION);
+    }
+  }
+  try {
+    return await fetch(url, init);
+  } catch (err) {
+    if (init.signal?.aborted) throw err;
+    throw new ConnectionLostError("Couldn't reach your AI provider from this page.");
+  }
 }
 
 /**
@@ -352,6 +521,9 @@ function failure(status: number, body: string): WriterError {
 export function planFailureFallsBack(err: WriterError): boolean {
   const code = err.code;
   if (code === "insufficient_balance" || code === "key_not_found" || code === "payment_settlement_failed") return false;
+  // Brainstorm AI's plan used up, or the reader's session in the way, refuses the page call as
+  // it refused the plan's.
+  if (code === "ai-token-quota" || code === HOUSE_SESSION) return false;
   if (err.status === 503 && /settle/i.test(err.message)) return false;
   if (code === "upstream_unavailable" || code === "upstream_rate_limit") return true;
   return err.status === null || ![401, 402, 403, 404].includes(err.status);
@@ -359,6 +531,8 @@ export function planFailureFallsBack(err: WriterError): boolean {
 
 /** The search relay didn't answer enough of the run to make a paper of it. */
 export class RelayOutageError extends WriterError {
+  /** A relay that didn't answer is a connection lost, not an answer (see ConnectionLostError). */
+  readonly connectionLost = true;
   constructor(message: string) {
     super(message);
     this.name = "RelayOutageError";
@@ -392,10 +566,10 @@ export interface ModelList {
 
 /** The models a key can use, with a Routstr node's prices; best guess first is the caller's job (`rankModels`). */
 export async function fetchModelList(key: AgentKey, signal?: AbortSignal): Promise<ModelList> {
-  const response = await fetch(`${apiRoot(key.url)}/models`, { headers: authHeaders(key), signal });
-  if (!response.ok) {
-    throw failure(response.status, await response.text().catch(() => ""));
-  }
+  const url = `${apiRoot(key.url)}/models`;
+  const init = { headers: authHeaders(key), signal };
+  const response = await reach(key, url, init);
+  if (!response.ok) throw await failureOf(key, response);
   const json = await response.json().catch(() => null);
   return {
     ids: readModelIds(json),
@@ -446,14 +620,8 @@ export async function writePage({
     return written;
   };
   const streamed = chatRequest(key, model, messages, true, options);
-  let response: Response;
   onEvent?.({ type: "sent", streamed: true });
-  try {
-    response = await fetch(streamed.url, { ...streamed.init, signal });
-  } catch (err) {
-    if (signal?.aborted) throw err;
-    throw new WriterError("Couldn't reach your AI provider from this page.");
-  }
+  const response = await reach(key, streamed.url, { ...streamed.init, signal });
 
   const isStream = (response.headers.get("content-type") ?? "").includes("text/event-stream");
   if (response.ok && isStream && response.body) {
@@ -466,27 +634,18 @@ export async function writePage({
     onEvent?.({ type: "whole" });
     return whole(completed(await response.json().catch(() => null)));
   }
-  if (![400, 415, 422].includes(response.status)) {
-    throw failure(response.status, await response.text().catch(() => ""));
-  }
+  if (![400, 415, 422].includes(response.status)) throw await failureOf(key, response);
 
   const send = async (request: ReturnType<typeof chatRequest>) => {
     onEvent?.({ type: "sent", streamed: false });
-    try {
-      return await fetch(request.url, { ...request.init, signal });
-    } catch (err) {
-      if (signal?.aborted) throw err;
-      throw new WriterError("Couldn't reach your AI provider from this page.");
-    }
+    return reach(key, request.url, { ...request.init, signal });
   };
   const second = await send(chatRequest(key, model, messages, false, options));
   if (second.ok) return whole(completed(await second.json().catch(() => null)));
-  if (!carriesExtras(key.url, options) || ![400, 422].includes(second.status)) {
-    throw failure(second.status, await second.text().catch(() => ""));
-  }
+  if (!carriesExtras(key.url, options) || ![400, 422].includes(second.status)) throw await failureOf(key, second);
   // Refused with the limit or Deep: once more as the plain request every provider took.
   const third = await send(chatRequest(key, model, messages, false));
-  if (!third.ok) throw failure(third.status, await third.text().catch(() => ""));
+  if (!third.ok) throw await failureOf(key, third);
   return whole(completed(await third.json().catch(() => null)));
 }
 
@@ -544,7 +703,9 @@ export async function readStream(
     reader.cancel().catch(() => {});
   }
   const why = unfinished(finishReason, { required: !sawDone });
-  if (why) throw new WriterError(`No paper: ${why}. Try again, or pick another model.`);
+  // With no finish reason and no [DONE], the stream was cut, not ended.
+  const Failure = finishReason === null ? ConnectionLostError : WriterError;
+  if (why) throw new Failure(`No paper: ${why}. Try again, or pick another model.`);
   return { text, usage };
 }
 
@@ -588,6 +749,26 @@ export type PrintResult =
       recipe: string | null;
     }
   | { status: "refused"; violations: Violation[]; changes: ResolveChange[]; corpus: Corpus; usage: Usage | null };
+
+/**
+ * What a print has done so far, handed out as each costly step ends (`onCheckpoint`) and
+ * handed back (`resume`) to pick the print up from there: the posts are not read again, and a
+ * plan already paid for is not asked for twice. A page cut off halfway is not kept (a stream
+ * can't be joined again, so that call is made again), but a page that came back whole and was
+ * refused is: the print goes on from its fix, not from an empty page.
+ */
+export interface PrintCheckpoint {
+  context: EditionContext;
+  /** The posts as read, with the window they were read for. */
+  corpus: Corpus;
+  /** Pass 1's answer once it is in (`plan` null when none came back); absent until then. */
+  planned?: { plan: EditionPlan | null; usage: Usage | null };
+  /**
+   * The page of the latest round the check refused, with what to fix in it and what the
+   * rounds so far cost; absent until a round is refused. The next round repairs it.
+   */
+  refused?: { round: number; page: string; violations: Violation[]; usage: Usage | null };
+}
 
 function addUsage(a: Usage | null, b: Usage | null): Usage | null {
   if (!a) return b;
@@ -676,12 +857,15 @@ export async function printFrontPage({
   effort = "standard",
   limits = null,
   context: contextIn = emptyContext(),
+  interests = [],
   links = BRAINSTORM_LINKS,
   relay = searchRelay(),
   planTimeoutMs = PLAN_TIMEOUT_MS,
+  resume,
   signal,
   onStep,
   onEvent,
+  onCheckpoint,
 }: {
   key: AgentKey;
   model: string;
@@ -696,38 +880,52 @@ export async function printFrontPage({
    * paper. A promise is waited for after the ranking check, so it is gathered meanwhile.
    */
   context?: EditionContext | Promise<EditionContext>;
+  /** The reader's topics and teams (`readerInterests`), each searched and given a part of the digest. */
+  interests?: readonly ReaderInterest[];
   links?: PaperLinkSet;
   relay?: ReqRelay | null;
   planTimeoutMs?: number;
+  /** An earlier run of this print, cut off: what it had done is used, not done again. */
+  resume?: PrintCheckpoint;
   signal?: AbortSignal;
   onStep?: (step: PrintStep) => void;
   /** The run in detail, for its progress and log (lib/frontPage/printProgress). */
   onEvent?: (event: ServiceEvent) => void;
+  /** What the run has done so far, each time a step worth keeping ends. */
+  onCheckpoint?: (checkpoint: PrintCheckpoint) => void;
 }): Promise<PrintResult> {
-  if (!relay) throw new WriterError("The search relay isn't configured.");
-  const until = Math.floor(Date.now() / 1000);
+  let context: EditionContext;
+  let corpus: Corpus;
+  if (resume) {
+    ({ context, corpus } = resume);
+  } else {
+    if (!relay) throw new WriterError("The search relay isn't configured.");
+    const until = Math.floor(Date.now() / 1000);
 
-  onStep?.({ step: "probe" });
-  onEvent?.({ type: "probe" });
-  const verdict = await probeRanking(relay, observer, until - WINDOW_SECONDS, signal);
-  signal?.throwIfAborted();
-  if (verdict !== "ready") return { status: "not-ready", reason: verdict };
-  // What can't be gathered is left out: continuity never fails a print.
-  const context = await Promise.resolve(contextIn).catch(() => emptyContext(EditionClock.forReader(null)));
-  signal?.throwIfAborted();
+    onStep?.({ step: "probe" });
+    onEvent?.({ type: "probe" });
+    const verdict = await probeRanking(relay, observer, until - WINDOW_SECONDS, signal);
+    signal?.throwIfAborted();
+    if (verdict !== "ready") return { status: "not-ready", reason: verdict };
+    // What can't be gathered is left out: continuity never fails a print.
+    context = await Promise.resolve(contextIn).catch(() => emptyContext(EditionClock.forReader(null)));
+    signal?.throwIfAborted();
 
-  const corpus = await pullCorpus({
-    relay,
-    observer,
-    until,
-    recentRecipes: context.recentRecipes,
-    links,
-    signal,
-    onProgress: (progress) => {
-      onStep?.({ step: "pull", progress });
-      onEvent?.({ type: "pull", progress });
-    },
-  });
+    corpus = await pullCorpus({
+      relay,
+      observer,
+      until,
+      recentRecipes: context.recentRecipes,
+      interests,
+      links,
+      signal,
+      onProgress: (progress) => {
+        onStep?.({ step: "pull", progress });
+        onEvent?.({ type: "pull", progress });
+      },
+    });
+    onCheckpoint?.({ context, corpus });
+  }
 
   const events = corpusEvents(corpus);
   const text = digest(corpus, undefined, context.clock);
@@ -737,32 +935,51 @@ export async function printFrontPage({
   const system: ChatMessage = { role: "system", content: systemPrompt() };
 
   // Pass 1: the plan. Anything short of a usable plan leaves today's single pass.
-  onStep?.({ step: "plan" });
-  const planned = await planEdition({
-    key,
-    model,
-    system,
-    prefix,
-    options: { maxTokens: planTokenLimit(limits), effort },
-    timeoutMs: planTimeoutMs,
-    signal,
-    onEvent,
-  });
-  signal?.throwIfAborted();
+  let planned = resume?.planned;
+  const plannedBefore = planned !== undefined;
+  if (!planned) {
+    onStep?.({ step: "plan" });
+    planned = await planEdition({
+      key,
+      model,
+      system,
+      prefix,
+      options: { maxTokens: planTokenLimit(limits), effort },
+      timeoutMs: planTimeoutMs,
+      signal,
+      onEvent,
+    });
+    signal?.throwIfAborted();
+    onCheckpoint?.({ context, corpus, planned });
+  }
   let usage: Usage | null = planned.usage;
   const plan = planned.plan;
   const full = plan ? fullBlock(corpus, plan.full, context.clock) : null;
-  onEvent?.(
-    plan
-      ? { type: "planned", lead: plan.lead?.angle.slice(0, PLAN_ANGLE_SHOWN) ?? null, full: full?.ids.length ?? 0 }
-      : { type: "plan-failed" },
-  );
+  // Said once, by the run that planned.
+  if (!plannedBefore) {
+    onEvent?.(
+      plan
+        ? { type: "planned", lead: plan.lead?.angle.slice(0, PLAN_ANGLE_SHOWN) ?? null, full: full?.ids.length ?? 0 }
+        : { type: "plan-failed" },
+    );
+  }
 
   // Pass 2: the page, then up to MAX_REPAIR_ROUNDS repairs, each sending only what to fix.
   const first: ChatMessage[] = [system, { role: "user", content: `\n\n${writeMessage(plan, full)}`, prefix }];
-  let messages = first;
+  const repairOf = (page: string, violations: Violation[]): ChatMessage[] => [
+    ...first,
+    { role: "assistant", content: page },
+    { role: "user", content: repairMessage(violations) },
+  ];
+  // A page an earlier run of this print had refused is fixed, not written again: its rounds,
+  // and what they cost, are this print's.
+  const before = resume?.refused;
+  let messages = before ? repairOf(before.page, before.violations) : first;
+  // What the page rounds cost, apart from the plan.
+  let rounds: Usage | null = before?.usage ?? null;
+  usage = addUsage(usage, rounds);
   const last = 1 + MAX_REPAIR_ROUNDS;
-  for (let round = 1; round <= last; round++) {
+  for (let round = before ? before.round + 1 : 1; round <= last; round++) {
     onStep?.({ step: "write", round, chars: 0 });
     const promptTokens = approxTokens(messages.reduce((n, m) => n + messageText(m).length, 0));
     const written = await writePage({
@@ -775,6 +992,7 @@ export async function printFrontPage({
       onEvent: (event) => onEvent?.({ type: "write", round, event }),
     });
     usage = addUsage(usage, written.usage);
+    rounds = addUsage(rounds, written.usage);
     const page = extractDocument(written.text);
     if (!page) throw new WriterError("Your AI answered without a page. Try again, or pick another model.");
 
@@ -794,6 +1012,13 @@ export async function printFrontPage({
     if (verdict.violations.length === 0) {
       // The page as checked (settled after a round trip), with the app's own CSP: it
       // may leave the sandbox, as a Download or on the reader's Observer site.
+      // What is the reader's own is marked, so the copy they publish can leave it out.
+      markPersonal(verdict.doc, corpus);
+      // The reader's weather is the app's to set, after the check: the service's own figures,
+      // always under the nameplate, always marked as theirs. No model is sent where they are.
+      setForecast(verdict.doc, context.forecast);
+      // A column set across a width the house stylesheet has no rule for gets one (./grid).
+      setGrid(verdict.doc);
       const html = withPaperCsp(serialize(verdict.doc));
       return {
         status: "printed",
@@ -812,11 +1037,13 @@ export async function printFrontPage({
     }
     // The writer's own page (without the inserted stylesheet) and what to fix in it; the
     // pages of earlier rounds are not sent again.
-    messages = [
-      ...first,
-      { role: "assistant", content: page },
-      { role: "user", content: repairMessage(verdict.violations) },
-    ];
+    messages = repairOf(page, verdict.violations);
+    onCheckpoint?.({
+      context,
+      corpus,
+      planned,
+      refused: { round, page, violations: verdict.violations, usage: rounds },
+    });
   }
   // Unreachable: the last round always returns.
   throw new WriterError("The page could not be checked.");

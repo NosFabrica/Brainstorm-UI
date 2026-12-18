@@ -17,6 +17,8 @@ import { Card } from "@/components/ui/card";
 import { Checkbox } from "@/components/ui/checkbox";
 import { ToastAction } from "@/components/ui/toast";
 import { Chip } from "@/components/ui/chip";
+import { FEATURES } from "@/config/featureFlags";
+import { HOUSE_NAME } from "@/lib/houseModel";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -265,7 +267,9 @@ export function AssistantKeys({ mine, assistant }: { mine: AgentKeysState; assis
         <h3 className="text-sm font-semibold text-foreground">Your Assistant</h3>
       </div>
       <p className="px-1 text-xs text-muted-foreground">
-        It prints your Observer when your devices are off, with keys you give it.
+        {FEATURES.observerFallback
+          ? `It prints your Observer when your devices are off, with keys you give it. Without them, ${HOUSE_NAME} can write it, counted against your plan.`
+          : "It prints your Observer when your devices are off, with keys you give it."}
       </p>
       <AssistantState state={assistant} mineReady={!!myKeys} />
       {rows && rows.length === 0 && (

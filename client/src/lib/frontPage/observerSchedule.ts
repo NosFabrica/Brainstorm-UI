@@ -25,6 +25,7 @@ import {
   type TaskTags,
 } from "@/lib/scheduledTasks";
 import { apiRoot, type AgentKey } from "@/lib/agentKeys";
+import { coordinate, type ObserverPlace } from "@/lib/frontPage/place";
 
 /** The event's address: NIP-FB's kind, and the `d` the Observer fixes (one per person). */
 export const SCHEDULE_KIND = SCHEDULED_TASK_KIND;
@@ -116,14 +117,35 @@ export function observerKeyChoice(task: ScheduledTask | null | undefined): KeyCh
 const atUrl = (choice: KeyChoice, key: AgentKey) => apiRoot(key.url.trim()) === apiRoot(choice.url);
 
 /**
+ * The `key` param's reserved value for Brainstorm AI (ADR 0014): the paper is written by
+ * Brainstorm's Observer service, through the metered gateway and on the reader's plan, not
+ * with a NIP-FA key. Nothing is ever called at this URL and no key holds it; the service
+ * matches it exactly, trimmed and without trailing slashes.
+ */
+export const HOUSE_KEY_URL = "https://brainstorm.world/ai";
+
+/** Whether the schedule names Brainstorm AI as its writer (the `key` param is HOUSE_KEY_URL). */
+export function namesHouse(task: ScheduledTask | null | undefined): boolean {
+  const url = observerKeyChoice(task)?.url.replace(/\/+$/, "");
+  return url === HOUSE_KEY_URL;
+}
+
+/** Printing with Brainstorm AI: the `key` param is HOUSE_KEY_URL, alone. */
+export function withHouseKey(tags: TaskTags): TaskTags {
+  return setParam(tags, KEY_PARAM, [HOUSE_KEY_URL]);
+}
+
+/**
  * The key to print with, out of `keys` (the reader's usable NIP-FA keys, in their order):
  * the one at the `key` param's URL ending with its suffix, else the first at that URL,
  * else NIP-FA's default, the first. Null only when there are none. Only usable keys
  * count: pass `parseAgentKeys`' list, which drops a key NIP-FA forbids sending to its URL.
  * URLs compare trimmed, without a trailing `/`; the suffix by `endsWith` (quartz
- * `ObserverParams.key`).
+ * `ObserverParams.key`). Null too when the schedule names Brainstorm AI (`namesHouse`):
+ * no key of the reader's prints it.
  */
 export function pickObserverKey(task: ScheduledTask | null | undefined, keys: readonly AgentKey[]): AgentKey | null {
+  if (namesHouse(task)) return null;
   const choice = observerKeyChoice(task);
   if (!choice) return keys[0] ?? null;
   const { suffix } = choice;
@@ -140,8 +162,11 @@ export function pickObserverKey(task: ScheduledTask | null | undefined, keys: re
  * the reader's) hold the key the schedule names: one at the `key` param's URL ending with
  * its suffix (any key there, for a param without one). With no `key` param, any key at all
  * (NIP-FA's default, the first). False means the runner prints with another key, or none.
+ * True when the schedule names Brainstorm AI (`namesHouse`): Brainstorm's service prints
+ * it, so the runner needs no key of its own.
  */
 export function holdsObserverKey(task: ScheduledTask | null | undefined, keys: readonly AgentKey[]): boolean {
+  if (namesHouse(task)) return true;
   const choice = observerKeyChoice(task);
   if (!choice) return keys.length > 0;
   const { suffix } = choice;
@@ -207,11 +232,40 @@ export function withObserverPublishing(tags: TaskTags, choice: ObserverPublishin
 }
 
 /**
- * Where the paper's weather is for (Amethyst's `FrontPageParams.PLACE`): a name, a latitude and
- * a longitude to 0.01°, then `us` (°F) or `metric`. Amethyst draws the forecast over the copy it
- * shows; Brainstorm shows no weather, so it only keeps the param, and prints as before.
+ * Where the paper's weather is for (Amethyst's `FrontPageParams.PLACE`, `ObserverWeather`): a
+ * name, a latitude and a longitude to 0.01°, then `us` (°F) or `metric`. An app that prints
+ * with weather fetches the forecast for it when a print starts and hands it to the writer as
+ * the paper's Weather desk. Brainstorm lets the reader set it (the panel's Where); a paper it
+ * prints carries the forecast as a strip the app sets under the nameplate (./weather), not
+ * as a desk the writer is sent. Absent, there is none anywhere.
  */
 export const PLACE_PARAM = "place";
+
+/** The schedule's place; null when it names none, or one that can't be read. */
+export function observerPlace(task: ScheduledTask | null | undefined): ObserverPlace | null {
+  const values = task ? paramValues(task, PLACE_PARAM) : null;
+  const name = values?.[0]?.trim();
+  if (!values || !name) return null;
+  const degrees = (value: string | undefined, most: number) => {
+    const n = value?.trim() ? Number(value) : NaN;
+    return Number.isFinite(n) && Math.abs(n) <= most ? n : null;
+  };
+  const latitude = degrees(values[1], 90);
+  const longitude = degrees(values[2], 180);
+  if (latitude === null || longitude === null) return null;
+  return { name, latitude, longitude, fahrenheit: values[3]?.trim().toLowerCase() === "us" };
+}
+
+/** The weather for `place`, its coordinates rounded; null removes the param (no weather). */
+export function withObserverPlace(tags: TaskTags, place: ObserverPlace | null): TaskTags {
+  if (!place) return removeParam(tags, PLACE_PARAM);
+  return setParam(tags, PLACE_PARAM, [
+    place.name.trim(),
+    coordinate(place.latitude),
+    coordinate(place.longitude),
+    place.fahrenheit ? "us" : "metric",
+  ]);
+}
 
 /** The params this code understands (quartz `ObserverParams.KNOWN`); `size` isn't defined yet. */
 export const KNOWN_PARAMS: readonly string[] = [MODEL_PARAM, KEY_PARAM, EFFORT_PARAM, PUBLISH_PARAM, PLACE_PARAM];

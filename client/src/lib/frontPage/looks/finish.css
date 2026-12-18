@@ -1,0 +1,37 @@
+/* What every new look shares: the finish, not the style. Set between house.css and a look. */
+p,
+figcaption,
+li {
+  text-wrap: pretty;
+}
+h1,
+h2,
+h3,
+h4,
+blockquote {
+  text-wrap: balance;
+}
+table,
+.folio,
+.dateline,
+.forecast {
+  font-variant-numeric: lining-nums tabular-nums;
+}
+.wire-item:last-child,
+.box .wire-item:last-child,
+.agate .wire-item:last-child {
+  border-bottom: 0;
+  padding-bottom: 0;
+}
+@media (min-width: 1001px) {
+  /* Three pictures make one block: the large one, and two stacked to its height. */
+  .spread:has(> figure:nth-child(3):last-child) > figure {
+    grid-column: span 4;
+  }
+  .spread:has(> figure:nth-child(3):last-child) > figure:first-child {
+    grid-column: span 8;
+  }
+  .spread:has(> figure:nth-child(3):last-child) > figure:not(:first-child) img {
+    aspect-ratio: 16 / 9;
+  }
+}

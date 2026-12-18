@@ -12,6 +12,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import type { CreateSchedulingBody, SchedulingItem, UpdateSchedulingBody } from "@/services/api";
+import { AI_DEFAULT_WINDOW_SECONDS, AI_INT_MAX } from "./aiLimit";
 
 const UNIT_OPTIONS: Array<{ label: string; seconds: number }> = [
   { label: "Seconds", seconds: 1 },
@@ -42,6 +43,17 @@ const schema = z.object({
   support_included: z.boolean(),
   manual_quota_limit: z.number().int().min(0, "Quota must be zero or more"),
   manual_quota_window_seconds: z.number().int().positive("Window must be at least 1 second"),
+  ai_token_limit: z
+    .number({ error: "Enter a whole number of tokens, or leave it empty" })
+    .int("Enter a whole number of tokens, or leave it empty")
+    .min(0, "Enter a whole number of tokens, or leave it empty")
+    .max(AI_INT_MAX, `At most ${AI_INT_MAX.toLocaleString("en")} tokens`)
+    .nullable(),
+  ai_token_window_seconds: z
+    .number({ error: "Window must be at least 1 second" })
+    .int("Window must be at least 1 second")
+    .positive("Window must be at least 1 second")
+    .max(AI_INT_MAX, "Window must be under 68 years"),
 });
 
 type Body = z.infer<typeof schema>;
@@ -66,6 +78,8 @@ export function PolicyFormDialog({ open, mode, initial, submitting, onOpenChange
     support_included: false,
     manual_quota_limit: 20,
     manual_quota_window_seconds: 604800,
+    ai_token_limit: null,
+    ai_token_window_seconds: AI_DEFAULT_WINDOW_SECONDS,
   };
   // A server too old to report a field leaves it unset; the defaults decide.
   const seed: Body = {
@@ -73,9 +87,14 @@ export function PolicyFormDialog({ open, mode, initial, submitting, onOpenChange
     ...initial,
     is_public: initial?.is_public ?? false,
     support_included: initial?.support_included ?? false,
+    // A server older than the AI gateway reports neither: show the defaults,
+    // which the diff then sends only if the admin changes them.
+    ai_token_limit: initial?.ai_token_limit ?? null,
+    ai_token_window_seconds: initial?.ai_token_window_seconds ?? AI_DEFAULT_WINDOW_SECONDS,
   };
   const interval = decompose(seed.schedule_interval_seconds);
   const window = decompose(seed.manual_quota_window_seconds);
+  const aiWindow = decompose(seed.ai_token_window_seconds);
 
   const [name, setName] = useState(seed.name);
   const [priority, setPriority] = useState(String(seed.priority));
@@ -84,6 +103,9 @@ export function PolicyFormDialog({ open, mode, initial, submitting, onOpenChange
   const [quotaLimit, setQuotaLimit] = useState(String(seed.manual_quota_limit));
   const [windowValue, setWindowValue] = useState(String(window.value));
   const [windowUnit, setWindowUnit] = useState(String(window.unit));
+  const [aiLimit, setAiLimit] = useState(seed.ai_token_limit === null ? "" : String(seed.ai_token_limit));
+  const [aiWindowValue, setAiWindowValue] = useState(String(aiWindow.value));
+  const [aiWindowUnit, setAiWindowUnit] = useState(String(aiWindow.unit));
   const [enabled, setEnabled] = useState(seed.enabled);
   const [isDefault, setIsDefault] = useState(seed.is_default);
   const [isPublic, setIsPublic] = useState(seed.is_public);
@@ -101,6 +123,9 @@ export function PolicyFormDialog({ open, mode, initial, submitting, onOpenChange
       support_included: supportIncluded,
       manual_quota_limit: Number(quotaLimit),
       manual_quota_window_seconds: Math.round(Number(windowValue) * Number(windowUnit)),
+      // Empty is no limit. `Number("")` would be 0, which is no AI: the opposite.
+      ai_token_limit: aiLimit.trim() === "" ? null : Number(aiLimit),
+      ai_token_window_seconds: Math.round(Number(aiWindowValue) * Number(aiWindowUnit)),
     };
   }
 
@@ -139,7 +164,9 @@ export function PolicyFormDialog({ open, mode, initial, submitting, onOpenChange
       <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-lg">
         <DialogHeader>
           <DialogTitle>{mode === "create" ? "New scheduling policy" : "Edit scheduling policy"}</DialogTitle>
-          <DialogDescription>Set the recalculation cadence and manual-recalc quota for this tier.</DialogDescription>
+          <DialogDescription>
+            Set the recalculation cadence, manual-recalc quota and Brainstorm AI allowance for this tier.
+          </DialogDescription>
         </DialogHeader>
         <form onSubmit={handleSubmit} className="space-y-4">
           <div>
@@ -191,6 +218,7 @@ export function PolicyFormDialog({ open, mode, initial, submitting, onOpenChange
                 value={quotaLimit}
                 onChange={(e) => setQuotaLimit(e.target.value)}
               />
+              {errors.manual_quota_limit && <p className="mt-1 text-xs text-red-500">{errors.manual_quota_limit}</p>}
             </div>
             <div>
               <Label htmlFor="policy-quota-window">Quota window</Label>
@@ -215,7 +243,58 @@ export function PolicyFormDialog({ open, mode, initial, submitting, onOpenChange
                   ))}
                 </select>
               </div>
+              {errors.manual_quota_window_seconds && (
+                <p className="mt-1 text-xs text-red-500">{errors.manual_quota_window_seconds}</p>
+              )}
             </div>
+          </div>
+
+          <div>
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <div>
+                <Label htmlFor="policy-ai-limit">AI token limit</Label>
+                <Input
+                  id="policy-ai-limit"
+                  type="number"
+                  placeholder="No limit"
+                  value={aiLimit}
+                  onChange={(e) => setAiLimit(e.target.value)}
+                  aria-describedby="policy-ai-help"
+                />
+                {errors.ai_token_limit && <p className="mt-1 text-xs text-red-500">{errors.ai_token_limit}</p>}
+              </div>
+              <div>
+                <Label htmlFor="policy-ai-window">AI window</Label>
+                <div className="grid grid-cols-[1fr_8rem] gap-2">
+                  <Input
+                    id="policy-ai-window"
+                    type="number"
+                    value={aiWindowValue}
+                    onChange={(e) => setAiWindowValue(e.target.value)}
+                  />
+                  <select
+                    id="policy-ai-window-unit"
+                    aria-label="AI window unit"
+                    className="h-10 w-full rounded-md border border-input bg-background px-2 text-sm focus:outline-none focus:ring-2 focus:ring-brand-accent/30"
+                    value={aiWindowUnit}
+                    onChange={(e) => setAiWindowUnit(e.target.value)}
+                  >
+                    {UNIT_OPTIONS.map((u) => (
+                      <option key={u.seconds} value={u.seconds}>
+                        {u.label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                {errors.ai_token_window_seconds && (
+                  <p className="mt-1 text-xs text-red-500">{errors.ai_token_window_seconds}</p>
+                )}
+              </div>
+            </div>
+            <p id="policy-ai-help" className="mt-1 text-xs text-slate-500 dark:text-slate-400">
+              Brainstorm AI tokens each user on this policy may spend in a rolling window, counting the Assistant, the
+              browser print and the Observer. Leave it empty for no limit; 0 turns Brainstorm AI off.
+            </p>
           </div>
 
           <div className="flex items-center gap-2">

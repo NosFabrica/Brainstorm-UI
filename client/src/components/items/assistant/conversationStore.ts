@@ -1,8 +1,8 @@
 /**
  * The conversations an Account has with its Brainstorm Assistant, kept in this
  * browser so a reload doesn't lose one and an earlier one can be gone back to:
- * what was said, what the model was told, the drafts that wait, and what was
- * published. They are the Account's, whatever lists they added to
+ * what was said, what the model was told, the drafts that wait (items and
+ * posts), the feed as it was read, the settings changes asked for, and what was published. They are the Account's, whatever lists they added to
  * (lib/accountStorage: they go when the Account signs out), and nowhere but
  * here: nothing of them is sent to a server. The model's key is no part of
  * them.
@@ -11,10 +11,14 @@
  * there are, what each is called, and when it was last written.
  */
 import type { NostrEvent } from "nostr-tools";
+import { bytesToHex, hexToBytes } from "@noble/hashes/utils.js";
 import type { AgentMessage } from "@/lib/addAgent";
+import { settingOf, type SettingChange } from "@/lib/assistantSettings";
 import { accountKey } from "@/lib/accountStorage";
 import type { ItemValues } from "@/lib/listItem";
 import type { DictionaryItem } from "@/services/dictionary";
+import type { LabAction } from "@/services/relayLab";
+import { RELAY_TOOLS, relayOutputShort } from "@/lib/assistantRelayTools";
 
 /** The conversation, in order: what was said, and what came of each request. */
 export type Entry =
@@ -28,7 +32,35 @@ export type Entry =
       listed: DictionaryItem[];
       /** More than one thing it could have been, each as it is said and as its values: one is picked by a tap. */
       choices?: { label: string; values: ItemValues }[];
-    };
+    }
+  /** A post drafted, by its key: shown in the last turn that drafted it. */
+  | { kind: "post"; key: string }
+  /**
+   * The feed as a turn read it: its posts, newest first, as they were then. Only the latest reads of
+   * a conversation keep their posts; an earlier one keeps which they were (`ids`).
+   */
+  | { kind: "feed"; notes: NostrEvent[]; ids?: string[] }
+  /** A page of Brainstorm a turn took the person to (lib/assistantPages): its path and its name. */
+  | { kind: "page"; path: string; name: string }
+  /** A settings change a turn asked for, by its id: its card stands where it was asked. */
+  | { kind: "setting"; id: string }
+  /** What a turn did on relays itself (services/relayLab), in the order done: shown, so it's seen. */
+  | { kind: "relays"; actions: LabAction[] };
+
+/** How a settings change stands: waiting for the person, made, or not. */
+export type ChangeState = "waiting" | "applied" | "declined" | "undone" | "failed";
+
+/**
+ * A settings change as it is held: how it stands, and how the model last heard it stood. One that
+ * stands otherwise than the model heard is told it with the next thing said.
+ */
+export type HeldChange = SettingChange & { state: ChangeState; heard: ChangeState; error?: string };
+
+/** A post as it is held, until it is published or thrown away. */
+export interface HeldPost {
+  key: string;
+  text: string;
+}
 
 /** A draft as it is held: what it says, and what its address was made with. The item is written from these. */
 export interface HeldDraft {
@@ -47,7 +79,11 @@ export interface SavedConversation {
   /** What the model has been told and has said, to carry into the next turn. */
   messages: AgentMessage[];
   drafts: HeldDraft[];
-  /** What was published, by the draft it was. */
+  /** The posts that wait to be published: none, where it has none (kept by a version that drafted none). */
+  posts?: HeldPost[];
+  /** The settings changes asked for in it: none, where it has none. */
+  changes?: HeldChange[];
+  /** What was published, by the draft it was: an item, or a post. */
   added: Record<string, NostrEvent>;
   /**
    * What was said that no model answered: the turn failed, and it wasn't tried again. It stands in
@@ -65,7 +101,7 @@ export interface ChatSummary {
   title: string;
   /** When it was last written, in milliseconds. */
   at: number;
-  /** How many drafts wait in it. */
+  /** How many drafts wait in it, items and posts. */
   drafts: number;
 }
 
@@ -79,6 +115,50 @@ const TITLE_LENGTH = 60;
 const oldRow = (pubkey: string) => accountKey("brainstorm_assistant_chat", pubkey);
 const listRow = (pubkey: string) => `${oldRow(pubkey)}:chats`;
 const rowOf = (pubkey: string, id: string) => `${oldRow(pubkey)}:chat:${id}`;
+
+/** A conversation's test keys (services/relayLab): kept beside it, and gone with it or at sign-out. */
+const keysRow = (pubkey: string, id: string) => `${oldRow(pubkey)}:testkeys:${id}`;
+
+const TEST_KEYS = new Map<string, Map<string, Uint8Array>>();
+
+/**
+ * The throwaway keys a conversation's relay checks sign with, by name: the same keys after a
+ * reload, so a later turn's `test:bob` is the key an earlier turn wrapped for. They are no
+ * account's and sign nothing of the person's; kept as the conversation is, under the Account.
+ */
+export function testKeysFor(pubkey: string, id: string): Map<string, Uint8Array> {
+  const row = keysRow(pubkey, id);
+  const held = TEST_KEYS.get(row);
+  if (held) return held;
+  const keys = new KeptKeys(row);
+  TEST_KEYS.set(row, keys);
+  return keys;
+}
+
+class KeptKeys extends Map<string, Uint8Array> {
+  constructor(private row: string) {
+    super();
+    try {
+      const kept = JSON.parse(localStorage.getItem(row) ?? "{}") as Record<string, unknown>;
+      for (const [name, hex] of Object.entries(kept))
+        if (typeof hex === "string" && /^[0-9a-f]{64}$/.test(hex)) super.set(name, hexToBytes(hex));
+    } catch {
+      // None kept, or kept by something else: these start afresh.
+    }
+  }
+  override set(name: string, key: Uint8Array): this {
+    super.set(name, key);
+    try {
+      localStorage.setItem(
+        this.row,
+        JSON.stringify(Object.fromEntries([...this.entries()].map(([n, k]) => [n, bytesToHex(k)]))),
+      );
+    } catch {
+      // A browser that keeps nothing: they last as long as the page.
+    }
+    return this;
+  }
+}
 
 /** An id for a conversation that is about to start. */
 export const newChatId = (): string => `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`;
@@ -196,6 +276,13 @@ const conversationOf = (kept: unknown): SavedConversation | null => {
         entries: c.entries,
         messages: c.messages,
         drafts: c.drafts,
+        ...(Array.isArray(c.posts) && {
+          posts: c.posts.filter((p) => typeof p?.key === "string" && typeof p.text === "string"),
+        }),
+        ...(Array.isArray(c.changes) && {
+          // Only a setting there still is: one a later version took out is no change to make.
+          changes: c.changes.filter((h) => typeof h?.id === "string" && !!settingOf(h.setting)),
+        }),
         added: c.added ?? {},
         ...(typeof c.unheard?.text === "string" && { unheard: c.unheard }),
       }
@@ -213,7 +300,10 @@ const summaryOf = (id: string, conversation: SavedConversation): ChatSummary => 
   id,
   title: titleOf(conversation),
   at: Date.now(),
-  drafts: conversation.drafts.length,
+  drafts:
+    conversation.drafts.length +
+    (conversation.posts?.length ?? 0) +
+    (conversation.changes?.filter((c) => c.state === "waiting").length ?? 0),
 });
 
 function listed(pubkey: string): ChatSummary[] {
@@ -241,7 +331,10 @@ function writeList(pubkey: string, chats: ChatSummary[], writing?: string) {
       : [];
   const kept = newestFirst.filter((chat) => !gone.includes(chat.id));
   try {
-    gone.forEach((id) => localStorage.removeItem(rowOf(pubkey, id)));
+    gone.forEach((id) => {
+      localStorage.removeItem(rowOf(pubkey, id));
+      localStorage.removeItem(keysRow(pubkey, id));
+    });
     if (kept.length) localStorage.setItem(listRow(pubkey), JSON.stringify(kept));
     else localStorage.removeItem(listRow(pubkey));
   } catch {
@@ -257,7 +350,7 @@ export function listChats(pubkey: string): ChatSummary[] {
     const old = conversationOf(parsed(oldRow(pubkey)));
     if (localStorage.getItem(oldRow(pubkey)) !== null) {
       localStorage.removeItem(oldRow(pubkey));
-      if (old && (old.entries.length || old.drafts.length)) {
+      if (old && (old.entries.length || old.drafts.length || old.posts?.length || old.changes?.length)) {
         const id = newChatId();
         localStorage.setItem(rowOf(pubkey, id), JSON.stringify(old));
         writeList(pubkey, [...listed(pubkey), summaryOf(id, old)]);
@@ -286,6 +379,8 @@ export function loadConversation(pubkey: string, id: string): SavedConversation 
 export function deleteChat(pubkey: string, id: string): void {
   try {
     localStorage.removeItem(rowOf(pubkey, id));
+    localStorage.removeItem(keysRow(pubkey, id));
+    TEST_KEYS.delete(keysRow(pubkey, id));
   } catch {
     // Nothing was kept to let go of.
   }
@@ -294,6 +389,31 @@ export function deleteChat(pubkey: string, id: string): void {
     listed(pubkey).filter((chat) => chat.id !== id),
   );
   tell(rowOf(pubkey, id));
+}
+
+/** A relay tool's answer as it is kept (lib/assistantRelayTools `relayOutputShort`). */
+const relaysShort = (m: AgentMessage): AgentMessage =>
+  m.role === "tool" && RELAY_TOOLS.includes(m.name) ? { ...m, output: relayOutputShort(m.name, m.output) } : m;
+
+/** This many feed reads of a conversation keep their posts. Each is up to twenty, and the browser's room is small. */
+const FEEDS_KEPT = 3;
+
+/**
+ * The entries as they are kept: the latest feed reads with their posts, less the signatures nothing
+ * here checks again; an earlier one with only which posts it showed.
+ */
+function feedsKept(entries: Entry[]): Entry[] {
+  let seen = 0;
+  return entries
+    .slice()
+    .reverse()
+    .map((entry): Entry => {
+      if (entry.kind !== "feed" || !entry.notes.length) return entry;
+      seen++;
+      if (seen > FEEDS_KEPT) return { kind: "feed", notes: [], ids: entry.notes.map((n) => n.id) };
+      return { kind: "feed", notes: entry.notes.map((n) => (n.sig ? { ...n, sig: "" } : n)) };
+    })
+    .reverse();
 }
 
 export function saveConversation(
@@ -305,7 +425,12 @@ export function saveConversation(
 ): void {
   const row = rowOf(pubkey, id);
   try {
-    if (!conversation.entries.length && !conversation.drafts.length) {
+    if (
+      !conversation.entries.length &&
+      !conversation.drafts.length &&
+      !conversation.posts?.length &&
+      !conversation.changes?.length
+    ) {
       // Nothing in it is nothing to go back to.
       if (localStorage.getItem(row) !== null || listed(pubkey).some((chat) => chat.id === id)) {
         localStorage.removeItem(row);
@@ -318,9 +443,10 @@ export function saveConversation(
       const long = conversation.entries.length > MAX_ENTRIES;
       const kept: SavedConversation = {
         ...conversation,
-        entries: conversation.entries.slice(-MAX_ENTRIES),
-        // The model's own record can't be cut mid-exchange, so past the limit it starts again.
-        messages: long ? [] : conversation.messages,
+        entries: feedsKept(conversation.entries.slice(-MAX_ENTRIES)),
+        // The model's own record can't be cut mid-exchange, so past the limit it starts again. A
+        // NIP's text and a relay's events are kept as the next turn would send them: without.
+        messages: long ? [] : conversation.messages.map(relaysShort),
       };
       const written = JSON.stringify(kept);
       // Saved as it already was (opened, and nothing said): it isn't the last one written for that.

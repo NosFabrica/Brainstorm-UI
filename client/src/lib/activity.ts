@@ -27,6 +27,8 @@ export interface EventRef {
   id?: string;
   addr?: string;
   relay?: string;
+  /** Who wrote the event an `id` names, when known: it is also asked of their outbox (ADR 0003). */
+  author?: string;
 }
 
 const HEX64 = /^[0-9a-f]{64}$/i;

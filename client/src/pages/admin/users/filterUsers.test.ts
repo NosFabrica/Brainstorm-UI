@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { AdminUserListItem } from "../types";
-import { filterUsers, matchesKpiFilter, pageOfUsers } from "./filterUsers";
+import { clientOptions, filterUsers, matchesKpiFilter, pageOfUsers } from "./filterUsers";
 import { isNameSearch } from "./useUsersDirectory";
 
 const pk = (i: number) => String(i).padStart(64, "0");
@@ -15,6 +15,8 @@ const user = (i: number, over: Partial<AdminUserListItem> = {}): AdminUserListIt
   latest_algorithm: null,
   scheduling_id: null,
   scheduling_name: "",
+  signup_client: null,
+  last_client: null,
   ...over,
 });
 
@@ -65,6 +67,31 @@ describe("filterUsers", () => {
   it("narrows every user by a header card's filter", () => {
     const rows = filterUsers({ search: "", kpiFilter: "failed", allUsers, pageUsers, profiles });
     expect(rows.map((u) => u.pubkey)).toEqual([pk(4)]);
+  });
+
+  describe("by client", () => {
+    const viaPartner = user(5, { signup_client: "nostria.app", last_client: "Amethyst" });
+    const viaUs = user(6, { signup_client: "Brainstorm", last_client: "Brainstorm" });
+    const clientUsers = [...allUsers, viaPartner, viaUs];
+    const byClient = (clients: { signup?: string | null; last?: string | null }) =>
+      filterUsers({ search: "", kpiFilter: null, clients, allUsers: clientUsers, pageUsers, profiles }).map((u) =>
+        parseInt(u.pubkey, 10),
+      );
+
+    it("narrows every user by signup client, last client, or both", () => {
+      expect(byClient({ signup: "nostria.app" })).toEqual([5]);
+      expect(byClient({ last: "Brainstorm" })).toEqual([6]);
+      expect(byClient({ signup: "nostria.app", last: "Brainstorm" })).toEqual([]);
+    });
+
+    it("matches users with none recorded by null, not by a name", () => {
+      expect(byClient({ signup: null })).toEqual([1, 2, 3, 4]);
+      expect(byClient({ signup: "unknown" })).toEqual([]);
+    });
+
+    it("offers each client seen once, none recorded last", () => {
+      expect(clientOptions(clientUsers)).toEqual(["Amethyst", "Brainstorm", "nostria.app", null]);
+    });
   });
 });
 

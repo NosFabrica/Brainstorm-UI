@@ -1,10 +1,52 @@
 # Building DList headers and items with Claude
 
+## The dlist-builder skill
+
+[`skills/dlist-builder`](../../skills/dlist-builder/SKILL.md) is a Claude skill that designs a
+list header for any kind of thing (an API's records, a feed's entries, or something described
+in conversation). It looks for a list that already exists first, looks at real examples of
+the thing, and designs the header's fields and display hints, checked with the code below.
+Sources only inform it: the list is its own, and nothing in it records where its data came
+from. It hands over `nak` commands, which ask for the key in the person's own terminal, and a
+JSON for List Management's **Import from JSON…**. Items are made by other means (scripts,
+downloads, scrapers); the skill makes them too, but only when asked. It needs Node 20 and,
+to publish, [nak](https://github.com/fiatjaf/nak); not this repo.
+
+Install it for Claude Code in any project:
+
+```sh
+npx skills add NosFabrica/Brainstorm-UI --skill dlist-builder
+```
+
+or copy `skills/dlist-builder` into `~/.claude/skills/`. In this repo it's already linked in
+`.claude/skills/`. Its `scripts/lib/lists.js` is this repo's list code built into one file:
+run `npm run build:dlist-skill` after changing it (`client/src/lib/dlistSkill.build.test.ts`
+runs the skill's helper against a fresh build).
+
+## The dlist-items skill
+
+[`skills/dlist-items`](../../skills/dlist-items/SKILL.md) is the next step: material someone
+gathered (a scan of a printed page, an API's JSON, a spreadsheet, a web page, transcripts),
+fitted to a published header as items. Claude splits the material into things and judges
+what each puts in each field, marking what it copied, converted or inferred, and what had no
+field. The helper then checks every item with the code below, matches it against the items
+already on the list (updating the signer's own, flagging possible duplicates and items others
+already listed), and writes a preview with the doubtful items first. Getting the material is
+not its job. Install it the same way:
+
+```sh
+npx skills add NosFabrica/Brainstorm-UI --skill dlist-items
+```
+
+The rest of this page is the same checks, called from a checkout of this repo.
+
+## The checks on their own
+
 `client/src/lib/listCheck.ts` checks a list header and its items using the code Brainstorm
 renders them with: tags go in, and problems plus the item as it will read come out. Give it
 to Claude so Claude checks its own lists instead of judging them by eye.
 
-## Setup
+### Setup
 
 ```sh
 git clone https://github.com/NosFabrica/Brainstorm-UI && cd Brainstorm-UI && npm install
@@ -31,7 +73,7 @@ Run it from the repo root (`vite-node` resolves the repo's `@/` imports from the
 npx vite-node /path/to/check.ts /path/to/list.json
 ```
 
-## What to tell Claude
+### What to tell Claude
 
 Paste this into your project's `CLAUDE.md` or into a prompt:
 
@@ -53,7 +95,7 @@ before showing it to me or publishing it. Don't judge by eye.
    links[].href) and confirm it reads the way a person would want.
 ```
 
-## What comes back
+### What comes back
 
 - `checkHeader(tags)` → `{ problems, templateIds }`
 - `checkItem(headerTags, itemTags, templateEvents?)` → `{ problems, resolved }`

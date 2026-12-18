@@ -49,7 +49,7 @@ vi.mock("@/hooks/useProfileMap", () => ({ useProfileMap: () => people.known }));
 // What the network tagged the item: the page reads it as the item's own page does (hooks/useTags).
 const tagged = vi.hoisted(() => ({ tags: [] as Record<string, unknown>[] }));
 vi.mock("@/hooks/useTags", () => ({ useEventTags: () => ({ data: { tags: tagged.tags } }) }));
-vi.mock("@/components/items/AreasMap", () => ({
+vi.mock("@/components/maps/AreasMap", () => ({
   AreasMap: ({ cells }: { cells: string[] }) => <div data-testid="areas-map" data-cells={cells.join(",")} />,
 }));
 /** The News tag as config/dictionary names it, carried by the network or not. */

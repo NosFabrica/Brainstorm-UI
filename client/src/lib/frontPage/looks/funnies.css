@@ -1,0 +1,559 @@
+/* "Funnies": the paper as a hand-drawn Sunday strip. A morning sky over the hills, ink lines that
+ * wobble, headings underlined in pencil, every pull quote a speech bubble. Soft colours, and the
+ * words always on white. Set over house.css. */
+:root {
+  --ground: #fdf1d8;
+  --paper: #ffffff;
+  --paper-2: #fff8e6;
+  --ink: #2a2c42;
+  --ink-2: #444762;
+  --ink-3: #5f6280;
+  --rule: #cdcbdd;
+  --rule-soft: #e6e4ef;
+  --accent: #1f66ad;
+  --spot: #c23a2a;
+  --tone: #1f66ad;
+  --reverse-bg: #2a2c42;
+  --reverse-ink: #ffffff;
+  --reverse-ink-2: #dcdaea;
+  --reverse-spot: #ffd970;
+  --line: 2.5px solid var(--ink);
+  /* No ruler: each side bows a little, and no two corners match. */
+  --wobble: 210px 12px 190px 14px / 9px 130px 10px 150px;
+  --wobble-2: 13px 200px 12px 220px / 140px 10px 120px 9px;
+  --peach: #ffeadf;
+  --mint: #e4f4e3;
+  --sky: #e2f2fb;
+  --lilac: #f0e9fb;
+  --butter: #fff4cf;
+  --serif: "Arial Rounded MT Bold", ui-rounded, "Segoe UI Black", "Arial Black", system-ui, sans-serif;
+  --body: "Avenir Next", Avenir, "Trebuchet MS", "Segoe UI", Roboto, system-ui, sans-serif;
+  --util: "Avenir Next", Avenir, "Trebuchet MS", "Segoe UI", Roboto, system-ui, sans-serif;
+}
+body {
+  background: var(--ground);
+  font-size: 16px;
+  line-height: 1.55;
+}
+.sheet {
+  max-width: 1220px;
+  padding: 18px 22px 60px;
+}
+h1,
+h2,
+h3,
+h4 {
+  font-weight: 800;
+  font-synthesis: none;
+  line-height: 1.14;
+  letter-spacing: -0.01em;
+}
+
+/* The title panel: a sunny morning, the hills below, and the name cut out of paper. */
+.sheet > .folio,
+.sheet > .dateline {
+  margin: 0;
+  padding: 4px 10px 12px;
+  border: 0;
+  color: var(--ink-2);
+  font-size: 0.82rem;
+  font-weight: 600;
+  letter-spacing: 0;
+  text-transform: none;
+}
+.sheet > .dateline {
+  padding: 12px 10px 0;
+}
+.sheet > .masthead {
+  --cloud: #ffffff;
+  --cloud-2: #ffffff;
+  padding: 50px 20px 104px;
+  border: var(--line);
+  border-radius: var(--wobble);
+  background:
+    radial-gradient(ellipse 46% 74px at 16% 100%, #6dbb72 98%, transparent) no-repeat,
+    radial-gradient(ellipse 52% 60px at 88% 100%, #7fc97d 98%, transparent) no-repeat,
+    radial-gradient(ellipse 48% 88px at 56% 100%, #a3dc92 98%, transparent) no-repeat,
+    radial-gradient(circle at calc(100% - max(60px, 9%)) 62px, #ffcf57 0 30px, #ffe69c 31px 42px, transparent 43px)
+      no-repeat,
+    radial-gradient(circle at 60px 74px, var(--cloud) 0 18px, transparent 19px) no-repeat,
+    radial-gradient(circle at 86px 62px, var(--cloud) 0 25px, transparent 26px) no-repeat,
+    radial-gradient(circle at 116px 74px, var(--cloud) 0 19px, transparent 20px) no-repeat,
+    radial-gradient(circle at calc(100% - 98px) 148px, var(--cloud-2) 0 15px, transparent 16px) no-repeat,
+    radial-gradient(circle at calc(100% - 76px) 138px, var(--cloud-2) 0 21px, transparent 22px) no-repeat,
+    radial-gradient(circle at calc(100% - 52px) 149px, var(--cloud-2) 0 14px, transparent 15px) no-repeat,
+    linear-gradient(#a9dcf6, #e3f4fb 78%);
+}
+.masthead h1 {
+  font-size: clamp(2.9rem, 8.6vw, 6.2rem);
+  line-height: 0.98;
+  letter-spacing: -0.015em;
+  text-transform: none;
+  color: var(--ink);
+  text-shadow:
+    4px 0 #fff,
+    -4px 0 #fff,
+    0 4px #fff,
+    0 -4px #fff,
+    3px 3px #fff,
+    -3px 3px #fff,
+    3px -3px #fff,
+    -3px -3px #fff,
+    0 8px 0 rgba(42, 44, 66, 0.16);
+}
+.masthead .the {
+  display: inline;
+  margin: 0 0.18em 0 0;
+  font-size: 1em;
+  letter-spacing: inherit;
+  text-indent: 0;
+  color: var(--spot);
+}
+.masthead .motto {
+  text-wrap: balance;
+  margin-top: 18px;
+  color: var(--ink);
+  font-size: 1.06rem;
+  font-weight: 600;
+  letter-spacing: 0;
+  text-transform: none;
+}
+.sheet > .forecast {
+  margin-top: 16px;
+  padding: 14px 18px 12px;
+  border: var(--line);
+  border-radius: var(--wobble-2);
+  background: #fff;
+}
+.forecast .forecast-place,
+.forecast .forecast-day {
+  font-size: 0.82rem;
+  letter-spacing: 0;
+  text-transform: none;
+  color: var(--ink-2);
+}
+.forecast .forecast-now {
+  border-right: 2px dashed var(--rule);
+}
+
+/* Panels, with a gutter between them. */
+.fold {
+  gap: 16px;
+  margin-top: 16px;
+  border: 0;
+}
+.col,
+.col:first-child,
+.col:last-child {
+  padding: 28px 30px 32px;
+  border: var(--line);
+  border-radius: var(--wobble);
+  background: var(--paper);
+}
+.col:nth-child(2) {
+  border-radius: var(--wobble-2);
+  background: var(--butter);
+}
+.band,
+.band.tinted {
+  margin: 0;
+  padding: 34px 0 0;
+  border: 0;
+  background: none;
+}
+.cols2,
+.cols3,
+.cols4,
+.cols5,
+.agate {
+  gap: 16px;
+}
+.cols4,
+.cols5 {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.cell,
+.cell:first-child,
+.cell:last-child {
+  padding: 22px 26px 26px;
+  border: var(--line);
+  border-radius: var(--wobble);
+  background: var(--paper);
+  gap: 10px;
+}
+.cell:nth-child(even) {
+  border-radius: var(--wobble-2);
+}
+.cell:only-child {
+  grid-column: 1 / -1;
+}
+.cell:has(> .box:only-child) {
+  padding: 0;
+  background: none;
+  border: 0;
+}
+
+/* A section's name, underlined with a coloured pencil: the next one along each time. */
+.band:nth-of-type(4n + 2) {
+  --tone: #c23a2a;
+}
+.band:nth-of-type(4n + 3) {
+  --tone: #7346b0;
+}
+.band:nth-of-type(4n + 4) {
+  --tone: #27743f;
+}
+.band-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 8px 22px;
+  margin: 0 0 22px;
+  padding: 0 8px;
+  border: 0;
+}
+.band-head h2 {
+  padding-bottom: 8px;
+  color: var(--tone);
+  font-size: 1.9rem;
+  letter-spacing: -0.01em;
+  text-transform: none;
+  text-decoration: underline wavy 3px;
+  text-decoration-skip-ink: none;
+  text-underline-offset: 9px;
+}
+.band-head .note {
+  font-weight: 600;
+  color: var(--ink-2);
+}
+.cell .band-head {
+  padding: 0;
+}
+.cell .band-head h2 {
+  font-size: 1.4rem;
+}
+
+/* What a story is about, run over with a highlighter. */
+.kicker {
+  align-self: flex-start;
+  width: fit-content;
+  padding: 0 6px;
+  border: 0;
+  background: linear-gradient(transparent 48%, #ffdf7a 48% 92%, transparent 92%);
+  color: var(--ink);
+  font-size: 0.88rem;
+  letter-spacing: 0;
+  text-transform: none;
+}
+.story p.kicker {
+  font-size: 0.88rem;
+  line-height: 1.4;
+}
+.col:nth-child(2) .kicker {
+  background: linear-gradient(transparent 48%, #ffc9a8 48% 92%, transparent 92%);
+}
+.lead-head {
+  font-size: clamp(2rem, 4vw, 3.1rem);
+  line-height: 1.06;
+  letter-spacing: -0.02em;
+}
+.main-head {
+  font-size: clamp(1.5rem, 2.4vw, 1.95rem);
+}
+.sub-head {
+  font-size: 1.38rem;
+}
+.small-head {
+  font-size: 1.2rem;
+}
+.byline,
+.story p.byline {
+  font-size: 0.86rem;
+  letter-spacing: 0;
+  text-transform: none;
+}
+.dek,
+.story p.dek {
+  font-style: normal;
+  font-size: 1.1rem;
+  line-height: 1.42;
+  font-weight: 600;
+  color: var(--ink-2);
+}
+.note {
+  font-style: normal;
+  font-size: 0.95rem;
+  line-height: 1.5;
+  color: var(--ink-2);
+}
+.story {
+  gap: 11px;
+}
+.story p {
+  font-size: 1rem;
+  line-height: 1.58;
+  hyphens: manual;
+}
+.story p.first::first-letter {
+  float: none;
+  padding: 0;
+  font: inherit;
+  color: inherit;
+}
+.story + .story {
+  border-top: 2px dashed var(--rule);
+}
+a {
+  border-bottom: 2px solid #ffd970;
+}
+q {
+  color: #1b5a9b;
+}
+q + a,
+td a,
+blockquote + .note a {
+  font-size: 0.82em;
+  font-weight: 700;
+  color: var(--accent);
+  border: 0;
+}
+
+/* Somebody is speaking. */
+blockquote {
+  position: relative;
+  margin: 8px 0 24px;
+  padding: 20px 26px;
+  border: var(--line);
+  border-radius: 34px 40px 32px 44px / 40px 32px 44px 34px;
+  background: #fff;
+  font-size: 1.4rem;
+  line-height: 1.25;
+}
+blockquote q {
+  color: inherit;
+}
+blockquote::before,
+blockquote::after {
+  content: "";
+  position: absolute;
+  left: 44px;
+  top: 100%;
+  border: solid transparent;
+  border-width: 22px 26px 0 0;
+  border-top-color: var(--ink);
+}
+blockquote::after {
+  left: 47px;
+  margin-top: -4px;
+  border-width: 19px 22px 0 0;
+  border-top-color: #fff;
+}
+
+.box {
+  gap: 2px;
+  padding: 22px 26px;
+  border: var(--line);
+  border-radius: var(--wobble-2);
+  background: var(--mint);
+}
+.box-head,
+.agate .box-head {
+  padding: 0 0 8px;
+  border-bottom: 0;
+  font-family: var(--serif);
+  font-size: 1.1rem;
+  font-synthesis: none;
+  letter-spacing: 0;
+  text-transform: none;
+}
+.wire-item,
+.agate .wire-item {
+  padding: 11px 0;
+  border-bottom: 2px dashed rgba(42, 44, 66, 0.2);
+}
+.wire-item p {
+  font-size: 0.97rem;
+  line-height: 1.5;
+  color: var(--ink);
+}
+.wire-item:last-child,
+.box .wire-item:last-child,
+.agate .wire-item:last-child {
+  border-bottom: 0;
+  padding-bottom: 0;
+}
+.agate {
+  grid-template-columns: repeat(6, 1fr);
+  margin-top: 34px;
+  padding: 0;
+  border: 0;
+}
+.agate .cell,
+.agate .cell:first-child,
+.agate .cell:last-child {
+  grid-column: span 2;
+  padding: 20px 22px 22px;
+  gap: 6px;
+}
+.agate .cell:nth-last-child(2):nth-child(3n + 1),
+.agate .cell:nth-last-child(1):nth-child(3n + 2) {
+  grid-column: span 3;
+}
+.agate .cell:nth-child(5n + 1) {
+  background: var(--mint);
+}
+.agate .cell:nth-child(5n + 2) {
+  background: var(--peach);
+}
+.agate .cell:nth-child(5n + 3) {
+  background: var(--sky);
+}
+.agate .cell:nth-child(5n + 4) {
+  background: var(--lilac);
+}
+.agate .cell:nth-child(5n + 5) {
+  background: var(--butter);
+}
+.agate .wire-item p,
+.agate .note,
+.agate p {
+  font-size: 0.89rem;
+  line-height: 1.46;
+}
+.agate .box-head {
+  font-size: 1.1rem;
+}
+th,
+td,
+.agate th,
+.agate td {
+  font-size: 0.88rem;
+  border-bottom: 2px dashed rgba(42, 44, 66, 0.2);
+}
+th {
+  letter-spacing: 0;
+  text-transform: none;
+  color: var(--ink-2);
+}
+td.num {
+  font-family: var(--util);
+  font-weight: 700;
+  font-size: 0.9rem;
+}
+figure img {
+  border: var(--line);
+  border-radius: 14px 10px 16px 9px;
+}
+.spread {
+  gap: 16px;
+  margin-bottom: 16px;
+}
+.spread > figure {
+  padding: 12px;
+  border: var(--line);
+  border-radius: var(--wobble);
+  background: #fff;
+}
+figcaption {
+  font-style: normal;
+  font-size: 0.88rem;
+}
+figcaption .credit {
+  font-size: 0.8rem;
+  letter-spacing: 0;
+  text-transform: none;
+}
+.col.reverse:nth-child(n),
+.cell.reverse:nth-child(n),
+.reverse:nth-child(n) {
+  background: var(--reverse-bg);
+  color: var(--reverse-ink);
+}
+.reverse :is(p, q, blockquote, a):nth-child(n) {
+  color: inherit;
+}
+.reverse p.kicker:nth-child(n) {
+  color: var(--ink);
+}
+.reverse blockquote:nth-child(n),
+.reverse blockquote q:nth-child(n) {
+  color: var(--ink);
+}
+.reverse {
+  border: var(--line);
+}
+.sheet > .note:last-child {
+  width: fit-content;
+  margin-inline: auto;
+  padding: 5px 14px;
+  border: 0;
+  text-align: center;
+}
+@media (max-width: 1000px) {
+  .spread > figure,
+  .spread > figure:first-child {
+    grid-column: span 6;
+  }
+  .col.span-8,
+  .col.span-4 {
+    grid-column: 1 / -1;
+  }
+  .agate .cell:nth-child(n) {
+    grid-column: span 3;
+  }
+  .agate .cell:nth-child(odd):last-child {
+    grid-column: 1 / -1;
+  }
+}
+@media (max-width: 720px) {
+  .sheet {
+    padding: 10px 10px 48px;
+  }
+  .sheet > .masthead {
+    --cloud-2: transparent;
+    padding: 114px 12px 84px;
+  }
+  .sheet > .folio,
+  .sheet > .dateline {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 0 16px;
+  }
+  .masthead h1 {
+    font-size: 2.7rem;
+  }
+  .masthead .motto {
+    margin-top: 14px;
+    font-size: 0.98rem;
+  }
+  .fold,
+  .cols2,
+  .cols3,
+  .cols4,
+  .cols5,
+  .agate,
+  .spread {
+    gap: 12px;
+  }
+  .col,
+  .col:first-child,
+  .col:last-child,
+  .cell,
+  .cell:first-child,
+  .cell:last-child,
+  .agate .cell:nth-child(n) {
+    padding: 18px 16px 20px;
+  }
+  .cell:has(> .box:only-child) {
+    padding: 0;
+  }
+  .band,
+  .band.tinted {
+    margin: 0;
+    padding: 28px 0 0;
+  }
+  .forecast .forecast-now {
+    border-right: 0;
+  }
+}

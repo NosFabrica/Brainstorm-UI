@@ -24,6 +24,7 @@ const api = vi.hoisted(() => ({
   getSchedulingPolicies: vi.fn(async () => []),
   getGrapeRankResult: vi.fn(async () => null),
   getAdminUserHistory: vi.fn(async () => ({ items: [] })),
+  getAdminUserClients: vi.fn(async () => []),
   getBrainstormPubkey: vi.fn(async () => null),
   triggerUserGraperank: vi.fn(),
 }));

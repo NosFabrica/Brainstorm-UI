@@ -153,12 +153,18 @@ export interface RelayReach {
  * fallback relay that never connects delays nobody, and a copy only it holds still
  * arrives. `reach` and `sentBy` are as they stood when the promise settled. Without
  * `settleOn` (or with none of its relays among those asked), every relay asked decides.
+ *
+ * `enough`: how many of the deciding relays answering (EOSE) is enough. Once that many
+ * have, the rest get `graceMs` more (default 1000) and the promise settles then, or sooner
+ * if they all finish: one relay that connects and never speaks costs a second, not the
+ * whole deadline. As with `settleOn`, the ones still out keep going in the background, and
+ * whatever they send lands in the store. Without it, every deciding relay must finish.
  */
 export function requestNewestWithReach(
   relays: string[],
   filter: Filter,
   timeoutMs: number,
-  { settleOn }: { settleOn?: string[] } = {},
+  { settleOn, enough, graceMs = 1000 }: { settleOn?: string[]; enough?: number; graceMs?: number } = {},
 ): Promise<{ newest: NostrEvent | undefined; reach: RelayReach; sentBy: Record<string, string[]> }> {
   const asked = dedupeRelays(relays);
   const answered = new Set<string>();
@@ -174,9 +180,11 @@ export function requestNewestWithReach(
 
   return new Promise((resolve) => {
     let done = false;
+    let grace: ReturnType<typeof setTimeout> | null = null;
     const finish = () => {
       if (done) return;
       done = true;
+      if (grace) clearTimeout(grace);
       resolve({
         newest,
         reach: { asked, answered: asked.filter((url) => answered.has(url)) },
@@ -218,6 +226,13 @@ export function requestNewestWithReach(
       .subscribe({
         next: () => {
           if (deciding.every((url) => settled.has(url))) finish();
+          else if (
+            enough !== undefined &&
+            !grace &&
+            deciding.filter((url) => answered.has(url)).length >= Math.max(1, enough)
+          ) {
+            grace = setTimeout(finish, graceMs);
+          }
         },
         complete: finish,
         error: finish,

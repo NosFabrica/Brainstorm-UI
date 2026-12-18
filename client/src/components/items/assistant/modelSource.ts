@@ -5,8 +5,10 @@
  * One of these is held for the whole assistant, not per conversation: the key
  * is typed once, whichever list is being added to.
  *
- * The model is the person's to bring. Brainstorm runs none of its own: one
- * shared by everyone would cost us per request and hold many people's words.
+ * Brainstorm AI (lib/houseModel) answers by default: the model Brainstorm runs, counted against
+ * the reader's plan, so nothing has to be brought. A key of the person's own, saved or typed for
+ * this session, answers in its place, unless the person named Brainstorm AI as their model
+ * (lib/houseChoice): then it answers over their saved keys too (docs/adr/0014).
  *
  * The key is the one the person saved in their AI model settings (kind 12000,
  * hooks/useAgentKeys), read here and never written. Without one, or when the
@@ -16,8 +18,10 @@
  */
 import { useEffect, useState } from "react";
 import type { AgentKeysState } from "@/hooks/useAgentKeys";
+import { useHouseChoice } from "@/hooks/useHouseChoice";
 import { accountKey } from "@/lib/accountStorage";
 import { AGENT_PRESETS, apiRoot, isSecureAgentUrl, keyEnding, presetForUrl, type AgentKey } from "@/lib/agentKeys";
+import { houseRoot, type HouseModel } from "@/lib/houseModel";
 import type { ModelKey } from "@/services/addModel";
 import { listModels, type ListedModel, type ModelList } from "@/services/modelCatalog";
 
@@ -52,12 +56,8 @@ export interface Provider {
 }
 
 /** What the chat knows of a provider beyond the shared list: it drafts by tool calls, with a key typed here. */
-const CHAT_KNOWS: Record<
-  string,
-  Partial<Pick<Provider, "hint" | "model" | "open" | "speaks" | "keysSays" | "note">>
-> = {
-  openrouter: { hint: "Many models with one key", model: "anthropic/claude-opus-5.5", open: true },
-  anthropic: { model: "claude-opus-5-5" },
+const CHAT_KNOWS: Record<string, Partial<Pick<Provider, "hint" | "open" | "speaks" | "keysSays" | "note">>> = {
+  openrouter: { hint: "Many models with one key", open: true },
   // A Routstr node's list of models is anyone's to read, and names them as that node does: no
   // model is chosen. Each node holds its own balances against its own keys.
   routstr: {
@@ -81,7 +81,7 @@ export const PROVIDERS: readonly Provider[] = AGENT_PRESETS.map((preset) => ({
   hint: preset.hint ?? "",
   url: preset.url || null,
   keysAt: preset.keyPage ?? null,
-  model: null,
+  model: preset.model ?? null,
   open: !!preset.keyless,
   keyless: !!preset.keyless,
   ...CHAT_KNOWS[preset.id],
@@ -233,6 +233,16 @@ function savedChoices(owner: string | null): SavedChoices {
   }
 }
 
+/** The model remembered for a provider that takes no key, forgotten: the provider stays, for the card. */
+function forgetKeylessModel() {
+  try {
+    const kept = JSON.parse(localStorage.getItem(REMEMBERED) ?? "null") as Record<string, unknown> | null;
+    if (kept && typeof kept === "object") localStorage.setItem(REMEMBERED, JSON.stringify({ ...kept, model: "" }));
+  } catch {
+    // A browser that keeps nothing remembers nothing to forget.
+  }
+}
+
 function keepSavedChoices(owner: string | null, choices: SavedChoices) {
   if (!owner) return;
   try {
@@ -243,12 +253,20 @@ function keepSavedChoices(owner: string | null, choices: SavedChoices) {
 }
 
 /** `owner` is whose assistant this is: the key typed by one account is not the next one's to spend. */
-export function useModelSource(owner: string | null, saved: SavedKeys = NONE_SAVED) {
+export function useModelSource(
+  owner: string | null,
+  saved: SavedKeys = NONE_SAVED,
+  house: HouseModel = { status: "off" },
+) {
   const [provider, setProviderState] = useState<ProviderId>(() => remembered().provider);
   const [model, setModel] = useState(() => remembered().model);
   const [key, setKeyState] = useState(() => keptKey(remembered().provider, remembered().address));
   const [address, setAddressState] = useState(() => remembered().address);
-  const [own, setOwnState] = useState(() => !!key.trim());
+  // A model of the person's own is one they keyed, or one that takes no key that they chose (one on
+  // this computer): either answers in place of Brainstorm AI.
+  const [own, setOwnState] = useState(
+    () => !!key.trim() || (providerOf(remembered().provider).keyless && !!remembered().model.trim()),
+  );
   // Another account in the same tab starts with no key, from its first render.
   const [whose, setWhose] = useState(owner);
   if (whose !== owner) {
@@ -281,8 +299,26 @@ export function useModelSource(owner: string | null, saved: SavedKeys = NONE_SAV
     pickedHere ??
     ((marked && savedKeys.find((k) => markOf(k).at === marked.at && markOf(k).ends === marked.ends)) ||
       (savedKeys[0] ?? null));
-  const using: { from: "saved"; key: AgentKey } | { from: "typed" } =
-    savedKey && !(own && typedWhole) ? { from: "saved", key: savedKey } : { from: "typed" };
+  // A saved key answers unless a key for this session is asked for and whole; with neither, Brainstorm
+  // AI does, where it is offered; a session's key, once asked for, is the one being connected.
+  // Brainstorm AI answers only where nothing of the person's own is saved, or what is can't be
+  // read by this account: a key that is there but locked, or whose signer didn't answer, is
+  // theirs to unlock first (the setup card says how), never passed over for their plan.
+  const nothingSaved =
+    saved.status === "none" || saved.status === "unreadable" || (saved.status === "ready" && savedKeys.length === 0);
+  // Named as their model (lib/houseChoice), it answers over their saved keys too, and whatever waits
+  // to be unlocked: only a key typed for this session, once whole, answers in its place.
+  const [houseNamed, nameHouse] = useHouseChoice(owner);
+  const typedAnswers = own && typedWhole;
+  const houseReady = house.status === "ready";
+  const using: { from: "saved"; key: AgentKey } | { from: "house"; model: string } | { from: "typed" } =
+    houseNamed && houseReady && !typedAnswers
+      ? { from: "house", model: house.model }
+      : savedKey && !typedAnswers
+        ? { from: "saved", key: savedKey }
+        : !savedKey && !own && nothingSaved && houseReady
+          ? { from: "house", model: house.model }
+          : { from: "typed" };
   // The model picked for a saved key, by where the key is for: what was picked now, or last time here.
   const [pickedModels, setPickedModels] = useState<{ owner: string | null; at: Record<string, string> }>({
     owner,
@@ -293,15 +329,24 @@ export function useModelSource(owner: string | null, saved: SavedKeys = NONE_SAV
   const savedModel = savedKey
     ? (pickedNow[savedAt] ?? savedChoices(owner).models[savedAt] ?? chosenAt(savedKey.url))
     : "";
-  const connected = using.from === "saved" ? !!savedModel.trim() : !!url && !!model.trim() && typedWhole;
+  const connected =
+    using.from === "house"
+      ? true
+      : using.from === "saved"
+        ? !!savedModel.trim()
+        : !!url && !!model.trim() && typedWhole;
   // Whose model the setup card shows and changes: the session key's from the moment one is asked
   // for, though the saved key answers until that one is whole. A model named for the one is never
   // written over the other's.
   const cardIsTyped = own || !savedKey;
   return {
     provider,
-    /** The model that will be asked: the one picked for whichever key answers. */
-    model: using.from === "saved" ? savedModel : model,
+    /** The model that will be asked: the one picked for whichever key answers, or Brainstorm AI's. */
+    model: using.from === "house" ? using.model : using.from === "saved" ? savedModel : model,
+    /** Whether Brainstorm AI is offered here, being asked about, or not. */
+    house: house.status,
+    /** Whether the person named Brainstorm AI as their model, over their saved keys (lib/houseChoice). */
+    houseNamed,
     /** The model on the setup card, which is the session key's once one is asked for. */
     modelOnCard: cardIsTyped ? model : savedModel,
     key,
@@ -315,7 +360,21 @@ export function useModelSource(owner: string | null, saved: SavedKeys = NONE_SAV
       if (!next) {
         setKeyState("");
         keepKey("");
+        // A model on this computer, chosen once, is a model of their own on the next visit too
+        // (`own` starts from it): let go, it is forgotten, so Brainstorm AI answers then as now.
+        if (providerOf(provider).keyless) forgetKeylessModel();
       }
+    },
+    /**
+     * Brainstorm AI, asked for by name, from now on on this device, over the saved keys too: a key
+     * typed for this session is let go, as `setOwn(false)` lets it go.
+     */
+    pickHouse: () => {
+      nameHouse(true);
+      setOwnState(false);
+      setKeyState("");
+      keepKey("");
+      if (providerOf(provider).keyless) forgetKeylessModel();
     },
     /**
      * Where the saved keys stand, the ones there are to pick from, the one that answers when no
@@ -366,8 +425,11 @@ export function useModelSource(owner: string | null, saved: SavedKeys = NONE_SAV
       if (cardIsTyped) setModel(next);
       else setPickedModels({ owner, at: { ...pickedNow, [savedAt]: next } });
     },
-    /** Another of the person's saved keys, from now on in this browser. */
+    /** Back from Brainstorm AI to the saved key: naming it is let go, here and wherever it is read. */
+    backToSaved: () => nameHouse(false),
+    /** Another of the person's saved keys, from now on in this browser: Brainstorm AI, if named, is let go. */
     pickSaved: (next: AgentKey) => {
+      nameHouse(false);
       setPickedKey({ owner, key: next });
       keepSavedChoices(owner, { ...savedChoices(owner), key: markOf(next) });
     },
@@ -379,6 +441,7 @@ export function useModelSource(owner: string | null, saved: SavedKeys = NONE_SAV
     },
     /** What services/addModel needs to reach the model, remembered (less the key) for next time. */
     connection: (): ModelKey => {
+      if (using.from === "house") return { url: houseRoot(), key: "", model: using.model };
       if (using.from === "saved") {
         const kept = savedChoices(owner);
         keepSavedChoices(owner, { ...kept, models: { ...kept.models, [savedAt]: savedModel.trim() } });

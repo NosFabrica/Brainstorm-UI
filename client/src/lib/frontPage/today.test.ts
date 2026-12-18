@@ -32,7 +32,7 @@ describe("observerToday", () => {
     expect(view.past.map((e) => e.day)).toEqual(["2026-11-10", "2026-11-08"]);
   });
 
-  it("with no editions at all, shows the print view and lists nothing", () => {
+  it("with no editions at all, has no paper to show and lists nothing", () => {
     expect(observerToday({ site: [], session: null, now: NOW, zone: NY })).toEqual({ today: null, past: [] });
   });
 
