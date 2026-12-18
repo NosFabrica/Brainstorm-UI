@@ -15,6 +15,7 @@
  */
 import { nip19 } from "nostr-tools";
 import { profilePath } from "@/lib/shareId";
+import { SEARCH_TABS, searchHref } from "@/lib/assistantSearch";
 
 export interface AssistantPage {
   /** How the model names it. */
@@ -24,7 +25,7 @@ export interface AssistantPage {
   /** What is there, and what is done there: what the model goes by. */
   holds: string;
   /** Its path, or how to make it from `about` (null: `about` won't do). */
-  path: string | ((about: string) => string | null);
+  path: string | ((about: string, tab?: string) => string | null);
   /** What `about` is, for a page that needs one. */
   about?: string;
 }
@@ -50,9 +51,11 @@ function hashtagPath(about: string): string | null {
   return /^[\p{L}\p{N}_-]{1,64}$/u.test(tag) ? `/t/${encodeURIComponent(tag.toLowerCase())}` : null;
 }
 
-function searchPath(about: string): string | null {
+/** The search, on one of its tabs where one is named (lib/assistantSearch): Top otherwise. */
+function searchPath(about: string, tab?: string): string | null {
   const q = about.trim().slice(0, 200);
-  return q ? `/?q=${encodeURIComponent(q)}` : null;
+  if (!q) return null;
+  return tab && tab in SEARCH_TABS ? searchHref(q, tab) : `/?q=${encodeURIComponent(q)}`;
 }
 
 export const ASSISTANT_PAGES: readonly AssistantPage[] = [
@@ -298,10 +301,15 @@ export const LEFT_OUT: Readonly<Record<string, string>> = {
 };
 
 /** Where a page is, for what the model asked: its path and name, or why there is none. */
-export function pageFor(key: string, about?: string): { path: string; name: string } | { problem: string } {
+export function pageFor(
+  key: string,
+  about?: string,
+  /** For the search: which of its tabs. */
+  tab?: string,
+): { path: string; name: string } | { problem: string } {
   const page = ASSISTANT_PAGES.find((p) => p.key === key);
   if (!page) return { problem: `There is no page "${key}".` };
   if (typeof page.path === "string") return { path: page.path, name: page.name };
-  const path = about ? page.path(about) : null;
+  const path = about ? page.path(about, tab) : null;
   return path ? { path, name: page.name } : { problem: `This page needs about: ${page.about}.` };
 }

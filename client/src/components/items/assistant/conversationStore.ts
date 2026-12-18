@@ -19,6 +19,7 @@ import type { ItemValues } from "@/lib/listItem";
 import type { DictionaryItem } from "@/services/dictionary";
 import type { LabAction } from "@/services/relayLab";
 import { RELAY_TOOLS, relayOutputShort } from "@/lib/assistantRelayTools";
+import { SEARCH_RELAY, searchOutputShort, type SearchChart } from "@/lib/assistantSearch";
 
 /** The conversation, in order: what was said, and what came of each request. */
 export type Entry =
@@ -45,7 +46,24 @@ export type Entry =
   /** A settings change a turn asked for, by its id: its card stands where it was asked. */
   | { kind: "setting"; id: string }
   /** What a turn did on relays itself (services/relayLab), in the order done: shown, so it's seen. */
-  | { kind: "relays"; actions: LabAction[] };
+  | { kind: "relays"; actions: LabAction[] }
+  /**
+   * A search a turn ran on Brainstorm's relay (lib/assistantSearch): what was asked, how many came
+   * back, and the first of them. Only the latest searches of a conversation keep their results.
+   */
+  | {
+      kind: "search";
+      query: string;
+      tab: string;
+      href: string;
+      count: number;
+      more: boolean;
+      events: NostrEvent[];
+    }
+  /** A chart a turn drew of a search's results, as it was counted then. */
+  | { kind: "chart"; chart: SearchChart }
+  /** Results a turn picked to show, under its heading. */
+  | { kind: "featured"; title: string; query: string; href: string; events: NostrEvent[] };
 
 /** How a settings change stands: waiting for the person, made, or not. */
 export type ChangeState = "waiting" | "applied" | "declined" | "undone" | "failed";
@@ -393,10 +411,19 @@ export function deleteChat(pubkey: string, id: string): void {
 
 /** A relay tool's answer as it is kept (lib/assistantRelayTools `relayOutputShort`). */
 const relaysShort = (m: AgentMessage): AgentMessage =>
-  m.role === "tool" && RELAY_TOOLS.includes(m.name) ? { ...m, output: relayOutputShort(m.name, m.output) } : m;
+  m.role === "tool" && RELAY_TOOLS.includes(m.name)
+    ? { ...m, output: relayOutputShort(m.name, m.output) }
+    : m.role === "tool" && m.name === SEARCH_RELAY
+      ? { ...m, output: searchOutputShort(m.output) }
+      : m;
 
 /** This many feed reads of a conversation keep their posts. Each is up to twenty, and the browser's room is small. */
 const FEEDS_KEPT = 3;
+/** And this many searches keep their results, each as many as its list shows. */
+const SEARCHES_KEPT = 3;
+export const SEARCH_EVENTS_KEPT = 20;
+
+const unsigned = (events: NostrEvent[]) => events.map((n) => (n.sig ? { ...n, sig: "" } : n));
 
 /**
  * The entries as they are kept: the latest feed reads with their posts, less the signatures nothing
@@ -404,14 +431,23 @@ const FEEDS_KEPT = 3;
  */
 function feedsKept(entries: Entry[]): Entry[] {
   let seen = 0;
+  let searched = 0;
   return entries
     .slice()
     .reverse()
     .map((entry): Entry => {
+      if (entry.kind === "search" && entry.events.length) {
+        searched++;
+        return {
+          ...entry,
+          events: searched > SEARCHES_KEPT ? [] : unsigned(entry.events.slice(0, SEARCH_EVENTS_KEPT)),
+        };
+      }
+      if (entry.kind === "featured") return { ...entry, events: unsigned(entry.events) };
       if (entry.kind !== "feed" || !entry.notes.length) return entry;
       seen++;
       if (seen > FEEDS_KEPT) return { kind: "feed", notes: [], ids: entry.notes.map((n) => n.id) };
-      return { kind: "feed", notes: entry.notes.map((n) => (n.sig ? { ...n, sig: "" } : n)) };
+      return { kind: "feed", notes: unsigned(entry.notes) };
     })
     .reverse();
 }

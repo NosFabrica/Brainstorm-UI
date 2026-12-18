@@ -575,6 +575,43 @@ in the browser:
   that nos.lol hands them to anyone. 16 relay actions, 75 s. It then offered to change the inbox
   list. Asked with no inbox list, it said there was nothing to test and why, from NIP-17.
 
+## Searching Brainstorm's relay, and making something of it (2026-12-18)
+
+The team's ask: the chat should search our relay, answering in the chat or taking the person to the
+results, and process what it finds into pages, charts and the like. Three tools
+(`lib/assistantSearch.ts`, with their rules, `SEARCH_RULES`), run in the browser
+(`services/assistantSearch.ts`), and `open_page` taking the Search page to a tab:
+
+| Tool              | What it does                                                                                               |
+| ----------------- | ---------------------------------------------------------------------------------------------------------- |
+| `search_relay`    | The Search page's own search (`searchStream`): the grammar, a tab, best match or newest, up to 100 results |
+| `chart_search`    | Counts a search's results by time, weekday, hour of day, author, kind or hashtag, and draws it             |
+| `feature_results` | Picks up to 12 of a search's results, by ref, under a heading of the model's: a digest, the best of a kind |
+| `open_page`       | `search`, with `about` the query and now a `tab`: the person goes to the whole search                      |
+
+- **The same search the person would get.** It runs through the perspective their Search page
+  uses (their own web of trust where they chose it and may, the house's otherwise: `searchPovNow`),
+  and what it finds goes into the EventStore as the page's does. A search asked again within 30
+  seconds is the same answer (`askAnswer`).
+- **The numbers are counted in code.** A chart is made from the results the search returned, and
+  the model is told what each bar came to, and when the relay held more than were counted. It is
+  told to quote only those numbers, and to say what they were counted from ("of the 100 newest").
+  Over time, the finest of 10 minutes, hours, days, weeks, months or years that keeps a chart within
+  31 bars, empty ones drawn; by author, kind or hashtag, the top ten and the rest as Others.
+- **Shown.** A search is one line under the reply (what, which tab, how many, "Open in Search"),
+  opened to the Search page's own All rows. A chart is one series in the brand colour: columns over
+  time with the hovered one read out, rows with each count beside its bar, Others not setting the
+  scale, and a table a tap away. A pick is its heading over the rows, and "See all".
+- **Kept.** The latest three searches keep their first 20 results with the conversation, and a pick
+  its rows; a chart keeps its counts. A later turn can chart or pick from a search this page still
+  holds; after a reload the model is told to search again. Later turns carry a search's results
+  cut down to ref, kind, author and how each starts (`searchOutputShort`).
+- **Run on 2026-12-18** against wss://search.brainstorm.world, from the browser: "bitcoin", Notes,
+  newest, 60 results in about a second, each author named; "nostr relay" on Articles read the wiki
+  page's title and summary.
+- **Not done here:** a count past what one search returns (the relay's COUNT would answer "how many
+  posts mention X"); charts of two searches side by side; a chart from anything but search results.
+
 ## The assistant's instructions
 
 `client/src/lib/itemRules.ts` is the page every drafting agent works by; the list's own definition is

@@ -45,6 +45,7 @@ import {
   PenLine,
   Plus,
   Rss,
+  Search,
   ThumbsUp,
   Trash2,
 } from "lucide-react";
@@ -101,10 +102,14 @@ import {
   type HeldChange,
   type HeldPost,
   type SavedConversation,
+  SEARCH_EVENTS_KEPT,
 } from "@/components/items/assistant/conversationStore";
 import { FeedCards, PostCard } from "@/components/items/assistant/PostCards";
 import { SettingCard } from "@/components/items/assistant/SettingCards";
 import { RelayCard } from "@/components/items/assistant/RelayCard";
+import { FeaturedResults, SearchChartCard, SearchEntryCard } from "@/components/items/assistant/SearchCards";
+import type { SearchRead } from "@/lib/assistantSearch";
+import { runAssistantSearch, searchPovNow } from "@/services/assistantSearch";
 import { choiceLabel, settingOf, waitsForConfirm, type SettingChange } from "@/lib/assistantSettings";
 import { useOptionalTheme } from "@/lib/theme";
 import { applySetting, readSetting, type SettingsEnv } from "@/services/assistantSettings";
@@ -140,6 +145,7 @@ import {
   type AgentMessage,
   type FeedRead,
   type PostDraft,
+  type SearchShown,
 } from "@/lib/addAgent";
 import type { HeaderEvent, ResolvedConcept } from "@/lib/conceptResolution";
 import { coordinateOf } from "@/lib/dlistFields";
@@ -348,6 +354,8 @@ const OBSERVER_PATH = "/front-page";
 
 /** The feed read for the model is asked once in this window, however often it is asked for: it is the same feed. */
 const FEED_WINDOW = { minMs: 30_000 };
+/** And a search the same way, the same search: what's posted changes, but not between two asks of it. */
+const SEARCH_WINDOW = { minMs: 30_000 };
 
 /** The posts held, with those a turn drafted: one put right takes its draft's place, where it stood. */
 const withPosts = (fresh: PostDraft[]) => (was: HeldPost[]) => {
@@ -361,9 +369,25 @@ const postEntries = (
   page: { path: string; name: string } | null = null,
   changes: SettingChange[] = [],
   relays: LabAction[] = [],
+  shown: SearchShown[] = [],
 ): Entry[] => [
   ...(relays.length ? [{ kind: "relays" as const, actions: relays }] : []),
   ...(feed?.notes.length ? [{ kind: "feed" as const, notes: feed.notes.map((n) => n.event) }] : []),
+  ...shown.map((s): Entry =>
+    s.kind === "search"
+      ? {
+          kind: "search",
+          query: s.read.ask.query,
+          tab: s.read.ask.tab,
+          href: s.read.href,
+          count: s.read.found.length,
+          more: s.read.more,
+          events: s.read.found.slice(0, SEARCH_EVENTS_KEPT).map((f) => f.event),
+        }
+      : s.kind === "chart"
+        ? { kind: "chart", chart: s.chart }
+        : { kind: "featured", ...s.feature },
+  ),
   ...posts.map((p) => ({ kind: "post" as const, key: p.key })),
   ...changes.map((c) => ({ kind: "setting" as const, id: c.id })),
   ...(page ? [{ kind: "page" as const, ...page }] : []),
@@ -503,6 +527,9 @@ function Conversation({
   const checkingHouse = source.house === "checking" && setup === "unasked" && !source.connected;
   const [said, setSaid] = useState("");
   const saying = useRef<HTMLTextAreaElement>(null);
+  // The searches run in this conversation while the page has been open, by id: what a later
+  // turn's chart or pick is made of. Not kept with the conversation: a search is run again.
+  const searched = useRef(new Map<string, SearchRead>());
   // Opened with something to say: it waits in the message box, the person's to send or change.
   // The drawer, opening, puts the cursor where it puts it for any drawer. Opened with something to
   // say, the cursor belongs in the message box: Enter sends it, typing changes it.
@@ -963,6 +990,21 @@ function Conversation({
         // eslint-disable-next-line no-restricted-syntax -- relay probe: the list a change is asked against, read before the person signs it
         settings: (key) => readSetting(settingOf(key)!, settingsEnv()),
         relays: lab,
+        // Searched here, in the browser, as their Search page searches: through the perspective it uses.
+        search: {
+          // One ask a window for the same search: asked again at once, it is the same answer.
+          run: async (ask) => {
+            // Through the perspective their Search page uses, as it stands when the search is run.
+            const searchPov = searchPovNow();
+            const key = `assistant-search:${me}:${searchPov}:${ask.tab}:${ask.limit}:${ask.query}`;
+            const answer = await askAnswer(key, SEARCH_WINDOW, () =>
+              runAssistantSearch(ask, { pov: searchPov, userPubkey: me }),
+            );
+            if (!answer) throw new Error("the search relay didn't answer");
+            return answer;
+          },
+          recall: (id) => searched.current.get(id),
+        },
         // Read here, in the browser, from the relays of whom they follow: one ask a window, as a page's.
         feed: async ({ limit }) => {
           const read = await askAnswer(`assistant-feed:${me}:${limit}`, FEED_WINDOW, () => readFeed(me, { limit }));
@@ -1011,6 +1053,8 @@ function Conversation({
           setEntries((e) => withTurn(e, results));
         },
       });
+      // A chart or a pick in a later turn may be of these, for as long as this page holds them.
+      for (const read of turn.searches) searched.current.set(read.id, read);
       const { made, results, choices, listed } = fileOf(turn.outcomes);
       // A post the turn put right that was published meanwhile stays published: this is a draft of its own.
       const postsMade = (published: Record<string, NostrEvent>) =>
@@ -1024,7 +1068,7 @@ function Conversation({
       };
       const came: Entry[] = [
         ...results,
-        ...postEntries(madePosts, turn.feed, turn.page, turn.changes, lab.log),
+        ...postEntries(madePosts, turn.feed, turn.page, turn.changes, lab.log, turn.shown),
         { kind: "assistant", text: turn.reply },
         ...choices,
       ];
@@ -1052,7 +1096,7 @@ function Conversation({
             ),
             entries: withTurn(left.entries, [
               ...results,
-              ...postEntries(keptPosts, turn.feed, turn.page, turn.changes, lab.log),
+              ...postEntries(keptPosts, turn.feed, turn.page, turn.changes, lab.log, turn.shown),
               { kind: "assistant", text: turn.reply },
               ...choices,
             ]),
@@ -1119,6 +1163,11 @@ function Conversation({
     saying.current?.focus();
   };
   const askFeed = () => void send({ text: "What's new in my feed?" });
+  /** A search is said in the person's words too: the box waits for what to look for. */
+  const startSearch = () => {
+    setSaid("Search Nostr for ");
+    saying.current?.focus();
+  };
 
   /** A draft that is one no longer has no change left to tell the model of. */
   const forget = (key: string) => setEdits(({ [key]: _gone, ...rest }) => rest);
@@ -1419,8 +1468,8 @@ function Conversation({
             </h2>
             <p className="max-w-[18rem] text-sm text-slate-600 dark:text-slate-300">
               Pick a list, or just name the thing. I&apos;ll find it, check the list for it, and hand you a draft. I can
-              also write a post for you, catch you up on your feed, or change a setting. Nothing is published until you
-              press Publish or confirm.
+              also search Nostr and chart what I find, write a post for you, catch you up on your feed, or change a
+              setting. Nothing is published until you press Publish or confirm.
             </p>
             <div className="mt-1 flex flex-wrap justify-center gap-2">
               {ways.map((l) => (
@@ -1460,6 +1509,17 @@ function Conversation({
               >
                 <Rss aria-hidden />
                 My feed
+              </Button>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={startSearch}
+                className="gap-1 rounded-full"
+                data-testid="assistant-way-search"
+              >
+                <Search aria-hidden />
+                Search
               </Button>
             </div>
             {/* The other thing an AI does here has a page of its own, with one way in from the account
@@ -1548,6 +1608,12 @@ function Conversation({
             )
           ) : entry.kind === "relays" ? (
             <RelayCard key={i} actions={entry.actions} />
+          ) : entry.kind === "search" ? (
+            <SearchEntryCard key={i} {...entry} onOpen={stepAside} />
+          ) : entry.kind === "chart" ? (
+            <SearchChartCard key={i} chart={entry.chart} onOpen={stepAside} />
+          ) : entry.kind === "featured" ? (
+            <FeaturedResults key={i} {...entry} onOpen={stepAside} />
           ) : entry.kind === "page" ? (
             ownPath(entry.path) && (
               <p key={i} className="pl-8 text-xs text-slate-500 dark:text-slate-400" data-testid="assistant-page">
@@ -1609,19 +1675,21 @@ function Conversation({
             <Mark working />
             {step?.at === "feed"
               ? "Reading your feed…"
-              : step?.at === "relays"
-                ? "Talking to relays…"
-                : step?.at === "nip"
-                  ? `Reading NIP-${step.nip}…`
-                  : step?.at === "settings"
-                    ? "Reading your settings…"
-                    : step?.at === "list"
-                      ? `Looking for ${saidAs(step.names)} on the list…`
-                      : step?.at === "exists"
-                        ? `Asking ${byAt.get(step.list)?.ready.asks ?? "around"} about ${saidAs(step.names)}…`
-                        : step?.at === "dictionary"
-                          ? `Reading ${allOf(step.lists.flatMap((at) => byAt.get(at)?.list.plural ?? [])) || "the list"} in the Dictionary…`
-                          : "Thinking…"}
+              : step?.at === "search"
+                ? "Searching Brainstorm…"
+                : step?.at === "relays"
+                  ? "Talking to relays…"
+                  : step?.at === "nip"
+                    ? `Reading NIP-${step.nip}…`
+                    : step?.at === "settings"
+                      ? "Reading your settings…"
+                      : step?.at === "list"
+                        ? `Looking for ${saidAs(step.names)} on the list…`
+                        : step?.at === "exists"
+                          ? `Asking ${byAt.get(step.list)?.ready.asks ?? "around"} about ${saidAs(step.names)}…`
+                          : step?.at === "dictionary"
+                            ? `Reading ${allOf(step.lists.flatMap((at) => byAt.get(at)?.list.plural ?? [])) || "the list"} in the Dictionary…`
+                            : "Thinking…"}
           </p>
         )}
         {error && (
@@ -1676,7 +1744,7 @@ function Conversation({
                 {l.ready.way.chip}
               </Button>
             ))}
-            {/* The rest it does, in reach as the lists are: a post, and the feed. */}
+            {/* The rest it does, in reach as the lists are: a post, the feed, and a search. */}
             <Button
               type="button"
               variant="outline"
@@ -1700,6 +1768,18 @@ function Conversation({
             >
               <Rss aria-hidden />
               My feed
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={startSearch}
+              disabled={busy}
+              className="h-7 gap-1 rounded-full px-2.5 text-xs"
+              data-testid="assistant-way-search-again"
+            >
+              <Search aria-hidden />
+              Search
             </Button>
           </div>
         )}

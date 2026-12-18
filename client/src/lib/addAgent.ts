@@ -24,6 +24,11 @@
  * whoever shows the turn to apply, at once or once the person confirms it.
  * None of them publishes as the person.
  *
+ * Where the caller hands it a search (lib/assistantSearch), a turn can search
+ * Brainstorm's relay as the Search page does (`search_relay`), chart what it
+ * found (`chart_search`, counted in code), and pick results to show under a
+ * heading (`feature_results`).
+ *
  * Where the caller hands it a relay bench (lib/assistantRelayTools), a turn can
  * also work with relays as a client does: read a NIP, ask relays for events and
  * send them events signed by throwaway test keys, to check how they behave.
@@ -63,6 +68,27 @@ import {
   runRelayTool,
   type RelayBench,
 } from "@/lib/assistantRelayTools";
+import {
+  CHART_SEARCH,
+  FEATURE_RESULTS,
+  SEARCH_RELAY,
+  SEARCH_RULES,
+  SEARCH_TABS,
+  SEARCH_TOOLS,
+  chartOf,
+  chartSearchTool,
+  featureOf,
+  featureResultsTool,
+  searchAskOf,
+  searchHref,
+  searchOutput,
+  searchOutputShort,
+  searchRelayTool,
+  type SearchBench,
+  type SearchChart,
+  type SearchFeature,
+  type SearchRead,
+} from "@/lib/assistantSearch";
 import type { NostrEvent } from "nostr-tools";
 import type { ItemValues } from "@/lib/listItem";
 
@@ -131,6 +157,7 @@ export type AddStep =
   | { at: "feed" }
   | { at: "settings" }
   | { at: "relays" }
+  | { at: "search"; query: string }
   | { at: "nip"; nip: string }
   | { at: "dictionary"; list: string }
   | { at: "list"; list: string; names: string | null }
@@ -237,6 +264,11 @@ export interface AddDeps<T extends { tags: string[][] }> {
    * relays, and send them events signed by test keys. It never signs as the person but to authenticate.
    */
   relays?: RelayBench;
+  /**
+   * Searches Brainstorm's relay, where it may (`search_relay`, and the charts and picks made of
+   * what it finds). Reads only.
+   */
+  search?: SearchBench;
   /** The lists the turn can add to. One whose community list can't be found is left out. */
   lists: AddList<T>[];
   /**
@@ -272,7 +304,17 @@ export interface AddTurn<T> {
   page: { path: string; name: string } | null;
   /** The settings changes the turn asked for, one a setting: the last asked for each. */
   changes: SettingChange[];
+  /** The searches the turn ran, in the order run: for a later turn's chart or pick (`SearchBench` `recall`). */
+  searches: SearchRead[];
+  /** What the turn showed of its searches, in the order shown: each search, and the charts and picks made of them. */
+  shown: SearchShown[];
 }
+
+/** One thing a turn showed of a search. */
+export type SearchShown =
+  | { kind: "search"; read: SearchRead }
+  | { kind: "chart"; chart: SearchChart }
+  | { kind: "feature"; feature: SearchFeature };
 
 /**
  * How many times one turn may ask the model: a draft, a fix or two, an answer. And once more for
@@ -295,6 +337,7 @@ const OPEN_PAGE = "open_page";
 const READ_SETTING = "read_setting";
 const CHANGE_SETTING = "change_setting";
 const SETTINGS_QUEUE = "\u0000settings";
+const SEARCH_QUEUE = "\u0000search";
 /** Posts the model is shown of a feed read, at most, and of each post's text. */
 const FEED_MOST = 20;
 const FEED_DEFAULT = 10;
@@ -422,6 +465,11 @@ function openPageTool(): ToolSpec {
       properties: {
         page: { type: "string", enum: ASSISTANT_PAGES.map((p) => p.key), description: "Which page, by its key." },
         about: { type: "string", description: "For a page that needs it: who or what the page is of." },
+        tab: {
+          type: "string",
+          enum: Object.keys(SEARCH_TABS),
+          description: "For search: which of its tabs to open it on. all unless they want one kind of thing.",
+        },
       },
       required: ["page"],
       additionalProperties: false,
@@ -673,7 +721,14 @@ function postsDrafted(history: AgentMessage[]): Set<string> {
 export function addSystemPrompt(
   lists: { name: string; brief: ListBrief }[],
   here: string | null = null,
-  also: { posting?: boolean; feed?: boolean; pages?: boolean; settings?: boolean; relaysFor?: string } = {},
+  also: {
+    posting?: boolean;
+    feed?: boolean;
+    pages?: boolean;
+    settings?: boolean;
+    search?: boolean;
+    relaysFor?: string;
+  } = {},
 ): string {
   const index = Object.fromEntries(
     lists.map(({ name, brief }) => [
@@ -694,6 +749,7 @@ export function addSystemPrompt(
     ...(also.feed ? [FEED_RULES] : []),
     ...(also.pages ? [PAGE_RULES] : []),
     ...(also.settings ? [SETTING_RULES] : []),
+    ...(also.search ? [SEARCH_RULES] : []),
     ...(also.relaysFor ? [relayRules(also.relaysFor)] : []),
     GENERAL_RULES,
     ...(open && lists.length > 1
@@ -855,8 +911,21 @@ function inPlainWords<T extends { tags: string[][] }>(
     feed = null,
     page = null,
     changes = [],
-  }: { posts?: PostDraft[]; feed?: FeedRead | null; page?: { name: string } | null; changes?: SettingChange[] } = {},
+    shown = [],
+  }: {
+    posts?: PostDraft[];
+    feed?: FeedRead | null;
+    page?: { name: string } | null;
+    changes?: SettingChange[];
+    shown?: SearchShown[];
+  } = {},
 ): string {
+  if (!outcomes.length && !posts.length && !feed && !changes.length && shown.length) {
+    const searched = shown.filter((s) => s.kind === "search");
+    if (searched.length && searched.every((s) => !s.read.found.length)) return "Nothing matched that search.";
+    if (shown.some((s) => s.kind === "chart")) return "Here's the chart of what the search found.";
+    return "Here's what the search found.";
+  }
   if (!outcomes.length && !posts.length && !feed && changes.length) {
     const waiting = changes.filter((c) => waitsForConfirm(settingOf(c.setting)!));
     return waiting.length
@@ -902,7 +971,11 @@ export async function addTurn<T extends { tags: string[][] }>(
 ): Promise<AddTurn<T>> {
   const messages: AgentMessage[] = [
     ...withFeedsShort(history).map((m) =>
-      m.role === "tool" && RELAY_TOOLS.includes(m.name) ? { ...m, output: relayOutputShort(m.name, m.output) } : m,
+      m.role === "tool" && RELAY_TOOLS.includes(m.name)
+        ? { ...m, output: relayOutputShort(m.name, m.output) }
+        : m.role === "tool" && m.name === SEARCH_RELAY
+          ? { ...m, output: searchOutputShort(m.output) }
+          : m,
     ),
     { role: "user", text: said },
   ];
@@ -915,7 +988,8 @@ export async function addTurn<T extends { tags: string[][] }>(
   const reading = deps.feed;
   const readSetting = deps.settings;
   const bench = deps.relays;
-  if (!lists.length && !posting && !reading && !deps.pages && !readSetting && !bench) {
+  const search = deps.search;
+  if (!lists.length && !posting && !reading && !deps.pages && !readSetting && !bench && !search) {
     return {
       messages,
       reply: "This list's community list couldn't be found, so there's nowhere to add to.",
@@ -924,6 +998,8 @@ export async function addTurn<T extends { tags: string[][] }>(
       feed: null,
       page: null,
       changes: [],
+      searches: [],
+      shown: [],
     };
   }
   const pages = !!deps.pages;
@@ -932,6 +1008,7 @@ export async function addTurn<T extends { tags: string[][] }>(
     feed: !!reading,
     pages,
     settings: !!readSetting,
+    search: !!search,
     relaysFor: bench?.me,
   });
   const names = lists.map((l) => l.name);
@@ -941,6 +1018,7 @@ export async function addTurn<T extends { tags: string[][] }>(
     ...(reading ? [readFeedTool()] : []),
     ...(pages ? [openPageTool()] : []),
     ...(readSetting ? [readSettingTool(), changeSettingTool()] : []),
+    ...(search ? [searchRelayTool(), chartSearchTool(), featureResultsTool()] : []),
     ...(bench ? relayTools() : []),
   ];
   const offered = tools.map((t) => t.name);
@@ -950,6 +1028,13 @@ export async function addTurn<T extends { tags: string[][] }>(
   let feed: FeedRead | null = null;
   let page: { path: string; name: string } | null = null;
   const changes: SettingChange[] = [];
+  const searches: SearchRead[] = [];
+  const showing: SearchShown[] = [];
+  /** A search by its id: one of this turn's, or one an earlier turn ran, while it is in hand. */
+  const searchOf = (id: unknown) => {
+    const key = typeof id === "string" ? id.trim() : "";
+    return searches.find((s) => s.id === key) ?? (key ? search?.recall?.(key) : undefined);
+  };
   /** The list a call is for: the one it names, or the only one there is. */
   const listOf = (input: unknown) => {
     const name = (input as { list?: unknown } | null)?.list;
@@ -1018,6 +1103,52 @@ export async function addTurn<T extends { tags: string[][] }>(
     else outcomes.push(outcome);
   };
 
+  /** What a search_relay, chart_search or feature_results call comes to, as the model is told it. */
+  const searchCall = async (call: ToolCall): Promise<unknown> => {
+    if (call.name === SEARCH_RELAY) {
+      const ask = searchAskOf(call.input);
+      if ("problem" in ask) return { status: "error", message: `Nothing was searched: ${ask.problem}` };
+      doing({ at: "search", query: ask.query });
+      try {
+        const { found, more } = await search!.run(ask);
+        const read: SearchRead = {
+          id: `search-${deps.tail()}`,
+          ask,
+          found: found.slice(0, ask.limit),
+          more: more || found.length > ask.limit,
+          href: searchHref(ask.query, ask.tab),
+        };
+        searches.push(read);
+        showing.push({ kind: "search", read });
+        return searchOutput(read);
+      } catch (e) {
+        return {
+          status: "error",
+          message: `The search couldn't be run just now (${e instanceof Error ? e.message : String(e)}). Say so, and that it can be asked for again.`,
+        };
+      }
+    }
+    const input = call.input as { search?: unknown } | null;
+    const read = searchOf(input?.search);
+    if (!read)
+      return {
+        status: "error",
+        message:
+          "There is no such search in hand: give the id search_relay reported, or search again (an earlier conversation's searches aren't kept).",
+      };
+    if (call.name === CHART_SEARCH) {
+      const { chart, output } = chartOf(read, call.input);
+      if (chart) showing.push({ kind: "chart", chart });
+      return output;
+    }
+    if (call.name === FEATURE_RESULTS) {
+      const { feature, output } = featureOf(read, call.input);
+      if (feature) showing.push({ kind: "feature", feature });
+      return output;
+    }
+    return { status: "error", message: `There is no ${call.name}.` };
+  };
+
   let relayWork = false;
   // Only a turn that has started on relays gets the steps a check of them takes.
   const steps = () => MAX_STEPS + lists.length + (relayWork ? RELAY_STEPS : 0);
@@ -1029,14 +1160,15 @@ export async function addTurn<T extends { tags: string[][] }>(
     if (last && reply.toolCalls.length) {
       const ending = reply.text?.trim() || RELAYS_STOPPED;
       messages.push({ role: "assistant", text: ending, toolCalls: [] });
-      return { messages, reply: ending, outcomes, posts, feed, page, changes };
+      return { messages, reply: ending, outcomes, posts, feed, page, changes, searches, shown: showing };
     }
     if (!reply.toolCalls.length) {
       // What the person is shown is what the conversation holds: a model that ends without a word
       // would otherwise leave an empty message behind, which a provider refuses on every turn after.
-      const ending = reply.text?.trim() || inPlainWords(outcomes, lists, { posts, feed, page, changes });
+      const ending =
+        reply.text?.trim() || inPlainWords(outcomes, lists, { posts, feed, page, changes, shown: showing });
       messages.push({ role: "assistant", text: ending, toolCalls: [] });
-      return { messages, reply: ending, outcomes, posts, feed, page, changes };
+      return { messages, reply: ending, outcomes, posts, feed, page, changes, searches, shown: showing };
     }
     messages.push({ role: "assistant", text: reply.text, toolCalls: reply.toolCalls });
 
@@ -1087,10 +1219,11 @@ export async function addTurn<T extends { tags: string[][] }>(
           results[i] = { output: { status: "drafted", id: key, published: false }, outcome: null };
         }
       } else if (call.name === OPEN_PAGE) {
-        const input = call.input as { page?: unknown; about?: unknown } | null;
+        const input = call.input as { page?: unknown; about?: unknown; tab?: unknown } | null;
         const found = pageFor(
           typeof input?.page === "string" ? input.page.trim() : "",
           typeof input?.about === "string" ? input.about : undefined,
+          typeof input?.tab === "string" ? input.tab.trim() : undefined,
         );
         if ("problem" in found) {
           results[i] = { output: { status: "error", message: `${found.problem} Nothing was opened.` }, outcome: null };
@@ -1139,6 +1272,15 @@ export async function addTurn<T extends { tags: string[][] }>(
                 outcome: null,
               };
             }
+          }),
+        );
+      } else if (SEARCH_TOOLS.includes(call.name)) {
+        // In the order asked: a chart of a search asked beside it finds it run.
+        queues.set(
+          SEARCH_QUEUE,
+          (queues.get(SEARCH_QUEUE) ?? Promise.resolve()).then(async () => {
+            if (ended) return;
+            results[i] = { output: await searchCall(call), outcome: null };
           }),
         );
       } else if (RELAY_TOOLS.includes(call.name)) {
@@ -1235,7 +1377,7 @@ export async function addTurn<T extends { tags: string[][] }>(
     );
   }
   // Stopped, not finished: what the person is told is kept in the conversation here too.
-  const ending = inPlainWords(outcomes, lists, { posts, feed, page, changes });
+  const ending = inPlainWords(outcomes, lists, { posts, feed, page, changes, shown: showing });
   messages.push({ role: "assistant", text: ending, toolCalls: [] });
-  return { messages, reply: ending, outcomes, posts, feed, page, changes };
+  return { messages, reply: ending, outcomes, posts, feed, page, changes, searches, shown: showing };
 }

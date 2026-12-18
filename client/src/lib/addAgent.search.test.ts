@@ -1,0 +1,279 @@
+/**
+ * Searching Brainstorm's relay from the Assistant's chat (lib/assistantSearch): what a search
+ * asks, what the model is told of it, and the charts and picks made of what it found, counted
+ * here and never by the model.
+ */
+import { describe, expect, it, vi } from "vitest";
+import type { NostrEvent } from "nostr-tools";
+import { addTurn, type AddDeps, type Model, type ModelReply, type ModelRequest } from "./addAgent";
+import {
+  chartOf,
+  chartPoints,
+  featureOf,
+  searchAskOf,
+  searchHref,
+  searchOutputShort,
+  type SearchBench,
+  type SearchFound,
+  type SearchRead,
+} from "./assistantSearch";
+import { pageFor } from "./assistantPages";
+
+function scripted(...replies: ModelReply[]): Model & { asked: ModelRequest[] } {
+  const asked: ModelRequest[] = [];
+  const model = async (request: ModelRequest) => {
+    asked.push(structuredClone(request));
+    const reply = replies[asked.length - 1];
+    if (!reply) throw new Error("The script ran out of replies.");
+    return reply;
+  };
+  return Object.assign(model, { asked });
+}
+const says = (text: string): ModelReply => ({ text, toolCalls: [] });
+const calls = (...made: [string, unknown][]): ModelReply => ({
+  text: null,
+  toolCalls: made.map(([name, input], i) => ({ id: `call-${i}`, name, input })),
+});
+
+const deps = (model: Model, over: Partial<AddDeps<{ tags: string[][] }>> = {}): AddDeps<{ tags: string[][] }> => ({
+  model,
+  lists: [],
+  tail: () => "t1",
+  pages: true,
+  ...over,
+});
+
+const A = "a".repeat(64);
+const B = "b".repeat(64);
+const note = (n: number, pubkey: string, created_at: number, tags: string[][] = []): NostrEvent => ({
+  id: String(n).padStart(64, "0"),
+  pubkey,
+  kind: 1,
+  created_at,
+  content: `post ${n} about coffee`,
+  tags,
+  sig: "",
+});
+const at = (iso: string) => Math.floor(new Date(iso).getTime() / 1000);
+const found = (event: NostrEvent, author = event.pubkey === A ? "alice" : "bob"): SearchFound => ({
+  event,
+  author,
+  rank: null,
+});
+
+const results = [
+  found(note(1, A, at("2026-12-01T10:00:00"), [["t", "Coffee"]])),
+  found(
+    note(2, A, at("2026-12-01T15:00:00"), [
+      ["t", "coffee"],
+      ["t", "espresso"],
+    ]),
+  ),
+  found(note(3, B, at("2026-12-03T09:00:00"), [["t", "espresso"]])),
+];
+const readOf = (over: Partial<SearchRead> = {}): SearchRead => ({
+  id: "search-x",
+  ask: { query: "coffee sort:recent", tab: "notes", limit: 30 },
+  found: results,
+  more: false,
+  href: searchHref("coffee sort:recent", "notes"),
+  ...over,
+});
+
+describe("what a search asks", () => {
+  it("reads the ask: newest first as a token, a tab, a limit kept in bounds", () => {
+    expect(searchAskOf({ query: "  bitcoin   mining ", sort: "recent", tab: "notes", limit: 500 })).toEqual({
+      query: "bitcoin mining sort:recent",
+      tab: "notes",
+      limit: 100,
+    });
+    // A sort they wrote stands; no tab is All.
+    expect(searchAskOf({ query: "gm sort:text", sort: "recent" })).toEqual({
+      query: "gm sort:text",
+      tab: "all",
+      limit: 30,
+    });
+    expect(searchAskOf({ query: "", tab: "live" })).toEqual({ query: "", tab: "live", limit: 30 });
+    expect(searchAskOf({ query: "" })).toHaveProperty("problem");
+    expect(searchAskOf({ query: "x", tab: "spaceships" })).toHaveProperty("problem");
+  });
+
+  it("links to the Search page with the box's words in q and the panel's tokens in f", () => {
+    expect(searchHref("coffee #espresso sort:recent", "notes")).toBe("/?q=coffee+%23espresso&t=notes&f=sort%3Arecent");
+    expect(searchHref("sort:recent", "live")).toBe("/?t=live&f=sort%3Arecent");
+    // open_page takes the search to a tab; without one, to Top as before.
+    expect(pageFor("search", "coffee", "notes")).toEqual({ path: "/?q=coffee&t=notes", name: "Search" });
+    expect(pageFor("search", "coffee")).toEqual({ path: "/?q=coffee", name: "Search" });
+  });
+});
+
+describe("charts of a search, counted here", () => {
+  it("counts over time in the finest unit, the empty days too", () => {
+    expect(chartPoints(results, "time")).toEqual([
+      { label: "Dec 1", value: 2 },
+      { label: "Dec 2", value: 0 },
+      { label: "Dec 3", value: 1 },
+    ]);
+    // Five hours are thirty-one ten-minute bars: the finest unit that fits.
+    const tens = chartPoints(results.slice(0, 2), "time");
+    expect(tens).toHaveLength(31);
+    expect(tens[0]).toEqual({ label: "Dec 1, 10:00", value: 1 });
+    expect(tens[1]).toEqual({ label: "Dec 1, 10:10", value: 0 });
+    expect(tens.at(-1)).toEqual({ label: "Dec 1, 15:00", value: 1 });
+    // Ten hours are too many of those: by the hour.
+    const hours = chartPoints([results[0], found(note(4, A, at("2026-12-01T20:30:00")))], "time");
+    expect(hours).toHaveLength(11);
+    expect(hours.at(-1)).toEqual({ label: "Dec 1, 20:00", value: 1 });
+  });
+
+  it("counts by who, by hashtag once a result, and folds the rest into Others", () => {
+    expect(chartPoints(results, "author")).toEqual([
+      { label: "alice", value: 2 },
+      { label: "bob", value: 1 },
+    ]);
+    expect(chartPoints(results, "hashtag")).toEqual([
+      { label: "#coffee", value: 2 },
+      { label: "#espresso", value: 2 },
+    ]);
+    expect(chartPoints(results, "author", 1)).toEqual([
+      { label: "alice", value: 2 },
+      { label: "bob", value: 1 },
+    ]);
+    const many = Array.from({ length: 6 }, (_, i) => found(note(i, String(i).repeat(64).slice(0, 64), 1), `p${i}`));
+    expect(chartPoints(many, "author", 3).at(-1)).toEqual({ label: "Others", value: 3 });
+    // Two people of one name are two bars.
+    expect(chartPoints([found(note(1, A, 1), "sam"), found(note(2, B, 1), "sam")], "author")).toEqual([
+      { label: "sam", value: 1 },
+      { label: "sam (2)", value: 1 },
+    ]);
+    expect(chartPoints(results, "weekday")).toHaveLength(7);
+    expect(chartPoints(results, "hour-of-day")).toHaveLength(24);
+  });
+
+  it("tells the model what each bar came to, and that a partial search is partial", () => {
+    const { chart, output } = chartOf(readOf({ more: true }), { by: "author", title: "Who posts" });
+    expect(chart).toMatchObject({
+      title: "Who posts",
+      of: 3,
+      layout: "rows",
+      href: "/?q=coffee&t=notes&f=sort%3Arecent",
+    });
+    expect(output).toMatchObject({ status: "charted", of: 3, points: chart!.points });
+    expect(output).toHaveProperty("partial");
+    expect(chartOf(readOf(), { by: "mood" }).chart).toBeNull();
+    expect(chartOf(readOf({ found: [found(note(9, A, 1))] }), { by: "hashtag" }).output).toMatchObject({
+      status: "empty",
+    });
+  });
+
+  it("picks results by ref, in the order given, and says which refs aren't there", () => {
+    const { feature, output } = featureOf(readOf(), { refs: ["r3", "r1", "r1", "r9"], title: "Best of" });
+    expect(feature?.events.map((e) => e.id)).toEqual([results[2].event.id, results[0].event.id]);
+    expect(output).toMatchObject({ status: "shown", count: 2, unknown: "No such results: r9." });
+    expect(featureOf(readOf(), { refs: ["x"], title: "t" }).feature).toBeNull();
+  });
+});
+
+describe("a turn that searches", () => {
+  const bench = (more = false): SearchBench & { run: ReturnType<typeof vi.fn> } => ({
+    run: vi.fn(async () => ({ found: results, more })),
+  });
+
+  it("searches, charts and picks in one reply, in order, and hands back what to show", async () => {
+    const search = bench(true);
+    const doing = vi.fn();
+    const model = scripted(
+      calls(
+        ["search_relay", { query: "coffee", sort: "recent", tab: "notes" }],
+        ["chart_search", { search: "search-t1", by: "time", title: "Coffee posts by day" }],
+        ["feature_results", { search: "search-t1", refs: ["r2"], title: "Most tagged" }],
+      ),
+      says("Coffee talk peaked on Dec 1."),
+    );
+    const turn = await addTurn([], "chart coffee posts", deps(model, { search, doing }));
+    expect(search.run).toHaveBeenCalledWith({ query: "coffee sort:recent", tab: "notes", limit: 30 });
+    expect(doing).toHaveBeenCalledWith({ at: "search", query: "coffee sort:recent" });
+    expect(model.asked[0].tools.map((t) => t.name)).toEqual(
+      expect.arrayContaining(["search_relay", "chart_search", "feature_results"]),
+    );
+    expect(model.asked[0].system).toContain("search_relay");
+    expect(turn.shown.map((s) => s.kind)).toEqual(["search", "chart", "feature"]);
+    expect(turn.searches[0]).toMatchObject({ id: "search-t1", more: true, href: "/?q=coffee&t=notes&f=sort%3Arecent" });
+    const told = model.asked[1].messages.filter((m) => m.role === "tool").map((m) => m.output);
+    expect(told[0]).toMatchObject({ status: "found", id: "search-t1", count: 3, more: true });
+    expect((told[0] as { results: { ref: string; author: string }[] }).results[0]).toMatchObject({
+      ref: "r1",
+      author: "alice",
+    });
+    expect(told[1]).toMatchObject({
+      status: "charted",
+      points: [
+        { label: "Dec 1", value: 2 },
+        { label: "Dec 2", value: 0 },
+        { label: "Dec 3", value: 1 },
+      ],
+    });
+    expect(told[2]).toMatchObject({ status: "shown", count: 1 });
+    expect(turn.reply).toBe("Coffee talk peaked on Dec 1.");
+  });
+
+  it("charts an earlier turn's search while it is in hand, and says so when it isn't", async () => {
+    const search = bench();
+    const first = await addTurn(
+      [],
+      "search coffee",
+      deps(scripted(calls(["search_relay", { query: "coffee" }]), says("Found some.")), { search }),
+    );
+    const held = new Map(first.searches.map((s) => [s.id, s]));
+    const later = scripted(calls(["chart_search", { search: "search-t1", by: "author" }]), says("Alice."));
+    const turn = await addTurn(
+      first.messages,
+      "who posts most?",
+      deps(later, { search: { ...search, recall: (id) => held.get(id) } }),
+    );
+    expect(turn.shown[0]).toMatchObject({ kind: "chart", chart: { by: "author" } });
+    // The earlier search is sent cut down: its refs, without its words.
+    const earlier = later.asked[0].messages.find((m) => m.role === "tool" && m.name === "search_relay");
+    expect(earlier && "output" in earlier && earlier.output).toHaveProperty("earlier");
+
+    const lost = scripted(calls(["chart_search", { search: "search-t1", by: "author" }]), says("Searching again."));
+    const gone = await addTurn(first.messages, "who posts most?", deps(lost, { search }));
+    expect(gone.shown).toEqual([]);
+    expect(lost.asked[1].messages.at(-1)).toMatchObject({ role: "tool", output: { status: "error" } });
+  });
+
+  it("tells the model a search that failed or found nothing, and says it plainly when the model doesn't", async () => {
+    const broken = scripted(calls(["search_relay", { query: "coffee" }]), says("It failed."));
+    await addTurn(
+      [],
+      "search",
+      deps(broken, {
+        search: {
+          run: async () => {
+            throw new Error("relay down");
+          },
+        },
+      }),
+    );
+    expect(broken.asked[1].messages.at(-1)).toMatchObject({ output: { status: "error" } });
+
+    const empty = scripted(calls(["search_relay", { query: "zzzz" }]), says(""));
+    const turn = await addTurn(
+      [],
+      "search zzzz",
+      deps(empty, { search: { run: async () => ({ found: [], more: false }) } }),
+    );
+    expect(empty.asked[1].messages.at(-1)).toMatchObject({ output: { status: "none" } });
+    expect(turn.reply).toBe("Nothing matched that search.");
+  });
+
+  it("cuts an earlier search down to refs, authors and how each starts", () => {
+    const short = searchOutputShort({
+      status: "found",
+      results: [{ ref: "r1", kind: "Note", author: "alice", posted: "x", text: "y".repeat(200) }],
+    }) as { earlier: string; results: { starts: string }[] };
+    expect(short.earlier).toBeTruthy();
+    expect(short.results[0].starts).toHaveLength(81);
+    expect(searchOutputShort(short)).toBe(short);
+  });
+});
