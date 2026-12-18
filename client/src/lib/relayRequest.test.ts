@@ -23,7 +23,14 @@ vi.mock("./relayPool", () => ({
 const storeAdd = vi.fn((event: unknown) => event);
 vi.mock("./eventStore", () => ({ eventStore: { add: (event: unknown) => storeAdd(event) } }));
 
-import { requestAll, requestNewest, requestNewestRaw, requestNewestWithReach, requestOne } from "./relayRequest";
+import {
+  requestAll,
+  requestAllWithReach,
+  requestNewest,
+  requestNewestRaw,
+  requestNewestWithReach,
+  requestOne,
+} from "./relayRequest";
 
 const RELAYS = ["wss://one", "wss://two"];
 /**
@@ -564,5 +571,41 @@ describe("asking the newest, and who answered", () => {
     await pending;
 
     expect(storeAdd).toHaveBeenCalledWith(expect.objectContaining({ id: "kept" }));
+  });
+});
+
+describe("asking for everything, and who answered", () => {
+  it("gathers every event once, and counts the relays that answered", async () => {
+    const { subject } = messages();
+    const pending = requestAllWithReach(RELAYS, FILTER, 1000);
+    subject.next(arrived("wss://one", event("x")));
+    subject.next(arrived("wss://two", event("x")));
+    subject.next(arrived("wss://two", event("y")));
+    subject.next(eose("wss://one"));
+    subject.next(eose("wss://two"));
+    await vi.advanceTimersByTimeAsync(0);
+    const { events, reach } = await pending;
+    expect(events.map((e) => e.id).sort()).toEqual(["x", "y"]);
+    expect(reach).toEqual({ asked: REACHED, answered: REACHED });
+  });
+
+  it("nobody answering is an empty read with no one answered, not proof of none", async () => {
+    const { subject } = messages();
+    const pending = requestAllWithReach(RELAYS, FILTER, 1000);
+    subject.next(failed("wss://one"));
+    await vi.advanceTimersByTimeAsync(1000);
+    await expect(pending).resolves.toEqual({ events: [], reach: { asked: REACHED, answered: [] } });
+  });
+
+  it("keeps only what the filter asked for and the store took", async () => {
+    const { subject } = messages();
+    storeAdd.mockImplementationOnce(() => null);
+    const pending = requestAllWithReach(["wss://one"], FILTER, 1000);
+    subject.next(arrived("wss://one", event("refused")));
+    subject.next(arrived("wss://one", { ...event("other"), kind: 1 }));
+    subject.next(arrived("wss://one", event("kept")));
+    subject.next(eose("wss://one"));
+    await vi.advanceTimersByTimeAsync(0);
+    expect((await pending).events.map((e) => e.id)).toEqual(["kept"]);
   });
 });

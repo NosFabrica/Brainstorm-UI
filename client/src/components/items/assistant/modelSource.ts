@@ -130,8 +130,10 @@ export function useModelSource(
   return {
     /** The model that will be asked: Brainstorm AI's, or the one picked for the saved key that answers. */
     model: using.from === "house" ? using.model : using.from === "saved" ? savedModel : "",
-    /** Whether Brainstorm AI is offered here, being asked about, or not. */
+    /** Whether Brainstorm AI is offered here, being asked about, couldn't be asked just now, or not. */
     house: house.status,
+    /** Asks again at once whether Brainstorm AI is offered, where the last ask couldn't reach the server. */
+    retryHouse: house.status === "unreachable" ? house.retry : undefined,
     /** Whether the person named Brainstorm AI as their model, over their saved keys (lib/houseChoice). */
     houseNamed,
     /** What answers: Brainstorm AI, a key saved in the person's AI model settings, or nothing yet. */

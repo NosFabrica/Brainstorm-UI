@@ -39,12 +39,23 @@ describe("readHouseModel", () => {
     expect(fetcher.asked).toEqual([`${ROOT}/models`]);
   });
 
-  it("is off where the server doesn't offer it, or lists nothing to use", async () => {
+  it("is off where the server doesn't offer it, isn't open to the account, or lists nothing to use", async () => {
     expect(await readHouseModel(answering(404, { detail: "Not Found" }))).toEqual({ status: "off" });
-    expect(await readHouseModel(answering(503, {}))).toEqual({ status: "off" });
+    expect(await readHouseModel(answering(401, {}))).toEqual({ status: "off" });
+    expect(await readHouseModel(answering(403, {}))).toEqual({ status: "off" });
     expect(await readHouseModel(answering(200, { data: [] }))).toEqual({ status: "off" });
     expect(await readHouseModel(answering(200, { data: [{ id: "" }, { id: 7 }] }))).toEqual({ status: "off" });
     expect(await readHouseModel(answering(200, "not a list"))).toEqual({ status: "off" });
+  });
+
+  it("is unreachable, not off, where the server erred, was busy or didn't answer: it may well offer it", async () => {
+    expect(await readHouseModel(answering(503, {}))).toEqual({ status: "unreachable" });
+    expect(await readHouseModel(answering(502, {}))).toEqual({ status: "unreachable" });
+    expect(await readHouseModel(answering(429, {}))).toEqual({ status: "unreachable" });
+    const offline = (async () => Promise.reject(new TypeError("Failed to fetch"))) as unknown as Parameters<
+      typeof readHouseModel
+    >[0];
+    expect(await readHouseModel(offline)).toEqual({ status: "unreachable" });
   });
 });
 

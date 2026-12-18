@@ -126,18 +126,28 @@ export type HouseModel =
   | { status: "checking" }
   /** Offered, with the model it answers as. */
   | { status: "ready"; model: string }
-  /** Not offered here: signed out, an older server, readers' AI off, or it couldn't be asked. */
-  | { status: "off" };
+  /** Not offered here: signed out, an older server, readers' AI off, or not open to this account. */
+  | { status: "off" }
+  /**
+   * Couldn't be asked just now: the server erred, was busy or didn't answer. Not "off": it may well
+   * be offered, and with no key of the reader's own it is the only way to a model, so it is asked
+   * again (hooks/useHouseModel) and the chat says so, with a way to try again.
+   */
+  | { status: "unreachable"; retry?: () => void };
 
 /**
  * Whether this server offers Brainstorm AI, and its model: `GET /user/ai/v1/models`, which answers
- * from the server's settings and costs nothing. A 404 is a server without it. Asked as a page's
- * own reads are, so a session that can't be renewed is an answer of "off", never a redirect.
+ * from the server's settings and costs nothing. A 404 is a server without it; a 401 or 403, an
+ * account it isn't open to. Asked as a page's own reads are, so a session that can't be renewed is
+ * an answer of "off", never a redirect. A server that erred, was busy (429) or didn't answer is
+ * `unreachable`: asked again, not taken for one that doesn't offer it.
  */
 export async function readHouseModel(fetcher: typeof houseFetch = optionalAuthFetch): Promise<HouseModel> {
   const root = houseRoot();
   if (!root) return { status: "off" };
-  const response = await fetcher(`${root}/models`);
+  const response = await fetcher(`${root}/models`).catch(() => null);
+  if (!response) return { status: "unreachable" };
+  if (response.status === 429 || response.status >= 500) return { status: "unreachable" };
   if (!response.ok) return { status: "off" };
   const body = (await response.json().catch(() => null)) as { data?: { id?: unknown }[] } | null;
   const model = body?.data?.find((m) => typeof m?.id === "string" && m.id)?.id;

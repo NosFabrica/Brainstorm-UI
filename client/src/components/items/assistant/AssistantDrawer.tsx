@@ -956,10 +956,14 @@ function Conversation({
             if (!answer) throw new Error("the search relay didn't answer");
             return answer;
           },
-          // The talk about a trending search's posts, from anyone: one ask a window for the same posts.
+          // The talk about a trending search's posts, counted from their web of trust, through the
+          // perspective the search went through: one ask a window for the same posts.
           engagement: async (posts) => {
+            const searchPov = searchPovNow();
             const ids = posts.map((p) => p.id).join(",");
-            const talk = await askAnswer(`assistant-engagement:${ids}`, SEARCH_WINDOW, () => readEngagement(posts));
+            const talk = await askAnswer(`assistant-engagement:${me}:${searchPov}:${ids}`, SEARCH_WINDOW, () =>
+              readEngagement(posts, { pov: searchPov, userPubkey: me }),
+            );
             if (!talk) throw new Error("the relays didn't answer");
             return talk;
           },
@@ -1381,12 +1385,31 @@ function Conversation({
         !checkingHouse &&
         !source.connected &&
         source.house !== "ready" &&
-        source.saved.keys.length === 0 && (
+        source.saved.keys.length === 0 &&
+        (source.house === "unreachable" ? (
+          // It may well be offered: the server just couldn't be asked. Asked again on its own, and here at a press.
+          <Bubble testId="assistant-house-unreachable">
+            I couldn&apos;t reach {HOUSE_NAME} just now. I&apos;ll keep trying.
+            {source.retryHouse && (
+              <>
+                {" "}
+                <button
+                  type="button"
+                  onClick={source.retryHouse}
+                  className="text-brand-link hover:underline"
+                  data-testid="assistant-house-retry"
+                >
+                  Try again
+                </button>
+              </>
+            )}
+          </Bubble>
+        ) : (
           <Bubble testId="assistant-own-model">
             First I need an AI model to think with. Brainstorm AI isn&apos;t offered here, so add one of your own in
             your AI model settings.
           </Bubble>
-        )}
+        ))}
       {/* Said only while the saved key is the one that will answer: not while another is being connected in its place. */}
       {!source.connected && source.using.from === "saved" && (
         <Bubble testId="assistant-saved-needs-model">

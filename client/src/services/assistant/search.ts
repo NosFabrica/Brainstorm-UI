@@ -9,10 +9,13 @@
  */
 import type { NostrEvent } from "nostr-tools";
 import type { SearchAsk, SearchFound } from "@/lib/assistant/search/search";
-import { ENGAGEMENT_KINDS } from "@/lib/assistant/search/trending";
+import { addressOf, ENGAGEMENT_KINDS, talkersOf } from "@/lib/assistant/search/trending";
 import { nameOf, resultName, type NamedProfile } from "@/lib/displayName";
-import { CONTENT_RELAYS } from "@/lib/relays";
-import { fetchEventsByFilter, fetchProfileMap } from "@/services/nostr";
+import { CONTENT_RELAYS, SEARCH_RELAY } from "@/lib/relays";
+import { requestAllWithReach } from "@/lib/relayRequest";
+import { fetchProfileMap } from "@/services/nostr";
+import { resolveHouseObserver, resolveTrustSource, type TrustSourceRef } from "@/services/trustSource";
+import { authorRanksFrom, inWebOfTrust } from "@/services/wotRanks";
 import { accountManager } from "@/accounts";
 import { getMetadata, type BrainstormAccount } from "@/accounts/metadata";
 import { getActivePerspective } from "@/hooks/useActivePerspective";
@@ -99,34 +102,104 @@ export async function runAssistantSearch(
   };
 }
 
-/** How long the talk about a trending search's posts may take to read. */
+/** How long the talk about a trending search's posts, and whose trust counts, may each take to read. */
 export const ENGAGEMENT_DEADLINE_MS = 8000;
 
 /**
- * Posts asked about in one filter. A public relay answers a filter with 500 events at most, which
- * 500 posts' talk passes (probed 2026-12-18: 500 from each of three, 1,104 on Brainstorm's), so
- * they are asked a hundred at a time.
+ * Posts asked about in one filter of a public relay's. One answers a filter with 500 events at most,
+ * which 500 posts' talk passes (probed 2026-12-18: 500 from each of three), so they are asked a
+ * hundred at a time. Brainstorm's relay is asked for all of them in one filter: it answered 1,104
+ * events for 500 posts in 0.6s, and it works a socket's REQs one after another, so chunks there
+ * would queue behind each other and the last could miss the deadline.
  */
 const ENGAGEMENT_CHUNK = 100;
+const PUBLIC_MOST = 500;
+const OURS_MOST = 5000;
+const RANKS_CHUNK = 100;
+
+const chunksOf = <T>(all: T[], size: number): T[][] => {
+  const out: T[][] = [];
+  for (let i = 0; i < all.length; i += size) out.push(all.slice(i, i + size));
+  return out;
+};
 
 /**
- * The replies, reposts, reactions and zaps about these posts, from anyone: Brainstorm's relay (the
- * whole corpus, unranked: lib/relayPool adds its token) and the public relays that carry notes,
- * which hold talk it may not. A relay that doesn't answer adds nothing; none answering is none.
+ * The scorer whose ranks decide whose talk counts: the person's own where they search through
+ * their own trust and have one, else the house's, as hooks/useLensRanks `useAuthorRanks` picks.
  */
-export async function readEngagement(posts: NostrEvent[]): Promise<NostrEvent[]> {
+async function scorerFor(lens: { pov: SearchPov; userPubkey?: string }): Promise<TrustSourceRef | null> {
+  const own = lens.pov === "mywot" && lens.userPubkey ? await resolveTrustSource(lens.userPubkey) : null;
+  if (own) return own;
+  const house = await resolveHouseObserver();
+  return house ? resolveTrustSource(house) : null;
+}
+
+/** The talk about some posts, and whose of it counts: the people in the person's web of trust. */
+export interface EngagementRead {
+  events: NostrEvent[];
+  counts: (pubkey: string) => boolean;
+}
+
+/**
+ * The replies, reposts, reactions and zaps about these posts, from Brainstorm's relay (the whole
+ * corpus, unranked: lib/relayPool adds its token) and the public relays that carry notes, which
+ * hold talk it may not; by id, and by address for an addressable post. Then the ranks of everyone
+ * who took part, from the scorer of the perspective searched through (services/wotRanks): only
+ * those in the web of trust count, so new keys or spam can't make a post trending.
+ *
+ * Throws where no relay answered, or the ranks couldn't be read: the search then says it couldn't
+ * count, rather than call every post untalked about.
+ */
+/**
+ * A read was heard if its relay finished answering, or sent anything at all: a relay can
+ * stream what it holds and be slow with the end-of-stored-events that follows, and what it
+ * sent is no less true for that.
+ */
+const spoke = (read: { events: NostrEvent[]; reach: { answered: string[] } }) =>
+  read.reach.answered.length > 0 || read.events.length > 0;
+
+export async function readEngagement(
+  posts: NostrEvent[],
+  lens: { pov: SearchPov; userPubkey?: string },
+): Promise<EngagementRead> {
+  const scorer = scorerFor(lens);
   const ids = posts.map((p) => p.id);
-  const chunks: string[][] = [];
-  for (let i = 0; i < ids.length; i += ENGAGEMENT_CHUNK) chunks.push(ids.slice(i, i + ENGAGEMENT_CHUNK));
-  const read = await Promise.all(
-    chunks.map((chunk) =>
-      fetchEventsByFilter(
-        { kinds: ENGAGEMENT_KINDS, "#e": chunk, limit: 2000 },
-        CONTENT_RELAYS,
+  const addresses = posts.map(addressOf).filter((a): a is string => !!a);
+  const kinds = [...ENGAGEMENT_KINDS];
+  const elsewhere = CONTENT_RELAYS.filter((url) => url !== SEARCH_RELAY);
+  const reads = [
+    requestAllWithReach([SEARCH_RELAY], { kinds, "#e": ids, limit: OURS_MOST }, ENGAGEMENT_DEADLINE_MS),
+    ...(addresses.length
+      ? [requestAllWithReach([SEARCH_RELAY], { kinds, "#a": addresses, limit: OURS_MOST }, ENGAGEMENT_DEADLINE_MS)]
+      : []),
+    ...chunksOf(ids, ENGAGEMENT_CHUNK).map((chunk) =>
+      requestAllWithReach(elsewhere, { kinds, "#e": chunk, limit: PUBLIC_MOST }, ENGAGEMENT_DEADLINE_MS),
+    ),
+    ...chunksOf(addresses, ENGAGEMENT_CHUNK).map((chunk) =>
+      requestAllWithReach(elsewhere, { kinds, "#a": chunk, limit: PUBLIC_MOST }, ENGAGEMENT_DEADLINE_MS),
+    ),
+  ];
+  const answers = await Promise.all(reads);
+  if (posts.length && !answers.some(spoke)) throw new Error("the relays didn't answer");
+  // engagementOf counts each event once, whichever reads it came back in.
+  const events = answers.flatMap((a) => a.events);
+  const talkers = talkersOf(events);
+  const ref = await scorer;
+  if (!ref) throw new Error("whose trust counts couldn't be found");
+  const ranked = await Promise.all(
+    chunksOf(talkers, RANKS_CHUNK).map((chunk) =>
+      requestAllWithReach(
+        [ref.relay],
+        { kinds: [30382], authors: [ref.taPubkey], "#d": chunk },
         ENGAGEMENT_DEADLINE_MS,
       ),
     ),
   );
-  // engagementOf counts each event once, whichever chunks it came back in.
-  return read.flat();
+  if (ranked.length && !ranked.some(spoke)) throw new Error("whose trust counts couldn't be read");
+  const ranks = authorRanksFrom(
+    ranked.flatMap((r) => r.events),
+    ref.taPubkey,
+    talkers,
+  );
+  return { events, counts: (pubkey) => pubkey === lens.userPubkey || inWebOfTrust(ranks, pubkey) };
 }

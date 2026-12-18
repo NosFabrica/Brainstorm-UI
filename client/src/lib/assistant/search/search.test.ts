@@ -254,11 +254,16 @@ describe("a turn that searches", () => {
       content: "+",
       tags: [["e", target.id]],
     });
-    const engagement = vi.fn(async () => [
-      { ...note(200, A, 1), tags: [["e", three.id, "", "root"]] }, // a reply: 3
-      react(three, A, 1), // 1
-      react(one, B, 2), // 1
-    ]);
+    const stranger = "9".repeat(64);
+    const engagement = vi.fn(async () => ({
+      events: [
+        { ...note(200, A, 1), tags: [["e", three.id, "", "root"]] }, // a reply: 3
+        react(three, A, 1), // 1
+        react(one, B, 2), // 1
+        react(one, stranger, 3), // not in their web of trust: not counted
+      ],
+      counts: (pubkey: string) => pubkey !== stranger,
+    }));
     const search = { ...bench(), engagement };
     const model = scripted(
       calls(

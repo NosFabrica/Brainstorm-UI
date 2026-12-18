@@ -61,7 +61,9 @@ const { CURATOR, HOUSE, ME, state, publish, endorse, toast, postNote, feedRead, 
       rude: false,
       // Whether Brainstorm AI is offered (hooks/useHouseModel): it is, and thinks, unless a test says.
       house: { status: "ready", model: "brainstorm-observer" } as
-        { status: "off" | "checking" } | { status: "ready"; model: string },
+        | { status: "off" | "checking" }
+        | { status: "ready"; model: string }
+        | { status: "unreachable"; retry?: () => void },
       // The person's saved AI model keys as hooks/useAgentKeys has them, and how often they were read.
       saved: { status: "none" } as {
         status: string;
@@ -594,6 +596,18 @@ describe("the Brainstorm Assistant", () => {
     expect(screen.queryByLabelText("API key")).toBeNull();
     expect(screen.queryByTestId("assistant-setup-done")).toBeNull();
     await user.type(screen.getByTestId("add-by-asking-input"), "add octocat");
+    expect(screen.getByTestId("add-by-asking-send")).toBeDisabled();
+  });
+
+  it("says Brainstorm AI couldn't be reached, not that it isn't offered, with a way to try again", async () => {
+    const retry = vi.fn();
+    state.house = { status: "unreachable", retry };
+    anywhere();
+    const user = await open();
+    expect(screen.getByTestId("assistant-house-unreachable")).toHaveTextContent("couldn't reach Brainstorm AI");
+    expect(screen.queryByTestId("assistant-own-model")).toBeNull();
+    await user.click(screen.getByTestId("assistant-house-retry"));
+    expect(retry).toHaveBeenCalledOnce();
     expect(screen.getByTestId("add-by-asking-send")).toBeDisabled();
   });
 

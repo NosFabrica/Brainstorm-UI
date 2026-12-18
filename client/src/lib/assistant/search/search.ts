@@ -99,10 +99,11 @@ export interface SearchBench {
   /** Runs one search: the results in the relay's order, at most `limit`. */
   run: (ask: SearchAsk) => Promise<{ found: SearchFound[]; more: boolean }>;
   /**
-   * The replies, reposts, reactions and zaps the relays hold about these posts, from anyone
-   * (./trending `ENGAGEMENT_KINDS`). Without it, a trending search says it couldn't be counted.
+   * The replies, reposts, reactions and zaps the relays hold about these posts (./trending
+   * `ENGAGEMENT_KINDS`), and whose of them count: the people in the person's web of trust. Throws
+   * where that can't be read; without it, a trending search says it couldn't be counted.
    */
-  engagement?: (posts: NostrEvent[]) => Promise<NostrEvent[]>;
+  engagement?: (posts: NostrEvent[]) => Promise<{ events: NostrEvent[]; counts: (pubkey: string) => boolean }>;
   /** A search run in an earlier turn, while it is still in hand. */
   recall?: (id: string) => SearchRead | undefined;
 }
@@ -253,7 +254,7 @@ export function searchRelayTool() {
         sort: {
           type: "string",
           enum: ["best", "recent", "trending"],
-          description: `best: the best matches through their trust. recent: the newest first, for what's new or a chart over time. trending: what's being talked about: the ${TRENDING_MOST} posts ranked highest through their trust over the last hours, ordered by the replies, reposts, reactions and zaps each has from anyone. Query may be empty for all of it.`,
+          description: `best: the best matches through their trust. recent: the newest first, for what's new or a chart over time. trending: what's being talked about: the ${TRENDING_MOST} posts ranked highest through their trust over the last hours, ordered by the replies, reposts, reactions and zaps each has from people in their web of trust. Query may be empty for all of it.`,
         },
         hours: {
           type: "integer",
@@ -362,7 +363,7 @@ function rankedOf(read: SearchRead) {
   const over = [words && `about “${words}”`, read.ask.hours ? `in the last ${read.ask.hours} hours` : span]
     .filter(Boolean)
     .join(" ");
-  return `Trending: the ${read.found.length} posts the relay ranks highest through their trust${over ? ` ${over}` : ""}, ordered by how much each was talked about (talk: replies, reposts, reactions and zaps from anyone, as Brainstorm's relay and the public ones have them). Say what they were counted from, not "on all of Nostr".`;
+  return `Trending: the ${read.found.length} posts the relay ranks highest through their trust${over ? ` ${over}` : ""}, ordered by how much each was talked about (talk: replies, reposts, reactions and zaps from people in their web of trust, as Brainstorm's relay and the public ones have them). Say what they were counted from, not "on all of Nostr".`;
 }
 
 /** A search as the model reads it. */
@@ -696,7 +697,8 @@ export const search: CapabilityModule = {
       if (!bench.engagement || !found.length) return { found, talk: "unread" };
       try {
         const posts = found.map((f) => f.event);
-        return { found: byTalk(found, engagementOf(await bench.engagement(posts), posts)), talk: "counted" };
+        const { events, counts } = await bench.engagement(posts);
+        return { found: byTalk(found, engagementOf(events, posts, counts)), talk: "counted" };
       } catch {
         return { found, talk: "unread" };
       }

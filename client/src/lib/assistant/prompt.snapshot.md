@@ -4,7 +4,7 @@ Written by prompt.characterisation.test.ts.
 
 ## Everything the drawer offers, a list on screen
 
-8790 characters of system prompt, 14628 of tools (13): 23418 in all.
+8790 characters of system prompt, 14650 of tools (13): 23440 in all.
 
 ### System prompt
 
@@ -108,7 +108,7 @@ Today is 2026-01-01. Reckon since: and until: from it for "this week", "yesterda
 - `open_page` (2839 characters)
 - `read_setting` (2705 characters)
 - `change_setting` (940 characters)
-- `search_relay` (2581 characters)
+- `search_relay` (2603 characters)
 - `chart_search` (1316 characters)
 - `feature_results` (716 characters)
 - `work_with_relays` (443 characters)
@@ -414,7 +414,7 @@ Today is 2026-01-01. Reckon since: and until: from it for "this week", "yesterda
             "recent",
             "trending"
           ],
-          "description": "best: the best matches through their trust. recent: the newest first, for what's new or a chart over time. trending: what's being talked about: the 500 posts ranked highest through their trust over the last hours, ordered by the replies, reposts, reactions and zaps each has from anyone. Query may be empty for all of it."
+          "description": "best: the best matches through their trust. recent: the newest first, for what's new or a chart over time. trending: what's being talked about: the 500 posts ranked highest through their trust over the last hours, ordered by the replies, reposts, reactions and zaps each has from people in their web of trust. Query may be empty for all of it."
         },
         "hours": {
           "type": "integer",
@@ -556,7 +556,7 @@ Today is 2026-01-01. Reckon since: and until: from it for "this week", "yesterda
 
 ## Everything but lists (the Dictionary holds none)
 
-6343 characters of system prompt, 13358 of tools (11): 19701 in all.
+6343 characters of system prompt, 13380 of tools (11): 19723 in all.
 
 ### System prompt
 
@@ -625,7 +625,7 @@ Today is 2026-01-01. Reckon since: and until: from it for "this week", "yesterda
 - `open_page` (2839 characters)
 - `read_setting` (2705 characters)
 - `change_setting` (940 characters)
-- `search_relay` (2581 characters)
+- `search_relay` (2603 characters)
 - `chart_search` (1316 characters)
 - `feature_results` (716 characters)
 - `work_with_relays` (443 characters)
@@ -877,7 +877,7 @@ Today is 2026-01-01. Reckon since: and until: from it for "this week", "yesterda
             "recent",
             "trending"
           ],
-          "description": "best: the best matches through their trust. recent: the newest first, for what's new or a chart over time. trending: what's being talked about: the 500 posts ranked highest through their trust over the last hours, ordered by the replies, reposts, reactions and zaps each has from anyone. Query may be empty for all of it."
+          "description": "best: the best matches through their trust. recent: the newest first, for what's new or a chart over time. trending: what's being talked about: the 500 posts ranked highest through their trust over the last hours, ordered by the replies, reposts, reactions and zaps each has from people in their web of trust. Query may be empty for all of it."
         },
         "hours": {
           "type": "integer",
