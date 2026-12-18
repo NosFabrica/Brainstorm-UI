@@ -11,6 +11,7 @@ in `NosFabrica/protocols`.
 - **Domain model** — [CONTEXT.md](CONTEXT.md) for the vocabulary, [docs/adr/](docs/adr/) for recorded decisions.
 - **Wire formats this UI consumes** — kind-30382 Trusted Assertions and kind-10040 designation are specified in [NosFabrica/protocols](https://github.com/NosFabrica/protocols) ([trusted-assertions.md](https://github.com/NosFabrica/protocols/blob/main/specs/trusted-assertions.md); GrapeRank semantics in [graperank.md](https://github.com/NosFabrica/protocols/blob/main/specs/graperank.md)).
 - **Assistants and the Treasure Map** — [docs/agents/assistants.md](docs/agents/assistants.md): read before writing a kind 10040, changing setup/Activate or the Treasure Map editor, or naming an Assistant to people.
+- **The chat in the drawer** (code: `lib/assistant/`) — [docs/agents/assistant-capabilities.md](docs/agents/assistant-capabilities.md) before adding a tool or capability, [docs/agents/assistant-instructions.md](docs/agents/assistant-instructions.md) before writing anything its model is told. Instructions are markdown files read on demand; add one only for what a model can't already know ([ADR 0015](docs/adr/0015-the-assistant-is-capabilities-and-instructions.md)).
 - **Reading Nostr data** — from the EventStore; react-query is for the HTTP API: [ADR 0005](docs/adr/0005-nostr-reads-from-the-event-store.md). Review rules: [CODING_STANDARDS.md](CODING_STANDARDS.md).
 - **R&D counterpart** — [TapestryProtocol/tapestry](https://github.com/TapestryProtocol/tapestry), where protocols are piloted before adoption here.
 

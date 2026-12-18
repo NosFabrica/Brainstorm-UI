@@ -1,6 +1,6 @@
-/** A fake DM inbox relay for services/relayLab's tests and the chat's. */
+/** A fake DM inbox relay for services/assistant/relayLab's tests and the chat's. */
 import { verifyEvent, type NostrEvent } from "nostr-tools/pure";
-import { sameRelay, type LabSocket } from "@/services/relayLab";
+import { sameRelay, type LabSocket } from "@/services/assistant/relayLab";
 
 /**
  * A DM inbox relay as NIP-17 has one: it sends a challenge on connecting, takes gift wraps from

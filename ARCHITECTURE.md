@@ -45,6 +45,14 @@ The application uses a React 18 frontend with TypeScript, Vite, Tailwind CSS, an
   Network page's header, filters, results and `useRowScores` (each row's score, cached per
   perspective and, for the reader's own, per viewer and preset), and `pages/agentsuite/`
   My Panel's cards, its form hook and its model.
+- **The chat in the drawer** is capabilities and instructions (ADR 0015). `lib/assistant/turn.ts` is the
+  one loop; each capability (lists, posts, feed, pages, settings, search, relays) is a module in
+  `lib/assistant/<capability>/`, listed in `lib/assistant/capabilities.ts`, with its port in
+  `services/assistant/` and its entries and cards in `components/items/assistant/<capability>/`. What
+  the model is told is markdown under `lib/assistant/instructions/<area>/`, checked and indexed at
+  build time by a vite plugin (`virtual:assistant-instructions`), and mostly read on demand.
+  `lib/assistant/prompt.snapshot.md` records what a model call carries. Guides:
+  `docs/agents/assistant-capabilities.md`, `docs/agents/assistant-instructions.md`.
 - **Search and tags behind their barrels.** `services/search.ts` and `services/tags.ts` are
   the only entry points; the work is in `services/search/` (`tabs`, `query`, `stream`,
   `counts`, `lists`, `suggest`, `sideAsks` for the per-row side-socket questions) and

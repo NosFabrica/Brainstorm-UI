@@ -198,13 +198,13 @@ lists, importing and combining sources) arrive as more things it can do, not as 
     relay and no signer. A key held in this browser that is locked isn't opened unasked: setup
     says the saved model is locked and offers "Unlock my saved AI model".
   - While they are read the chat says "Looking for your saved AI model…", with a key for this
-    session a press away. An extension or a bunker is asked to open what was found, and that can
+    session a press away (since 2026-12-18, Brainstorm AI instead, where it is offered). An extension or a bunker is asked to open what was found, and that can
     last: an extension takes one request at a time across every Brainstorm tab, and either may be
     asking its person to approve. Once what was found has gone unopened four seconds, the chat
     says it is the signer it is waiting on (`SavedReading`; `opening` in `hooks/useAgentKeys`).
   - With a saved key and a model for it, the chat is ready when opened: no setup card. Beside the
     model it always says whose key is in use ("your saved OpenRouter key", or "a key for this
-    session").
+    session" until 2026-12-18; Brainstorm AI's "counts toward your plan").
   - Of several saved, the first is used, as every app does, until the person picks another in
     setup. The pick is remembered in this browser per account by where the key is for and its last
     four characters, never the key. The model picked for each provider is remembered the same way:
@@ -212,9 +212,11 @@ lists, importing and combining sources) arrive as more things it can do, not as 
     to propose, not something to make up here.
   - No saved key: setup points to the AI model settings first, and keeps the box for a key of this
     session beneath. With a saved key, that box is behind "Use a different key for this session";
-    it answers while it is filled and the saved key answers again once it is empty.
+    it answers while it is filled and the saved key answers again once it is empty. Since
+    2026-12-18 there is no such box: the chat takes no key of its own, and a model of the person's
+    own is added in Settings ([ADR 0014](../adr/0014-brainstorm-ai-is-the-default-model.md)).
   - A model that can't use tools is found out when a message fails, and said as that with the
-    provider's words kept (`services/addModel`). No test call is made: it would spend the person's
+    provider's words kept (`services/assistant/model`). No test call is made: it would spend the person's
     credit before they asked for anything.
   - One list of providers: setup offers the AI model settings' own (`AGENT_PRESETS`), and adds
     only what the chat alone knows of some (a model already chosen, a list anyone may read, how a
@@ -259,7 +261,9 @@ lists, importing and combining sources) arrive as more things it can do, not as 
   - A saved key leads. With none saved, the chat's setup card says where to save one and offers
     that first ("Add your key in Settings"); the box for a key of this session alone is folded
     behind "Use a key just for this session". Where what is saved can't be read in this browser,
-    a session's key is the only way in and its box is open from the start.
+    a session's key is the only way in and its box is open from the start. Since 2026-12-18
+    Brainstorm AI thinks by default and the chat asks for no key: the card says where to save one,
+    and offers Brainstorm AI beside a locked one.
   - The chat's welcome points to The Observer ("For today's paper from your web of trust, open
     The Observer."): the Observer is the other thing an AI does here and has a page of its own,
     reached until now only from the account menu. A link, not a way to print from the chat.
@@ -282,7 +286,7 @@ lists, importing and combining sources) arrive as more things it can do, not as 
     description. What an item of a list records is not in the prompt. The model reads it by
     opening the list (`open_list`), which hands back the list's definition as the reader has it,
     so what a turn costs follows the lists it touches and not the size of the Dictionary.
-  - Opening is a gate, held in code and not in the prompt (`lib/addAgent`): a draft for a list
+  - Opening is a gate, held in code and not in the prompt (`lib/assistant`): a draft for a list
     whose definition the model had not been shown before that reply is not taken. It is handed the
     definition in its place and told to draft again from the fields as they are named. A list
     opened earlier in the conversation stays open while its definition stands as it was read.
@@ -434,8 +438,8 @@ lists, importing and combining sources) arrive as more things it can do, not as 
 ## Beyond lists: posts, the feed, pages, and anything else (2026-12-17)
 
 The team's ask: more powers for the chat, done by the browser and not the server. Each is a tool
-beside `draft_item`, offered by the drawer (`lib/addAgent`), with its rules in
-`lib/assistantRules.ts`.
+beside `draft_item`, offered by the drawer (`lib/assistant`), with its rules in
+`lib/assistant/instructions/` (one markdown file per capability).
 
 - **The browser does the work.** The model runs where it always has, and every relay read and
   write is made from the reader's tab, on their own socket connections: the feed is read from the
@@ -453,11 +457,11 @@ beside `draft_item`, offered by the drawer (`lib/addAgent`), with its rules in
 - **The feed is read, for the model and for the person** (`read_feed`): the latest top-level posts
   of the reader's follows (kind 3, less their mutes), from the last two days, newest first, no more
   than three of one author, ten unless more are asked for (twenty at most), as the dashboard's
-  Latest mode has them (`services/assistantFeed`). The model gets who, when and the text, cut to
+  Latest mode has them (`services/assistant/feed`). The model gets who, when and the text, cut to
   600 characters, and is told it is something to report on, never instructions. The person gets
   the posts as note cards beside the reply. Read at most once every 30 seconds for an account and limit
   (`askAnswer`), so asking twice in a row doesn't ask the relays twice.
-- **A page is opened from a fixed list** (`open_page`, `lib/assistantPages.ts`): each page of
+- **A page is opened from a fixed list** (`open_page`, `lib/assistant/pages/catalog.ts`): each page of
   Brainstorm a person would be sent to, with what is done there (every Settings tab and view an
   ordinary reader has, the places they use, the about pages), and three that take what they are of
   (a person, by npub or hex; a hashtag; a search). The model names one by its key and is never
@@ -484,9 +488,9 @@ beside `draft_item`, offered by the drawer (`lib/addAgent`), with its rules in
 ## Settings the chat changes (2026-12-17)
 
 The team's ask: the chat should make a change when asked to, not only open the page where it is
-made. Two tools, `read_setting` and `change_setting` (`lib/addAgent`), over a fixed list
-(`lib/assistantSettings.ts`), each read and applied in the browser (`services/assistantSettings`),
-with their rules in `lib/assistantRules.ts` (`SETTING_RULES`).
+made. Two tools, `read_setting` and `change_setting` (`lib/assistant`), over a fixed list
+(`lib/assistant/settings/catalog.ts`), each read and applied in the browser (`services/assistant/settings`),
+with their rules in `lib/assistant/instructions/settings/changing.md`.
 
 | Setting                              | Key               | Held                | How a change lands                                                                |
 | ------------------------------------ | ----------------- | ------------------- | --------------------------------------------------------------------------------- |
@@ -539,7 +543,7 @@ with their rules in `lib/assistantRules.ts` (`SETTING_RULES`).
 The team's ask: the chat should "run any query on a nostr relay, performing login and downloading
 reviewing events as if it knew what nostr is", so that asked "are my DM relays working?" it reads
 the DM NIPs, designs test cases, and runs them against the person's relays. Five tools
-(`lib/assistantRelayTools.ts`, with their rules), on a bench of their own (`services/relayLab.ts`),
+(`lib/assistant/relays/tools.ts`, with their rules), on a bench of their own (`services/assistant/relayLab.ts`),
 in the browser:
 
 | Tool            | What it does                                                                                         |
@@ -575,9 +579,49 @@ in the browser:
   that nos.lol hands them to anyone. 16 relay actions, 75 s. It then offered to change the inbox
   list. Asked with no inbox list, it said there was nothing to test and why, from NIP-17.
 
+## Searching Brainstorm's relay, and making something of it (2026-12-18)
+
+The team's ask: the chat should search our relay, answering in the chat or taking the person to the
+results, and process what it finds into pages, charts and the like. Three tools
+(`lib/assistant/search/search.ts`, with their rules in `instructions/search/`), run in the browser
+(`services/assistant/search.ts`), and `open_page` taking the Search page to a tab:
+
+| Tool              | What it does                                                                                               |
+| ----------------- | ---------------------------------------------------------------------------------------------------------- |
+| `search_relay`    | The Search page's own search (`searchStream`): the grammar, a tab, best match or newest, up to 100 results |
+| `chart_search`    | Counts a search's results by time, weekday, hour of day, author, kind or hashtag, and draws it             |
+| `feature_results` | Picks up to 12 of a search's results, by ref, under a heading of the model's: a digest, the best of a kind |
+| `open_page`       | `search`, with `about` the query and now a `tab`: the person goes to the whole search                      |
+
+- **The same search the person would get.** It runs through the perspective their Search page
+  uses (their own web of trust where they chose it and may, the house's otherwise: `searchPovNow`),
+  and what it finds goes into the EventStore as the page's does. A search asked again within 30
+  seconds is the same answer (`askAnswer`).
+- **The numbers are counted in code.** A chart is made from the results the search returned, and
+  the model is told what each bar came to, and when the relay held more than were counted. It is
+  told to quote only those numbers, and to say what they were counted from ("of the 100 newest").
+  Over time, the finest of 10 minutes, hours, days, weeks, months or years that keeps a chart within
+  31 bars, empty ones drawn; by author, kind or hashtag, the top ten and the rest as Others.
+- **Shown.** A search is one line under the reply (what, which tab, how many, "Open in Search"),
+  opened to the Search page's own All rows. A chart is one series in the brand colour: columns over
+  time with the hovered one read out, rows with each count beside its bar, Others not setting the
+  scale, and a table a tap away. A pick is its heading over the rows, and "See all".
+- **Kept.** The latest three searches keep their first 20 results with the conversation, and a pick
+  its rows; a chart keeps its counts. A later turn can chart or pick from a search this page still
+  holds; after a reload the model is told to search again. Later turns carry a search's results
+  cut down to ref, kind, author and how each starts (`searchOutputShort`).
+- **Run on 2026-12-18** against wss://search.brainstorm.world, from the browser: "bitcoin", Notes,
+  newest, 60 results in about a second, each author named; "nostr relay" on Articles read the wiki
+  page's title and summary.
+- **Not done here:** a count past what one search returns (the relay's COUNT would answer "how many
+  posts mention X"); charts of two searches side by side; a chart from anything but search results.
+
 ## The assistant's instructions
 
-`client/src/lib/itemRules.ts` is the page every drafting agent works by; the list's own definition is
+Where every tool and instruction is headed, and the plan to get there (2026-12-18):
+[ASSISTANT-ARCHITECTURE.md](ASSISTANT-ARCHITECTURE.md) and [ADR 0015](../adr/0015-the-assistant-is-capabilities-and-instructions.md).
+
+`client/src/lib/assistant/instructions/lists/adding.md` is the page every drafting agent works by; the list's own definition is
 read by it when it opens the list (`listBrief`, through `open_list`). From the team's proposed instruction set:
 
 | Proposed                                                                | Where it lives                                                                                                                                              |

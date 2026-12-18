@@ -4,7 +4,7 @@
  * A model that works from the definitions should do as well cheap as dear; one left to its own
  * idea of what a list records should do worse, most of all on a list of the house's own.
  *
- * Each case is one turn of the real loop (lib/addAgent `addTurn`), so the gate, the rules and the
+ * Each case is one turn of the real loop (lib/assistant `assistantTurn`), so the gate, the rules and the
  * checking are the app's. Only the model is swapped, and what it is shown:
  *
  * - `gated`: as the app runs. The model is told which lists there are, and reads a list's
@@ -21,7 +21,7 @@
  *
  * Nothing here reaches a network: a caller hands in the model (live.test.ts, for a real one).
  */
-import { addTurn, type AddList, type AgentMessage, type Model, type ModelRequest } from "@/lib/addAgent";
+import { assistantTurn, type AddList, type AgentMessage, type Model, type ModelRequest } from "@/lib/assistant";
 
 export type Arm = "gated" | "upfront" | "withheld";
 export const ARMS: readonly Arm[] = ["gated", "upfront", "withheld"];
@@ -107,7 +107,11 @@ async function everyListOpen(lists: AddList<Listed>[]): Promise<AgentMessage[]> 
       ? { text: "They're open.", toolCalls: [] }
       : { text: null, toolCalls: names.map((list, i) => ({ id: `open-${i}`, name: "open_list", input: { list } })) };
   };
-  const turn = await addTurn([], "Open every list before we start.", { model: opener, lists, tail: () => "evalopen" });
+  const turn = await assistantTurn([], "Open every list before we start.", {
+    model: opener,
+    lists,
+    tail: () => "evalopen",
+  });
   return turn.messages;
 }
 
@@ -147,7 +151,7 @@ export async function runCase({
   });
   try {
     const history = arm === "upfront" ? await everyListOpen(lists) : [];
-    const turn = await addTurn(history, test.says, { model: counted, lists, tail: () => "evalcase" });
+    const turn = await assistantTurn(history, test.says, { model: counted, lists, tail: () => "evalcase" });
     const drafts = turn.outcomes.flatMap((o) => (o.kind === "draft" ? [o] : []));
     // Each wanted draft is the one of its list that comes nearest: a draft answers one want.
     const left = [...drafts];

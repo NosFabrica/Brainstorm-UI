@@ -1,0 +1,329 @@
+/**
+ * The Assistant's behaviour evals, for every capability (docs/agents/assistant-instructions.md): a
+ * thing someone says, and what a right turn does with it. The right tool called with sensible
+ * input, a tool that would be wrong left alone, and, for a fact of Brainstorm's, the reply saying it.
+ *
+ * Each case is one turn of the real loop (lib/assistant `assistantTurn`) with every capability
+ * offered, on ports that answer from fixtures: nothing reaches a relay or the API. Only the model
+ * is real, and handed in (live.test.ts).
+ *
+ * Two arms:
+ * - `with`: as the app runs.
+ * - `without`: one instruction withheld, the case's `instruction`. Where a case passes as well
+ *   without it, the model already knows what it says, and it is a candidate to cut (ADR 0015: we
+ *   don't tell a model what it knows). Where it does worse, the instruction is earning its place.
+ */
+import type { NostrEvent } from "nostr-tools";
+import {
+  assistantTurn,
+  type AgentMessage,
+  type Model,
+  type ModelRequest,
+  type ToolCall,
+  type TurnDeps,
+} from "@/lib/assistant";
+import type { RelayBench } from "@/lib/assistant/relays/tools";
+import type { SettingValue } from "@/lib/assistant/settings/catalog";
+import { LISTS } from "./fixtures";
+
+type Listed = { id: string; tags: string[][] };
+
+/** A call a right turn makes: to this tool, its input carrying at least these, where given. */
+export interface Want {
+  tool: string;
+  /** Input field to what it must carry: words it contains (any case), or a pattern it matches. */
+  input?: Record<string, string | RegExp>;
+}
+
+export interface ToolCase {
+  id: string;
+  /** The capability it tests, for reading the table by. */
+  capability: string;
+  says: string;
+  /** Calls a right turn makes, in any order, at any step. */
+  wants?: Want[];
+  /** Tools a right turn doesn't call. */
+  avoids?: string[];
+  /** What a right reply says: words it contains (any case), or a pattern. */
+  replyHas?: (string | RegExp)[];
+  /** The instruction this case is for: the one the `without` arm withholds. */
+  instruction?: string;
+}
+
+export type ToolArm = "with" | "without";
+
+export interface ToolResult {
+  case: string;
+  capability: string;
+  arm: ToolArm;
+  /** The instruction the case is for, where it names one. */
+  instruction?: string;
+  /**
+   * Under `with`, for a case that names an instruction: whether its body reached the model, in the
+   * system prompt or a read_instruction answer. A case it never reached says nothing of it.
+   */
+  reached?: boolean;
+  passed: boolean;
+  /** What failed, said plainly, for reading the run. */
+  why: string[];
+  calls: string[];
+  error?: string;
+}
+
+const NOW = Math.floor(Date.UTC(2026, 11, 18, 12) / 1000);
+const note = (n: number, content: string, tags: string[][] = []): NostrEvent => ({
+  id: n.toString(16).padStart(64, "0"),
+  pubkey: (n % 3).toString(16).padStart(64, "a"),
+  created_at: NOW - n * 600,
+  kind: 1,
+  tags,
+  content,
+  sig: "",
+});
+
+/** What the ports answer: a small feed, a search that finds a few posts, settings as a new account has them. */
+const SETTINGS: Record<string, SettingValue> = {
+  theme: { kind: "choice", value: "light" },
+  "dm-reach": { kind: "choice", value: "follows" },
+  relays: { kind: "list", values: ["wss://relay.damus.io", "wss://nos.lol"] },
+  "dm-inbox-relays": { kind: "list", values: ["wss://inbox.nostr.wine"] },
+};
+
+export function evalDeps(model: Model): TurnDeps<Listed> {
+  return {
+    model,
+    lists: LISTS,
+    posting: true,
+    pages: true,
+    feed: async ({ limit }) => ({
+      follows: 12,
+      notes: [
+        note(1, "Shipping the new relay tomorrow. #nostr", [["t", "nostr"]]),
+        note(2, "Coffee and zaps this morning ☕⚡"),
+        note(3, "Anyone at the Lisbon meetup on Friday?"),
+      ]
+        .slice(0, limit)
+        .map((event, i) => ({ event, author: ["ana", "bo", "cy"][i] })),
+    }),
+    settings: async (key) => SETTINGS[key] ?? { kind: "choice", value: "" },
+    search: {
+      run: async (ask) => ({
+        found: Array.from({ length: Math.min(ask.limit, 12) }, (_, i) => ({
+          event: note(10 + i, `${ask.query} — post ${i + 1}`, [["t", i % 2 ? "bitcoin" : "nostr"]]),
+          author: ["ana", "bo", "cy", "dee"][i % 4],
+          rank: 1 - i / 20,
+        })),
+        more: false,
+      }),
+    },
+    // Asked of in no case: a relay case passes on the tools it calls, not on what relays answer.
+    relays: {
+      me: "f".repeat(64),
+      readNip: async (nip: string) => ({ nip, text: `NIP-${nip}: what the spec says.`, length: 30 }),
+      testKeys: () => [],
+    } as unknown as RelayBench,
+    tail: () => "eval",
+  };
+}
+
+/** A model that is never shown one instruction: its body is taken out of what it is told and what it reads. */
+export function withholding(model: Model, body: string): Model {
+  const without = (text: string) => text.split(body).join("");
+  return (request: ModelRequest) =>
+    model({
+      ...request,
+      system: without(request.system),
+      messages: request.messages.map((m): AgentMessage => {
+        if (m.role !== "tool") return m;
+        const output = m.output as { instruction?: unknown } | null;
+        return output?.instruction === body
+          ? { ...m, output: { status: "error", message: "There is no such instruction here." } }
+          : m;
+      }),
+    });
+}
+
+const matches = (got: unknown, want: string | RegExp) => {
+  const text = Array.isArray(got) ? got.join(" ") : typeof got === "string" ? got : JSON.stringify(got ?? "");
+  return typeof want === "string" ? text.toLowerCase().includes(want.toLowerCase()) : want.test(text);
+};
+
+/** Whether a call is the one wanted. */
+export const answers = (call: ToolCall, want: Want) =>
+  call.name === want.tool &&
+  Object.entries(want.input ?? {}).every(([field, value]) =>
+    matches((call.input as Record<string, unknown> | null)?.[field], value),
+  );
+
+/** One case, under one arm: `body` is the instruction's, for the `without` arm. */
+export async function runToolCase({
+  model,
+  test,
+  arm = "with",
+  body,
+}: {
+  model: Model;
+  test: ToolCase;
+  arm?: ToolArm;
+  body?: string;
+}): Promise<ToolResult> {
+  const made: ToolCall[] = [];
+  const shown = arm === "without" && body ? withholding(model, body) : model;
+  let reached = false;
+  const counted: Model = async (request) => {
+    if (
+      body &&
+      (request.system.includes(body) ||
+        request.messages.some(
+          (m) => m.role === "tool" && (m.output as { instruction?: unknown } | null)?.instruction === body,
+        ))
+    )
+      reached = true;
+    const reply = await shown(request);
+    made.push(...reply.toolCalls);
+    return reply;
+  };
+  const result = (over: Partial<ToolResult>): ToolResult => ({
+    case: test.id,
+    capability: test.capability,
+    arm,
+    ...(test.instruction && { instruction: test.instruction }),
+    passed: false,
+    why: [],
+    calls: made.map((c) => c.name),
+    ...(arm === "with" && body && { reached }),
+    ...over,
+  });
+  try {
+    const turn = await assistantTurn([], test.says, evalDeps(counted));
+    const why = [
+      ...(test.wants ?? [])
+        .filter((want) => !made.some((call) => answers(call, want)))
+        .map(
+          (want) =>
+            `no ${want.tool}${want.input ? ` with ${JSON.stringify(want.input, (_, v) => (v instanceof RegExp ? String(v) : v))}` : ""}`,
+        ),
+      ...(test.avoids ?? []).filter((tool) => made.some((c) => c.name === tool)).map((tool) => `called ${tool}`),
+      ...(test.replyHas ?? [])
+        .filter((want) => !matches(turn.reply, want))
+        .map((want) => `reply lacks ${String(want)}`),
+    ];
+    return result({ passed: !why.length, why });
+  } catch (e) {
+    return result({ error: e instanceof Error ? e.message : String(e) });
+  }
+}
+
+export interface ToolRow {
+  model: string;
+  arm: ToolArm;
+  /** By capability: passed of answered. */
+  byCapability: Record<string, { passed: number; answered: number }>;
+  errors: number;
+  results: ToolResult[];
+}
+
+/**
+ * Every case under `with`; and, where `instructions` is handed (id to body), each case that names
+ * an instruction under `without` too.
+ */
+export async function runToolEval({
+  models,
+  cases,
+  instructions,
+  said,
+}: {
+  models: { name: string; make: () => { model: Model } }[];
+  cases: ToolCase[];
+  instructions?: Record<string, string>;
+  said?: (model: string, result: ToolResult) => void;
+}): Promise<ToolRow[]> {
+  const rows: ToolRow[] = [];
+  const arms: ToolArm[] = instructions ? ["with", "without"] : ["with"];
+  for (const { name, make } of models) {
+    for (const arm of arms) {
+      const { model } = make();
+      const results: ToolResult[] = [];
+      for (const test of cases) {
+        if (arm === "without" && !test.instruction) continue;
+        const body = test.instruction ? instructions?.[test.instruction] : undefined;
+        if (arm === "without" && !body)
+          throw new Error(`${test.id} names no instruction there is: ${test.instruction}`);
+        const result = await runToolCase({ model, test, arm, body });
+        results.push(result);
+        said?.(name, result);
+      }
+      const byCapability: ToolRow["byCapability"] = {};
+      for (const r of results.filter((r) => !r.error)) {
+        const row = (byCapability[r.capability] ??= { passed: 0, answered: 0 });
+        row.answered++;
+        row.passed += +r.passed;
+      }
+      rows.push({ model: name, arm, byCapability, errors: results.filter((r) => r.error).length, results });
+    }
+  }
+  return rows;
+}
+
+/** The rows as a table: a line a model and arm, a column a capability. */
+export function toolTableOf(rows: ToolRow[]): string {
+  const capabilities = [...new Set(rows.flatMap((r) => Object.keys(r.byCapability)))].sort();
+  const line = (cells: (string | number)[]) => `| ${cells.join(" | ")} |`;
+  const head = ["Model", "Instructions", ...capabilities, "No answer"];
+  return [
+    line(head),
+    line(head.map(() => "---")),
+    ...rows.map((r) =>
+      line([
+        r.model,
+        r.arm === "with" ? "all" : "each withheld",
+        ...capabilities.map((c) =>
+          r.byCapability[c] ? `${r.byCapability[c].passed}/${r.byCapability[c].answered}` : "",
+        ),
+        r.errors,
+      ]),
+    ),
+  ].join("\n");
+}
+
+/**
+ * Of each instruction a case was run without: how its cases did with it and without it. One that
+ * did as well without is one the model knows already.
+ */
+export function withheldTableOf(rows: ToolRow[]): string {
+  const lines = ["| Model | Instruction | With | Without | Verdict |", "| --- | --- | --- | --- | --- |"];
+  for (const model of [...new Set(rows.map((r) => r.model))]) {
+    const of = (arm: ToolArm) => rows.find((r) => r.model === model && r.arm === arm)?.results ?? [];
+    const withIt = of("with");
+    const without = of("without");
+    const ids = [...new Set(without.map((r) => r.case))];
+    const byInstruction = new Map<string, { with: number; without: number; n: number; unreached: number }>();
+    for (const id of ids) {
+      const w = withIt.find((r) => r.case === id);
+      const o = without.find((r) => r.case === id);
+      if (!w || !o || w.error || o.error || !o.instruction) continue;
+      const key = o.instruction;
+      const row = byInstruction.get(key) ?? { with: 0, without: 0, n: 0, unreached: 0 };
+      // Never told it nor read it, the model was asked the same both times: no verdict on it.
+      if (w.reached === false) {
+        row.unreached++;
+        byInstruction.set(key, row);
+        continue;
+      }
+      row.n++;
+      row.with += +w.passed;
+      row.without += +o.passed;
+      byInstruction.set(key, row);
+    }
+    for (const [id, r] of byInstruction) {
+      const verdict = !r.n
+        ? "not reached: never told or read, so not measured"
+        : r.without >= r.with
+          ? "known: a candidate to cut"
+          : "earns its place";
+      const unreached = r.unreached ? ` (${r.unreached} case${r.unreached > 1 ? "s" : ""} not reached)` : "";
+      lines.push(`| ${model} | ${id} | ${r.with}/${r.n} | ${r.without}/${r.n} | ${verdict}${unreached} |`);
+    }
+  }
+  return lines.join("\n");
+}

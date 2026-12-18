@@ -3,7 +3,7 @@
  * from the house dictionary's definitions from one that guesses, and counts what each cost.
  */
 import { describe, expect, it } from "vitest";
-import type { Model, ModelReply, ModelRequest } from "@/lib/addAgent";
+import type { Model, ModelReply, ModelRequest } from "@/lib/assistant";
 import { BENCHES, CASES, LISTS } from "./fixtures";
 import { runCase, runEval, tableOf, type EvalCase } from "./harness";
 

@@ -1,6 +1,6 @@
 // @vitest-environment node
 /**
- * The assistant's model comparison against real models (harness.ts). It spends credit on the key
+ * The assistant's evals against real models. It spends credit on the key
  * it is given, so it never runs on its own: only through its own script, which says it is meant
  * (`ASSISTANT_EVAL=run`), and with `ASSISTANT_EVAL_KEY` and `ASSISTANT_EVAL_MODELS` both set, by
  * whoever's key it is. A key left set in a shell runs nothing under `npm test`.
@@ -9,14 +9,22 @@
  *
  * - `ASSISTANT_EVAL_MODELS`: the models to compare, by the provider's own ids, separated by commas.
  * - `ASSISTANT_EVAL_URL`: an OpenAI-style address other than OpenRouter's.
- * - `ASSISTANT_EVAL_ARMS`: some of `gated,upfront,withheld`, where not all three.
+ * - `ASSISTANT_EVAL_SUITE`: `lists` or `tools`, where not both.
+ *   - `lists` (harness.ts): adding to lists, `gated` against `upfront` against `withheld` definitions.
+ *   - `tools` (toolHarness.ts): a case or more a capability (toolCases.ts), each with its instruction
+ *     file and, where a case names one, without it: an instruction the models do as well without is
+ *     one to cut (docs/agents/assistant-instructions.md).
+ * - `ASSISTANT_EVAL_ARMS`: some of `gated,upfront,withheld`, where not all three (`lists` only).
  *
  * The key is read from the environment and sent only to that address. Nothing here prints it.
  */
 import { describe, expect, it } from "vitest";
-import { chatCompletionsModel } from "@/services/addModel";
+import { readInstructions } from "@/lib/assistant/instructions/plugin";
+import { chatCompletionsModel } from "@/services/assistant/model";
 import { CASES, LISTS } from "./fixtures";
 import { ARMS, runEval, tableOf, type Arm, type EvalModel } from "./harness";
+import { TOOL_CASES } from "./toolCases";
+import { runToolEval, toolTableOf, withheldTableOf } from "./toolHarness";
 
 const env = (name: string) => process.env[name]?.trim() ?? "";
 const KEY = env("ASSISTANT_EVAL_KEY");
@@ -35,6 +43,11 @@ const unknown = asked.filter((a) => !ARMS.includes(a as Arm));
 if (MEANT && unknown.length)
   throw new Error(`ASSISTANT_EVAL_ARMS names no such arm: ${unknown.join(", ")}. There are ${ARMS.join(", ")}.`);
 const arms = asked.length ? ARMS.filter((a) => asked.includes(a)) : ARMS;
+const SUITES = ["lists", "tools"] as const;
+const suite = env("ASSISTANT_EVAL_SUITE");
+if (MEANT && suite && !SUITES.includes(suite as (typeof SUITES)[number]))
+  throw new Error(`ASSISTANT_EVAL_SUITE names no such suite: ${suite}. There are ${SUITES.join(", ")}.`);
+const runs = (one: (typeof SUITES)[number]) => MEANT && !!KEY && MODELS.length > 0 && (!suite || suite === one);
 
 // The test setup puts a fetch that refuses in place of the network before each test: this is the
 // one suite that means to reach it, and takes the real one while it is still there.
@@ -67,7 +80,7 @@ const reached = (model: string): EvalModel => ({
   },
 });
 
-describe.skipIf(!MEANT || !KEY || !MODELS.length)("the assistant's model comparison, against real models", () => {
+describe.skipIf(!runs("lists"))("the assistant's model comparison, against real models", () => {
   it(
     "asks each model the same things, with the dictionary's definitions and without",
     async () => {
@@ -83,6 +96,27 @@ describe.skipIf(!MEANT || !KEY || !MODELS.length)("the assistant's model compari
       });
       console.log(`\n${tableOf(rows)}\n`);
       // A run that never got an answer measured nothing: the key, the address or a model's id is wrong.
+      const answered = rows.flatMap((r) => r.results).filter((r) => !r.error);
+      expect(answered.length, rows.flatMap((r) => r.results).find((r) => r.error)?.error).toBeGreaterThan(0);
+    },
+    30 * 60_000,
+  );
+});
+
+describe.skipIf(!runs("tools"))("the assistant's capabilities and instructions, against real models", () => {
+  it(
+    "asks each model each capability's cases, with each case's instruction and without it",
+    async () => {
+      const rows = await runToolEval({
+        models: MODELS.map(reached),
+        cases: TOOL_CASES,
+        instructions: Object.fromEntries(readInstructions().map((i) => [i.id, i.body])),
+        said: (model, r) =>
+          console.log(
+            `${r.error ? "----" : r.passed ? "pass" : "FAIL"}  ${model}  ${r.arm}  ${r.case}  [${r.calls.join(" ")}]${r.why.length ? `  ${r.why.join("; ")}` : ""}${r.error ? `; no answer: ${r.error}` : ""}`,
+          ),
+      });
+      console.log(`\n${toolTableOf(rows)}\n\n${withheldTableOf(rows)}\n`);
       const answered = rows.flatMap((r) => r.results).filter((r) => !r.error);
       expect(answered.length, rows.flatMap((r) => r.results).find((r) => r.error)?.error).toBeGreaterThan(0);
     },

@@ -1,0 +1,204 @@
+/**
+ * The Assistant's instructions, checked as a whole (docs/agents/assistant-instructions.md): what the
+ * build checks of each file (./plugin), and what only the app can say: that the tools they name are
+ * real, that each area is a capability's, and that a body names no tool it isn't sent with.
+ */
+import { describe, expect, it } from "vitest";
+import { CAPABILITIES } from "@/lib/assistant/capabilities";
+import { assistantTurn } from "@/lib/assistant/turn";
+import type { ModelRequest, TurnDeps } from "@/lib/assistant/types";
+import type { RelayBench } from "@/lib/assistant/relays/tools";
+import { LISTS } from "@/test/assistantEval/fixtures";
+import { parseInstruction } from "./format";
+import { readInstructions } from "./plugin";
+import { INSTRUCTIONS, libraryFor, readInstruction } from "./registry";
+import { guideFor, READ_INSTRUCTION } from "./guide";
+import { ASSISTANT_PAGES } from "@/lib/assistant/pages/catalog";
+import { pageInstruction } from "@/lib/assistant/pages/pages";
+
+type Listed = { id: string; tags: string[][] };
+
+/** Every tool there is: the drawer's whole offer. */
+async function everyTool(): Promise<Set<string>> {
+  let asked: ModelRequest | null = null;
+  const deps: TurnDeps<Listed> = {
+    model: async (request) => {
+      asked = request;
+      return { text: "ok", toolCalls: [] };
+    },
+    lists: LISTS,
+    posting: true,
+    pages: true,
+    feed: async () => ({ notes: [], follows: 0 }),
+    settings: async () => ({ kind: "choice", value: "" }),
+    search: { run: async () => ({ found: [], more: false }) },
+    relays: { me: "a".repeat(64) } as RelayBench,
+    tail: () => "t",
+  };
+  // A conversation that has worked with relays already is offered their tools whole.
+  await assistantTurn([{ role: "tool", callId: "c", name: "work_with_relays", output: {} }], "hi", deps);
+  return new Set(asked!.tools.map((t) => t.name));
+}
+
+const all = readInstructions();
+
+describe("the Assistant's instructions", () => {
+  it("are read by the build without a problem, and served as they are", () => {
+    expect(all.length).toBeGreaterThan(0);
+    expect(INSTRUCTIONS.map((i) => i.id)).toEqual(all.map((i) => i.id));
+  });
+
+  it("each belong to a capability, or to the core", () => {
+    const areas = new Set(["core", ...CAPABILITIES.map((c) => c.id)]);
+    expect(all.filter((i) => !areas.has(i.area)).map((i) => i.id)).toEqual([]);
+  });
+
+  it("name only tools there are", async () => {
+    const tools = await everyTool();
+    expect(all.flatMap((i) => i.tools.filter((t) => !tools.has(t)).map((t) => `${i.id}: ${t}`))).toEqual([]);
+  });
+
+  it("name in their words only tools they are sent with", async () => {
+    const tools = [...(await everyTool())];
+    const named = all.flatMap((i) =>
+      tools
+        .filter((t) => new RegExp(`\\b${t}\\b`).test(i.body) && !i.tools.includes(t))
+        .map((t) => `${i.id} names ${t}`),
+    );
+    expect(named).toEqual([]);
+  });
+
+  it("are read whole, body and all, by id", async () => {
+    for (const { id, body } of all) expect((await readInstruction(id))?.body).toBe(body);
+    expect(await readInstruction("no.such")).toBeUndefined();
+  });
+});
+
+describe("finding an instruction by what is said (no model)", () => {
+  /** How far down an instruction may be found for one of its own asks. */
+  const TOP = 3;
+
+  it("finds each by every one of its asks, among the first few", async () => {
+    const library = libraryFor(await everyTool(), ASSISTANT_PAGES.map(pageInstruction));
+    const missed = all
+      .filter((i) => i.load === "asked")
+      .flatMap((i) =>
+        i.asks
+          .filter((ask) => !library.find(ask, TOP).some((f) => f.meta.id === i.id))
+          .map(
+            (ask) =>
+              `${i.id} isn't found for "${ask}": ${
+                library
+                  .find(ask, TOP)
+                  .map((f) => f.meta.id)
+                  .join(", ") || "nothing"
+              }`,
+          ),
+      );
+    expect(missed).toEqual([]);
+  });
+
+  it("finds each page by what is done on it", async () => {
+    const library = libraryFor(await everyTool(), ASSISTANT_PAGES.map(pageInstruction));
+    const missed = ASSISTANT_PAGES.filter(
+      (p) => !library.find(p.holds, TOP).some((f) => f.meta.id === `pages.${p.key}`),
+    ).map((p) => p.key);
+    expect(missed).toEqual([]);
+  });
+
+  it("finds nothing for what no instruction is about", async () => {
+    const library = libraryFor(await everyTool(), ASSISTANT_PAGES.map(pageInstruction));
+    expect(library.find("write me a haiku about autumn leaves")).toEqual([]);
+    expect(library.find("hi")).toEqual([]);
+  });
+
+  it("finds each by its asks however few others are offered with it", () => {
+    // The smallest library it can be in: only its own tools offered, and no pages beside it.
+    const missed = all
+      .filter((i) => i.load === "asked")
+      .flatMap((i) => {
+        const alone = libraryFor(new Set(i.tools));
+        return i.asks
+          .filter((ask) => !alone.find(ask, TOP).some((f) => f.meta.id === i.id))
+          .map((ask) => `${i.id} isn't found for "${ask}" among ${alone.all.length}`);
+      });
+    expect(missed).toEqual([]);
+  });
+
+  it("finds only what its tools are offered for", () => {
+    const bare = libraryFor(new Set());
+    expect(bare.all.map((i) => i.id)).not.toContain("search.trending");
+    expect(bare.all.map((i) => i.id)).toContain("core.trust-signals");
+  });
+});
+
+describe("an instruction file", () => {
+  const file = (head: string, body = "Do the thing.") => `---\n${head}\n---\n\n${body}\n`;
+
+  it("is read with its front matter", () => {
+    expect(
+      parseInstruction(
+        file(
+          'id: search.trending\narea: search\nsummary: "What\'s trending"\ntools: [search_relay, chart_search]\nasks:\n  - what is trending\n  - top hashtags',
+        ),
+        "search",
+      ),
+    ).toEqual({
+      instruction: {
+        id: "search.trending",
+        area: "search",
+        summary: "What's trending",
+        tools: ["search_relay", "chart_search"],
+        asks: ["what is trending", "top hashtags"],
+        load: "asked",
+        order: 100,
+        body: "Do the thing.",
+      },
+    });
+  });
+
+  it("says what is wrong with it", () => {
+    const wrong = parseInstruction(file("id: Search.x\narea: feed\nload: offered\ncolour: red"), "search");
+    expect("problems" in wrong && wrong.problems).toEqual([
+      'There is no field "colour". The fields are: id, area, summary, tools, asks, load, order, owner.',
+      'Its id "Search.x" doesn\'t start with its area, "feed.".',
+      'Its id "Search.x" isn\'t <area>.<name> in lowercase letters, digits and hyphens.',
+      'Its area is "feed", but it is in the folder "search".',
+      "It has no summary.",
+      "It is told where its tools are offered, so it needs tools.",
+    ]);
+    expect(parseInstruction("no front matter")).toEqual({
+      problems: ["It has no front matter: start it with --- and its fields, then --- again."],
+    });
+  });
+
+  it("read when asked about, says what it's asked by", () => {
+    const wrong = parseInstruction(file("id: feed.x\narea: feed\nsummary: s"));
+    expect("problems" in wrong && wrong.problems).toEqual([
+      "It is read when asked about, so it needs asks: what a person says that it's for.",
+    ]);
+  });
+});
+
+describe("an instruction that can't be loaded", () => {
+  // As after a deploy, or offline: the area's bodies are a chunk the browser can't fetch.
+  const unloadable = () => {
+    const library = libraryFor(new Set(["search_relay", "chart_search", "feature_results"]));
+    return { ...library, read: () => Promise.reject(new Error("Failed to fetch dynamically imported module")) };
+  };
+  const turn = { history: [], said: "what's trending on nostr", tail: () => "t", doing: () => {}, ended: false };
+
+  it("is told by its summary before the first call, and the turn goes on", async () => {
+    const guide = guideFor(unloadable, turn);
+    await guide.prepare();
+    expect(guide.context?.join("")).toContain("search.trending: What's trending");
+  });
+
+  it("is answered as not loaded when the model reads it", async () => {
+    const guide = guideFor(unloadable, turn);
+    expect(await guide.run({ id: "c", name: READ_INSTRUCTION, input: { id: "search.trending" } }, 0)).toMatchObject({
+      status: "error",
+      message: expect.stringContaining("couldn't be loaded"),
+    });
+  });
+});

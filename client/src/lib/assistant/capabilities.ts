@@ -1,0 +1,21 @@
+/**
+ * Every capability of the Assistant's chat, in the order the model is told them: their tools in
+ * this order, and their instructions. A new capability is a folder of lib/assistant and a line here
+ * (docs/agents/assistant-capabilities.md).
+ */
+import type { CapabilityModule } from "@/lib/assistant/types";
+import { lists } from "@/lib/assistant/lists/lists";
+import { posts } from "@/lib/assistant/posts/posts";
+import { feed } from "@/lib/assistant/feed/feed";
+import { pages } from "@/lib/assistant/pages/pages";
+import { settings } from "@/lib/assistant/settings/settings";
+import { search } from "@/lib/assistant/search/search";
+import { relays } from "@/lib/assistant/relays/relays";
+
+export const CAPABILITIES: readonly CapabilityModule[] = [lists, posts, feed, pages, settings, search, relays];
+
+/**
+ * Whose words close a turn the model ends without any of its own, first to last: of what was done,
+ * the most particular. A draft says more than a page opened beside it.
+ */
+export const ENDINGS_FIRST: readonly string[] = ["lists", "posts", "feed", "settings", "search", "pages"];
