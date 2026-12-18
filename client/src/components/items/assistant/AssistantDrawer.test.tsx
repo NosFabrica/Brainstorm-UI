@@ -11,7 +11,7 @@ import { renderWithProviders } from "@/test/utils";
 import { stubControllableIntersectionObserver } from "@/test/controllableIntersectionObserver";
 import { stubVisibleIntersectionObserver } from "@/test/visibleIntersectionObserver";
 import { resolveConcept, type HeaderEvent } from "@/lib/conceptResolution";
-import type { ModelReply } from "@/lib/addAgent";
+import type { ModelReply } from "@/lib/assistant";
 import { AGENT_PRESETS } from "@/lib/agentKeys";
 import { eventStore } from "@/lib/eventStore";
 
@@ -74,10 +74,10 @@ const { CURATOR, HOUSE, ME, state, publish, endorse, toast, postNote, feedRead, 
     publish: vi.fn(),
     endorse: vi.fn(),
     toast: vi.fn(),
-    // A post signed and sent (services/notes), and the feed read from the relays (services/assistantFeed).
+    // A post signed and sent (services/notes), and the feed read from the relays (services/assistant/feed).
     postNote: vi.fn(),
     feedRead: vi.fn(),
-    // A setting read and a change applied, in the browser (services/assistantSettings).
+    // A setting read and a change applied, in the browser (services/assistant/settings).
     settingNow: vi.fn(),
     settingApply: vi.fn(),
   }),
@@ -102,8 +102,8 @@ vi.mock("@/hooks/useLinkTemplates", () => {
 });
 vi.mock("@/services/lists", () => ({ publishListEvent: (t: unknown) => publish(t) }));
 vi.mock("@/services/notes", () => ({ publishNote: (text: string) => postNote(text) }));
-vi.mock("@/services/assistantFeed", () => ({ readFeed: (...args: unknown[]) => feedRead(...args) }));
-vi.mock("@/services/assistantSettings", () => ({
+vi.mock("@/services/assistant/feed", () => ({ readFeed: (...args: unknown[]) => feedRead(...args) }));
+vi.mock("@/services/assistant/settings", () => ({
   readSetting: (...args: unknown[]) => settingNow(...args),
   applySetting: (...args: unknown[]) => settingApply(...args),
 }));
@@ -154,13 +154,13 @@ vi.mock("@/services/itemEngagement", async (original) => {
     },
   };
 });
-vi.mock("@/services/addModel", () => {
+vi.mock("@/services/assistant/model", () => {
   type Call = { id: string; name: string; input: { list?: unknown } };
   type Asked = {
     messages: { role: string; output?: { name?: unknown; records?: unknown } | null }[];
     tools: { name: string; inputSchema: { properties?: { list?: { enum?: string[] } } } }[];
   };
-  /** The lists a reply drafts for that the conversation hasn't opened yet (lib/addAgent: a draft is taken only for a list that was). */
+  /** The lists a reply drafts for that the conversation hasn't opened yet (lib/assistant: a draft is taken only for a list that was). */
   const unopened = (request: Asked, reply: { toolCalls?: Call[] } | undefined): string[] => {
     const shown = new Set(
       request.messages.flatMap((m) =>
@@ -204,7 +204,7 @@ vi.mock("@/services/addModel", () => {
 // The house dictionary's concepts (hooks/useDictionaryConcepts): every list the assistant can add
 // to, unless a test says which it holds.
 vi.mock("@/hooks/useDictionaryConcepts", async () => {
-  const { READY_LISTS } = await import("@/components/items/assistant/readyLists");
+  const { READY_LISTS } = await import("@/components/items/assistant/lists/readyLists");
   const all = READY_LISTS.map((l) => l.list);
   return {
     useDictionaryConcepts: () => ({ shown: state.dictionary ?? all, rendered: [], known: state.dictionaryKnown }),

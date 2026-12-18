@@ -6,6 +6,7 @@ import { fileURLToPath } from "url";
 import zlib from "zlib";
 import { precacheLists, type BuiltFile } from "./client/src/sw/precache";
 import { bundleReport, type BudgetFile } from "./client/src/buildChecks/bundleBudget";
+import { assistantInstructions } from "./client/src/lib/assistant/instructions/plugin";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
@@ -246,6 +247,7 @@ export default defineConfig({
     spaFallbackPlugin(),
     serviceWorkerPlugin(),
     bundleBudgetPlugin(),
+    assistantInstructions(),
   ],
   define: {
     __BUILD_ID__: JSON.stringify(BUILD_ID),

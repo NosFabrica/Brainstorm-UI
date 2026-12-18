@@ -14,7 +14,7 @@
  * The key is read from the environment and sent only to that address. Nothing here prints it.
  */
 import { describe, expect, it } from "vitest";
-import { chatCompletionsModel } from "@/services/addModel";
+import { chatCompletionsModel } from "@/services/assistant/model";
 import { CASES, LISTS } from "./fixtures";
 import { ARMS, runEval, tableOf, type Arm, type EvalModel } from "./harness";
 

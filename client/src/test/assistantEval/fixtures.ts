@@ -6,7 +6,7 @@
  * else: the only thing that varies between runs is the model, and whether it had the definitions.
  * One list, Workshop benches, is the house's own: no model can know its fields without reading them.
  */
-import type { AddList } from "@/lib/addAgent";
+import type { AddList } from "@/lib/assistant";
 import type { HeaderEvent } from "@/lib/conceptResolution";
 import type { EvalCase } from "./harness";
 

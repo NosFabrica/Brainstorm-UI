@@ -1,7 +1,7 @@
 /**
  * Talking to the Brainstorm Assistant: a button in the corner of every page
  * and the drawer it opens. The reader says what to add; a model they bring
- * works out which list it is for and drafts it (lib/addAgent); what came of
+ * works out which list it is for and drafts it (lib/assistant); what came of
  * each request sits in the turn that made it, as a small card that says which
  * list it is for; and the reader publishes what they want, signed by them as
  * List Management's form signs an item (services/lists).
@@ -104,26 +104,26 @@ import {
   type SavedConversation,
   SEARCH_EVENTS_KEPT,
 } from "@/components/items/assistant/conversationStore";
-import { FeedCards, PostCard } from "@/components/items/assistant/PostCards";
-import { SettingCard } from "@/components/items/assistant/SettingCards";
-import { RelayCard } from "@/components/items/assistant/RelayCard";
-import { FeaturedResults, SearchChartCard, SearchEntryCard } from "@/components/items/assistant/SearchCards";
-import type { SearchRead } from "@/lib/assistantSearch";
-import { runAssistantSearch, searchPovNow } from "@/services/assistantSearch";
-import { choiceLabel, settingOf, waitsForConfirm, type SettingChange } from "@/lib/assistantSettings";
+import { FeedCards, PostCard } from "@/components/items/assistant/posts/PostCards";
+import { SettingCard } from "@/components/items/assistant/settings/SettingCards";
+import { RelayCard } from "@/components/items/assistant/relays/RelayCard";
+import { FeaturedResults, SearchChartCard, SearchEntryCard } from "@/components/items/assistant/search/SearchCards";
+import type { SearchRead } from "@/lib/assistant/search/search";
+import { runAssistantSearch, searchPovNow } from "@/services/assistant/search";
+import { choiceLabel, settingOf, waitsForConfirm, type SettingChange } from "@/lib/assistant/settings/catalog";
 import { useOptionalTheme } from "@/lib/theme";
-import { applySetting, readSetting, type SettingsEnv } from "@/services/assistantSettings";
+import { applySetting, readSetting, type SettingsEnv } from "@/services/assistant/settings";
 import { askAnswer } from "@/lib/askOnce";
-import { readFeed } from "@/services/assistantFeed";
+import { readFeed } from "@/services/assistant/feed";
 import { publishNote } from "@/services/notes";
-import { READY_LISTS, readyFor, type ReadyList } from "@/components/items/assistant/readyLists";
+import { READY_LISTS, readyFor, type ReadyList } from "@/components/items/assistant/lists/readyLists";
 import { tierThreeFor } from "@/components/items/itemViews";
 import type { Voice } from "@/components/items/WhoStandsBehindIt";
 import { ItemFieldInputs } from "@/components/lists/ItemFieldInputs";
 import { dictionaryRelays } from "@/config/dictionary";
 import { activePubkey } from "@/accounts/display";
 import { activeAccount, signAs, signingProblem } from "@/accounts/signing";
-import { RelayLab, type LabAction } from "@/services/relayLab";
+import { RelayLab, type LabAction } from "@/services/assistant/relayLab";
 import { DCOSL_RELAY, SEARCH_RELAY } from "@/lib/relays";
 import { env } from "@/lib/runtimeEnv";
 import { toast } from "@/hooks/use-toast";
@@ -138,15 +138,15 @@ import { useListDefinitions } from "@/hooks/useListDefinitions";
 import { useLinkTemplates } from "@/hooks/useLinkTemplates";
 import { useListHeader } from "@/hooks/useListHeader";
 import {
-  addTurn,
+  assistantTurn,
   type AddList,
   type AddOutcome,
-  type AddStep,
+  type TurnStep,
   type AgentMessage,
   type FeedRead,
   type PostDraft,
   type SearchShown,
-} from "@/lib/addAgent";
+} from "@/lib/assistant";
 import type { HeaderEvent, ResolvedConcept } from "@/lib/conceptResolution";
 import { coordinateOf } from "@/lib/dlistFields";
 import { cn } from "@/lib/utils";
@@ -155,7 +155,7 @@ import { randomTail, type ItemValues } from "@/lib/listItem";
 import { relativeTime } from "@/lib/relativeTime";
 import { replyParts } from "@/lib/replyParts";
 import { eventPath } from "@/lib/shareId";
-import { chatCompletionsModel } from "@/services/addModel";
+import { chatCompletionsModel } from "@/services/assistant/model";
 import { loadConceptItems, type DictionaryItem } from "@/services/dictionary";
 import { publishListEvent } from "@/services/lists";
 
@@ -645,11 +645,11 @@ function Conversation({
       }),
     [me, chatId],
   );
-  // What the turn is on, while there is one: the wait says so (lib/addAgent `doing`).
+  // What the turn is on, while there is one: the wait says so (lib/assistant `doing`).
   // A list's definition is read in no time, and the model then works from it: the wait goes on
   // saying which lists were read, all of them where several were, until the turn moves on.
   const [step, setStep] = useState<
-    Exclude<AddStep, { at: "dictionary" }> | { at: "dictionary"; lists: string[] } | null
+    Exclude<TurnStep, { at: "dictionary" }> | { at: "dictionary"; lists: string[] } | null
   >(null);
   const [error, setError] = useState<string | null>(null);
   // The turn the model failed at, while its error shows: what was said, to try again without saying it twice.
@@ -981,7 +981,7 @@ function Conversation({
           ];
         },
       });
-      const turn = await addTurn(messages, heard, {
+      const turn = await assistantTurn(messages, heard, {
         model: chatCompletionsModel(source.connection()),
         posting: true,
         pages: true,

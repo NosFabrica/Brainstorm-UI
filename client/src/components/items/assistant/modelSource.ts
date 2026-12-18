@@ -14,7 +14,7 @@
  * hooks/useAgentKeys), read here and never written. Without one, or when the
  * person asks, a key typed into the chat's own setup card answers for this
  * session and is kept nowhere. The model itself never sees the key
- * (services/addModel sends it to the provider).
+ * (services/assistant/model sends it to the provider).
  */
 import { useEffect, useState } from "react";
 import type { AgentKeysState } from "@/hooks/useAgentKeys";
@@ -22,7 +22,7 @@ import { useHouseChoice } from "@/hooks/useHouseChoice";
 import { accountKey } from "@/lib/accountStorage";
 import { AGENT_PRESETS, apiRoot, isSecureAgentUrl, keyEnding, presetForUrl, type AgentKey } from "@/lib/agentKeys";
 import { houseRoot, type HouseModel } from "@/lib/houseModel";
-import type { ModelKey } from "@/services/addModel";
+import type { ModelKey } from "@/services/assistant/model";
 import { listModels, type ListedModel, type ModelList } from "@/services/modelCatalog";
 
 /**
@@ -439,7 +439,7 @@ export function useModelSource(
       setKeyState(next);
       keepKey(next.trim(), provider, address);
     },
-    /** What services/addModel needs to reach the model, remembered (less the key) for next time. */
+    /** What services/assistant/model needs to reach the model, remembered (less the key) for next time. */
     connection: (): ModelKey => {
       if (using.from === "house") return { url: houseRoot(), key: "", model: using.model };
       if (using.from === "saved") {

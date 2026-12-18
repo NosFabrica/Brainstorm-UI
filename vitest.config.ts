@@ -2,11 +2,12 @@ import { defineConfig } from "vitest/config";
 import react from "@vitejs/plugin-react";
 import path from "path";
 import { fileURLToPath } from "url";
+import { assistantInstructions } from "./client/src/lib/assistant/instructions/plugin";
 
 const dir = path.dirname(fileURLToPath(import.meta.url));
 
 export default defineConfig({
-  plugins: [react()],
+  plugins: [react(), assistantInstructions()],
   resolve: {
     alias: {
       "@": path.resolve(dir, "client", "src"),

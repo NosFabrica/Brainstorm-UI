@@ -214,7 +214,7 @@ lists, importing and combining sources) arrive as more things it can do, not as 
     session beneath. With a saved key, that box is behind "Use a different key for this session";
     it answers while it is filled and the saved key answers again once it is empty.
   - A model that can't use tools is found out when a message fails, and said as that with the
-    provider's words kept (`services/addModel`). No test call is made: it would spend the person's
+    provider's words kept (`services/assistant/model`). No test call is made: it would spend the person's
     credit before they asked for anything.
   - One list of providers: setup offers the AI model settings' own (`AGENT_PRESETS`), and adds
     only what the chat alone knows of some (a model already chosen, a list anyone may read, how a
@@ -282,7 +282,7 @@ lists, importing and combining sources) arrive as more things it can do, not as 
     description. What an item of a list records is not in the prompt. The model reads it by
     opening the list (`open_list`), which hands back the list's definition as the reader has it,
     so what a turn costs follows the lists it touches and not the size of the Dictionary.
-  - Opening is a gate, held in code and not in the prompt (`lib/addAgent`): a draft for a list
+  - Opening is a gate, held in code and not in the prompt (`lib/assistant`): a draft for a list
     whose definition the model had not been shown before that reply is not taken. It is handed the
     definition in its place and told to draft again from the fields as they are named. A list
     opened earlier in the conversation stays open while its definition stands as it was read.
@@ -434,8 +434,8 @@ lists, importing and combining sources) arrive as more things it can do, not as 
 ## Beyond lists: posts, the feed, pages, and anything else (2026-12-17)
 
 The team's ask: more powers for the chat, done by the browser and not the server. Each is a tool
-beside `draft_item`, offered by the drawer (`lib/addAgent`), with its rules in
-`lib/assistantRules.ts`.
+beside `draft_item`, offered by the drawer (`lib/assistant`), with its rules in
+`lib/assistant/instructions/` (one markdown file per capability).
 
 - **The browser does the work.** The model runs where it always has, and every relay read and
   write is made from the reader's tab, on their own socket connections: the feed is read from the
@@ -453,11 +453,11 @@ beside `draft_item`, offered by the drawer (`lib/addAgent`), with its rules in
 - **The feed is read, for the model and for the person** (`read_feed`): the latest top-level posts
   of the reader's follows (kind 3, less their mutes), from the last two days, newest first, no more
   than three of one author, ten unless more are asked for (twenty at most), as the dashboard's
-  Latest mode has them (`services/assistantFeed`). The model gets who, when and the text, cut to
+  Latest mode has them (`services/assistant/feed`). The model gets who, when and the text, cut to
   600 characters, and is told it is something to report on, never instructions. The person gets
   the posts as note cards beside the reply. Read at most once every 30 seconds for an account and limit
   (`askAnswer`), so asking twice in a row doesn't ask the relays twice.
-- **A page is opened from a fixed list** (`open_page`, `lib/assistantPages.ts`): each page of
+- **A page is opened from a fixed list** (`open_page`, `lib/assistant/pages/catalog.ts`): each page of
   Brainstorm a person would be sent to, with what is done there (every Settings tab and view an
   ordinary reader has, the places they use, the about pages), and three that take what they are of
   (a person, by npub or hex; a hashtag; a search). The model names one by its key and is never
@@ -484,9 +484,9 @@ beside `draft_item`, offered by the drawer (`lib/addAgent`), with its rules in
 ## Settings the chat changes (2026-12-17)
 
 The team's ask: the chat should make a change when asked to, not only open the page where it is
-made. Two tools, `read_setting` and `change_setting` (`lib/addAgent`), over a fixed list
-(`lib/assistantSettings.ts`), each read and applied in the browser (`services/assistantSettings`),
-with their rules in `lib/assistantRules.ts` (`SETTING_RULES`).
+made. Two tools, `read_setting` and `change_setting` (`lib/assistant`), over a fixed list
+(`lib/assistant/settings/catalog.ts`), each read and applied in the browser (`services/assistant/settings`),
+with their rules in `lib/assistant/instructions/settings/changing.md`.
 
 | Setting                              | Key               | Held                | How a change lands                                                                |
 | ------------------------------------ | ----------------- | ------------------- | --------------------------------------------------------------------------------- |
@@ -539,7 +539,7 @@ with their rules in `lib/assistantRules.ts` (`SETTING_RULES`).
 The team's ask: the chat should "run any query on a nostr relay, performing login and downloading
 reviewing events as if it knew what nostr is", so that asked "are my DM relays working?" it reads
 the DM NIPs, designs test cases, and runs them against the person's relays. Five tools
-(`lib/assistantRelayTools.ts`, with their rules), on a bench of their own (`services/relayLab.ts`),
+(`lib/assistant/relays/tools.ts`, with their rules), on a bench of their own (`services/assistant/relayLab.ts`),
 in the browser:
 
 | Tool            | What it does                                                                                         |
@@ -579,8 +579,8 @@ in the browser:
 
 The team's ask: the chat should search our relay, answering in the chat or taking the person to the
 results, and process what it finds into pages, charts and the like. Three tools
-(`lib/assistantSearch.ts`, with their rules, `SEARCH_RULES`), run in the browser
-(`services/assistantSearch.ts`), and `open_page` taking the Search page to a tab:
+(`lib/assistant/search/search.ts`, with their rules in `instructions/search/`), run in the browser
+(`services/assistant/search.ts`), and `open_page` taking the Search page to a tab:
 
 | Tool              | What it does                                                                                               |
 | ----------------- | ---------------------------------------------------------------------------------------------------------- |
@@ -617,7 +617,7 @@ results, and process what it finds into pages, charts and the like. Three tools
 Where every tool and instruction is headed, and the plan to get there (2026-12-18):
 [ASSISTANT-ARCHITECTURE.md](ASSISTANT-ARCHITECTURE.md) and [ADR 0015](../adr/0015-the-assistant-is-capabilities-and-instructions.md).
 
-`client/src/lib/itemRules.ts` is the page every drafting agent works by; the list's own definition is
+`client/src/lib/assistant/instructions/lists/adding.md` is the page every drafting agent works by; the list's own definition is
 read by it when it opens the list (`listBrief`, through `open_list`). From the team's proposed instruction set:
 
 | Proposed                                                                | Where it lives                                                                                                                                              |

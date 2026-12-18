@@ -1,0 +1,218 @@
+/**
+ * The shapes every part of the Assistant's chat shares: what a model is asked and answers, and what
+ * a capability is to the turn that offers it (docs/adr/0015).
+ *
+ * A capability is the tools of one thing the chat can do (add to lists, draft posts, read the feed,
+ * open pages, read and change settings, search, work with relays) and the code that runs them: what
+ * must hold is held there, never only in what the model is told. The turn (lib/assistant/turn) is
+ * the same for all of them: it offers each one's tools, sends a call to the capability its tool
+ * belongs to, and gathers what each made of the turn.
+ */
+import type { NostrEvent } from "nostr-tools";
+import type { AddList, AddOutcome } from "@/lib/assistant/lists/lists";
+import type { SettingChange, SettingValue } from "@/lib/assistant/settings/catalog";
+import type { RelayBench } from "@/lib/assistant/relays/tools";
+import type { SearchBench, SearchChart, SearchFeature, SearchRead } from "@/lib/assistant/search/search";
+
+export interface ToolCall {
+  id: string;
+  name: string;
+  input: unknown;
+}
+
+export type AgentMessage =
+  | { role: "user"; text: string }
+  | { role: "assistant"; text: string | null; toolCalls: ToolCall[] }
+  | { role: "tool"; callId: string; name: string; output: unknown };
+
+export interface ToolSpec {
+  name: string;
+  description: string;
+  /** JSON Schema of the tool's input. */
+  inputSchema: Record<string, unknown>;
+}
+
+export interface ModelRequest {
+  system: string;
+  messages: AgentMessage[];
+  tools: ToolSpec[];
+}
+
+export interface ModelReply {
+  text: string | null;
+  toolCalls: ToolCall[];
+}
+
+export type Model = (request: ModelRequest) => Promise<ModelReply>;
+
+/**
+ * What a turn is doing, said as it starts each thing: waiting on the model, reading a list's
+ * definition from the house dictionary, looking for a thing on its list, or asking whether it
+ * exists. `list` is which list, and `names` which thing, where the draft says.
+ */
+export type TurnStep =
+  | { at: "model" }
+  | { at: "feed" }
+  | { at: "settings" }
+  | { at: "relays" }
+  | { at: "search"; query: string }
+  | { at: "nip"; nip: string }
+  | { at: "instructions" }
+  | { at: "dictionary"; list: string }
+  | { at: "list"; list: string; names: string | null }
+  | { at: "exists"; list: string; names: string | null };
+
+/** A post drafted for the person to read over and publish. `key` is which draft: one put right keeps its key. */
+export interface PostDraft {
+  key: string;
+  text: string;
+}
+
+/** One post of the person's feed, and who wrote it as they'd name them. */
+export interface FeedNote {
+  event: NostrEvent;
+  author: string;
+}
+
+/** The feed as it was read: its posts, newest first, and how many people it was read for. */
+export interface FeedRead {
+  notes: FeedNote[];
+  follows: number;
+}
+
+/** One thing a turn showed of a search. */
+export type SearchShown =
+  | { kind: "search"; read: SearchRead }
+  | { kind: "chart"; chart: SearchChart }
+  | { kind: "feature"; feature: SearchFeature };
+
+/**
+ * What the caller hands a turn: the model, and each capability's port, where it offers that
+ * capability. A capability whose port is left out isn't offered: its tools aren't there, and
+ * nothing is said of it.
+ */
+export interface TurnDeps<T extends { tags: string[][] }> {
+  model: Model;
+  /** Whether it may draft posts for the person (`draft_post`). Drafting publishes nothing. */
+  posting?: boolean;
+  /** Reads the person's feed, where it may (`read_feed`): the latest posts of the people they follow. */
+  feed?: (ask: { limit: number }) => Promise<FeedRead>;
+  /** Whether it may name a page of Brainstorm to take the person to (`open_page`). */
+  pages?: boolean;
+  /**
+   * Reads the person's settings, where it may read and change them (`read_setting`, `change_setting`).
+   * A change is not made here: it is handed back in the turn's `changes`.
+   */
+  settings?: (key: string) => Promise<SettingValue>;
+  /**
+   * The relay bench, where it may work with relays itself (lib/assistant/relays): read NIPs, ask
+   * relays, and send them events signed by test keys. It never signs as the person but to authenticate.
+   */
+  relays?: RelayBench;
+  /**
+   * Searches Brainstorm's relay, where it may (`search_relay`, and the charts and picks made of
+   * what it finds). Reads only.
+   */
+  search?: SearchBench;
+  /** The lists the turn can add to. One whose community list can't be found is left out. */
+  lists: AddList<T>[];
+  /**
+   * The list on the person's screen, where there is one of these (its coordinate): a thing that
+   * doesn't say where it goes is likelier meant for there.
+   */
+  here?: string | null;
+  /** The random tail of a drafted item's `d` (listItem `randomTail`), and of every id a turn makes. */
+  tail: () => string;
+  /** Told each thing the turn starts on, for whoever is showing the wait. */
+  doing?: (step: TurnStep) => void;
+  /**
+   * Told how things have ended so far, each time one more has: a draft can be shown while the
+   * model is still to say its last word. In the order asked, as the turn's `outcomes` will be.
+   */
+  came?: (outcomes: AddOutcome<T>[]) => void;
+}
+
+/** What each capability made of a turn, by capability: the turn's result is these, and its words. */
+export interface TurnParts<T> {
+  /**
+   * How each thing asked for ended, in the order asked; empty when the model asked something or
+   * only talked. A thing drafted twice in a turn is here once, as it last was.
+   */
+  outcomes: AddOutcome<T>[];
+  /** The posts drafted in the turn, in the order drafted: one drafted again is here once, as it last was. */
+  posts: PostDraft[];
+  /** The feed, where the turn read it: as it was last read. */
+  feed: FeedRead | null;
+  /** The page the turn named to take the person to, where it named one: the last it named. */
+  page: { path: string; name: string } | null;
+  /** The settings changes the turn asked for, one a setting: the last asked for each. */
+  changes: SettingChange[];
+  /** The searches the turn ran, in the order run: for a later turn's chart or pick (`SearchBench` `recall`). */
+  searches: SearchRead[];
+  /** What the turn showed of its searches, in the order shown: each search, and the charts and picks made of them. */
+  shown: SearchShown[];
+}
+
+export interface AssistantTurn<T> extends TurnParts<T> {
+  /** The conversation so far, to hand to the next turn. */
+  messages: AgentMessage[];
+  reply: string;
+}
+
+/** What the turn hands a capability as it opens it, for that turn. */
+export interface TurnContext {
+  /** The conversation before this turn, as the person and the model left it. */
+  history: AgentMessage[];
+  /** A random tail for an id: of a draft, a post, a change, a search. */
+  tail: () => string;
+  /** Says what the turn is doing, for whoever shows the wait. Says nothing once the turn has ended. */
+  doing: (step: TurnStep) => void;
+  /** Whether the turn has ended on a failure: a capability's work still under way says nothing more. */
+  readonly ended: boolean;
+}
+
+/** One capability as one turn holds it: opened for the turn, with what it has done so far. */
+export interface Capability<T> {
+  /** Which capability, as the registry names it (lib/assistant/capabilities). */
+  id: string;
+  /** The tools it offers this turn. One with none says only its `rules`. */
+  tools: ToolSpec[];
+  /** What it adds to the system prompt, as instructions' bodies. */
+  rules: string[];
+  /** What it adds after the shared rules: what is of this person or this screen, said last. */
+  context?: string[];
+  /** The model calls a turn may take for it, more than the turn's own. */
+  steps?: number;
+  /**
+   * Work that runs long once started (a check of relays): the calls a turn may take for it, from
+   * its first call on, and what the model and then the person are told at the last of them.
+   */
+  long?: { steps: number; lastStep: string; stopped: string };
+  /** Calls under one key run one after another, in the order asked. A call under none runs at once. */
+  queue?: (call: ToolCall) => string | null;
+  /** Told of each reply of the model's before its calls run: what the model had seen when it wrote them. */
+  reply?: (calls: ToolCall[]) => void;
+  /**
+   * Runs one call, `at` its place in the reply, and says what the model is told of it. A call that
+   * throws ends the turn: a capability catches what is one call's failure and tells the model.
+   */
+  run: (call: ToolCall, at: number) => unknown;
+  /** Told once all of a reply's calls have run. */
+  settled?: () => void;
+  /** What the person reads of this capability's work when the model ends the turn without a word. */
+  ending?: () => string | null;
+  /** Its part of the turn's result. */
+  parts?: () => Partial<TurnParts<T>>;
+}
+
+/** A capability as the registry holds it: whether a turn offers it, and how its old answers are kept. */
+export interface CapabilityModule {
+  id: string;
+  /**
+   * A tool's answer from an earlier turn, as later turns carry it, by the tool's name: cut down to
+   * what the model still needs. Applied whether or not this turn offers the tool.
+   */
+  short?: Record<string, (output: unknown) => unknown>;
+  /** Opened for one turn, where the caller offers it; null where it doesn't. */
+  open: <T extends { tags: string[][] }>(deps: TurnDeps<T>, turn: TurnContext) => Capability<T> | null;
+}

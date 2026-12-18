@@ -14,4 +14,4 @@ skills/dlist-builder/scripts/lib
 skills/dlist-items/scripts
 
 # A test writes this byte for byte: what the Assistant's model is told (addAgent.prompt.characterisation.test.ts).
-client/src/lib/addAgent.prompt.snapshot.md
+client/src/lib/assistant/prompt.snapshot.md

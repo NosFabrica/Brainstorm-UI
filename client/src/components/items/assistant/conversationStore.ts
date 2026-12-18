@@ -12,14 +12,14 @@
  */
 import type { NostrEvent } from "nostr-tools";
 import { bytesToHex, hexToBytes } from "@noble/hashes/utils.js";
-import type { AgentMessage } from "@/lib/addAgent";
-import { settingOf, type SettingChange } from "@/lib/assistantSettings";
+import type { AgentMessage } from "@/lib/assistant";
+import { settingOf, type SettingChange } from "@/lib/assistant/settings/catalog";
 import { accountKey } from "@/lib/accountStorage";
 import type { ItemValues } from "@/lib/listItem";
 import type { DictionaryItem } from "@/services/dictionary";
-import type { LabAction } from "@/services/relayLab";
-import { RELAY_TOOLS, relayOutputShort } from "@/lib/assistantRelayTools";
-import { SEARCH_RELAY, searchOutputShort, type SearchChart } from "@/lib/assistantSearch";
+import type { LabAction } from "@/services/assistant/relayLab";
+import { RELAY_TOOLS, relayOutputShort } from "@/lib/assistant/relays/tools";
+import { SEARCH_RELAY, searchOutputShort, type SearchChart } from "@/lib/assistant/search/search";
 
 /** The conversation, in order: what was said, and what came of each request. */
 export type Entry =
@@ -41,14 +41,14 @@ export type Entry =
    * a conversation keep their posts; an earlier one keeps which they were (`ids`).
    */
   | { kind: "feed"; notes: NostrEvent[]; ids?: string[] }
-  /** A page of Brainstorm a turn took the person to (lib/assistantPages): its path and its name. */
+  /** A page of Brainstorm a turn took the person to (lib/assistant/pages/catalog): its path and its name. */
   | { kind: "page"; path: string; name: string }
   /** A settings change a turn asked for, by its id: its card stands where it was asked. */
   | { kind: "setting"; id: string }
-  /** What a turn did on relays itself (services/relayLab), in the order done: shown, so it's seen. */
+  /** What a turn did on relays itself (services/assistant/relayLab), in the order done: shown, so it's seen. */
   | { kind: "relays"; actions: LabAction[] }
   /**
-   * A search a turn ran on Brainstorm's relay (lib/assistantSearch): what was asked, how many came
+   * A search a turn ran on Brainstorm's relay (lib/assistant/search/search): what was asked, how many came
    * back, and the first of them. Only the latest searches of a conversation keep their results.
    */
   | {
@@ -88,7 +88,7 @@ export interface HeldDraft {
   list: string;
   values: ItemValues;
   tail: string;
-  /** What the person should know of how it was drafted (lib/addAgent `Resolved` `note`). */
+  /** What the person should know of how it was drafted (lib/assistant `Resolved` `note`). */
   note?: string;
 }
 
@@ -134,7 +134,7 @@ const oldRow = (pubkey: string) => accountKey("brainstorm_assistant_chat", pubke
 const listRow = (pubkey: string) => `${oldRow(pubkey)}:chats`;
 const rowOf = (pubkey: string, id: string) => `${oldRow(pubkey)}:chat:${id}`;
 
-/** A conversation's test keys (services/relayLab): kept beside it, and gone with it or at sign-out. */
+/** A conversation's test keys (services/assistant/relayLab): kept beside it, and gone with it or at sign-out. */
 const keysRow = (pubkey: string, id: string) => `${oldRow(pubkey)}:testkeys:${id}`;
 
 const TEST_KEYS = new Map<string, Map<string, Uint8Array>>();
@@ -409,7 +409,7 @@ export function deleteChat(pubkey: string, id: string): void {
   tell(rowOf(pubkey, id));
 }
 
-/** A relay tool's answer as it is kept (lib/assistantRelayTools `relayOutputShort`). */
+/** A relay tool's answer as it is kept (lib/assistant/relays/tools `relayOutputShort`). */
 const relaysShort = (m: AgentMessage): AgentMessage =>
   m.role === "tool" && RELAY_TOOLS.includes(m.name)
     ? { ...m, output: relayOutputShort(m.name, m.output) }

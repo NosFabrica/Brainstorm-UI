@@ -1,0 +1,149 @@
+/**
+ * One turn of the Assistant's chat: what the person said goes to a model with the tools of every
+ * capability the caller offers (./capabilities) and what each is to be used for (./instructions);
+ * a call is run by the capability its tool belongs to; what comes back is the model's reply and
+ * what each capability made of the turn (`TurnParts`): items drafted, posts drafted, the feed read,
+ * a page to open, settings changes, searches shown.
+ *
+ * The turn is the same whatever the capabilities are. It holds what is the same for all of them:
+ * how many times the model may be asked, which calls run one after another, what a call to a tool
+ * that isn't offered is told, and what the person reads when the model ends without a word. What
+ * must hold for one capability is held by that capability's code, never only in what the model is
+ * told (docs/adr/0015). Nothing a turn does publishes as the person.
+ *
+ * The model is a function: whoever calls this says how one is reached (services/assistant/model).
+ */
+import { CAPABILITIES, ENDINGS_FIRST } from "@/lib/assistant/capabilities";
+import { toldOf } from "@/lib/assistant/instructions/registry";
+import type { AgentMessage, AssistantTurn, Capability, TurnContext, TurnDeps, TurnParts } from "@/lib/assistant/types";
+
+/** How many times one turn may ask the model: a draft, a fix or two, an answer. Capabilities add their own. */
+const MAX_STEPS = 6;
+/** What the person reads where the model ended without a word, and nothing that was done says more. */
+const NOTHING_DONE = "I couldn't get that drafted. Try saying what to add another way.";
+/** What a turn with no capability to offer says. */
+const NOTHING_OFFERED = "This list's community list couldn't be found, so there's nowhere to add to.";
+
+/** Earlier tool answers, by tool, as later turns carry them (`CapabilityModule` `short`). */
+const SHORTER = new Map(CAPABILITIES.flatMap((m) => Object.entries(m.short ?? {})));
+
+/** The conversation with each earlier tool answer cut down to what the model still needs of it. */
+export function withAnswersShort(history: AgentMessage[]): AgentMessage[] {
+  return history.map((m) => {
+    const short = m.role === "tool" ? SHORTER.get(m.name) : undefined;
+    return short && m.role === "tool" ? { ...m, output: short(m.output) } : m;
+  });
+}
+
+/**
+ * What the model is told: each capability's instructions and what it adds of its own, in the
+ * registry's order, then the core's, then what is of this person or this screen.
+ */
+export function systemPrompt<T>(open: Capability<T>[], offered: ReadonlySet<string>): string {
+  return [
+    ...open.flatMap((c) => [...toldOf(c.id, offered), ...c.rules]),
+    ...toldOf("core", offered),
+    ...open.flatMap((c) => c.context ?? []),
+  ].join("\n\n");
+}
+
+export async function assistantTurn<T extends { tags: string[][] }>(
+  history: AgentMessage[],
+  said: string,
+  deps: TurnDeps<T>,
+): Promise<AssistantTurn<T>> {
+  const messages: AgentMessage[] = [...withAnswersShort(history), { role: "user", text: said }];
+  // A turn that ended on a failure says nothing more: whatever its other work was still doing
+  // comes back to a turn the person has already been told failed.
+  let ended = false;
+  const context: TurnContext = {
+    history,
+    tail: deps.tail,
+    doing: (step) => {
+      if (!ended) deps.doing?.(step);
+    },
+    get ended() {
+      return ended;
+    },
+  };
+  const open = CAPABILITIES.flatMap((m) => m.open(deps, context) ?? []);
+  const parts = (): TurnParts<T> => ({
+    outcomes: [],
+    posts: [],
+    feed: null,
+    page: null,
+    changes: [],
+    searches: [],
+    shown: [],
+    ...Object.assign({}, ...open.map((c) => c.parts?.() ?? {})),
+  });
+  const done = (reply: string): AssistantTurn<T> => {
+    messages.push({ role: "assistant", text: reply, toolCalls: [] });
+    return { messages, reply, ...parts() };
+  };
+  if (!open.some((c) => c.tools.length)) {
+    return { messages, reply: NOTHING_OFFERED, ...parts() };
+  }
+  const tools = open.flatMap((c) => c.tools);
+  const offered = new Set(tools.map((t) => t.name));
+  const owner = new Map(open.flatMap((c) => c.tools.map((t) => [t.name, c] as const)));
+  const system = systemPrompt(open, offered);
+  /** What the person reads of what was done, where the model ended without a word. */
+  const inPlainWords = () =>
+    ENDINGS_FIRST.map((id) => open.find((c) => c.id === id)?.ending?.()).find((words) => !!words) ?? NOTHING_DONE;
+
+  // Work that runs long once started gets its steps only in a turn that has started on it.
+  const started = new Set<Capability<T>>();
+  const steps = () =>
+    MAX_STEPS +
+    open.reduce((n, c) => n + (c.steps ?? 0), 0) +
+    [...started].reduce((n, c) => n + (c.long?.steps ?? 0), 0);
+  for (let step = 0; step < steps(); step++) {
+    context.doing({ at: "model" });
+    // Long work's last step is the model's to report on, not a stop mid-way.
+    const long = [...started].find((c) => c.long)?.long;
+    const last = !!long && step === steps() - 1;
+    const reply = await deps.model({ system: last ? `${system}\n\n${long.lastStep}` : system, messages, tools });
+    if (last && reply.toolCalls.length) return done(reply.text?.trim() || long.stopped);
+    // What the person is shown is what the conversation holds: a model that ends without a word
+    // would otherwise leave an empty message behind, which a provider refuses on every turn after.
+    if (!reply.toolCalls.length) return done(reply.text?.trim() || inPlainWords());
+    messages.push({ role: "assistant", text: reply.text, toolCalls: reply.toolCalls });
+
+    for (const c of open) c.reply?.(reply.toolCalls);
+    const results: unknown[] = reply.toolCalls.map(() => undefined);
+    const running: Promise<void>[] = [];
+    const queues = new Map<string, Promise<void>>();
+    reply.toolCalls.forEach((call, i) => {
+      const capability = owner.get(call.name);
+      if (!capability) {
+        results[i] = { status: "error", message: `There is no ${call.name}. You can ${[...offered].join(", ")}.` };
+        return;
+      }
+      if (capability.long) started.add(capability);
+      const go = async () => {
+        if (ended) return;
+        try {
+          results[i] = await capability.run(call, i);
+        } catch (e) {
+          ended = true;
+          throw e;
+        }
+      };
+      const key = capability.queue?.(call);
+      if (key == null) running.push(go());
+      else {
+        // Under the capability's name: two capabilities' queues are never one.
+        const queue = `${capability.id}\u0000${key}`;
+        queues.set(queue, (queues.get(queue) ?? Promise.resolve()).then(go));
+      }
+    });
+    await Promise.all([...running, ...queues.values()]);
+    for (const c of open) c.settled?.();
+    reply.toolCalls.forEach((call, i) =>
+      messages.push({ role: "tool", callId: call.id, name: call.name, output: results[i] }),
+    );
+  }
+  // Stopped, not finished: what the person is told is kept in the conversation here too.
+  return done(inPlainWords());
+}

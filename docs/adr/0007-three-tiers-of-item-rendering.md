@@ -77,7 +77,7 @@ A tier-three view is a presentation of the tier-two view, not a way around it.
 
   `TierThreeProvider` also mounts the Brainstorm Assistant (`components/items/assistant`), the drawer
   that way in opens, on every page. It is among tier three because it knows which lists it can add
-  to, and what each can look up of its own things (`assistant/readyLists`).
+  to, and what each can look up of its own things (`assistant/lists/readyLists`).
 
   Take tier three out (`components/items/`, the provider at the root, `ItemPage` back to
   `DListItemHero`) and every DList item reads exactly as it did before, everywhere. Lint holds
