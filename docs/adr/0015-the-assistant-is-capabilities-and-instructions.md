@@ -1,10 +1,12 @@
 # The Assistant is capabilities and instructions, and instructions are read on demand
 
-**Status:** proposed, 2026-12-18. The review and the plan behind it:
-[ASSISTANT-ARCHITECTURE.md](../assistant/ASSISTANT-ARCHITECTURE.md).
+**Status:** accepted, 2026-12-18. The review and the plan behind it:
+[ASSISTANT-ARCHITECTURE.md](../assistant/ASSISTANT-ARCHITECTURE.md). How to follow it:
+[assistant-capabilities.md](../agents/assistant-capabilities.md) and
+[assistant-instructions.md](../agents/assistant-instructions.md).
 
 The Assistant's chat has 15 tools and 8 blocks of rules, and every model call carries all of them:
-about 31k characters before the conversation, recorded in `client/src/lib/addAgent.prompt.snapshot.md`.
+about 31k characters before the conversation, recorded then in `client/src/lib/addAgent.prompt.snapshot.md` (now `lib/assistant/prompt.snapshot.md`).
 Thousands of instructions are coming, most of them instructions and not new actions. Carried that
 way, the prompt would grow with the catalog, and the model would get worse before it got expensive.
 The lists already avoid this: the model is told their names and reads a list's fields when it opens
@@ -44,3 +46,20 @@ one. The capabilities added since don't.
 Who may write instructions beyond the team (published on Nostr and curated by trust is the estate's
 way, and safe only from trusted keys); retrieval by meaning rather than keywords; and whether
 brainstorm_server's MCP reads the same instructions.
+
+## As built (2026-12-18)
+
+All of the decisions above are in code, with three differences:
+
+- The build checks each file's form and that ids are unique. That tools are real and that every area
+  is a capability's runs in `npm test` (`instructions.test.ts`), because the tools exist only once the
+  capabilities are opened. Links between instructions aren't checked: there are none yet.
+- A Proposal's state is still held per kind by the drawer (an item, a post, a change), by key, apart
+  from its entry. There's one word for it and one place that holds it, but no shared type yet.
+- The keyword search finds what to tell the model before the first call; the model also has
+  `find_instructions` and `read_instruction`. `open_page`'s catalog is now one `asked` instruction
+  a page (`pages.<key>`), and the relay tools sit behind `work_with_relays`.
+
+With everything on, a call carries 22,680 characters before the conversation, down from 30,868.
+`read_setting`'s description (2,705) is now the largest catalog left. No eval has run against a model
+yet. The cases are in place, and the withheld arm decides what is cut next.

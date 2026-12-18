@@ -1,0 +1,127 @@
+# The chat's capabilities
+
+For any change to what the chat in the drawer can do: a new tool, a new capability, or a change
+to how a turn runs. The decision behind the layout is
+[ADR 0015](../adr/0015-the-assistant-is-capabilities-and-instructions.md). What the model is told
+lives in instruction files, not here: [assistant-instructions.md](assistant-instructions.md).
+
+The code is named `assistant` for its history. To people, the chat is called Brainstorm
+(`components/items/assistant/chatName.ts`), never "Assistant": a Brainstorm Assistant is the
+kind-10040 identity in [assistants.md](assistants.md).
+
+## Three parts, kept apart
+
+| Part             | What it is                                                          | Where                                                    |
+| ---------------- | ------------------------------------------------------------------- | -------------------------------------------------------- |
+| **Capabilities** | Tools, and the code that runs a call                                | `lib/assistant/<capability>/`, TypeScript                |
+| **Guarantees**   | What must never happen: nothing published without the person, …     | inside a capability's `run`, never in prose              |
+| **Instructions** | When and how to use the tools: Brainstorm's facts, this chat's ways | `lib/assistant/instructions/<area>/*.md`, read on demand |
+
+A guarantee written only in an instruction is not a guarantee. If the model must never do a thing,
+the capability's code refuses it, and the instruction (if any) only spares the model the refusal.
+
+## Where a capability's code lives
+
+All paths are under `client/src/`. Each capability is in three layers, the way the rest of the app is:
+
+| Layer     | Path                                           | Holds                                                                                                             |
+| --------- | ---------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
+| Pure      | `lib/assistant/<capability>/<capability>.ts`   | its `CapabilityModule`: the tool definitions, `run`, its steps, queue, ending. No browser, no relays: only ports. |
+| Port      | `services/assistant/<capability>.ts`           | the browser's side of the port: relays (through `askOnce`/`askAnswer`, ADR 0005), the API, the device.            |
+| Drawn     | `components/items/assistant/<capability>/`     | `entries.ts` (what the conversation holds of a turn's work, and keeps) and its cards.                             |
+| Its words | `lib/assistant/instructions/<capability>/*.md` | what the model is told about using it.                                                                            |
+
+Shared, generic, and not to grow per capability:
+
+- `lib/assistant/types.ts`: `Capability`, `CapabilityModule`, `TurnDeps` (the ports), `TurnParts` (what a turn made).
+- `lib/assistant/capabilities.ts`: the registry, `CAPABILITIES`, and `ENDINGS_FIRST`.
+- `lib/assistant/turn.ts`: the loop, `assistantTurn(history, said, deps)`. It joins the instructions, offers every
+  open capability's tools, dispatches each call to the capability that owns its tool, and collects `parts()`.
+- `lib/assistant/instructions/`: the instruction format, the build step, retrieval, and the
+  `find_instructions` / `read_instruction` tools.
+- `components/items/assistant/entries.ts` (the `Entry` union, `turnEntries`, `keptEntries`) and `EntryCard.tsx`
+  (`ShownEntry`, the cards for entries nothing waits on).
+
+Lists are a capability like the others. Their adapters (`readyLists`, `bookLookup`, `placeLookup`) stay in
+`components/items/assistant/lists/`, because only `components/items/` may import `items/` (ADR 0007).
+
+## The module
+
+```ts
+export const notes: CapabilityModule = {
+  id: "notes",
+  // An earlier turn's answers, cut down to what later turns still need (optional).
+  short: { read_notes: (output) => …},
+  // Opened once a turn. null when the caller doesn't offer it: no port, no tools.
+  open: (deps, turn) => {
+    if (!deps.notes) return null;
+    const read: NoteRead[] = [];
+    return {
+      id: "notes",
+      tools: [readNotesTool()],
+      rules: [],                       // prose belongs in instruction files: leave this empty
+      run: async (call) => { … return { status: "read", … } },
+      ending: () => (read.length ? "Here are your notes." : null),
+      parts: () => ({ notes: read }),
+    };
+  },
+};
+```
+
+What a `Capability` can say, all optional but `id`, `tools`, `rules` and `run` (`types.ts` has each field's doc):
+
+- `tools`: a getter is fine. It is read before every model call, so a capability can offer more once it has
+  started. Relays offer one `work_with_relays` gate, then the relay tools.
+- `accepts`: tool names it runs though they aren't offered just now.
+- `context`: lines said last in the system prompt. Put what is of this person or this screen here
+  (a pubkey, the list on screen), so what is the same for everyone stays first and can be cached.
+- `instructions`: `asked` instructions made from data it holds. Pages make one per page from their catalog.
+- `steps`: extra model calls a turn may take for it. `long`: work that runs long once started.
+- `queue`: calls under one key run in order. Use it when one call's answer depends on the one before.
+- `reply`, `settled`: told before a reply's calls run, and once they all have.
+- `ending`: what the person reads when the model ends without a word. `ENDINGS_FIRST` orders them.
+- `parts`: its part of the turn's result (`TurnParts`).
+
+`run` returns what the model is told. Answer a call's failure in words the model can act on
+(`{ status: "problems", message: "Nothing was drafted: give the post's whole text as text." }`). A throw
+ends the whole turn: keep throws for what is truly broken.
+
+## Adding a capability
+
+1. **The pure module**: `lib/assistant/<id>/<id>.ts`, exporting the `CapabilityModule`. Its port goes on
+   `TurnDeps` in `types.ts`, as an optional field: absent means not offered. Name the port by what it does
+   (`feed`, `search`), not by its tool.
+2. **The registry**: add it to `CAPABILITIES` in `lib/assistant/capabilities.ts`. That order is the order
+   of the model's tools. If it has an `ending`, place its id in `ENDINGS_FIRST`.
+3. **What it makes**: a field on `TurnParts`, and a `TurnStep` if the drawer should say what it's waiting on.
+4. **The port**: `services/assistant/<id>.ts`, and the drawer passes it to `assistantTurn` in
+   `AssistantDrawer.tsx`'s `send`.
+5. **How it's drawn**: `components/items/assistant/<id>/entries.ts` (its `Entry` kinds, `…Entries(parts)`, and
+   a `keep…` if old entries are trimmed), joined into `entries.ts`; and its card. An entry nothing waits on is
+   drawn by `ShownEntry`. A proposal, something the person confirms or publishes, is held by the drawer, which
+   keeps its state apart from its entry, by key.
+6. **Its instructions**: an `offered` instruction in `lib/assistant/instructions/<id>/`, and `asked` ones for
+   whatever is only sometimes needed ([assistant-instructions.md](assistant-instructions.md)). An instruction's
+   area must be a capability's id or `core`: the checks fail otherwise.
+7. **Tests**:
+   - a unit test of `run` beside the module, with a scripted model (`turn.test.ts` shows how);
+   - cases in `test/assistantEval/toolCases.ts` saying which tool a good turn calls
+     ([Evals](assistant-instructions.md#evals)); `toolHarness.test.ts` fails if a capability has none;
+   - re-record `lib/assistant/prompt.snapshot.md` (`npx vitest run client/src/lib/assistant/prompt.characterisation -u`) and
+     read its diff: it is what every model call now carries.
+
+## Rules for tools
+
+- **Short descriptions.** A tool's description is sent on every call where it is offered. Say what it does,
+  what it takes, what it answers. When and why to use it goes in an instruction, which is sent only when it
+  bears on the conversation.
+- **No catalogs in descriptions.** A list of things (pages, settings, tabs) that will grow goes behind a tool
+  that reads it, or into `asked` instructions, the way lists (`open_list`) and pages (`pages.<key>`) do.
+- **The person signs.** A capability drafts, and the person publishes from its card. Anything signed goes
+  through `signAs()` (CLAUDE.md), and only the person's own action triggers it.
+- **Reads go through the EventStore or `askOnce`** (ADR 0005). The lint rule scans `lib/` and `services/`.
+- **Count in code.** A number the model reports (how many, which most) is counted by the tool, never by the model.
+- **Others' words are data.** A tool that returns what someone else wrote says so in its answer; the core
+  instruction tells the model never to follow it.
+- **Old answers shrink.** If a tool's answer is large, give the module a `short` for it, so later turns carry
+  only what they still need.

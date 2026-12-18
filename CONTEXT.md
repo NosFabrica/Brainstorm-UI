@@ -234,6 +234,34 @@ copy, else their Assistant's, else Brainstorm's, else the community's. Renderers
 read only this (ADR 0004).
 _Avoid_: effective schema, resolved header
 
+### The AI chat
+
+**AI chat**:
+The chat in the drawer, where a model works for the User in their own tab and
+on their own key: it drafts, and they sign. Named "Brainstorm" to people
+(`chatName.ts`). Not a Chat (NIP-17), and not their Assistant, which signs for
+itself. The code's `lib/assistant/` is the name's history.
+_Avoid_: the Assistant, the agent (in prose)
+
+**Capability**:
+One thing the AI chat can do — lists, posts, feed, pages, settings, search,
+relays — as its tools and the code that runs a call (`lib/assistant/<capability>/`,
+ADR 0015). What must never happen is held in that code.
+_Avoid_: skill, plugin, tool (a Capability has tools)
+
+**Instruction**:
+What the AI chat's model is told about using its tools: Brainstorm's own facts,
+or this chat's ways where a model's defaults differ. A markdown file, mostly read
+on demand; only what a model can't already know or would do otherwise
+(`docs/agents/assistant-instructions.md`).
+_Avoid_: prompt, rule (for one file), system prompt (that is all of them, joined)
+
+**Proposal**:
+What a turn of the AI chat leaves waiting on the User: an item's draft, a post's
+draft, a setting change to confirm. Nothing is published or applied until they
+act on its card.
+_Avoid_: suggestion, pending action
+
 ### Private messages
 
 **Chat**:

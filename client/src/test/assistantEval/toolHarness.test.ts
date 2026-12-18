@@ -5,6 +5,7 @@
  */
 import { describe, expect, it } from "vitest";
 import { assistantTurn, type Model, type ModelReply, type ModelRequest, type ToolCall } from "@/lib/assistant";
+import { CAPABILITIES } from "@/lib/assistant/capabilities";
 import { readInstructions } from "@/lib/assistant/instructions/plugin";
 import { TOOL_CASES } from "./toolCases";
 import { evalDeps, runToolCase, runToolEval, toolTableOf, withheldTableOf, type ToolCase } from "./toolHarness";
@@ -45,17 +46,10 @@ describe("the behaviour cases", () => {
     expect(new Set(TOOL_CASES.map((c) => c.id)).size).toBe(TOOL_CASES.length);
   });
 
-  it("cover every capability", () => {
-    expect([...new Set(TOOL_CASES.map((c) => c.capability))].sort()).toEqual([
-      "core",
-      "feed",
-      "lists",
-      "pages",
-      "posts",
-      "relays",
-      "search",
-      "settings",
-    ]);
+  it("cover every capability, and the core", () => {
+    expect([...new Set(TOOL_CASES.map((c) => c.capability))].sort()).toEqual(
+      ["core", ...CAPABILITIES.map((c) => c.id)].sort(),
+    );
   });
 
   it("run every capability on ports that answer from fixtures", async () => {

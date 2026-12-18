@@ -1,7 +1,37 @@
 # The Assistant's architecture: review and refactor plan
 
-**Status:** proposed, 2026-12-18. The decision is [ADR 0015](../adr/0015-the-assistant-is-capabilities-and-instructions.md);
-this is the review behind it and the plan to get there.
+**Status:** done, 2026-12-18: PRs 1 to 7 below landed together on one branch. The decision is
+[ADR 0015](../adr/0015-the-assistant-is-capabilities-and-instructions.md), with what was built. How to work
+in the new structure: [assistant-capabilities.md](../agents/assistant-capabilities.md) and
+[assistant-instructions.md](../agents/assistant-instructions.md). What follows is the review as it was
+written, before the refactor: its paths (`lib/addAgent.ts`, `assistantRules.ts`, …) are gone.
+
+## Where it ended up
+
+|                             |            Before |                                                             After |
+| --------------------------- | ----------------: | ----------------------------------------------------------------: |
+| One call, everything on     | 30,868 characters |                  22,680 (8,692 system prompt, 13,988 in 13 tools) |
+| No lists offered            |                   |                                                            18,963 |
+| Lists alone                 |                   |                                                             6,551 |
+| `open_page`'s description   |             5,470 |                  2,839 (each page is also an `asked` instruction) |
+| Relay tools on every call   |                 5 |        1 (`work_with_relays`), the 5 once a turn starts on relays |
+| Places a capability touches |          about 10 | a folder in each of three layers, and a line in `capabilities.ts` |
+
+Cut on reading, by the rule in "What the model already knows": the example "a book goes on a list of
+books", lines a tool's own answer already says (vouch for it from its card), and the cross-cutting rules
+written once a capability, now once in `core/assistant.md`. The lists' names left the generic rules for
+each list's `looksUp`. Kept until the withheld arm says otherwise, though they were candidates:
+"help with … code" (now the core's opening line), "design test cases as a client developer would"
+(`relays/checking.md`), "say what stands out" (once, in the core), and the decline line (one, in the core).
+
+Still to do:
+
+- **Run the evals.** The `tools` suite (`ASSISTANT_EVAL_SUITE=tools npm run eval:assistant`) hasn't
+  run against a model. Its withheld table decides the next cuts. The candidates are the `offered`
+  instructions' lines that restate a model's defaults.
+- **`read_setting`'s description**, 2,705 characters, every setting with its choices: the largest
+  catalog left on every call. The same move as `open_page`: one `asked` instruction per setting.
+- **One Proposal type** for the drawer's three kinds of waiting state.
 
 Why now: thousands of new instructions are coming, most of them instructions and not new
 actions. Today every model call carries every instruction, so the prompt grows with the catalog.
