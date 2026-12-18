@@ -23,9 +23,12 @@ import { cn } from "@/lib/utils";
 
 /** The search's words as the person reads them: without the ranking and date tokens. */
 const said = (query: string) => querySaid(query).words;
+/** "in the last 6 hours", or the span the search's own since: and until: give. */
+const spanOf = (query: string, hours?: number) => (hours ? `in the last ${hours} hours` : querySaid(query).span);
 /** " for “coffee” since Dec 17", or as much of it as the search has. */
-const forSaid = (query: string) => {
-  const { words, span } = querySaid(query);
+const forSaid = (query: string, hours?: number) => {
+  const words = said(query);
+  const span = spanOf(query, hours);
   return `${words ? ` for “${words}”` : ""}${span ? ` ${span}` : ""}`;
 };
 const tabWord = (tab: string) => (tab in SEARCH_TABS ? TAB_LABELS[tab as SearchTab] : tab);
@@ -70,6 +73,7 @@ export function SearchEntryCard({
   more,
   events,
   trending,
+  hours,
   onOpen,
 }: {
   query: string;
@@ -79,10 +83,12 @@ export function SearchEntryCard({
   more: boolean;
   events: NostrEvent[];
   trending?: boolean;
+  hours?: number;
   onOpen: (e: MouseEvent) => void;
 }) {
   const [open, setOpen] = useState(false);
-  const { words, span } = querySaid(query);
+  const words = said(query);
+  const span = spanOf(query, hours);
   const found = count ? `${count}${more ? "+" : ""} ${count === 1 && !more ? "result" : "results"}` : "No results";
   return (
     <div className="space-y-2 pl-8" data-testid="assistant-search">
@@ -167,7 +173,7 @@ export function SearchChartCard({ chart, onOpen }: { chart: SearchChart; onOpen:
           <p className="text-[11px] text-slate-500 dark:text-slate-400">
             {chart.measures === "talk" ? "Replies, reposts, reactions and zaps on " : "Counted from "}
             {chart.of} {chart.of === 1 ? "result" : "results"}
-            {forSaid(chart.query)}
+            {forSaid(chart.query, chart.hours)}
           </p>
         </div>
         <button

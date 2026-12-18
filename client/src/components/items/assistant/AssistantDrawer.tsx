@@ -949,7 +949,7 @@ function Conversation({
           run: async (ask) => {
             // Through the perspective their Search page uses, as it stands when the search is run.
             const searchPov = searchPovNow();
-            const key = `assistant-search:${me}:${searchPov}:${ask.tab}:${ask.limit}:${ask.query}`;
+            const key = `assistant-search:${me}:${searchPov}:${ask.tab}:${ask.limit}:${ask.hours ?? ""}:${ask.query}`;
             const answer = await askAnswer(key, SEARCH_WINDOW, () =>
               runAssistantSearch(ask, { pov: searchPov, userPubkey: me }),
             );

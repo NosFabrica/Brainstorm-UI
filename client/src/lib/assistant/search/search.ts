@@ -62,6 +62,11 @@ export interface SearchAsk {
   limit: number;
   /** Ordered here by how much each was talked about, once found (./trending). */
   trending?: true;
+  /**
+   * Of a trending search, how many hours back from when it is run, to the second: the grammar's
+   * since: is a day, and a day of posts is more than one page of them holds.
+   */
+  hours?: number;
 }
 
 /** One result, and who wrote it as the person would name them. */
@@ -128,6 +133,8 @@ export interface SearchChart {
   of: number;
   /** What a bar is: a count of results, or how much they were talked about. */
   measures?: "results" | "talk";
+  /** The hours back a trending search went, where it went by hours. */
+  hours?: number;
   /** What was searched for, as the person reads it. */
   query: string;
   points: ChartPoint[];
@@ -148,6 +155,16 @@ export interface SearchFeature {
 /** Results the model is shown of one search, at most; and of each, the words. */
 export const SEARCH_MOST = 100;
 export const SEARCH_DEFAULT = 30;
+/**
+ * What's trending is counted over this many posts: one page of the relay's, which over six hours
+ * comes back in about a second (probed 2026-12-18: 500 of them from 225 authors, the whole span).
+ */
+export const TRENDING_MOST = 500;
+/** And over the last this many hours, unless they ask for a span. */
+export const TRENDING_HOURS = 6;
+const TRENDING_HOURS_MOST = 168;
+/** Of those, the model is told the most talked about this many: the rest are counted, not read. */
+const TRENDING_TOLD = 30;
 const TEXT_MOST = 300;
 const FEATURE_MOST = 12;
 const CHART_TOP = 10;
@@ -169,32 +186,47 @@ export function searchHref(query: string, tab: string = "all"): string {
 const dayOf = (at: Date) =>
   [at.getFullYear(), at.getMonth() + 1, at.getDate()].map((n) => String(n).padStart(2, "0")).join("-");
 
+/** The Search page for a search: one that went by hours opens on the day they began. */
+export function hrefOf(ask: SearchAsk, now = Date.now()): string {
+  const query = ask.hours ? `${ask.query} since:${dayOf(new Date(now - ask.hours * 3_600_000))}` : ask.query;
+  return searchHref(query, ask.tab);
+}
+
 /**
  * The ask a call makes, or why it can't be made. What's trending is the posts the relay ranks
- * highest through their trust (`sort:rank`) over a span, since yesterday unless one is given: with
- * no order of its own the relay hands back the newest, which is what is being said this minute,
- * not what is being talked about. All of them that can be had, to be ordered here.
+ * highest through their trust (`sort:rank`) over a span, the last six hours unless they asked for
+ * another or gave a since: day: with no order of its own the relay hands back the newest, which is
+ * what is being said this minute, not what is being talked about. A page of them, to be ordered here.
  */
-export function searchAskOf(input: unknown, now = new Date()): SearchAsk | { problem: string } {
-  const { query, tab, sort, limit } = (input ?? {}) as Record<string, unknown>;
+export function searchAskOf(input: unknown): SearchAsk | { problem: string } {
+  const { query, tab, sort, limit, hours } = (input ?? {}) as Record<string, unknown>;
   const words = typeof query === "string" ? query.replace(/\s+/g, " ").trim().slice(0, 300) : "";
   const on =
     typeof tab === "string" && TAB_NAMES.includes(tab.trim() as SearchTabName) ? (tab.trim() as SearchTabName) : null;
   if (typeof tab === "string" && tab.trim() && !on)
     return { problem: `There is no tab "${tab}". They are: ${TAB_NAMES.join(", ")}.` };
   if (sort === "trending") {
-    const yesterday = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1);
     const query = [
       words
         .replace(/(^|\s)sort:\S+/gi, " ")
         .replace(/\s+/g, " ")
         .trim(),
       "sort:rank",
-      ...(/(^|\s)since:/i.test(words) ? [] : [`since:${dayOf(yesterday)}`]),
     ]
       .filter(Boolean)
       .join(" ");
-    return { query, tab: on && on !== "all" ? on : "notes", limit: SEARCH_MOST, trending: true };
+    const back =
+      typeof hours === "number" && Number.isFinite(hours)
+        ? Math.min(TRENDING_HOURS_MOST, Math.max(1, Math.round(hours)))
+        : TRENDING_HOURS;
+    return {
+      query,
+      tab: on && on !== "all" ? on : "notes",
+      limit: TRENDING_MOST,
+      trending: true,
+      // A since: day they gave stands instead.
+      ...(!/(^|\s)since:/i.test(words) && { hours: back }),
+    };
   }
   if (!words && (!on || on === "all"))
     return { problem: "Give query: what to search for. Only a tab other than all can be browsed with no words." };
@@ -221,8 +253,13 @@ export function searchRelayTool() {
         sort: {
           type: "string",
           enum: ["best", "recent", "trending"],
-          description:
-            "best: the best matches through their trust. recent: the newest first, for what's new or a chart over time. trending: what's being talked about: the posts ranked highest through their trust since yesterday (or since: a day you give), ordered by the replies, reposts, reactions and zaps each has from anyone. Query may be empty for all of it.",
+          description: `best: the best matches through their trust. recent: the newest first, for what's new or a chart over time. trending: what's being talked about: the ${TRENDING_MOST} posts ranked highest through their trust over the last hours, ordered by the replies, reposts, reactions and zaps each has from anyone. Query may be empty for all of it.`,
+        },
+        hours: {
+          type: "integer",
+          minimum: 1,
+          maximum: TRENDING_HOURS_MOST,
+          description: `For trending: how many hours back. ${TRENDING_HOURS} unless they asked: 24 for today, 168 for this week. The longer it is, the thinner the ${TRENDING_MOST} posts are spread over it.`,
         },
         limit: {
           type: "integer",
@@ -321,7 +358,11 @@ function talkedOf(e: Engagement) {
 function rankedOf(read: SearchRead) {
   if (read.talk === "unread")
     return "The relays didn't say how much these were talked about, so they are in the search's own order, through their trust, not trending. Say so.";
-  return `Trending: the ${read.found.length} posts the relay ranks highest through their trust for ${read.ask.query}, ordered by how much each was talked about (talk: replies, reposts, reactions and zaps from anyone, as Brainstorm's relay and the public ones have them). Say what they were counted from, not "on all of Nostr".`;
+  const { words, span } = querySaid(read.ask.query);
+  const over = [words && `about “${words}”`, read.ask.hours ? `in the last ${read.ask.hours} hours` : span]
+    .filter(Boolean)
+    .join(" ");
+  return `Trending: the ${read.found.length} posts the relay ranks highest through their trust${over ? ` ${over}` : ""}, ordered by how much each was talked about (talk: replies, reposts, reactions and zaps from anyone, as Brainstorm's relay and the public ones have them). Say what they were counted from, not "on all of Nostr".`;
 }
 
 /** A search as the model reads it. */
@@ -343,7 +384,12 @@ export function searchOutput(read: SearchRead) {
     more: read.more,
     ...(read.ask.trending && { ranked: rankedOf(read) }),
     shown: "The person sees these as a collapsed list beside your reply, with a link to the whole search.",
-    results: read.found.map(foundOutput),
+    // A trending search's posts are many, to be counted: the model reads the most talked about.
+    ...(read.ask.trending &&
+      read.found.length > TRENDING_TOLD && {
+        told: `These are the first ${TRENDING_TOLD} of the ${read.found.length}. chart_search counts all of them.`,
+      }),
+    results: (read.ask.trending ? read.found.slice(0, TRENDING_TOLD) : read.found).map(foundOutput),
   };
 }
 
@@ -569,6 +615,7 @@ export function chartOf(read: SearchRead, input: unknown): { chart: SearchChart 
     by: by as ChartBy,
     of: read.found.length,
     measures: by === "hashtag-engagement" ? "talk" : "results",
+    ...(read.ask.hours && { hours: read.ask.hours }),
     query: read.ask.query,
     points,
     layout: by === "time" || by === "weekday" || by === "hour-of-day" ? "columns" : "rows",
@@ -669,7 +716,7 @@ export const search: CapabilityModule = {
             ask,
             found: talk?.found ?? kept,
             more: more || found.length > ask.limit,
-            href: searchHref(ask.query, ask.tab),
+            href: hrefOf(ask),
             ...(talk && { talk: talk.talk }),
           };
           searches.push(read);

@@ -24,7 +24,13 @@ export const SEARCH_DEADLINE_MS = 15_000;
 /** The hits a stream gave, read to its end: the first `limit`, and whether the relay holds more. */
 export function streamToEnd(
   query: string,
-  { tab, pov, userPubkey, limit }: { tab: SearchTab; pov: SearchPov; userPubkey?: string; limit: number },
+  {
+    tab,
+    pov,
+    userPubkey,
+    limit,
+    since,
+  }: { tab: SearchTab; pov: SearchPov; userPubkey?: string; limit: number; since?: number },
   deadlineMs = SEARCH_DEADLINE_MS,
 ): Promise<{ hits: SearchHit[]; more: boolean }> {
   return new Promise((resolve, reject) => {
@@ -45,7 +51,7 @@ export function streamToEnd(
       else finish(new Error("search didn't answer in time"));
     }, deadlineMs);
     // A page of the size asked, so one REQ answers it.
-    const handle = searchStream(query, { tab, pov, userPubkey, limit }, (snapshot) => {
+    const handle = searchStream(query, { tab, pov, userPubkey, limit, since }, (snapshot) => {
       latest = snapshot.hits;
       if (snapshot.error && !snapshot.hits.length) return finish(new Error(snapshot.error));
       if (!snapshot.eose || snapshot.loadingMore) return;
@@ -75,7 +81,9 @@ export async function runAssistantSearch(
   ask: SearchAsk,
   lens: { pov: SearchPov; userPubkey?: string },
 ): Promise<{ found: SearchFound[]; more: boolean }> {
-  const { hits, more } = await streamToEnd(ask.query, { tab: ask.tab, limit: ask.limit, ...lens });
+  // A search that goes by hours starts that long before it is run, to the second.
+  const since = ask.hours ? Math.floor(Date.now() / 1000) - ask.hours * 3600 : undefined;
+  const { hits, more } = await streamToEnd(ask.query, { tab: ask.tab, limit: ask.limit, since, ...lens });
   // Authors the stream hadn't named yet are asked for together; one that doesn't answer is a short key.
   const unnamed = [...new Set(hits.filter((h) => !h.author).map((h) => h.event.pubkey))];
   const profiles: ReadonlyMap<string, NamedProfile> = unnamed.length
@@ -95,15 +103,30 @@ export async function runAssistantSearch(
 export const ENGAGEMENT_DEADLINE_MS = 8000;
 
 /**
+ * Posts asked about in one filter. A public relay answers a filter with 500 events at most, which
+ * 500 posts' talk passes (probed 2026-12-18: 500 from each of three, 1,104 on Brainstorm's), so
+ * they are asked a hundred at a time.
+ */
+const ENGAGEMENT_CHUNK = 100;
+
+/**
  * The replies, reposts, reactions and zaps about these posts, from anyone: Brainstorm's relay (the
  * whole corpus, unranked: lib/relayPool adds its token) and the public relays that carry notes,
  * which hold talk it may not. A relay that doesn't answer adds nothing; none answering is none.
  */
-export function readEngagement(posts: NostrEvent[]): Promise<NostrEvent[]> {
-  if (!posts.length) return Promise.resolve([]);
-  return fetchEventsByFilter(
-    { kinds: ENGAGEMENT_KINDS, "#e": posts.map((p) => p.id), limit: 2000 },
-    CONTENT_RELAYS,
-    ENGAGEMENT_DEADLINE_MS,
+export async function readEngagement(posts: NostrEvent[]): Promise<NostrEvent[]> {
+  const ids = posts.map((p) => p.id);
+  const chunks: string[][] = [];
+  for (let i = 0; i < ids.length; i += ENGAGEMENT_CHUNK) chunks.push(ids.slice(i, i + ENGAGEMENT_CHUNK));
+  const read = await Promise.all(
+    chunks.map((chunk) =>
+      fetchEventsByFilter(
+        { kinds: ENGAGEMENT_KINDS, "#e": chunk, limit: 2000 },
+        CONTENT_RELAYS,
+        ENGAGEMENT_DEADLINE_MS,
+      ),
+    ),
   );
+  // engagementOf counts each event once, whichever chunks it came back in.
+  return read.flat();
 }

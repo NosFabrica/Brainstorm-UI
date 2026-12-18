@@ -10,8 +10,10 @@ import {
   chartOf,
   chartPoints,
   featureOf,
+  hrefOf,
   searchAskOf,
   searchHref,
+  searchOutput,
   searchOutputShort,
   todayOf,
   type SearchBench,
@@ -99,23 +101,30 @@ describe("what a search asks", () => {
     expect(searchAskOf({ query: "x", tab: "spaceships" })).toHaveProperty("problem");
   });
 
-  it("asks what's trending as the day's best through their trust, all that can be had, notes unless a tab is given", () => {
-    const now = new Date(2026, 0, 1, 9, 0);
-    expect(searchAskOf({ query: "", sort: "trending" }, now)).toEqual({
-      query: "sort:rank since:2025-12-31",
+  it("asks what's trending as the last hours' best through their trust, a page of them, notes unless a tab is given", () => {
+    expect(searchAskOf({ query: "", sort: "trending" })).toEqual({
+      query: "sort:rank",
       tab: "notes",
-      limit: 100,
+      limit: 500,
       trending: true,
+      hours: 6,
     });
-    // A subject narrows it; a since: they gave stands; a sort of their own gives way to the rank.
+    // Hours they asked for, kept to a week.
+    expect(searchAskOf({ query: "", sort: "trending", hours: 24 })).toMatchObject({ hours: 24 });
+    expect(searchAskOf({ query: "", sort: "trending", hours: 9000 })).toMatchObject({ hours: 168 });
+    // A subject narrows it; a since: they gave stands, by the day; a sort of their own gives way to the rank.
     expect(
-      searchAskOf({ query: "bitcoin sort:recent since:2025-12-25", sort: "trending", tab: "articles" }, now),
+      searchAskOf({ query: "bitcoin sort:recent since:2025-12-25", sort: "trending", tab: "articles", hours: 6 }),
     ).toEqual({
       query: "bitcoin since:2025-12-25 sort:rank",
       tab: "articles",
-      limit: 100,
+      limit: 500,
       trending: true,
     });
+    // The Search page can't go by hours: it opens on the day they began.
+    expect(hrefOf({ query: "sort:rank", tab: "notes", limit: 500, hours: 6 }, new Date(2026, 0, 1, 3).getTime())).toBe(
+      "/?q=since%3A2025-12-31&t=notes&f=sort%3Arank",
+    );
   });
 
   it("links to the Search page with the box's words in q and the panel's tokens in f", () => {
@@ -265,7 +274,9 @@ describe("a turn that searches", () => {
       string,
       unknown
     >[];
-    expect(told[0].ranked).toMatch(/^Trending: the 3 posts the relay ranks highest through their trust/);
+    expect(told[0].ranked).toMatch(
+      /^Trending: the 3 posts the relay ranks highest through their trust in the last 6 hours,/,
+    );
     // The most talked about first; the two not talked about keep the relay's order.
     expect((told[0].results as { author: string; talk: unknown }[]).map((r) => r.talk)).toEqual([
       { replies: 1, reposts: 0, reactions: 1, zaps: 0 },
@@ -282,6 +293,27 @@ describe("a turn that searches", () => {
     });
     expect(told[1].measures).toMatch(/Not a count of posts/);
     expect(turn.shown[1]).toMatchObject({ kind: "chart", chart: { measures: "talk" } });
+  });
+
+  it("tells the model only the most talked about of a trending search's many posts, and charts them all", () => {
+    const many = Array.from({ length: 120 }, (_, i) => ({
+      ...found(note(i + 1, A, 1, [["t", "nostr"]])),
+      engagement: { replies: 0, reposts: 0, reactions: 1, zaps: 0, sats: 0 },
+    }));
+    const read = readOf({
+      ask: { query: "sort:rank", tab: "notes", limit: 500, trending: true, hours: 6 },
+      found: many,
+      talk: "counted",
+    });
+    const out = searchOutput(read) as { count: number; told: string; results: { ref: string }[] };
+    expect(out.count).toBe(120);
+    expect(out.results.map((r) => r.ref)).toEqual(Array.from({ length: 30 }, (_, i) => `r${i + 1}`));
+    expect(out.told).toMatch(/first 30 of the 120/);
+    expect(chartOf(read, { by: "hashtag-engagement" }).chart).toMatchObject({
+      of: 120,
+      hours: 6,
+      points: [{ label: "#nostr", value: 120 }],
+    });
   });
 
   it("says a trending search couldn't be counted when the relays don't answer, and won't weigh its chart", async () => {

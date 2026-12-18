@@ -18,6 +18,8 @@ export type SearchEntry = {
   events: NostrEvent[];
   /** Ordered by how much each was talked about (lib/assistant/search/trending). */
   trending?: true;
+  /** The hours back it went, where it went by hours. */
+  hours?: number;
 };
 /** A chart a turn drew of a search's results, as it was counted then. */
 export type ChartEntry = { kind: "chart"; chart: SearchChart };
@@ -40,6 +42,7 @@ export const searchEntries = (shown: SearchShown[]): (SearchEntry | ChartEntry |
           more: s.read.more,
           events: s.read.found.slice(0, SEARCH_EVENTS_KEPT).map((f) => f.event),
           ...(s.read.talk === "counted" && { trending: true as const }),
+          ...(s.read.ask.hours && { hours: s.read.ask.hours }),
         }
       : s.kind === "chart"
         ? { kind: "chart", chart: s.chart }

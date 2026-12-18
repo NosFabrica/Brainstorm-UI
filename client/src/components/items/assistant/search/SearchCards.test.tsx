@@ -37,21 +37,38 @@ describe("the chat's search cards", () => {
     expect(screen.queryByTestId("assistant-search-toggle")).toBeNull();
   });
 
-  it("says a trending search is trending, its dates in words, and what its chart was weighed by", () => {
+  it("says a trending search is trending, its span in words, and what its chart was weighed by", () => {
     const year = new Date().getFullYear();
     render(
       <SearchEntryCard
-        query={`sort:rank since:${year}-12-17`}
+        query="sort:rank"
         tab="notes"
         href="/"
-        count={100}
+        count={500}
         more
         events={[]}
         trending
+        hours={6}
         onOpen={() => {}}
       />,
     );
-    expect(screen.getByTestId("assistant-search")).toHaveTextContent("Trending in Notes since Dec 17 · 100+ results");
+    expect(screen.getByTestId("assistant-search")).toHaveTextContent(
+      "Trending in Notes in the last 6 hours · 500+ results",
+    );
+    render(
+      <SearchEntryCard
+        query={`bitcoin sort:rank since:${year}-12-17`}
+        tab="notes"
+        href="/"
+        count={3}
+        more={false}
+        events={[]}
+        onOpen={() => {}}
+      />,
+    );
+    expect(screen.getAllByTestId("assistant-search")[1]).toHaveTextContent(
+      "Searched for “bitcoin” in Notes since Dec 17 · 3 results",
+    );
     render(
       <SearchChartCard
         chart={chart({
