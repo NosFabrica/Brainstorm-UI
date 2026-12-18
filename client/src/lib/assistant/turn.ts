@@ -14,7 +14,9 @@
  * The model is a function: whoever calls this says how one is reached (services/assistant/model).
  */
 import { CAPABILITIES, ENDINGS_FIRST } from "@/lib/assistant/capabilities";
-import { toldOf } from "@/lib/assistant/instructions/registry";
+import { libraryFor, toldOf } from "@/lib/assistant/instructions/registry";
+import { guideFor } from "@/lib/assistant/instructions/guide";
+import type { Library } from "@/lib/assistant/instructions/find";
 import type { AgentMessage, AssistantTurn, Capability, TurnContext, TurnDeps, TurnParts } from "@/lib/assistant/types";
 
 /** How many times one turn may ask the model: a draft, a fix or two, an answer. Capabilities add their own. */
@@ -59,6 +61,7 @@ export async function assistantTurn<T extends { tags: string[][] }>(
   let ended = false;
   const context: TurnContext = {
     history,
+    said,
     tail: deps.tail,
     doing: (step) => {
       if (!ended) deps.doing?.(step);
@@ -85,10 +88,33 @@ export async function assistantTurn<T extends { tags: string[][] }>(
   if (!open.some((c) => c.tools.length)) {
     return { messages, reply: NOTHING_OFFERED, ...parts() };
   }
-  const tools = open.flatMap((c) => c.tools);
-  const offered = new Set(tools.map((t) => t.name));
-  const owner = new Map(open.flatMap((c) => c.tools.map((t) => [t.name, c] as const)));
-  const system = systemPrompt(open, offered);
+  // What can be found of the instructions follows what is offered: worked out again when that changes.
+  let library: { key: string; library: Library } | null = null;
+  const libraryNow = () => {
+    const offered = new Set(open.flatMap((c) => c.tools.map((t) => t.name)));
+    const key = [...offered].sort().join(" ");
+    if (library?.key !== key)
+      library = {
+        key,
+        library: libraryFor(
+          offered,
+          open.flatMap((c) => c.instructions ?? []),
+        ),
+      };
+    return library.library;
+  };
+  const guide = guideFor<T>(libraryNow, context);
+  const all = [...open, guide];
+  await guide.prepare();
+  /** What a call to the model is offered and told, as the capabilities stand now. */
+  const offer = () => {
+    const tools = all.flatMap((c) => c.tools);
+    const offered = new Set(tools.map((t) => t.name));
+    const owner = new Map(
+      all.flatMap((c) => [...c.tools.map((t) => t.name), ...(c.accepts ?? [])].map((name) => [name, c] as const)),
+    );
+    return { tools, offered, owner, system: systemPrompt(all, offered) };
+  };
   /** What the person reads of what was done, where the model ended without a word. */
   const inPlainWords = () =>
     ENDINGS_FIRST.map((id) => open.find((c) => c.id === id)?.ending?.()).find((words) => !!words) ?? NOTHING_DONE;
@@ -97,10 +123,11 @@ export async function assistantTurn<T extends { tags: string[][] }>(
   const started = new Set<Capability<T>>();
   const steps = () =>
     MAX_STEPS +
-    open.reduce((n, c) => n + (c.steps ?? 0), 0) +
+    all.reduce((n, c) => n + (c.steps ?? 0), 0) +
     [...started].reduce((n, c) => n + (c.long?.steps ?? 0), 0);
   for (let step = 0; step < steps(); step++) {
     context.doing({ at: "model" });
+    const { tools, offered, owner, system } = offer();
     // Long work's last step is the model's to report on, not a stop mid-way.
     const long = [...started].find((c) => c.long)?.long;
     const last = !!long && step === steps() - 1;
@@ -111,7 +138,7 @@ export async function assistantTurn<T extends { tags: string[][] }>(
     if (!reply.toolCalls.length) return done(reply.text?.trim() || inPlainWords());
     messages.push({ role: "assistant", text: reply.text, toolCalls: reply.toolCalls });
 
-    for (const c of open) c.reply?.(reply.toolCalls);
+    for (const c of all) c.reply?.(reply.toolCalls);
     const results: unknown[] = reply.toolCalls.map(() => undefined);
     const running: Promise<void>[] = [];
     const queues = new Map<string, Promise<void>>();
@@ -140,7 +167,7 @@ export async function assistantTurn<T extends { tags: string[][] }>(
       }
     });
     await Promise.all([...running, ...queues.values()]);
-    for (const c of open) c.settled?.();
+    for (const c of all) c.settled?.();
     reply.toolCalls.forEach((call, i) =>
       messages.push({ role: "tool", callId: call.id, name: call.name, output: results[i] }),
     );

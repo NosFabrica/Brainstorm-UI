@@ -11,7 +11,9 @@ import type { RelayBench } from "@/lib/assistant/relays/tools";
 import { LISTS } from "@/test/assistantEval/fixtures";
 import { parseInstruction } from "./format";
 import { readInstructions } from "./plugin";
-import { INSTRUCTIONS, readInstruction } from "./registry";
+import { INSTRUCTIONS, libraryFor, readInstruction } from "./registry";
+import { ASSISTANT_PAGES } from "@/lib/assistant/pages/catalog";
+import { pageInstruction } from "@/lib/assistant/pages/pages";
 
 type Listed = { id: string; tags: string[][] };
 
@@ -32,7 +34,8 @@ async function everyTool(): Promise<Set<string>> {
     relays: { me: "a".repeat(64) } as RelayBench,
     tail: () => "t",
   };
-  await assistantTurn([], "hi", deps);
+  // A conversation that has worked with relays already is offered their tools whole.
+  await assistantTurn([{ role: "tool", callId: "c", name: "work_with_relays", output: {} }], "hi", deps);
   return new Set(asked!.tools.map((t) => t.name));
 }
 
@@ -67,6 +70,51 @@ describe("the Assistant's instructions", () => {
   it("are read whole, body and all, by id", async () => {
     for (const { id, body } of all) expect((await readInstruction(id))?.body).toBe(body);
     expect(await readInstruction("no.such")).toBeUndefined();
+  });
+});
+
+describe("finding an instruction by what is said (no model)", () => {
+  /** How far down an instruction may be found for one of its own asks. */
+  const TOP = 3;
+
+  it("finds each by every one of its asks, among the first few", async () => {
+    const library = libraryFor(await everyTool(), ASSISTANT_PAGES.map(pageInstruction));
+    const missed = all
+      .filter((i) => i.load === "asked")
+      .flatMap((i) =>
+        i.asks
+          .filter((ask) => !library.find(ask, TOP).some((f) => f.meta.id === i.id))
+          .map(
+            (ask) =>
+              `${i.id} isn't found for "${ask}": ${
+                library
+                  .find(ask, TOP)
+                  .map((f) => f.meta.id)
+                  .join(", ") || "nothing"
+              }`,
+          ),
+      );
+    expect(missed).toEqual([]);
+  });
+
+  it("finds each page by what is done on it", async () => {
+    const library = libraryFor(await everyTool(), ASSISTANT_PAGES.map(pageInstruction));
+    const missed = ASSISTANT_PAGES.filter(
+      (p) => !library.find(p.holds, TOP).some((f) => f.meta.id === `pages.${p.key}`),
+    ).map((p) => p.key);
+    expect(missed).toEqual([]);
+  });
+
+  it("finds nothing for what no instruction is about", async () => {
+    const library = libraryFor(await everyTool(), ASSISTANT_PAGES.map(pageInstruction));
+    expect(library.find("write me a haiku about autumn leaves")).toEqual([]);
+    expect(library.find("hi")).toEqual([]);
+  });
+
+  it("finds only what its tools are offered for", () => {
+    const bare = libraryFor(new Set());
+    expect(bare.all.map((i) => i.id)).not.toContain("search.trending");
+    expect(bare.all.map((i) => i.id)).toContain("core.trust-signals");
   });
 });
 

@@ -13,6 +13,7 @@ import type { AddList, AddOutcome } from "@/lib/assistant/lists/lists";
 import type { SettingChange, SettingValue } from "@/lib/assistant/settings/catalog";
 import type { RelayBench } from "@/lib/assistant/relays/tools";
 import type { SearchBench, SearchChart, SearchFeature, SearchRead } from "@/lib/assistant/search/search";
+import type { Instruction } from "@/lib/assistant/instructions/format";
 
 export interface ToolCall {
   id: string;
@@ -163,6 +164,8 @@ export interface AssistantTurn<T> extends TurnParts<T> {
 export interface TurnContext {
   /** The conversation before this turn, as the person and the model left it. */
   history: AgentMessage[];
+  /** What the person said, that the turn answers. */
+  said: string;
   /** A random tail for an id: of a draft, a post, a change, a search. */
   tail: () => string;
   /** Says what the turn is doing, for whoever shows the wait. Says nothing once the turn has ended. */
@@ -175,12 +178,23 @@ export interface TurnContext {
 export interface Capability<T> {
   /** Which capability, as the registry names it (lib/assistant/capabilities). */
   id: string;
-  /** The tools it offers this turn. One with none says only its `rules`. */
-  tools: ToolSpec[];
+  /**
+   * The tools it offers, as they stand: read again before each call to the model, so a capability
+   * can offer more once it has started (the relays, once asked for). One with none says only its
+   * `rules`.
+   */
+  readonly tools: ToolSpec[];
+  /** Tools it runs though they aren't offered just now: called by a model that knows them, they still work. */
+  accepts?: string[];
+  /**
+   * Instructions of its own, read when asked about (instructions/format `asked`): made from what
+   * it holds, as the pages are from their catalog. Found and read as the files' are.
+   */
+  instructions?: Instruction[];
   /** What it adds to the system prompt, as instructions' bodies. */
   rules: string[];
-  /** What it adds after the shared rules: what is of this person or this screen, said last. */
-  context?: string[];
+  /** What it adds after the shared rules: what is of this person or this screen, said last. Read before each call. */
+  readonly context?: string[];
   /** The model calls a turn may take for it, more than the turn's own. */
   steps?: number;
   /**

@@ -4,18 +4,35 @@
  * open beside the chat.
  */
 import { SEARCH_TABS } from "@/lib/assistant/search/search";
+import type { Instruction } from "@/lib/assistant/instructions/format";
 import type { CapabilityModule, ToolSpec } from "@/lib/assistant/types";
-import { ASSISTANT_PAGES, pageFor } from "./catalog";
+import { ASSISTANT_PAGES, pageFor, type AssistantPage } from "./catalog";
 
 export const OPEN_PAGE = "open_page";
 
+/**
+ * What is done on a page, as an instruction read when asked about: found by what the person says
+ * of it, so the tool itself names each page only by where it is.
+ */
+export function pageInstruction(page: AssistantPage): Instruction {
+  return {
+    id: `pages.${page.key}`,
+    area: "pages",
+    summary: page.name,
+    tools: [OPEN_PAGE],
+    asks: [page.holds],
+    load: "asked",
+    order: 100,
+    owner: "assistant",
+    body: `${page.name} (open_page page "${page.key}"${page.about ? `, about: ${page.about}` : ""}): ${page.holds}`,
+  };
+}
+
 function openPageTool(): ToolSpec {
-  const pages = ASSISTANT_PAGES.map(
-    (p) => `- ${p.key}: ${p.name}. ${p.holds}${p.about ? ` (about: ${p.about})` : ""}`,
-  ).join("\n");
+  const pages = ASSISTANT_PAGES.map((p) => `- ${p.key}: ${p.name}${p.about ? ` (about: ${p.about})` : ""}`).join("\n");
   return {
     name: OPEN_PAGE,
-    description: `Open a page of Brainstorm for the person, beside this chat. The pages, by key, with what is done on each:\n${pages}`,
+    description: `Open a page of Brainstorm for the person, beside this chat. What is done on each is in Brainstorm's instructions on pages. The pages, by key:\n${pages}`,
     inputSchema: {
       type: "object",
       properties: {
@@ -42,6 +59,7 @@ export const pages: CapabilityModule = {
       id: "pages",
       tools: [openPageTool()],
       rules: [],
+      instructions: ASSISTANT_PAGES.map(pageInstruction),
       run: (call) => {
         const input = call.input as { page?: unknown; about?: unknown; tab?: unknown } | null;
         const found = pageFor(

@@ -5,6 +5,7 @@
  */
 import { AREAS, BODIES, INDEX } from "virtual:assistant-instructions";
 import type { Instruction, InstructionMeta } from "./format";
+import { libraryOf, type Library } from "./find";
 
 export type { Instruction, InstructionMeta } from "./format";
 
@@ -52,4 +53,18 @@ export async function readInstruction(id: string): Promise<Instruction | undefin
   }
   const body = (await bodies)[meta.id];
   return body === undefined ? undefined : { ...meta, body };
+}
+
+/**
+ * What can be found for a turn (./find): the instructions read when asked about whose tools are all
+ * offered, and those the capabilities made of what they hold (`Capability` `instructions`).
+ */
+export function libraryFor(offered: ReadonlySet<string>, made: readonly Instruction[] = []): Library {
+  const madeById = new Map(made.map((i) => [i.id, i]));
+  const files = INSTRUCTIONS.filter((i) => i.load === "asked" && toolsOffered(i, offered));
+  const theirs = made.filter((i) => i.load === "asked" && toolsOffered(i, offered));
+  return libraryOf(
+    [...files, ...theirs.map(({ body: _body, ...meta }) => meta)].sort((a, b) => a.id.localeCompare(b.id)),
+    async (id) => madeById.get(id) ?? readInstruction(id),
+  );
 }

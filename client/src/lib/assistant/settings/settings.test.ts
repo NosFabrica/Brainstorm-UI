@@ -47,13 +47,13 @@ describe("settings in the chat", () => {
     const model = scripted(says("Hi."));
     await assistantTurn([], "hello", deps(model));
     const names = model.asked[0].tools.map((t) => t.name);
-    expect(names).toEqual(["read_setting", "change_setting"]);
+    expect(names).toEqual(["read_setting", "change_setting", "find_instructions", "read_instruction"]);
     expect(model.asked[0].tools[0].description).toContain("dm-inbox-relays");
     expect(model.asked[0].system).toContain("Say which, as change_setting tells you");
 
     const none = scripted(says("Hi."));
     await assistantTurn([], "hello", deps(none, { settings: undefined, pages: true }));
-    expect(none.asked[0].tools.map((t) => t.name)).toEqual(["open_page"]);
+    expect(none.asked[0].tools.map((t) => t.name)).toEqual(["open_page", "find_instructions", "read_instruction"]);
     expect(none.asked[0].system).not.toContain("read_setting");
   });
 

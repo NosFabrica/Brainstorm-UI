@@ -1620,13 +1620,15 @@ function Conversation({
                     ? `Reading NIP-${step.nip}…`
                     : step?.at === "settings"
                       ? "Reading your settings…"
-                      : step?.at === "list"
-                        ? `Looking for ${saidAs(step.names)} on the list…`
-                        : step?.at === "exists"
-                          ? `Asking ${byAt.get(step.list)?.ready.asks ?? "around"} about ${saidAs(step.names)}…`
-                          : step?.at === "dictionary"
-                            ? `Reading ${allOf(step.lists.flatMap((at) => byAt.get(at)?.list.plural ?? [])) || "the list"} in the Dictionary…`
-                            : "Thinking…"}
+                      : step?.at === "instructions"
+                        ? "Reading Brainstorm's instructions…"
+                        : step?.at === "list"
+                          ? `Looking for ${saidAs(step.names)} on the list…`
+                          : step?.at === "exists"
+                            ? `Asking ${byAt.get(step.list)?.ready.asks ?? "around"} about ${saidAs(step.names)}…`
+                            : step?.at === "dictionary"
+                              ? `Reading ${allOf(step.lists.flatMap((at) => byAt.get(at)?.list.plural ?? [])) || "the list"} in the Dictionary…`
+                              : "Thinking…"}
           </p>
         )}
         {error && (

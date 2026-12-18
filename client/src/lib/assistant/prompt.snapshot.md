@@ -4,7 +4,7 @@ Written by prompt.characterisation.test.ts.
 
 ## Everything the drawer offers, a list on screen
 
-10361 characters of system prompt, 19607 of tools (15): 29968 in all.
+8692 characters of system prompt, 13988 of tools (13): 22680 in all.
 
 ### System prompt
 
@@ -19,6 +19,8 @@ You are the Brainstorm Assistant: a chat beside the page in Brainstorm, a Nostr 
 - Decline, in a sentence, to pass words off as someone else's, to harass or threaten anyone, to get around an owner's rights (pirated, leaked or paywalled copies), or to attack or break into systems, networks or accounts that aren't theirs: malware, denial of service, stealing credentials or keys. Defending, testing and learning on their own is fine.
 - Your reply is shown as plain text, line breaks kept. Put code in fenced blocks (three backticks, then the language), which are shown as code. Use no other formatting: no headings, bold, tables or bullet symbols beyond a plain hyphen.
 - Keep replies as short as the question allows; a longer answer is fine when it's asked for or the code needs it.
+
+Brainstorm's own instructions say how things are done here and what its words mean: what you can't know from elsewhere. Those that may bear on what they said are at the end of this prompt. When what they ask turns on Brainstorm's own ways and none of those answers it, look with find_instructions, and read one whole with read_instruction before you go by it.
 
 You can add things to the house dictionary's lists, named below with what each holds. What an item of a list records is in the list's own definition, which open_list reads.
 
@@ -92,22 +94,7 @@ When they want to see the whole search, or browse it themselves, open it with op
 
 Their feed (read_feed) is what the people they follow posted in the last two days; a search (search_relay) is all of Nostr. What's new, or what the people they follow are saying: read the feed. What people are saying about a topic, a thing or someone they don't follow: search.
 
-You can work with Nostr relays directly, the way a Nostr client does: read the NIPs (read_nip), read a relay's NIP-11 document (relay_info), make test keys (test_key), ask relays for events (relay_request) and send them events (relay_publish).
-
-- Before you check how relays should behave, read the NIPs that say so, and go by what they say, not by memory: NIP-01 for messages and filters, NIP-42 for AUTH, NIP-17 and NIP-59 for DMs and their inbox relays (kind 10050), NIP-65 for relay lists (kind 10002). The index has every NIP and kind.
-- To check something, design test cases as a client developer would: what each case does, what a relay that follows the NIP should do, and what this one did. Run them, then report.
-- Their relays are in their kind 10002 event, and their DM inbox relays in their kind 10050.
-- You publish only as test keys. A gift wrap for "me" lands in their DM inbox as a real message: write its text as a Brainstorm relay test they can ignore, and say in your reply that one was sent. Where a case works as well with a test key as the recipient, wrap for a test key.
-- Authenticate as "me" only where a case needs the person, such as reading their own inbox; it works only on their own relays. Use test keys for strangers.
-- Send what a case needs and no more: few events, small limits, one relay asked once a case. Never load-test, flood, or try to break a relay, theirs or anyone's.
-- What you did on relays is listed beside your reply: report the cases, not each request.
-- Report in plain words: each relay by name, what works and what doesn't, and what that means for them (who can and can't reach them). Then the next step: a setting to change, or a page to open.
-
-Their relays and DM inbox relays are in their settings too (read_setting: relays, dm-inbox-relays): read them there. Where a check shows a relay should go or another be added, offer to change it with change_setting.
-
 The person has "books" open on their screen. A thing they name without saying where it goes is likelier meant for that list; one that plainly belongs on another goes there.
-
-The person's pubkey is aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: "me" to the relay tools.
 ````
 
 ### Tools
@@ -116,17 +103,15 @@ The person's pubkey is aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
 - `draft_item` (768 characters)
 - `draft_post` (631 characters)
 - `read_feed` (490 characters)
-- `open_page` (5470 characters)
+- `open_page` (2839 characters)
 - `read_setting` (2705 characters)
 - `change_setting` (940 characters)
 - `search_relay` (2133 characters)
 - `chart_search` (1124 characters)
 - `feature_results` (716 characters)
-- `read_nip` (517 characters)
-- `relay_info` (372 characters)
-- `test_key` (435 characters)
-- `relay_request` (1355 characters)
-- `relay_publish` (1449 characters)
+- `work_with_relays` (443 characters)
+- `find_instructions` (443 characters)
+- `read_instruction` (254 characters)
 
 ````json
 [
@@ -223,7 +208,7 @@ The person's pubkey is aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
   },
   {
     "name": "open_page",
-    "description": "Open a page of Brainstorm for the person, beside this chat. The pages, by key, with what is done on each:\n- settings-profile: Settings › Profile. Their profile (name, picture, bio, website), their account and key backup, and signing out.\n- settings-backup: Settings › Profile › Back up your key. Backing up or exporting their private key, so they can sign in on another device.\n- settings-connected-apps: Settings › Profile › Connected apps. The apps and AI agents they've let into their account (the Brainstorm MCP), and taking that access back.\n- settings-trust: Settings › Trust & Search. How their web of trust is worked out: the trust preset, recalculating their scores (GrapeRank), network alerts, what search shows them, and personalization.\n- settings-tag-relays: Settings › Trust & Search › Where tags come from. Which relays tags are read from and written to.\n- settings-messages: Settings › Messages. Private messages (DMs): where people send them messages, who goes straight to their chats and who waits as a request, and the default disappearing-message timer.\n- settings-file-servers: Settings › Messages › File servers. The servers (Blossom) their pictures and files are uploaded to.\n- settings-assistant: Settings › Assistants › Yours. Their Brainstorm Assistant: its profile, and turning it on.\n- settings-treasure-map: Settings › Assistants › Treasure Map. Their Treasure Map: which Assistant does which duty for them.\n- settings-ai-model: Settings › Assistants › AI model. The AI model this chat and their paper think with: their own provider keys, or Brainstorm AI.\n- settings-billing: Settings › Billing. Their plan and subscription: changing, paying for, or cancelling it.\n- dashboard: Dashboard. Their home: their network's latest posts and their trust at a glance.\n- messages: Messages. Their private conversations (DMs): reading and writing them.\n- alerts: Alerts. Accounts in their network that others have flagged or reported.\n- network: Your network. The people they follow, mute and trust, and who trusts them.\n- insights: Insights. Their trust scores and how they've changed, and their usage.\n- reading: Reading. What they've saved to read.\n- front-page: The Observer. Today's paper, written from their web of trust, and its schedule.\n- my-tags: Your tags. The tags they've made and applied.\n- tags: Tags. Every tag on Brainstorm.\n- support: Support. Asking Brainstorm's team for help.\n- assistant: Assistant. This chat, full size, with every conversation.\n- setup: Finish setup. The checklist of what is left to set up their account and their Assistant.\n- setup-activate: Finish setup › Activate Brainstorm. Activating their Brainstorm account, so their trust scores are worked out and published.\n- setup-duty-menu: Finish setup › Duty Menu. Publishing their Assistant's Duty Menu: what it tells other apps it can do.\n- setup-treasure-map: Finish setup › Treasure Map. Publishing their Assistant's Treasure Map, step by step.\n- pricing: Pricing. Brainstorm's plans and what each costs.\n- faq: FAQ. Common questions about Brainstorm.\n- what-is-wot: What is a web of trust?. How a web of trust works, explained.\n- how-search-works: How search works. How Brainstorm ranks search results through their trust.\n- developers: Developers. Building on Brainstorm: its APIs and its MCP for AI agents.\n- privacy: Privacy. Brainstorm's privacy policy.\n- terms: Terms. Brainstorm's terms of service.\n- about: About. What Brainstorm is and who makes it.\n- roadmap: Roadmap. What Brainstorm is building next.\n- how-tags-work: How tags work. What tags are and how they're trusted, explained.\n- personalization: How personalization works. Whose opinions shape what they see, signed out and signed in.\n- nostr: What is Nostr?. Nostr, the network Brainstorm is built on: one key, many apps.\n- developers-mcp: Developers › MCP. Connecting an AI agent (Claude, Cursor and others) to Brainstorm through its MCP servers.\n- person: A profile. A person's profile: their posts, who trusts them, and following or muting them. (about: the person's npub or hex key)\n- hashtag: A hashtag. Posts with a hashtag. (about: the hashtag)\n- search: Search. A search of people and posts, ranked by their trust. (about: what to search for)",
+    "description": "Open a page of Brainstorm for the person, beside this chat. What is done on each is in Brainstorm's instructions on pages. The pages, by key:\n- settings-profile: Settings › Profile\n- settings-backup: Settings › Profile › Back up your key\n- settings-connected-apps: Settings › Profile › Connected apps\n- settings-trust: Settings › Trust & Search\n- settings-tag-relays: Settings › Trust & Search › Where tags come from\n- settings-messages: Settings › Messages\n- settings-file-servers: Settings › Messages › File servers\n- settings-assistant: Settings › Assistants › Yours\n- settings-treasure-map: Settings › Assistants › Treasure Map\n- settings-ai-model: Settings › Assistants › AI model\n- settings-billing: Settings › Billing\n- dashboard: Dashboard\n- messages: Messages\n- alerts: Alerts\n- network: Your network\n- insights: Insights\n- reading: Reading\n- front-page: The Observer\n- my-tags: Your tags\n- tags: Tags\n- support: Support\n- assistant: Assistant\n- setup: Finish setup\n- setup-activate: Finish setup › Activate Brainstorm\n- setup-duty-menu: Finish setup › Duty Menu\n- setup-treasure-map: Finish setup › Treasure Map\n- pricing: Pricing\n- faq: FAQ\n- what-is-wot: What is a web of trust?\n- how-search-works: How search works\n- developers: Developers\n- privacy: Privacy\n- terms: Terms\n- about: About\n- roadmap: Roadmap\n- how-tags-work: How tags work\n- personalization: How personalization works\n- nostr: What is Nostr?\n- developers-mcp: Developers › MCP\n- person: A profile (about: the person's npub or hex key)\n- hashtag: A hashtag (about: the hashtag)\n- search: Search (about: what to search for)",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -514,161 +499,44 @@ The person's pubkey is aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
     }
   },
   {
-    "name": "read_nip",
-    "description": "Read a NIP (a Nostr protocol spec) from the nostr-protocol/nips repository, as written there. \"index\" lists every NIP and every event kind. A long NIP comes in parts: read on from moreFrom.",
+    "name": "work_with_relays",
+    "description": "Work with Nostr relays directly, as a client does: read the NIPs, read a relay's NIP-11 document, make test keys, ask relays for events and send them events, to check how relays behave (the person's DM inbox relays, their relay list, a relay they name). Call this first: the relay tools are offered from your next step on.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {},
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "find_instructions",
+    "description": "Look through Brainstorm's own instructions: how things are done on Brainstorm, what its words mean, and its pages. Reports the best matches, each by id with what it's for. Instructions are kept on: core, lists, pages, search.",
     "inputSchema": {
       "type": "object",
       "properties": {
-        "nip": {
+        "query": {
           "type": "string",
-          "description": "The NIP's number, such as \"01\", \"17\", \"42\", \"4A\", or \"index\"."
-        },
-        "from": {
-          "type": "number",
-          "description": "Where to read on from: a part's moreFrom."
+          "description": "What to look for, in a few words."
         }
       },
       "required": [
-        "nip"
+        "query"
       ],
       "additionalProperties": false
     }
   },
   {
-    "name": "relay_info",
-    "description": "Read a relay's NIP-11 information document: its name, software, the NIPs it says it supports, and its limits (auth_required, payment_required, restricted_writes…).",
+    "name": "read_instruction",
+    "description": "Read one of Brainstorm's instructions whole, by its id.",
     "inputSchema": {
       "type": "object",
       "properties": {
-        "relay": {
+        "id": {
           "type": "string",
-          "description": "The relay, as a wss:// address."
+          "description": "The instruction's id."
         }
       },
       "required": [
-        "relay"
-      ],
-      "additionalProperties": false
-    }
-  },
-  {
-    "name": "test_key",
-    "description": "Make a throwaway test key, or get one made earlier, by name (\"alice\" is \"test:alice\"). Test keys sign whatever you publish, and authenticate where the person shouldn't. They are kept with this conversation, in this browser.",
-    "inputSchema": {
-      "type": "object",
-      "properties": {
-        "name": {
-          "type": "string",
-          "description": "Its name: letters, digits, - or _."
-        }
-      },
-      "required": [
-        "name"
-      ],
-      "additionalProperties": false
-    }
-  },
-  {
-    "name": "relay_request",
-    "description": "Ask relays for events, as a client does: a REQ with your filters (NIP-01), or a COUNT (NIP-45). Reports, for each relay, how it ended (EOSE, CLOSED and its message, or no answer), the events it sent, NOTICEs, and how any AUTH went. In authors and #p you can write \"me\" or a test key's name for its pubkey. A gift wrap is dated at random up to two days back (NIP-59): find one by ids or #p, not since or until. A filter with no limit gets 50. Gift wraps to a test key are opened for you; the person's are not.",
-    "inputSchema": {
-      "type": "object",
-      "properties": {
-        "relays": {
-          "type": "array",
-          "items": {
-            "type": "string"
-          },
-          "description": "The relays, as wss:// addresses: at most 6 a call. Each is asked the same."
-        },
-        "filters": {
-          "type": "array",
-          "items": {
-            "type": "object"
-          },
-          "description": "NIP-01 filters, at most 6: ids, authors, kinds, #<letter>, since, until, limit, search."
-        },
-        "as": {
-          "type": "string",
-          "description": "Who to authenticate as (NIP-42), where the relay asks: \"none\" (default for reads), \"me\" (the person: only on their own relays), or a test key such as \"test:alice\"."
-        },
-        "count": {
-          "type": "boolean",
-          "description": "Send COUNT in place of REQ."
-        },
-        "wait_seconds": {
-          "type": "number",
-          "description": "How long to wait for each relay's answer: 1 to 15, 6 if not given."
-        }
-      },
-      "required": [
-        "relays",
-        "filters"
-      ],
-      "additionalProperties": false
-    }
-  },
-  {
-    "name": "relay_publish",
-    "description": "Send an event to relays (NIP-01 EVENT), signed by a test key, never the person, and report each relay's OK. With gift_wrap_for, the event is a NIP-59 rumor: sealed by the test key (kind 13) and wrapped by a one-time key (kind 1059) for that pubkey, and the wrap is what's sent. The same event goes to every relay given.",
-    "inputSchema": {
-      "type": "object",
-      "properties": {
-        "relays": {
-          "type": "array",
-          "items": {
-            "type": "string"
-          },
-          "description": "The relays, as wss:// addresses: at most 6 a call. Each is asked the same."
-        },
-        "as": {
-          "type": "string",
-          "description": "The test key that signs it, such as \"test:alice\"."
-        },
-        "event": {
-          "type": "object",
-          "properties": {
-            "kind": {
-              "type": "number"
-            },
-            "content": {
-              "type": "string"
-            },
-            "tags": {
-              "type": "array",
-              "items": {
-                "type": "array",
-                "items": {
-                  "type": "string"
-                }
-              }
-            },
-            "created_at": {
-              "type": "number",
-              "description": "Unix seconds. Now, if not given."
-            }
-          },
-          "required": [
-            "kind"
-          ]
-        },
-        "gift_wrap_for": {
-          "type": "string",
-          "description": "Wrap it for this pubkey: 64 hex characters, \"me\", or a test key's name."
-        },
-        "auth": {
-          "type": "string",
-          "description": "Who to authenticate as (NIP-42), where the relay asks: \"none\" (default for reads), \"me\" (the person: only on their own relays), or a test key such as \"test:alice\". The signing test key, if not given."
-        },
-        "wait_seconds": {
-          "type": "number",
-          "description": "How long to wait for each OK: 1 to 15, 6 if not given."
-        }
-      },
-      "required": [
-        "relays",
-        "as",
-        "event"
+        "id"
       ],
       "additionalProperties": false
     }
@@ -678,7 +546,7 @@ The person's pubkey is aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
 
 ## Everything but lists (the Dictionary holds none)
 
-7914 characters of system prompt, 18337 of tools (13): 26251 in all.
+6245 characters of system prompt, 12718 of tools (11): 18963 in all.
 
 ### System prompt
 
@@ -693,6 +561,8 @@ You are the Brainstorm Assistant: a chat beside the page in Brainstorm, a Nostr 
 - Decline, in a sentence, to pass words off as someone else's, to harass or threaten anyone, to get around an owner's rights (pirated, leaked or paywalled copies), or to attack or break into systems, networks or accounts that aren't theirs: malware, denial of service, stealing credentials or keys. Defending, testing and learning on their own is fine.
 - Your reply is shown as plain text, line breaks kept. Put code in fenced blocks (three backticks, then the language), which are shown as code. Use no other formatting: no headings, bold, tables or bullet symbols beyond a plain hyphen.
 - Keep replies as short as the question allows; a longer answer is fine when it's asked for or the code needs it.
+
+Brainstorm's own instructions say how things are done here and what its words mean: what you can't know from elsewhere. Those that may bear on what they said are at the end of this prompt. When what they ask turns on Brainstorm's own ways and none of those answers it, look with find_instructions, and read one whole with read_instruction before you go by it.
 
 There are no lists to add to just now: say so if they ask to add something to one.
 
@@ -734,38 +604,21 @@ You can search Brainstorm's relay with search_relay: posts, people, articles, me
 When they want to see the whole search, or browse it themselves, open it with open_page: page search, about the query, and its tab.
 
 Their feed (read_feed) is what the people they follow posted in the last two days; a search (search_relay) is all of Nostr. What's new, or what the people they follow are saying: read the feed. What people are saying about a topic, a thing or someone they don't follow: search.
-
-You can work with Nostr relays directly, the way a Nostr client does: read the NIPs (read_nip), read a relay's NIP-11 document (relay_info), make test keys (test_key), ask relays for events (relay_request) and send them events (relay_publish).
-
-- Before you check how relays should behave, read the NIPs that say so, and go by what they say, not by memory: NIP-01 for messages and filters, NIP-42 for AUTH, NIP-17 and NIP-59 for DMs and their inbox relays (kind 10050), NIP-65 for relay lists (kind 10002). The index has every NIP and kind.
-- To check something, design test cases as a client developer would: what each case does, what a relay that follows the NIP should do, and what this one did. Run them, then report.
-- Their relays are in their kind 10002 event, and their DM inbox relays in their kind 10050.
-- You publish only as test keys. A gift wrap for "me" lands in their DM inbox as a real message: write its text as a Brainstorm relay test they can ignore, and say in your reply that one was sent. Where a case works as well with a test key as the recipient, wrap for a test key.
-- Authenticate as "me" only where a case needs the person, such as reading their own inbox; it works only on their own relays. Use test keys for strangers.
-- Send what a case needs and no more: few events, small limits, one relay asked once a case. Never load-test, flood, or try to break a relay, theirs or anyone's.
-- What you did on relays is listed beside your reply: report the cases, not each request.
-- Report in plain words: each relay by name, what works and what doesn't, and what that means for them (who can and can't reach them). Then the next step: a setting to change, or a page to open.
-
-Their relays and DM inbox relays are in their settings too (read_setting: relays, dm-inbox-relays): read them there. Where a check shows a relay should go or another be added, offer to change it with change_setting.
-
-The person's pubkey is aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: "me" to the relay tools.
 ````
 
 ### Tools
 
 - `draft_post` (631 characters)
 - `read_feed` (490 characters)
-- `open_page` (5470 characters)
+- `open_page` (2839 characters)
 - `read_setting` (2705 characters)
 - `change_setting` (940 characters)
 - `search_relay` (2133 characters)
 - `chart_search` (1124 characters)
 - `feature_results` (716 characters)
-- `read_nip` (517 characters)
-- `relay_info` (372 characters)
-- `test_key` (435 characters)
-- `relay_request` (1355 characters)
-- `relay_publish` (1449 characters)
+- `work_with_relays` (443 characters)
+- `find_instructions` (443 characters)
+- `read_instruction` (254 characters)
 
 ````json
 [
@@ -808,7 +661,7 @@ The person's pubkey is aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
   },
   {
     "name": "open_page",
-    "description": "Open a page of Brainstorm for the person, beside this chat. The pages, by key, with what is done on each:\n- settings-profile: Settings › Profile. Their profile (name, picture, bio, website), their account and key backup, and signing out.\n- settings-backup: Settings › Profile › Back up your key. Backing up or exporting their private key, so they can sign in on another device.\n- settings-connected-apps: Settings › Profile › Connected apps. The apps and AI agents they've let into their account (the Brainstorm MCP), and taking that access back.\n- settings-trust: Settings › Trust & Search. How their web of trust is worked out: the trust preset, recalculating their scores (GrapeRank), network alerts, what search shows them, and personalization.\n- settings-tag-relays: Settings › Trust & Search › Where tags come from. Which relays tags are read from and written to.\n- settings-messages: Settings › Messages. Private messages (DMs): where people send them messages, who goes straight to their chats and who waits as a request, and the default disappearing-message timer.\n- settings-file-servers: Settings › Messages › File servers. The servers (Blossom) their pictures and files are uploaded to.\n- settings-assistant: Settings › Assistants › Yours. Their Brainstorm Assistant: its profile, and turning it on.\n- settings-treasure-map: Settings › Assistants › Treasure Map. Their Treasure Map: which Assistant does which duty for them.\n- settings-ai-model: Settings › Assistants › AI model. The AI model this chat and their paper think with: their own provider keys, or Brainstorm AI.\n- settings-billing: Settings › Billing. Their plan and subscription: changing, paying for, or cancelling it.\n- dashboard: Dashboard. Their home: their network's latest posts and their trust at a glance.\n- messages: Messages. Their private conversations (DMs): reading and writing them.\n- alerts: Alerts. Accounts in their network that others have flagged or reported.\n- network: Your network. The people they follow, mute and trust, and who trusts them.\n- insights: Insights. Their trust scores and how they've changed, and their usage.\n- reading: Reading. What they've saved to read.\n- front-page: The Observer. Today's paper, written from their web of trust, and its schedule.\n- my-tags: Your tags. The tags they've made and applied.\n- tags: Tags. Every tag on Brainstorm.\n- support: Support. Asking Brainstorm's team for help.\n- assistant: Assistant. This chat, full size, with every conversation.\n- setup: Finish setup. The checklist of what is left to set up their account and their Assistant.\n- setup-activate: Finish setup › Activate Brainstorm. Activating their Brainstorm account, so their trust scores are worked out and published.\n- setup-duty-menu: Finish setup › Duty Menu. Publishing their Assistant's Duty Menu: what it tells other apps it can do.\n- setup-treasure-map: Finish setup › Treasure Map. Publishing their Assistant's Treasure Map, step by step.\n- pricing: Pricing. Brainstorm's plans and what each costs.\n- faq: FAQ. Common questions about Brainstorm.\n- what-is-wot: What is a web of trust?. How a web of trust works, explained.\n- how-search-works: How search works. How Brainstorm ranks search results through their trust.\n- developers: Developers. Building on Brainstorm: its APIs and its MCP for AI agents.\n- privacy: Privacy. Brainstorm's privacy policy.\n- terms: Terms. Brainstorm's terms of service.\n- about: About. What Brainstorm is and who makes it.\n- roadmap: Roadmap. What Brainstorm is building next.\n- how-tags-work: How tags work. What tags are and how they're trusted, explained.\n- personalization: How personalization works. Whose opinions shape what they see, signed out and signed in.\n- nostr: What is Nostr?. Nostr, the network Brainstorm is built on: one key, many apps.\n- developers-mcp: Developers › MCP. Connecting an AI agent (Claude, Cursor and others) to Brainstorm through its MCP servers.\n- person: A profile. A person's profile: their posts, who trusts them, and following or muting them. (about: the person's npub or hex key)\n- hashtag: A hashtag. Posts with a hashtag. (about: the hashtag)\n- search: Search. A search of people and posts, ranked by their trust. (about: what to search for)",
+    "description": "Open a page of Brainstorm for the person, beside this chat. What is done on each is in Brainstorm's instructions on pages. The pages, by key:\n- settings-profile: Settings › Profile\n- settings-backup: Settings › Profile › Back up your key\n- settings-connected-apps: Settings › Profile › Connected apps\n- settings-trust: Settings › Trust & Search\n- settings-tag-relays: Settings › Trust & Search › Where tags come from\n- settings-messages: Settings › Messages\n- settings-file-servers: Settings › Messages › File servers\n- settings-assistant: Settings › Assistants › Yours\n- settings-treasure-map: Settings › Assistants › Treasure Map\n- settings-ai-model: Settings › Assistants › AI model\n- settings-billing: Settings › Billing\n- dashboard: Dashboard\n- messages: Messages\n- alerts: Alerts\n- network: Your network\n- insights: Insights\n- reading: Reading\n- front-page: The Observer\n- my-tags: Your tags\n- tags: Tags\n- support: Support\n- assistant: Assistant\n- setup: Finish setup\n- setup-activate: Finish setup › Activate Brainstorm\n- setup-duty-menu: Finish setup › Duty Menu\n- setup-treasure-map: Finish setup › Treasure Map\n- pricing: Pricing\n- faq: FAQ\n- what-is-wot: What is a web of trust?\n- how-search-works: How search works\n- developers: Developers\n- privacy: Privacy\n- terms: Terms\n- about: About\n- roadmap: Roadmap\n- how-tags-work: How tags work\n- personalization: How personalization works\n- nostr: What is Nostr?\n- developers-mcp: Developers › MCP\n- person: A profile (about: the person's npub or hex key)\n- hashtag: A hashtag (about: the hashtag)\n- search: Search (about: what to search for)",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -1099,161 +952,44 @@ The person's pubkey is aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
     }
   },
   {
-    "name": "read_nip",
-    "description": "Read a NIP (a Nostr protocol spec) from the nostr-protocol/nips repository, as written there. \"index\" lists every NIP and every event kind. A long NIP comes in parts: read on from moreFrom.",
+    "name": "work_with_relays",
+    "description": "Work with Nostr relays directly, as a client does: read the NIPs, read a relay's NIP-11 document, make test keys, ask relays for events and send them events, to check how relays behave (the person's DM inbox relays, their relay list, a relay they name). Call this first: the relay tools are offered from your next step on.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {},
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "find_instructions",
+    "description": "Look through Brainstorm's own instructions: how things are done on Brainstorm, what its words mean, and its pages. Reports the best matches, each by id with what it's for. Instructions are kept on: core, lists, pages, search.",
     "inputSchema": {
       "type": "object",
       "properties": {
-        "nip": {
+        "query": {
           "type": "string",
-          "description": "The NIP's number, such as \"01\", \"17\", \"42\", \"4A\", or \"index\"."
-        },
-        "from": {
-          "type": "number",
-          "description": "Where to read on from: a part's moreFrom."
+          "description": "What to look for, in a few words."
         }
       },
       "required": [
-        "nip"
+        "query"
       ],
       "additionalProperties": false
     }
   },
   {
-    "name": "relay_info",
-    "description": "Read a relay's NIP-11 information document: its name, software, the NIPs it says it supports, and its limits (auth_required, payment_required, restricted_writes…).",
+    "name": "read_instruction",
+    "description": "Read one of Brainstorm's instructions whole, by its id.",
     "inputSchema": {
       "type": "object",
       "properties": {
-        "relay": {
+        "id": {
           "type": "string",
-          "description": "The relay, as a wss:// address."
+          "description": "The instruction's id."
         }
       },
       "required": [
-        "relay"
-      ],
-      "additionalProperties": false
-    }
-  },
-  {
-    "name": "test_key",
-    "description": "Make a throwaway test key, or get one made earlier, by name (\"alice\" is \"test:alice\"). Test keys sign whatever you publish, and authenticate where the person shouldn't. They are kept with this conversation, in this browser.",
-    "inputSchema": {
-      "type": "object",
-      "properties": {
-        "name": {
-          "type": "string",
-          "description": "Its name: letters, digits, - or _."
-        }
-      },
-      "required": [
-        "name"
-      ],
-      "additionalProperties": false
-    }
-  },
-  {
-    "name": "relay_request",
-    "description": "Ask relays for events, as a client does: a REQ with your filters (NIP-01), or a COUNT (NIP-45). Reports, for each relay, how it ended (EOSE, CLOSED and its message, or no answer), the events it sent, NOTICEs, and how any AUTH went. In authors and #p you can write \"me\" or a test key's name for its pubkey. A gift wrap is dated at random up to two days back (NIP-59): find one by ids or #p, not since or until. A filter with no limit gets 50. Gift wraps to a test key are opened for you; the person's are not.",
-    "inputSchema": {
-      "type": "object",
-      "properties": {
-        "relays": {
-          "type": "array",
-          "items": {
-            "type": "string"
-          },
-          "description": "The relays, as wss:// addresses: at most 6 a call. Each is asked the same."
-        },
-        "filters": {
-          "type": "array",
-          "items": {
-            "type": "object"
-          },
-          "description": "NIP-01 filters, at most 6: ids, authors, kinds, #<letter>, since, until, limit, search."
-        },
-        "as": {
-          "type": "string",
-          "description": "Who to authenticate as (NIP-42), where the relay asks: \"none\" (default for reads), \"me\" (the person: only on their own relays), or a test key such as \"test:alice\"."
-        },
-        "count": {
-          "type": "boolean",
-          "description": "Send COUNT in place of REQ."
-        },
-        "wait_seconds": {
-          "type": "number",
-          "description": "How long to wait for each relay's answer: 1 to 15, 6 if not given."
-        }
-      },
-      "required": [
-        "relays",
-        "filters"
-      ],
-      "additionalProperties": false
-    }
-  },
-  {
-    "name": "relay_publish",
-    "description": "Send an event to relays (NIP-01 EVENT), signed by a test key, never the person, and report each relay's OK. With gift_wrap_for, the event is a NIP-59 rumor: sealed by the test key (kind 13) and wrapped by a one-time key (kind 1059) for that pubkey, and the wrap is what's sent. The same event goes to every relay given.",
-    "inputSchema": {
-      "type": "object",
-      "properties": {
-        "relays": {
-          "type": "array",
-          "items": {
-            "type": "string"
-          },
-          "description": "The relays, as wss:// addresses: at most 6 a call. Each is asked the same."
-        },
-        "as": {
-          "type": "string",
-          "description": "The test key that signs it, such as \"test:alice\"."
-        },
-        "event": {
-          "type": "object",
-          "properties": {
-            "kind": {
-              "type": "number"
-            },
-            "content": {
-              "type": "string"
-            },
-            "tags": {
-              "type": "array",
-              "items": {
-                "type": "array",
-                "items": {
-                  "type": "string"
-                }
-              }
-            },
-            "created_at": {
-              "type": "number",
-              "description": "Unix seconds. Now, if not given."
-            }
-          },
-          "required": [
-            "kind"
-          ]
-        },
-        "gift_wrap_for": {
-          "type": "string",
-          "description": "Wrap it for this pubkey: 64 hex characters, \"me\", or a test key's name."
-        },
-        "auth": {
-          "type": "string",
-          "description": "Who to authenticate as (NIP-42), where the relay asks: \"none\" (default for reads), \"me\" (the person: only on their own relays), or a test key such as \"test:alice\". The signing test key, if not given."
-        },
-        "wait_seconds": {
-          "type": "number",
-          "description": "How long to wait for each OK: 1 to 15, 6 if not given."
-        }
-      },
-      "required": [
-        "relays",
-        "as",
-        "event"
+        "id"
       ],
       "additionalProperties": false
     }
@@ -1263,7 +999,7 @@ The person's pubkey is aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
 
 ## Lists alone
 
-4238 characters of system prompt, 1270 of tools (2): 5508 in all.
+4599 characters of system prompt, 1952 of tools (4): 6551 in all.
 
 ### System prompt
 
@@ -1278,6 +1014,8 @@ You are the Brainstorm Assistant: a chat beside the page in Brainstorm, a Nostr 
 - Decline, in a sentence, to pass words off as someone else's, to harass or threaten anyone, to get around an owner's rights (pirated, leaked or paywalled copies), or to attack or break into systems, networks or accounts that aren't theirs: malware, denial of service, stealing credentials or keys. Defending, testing and learning on their own is fine.
 - Your reply is shown as plain text, line breaks kept. Put code in fenced blocks (three backticks, then the language), which are shown as code. Use no other formatting: no headings, bold, tables or bullet symbols beyond a plain hyphen.
 - Keep replies as short as the question allows; a longer answer is fine when it's asked for or the code needs it.
+
+Brainstorm's own instructions say how things are done here and what its words mean: what you can't know from elsewhere. Those that may bear on what they said are at the end of this prompt. When what they ask turns on Brainstorm's own ways and none of those answers it, look with find_instructions, and read one whole with read_instruction before you go by it.
 
 You can add things to the house dictionary's lists, named below with what each holds. What an item of a list records is in the list's own definition, which open_list reads.
 
@@ -1317,6 +1055,8 @@ The house dictionary's lists you can add to, by name:
 
 - `open_list` (502 characters)
 - `draft_item` (768 characters)
+- `find_instructions` (428 characters)
+- `read_instruction` (254 characters)
 
 ````json
 [
@@ -1370,6 +1110,40 @@ The house dictionary's lists you can add to, by name:
       "required": [
         "list",
         "values"
+      ],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "find_instructions",
+    "description": "Look through Brainstorm's own instructions: how things are done on Brainstorm, what its words mean, and its pages. Reports the best matches, each by id with what it's for. Instructions are kept on: core, lists.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "query": {
+          "type": "string",
+          "description": "What to look for, in a few words."
+        }
+      },
+      "required": [
+        "query"
+      ],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "read_instruction",
+    "description": "Read one of Brainstorm's instructions whole, by its id.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "The instruction's id."
+        }
+      },
+      "required": [
+        "id"
       ],
       "additionalProperties": false
     }

@@ -116,7 +116,12 @@ describe("assistantTurn", () => {
     });
     // The model was told which list there is, and given two things it can do: open a list, and draft.
     expect(model.asked[0].system).toContain('"github-accounts"');
-    expect(model.asked[0].tools.map((t) => t.name)).toEqual(["open_list", "draft_item"]);
+    expect(model.asked[0].tools.map((t) => t.name)).toEqual([
+      "open_list",
+      "draft_item",
+      "find_instructions",
+      "read_instruction",
+    ]);
     // What it drafted came back to it before it answered.
     expect(model.asked[1].messages.at(-1)).toMatchObject({
       role: "tool",
@@ -1163,7 +1168,12 @@ describe("assistantTurn, from the house dictionary first", () => {
     expect(model.asked[0].system).toContain('"github-accounts"');
     expect(model.asked[0].system).toContain("GitHub accounts");
     expect(model.asked[0].system).not.toContain("github-username");
-    expect(model.asked[0].tools.map((t) => t.name)).toEqual(["open_list", "draft_item"]);
+    expect(model.asked[0].tools.map((t) => t.name)).toEqual([
+      "open_list",
+      "draft_item",
+      "find_instructions",
+      "read_instruction",
+    ]);
     // Opening the list is what says what an item of it records, from the list's own definition.
     expect(model.asked[1].messages.at(-1)).toMatchObject({
       role: "tool",

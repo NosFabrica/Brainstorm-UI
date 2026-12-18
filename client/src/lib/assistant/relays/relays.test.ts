@@ -59,22 +59,26 @@ const outputs = (messages: AgentMessage[]) =>
   messages.flatMap((m) => (m.role === "tool" ? [m.output as Record<string, unknown>] : []));
 
 describe("relays in the chat", () => {
-  it("offers the relay tools, and says who the person is, only with a bench", async () => {
+  it("offers one tool for relays until it's asked for, then the relay tools, and says who the person is", async () => {
     const { lab } = bench();
-    const model = scripted(says("Hi."));
-    await assistantTurn([], "hello", deps(model, { relays: lab }));
-    expect(model.asked[0].tools.map((t) => t.name)).toEqual([
-      "read_nip",
-      "relay_info",
-      "test_key",
-      "relay_request",
-      "relay_publish",
-    ]);
-    expect(model.asked[0].system).toContain(`The person's pubkey is ${lab.me}`);
+    const model = scripted(calls(["work_with_relays", {}]), says("Ready."));
+    const turn = await assistantTurn([], "check my inbox relay", deps(model, { relays: lab }));
+    const named = (i: number) =>
+      model.asked[i].tools.map((t) => t.name).filter((n) => !n.endsWith("_instructions") && n !== "read_instruction");
+    expect(named(0)).toEqual(["work_with_relays"]);
+    expect(model.asked[0].system).not.toContain(lab.me);
+    expect(named(1)).toEqual(["read_nip", "relay_info", "test_key", "relay_request", "relay_publish"]);
+    expect(model.asked[1].system).toContain(`The person's pubkey is ${lab.me}`);
+    expect(model.asked[1].system).toContain("design test cases as a client developer would");
+
+    // And in the conversation's later turns, from their first call.
+    const later = scripted(says("Hi."));
+    await assistantTurn(turn.messages, "and my outbox?", deps(later, { relays: lab }));
+    expect(later.asked[0].tools.map((t) => t.name)).toContain("relay_request");
 
     const none = scripted(says("Hi."));
     await assistantTurn([], "hello", deps(none, { pages: true }));
-    expect(none.asked[0].tools.map((t) => t.name)).toEqual(["open_page"]);
+    expect(none.asked[0].tools.map((t) => t.name)).toEqual(["open_page", "find_instructions", "read_instruction"]);
     expect(none.asked[0].system).not.toContain("relay_request");
   });
 

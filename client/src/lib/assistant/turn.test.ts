@@ -54,7 +54,7 @@ describe("the chat's tools besides lists", () => {
     const model = scripted(says("Hi."));
     await assistantTurn([], "hello", deps(model));
     const { tools, system } = model.asked[0];
-    expect(tools.map((t) => t.name)).toEqual(["draft_post", "open_page"]);
+    expect(tools.map((t) => t.name)).toEqual(["draft_post", "open_page", "find_instructions", "read_instruction"]);
     expect(system).toContain("code in any language");
     expect(system).toContain("attack or break into systems");
     expect(system).not.toContain("open_list");
@@ -65,7 +65,7 @@ describe("the chat's tools besides lists", () => {
       "hello",
       deps(none, { posting: false, pages: false, feed: async () => ({ notes: [], follows: 0 }) }),
     );
-    expect(none.asked[0].tools.map((t) => t.name)).toEqual(["read_feed"]);
+    expect(none.asked[0].tools.map((t) => t.name)).toEqual(["read_feed", "find_instructions", "read_instruction"]);
   });
 
   it("drafts a post and publishes nothing; one put right keeps its key", async () => {
@@ -140,7 +140,11 @@ describe("the chat's tools besides lists", () => {
     const model = scripted(calls("open_page", { page: "settings-messages" }), says("Here are your DM settings."));
     const turn = await assistantTurn([], "how do I change my DM settings?", deps(model));
     expect(turn.page).toEqual({ path: "/settings?tab=messages", name: "Settings › Messages" });
-    expect(model.asked[0].tools.find((t) => t.name === "open_page")?.description).toContain("Private messages (DMs)");
+    // What is done on a page is an instruction of its own, found by what the person said.
+    expect(model.asked[0].tools.find((t) => t.name === "open_page")?.description).toContain(
+      "settings-messages: Settings › Messages",
+    );
+    expect(model.asked[0].system).toContain("pages.settings-messages:\nSettings › Messages");
 
     const made = scripted(calls("open_page", { page: "https://evil.example" }), says("Sorry."));
     const off = await assistantTurn([], "go there", deps(made));
