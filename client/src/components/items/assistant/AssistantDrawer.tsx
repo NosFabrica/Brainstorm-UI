@@ -26,7 +26,6 @@ import {
   useSyncExternalStore,
   type MouseEvent,
   type ReactNode,
-  useId,
 } from "react";
 import { createPortal } from "react-dom";
 import { Link, useLocation } from "wouter";
@@ -36,7 +35,6 @@ import {
   Check,
   ChevronDown,
   ChevronRight,
-  ExternalLink,
   History,
   Loader2,
   Maximize2,
@@ -57,17 +55,11 @@ import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Label } from "@/components/ui/label";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { DListItemCardPreview } from "@/components/dictionary/DListItemCard";
 import {
-  PROVIDERS,
-  providerOf,
-  type AddressProblem,
   useModelSource,
-  useProviderModels,
   useSavedKeyModels,
   type ModelSource,
-  type ProviderId,
   type ProviderModels,
   type SavedKeys,
 } from "@/components/items/assistant/modelSource";
@@ -480,12 +472,11 @@ function Conversation({
     [lists, here],
   );
 
-  // The setup card stays until the person says they're done with it: a key is typed a character at a
-  // time. A saved key is whole when it comes: with one, and a model for it, there is nothing to set up.
+  // The setup card shows while nothing answers, and stays once in use until the person says they're
+  // done with it: a model's name is typed a character at a time. With Brainstorm AI, or a saved key
+  // and a model for it, there is nothing to set up.
   const [setup, setSetup] = useState<"unasked" | "open" | "done">(() => (source.connected ? "done" : "unasked"));
-  const settingUp =
-    setup === "open" ||
-    (setup === "unasked" && !(source.connected && (source.using.from === "saved" || source.using.from === "house")));
+  const settingUp = setup === "open" || (setup === "unasked" && !source.connected);
   const setSettingUp = (open: boolean) => setSetup(open ? "open" : "done");
   // The saved keys are on their way: nothing is asked for that they may be about to answer.
   const readingSaved = source.saved.status === "loading" && setup === "unasked" && !source.connected;
@@ -675,19 +666,15 @@ function Conversation({
     if (e.button === 0 && !e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey) onOpenChange(false);
   };
 
-  // Whose key it thinks with, by its provider's name: none until one is connected.
-  // A route of the person's own has no name of ours: its key is spoken of as their AI model key.
+  // What it thinks with: Brainstorm AI, or the saved key's provider by name. None until one answers.
   const thinksWith =
     source.using.from === "house"
       ? HOUSE_NAME
       : source.using.from === "saved"
         ? providerName(source.using.key.url)
-        : source.connected && source.provider !== "custom"
-          ? providerOf(source.provider).name
-          : undefined;
+        : undefined;
   // A model that runs on this computer takes no key: nobody pays, and no key is named.
-  const noKey =
-    source.using.from === "saved" ? !source.using.key.key : source.connected && providerOf(source.provider).keyless;
+  const noKey = source.using.from === "saved" && !source.using.key.key;
   // PROTOTYPE: another marker or name to try in place of the chat's own, asked for in the address.
   const proto = usePrototype();
   const tried = proto && <TriedWhoRuns variant={proto.variant} runner="you" provider={thinksWith} />;
@@ -1378,20 +1365,21 @@ function Conversation({
       {readingSaved && (
         <SavedReading
           opening={source.saved.opening}
-          // Asked for by name: the box for a session's key opens with the card, not a press later.
-          onSkip={() => {
-            source.setOwn(true);
-            setSettingUp(true);
-          }}
+          // Brainstorm AI, asked for by name, answers in place of what is still being read.
+          onSkip={source.house === "ready" ? () => source.pickHouse() : undefined}
         />
       )}
-      {!readingSaved && !checkingHouse && !source.connected && source.saved.keys.length === 0 && (
-        <Bubble testId="assistant-own-model">
-          {source.house === "ready"
-            ? "Connect your own model here, or use Brainstorm AI."
-            : "First I need an AI model to think with. Brainstorm AI isn't offered here, so bring one: your key, your account with the provider."}
-        </Bubble>
-      )}
+      {/* Where Brainstorm AI is offered, the card says what stands in its way: a saved key to unlock. */}
+      {!readingSaved &&
+        !checkingHouse &&
+        !source.connected &&
+        source.house !== "ready" &&
+        source.saved.keys.length === 0 && (
+          <Bubble testId="assistant-own-model">
+            First I need an AI model to think with. Brainstorm AI isn&apos;t offered here, so add one of your own in
+            your AI model settings.
+          </Bubble>
+        )}
       {/* Said only while the saved key is the one that will answer: not while another is being connected in its place. */}
       {!source.connected && source.using.from === "saved" && (
         <Bubble testId="assistant-saved-needs-model">
@@ -1742,7 +1730,9 @@ function Conversation({
             }}
             placeholder={
               !source.connected
-                ? "Connect a model to start"
+                ? checkingHouse || readingSaved
+                  ? "Getting ready…"
+                  : "Choose an AI model to start"
                 : goBy
                   ? `For example: ${goBy}`
                   : "Ask anything, or say what to add"
@@ -1775,9 +1765,7 @@ function Conversation({
                     ? "counts toward your plan"
                     : noKey
                       ? "no key needed"
-                      : source.using.from === "saved"
-                        ? `your saved ${providerName(source.using.key.url)} key`
-                        : "a key for this session"}
+                      : source.using.from === "saved" && `your saved ${providerName(source.using.key.url)} key`}
                 </span>
                 <span aria-hidden>·</span>
               </>
@@ -2290,20 +2278,14 @@ function Reply({ text }: { text: string }) {
   );
 }
 
-/** Connecting a model, as a card in the conversation: there is no model yet to talk it through. */
 /** How many of a provider's models show at once: it may have hundreds, and typing part of a name finds one. */
 const MODELS_SHOWN = 40;
 
-/** What is said beside an address a key shouldn't be sent to. */
-/** How long an address is left alone before it is taken as typed. */
-const ADDRESS_SETTLED_MS = 500;
-const ADDRESS_PROBLEMS: Record<AddressProblem, string> = {
-  insecure: "The address must start with https://, so your key isn't sent in the open.",
-  credentials: "Leave the name and password out of the address. Your key goes in its own box.",
-  extra: "Leave off the ? or # and what follows it. The address ends at its path, as https://host/v1.",
-  unreadable: "That isn't an address. One looks like https://host/v1.",
-};
-
+/**
+ * The model the chat thinks with, as a card in the conversation: there is no model yet to talk it
+ * through. It chooses between Brainstorm AI and the keys saved in Settings, and a model for a saved
+ * key; it never takes a key itself.
+ */
 function Setup({
   source,
   onDone,
@@ -2317,14 +2299,18 @@ function Setup({
   onLeave: (e: MouseEvent) => void;
 }) {
   const hasSaved = source.saved.keys.length > 0;
-  // The box for a key of this session only: there once asked for. A saved key leads, so with none
-  // saved the card says where to save one first. It is open from the start where there is no other
-  // way in or it is already the way in: what is saved can't be read in this browser, or a model is
-  // in use with nothing saved (one on this computer takes no key, and is remembered). Brainstorm AI
-  // takes no key either: while it thinks, a key is asked for only with a press.
-  const typed =
-    source.own ||
-    (!hasSaved && source.using.from !== "house" && (source.connected || source.saved.status === "unreadable"));
+  const houseReady = source.house === "ready";
+  // No key is asked for here: a model of the person's own is added in Settings, once, for every app.
+  const toSettings = (says: string, testId: string) => (
+    <Link
+      href={AI_MODEL_SETTINGS_PATH}
+      onClick={onLeave}
+      className="text-brand-link hover:underline"
+      data-testid={testId}
+    >
+      {says}
+    </Link>
+  );
   return (
     <Card
       className="space-y-2 p-3"
@@ -2332,98 +2318,52 @@ function Setup({
       onKeyDownCapture={onTouched}
       data-testid="assistant-setup"
     >
-      <Label>Connect a model</Label>
+      <Label>AI model</Label>
       {/* Brainstorm AI answers where nothing of the person's own does, or where they named it over
-          their saved keys: said, with a way back to it, and from it to their saved key. */}
-      {source.house === "ready" &&
-        (source.using.from === "house" ? (
-          hasSaved ? (
-            <p className="text-xs text-slate-600 dark:text-slate-300" data-testid="assistant-using-house">
-              {HOUSE_NAME} is thinking for you, counted against your plan, over your saved key.{" "}
-              <button
-                type="button"
-                onClick={() => source.backToSaved()}
-                className="text-brand-link hover:underline"
-                data-testid="assistant-back-to-saved"
-              >
-                Use your saved key
-              </button>
-            </p>
-          ) : (
-            <p className="text-xs text-slate-600 dark:text-slate-300" data-testid="assistant-using-house">
-              {HOUSE_NAME} is thinking for you, counted against your plan. To use a model of your own instead, add its
-              key in your AI model settings or just for this session.
-            </p>
-          )
-        ) : (
-          <p className="text-xs text-slate-600 dark:text-slate-300">
+          their saved keys: said, with the way to their saved key, or to Settings to add one. */}
+      {source.using.from === "house" && (
+        <p className="text-xs text-slate-600 dark:text-slate-300" data-testid="assistant-using-house">
+          {HOUSE_NAME} is thinking for you, counted against your plan{hasSaved ? ", over your saved key." : "."}{" "}
+          {hasSaved ? (
             <button
               type="button"
-              // The key typed for this session is let go with it, as going back to a saved key lets it go.
-              onClick={() => {
-                source.pickHouse();
-                onDone();
-              }}
+              onClick={() => source.backToSaved()}
               className="text-brand-link hover:underline"
-              data-testid="assistant-use-house"
+              data-testid="assistant-back-to-saved"
             >
-              Use {HOUSE_NAME}
+              Use your saved key
             </button>
-          </p>
-        ))}
-      {hasSaved && source.using.from === "saved" && !source.own && (
-        <SavedKeySetup
-          source={source}
-          saved={source.using.key}
-          onOwnKey={() => source.setOwn(true)}
-          onLeave={onLeave}
-        />
+          ) : (
+            <>To use a model of your own, {toSettings("add its key in Settings", "assistant-saved-add")}.</>
+          )}
+        </p>
       )}
-      {hasSaved && source.own && source.saved.key && (
+      {source.using.from === "saved" && <SavedKeySetup source={source} saved={source.using.key} onLeave={onLeave} />}
+      {source.using.from === "none" && <SavedStatus saved={source.saved} leading={!houseReady} onLeave={onLeave} />}
+      {source.using.from !== "house" && houseReady && (
         <p className="text-xs text-slate-600 dark:text-slate-300">
-          {source.using.from === "saved" &&
-            `Your saved ${providerName(source.saved.key.url)} key is used while this is empty. `}
           <button
             type="button"
-            // The key typed for this session is let go with it: it was for this session, and this ends its use.
-            // Brainstorm AI, if named, is let go too: the saved key is what was asked for.
             onClick={() => {
-              source.setOwn(false);
-              source.backToSaved();
+              source.pickHouse();
+              onDone();
             }}
             className="text-brand-link hover:underline"
-            data-testid="assistant-use-saved"
+            data-testid="assistant-use-house"
           >
-            Use my saved key
+            Use {HOUSE_NAME}
           </button>
         </p>
       )}
-      {!hasSaved && <SavedStatus saved={source.saved} leading={!typed} onLeave={onLeave} />}
-      {!hasSaved && !typed && (
-        <button
-          type="button"
-          onClick={() => source.setOwn(true)}
-          className="block text-xs text-slate-500 hover:text-brand-link hover:underline dark:text-slate-400"
-          data-testid="assistant-session-key"
-        >
-          Use a key just for this session
-        </button>
-      )}
-      {typed && <TypedKeySetup source={source} />}
-      {/* With nothing saved and no box open there is nothing yet to connect. */}
-      {(hasSaved || typed || source.using.from === "house") && (
+      {source.using.from !== "none" && (
         <div className="flex items-start justify-between gap-2">
           <p className="text-xs text-slate-500 dark:text-slate-400">
-            {source.using.from === "house" && !typed
+            {source.using.from === "house"
               ? `${HOUSE_NAME} comes with your plan and counts against its tokens.`
-              : !typed
-                ? "Your saved key is read from your AI model settings, and goes only to your provider."
-                : import.meta.env.DEV
-                  ? "Development build: your key is kept in this tab until you close it, and goes only to your provider."
-                  : "Your key stays in this tab and goes only to your provider. It isn't saved: reload and it's gone."}
+              : "Your saved key is read from your AI model settings, and goes only to your provider."}
           </p>
           <Button size="sm" onClick={onDone} disabled={!source.connected} data-testid="assistant-setup-done">
-            {typed ? "Connect" : "Done"}
+            Done
           </Button>
         </div>
       )}
@@ -2432,9 +2372,8 @@ function Setup({
 }
 
 /**
- * Why no saved key answers, and what there is to do about it, as the card's first thing to press:
- * Settings is where one is saved, by this app or any other that keeps them. A key for this session
- * alone is the card's own quieter button, beneath.
+ * Why no saved key answers, and what there is to do about it: Settings is where one is saved, by
+ * this app or any other that keeps them.
  */
 function SavedStatus({
   saved,
@@ -2442,7 +2381,7 @@ function SavedStatus({
   onLeave,
 }: {
   saved: ModelSource["saved"];
-  /** Nothing else on the card is to be pressed first: once a session's key is being typed, Connect is. */
+  /** Nothing else on the card is to be pressed first: Brainstorm AI isn't offered beside it. */
   leading: boolean;
   onLeave: (e: MouseEvent) => void;
 }) {
@@ -2488,12 +2427,10 @@ function SavedStatus({
 function SavedKeySetup({
   source,
   saved,
-  onOwnKey,
   onLeave,
 }: {
   source: ModelSource;
   saved: AgentKey;
-  onOwnKey: () => void;
   onLeave: (e: MouseEvent) => void;
 }) {
   const listed = useSavedKeyModels(saved);
@@ -2532,6 +2469,12 @@ function SavedKeySetup({
           <span className="block text-xs text-slate-500 dark:text-slate-400">Your saved AI model key.</span>
         </p>
       )}
+      {/* Found out from the provider's own list, before anything is said to a model. */}
+      {listed.status === "refused" && (
+        <p role="alert" className="text-xs text-red-700 dark:text-red-300" data-testid="assistant-key-refused">
+          {name} refused your saved key. Check it in Settings.
+        </p>
+      )}
       <ModelPicker
         // Another key is another provider's models: what was typed to narrow the last list goes with it.
         key={`${saved.url} ${saved.key}`}
@@ -2539,9 +2482,8 @@ function SavedKeySetup({
         listed={listed}
         who={name}
         Who={name}
-        listsFor={saved.key ? "your key" : null}
       />
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs">
+      <p className="text-xs">
         <Link
           href={AI_MODEL_SETTINGS_PATH}
           onClick={onLeave}
@@ -2550,165 +2492,30 @@ function SavedKeySetup({
         >
           Manage in Settings
         </Link>
-        <button
-          type="button"
-          onClick={onOwnKey}
-          className="text-brand-link hover:underline"
-          data-testid="assistant-own-key"
-        >
-          Use a different key for this session
-        </button>
-      </div>
-    </>
-  );
-}
-
-/** A provider, an address where it has none of ours, and a key typed for this session. */
-function TypedKeySetup({ source }: { source: ModelSource }) {
-  const provider = providerOf(source.provider);
-  // A route of the person's own has no name of ours: it is spoken of as theirs.
-  const who = provider.id === "custom" ? "your provider" : provider.name;
-  const Who = provider.id === "custom" ? "Your provider" : provider.name;
-  // The provider's own list, asked for only while this card shows.
-  const listed = useProviderModels({ provider: source.provider, key: source.key, address: source.address });
-  // An address is wrong at most letters on the way to being right: what is wrong with it is said
-  // once it has stopped being typed, and unsaid the moment it is put right.
-  const [settledOn, setSettledOn] = useState<string | null>(null);
-  useEffect(() => {
-    const timer = setTimeout(() => setSettledOn(source.address), ADDRESS_SETTLED_MS);
-    return () => clearTimeout(timer);
-  }, [source.address]);
-  const addressProblem = settledOn === source.address ? source.addressProblem : null;
-  const addressProblemId = useId();
-  return (
-    <>
-      {/* One line shut, on the provider chosen; open, each with what it is: more of them than a row of names holds. */}
-      <Select value={source.provider} onValueChange={(v) => source.setProvider(v as ProviderId)}>
-        <SelectTrigger aria-label="Provider" data-testid="add-by-asking-provider">
-          <SelectValue>{provider.name}</SelectValue>
-        </SelectTrigger>
-        <SelectContent>
-          {PROVIDERS.map((p) => (
-            <SelectItem key={p.id} value={p.id} textValue={p.name} data-testid={`add-by-asking-provider-${p.id}`}>
-              <span className="block font-medium">{p.name}</span>
-              {/* Dimmed from the option's own colour, so it reads on the highlight as on the plain ground. */}
-              {p.hint && <span className="block text-xs opacity-75">{p.hint}</span>}
-            </SelectItem>
-          ))}
-        </SelectContent>
-      </Select>
-      {provider.note && (
-        <p className="text-xs text-slate-600 dark:text-slate-300" data-testid="assistant-provider-note">
-          {provider.note}
-        </p>
-      )}
-      {/* Asked for where the provider has no address of ours to know: any service that answers the OpenAI way. */}
-      {provider.url === null && (
-        <Input
-          type="url"
-          inputMode="url"
-          value={source.address}
-          onChange={(e) => source.setAddress(e.target.value)}
-          placeholder="https://your-provider.example/v1"
-          aria-label="Address"
-          aria-invalid={addressProblem ? true : undefined}
-          aria-describedby={addressProblem ? addressProblemId : undefined}
-          autoComplete="off"
-          autoCapitalize="none"
-          spellCheck={false}
-          data-testid="assistant-address"
-        />
-      )}
-      {addressProblem && (
-        <p
-          id={addressProblemId}
-          role="alert"
-          className="text-xs text-red-700 dark:text-red-300"
-          data-testid="assistant-address-problem"
-        >
-          {ADDRESS_PROBLEMS[addressProblem]}
-        </p>
-      )}
-      {/* A model run on this computer takes no key: none is asked for. */}
-      {!provider.keyless && (
-        <Input
-          type="password"
-          value={source.key}
-          onChange={(e) => source.setKey(e.target.value)}
-          placeholder="Your API key"
-          aria-label="API key"
-          // Not a password of this site's: a password manager shouldn't fill the account's in, or offer
-          // to save this over it. `off` is ignored on a password box; these are what the managers heed.
-          name="model-api-key"
-          autoComplete="new-password"
-          data-1p-ignore
-          data-lpignore="true"
-          data-bwignore
-          data-testid="add-by-asking-key"
-        />
-      )}
-      {/* Found out from the provider's own list, before anything is said to a model. */}
-      {listed.status === "refused" && (
-        <p role="alert" className="text-xs text-red-700 dark:text-red-300" data-testid="assistant-key-refused">
-          {Who} refused that key. Check all of it was pasted, and that it&apos;s a key from {who}.
-        </p>
-      )}
-      {listed.key === "accepted" && (
-        <p
-          className="flex items-center gap-1 text-xs text-emerald-700 dark:text-emerald-300"
-          data-testid="assistant-key-accepted"
-        >
-          <Check className="h-3 w-3" aria-hidden /> {Who} took your key.
-        </p>
-      )}
-      {/* For someone who has no key yet: the provider's own page, in a tab of its own. */}
-      {provider.keysAt && (
-        <a
-          href={provider.keysAt}
-          target="_blank"
-          rel="noopener noreferrer"
-          className="inline-flex items-center gap-1 text-xs text-brand-link hover:underline"
-        >
-          {provider.keysSays ?? `Get a key from ${provider.name}`} <ExternalLink className="h-3 w-3" aria-hidden />
-        </a>
-      )}
-      <ModelPicker
-        // Another provider's models are another list: what was typed to narrow the last one goes with it.
-        key={source.provider}
-        source={source}
-        listed={listed}
-        who={who}
-        Who={Who}
-        listsFor={provider.open ? null : "your key"}
-        hasKey={!!source.key.trim()}
-      />
+      </p>
     </>
   );
 }
 
 /**
- * The model: one is already chosen where the provider has one, and its own list is there to pick
- * another from. `listsFor`: what the provider wants before it lists its models, where it wants anything.
+ * The model asked of a saved key: one is already chosen where the provider has one, and its own
+ * list is there to pick another from.
  */
 function ModelPicker({
   source,
   listed,
   who,
   Who,
-  listsFor,
-  hasKey = true,
 }: {
   source: ModelSource;
   listed: ProviderModels;
   who: string;
   Who: string;
-  listsFor: string | null;
-  hasKey?: boolean;
 }) {
   const [browsing, setBrowsing] = useState(false);
   // What was typed to narrow the list. The model already chosen narrows nothing: the list opens whole.
   const [sought, setSought] = useState("");
-  const chosen = source.modelOnCard.trim();
+  const chosen = source.model.trim();
   const words = sought.toLowerCase().split(/\s+/).filter(Boolean);
   const matching = listed.models.filter((m) => {
     const said = `${m.name} ${m.id}`.toLowerCase();
@@ -2722,18 +2529,15 @@ function ModelPicker({
   const hint =
     !open || listed.models.length
       ? null
-      : listed.status === "needs-address"
-        ? // A list anyone may read needs only somewhere to read it.
-          `Its models are listed once it has an address${listsFor ? ` and ${listsFor}` : ""}.`
-        : listed.status === "needs-key"
-          ? `${Who} lists its models once it has your key.`
-          : listed.status === "loading"
-            ? `Reading ${who}'s models…`
-            : listed.status === "unreachable"
-              ? `${Who}'s models couldn't be read just now. A model's name written above works all the same.`
-              : listed.status === "ready"
-                ? `${Who} listed no models${hasKey ? " for this key" : ""}. A model's name written above works all the same.`
-                : null;
+      : listed.status === "needs-key"
+        ? `${Who} lists its models once it has your key.`
+        : listed.status === "loading"
+          ? `Reading ${who}'s models…`
+          : listed.status === "unreachable"
+            ? `${Who}'s models couldn't be read just now. A model's name written above works all the same.`
+            : listed.status === "ready"
+              ? `${Who} listed no models for this key. A model's name written above works all the same.`
+              : null;
   const close = () => {
     setBrowsing(false);
     setSought("");
@@ -2746,7 +2550,7 @@ function ModelPicker({
     <>
       <div className="flex items-center gap-1">
         <Input
-          value={source.modelOnCard}
+          value={source.model}
           onChange={(e) => {
             source.setModel(e.target.value);
             setSought(e.target.value);

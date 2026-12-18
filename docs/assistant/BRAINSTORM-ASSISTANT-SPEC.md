@@ -198,13 +198,13 @@ lists, importing and combining sources) arrive as more things it can do, not as 
     relay and no signer. A key held in this browser that is locked isn't opened unasked: setup
     says the saved model is locked and offers "Unlock my saved AI model".
   - While they are read the chat says "Looking for your saved AI model…", with a key for this
-    session a press away. An extension or a bunker is asked to open what was found, and that can
+    session a press away (since 2026-12-18, Brainstorm AI instead, where it is offered). An extension or a bunker is asked to open what was found, and that can
     last: an extension takes one request at a time across every Brainstorm tab, and either may be
     asking its person to approve. Once what was found has gone unopened four seconds, the chat
     says it is the signer it is waiting on (`SavedReading`; `opening` in `hooks/useAgentKeys`).
   - With a saved key and a model for it, the chat is ready when opened: no setup card. Beside the
     model it always says whose key is in use ("your saved OpenRouter key", or "a key for this
-    session").
+    session" until 2026-12-18; Brainstorm AI's "counts toward your plan").
   - Of several saved, the first is used, as every app does, until the person picks another in
     setup. The pick is remembered in this browser per account by where the key is for and its last
     four characters, never the key. The model picked for each provider is remembered the same way:
@@ -212,7 +212,9 @@ lists, importing and combining sources) arrive as more things it can do, not as 
     to propose, not something to make up here.
   - No saved key: setup points to the AI model settings first, and keeps the box for a key of this
     session beneath. With a saved key, that box is behind "Use a different key for this session";
-    it answers while it is filled and the saved key answers again once it is empty.
+    it answers while it is filled and the saved key answers again once it is empty. Since
+    2026-12-18 there is no such box: the chat takes no key of its own, and a model of the person's
+    own is added in Settings ([ADR 0014](../adr/0014-brainstorm-ai-is-the-default-model.md)).
   - A model that can't use tools is found out when a message fails, and said as that with the
     provider's words kept (`services/assistant/model`). No test call is made: it would spend the person's
     credit before they asked for anything.
@@ -259,7 +261,9 @@ lists, importing and combining sources) arrive as more things it can do, not as 
   - A saved key leads. With none saved, the chat's setup card says where to save one and offers
     that first ("Add your key in Settings"); the box for a key of this session alone is folded
     behind "Use a key just for this session". Where what is saved can't be read in this browser,
-    a session's key is the only way in and its box is open from the start.
+    a session's key is the only way in and its box is open from the start. Since 2026-12-18
+    Brainstorm AI thinks by default and the chat asks for no key: the card says where to save one,
+    and offers Brainstorm AI beside a locked one.
   - The chat's welcome points to The Observer ("For today's paper from your web of trust, open
     The Observer."): the Observer is the other thing an AI does here and has a page of its own,
     reached until now only from the account menu. A link, not a way to print from the chat.
