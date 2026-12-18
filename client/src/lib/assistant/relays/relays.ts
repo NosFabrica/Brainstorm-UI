@@ -5,7 +5,7 @@
  * last step is the model's to report on, not a stop mid-way.
  */
 import type { CapabilityModule } from "@/lib/assistant/types";
-import { READ_NIP, RELAY_TOOLS, relayOutputShort, relayRules, relayTools, runRelayTool } from "./tools";
+import { READ_NIP, RELAY_TOOLS, relayOutputShort, relayTools, runRelayTool } from "./tools";
 
 /** The model calls a check of relays may take, once a turn has started on one: reading the NIPs, then a case or two a call. */
 const RELAY_STEPS = 14;
@@ -23,7 +23,9 @@ export const relays: CapabilityModule = {
     return {
       id: "relays",
       tools: relayTools(),
-      rules: [relayRules(bench.me)],
+      rules: [],
+      // Said last: it is the person's own, and what comes before it is the same for everyone.
+      context: [`The person's pubkey is ${bench.me}: "me" to the relay tools.`],
       long: { steps: RELAY_STEPS, lastStep: LAST_STEP, stopped: RELAYS_STOPPED },
       // In the order asked: a case that reads what the call before it sent finds it sent.
       queue: () => "relays",

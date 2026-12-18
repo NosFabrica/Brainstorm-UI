@@ -49,7 +49,7 @@ describe("settings in the chat", () => {
     const names = model.asked[0].tools.map((t) => t.name);
     expect(names).toEqual(["read_setting", "change_setting"]);
     expect(model.asked[0].tools[0].description).toContain("dm-inbox-relays");
-    expect(model.asked[0].system).toContain("Never say a change that waits has been made");
+    expect(model.asked[0].system).toContain("Say which, as change_setting tells you");
 
     const none = scripted(says("Hi."));
     await assistantTurn([], "hello", deps(none, { settings: undefined, pages: true }));

@@ -63,11 +63,18 @@ const HEADERS = [
   ]),
 ];
 
+/** Where the drawer's adapters look each list's things up (components/items/assistant/lists/readyLists `asks`). */
+const LOOKS_UP: Record<string, string> = {
+  "github-accounts": "GitHub",
+  "food-and-drink-places": "OpenStreetMap",
+  books: "Open Library",
+};
+
 /** Each list with nothing on it yet, and nothing asked of anyone: what is said is taken at its word. */
-export const LISTS: AddList<{ id: string; tags: string[][] }>[] = HEADERS.map((opened) => ({
-  opened,
-  items: async () => [],
-}));
+export const LISTS: AddList<{ id: string; tags: string[][] }>[] = HEADERS.map((opened) => {
+  const looksUp = LOOKS_UP[opened.tags.find((t) => t[0] === "d")![1]];
+  return { opened, items: async () => [], ...(looksUp && { looksUp }) };
+});
 
 export const CASES: EvalCase[] = [
   {

@@ -4287,7 +4287,7 @@ describe("the Brainstorm Assistant, besides lists", () => {
     await ask("how do I log in js?");
     expect(await screen.findByTestId("assistant-reply-code")).toHaveTextContent("console.log(1);");
     const { system } = state.asked[0] as { system: string };
-    expect(system).toContain("Writing and debugging code is welcome");
+    expect(system).toContain("code in any language");
   });
 });
 

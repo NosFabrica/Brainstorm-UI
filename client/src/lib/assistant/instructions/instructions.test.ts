@@ -61,8 +61,7 @@ describe("the Assistant's instructions", () => {
         .filter((t) => new RegExp(`\\b${t}\\b`).test(i.body) && !i.tools.includes(t))
         .map((t) => `${i.id} names ${t}`),
     );
-    // Known, and put right with the core's rewrite (docs/assistant/ASSISTANT-ARCHITECTURE.md, finding 8).
-    expect(named).toEqual(["search.searching names open_page"]);
+    expect(named).toEqual([]);
   });
 
   it("are read whole, body and all, by id", async () => {

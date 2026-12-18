@@ -111,6 +111,11 @@ export interface AddList<T extends { tags: string[][] }> extends Pick<
   verify?: (values: ItemValues) => Promise<{ ok: true; suggests?: ItemValues } | { ok: false; why: string }>;
   /** A draft's values as the list reads them: a handle out of "@handle" or a profile's address. */
   tidy?: (values: ItemValues) => ItemValues;
+  /**
+   * The service the list looks its things up on, by name (GitHub, OpenStreetMap): a link to a thing
+   * there names it. The model is told it with the list, so what it is told of links is the list's own.
+   */
+  looksUp?: string;
 }
 
 export const DRAFT_ITEM = "draft_item";
@@ -331,8 +336,7 @@ async function draft<T extends { tags: string[][] }>(
 }
 
 /** What is said in place of the lists' instructions where there is no list to add to. */
-const NO_LISTS =
-  "You help someone on Brainstorm. There are no lists to add to just now: say so if they ask to add something to one.";
+const NO_LISTS = "There are no lists to add to just now: say so if they ask to add something to one.";
 
 /** How the lists' work ended, said plainly: what the person reads when the model ends a turn without a word. */
 function inPlainWords<T extends { tags: string[][] }>(outcomes: AddOutcome<T>[], lists: Named<T>[]): string | null {
@@ -407,9 +411,13 @@ function openLists<T extends { tags: string[][] }>(deps: TurnDeps<T>, turn: Turn
   if (!lists.length) return { id: "lists", tools: [], rules: [NO_LISTS], run: () => undefined };
   const names = lists.map((l) => l.name);
   const index = Object.fromEntries(
-    lists.map(({ name, brief }) => [
+    lists.map(({ name, brief, list }) => [
       name,
-      { holds: brief.plural, ...(brief.description && { about: brief.description }) },
+      {
+        holds: brief.plural,
+        ...(brief.description && { about: brief.description }),
+        ...(list.looksUp && { looks_up: list.looksUp }),
+      },
     ]),
   );
   const open = deps.here ? lists.find((l) => l.brief.list === deps.here) : null;

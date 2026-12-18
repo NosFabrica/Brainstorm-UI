@@ -36,13 +36,14 @@ export function withAnswersShort(history: AgentMessage[]): AgentMessage[] {
 }
 
 /**
- * What the model is told: each capability's instructions and what it adds of its own, in the
- * registry's order, then the core's, then what is of this person or this screen.
+ * What the model is told: the core's instructions, then each capability's and what it adds of its
+ * own, in the registry's order, then what is of this person or this screen. What is the same for
+ * everyone comes first, so a provider that caches a prompt's start can reuse it.
  */
 export function systemPrompt<T>(open: Capability<T>[], offered: ReadonlySet<string>): string {
   return [
-    ...open.flatMap((c) => [...toldOf(c.id, offered), ...c.rules]),
     ...toldOf("core", offered),
+    ...open.flatMap((c) => [...toldOf(c.id, offered), ...c.rules]),
     ...open.flatMap((c) => c.context ?? []),
   ].join("\n\n");
 }

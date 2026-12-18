@@ -55,7 +55,7 @@ describe("the chat's tools besides lists", () => {
     await assistantTurn([], "hello", deps(model));
     const { tools, system } = model.asked[0];
     expect(tools.map((t) => t.name)).toEqual(["draft_post", "open_page"]);
-    expect(system).toContain("Writing and debugging code is welcome");
+    expect(system).toContain("code in any language");
     expect(system).toContain("attack or break into systems");
     expect(system).not.toContain("open_list");
 

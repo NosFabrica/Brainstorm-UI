@@ -993,6 +993,7 @@ function Conversation({
           corrects: ready.corrects,
           // The word its card's button has, so what the model says of it and the button agree.
           backing: VOUCHING[ready.voice].can,
+          looksUp: ready.asks,
           also: ready.also,
           address: ready.address,
           tidy: ready.tidy,
