@@ -17,6 +17,16 @@ export * from "@/lib/listDraft";
 export * from "@/lib/listPrompt";
 export * from "@/lib/listImport";
 export * from "@/lib/dictionaryConcepts";
+// A list's items drafted outside the form, as the add assistant drafts them, and the new URL
+// templates published before the header that pins them: what the dlist-builder skill
+// (skills/dlist-builder) writes a list and its items from a source's records with.
+export { draftItem, listBrief } from "@/lib/itemDraft";
+export type { DraftOptions, DraftProblem, ItemDraft, ListBrief } from "@/lib/itemDraft";
+export { itemD, randomTail } from "@/lib/listItem";
+export { definitionOf } from "@/lib/conceptResolution";
+export type { ConceptDefinition, HeaderEvent } from "@/lib/conceptResolution";
+export { draftTemplateProblems, resolveDraftTemplates, templateItem, templatesToPublish } from "@/lib/templateDrafts";
+export { decodeGeohash, encodeGeohash } from "@/lib/geohash";
 export { similarTemplates, templateOf } from "@/lib/linkTemplates";
 export type { UrlTemplate } from "@/lib/linkTemplates";
 // The search box's grammar (A6.13.a), so a program outside the app asks the search relay as

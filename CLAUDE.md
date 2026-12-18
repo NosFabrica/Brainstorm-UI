@@ -41,7 +41,9 @@ PR → merge into `staging`, which deploys staging automatically once CI has reb
 
 ### Where skills load
 
-Skills are installed into `.agents/skills/` with the `skills` CLI and pinned in `skills-lock.json`; Codex, Cursor, Copilot and Gemini CLI read that folder. Claude Code reads only `.claude/skills/`, so a skill Claude Code should load is linked there as well: today `applesauce`.
+Skills are installed into `.agents/skills/` with the `skills` CLI and pinned in `skills-lock.json`; Codex, Cursor, Copilot and Gemini CLI read that folder. Claude Code reads only `.claude/skills/`, so a skill Claude Code should load is linked there as well: today `applesauce` and `dlist-builder`.
+
+Skills written here, to share outside the repo, live in `skills/`: `dlist-builder` turns a data source into a DList (`docs/dictionary/building-lists-with-claude.md`). Its `scripts/lib/lists.js` is built, never edited: `npm run build:dlist-skill` after a change to the list code it bundles.
 
 ## Probing Nostr data
 

@@ -1,0 +1,10 @@
+SELECT ?breed ?breedLabel ?breedDescription (SAMPLE(?img) AS ?image)
+  (GROUP_CONCAT(DISTINCT ?originLabel; separator=", ") AS ?origin) (SAMPLE(?article) AS ?wiki)
+WHERE {
+  ?breed wdt:P31 wd:Q43577 .
+  OPTIONAL { ?breed wdt:P18 ?img }
+  OPTIONAL { ?breed wdt:P495 ?o . ?o rdfs:label ?originLabel FILTER(LANG(?originLabel)="en") }
+  OPTIONAL { ?article schema:about ?breed ; schema:isPartOf <https://en.wikipedia.org/> }
+  SERVICE wikibase:label { bd:serviceParam wikibase:language "en" }
+}
+GROUP BY ?breed ?breedLabel ?breedDescription
