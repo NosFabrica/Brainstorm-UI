@@ -84,11 +84,12 @@ list and doesn't need one, a plain text name is fine.
 - **Books** (`39998:6aca05b8…:books`) and **Food and Drink Places**
   (`39998:b83a28b7…:food-and-drink-places`): good for shape (cover as image, link templates,
   `g` with prefixes 9, 6, 5, 4, address and hours as facts). Their `d`s are source record ids
-  (`ol-…`, `osm-…`), made before this skill; don't copy that.
+  (`ol-…`, `osm-…`), made before this skill; don't copy that into a new list. Items added to
+  those lists do follow it (the `dlist-items` skill), so a thing lands at the address it has.
 - **GitHub Accounts**: one required field (`github-username`) and a link template; the
   rest is display.
 
-Read any of them with `nak req -k 39998 -a <author> -d <d> wss://dcosl.brainstorm.world`.
+Read any of them with `timeout 30 nak req -k 39998 -a <author> -d <d> wss://dcosl.brainstorm.world < /dev/null`.
 
 ## Before showing the design
 

@@ -35,7 +35,7 @@ The same file pastes into Brainstorm's **Import from JSON…** unchanged. `DLIST
 straight from the relay:
 
 ```sh
-nak req -k 39998 -a <author hex> -d <d> wss://dcosl.brainstorm.world > existing.json
+timeout 30 nak req -k 39998 -a <author hex> -d <d> wss://dcosl.brainstorm.world < /dev/null > existing.json
 ```
 
 ## Items file
@@ -72,7 +72,7 @@ DLIST build <d>.list.json --author <npub> --out build --items <d>.items.jsonl \
 - `--concept`: the header points at itself, a candidate community concept.
 - `--version-of`: the header is your version of another list; items are filed under that list.
   Give your version the same `d` as the list it's a version of.
-- `--relay`: where the printed commands publish (default `wss://dcosl.brainstorm.world`, the
+- `--relay`: where the printed commands publish and read (default `wss://dcosl.brainstorm.world`, the
   tag hub Brainstorm reads lists from). Add the person's own write relays if they want copies there.
 - `--app`: the Brainstorm the printed links open (default `https://brainstorm.world`; staging is
   `https://brainstorm-staging.nosfabrica.com`).
@@ -118,12 +118,14 @@ the list's **Items** tab checks every item the relays hold.
 ## Checking the relay
 
 ```sh
-nak req -k 39998 -a <author hex> -d <d> wss://dcosl.brainstorm.world
-nak req -k 39999 -t z=39998:<author hex>:<d> -l 5000 wss://dcosl.brainstorm.world | wc -l
+timeout 30 nak req -k 39998 -a <author hex> -d <d> wss://dcosl.brainstorm.world < /dev/null
+timeout 60 nak req -k 39999 -t z=39998:<author hex>:<d> --paginate -l 100000 wss://dcosl.brainstorm.world < /dev/null | wc -l
 ```
 
-Compare the count with `items.unsigned.jsonl`'s line count. A shortfall usually means the
-relay rate-limited the batch: publish the file again. Each item is signed afresh and replaces
+Compare the count with `items.unsigned.jsonl`'s line count. A relay can be slow to show
+events it was just sent, so read again after a few seconds before deciding anything is
+missing. A shortfall that stays usually means the relay rate-limited the batch: publish the
+file again. Each item is signed afresh and replaces
 itself at its `d`, so a second run adds nothing twice.
 
 ## Reading

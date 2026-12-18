@@ -23,6 +23,21 @@ or copy `skills/dlist-builder` into `~/.claude/skills/`. In this repo it's alrea
 run `npm run build:dlist-skill` after changing it (`client/src/lib/dlistSkill.build.test.ts`
 runs the skill's helper against a fresh build).
 
+## The dlist-items skill
+
+[`skills/dlist-items`](../../skills/dlist-items/SKILL.md) is the next step: material someone
+gathered (a scan of a printed page, an API's JSON, a spreadsheet, a web page, transcripts),
+fitted to a published header as items. Claude splits the material into things and judges
+what each puts in each field, marking what it copied, converted or inferred, and what had no
+field. The helper then checks every item with the code below, matches it against the items
+already on the list (updating the signer's own, flagging possible duplicates and items others
+already listed), and writes a preview with the doubtful items first. Getting the material is
+not its job. Install it the same way:
+
+```sh
+npx skills add NosFabrica/Brainstorm-UI --skill dlist-items
+```
+
 The rest of this page is the same checks, called from a checkout of this repo.
 
 ## The checks on their own

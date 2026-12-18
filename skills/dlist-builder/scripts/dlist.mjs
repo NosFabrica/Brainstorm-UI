@@ -12,12 +12,19 @@
  *   dlist.mjs build    LIST --author KEY --out DIR [--items I] [--templates T]
  *                      [--signed-templates S] [--concept | --version-of ADDR --headers H]
  *                      [--relay R]… [--app URL]
+ *   dlist.mjs brief    HEADER [--existing E] [--signer KEY]      what an item of a published list must carry
+ *   dlist.mjs fit      HEADER I [--existing E] [--signer KEY] [--templates T] [--out DIR] [--relay R]…
+ *                                                               fitted items checked, matched and ordered for review
  *
  * LIST is the JSON Brainstorm's List Management imports (Settings › Dictionary ›
  * List Management › New list › Import from JSON…): { d, tags, templates, example, notes }.
+ * HEADER is a published header as `nak req` prints it (with --list ADDR when the file holds
+ * several, and the list a version points at beside it or in --headers H), or a LIST with --author.
  * I is JSON Lines, one record per line: { "d": "<stable id>", "values": { field: value },
- * "tags": [[…]], "at": { "lat": …, "lon": … } } (see references/publishing.md).
- * T and S are JSON Lines of events, as `nak req` and `nak event` print them.
+ * "tags": [[…]], "at": { "lat": …, "lon": … }, "fit": { … }, "leave": "<why>" } (the items file in
+ * dlist-builder's references/publishing.md or dlist-items' references/fitting.md); "fit" is the
+ * fitter's notes on the record, read here and never published; a line with "leave" is reported, not built.
+ * T, S and E are JSON Lines of events, as `nak req` and `nak event` print them.
  */
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
@@ -246,17 +253,63 @@ function headerAt(events, coordinate) {
     .sort((a, b) => b.created_at - a.created_at)[0];
 }
 
+const HOW = ["copied", "converted", "inferred"];
+
+/**
+ * A record's fit notes, as the fitter wrote them: where in the material the thing was, how each
+ * value got there, what had no field to go in, and any doubt. Read for review; never published.
+ */
+function fitOf(record, def, n) {
+  const fit = record.fit;
+  if (fit == null) return { note: null, problems: [] };
+  if (typeof fit !== "object" || Array.isArray(fit)) fail(`item ${n}: "fit" must be an object.`);
+  const problems = [];
+  const fields = {};
+  for (const [field, v] of Object.entries(fit.fields ?? {})) {
+    const how = typeof v === "string" ? v : v?.how;
+    const note = typeof v === "object" ? (v?.note ?? null) : null;
+    if (!def.fields.some((f) => f.name === field) && !(field in (record.values ?? {})))
+      problems.push({
+        code: "fit-unknown-field",
+        field,
+        message: `the fit notes name "${field}", which the list doesn't declare.`,
+        blocking: false,
+      });
+    if (!HOW.includes(how))
+      problems.push({
+        code: "fit-unknown-how",
+        field,
+        message: `"${field}" says how "${how}"; use copied, converted or inferred.`,
+        blocking: false,
+      });
+    fields[field] = { how, note };
+  }
+  const left = fit.left && typeof fit.left === "object" && !Array.isArray(fit.left) ? fit.left : {};
+  const doubt = typeof fit.doubt === "string" && fit.doubt.trim() ? fit.doubt.trim() : null;
+  return { note: { from: fit.from ?? null, fields, left, doubt }, problems };
+}
+
 /**
  * Each record drafted as an item, as Brainstorm's add assistant drafts one: under a version of
  * another list, the item carries the version's fields and is filed under the list it is a version of.
  */
 function draftItems(file, list, author) {
   const opened = headerEvent(list.header, author);
-  const def = L.definitionOf(opened);
-  const versioned = { headerAt: (c) => headerAt(list.headers, c), governing: def };
+  return draftRecords(readJsonl(file), {
+    opened,
+    governing: L.definitionOf(opened),
+    headers: list.headers,
+    templates: list.templates,
+  });
+}
+
+function draftRecords(records, { opened, governing, headers, templates }) {
+  const def = governing;
+  const versioned = { headerAt: (c) => headerAt(headers, c), governing: def };
   const seen = new Map();
-  return readJsonl(file).map((record, i) => {
+  return records.map((record, i) => {
     const n = i + 1;
+    const fit = fitOf(record, def, n);
     const place = placeOf(record, def, n);
     const values = { ...valuesOf(record, n), ...place.values };
     const extra = Array.isArray(record.tags) ? record.tags : [];
@@ -267,11 +320,11 @@ function draftItems(file, list, author) {
     const draft = L.draftItem(opened, values, {
       ...versioned,
       tail: L.randomTail(),
-      templates: list.templates,
+      templates,
       also: () => [...place.tags, ...extra],
       address: () => d,
     });
-    const problems = [...draft.problems];
+    const problems = [...draft.problems, ...fit.problems];
     if (!d)
       problems.push({
         code: "no-stable-d",
@@ -291,9 +344,13 @@ function draftItems(file, list, author) {
     return {
       n,
       d: draft.item?.tags.find((t) => t[0] === "d")?.[1] ?? d,
+      values,
       item: blocked ? null : draft.item,
+      filedUnder: draft.filedUnder,
       problems,
       resolved: draft.resolved,
+      fit: fit.note,
+      leave: typeof record.leave === "string" && record.leave.trim() ? record.leave.trim() : null,
     };
   });
 }
@@ -381,10 +438,41 @@ const esc = (s) =>
     (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c],
   );
 
-function previewHtml(list, items) {
+/** What a list's preview shows above its items: its definition, its icon, and its example item read. */
+function viewOfList(list) {
   const def = L.definitionOf(headerEvent(list.header, NOBODY));
-  const listImage = list.header.tags.find((t) => t[0] === "image")?.[1];
-  const card = (r, problems) => {
+  return {
+    def,
+    listImage: list.header.tags.find((t) => t[0] === "image")?.[1],
+    example: Object.keys(list.imported.example).length
+      ? L.checkItemUnder(def, L.exampleItem(def, list.imported.example, NOBODY).tags, list.templates)
+      : null,
+  };
+}
+
+/** The fit notes under an item's card: where it was, how each value got there, what had no field. */
+function fitHtml(i) {
+  const f = i.fit;
+  const label = { update: "updates yours", new: "new", left: `left out: ${i.leave}` }[i.status];
+  const status = label ? `<span class="chip">${esc(label)}</span>` : "";
+  if (!f) return status ? `<p class="fit">${status}</p>` : "";
+  const how = Object.entries(f.fields)
+    .map(
+      ([field, { how, note }]) =>
+        `<span class="how ${how === "inferred" ? "inferred" : ""}">${esc(field)}: ${esc(how)}${note ? ` (${esc(note)})` : ""}</span>`,
+    )
+    .join(" ");
+  const left = Object.entries(f.left);
+  return `<div class="fit">${status}${f.from ? ` <span class="from">from ${esc(f.from)}</span>` : ""}
+${f.doubt ? `<p class="doubt">Doubt: ${esc(f.doubt)}</p>` : ""}${how ? `<p>${how}</p>` : ""}${
+    left.length
+      ? `<p class="left">No field for: ${left.map(([k, v]) => `${esc(k)} = ${esc(typeof v === "string" ? v : JSON.stringify(v))}`).join("; ")}</p>`
+      : ""
+  }</div>`;
+}
+
+function previewHtml({ def, listImage, example }, items, { title = "items" } = {}) {
+  const card = (r, problems, i) => {
     const img = r.image ?? r.listImage;
     const facts = r.facts.map(
       (f) =>
@@ -405,12 +493,9 @@ function previewHtml(list, items) {
       : "";
     return `<article>${img ? `<img src="${esc(img)}" alt="" loading="lazy">` : `<div class="noimg"></div>`}<div>
 <h2>${esc(r.title ?? `Untitled ${def.singular}`)}</h2>${r.summary ? `<p>${esc(r.summary)}</p>` : ""}
-${facts.length ? `<dl>${facts.join("")}</dl>` : ""}${links.length ? `<p class="links">${links.join(" ")}</p>` : ""}${extras.join("")}${warn}</div></article>`;
+${facts.length ? `<dl>${facts.join("")}</dl>` : ""}${links.length ? `<p class="links">${links.join(" ")}</p>` : ""}${extras.join("")}${warn}${i ? fitHtml(i) : ""}</div></article>`;
   };
   const shown = items ?? [];
-  const example = Object.keys(list.imported.example).length
-    ? L.checkItemUnder(def, L.exampleItem(def, list.imported.example, NOBODY).tags, list.templates)
-    : null;
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>${esc(def.plural)} preview</title><style>
 :root{color-scheme:light dark;--bg:#f8fafc;--card:#fff;--ink:#0f172a;--soft:#64748b;--line:#e2e8f0;--warn:#b45309;--bad:#b91c1c}
@@ -425,17 +510,20 @@ dl{display:grid;grid-template-columns:auto 1fr;gap:2px 10px;margin:8px 0 0;font-
 .links a{margin-right:10px;font-size:13px}.meta{font-size:13px;color:var(--soft)}
 .problems{margin:8px 0 0;padding-left:18px;font-size:12px;color:var(--warn)}.problems .blocking{color:var(--bad)}
 h3{margin:28px 0 4px;font-size:13px;text-transform:uppercase;letter-spacing:.05em;color:var(--soft)}
+.fit{margin-top:8px;padding-top:6px;border-top:1px dashed var(--line);font-size:12px;color:var(--soft)}.fit p{margin:3px 0}
+.chip{display:inline-block;border:1px solid var(--line);border-radius:999px;padding:0 8px}.how{margin-right:8px}
+.inferred,.doubt{color:var(--warn)}.left{font-style:italic}
 </style></head><body><main>
 <header>${listImage ? `<img src="${esc(listImage)}" alt="">` : ""}<div><h1>${esc(def.plural)}</h1></div></header>
 <p class="sub">${esc(def.description ?? "")}</p>
 ${example ? `<h3>Example item</h3>${card(example.resolved, example.problems)}` : ""}
-${shown.length ? `<h3>${shown.length} items${shown.length > 300 ? ", the first 300 shown" : ""}</h3>` : ""}
+${shown.length ? `<h3>${shown.length} ${esc(title)}${shown.length > 300 ? ", the first 300 shown" : ""}</h3>` : ""}
 ${shown
   .slice(0, 300)
   .map((i) =>
     i.resolved
-      ? card(i.resolved, i.problems)
-      : `<article><div><h2>#${i.n}</h2>${i.problems.map((p) => `<p>${esc(p.message)}</p>`).join("")}</div></article>`,
+      ? card(i.resolved, i.problems, i)
+      : `<article><div><h2>#${i.n}${i.d ? ` ${esc(i.d)}` : ""}</h2>${i.problems.map((p) => `<p>${esc(p.message)}</p>`).join("")}${fitHtml(i)}</div></article>`,
   )
   .join("\n")}
 <p class="sub">A rough preview drawn from Brainstorm's own reading of each item (title, summary, image, facts, links). Brainstorm's pages look different; what they show is the same.</p>
@@ -571,7 +659,7 @@ function cmdBuild(args) {
   const ready = items.filter((i) => i.item).map((i) => i.item);
   const itemsFile = args.items ? write("items.unsigned.jsonl", ready) : null;
   const html = path.join(args.out, "preview.html");
-  writeFileSync(html, previewHtml(list, items));
+  writeFileSync(html, previewHtml(viewOfList(list), items));
   writeFileSync(
     path.join(args.out, "report.json"),
     JSON.stringify(
@@ -599,21 +687,349 @@ Sign and publish the header (nak asks for the key once; a bunker:// URL works wi
 ${itemsFile ? `\nThen the items:\n\n  nak event --prompt-sec ${relays.join(" ")} < ${itemsFile}\n` : ""}
 Check what the relay holds:
 
-  nak req -k 39998 -a ${author} -d ${d} ${relays[0]}
-  nak req -k 39999 -t z=${filedUnder} -l 5000 ${relays[0]} | wc -l
+  timeout 30 nak req -k 39998 -a ${author} -d ${d} ${relays[0]} < /dev/null
+  timeout 60 nak req -k 39999 -t z=${filedUnder} --paginate -l 100000 ${relays[0]} < /dev/null | wc -l
 
 On Brainstorm: ${app}/e/${naddr}
   List Management: ${app}/settings?tab=dictionary&manage=lists&list=${encodeURIComponent(coordinate)}&view=items`);
 }
 
+// ── items against a published list ─────────────────────────────────────────
+
+/**
+ * The list items are fitted to: a published header (`nak req` output, one event or many), or a
+ * list file with --author. Any other headers in the file, or in --headers, are where a version's
+ * own list is looked up.
+ */
+function openHeader(args) {
+  const file = args._[1];
+  if (!file) fail(`${args._[0]} HEADER …`);
+  const text = readText(file);
+  let whole = null;
+  try {
+    whole = JSON.parse(text);
+  } catch {
+    // JSON Lines, read below.
+  }
+  if (whole && !Array.isArray(whole) && whole.kind == null && "tags" in whole) {
+    // A list file: the header it would publish, by --author.
+    const { list, author } = common({ ...args, _: [args._[0], file] }, { needAuthor: true });
+    return {
+      opened: headerEvent(list.header, author),
+      headers: list.headers,
+      templates: list.templates,
+    };
+  }
+  const events = Array.isArray(whole) ? whole : whole ? [whole] : readJsonl(file);
+  const headers = [...events, ...(args.headers ? readJsonl(args.headers) : [])].filter((e) => e.kind === 39998);
+  const addressOf = (e) => `39998:${e.pubkey}:${e.tags.find((t) => t[0] === "d")?.[1] ?? ""}`;
+  const inFile = [...new Set(events.filter((e) => e.kind === 39998).map(addressOf))];
+  const want = args.list ?? (inFile.length === 1 ? inFile[0] : null);
+  if (!want)
+    fail(
+      inFile.length
+        ? `${file} holds ${inFile.length} lists; say which with --list:\n  ${inFile.join("\n  ")}`
+        : `${file} holds no list header (kind 39998).`,
+    );
+  const opened = headerAt(headers, want);
+  if (!opened) fail(`no header for ${want} in ${file}${args.headers ? ` or ${args.headers}` : ""}.`);
+  return {
+    opened,
+    headers,
+    templates: new Map(templatesFrom(args.templates).map((t) => [t.id, t])),
+  };
+}
+
+/** Items already filed under the list, newest per author and d, from `nak req` output. */
+function existingItems(file, filedUnder) {
+  if (!file) return [];
+  const latest = new Map();
+  for (const ev of readJsonl(file)) {
+    if (ev.kind !== 39999 || !ev.tags?.some((t) => t[0] === "z" && t[1] === filedUnder)) continue;
+    const key = `${ev.pubkey}:${ev.tags.find((t) => t[0] === "d")?.[1] ?? ""}`;
+    if (!latest.has(key) || latest.get(key).created_at < ev.created_at) latest.set(key, ev);
+  }
+  return [...latest.values()];
+}
+
+const dOf = (ev) => ev.tags.find((t) => t[0] === "d")?.[1] ?? "";
+const short = (pubkey) => `${pubkey.slice(0, 8)}…`;
+const npubOf = (pubkey) => bech32Encode("npub", bytesOf(pubkey));
+
+const TYPE_RULE = {
+  text: "text",
+  url: "an http(s) URL",
+  tel: "a phone number",
+  email: "one email address",
+  address: "the kind:pubkey:d address of another event",
+  event: "an event id or nevent",
+  geohash: 'a geohash: give the record "at": {lat, lon} and the helper writes it',
+};
+
+const ROLE_RULE = {
+  image: "an http(s) URL of an image",
+  link: "an http(s) URL",
+  media: "a URL ending in an audio or video extension",
+  location: 'a place: give "at": {lat, lon}',
+};
+
+function cmdBrief(args) {
+  const { opened, headers } = openHeader(args);
+  const def = L.definitionOf(opened);
+  const brief = L.listBrief(opened, { headerAt: (c) => headerAt(headers, c), governing: def });
+  if (!brief) fail(`${def.coordinate} is a version of a list that isn't in the file; add it with --headers.`);
+  const signer = pubkeyOf(args.signer);
+  const existing = existingItems(args.existing, brief.list);
+  const mine = signer ? existing.filter((e) => e.pubkey === signer) : [];
+  const roles = (field) => [
+    ...ROLES.filter((r) => def.display[r] === field),
+    ...def.display.facts.filter((f) => f.field === field).map((f) => `fact "${f.label}"`),
+  ];
+  const fields = brief.fields.map((f) => ({
+    name: f.name,
+    label: f.description,
+    requirement: f.requirement,
+    type: f.type,
+    roles: roles(f.name),
+    rule:
+      ROLES.filter((r) => def.display[r] === f.name && ROLE_RULE[r]).map((r) => ROLE_RULE[r])[0] ??
+      TYPE_RULE[f.type] ??
+      TYPE_RULE.text,
+  }));
+  const titleOf = (ev) => L.checkItemUnder(def, ev.tags, new Map()).resolved?.title ?? "";
+  const out = {
+    list: brief.list,
+    opened: def.coordinate,
+    singular: brief.singular,
+    plural: brief.plural,
+    description: brief.description,
+    sameBy: brief.sameBy,
+    fields,
+    links: def.links.map((l) => ({ template: l.templateId, fills: l.bindings })),
+    existing: {
+      total: existing.length,
+      yours: mine.length,
+      others: existing.length - mine.length,
+      sample: existing
+        .slice(0, 40)
+        .map((e) => ({ d: dOf(e), title: titleOf(e), by: e.pubkey === signer ? "you" : short(e.pubkey) })),
+    },
+  };
+  if (args.json) return console.log(JSON.stringify(out, null, 2));
+  const lines = [
+    `List: ${out.plural} — items carry ["z", "${out.list}"]`,
+    ...(out.opened !== out.list ? [`  read through ${out.opened}, a version of it: its fields govern`] : []),
+    `One item = one ${out.singular}.${out.description ? ` ${out.description}` : ""}`,
+    `Same thing when: "${out.sameBy}" matches (Brainstorm's rule for "already listed").`,
+    "",
+    "Fields (only these; an item with any other field is blocked). Text: dates ISO 8601, numbers bare",
+    "with the unit the label names, yes/no; a list of values joined into one.",
+    ...fields.map(
+      (f) =>
+        `  ${f.name}${f.label ? ` — ${f.label}` : ""}\n    ${f.requirement}${f.roles.length ? `; shown as ${f.roles.join(", ")}` : ""}; ${f.rule}`,
+    ),
+    ...(out.links.length
+      ? [
+          "",
+          "Links built from fields:",
+          ...out.links.map((l) => `  template ${l.template}: ${l.fills.map(([p, f]) => `{${p}} ← ${f}`).join(", ")}`),
+        ]
+      : []),
+    "",
+    args.existing
+      ? `Already on the list: ${out.existing.total} items${signer ? ` (${out.existing.yours} yours, ${out.existing.others} others')` : ""}.` +
+        (out.existing.sample.length
+          ? ` Their d look like: ${out.existing.sample
+              .slice(0, 3)
+              .map((e) => e.d)
+              .join(", ")}`
+          : "")
+      : "Already on the list: not looked at (give --existing, from nak req).",
+    ...out.existing.sample.map((e) => `  ${e.d} — ${e.title} (${e.by})`),
+  ];
+  console.log(lines.join("\n"));
+}
+
+/** Doubtful first: blocked, then what the fitter doubted or guessed at a required field, then guesses, then the rest. */
+function reviewRank(i, def) {
+  if (i.leave) return 4;
+  if (!i.item) return 0;
+  const inferred = Object.entries(i.fit?.fields ?? {})
+    .filter(([, v]) => v.how === "inferred")
+    .map(([f]) => f);
+  const key = new Set([
+    ...def.fields.filter((f) => f.requirement === "required").map((f) => f.name),
+    def.display.title,
+  ]);
+  if (i.fit?.doubt || i.problems.some((p) => p.code === "maybe-duplicate") || inferred.some((f) => key.has(f)))
+    return 1;
+  if (inferred.length || i.problems.length) return 2;
+  return 3;
+}
+
+function cmdFit(args) {
+  const file = args._[2];
+  if (!file) fail("fit HEADER ITEMS.jsonl …");
+  const { opened, headers, templates } = openHeader(args);
+  const def = L.definitionOf(opened);
+  const brief = L.listBrief(opened, { headerAt: (c) => headerAt(headers, c), governing: def });
+  if (!brief) fail(`${def.coordinate} is a version of a list that isn't in the file; add it with --headers.`);
+  const signer = pubkeyOf(args.signer);
+  const existing = existingItems(args.existing, brief.list);
+  const items = draftRecords(readJsonl(file), { opened, governing: def, headers, templates });
+
+  for (const i of items) {
+    if (i.leave) i.status = "left";
+    if (!i.d || i.leave) continue;
+    const yours = signer && existing.find((e) => e.pubkey === signer && dOf(e) === i.d);
+    i.status = yours ? "update" : "new";
+    // Publishing at the same d replaces the item: what it had and this one lacks is gone.
+    if (yours) {
+      const dropped = def.fields
+        .map((f) => f.name)
+        .filter((name) => yours.tags.some((t) => t[0] === name && t[1]) && !i.values[name]);
+      if (dropped.length)
+        i.problems.push({
+          code: "drops-values",
+          field: dropped[0],
+          message: `replaces your item ${i.d}, which has ${dropped.join(", ")}: carry those over unless they're wrong now.`,
+          blocking: false,
+        });
+    }
+    // Another key's item at the same d is the same thing for certain; one by the same name may not be.
+    for (const e of existing.filter((e) => e.pubkey !== signer && dOf(e) === i.d))
+      i.problems.push({
+        code: "same-d-by-others",
+        field: "d",
+        message: `${npubOf(e.pubkey)} already lists it at this d: leave yours out, unless the person wants their own.`,
+        blocking: false,
+      });
+    const settled = i.problems.some((p) => p.code === "same-d-by-others");
+    for (const e of L.alreadyListed(brief, i.values, existing)) {
+      if (dOf(e) === i.d || (settled && e.pubkey !== signer)) continue;
+      const differs = def.fields
+        .map((f) => f.name)
+        .filter((name) => name !== brief.sameBy && i.values[name])
+        .map((name) => [name, e.tags.find((t) => t[0] === name)?.[1]])
+        .filter(([name, theirs]) => theirs && theirs.trim().toLowerCase() !== i.values[name].trim().toLowerCase())
+        .slice(0, 3)
+        .map(([name, theirs]) => `${name} "${theirs}"`);
+      const theirs = differs.length ? `; theirs differs in ${differs.join(", ")}` : "; every field both carry agrees";
+      i.problems.push(
+        e.pubkey === signer
+          ? {
+              code: "maybe-duplicate",
+              field: brief.sameBy,
+              message: `reads like your item ${dOf(e)}${theirs}: give it that d to update it, or keep it apart if it's another thing.`,
+              blocking: false,
+            }
+          : {
+              code: "listed-by-others",
+              field: brief.sameBy,
+              message: `${npubOf(e.pubkey)} lists one by this ${brief.sameBy} as ${dOf(e)}${theirs}. The same thing: leave yours out. Another (a branch, an edition): keep it.`,
+              blocking: false,
+            },
+      );
+    }
+  }
+  items.sort((a, b) => reviewRank(a, def) - reviewRank(b, def) || a.n - b.n);
+
+  const kept = items.filter((i) => !i.leave);
+  const ready = kept.filter((i) => i.item);
+  const toReview = kept.filter((i) => reviewRank(i, def) < 2);
+  // What the material had that the header has no field for, and what it has a field for but the fitter left out.
+  const left = new Map();
+  const unused = new Map();
+  for (const i of kept)
+    for (const k of Object.keys(i.fit?.left ?? {})) {
+      const tally = def.fields.some((f) => f.name === k) ? unused : left;
+      tally.set(k, (tally.get(k) ?? 0) + 1);
+    }
+  const report = {
+    list: brief.list,
+    read: items.length,
+    ready: ready.length,
+    new: ready.filter((i) => i.status === "new").length,
+    updates: ready.filter((i) => i.status === "update").length,
+    listedByOthers: ready.filter((i) =>
+      i.problems.some((p) => p.code === "same-d-by-others" || p.code === "listed-by-others"),
+    ).length,
+    blocked: kept.length - ready.length,
+    leftOut: items.length - kept.length,
+    review: toReview.length,
+    noField: Object.fromEntries(left),
+    fieldUnused: Object.fromEntries(unused),
+    items: items.map(({ n, d, status, problems, fit, resolved, leave }) => ({
+      n,
+      d,
+      status,
+      leave,
+      problems,
+      fit,
+      title: resolved?.title ?? null,
+    })),
+  };
+  if (args.json) console.log(JSON.stringify(report, null, 2));
+  else {
+    const lines = [
+      `List: ${def.plural} — items filed under ${brief.list}`,
+      `Items: ${report.read} read, ${report.ready} ready (${report.new} new, ${report.updates} updating yours; ${report.listedByOthers} of them listed by others too), ${report.blocked} blocked, ${report.leftOut} left out; ${report.review} to review`,
+    ];
+    if (left.size)
+      lines.push(
+        `  no field for: ${[...left].map(([k, c]) => `${k} ×${c}`).join(", ")}. If these matter, the list needs a field: a version of its header (dlist-builder), never a field the header lacks.`,
+      );
+    if (unused.size)
+      lines.push(
+        `  left out though the list has a field: ${[...unused].map(([k, c]) => `${k} ×${c}`).join(", ")}. Put them in "values", or say why not.`,
+      );
+    for (const i of toReview.slice(0, 30)) {
+      const inferred = Object.entries(i.fit?.fields ?? {}).filter(([, v]) => v.how === "inferred");
+      lines.push(
+        `  #${i.n} ${i.d ?? "(no d)"} — ${i.resolved?.title ?? "untitled"}${i.status === "update" && i.item ? ", updates yours" : ""}${i.fit?.from ? ` (from ${i.fit.from})` : ""}`,
+      );
+      if (i.fit?.doubt) lines.push(`    doubt: ${i.fit.doubt}`);
+      if (inferred.length)
+        lines.push(`    inferred: ${inferred.map(([f, v]) => `${f}${v.note ? ` (${v.note})` : ""}`).join(", ")}`);
+      for (const p of i.problems) lines.push(`    ${p.blocking ? "BLOCKING" : "warning"} ${p.code}: ${p.message}`);
+    }
+    if (toReview.length > 30) lines.push(`  …and ${toReview.length - 30} more to review in the preview`);
+    console.log(lines.join("\n"));
+  }
+  if (report.blocked) process.exitCode = 2;
+  if (!args.out) return;
+
+  mkdirSync(args.out, { recursive: true });
+  const relays = args.relay.length ? args.relay : [TAG_HUB];
+  const itemsFile = path.join(args.out, "items.unsigned.jsonl");
+  writeFileSync(itemsFile, ready.map((i) => JSON.stringify(i.item)).join("\n") + (ready.length ? "\n" : ""));
+  writeFileSync(
+    path.join(args.out, "preview.html"),
+    previewHtml({ def, listImage: def.display.listImage, example: null }, items, {
+      title: "items, the ones to review first",
+    }),
+  );
+  writeFileSync(path.join(args.out, "report.json"), JSON.stringify(report, null, 2));
+  (args.json ? console.error : console.log)(`
+Written to ${args.out}: items.unsigned.jsonl (${ready.length}), preview.html, report.json
+
+Sign and publish the items (nak asks for the key once; a bunker:// URL works with --sec instead):
+
+  nak event --prompt-sec ${relays.join(" ")} < ${itemsFile}
+
+Count what the relay holds${signer ? " of yours" : ""} (before publishing, and after):
+
+  timeout 60 nak req -k 39999${signer ? ` -a ${signer}` : ""} -t z=${brief.list} --paginate -l 100000 ${relays[0]} < /dev/null | wc -l`);
+}
+
 const args = parseArgs(process.argv.slice(2));
-const commands = { prompt: cmdPrompt, find: cmdFind, check: cmdCheck, build: cmdBuild };
+const commands = { prompt: cmdPrompt, find: cmdFind, check: cmdCheck, build: cmdBuild, brief: cmdBrief, fit: cmdFit };
 const run = commands[args._[0]];
 if (!run) {
+  const source = readFileSync(new URL(import.meta.url), "utf8").split("\n");
   console.error(
-    readFileSync(new URL(import.meta.url), "utf8")
-      .split("\n")
-      .slice(2, 19)
+    source
+      .slice(2, source.indexOf(" */"))
       .join("\n")
       .replace(/^ \*\/?/gm, ""),
   );

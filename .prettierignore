@@ -9,5 +9,6 @@ dist
 package-lock.json
 # The Observer brief is byte for byte Amethyst's EditorialBrief.kt (a test pins its hash).
 client/src/lib/frontPage/editorial.md
-# Built from client/src/lib/listTools.ts by `npm run build:dlist-skill`.
+# Built from client/src/lib/listTools.ts by `npm run build:dlist-skill`, and copied whole into dlist-items.
 skills/dlist-builder/scripts/lib
+skills/dlist-items/scripts

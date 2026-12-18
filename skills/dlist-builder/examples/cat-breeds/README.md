@@ -13,7 +13,7 @@ Nothing in the header or the items says so. For the header alone, leave out `--i
 
 ```sh
 DLIST=../../scripts/dlist.mjs
-nak req -k 9999 -k 39999 -t z=39998:2efaa715bbb46dd5be6b7da8d7700266d11674b913b8178addb5c2e63d987331:url-templates -l 500 wss://dcosl.brainstorm.world > templates.jsonl
+timeout 30 nak req -k 9999 -k 39999 -t z=39998:2efaa715bbb46dd5be6b7da8d7700266d11674b913b8178addb5c2e63d987331:url-templates -l 500 wss://dcosl.brainstorm.world < /dev/null > templates.jsonl
 mkdir -p data && curl -sS -G https://query.wikidata.org/sparql --data-urlencode "query@query.sparql" \
   -H 'Accept: application/sparql-results+json' -H 'User-Agent: dlist-builder/1' > data/wikidata.json
 node map.mjs data/wikidata.json > cat-breeds.items.jsonl

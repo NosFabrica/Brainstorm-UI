@@ -186,3 +186,138 @@ describe("the dlist-builder skill's helper", () => {
     expect(r.err).toContain("that's a secret key");
   });
 });
+
+describe("the dlist-items skill's helper", () => {
+  const items = path.join(root, "skills", "dlist-items", "scripts");
+  const OTHER = "9".repeat(64);
+  // The cat breeds header as published, and the items its author already has on it.
+  const published = () => {
+    const out = path.join(dir, "published");
+    run("build", list, "--author", NPUB, "--out", out, "--concept");
+    const [header] = events(path.join(out, "header.unsigned.jsonl"));
+    const z = ["z", `39998:${AUTHOR}:cat-breeds`];
+    const item = (pubkey: string, d: string, name: string, more: string[][] = []) => ({
+      id: `${pubkey.slice(0, 1)}${d}`.padEnd(64, "0").slice(0, 64),
+      pubkey,
+      kind: 39999,
+      created_at: 1,
+      tags: [["d", d], z, ["name", name], ...more],
+    });
+    return {
+      header: write("header.jsonl", [{ ...header, id: "1".repeat(64), pubkey: AUTHOR, created_at: 1 }]),
+      existing: write("existing.jsonl", [
+        item(AUTHOR, "siamese", "Siamese", [["origin", "Thailand"]]),
+        item(AUTHOR, "abyssinian", "Abyssinian"),
+        item(OTHER, "manx-cat", "Manx"),
+      ]),
+    };
+  };
+
+  it("is the dlist-builder skill's helper, copied whole", () => {
+    for (const file of ["dlist.mjs", "package.json", "lib/lists.js"])
+      expect(readFileSync(path.join(items, file), "utf8"), file).toBe(
+        readFileSync(path.join(skill, "scripts", file), "utf8"),
+      );
+  });
+
+  it("briefs a published list: its fields, its rules, and the items already on it", () => {
+    const { header, existing } = published();
+    const r = run("brief", header, "--existing", existing, "--signer", NPUB, "--json");
+    expect(r.code).toBe(0);
+    const brief = JSON.parse(r.out);
+    expect(brief.list).toBe(`39998:${AUTHOR}:cat-breeds`);
+    expect(brief.sameBy).toBe("name");
+    expect(brief.fields.find((f: { name: string }) => f.name === "image")).toMatchObject({
+      requirement: "optional",
+      roles: ["image"],
+      rule: "an http(s) URL of an image",
+    });
+    expect(brief.existing).toMatchObject({ total: 3, yours: 2, others: 1 });
+  });
+
+  it("fits items: updates, duplicates, others' items and blocks, doubtful first, fit notes kept out of events", () => {
+    const { header, existing } = published();
+    const fitted = write("fitted.jsonl", [
+      { d: "siamese", values: { name: "Siamese" }, fit: { from: "p. 1", fields: { name: "copied" } } },
+      { d: "abby", values: { name: "abyssinian" }, fit: { from: "p. 1", fields: { name: "copied" } } },
+      {
+        d: "manx",
+        values: { name: "Manx" },
+        fit: { from: "p. 2", fields: { name: "copied" }, left: { tail: "none" } },
+      },
+      { d: "sphynx", values: { name: "Sphynx", colour: "pink" } },
+      {
+        d: "bengal",
+        values: { name: "Bengal", origin: "United States" },
+        fit: { from: "p. 3", doubt: "the caption may name the cat, not the breed", fields: { origin: "inferred" } },
+      },
+    ]);
+    const out = path.join(dir, "fitted");
+    const r = run("fit", header, fitted, "--existing", existing, "--signer", NPUB, "--out", out, "--json");
+    expect(r.code).toBe(2);
+    const report = JSON.parse(r.out);
+    expect(report).toMatchObject({ read: 5, ready: 4, new: 3, updates: 1, blocked: 1, noField: { tail: 1 } });
+    const codes = (d: string) =>
+      report.items.find((i: { d: string }) => i.d === d).problems.map((p: { code: string }) => p.code);
+    expect(codes("siamese")).toEqual(["drops-values"]);
+    expect(codes("abby")).toEqual(["maybe-duplicate"]);
+    expect(codes("manx")).toEqual(["listed-by-others"]);
+    expect(codes("sphynx")).toContain("undeclared");
+    expect(report.items.map((i: { d: string }) => i.d).slice(0, 3)).toEqual(["sphynx", "abby", "bengal"]);
+    const built = events(path.join(out, "items.unsigned.jsonl"));
+    expect(built).toHaveLength(4);
+    expect(JSON.stringify(built)).not.toMatch(/p\. 1|caption|inferred/);
+    expect(built.every((e) => tag(e, "z")?.[1] === `39998:${AUTHOR}:cat-breeds`)).toBe(true);
+    expect(readFileSync(path.join(out, "preview.html"), "utf8")).toContain("Doubt: the caption may name the cat");
+  });
+
+  it("leaves out what the fitter says to, counts others' items, and fields the fitter didn't fill", () => {
+    const { header, existing } = published();
+    const fitted = write("left.jsonl", [
+      { d: "manx", values: { name: "Manx" } },
+      {
+        d: "persian",
+        values: { name: "Persian" },
+        fit: { fields: { name: "copied" }, left: { origin: "Iran", coat: "long" } },
+      },
+      { d: "sphynx", values: { name: "Sphynx", colour: "pink" }, leave: "the list has no colour" },
+      { d: "manx-cat", values: { name: "Manx Cat" } },
+    ]);
+    const out = path.join(dir, "left");
+    const r = run("fit", header, fitted, "--existing", existing, "--signer", NPUB, "--out", out, "--json");
+    expect(r.code).toBe(0);
+    const report = JSON.parse(r.out);
+    expect(report).toMatchObject({
+      read: 4,
+      ready: 3,
+      new: 3,
+      listedByOthers: 2,
+      blocked: 0,
+      leftOut: 1,
+      noField: { coat: 1 },
+      fieldUnused: { origin: 1 },
+    });
+    expect(report.items.find((i: { d: string }) => i.d === "sphynx")).toMatchObject({
+      status: "left",
+      leave: "the list has no colour",
+    });
+    const codes = (d: string) =>
+      report.items.find((i: { d: string }) => i.d === d).problems.map((p: { code: string }) => p.code);
+    expect(codes("manx-cat")).toEqual(["same-d-by-others"]);
+    expect(codes("manx")).toEqual(["listed-by-others"]);
+    expect(
+      events(path.join(out, "items.unsigned.jsonl"))
+        .map((e) => tag(e, "d")?.[1])
+        .sort(),
+    ).toEqual(["manx", "manx-cat", "persian"]);
+    // The count to check against is the signer's, read through every page.
+    expect(r.err).toContain(`-a ${AUTHOR} -t z=39998:${AUTHOR}:cat-breeds --paginate`);
+  });
+
+  it("refuses a secret key for the signer", () => {
+    const { header } = published();
+    const r = run("brief", header, "--signer", "nsec1qqqq");
+    expect(r.code).toBe(1);
+    expect(r.err).toContain("that's a secret key");
+  });
+});
