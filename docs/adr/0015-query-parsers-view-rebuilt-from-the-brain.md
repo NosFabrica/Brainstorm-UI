@@ -1,6 +1,10 @@
 # The query parser's view is a cache, rebuilt from the instance's own brain
 
-**Status:** proposed, 2026-10-24; rewritten 2026-10-25 for the rephrased D3; the linker renamed the query parser on 2026-10-30 (Loom A4.32), with no change to the decision.
+**Status:** proposed, 2026-10-24, for Loom's D3.1, "Write the rebuild test" (decider: David). Rewritten 2026-10-25 for
+the rephrased D3; the linker renamed the query parser on 2026-10-30 (Loom A4.32). On 2026-12-18 it was renumbered from
+0009 to 0015, and its account of the LMDB brought into line with
+[Tapestry's ADR on where a node's content lives](https://github.com/TapestryProtocol/tapestry/blob/staging/engineering-team/decisions/tapestry-lmdb-protocol/0001-where-a-nodes-content-lives-and-which-copy-counts.md),
+called the Tapestry ADR below. Neither change alters the decision.
 
 Search will read meaning from the query parser's view: the slice of the graph the query parser (E2) uses at query time to read
 "brunch" as a cuisine and "chicago" as a place. This ADR says where that view comes from and who wins when it disagrees
@@ -36,9 +40,12 @@ An instance's brain is where truth lives. Everything else is what it read, what 
 the brain.
 
 - **The brain** is the instance's Neo4j graph plus the Tapestry LMDB: what it has read, what it has derived, and what it
-  knows about its owner.
-- **Derived views** live in LMDB: tapestryJSON sections, derived from the brain by the Duality engine. Each one can be
-  derived from scratch, and only the worthwhile ones are kept fresh.
+  knows about its owner. The Tapestry ADR gives the LMDB two tables. The value table keeps values that exist nowhere
+  else, such as a file too large for its node, and the cache table keeps copies the graph can rebuild. As of
+  2026-12-18 the value table is decided and not built.
+- **Derived views** live in the LMDB's cache table: sections of a node's tapestryCache (its tapestryJSON), derived from
+  the brain by the Duality engine. Each one can be derived from scratch, and only the worthwhile ones are kept fresh.
+  Rebuilding one never touches the value table.
 - **Events** are what the instance has read from others and what it writes down for them. Its own strfry is its
   complete source of events. Every other relay, dcosl included, is just another relay: an event read from dcosl counts
   the same as one read anywhere else.
@@ -81,12 +88,12 @@ reads; anyone can run it with theirs.
 
 ## Where it stands today
 
-**The code passes.** The repositories the rebuild runs on were public and licensed when checked on 2026-10-24:
-vespa-relay and vespa-eventstore (MIT), Tapestry and brainstorm_server (AGPL-3.0), and protocols (CC0). Tapestry is
-where the LMDB and the Duality engine live.
+**The code passes.** The repositories the rebuild runs on were public and licensed when checked on 2026-10-24 and
+again on 2026-12-18: vespa-relay and vespa-eventstore (MIT), Tapestry and brainstorm_server (AGPL-3.0), and protocols
+(CC0). Tapestry is where the LMDB and the Duality engine live.
 
 **The test cannot run yet.** The query parser's view (D3.2), the job that loads it (D3.3) and the query parser's fallback (E2.9)
-are not built.
+are not built, as of 2026-12-18.
 
 **The first draft's data finding no longer fails it.** On 2026-10-24, five general relays (`nos.lol`,
 `relay.damus.io`, `relay.primal.net`, `nostr.mom` and `purplepag.es`) held none of the 7,984 Food and Drink Places
