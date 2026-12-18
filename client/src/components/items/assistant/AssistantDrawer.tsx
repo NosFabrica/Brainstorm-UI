@@ -102,12 +102,11 @@ import {
   type HeldChange,
   type HeldPost,
   type SavedConversation,
-  SEARCH_EVENTS_KEPT,
 } from "@/components/items/assistant/conversationStore";
-import { FeedCards, PostCard } from "@/components/items/assistant/posts/PostCards";
+import { PostCard } from "@/components/items/assistant/posts/PostCards";
 import { SettingCard } from "@/components/items/assistant/settings/SettingCards";
-import { RelayCard } from "@/components/items/assistant/relays/RelayCard";
-import { FeaturedResults, SearchChartCard, SearchEntryCard } from "@/components/items/assistant/search/SearchCards";
+import { turnEntries } from "@/components/items/assistant/entries";
+import { ShownEntry } from "@/components/items/assistant/EntryCard";
 import type { SearchRead } from "@/lib/assistant/search/search";
 import { runAssistantSearch, searchPovNow } from "@/services/assistant/search";
 import { choiceLabel, settingOf, waitsForConfirm, type SettingChange } from "@/lib/assistant/settings/catalog";
@@ -123,7 +122,7 @@ import { ItemFieldInputs } from "@/components/lists/ItemFieldInputs";
 import { dictionaryRelays } from "@/config/dictionary";
 import { activePubkey } from "@/accounts/display";
 import { activeAccount, signAs, signingProblem } from "@/accounts/signing";
-import { RelayLab, type LabAction } from "@/services/assistant/relayLab";
+import { RelayLab } from "@/services/assistant/relayLab";
 import { DCOSL_RELAY, SEARCH_RELAY } from "@/lib/relays";
 import { env } from "@/lib/runtimeEnv";
 import { toast } from "@/hooks/use-toast";
@@ -143,9 +142,7 @@ import {
   type AddOutcome,
   type TurnStep,
   type AgentMessage,
-  type FeedRead,
   type PostDraft,
-  type SearchShown,
 } from "@/lib/assistant";
 import type { HeaderEvent, ResolvedConcept } from "@/lib/conceptResolution";
 import { coordinateOf } from "@/lib/dlistFields";
@@ -362,36 +359,6 @@ const withPosts = (fresh: PostDraft[]) => (was: HeldPost[]) => {
   const next = was.map((p) => fresh.find((f) => f.key === p.key) ?? p);
   return [...next, ...fresh.filter((f) => !was.some((p) => p.key === f.key))];
 };
-/** What a turn read, drafted and opened besides items, as the conversation shows it: the feed, the posts, the page. */
-const postEntries = (
-  posts: PostDraft[],
-  feed: FeedRead | null,
-  page: { path: string; name: string } | null = null,
-  changes: SettingChange[] = [],
-  relays: LabAction[] = [],
-  shown: SearchShown[] = [],
-): Entry[] => [
-  ...(relays.length ? [{ kind: "relays" as const, actions: relays }] : []),
-  ...(feed?.notes.length ? [{ kind: "feed" as const, notes: feed.notes.map((n) => n.event) }] : []),
-  ...shown.map((s): Entry =>
-    s.kind === "search"
-      ? {
-          kind: "search",
-          query: s.read.ask.query,
-          tab: s.read.ask.tab,
-          href: s.read.href,
-          count: s.read.found.length,
-          more: s.read.more,
-          events: s.read.found.slice(0, SEARCH_EVENTS_KEPT).map((f) => f.event),
-        }
-      : s.kind === "chart"
-        ? { kind: "chart", chart: s.chart }
-        : { kind: "featured", ...s.feature },
-  ),
-  ...posts.map((p) => ({ kind: "post" as const, key: p.key })),
-  ...changes.map((c) => ({ kind: "setting" as const, id: c.id })),
-  ...(page ? [{ kind: "page" as const, ...page }] : []),
-];
 /**
  * The changes held, with those a turn asked for: a change waiting on a setting gives way to a newer
  * one asked for it, which is what the model meant by asking again.
@@ -420,7 +387,6 @@ function changeNews(c: HeldChange) {
   return { id: c.id, change: what, now };
 }
 /** A path of this site's own: a page entry is drawn only for one (a kept conversation is read back from the browser). */
-const ownPath = (path: string) => path.startsWith("/") && !path.startsWith("//") && !path.startsWith("/\\");
 
 function Launcher({ onOpen, waiting }: { onOpen: () => void; waiting: number }) {
   // A page that is all reading offers it a place in its own bar (components/CornerDock): there
@@ -1068,7 +1034,7 @@ function Conversation({
       };
       const came: Entry[] = [
         ...results,
-        ...postEntries(madePosts, turn.feed, turn.page, turn.changes, lab.log, turn.shown),
+        ...turnEntries({ ...turn, posts: madePosts, relays: lab.log }),
         { kind: "assistant", text: turn.reply },
         ...choices,
       ];
@@ -1096,7 +1062,7 @@ function Conversation({
             ),
             entries: withTurn(left.entries, [
               ...results,
-              ...postEntries(keptPosts, turn.feed, turn.page, turn.changes, lab.log, turn.shown),
+              ...turnEntries({ ...turn, posts: keptPosts, relays: lab.log }),
               { kind: "assistant", text: turn.reply },
               ...choices,
             ]),
@@ -1591,39 +1557,7 @@ function Conversation({
                 )
               );
             })()
-          ) : entry.kind === "feed" ? (
-            entry.notes.length ? (
-              <FeedCards key={i} notes={entry.notes} onOpen={stepAside} />
-            ) : (
-              // An earlier read, kept as which posts it showed: the latest are a question away.
-              !!entry.ids?.length && (
-                <p
-                  key={i}
-                  className="pl-8 text-xs text-slate-500 dark:text-slate-400"
-                  data-testid="assistant-feed-earlier"
-                >
-                  {entry.ids.length === 1 ? "A post" : `${entry.ids.length} posts`} from your feed were shown here.
-                </p>
-              )
-            )
-          ) : entry.kind === "relays" ? (
-            <RelayCard key={i} actions={entry.actions} />
-          ) : entry.kind === "search" ? (
-            <SearchEntryCard key={i} {...entry} onOpen={stepAside} />
-          ) : entry.kind === "chart" ? (
-            <SearchChartCard key={i} chart={entry.chart} onOpen={stepAside} />
-          ) : entry.kind === "featured" ? (
-            <FeaturedResults key={i} {...entry} onOpen={stepAside} />
-          ) : entry.kind === "page" ? (
-            ownPath(entry.path) && (
-              <p key={i} className="pl-8 text-xs text-slate-500 dark:text-slate-400" data-testid="assistant-page">
-                {slot ? "Open " : "Opened "}
-                <Link href={entry.path} onClick={stepAside} className="text-brand-link hover:underline">
-                  {entry.name}
-                </Link>
-              </p>
-            )
-          ) : (
+          ) : entry.kind === "results" ? (
             <Results
               key={i}
               entry={entry}
@@ -1644,6 +1578,8 @@ function Conversation({
               onDiscard={discard}
               onEdit={edit}
             />
+          ) : (
+            <ShownEntry key={i} entry={entry} slot={!!slot} onOpen={stepAside} />
           ),
         )}
 

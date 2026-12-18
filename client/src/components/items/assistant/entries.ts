@@ -1,0 +1,54 @@
+/**
+ * The conversation as the drawer shows it and keeps it: what was said, and each capability's entries
+ * (its folder's `entries.ts`). A turn's entries come from what it made (lib/assistant `TurnParts`),
+ * in the order here; what is kept of them is each capability's to say.
+ *
+ * A proposal (an item's draft, a post's draft, a settings change) is held apart from its entry, by
+ * key: the entry says where its card stands, and the drawer holds the proposal's state.
+ */
+import type { FeedRead, PostDraft, SearchShown } from "@/lib/assistant";
+import type { SettingChange } from "@/lib/assistant/settings/catalog";
+import type { LabAction } from "@/services/assistant/relayLab";
+import { feedEntries, keepFeeds, type FeedEntry } from "./feed/entries";
+import type { ResultsEntry } from "./lists/entries";
+import { pageEntries, type PageEntry } from "./pages/entries";
+import { postEntries, type PostEntry } from "./posts/entries";
+import { relayEntries, type RelaysEntry } from "./relays/entries";
+import { keepSearches, searchEntries, type ChartEntry, type FeaturedEntry, type SearchEntry } from "./search/entries";
+import { settingEntries, type SettingEntry } from "./settings/entries";
+
+export type Entry =
+  | { kind: "you"; text: string }
+  | { kind: "assistant"; text: string }
+  | ResultsEntry
+  | PostEntry
+  | FeedEntry
+  | PageEntry
+  | SettingEntry
+  | RelaysEntry
+  | SearchEntry
+  | ChartEntry
+  | FeaturedEntry;
+
+/** What a turn made besides items, as the conversation shows it, in this order. */
+export interface TurnMade {
+  posts: PostDraft[];
+  feed: FeedRead | null;
+  page: { path: string; name: string } | null;
+  changes: SettingChange[];
+  /** What the turn did on relays (services/assistant/relayLab `log`). */
+  relays: LabAction[];
+  shown: SearchShown[];
+}
+
+export const turnEntries = ({ posts, feed, page, changes, relays, shown }: TurnMade): Entry[] => [
+  ...relayEntries(relays),
+  ...feedEntries(feed),
+  ...searchEntries(shown),
+  ...postEntries(posts),
+  ...settingEntries(changes),
+  ...pageEntries(page),
+];
+
+/** The entries as they are kept: what each capability keeps of its own. */
+export const keptEntries = (entries: Entry[]): Entry[] => keepSearches(keepFeeds(entries));

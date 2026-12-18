@@ -16,54 +16,10 @@ import type { AgentMessage } from "@/lib/assistant";
 import { settingOf, type SettingChange } from "@/lib/assistant/settings/catalog";
 import { accountKey } from "@/lib/accountStorage";
 import type { ItemValues } from "@/lib/listItem";
-import type { DictionaryItem } from "@/services/dictionary";
-import type { LabAction } from "@/services/assistant/relayLab";
-import { RELAY_TOOLS, relayOutputShort } from "@/lib/assistant/relays/tools";
-import { SEARCH_RELAY, searchOutputShort, type SearchChart } from "@/lib/assistant/search/search";
+import { withAnswersShort } from "@/lib/assistant/turn";
+import { keptEntries, type Entry } from "./entries";
 
-/** The conversation, in order: what was said, and what came of each request. */
-export type Entry =
-  | { kind: "you"; text: string }
-  | { kind: "assistant"; text: string }
-  | {
-      kind: "results";
-      /** The list these were for (its coordinate): a turn that added to two lists left two of these. */
-      list: string;
-      drafts: string[];
-      listed: DictionaryItem[];
-      /** More than one thing it could have been, each as it is said and as its values: one is picked by a tap. */
-      choices?: { label: string; values: ItemValues }[];
-    }
-  /** A post drafted, by its key: shown in the last turn that drafted it. */
-  | { kind: "post"; key: string }
-  /**
-   * The feed as a turn read it: its posts, newest first, as they were then. Only the latest reads of
-   * a conversation keep their posts; an earlier one keeps which they were (`ids`).
-   */
-  | { kind: "feed"; notes: NostrEvent[]; ids?: string[] }
-  /** A page of Brainstorm a turn took the person to (lib/assistant/pages/catalog): its path and its name. */
-  | { kind: "page"; path: string; name: string }
-  /** A settings change a turn asked for, by its id: its card stands where it was asked. */
-  | { kind: "setting"; id: string }
-  /** What a turn did on relays itself (services/assistant/relayLab), in the order done: shown, so it's seen. */
-  | { kind: "relays"; actions: LabAction[] }
-  /**
-   * A search a turn ran on Brainstorm's relay (lib/assistant/search/search): what was asked, how many came
-   * back, and the first of them. Only the latest searches of a conversation keep their results.
-   */
-  | {
-      kind: "search";
-      query: string;
-      tab: string;
-      href: string;
-      count: number;
-      more: boolean;
-      events: NostrEvent[];
-    }
-  /** A chart a turn drew of a search's results, as it was counted then. */
-  | { kind: "chart"; chart: SearchChart }
-  /** Results a turn picked to show, under its heading. */
-  | { kind: "featured"; title: string; query: string; href: string; events: NostrEvent[] };
+export type { Entry } from "./entries";
 
 /** How a settings change stands: waiting for the person, made, or not. */
 export type ChangeState = "waiting" | "applied" | "declined" | "undone" | "failed";
@@ -409,49 +365,6 @@ export function deleteChat(pubkey: string, id: string): void {
   tell(rowOf(pubkey, id));
 }
 
-/** A relay tool's answer as it is kept (lib/assistant/relays/tools `relayOutputShort`). */
-const relaysShort = (m: AgentMessage): AgentMessage =>
-  m.role === "tool" && RELAY_TOOLS.includes(m.name)
-    ? { ...m, output: relayOutputShort(m.name, m.output) }
-    : m.role === "tool" && m.name === SEARCH_RELAY
-      ? { ...m, output: searchOutputShort(m.output) }
-      : m;
-
-/** This many feed reads of a conversation keep their posts. Each is up to twenty, and the browser's room is small. */
-const FEEDS_KEPT = 3;
-/** And this many searches keep their results, each as many as its list shows. */
-const SEARCHES_KEPT = 3;
-export const SEARCH_EVENTS_KEPT = 20;
-
-const unsigned = (events: NostrEvent[]) => events.map((n) => (n.sig ? { ...n, sig: "" } : n));
-
-/**
- * The entries as they are kept: the latest feed reads with their posts, less the signatures nothing
- * here checks again; an earlier one with only which posts it showed.
- */
-function feedsKept(entries: Entry[]): Entry[] {
-  let seen = 0;
-  let searched = 0;
-  return entries
-    .slice()
-    .reverse()
-    .map((entry): Entry => {
-      if (entry.kind === "search" && entry.events.length) {
-        searched++;
-        return {
-          ...entry,
-          events: searched > SEARCHES_KEPT ? [] : unsigned(entry.events.slice(0, SEARCH_EVENTS_KEPT)),
-        };
-      }
-      if (entry.kind === "featured") return { ...entry, events: unsigned(entry.events) };
-      if (entry.kind !== "feed" || !entry.notes.length) return entry;
-      seen++;
-      if (seen > FEEDS_KEPT) return { kind: "feed", notes: [], ids: entry.notes.map((n) => n.id) };
-      return { kind: "feed", notes: unsigned(entry.notes) };
-    })
-    .reverse();
-}
-
 export function saveConversation(
   pubkey: string,
   id: string,
@@ -479,10 +392,10 @@ export function saveConversation(
       const long = conversation.entries.length > MAX_ENTRIES;
       const kept: SavedConversation = {
         ...conversation,
-        entries: feedsKept(conversation.entries.slice(-MAX_ENTRIES)),
-        // The model's own record can't be cut mid-exchange, so past the limit it starts again. A
-        // NIP's text and a relay's events are kept as the next turn would send them: without.
-        messages: long ? [] : conversation.messages.map(relaysShort),
+        entries: keptEntries(conversation.entries.slice(-MAX_ENTRIES)),
+        // The model's own record can't be cut mid-exchange, so past the limit it starts again. Each
+        // tool's earlier answers are kept as the next turn would send them (lib/assistant `short`).
+        messages: long ? [] : withAnswersShort(conversation.messages),
       };
       const written = JSON.stringify(kept);
       // Saved as it already was (opened, and nothing said): it isn't the last one written for that.

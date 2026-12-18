@@ -1,22 +1,18 @@
 /**
- * What the Brainstorm Assistant's chat shows of a post it drafted, and of the
- * feed it read (lib/assistant `draft_post`, `read_feed`). A post is the person's
+ * What the Brainstorm Assistant's chat shows of a post it drafted (lib/assistant/posts
+ * `draft_post`). A post is the person's
  * to read over, change, and publish under their own name; nothing is published
  * until they press Publish.
  */
-import { useMemo, useState, type MouseEvent } from "react";
+import { useState, type MouseEvent } from "react";
 import { Link } from "wouter";
 import type { NostrEvent } from "nostr-tools";
 import { Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Textarea } from "@/components/ui/textarea";
-import { ShareNoteCard } from "@/components/share/ShareNoteCard";
-import { useLiveProfiles } from "@/hooks/useLiveProfile";
 import { eventPath } from "@/lib/shareId";
 import type { HeldPost } from "@/components/items/assistant/conversationStore";
-
-const NO_EVENTS = new Map<string, NostrEvent>();
 
 /** A drafted post: its text, which can be changed by hand, and Publish. Published, a line that says so. */
 export function PostCard({
@@ -106,29 +102,5 @@ export function PostCard({
         </button>
       </div>
     </Card>
-  );
-}
-
-/** The feed as a turn read it, a card a post, each opening the post's own page. */
-export function FeedCards({ notes, onOpen }: { notes: NostrEvent[]; onOpen: (e: MouseEvent) => void }) {
-  const authors = useMemo(() => [...new Set(notes.map((n) => n.pubkey))], [notes]);
-  const profiles = useLiveProfiles(authors);
-  if (!notes.length) return null;
-  return (
-    <div
-      className="space-y-2"
-      // A card opens its post's page (ShareNoteCard `openOnCardClick`), and stops the click there:
-      // heard on its way down, so the drawer steps aside for the page. Not for what opens nothing.
-      onClickCapture={(e) => {
-        if (!(e.target as HTMLElement).closest("button, video, [data-noopen]")) onOpen(e);
-      }}
-      data-testid="assistant-feed"
-    >
-      {notes.map((note) => (
-        <Card key={note.id} className="p-2" data-testid="assistant-feed-note">
-          <ShareNoteCard event={note} profiles={profiles} eventsById={NO_EVENTS} href={eventPath(note)} showAuthor />
-        </Card>
-      ))}
-    </div>
   );
 }
