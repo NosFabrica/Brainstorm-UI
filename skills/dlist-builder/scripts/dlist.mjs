@@ -8,12 +8,12 @@
  *
  *   dlist.mjs prompt   [--templates T]                          the tag grammar, with today's URL templates
  *   dlist.mjs find     HEADERS WORDS…                           headers already published that match the words
- *   dlist.mjs check    LIST [--items I] [--templates T]         what's wrong, and how each item reads
- *   dlist.mjs build    LIST --author KEY --out DIR [--items I] [--templates T]
+ *   dlist.mjs check    LIST [--items I] [--repeat F] [--templates T]  what's wrong, and how each item reads
+ *   dlist.mjs build    LIST --author KEY --out DIR [--items I] [--repeat F] [--templates T]
  *                      [--signed-templates S] [--concept | --version-of ADDR --headers H]
  *                      [--relay R]… [--app URL]
- *   dlist.mjs brief    HEADER [--existing E] [--signer KEY]      what an item of a published list must carry
- *   dlist.mjs fit      HEADER I [--existing E] [--signer KEY] [--templates T] [--out DIR] [--relay R]…
+ *   dlist.mjs brief    HEADER [--existing E] [--signer KEY] [--repeat F]  what an item of a published list must carry
+ *   dlist.mjs fit      HEADER I [--existing E] [--signer KEY] [--repeat F] [--templates T] [--out DIR] [--relay R]…
  *                                                               fitted items checked, matched and ordered for review
  *
  * LIST is the JSON Brainstorm's List Management imports (Settings › Dictionary ›
@@ -24,6 +24,8 @@
  * "tags": [[…]], "at": { "lat": …, "lon": … }, "fit": { … }, "leave": "<why>" } (the items file in
  * dlist-builder's references/publishing.md or dlist-items' references/fitting.md); "fit" is the
  * fitter's notes on the record, read here and never published; a line with "leave" is reported, not built.
+ * F names fields the list repeats, comma-separated: an array there becomes one tag per value
+ * instead of one joined value. brief and fit also take the fields the list's items already repeat.
  * T, S and E are JSON Lines of events, as `nak req` and `nak event` print them.
  */
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
@@ -41,7 +43,7 @@ const ROLES = ["title", "summary", "image", "link", "media", "location"];
 // ── arguments ──────────────────────────────────────────────────────────────
 
 function parseArgs(argv) {
-  const out = { _: [], relay: [] };
+  const out = { _: [], relay: [], repeat: [] };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (!a.startsWith("--")) {
@@ -51,6 +53,7 @@ function parseArgs(argv) {
     const name = a.slice(2);
     if (["concept", "json"].includes(name)) out[name] = true;
     else if (name === "relay") out.relay.push(argv[++i]);
+    else if (name === "repeat") out.repeat.push(...(argv[++i] ?? "").split(",").filter(Boolean));
     else out[name] = argv[++i];
   }
   return out;
@@ -220,16 +223,51 @@ const headerEvent = (header, author) => ({
   tags: header.tags,
 });
 
-/** A record's values as one string per field: a list of values reads as one, joined. */
-function valuesOf(record, n) {
+/**
+ * A record's values as one string per field, and the tags for a list of values. At a field the
+ * list repeats (its items carry one tag per value), the first value is the field's and each other
+ * one its own tag; anywhere else a list of values reads as one, joined.
+ */
+function valuesOf(record, n, repeats) {
   const raw = record.values ?? {};
   if (typeof raw !== "object" || Array.isArray(raw)) fail(`item ${n}: "values" must be an object of field: value.`);
-  const out = {};
+  const values = {};
+  const more = [];
   for (const [field, v] of Object.entries(raw)) {
     if (v == null || v === "") continue;
-    out[field] = Array.isArray(v) ? v.filter((x) => x != null && x !== "").join(", ") : String(v);
+    if (!Array.isArray(v)) {
+      values[field] = String(v);
+      continue;
+    }
+    const each = v.filter((x) => x != null && x !== "").map(String);
+    if (!each.length) continue;
+    if (!repeats.has(field)) {
+      values[field] = each.join(", ");
+      continue;
+    }
+    const [first, ...rest] = [...new Set(each)];
+    values[field] = first;
+    for (const value of rest) more.push([field, value]);
   }
-  return out;
+  return { values, more };
+}
+
+/**
+ * The fields a list repeats: those its items already carry more than once (the location's prefixes
+ * aside), with how many items do, and those the person names with --repeat.
+ */
+function repeatsOf(def, existing, named = []) {
+  const counts = new Map();
+  for (const ev of existing)
+    for (const f of def.fields) {
+      if (f.name === def.display.location) continue;
+      if (ev.tags.filter((t) => t[0] === f.name && t[1]).length > 1) counts.set(f.name, (counts.get(f.name) ?? 0) + 1);
+    }
+  for (const name of named) {
+    if (!def.fields.some((f) => f.name === name)) fail(`--repeat ${name}: the list doesn't declare "${name}".`);
+    if (!counts.has(name)) counts.set(name, 0);
+  }
+  return counts;
 }
 
 /** The geohash a record's `at` puts it at, and the wider cells beside it, in the list's location field. */
@@ -293,17 +331,19 @@ function fitOf(record, def, n) {
  * Each record drafted as an item, as Brainstorm's add assistant drafts one: under a version of
  * another list, the item carries the version's fields and is filed under the list it is a version of.
  */
-function draftItems(file, list, author) {
+function draftItems(file, list, author, repeat) {
   const opened = headerEvent(list.header, author);
+  const governing = L.definitionOf(opened);
   return draftRecords(readJsonl(file), {
     opened,
-    governing: L.definitionOf(opened),
+    governing,
     headers: list.headers,
     templates: list.templates,
+    repeats: new Set(repeatsOf(governing, [], repeat).keys()),
   });
 }
 
-function draftRecords(records, { opened, governing, headers, templates }) {
+function draftRecords(records, { opened, governing, headers, templates, repeats = new Set() }) {
   const def = governing;
   const versioned = { headerAt: (c) => headerAt(headers, c), governing: def };
   const seen = new Map();
@@ -311,7 +351,8 @@ function draftRecords(records, { opened, governing, headers, templates }) {
     const n = i + 1;
     const fit = fitOf(record, def, n);
     const place = placeOf(record, def, n);
-    const values = { ...valuesOf(record, n), ...place.values };
+    const given = valuesOf(record, n, repeats);
+    const values = { ...given.values, ...place.values };
     const extra = Array.isArray(record.tags) ? record.tags : [];
     for (const t of extra)
       if (!Array.isArray(t) || !t.every((x) => typeof x === "string"))
@@ -321,10 +362,14 @@ function draftRecords(records, { opened, governing, headers, templates }) {
       ...versioned,
       tail: L.randomTail(),
       templates,
-      also: () => [...place.tags, ...extra],
+      also: () => [...place.tags, ...given.more, ...extra],
       address: () => d,
     });
-    const problems = [...draft.problems, ...fit.problems];
+    // Several values at a field the list repeats is the list's own way, not a slip.
+    const problems = [
+      ...draft.problems.filter((p) => !(p.code === "repeated" && repeats.has(p.field))),
+      ...fit.problems,
+    ];
     if (!d)
       problems.push({
         code: "no-stable-d",
@@ -601,7 +646,7 @@ function cmdCheck(args) {
   const { author, list } = common(args, { needAuthor: false });
   const header = headerReport(list);
   const example = exampleReport(list);
-  const items = args.items ? draftItems(args.items, list, author) : null;
+  const items = args.items ? draftItems(args.items, list, author, args.repeat) : null;
   if (args.json) {
     console.log(
       JSON.stringify(
@@ -655,7 +700,7 @@ function cmdBuild(args) {
   const d = list.value.d;
   const coordinate = `39998:${author}:${d}`;
   const headerFile = write("header.unsigned.jsonl", [list.header]);
-  const items = args.items ? draftItems(args.items, list, author) : [];
+  const items = args.items ? draftItems(args.items, list, author, args.repeat) : [];
   const ready = items.filter((i) => i.item).map((i) => i.item);
   const itemsFile = args.items ? write("items.unsigned.jsonl", ready) : null;
   const html = path.join(args.out, "preview.html");
@@ -797,6 +842,7 @@ function cmdBrief(args) {
       TYPE_RULE.text,
   }));
   const titleOf = (ev) => L.checkItemUnder(def, ev.tags, new Map()).resolved?.title ?? "";
+  const repeats = repeatsOf(def, existing, args.repeat);
   const out = {
     list: brief.list,
     opened: def.coordinate,
@@ -806,6 +852,7 @@ function cmdBrief(args) {
     sameBy: brief.sameBy,
     fields,
     links: def.links.map((l) => ({ template: l.templateId, fills: l.bindings })),
+    repeats: [...repeats].map(([field, items]) => ({ field, items })),
     existing: {
       total: existing.length,
       yours: mine.length,
@@ -823,7 +870,8 @@ function cmdBrief(args) {
     `Same thing when: "${out.sameBy}" matches (Brainstorm's rule for "already listed").`,
     "",
     "Fields (only these; an item with any other field is blocked). Text: dates ISO 8601, numbers bare",
-    "with the unit the label names, yes/no; a list of values joined into one.",
+    "with the unit the label names, yes/no; a list of values joined into one, except at a field",
+    "the list repeats (below), where an array becomes one tag per value.",
     ...fields.map(
       (f) =>
         `  ${f.name}${f.label ? ` — ${f.label}` : ""}\n    ${f.requirement}${f.roles.length ? `; shown as ${f.roles.join(", ")}` : ""}; ${f.rule}`,
@@ -835,6 +883,12 @@ function cmdBrief(args) {
           ...out.links.map((l) => `  template ${l.template}: ${l.fills.map(([p, f]) => `{${p}} ← ${f}`).join(", ")}`),
         ]
       : []),
+    "",
+    out.repeats.length
+      ? `Repeats (one tag per value; give an array): ${out.repeats.map((r) => (r.items ? `${r.field}, on ${r.items} of ${existing.length} items` : `${r.field} (--repeat)`)).join("; ")}. Brainstorm shows the first value only.`
+      : args.existing
+        ? "Repeats: no field; no item on the list carries one twice. If the list means one to, name it with --repeat."
+        : "Repeats: not looked at (give --existing, or name a field with --repeat).",
     "",
     args.existing
       ? `Already on the list: ${out.existing.total} items${signer ? ` (${out.existing.yours} yours, ${out.existing.others} others')` : ""}.` +
@@ -876,7 +930,14 @@ function cmdFit(args) {
   if (!brief) fail(`${def.coordinate} is a version of a list that isn't in the file; add it with --headers.`);
   const signer = pubkeyOf(args.signer);
   const existing = existingItems(args.existing, brief.list);
-  const items = draftRecords(readJsonl(file), { opened, governing: def, headers, templates });
+  const repeats = repeatsOf(def, existing, args.repeat);
+  const items = draftRecords(readJsonl(file), {
+    opened,
+    governing: def,
+    headers,
+    templates,
+    repeats: new Set(repeats.keys()),
+  });
 
   for (const i of items) {
     if (i.leave) i.status = "left";
@@ -959,6 +1020,7 @@ function cmdFit(args) {
     review: toReview.length,
     noField: Object.fromEntries(left),
     fieldUnused: Object.fromEntries(unused),
+    repeats: [...repeats.keys()],
     items: items.map(({ n, d, status, problems, fit, resolved, leave }) => ({
       n,
       d,
@@ -973,6 +1035,7 @@ function cmdFit(args) {
   else {
     const lines = [
       `List: ${def.plural} — items filed under ${brief.list}`,
+      ...(repeats.size ? [`Repeats, one tag per value: ${[...repeats.keys()].join(", ")}`] : []),
       `Items: ${report.read} read, ${report.ready} ready (${report.new} new, ${report.updates} updating yours; ${report.listedByOthers} of them listed by others too), ${report.blocked} blocked, ${report.leftOut} left out; ${report.review} to review`,
     ];
     if (left.size)

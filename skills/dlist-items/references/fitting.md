@@ -120,8 +120,10 @@ JSON Lines, one thing per line:
 }
 ```
 
-- `values`: field → value. Numbers become text; an array is joined with ", "; empty values are
-  dropped.
+- `values`: field → value. Numbers become text; empty values are dropped. An array is joined
+  with ", ", except at a field the list repeats: `brief` names those ("Repeats"), from the items
+  already on the list or `--repeat`. There each value becomes its own tag, the way the list's
+  items carry them, so give an array of values rather than joining them yourself.
 - `at`: a point, for a list with a location field.
 - `tags`: extra single-letter index tags (`i` + `k` for NIP-73 external ids, `t` topics).
 - `fit`: your notes. Read by `fit` for the review; never put in an event.

@@ -113,8 +113,10 @@ relays filter on; they aren't fields and need no declaration:
 - `["g", "<geohash>"]` and its shorter prefixes, for a place (`at` in the items file does this).
 - `["t", "<hashtag>"]`, lowercase, for topics.
 
-A field value is one string. A field given twice shows only its first value: join a list of
-values into one (`"Ethiopia, Egypt"`), which `build` does for an array.
+A field value is one string. A field given twice shows only its first value in Brainstorm: join
+a list of values into one (`"Ethiopia, Egypt"`), which `build` does for an array. Where a list
+already repeats a field (its items carry one tag per value), follow the list: name the field
+with `--repeat` and an array becomes one tag per value.
 
 ## Versions and community concepts
 
