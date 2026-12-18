@@ -504,6 +504,12 @@ export function featureOf(read: SearchRead, input: unknown): { feature: SearchFe
   };
 }
 
+/** Today, the person's own day, as since: and until: are written: what "this week" is reckoned from. */
+export function todayOf(now: Date): string {
+  const day = [now.getFullYear(), now.getMonth() + 1, now.getDate()].map((n) => String(n).padStart(2, "0")).join("-");
+  return `Today is ${day}. Reckon since: and until: from it for "this week", "yesterday" and the like.`;
+}
+
 export const search: CapabilityModule = {
   id: "search",
   short: { [SEARCH_RELAY]: searchOutputShort },
@@ -563,6 +569,8 @@ export const search: CapabilityModule = {
       id: "search",
       tools: [searchRelayTool(), chartSearchTool(), featureResultsTool()],
       rules: [],
+      // A model can't know what day it is, and since: and until: are reckoned from it.
+      context: [todayOf(new Date())],
       // In the order asked: a chart of a search asked beside it finds it run.
       queue: () => "search",
       run,

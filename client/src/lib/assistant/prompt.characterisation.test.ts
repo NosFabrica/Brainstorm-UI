@@ -6,7 +6,7 @@
  * it is a change to what every model call carries, and what each call costs the reader's plan:
  * review the diff, then update it on purpose with `-u`.
  */
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { assistantTurn, type TurnDeps, type ModelRequest } from "@/lib/assistant";
 import type { RelayBench } from "@/lib/assistant/relays/tools";
 import { BOOKS, LISTS } from "@/test/assistantEval/fixtures";
@@ -71,6 +71,9 @@ function recorded(name: string, request: ModelRequest): string {
 }
 
 describe("what the Assistant's model is told before anything is said", () => {
+  // The prompt says what day it is: recorded on one day, so the record holds on every other.
+  beforeEach(() => vi.useFakeTimers({ now: new Date(2026, 0, 1, 12), toFake: ["Date"] }));
+  afterEach(() => vi.useRealTimers());
   it("is as recorded, for each way the drawer offers its tools", async () => {
     const parts: string[] = [];
     for (const [name, over] of CONFIGS) parts.push(recorded(name, await firstAsk(over)));

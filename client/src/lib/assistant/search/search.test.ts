@@ -13,6 +13,7 @@ import {
   searchAskOf,
   searchHref,
   searchOutputShort,
+  todayOf,
   type SearchBench,
   type SearchFound,
   type SearchRead,
@@ -215,6 +216,18 @@ describe("a turn that searches", () => {
     });
     expect(told[2]).toMatchObject({ status: "shown", count: 1 });
     expect(turn.reply).toBe("Coffee talk peaked on Dec 1.");
+  });
+
+  it("tells the model today's date, since it can't know it and since: is reckoned from it", async () => {
+    vi.useFakeTimers({ now: new Date(2026, 11, 18, 23, 30), toFake: ["Date"] });
+    try {
+      const model = scripted(says("Nothing to search."));
+      await assistantTurn([], "bitcoin this week", deps(model, { search: bench() }));
+      expect(model.asked[0].system).toContain(todayOf(new Date()));
+      expect(todayOf(new Date())).toContain("Today is 2026-12-18.");
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("charts an earlier turn's search while it is in hand, and says so when it isn't", async () => {

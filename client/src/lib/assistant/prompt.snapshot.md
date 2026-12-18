@@ -4,7 +4,7 @@ Written by prompt.characterisation.test.ts.
 
 ## Everything the drawer offers, a list on screen
 
-8692 characters of system prompt, 13988 of tools (13): 22680 in all.
+8790 characters of system prompt, 13988 of tools (13): 22778 in all.
 
 ### System prompt
 
@@ -95,6 +95,8 @@ When they want to see the whole search, or browse it themselves, open it with op
 Their feed (read_feed) is what the people they follow posted in the last two days; a search (search_relay) is all of Nostr. What's new, or what the people they follow are saying: read the feed. What people are saying about a topic, a thing or someone they don't follow: search.
 
 The person has "books" open on their screen. A thing they name without saying where it goes is likelier meant for that list; one that plainly belongs on another goes there.
+
+Today is 2026-01-01. Reckon since: and until: from it for "this week", "yesterday" and the like.
 ````
 
 ### Tools
@@ -546,7 +548,7 @@ The person has "books" open on their screen. A thing they name without saying wh
 
 ## Everything but lists (the Dictionary holds none)
 
-6245 characters of system prompt, 12718 of tools (11): 18963 in all.
+6343 characters of system prompt, 12718 of tools (11): 19061 in all.
 
 ### System prompt
 
@@ -604,6 +606,8 @@ You can search Brainstorm's relay with search_relay: posts, people, articles, me
 When they want to see the whole search, or browse it themselves, open it with open_page: page search, about the query, and its tab.
 
 Their feed (read_feed) is what the people they follow posted in the last two days; a search (search_relay) is all of Nostr. What's new, or what the people they follow are saying: read the feed. What people are saying about a topic, a thing or someone they don't follow: search.
+
+Today is 2026-01-01. Reckon since: and until: from it for "this week", "yesterday" and the like.
 ````
 
 ### Tools
