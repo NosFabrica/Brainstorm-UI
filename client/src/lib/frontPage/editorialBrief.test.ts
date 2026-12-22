@@ -4,14 +4,14 @@ import brief from "./editorial.md?raw";
 import { PLAN_INSTRUCTION } from "./plan";
 
 /**
- * The brief is one text in two apps: Amethyst's `EditorialBrief.kt` pins the same hash of its
- * trimmed text (EditorialBriefTest). Change both, and this, together. Amethyst's was f3b16ee7
- * when this one stopped asking for "the thread" and "why it is on this page"; it needs the same.
+ * The hash of the brief's trimmed text, so it changes only on purpose. Amethyst's `EditorialBrief.kt`
+ * pins its own (EditorialBriefTest). The two were one text, f3b16ee7, until this one stopped asking
+ * for "the thread" and "why it is on this page".
  */
-const BRIEF_SHA256 = "631773cfad9026eae551b333fde1e2217d6666a42b710176b77df2b7f570e820";
+const BRIEF_SHA256 = "5b37d30ea79397b5ba39585e80dc0da170973846dc08c38751953884d6ad1559";
 
 describe("the editorial brief", () => {
-  it("is the one Amethyst carries", () => {
+  it("changes only on purpose", () => {
     expect(createHash("sha256").update(brief.trim(), "utf8").digest("hex")).toBe(BRIEF_SHA256);
   });
 

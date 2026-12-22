@@ -1,7 +1,7 @@
 /**
  * How the writer words its own sentences, whatever the paper's look: a few rules that take out
  * the commonest marks of machine prose. Ours, so it is sent beside the edition's header, above
- * the posts, and the brief stays byte for byte Amethyst's.
+ * the posts, and not in the brief, which began as Amethyst's text too.
  *
  * Kept short on purpose: longer wordings that asked the writer to check its work cost it room.
  * To take it out, delete this file and its one use in services/frontPage.ts.

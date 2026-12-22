@@ -42,7 +42,7 @@ describe("the prompt", () => {
     );
   });
 
-  it("is the brief, then the light-only house stylesheet for reference, as Amethyst sends it", () => {
+  it("is the brief, then the light-only house stylesheet for reference", () => {
     const prompt = systemPrompt();
     expect(prompt).toBe(
       `\n${brief}\n\n## The house stylesheet\n\nFor reference: the app puts this into your page's \`<style id="house">\`. Do not copy it.\n\n\`\`\`css\n${HOUSE_CSS_FOR_WRITER}\n\`\`\``,
