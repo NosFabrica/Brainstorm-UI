@@ -90,8 +90,8 @@ by id, for what the search before the call missed.
 - **Don't lean on a guarantee.** "Never publish" is code (`run` drafts only). The instruction can say what the
   person sees, never be the only thing that stops it.
 - **Made from data?** If the content already lives in code that checks it (pages, settings, a list's header),
-  have the capability make instructions from that data (`Capability.instructions`; pages do this,
-  `pages.<key>`) rather than copy it into files.
+  have the capability make instructions from that data (`Capability.instructions`; pages and settings do this,
+  `pages.<key>`, `settings.<key>`) rather than copy it into files.
 
 ## The checks
 
@@ -131,6 +131,18 @@ cheaper one:
 ```bash
 ASSISTANT_EVAL_KEY=… ASSISTANT_EVAL_MODELS=<house model>,<cheaper model> ASSISTANT_EVAL_SUITE=tools npm run eval:assistant
 ```
+
+Against Brainstorm AI itself, on staging, as the app asks it. The key is a session token (the `access_token`
+header of any signed-in request), of a throwaway account's: it spends that account's plan. The gateway takes 30
+calls a minute and one at a time, so a run of the tools suite is two minutes, and nothing else should be using
+the account.
+
+```bash
+ASSISTANT_EVAL_URL=https://brainstormserver-staging.nosfabrica.com/user/ai/v1 ASSISTANT_EVAL_KEY=… ASSISTANT_EVAL_MODELS=brainstorm-observer ASSISTANT_EVAL_SUITE=tools npm run eval:assistant
+```
+
+`ASSISTANT_EVAL_WITH=only` leaves the withheld arm out, for before and after a change. Each run ends with what
+it cost: calls, tokens in (and how many of them were cached), tokens out, and seconds a call.
 
 `ASSISTANT_EVAL_SUITE=lists` runs the list-adding comparison instead (`gated`, `upfront`, `withheld`
 definitions); left out, both run. `ASSISTANT_EVAL_URL` points it at an OpenAI-style address other than

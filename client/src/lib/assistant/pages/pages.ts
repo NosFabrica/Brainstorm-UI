@@ -36,7 +36,8 @@ function openPageTool(): ToolSpec {
     inputSchema: {
       type: "object",
       properties: {
-        page: { type: "string", enum: ASSISTANT_PAGES.map((p) => p.key), description: "Which page, by its key." },
+        // Listed above with their names, and not again as an enum: `pageFor` answers a key that is none.
+        page: { type: "string", description: "Which page, by its key." },
         about: { type: "string", description: "For a page that needs it: who or what the page is of." },
         tab: {
           type: "string",

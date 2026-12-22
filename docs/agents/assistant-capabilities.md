@@ -73,6 +73,8 @@ What a `Capability` can say, all optional but `id`, `tools`, `rules` and `run` (
 - `tools`: a getter is fine. It is read before every model call, so a capability can offer more once it has
   started. Relays offer one `work_with_relays` gate, then the relay tools.
 - `accepts`: tool names it runs though they aren't offered just now.
+- `later`: of those, the ones offered once there is something to use them on (`chart_search`, once a search
+  has been run). Instructions that name them are told and found meanwhile.
 - `context`: lines said last in the system prompt. Put what is of this person or this screen here
   (a pubkey, the list on screen), so what is the same for everyone stays first and can be cached.
 - `instructions`: `asked` instructions made from data it holds. Pages make one per page from their catalog.
@@ -85,6 +87,22 @@ What a `Capability` can say, all optional but `id`, `tools`, `rules` and `run` (
 `run` returns what the model is told. Answer a call's failure in words the model can act on
 (`{ status: "problems", message: "Nothing was drafted: give the post's whole text as text." }`). A throw
 ends the whole turn: keep throws for what is truly broken.
+
+## While a turn runs
+
+- **Stop.** `TurnDeps.signal` ends a turn: what was done by then is its result (`stopped: true`), a tool still
+  working is left, and no call goes unanswered in the conversation. The drawer applies nothing unasked after
+  one: a settings change waits to be confirmed, and no page opens.
+- **The reply as it's written.** `TurnDeps.saying` is told the words so far. Only Brainstorm AI is streamed
+  (`services/assistant/model.ts`); a reader's own provider answers whole.
+- **Busy is waited for.** A 429 that is only a matter of time (`houseBusyFor`) is asked again after its
+  `Retry-After`, twice at most, and the drawer says so. A used-up plan is told at once.
+- **An answer cut off by its limit is never taken for whole** (`services/assistant/answer.ts`). Words are gone
+  on with; a tool call is asked for again with more room. GetSoundAI's server doesn't say a tool call was cut:
+  it ends it as a call with `{}` for arguments, so one that came to every token allowed is read as cut.
+- **A long conversation lets its oldest turns go** (`lib/assistant/history.ts`), past some 12,000 tokens, with
+  a note at its head of what they were. A capability reads `turn.history`, which is what is left: a list opened
+  in a turn let go is opened again. What the person sees loses nothing.
 
 ## Adding a capability
 
@@ -116,7 +134,9 @@ ends the whole turn: keep throws for what is truly broken.
   what it takes, what it answers. When and why to use it goes in an instruction, which is sent only when it
   bears on the conversation.
 - **No catalogs in descriptions.** A list of things (pages, settings, tabs) that will grow goes behind a tool
-  that reads it, or into `asked` instructions, the way lists (`open_list`) and pages (`pages.<key>`) do.
+  that reads it, or into `asked` instructions, the way lists (`open_list`), pages (`pages.<key>`) and settings (`settings.<key>`) do.
+- **Say a thing once.** Keys listed in a description aren't listed again as an `enum`: the code that takes the
+  key answers one that is none, naming those there are.
 - **The person signs.** A capability drafts, and the person publishes from its card. Anything signed goes
   through `signAs()` (CLAUDE.md), and only the person's own action triggers it.
 - **Reads go through the EventStore or `askOnce`** (ADR 0005). The lint rule scans `lib/` and `services/`.

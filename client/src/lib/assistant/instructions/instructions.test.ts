@@ -13,6 +13,8 @@ import { parseInstruction } from "./format";
 import { readInstructions } from "./plugin";
 import { INSTRUCTIONS, libraryFor, readInstruction } from "./registry";
 import { guideFor, READ_INSTRUCTION } from "./guide";
+import { ASSISTANT_SETTINGS } from "@/lib/assistant/settings/catalog";
+import { settingInstruction } from "@/lib/assistant/settings/settings";
 import { ASSISTANT_PAGES } from "@/lib/assistant/pages/catalog";
 import { pageInstruction } from "@/lib/assistant/pages/pages";
 
@@ -36,7 +38,14 @@ async function everyTool(): Promise<Set<string>> {
     tail: () => "t",
   };
   // A conversation that has worked with relays already is offered their tools whole.
-  await assistantTurn([{ role: "tool", callId: "c", name: "work_with_relays", output: {} }], "hi", deps);
+  await assistantTurn(
+    [
+      { role: "tool", callId: "c", name: "work_with_relays", output: {} },
+      { role: "tool", callId: "s", name: "search_relay", output: {} },
+    ],
+    "hi",
+    deps,
+  );
   return new Set(asked!.tools.map((t) => t.name));
 }
 
@@ -74,12 +83,15 @@ describe("the Assistant's instructions", () => {
   });
 });
 
+/** The instructions capabilities make of what they hold, found among the files'. */
+const MADE = [...ASSISTANT_PAGES.map(pageInstruction), ...ASSISTANT_SETTINGS.map(settingInstruction)];
+
 describe("finding an instruction by what is said (no model)", () => {
   /** How far down an instruction may be found for one of its own asks. */
   const TOP = 3;
 
   it("finds each by every one of its asks, among the first few", async () => {
-    const library = libraryFor(await everyTool(), ASSISTANT_PAGES.map(pageInstruction));
+    const library = libraryFor(await everyTool(), MADE);
     const missed = all
       .filter((i) => i.load === "asked")
       .flatMap((i) =>
@@ -99,15 +111,26 @@ describe("finding an instruction by what is said (no model)", () => {
   });
 
   it("finds each page by what is done on it", async () => {
-    const library = libraryFor(await everyTool(), ASSISTANT_PAGES.map(pageInstruction));
+    const library = libraryFor(await everyTool(), MADE);
     const missed = ASSISTANT_PAGES.filter(
       (p) => !library.find(p.holds, TOP).some((f) => f.meta.id === `pages.${p.key}`),
     ).map((p) => p.key);
     expect(missed).toEqual([]);
   });
 
+  it("finds each setting by what it decides, and by its choices", async () => {
+    const library = libraryFor(await everyTool(), MADE);
+    const finds = (said: string) => library.find(said, TOP).map((f) => f.meta.id);
+    const missed = ASSISTANT_SETTINGS.filter((s) => !finds(s.about).includes(`settings.${s.key}`)).map((s) => s.key);
+    expect(missed).toEqual([]);
+    expect(finds("switch to dark mode")).toContain("settings.theme");
+    expect(finds("make my messages disappear after a week")).toContain("settings.dm-timer");
+    expect(finds("who can message me")).toContain("settings.dm-reach");
+    expect(finds("add a relay to my relays")).toContain("settings.relays");
+  });
+
   it("finds nothing for what no instruction is about", async () => {
-    const library = libraryFor(await everyTool(), ASSISTANT_PAGES.map(pageInstruction));
+    const library = libraryFor(await everyTool(), MADE);
     expect(library.find("write me a haiku about autumn leaves")).toEqual([]);
     expect(library.find("hi")).toEqual([]);
   });

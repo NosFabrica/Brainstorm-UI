@@ -174,3 +174,68 @@ describe("the chat's tools besides lists", () => {
     expect(earlier.output.posts[0].starts.length).toBeLessThan(100);
   });
 });
+
+describe("a turn the person stops", () => {
+  it("keeps what was done and the words so far, and asks no more", async () => {
+    const stop = new AbortController();
+    const saying = vi.fn();
+    const asked: number[] = [];
+    const model: Model = async (_request, live) => {
+      asked.push(1);
+      if (asked.length === 1) return calls("draft_post", { text: "gm" });
+      live?.saying?.("I've drafted");
+      stop.abort();
+      throw new DOMException("stopped", "AbortError");
+    };
+    const turn = await assistantTurn([], "post gm", deps(model, { signal: stop.signal, saying }));
+    expect(turn).toMatchObject({ stopped: true, reply: "I've drafted", posts: [{ text: "gm" }] });
+    expect(turn.messages.at(-1)).toEqual({ role: "assistant", text: "I've drafted", toolCalls: [] });
+    expect(asked).toHaveLength(2);
+    // Each call to the model starts on a clean line.
+    expect(saying.mock.calls.map(([t]) => t)).toEqual(["", "", "I've drafted"]);
+  });
+
+  it("doesn't wait for a tool still working, and leaves no call unanswered", async () => {
+    const stop = new AbortController();
+    const model = scripted(calls("read_feed", {}));
+    const turn = await assistantTurn(
+      [],
+      "feed",
+      deps(model, {
+        signal: stop.signal,
+        feed: () => {
+          queueMicrotask(() => stop.abort());
+          return new Promise(() => {});
+        },
+      }),
+    );
+    expect(turn).toMatchObject({ stopped: true, reply: "Stopped.", feed: null });
+    expect(turn.messages.at(-2)).toMatchObject({ role: "tool", output: { status: "stopped" } });
+  });
+
+  it("runs nothing a model asked for as it was stopped, and one that failed otherwise still fails", async () => {
+    const stop = new AbortController();
+    const late: Model = async () => {
+      stop.abort();
+      return calls("draft_post", { text: "gm" });
+    };
+    expect((await assistantTurn([], "post gm", deps(late, { signal: stop.signal }))).posts).toEqual([]);
+    const broken: Model = async () => {
+      throw new Error("offline");
+    };
+    await expect(assistantTurn([], "hi", deps(broken, { signal: new AbortController().signal }))).rejects.toThrow(
+      "offline",
+    );
+  });
+
+  it("says it is waiting for a busy model, then asking it", async () => {
+    const doing = vi.fn();
+    const model: Model = async (_request, live) => {
+      live?.waiting?.(30);
+      live?.waiting?.(null);
+      return says("Hi.");
+    };
+    await assistantTurn([], "hi", deps(model, { doing }));
+    expect(doing.mock.calls.map(([s]) => s)).toEqual([{ at: "model" }, { at: "busy", seconds: 30 }, { at: "model" }]);
+  });
+});

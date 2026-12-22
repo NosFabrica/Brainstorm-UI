@@ -10,6 +10,7 @@ export type {
   FeedNote,
   FeedRead,
   Model,
+  ModelLive,
   ModelReply,
   ModelRequest,
   PostDraft,

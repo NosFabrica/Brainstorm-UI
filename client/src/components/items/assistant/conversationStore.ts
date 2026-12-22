@@ -176,10 +176,12 @@ const workWatched = new Map<string, Set<() => void>>();
 /**
  * Says a turn is working in a conversation, though nobody may be showing it. Until the returned is
  * called, it isn't let go as the oldest (`writeList`), so what the turn comes to has somewhere to
- * be kept, and it reads as working (`isWorking`) to whoever shows it.
+ * be kept, and it reads as working (`isWorking`) to whoever shows it. `stop` is how whoever shows
+ * it stops it (`stopWorking`).
  */
-export function holdConversation(pubkey: string, id: string): () => void {
+export function holdConversation(pubkey: string, id: string, stop?: () => void): () => void {
   const row = rowOf(pubkey, id);
+  if (stop) stops.set(row, stop);
   const told = () => workWatched.get(row)?.forEach((changed) => changed());
   working.set(row, (working.get(row) ?? 0) + 1);
   told();
@@ -190,7 +192,41 @@ export function holdConversation(pubkey: string, id: string): () => void {
     const left = (working.get(row) ?? 1) - 1;
     if (left > 0) working.set(row, left);
     else working.delete(row);
+    if (stop && stops.get(row) === stop) stops.delete(row);
+    writing.delete(row);
     told();
+  };
+}
+
+/** How each working turn is stopped, by the row its conversation is kept in. */
+const stops = new Map<string, () => void>();
+
+/** Stops the turn working in this conversation, whoever sent it: it ends with what it had come to. */
+export const stopWorking = (pubkey: string, id: string): void => stops.get(rowOf(pubkey, id))?.();
+
+/** The words of the reply being written in a conversation, by its row: gone once its turn ends. */
+const writing = new Map<string, string>();
+const writingWatched = new Map<string, Set<() => void>>();
+
+/** Says what the reply being written says so far; "" as another begins. */
+export function writeSoFar(pubkey: string, id: string, text: string): void {
+  const row = rowOf(pubkey, id);
+  if (!working.has(row) || (writing.get(row) ?? "") === text) return;
+  writing.set(row, text);
+  writingWatched.get(row)?.forEach((changed) => changed());
+}
+
+/** The words so far of the reply being written in this conversation; "" where there are none. */
+export const writtenSoFar = (pubkey: string, id: string): string => writing.get(rowOf(pubkey, id)) ?? "";
+
+/** Hears of each word more of it. Apart from `watchWorking`: it changes many times a second. */
+export function watchWriting(pubkey: string, id: string, changed: () => void): () => void {
+  const row = rowOf(pubkey, id);
+  const heard = writingWatched.get(row) ?? new Set();
+  writingWatched.set(row, heard.add(changed));
+  return () => {
+    heard.delete(changed);
+    if (!heard.size) writingWatched.delete(row);
   };
 }
 

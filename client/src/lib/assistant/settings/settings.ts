@@ -4,6 +4,7 @@
  * setting as it stands and handed back in the turn's `changes`, for the drawer to apply at once or
  * once the person confirms it on its card (./catalog `waitsForConfirm`).
  */
+import type { Instruction } from "@/lib/assistant/instructions/format";
 import type { CapabilityModule, ToolSpec } from "@/lib/assistant/types";
 import {
   ASSISTANT_SETTINGS,
@@ -13,6 +14,7 @@ import {
   normalizeAll,
   settingOf,
   waitsForConfirm,
+  type AssistantSetting,
   type SettingChange,
   type SettingValue,
 } from "./catalog";
@@ -20,30 +22,41 @@ import {
 export const READ_SETTING = "read_setting";
 export const CHANGE_SETTING = "change_setting";
 
-/** Each setting as the model is told it: what it decides, where it is kept, its choices or what it holds. */
-function settingsIndex(): string {
-  return ASSISTANT_SETTINGS.map((s) => {
-    const takes =
-      s.type === "choice"
-        ? `Choices: ${s.choices.map((c) => `${c.value} (${c.label})`).join(", ")}.`
-        : `A list of ${s.entry}${s.most ? `, at most ${s.most}` : ""}.`;
-    const lands = waitsForConfirm(s) ? "The person confirms a change." : "A change is made at once, with Undo.";
-    return `- ${s.key}: ${s.name}. ${s.about} ${takes} ${lands}`;
-  }).join("\n");
+/** Each setting by its key and name, as the tool lists them. */
+const settingsIndex = () => ASSISTANT_SETTINGS.map((s) => `- ${s.key}: ${s.name}`).join("\n");
+
+/**
+ * What a setting decides, where it is kept, and what it takes, as an instruction read when asked
+ * about: found by what the person says of it, so the tool names each only by its key and name.
+ */
+export function settingInstruction(s: AssistantSetting): Instruction {
+  const takes =
+    s.type === "choice"
+      ? `Choices: ${s.choices.map((c) => `${c.value} (${c.label})`).join(", ")}.`
+      : `A list of ${s.entry}${s.most ? `, at most ${s.most}` : ""}.`;
+  const lands = waitsForConfirm(s) ? "The person confirms a change." : "A change is made at once, with Undo.";
+  return {
+    id: `settings.${s.key}`,
+    area: "settings",
+    summary: `The setting ${s.name}`,
+    tools: [READ_SETTING, CHANGE_SETTING],
+    asks: [s.about, ...(s.type === "choice" ? s.choices.map((c) => `${c.value} ${c.label}`) : [])],
+    load: "asked",
+    order: 100,
+    owner: "assistant",
+    body: `Setting "${s.key}" (${s.name}): ${s.about} ${takes} ${lands}`,
+  };
 }
 
+/** The keys are in the description, each with its setting, and not again as an enum: `noSuchSetting` answers one that is none. */
 function readSettingTool(): ToolSpec {
   return {
     name: READ_SETTING,
-    description: `Read what one of the person's settings is set to. Reading changes nothing. The settings, by key:\n${settingsIndex()}`,
+    description: `Read what one of the person's settings is set to. Reading changes nothing. What each decides and takes is in Brainstorm's instructions, as settings.<key>. The settings, by key:\n${settingsIndex()}`,
     inputSchema: {
       type: "object",
       properties: {
-        setting: {
-          type: "string",
-          enum: ASSISTANT_SETTINGS.map((s) => s.key),
-          description: "Which setting, by its key.",
-        },
+        setting: { type: "string", description: "Which setting, by its key." },
       },
       required: ["setting"],
       additionalProperties: false,
@@ -59,11 +72,7 @@ function changeSettingTool(): ToolSpec {
     inputSchema: {
       type: "object",
       properties: {
-        setting: {
-          type: "string",
-          enum: ASSISTANT_SETTINGS.map((s) => s.key),
-          description: "Which setting, by its key.",
-        },
+        setting: { type: "string", description: "Which setting, by its key." },
         value: { type: "string", description: "For a setting of choices: the choice, by its value." },
         add: { type: "array", items: { type: "string" }, description: "For a list: what to put on it." },
         remove: { type: "array", items: { type: "string" }, description: "For a list: what to take off it." },
@@ -209,6 +218,7 @@ export const settings: CapabilityModule = {
       id: "settings",
       tools: [readSettingTool(), changeSettingTool()],
       rules: [],
+      instructions: ASSISTANT_SETTINGS.map(settingInstruction),
       // One at a time: a change is weighed against the setting as it stands, a change before it in the turn counted.
       queue: () => "settings",
       run: async (call) => {

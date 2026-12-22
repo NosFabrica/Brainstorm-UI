@@ -241,7 +241,7 @@ export function searchRelayTool() {
   const tabs = TAB_NAMES.map((t) => `- ${t}: ${SEARCH_TABS[t]}`).join("\n");
   return {
     name: SEARCH_RELAY,
-    description: `Search Brainstorm's relay, which holds far more of Nostr than public relays, ranked through the person's web of trust: the same search as Brainstorm's Search page. Reports the results, each with a ref (r1, r2, …), its kind, author, when it was posted and its words, and the search's id for chart_search and feature_results. The person sees the search as a collapsed list with a link to its Search page. Searching changes nothing. The tabs:\n${tabs}`,
+    description: `Search Brainstorm's relay, which holds far more of Nostr than public relays, ranked through the person's web of trust: the same search as Brainstorm's Search page. Reports the results, each with a ref (r1, r2, …), its kind, author, when it was posted and its words, and the search's id for chart_search and feature_results, which are offered once a search has been run. The person sees the search as a collapsed list with a link to its Search page. Searching changes nothing. The tabs:\n${tabs}`,
     inputSchema: {
       type: "object",
       properties: {
@@ -687,6 +687,8 @@ export const search: CapabilityModule = {
     if (!bench) return null;
     const searches: SearchRead[] = [];
     const shown: SearchShown[] = [];
+    const all = [searchRelayTool(), chartSearchTool(), featureResultsTool()];
+    const searchedBefore = turn.history.some((m) => m.role === "tool" && m.name === SEARCH_RELAY);
     /** A search by its id: one of this turn's, or one an earlier turn ran, while it is in hand. */
     const searchOf = (id: unknown) => {
       const key = typeof id === "string" ? id.trim() : "";
@@ -750,7 +752,14 @@ export const search: CapabilityModule = {
     };
     return {
       id: "search",
-      tools: [searchRelayTool(), chartSearchTool(), featureResultsTool()],
+      // A chart or a pick is of a search: until the conversation has one, neither is sent.
+      get tools() {
+        return searches.length || searchedBefore ? all : [all[0]];
+      },
+      accepts: [...SEARCH_TOOLS],
+      get later() {
+        return searches.length || searchedBefore ? [] : [CHART_SEARCH, FEATURE_RESULTS];
+      },
       rules: [],
       // A model can't know what day it is, and since: and until: are reckoned from it.
       context: [todayOf(new Date())],

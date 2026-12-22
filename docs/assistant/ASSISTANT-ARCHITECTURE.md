@@ -26,11 +26,13 @@ each list's `looksUp`. Kept until the withheld arm says otherwise, though they w
 
 Still to do:
 
-- **Run the evals.** The `tools` suite (`ASSISTANT_EVAL_SUITE=tools npm run eval:assistant`) hasn't
-  run against a model. Its withheld table decides the next cuts. The candidates are the `offered`
-  instructions' lines that restate a model's defaults.
-- **`read_setting`'s description**, 2,705 characters, every setting with its choices: the largest
-  catalog left on every call. The same move as `open_page`: one `asked` instruction per setting.
+- **Cut what the evals say to.** The `tools` suite ran against Brainstorm AI on 2026-12-22: 21 of 21 cases,
+  1.4 seconds a call. Withheld, two instructions earned their place (`search.trending`, `lists.dictionary`) and
+  twelve did as well without. That is one or two cases each, once: give an instruction more cases before
+  cutting it.
+- ~~**`read_setting`'s description**~~: done 2026-12-22, one `asked` instruction a setting. With the search
+  tools that follow a search offered only after one, and keys listed once, a call with everything on is 18,787
+  characters, from 23,440.
 - **One Proposal type** for the drawer's three kinds of waiting state.
 
 Why now: thousands of new instructions are coming, most of them instructions and not new

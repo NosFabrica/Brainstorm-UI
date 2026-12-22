@@ -184,11 +184,11 @@ vi.mock("@/services/assistant/model", () => {
   return {
     chatCompletionsModel: (key: unknown) => {
       state.keys.push(key);
-      return async (request: Asked) => {
+      return async (request: Asked, live?: unknown) => {
         // A reply, or a way to make one when it's asked for: a failure made ahead of time fails the run.
         const next = state.replies.shift();
         if (!(typeof next === "object" && next && waiting.has(next))) state.asked.push(structuredClone(request));
-        const reply = (await (typeof next === "function" ? (next as () => unknown)() : next)) as
+        const reply = (await (typeof next === "function" ? (next as (live?: unknown) => unknown)(live) : next)) as
           { toolCalls?: Call[] } | undefined;
         // A model that keeps the house rule: it opens a list before it drafts for it, then says
         // what the test scripted. A test scripts the drafting, and reads `asked` as what was heard.
@@ -3928,6 +3928,70 @@ describe("the Brainstorm Assistant, besides lists", () => {
     expect(await screen.findByTestId("assistant-reply-code")).toHaveTextContent("console.log(1);");
     const { system } = state.asked[0] as { system: string };
     expect(system).toContain("code in any language");
+  });
+});
+
+describe("the Brainstorm Assistant, as it writes and when it's stopped", () => {
+  type Live = { signal: AbortSignal; saying: (text: string) => void; waiting: (seconds: number | null) => void };
+  beforeEach(() => {
+    settingNow.mockReset();
+    settingApply.mockReset();
+    window.history.replaceState({}, "", "/");
+  });
+
+  /** A model that says this much, then goes on until it's stopped. */
+  const writing = (text: string) => (live: Live) =>
+    new Promise((_, reject) => {
+      live.saying(text);
+      live.signal.addEventListener("abort", () => reject(new DOMException("stopped", "AbortError")));
+    });
+
+  it("shows the reply as it's written, and keeps what was written when it's stopped", async () => {
+    state.replies = [writing("Once upon a time")];
+    anywhere();
+    const user = await ask("tell me a story");
+    expect(await screen.findByTestId("assistant-writing")).toHaveTextContent("Once upon a time");
+    expect(screen.getByTestId("add-by-asking-working")).toHaveTextContent("Writing…");
+    await user.click(screen.getByTestId("assistant-stop"));
+    await waitFor(() => expect(screen.queryByTestId("add-by-asking-working")).toBeNull());
+    expect(screen.queryByTestId("assistant-writing")).toBeNull();
+    expect(screen.getByText("Once upon a time")).toBeInTheDocument();
+    // Stopped is not failed: there is nothing to try again.
+    expect(screen.queryByTestId("add-by-asking-error")).toBeNull();
+  });
+
+  it("changes no setting on its own once it's stopped: the change waits to be confirmed", async () => {
+    settingNow.mockResolvedValue({ kind: "choice", value: "light" });
+    state.replies = [
+      {
+        text: null,
+        toolCalls: [{ id: "c", name: "change_setting", input: { setting: "theme", value: "dark" } }],
+      },
+      writing("It's"),
+    ];
+    anywhere();
+    const user = await ask("dark mode please");
+    await screen.findByTestId("assistant-writing");
+    await user.click(screen.getByTestId("assistant-stop"));
+    await waitFor(() => expect(screen.queryByTestId("add-by-asking-working")).toBeNull());
+    expect(settingApply).not.toHaveBeenCalled();
+    expect(screen.getByTestId("assistant-setting-confirm")).toBeInTheDocument();
+  });
+
+  it("says it's waiting for a busy Brainstorm AI", async () => {
+    state.replies = [
+      (live: Live) => {
+        live.waiting(30);
+        return new Promise(() => {});
+      },
+    ];
+    anywhere();
+    await ask("hello");
+    await waitFor(() =>
+      expect(screen.getByTestId("add-by-asking-working")).toHaveTextContent(
+        "Brainstorm AI is busy. Trying again in 30 seconds…",
+      ),
+    );
   });
 });
 
