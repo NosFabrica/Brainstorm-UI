@@ -222,10 +222,11 @@ export const EXPECTED_FULL_CHARS = FULL_BLOCK_CHARS / 2;
 export const DEEP_REASONING_TOKENS = 12_000;
 
 /**
- * The reading for losses (./losses), for the estimate: five calls over the day and a short one. Two
- * days of about 500 posts, read on 2026-12-22, came to 750 lines and 45,000 tokens in five calls.
+ * The reading for losses (./losses), for the estimate: five or six calls over the day and a short one.
+ * The average of 37 days of about 530 posts, read on 2026-12-22 by Qwen3.8-27B: 5.6 calls, 64,700 tokens
+ * in and 4,900 out, and room for the short call.
  */
-export const LOSS_TOKENS = { prompt: 52_000, completion: 4_500, requests: 6 };
+export const LOSS_TOKENS = { prompt: 66_000, completion: 5_000, requests: 7 };
 
 /** A rough token count: about four characters a token, for English-heavy text. */
 export const approxTokens = (chars: number) => Math.ceil(chars / 4);
