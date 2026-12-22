@@ -52,13 +52,13 @@ body {
 }
 .sheet > .masthead {
   margin-top: 3px;
-  padding: 50px 0 46px;
+  padding: 24px 0 22px;
   border: 0;
   border-top: 1px solid #8f6d4a;
   text-align: center;
 }
 .masthead h1 {
-  font-size: clamp(2.8rem, 8.8vw, 6.9rem);
+  font-size: clamp(2.6rem, 6.2vw, 4.8rem);
   letter-spacing: -0.012em;
   line-height: 0.98;
   text-transform: none;
@@ -75,7 +75,7 @@ body {
   color: var(--gold);
 }
 .masthead .motto {
-  margin-top: 20px;
+  margin-top: 10px;
   font-family: var(--body);
   font-style: italic;
   font-size: 1.16rem;
@@ -93,7 +93,7 @@ body {
   color: var(--ink-3);
 }
 .sheet > .forecast {
-  padding: 18px 0 14px;
+  padding: 11px 0;
   border-top: 1px solid var(--rule);
   border-bottom: 1px solid var(--rule);
 }

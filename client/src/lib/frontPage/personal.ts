@@ -15,8 +15,10 @@
  */
 import { INTERESTS_DESK, type Corpus } from "./corpus";
 import { flowFold } from "./flow";
-import { mightSpan, setGrid } from "./grid";
+import { setGrid } from "./grid";
 import type { InterestKind } from "./interests";
+import { setLayout } from "./layout";
+import { HEADED, HEADINGS, plain, sectionsOf, takeOut } from "./ownSections";
 import { PERSONAL_ATTR, PERSONAL_SECTIONS, type PersonalSection } from "./readerSettings";
 
 export { PERSONAL_ATTR };
@@ -24,55 +26,25 @@ import { anyCitedEvent, parsePage, serialize } from "./validate";
 
 export { PERSONAL_SECTIONS, type PersonalSection };
 
-const isSection = (word: string): word is PersonalSection => (PERSONAL_SECTIONS as readonly string[]).includes(word);
-
-/** The sections an element is marked as part of. */
-function sectionsOf(el: Element): PersonalSection[] {
-  return (el.getAttribute(PERSONAL_ATTR) ?? "").toLowerCase().split(/\s+/).filter(isSection);
-}
-
-/** How the writer was asked to head each section, for a paper that carries no marks. */
-const HEADED: Record<PersonalSection, RegExp> = {
-  weather: /^(your )?weather\b/i,
-  teams: /^your teams\b/i,
-  topics: /^your topics\b/i,
-  outlets: /^your outlets\b/i,
-};
-
-/** A heading, or a line set as one: where a section says what it is. */
-const HEADINGS = "h1, h2, h3, h4, h5, h6, .box-head, .band-head, .kicker";
 /** What a section is set in: the element that goes when its heading names it. */
 const CONTAINERS = ".box, .band, section, aside, article";
-
-const plain = (el: Element) => (el.textContent ?? "").replace(/\s+/g, " ").trim();
-
-/** An element, and the shells it leaves empty: a rail that held only this box goes with it. */
-function takeOut(el: Element): void {
-  let parent = el.parentElement;
-  el.remove();
-  while (parent && parent.localName !== "body" && parent.childElementCount === 0 && plain(parent) === "") {
-    const next = parent.parentElement;
-    parent.remove();
-    parent = next;
-  }
-}
 
 /**
  * [html] as it is published: every element marked as part of a section in [keptPrivate]
  * taken out, with whatever that leaves empty, and a front page left with a gap beside its
  * lead set across the page (./flow). For a section the paper marks nowhere, the
- * element its heading sits in. A column across a width the house stylesheet has no rule for
- * gets one (./grid). `removed` names the sections something was taken out for; with none and
- * no such column, `html` is the paper itself, unchanged.
+ * element its heading sits in. A paper not yet set by ./grid and ./layout is set by them.
+ * `removed` names the sections something was taken out for; with none, and nothing to set,
+ * `html` is the paper itself, unchanged.
  */
 export function publishedCopy(
   html: string,
   keptPrivate: readonly PersonalSection[],
 ): { html: string; removed: PersonalSection[] } {
-  if (keptPrivate.length === 0 && !mightSpan(html)) return { html, removed: [] };
   const doc = parsePage(html);
-  // A paper printed before ./grid goes out with the rule for any width the house sheet lacks.
+  // A paper printed before ./grid or ./layout goes out set as one printed now.
   const gridded = setGrid(doc);
+  const laidOut = setLayout(doc);
   const removed = new Set<PersonalSection>();
   // The front pages something was taken out of, to be set again if that left a gap.
   const folds = new Set<Element>();
@@ -103,7 +75,7 @@ export function publishedCopy(
     }
   }
 
-  if (removed.size === 0) return { html: gridded ? serialize(doc) : html, removed: [] };
+  if (removed.size === 0) return { html: gridded || laidOut ? serialize(doc) : html, removed: [] };
   folds.forEach((fold) => fold.isConnected && flowFold(fold));
   return { html: serialize(doc), removed: PERSONAL_SECTIONS.filter((s) => removed.has(s)) };
 }

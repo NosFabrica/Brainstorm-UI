@@ -109,6 +109,13 @@ const sectioned = withPaperCsp(`<!doctype html>
 </body>
 </html>`);
 
+/** Every run of text on the page, wherever ./layout set it. */
+const words = (doc: Document): string[] => {
+  const runs = (el: Element): string[] =>
+    Array.from(el.childNodes).flatMap((n) => (n instanceof Element ? runs(n) : [(n.textContent ?? "").trim()]));
+  return runs(doc.body).filter(Boolean).sort();
+};
+
 describe("the section bar", () => {
   const bar = (html: string) => parsePage(html).querySelectorAll("nav.bs-sections");
   const dressed = () => parsePage(dressPaper(sectioned, { theme: "light", fonts: "" }));
@@ -117,10 +124,10 @@ describe("the section bar", () => {
     const links = Array.from(dressed().querySelectorAll("nav.bs-sections a"));
     expect(links.map((a) => a.textContent)).toEqual([
       "Front page",
-      "Your teams",
-      "Your topics",
       "The Workshop",
       "Long Reads",
+      "Your teams",
+      "Your topics",
       "Conditions",
     ]);
   });
@@ -137,7 +144,7 @@ describe("the section bar", () => {
     const target = (label: string) =>
       doc.getElementById((links.find((a) => a.textContent === label)?.getAttribute("href") ?? "").split("#")[1]);
     expect(target("Front page")?.matches("section.fold")).toBe(true);
-    expect(target("Your teams")?.matches(".fold .box")).toBe(true);
+    expect(target("Your teams")?.matches(".own-boxes > .box")).toBe(true);
     expect(target("The Workshop")?.matches(".band .cell")).toBe(true);
     expect(target("Conditions")?.matches(".agate .cell")).toBe(true);
     // A section that already has a name of its own keeps it.
@@ -154,7 +161,7 @@ describe("the section bar", () => {
   it("changes no word of the paper", () => {
     const doc = dressed();
     doc.querySelector("nav.bs-sections")?.remove();
-    expect(doc.body.textContent).toBe(parsePage(sectioned).body.textContent);
+    expect(words(doc)).toEqual(words(parsePage(sectioned)));
   });
 
   it("is left off a paper with fewer than three sections, and off one with no nameplate", () => {
@@ -275,7 +282,7 @@ describe("the faces", () => {
   it("changes no word of the paper, and sets no faces when it is given none", () => {
     const doc = dressedWith(faces);
     doc.querySelectorAll(".bs-person, nav.bs-sections").forEach((el) => el.remove());
-    expect(doc.body.textContent).toBe(parsePage(quoted).body.textContent);
+    expect(words(doc)).toEqual(words(parsePage(quoted)));
     expect(placed(dressedWith(undefined))).toEqual([]);
   });
 

@@ -28,8 +28,7 @@ export interface Forecast {
   place: string;
   unit: "°C" | "°F";
   now: { temp: number | null; words: string };
-  /** Sunrise and sunset in the place's own time, `HH:MM`. */
-  today: ForecastDay & { sunrise: string | null; sunset: string | null };
+  today: ForecastDay;
   /** The three days after. */
   ahead: ForecastDay[];
 }
@@ -66,7 +65,7 @@ const SKY: Record<number, string> = {
   99: "Thunderstorm with hail",
 };
 
-const DAILY = "weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max,sunrise,sunset";
+const DAILY = "weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max";
 
 /**
  * Open-Meteo's forecast for `place`: its point to 0.01° (a city, not a street) and its units,
@@ -83,8 +82,6 @@ const list = (value: unknown): unknown[] => (Array.isArray(value) ? value : []);
 const whole = (value: unknown): number | null =>
   typeof value === "number" && Number.isFinite(value) ? Math.round(value) : null;
 const sky = (code: unknown): string => (typeof code === "number" && SKY[code]) || "Unsettled";
-const clock = (iso: unknown): string | null =>
-  typeof iso === "string" && /^\d{4}-\d\d-\d\dT\d\d:\d\d/.test(iso) ? iso.slice(11, 16) : null;
 
 /** The forecast in the service's answer to `forecastUrl(place)`; null when it isn't one. */
 export function parseForecast(body: string, place: ObserverPlace): Forecast | null {
@@ -109,7 +106,7 @@ export function parseForecast(body: string, place: ObserverPlace): Forecast | nu
     place: place.name,
     unit: place.fahrenheit ? "°F" : "°C",
     now: { temp: whole(answer.current?.temperature_2m), words: sky(answer.current?.weather_code) },
-    today: { ...day(0), sunrise: clock(list(daily.sunrise)[0]), sunset: clock(list(daily.sunset)[0]) },
+    today: day(0),
     ahead: dates.slice(1, 4).map((_, i) => day(i + 1)),
   };
 }
@@ -127,26 +124,23 @@ const CREDIT = { text: "Weather data by Open-Meteo.com", href: "https://open-met
  * faces are the house's tokens, so the look this app dresses a paper in (./skin) reaches it.
  */
 const STRIP_CSS = `
-.forecast{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,3fr);gap:0 22px;align-items:stretch;border-bottom:1px solid var(--ink);padding:12px 0 10px;font-family:var(--util);color:var(--ink-2)}
-.forecast-now{display:flex;flex-direction:column;gap:3px;padding-right:22px;border-right:1px solid var(--rule)}
-.forecast-place{font-size:.68rem;font-weight:700;letter-spacing:.16em;text-transform:uppercase;color:var(--ink-3)}
-.forecast-temp{font-family:var(--serif);font-size:2rem;font-weight:700;line-height:1;color:var(--ink)}
-.forecast-words{font-size:.82rem;color:var(--ink)}
-.forecast-sun{font-size:.7rem;color:var(--ink-3)}
-.forecast-days{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:0 18px}
-.forecast-days>li{display:flex;flex-direction:column;gap:3px;min-width:0}
-.forecast-day{font-size:.68rem;font-weight:700;letter-spacing:.16em;text-transform:uppercase;color:var(--ink-3)}
-.forecast-range{font-family:var(--serif);font-size:1.15rem;font-weight:700;line-height:1.1;color:var(--ink);font-variant-numeric:tabular-nums}
+.forecast{display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 22px;border-bottom:1px solid var(--ink);padding:8px 0;font-family:var(--util);font-size:.8rem;line-height:1.35;color:var(--ink-2)}
+.forecast-now{display:flex;flex-wrap:wrap;align-items:baseline;gap:0 9px}
+.forecast-place,.forecast-day{font-size:.68rem;font-weight:700;letter-spacing:.12em;text-transform:uppercase;color:var(--ink-3)}
+.forecast-temp{font-size:1rem;font-weight:700;color:var(--ink)}
+.forecast-words{color:var(--ink)}
+.forecast-days{list-style:none;margin:0;padding:0;display:flex;flex-wrap:wrap;gap:0 20px}
+.forecast-days>li{display:flex;align-items:baseline;gap:6px;white-space:nowrap}
+.forecast-range{font-weight:700;color:var(--ink);font-variant-numeric:tabular-nums}
 .forecast-range .low{font-weight:400;color:var(--ink-3)}
-.forecast-sky{font-size:.78rem;color:var(--ink-2)}
-.forecast-rain{font-size:.7rem;color:var(--ink-3)}
-.forecast-credit{grid-column:1/-1;margin:9px 0 0;font-size:.62rem;letter-spacing:.04em;color:var(--ink-3)}
+.forecast-credit{margin:0 0 0 auto;font-size:.62rem;letter-spacing:.04em;color:var(--ink-3)}
 .forecast-credit a{color:inherit}
 @media (max-width:720px){
-.forecast{grid-template-columns:1fr;gap:10px 0}
-.forecast-now{flex-direction:row;flex-wrap:wrap;align-items:baseline;gap:4px 10px;padding:0 0 10px;border-right:0;border-bottom:1px solid var(--rule)}
-.forecast-place,.forecast-sun{flex-basis:100%}
-.forecast-days{grid-template-columns:repeat(2,minmax(0,1fr));gap:12px 18px}
+.forecast{gap:3px 14px}
+.forecast-days{gap:0 11px}
+.forecast-days>li{gap:4px;font-size:.76rem}
+.forecast-days .forecast-day{letter-spacing:.04em}
+.forecast-credit{margin-left:0}
 }`;
 
 const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
@@ -155,16 +149,10 @@ const weekday = (date: string): string => {
   const [y, m, d] = date.split("-").map(Number);
   return WEEKDAYS[new Date(Date.UTC(y, m - 1, d)).getUTCDay()];
 };
-/** `07:43` as the place reads a clock: twelve hours where the temperature is in °F. */
-const hour = (time: string, twelve: boolean): string => {
-  if (!twelve) return time;
-  const [h, m] = time.split(":").map(Number);
-  return `${h % 12 || 12}:${String(m).padStart(2, "0")} ${h < 12 ? "a.m." : "p.m."}`;
-};
 const degrees = (n: number | null): string => (n === null ? "–" : `${n}°`);
 
 /**
- * Sets `forecast` as a strip under `doc`'s nameplate (under its folio and dateline when the
+ * Sets `forecast` as one line under `doc`'s nameplate (under its folio and dateline when the
  * page has them; first on the page when it has no nameplate), marked as the reader's weather.
  * A strip already set is replaced, and with no forecast it is only removed.
  */
@@ -183,35 +171,27 @@ export function setForecast(doc: Document, forecast: Forecast | null | undefined
     parts.forEach((part, i) => parent.append(...(i ? [" ", part] : [part])));
     return parent;
   };
-  const twelve = forecast.unit === "°F";
-
   const strip = el("aside", "forecast");
   strip.setAttribute(FORECAST_ATTR, "");
   strip.setAttribute(PERSONAL_ATTR, "weather");
   strip.setAttribute("aria-label", `Weather for ${forecast.place}`);
 
-  const { sunrise, sunset } = forecast.today;
   const now = spaced(el("div", "forecast-now"), [
     el("span", "forecast-place", forecast.place.split(",")[0].trim()),
     el("span", "forecast-temp", forecast.now.temp === null ? "–" : `${forecast.now.temp}${forecast.unit}`),
     el("span", "forecast-words", forecast.now.words),
-    ...(sunrise && sunset
-      ? [el("span", "forecast-sun", `Sunrise ${hour(sunrise, twelve)} · Sunset ${hour(sunset, twelve)}`)]
-      : []),
   ]);
 
   const days = el("ol", "forecast-days");
   [forecast.today, ...forecast.ahead].forEach((day, i) => {
     const range = el("span", "forecast-range", `${degrees(day.high)} `);
     range.append(el("span", "low", degrees(day.low)));
-    days.append(
-      spaced(doc.createElement("li"), [
-        el("span", "forecast-day", i === 0 ? "Today" : weekday(day.date)),
-        range,
-        el("span", "forecast-sky", day.words),
-        ...(day.rain !== null ? [el("span", "forecast-rain", `${day.rain}% rain`)] : []),
-      ]),
-    );
+    const item = spaced(doc.createElement("li"), [
+      el("span", "forecast-day", i === 0 ? "Today" : weekday(day.date)),
+      range,
+    ]);
+    item.setAttribute("title", day.rain === null ? day.words : `${day.words}, ${day.rain}% rain`);
+    days.append(item);
   });
 
   const credit = el("p", "forecast-credit");
@@ -239,4 +219,15 @@ export function setForecast(doc: Document, forecast: Forecast | null | undefined
   style.setAttribute(PERSONAL_ATTR, "weather");
   style.textContent = STRIP_CSS;
   doc.head.append(style);
+}
+
+/** What a strip carried when it stood several lines tall, and one line has no room for. */
+const TALL = ".forecast-sun, .forecast-days .forecast-sky, .forecast-days .forecast-rain";
+
+/** Sets a strip `doc` was printed with, however tall it was then, as the one line it is now. */
+export function trimForecast(doc: Document): void {
+  if (!doc.querySelector(`.forecast[${FORECAST_ATTR}]`)) return;
+  doc.querySelectorAll(TALL).forEach((el) => el.remove());
+  const style = doc.querySelector(`style[${FORECAST_ATTR}]`);
+  if (style) style.textContent = STRIP_CSS;
 }

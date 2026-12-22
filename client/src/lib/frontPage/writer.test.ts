@@ -288,6 +288,9 @@ describe("the reader's own name, topics and teams in the edition's header", () =
     expect(header).toContain("Quiet today, leave out: Space");
     expect(header).toMatch(/a band headed "Your topics"/);
     expect(header).toMatch(/a box headed "Your teams"/);
+    // The lead opens the page; what the reader asked to watch comes after the news.
+    expect(header).toContain("below the day's news");
+    expect(header).not.toMatch(/high on the page/);
     expect(header).toMatch(/never give a fixture, a score, a result or a date that is not in a post/);
     // The search matches words, not meanings: a person called Chelsea is not the club.
     expect(header).toContain(
@@ -327,6 +330,15 @@ describe("the reader's own name, topics and teams in the edition's header", () =
       "An outlet's posts each link to a story on its site: say who shared it and what they said of it, " +
         "and report nothing of the story that the post does not say.",
     );
+  });
+
+  it("tells the writer whose picture may stand with the lead, when there are pictures", () => {
+    const line =
+      "The lead's picture comes from a post the lead itself cites, set under its headline; with none, the lead runs without one.";
+    const bare = corpusWith(undefined);
+    const art = [{ id: "art-1", eventId: "a".repeat(64) }] as unknown as Corpus["art"];
+    expect(editionHeader("Vitor", null, emptyContext(), { ...bare, art })).toContain(line);
+    expect(editionHeader("Vitor", null, emptyContext(), { ...bare, art: [] })).not.toContain("The lead's picture");
   });
 
   it("asks only for what there is: no box without a team's posts, nothing at all on a quiet day", () => {

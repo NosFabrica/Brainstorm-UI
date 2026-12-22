@@ -61,6 +61,3 @@ export function setGrid(doc: Document): boolean {
   else doc.head.append(style);
   return true;
 }
-
-/** Whether `html` might set a column across a width at all: the cheap test before a parse. */
-export const mightSpan = (html: string) => /\bspan-\d/.test(html);

@@ -67,11 +67,11 @@ h4 {
   justify-content: space-between;
   gap: 6px 28px;
   border: 0;
-  padding: 26px 0 16px;
+  padding: 16px 0 10px;
   text-align: left;
 }
 .masthead h1 {
-  font-size: clamp(2.5rem, 5.6vw, 4.4rem);
+  font-size: clamp(2.3rem, 4.8vw, 3.6rem);
   letter-spacing: -0.005em;
   text-transform: none;
   line-height: 0.95;
@@ -122,7 +122,7 @@ h4 {
   color: var(--ink-3);
 }
 .sheet > .forecast {
-  padding: 16px 0 12px;
+  padding: 10px 0;
   border-bottom-color: var(--rule);
 }
 .forecast .forecast-place,
@@ -479,6 +479,9 @@ figcaption .credit {
   }
   .sheet > .folio {
     justify-content: flex-start;
+  }
+  .sheet > .folio > :nth-child(n) {
+    text-align: left;
   }
   .sheet > .masthead {
     padding: 20px 0 14px;

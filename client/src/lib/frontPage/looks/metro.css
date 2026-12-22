@@ -60,12 +60,12 @@ h4 {
   background: linear-gradient(var(--ink) 9px, #fff 9px 12px, var(--ink) 12px);
 }
 .sheet > .masthead {
-  padding-top: 34px;
-  padding-bottom: 22px;
+  padding-top: 18px;
+  padding-bottom: 16px;
   text-align: left;
 }
 .masthead h1 {
-  font-size: clamp(3rem, 9.4vw, 7.6rem);
+  font-size: clamp(2.7rem, 6.8vw, 5.2rem);
   letter-spacing: -0.055em;
   line-height: 0.88;
   text-transform: none;
@@ -80,8 +80,8 @@ h4 {
   color: inherit;
 }
 .masthead .motto {
-  margin-top: 18px;
-  font-size: 1.12rem;
+  margin-top: 11px;
+  font-size: 1.05rem;
   letter-spacing: -0.005em;
   text-transform: none;
   color: #fff;
@@ -95,7 +95,7 @@ h4 {
   color: #c9ccd1;
 }
 .sheet > .forecast {
-  padding: 22px 0 18px;
+  padding: 14px 0 10px;
   border-bottom: 0;
 }
 .forecast .forecast-place,

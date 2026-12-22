@@ -106,7 +106,6 @@ describe("the copy of a paper that is published", () => {
 
 describe("the front page where a private section was taken out beside the lead", () => {
   const LONG = "The harbour bridge opens on Friday after two years of work, and the trams go back to their old line. ";
-  const teams = `<div class="box" data-personal="teams"><p class="box-head">Your teams</p><p>They drew at home.</p></div>`;
   const outlets = (words: string) =>
     `<div class="box" data-personal="outlets"><p class="box-head">Your outlets</p><p>${words}</p></div>`;
   const front = (rail: string, lead = LONG.repeat(20)) =>
@@ -119,11 +118,12 @@ describe("the front page where a private section was taken out beside the lead",
   const foldOf = (html: string) => parsePage(html).querySelector(".fold")!;
 
   it("sets the lead across the page, with what is left beside it flowing in after", () => {
-    const out = publishedCopy(front(outlets(LONG.repeat(8)) + teams), ["outlets"]).html;
+    const beside = `<div class="box"><p class="box-head">Conditions</p><p>Fees are low.</p></div>`;
+    const out = publishedCopy(front(outlets(LONG.repeat(8)) + beside), ["outlets"]).html;
     const fold = foldOf(out);
 
     expect(fold.querySelectorAll(".col")).toHaveLength(1);
-    expect(fold.querySelector(".col")!.lastElementChild!.textContent).toBe("Your teamsThey drew at home.");
+    expect(fold.querySelector(".col")!.lastElementChild!.textContent).toBe("ConditionsFees are low.");
     expect(text(out)).toContain(LONG.repeat(20).trim());
     expect(text(out)).not.toContain("Your outlets");
     // The headline leads, the picture under it: a picture above would hold a column of its own.
@@ -149,11 +149,12 @@ describe("the front page where a private section was taken out beside the lead",
     expect(foldOf(out).querySelectorAll(".col")).toHaveLength(2);
   });
 
-  it("never touches a short column the paper was printed with", () => {
-    const page = front(teams).replace("</section>", `</section>${outlets(LONG)}`);
-    const out = publishedCopy(page, ["outlets"]).html;
-    expect(text(out)).not.toContain("Your outlets");
-    expect(foldOf(out).querySelectorAll(".col")).toHaveLength(2);
+  it("does so for a short column the paper was printed with, whatever is kept private", () => {
+    const short = `<div class="box"><p class="box-head">Conditions</p><p>Fees are low.</p></div>`;
+    const out = publishedCopy(front(short), []);
+    expect(out.removed).toEqual([]);
+    expect(foldOf(out.html).querySelectorAll(".col")).toHaveLength(1);
+    expect(text(out.html)).toContain("Fees are low.");
   });
 });
 

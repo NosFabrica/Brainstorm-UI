@@ -67,7 +67,7 @@ h4 {
 .sheet > .masthead {
   --cloud: #ffffff;
   --cloud-2: #ffffff;
-  padding: 50px 20px 104px;
+  padding: 30px 20px 74px;
   border: var(--line);
   border-radius: var(--wobble);
   background:
@@ -85,7 +85,7 @@ h4 {
     linear-gradient(#a9dcf6, #e3f4fb 78%);
 }
 .masthead h1 {
-  font-size: clamp(2.9rem, 8.6vw, 6.2rem);
+  font-size: clamp(2.6rem, 6.4vw, 4.6rem);
   line-height: 0.98;
   letter-spacing: -0.015em;
   text-transform: none;
@@ -111,7 +111,7 @@ h4 {
 }
 .masthead .motto {
   text-wrap: balance;
-  margin-top: 18px;
+  margin-top: 12px;
   color: var(--ink);
   font-size: 1.06rem;
   font-weight: 600;
@@ -119,8 +119,8 @@ h4 {
   text-transform: none;
 }
 .sheet > .forecast {
-  margin-top: 16px;
-  padding: 14px 18px 12px;
+  margin-top: 12px;
+  padding: 8px 18px;
   border: var(--line);
   border-radius: var(--wobble-2);
   background: #fff;
@@ -131,9 +131,6 @@ h4 {
   letter-spacing: 0;
   text-transform: none;
   color: var(--ink-2);
-}
-.forecast .forecast-now {
-  border-right: 2px dashed var(--rule);
 }
 
 /* Panels, with a gutter between them. */
@@ -552,8 +549,5 @@ figcaption .credit {
   .band.tinted {
     margin: 0;
     padding: 28px 0 0;
-  }
-  .forecast .forecast-now {
-    border-right: 0;
   }
 }
