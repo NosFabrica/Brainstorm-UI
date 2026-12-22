@@ -1,4 +1,4 @@
-import { relativeDay } from "@/lib/scheduledTasks";
+import { formatClock, relativeDay } from "@/lib/scheduledTasks";
 // The masthead from `edition`, not `writer`: this module is in the app's first chunk (the
 // header's print indicator), and `writer` carries the brief.
 import { MASTHEAD } from "@/lib/frontPage/edition";
@@ -374,6 +374,33 @@ export function statusLine(p: PrintProgress, now: number, withClock = true): str
 export function editionDayLabel(at: number, now: number, zone: string): string {
   const day = relativeDay(at, now, zone);
   return day.charAt(0).toUpperCase() + day.slice(1);
+}
+
+/**
+ * The names of `past`'s tabs, newest first, beside a tab for today's paper when there is one
+ * (`printedToday`). A site's file is a UTC day, so an evening's paper and that morning's can
+ * be two files of one day on the reader's calendar: the later has the day's name, and an
+ * earlier one says its time as well, or its date when it doesn't say when it was printed.
+ */
+export function editionTabs(
+  past: readonly { at: number; timed: boolean }[],
+  now: number,
+  zone: string,
+  printedToday: boolean,
+): { label: string; fullDate: string }[] {
+  const taken = new Set(printedToday ? [editionDayLabel(now, now, zone)] : []);
+  return past.map(({ at, timed }) => {
+    const label = editionDayLabel(at, now, zone);
+    const fullDate = editionFullDate(at, zone);
+    if (!taken.has(label)) {
+      taken.add(label);
+      return { label, fullDate };
+    }
+    if (timed)
+      return { label: `${label}, ${formatClock(at, zone)}`, fullDate: `${fullDate}, ${formatClock(at, zone)}` };
+    const date = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric", timeZone: zone });
+    return { label: date.format(new Date(at)), fullDate };
+  });
 }
 
 /** The full date, for screen readers and the details: "Wednesday, November 11, 2026". */

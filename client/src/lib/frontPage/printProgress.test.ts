@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   editionDayLabel,
+  editionTabs,
   latestHeadline,
   reduceProgress,
   startProgress,
@@ -193,6 +194,26 @@ describe("print progress", () => {
       "Publishing to your Observer",
       "Publishing failed: no servers",
     ]);
+  });
+});
+
+describe("editionTabs", () => {
+  const CHICAGO = "America/Chicago";
+  const now = Date.parse("2026-11-12T05:30:00Z"); // Wednesday the 11th, 23:30 in Chicago
+  const at = (iso: string, timed = true) => ({ at: Date.parse(iso), timed });
+
+  it("gives an earlier paper of the same day its time, so no two tabs read the same", () => {
+    // This morning's, yesterday evening's and yesterday morning's, under tonight's paper.
+    const past = [at("2026-11-11T12:00:00Z"), at("2026-11-11T02:15:00Z"), at("2026-11-10T12:00:00Z")];
+    expect(editionTabs(past, now, CHICAGO, true)).toEqual([
+      { label: "Today, 6:00 AM", fullDate: "Wednesday, November 11, 2026, 6:00 AM" },
+      { label: "Yesterday", fullDate: "Tuesday, November 10, 2026" },
+      { label: "Yesterday, 6:00 AM", fullDate: "Tuesday, November 10, 2026, 6:00 AM" },
+    ]);
+  });
+
+  it("never makes a time up: a paper that doesn't say when it was printed gets its date", () => {
+    expect(editionTabs([at("2026-11-11T12:00:00Z", false)], now, CHICAGO, true)[0].label).toBe("Nov 11");
   });
 });
 

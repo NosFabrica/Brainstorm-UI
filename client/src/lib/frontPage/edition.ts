@@ -192,6 +192,32 @@ export function editionNumber(days: readonly string[], today: string): number {
   return new Set(days.filter((d) => d.trim() !== "" && d !== today)).size + 1;
 }
 
+/** The number as a page prints it, in its folio and again in its colophon: `Vol. I · No. N`. */
+const PRINTED_NUMBER = /(\bVol\.\s*I\s*·\s*No\.\s*)(\d{1,5})\b/g;
+
+/** The edition number `html` prints; null when it prints none. */
+export function printedNumber(html: string): number | null {
+  const [found] = html.matchAll(PRINTED_NUMBER);
+  return found ? Number(found[2]) : null;
+}
+
+/**
+ * Sets `number` wherever the page prints its own, whatever the writer put there: the next
+ * paper goes on from it (`printedNumber`), so one slip would be every later paper's. With
+ * none known, the page's stands.
+ */
+export function setNumber(doc: Document, number: number | null): void {
+  if (number === null) return;
+  const visit = (node: Node) => {
+    if (node.nodeType === 3) {
+      const text = node.nodeValue ?? "";
+      const set = text.replace(PRINTED_NUMBER, `$1${number}`);
+      if (set !== text) node.nodeValue = set;
+    } else node.childNodes.forEach(visit);
+  };
+  visit(doc.body);
+}
+
 /** How many recent editions' recipes the Kitchen won't offer again. */
 export const RECENT_RECIPES = 14;
 
@@ -229,7 +255,8 @@ export function recentHeadlines(
 }
 
 const ANNOUNCEMENT = /<!--\s*(masthead|motto|sections)\s*:([\s\S]*?)-->/gi;
-const SECTION_SPLIT = /\s*[·•|,;]\s*/;
+/** What stands between two names in the `sections` comment. */
+export const SECTION_SPLIT = /\s*[·•|,;]\s*/;
 
 /** One line of the writer's own words read back: no markup, no line breaks, at most `max` characters. */
 function clean(text: string, max: number): string {

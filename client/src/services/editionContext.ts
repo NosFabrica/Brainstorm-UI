@@ -11,6 +11,7 @@ import { readBlob } from "@/lib/blobCache";
 import {
   EditionClock,
   editionNumber,
+  printedNumber,
   recentHeadlines,
   recentRecipes,
   standingPaper,
@@ -147,14 +148,22 @@ export async function loadEditionContext({
     }),
   );
 
+  const clock = EditionClock.forReader(zone);
+  // A count of the papers known here falls short of the ones printed: another browser's, or
+  // the Assistant's own. So the last paper's own number is gone on from, unless this print
+  // takes its place: the same file, on the same day of the reader's.
+  const counted = editionNumber(
+    known.map((e) => e.day),
+    today,
+  );
+  const last = read[0] ? printedNumber(read[0]) : null;
+  const again = newest[0]?.day === today && clock.day(Math.floor(newest[0].at)) === clock.day(Math.floor(now / 1000));
+
   return {
     paper: standingPaper(read.filter((html): html is string => !!html)),
-    number: editionNumber(
-      known.map((e) => e.day),
-      today,
-    ),
+    number: last === null ? counted : again ? last : Math.max(counted, last + 1),
     recent: recentHeadlines(known, today),
-    clock: EditionClock.forReader(zone),
+    clock,
     recentRecipes: recentRecipes(local, today),
   };
 }

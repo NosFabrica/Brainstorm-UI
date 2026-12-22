@@ -673,6 +673,40 @@ describe("FrontPagePage", () => {
     expect(sessionStorage.getItem(`frontPage:last:${"a".repeat(64)}`)).toContain("4F2A9C");
   });
 
+  it("names two papers of one day apart: an evening print is already tomorrow's file", async () => {
+    // Noon where the reader is; today's paper is an hour old, this morning's six.
+    const noon = Date.parse(`${new Date().toISOString().slice(0, 10)}T12:00:00Z`);
+    vi.useFakeTimers({ now: noon, toFake: ["Date"] });
+    try {
+      const file = (day: string, c: string, at: number) => ({
+        day,
+        path: `/${day}.html`,
+        sha256: hash(c),
+        printedAt: at / 1000,
+      });
+      const day = (ms: number) => new Date(ms).toISOString().slice(0, 10);
+      const doc = {
+        public: [],
+        private: [
+          ["task", "observer"],
+          ["cron", "0 6 * * *", "UTC"],
+        ],
+      };
+      state.schedule = { status: "ready", doc, schedule: readTask(doc), eventId: "e1", createdAt: 1 };
+      state.site = siteWith([
+        file(day(noon), "b", noon - 3_600_000),
+        file(day(noon - 86_400_000), "c", noon - 6 * 3_600_000),
+      ]);
+      state.fetchBlob.mockResolvedValue(printed.html);
+      renderWithProviders(<FrontPagePage />);
+      const strip = await screen.findByTestId("front-page-days");
+      expect(screen.getByTestId("front-page-days-today")).toHaveTextContent("Today");
+      expect(within(strip).getByTestId("front-page-past-edition-day")).toHaveTextContent(/^Today, 6:00\sAM$/);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   describe("the paper's look", () => {
     const shown = async () => {
       state.site = siteWith([todayEntry("b", { posts: 12 })]);
