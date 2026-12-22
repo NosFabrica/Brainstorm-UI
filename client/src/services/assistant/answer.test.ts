@@ -70,3 +70,49 @@ describe("an answer cut off", () => {
     expect(answerOf(short, null).cut).toBe(false);
   });
 });
+
+describe("the end of a stream, and the telling of it", () => {
+  const piece = (text: string) => `data: ${JSON.stringify({ choices: [{ delta: { content: text } }] })}\n\n`;
+  const streamOf = (parts: string[], closes: boolean, cancel: () => void) =>
+    new ReadableStream<Uint8Array>(
+      {
+        async pull(c) {
+          await new Promise((r) => setTimeout(r, 2));
+          const next = parts.shift();
+          if (next !== undefined) c.enqueue(new TextEncoder().encode(next));
+          else if (closes) c.close();
+          else await new Promise(() => {});
+        },
+        cancel,
+      },
+      { highWaterMark: 0 },
+    );
+
+  it("reads on after [DONE] until the gateway closes it, so the next call doesn't find this one running", async () => {
+    let dropped = false;
+    const read = await answerFromStream(
+      streamOf([piece("gm"), "data: [DONE]\n\n"], true, () => (dropped = true)),
+      10,
+      () => {},
+    );
+    expect(read.reply.text).toBe("gm");
+    expect(dropped).toBe(false);
+  });
+
+  it("doesn't wait long for one that never closes", async () => {
+    let dropped = false;
+    const read = await answerFromStream(
+      streamOf([piece("gm"), "data: [DONE]\n\n"], false, () => (dropped = true)),
+      10,
+      () => {},
+    );
+    expect(read.reply.text).toBe("gm");
+    expect(dropped).toBe(true);
+  });
+
+  it("tells the words so far once for all that arrive together", async () => {
+    const told: string[] = [];
+    await answerFromStream(new Response(piece("a ") + piece("b") + "data: [DONE]\n").body!, 10, (t) => told.push(t));
+    expect(told).toEqual(["a b"]);
+  });
+});

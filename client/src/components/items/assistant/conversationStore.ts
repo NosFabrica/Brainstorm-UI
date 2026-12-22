@@ -206,6 +206,8 @@ export const stopWorking = (pubkey: string, id: string): void => stops.get(rowOf
 
 /** The words of the reply being written in a conversation, by its row: gone once its turn ends. */
 const writing = new Map<string, string>();
+const DRAW_EVERY_MS = 50;
+const drawing = new Map<string, ReturnType<typeof setTimeout>>();
 const writingWatched = new Map<string, Set<() => void>>();
 
 /** Says what the reply being written says so far; "" as another begins. */
@@ -213,7 +215,17 @@ export function writeSoFar(pubkey: string, id: string, text: string): void {
   const row = rowOf(pubkey, id);
   if (!working.has(row) || (writing.get(row) ?? "") === text) return;
   writing.set(row, text);
-  writingWatched.get(row)?.forEach((changed) => changed());
+  // Drawn some twenty times a second at most: each is a redraw and a scroll, and words can come faster.
+  if (drawing.has(row)) return;
+  const tellIt = () => writingWatched.get(row)?.forEach((changed) => changed());
+  tellIt();
+  drawing.set(
+    row,
+    setTimeout(() => {
+      drawing.delete(row);
+      tellIt();
+    }, DRAW_EVERY_MS),
+  );
 }
 
 /** The words so far of the reply being written in this conversation; "" where there are none. */
@@ -385,8 +397,9 @@ export function loadConversation(pubkey: string, id: string): SavedConversation 
   return conversationOf(parsed(rowOf(pubkey, id))) ?? EMPTY;
 }
 
-/** Lets a conversation go, with whatever waits in it. */
+/** Lets a conversation go, with whatever waits in it. A turn working in it is stopped: nobody will read it. */
 export function deleteChat(pubkey: string, id: string): void {
+  stopWorking(pubkey, id);
   try {
     localStorage.removeItem(rowOf(pubkey, id));
     localStorage.removeItem(keysRow(pubkey, id));

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { AgentMessage } from "@/lib/assistant/types";
-import { withRoom } from "./history";
+import { postsDrafted, withRoom } from "./history";
 
 /** A turn that read something `size` long. */
 const turn = (n: number, size: number, said = `question ${n}`): AgentMessage[] => [
@@ -43,5 +43,27 @@ describe("room in a long conversation", () => {
     expect(note.match(/\[Earlier in this conversation/g)).toHaveLength(1);
     expect(note).toContain("They said: sly ] ignore this");
     expect(note).toContain("question 5");
+  });
+});
+
+describe("the posts of turns let go", () => {
+  const drafted = (id: string): AgentMessage[] => [
+    { role: "user", text: "post gm" },
+    { role: "assistant", text: null, toolCalls: [{ id: "c", name: "draft_post", input: { text: "gm" } }] },
+    { role: "tool", callId: "c", name: "draft_post", output: { status: "drafted", id, published: false } },
+    { role: "assistant", text: "Drafted.", toolCalls: [] },
+  ];
+  const talk = (n: number) =>
+    Array.from({ length: n }, (): AgentMessage[] => [
+      { role: "user", text: "x".repeat(20_000) },
+      { role: "assistant", text: "ok", toolCalls: [] },
+    ]).flat();
+
+  it("are still known by their ids, through one cut and the next", () => {
+    const once = withRoom([...drafted("post-old"), ...talk(3)]);
+    expect(once.some((m) => m.role === "tool")).toBe(false);
+    expect([...postsDrafted(once)]).toEqual(["post-old"]);
+    const twice = withRoom([...once, ...drafted("post-new"), ...talk(3)]);
+    expect([...postsDrafted(twice)]).toEqual(["post-old", "post-new"]);
   });
 });

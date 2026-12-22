@@ -2,7 +2,7 @@
 // Brainstorm AI's address is the server this build names, read from the page (test/setup.ts).
 import { describe, expect, it } from "vitest";
 import type { ModelRequest } from "@/lib/assistant";
-import { chatCompletionsModel, houseModel, joined } from "./model";
+import { chatCompletionsModel, houseModel, joined, toLastWhole } from "./model";
 
 const HOUSE = "http://test.invalid/user/ai/v1";
 
@@ -136,68 +136,89 @@ describe("Brainstorm AI, busy, cut off or stopped", () => {
           finish_reason: "tool_calls",
         },
       ],
-      usage: { completion_tokens: 8192 },
+      usage: { completion_tokens: 32_000 },
     });
   const noWait = () => Promise.resolve();
 
   it("waits for a busy one as long as it says, and tells whoever shows the wait", async () => {
     const waited: number[] = [];
     const told: (number | null)[] = [];
-    const fetcher = answers(busy("10"), busy("30", "ai-reader-busy"), says("Hi."));
+    const fetcher = answers(busy("30"), busy("30"), busy("30"), busy("30"), busy("10", "ai-reader-rate"), says("Hi."));
     const model = houseModel(at, fetcher, async (ms) => void waited.push(ms));
     expect((await model(request, { waiting: (s) => told.push(s) })).text).toBe("Hi.");
-    expect(waited).toEqual([10_000, 30_000]);
-    expect(told).toEqual([10, null, 30, null]);
+    expect(waited).toEqual([2000, 4000, 8000, 30_000, 10_000]);
+    expect(told).toEqual([4, null, 8, null, 30, null, 10, null]);
   });
 
   it("says it's busy after two waits, and never waits out a used-up plan", async () => {
-    const still = answers(busy(), busy(), busy());
+    const still = answers(...Array.from({ length: 6 }, () => busy()));
     await expect(houseModel(at, still, noWait)(request)).rejects.toThrow("Brainstorm AI is busy.");
-    expect(still.sent).toHaveLength(3);
+    expect(still.sent).toHaveLength(6);
     const spent = answers(busy("30", "ai-token-quota"));
     await expect(houseModel(at, spent, noWait)(request)).rejects.toThrow("You've used the Brainstorm AI");
     expect(spent.sent).toHaveLength(1);
   });
 
-  it("goes on with an answer in words that was cut off", async () => {
-    const fetcher = answers(says("Once upon", "length"), says(" a time."));
-    expect(await houseModel(at, fetcher, noWait)(request)).toEqual({ text: "Once upon a time.", toolCalls: [] });
+  it.each(["ai-reader-busy", "ai-gateway-busy"])(
+    "asks again in a moment, unsaid, where a call still runs (%s)",
+    async (why) => {
+      const waited: number[] = [];
+      const told: (number | null)[] = [];
+      const fetcher = answers(busy("30", why), says("Hi."));
+      const model = houseModel(at, fetcher, async (ms) => void waited.push(ms));
+      expect((await model(request, { waiting: (s) => told.push(s) })).text).toBe("Hi.");
+      expect(waited).toEqual([2000]);
+      expect(told).toEqual([]);
+    },
+  );
+
+  it("goes on with an answer in words that was cut off, from its last whole sentence", async () => {
+    const fetcher = answers(says("Once upon a time. There wa", "length"), says("There was a relay."));
+    expect((await houseModel(at, fetcher, noWait)(request)).text).toBe("Once upon a time. There was a relay.");
     const [, second] = fetcher.sent;
-    expect(second.messages.at(-2)).toMatchObject({ role: "assistant", content: "Once upon" });
-    expect(second.messages.at(-1)).toMatchObject({ role: "user", content: expect.stringContaining('"Once upon"') });
+    expect(second.messages.at(-2)).toMatchObject({ role: "assistant", content: "Once upon a time. " });
+    expect(second.messages.at(-1)).toMatchObject({
+      role: "user",
+      content: expect.stringContaining("Once upon a time."),
+    });
   });
 
-  it("joins what goes on where its repeated words meet, or between words where it repeats none", () => {
-    expect(joined("black waves crash against the", "crash against the rocks.")).toBe(
+  it("lets go of what was left unfinished: a line, a sentence, or a word where those are far back", () => {
+    expect(toLastWhole("a = 1\nif x:\n    retu")).toBe("a = 1\nif x:\n");
+    expect(toLastWhole("It's lit. The light")).toBe("It's lit. ");
+    expect(toLastWhole("灯塔。光")).toBe("灯塔。");
+    expect(toLastWhole("the light")).toBe("the ");
+    const far = `Done. ${"word ".repeat(200)}`;
+    expect(toLastWhole(`${far}hal`)).toBe(far);
+    // A text with nothing to go by is gone on with as it stands.
+    expect(toLastWhole("字".repeat(60))).toBe("字".repeat(60));
+  });
+
+  it("joins what goes on: over words it repeats, keeping a line's indent", () => {
+    expect(joined("black waves crash against ", "crash against the rocks.")).toBe(
       "black waves crash against the rocks.",
     );
-    expect(joined("than the pivot. The", "than the pivot. The sub-arrays")).toBe("than the pivot. The sub-arrays");
-    expect(joined("before the pivot. The", "sub-arrays")).toBe("before the pivot. The sub-arrays");
-    expect(joined("a line\n", "another")).toBe("a line\nanother");
+    expect(joined("than the pivot. ", " The sub-arrays")).toBe("than the pivot. The sub-arrays");
+    expect(joined("if x:\n", "    return")).toBe("if x:\n    return");
+    expect(joined("字字", "字")).toBe("字字字");
     expect(joined("", "gm")).toBe("gm");
   });
 
   it("says so at the end of one still cut off after that", async () => {
     const fetcher = answers(says("a", "length"), says("b", "length"), says("c", "length"));
     const { text } = await houseModel(at, fetcher, noWait)(request);
-    expect(text).toMatch(/^a b c\n\n\(This ran past/);
+    expect(text).toMatch(/^abc\n\n\(This ran past/);
   });
 
-  it("asks again with more room for a tool call that was cut off, and never runs half of one", async () => {
+  it("never runs half of a tool call that was cut off: another provider's is asked for again with more room", async () => {
+    const own = answers(cutCall);
+    await expect(houseModel(at, own, noWait)(request)).rejects.toThrow("too long to write");
+    // All the room there is, from the first.
+    expect(own.sent.map((b) => b.max_tokens)).toEqual([32_000]);
+    const claude = { url: "https://api.anthropic.com/v1", key: "k", model: "m" };
     const fetcher = answers(cutCall, says("Drafted."));
-    expect((await houseModel(at, fetcher, noWait)(request)).toolCalls).toEqual([]);
-    expect(fetcher.sent.map((b) => b.max_tokens)).toEqual([8192, 32_000]);
-    const long = () =>
-      Response.json({
-        choices: [
-          {
-            message: { content: null, tool_calls: [{ id: "a", function: { name: "draft_item", arguments: "{}" } }] },
-            finish_reason: "tool_calls",
-          },
-        ],
-        usage: { completion_tokens: 32_000 },
-      });
-    await expect(houseModel(at, answers(cutCall, long), noWait)(request)).rejects.toThrow("too long to write");
+    expect(await chatCompletionsModel(claude, fetcher)(request)).toEqual({ text: "Drafted.", toolCalls: [] });
+    expect(fetcher.sent.map((b) => b.max_tokens)).toEqual([4096, 32_000]);
   });
 
   it("streams only for someone who shows it, and says so where the stream breaks", async () => {
@@ -217,7 +238,7 @@ describe("Brainstorm AI, busy, cut off or stopped", () => {
 
   it("stops waiting, and asks no more, once stopped", async () => {
     const stop = new AbortController();
-    const fetcher = answers(busy("30"), says("Hi."));
+    const fetcher = answers(busy("30", "ai-reader-rate"), says("Hi."));
     const asked = houseModel(at, fetcher)(request, { signal: stop.signal, waiting: () => stop.abort() });
     await expect(asked).rejects.toThrow();
     expect(fetcher.sent).toHaveLength(1);

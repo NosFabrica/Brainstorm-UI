@@ -8,6 +8,7 @@
  * the same for all of them: it offers each one's tools, sends a call to the capability its tool
  * belongs to, and gathers what each made of the turn.
  */
+import type { Claim } from "@/lib/assistant/claims";
 import type { NostrEvent } from "nostr-tools";
 import type { AddList, AddOutcome } from "@/lib/assistant/lists/lists";
 import type { SettingChange, SettingValue } from "@/lib/assistant/settings/catalog";
@@ -209,6 +210,8 @@ export interface Capability<T> {
    * model is to know what comes next.
    */
   readonly later?: string[];
+  /** The words that say its work was done, and the tools that do it (./claims): a reply is held to them. */
+  claims?: readonly Claim[];
   /**
    * Instructions of its own, read when asked about (instructions/format `asked`): made from what
    * it holds, as the pages are from their catalog. Found and read as the files' are.

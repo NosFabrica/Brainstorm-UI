@@ -3,7 +3,9 @@
  * under their own name (`draft_post`). Nothing here publishes: a draft is handed back in the turn's
  * `posts`, and the person publishes it from its card (components/items/assistant/posts).
  */
-import type { AgentMessage, CapabilityModule, PostDraft, ToolSpec } from "@/lib/assistant/types";
+import { DRAFTED } from "@/lib/assistant/claims";
+import { postsDrafted } from "@/lib/assistant/history";
+import type { CapabilityModule, PostDraft, ToolSpec } from "@/lib/assistant/types";
 
 export const DRAFT_POST = "draft_post";
 
@@ -24,16 +26,6 @@ function draftPostTool(): ToolSpec {
   };
 }
 
-/** The ids of the posts drafted earlier in the conversation, as the model was told them. */
-function postsDrafted(history: AgentMessage[]): Set<string> {
-  return new Set(
-    history.flatMap((m) => {
-      const output = m.role === "tool" && m.name === DRAFT_POST ? (m.output as { id?: unknown } | null) : null;
-      return typeof output?.id === "string" ? [output.id] : [];
-    }),
-  );
-}
-
 export const posts: CapabilityModule = {
   id: "posts",
   open: (deps, turn) => {
@@ -43,6 +35,7 @@ export const posts: CapabilityModule = {
     const draftedBefore = postsDrafted(turn.history);
     return {
       id: "posts",
+      claims: [DRAFTED],
       tools: [draftPostTool()],
       rules: [],
       run: (call) => {

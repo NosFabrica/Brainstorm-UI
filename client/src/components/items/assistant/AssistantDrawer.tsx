@@ -1640,7 +1640,7 @@ function Conversation({
             >
               <Mark working />
               {step?.at === "busy" ? (
-                `${HOUSE_NAME} is busy. Trying again in ${step.seconds} seconds…`
+                `${HOUSE_NAME} is busy. Trying again in ${step.seconds} second${step.seconds === 1 ? "" : "s"}…`
               ) : step?.at === "feed" ? (
                 "Reading your feed…"
               ) : step?.at === "search" ? (

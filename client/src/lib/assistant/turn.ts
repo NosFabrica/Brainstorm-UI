@@ -17,7 +17,9 @@ import { CAPABILITIES, ENDINGS_FIRST } from "@/lib/assistant/capabilities";
 import { libraryFor, toldOf } from "@/lib/assistant/instructions/registry";
 import { guideFor } from "@/lib/assistant/instructions/guide";
 import type { Library } from "@/lib/assistant/instructions/find";
-import { withRoom } from "@/lib/assistant/history";
+import { correctionOf } from "@/lib/assistant/claims";
+import { DRAFT_POST } from "@/lib/assistant/posts/posts";
+import { postsDrafted, withRoom } from "@/lib/assistant/history";
 import type {
   AgentMessage,
   AssistantTurn,
@@ -143,14 +145,19 @@ export async function assistantTurn<T extends { tags: string[][] }>(
     return { ...done(words.trim() || STOPPED), stopped: true };
   };
 
+  /** Whether the model was told that what it says it did wasn't done (./claims): once a turn. What it was told stays out of the conversation. */
+  let corrected = false;
+  const called = new Set<string>();
+  let correction: AgentMessage[] = [];
+
   // Work that runs long once started gets its steps only in a turn that has started on it.
   const started = new Set<Capability<T>>();
   const steps = () =>
     MAX_STEPS +
     all.reduce((n, c) => n + (c.steps ?? 0), 0) +
     [...started].reduce((n, c) => n + (c.long?.steps ?? 0), 0);
+  if (signal?.aborted) return stopped("");
   for (let step = 0; step < steps(); step++) {
-    if (signal?.aborted) return stopped("");
     context.doing({ at: "model" });
     let words = "";
     deps.saying?.("");
@@ -161,7 +168,7 @@ export async function assistantTurn<T extends { tags: string[][] }>(
     let reply: ModelReply;
     try {
       reply = await deps.model(
-        { system: last ? `${system}\n\n${long.lastStep}` : system, messages, tools },
+        { system: last ? `${system}\n\n${long.lastStep}` : system, messages: [...messages, ...correction], tools },
         {
           signal,
           waiting: (seconds) => context.doing(seconds === null ? { at: "model" } : { at: "busy", seconds }),
@@ -181,6 +188,27 @@ export async function assistantTurn<T extends { tags: string[][] }>(
     // Stopped as it answered: its words stand, and what it asked to have done isn't.
     if (signal?.aborted) return stopped(reply.text ?? "");
     if (last && reply.toolCalls.length) return done(reply.text?.trim() || long.stopped);
+    correction = [];
+    reply.toolCalls.forEach((call) => called.add(call.name));
+    const text = reply.toolCalls.length ? "" : (reply.text ?? "");
+    const claim = open
+      .flatMap((c) => c.claims ?? [])
+      .find((c) => c.said.test(text) && ![...called].some((name) => c.by.test(name)));
+    if (claim && !corrected && step < steps() - 1) {
+      corrected = true;
+      correction = [
+        { role: "assistant", text, toolCalls: [] },
+        { role: "user", text: correctionOf(claim) },
+      ];
+      continue;
+    }
+    // Said again, with nothing in all the conversation it could mean.
+    const before =
+      claim &&
+      (messages.some((m) => m.role === "tool" && claim.by.test(m.name)) ||
+        // Posts of turns let go are known by the note of them alone.
+        (claim.by.test(DRAFT_POST) && postsDrafted(messages).size > 0));
+    if (claim && !before) return done(claim.instead);
     // What the person is shown is what the conversation holds: a model that ends without a word
     // would otherwise leave an empty message behind, which a provider refuses on every turn after.
     if (!reply.toolCalls.length) return done(reply.text?.trim() || inPlainWords());
@@ -223,6 +251,8 @@ export async function assistantTurn<T extends { tags: string[][] }>(
     reply.toolCalls.forEach((call, i) =>
       messages.push({ role: "tool", callId: call.id, name: call.name, output: results[i] }),
     );
+    // Here and not as the next step begins: this may be the last.
+    if (signal?.aborted) return stopped("");
   }
   // Out of steps, not finished: what the person is told is kept in the conversation here too.
   return done(inPlainWords());

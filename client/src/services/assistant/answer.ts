@@ -54,6 +54,25 @@ export function answerOf(body: unknown, limit: number | null): Answer {
   );
 }
 
+/** How long the connection is given to close once the answer is whole. */
+const CLOSE_WITHIN_MS = 1000;
+
+/**
+ * Reads what is left of a stream whose answer is whole. The gateway counts a call as running until its
+ * stream closes: left at `[DONE]`, the next call can find this one still running, and be made to wait.
+ */
+async function toItsEnd(reader: ReadableStreamDefaultReader<Uint8Array>): Promise<void> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<true>((resolve) => (timer = setTimeout(() => resolve(true), CLOSE_WITHIN_MS)));
+  const over = () =>
+    reader.read().then(
+      (r) => r.done,
+      () => true,
+    );
+  while (!(await Promise.race([over(), late])));
+  clearTimeout(timer);
+}
+
 /** The stream failed, or stopped, before the answer was whole. */
 export class StreamBroken extends Error {
   constructor(readonly said: string | null = null) {
@@ -68,8 +87,8 @@ interface Delta {
 }
 
 /**
- * An answer read from its event stream to its end. `saying` is told the words so far, each time there
- * are more. One that ends with neither a finish reason nor `[DONE]` was cut by the connection.
+ * An answer read from its event stream to its end. `saying` is told the words so far, each time more
+ * arrive. One that ends with neither a finish reason nor `[DONE]` was cut by the connection.
  */
 export async function answerFromStream(
   body: ReadableStream<Uint8Array>,
@@ -105,7 +124,6 @@ export async function answerFromStream(
     const more = choice?.delta?.content;
     if (typeof more === "string" && more) {
       text += more;
-      saying(text);
     }
     for (const part of choice?.delta?.tool_calls ?? []) {
       // Its place says which call a part is of; one with no place is of the last, unless it has a new id.
@@ -133,8 +151,11 @@ export async function answerFromStream(
       rest += done ? decoder.decode() : decoder.decode(value, { stream: true });
       const lines = rest.split("\n");
       rest = done ? "" : lines.pop()!;
+      const had = text.length;
       lines.forEach(line);
+      if (text.length > had) saying(text);
       if (done) break;
+      if (ended) await toItsEnd(reader);
     }
   } finally {
     void reader.cancel().catch(() => {});

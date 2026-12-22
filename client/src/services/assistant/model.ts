@@ -20,6 +20,7 @@ import {
   HOUSE_NAME,
   HouseError,
   houseBusyFor,
+  houseBusyWithACall,
   houseCall,
   houseFailure,
   houseFetch,
@@ -38,8 +39,11 @@ type Fetcher = (url: string, init: RequestInit) => Promise<Response>;
 
 /** Anthropic requires a limit on what one reply may run to; a draft and a sentence fit well inside it. */
 const ANTHROPIC_MAX_TOKENS = 4096;
-/** Brainstorm AI's: room for a long answer or a page of code. Only what is written is counted. */
-const HOUSE_REPLY_TOKENS = 8192;
+/**
+ * Brainstorm AI's: all the gateway allows. Only what is written is counted against the plan, and an answer
+ * in code can't be cut and gone on with safely: the model loses the indent (seen 2026-12-22).
+ */
+const HOUSE_REPLY_TOKENS = HOUSE_MAX_TOKENS;
 /** The limit a call that was cut off is asked again with, where going on from it can't work. */
 const LONGEST_REPLY_TOKENS = HOUSE_MAX_TOKENS;
 /** How many times an answer in words that was cut off is gone on with. */
@@ -53,6 +57,11 @@ const CALL_TOO_LONG = "That was too long to write in one go. Try asking for it i
 
 /** How many times a busy Brainstorm AI is waited for, a call, before the person is told. */
 const WAITS_MOST = 2;
+/**
+ * The waits before those, where it's busy with a call: most are over in a second or two, and the reader's
+ * own just stopped can hold on some ten seconds (seen on staging, 2026-12-22). The first is unsaid.
+ */
+const SOON_SECONDS = [2, 4, 8];
 
 /** Waits, or until it's stopped. */
 const pause = (ms: number, signal?: AbortSignal) =>
@@ -111,18 +120,32 @@ function requestBody(model: string, request: ModelRequest, messages: AgentMessag
 const REPEATS_LEAST = 6;
 const REPEATS_MOST = 300;
 
+/** The longest part of an answer let go of to go on from a whole line or sentence, and from a whole word. */
+const UNFINISHED_MOST = 600;
+const WORD_MOST = 40;
+
 /**
- * An answer cut off, and what went on from it: a model may repeat a few words of the end first, or drop
- * the space before the next.
+ * An answer cut off, up to its last whole line or sentence, or word where that is far back. A limit falls
+ * inside a word as easily as after one, and a model asked to go on mid-sentence or mid-line of code drops
+ * a word now and then (GetSoundAI's, 2026-12-22): what was left unfinished is written again instead.
  */
+export function toLastWhole(text: string): string {
+  const ends = [...text.matchAll(/\n|[.!?]["”’)*]*\s+|[。！？]/g)].at(-1);
+  const whole = ends ? ends.index + ends[0].length : 0;
+  if (whole && text.length - whole <= UNFINISHED_MOST) return text.slice(0, whole);
+  return text.replace(/(?<=\s)\S+$/, (word) => (word.length > WORD_MOST ? word : ""));
+}
+
+/** An answer cut off (`toLastWhole`), and what went on from it, which may repeat a few words of the end first. */
 export function joined(had: string, more: string): string {
   if (!had || !more) return had + more;
   const start = more.trimStart();
   const end = had.trimEnd();
   for (let n = Math.min(REPEATS_MOST, start.length, end.length); n >= REPEATS_LEAST; n--)
     if (end.endsWith(start.slice(0, n))) return end + start.slice(n);
-  // Nothing repeated: most cuts fall between words.
-  return had + (/\w$/.test(had) && /^\w/.test(more) ? " " : "") + more;
+  // At a line's start, spaces are its indent; after a space, they're one too many.
+  if (/\n$/.test(had)) return had + more.replace(/^\n+/, "");
+  return had + (/\s$/.test(had) ? start : more);
 }
 
 /**
@@ -137,25 +160,28 @@ async function whole(
   limit: number | null,
   ask: (messages: AgentMessage[], limit: number | null, before: string) => Promise<Answer>,
 ): Promise<ModelReply> {
+  /** The answer so far, up to its last whole line or sentence, and as it was cut. */
   let had = "";
+  let asCut = "";
   let room = limit;
   for (let gone = 0; ;) {
     const asked: AgentMessage[] = had
       ? [...messages, { role: "assistant", text: had, toolCalls: [] }, { role: "user", text: goOn(had) }]
       : messages;
     const { reply, cut } = await ask(asked, room, had);
-    const text = joined(had, reply.text ?? "");
+    const text = reply.text ? joined(had, reply.text) : asCut;
     if (!cut) return { ...reply, text: text || null };
     if (reply.toolCalls.length || !reply.text) {
       if (room !== null && room < LONGEST_REPLY_TOKENS) {
         room = LONGEST_REPLY_TOKENS;
         continue;
       }
-      if (!had) throw new Error(CALL_TOO_LONG);
-      return { text: had + CUT_OFF, toolCalls: [] };
+      if (!asCut) throw new Error(CALL_TOO_LONG);
+      return { text: asCut + CUT_OFF, toolCalls: [] };
     }
-    had = text;
-    if (++gone > GO_ON_MOST) return { text: had + CUT_OFF, toolCalls: [] };
+    asCut = text;
+    had = toLastWhole(text);
+    if (++gone > GO_ON_MOST) return { text: text + CUT_OFF, toolCalls: [] };
   }
 }
 
@@ -188,14 +214,18 @@ export function houseModel(
           fetcher,
         );
       let response = await call();
-      for (let waited = 0; waited < WAITS_MOST; waited++) {
-        const seconds = houseBusyFor(response);
-        if (seconds === null) break;
+      for (let soon = 0, waited = 0; ;) {
+        const asked = houseBusyFor(response);
+        if (asked === null) break;
+        const early = houseBusyWithACall(response) ? SOON_SECONDS[soon] : undefined;
+        if (early === undefined && waited++ === WAITS_MOST) break;
+        const seconds = Math.min(asked, early ?? asked);
+        const said = early === undefined || soon++ > 0;
         void response.body?.cancel().catch(() => {});
-        waiting?.(seconds);
+        if (said) waiting?.(seconds);
         await wait(seconds * 1000, signal);
         signal?.throwIfAborted();
-        waiting?.(null);
+        if (said) waiting?.(null);
         response = await call();
       }
       if (!response.ok) {

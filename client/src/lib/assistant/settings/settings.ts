@@ -4,6 +4,7 @@
  * setting as it stands and handed back in the turn's `changes`, for the drawer to apply at once or
  * once the person confirms it on its card (./catalog `waitsForConfirm`).
  */
+import { CHANGED } from "@/lib/assistant/claims";
 import type { Instruction } from "@/lib/assistant/instructions/format";
 import type { CapabilityModule, ToolSpec } from "@/lib/assistant/types";
 import {
@@ -216,6 +217,7 @@ export const settings: CapabilityModule = {
     const changes: SettingChange[] = [];
     return {
       id: "settings",
+      claims: [CHANGED],
       tools: [readSettingTool(), changeSettingTool()],
       rules: [],
       instructions: ASSISTANT_SETTINGS.map(settingInstruction),

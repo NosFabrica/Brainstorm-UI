@@ -23,6 +23,23 @@ const TOLD_AT_MOST = 20;
 
 const sizeOf = (messages: AgentMessage[]) => messages.reduce((n, m) => n + JSON.stringify(m).length, 0);
 
+/** The id of the post a tool's answer says was drafted; null for any other answer. */
+export function draftedPostId(m: Extract<AgentMessage, { role: "tool" }>): string | null {
+  const id = m.name === "draft_post" ? (m.output as { id?: unknown } | null)?.id : null;
+  return typeof id === "string" ? id : null;
+}
+
+/** The ids of the posts drafted in a conversation, those of turns let go among them. */
+export function postsDrafted(messages: AgentMessage[]): Set<string> {
+  return new Set(
+    messages.flatMap((m) => {
+      if (m.role === "tool") return draftedPostId(m) ?? [];
+      if (m.role !== "user") return [];
+      return apart(m.text).told.flatMap((l) => l.match(/ \/ Posts drafted: (.+)$/)?.[1].split(", ") ?? []);
+    }),
+  );
+}
+
 const inShort = (text: string) => {
   // On one line, so nothing said can read as the note's end.
   const line = text.replace(/\s+/g, " ").trim();
@@ -52,9 +69,11 @@ export function withRoom(messages: AgentMessage[], most = ROOM_MOST, to = ROOM_T
     const first = gone[0] as Extract<AgentMessage, { role: "user" }>;
     const { told: before, said } = apart(first.text);
     const reply = gone.findLast((m) => m.role === "assistant" && !!m.text);
+    // A post still on its card can be put right by its id: the note is all that names it now.
+    const posts = gone.flatMap((m) => (m.role === "tool" ? (draftedPostId(m) ?? []) : []));
     told.push(
       ...before,
-      `- They said: ${inShort(said)}${reply?.role === "assistant" ? ` / You answered: ${inShort(reply.text ?? "")}` : ""}`,
+      `- They said: ${inShort(said)}${reply?.role === "assistant" ? ` / You answered: ${inShort(reply.text ?? "")}` : ""}${posts.length ? ` / Posts drafted: ${posts.join(", ")}` : ""}`,
     );
   }
   // Before what the person said next, not a message of its own: some models take only turn about.

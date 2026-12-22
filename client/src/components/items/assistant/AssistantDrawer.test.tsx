@@ -3978,6 +3978,29 @@ describe("the Brainstorm Assistant, as it writes and when it's stopped", () => {
     expect(screen.getByTestId("assistant-setting-confirm")).toBeInTheDocument();
   });
 
+  it("stops the turn of a conversation that's deleted, and nothing of it comes back", async () => {
+    let stopped = false;
+    state.replies = [
+      says("Hi."),
+      (live: Live) => {
+        live.signal.addEventListener("abort", () => (stopped = true));
+        return writing("Once upon a time")(live);
+      },
+    ];
+    anywhere();
+    const user = await ask("hello");
+    await screen.findByText("Hi.");
+    await say(user, "tell me a story");
+    await screen.findByTestId("assistant-writing");
+    await user.click(screen.getByTestId("assistant-chats"));
+    await user.click(await screen.findByTestId("assistant-chat-delete"));
+    await user.click(screen.getByTestId("assistant-chat-delete"));
+    expect(stopped).toBe(true);
+    await waitFor(() => expect(screen.queryByTestId("add-by-asking-working")).toBeNull());
+    expect(screen.queryByText("Once upon a time")).toBeNull();
+    expect(Object.values({ ...localStorage }).some((kept) => String(kept).includes("tell me a story"))).toBe(false);
+  });
+
   it("says it's waiting for a busy Brainstorm AI", async () => {
     state.replies = [
       (live: Live) => {

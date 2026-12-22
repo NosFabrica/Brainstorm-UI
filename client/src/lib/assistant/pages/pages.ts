@@ -3,6 +3,7 @@
  * never a path the model makes up. The page is handed back in the turn's `page`, for the drawer to
  * open beside the chat.
  */
+import { OPENED } from "@/lib/assistant/claims";
 import { SEARCH_TABS } from "@/lib/assistant/search/search";
 import type { Instruction } from "@/lib/assistant/instructions/format";
 import type { CapabilityModule, ToolSpec } from "@/lib/assistant/types";
@@ -58,6 +59,7 @@ export const pages: CapabilityModule = {
     let page: { path: string; name: string } | null = null;
     return {
       id: "pages",
+      claims: [OPENED],
       tools: [openPageTool()],
       rules: [],
       instructions: ASSISTANT_PAGES.map(pageInstruction),
