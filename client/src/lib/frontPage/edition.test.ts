@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 import { describe, expect, it } from "vitest";
 import type { NostrEvent } from "nostr-tools";
 import { assemble } from "./corpus";
@@ -6,11 +7,14 @@ import {
   MASTHEAD,
   announcedIn,
   editionNumber,
+  printedNumber,
+  setNumber,
   emptyContext,
   longDay,
   recentHeadlines,
   standingPaper,
 } from "./edition";
+import { parsePage } from "./validate";
 import { corpusPrefix, editionHeader } from "./writer";
 
 // Amethyst's FrontPageEditionTest, case for case.
@@ -22,6 +26,20 @@ describe("continuity", () => {
     const days = ["2026-11-10", "2026-11-11", "2026-11-11", "2026-11-12", "2026-11-13"];
     expect(editionNumber(days, "2026-11-13")).toBe(4);
     expect(editionNumber([], "2026-11-13")).toBe(1);
+  });
+
+  it("reads the number a page prints, and sets it wherever the page says it", () => {
+    const html =
+      '<div class="folio"><span>Vol. I · No. 48</span></div><p>No. 7 bus. This edition Vol. I · No. 47, made here.</p>';
+    expect(printedNumber(html)).toBe(48);
+    expect(printedNumber("<p>No. 7 bus</p>")).toBeNull();
+
+    const doc = parsePage(html);
+    setNumber(doc, 11);
+    expect(doc.body.textContent).toBe("Vol. I · No. 11No. 7 bus. This edition Vol. I · No. 11, made here.");
+    // Not known: what the page says stands.
+    setNumber(doc, null);
+    expect(doc.body.textContent).toContain("Vol. I · No. 11");
   });
 
   it("recent headlines are the last five days before today", () => {

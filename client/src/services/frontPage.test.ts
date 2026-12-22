@@ -914,6 +914,21 @@ describe("printFrontPage", () => {
     expect(source?.title).toBe("Alice");
   });
 
+  it("prints the number the app knows, whatever the writer put", async () => {
+    vi.stubGlobal("fetch", provider({ pages: [PAGE.replace("No. X", "Vol. I · No. 48")] }));
+    const result = await printFrontPage({
+      key,
+      model: "m",
+      observer: OBSERVER,
+      readerName: "R",
+      relay: fakeRelay().relay as never,
+      context: { ...emptyContext(), number: 11 },
+    });
+    if (result.status !== "printed") throw new Error(result.status);
+    expect(result.html).toContain("Vol. I · No. 11");
+    expect(result.html).not.toContain("No. 48");
+  });
+
   it("sets the reader's forecast under the nameplate of the page that passes, and tells the writer nothing of it", async () => {
     const page = PAGE.replace(
       "<h1>The Nostr Observer</h1>",

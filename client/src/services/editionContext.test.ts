@@ -77,6 +77,35 @@ describe("the edition's context", () => {
     expect(fetch).not.toHaveBeenCalled();
   });
 
+  describe("the number follows the last paper's own", () => {
+    const numbered = (n: number) => page(`<div class="folio">Vol. I · No. ${n}</div>`);
+    /** The number of a print at `now`, the last paper being No. 10, printed at `last`. */
+    const after = async (last: string, now: string) => {
+      vi.stubGlobal("fetch", vi.fn());
+      const context = await loadEditionContext({
+        pubkey: READER,
+        history: { site: [], servers: [], session: { html: numbered(10), printedAt: Date.parse(last) } },
+        zone: "America/Chicago",
+        now: Date.parse(now),
+      });
+      return context.number;
+    };
+
+    it("one more, though this browser knows of fewer papers than were printed", async () => {
+      expect(await after("2026-11-12T12:00:00Z", "2026-11-13T12:00:00Z")).toBe(11);
+      // This morning's and tonight's are two papers: tonight is already tomorrow in UTC.
+      expect(await after("2026-11-12T12:00:00Z", "2026-11-13T04:00:00Z")).toBe(11);
+    });
+
+    it("one more the morning after an evening print, though the two share a UTC day", async () => {
+      expect(await after("2026-11-12T04:00:00Z", "2026-11-12T12:00:00Z")).toBe(11);
+    });
+
+    it("the same for a paper printed again, which takes the first one's place", async () => {
+      expect(await after("2026-11-12T12:00:00Z", "2026-11-12T15:00:00Z")).toBe(10);
+    });
+  });
+
   it("with nothing to read, is the first edition of the house paper", async () => {
     vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new Error("offline")));
     const context = await loadEditionContext({

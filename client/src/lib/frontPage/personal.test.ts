@@ -50,6 +50,22 @@ describe("the copy of a paper that is published", () => {
     expect(publishedCopy(marked, ["weather"])).toEqual({ html: marked, removed: [] });
   });
 
+  it("no longer names a section left out in the comment that lists the paper's sections", () => {
+    const listed = (names: string) => marked.replace("<body>", `<body><!-- sections: ${names} -->`);
+    // Named as it is headed, or as the writer was asked to head it.
+    const out = publishedCopy(listed("Front Page · Conditions · Your topics · Your Teams"), ["teams"]);
+    expect(out.html).toContain("<!-- sections: Front Page · Conditions · Your topics -->");
+
+    // A heading of the writer's own.
+    const own = listed("Conditions · The Card").replace("Your teams · Benfica", "The Card");
+    expect(publishedCopy(own, ["teams"]).html).toContain("<!-- sections: Conditions -->");
+
+    // Named there, and nowhere on the page.
+    expect(publishedCopy(listed("Conditions · Your weather"), ["weather"]).html).not.toContain("Your weather");
+    // None left: no empty list.
+    expect(publishedCopy(listed("Your teams"), ["teams"]).html).not.toContain("sections:");
+  });
+
   it("takes a passage out wherever it sits, and what it shared with another private section", () => {
     const page = paper(`
   <section class="lead-more"><p>Elsewhere in the city.</p><p data-personal="teams topics">Benfica's striker loves jazz.</p></section>`);

@@ -61,8 +61,8 @@ import {
 } from "@/services/printJob";
 import {
   PLANNING,
-  editionDayLabel,
   editionFullDate,
+  editionTabs,
   elapsed,
   statusLine,
   writeDetail,
@@ -507,13 +507,17 @@ function FrontPageBody({ user }: { user: ReturnType<typeof useActiveAccountDispl
     focusPanel(true);
   }, [printAsked]);
   // The days across the top: today's place first, then the earlier papers, newest first.
-  const stripDays: StripDay[] = past.map((edition) => {
-    const at = editionAt(edition);
+  const tabs = editionTabs(
+    past.map((e) => ({ at: editionAt(e), timed: e.printedAt !== undefined })),
+    when.now,
+    when.zone,
+    !!today,
+  );
+  const stripDays: StripDay[] = past.map((edition, i) => {
     const code = edition.from === "site" ? edition.entry.code : edition.paper.code;
     return {
       day: edition.day,
-      label: editionDayLabel(at, when.now, when.zone),
-      fullDate: editionFullDate(at, when.zone),
+      ...tabs[i],
       lead: pastHeadline(edition) ?? (code ? `Edition No. ${code}` : null),
     };
   });

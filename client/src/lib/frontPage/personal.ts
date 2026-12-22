@@ -14,6 +14,7 @@
  * Brainstorm's own: a paper printed by Amethyst or by the Assistant carries no such parts.
  */
 import { INTERESTS_DESK, type Corpus } from "./corpus";
+import { SECTION_SPLIT } from "./edition";
 import { flowFold } from "./flow";
 import { setGrid } from "./grid";
 import type { InterestKind } from "./interests";
@@ -34,6 +35,7 @@ const CONTAINERS = ".box, .band, section, aside, article";
  * taken out, with whatever that leaves empty, and a front page left with a gap beside its
  * lead set across the page (./flow). For a section the paper marks nowhere, the
  * element its heading sits in. A paper not yet set by ./grid and ./layout is set by them.
+ * The comment listing the paper's sections no longer names what was taken out.
  * `removed` names the sections something was taken out for; with none, and nothing to set,
  * `html` is the paper itself, unchanged.
  */
@@ -48,7 +50,12 @@ export function publishedCopy(
   const removed = new Set<PersonalSection>();
   // The front pages something was taken out of, to be set again if that left a gap.
   const folds = new Set<Element>();
+  // What the parts taken out were headed, for the comment that lists the paper's sections.
+  const headed: string[] = [];
   const remove = (el: Element) => {
+    for (const h of [el, ...Array.from(el.querySelectorAll(HEADINGS))]) {
+      if (h.matches(HEADINGS)) headed.push(plain(h).toLowerCase());
+    }
     const fold = el.closest(".fold");
     if (fold) folds.add(fold);
     takeOut(el);
@@ -75,9 +82,41 @@ export function publishedCopy(
     }
   }
 
-  if (removed.size === 0) return { html: gridded || laidOut ? serialize(doc) : html, removed: [] };
+  const unlisted = unlist(
+    doc,
+    (name) => keptPrivate.some((s) => HEADED[s].test(name)) || headed.some((h) => h.includes(name.toLowerCase())),
+  );
+  if (removed.size === 0) return { html: gridded || laidOut || unlisted ? serialize(doc) : html, removed: [] };
   folds.forEach((fold) => fold.isConnected && flowFold(fold));
   return { html: serialize(doc), removed: PERSONAL_SECTIONS.filter((s) => removed.has(s)) };
+}
+
+/**
+ * The writer lists the paper's sections in a comment (`<!-- sections: A · B -->`), which the
+ * next print reads back (./edition `announcedIn`): takes the ones [isPrivate] out of it, and
+ * the comment with its last. Whether it took any.
+ */
+function unlist(doc: Document, isPrivate: (name: string) => boolean): boolean {
+  let changed = false;
+  const visit = (node: Node) => {
+    if (node.nodeType !== 8) {
+      Array.from(node.childNodes).forEach(visit);
+      return;
+    }
+    const list = /^\s*sections\s*:([\s\S]*)$/i.exec(node.nodeValue ?? "");
+    if (!list) return;
+    const names = list[1]
+      .split(SECTION_SPLIT)
+      .map((n) => n.trim())
+      .filter(Boolean);
+    const kept = names.filter((n) => !isPrivate(n));
+    if (kept.length === names.length) return;
+    changed = true;
+    if (kept.length > 0) node.nodeValue = ` sections: ${kept.join(" · ")} `;
+    else node.parentNode?.removeChild(node);
+  };
+  visit(doc);
+  return changed;
 }
 
 /** The section each kind of interest belongs to. */

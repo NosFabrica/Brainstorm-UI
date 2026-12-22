@@ -55,7 +55,7 @@ import {
   profilesFrom,
   type Corpus,
 } from "@/lib/frontPage/corpus";
-import { EditionClock, emptyContext, type EditionContext } from "@/lib/frontPage/edition";
+import { EditionClock, emptyContext, setNumber, type EditionContext } from "@/lib/frontPage/edition";
 import { BRAINSTORM_LINKS, type PaperLinkSet } from "@/lib/frontPage/links";
 import type { WritingEffort } from "@/lib/frontPage/observerSchedule";
 import {
@@ -1028,6 +1028,8 @@ export async function printFrontPage({
       // Who each source is, and a link on the people a story names (./sources). After the
       // layout, which tells the lead's picture by the links the writer set.
       setSources(verdict.doc, corpus);
+      // The paper's number is the app's to say, as its weather is.
+      setNumber(verdict.doc, context.number);
       const html = withPaperCsp(serialize(verdict.doc));
       return {
         status: "printed",
