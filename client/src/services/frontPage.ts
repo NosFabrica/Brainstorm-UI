@@ -67,6 +67,7 @@ import {
 } from "@/lib/frontPage/plan";
 import { noteworthy, resolve, type ResolveChange } from "@/lib/frontPage/resolve";
 import type { ServiceEvent, WriteEvent } from "@/lib/frontPage/printProgress";
+import { STYLE_FLOOR } from "@/lib/frontPage/styleFloor";
 import { check, serialize, withPaperCsp, type Violation } from "@/lib/frontPage/validate";
 import {
   approxTokens,
@@ -931,7 +932,8 @@ export async function printFrontPage({
   const text = digest(corpus, undefined, context.clock);
   const size = { read: events.length, voices: new Set(events.map((e) => e.pubkey)).size, kept: keptInDigest(corpus) };
   // The system brief and this prefix are first, and the same, in every call of the print.
-  const prefix = corpusPrefix(text, editionHeader(readerName, readerLanguage(), context, corpus, size));
+  const header = editionHeader(readerName, readerLanguage(), context, corpus, size);
+  const prefix = corpusPrefix(text, `${header}\n\n${STYLE_FLOOR}`);
   const system: ChatMessage = { role: "system", content: systemPrompt() };
 
   // Pass 1: the plan. Anything short of a usable plan leaves today's single pass.
