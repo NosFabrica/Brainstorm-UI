@@ -36,4 +36,9 @@ describe("putting a small repair into the page", () => {
     expect(applyRepair(PAGE, `${good}\n${block(" ", "words")}`)).toBeNull();
     expect(applyRepair(PAGE, "I fixed the quote.")).toBeNull();
   });
+
+  it("takes a page sent back whole, and not one that stops partway", () => {
+    expect(applyRepair(PAGE, PAGE)).toBe(PAGE);
+    expect(applyRepair(PAGE, PAGE.slice(0, PAGE.indexOf("The bridge")))).toBeNull();
+  });
 });

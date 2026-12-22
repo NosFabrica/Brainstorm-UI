@@ -205,6 +205,22 @@ describe("print progress", () => {
     ]);
   });
 
+  it("says a page stopped partway, and how many quotes were mended", () => {
+    const p = run([
+      [0, w({ type: "sent", streamed: true })],
+      [1, { type: "cut-short", round: 1 }],
+      [2, { type: "checked", round: 1, quotes: 3, violations: 1, removed: 0, mended: 2 }],
+      [3, { type: "checked", round: 2, quotes: 3, violations: 0, removed: 0, mended: 1 }],
+    ]);
+    expect(p.log.slice(-5).map((l) => l.text)).toEqual([
+      "The page stopped partway: asking for it again",
+      "Punctuation put right in 2 quotes",
+      "Check found 1 problem",
+      "Punctuation put right in 1 quote",
+      "Check passed: 3 quotes verified",
+    ]);
+  });
+
   it("logs publishing and how the print ended", () => {
     const p = run([
       [0, { type: "end", outcome: "printed" }],

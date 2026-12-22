@@ -133,7 +133,7 @@ const ATTRIBUTION = new Set(["cite", "footer"]);
  * Text of one quote element, without its attribution (`cite`, `footer`). Text nodes are
  * joined with spaces, as validate.mjs replaced every tag with one: `a<br>b` is "a b".
  */
-function quoteText(el: Element): string {
+export function quoteText(el: Element): string {
   const parts: string[] = [];
   const walk = (node: Node) => {
     for (const child of Array.from(node.childNodes)) {
