@@ -208,7 +208,7 @@ export function lossesForPage(corpus: Corpus, ids: readonly string[], own: reado
   if (ids.length === 0) return "";
   return `These posts tell of a death, a grave illness or a bad injury, or answer somebody who told of one:
 ${named(corpus, ids)}${own.length > 0 ? `\nEach of these runs as a story: ${own.map((id) => `[${id}]`).join(", ")}` : ""}
-For a story built from one of them, these rules stand over the style above:
+For a story built from one of them, these rules stand over the style and any voice above:
 - The headline names the person who told of it and says who died, fell ill or was hurt, in ordinary words, such as "died" and "her mother".
 - Under the headline comes the story at once, with no line between them: what the post says, in one or two sentences, and then one quote from it.
 - Every sentence is a fact from the post. None says what the loss means, does or feels like, and none repeats a play on words the post makes.
