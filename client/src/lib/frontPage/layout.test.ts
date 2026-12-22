@@ -154,6 +154,66 @@ describe("the lead's columns", () => {
   });
 });
 
+describe("the lead's place in its column", () => {
+  const BOX = `<div class="box" id="aside"><p class="note">The post came with a picture of the bridge.</p></div>`;
+  const HEADS_AND_WORDS = `<p class="kicker">The Lead</p><h2 class="lead-head">The Bridge Opens</h2><p class="dek">After nine years.</p><p class="first">${words(400)}</p>`;
+  const column = (inside: string) =>
+    paper(
+      `${HEADER}<section class="fold"><div class="col span-8" id="col">${inside}</div>
+       <div class="col span-4"><article class="story"><p>${words(300)}</p></article></div></section>`,
+    );
+  /** What the column holds, top to bottom, and how the lead story itself opens. */
+  const set = (doc: Document) => {
+    setLayout(doc);
+    const col = doc.getElementById("col")!;
+    const story = doc.querySelector(".lead-head")!.parentElement!;
+    return {
+      column: Array.from(col.children, (el) => el.id || el.className),
+      lead: Array.from(story.children, (el) => el.className),
+    };
+  };
+  const LEAD = ["kicker", "lead-head", "dek", "first"];
+
+  it("is first: a box set above the headline goes under the story", () => {
+    const doc = column(`${BOX}<article class="story">${HEADS_AND_WORDS}</article>`);
+    const before = runs(doc.body).sort();
+    expect(set(doc)).toEqual({ column: ["story", "aside"], lead: LEAD });
+    expect(runs(doc.body).sort()).toEqual(expect.arrayContaining(before.filter((t) => /picture|Bridge|years/.test(t))));
+  });
+
+  it("is first when its heads stand loose in the column, and stays in one piece", () => {
+    expect(set(column(BOX + HEADS_AND_WORDS))).toEqual({ column: ["story", "aside"], lead: LEAD });
+  });
+
+  it("is first when the box stands inside the story, or another story stands over it", () => {
+    expect(set(column(`<article class="story">${BOX}${HEADS_AND_WORDS}</article>`))).toEqual({
+      column: ["story", "aside"],
+      lead: LEAD,
+    });
+    const other = `<article class="story" id="other"><h3>Ferries</h3><p>They sail.</p></article>`;
+    expect(set(column(`${other}${BOX}<article class="story">${HEADS_AND_WORDS}</article>`))).toEqual({
+      column: ["story", "other", "aside"],
+      lead: LEAD,
+    });
+  });
+
+  it("keeps its picture under the headline when a box stood between them", () => {
+    const art = `<figure class="lead-art"><img src="https://example.com/bridge.jpg" alt=""></figure>`;
+    expect(set(column(`${art}${BOX}<article class="story">${HEADS_AND_WORDS}</article>`))).toEqual({
+      column: ["story", "aside"],
+      lead: ["kicker", "lead-head", "dek", "lead-art", "first"],
+    });
+  });
+
+  it("leaves a box under the story, and a label over it, where they are", () => {
+    const label = `<p class="kicker" id="label">Front page</p>`;
+    expect(set(column(`${label}<article class="story">${HEADS_AND_WORDS}</article>${BOX}`))).toEqual({
+      column: ["label", "story", "aside"],
+      lead: LEAD,
+    });
+  });
+});
+
 describe("the lead's picture", () => {
   const event = (id: string) =>
     ({

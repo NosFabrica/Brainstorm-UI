@@ -109,7 +109,8 @@ function gatherBoxes(lead: Element): void {
 }
 
 /**
- * The lead story as one piece: its heads, then its picture, then its words. A picture set
+ * The lead story first in its column, and as one piece: its heads, then its picture, then its
+ * words. A box or another story over the headline goes under the whole of it. A picture set
  * above the headline pushes it down the screen, and one from a post the lead never cites is
  * another story's: that one is left out. Whether it cites it is known only with the `corpus`
  * the paper was made from, so a paper read back keeps the picture it was printed with.
@@ -118,6 +119,13 @@ function setLeadStory(lead: Element, corpus?: Corpus): void {
   const headline = lead.querySelector(".lead-head");
   const col = headline?.closest(".col");
   if (!headline || !col) return;
+
+  const over = Array.from(col.querySelectorAll(":scope > :is(.box, .story), :scope > .story > .box")).filter(
+    (el) => !el.contains(headline) && el.compareDocumentPosition(headline) & Node.DOCUMENT_POSITION_FOLLOWING,
+  );
+  // One inside a story that goes under goes with it.
+  const under = over.filter((el) => !over.some((other) => other !== el && other.contains(el)));
+  under.forEach((el) => el.remove());
 
   // The heads loose in the column, as some writers set them, are one story with what follows.
   let story = headline.closest(".story");
@@ -135,6 +143,7 @@ function setLeadStory(lead: Element, corpus?: Corpus): void {
     }
     story = made;
   }
+  story.after(...under);
   const above: Element[] = [];
   for (let el = story.previousElementSibling; el?.matches("figure"); el = el.previousElementSibling) above.unshift(el);
   story.prepend(...above);
@@ -146,8 +155,8 @@ function setLeadStory(lead: Element, corpus?: Corpus): void {
   );
   last.after(...early);
 
-  const under = last.nextElementSibling;
-  const picture = story.querySelector("figure.lead-art") ?? (under?.matches("figure") ? under : null);
+  const next = last.nextElementSibling;
+  const picture = story.querySelector("figure.lead-art") ?? (next?.matches("figure") ? next : null);
   if (!picture) return;
   if (corpus && !cites(story, picture, corpus)) picture.remove();
   // Whatever crop it was given: the lead's picture is shown whole (./layout.css).
