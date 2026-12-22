@@ -9,7 +9,7 @@
  * of `PLAN_INSTRUCTION`.
  */
 import type { NostrEvent } from "nostr-tools";
-import { corpusEvents, type Corpus } from "./corpus";
+import { corpusEvents, madeAt, type Corpus } from "./corpus";
 import { shortNpub } from "./desks";
 import { EditionClock } from "./edition";
 import houseCss from "./house.css?raw";
@@ -252,7 +252,7 @@ export function fullBlock(
   for (const event of ordered) {
     const author = corpus.profiles[event.pubkey]?.name ?? shortNpub(event.pubkey);
     const entry =
-      `## [${event.id}] kind ${event.kind} · ${neutralized(author)} · ${clock.stamp(event.created_at)}\n` +
+      `## [${event.id}] kind ${event.kind} · ${neutralized(author)} · ${madeAt(event, clock)}\n` +
       `tags:\n${neutralized(tagsJson(event))}\n` +
       `text:\n${neutralized(event.content ?? "")}\n\n`;
     if (entries.length + entry.length > cap) {

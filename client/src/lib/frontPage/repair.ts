@@ -8,7 +8,7 @@
  * an answer can't be placed or leaves as much to fix.
  */
 import type { NostrEvent } from "nostr-tools";
-import type { Corpus } from "./corpus";
+import { madeAt, type Corpus } from "./corpus";
 import { shortNpub, tagValue } from "./desks";
 import { EditionClock } from "./edition";
 import { linksLine } from "./links";
@@ -53,7 +53,7 @@ function postEntry(event: NostrEvent, corpus: Corpus, clock: EditionClock): stri
   const text = event.content ?? "";
   const cut = text.length > REPAIR_POST_CHARS;
   return [
-    `## [${event.id}] ${neutralized(author)} · ${clock.stamp(event.created_at)}${cut ? " · cut" : ""}`,
+    `## [${event.id}] ${neutralized(author)} · ${madeAt(event, clock)}${cut ? " · cut" : ""}`,
     ...(title ? [`title: ${neutralized(title)}`] : []),
     neutralized(text.slice(0, REPAIR_POST_CHARS)),
   ].join("\n");
