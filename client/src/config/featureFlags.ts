@@ -53,6 +53,14 @@ export const FEATURES = {
    * house's lists of its items, every one of them (components/search/SearchResults).
    */
   searchTagFilters: onStagingHost(),
+  /**
+   * What the Assistant's chat drafts besides posts, each switched on by itself: staging first
+   * (2026-12-22). The public site waits for the content policy. Off, its button, its line in the
+   * / menu and its drafts are all gone.
+   */
+  chatReplies: onStagingHost(),
+  chatComments: onStagingHost(),
+  chatQuotes: onStagingHost(),
 } as const;
 
 export type FeatureFlag = keyof typeof FEATURES;

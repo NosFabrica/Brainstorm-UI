@@ -8,6 +8,10 @@ asks:
   - which hashtags are popular this week
   - what are people talking about today
   - top hashtags right now
+slash: trending
+title: Trending
+hint: What people you trust are talking about
+starts: "What's trending on Nostr today?"
 owner: search
 ---
 

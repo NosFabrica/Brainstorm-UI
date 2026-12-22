@@ -48,6 +48,7 @@ import { cn } from "@/lib/utils";
 import { DeletedStub } from "@/components/share/DeletedStub";
 import { EventByline } from "@/components/share/eventPage/EventByline";
 import { EventFunnel } from "@/components/share/eventPage/EventFunnel";
+import { AnswerPost } from "@/components/share/eventPage/AnswerPost";
 import { EventMenu } from "@/components/share/eventPage/EventMenu";
 import { EventLinkInvalid, EventLoading, EventNotFound } from "@/components/share/eventPage/EventPageStates";
 import { EventPageHero } from "@/components/share/eventPage/EventPageHero";
@@ -254,6 +255,7 @@ function EventView({
     ptr && nevent && note ? (
       <EventMenu
         note={note}
+        authorName={authorName}
         id={ptr.id}
         nevent={nevent}
         naddr={naddr}
@@ -380,6 +382,9 @@ function EventView({
                 </Link>
               )}
             </div>
+
+            {/* Answering it, where a reader has just finished it. */}
+            <AnswerPost event={note} author={authorName} as="buttons" />
 
             {/* Under a listing: the seller's other things, then similar things
                 from other sellers — a shop page that leads somewhere. */}

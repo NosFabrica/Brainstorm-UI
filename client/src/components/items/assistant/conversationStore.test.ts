@@ -19,6 +19,7 @@ import {
   saveConversation,
   signingIn,
   testKeysFor,
+  waitingDrafts,
   watchChats,
   watchConversation,
   watchWorking,
@@ -264,5 +265,43 @@ describe("a conversation's test keys", () => {
     const keys = testKeysFor(ME, id);
     expect([...keys.keys()]).toEqual(["alice"]);
     expect(keys.get("alice")).toEqual(new Uint8Array(32).fill(10));
+  });
+});
+
+describe("the drafts that wait", () => {
+  it("are found in whichever conversation each is in, the newest first", () => {
+    saveConversation(ME, "one", { ...saying("add octocat", 1), posts: [{ key: "p0", text: "gm" }] });
+    vi.advanceTimersByTime(60_000);
+    saveConversation(ME, "two", saying("what's new?"));
+    vi.advanceTimersByTime(60_000);
+    saveConversation(ME, "three", {
+      ...saying("write a post"),
+      posts: [
+        { key: "p1", text: "first" },
+        { key: "p2", text: "second" },
+      ],
+    });
+    expect(waitingDrafts(ME).map((d) => [d.chat.id, "post" in d ? d.post.key : d.item.key])).toEqual([
+      ["three", "p2"],
+      ["three", "p1"],
+      ["one", "p0"],
+      ["one", "k0"],
+    ]);
+    expect(waitingDrafts(SOMEONE_ELSE)).toEqual([]);
+  });
+
+  it("keep what each is for, and which were deleted once out", () => {
+    const event = {
+      id: "e".repeat(64),
+      pubkey: "a".repeat(64),
+      kind: 1,
+      created_at: 1,
+      content: "?",
+      tags: [],
+      sig: "s",
+    };
+    const posts = [{ key: "p0", text: "Yes.", answers: { event, author: "Ana" } }];
+    saveConversation(ME, "one", { ...saying("reply"), posts, deleted: ["p9"] });
+    expect(loadConversation(ME, "one")).toMatchObject({ posts, deleted: ["p9"] });
   });
 });

@@ -5,6 +5,10 @@ summary: Drafting a post for the person to read over and publish under their own
 load: offered
 tools: [draft_post]
 order: 10
+slash: post
+title: Post
+hint: A short public note
+starts: "Write a post about "
 owner: assistant
 ---
 

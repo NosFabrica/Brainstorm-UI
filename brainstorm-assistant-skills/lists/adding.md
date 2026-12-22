@@ -5,6 +5,10 @@ summary: Adding things to the house dictionary's lists: open a list, draft an it
 load: offered
 tools: [open_list, draft_item]
 order: 10
+slash: list
+title: Add to a list
+hint: A book, a place, a GitHub account
+starts: "Add "
 owner: lists
 ---
 

@@ -1,4 +1,5 @@
 import { EntityMenu } from "@/components/share/EntityMenu";
+import { AnswerPost, useAnswerWays } from "@/components/share/eventPage/AnswerPost";
 import { originClientOf } from "@/lib/openInApp";
 import type { MinimalEvent } from "@/lib/noteRefs";
 
@@ -9,6 +10,7 @@ import type { MinimalEvent } from "@/lib/noteRefs";
  */
 export function EventMenu({
   note,
+  authorName,
   id,
   nevent,
   naddr,
@@ -18,6 +20,7 @@ export function EventMenu({
   origin,
 }: {
   note: MinimalEvent;
+  authorName: string;
   id: string;
   nevent: string;
   naddr: string | null;
@@ -26,8 +29,10 @@ export function EventMenu({
   mint: () => Promise<string>;
   origin: boolean;
 }) {
+  const answers = useAnswerWays(note);
   return (
     <EntityMenu
+      leading={answers.length > 0 && <AnswerPost event={note} author={authorName} as="menu" />}
       entity={{
         kind: "event",
         eventKind: note.kind,
