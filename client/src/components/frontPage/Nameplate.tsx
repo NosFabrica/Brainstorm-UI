@@ -14,7 +14,7 @@ const TEXT = '"Nameplate Text", Georgia, "Times New Roman", serif';
 
 /**
  * The top of the reader's paper as it will print, small: the rule, the name in the paper's
- * heavy serif and the line under it. Shown above the fields that set them (Make it yours,
+ * heavy serif and the line under it. Shown above the fields that set them (Name and look,
  * the first-run questions), so a name is chosen by how it reads on a nameplate.
  *
  * `name` blank: the standing name. `motto` blank: the paper writes its own line, and the

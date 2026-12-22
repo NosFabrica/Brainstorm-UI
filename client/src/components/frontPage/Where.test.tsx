@@ -16,29 +16,24 @@ const somerville: ObserverPlace = {
 
 const show = (props: Partial<Parameters<typeof Where>[0]> = {}) => {
   const onChoose = vi.fn();
-  render(<Where place={null} schedule="readable" saving={false} error={null} onChoose={onChoose} {...props} />);
+  render(<Where place={null} onChoose={onChoose} {...props} />);
   return onChoose;
 };
 const type = (text: string) =>
   fireEvent.change(screen.getByRole("textbox", { name: "City" }), { target: { value: text } });
 const submit = () => fireEvent.click(screen.getByRole("button", { name: "Search" }));
 
-describe("Where (the Your paper panel)", () => {
+describe("Where (the weather's place)", () => {
   beforeEach(() => {
     search.mockReset().mockResolvedValue([]);
   });
 
-  it("with no place, asks for a city, and says where what is typed goes and where the place shows", () => {
+  it("with no place, asks for a city, and says where what is typed goes", () => {
     show();
     expect(screen.getByRole("textbox", { name: "City" })).toHaveValue("");
     expect(screen.getByTestId("front-page-where-sent")).toHaveTextContent(
-      "Searching sends what you type from your browser to Open-Meteo",
+      "Searching sends the city you type to Open-Meteo, a weather service.",
     );
-    expect(screen.getByTestId("front-page-where-effect")).toHaveTextContent(
-      "Papers you print here carry the forecast for your place under their name",
-    );
-    // No place, nothing to publish or keep back.
-    expect(screen.queryByRole("switch")).toBeNull();
     // Nothing leaves before the reader asks, and an empty search asks nothing.
     type("Lis");
     expect(search).not.toHaveBeenCalled();
@@ -107,59 +102,10 @@ describe("Where (the Your paper panel)", () => {
     expect(onChoose).toHaveBeenLastCalledWith(null);
   });
 
-  it("with a place, the forecast is private until the reader publishes it, and the panel says what is sent", () => {
-    const onShowWeather = vi.fn();
-    show({ place: lisbon, weatherShown: false, onShowWeather });
-    const shown = screen.getByRole("switch", { name: "Show your weather in the paper you publish" });
-    expect(shown).not.toBeChecked();
-    expect(screen.getByTestId("front-page-yours-weather-shown")).toHaveTextContent("Private");
-    expect(screen.getByTestId("front-page-where-effect")).toHaveTextContent(
-      "its position, to about a kilometre, goes from your browser to Open-Meteo",
-    );
-    expect(screen.getByTestId("front-page-where-effect")).toHaveTextContent(
-      "Private, the forecast is left out of the paper you publish",
-    );
-    fireEvent.click(shown);
-    expect(onShowWeather).toHaveBeenCalledWith(true);
-  });
-
-  it("a published forecast says so, and can be made private again", () => {
-    const onShowWeather = vi.fn();
-    show({ place: lisbon, weatherShown: true, onShowWeather });
-    const shown = screen.getByRole("switch", { name: "Show your weather in the paper you publish" });
-    expect(shown).toBeChecked();
-    expect(screen.getByTestId("front-page-yours-weather-shown")).toHaveTextContent("Published");
-    fireEvent.click(shown);
-    expect(onShowWeather).toHaveBeenCalledWith(false);
-  });
-
-  it("holds while a choice saves, and says when the schedule didn't take it", () => {
-    const view = render(<Where place={lisbon} schedule="readable" saving error={null} onChoose={vi.fn()} />);
+  it("holds while what it is part of saves", () => {
+    show({ place: lisbon, disabled: true });
     expect(screen.getByRole("button", { name: "Change" })).toBeDisabled();
     expect(screen.getByRole("button", { name: "Remove" })).toBeDisabled();
     expect(screen.getByRole("radio", { name: "°F" })).toBeDisabled();
-    view.rerender(
-      <Where place={lisbon} schedule="readable" saving={false} error="No relay took it." onChoose={vi.fn()} />,
-    );
-    expect(screen.getByRole("alert")).toHaveTextContent("Not saved: No relay took it.");
-  });
-
-  it("with the schedule locked, unlocks from here and offers no field; unreadable, says nothing can be set", () => {
-    const onUnlock = vi.fn();
-    const view = render(
-      <Where place={null} schedule="locked" saving={false} error={null} onChoose={vi.fn()} onUnlock={onUnlock} />,
-    );
-    expect(screen.getByTestId("front-page-where-locked")).toHaveTextContent(
-      "Where you are is locked with your schedule.",
-    );
-    expect(screen.queryByRole("textbox", { name: "City" })).toBeNull();
-    const unlock = screen.getByRole("button", { name: "Unlock to edit where you are" });
-    expect(unlock).toHaveTextContent("Unlock to edit");
-    fireEvent.click(unlock);
-    expect(onUnlock).toHaveBeenCalledTimes(1);
-    view.rerender(<Where place={null} schedule="unknown" saving={false} error={null} onChoose={vi.fn()} />);
-    expect(screen.queryByRole("textbox", { name: "City" })).toBeNull();
-    expect(screen.queryByTestId("front-page-where-locked")).toBeNull();
-    expect(screen.getByTestId("front-page-where-unknown")).toBeInTheDocument();
   });
 });

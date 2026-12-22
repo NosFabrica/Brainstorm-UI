@@ -70,6 +70,8 @@ const state = vi.hoisted(() => ({
   /** The faces found by the time a paper stops waiting for them. */
   facesSoFar: undefined as PaperFaces | undefined,
   /** Whether Brainstorm AI prints here (hooks/useHouseModel): not offered, unless a test says. */
+  /** What of the plan's AI is used (hooks/useAiUsage); nothing known, unless a test says. */
+  usage: null as unknown,
   house: { status: "off" } as { status: "off" } | { status: "checking" } | { status: "ready"; model: string },
 }));
 
@@ -121,6 +123,7 @@ vi.mock("@/hooks/useActiveAccountDisplay", () => ({
   useActiveAccountDisplay: () => state.user,
 }));
 vi.mock("@/hooks/useAgentKeys", () => ({ useAgentKeys: () => ({ reveal: vi.fn(), ...state.keys }) }));
+vi.mock("@/hooks/useAiUsage", () => ({ useAiUsage: () => ({ usage: state.usage }) }));
 vi.mock("@/hooks/useHouseModel", () => ({ useHouseModel: () => state.house }));
 // The morning schedule card has its own tests (lib/scheduledTasks, services/observerSchedule).
 vi.mock("@/hooks/useObserverSchedule", () => ({
@@ -217,7 +220,7 @@ vi.mock("@/hooks/useRunnerSite", () => ({
   },
 }));
 
-// The Assistant's own keys have their tests with the schedule card (MorningSchedule); here it has none to check yet.
+// The Assistant's own keys have their tests with the Morning paper screen (yourPaper/Morning); here it has none to check yet.
 vi.mock("@/hooks/useAssistantAgentKeys", () => ({
   useAssistantAgentKeys: () => ({ reveal: () => {}, reload: () => {}, wrote: () => {}, status: "loading" }),
 }));
@@ -274,6 +277,31 @@ const printed = {
   rounds: 1,
 };
 
+/** A setting's row in the "Your paper" panel, by its title. */
+const settingRow = async (title: string) =>
+  within(await screen.findByTestId("front-page-panel")).findByRole("button", { name: new RegExp(`^${title}`) });
+/** Opens a setting's screen from its row. */
+const openSetting = async (title: string) => {
+  const row = await settingRow(title);
+  await waitFor(() => expect(row).not.toBeDisabled());
+  fireEvent.click(row);
+  return within(screen.getByTestId("front-page-panel"));
+};
+/** Who writes it, with the model and the writing effort in view. */
+const openWriterOptions = async () => {
+  const at = await openSetting("Who writes it");
+  if (!at.queryByRole("group", { name: "Writing effort" }))
+    fireEvent.click(at.getByRole("button", { name: "More options" }));
+  return at;
+};
+const press = (at: ReturnType<typeof within>, name: string | RegExp) =>
+  fireEvent.click(at.getByRole("button", { name }));
+const SETTINGS = ["Morning paper", "Who writes it", "What's in it", "Name and look", "Who can read it"];
+const settingTitles = (panel: HTMLElement) =>
+  within(within(panel).getByRole("list", { name: "Settings" }))
+    .getAllByRole("button")
+    .map((b) => SETTINGS.find((t) => b.textContent?.startsWith(t)));
+
 describe("FrontPagePage", () => {
   beforeEach(() => {
     state.house = { status: "off" };
@@ -314,21 +342,28 @@ describe("FrontPagePage", () => {
     document.documentElement.classList.remove("dark");
   });
 
-  it("when the provider lists no models, says what to type before Print is offered", async () => {
+  it("when the provider lists no models, asks for one to be named before Print is offered", async () => {
     state.models = [];
     renderWithProviders(<FrontPagePage />);
-    expect(await screen.findByTestId("front-page-model-hint")).toHaveTextContent("Name a model to print");
+    await waitFor(async () => expect(await settingRow("Who writes it")).toHaveTextContent("Choose a model to print"));
     expect(screen.getByTestId("front-page-print")).toBeDisabled();
-    fireEvent.change(screen.getByTestId("front-page-model-input"), { target: { value: "llama3.3" } });
-    expect(screen.queryByTestId("front-page-model-hint")).toBeNull();
-    expect(screen.getByTestId("front-page-print")).not.toBeDisabled();
+    const writer = await openSetting("Who writes it");
+    // The one thing missing is in the open, not behind More options.
+    expect(writer.getByTestId("front-page-model-hint")).toHaveTextContent("Name a model to print");
+    fireEvent.change(writer.getByTestId("front-page-model-input"), { target: { value: "llama3.3" } });
+    expect(writer.queryByTestId("front-page-model-hint")).toBeNull();
+    // Still there to finish typing in.
+    expect(writer.getByTestId("front-page-model-input")).toHaveValue("llama3.3");
+    press(writer, "Save");
+    await waitFor(() => expect(screen.getByTestId("front-page-print")).not.toBeDisabled());
+    expect(await settingRow("Who writes it")).toHaveTextContent("Your own AI: llama3.3");
   });
 
   it("names a model the reader's own provider has as the example of what to type", async () => {
     state.models = [];
     state.keys = { status: "ready", keys: [{ key: "sk-ant-x", url: "https://api.anthropic.com/v1" }] };
     renderWithProviders(<FrontPagePage />);
-    const hint = await screen.findByTestId("front-page-model-hint");
+    const hint = await (await openSetting("Who writes it")).findByTestId("front-page-model-hint");
     expect(hint).toHaveTextContent("Name a model to print, e.g. claude-opus-5-5");
     expect(hint).not.toHaveTextContent("llama");
   });
@@ -337,7 +372,7 @@ describe("FrontPagePage", () => {
     state.models = [];
     state.keys = { status: "ready", keys: [{ key: "sk-x", url: "https://api.openai.com/v1" }] };
     const view = renderWithProviders(<FrontPagePage />);
-    const hint = await screen.findByTestId("front-page-model-hint");
+    const hint = await (await openSetting("Who writes it")).findByTestId("front-page-model-hint");
     expect(hint).toHaveTextContent("Name a model to print, as OpenAI names it");
     expect(hint).not.toHaveTextContent("llama");
     state.keys = { status: "ready", keys: [{ key: "", url: "http://localhost:11434/v1" }] };
@@ -412,14 +447,10 @@ describe("FrontPagePage", () => {
       const panel = screen.getByTestId("front-page-panel");
       const setup = within(panel).getByTestId("front-page-setup");
       expect(setup).toHaveTextContent("To print your paper");
-      const sections = within(panel).getAllByRole("region");
-      expect(sections.map((s) => s.getAttribute("aria-label"))).toEqual([
-        "Delivery",
-        "Publishing",
-        "Where",
-        "Make it yours",
-      ]);
-      expect(setup.compareDocumentPosition(sections[0]) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+      // The settings are all there under it.
+      expect(settingTitles(panel)).toEqual(SETTINGS);
+      const list = within(panel).getByRole("list", { name: "Settings" });
+      expect(setup.compareDocumentPosition(list) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
       expect(within(panel).queryByTestId("front-page-print")).toBeNull();
     });
 
@@ -908,16 +939,15 @@ describe("FrontPagePage", () => {
     // Nothing around the paper: with today's printed and setup done, the panel starts shut.
     expect(screen.queryByTestId("front-page-hero")).toBeNull();
     expect(screen.queryByTestId("front-page-panel")).toBeNull();
-    expect(screen.queryByTestId("front-page-schedule")).toBeNull();
     // Nothing before today: the strip holds today alone.
     expect(within(screen.getByTestId("front-page-days")).getAllByRole("button")).toHaveLength(1);
     const toggle = screen.getByTestId("front-page-panel-toggle");
     expect(toggle).toHaveAttribute("aria-expanded", "false");
     fireEvent.click(toggle);
     const panel = screen.getByTestId("front-page-panel");
-    expect(within(panel).getByTestId("front-page-schedule")).toHaveTextContent("Not scheduled");
-    const hint = within(panel).getByTestId("front-page-printed-today");
-    expect(hint).toHaveTextContent("Already printed today");
+    expect(await settingRow("Morning paper")).toHaveTextContent("Off");
+    const hint = within(panel).getByTestId("front-page-status");
+    expect(hint).toHaveTextContent(/^Today's paper is ready\. Printed at .+\.$/);
     await waitFor(() => expect(screen.getByTestId("front-page-print")).not.toBeDisabled());
     expect(screen.getByTestId("front-page-print")).toHaveTextContent("Print again");
     // The paper is beside it: nothing to open. The tick is decoration.
@@ -959,7 +989,16 @@ describe("FrontPagePage", () => {
       renderWithProviders(<FrontPagePage />);
       await screen.findByTestId("front-page-frame");
       fireEvent.click(screen.getByTestId("front-page-panel-toggle"));
-      expect(loose(screen.getByTestId("front-page-panel"))).toEqual({ of: true, loose: [] });
+      const found = [];
+      for (const title of SETTINGS) {
+        // This schedule's time is a morning in Tokyo, whatever it is here.
+        const at = await openSetting(title === "Morning paper" ? "(Morning|Scheduled) paper" : title);
+        found.push(loose(screen.getByTestId("front-page-panel")));
+        press(at, "Back");
+      }
+      expect(found.flatMap((f) => f.loose)).toEqual([]);
+      // There is such text in some of them, or this says nothing.
+      expect(found.some((f) => f.of)).toBe(true);
     });
 
     it("sideways, however many days are in the strip", async () => {
@@ -1072,7 +1111,7 @@ describe("FrontPagePage", () => {
     const late = renderWithProviders(<FrontPagePage />);
     expect(await screen.findByTestId("front-page-frame")).toBeInTheDocument();
     fireEvent.click(screen.getByTestId("front-page-panel-toggle"));
-    expect(await screen.findByTestId("front-page-printed-today")).toHaveTextContent("Already printed today");
+    expect(await screen.findByTestId("front-page-status")).toHaveTextContent("Today's paper is ready.");
     late.unmount();
 
     // Where it is noon, it is yesterday's: the latest paper, said to be that, and no hint.
@@ -1090,7 +1129,7 @@ describe("FrontPagePage", () => {
     expect(screen.queryByTestId("front-page-today")).toBeNull();
     const panel = screen.getByTestId("front-page-panel");
     await waitFor(() => expect(within(panel).getByTestId("front-page-print")).not.toBeDisabled());
-    expect(screen.queryByTestId("front-page-printed-today")).toBeNull();
+    expect(screen.getByTestId("front-page-status")).toHaveTextContent("No paper yet today.");
   });
 
   it("with only older papers, shows the latest one, dated, never as today's", async () => {
@@ -1116,7 +1155,7 @@ describe("FrontPagePage", () => {
     expect(latest).toHaveTextContent("Tuesday, November 10, 2026");
     expect(latest).toHaveTextContent("Today's hasn't been printed yet");
     expect(screen.queryByTestId("front-page-today")).toBeNull();
-    expect(screen.queryByTestId("front-page-printed-today")).toBeNull();
+    expect(screen.getByTestId("front-page-status")).toHaveTextContent("No paper yet today.");
     expect(screen.getByTestId("front-page-past-edition-2026-11-10")).toHaveAttribute("aria-pressed", "true");
     expect(screen.getByTestId("front-page-past-edition-2026-11-09")).toHaveAttribute("aria-pressed", "false");
     // One way to print: the strip's first place. No hero around the paper, no Print again.
@@ -1180,31 +1219,25 @@ describe("FrontPagePage", () => {
       state.fetchBlob.mockResolvedValue("<html><body><p>edition 2</p></body></html>");
     };
 
-    it("with no paper today, is open beside the paper: Print, Delivery, Publishing, Where, Make it yours, in that order", async () => {
+    it("with no paper today, is open beside the paper: where today's paper stands, Print, then the settings", async () => {
       older();
       renderWithProviders(<FrontPagePage />);
       const panel = await screen.findByRole("complementary", { name: "Your paper" });
       expect(panel).toBe(screen.getByTestId("front-page-panel"));
-      const sections = within(panel).getAllByRole("region");
-      expect(sections.map((s) => s.getAttribute("aria-label"))).toEqual([
-        "Print",
-        "Delivery",
-        "Publishing",
-        "Where",
-        "Make it yours",
-      ]);
-      const [print, delivery, publishing, where, yours] = sections;
-      await waitFor(() => expect(within(print).getByTestId("front-page-print")).not.toBeDisabled());
-      expect(within(print).getByTestId("front-page-print")).toHaveTextContent("Print today's paper");
-      expect(within(delivery).getByTestId("front-page-schedule")).toHaveTextContent("Not scheduled");
-      expect(within(publishing).getByTestId("front-page-publish-switch")).toBeInTheDocument();
-      expect(within(where).getByRole("textbox", { name: "City" })).toBeInTheDocument();
-      expect(within(yours).getByRole("textbox", { name: "Paper's name" })).toBeInTheDocument();
+      const print = within(panel).getByTestId("front-page-print");
+      await waitFor(() => expect(print).not.toBeDisabled());
+      expect(print).toHaveTextContent("Print today's paper");
+      const status = within(panel).getByTestId("front-page-status");
+      expect(status).toHaveTextContent("No paper yet today.");
+      expect(settingTitles(panel)).toEqual(SETTINGS);
+      const list = within(panel).getByRole("list", { name: "Settings" });
+      expect(status.compareDocumentPosition(print) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+      expect(print.compareDocumentPosition(list) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
       // Last, who can read all of it.
       const privacy = within(panel).getByTestId("front-page-privacy");
       expect(privacy).toHaveTextContent("encrypted");
       expect(privacy).toHaveTextContent("Only you can read them.");
-      expect(yours.compareDocumentPosition(privacy) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+      expect(list.compareDocumentPosition(privacy) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
       // The paper keeps its place beside it; nothing is a dialog or a hero any more.
       expect(await screen.findByTestId("front-page-frame")).toBeInTheDocument();
       expect(screen.queryByTestId("front-page-hero")).toBeNull();
@@ -1229,7 +1262,7 @@ describe("FrontPagePage", () => {
       await screen.findByTestId("front-page-past-view");
       // The panel is the reader's paper, whichever day is on the page: Print is here too.
       fireEvent.click(screen.getByTestId("front-page-panel-toggle"));
-      expect(screen.getByTestId("front-page-printed-today")).toHaveTextContent("Already printed today");
+      expect(screen.getByTestId("front-page-status")).toHaveTextContent("Today's paper is ready.");
       fireEvent.click(screen.getByRole("button", { name: "Open today's paper" }));
       await waitFor(() => expect(screen.getByTestId("front-page-today")).toBeInTheDocument());
       expect(window.location.search).toBe("");
@@ -1287,18 +1320,27 @@ describe("FrontPagePage", () => {
         expect(screen.queryByRole("complementary")).toBeNull();
         expect(screen.getByTestId("front-page-past-view")).not.toContainElement(sheet);
         expect(screen.getByTestId("front-page-frame")).toBeInTheDocument();
-        // The same sections as beside the paper.
-        const sections = within(sheet).getAllByRole("region");
-        expect(sections.map((s) => s.getAttribute("aria-label"))).toEqual([
-          "Print",
-          "Delivery",
-          "Publishing",
-          "Where",
-          "Make it yours",
-        ]);
+        // The same settings as beside the paper.
+        expect(settingTitles(sheet)).toEqual(SETTINGS);
         fireEvent.keyDown(sheet, { key: "Escape" });
         await waitFor(() => expect(sheetShut()).toBe(true));
         expect(toggle).toHaveAttribute("aria-expanded", "false");
+      });
+
+      it("with changes not saved, asks before Escape shuts it", async () => {
+        older();
+        renderWithProviders(<FrontPagePage />);
+        await screen.findByTestId("front-page-frame");
+        fireEvent.click(screen.getByTestId("front-page-panel-toggle"));
+        const sheet = await screen.findByRole("dialog", { name: "Your paper" });
+        const at = await openSetting("Name and look");
+        fireEvent.change(at.getByRole("textbox", { name: "Name" }), { target: { value: "The Morning Me" } });
+        fireEvent.keyDown(sheet, { key: "Escape" });
+        const ask = await at.findByRole("alertdialog", { name: "Save your changes?" });
+        expect(sheetShut()).toBe(false);
+        fireEvent.click(within(ask).getByRole("button", { name: "Don't save" }));
+        await waitFor(() => expect(sheetShut()).toBe(true));
+        expect(state.updateSchedule).not.toHaveBeenCalled();
       });
 
       it("over today's paper, the hint's Open uncovers it", async () => {
@@ -1426,7 +1468,7 @@ describe("FrontPagePage", () => {
     });
     renderWithProviders(<FrontPagePage />);
     await waitFor(() => expect(screen.getByTestId("front-page-print")).not.toBeDisabled());
-    expect(screen.getByTestId("front-page-publish-switch")).toHaveAttribute("data-state", "checked");
+    expect(await settingRow("Who can read it")).toHaveTextContent("Anyone");
     fireEvent.click(screen.getByTestId("front-page-print"));
 
     // Nothing goes out before the reader says yes.
@@ -1449,9 +1491,9 @@ describe("FrontPagePage", () => {
     });
     expect(await screen.findByTestId("front-page-publish-status")).toHaveTextContent("On your Observer");
 
-    // The way to the site is with the switch, in the panel's Publishing.
-    const publishing = within(screen.getByTestId("front-page-panel")).getByRole("region", { name: "Publishing" });
-    const links = await within(publishing).findByTestId("front-page-observer-links");
+    // The way to the site is with who can read it.
+    const readers = await openSetting("Who can read it");
+    const links = await readers.findByTestId("front-page-observer-links");
     expect(links.querySelector("a")?.getAttribute("href")).toMatch(/observer\.nsite\.lol$/);
     fireEvent.click(screen.getByTestId("front-page-info"));
     expect(
@@ -1459,12 +1501,25 @@ describe("FrontPagePage", () => {
     ).toBeNull();
   });
 
-  it("with publishing turned off, prints without publishing and remembers the choice", async () => {
+  /** "Only me" in "Who can read it", saved. */
+  const keepToMyself = async () => {
+    const readers = await openSetting("Who can read it");
+    fireEvent.click(readers.getByRole("radio", { name: /^Only me/ }));
+    press(readers, "Save");
+  };
+
+  it("read by the reader alone, prints without publishing and remembers the choice", async () => {
+    state.signedIn = { pubkey: "a".repeat(64) };
+    state.updateSchedule.mockResolvedValue({ success: true, absent: true });
     state.print.mockResolvedValue(printed);
     renderWithProviders(<FrontPagePage />);
     await waitFor(() => expect(screen.getByTestId("front-page-print")).not.toBeDisabled());
-    fireEvent.click(screen.getByTestId("front-page-publish-switch"));
+    await keepToMyself();
+    expect(await settingRow("Who can read it")).toHaveTextContent("Only you");
     expect(localStorage.getItem(`frontPage:publish:${"a".repeat(64)}`)).toBe("off");
+    // Never a reason to make a schedule: with none, this device holds the choice.
+    expect(state.updateSchedule.mock.calls[0][1]).toEqual({ existingOnly: true });
+    state.signedIn = undefined;
     fireEvent.click(screen.getByTestId("front-page-print"));
     await screen.findByTestId("front-page-frame");
     expect(state.publish).not.toHaveBeenCalled();
@@ -1486,11 +1541,18 @@ describe("FrontPagePage", () => {
     state.signedIn = { pubkey: "a".repeat(64) };
     renderWithProviders(<FrontPagePage />);
     await waitFor(() => expect(screen.getByTestId("front-page-print")).not.toBeDisabled());
-    fireEvent.click(screen.getByTestId("front-page-publish-switch"));
-    expect(await screen.findByTestId("front-page-publish-unsaved")).toHaveTextContent(
-      "None of your write relays took the change.",
+    await keepToMyself();
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Saved on this device only: None of your write relays took the change.",
     );
-    expect(screen.getByTestId("front-page-publish-switch")).toHaveAttribute("data-state", "unchecked");
+    // Sent again as it is, it is the same choice.
+    press(within(screen.getByTestId("front-page-panel")), "Save");
+    await waitFor(() => expect(state.updateSchedule).toHaveBeenCalledTimes(2));
+    const doc = { public: [], private: [["task", "observer"]] };
+    expect(state.updateSchedule.mock.calls[1][0](doc).private).toContainEqual(["param", "publish", "no"]);
+    await waitFor(() => expect(screen.getByRole("button", { name: "Save" })).not.toBeDisabled());
+    press(within(screen.getByTestId("front-page-panel")), "Back");
+    expect(await settingRow("Who can read it")).toHaveTextContent("Only you");
     state.signedIn = undefined;
   });
 
@@ -1501,7 +1563,7 @@ describe("FrontPagePage", () => {
     renderWithProviders(<FrontPagePage />);
     await waitFor(() => expect(screen.getByTestId("front-page-print")).not.toBeDisabled());
     fireEvent.click(screen.getByTestId("front-page-print"));
-    fireEvent.click(screen.getByTestId("front-page-publish-switch"));
+    await keepToMyself();
     finish(printed);
     await screen.findByTestId("front-page-frame");
     expect(state.publish).not.toHaveBeenCalled();
@@ -1886,6 +1948,8 @@ describe("FrontPagePage", () => {
       fireEvent.click(screen.getByTestId("front-page-print"));
       await waitFor(() => expect(state.print).toHaveBeenCalled());
       await act(async () => held.emit({ type: "write", round: 1, event: { type: "sent", streamed: true } }));
+      const writer = await openWriterOptions();
+      expect(writer.getByRole("combobox", { name: "Model" })).toBeInTheDocument();
       const before = state.estimates;
       // A second of streaming: ten updates.
       for (let i = 0; i < 10; i++) {
@@ -2037,6 +2101,237 @@ describe("FrontPagePage: settings and the Assistant through the schedule", () =>
     state.user = { pubkey: "a".repeat(64), npub: "npub1lira", displayName: "Lira" };
   });
 
+  describe("Your paper: a short list, each setting on a screen of its own", () => {
+    const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+    const daily = ["cron", "0 6 * * *", zone, "1"];
+    const panel = () => screen.findByTestId("front-page-panel");
+    const row = settingRow;
+    const open = openSetting;
+    const edited = (call = 0) => {
+      const change = state.updateSchedule.mock.calls[call][0] as (doc: unknown) => {
+        public: string[][];
+        private: string[][];
+      };
+      return change((state.schedule as { doc: unknown }).doc);
+    };
+
+    beforeEach(() => {
+      state.assistant = ASSISTANT;
+    });
+    afterEach(() => {
+      state.assistant = "t";
+      flags.observerFallback = false;
+    });
+
+    it("lists five settings, each saying what is chosen, with nothing else to read", async () => {
+      state.schedule = scheduleWith([
+        daily,
+        ["param", "model", "openai/gpt-4o-mini"],
+        ["param", "place", "Lisbon, Portugal", "38.72", "-9.13", "metric"],
+        ["teams", "Benfica", "Liverpool"],
+        ["topics", "Jazz"],
+        ["masthead", "The Morning Reader"],
+        ["look", "metro"],
+      ]);
+      renderWithProviders(<FrontPagePage />);
+      const list = within(await panel()).getByRole("list", { name: "Settings" });
+      await waitFor(() => expect(list).toHaveTextContent("gpt-4o-mini"));
+      expect(
+        within(list)
+          .getAllByRole("button")
+          .map((b) => b.textContent),
+      ).toEqual([
+        "Morning paperEvery day, 6:00 AM",
+        "Who writes itYour own AI: openai/gpt-4o-mini",
+        "What's in it2 teams, 1 topic, weather",
+        "Name and lookThe Morning Reader, Metro",
+        "Who can read itAnyone",
+      ]);
+      expect(within(await panel()).queryByRole("textbox")).toBeNull();
+      expect(within(await panel()).queryByRole("switch")).toBeNull();
+    });
+
+    it("opens a setting in the panel's place, and Back returns to its row", async () => {
+      state.schedule = scheduleWith([daily]);
+      renderWithProviders(<FrontPagePage />);
+      const screenOf = await open("Name and look");
+      const title = screenOf.getByRole("heading", { name: "Name and look" });
+      await waitFor(() => expect(title).toHaveFocus());
+      expect(screenOf.queryByRole("list", { name: "Settings" })).toBeNull();
+      expect(screenOf.queryByTestId("front-page-print")).toBeNull();
+      expect(screenOf.getByRole("button", { name: "Save" })).toBeDisabled();
+      fireEvent.click(screenOf.getByRole("button", { name: "Back" }));
+      await waitFor(async () => expect(await row("Name and look")).toHaveFocus());
+      expect(state.updateSchedule).not.toHaveBeenCalled();
+    });
+
+    it("saves a screen once, then shows the list with the new choice", async () => {
+      state.schedule = scheduleWith([daily, ["masthead", "The Daily Me"]]);
+      renderWithProviders(<FrontPagePage />);
+      const s = await open("Name and look");
+      fireEvent.change(s.getByRole("textbox", { name: "Name" }), { target: { value: "The Lisbon Reader" } });
+      fireEvent.click(s.getByRole("radio", { name: "Funnies" }));
+      fireEvent.click(s.getByRole("button", { name: "Save" }));
+      expect(await row("Name and look")).toHaveTextContent("The Lisbon Reader, Funnies");
+      expect(state.updateSchedule).toHaveBeenCalledTimes(1);
+      expect(edited().private).toEqual(
+        expect.arrayContaining([daily, ["masthead", "The Lisbon Reader"], ["look", "funnies"]]),
+      );
+    });
+
+    it("asks before changes are lost, going back or shutting the panel", async () => {
+      state.schedule = scheduleWith([daily, ["masthead", "The Daily Me"]]);
+      renderWithProviders(<FrontPagePage />);
+      let s = await open("Name and look");
+      const rename = () =>
+        fireEvent.change(s.getByRole("textbox", { name: "Name" }), { target: { value: "The Lisbon Reader" } });
+      rename();
+      fireEvent.click(s.getByRole("button", { name: "Back" }));
+      expect(s.getByRole("alertdialog", { name: "Save your changes?" })).toBeInTheDocument();
+      fireEvent.click(s.getByRole("button", { name: "Don't save" }));
+      expect(await row("Name and look")).toHaveTextContent("The Daily Me");
+      expect(state.updateSchedule).not.toHaveBeenCalled();
+
+      s = await open("Name and look");
+      rename();
+      fireEvent.click(screen.getByTestId("front-page-panel-toggle"));
+      // Still open, asking.
+      fireEvent.click(
+        within(s.getByRole("alertdialog", { name: "Save your changes?" })).getByRole("button", { name: "Save" }),
+      );
+      await waitFor(() => expect(screen.queryByTestId("front-page-panel")).toBeNull());
+      expect(state.updateSchedule).toHaveBeenCalledTimes(1);
+      expect(edited().private).toContainEqual(["masthead", "The Lisbon Reader"]);
+    });
+
+    it("a save that didn't land stays on the screen, says so, and can be tried again", async () => {
+      state.schedule = scheduleWith([daily, ["masthead", "The Daily Me"]]);
+      state.updateSchedule.mockResolvedValueOnce({
+        success: false,
+        error: "None of your write relays took the change.",
+      });
+      renderWithProviders(<FrontPagePage />);
+      const s = await open("Name and look");
+      fireEvent.change(s.getByRole("textbox", { name: "Name" }), { target: { value: "The Lisbon Reader" } });
+      fireEvent.click(s.getByRole("button", { name: "Save" }));
+      expect(await s.findByRole("alert")).toHaveTextContent("Not saved: None of your write relays took the change.");
+      expect(s.getByRole("textbox", { name: "Name" })).toHaveValue("The Lisbon Reader");
+      fireEvent.click(s.getByRole("button", { name: "Save" }));
+      expect(await row("Name and look")).toHaveTextContent("The Lisbon Reader");
+    });
+
+    it("the morning paper's switch saves as it is pressed, with no Save", async () => {
+      state.schedule = scheduleWith([daily]);
+      renderWithProviders(<FrontPagePage />);
+      const s = await open("Morning paper");
+      fireEvent.click(s.getByRole("switch", { name: "Print a morning paper" }));
+      await waitFor(() => expect(state.updateSchedule).toHaveBeenCalledTimes(1));
+      expect(edited().private).toContainEqual(["paused"]);
+      await waitFor(() => expect(s.getByRole("switch", { name: "Print a morning paper" })).not.toBeChecked());
+      fireEvent.click(s.getByRole("button", { name: "Back" }));
+      expect(await row("Morning paper")).toHaveTextContent("Off");
+    });
+
+    it("the time, the days and who prints are one save", async () => {
+      localStorage.setItem(`frontPage:observerNotice:${"a".repeat(64)}`, "1");
+      state.schedule = scheduleWith([daily]);
+      renderWithProviders(<FrontPagePage />);
+      const s = await open("Morning paper");
+      fireEvent.change(s.getByLabelText("What time?"), { target: { value: "07:30" } });
+      fireEvent.click(s.getByRole("button", { name: "Sunday" }));
+      fireEvent.click(s.getByRole("radio", { name: /^My Assistant/ }));
+      expect(state.updateSchedule).not.toHaveBeenCalled();
+      fireEvent.click(s.getByRole("button", { name: "Save" }));
+      expect(await row("Morning paper")).toHaveTextContent("7:30 AM");
+      expect(state.updateSchedule).toHaveBeenCalledTimes(1);
+      expect(edited().public).toEqual([["p", ASSISTANT]]);
+      expect(readTask(edited()).cron).toBe("30 7 * * 1-6");
+    });
+
+    it("who writes it is Brainstorm AI, under Brainstorm's own mark, or the reader's own AI", async () => {
+      flags.observerFallback = true;
+      state.house = { status: "ready", model: "brainstorm-observer" };
+      state.schedule = scheduleWith([daily, ["param", "key", OR, "a3f9"], ["param", "model", "openai/gpt-4o-mini"]]);
+      renderWithProviders(<FrontPagePage />);
+      const s = await open("Who writes it");
+      const house = s.getByRole("radio", { name: /^Brainstorm AI/ });
+      expect(house.querySelector('svg[viewBox="0 0 71 73"]')).not.toBeNull();
+      expect(house.querySelector(".lucide-sparkles")).toBeNull();
+      expect(s.getByRole("radio", { name: /^My own AI/ })).toBeChecked();
+      // Model and effort are there for who wants them.
+      expect(s.queryByRole("combobox", { name: "Model" })).toBeNull();
+      fireEvent.click(s.getByRole("button", { name: "More options" }));
+      expect(await s.findByRole("combobox", { name: "Model" })).toBeInTheDocument();
+      expect(s.getByRole("group", { name: "Writing effort" })).toBeInTheDocument();
+      fireEvent.click(house);
+      expect(s.queryByRole("button", { name: "More options" })).toBeNull();
+      fireEvent.click(s.getByRole("button", { name: "Save" }));
+      expect(await row("Who writes it")).toHaveTextContent("Brainstorm AI, on your plan");
+      expect(edited().private.filter((t) => t[0] === "param")).toEqual([
+        ["param", "key", "https://brainstorm.world/ai"],
+      ]);
+    });
+
+    it("who can read it, and what is left out of the public copy, are one save", async () => {
+      state.signedIn = { pubkey: "a".repeat(64) };
+      state.schedule = scheduleWith([daily, ["teams", "Benfica"]]);
+      renderWithProviders(<FrontPagePage />);
+      let s = await open("Who can read it");
+      expect(s.getByRole("radio", { name: /^Anyone/ })).toBeChecked();
+      expect(s.getByRole("checkbox", { name: "Weather" })).toBeChecked();
+      expect(s.getByRole("checkbox", { name: "Teams" })).not.toBeChecked();
+      fireEvent.click(s.getByRole("checkbox", { name: "Teams" }));
+      fireEvent.click(s.getByRole("button", { name: "Save" }));
+      await row("Who can read it");
+      expect(edited().private).toContainEqual(["private", "weather", "teams", "outlets"]);
+
+      s = await open("Who can read it");
+      fireEvent.click(s.getByRole("radio", { name: /^Only me/ }));
+      expect(s.queryByRole("checkbox")).toBeNull();
+      fireEvent.click(s.getByRole("button", { name: "Save" }));
+      await waitFor(async () => expect(await row("Who can read it")).toHaveTextContent("Only you"));
+      expect(edited(1).private).toContainEqual(["param", "publish", "no"]);
+      state.signedIn = undefined;
+    });
+
+    it("says what the Assistant's papers don't use yet, and that they are public, only while it prints them", async () => {
+      localStorage.setItem(`frontPage:publish:${"a".repeat(64)}`, "off");
+      state.schedule = scheduleWith([daily, ["param", "publish", "no"]], [["p", ASSISTANT]]);
+      const first = renderWithProviders(<FrontPagePage />);
+      expect(await row("Who can read it")).toHaveTextContent("Only you, except morning papers");
+      let s = await open("What's in it");
+      expect(s.getByRole("note")).toHaveTextContent(
+        "Your Assistant's morning papers don't use these yet. Papers you print yourself do.",
+      );
+      fireEvent.click(s.getByRole("button", { name: "Back" }));
+      s = await open("Who can read it");
+      expect(s.getByRole("note")).toHaveTextContent("Anyone can read the papers your Assistant prints.");
+      fireEvent.click(s.getByRole("button", { name: "Change who prints" }));
+      expect(await s.findByRole("heading", { name: "Morning paper" })).toBeInTheDocument();
+      first.unmount();
+
+      state.schedule = scheduleWith([daily]);
+      renderWithProviders(<FrontPagePage />);
+      s = await open("What's in it");
+      expect(s.queryByRole("note")).toBeNull();
+    });
+
+    it("locked, offers Unlock and only the setting this device holds itself", async () => {
+      state.schedule = { status: "locked", reveal: vi.fn() };
+      renderWithProviders(<FrontPagePage />);
+      expect(await within(await panel()).findByRole("button", { name: "Unlock" })).toBeInTheDocument();
+      const list = within(await panel()).getByRole("list", { name: "Settings" });
+      expect(
+        within(list)
+          .getAllByRole("button")
+          .map((b) => b.textContent),
+      ).toEqual(["Who can read itAnyone"]);
+      const s = await open("Who can read it");
+      expect(s.getByRole("radio", { name: /^Only me/ })).toBeInTheDocument();
+      expect(s.queryByRole("checkbox")).toBeNull();
+    });
+  });
+
   describe("Print, while the Assistant prints the mornings", () => {
     const named = [["p", ASSISTANT]];
     const mornings = ["cron", "0 6 * * *", Intl.DateTimeFormat().resolvedOptions().timeZone, "1"];
@@ -2051,39 +2346,46 @@ describe("FrontPagePage: settings and the Assistant through the schedule", () =>
       state.assistant = "t";
     });
 
-    it("says Print is this device's, and when the Assistant prints next", async () => {
+    it("says when the Assistant prints next, beside a Print that prints now", async () => {
       state.schedule = scheduleWith([mornings], named);
       renderWithProviders(<FrontPagePage />);
-      const press = await screen.findByTestId("front-page-print");
-      expect(press).toHaveTextContent("Print on this device");
-      expect(screen.getByTestId("front-page-print-assistant")).toHaveTextContent(
-        "Your Assistant prints your next paper Fri 6:00 AM. This button prints one now, while Brainstorm is open.",
+      expect(await screen.findByTestId("front-page-print")).toHaveTextContent("Print today's paper");
+      await waitFor(() =>
+        expect(screen.getByTestId("front-page-status")).toHaveTextContent(
+          "Your Assistant prints the next one Fri 6:00 AM.",
+        ),
       );
     });
 
+    it("says in one line that a morning was missed, whether or not one was printed since", async () => {
+      state.schedule = scheduleWith([mornings], named);
+      const none = renderWithProviders(<FrontPagePage />);
+      await waitFor(() =>
+        expect(screen.getByTestId("front-page-status")).toHaveTextContent(
+          "No paper yet today. Your Assistant missed this morning's paper.",
+        ),
+      );
+      expect(await settingRow("Morning paper")).toHaveTextContent("Missed this morning");
+      none.unmount();
+    });
+
     it.each([
-      ["paused", [mornings, ["paused"]], "Your schedule is off, so your Assistant isn't printing."],
-      ["with no time yet", [], "Your schedule has no time yet, so your Assistant isn't printing."],
-      [
-        "it can't read",
-        [["cron", "@sunrise", "UTC", "1"]],
-        "This app can't tell from your schedule when your Assistant prints next.",
-      ],
+      ["paused", [mornings, ["paused"]], "Off"],
+      ["with no time yet", [], "Choose a time"],
+      ["it can't read", [["cron", "@sunrise", "UTC", "1"]], "On a schedule this app can't read"],
     ])("never promises a paper from a schedule %s", async (_, tags, says) => {
       state.schedule = scheduleWith(tags, named);
       renderWithProviders(<FrontPagePage />);
-      expect(await screen.findByTestId("front-page-print-assistant")).toHaveTextContent(says);
-      expect(screen.getByTestId("front-page-print")).toHaveTextContent("Print on this device");
+      expect(await settingRow("(Morning|Scheduled) paper")).toHaveTextContent(says);
+      expect(await screen.findByTestId("front-page-status")).toHaveTextContent(/^No paper yet today\.$/);
     });
 
     it("says so while the schedule is locked, without a time it can't read", async () => {
       state.schedule = { status: "locked", reveal: vi.fn(), runners: [ASSISTANT] };
       renderWithProviders(<FrontPagePage />);
-      expect(await screen.findByTestId("front-page-print-assistant")).toHaveTextContent(
-        "Your Assistant prints on your schedule. You can also print one now, while Brainstorm is open.",
+      expect(await screen.findByTestId("front-page-status")).toHaveTextContent(
+        "Your Assistant prints on your schedule.",
       );
-      // The button there is Unlock, so the line doesn't call it Print's.
-      expect(screen.getByRole("button", { name: "Unlock your paper's settings" })).toBeInTheDocument();
     });
 
     it.each([
@@ -2093,7 +2395,7 @@ describe("FrontPagePage: settings and the Assistant through the schedule", () =>
       state.schedule = scheduleWith([mornings], runners);
       renderWithProviders(<FrontPagePage />);
       expect(await screen.findByTestId("front-page-print")).toHaveTextContent("Print today's paper");
-      expect(screen.queryByTestId("front-page-print-assistant")).toBeNull();
+      expect(screen.getByTestId("front-page-status")).not.toHaveTextContent("Assistant");
     });
   });
 
@@ -2123,8 +2425,7 @@ describe("FrontPagePage: settings and the Assistant through the schedule", () =>
       renderWithProviders(<FrontPagePage />);
       expect(screen.queryByTestId("front-page-setup")).toBeNull();
       await waitFor(() => expect(screen.getByTestId("front-page-print")).not.toBeDisabled());
-      expect(screen.getByTestId("front-page-house")).toHaveTextContent("Printed by Brainstorm AI");
-      expect(screen.queryByTestId("front-page-model-input")).toBeNull();
+      expect(await settingRow("Who writes it")).toHaveTextContent("Brainstorm AI, on your plan");
       fireEvent.click(screen.getByTestId("front-page-print"));
       await waitFor(() => expect(state.print).toHaveBeenCalled());
       // The schedule's model is for a key of the reader's own: never sent to Brainstorm AI.
@@ -2185,6 +2486,12 @@ describe("FrontPagePage: settings and the Assistant through the schedule", () =>
     afterEach(() => {
       flags.observerFallback = false;
     });
+    const pick = async (who: RegExp) => {
+      const writer = await openSetting("Who writes it");
+      fireEvent.click(writer.getByRole("radio", { name: who }));
+      await waitFor(() => expect(writer.getByRole("button", { name: "Save" })).not.toBeDisabled());
+      await act(async () => press(writer, "Save"));
+    };
     const printsWith = async () => {
       await waitFor(() => expect(screen.getByTestId("front-page-print")).not.toBeDisabled());
       state.print.mockClear();
@@ -2196,18 +2503,15 @@ describe("FrontPagePage: settings and the Assistant through the schedule", () =>
     it("offers it beside the keys; picked, it prints with it on every visit, and the key comes back when asked", async () => {
       const view = renderWithProviders(<FrontPagePage />);
       await waitFor(() => expect(screen.getByTestId("front-page-print")).not.toBeDisabled());
-      await act(async () => fireEvent.click(screen.getByTestId("front-page-use-house")));
-      expect(screen.getByTestId("front-page-house")).toHaveTextContent(
-        "Printed by Brainstorm AI, counted against your plan, over your saved key.",
-      );
-      expect(screen.queryByTestId("front-page-key")).toBeNull();
+      await pick(/^Brainstorm AI/);
+      expect(await settingRow("Who writes it")).toHaveTextContent("Brainstorm AI, on your plan");
       view.unmount();
 
       renderWithProviders(<FrontPagePage />);
-      expect(await screen.findByTestId("front-page-house")).toBeInTheDocument();
+      expect(await settingRow("Who writes it")).toHaveTextContent("Brainstorm AI, on your plan");
       expect((await printsWith()).key).toEqual({ key: "", url: HOUSE_URL });
-      fireEvent.click(screen.getByTestId("front-page-own-key"));
-      expect(await screen.findByTestId("front-page-key")).toHaveTextContent("OpenRouter ····1111");
+      await pick(/^My own AI/);
+      await waitFor(async () => expect(await settingRow("Who writes it")).toHaveTextContent("Your own AI"));
       expect((await printsWith()).key).toMatchObject({ key: "sk-or-v1-first-1111" });
       // Where the service has no fallback writer, the schedule isn't touched.
       expect(state.updateSchedule).not.toHaveBeenCalled();
@@ -2221,7 +2525,7 @@ describe("FrontPagePage: settings and the Assistant through the schedule", () =>
       ]);
       const view = renderWithProviders(<FrontPagePage />);
       await waitFor(() => expect(screen.getByTestId("front-page-print")).not.toBeDisabled());
-      await act(async () => fireEvent.click(screen.getByTestId("front-page-use-house")));
+      await pick(/^Brainstorm AI/);
       expect(state.updateSchedule).toHaveBeenCalledTimes(1);
       const change = state.updateSchedule.mock.calls[0][0] as (d: unknown) => { private: string[][] };
       const out = change({
@@ -2241,11 +2545,11 @@ describe("FrontPagePage: settings and the Assistant through the schedule", () =>
       state.updateSchedule.mockClear();
       state.schedule = scheduleWith([["param", "key", HOUSE_KEY]]);
       renderWithProviders(<FrontPagePage />);
-      expect(await screen.findByTestId("front-page-house")).toBeInTheDocument();
+      expect(await settingRow("Who writes it")).toHaveTextContent("Brainstorm AI, on your plan");
       expect((await printsWith()).key).toEqual({ key: "", url: HOUSE_URL });
       expect(state.updateSchedule).not.toHaveBeenCalled();
       // Back to a key: the schedule names the reader's first again.
-      await act(async () => fireEvent.click(screen.getByTestId("front-page-own-key")));
+      await pick(/^My own AI/);
       const back = state.updateSchedule.mock.calls[0][0] as (d: unknown) => { private: string[][] };
       expect(
         back({
@@ -2264,12 +2568,13 @@ describe("FrontPagePage: settings and the Assistant through the schedule", () =>
       chooseHouse(ME, true);
       state.schedule = scheduleWith([["param", "key", OR, "a3f9"]]);
       renderWithProviders(<FrontPagePage />);
-      expect(await screen.findByTestId("front-page-house")).toHaveTextContent(
-        "Your scheduled papers still print with the key the schedule names.",
-      );
+      const writer = await openSetting("Who writes it");
+      expect(writer.getByRole("note")).toHaveTextContent("Your morning papers still use your own AI.");
+      press(writer, "Back");
       expect((await printsWith()).key).toEqual({ key: "", url: HOUSE_URL });
       expect(state.updateSchedule).not.toHaveBeenCalled();
-      await act(async () => fireEvent.click(screen.getByTestId("front-page-schedule-house")));
+      const again = await openSetting("Who writes it");
+      await act(async () => press(again, "Use Brainstorm AI for them too"));
       expect(state.updateSchedule).toHaveBeenCalledTimes(1);
     });
 
@@ -2278,8 +2583,10 @@ describe("FrontPagePage: settings and the Assistant through the schedule", () =>
       chooseHouse(ME, true);
       state.schedule = scheduleWith([["param", "key", HOUSE_KEY]]);
       renderWithProviders(<FrontPagePage />);
-      expect(await screen.findByTestId("front-page-key")).toHaveTextContent("OpenRouter ····1111");
-      expect(screen.queryByTestId("front-page-use-house")).toBeNull();
+      const writer = await openWriterOptions();
+      expect(writer.getByTestId("front-page-key")).toHaveTextContent("OpenRouter ····1111");
+      expect(writer.queryByRole("radio", { name: /^Brainstorm AI/ })).toBeNull();
+      press(writer, "Back");
       expect((await printsWith()).key).toMatchObject({ key: "sk-or-v1-first-1111" });
     });
   });
@@ -2292,7 +2599,9 @@ describe("FrontPagePage: settings and the Assistant through the schedule", () =>
     state.print.mockResolvedValue(printed);
     renderWithProviders(<FrontPagePage />);
     await waitFor(() => expect(screen.getByTestId("front-page-print")).not.toBeDisabled());
-    expect(screen.getByTestId("front-page-key")).toHaveTextContent("OpenRouter ····a3f9");
+    const writer = await openWriterOptions();
+    expect(writer.getByTestId("front-page-key")).toHaveTextContent("OpenRouter ····a3f9");
+    press(writer, "Back");
     fireEvent.click(screen.getByTestId("front-page-print"));
     await waitFor(() => expect(state.print).toHaveBeenCalled());
     expect(state.print.mock.calls[0][0]).toMatchObject({ model: "openai/gpt-4o-mini" });
@@ -2306,12 +2615,14 @@ describe("FrontPagePage: settings and the Assistant through the schedule", () =>
     state.print.mockResolvedValue(printed);
     renderWithProviders(<FrontPagePage />);
     await waitFor(() => expect(screen.getByTestId("front-page-print")).not.toBeDisabled());
-    expect(screen.getByTestId("front-page-effort-deep")).toHaveAttribute("aria-checked", "true");
+    let writer = await openWriterOptions();
+    expect(writer.getByRole("radio", { name: "Deep" })).toBeChecked();
     // Deep says it costs more.
-    expect(screen.getByTestId("front-page-effort-note")).toHaveTextContent(/costs more/);
+    expect(writer.getByTestId("front-page-effort-note")).toHaveTextContent(/costs more/);
     expect(state.updateSchedule).not.toHaveBeenCalled();
 
-    await act(async () => fireEvent.click(screen.getByTestId("front-page-effort-standard")));
+    fireEvent.click(writer.getByRole("radio", { name: "Standard" }));
+    await act(async () => press(writer, "Save"));
     expect(state.updateSchedule).toHaveBeenCalledTimes(1);
     const change = state.updateSchedule.mock.calls[0][0] as (d: unknown) => { private: string[][] };
     const out = change({
@@ -2323,10 +2634,10 @@ describe("FrontPagePage: settings and the Assistant through the schedule", () =>
     });
     // Standard is the param's absence.
     expect(out.private.some((t) => t[0] === "param" && t[1] === "effort")).toBe(false);
-    expect(screen.getByTestId("front-page-effort-standard")).toHaveAttribute("aria-checked", "true");
-    expect(screen.queryByTestId("front-page-effort-note")).toBeNull();
-
-    await act(async () => fireEvent.click(screen.getByTestId("front-page-effort-deep")));
+    writer = await openWriterOptions();
+    expect(writer.getByRole("radio", { name: "Standard" })).toBeChecked();
+    fireEvent.click(writer.getByRole("radio", { name: "Deep" }));
+    await act(async () => press(writer, "Save"));
     const back = state.updateSchedule.mock.calls[1][0] as (d: unknown) => { private: string[][] };
     expect(back({ public: [], private: [["task", "observer"]] }).private).toContainEqual(["param", "effort", "deep"]);
     fireEvent.click(screen.getByTestId("front-page-print"));
@@ -2337,6 +2648,7 @@ describe("FrontPagePage: settings and the Assistant through the schedule", () =>
   it("the writing effort moves with the arrow keys, as one radio group (audit, 2026-11-20)", async () => {
     renderWithProviders(<FrontPagePage />);
     await waitFor(() => expect(screen.getByTestId("front-page-print")).not.toBeDisabled());
+    await openWriterOptions();
     const standard = screen.getByTestId("front-page-effort-standard");
     expect(standard).toHaveAttribute("role", "radio");
     act(() => standard.focus());
@@ -2348,14 +2660,15 @@ describe("FrontPagePage: settings and the Assistant through the schedule", () =>
     expect(document.activeElement).toBe(screen.getByTestId("front-page-effort-deep"));
   });
 
-  it("writes a model picked here back to the schedule, so every app shares it", async () => {
+  it("writes a model named here to the schedule once, on Save, so every app shares it", async () => {
     state.models = [];
     renderWithProviders(<FrontPagePage />);
-    const input = await screen.findByTestId("front-page-model-input");
+    const writer = await openSetting("Who writes it");
+    const input = await writer.findByTestId("front-page-model-input");
     fireEvent.change(input, { target: { value: "llama3.3" } });
-    // Not per keystroke: once the field is left.
+    fireEvent.blur(input);
     expect(state.updateSchedule).not.toHaveBeenCalled();
-    await act(async () => fireEvent.blur(input));
+    await act(async () => press(writer, "Save"));
     expect(state.updateSchedule).toHaveBeenCalledTimes(1);
     const change = state.updateSchedule.mock.calls[0][0] as (d: unknown) => { private: string[][] };
     expect(change({ public: [], private: [["task", "observer"]] }).private).toContainEqual([
@@ -2365,41 +2678,38 @@ describe("FrontPagePage: settings and the Assistant through the schedule", () =>
     ]);
   });
 
-  it("writes a typed model once when Enter is pressed and the field then left (audit, 2026-11-12)", async () => {
-    state.models = [];
-    renderWithProviders(<FrontPagePage />);
-    const input = await screen.findByTestId("front-page-model-input");
-    fireEvent.change(input, { target: { value: "llama3.3" } });
-    await act(async () => fireEvent.keyDown(input, { key: "Enter" }));
-    await act(async () => fireEvent.blur(input));
-    expect(state.updateSchedule).toHaveBeenCalledTimes(1);
-  });
-
-  it("holds the pickers while a setting is being saved (audit, 2026-11-12)", async () => {
+  it("holds the screen while a setting is being saved (audit, 2026-11-12)", async () => {
     state.models = [];
     let finish: (v: unknown) => void = () => undefined;
     state.updateSchedule.mockReturnValue(new Promise((resolve) => (finish = resolve)));
     renderWithProviders(<FrontPagePage />);
-    const input = await screen.findByTestId("front-page-model-input");
-    expect(screen.getByTestId("front-page-key")).not.toBeDisabled();
+    const writer = await openSetting("Who writes it");
+    const input = await writer.findByTestId("front-page-model-input");
     fireEvent.change(input, { target: { value: "llama3.3" } });
-    await act(async () => fireEvent.blur(input));
-    expect(screen.getByTestId("front-page-setting-saving")).toBeInTheDocument();
-    expect(screen.getByTestId("front-page-key")).toBeDisabled();
+    press(writer, "Save");
+    expect(await writer.findByRole("button", { name: "Saving…" })).toBeDisabled();
+    expect(writer.getByTestId("front-page-key")).toBeDisabled();
     expect(input).toHaveAttribute("readonly");
     await act(async () => finish({ success: true }));
-    expect(screen.getByTestId("front-page-key")).not.toBeDisabled();
-    expect(input).not.toHaveAttribute("readonly");
+    expect(await settingRow("Who writes it")).toHaveTextContent("Your own AI: llama3.3");
   });
 
-  it("says when a picked setting couldn't be saved for the other apps", async () => {
+  it("says when a model couldn't be saved for the other apps, and prints with it here", async () => {
     state.models = [];
     state.updateSchedule.mockResolvedValue({ success: false, error: "Only 1 of your 3 write relays answered." });
+    state.print.mockResolvedValue(printed);
     renderWithProviders(<FrontPagePage />);
-    const input = await screen.findByTestId("front-page-model-input");
-    fireEvent.change(input, { target: { value: "llama3.3" } });
-    await act(async () => fireEvent.blur(input));
-    expect(await screen.findByTestId("front-page-setting-error")).toHaveTextContent("Used here only");
+    const writer = await openSetting("Who writes it");
+    fireEvent.change(await writer.findByTestId("front-page-model-input"), { target: { value: "llama3.3" } });
+    press(writer, "Save");
+    expect(await writer.findByRole("alert")).toHaveTextContent(
+      "Saved on this device only: Only 1 of your 3 write relays answered.",
+    );
+    press(writer, "Back");
+    await waitFor(() => expect(screen.getByTestId("front-page-print")).not.toBeDisabled());
+    fireEvent.click(screen.getByTestId("front-page-print"));
+    await waitFor(() => expect(state.print).toHaveBeenCalled());
+    expect(state.print.mock.calls[0][0]).toMatchObject({ model: "llama3.3" });
   });
 
   it("remembers a model per account, and drops one remembered before accounts (audit, 2026-11-12)", async () => {
@@ -2407,13 +2717,14 @@ describe("FrontPagePage: settings and the Assistant through the schedule", () =>
     // From before the key named its account: nobody can tell whose it is.
     localStorage.setItem(`frontPage:model:${OR}`, "legacy/model");
     const view = renderWithProviders(<FrontPagePage />);
-    const input = (await screen.findByTestId("front-page-model-input")) as HTMLInputElement;
+    const writer = await openSetting("Who writes it");
+    const input = (await writer.findByTestId("front-page-model-input")) as HTMLInputElement;
     expect(input.value).toBe("");
     expect(localStorage.getItem(`frontPage:model:${OR}`)).toBeNull();
 
     fireEvent.change(input, { target: { value: "model-of-a" } });
+    await act(async () => press(writer, "Save"));
     expect(localStorage.getItem(`frontPage:model:${"a".repeat(64)}:${OR}`)).toBe("model-of-a");
-    await act(async () => fireEvent.blur(input));
     // The migration writes only this account's own remembered model.
     const change = state.updateSchedule.mock.calls[0][0] as (d: unknown) => { private: string[][] };
     expect(change({ public: [], private: [["task", "observer"]] }).private).not.toContainEqual([
@@ -2426,11 +2737,13 @@ describe("FrontPagePage: settings and the Assistant through the schedule", () =>
     state.updateSchedule.mockClear();
     state.user = { pubkey: "b".repeat(64), npub: "npub1other", displayName: "Other" };
     view.rerender(<FrontPagePage />);
-    const theirs = (await screen.findByTestId("front-page-model-input")) as HTMLInputElement;
+    const theirs = (await (
+      await openSetting("Who writes it")
+    ).findByTestId("front-page-model-input")) as HTMLInputElement;
     expect(theirs.value).toBe("");
   });
 
-  describe("the link to the published Observer, beside the publish switch", () => {
+  describe("the link to the published Observer, with who can read it", () => {
     // NIP-5A: the key in base36, then the site's name, at the gateway.
     const MINE = "https://494rtk7ddoepe5ru2lx4oc855i6lc23p3apolh04feq8q517saobserver.nsite.lol";
     const ASSISTANTS = "https://4og1sx0wpug6bz5f2vb8qruk2geg9nwv786ngf3qgy79ljxqkbobserver.nsite.lol";
@@ -2438,7 +2751,8 @@ describe("FrontPagePage: settings and the Assistant through the schedule", () =>
     const openPublishing = async () => {
       if (!screen.queryByTestId("front-page-panel"))
         fireEvent.click(await screen.findByTestId("front-page-panel-toggle"));
-      return screen.findByRole("region", { name: "Publishing" });
+      await openSetting("Who can read it");
+      return screen.getByTestId("front-page-panel");
     };
     beforeEach(() => {
       copied.mockReset().mockResolvedValue(undefined);
@@ -2483,10 +2797,10 @@ describe("FrontPagePage: settings and the Assistant through the schedule", () =>
     });
 
     it("is not offered before anything is published", async () => {
-      // The panel opens by itself for a reader with no papers yet.
       renderWithProviders(<FrontPagePage />);
-      const publishing = await screen.findByRole("region", { name: "Publishing" });
-      expect(within(publishing).getByTestId("front-page-publish-switch")).toBeInTheDocument();
+      await screen.findByTestId("front-page-panel");
+      const publishing = await openPublishing();
+      expect(within(publishing).getByRole("radio", { name: /^Anyone/ })).toBeChecked();
       expect(within(publishing).queryByRole("button", { name: "Copy link" })).toBeNull();
     });
   });
@@ -2558,15 +2872,17 @@ describe("FrontPagePage: settings and the Assistant through the schedule", () =>
     expect(state.runnerSiteFor).not.toHaveBeenCalled();
   });
 
-  describe("Where, in the Your paper panel", () => {
+  describe("the weather's place, in What's in it", () => {
     const somerville = {
       name: "Somerville, Massachusetts, United States",
       latitude: 42.3876,
       longitude: -71.0995,
       fahrenheit: true,
     };
-    const where = async () =>
-      within(await screen.findByTestId("front-page-panel")).getByRole("region", { name: "Where" });
+    const where = async () => {
+      await openSetting("What's in it");
+      return screen.getByTestId("front-page-panel");
+    };
 
     beforeEach(() => {
       state.assistant = "t";
@@ -2582,33 +2898,28 @@ describe("FrontPagePage: settings and the Assistant through the schedule", () =>
       expect(state.searchPlaces).not.toHaveBeenCalled();
     });
 
-    it("the forecast is private until the reader publishes it, and the choice is saved to the schedule", async () => {
+    it("the forecast is left out of the public copy until the reader says otherwise, and only that is saved", async () => {
       state.schedule = scheduleWith([
         ["param", "place", "Lisboa, Portugal", "38.72", "-9.13", "metric"],
         ["private", "weather", "topics"],
       ]);
       renderWithProviders(<FrontPagePage />);
-      const section = await where();
-      const shown = within(section).getByRole("switch", { name: "Show your weather in the paper you publish" });
-      expect(shown).not.toBeChecked();
-      fireEvent.click(shown);
+      const readers = await openSetting("Who can read it");
+      const weather = readers.getByRole("checkbox", { name: "Weather" });
+      expect(weather).toBeChecked();
+      fireEvent.click(weather);
+      press(readers, "Save");
       await waitFor(() => expect(state.updateSchedule).toHaveBeenCalledTimes(1));
       const change = state.updateSchedule.mock.calls[0][0] as (doc: unknown) => { private: string[][] };
       const out = change((state.schedule as { doc: unknown }).doc);
-      // Only the weather's choice changes: what Make it yours decided for topics stays.
       expect(out.private.find((t) => t[0] === "private")).toEqual(["private", "topics"]);
-      expect(out.private.find((t) => t[0] === "param")).toEqual([
-        "param",
-        "place",
-        "Lisboa, Portugal",
-        "38.72",
-        "-9.13",
-        "metric",
+      expect(out.private.filter((t) => t[0] === "param")).toEqual([
+        ["param", "place", "Lisboa, Portugal", "38.72", "-9.13", "metric"],
       ]);
-      await waitFor(() => expect(shown).toBeChecked());
+      expect((await openSetting("Who can read it")).getByRole("checkbox", { name: "Weather" })).not.toBeChecked();
     });
 
-    it("a picked place is written to the schedule's private side as the reference app writes it, and shows at once", async () => {
+    it("a picked place is written to the schedule's private side as the reference app writes it, and stays", async () => {
       state.schedule = scheduleWith([["cron", "0 6 * * *", "UTC", "1"]]);
       let saved!: (v: unknown) => void;
       state.updateSchedule.mockReturnValue(new Promise((r) => (saved = r)));
@@ -2620,7 +2931,8 @@ describe("FrontPagePage: settings and the Assistant through the schedule", () =>
 
       expect(within(section).getByTestId("front-page-where-place")).toHaveTextContent(somerville.name);
       expect(within(section).getByRole("radio", { name: "°F" })).toBeChecked();
-      expect(within(section).getByTestId("front-page-where-saving")).toBeInTheDocument();
+      expect(state.updateSchedule).not.toHaveBeenCalled();
+      press(within(section), "Save");
       await waitFor(() => expect(state.updateSchedule).toHaveBeenCalledTimes(1));
       // The edit is the schedule's own: it changes that one param and leaves the rest.
       const change = state.updateSchedule.mock.calls[0][0] as (doc: unknown) => {
@@ -2633,44 +2945,23 @@ describe("FrontPagePage: settings and the Assistant through the schedule", () =>
       expect(out.private).toContainEqual(["param", "place", somerville.name, "42.39", "-71.1", "us"]);
       expect(out.private).toContainEqual(["cron", "0 6 * * *", "UTC", "1"]);
       await act(async () => saved({ success: true }));
-      expect(within(section).queryByTestId("front-page-where-saving")).toBeNull();
-      expect(within(section).getByTestId("front-page-where-place")).toHaveTextContent(somerville.name);
+      expect(await settingRow("What's in it")).toHaveTextContent("weather");
+      expect(within(await where()).getByTestId("front-page-where-place")).toHaveTextContent(somerville.name);
     });
 
-    it("when the schedule doesn't take it, says so and shows what the schedule still holds", async () => {
+    it("when the schedule doesn't take it, says so, and leaving shows what the schedule still holds", async () => {
       state.schedule = scheduleWith([["param", "place", "Lisboa, Portugal", "38.72", "-9.13", "metric"]]);
       state.updateSchedule.mockResolvedValue({ success: false, error: "None of your write relays took the change." });
       renderWithProviders(<FrontPagePage />);
       const section = await where();
       fireEvent.click(within(section).getByRole("button", { name: "Remove" }));
+      press(within(section), "Save");
       expect(await within(section).findByRole("alert")).toHaveTextContent(
         "Not saved: None of your write relays took the change.",
       );
-      expect(within(section).getByTestId("front-page-where-place")).toHaveTextContent("Lisboa, Portugal");
-    });
-
-    it("with the schedule locked, says to unlock it and offers no field", async () => {
-      state.schedule = { status: "locked" };
-      renderWithProviders(<FrontPagePage />);
-      const section = await where();
-      expect(within(section).getByTestId("front-page-where-locked")).toBeInTheDocument();
-      expect(within(section).queryByRole("textbox", { name: "City" })).toBeNull();
-    });
-
-    it("a locked schedule unlocks from Where, from Make it yours, and from where Print goes", async () => {
-      const reveal = vi.fn();
-      state.schedule = { status: "locked", reveal };
-      renderWithProviders(<FrontPagePage />);
-      const panel = await screen.findByTestId("front-page-panel");
-      fireEvent.click(within(panel).getByRole("button", { name: "Unlock to edit where you are" }));
-      fireEvent.click(
-        within(panel).getByRole("button", {
-          name: "Unlock to edit your paper's name, look, teams, topics and outlets",
-        }),
-      );
-      expect(reveal).toHaveBeenCalledTimes(2);
-      fireEvent.click(within(panel).getByRole("button", { name: "Unlock your paper's settings" }));
-      expect(reveal).toHaveBeenCalledTimes(3);
+      press(within(section), "Back");
+      press(within(section), "Don't save");
+      expect(within(await where()).getByTestId("front-page-where-place")).toHaveTextContent("Lisboa, Portugal");
     });
 
     // A print reads the name, topics and teams from the open schedule: until it opens, a paper
@@ -2680,15 +2971,17 @@ describe("FrontPagePage: settings and the Assistant through the schedule", () =>
       state.print.mockReturnValue(new Promise(() => {}));
       renderWithProviders(<FrontPagePage />);
       const panel = await screen.findByTestId("front-page-panel");
-      expect(await within(panel).findByTestId("front-page-print-closed")).toHaveTextContent(
-        "Your paper's settings are locked. Unlock them first, or this paper won't have the name, look, topics or teams you chose.",
+      expect(await within(panel).findByTestId("front-page-settings-closed")).toHaveTextContent(
+        "Your paper's settings are locked. Only you can open them.",
       );
       expect(within(panel).queryByTestId("front-page-print")).toBeNull();
-      fireEvent.click(within(panel).getByRole("button", { name: "Unlock your paper's settings" }));
+      expect(within(panel).queryByRole("textbox")).toBeNull();
+      fireEvent.click(within(panel).getByRole("button", { name: "Unlock" }));
+      expect((state.schedule as { reveal: unknown }).reveal).toHaveBeenCalledTimes(1);
       expect(state.print).not.toHaveBeenCalled();
 
-      const anyway = within(panel).getByRole("button", { name: "Print without them" });
-      await waitFor(() => expect(anyway).not.toBeDisabled());
+      const anyway = await within(panel).findByRole("button", { name: "Print without them" });
+      expect(anyway).toHaveAccessibleDescription("That paper won't have the name, look, topics or teams you chose.");
       fireEvent.click(anyway);
       await waitFor(() => expect(state.print).toHaveBeenCalledTimes(1));
     });
@@ -2715,11 +3008,11 @@ describe("FrontPagePage: settings and the Assistant through the schedule", () =>
       const reveal = vi.fn();
       state.schedule = { status: "failed", error: "Your signer didn't answer.", reveal };
       renderWithProviders(<FrontPagePage />);
-      expect(await screen.findByTestId("front-page-print-closed")).toHaveTextContent(
-        "Your paper's settings didn't open. Try again first, or this paper won't have the name, look, topics or teams you chose.",
+      expect(await screen.findByTestId("front-page-settings-closed")).toHaveTextContent(
+        "Your paper's settings didn't open.",
       );
       expect(screen.queryByTestId("front-page-print")).toBeNull();
-      fireEvent.click(screen.getByRole("button", { name: "Open your paper's settings again" }));
+      fireEvent.click(screen.getByRole("button", { name: "Try again" }));
       expect(reveal).toHaveBeenCalledTimes(1);
       expect(state.print).not.toHaveBeenCalled();
     });
@@ -2727,20 +3020,20 @@ describe("FrontPagePage: settings and the Assistant through the schedule", () =>
     it.each([
       ["Unlock", { status: "locked" }],
       ["Try again", { status: "failed", error: "Your signer didn't answer." }],
-    ])("the second click of a double-click on %s prints nothing and turns nothing off", async (_name, closed) => {
+    ])("the second click of a double-click on %s prints nothing and opens nothing", async (_name, closed) => {
       vi.useFakeTimers({ toFake: ["Date"] });
       try {
         state.schedule = { ...closed, reveal: vi.fn() };
         state.print.mockReturnValue(new Promise(() => {}));
         const { rerender } = renderWithProviders(<FrontPagePage />);
-        await waitFor(() => expect(screen.getByRole("button", { name: "Print without them" })).not.toBeDisabled());
-        // Unlocked between the two clicks: Print and the morning's switch are where Unlock was.
+        await screen.findByRole("button", { name: "Print without them" });
+        // Unlocked between the two clicks: Print and the settings are where Unlock was.
         state.schedule = scheduleWith([["cron", "0 6 * * *", "UTC", "1"]]);
         rerender(<FrontPagePage />);
         fireEvent.click(screen.getByTestId("front-page-print"));
-        fireEvent.click(screen.getByTestId("front-page-schedule-switch"));
+        fireEvent.click(await settingRow("Morning paper"));
         expect(state.print).not.toHaveBeenCalled();
-        expect(state.updateSchedule).not.toHaveBeenCalled();
+        expect(await settingRow("Morning paper")).toBeInTheDocument();
 
         vi.setSystemTime(Date.now() + 700);
         fireEvent.click(screen.getByTestId("front-page-print"));
@@ -2754,7 +3047,7 @@ describe("FrontPagePage: settings and the Assistant through the schedule", () =>
       renderWithProviders(<FrontPagePage />);
       const panel = await screen.findByTestId("front-page-panel");
       await waitFor(() => expect(within(panel).getByTestId("front-page-print")).not.toBeDisabled());
-      expect(within(panel).queryByTestId("front-page-print-closed")).toBeNull();
+      expect(within(panel).queryByTestId("front-page-settings-closed")).toBeNull();
     });
 
     it("the privacy line names who else can read the settings when someone prints for the reader", async () => {
@@ -2762,21 +3055,25 @@ describe("FrontPagePage: settings and the Assistant through the schedule", () =>
       state.schedule = scheduleWith([["cron", "0 6 * * *", "UTC", "1"]], [["p", ASSISTANT]]);
       const first = renderWithProviders(<FrontPagePage />);
       expect(await screen.findByTestId("front-page-privacy")).toHaveTextContent(
-        "Only you and your Assistant, which prints it, can read them.",
+        "Only you and your Assistant can read them.",
       );
       first.unmount();
       // A printer that isn't the reader's Assistant is named as the schedule names it.
       state.schedule = scheduleWith([["cron", "0 6 * * *", "UTC", "1"]], [["p", "c".repeat(64)]]);
       renderWithProviders(<FrontPagePage />);
       expect(await screen.findByTestId("front-page-privacy")).toHaveTextContent(
-        "Only you and the key it names to print it can read them.",
+        "Only you and the key named to print it can read them.",
       );
     });
   });
 
-  describe("Make it yours, in the Your paper panel", () => {
-    const yours = async () =>
-      within(await screen.findByTestId("front-page-panel")).getByRole("region", { name: "Make it yours" });
+  describe("what makes the paper the reader's own", () => {
+    const at = async (title: string) => {
+      await openSetting(title);
+      return screen.getByTestId("front-page-panel");
+    };
+    const named = () => at("Name and look");
+    const inside = () => at("What's in it");
 
     it("shows the name, teams and topics the schedule holds", async () => {
       state.schedule = scheduleWith([
@@ -2785,27 +3082,27 @@ describe("FrontPagePage: settings and the Assistant through the schedule", () =>
         ["topics", "Jazz", "Space"],
       ]);
       renderWithProviders(<FrontPagePage />);
-      const section = await yours();
-      expect(within(section).getByRole("textbox", { name: "Paper's name" })).toHaveValue("The Daily Me");
-      expect(within(section).getByRole("button", { name: "Remove Chicago Bulls" })).toBeInTheDocument();
-      expect(within(section).getByRole("button", { name: "Remove Space" })).toBeInTheDocument();
+      const name = within(await named());
+      expect(name.getByRole("textbox", { name: "Name" })).toHaveValue("The Daily Me");
+      press(name, "Back");
+      const lists = within(await inside());
+      expect(lists.getByRole("button", { name: "Remove Chicago Bulls" })).toBeInTheDocument();
+      expect(lists.getByRole("button", { name: "Remove Space" })).toBeInTheDocument();
     });
 
-    it("Save writes the three as plain tags in one edit, on the private side, and keeps every param", async () => {
+    it("Save writes a screen's changes as plain tags in one edit, on the private side, and keeps the rest", async () => {
       state.schedule = scheduleWith([
         ["param", "effort", "deep"],
+        ["masthead", "The Daily Me"],
         ["teams", "Chicago Bulls"],
       ]);
       renderWithProviders(<FrontPagePage />);
-      const section = await yours();
-      fireEvent.change(within(section).getByRole("textbox", { name: "Paper's name" }), {
-        target: { value: "The Daily Me" },
-      });
-      fireEvent.click(within(section).getByRole("button", { name: "Remove Chicago Bulls" }));
-      fireEvent.change(within(section).getByRole("textbox", { name: "Topics" }), { target: { value: "Jazz" } });
-      fireEvent.submit(within(section).getByRole("textbox", { name: "Topics" }).closest("form")!);
+      const lists = within(await inside());
+      press(lists, "Remove Chicago Bulls");
+      fireEvent.change(lists.getByRole("textbox", { name: "Topics" }), { target: { value: "Jazz" } });
+      fireEvent.submit(lists.getByRole("textbox", { name: "Topics" }).closest("form")!);
       expect(state.updateSchedule).not.toHaveBeenCalled();
-      fireEvent.click(within(section).getByRole("button", { name: "Save" }));
+      press(lists, "Save");
       await waitFor(() => expect(state.updateSchedule).toHaveBeenCalledTimes(1));
       const change = state.updateSchedule.mock.calls[0][0] as (doc: unknown) => {
         public: string[][];
@@ -2816,18 +3113,17 @@ describe("FrontPagePage: settings and the Assistant through the schedule", () =>
       expect(out.private).toEqual([
         ["task", "observer"],
         ["param", "effort", "deep"],
-        ["topics", "Jazz"],
         ["masthead", "The Daily Me"],
+        ["topics", "Jazz"],
       ]);
-      // What was saved stays on show.
-      await waitFor(() => expect(within(section).getByRole("button", { name: "Save" })).toBeDisabled());
-      expect(within(section).getByRole("textbox", { name: "Paper's name" })).toHaveValue("The Daily Me");
+      // What was saved is on show.
+      expect(await settingRow("What's in it")).toHaveTextContent("1 topic");
     });
 
     it("shows the look the schedule holds, and Save writes the one picked as its own tag", async () => {
       state.schedule = scheduleWith([["look", "metro"]]);
       renderWithProviders(<FrontPagePage />);
-      const section = await yours();
+      const section = await named();
       expect(within(section).getByRole("radio", { name: "Metro" })).toBeChecked();
       fireEvent.click(within(section).getByRole("radio", { name: "Funnies" }));
       fireEvent.click(within(section).getByRole("button", { name: "Save" }));
@@ -2837,7 +3133,7 @@ describe("FrontPagePage: settings and the Assistant through the schedule", () =>
         ["task", "observer"],
         ["look", "funnies"],
       ]);
-      await waitFor(() => expect(within(section).getByRole("radio", { name: "Funnies" })).toBeChecked());
+      expect(await settingRow("Name and look")).toHaveTextContent(/^Name and look.+, Funnies$/);
     });
 
     it("on a phone, previews today's paper in a look over the sheet, and closing it leaves the sheet open", async () => {
@@ -2863,7 +3159,7 @@ describe("FrontPagePage: settings and the Assistant through the schedule", () =>
         renderWithProviders(<FrontPagePage />);
         await screen.findByTestId("front-page-frame");
         if (!screen.queryByTestId("front-page-panel")) fireEvent.click(screen.getByTestId("front-page-panel-toggle"));
-        const section = await yours();
+        const section = await named();
         fireEvent.click(within(section).getByRole("button", { name: "Preview your paper" }));
         const preview = await screen.findByRole("dialog", { name: "Your paper in Metro" });
         const shown = (await within(preview).findByTitle("Your paper in Metro")).getAttribute("srcdoc");
@@ -2885,10 +3181,8 @@ describe("FrontPagePage: settings and the Assistant through the schedule", () =>
         ["outlet", "theguardian.com", "The Guardian"],
       ]);
       renderWithProviders(<FrontPagePage />);
-      const section = await yours();
+      const section = await inside();
       expect(within(section).getByRole("button", { name: "Remove The Guardian" })).toBeInTheDocument();
-      // With nothing said, their outlets stay out of the paper they publish.
-      expect(within(section).getByTestId("front-page-yours-outlets-shown")).toHaveTextContent("Private");
       fireEvent.change(within(section).getByRole("textbox", { name: "Outlets" }), { target: { value: "npr.org" } });
       fireEvent.submit(within(section).getByRole("textbox", { name: "Outlets" }).closest("form")!);
       fireEvent.click(within(section).getByRole("button", { name: "Save" }));
@@ -2907,10 +3201,24 @@ describe("FrontPagePage: settings and the Assistant through the schedule", () =>
       ]);
     });
 
+    it("a reader's first outlet starts out of the public copy, whatever they chose for the rest, and says so", async () => {
+      state.schedule = scheduleWith([["private", "teams"]]);
+      renderWithProviders(<FrontPagePage />);
+      const lists = within(await inside());
+      fireEvent.change(lists.getByRole("textbox", { name: "Outlets" }), { target: { value: "npr.org" } });
+      fireEvent.submit(lists.getByRole("textbox", { name: "Outlets" }).closest("form")!);
+      expect(lists.getByTestId("front-page-first-outlet")).toHaveTextContent("Only you will see this section");
+      press(lists, "Save");
+      await waitFor(() => expect(state.updateSchedule).toHaveBeenCalledTimes(1));
+      const change = state.updateSchedule.mock.calls[0][0] as (doc: unknown) => { private: string[][] };
+      const out = change((state.schedule as { doc: unknown }).doc);
+      expect(out.private.find((t) => t[0] === "private")).toEqual(["private", "teams", "outlets"]);
+    });
+
     it("a tagline is saved with the rest, as the schedule's `motto`", async () => {
       state.schedule = scheduleWith([["masthead", "The Daily Me"]]);
       renderWithProviders(<FrontPagePage />);
-      const section = await yours();
+      const section = await named();
       fireEvent.change(within(section).getByRole("textbox", { name: "Tagline" }), {
         target: { value: "News from the people I trust" },
       });
@@ -2922,35 +3230,6 @@ describe("FrontPagePage: settings and the Assistant through the schedule", () =>
       expect(out.private.find((t) => t[0] === "masthead")).toEqual(["masthead", "The Daily Me"]);
     });
 
-    it("each of teams and topics has a switch for the paper the reader publishes, saved with the rest", async () => {
-      state.schedule = scheduleWith([
-        ["teams", "Chicago Bulls"],
-        ["topics", "Space"],
-        ["private", "topics"],
-      ]);
-      renderWithProviders(<FrontPagePage />);
-      const section = await yours();
-      const teams = within(section).getByRole("switch", { name: "Show your teams in the paper you publish" });
-      const topics = within(section).getByRole("switch", { name: "Show your topics in the paper you publish" });
-      // As the schedule has it: topics kept private, teams shown.
-      expect(teams).toBeChecked();
-      expect(topics).not.toBeChecked();
-      expect(within(section).getByTestId("front-page-yours-topics-shown")).toHaveTextContent("Private");
-      expect(within(section).getByTestId("front-page-yours-teams-shown")).toHaveTextContent("Published");
-
-      fireEvent.click(teams);
-      fireEvent.click(topics);
-      expect(state.updateSchedule).not.toHaveBeenCalled();
-      fireEvent.click(within(section).getByRole("button", { name: "Save" }));
-      await waitFor(() => expect(state.updateSchedule).toHaveBeenCalledTimes(1));
-      const change = state.updateSchedule.mock.calls[0][0] as (doc: unknown) => { private: string[][] };
-      const out = change((state.schedule as { doc: unknown }).doc);
-      // Weather was not said to be private in this schedule, and this form doesn't decide it.
-      expect(out.private.find((t) => t[0] === "private")).toEqual(["private", "teams"]);
-      await waitFor(() => expect(teams).not.toBeChecked());
-      expect(topics).toBeChecked();
-    });
-
     it("a save some write relays never take says where it is, and names them", async () => {
       state.schedule = scheduleWith([["masthead", "The Daily Me"]]);
       state.updateSchedule.mockResolvedValue({
@@ -2960,29 +3239,29 @@ describe("FrontPagePage: settings and the Assistant through the schedule", () =>
         refusing: ["wss://profiles.example/", "wss://members.example/"],
       });
       renderWithProviders(<FrontPagePage />);
-      const section = await yours();
+      const section = await named();
       expect(screen.queryByTestId("front-page-relays-note")).not.toBeInTheDocument();
-      fireEvent.change(within(section).getByRole("textbox", { name: "Paper's name" }), {
+      fireEvent.change(within(section).getByRole("textbox", { name: "Name" }), {
         target: { value: "The Morning Me" },
       });
       fireEvent.click(within(section).getByRole("button", { name: "Save" }));
       expect(await screen.findByTestId("front-page-relays-note")).toHaveTextContent(
         "Saved to 3 of your 5 write relays. 2 of them don't take this kind of event: profiles.example, members.example.",
       );
-      expect(within(section).queryByRole("alert")).not.toBeInTheDocument();
+      expect(screen.queryByRole("alert")).not.toBeInTheDocument();
     });
 
     it("a save the schedule didn't take says so and keeps the draft", async () => {
       state.schedule = scheduleWith([["masthead", "The Daily Me"]]);
       state.updateSchedule.mockResolvedValue({ success: false, error: "None of your write relays took the change." });
       renderWithProviders(<FrontPagePage />);
-      const section = await yours();
-      fireEvent.change(within(section).getByRole("textbox", { name: "Paper's name" }), {
+      const section = await named();
+      fireEvent.change(within(section).getByRole("textbox", { name: "Name" }), {
         target: { value: "The Morning Me" },
       });
       fireEvent.click(within(section).getByRole("button", { name: "Save" }));
       expect(await within(section).findByRole("alert")).toHaveTextContent("Not saved");
-      expect(within(section).getByRole("textbox", { name: "Paper's name" })).toHaveValue("The Morning Me");
+      expect(within(section).getByRole("textbox", { name: "Name" })).toHaveValue("The Morning Me");
     });
   });
 

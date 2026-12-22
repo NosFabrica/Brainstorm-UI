@@ -1,8 +1,7 @@
 import { useEffect, useId, useRef, useState } from "react";
-import { Loader2, Lock, MapPin } from "lucide-react";
+import { Loader2, MapPin } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Shown } from "@/components/frontPage/Shown";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { PLACE_MATCHES, type ObserverPlace } from "@/lib/frontPage/place";
 import { searchPlaces } from "@/services/observerPlace";
@@ -16,35 +15,17 @@ type Search =
  * observerSchedule), set as the reference app sets it. The reader types a city, asks for the
  * search, and picks one match; what they typed goes to Open-Meteo only when they ask, and
  * the field says so. Units follow the country and can be changed. A place the schedule holds
- * shows with Change and Remove.
- *
- * `schedule`: whether the schedule can be read and so edited (`readable`: one that is, or
- * none yet), is still locked, or can't be said (loading, or a read that failed).
+ * shows with Change and Remove. Nothing is saved from here: what holds it says when.
  */
 export function Where({
   place,
-  schedule,
-  saving,
-  error,
+  disabled = false,
   onChoose,
-  weatherShown = false,
-  onShowWeather,
-  onUnlock,
 }: {
   place: ObserverPlace | null;
-  schedule: "readable" | "locked" | "unknown";
-  /** A choice is on its way to the schedule: the controls hold. */
-  saving: boolean;
-  /** The schedule didn't take the last choice. */
-  error: string | null;
-  /** A place to save, units included; null for none. */
+  disabled?: boolean;
+  /** The place chosen, units included; null for none. */
   onChoose: (place: ObserverPlace | null) => void;
-  /** Whether the forecast goes into the paper the reader publishes; private until they say so. */
-  weatherShown?: boolean;
-  /** The reader's choice of that, to save. */
-  onShowWeather?: (shown: boolean) => void;
-  /** Open a locked schedule from here, as the Delivery card's Unlock does. */
-  onUnlock?: () => void;
 }) {
   const [changing, setChanging] = useState(false);
   const [query, setQuery] = useState("");
@@ -82,35 +63,6 @@ export function Where({
     onChoose(picked);
   };
 
-  const effect = (
-    <p className="text-xs text-muted-foreground" data-testid="front-page-where-effect">
-      Papers you print here carry the forecast for your place under their name. When a print starts, its position, to
-      about a kilometre, goes from your browser to Open-Meteo. Private, the forecast is left out of the paper you
-      publish and is read on this device only.
-    </p>
-  );
-
-  if (schedule !== "readable") {
-    return (
-      <div className="space-y-2" data-testid="front-page-where">
-        {schedule === "locked" ? (
-          <div className="space-y-2" data-testid="front-page-where-locked">
-            <p className="text-sm text-muted-foreground">Where you are is locked with your schedule.</p>
-            {onUnlock && (
-              <Button size="sm" variant="secondary" onClick={onUnlock} aria-label="Unlock to edit where you are">
-                <Lock /> Unlock to edit
-              </Button>
-            )}
-          </div>
-        ) : (
-          <p className="text-sm text-muted-foreground" data-testid="front-page-where-unknown">
-            Where you are shows here once your schedule has been read.
-          </p>
-        )}
-      </div>
-    );
-  }
-
   const searching = search.state === "searching";
   return (
     <div className="space-y-2" data-testid="front-page-where">
@@ -133,7 +85,7 @@ export function Where({
               onValueChange={(v) => {
                 if (v && (v === "us") !== place.fahrenheit) onChoose({ ...place, fahrenheit: v === "us" });
               }}
-              disabled={saving}
+              disabled={disabled}
               aria-labelledby={unitsId}
               className="grid grid-cols-2 gap-1 rounded-lg bg-muted p-1"
             >
@@ -158,18 +110,12 @@ export function Where({
               ))}
             </ToggleGroup>
           </div>
-          {onShowWeather && (
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-xs font-medium text-muted-foreground">Forecast</span>
-              <Shown section="weather" shown={weatherShown} disabled={saving} onChange={onShowWeather} />
-            </div>
-          )}
           <div className="flex gap-2">
             <Button
               variant="secondary"
               size="sm"
               onClick={() => (changing ? done() : setChanging(true))}
-              disabled={saving}
+              disabled={disabled}
               aria-expanded={changing}
               data-testid="front-page-where-change"
             >
@@ -182,7 +128,7 @@ export function Where({
                 done();
                 onChoose(null);
               }}
-              disabled={saving}
+              disabled={disabled}
               data-testid="front-page-where-remove"
             >
               Remove
@@ -203,17 +149,17 @@ export function Where({
               aria-label="City"
               autoComplete="off"
               enterKeyHint="search"
-              disabled={saving}
+              disabled={disabled}
               className="h-9 min-w-0 flex-1"
               data-testid="front-page-where-input"
             />
-            <Button type="submit" size="sm" className="h-9 shrink-0" disabled={saving || searching || !query.trim()}>
+            <Button type="submit" size="sm" className="h-9 shrink-0" disabled={disabled || searching || !query.trim()}>
               {searching && <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" aria-hidden="true" />}
               Search
             </Button>
           </form>
           <p className="text-xs text-muted-foreground" data-testid="front-page-where-sent">
-            Searching sends what you type from your browser to Open-Meteo, the weather service that finds the place.
+            Searching sends the city you type to Open-Meteo, a weather service.
           </p>
           <div aria-live="polite">
             {search.state === "found" &&
@@ -244,17 +190,6 @@ export function Where({
           </div>
         </>
       )}
-      {saving && (
-        <p className="flex items-center gap-1.5 text-xs text-muted-foreground" data-testid="front-page-where-saving">
-          <Loader2 className="h-3 w-3 animate-spin" aria-hidden="true" /> Saving for your other apps…
-        </p>
-      )}
-      {!saving && error && (
-        <p className="text-xs text-amber-700 dark:text-amber-400" role="alert" data-testid="front-page-where-error">
-          Not saved: {error}
-        </p>
-      )}
-      {effect}
     </div>
   );
 }

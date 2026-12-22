@@ -56,8 +56,8 @@ needs no key of their own for either: Brainstorm AI thinks for them, and they do
     Routstr balance does.
 - **The reader is told who runs it, where they'd look.** The chat's line reads "Brainstorm AI, by GetSoundAI";
   its details say it counts against their plan and that GetSoundAI sees what they send it. The model line reads
-  "counts toward your plan". The front page says "Printed by Brainstorm AI, counted against your plan", with a
-  link to add a key. Settings shows "Using Brainstorm AI" while no key is saved.
+  "counts toward your plan". The front page's settings name it under "Who writes it", as
+  included in the reader's plan up to a limit, beside "My own AI". Settings shows "Using Brainstorm AI" while no key is saved.
 - **The schedule names it by a reserved `key` value.** The schedule's `key` param names the NIP-FA key to print with
   by its URL and last four characters. Brainstorm AI is named there by the single value `https://brainstorm.world/ai`
   (`HOUSE_KEY_URL`, `lib/frontPage/observerSchedule.ts`): no suffix, nothing is ever called at that URL, and no key
@@ -69,16 +69,15 @@ needs no key of their own for either: Brainstorm AI thinks for them, and they do
     Brainstorm AI is to be the schedule's writer, rather than leaving the `key` param out.
   - **Read as "Brainstorm's service prints it":** `pickObserverKey` gives no key for it (the front page prints with
     Brainstorm AI, and no remembered model migrates), and `holdsObserverKey` says the runner holds it (the
-    Assistant needs no key), so the schedule card says "Brainstorm AI writes your paper, once a day, counted against
-    your plan. GetSoundAI runs it and sees what goes into it", not "your Assistant doesn't have this key".
+    Assistant needs no key), so the Morning paper screen doesn't say "your Assistant doesn't have this AI key".
   - **Written only where the reader picks it for the schedule**, and only where `VITE_FEATURE_OBSERVER_FALLBACK` is
-    on: the front page's "Print with Brainstorm AI" (which also drops the schedule's `model`, Brainstorm AI having
-    one), its "Schedule Brainstorm AI too", the schedule card's "Use Brainstorm AI" beside the warning that the
+    on: Brainstorm AI saved under "Who writes it" (which also drops the schedule's `model`, Brainstorm AI having
+    one), its "Use Brainstorm AI for them too", the Morning paper screen's "Use Brainstorm AI" beside the warning that the
     Assistant has no key, and the questions before a first paper, which start on the Assistant and Brainstorm AI,
     show both with a Change, and write them only once the reader has agreed to a public Observer and founds the paper. Naming Brainstorm AI in Settings or the chat never rewrites the schedule; the front page
-    says, then, that scheduled papers still print with the key the schedule names. A schedule not made yet isn't
+    says, then, that morning papers still use the reader's own AI. A schedule not made yet isn't
     made for it. The schedule's `model` is still never read for Brainstorm AI, and no model picker is shown for it.
-  - **Offered on that flag alone** (2026-12-16): the schedule card's "Use Brainstorm AI" no longer waits for
+  - **Offered on that flag alone** (2026-12-16): the Morning paper screen's "Use Brainstorm AI" no longer waits for
     Brainstorm AI to answer the reader in the tab (`useHouseModel`, the server's reader route). The scheduled print
     goes through observer-service and the service-key route, so a deployment with readers off still offers it.
 
