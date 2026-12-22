@@ -39,6 +39,13 @@ function provider(answer: unknown, status = 200) {
 const saying = (message: unknown) => ({ choices: [{ message }] });
 
 describe("chatCompletionsModel", () => {
+  it("says nothing of tools where there are none to offer: providers refuse an empty list", async () => {
+    const fetcher = provider(saying({ role: "assistant", content: "Shorter." }));
+    const model = chatCompletionsModel({ url: "https://openrouter.ai/api/v1", key: "sk-test", model: "m" }, fetcher);
+    await model({ system: "s", tools: [], messages: [{ role: "user", text: "shorten" }] });
+    expect(Object.keys(fetcher.sent[0].body).sort()).toEqual(["messages", "model"]);
+  });
+
   it("asks the provider as a chat completion, with the conversation and what the model can do", async () => {
     const fetcher = provider(saying({ role: "assistant", content: "Here's octocat." }));
     const model = chatCompletionsModel({ url: "https://openrouter.ai/api/v1/", key: "sk-test", model: "m" }, fetcher);

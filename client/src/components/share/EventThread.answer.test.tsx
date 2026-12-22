@@ -1,0 +1,144 @@
+/** The conversation under a post, joined where it is read: the first word invited, and any comment answered. */
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { act, render, screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { finalizeEvent, generateSecretKey, getPublicKey, type NostrEvent } from "nostr-tools";
+
+const h = vi.hoisted(() => ({
+  session: true,
+  me: "",
+  found: [] as unknown[],
+  publish: vi.fn<(post: { text: string }) => Promise<unknown>>(),
+}));
+vi.mock("@/hooks/useHasSession", () => ({ useHasSession: () => h.session }));
+vi.mock("@/hooks/useActiveAccountDisplay", () => ({
+  useActiveAccountDisplay: () => (h.session ? { pubkey: h.me, displayName: "Reader" } : null),
+}));
+vi.mock("@/hooks/useVerifiedNoFollows", () => ({ useVerifiedNoFollows: () => "unknown" }));
+vi.mock("@/hooks/useCanSearchMywot", () => ({ useCanSearchMywot: () => ({ canUseMywot: false }) }));
+vi.mock("@/hooks/useActivePerspective", () => ({ useActivePerspective: () => ["house", () => {}] }));
+vi.mock("@/services/trustAnchor", () => ({ triggerScoringAndAnchor: vi.fn() }));
+vi.mock("@/services/trustSignals", async (original) => ({
+  ...(await original<typeof import("@/services/trustSignals")>()),
+  lookupTrustSignals: async () => ({ influence: 0.01 }),
+}));
+vi.mock("@/services/api", () => ({
+  apiClient: new Proxy({}, { get: (_target, name) => async () => (name === "getTrustSignals" ? new Map() : null) }),
+}));
+vi.mock("@/services/nostr", async () => ({
+  ...(await import("@/test/fakeNostr")).nostrReadDefaults,
+  fetchEventsByFilter: async () => [],
+  fetchFromSearchRelayByFilters: async () => [],
+  fetchProfileMap: async () => new Map(),
+}));
+vi.mock("@/services/search", async (original) => ({
+  ...(await original<typeof import("@/services/search")>()),
+  fetchCommentsByAddress: async () => h.found,
+}));
+vi.mock("@/services/notes", () => ({ publishNote: h.publish, deletePost: vi.fn() }));
+vi.mock("@/hooks/useAssistant", () => ({ useAssistant: () => null }));
+vi.mock("@/config/featureFlags", async (original) => {
+  const real = await original<typeof import("@/config/featureFlags")>();
+  return { ...real, FEATURES: { ...real.FEATURES, chatReplies: true, chatComments: true, chatQuotes: true } };
+});
+
+import { EventThread } from "./EventThread";
+import { closeAnswer, forgetSaid } from "@/lib/answerBox";
+
+// The store takes in only what is really signed: the reader's own is, by a key made here.
+const key = generateSecretKey();
+const ME = (h.me = getPublicKey(key));
+const post = (id: string, content: string, more: Partial<NostrEvent> = {}): NostrEvent => ({
+  id: id.repeat(64),
+  pubkey: "a".repeat(64),
+  kind: 1,
+  created_at: 1_700_000_000,
+  content,
+  tags: [],
+  sig: "s",
+  ...more,
+});
+const ROOT = post("e", "Does the 28 run late?");
+const onRoot = [["e", ROOT.id, "", "root"]];
+
+const show = (answer = true) =>
+  render(
+    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+      <EventThread
+        eventId={ROOT.id}
+        authorNpub="npub1x"
+        relayHints={[]}
+        answer={answer ? { event: ROOT, author: "Ana" } : undefined}
+      />
+    </QueryClientProvider>,
+  );
+
+beforeEach(() => {
+  localStorage.clear();
+  h.session = true;
+  h.found = [];
+  h.publish.mockReset();
+  act(() => {
+    closeAnswer();
+    forgetSaid();
+  });
+});
+
+describe("joining the conversation", () => {
+  it("invites the first reply where there are none", async () => {
+    show();
+    expect(await screen.findByRole("button", { name: "Be the first to reply" })).toBeInTheDocument();
+    expect(screen.queryByText(/Comments/)).toBeNull();
+  });
+
+  it("invites it signed out, too", async () => {
+    h.session = false;
+    show();
+    expect(await screen.findByRole("button", { name: "Be the first to reply" })).toBeInTheDocument();
+  });
+
+  it("draws nothing for a page that has nothing to answer", async () => {
+    const { container } = show(false);
+    await vi.waitFor(() => expect(container).toBeEmptyDOMElement());
+  });
+
+  it("answers a comment from under it, and shows the answer there, once", async () => {
+    const comment = post("c", "Until one.", { pubkey: "c".repeat(64), tags: onRoot });
+    h.found = [comment];
+    const mine = finalizeEvent(
+      { kind: 1, created_at: 1_700_000_100, content: "Thanks!", tags: [...onRoot, ["e", comment.id, "", "reply"]] },
+      key,
+    );
+    h.publish.mockImplementation(async () => {
+      const { eventStore } = await import("@/lib/eventStore");
+      eventStore.add(mine);
+      return mine;
+    });
+    show();
+    const row = await screen.findByTestId("thread-comment");
+    await userEvent.click(within(row).getByRole("button", { name: /^Reply to/ }));
+    await userEvent.type(screen.getByRole("textbox"), "Thanks!");
+    await userEvent.click(screen.getByRole("button", { name: "Publish" }));
+    expect(h.publish).toHaveBeenCalledWith(
+      expect.objectContaining({
+        answers: expect.objectContaining({ event: expect.objectContaining({ id: comment.id }) }),
+      }),
+    );
+    await screen.findByTestId("answer-said");
+    expect(screen.getAllByText("Thanks!")).toHaveLength(1);
+    expect(screen.getByText("(2)")).toBeInTheDocument();
+  });
+
+  it("never hides the reader's own words behind their trust filter", async () => {
+    h.found = [
+      post("c", "Until one.", { pubkey: "c".repeat(64), tags: onRoot }),
+      post("d", "Mine from before", { pubkey: ME, tags: onRoot }),
+    ];
+    show();
+    await screen.findByText("Until one.");
+    await userEvent.click(screen.getByTestId(/thread-filter-high|thread-filter-verified/));
+    await vi.waitFor(() => expect(screen.queryByText("Until one.")).toBeNull());
+    expect(screen.getByText("Mine from before")).toBeInTheDocument();
+  });
+});

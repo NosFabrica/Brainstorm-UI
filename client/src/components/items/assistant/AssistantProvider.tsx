@@ -16,7 +16,13 @@
 import { Suspense, useMemo, useState, type ReactNode } from "react";
 import { FEATURES } from "@/config/featureFlags";
 import { useActiveAccountDisplay } from "@/hooks/useActiveAccountDisplay";
-import { AssistantContext, useAssistant, type Assistant, type AssistantOpening } from "@/hooks/useAssistant";
+import {
+  AssistantContext,
+  useAssistant,
+  type Assistant,
+  type AssistantOpening,
+  type HelpRequest,
+} from "@/hooks/useAssistant";
 import { AssistantPageContext, type AssistantPage } from "@/hooks/useAssistantPage";
 import type { HeaderEvent } from "@/lib/conceptResolution";
 import { lazyWithReload } from "@/lib/lazyWithReload";
@@ -33,12 +39,15 @@ export function AssistantProvider({ children }: { children: ReactNode }) {
   const [pageList, setPageList] = useState<HeaderEvent | null>(null);
   // What it was opened to say. One of these each time it's asked, so the same words asked twice are put again.
   const [say, setSay] = useState<AssistantOpening | null>(null);
+  // Help asked for with the words of an answer: the drawer has the model.
+  const [helping, setHelping] = useState<HelpRequest | null>(null);
   // Words waiting for one account are not the next one's to find in its message box.
   const whose = me?.pubkey ?? null;
   const [saidTo, setSaidTo] = useState(whose);
   if (saidTo !== whose) {
     setSaidTo(whose);
     setSay(null);
+    setHelping(null);
   }
   // Where it draws itself full size, while its own page is the one on screen.
   const [slot, setSlot] = useState<HTMLElement | null>(null);
@@ -57,9 +66,16 @@ export function AssistantProvider({ children }: { children: ReactNode }) {
       open: (text) => {
         // A button may hand its click here: only words are something to say.
         if (typeof text === "string" && text.trim()) setSay({ text: text.trim() });
-        else if (typeof text === "object" && text?.on?.post) setSay({ text: "", on: text.on });
+        else if (typeof text === "object" && text?.on?.post) setSay({ text: text.text?.trim() ?? "", on: text.on });
         setOpen(true);
       },
+      help: (ask, signal) =>
+        new Promise((done, failed) => {
+          const stop = () => failed(new DOMException("Stopped", "AbortError"));
+          if (signal.aborted) return stop();
+          signal.addEventListener("abort", stop, { once: true });
+          setHelping({ ask, signal, done, failed });
+        }),
       setPageList,
     }),
     [],
@@ -76,6 +92,7 @@ export function AssistantProvider({ children }: { children: ReactNode }) {
             onOpenChange={setOpen}
             pageList={pageList}
             say={say}
+            helping={helping}
             me={me?.pubkey ?? null}
             slot={slot}
           />

@@ -1,6 +1,6 @@
 import { CompromisedWatermark, WATERMARK_HOST } from "@/components/compromised/CompromisedWatermark";
 import { useCompromisedRing } from "@/hooks/useCompromised";
-import { memo, useMemo, type MouseEvent } from "react";
+import { memo, useMemo, type MouseEvent, type ReactNode } from "react";
 import { useLocation } from "wouter";
 import { revealKeyOf } from "@/lib/nip36";
 import { SensitiveRevealBoundary } from "@/components/share/SensitiveMedia";
@@ -55,6 +55,8 @@ export type EmbeddedNoteCardProps = {
    *  "More from" strip, where a bare reply reads as a cryptic standalone post).
    *  Off by default so quoted-note embeds stay uncluttered. */
   showReplyContext?: boolean;
+  /** Drawn at the card's foot, inside it: what can be done with the note. */
+  footer?: ReactNode;
   /** A card shown inside another card: its own quotes and articles stay links — one level, never a stack. */
   nested?: boolean;
 };
@@ -129,6 +131,7 @@ function NoteCardBody({
   trustScore01,
   showReplyContext = false,
   nested = false,
+  footer,
   shape,
   thing,
 }: EmbeddedNoteCardProps & { shape: EmbedShape; thing: Thing | null }) {
@@ -286,6 +289,7 @@ function NoteCardBody({
       {linkedLists.articles.map((le) => (
         <EmbeddedListCard key={le.id} event={le} author={profiles?.get(le.pubkey)} nested />
       ))}
+      {footer}
     </div>
   );
 }
