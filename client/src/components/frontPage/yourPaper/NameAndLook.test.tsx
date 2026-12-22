@@ -52,12 +52,12 @@ describe("Name and look (the Your paper panel)", () => {
     expect(screen.queryByRole("switch")).toBeNull();
     fireEvent.click(screen.getByRole("radio", { name: "Airmail" }));
     expect(screen.getByTestId("front-page-voice-line")).toHaveTextContent(
-      "Stories are told like a letter, in the order things happened. This starts with your next paper.",
+      "On: Airmail changes only how your paper looks. Off: from your next paper, stories are told like a letter, in the order things happened.",
     );
     const keep = screen.getByRole("switch", { name: "Keep the usual wording" });
     expect(keep).not.toBeChecked();
     fireEvent.click(keep);
-    expect(screen.getByTestId("front-page-voice-line")).toHaveTextContent("Airmail changes only how your paper looks.");
+    expect(keep).toBeChecked();
     // It stays kept under another look.
     fireEvent.click(screen.getByRole("radio", { name: "Funnies" }));
     expect(screen.getByRole("switch")).toBeChecked();

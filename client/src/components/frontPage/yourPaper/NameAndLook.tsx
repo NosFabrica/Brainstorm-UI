@@ -55,10 +55,10 @@ export const dressSays = ({ name, look }: PaperDress) => `${name || MASTHEAD}, $
 
 /** What a look's voice does to the stories, for the reader. */
 const VOICE_LINE: Record<Exclude<VoiceId, "plain">, string> = {
-  letter: "Stories are told like a letter, in the order things happened.",
-  notice: "Stories are short, and open with how things stand now.",
-  programme: "Stories open with a person and what they did, like a theatre programme.",
-  sunday: "Stories use short sentences and easy words.",
+  letter: "stories are told like a letter, in the order things happened",
+  notice: "stories are short, and open with how things stand now",
+  programme: "stories open with a person and what they did, like a theatre programme",
+  sunday: "stories use short sentences and easy words",
 };
 
 /** What the look does to the wording, and the switch that keeps it as it was; nothing for a look that leaves it alone. */
@@ -83,9 +83,7 @@ function VoiceRow({
           Keep the usual wording
         </label>
         <p id={`${id}-line`} className="text-muted-foreground" data-testid="front-page-voice-line">
-          {plain
-            ? `${LOOK_NAMES[look]} changes only how your paper looks.`
-            : `${VOICE_LINE[voice]} This starts with your next paper.`}
+          On: {LOOK_NAMES[look]} changes only how your paper looks. Off: from your next paper, {VOICE_LINE[voice]}.
         </p>
       </div>
       <Switch id={id} aria-describedby={`${id}-line`} checked={plain} onCheckedChange={onChange} disabled={disabled} />
