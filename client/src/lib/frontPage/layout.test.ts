@@ -53,6 +53,26 @@ describe("the order of the page", () => {
     expect(order(doc).slice(0, 2)).toEqual(["folio", "masthead"]);
   });
 
+  it("moves the lead with the section it stands in, its label still above it", () => {
+    const wrapped = lead().replace(
+      /^\s*<section class="fold" id="lead">([\s\S]*)<\/section>$/,
+      `<section class="band" id="front"><div class="band-head"><h2>The Lead</h2></div><div class="fold" id="lead">$1</div></section>`,
+    );
+    const doc = paper(
+      HEADER +
+        band("topics", "Your topics", "topics") +
+        wrapped +
+        band("builders", "The Builders") +
+        band("air", "On Air"),
+    );
+    setLayout(doc);
+    expect(order(doc).slice(-4)).toEqual(["front", "builders", "topics", "air"]);
+    expect(Array.from(doc.querySelector("#front")!.children, (el) => el.id || el.className)).toEqual([
+      "band-head",
+      "lead",
+    ]);
+  });
+
   it("knows a section by its heading alone, with a note set hard against it", () => {
     const headed = (id: string, head: string) =>
       `<section class="band" id="${id}"><div class="band-head"><h2>${head}</h2><p class="note">What you asked for</p></div><p>Words.</p></section>`;

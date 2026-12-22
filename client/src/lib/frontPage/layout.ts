@@ -47,6 +47,17 @@ function leadFold(doc: Document): Element | null {
   return doc.querySelector(".lead-head")?.closest(".fold") ?? doc.querySelector(".fold");
 }
 
+/**
+ * What the page's parts stand in: where the nameplate is. Some writers set every fold in a
+ * section of its own, with a label over it, so the fold's own parent isn't always it.
+ */
+function pageOf(lead: Element): Element {
+  for (let el = lead.parentElement; el; el = el.parentElement) {
+    if (el.querySelector(":scope > .masthead, :scope > .folio")) return el;
+  }
+  return lead.parentElement!;
+}
+
 const enum Place {
   Top,
   Lead,
@@ -57,7 +68,7 @@ const enum Place {
 }
 
 function placeOf(el: Element, lead: Element): Place {
-  if (el === lead) return Place.Lead;
+  if (el.contains(lead)) return Place.Lead;
   if (el.matches(TOP)) return Place.Top;
   if (el.matches(".own-boxes")) return Place.Own;
   if (el.matches(".band, .box, section:not(.fold), aside") && isReadersOwn(el)) return Place.Own;
@@ -70,7 +81,7 @@ function placeOf(el: Element, lead: Element): Place {
 
 /** Runs the page's parts in the order of `Place`, each part's own order kept. */
 function setOrder(lead: Element): void {
-  const page = lead.parentElement!;
+  const page = pageOf(lead);
   const parts = Array.from(page.children).map((el) => ({ el, place: placeOf(el, lead) }));
   const sorted = [...parts].sort((a, b) => a.place - b.place);
   if (sorted.every((part, i) => part === parts[i])) return;
@@ -82,7 +93,7 @@ function setOrder(lead: Element): void {
  * and gathers them in one band. It goes where their topics do: `setOrder` places it.
  */
 function gatherBoxes(lead: Element): void {
-  const page = lead.parentElement!;
+  const page = pageOf(lead);
   // In a fold only: a box in a band of its own stands where the band does.
   const boxes = Array.from(page.querySelectorAll(".fold .box")).filter(isReadersOwn);
   if (boxes.length === 0) return;
