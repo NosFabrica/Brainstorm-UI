@@ -1256,7 +1256,9 @@ function FrontPageBody({ user }: { user: ReturnType<typeof useActiveAccountDispl
                 </p>
               )}
               {statusShown && (
-                <div className={cn(pageWidth("standard"), "max-h-[45%] shrink-0 space-y-3 overflow-y-auto py-3")}>
+                <div
+                  className={cn(pageWidth("standard"), "relative max-h-[45%] shrink-0 space-y-3 overflow-y-auto py-3")}
+                >
                   {notice}
                   {publishOffer}
                   <PublishStatus
@@ -1292,7 +1294,9 @@ function FrontPageBody({ user }: { user: ReturnType<typeof useActiveAccountDispl
                 id={panelId}
                 tabIndex={-1}
                 aria-label="Your paper"
-                className="w-[340px] shrink-0 overflow-y-auto border-l border-border bg-card outline-none"
+                // A part that scrolls is positioned (`relative`), here and below: text for a screen
+                // reader alone would be laid out against the page, and the page scroll on past it.
+                className="relative w-[340px] shrink-0 overflow-y-auto border-l border-border bg-card outline-none"
                 data-testid="front-page-panel"
               >
                 <div className="p-4">{panelBody}</div>
@@ -1320,7 +1324,7 @@ function FrontPageBody({ user }: { user: ReturnType<typeof useActiveAccountDispl
           >
             <DrawerTitle className="sr-only">Your paper</DrawerTitle>
             {/* A tablet's sheet is as wide as the screen: the controls keep a phone's measure. */}
-            <div className="max-h-[80dvh] overflow-y-auto p-4">
+            <div className="relative max-h-[80dvh] overflow-y-auto p-4">
               <div className="mx-auto w-full max-w-lg">{panelBody}</div>
             </div>
           </DrawerContent>
