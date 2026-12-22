@@ -12,12 +12,14 @@
       "id": "1111111111111111111111111111111111111111111111111111111111111111",
       "pubkey": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
       "name": "Marta",
+      "content": "We sail at six, whatever the weather.",
       "picture": "https://example.com/ferry.jpg"
     },
     "bridge": {
       "id": "2222222222222222222222222222222222222222222222222222222222222222",
       "pubkey": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
       "name": "Harbour Watch ⚓",
+      "content": "Fog on the bridge. Nobody crosses today.",
       "picture": "https://example.com/bridge.jpg"
     },
     "tide": {
@@ -156,6 +158,38 @@
       "why": "two among the news stay one under the other",
       "page": "<header class=\"masthead\"><h1>The Morning Reader</h1></header><section class=\"fold\" id=\"lead\"><div class=\"col span-8\"><article class=\"story\"><h2 class=\"lead-head\">The Bridge Opens</h2><p>word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word</p></article></div><div class=\"col span-4\"><article class=\"story\"><p>word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word</p></article></div></section><section class=\"band\" id=\"wire\"><div class=\"band-head\"><h2>The Wire</h2></div><div class=\"box\"><div class=\"wire-item\"><p>word word word word word word word word word word word word</p></div><div class=\"wire-item\"><p>word word word word word word word word word word word word</p></div><div class=\"wire-item\"><p>word word word word word word word word word word word word</p></div><div class=\"wire-item\"><p>word word word word word word word word word word word word</p></div><div class=\"wire-item\"><p>word word word word word word word word word word word word</p></div></div></section><section class=\"band\" id=\"diary\"><div class=\"band-head\"><h2>The Diary</h2></div><div class=\"box\"><div class=\"wire-item\"><p>word word word word word word word word word word word word</p></div><div class=\"wire-item\"><p>word word word word word word word word word word word word</p></div><div class=\"wire-item\"><p>word word word word word word word word word word word word</p></div><div class=\"wire-item\"><p>word word word word word word word word word word word word</p></div><div class=\"wire-item\"><p>word word word word word word word word word word word word</p></div></div></section>",
       "pairs": []
+    }
+  ],
+  "quotes": [
+    {
+      "why": "the words are in another post: the source goes to it",
+      "page": "<article class=\"story\"><p>The harbour said <q>Nobody crosses today.</q> <a href=\"{{ferry}}\">Source</a>.</p></article>",
+      "becomes": "<article class=\"story\"><p>The harbour said <q>Nobody crosses today.</q> <a href=\"{{bridge}}\">Source</a>.</p></article>"
+    },
+    {
+      "why": "the words are in the post it cites",
+      "page": "<article class=\"story\"><p>Marta said <q>We sail at six</q> <a href=\"{{ferry}}\">Source</a>.</p></article>",
+      "becomes": "<article class=\"story\"><p>Marta said <q>We sail at six</q> <a href=\"{{ferry}}\">Source</a>.</p></article>"
+    },
+    {
+      "why": "cited for the quote before, which has no source of its own",
+      "page": "<article class=\"story\"><p><q>We sail at six</q> but <q>Nobody crosses today.</q> <a href=\"{{ferry}}\">Source</a>.</p></article>",
+      "becomes": "<article class=\"story\"><p><q>We sail at six</q> but <q>Nobody crosses today.</q> <a href=\"{{ferry}}\">Source</a>.</p></article>"
+    },
+    {
+      "why": "a name in the attribution stays where it was set",
+      "page": "<article class=\"story\"><blockquote>Nobody crosses today.<footer><a href=\"{{ferry}}\">Marta</a></footer></blockquote></article>",
+      "becomes": "<article class=\"story\"><blockquote>Nobody crosses today.<footer><a href=\"{{ferry}}\">Marta</a></footer></blockquote></article>"
+    },
+    {
+      "why": "under three words do not say which post",
+      "page": "<article class=\"story\"><p>The harbour said <q>nobody crosses</q> <a href=\"{{ferry}}\">Source</a>.</p></article>",
+      "becomes": "<article class=\"story\"><p>The harbour said <q>nobody crosses</q> <a href=\"{{ferry}}\">Source</a>.</p></article>"
+    },
+    {
+      "why": "words between the quote and the source",
+      "page": "<article class=\"story\"><p><q>Nobody crosses today.</q> The ferry sails at six <a href=\"{{ferry}}\">Source</a>.</p></article>",
+      "becomes": "<article class=\"story\"><p><q>Nobody crosses today.</q> The ferry sails at six <a href=\"{{ferry}}\">Source</a>.</p></article>"
     }
   ],
   "sources": [

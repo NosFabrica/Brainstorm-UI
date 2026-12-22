@@ -4,7 +4,7 @@ import type { NostrEvent } from "nostr-tools";
 import type { Corpus } from "./corpus";
 import { shortNpub } from "./desks";
 import { BRAINSTORM_LINKS } from "./links";
-import { setSources } from "./sources";
+import { setQuoteSources, setSources } from "./sources";
 import { parsePage } from "./validate";
 
 const post = (id: string, author: string, content = "") =>
@@ -43,6 +43,8 @@ function set(body: string): Element {
   const doc = parsePage(
     `<!doctype html><html><head></head><body><section class="fold"><article class="story">${body}</article></section></body></html>`,
   );
+  // In the order a print does it.
+  setQuoteSources(doc, corpus);
   setSources(doc, corpus);
   return doc.querySelector(".story")!;
 }
@@ -168,6 +170,19 @@ describe("the source right after a quote", () => {
     expect(leads(story)).toEqual([BRAINSTORM_LINKS.citation(fog)]);
   });
 
+  it("leaves a name in the quote's own attribution on the post it was set to", () => {
+    const name = `<a href="${BRAINSTORM_LINKS.citation(sails)}">Marta</a>`;
+    const story = set(`<blockquote>Nobody sails today.<footer>${name}</footer></blockquote>`);
+    expect(leads(story)).toEqual([BRAINSTORM_LINKS.citation(sails)]);
+  });
+
+  it("is set right when the quote before it has a source of its own", () => {
+    const story = set(
+      `<p><q>we sail at six</q> ${source(sails)}, but <q>Nobody sails today.</q> ${source(sails)}.</p>`,
+    );
+    expect(leads(story)).toEqual([BRAINSTORM_LINKS.citation(sails), BRAINSTORM_LINKS.citation(fog)]);
+  });
+
   it("is the cited person's own post when two people's posts hold the words", () => {
     const story = set(`<p>So <q>we sail at six</q> ${source(ferry)}.</p>`);
     expect(leads(story)).toEqual([BRAINSTORM_LINKS.citation(sails)]);
@@ -198,6 +213,13 @@ describe("the source right after a quote", () => {
       `<q>Nobody sails today.</q></p><p>${source(sails)}`,
       [sails],
     ],
+    [
+      "it is cited for the quote before, which has no source of its own",
+      `<q>we sail at six</q> but <q>Nobody sails today.</q> ${source(sails)}`,
+      [sails],
+    ],
+    ["the words are too few to say which post", `<q>The north</q> ${source(sails)}`, [sails]],
+    ["the words are only part of a longer one", `<q>body</q> ${source(sails)}`, [sails]],
     ["a source beside it has the words", `<q>Nobody sails today.</q> ${source(sails)}, ${source(fog)}`, [sails, fog]],
   ])("is left as it is when %s", (_, body, posts) => {
     expect(leads(set(`<p>${body}.</p>`))).toEqual(posts.map((e) => BRAINSTORM_LINKS.citation(e)));

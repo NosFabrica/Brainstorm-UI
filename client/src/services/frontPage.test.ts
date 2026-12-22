@@ -21,6 +21,7 @@ import {
 } from "./frontPage";
 import type { ServiceEvent, WriteEvent } from "@/lib/frontPage/printProgress";
 import { PAPER_CSP, parsePage } from "@/lib/frontPage/validate";
+import { publishedCopy } from "@/lib/frontPage/personal";
 import { toNevent } from "@/lib/frontPage/desks";
 import { readerInterests } from "@/lib/frontPage/interests";
 import { EditionClock, emptyContext } from "@/lib/frontPage/edition";
@@ -922,6 +923,59 @@ describe("printFrontPage", () => {
     const doc = new DOMParser().parseFromString(result.html, "text/html");
     const source = Array.from(doc.querySelectorAll("a")).find((a) => a.textContent === "source");
     expect(source?.title).toBe("Alice");
+  });
+
+  // The writer quotes one post and cites another. The source is set right before anything that
+  // goes by what a passage cites: the reader's own marks, and the lead's picture.
+  it("marks a passage as the reader's own by the post its quote is from, not the one the writer cited", async () => {
+    const song = ev({ id: "6".repeat(64), content: "Music is back on the radio, and nobody saw it coming." });
+    const passage = `<p>Alice wrote: <q>Music is back on the radio</q> <a href="${toPermalink(NOTE_ID)}">Source</a></p>`;
+    vi.stubGlobal("fetch", provider({ pages: [PAGE.replace("<figure>", `${passage}<figure>`)] }));
+    const result = await printFrontPage({
+      key,
+      model: "m",
+      observer: OBSERVER,
+      readerName: "R",
+      relay: fakeRelay({ searches: { music: [song] } }).relay as never,
+      interests: readerInterests({ topics: ["Music"], teams: [] }),
+    });
+    if (result.status !== "printed") throw new Error(result.status);
+    expect(result.html).toContain(toPermalink(song.id));
+    const published = publishedCopy(result.html, ["topics"]).html;
+    expect(published).not.toContain(toPermalink(song.id));
+    expect(published).not.toContain("Music is back on the radio");
+  });
+
+  it("leaves out a lead picture from a post the lead cited by mistake", async () => {
+    const lead = (cited: string) =>
+      PAGE.replace(/<p>Alice wrote[\s\S]*<\/figure>/, () =>
+        [
+          `<section class="fold"><div class="col span-12"><article class="story"><h2 class="lead-head">A lead</h2>`,
+          `<figure class="lead-art"><img src="art-1" alt="Sunrise"><figcaption>Alice</figcaption></figure>`,
+          `<p>Alice wrote: <q>${QUOTE}</q> <a href="${toPermalink(cited)}">Source</a></p></article></div></section>`,
+        ].join(""),
+      );
+    const print = async (page: string) => {
+      vi.stubGlobal("fetch", provider({ pages: [page] }));
+      const result = await printFrontPage({
+        key,
+        model: "m",
+        observer: OBSERVER,
+        readerName: "R",
+        relay: fakeRelay().relay as never,
+      });
+      if (result.status !== "printed") throw new Error(result.status);
+      return parsePage(result.html);
+    };
+    const doc = await print(lead(PIC_ID));
+    expect(doc.querySelector("q ~ a")!.getAttribute("href")).toBe(toPermalink(NOTE_ID));
+    expect(doc.querySelector("figure")).toBeNull();
+    // Cited for something of its own as well, the picture's post still brings its picture.
+    const both = lead(PIC_ID).replace(
+      "</article>",
+      `<p>The sun rose <a href="${toPermalink(PIC_ID)}">Source</a>.</p></article>`,
+    );
+    expect((await print(both)).querySelector("figure")).not.toBeNull();
   });
 
   it("prints the number the app knows, whatever the writer put", async () => {
