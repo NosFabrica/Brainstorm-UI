@@ -16,11 +16,13 @@
  * There is no list of words, on purpose. Two were tried and neither found the losses of a day it
  * wasn't built on: people write "I just want my son back". To take this out, delete the file and its
  * uses in services/frontPage.ts.
+ *
+ * A loss leads the page only when several people tell of it as news (`withoutLossLead`).
  */
 import type { NostrEvent } from "nostr-tools";
 import { corpusEvents, type Corpus } from "./corpus";
 import { shortNpub } from "./desks";
-import { FULL_MAX_POSTS, type EditionPlan } from "./plan";
+import { FULL_MAX_POSTS, type EditionPlan, type PlannedStory } from "./plan";
 
 /** Posts to a call (a long post's pieces each count as one). A usual day is five calls; one call for the whole day misses more. */
 export const LOSS_BATCH = 180;
@@ -212,6 +214,43 @@ export function withOwnLosses(plan: EditionPlan, corpus: Corpus, own: readonly s
   }));
   const full = [...new Set([...stories.flatMap((story) => story.ids), ...plan.full])].slice(0, FULL_MAX_POSTS);
   return { ...plan, stories: [...plan.stories, ...stories], full };
+}
+
+/** A loss is news to many, and may lead the page, when at least this many people tell of it as news. */
+const LEAD_TELLERS = 2;
+
+/** A planned story of more posts than this is a standing column, which doesn't lead. */
+const LEAD_MAX_POSTS = 4;
+
+/** What may take a loss's place as the lead: a note or an article, never a stream, a sale or a date. */
+const LEAD_KINDS = new Set([1, 30023]);
+
+/**
+ * The plan with its lead changed when that is a loss, unless it is news to many. The plan is told so
+ * and mostly passes over it, so code holds it to that: somebody's own loss, a reply and a loss that
+ * one person mentions don't lead. The loss runs next, and the first story without one leads.
+ */
+export function withoutLossLead(
+  plan: EditionPlan,
+  corpus: Corpus,
+  ids: readonly string[],
+  own: readonly string[],
+): EditionPlan {
+  const { lead, stories } = plan;
+  const loss = new Set(ids);
+  if (!lead?.ids.some((id) => loss.has(id))) return plan;
+  const byId = new Map(corpusEvents(corpus).map((e) => [e.id, e]));
+  const posts = (story: PlannedStory) => story.ids.flatMap((id) => byId.get(id) ?? []);
+  const tellers = posts(lead).filter((e) => loss.has(e.id) && !own.includes(e.id) && !answeredBy(e));
+  if (new Set(tellers.map((e) => e.pubkey)).size >= LEAD_TELLERS) return plan;
+  const next = stories.find(
+    (story) =>
+      story.ids.length <= LEAD_MAX_POSTS &&
+      !story.ids.some((id) => loss.has(id)) &&
+      posts(story).some((e) => LEAD_KINDS.has(e.kind)),
+  );
+  if (!next) return plan;
+  return { ...plan, lead: next, stories: [lead, ...stories.filter((story) => story !== next)] };
 }
 
 /** Each post named: its id, who wrote it, which post it answers, and how it starts. */
