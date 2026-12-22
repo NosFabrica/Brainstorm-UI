@@ -68,6 +68,7 @@ import {
   type EditionPlan,
 } from "@/lib/frontPage/plan";
 import { noteworthy, resolve, type ResolveChange } from "@/lib/frontPage/resolve";
+import { mendQuotes } from "@/lib/frontPage/mend";
 import type { ServiceEvent, WriteEvent } from "@/lib/frontPage/printProgress";
 import { REPAIR_OUTPUT_TOKENS, applyRepair, smallRepair } from "@/lib/frontPage/repair";
 import { STYLE_FLOOR } from "@/lib/frontPage/styleFloor";
@@ -80,6 +81,7 @@ import {
   corpusPrefix,
   editionHeader,
   extractDocument,
+  isWholePage,
   messageText,
   outputTokenLimit,
   parseStreamLine,
@@ -727,6 +729,9 @@ function completed(json: unknown): Written {
 /** Repairs after the first page, each sending only what to fix: up to four page calls in all. */
 export const MAX_REPAIR_ROUNDS = 3;
 
+/** Pages that stop partway a print asks for again, in all: each is paid for as a whole one. */
+export const MAX_CUT_SHORT = 2;
+
 /** How much of the plan's lead angle the print's details show. */
 export const PLAN_ANGLE_SHOWN = 240;
 
@@ -1008,7 +1013,24 @@ export async function printFrontPage({
     onEvent?.({ type: "check", round });
     // The house stylesheet goes in before the check: what is checked and kept is what renders.
     const resolved = resolve(insertHouseCss(page), corpus);
-    return { page, resolved, verdict: check(resolved.doc, corpus) };
+    const mended = mendQuotes(resolved.doc, corpus);
+    return { page, resolved, mended, verdict: check(resolved.doc, corpus) };
+  };
+  let cutShort = 0;
+  /** A page from its writer, asked for again when it stops partway: half a page is never checked. */
+  const writeWhole = async (round: number, messages: ChatMessage[]): Promise<string> => {
+    for (;;) {
+      const page = extractDocument(await ask(round, messages));
+      if (!page) throw new WriterError("Your AI answered without a page. Try again, or pick another model.");
+      if (isWholePage(page)) return page;
+      if (cutShort === MAX_CUT_SHORT) {
+        throw new WriterError(
+          "No paper: the page stopped before it was finished, each time. Try again, or pick another model.",
+        );
+      }
+      cutShort++;
+      onEvent?.({ type: "cut-short", round });
+    }
   };
   /** The page `before` left with less to fix, for what that takes (lib/frontPage/repair); null when it doesn't hold. */
   const fixed = async (round: number, before: NonNullable<PrintCheckpoint["refused"]>) => {
@@ -1047,11 +1069,9 @@ export async function printFrontPage({
             { role: "user" as const, content: repairMessage(refused.violations) },
           ]
         : first;
-      const page = extractDocument(await ask(round, messages));
-      if (!page) throw new WriterError("Your AI answered without a page. Try again, or pick another model.");
-      judged = judge(round, page);
+      judged = judge(round, await writeWhole(round, messages));
     }
-    const { page, resolved, verdict } = judged;
+    const { page, resolved, mended, verdict } = judged;
     onEvent?.({
       type: "checked",
       round,
@@ -1059,6 +1079,7 @@ export async function printFrontPage({
       quotes: verdict.quotes.length,
       violations: verdict.violations.length,
       removed: noteworthy(resolved.changes).length,
+      mended,
       found: verdict.violations,
     });
     if (verdict.violations.length === 0) {
