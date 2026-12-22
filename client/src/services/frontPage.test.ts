@@ -24,6 +24,7 @@ import { readerInterests } from "@/lib/frontPage/interests";
 import { EditionClock, emptyContext } from "@/lib/frontPage/edition";
 import { BRAINSTORM_LINKS } from "@/lib/frontPage/links";
 import { HOUSE_CSS, PLAN_INSTRUCTION, PLAN_MAX_TOKENS, WRITE_INSTRUCTION } from "@/lib/frontPage/plan";
+import { STYLE_FLOOR } from "@/lib/frontPage/styleFloor";
 import { systemPrompt, THIN_DAY_LINE } from "@/lib/frontPage/writer";
 
 // The fixtures aren't signed: a signature fails only when a test says so (`sig: "forged"`).
@@ -786,7 +787,8 @@ describe("printFrontPage", () => {
         recent: [{ day: "2026-11-12", headline: "Bitcoin loses seventy thousand" }],
       }),
     });
-    const header = textOf(bodyOf(fetch.mock.calls[0]).messages[1]).split("\n\n<corpus>")[0];
+    const [header, floor] = textOf(bodyOf(fetch.mock.calls[0]).messages[1]).split("\n\n<corpus>")[0].split("\n\n");
+    expect(floor).toBe(STYLE_FLOOR);
     expect(header.split("\n")).toEqual([
       "Masthead: The Purple Gazette",
       "Motto: A motto",
@@ -803,6 +805,27 @@ describe("printFrontPage", () => {
       "Recent front pages (do not run a story again unless it moved):",
       "- Thursday, November 12, 2026: Bitcoin loses seventy thousand",
     ]);
+  });
+
+  it("sends the style floor once in every call, above the posts and outside them, and not in the shared brief", async () => {
+    const fetch = provider({ pages: [PAGE.replace(QUOTE, "A sentence nobody ever posted"), PAGE] });
+    vi.stubGlobal("fetch", fetch);
+    await printFrontPage({
+      key,
+      model: "m",
+      observer: OBSERVER,
+      readerName: "R",
+      relay: fakeRelay().relay as never,
+    });
+    expect(fetch).toHaveBeenCalledTimes(3); // the plan, the page, one repair
+    for (const call of fetch.mock.calls) {
+      const [system, first] = bodyOf(call).messages;
+      const [above, posts] = textOf(first).split("\n\n<corpus>");
+      expect(above.endsWith(`\n\n${STYLE_FLOOR}`)).toBe(true);
+      expect(above.split(STYLE_FLOOR)).toHaveLength(2);
+      expect(posts).not.toContain(STYLE_FLOOR);
+      expect(textOf(system)).toBe(systemPrompt());
+    }
   });
 
   it("a reader's own name, topics and teams reach the writer, and a post found for a topic can be quoted", async () => {
