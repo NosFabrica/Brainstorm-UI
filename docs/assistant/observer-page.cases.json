@@ -1,0 +1,238 @@
+{
+  "links": {
+    "ferry": "https://brainstorm.world/e/nevent1qqspzyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyge5zfxv",
+    "bridge": "https://brainstorm.world/e/nevent1qqszyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zygscgpatc",
+    "tide": "https://brainstorm.world/e/nevent1qqsrxvenxvenxvenxvenxvenxvenxvenxvenxvenxvenxvenxvenxvczpwyvz",
+    "again": "https://brainstorm.world/e/nevent1qqsyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3qtulgj5",
+    "marta": "https://brainstorm.world/p/npub1424242424242424242424242424242424242424242424242424qamrcaj",
+    "harbour": "https://brainstorm.world/p/npub1hwamhwamhwamhwamhwamhwamhwamhwamhwamhwamhwamhwamhwasxw04hu"
+  },
+  "posts": {
+    "ferry": {
+      "id": "1111111111111111111111111111111111111111111111111111111111111111",
+      "pubkey": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "name": "Marta",
+      "picture": "https://example.com/ferry.jpg"
+    },
+    "bridge": {
+      "id": "2222222222222222222222222222222222222222222222222222222222222222",
+      "pubkey": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "name": "Harbour Watch ⚓",
+      "picture": "https://example.com/bridge.jpg"
+    },
+    "tide": {
+      "id": "3333333333333333333333333333333333333333333333333333333333333333",
+      "pubkey": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+      "name": null
+    },
+    "again": {
+      "id": "4444444444444444444444444444444444444444444444444444444444444444",
+      "pubkey": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "name": "Marta"
+    }
+  },
+  "order": [
+    {
+      "why": "lead, news, the reader's own, back page, foot",
+      "page": "<div class=\"folio\" id=\"folio\"><span>Vol. I · No. 48</span><span>Friday, November 13, 2026</span><span>24h to 7:47 a.m. WET</span></div><header class=\"masthead\" id=\"name\"><h1>The Morning Reader</h1></header><section class=\"band\" id=\"topics\" data-personal=\"topics\"><div class=\"band-head\"><h2>Your topics</h2></div><p>Words.</p></section><section class=\"band\" id=\"kitchen\"><div class=\"band-head\"><h2>The Kitchen</h2></div><p>Words.</p></section><section class=\"fold\" id=\"lead\"><div class=\"col span-8\"><article class=\"story\"><p class=\"kicker\">The Lead</p><h2 class=\"lead-head\">The Bridge Opens</h2><p class=\"dek\">After nine years.</p><p class=\"first\">word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word</p></article></div><div class=\"col span-4\"><article class=\"story\"><p>word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word</p></article></div></section><div class=\"agate\" id=\"agate\"><div class=\"cell\"><p class=\"box-head\">On Air</p></div></div><p class=\"note\" id=\"foot\">This edition Vol. I · No. 48, made from the reading coded 64CA67.</p><section class=\"band\" id=\"diary\"><div class=\"band-head\"><h2>The Diary</h2></div><p>Words.</p></section>",
+      "order": ["folio", "name", "lead", "diary", "topics", "kitchen", "agate", "foot"],
+      "across": false
+    },
+    {
+      "why": "the lead in a section of its own, which moves with it",
+      "page": "<div class=\"folio\" id=\"folio\"><span>Vol. I · No. 48</span><span>Friday, November 13, 2026</span><span>24h to 7:47 a.m. WET</span></div><header class=\"masthead\" id=\"name\"><h1>The Morning Reader</h1></header><section class=\"band\" id=\"topics\" data-personal=\"topics\"><div class=\"band-head\"><h2>Your topics</h2></div><p>Words.</p></section><section class=\"band\" id=\"kitchen\"><div class=\"band-head\"><h2>The Kitchen</h2></div><p>Words.</p></section><section class=\"band\" id=\"front\"><div class=\"band-head\"><h2>The Lead</h2></div><div class=\"fold\" id=\"lead\"><div class=\"col span-8\"><article class=\"story\"><p class=\"kicker\">The Lead</p><h2 class=\"lead-head\">The Bridge Opens</h2><p class=\"dek\">After nine years.</p><p class=\"first\">word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word</p></article></div><div class=\"col span-4\"><article class=\"story\"><p>word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word</p></article></div></div></section><div class=\"agate\" id=\"agate\"><div class=\"cell\"><p class=\"box-head\">On Air</p></div></div><p class=\"note\" id=\"foot\">This edition Vol. I · No. 48, made from the reading coded 64CA67.</p><section class=\"band\" id=\"diary\"><div class=\"band-head\"><h2>The Diary</h2></div><p>Words.</p></section>",
+      "order": ["folio", "name", "front", "diary", "topics", "kitchen", "agate", "foot"],
+      "across": false
+    },
+    {
+      "why": "the reader's own by its heading, where the writer set no mark",
+      "page": "<div class=\"folio\" id=\"folio\"><span>Vol. I · No. 48</span><span>Friday, November 13, 2026</span><span>24h to 7:47 a.m. WET</span></div><header class=\"masthead\" id=\"name\"><h1>The Morning Reader</h1></header><section class=\"band\" id=\"topics\"><div class=\"band-head\"><h2>Your topics</h2></div><p>Words.</p></section><section class=\"fold\" id=\"lead\"><div class=\"col span-8\"><article class=\"story\"><p class=\"kicker\">The Lead</p><h2 class=\"lead-head\">The Bridge Opens</h2><p class=\"dek\">After nine years.</p><p class=\"first\">word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word</p></article></div><div class=\"col span-4\"><article class=\"story\"><p>word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word</p></article></div></section><section class=\"band\" id=\"sale\"><div class=\"band-head\"><h2>The Classifieds</h2></div><p>Words.</p></section><section class=\"band\" id=\"diary\"><div class=\"band-head\"><h2>The Diary</h2></div><p>Words.</p></section>",
+      "order": ["folio", "name", "lead", "diary", "topics", "sale"],
+      "across": false
+    },
+    {
+      "why": "a short column beside a long lead: the lead goes across the page",
+      "page": "<div class=\"folio\" id=\"folio\"><span>Vol. I · No. 48</span><span>Friday, November 13, 2026</span><span>24h to 7:47 a.m. WET</span></div><header class=\"masthead\" id=\"name\"><h1>The Morning Reader</h1></header><section class=\"fold\" id=\"lead\"><div class=\"col span-8\"><article class=\"story\"><p class=\"kicker\">The Lead</p><h2 class=\"lead-head\">The Bridge Opens</h2><p class=\"dek\">After nine years.</p><p class=\"first\">word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word</p></article></div><div class=\"col span-4\"><article class=\"story\"><p>word word word word word word word word word word</p></article></div></section><section class=\"band\" id=\"diary\"><div class=\"band-head\"><h2>The Diary</h2></div><p>Words.</p></section>",
+      "order": ["folio", "name", "lead", "diary"],
+      "across": true
+    }
+  ],
+  "folio": [
+    {
+      "why": "two lines of three become one",
+      "page": "<div class=\"folio\" id=\"folio\"><span>Vol. I · No. 48</span><span>Friday, November 13, 2026</span><span>24h to 7:47 a.m. WET</span></div><header class=\"masthead\" id=\"name\"><h1>The Morning Reader</h1></header><div class=\"dateline\" id=\"dateline\"><span>Ranked as Reader</span><span>554 of 1,106 events</span><span>234 voices</span></div><section class=\"fold\" id=\"lead\"><div class=\"col span-8\"><article class=\"story\"><p class=\"kicker\">The Lead</p><h2 class=\"lead-head\">The Bridge Opens</h2><p class=\"dek\">After nine years.</p><p class=\"first\">word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word</p></article></div><div class=\"col span-4\"><article class=\"story\"><p>word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word</p></article></div></section>",
+      "folio": [
+        "Vol. I · No. 48 · Ranked as Reader",
+        "Friday, November 13, 2026",
+        "24h to 7:47 a.m. WET · 554 of 1,106 events · 234 voices"
+      ],
+      "dateline": false
+    },
+    {
+      "why": "a dateline of two is left as written",
+      "page": "<div class=\"folio\" id=\"folio\"><span>Vol. I · No. 48</span><span>Friday, November 13, 2026</span><span>24h to 7:47 a.m. WET</span></div><header class=\"masthead\" id=\"name\"><h1>The Morning Reader</h1></header><div class=\"dateline\" id=\"dateline\"><span>Ranked as Reader</span><span>554 of 1,106 events</span></div><section class=\"fold\" id=\"lead\"><div class=\"col span-8\"><article class=\"story\"><p class=\"kicker\">The Lead</p><h2 class=\"lead-head\">The Bridge Opens</h2><p class=\"dek\">After nine years.</p><p class=\"first\">word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word</p></article></div><div class=\"col span-4\"><article class=\"story\"><p>word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word</p></article></div></section>",
+      "folio": ["Vol. I · No. 48", "Friday, November 13, 2026", "24h to 7:47 a.m. WET"],
+      "dateline": true
+    }
+  ],
+  "picture": [
+    {
+      "why": "from a post the lead cites: under its heads",
+      "page": "<div class=\"folio\" id=\"folio\"><span>Vol. I · No. 48</span><span>Friday, November 13, 2026</span><span>24h to 7:47 a.m. WET</span></div><header class=\"masthead\" id=\"name\"><h1>The Morning Reader</h1></header><section class=\"fold\" id=\"lead\"><div class=\"col span-8\"><figure class=\"lead-art\"><img src=\"https://example.com/bridge.jpg\" alt=\"\"><figcaption>bridge</figcaption></figure><article class=\"story\"><p class=\"kicker\">The Lead</p><h2 class=\"lead-head\">The Bridge Opens</h2><p class=\"dek\">After nine years.</p><p class=\"first\">word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word <a href=\"{{bridge}}\">Source</a></p></article></div><div class=\"col span-4\"><article class=\"story\"><p>word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word <a href=\"{{ferry}}\">Source</a></p></article></div></section>",
+      "lead": ["kicker", "lead-head", "dek", "lead-art", "first"]
+    },
+    {
+      "why": "from a post only another story cites: left out",
+      "page": "<div class=\"folio\" id=\"folio\"><span>Vol. I · No. 48</span><span>Friday, November 13, 2026</span><span>24h to 7:47 a.m. WET</span></div><header class=\"masthead\" id=\"name\"><h1>The Morning Reader</h1></header><section class=\"fold\" id=\"lead\"><div class=\"col span-8\"><figure class=\"lead-art\"><img src=\"https://example.com/ferry.jpg\" alt=\"\"><figcaption>ferry</figcaption></figure><article class=\"story\"><p class=\"kicker\">The Lead</p><h2 class=\"lead-head\">The Bridge Opens</h2><p class=\"dek\">After nine years.</p><p class=\"first\">word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word <a href=\"{{bridge}}\">Source</a></p></article></div><div class=\"col span-4\"><article class=\"story\"><p>word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word <a href=\"{{ferry}}\">Source</a></p></article></div></section>",
+      "lead": ["kicker", "lead-head", "dek", "first"]
+    }
+  ],
+  "sources": [
+    {
+      "why": "one source keeps its word",
+      "page": "<article class=\"story\"><p>The ferry is back <a href=\"{{ferry}}\">Source</a>.</p></article>",
+      "becomes": "<article class=\"story\"><p>The ferry is back <a href=\"{{ferry}}\" title=\"Marta\">Source</a>.</p></article>"
+    },
+    {
+      "why": "someone without a name goes by their short address",
+      "page": "<article class=\"story\"><p>High tide <a href=\"{{tide}}\">Source</a>.</p></article>",
+      "becomes": "<article class=\"story\"><p>High tide <a href=\"{{tide}}\" title=\"npub1enxve…pktz\">Source</a>.</p></article>"
+    },
+    {
+      "why": "two side by side",
+      "page": "<article class=\"story\"><p>Both say so (<a href=\"{{ferry}}\">Source</a> and <a href=\"{{bridge}}\">Source</a>).</p></article>",
+      "becomes": "<article class=\"story\"><p>Both say so (Sources: <a href=\"{{ferry}}\">Marta</a>, <a href=\"{{bridge}}\">Harbour Watch ⚓</a>).</p></article>"
+    },
+    {
+      "why": "two posts by one person",
+      "page": "<article class=\"story\"><p>Twice <a href=\"{{ferry}}\">Source</a>, <a href=\"{{again}}\">Source</a>.</p></article>",
+      "becomes": "<article class=\"story\"><p>Twice Sources: <a href=\"{{ferry}}\">Marta</a>, <a href=\"{{again}}\">Marta (2)</a>.</p></article>"
+    },
+    {
+      "why": "words between them: two sources, each on its own",
+      "page": "<article class=\"story\"><p>One did <a href=\"{{ferry}}\">Source</a>. Another did not <a href=\"{{bridge}}\">Source</a>.</p></article>",
+      "becomes": "<article class=\"story\"><p>One did <a href=\"{{ferry}}\" title=\"Marta\">Source</a>. Another did not <a href=\"{{bridge}}\" title=\"Harbour Watch ⚓\">Source</a>.</p></article>"
+    },
+    {
+      "why": "a name is linked in the byline, and where the story first says it",
+      "page": "<article class=\"story\"><p class=\"byline\">By Marta</p><p>Marta sails. Marta is back <a href=\"{{ferry}}\">Source</a>.</p></article>",
+      "becomes": "<article class=\"story\"><p class=\"byline\">By <a href=\"{{marta}}\" target=\"_blank\" rel=\"noopener noreferrer\" title=\"Marta’s profile\">Marta</a></p><p><a href=\"{{marta}}\" target=\"_blank\" rel=\"noopener noreferrer\" title=\"Marta’s profile\">Marta</a> sails. Marta is back <a href=\"{{ferry}}\" title=\"Marta\">Source</a>.</p></article>"
+    },
+    {
+      "why": "a name written without its emoji",
+      "page": "<article class=\"story\"><p>Harbour Watch filed it <a href=\"{{bridge}}\">Source</a>.</p></article>",
+      "becomes": "<article class=\"story\"><p><a href=\"{{harbour}}\" target=\"_blank\" rel=\"noopener noreferrer\" title=\"Harbour Watch’s profile\">Harbour Watch</a> filed it <a href=\"{{bridge}}\" title=\"Harbour Watch ⚓\">Source</a>.</p></article>"
+    },
+    {
+      "why": "someone the story doesn't cite stays text",
+      "page": "<article class=\"story\"><p>Marta was asked <a href=\"{{bridge}}\">Source</a>.</p></article>",
+      "becomes": "<article class=\"story\"><p>Marta was asked <a href=\"{{bridge}}\" title=\"Harbour Watch ⚓\">Source</a>.</p></article>"
+    },
+    {
+      "why": "part of a longer word, a heading and quoted words stay text",
+      "page": "<article class=\"story\"><h2>Marta sails</h2><p>Martalia heard <q>Marta sails</q> <a href=\"{{ferry}}\">Source</a>.</p></article>",
+      "becomes": "<article class=\"story\"><h2>Marta sails</h2><p>Martalia heard <q>Marta sails</q> <a href=\"{{ferry}}\" title=\"Marta\">Source</a>.</p></article>"
+    },
+    {
+      "why": "a name another story uses as a word stays text",
+      "page": "<article class=\"story\"><p>Marta sails <a href=\"{{ferry}}\">Source</a>.</p></article><article class=\"story\"><p>A Marta is a kind of boat.</p></article>",
+      "becomes": "<article class=\"story\"><p>Marta sails <a href=\"{{ferry}}\" title=\"Marta\">Source</a>.</p></article><article class=\"story\"><p>A Marta is a kind of boat.</p></article>"
+    }
+  ],
+  "number": [
+    {
+      "why": "one more than the last paper's, though fewer are known here",
+      "zone": "America/New_York",
+      "days": ["2026-11-12"],
+      "last": {
+        "number": 10,
+        "printedAt": "2026-11-12T12:00:00Z"
+      },
+      "now": "2026-11-13T12:00:00Z",
+      "number": 11
+    },
+    {
+      "why": "a second paper tonight, already tomorrow in UTC, is a new one",
+      "zone": "America/New_York",
+      "days": ["2026-11-12"],
+      "last": {
+        "number": 10,
+        "printedAt": "2026-11-12T12:00:00Z"
+      },
+      "now": "2026-11-13T04:00:00Z",
+      "number": 11
+    },
+    {
+      "why": "the morning after an evening paper, on the same UTC day, is a new one",
+      "zone": "America/New_York",
+      "days": ["2026-11-12"],
+      "last": {
+        "number": 10,
+        "printedAt": "2026-11-12T04:00:00Z"
+      },
+      "now": "2026-11-12T12:00:00Z",
+      "number": 11
+    },
+    {
+      "why": "printed again the same day: the same number",
+      "zone": "America/New_York",
+      "days": ["2026-11-12"],
+      "last": {
+        "number": 10,
+        "printedAt": "2026-11-12T12:00:00Z"
+      },
+      "now": "2026-11-12T15:00:00Z",
+      "number": 10
+    },
+    {
+      "why": "more papers known here than the last one's number says",
+      "zone": "America/New_York",
+      "days": ["2026-11-09", "2026-11-10", "2026-11-11", "2026-11-12"],
+      "last": {
+        "number": 2,
+        "printedAt": "2026-11-12T12:00:00Z"
+      },
+      "now": "2026-11-13T12:00:00Z",
+      "number": 5
+    },
+    {
+      "why": "the last paper prints no number: the days are counted",
+      "zone": "America/New_York",
+      "days": ["2026-11-11", "2026-11-12"],
+      "last": {
+        "number": null,
+        "printedAt": "2026-11-12T12:00:00Z"
+      },
+      "now": "2026-11-13T12:00:00Z",
+      "number": 3
+    },
+    {
+      "why": "the first paper",
+      "zone": "America/New_York",
+      "days": [],
+      "last": null,
+      "now": "2026-11-13T12:00:00Z",
+      "number": 1
+    }
+  ],
+  "comment": [
+    {
+      "why": "named as it is headed",
+      "private": ["teams"],
+      "page": "<!-- sections: The Lead · Your teams · Conditions --><p>Fees are low.</p><section class=\"band\" data-personal=\"teams\"><div class=\"band-head\"><h2>Your teams</h2></div><p>They drew.</p></section>",
+      "becomes": "<!-- sections: The Lead · Conditions --><p>Fees are low.</p>"
+    },
+    {
+      "why": "under a heading of the writer's own",
+      "private": ["teams"],
+      "page": "<!-- sections: The Lead · The Card --><p>Fees are low.</p><section class=\"band\" data-personal=\"teams\"><div class=\"band-head\"><h2>The Card</h2></div><p>They drew.</p></section>",
+      "becomes": "<!-- sections: The Lead --><p>Fees are low.</p>"
+    },
+    {
+      "why": "none left: no comment",
+      "private": ["teams"],
+      "page": "<!-- sections: Your teams --><p>Fees are low.</p><section class=\"band\" data-personal=\"teams\"><div class=\"band-head\"><h2>Your teams</h2></div><p>They drew.</p></section>",
+      "becomes": "<p>Fees are low.</p>"
+    }
+  ]
+}
