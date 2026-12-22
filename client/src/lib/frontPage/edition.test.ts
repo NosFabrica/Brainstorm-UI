@@ -83,6 +83,28 @@ describe("the reader's clock", () => {
     expect(EditionClock.UTC.zoneLabel(at)).toBe("UTC");
   });
 
+  it("writes times as an English paper prints them, and on 24 hours in any other language", () => {
+    const clock = EditionClock.fixed("America/New_York", -5 * 3600);
+    const day = 1_794_546_000; // 2026-11-13 00:00 in New York
+    const at = (hours: number, minutes: number) => day + hours * 3600 + minutes * 60;
+    for (const english of ["en", "en-US", "en-GB", "EN-us", null]) {
+      const written = clock.writing(english);
+      expect(written.time(at(0, 0))).toBe("12:00 a.m.");
+      expect(written.time(at(0, 41))).toBe("12:41 a.m.");
+      expect(written.time(at(7, 5))).toBe("7:05 a.m.");
+      expect(written.time(at(11, 59))).toBe("11:59 a.m.");
+      expect(written.time(at(12, 0))).toBe("12:00 p.m.");
+      expect(written.time(at(12, 41))).toBe("12:41 p.m.");
+      expect(written.time(at(22, 36))).toBe("10:36 p.m.");
+    }
+    expect(clock.writing("en").stamp(at(12, 41))).toBe("2026-11-13 12:41 p.m.");
+    expect(clock.writing("pt-BR").time(at(12, 41))).toBe("12:41");
+    expect(clock.writing("en").writing("de").time(at(22, 36))).toBe("22:36");
+    // The day and the zone are the clock's own either way.
+    expect(clock.writing("en").date(at(12, 41))).toBe("Friday, November 13, 2026");
+    expect(clock.writing("en").zoneLabel(at(12, 41))).toBe("America/New_York, UTC-05:00");
+  });
+
   it("is the schedule's zone, else the browser's, else UTC, and follows the zone's own offset", () => {
     const ny = EditionClock.forReader("America/New_York");
     expect(ny.zoneId).toBe("America/New_York");
