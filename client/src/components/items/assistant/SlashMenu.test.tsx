@@ -4,7 +4,7 @@ import { screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 import { renderWithProviders } from "@/test/utils";
-import { SlashMenu, useSlashMenu } from "./SlashMenu";
+import { SlashButton, SlashMenu, useSlashMenu } from "./SlashMenu";
 
 // jsdom scrolls nothing.
 Element.prototype.scrollIntoView ??= () => {};
@@ -21,6 +21,7 @@ function Box() {
   return (
     <>
       <SlashMenu menu={slash} />
+      <SlashButton menu={slash} />
       <textarea
         aria-label="box"
         value={said}
@@ -74,5 +75,41 @@ describe("the / menu", () => {
     expect(box).toHaveValue("");
     await user.type(box, "and/or");
     expect(screen.queryByRole("listbox")).toBeNull();
+  });
+
+  it("opens at the + too, for whoever wouldn't think to type a /, and goes at a second press", async () => {
+    const { user, box } = show();
+    const plus = screen.getByRole("button", { name: "What I can do" });
+    expect(plus).toHaveAttribute("aria-expanded", "false");
+    await user.click(plus);
+    expect(titles()).toEqual(["post", "reply", "search"]);
+    expect(plus).toHaveAttribute("aria-expanded", "true");
+    await user.click(plus);
+    expect(titles()).toEqual([]);
+    await user.click(plus);
+    await user.click(screen.getByText("Reply"));
+    expect(box).toHaveValue("Reply to ");
+    expect(titles()).toEqual([]);
+  });
+
+  it("keeps what was typed when the + is pressed: it goes on from what is picked", async () => {
+    const { user, box } = show();
+    await user.type(box, "the night tram");
+    await user.click(screen.getByRole("button", { name: "What I can do" }));
+    expect(box).toHaveValue("the night tram");
+    await user.click(screen.getByText("Post"));
+    expect(box).toHaveValue("Write a post about the night tram");
+  });
+
+  it("goes when the person types on, with nothing they typed lost", async () => {
+    const { user, box } = show();
+    await user.click(screen.getByRole("button", { name: "What I can do" }));
+    await user.type(box, "hello");
+    expect(titles()).toEqual([]);
+    expect(box).toHaveValue("hello");
+    await user.click(screen.getByRole("button", { name: "What I can do" }));
+    await user.type(box, "{Escape}");
+    expect(titles()).toEqual([]);
+    expect(box).toHaveValue("hello");
   });
 });

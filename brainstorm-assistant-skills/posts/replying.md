@@ -6,7 +6,7 @@ tools: [draft_post, read_post]
 order: 20
 slash: reply
 title: Reply
-hint: Answer someone's post
+hint: Paste a link to the post
 starts: "Reply to "
 asks:
   - reply to this post

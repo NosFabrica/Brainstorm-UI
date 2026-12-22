@@ -1,14 +1,16 @@
 /**
  * The / menu of the chat's message box: what can be done here, by name, from the skills themselves
- * (brainstorm-assistant-skills, the `slash` line of each). Picking one puts plain words in the box
- * for the person to finish, so what is sent reads as something said, and no model is taught a /.
+ * (brainstorm-assistant-skills, the `slash` line of each). Opened by a / or by the + beside the box,
+ * for whoever wouldn't think to type one. Picking puts plain words in the box for the person to
+ * finish, so what is sent reads as something said, and no model is taught a /.
  */
-import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
+import { useEffect, useId, useRef, useState, type KeyboardEvent, type RefObject } from "react";
 import {
   BarChart3,
   ListPlus,
   MessageCircle,
   PenLine,
+  Plus,
   Quote,
   Reply,
   Rss,
@@ -20,6 +22,7 @@ import {
 } from "lucide-react";
 import type { SlashItem } from "@/lib/assistant/instructions/format";
 import { cn } from "@/lib/utils";
+import { isTouchScreen } from "@/lib/touchScreen";
 
 /** A picture for those that have one here; a skill added later has the plain one until it's given its own. */
 const ICONS: Record<string, LucideIcon> = {
@@ -34,13 +37,17 @@ const ICONS: Record<string, LucideIcon> = {
   summarize: ScrollText,
   setting: Settings,
 };
+export const slashIcon = (slash: string): LucideIcon => ICONS[slash] ?? Sparkles;
 
 export interface SlashMenuState {
   open: boolean;
   found: SlashItem[];
   at: number;
   id: string;
+  /** Its words go in the box, before anything already typed there, with the cursor after them. */
   pick: (item: SlashItem) => void;
+  /** The + pressed: opened with the box as it is, and put away at a second press. */
+  toggle: () => void;
   /** What was typed in the box: a whole name and a space picks it. */
   type: (text: string) => void;
   /** A key in the box. True where the menu took it. */
@@ -50,26 +57,53 @@ export interface SlashMenuState {
   box: { "aria-controls"?: string; "aria-activedescendant"?: string; "aria-autocomplete": "list" };
 }
 
-export function useSlashMenu(items: SlashItem[], said: string, setSaid: (text: string) => void): SlashMenuState {
+export function useSlashMenu(
+  items: SlashItem[],
+  said: string,
+  setSaid: (text: string) => void,
+  box?: RefObject<HTMLTextAreaElement | null>,
+): SlashMenuState {
   const id = useId();
+  // What the box held when the + was pressed. Any change to it, typed, picked or sent, is done with the menu.
+  const [pressedOn, setPressedOn] = useState<string | null>(null);
   const [at, setAt] = useState(0);
   const typed = items.length ? /^\/(\S*)$/.exec(said)?.[1].toLowerCase() : undefined;
-  const open = typed !== undefined;
-  const found = open ? items.filter((i) => i.slash.startsWith(typed) || i.title.toLowerCase().includes(typed)) : [];
+  const pressed = pressedOn === said && items.length > 0;
+  const open = typed !== undefined || pressed;
+  const name = typed ?? "";
+  const found = open ? items.filter((i) => i.slash.startsWith(name) || i.title.toLowerCase().includes(name)) : [];
   // What was picked out was of another list: each letter starts at the top.
   const [was, setWas] = useState(typed);
   if (was !== typed) {
     setWas(typed);
     setAt(0);
   }
-  const pick = (item: SlashItem) => setSaid(item.starts);
+  const pick = (item: SlashItem) => {
+    // What another pick put there goes with it; the person's own words stay.
+    const other = items.find((i) => said.startsWith(i.starts));
+    const own = typed !== undefined ? "" : said.slice(other?.starts.length ?? 0).trim();
+    setSaid(own ? `${item.starts.trimEnd()} ${own}` : item.starts);
+    setPressedOn(null);
+    box?.current?.focus();
+  };
+  const close = () => {
+    if (typed !== undefined) setSaid("");
+    setPressedOn(null);
+  };
   return {
     open,
     found,
     at,
     id,
     pick,
-    close: () => setSaid(""),
+    close,
+    toggle: () => {
+      if (open) return close();
+      setAt(0);
+      setPressedOn(said);
+      // At a desk its keys work from the box. On a phone that would bring the keyboard up over the menu.
+      if (!isTouchScreen()) box?.current?.focus();
+    },
     type: (text) => {
       const named = /^\/(\S+)\s$/.exec(text)?.[1].toLowerCase();
       const item = named && items.find((i) => i.slash === named);
@@ -80,7 +114,7 @@ export function useSlashMenu(items: SlashItem[], said: string, setSaid: (text: s
       const move = e.key === "ArrowDown" ? 1 : e.key === "ArrowUp" ? -1 : 0;
       if (move && found.length) setAt((at + move + found.length) % found.length);
       else if ((e.key === "Enter" || e.key === "Tab") && !e.shiftKey && found.length) pick(found[at]);
-      else if (e.key === "Escape") setSaid("");
+      else if (e.key === "Escape") close();
       else return false;
       e.preventDefault();
       return true;
@@ -111,7 +145,7 @@ export function SlashMenu({ menu }: { menu: SlashMenuState }) {
           data-testid="assistant-slash"
         >
           {found.map((item, i) => {
-            const Icon = ICONS[item.slash] ?? Sparkles;
+            const Icon = slashIcon(item.slash);
             return (
               <div
                 key={item.slash}
@@ -145,5 +179,23 @@ export function SlashMenu({ menu }: { menu: SlashMenuState }) {
         </p>
       )}
     </div>
+  );
+}
+
+/** The + beside the message box: the same menu, in sight. */
+export function SlashButton({ menu, disabled }: { menu: SlashMenuState; disabled?: boolean }) {
+  return (
+    <button
+      type="button"
+      onClick={menu.toggle}
+      disabled={disabled}
+      aria-label="What I can do"
+      aria-haspopup="listbox"
+      aria-expanded={menu.open}
+      className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-slate-600 hover:bg-slate-100 hover:text-slate-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-primary/40 disabled:opacity-50 dark:text-slate-300 dark:hover:bg-slate-800 dark:hover:text-slate-100"
+      data-testid="assistant-plus"
+    >
+      <Plus className={cn("h-5 w-5 transition-transform", menu.open && "rotate-45")} aria-hidden />
+    </button>
   );
 }

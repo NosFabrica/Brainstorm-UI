@@ -410,6 +410,10 @@ async function ask(text: string) {
   return user;
 }
 
+/** The opening screen's lists, behind its one way in to them. */
+const pickList = (user: ReturnType<typeof userEvent.setup>) =>
+  user.click(screen.getByRole("button", { name: /Add to a list/ }));
+
 async function say(user: ReturnType<typeof userEvent.setup>, text: string) {
   await user.type(screen.getByTestId("add-by-asking-input"), text);
   await user.click(screen.getByTestId("add-by-asking-send"));
@@ -732,8 +736,13 @@ describe("the Brainstorm Assistant", () => {
     const user = await open();
     // Brainstorm AI thinks from the start: there is nothing to set up first.
     const welcome = within(screen.getByTestId("assistant-welcome"));
-    expect(welcome.getByRole("heading")).toHaveTextContent("What should we add?");
-    expect(welcome.getAllByTestId("assistant-way")).toHaveLength(1);
+    expect(welcome.getByRole("heading")).toHaveTextContent("What do you want to make?");
+    expect(welcome.getAllByTestId("assistant-make").map((w) => w.getAttribute("data-make"))).toEqual([
+      "post",
+      "reply",
+      "quote",
+      "list",
+    ]);
     expect(screen.getByTestId("assistant-welcome")).toHaveTextContent("Nothing is published until you press Publish");
 
     await say(user, "add someone");
@@ -804,6 +813,7 @@ describe("the Brainstorm Assistant", () => {
     state.replies = [drafts("octocat"), says("Here's octocat.")];
     anywhere();
     const user = await open();
+    await pickList(user);
     const ways = screen.getAllByTestId("assistant-way");
     expect(ways.map((way) => way.textContent)).toEqual(["GitHub"]);
     await user.click(ways[0]);
@@ -827,7 +837,7 @@ describe("the Brainstorm Assistant", () => {
       ["assistant", expect.stringMatching(/^Which account\?/)],
       ["user", "octocat"],
     ]);
-    expect(box).toHaveAttribute("placeholder", "Ask anything, or type / to see what I can do");
+    expect(box).toHaveAttribute("placeholder", "Ask or make anything");
   });
 
   it("shows a draft as a card in the conversation, and signs nothing until Publish is pressed", async () => {
@@ -904,45 +914,18 @@ describe("the Brainstorm Assistant", () => {
     expect(screen.queryByTestId("add-by-asking-publish")).toBeNull();
   });
 
-  it("keeps each list in reach as a way in once a conversation is under way, above the message box", async () => {
-    let answer: (reply: ModelReply) => void = () => {};
-    state.replies = [
-      drafts("octocat"),
-      says("Here's octocat."),
-      new Promise<ModelReply>((resolve) => (answer = resolve)),
-      says("Here's hubot."),
-    ];
+  it("leaves the room to the conversation once there is one: what it can do is at the +", async () => {
+    state.replies = [drafts("octocat"), says("Here's octocat.")];
     anywhere();
-    const user = await open();
-    // With nothing said, the welcome offers them: not twice over.
-    expect(screen.getAllByTestId("assistant-way")).toHaveLength(1);
-    expect(screen.queryByTestId("assistant-way-again")).toBeNull();
-
-    await say(user, "add octocat");
+    const user = await ask("add octocat");
     await screen.findByText("Here's octocat.");
+    expect(screen.queryByTestId("assistant-make")).toBeNull();
     expect(screen.queryByTestId("assistant-way")).toBeNull();
-    const again = within(screen.getByTestId("assistant-composer")).getAllByTestId("assistant-way-again");
-    expect(again.map((way) => way.textContent)).toEqual(["GitHub"]);
+    expect(within(screen.getByTestId("assistant-composer")).queryByRole("button", { name: "My feed" })).toBeNull();
 
-    // A tap asks which, as it did at the start, and asks the model nothing.
-    await user.click(again[0]);
-    expect(screen.getByText("Add a GitHub account")).toBeInTheDocument();
-    expect(screen.getAllByText(/Which account\?/)).toHaveLength(1);
-    expect(state.asked).toHaveLength(2);
-    const box = screen.getByTestId("add-by-asking-input");
-    expect(box).toHaveFocus();
-    expect(box).toHaveAttribute("placeholder", expect.stringContaining("octocat"));
-    // Tapped again with nothing said in between, it has asked already.
-    await user.click(screen.getByTestId("assistant-way-again"));
-    expect(screen.getAllByText(/Which account\?/)).toHaveLength(1);
-
-    // While a turn works there is nothing to start: the model has the floor.
-    await say(user, "hubot");
-    await screen.findByTestId("add-by-asking-working");
-    expect(screen.getByTestId("assistant-way-again")).toBeDisabled();
-    answer(drafts("hubot"));
-    await screen.findByText("Here's hubot.");
-    expect(screen.getByTestId("assistant-way-again")).toBeEnabled();
+    await user.click(screen.getByRole("button", { name: "What I can do" }));
+    await user.click(within(screen.getByTestId("assistant-slash")).getByText("Add to a list"));
+    expect(screen.getByTestId("add-by-asking-input")).toHaveValue("Add ");
   });
 
   it("holds to what shows above a phone's keyboard while the message box has focus", async () => {
@@ -992,21 +975,6 @@ describe("the Brainstorm Assistant", () => {
       }));
     afterEach(() => vi.unstubAllGlobals());
     const leave = () => act(() => (document.activeElement as HTMLElement | null)?.blur());
-
-    it("gives the conversation the room the lists' row took, and hands it back after", async () => {
-      phone(true);
-      state.replies = [drafts("octocat"), says("Here's octocat.")];
-      anywhere();
-      const user = await ask("add octocat");
-      await screen.findByText("Here's octocat.");
-      leave();
-      await screen.findAllByTestId("assistant-way-again");
-
-      await user.click(screen.getByTestId("add-by-asking-input"));
-      await waitFor(() => expect(screen.queryByTestId("assistant-way-again")).toBeNull());
-      leave();
-      await screen.findAllByTestId("assistant-way-again");
-    });
 
     it("says which model is thinking, and where to change it, only once the keyboard has gone", async () => {
       phone(true);
@@ -1069,7 +1037,7 @@ describe("the Brainstorm Assistant", () => {
       expect(screen.getByTestId("add-by-asking-edit")).toHaveFocus();
     });
 
-    it("leaves the lists' row where it is at a desk, where no keyboard takes the room", async () => {
+    it("leaves what is said around the message box at a desk, where no keyboard takes the room", async () => {
       phone(false);
       state.replies = [drafts("octocat"), says("Here's octocat.")];
       anywhere();
@@ -1077,7 +1045,7 @@ describe("the Brainstorm Assistant", () => {
       await screen.findByText("Here's octocat.");
       await user.click(screen.getByTestId("add-by-asking-input"));
       await new Promise((r) => setTimeout(r, 20));
-      expect(screen.getAllByTestId("assistant-way-again").length).toBeGreaterThan(0);
+      expect(screen.getByTestId("assistant-change-model")).toBeInTheDocument();
     });
   });
 
@@ -3128,6 +3096,7 @@ describe("the Brainstorm Assistant, one conversation for every list", () => {
     );
     expect(screen.queryByTestId("assistant-list-option")).toBeNull();
 
+    await pickList(user);
     expect(screen.getAllByTestId("assistant-way").map((s) => s.textContent)).toEqual(["GitHub", "Places", "Books"]);
 
     // One tapped: the assistant asks what it needs for that list, and no other.
@@ -3140,20 +3109,15 @@ describe("the Brainstorm Assistant, one conversation for every list", () => {
     );
   });
 
-  it("asks about the list picked last, where another was picked and nothing said for it", async () => {
+  it("asks about the list picked, and the model hears it as the person read it", async () => {
     state.inTheLibrary = [dune];
     state.replies = [{ text: null, toolCalls: [draftsOn("books", { title: "dune" }, "call-1")] }, says("Here's Dune.")];
     anywhere();
     const user = await open();
-    await user.click(screen.getAllByTestId("assistant-way")[1]);
-    expect(screen.getByText("Add a place")).toBeInTheDocument();
-
-    // A change of mind, not a second thing asked for: the question left unanswered goes.
-    await user.click(screen.getAllByTestId("assistant-way-again")[2]);
+    await pickList(user);
+    await user.click(screen.getAllByTestId("assistant-way")[2]);
     expect(screen.getByText("Add a book")).toBeInTheDocument();
     expect(screen.getByText(/Which book\?/)).toBeInTheDocument();
-    expect(screen.queryByText("Add a place")).toBeNull();
-    expect(screen.queryByText(/Which place, and where is it\?/)).toBeNull();
     expect(screen.getByTestId("add-by-asking-input")).toHaveAttribute(
       "placeholder",
       expect.stringContaining("Dune by Frank Herbert"),
@@ -3172,7 +3136,7 @@ describe("the Brainstorm Assistant, one conversation for every list", () => {
 
   it("asks one question where two lists are picked faster than the page draws", async () => {
     anywhere();
-    await open();
+    await pickList(await open());
     const [, places, books] = screen.getAllByTestId("assistant-way");
     act(() => {
       places.click();
@@ -3261,11 +3225,13 @@ describe("the Brainstorm Assistant, one conversation for every list", () => {
       state.dictionary = [PLACES, BOOKS];
       state.replies = [says("Which place?")];
       anywhere();
-      const user = await ask("add coque");
+      const user = await open();
+      await pickList(user);
+      expect(screen.getAllByTestId("assistant-way").map((s) => s.textContent)).toEqual(["Places", "Books"]);
+      await say(user, "add coque");
       await screen.findByText("Which place?");
 
       expect(screen.getByTestId("assistant-list")).toHaveTextContent("Adding to Food and Drink Places and Books.");
-      expect(screen.getAllByTestId("assistant-way-again").map((s) => s.textContent)).toEqual(["Places", "Books"]);
       // The model is told of those, and can draft for no other.
       const { system, tools } = state.asked[0] as {
         system: string;
@@ -3366,7 +3332,7 @@ describe("the Brainstorm Assistant, one conversation for every list", () => {
       expect(screen.getByTestId("assistant-list")).toHaveTextContent(
         "The Dictionary holds none of the lists I can add to yet.",
       );
-      expect(screen.queryByTestId("assistant-way")).toBeNull();
+      expect(screen.getAllByTestId("assistant-make").map((w) => w.getAttribute("data-make"))).not.toContain("list");
       await user.type(screen.getByTestId("add-by-asking-input"), "add octocat");
       expect(screen.getByTestId("add-by-asking-send")).toBeEnabled();
     });
@@ -4009,8 +3975,12 @@ describe("the Brainstorm Assistant, besides lists", () => {
     await user.click(screen.getByRole("button", { name: "Reply" }));
     const chip = await screen.findByTestId("assistant-attached");
     expect(chip).toHaveTextContent("Replying to alice");
+    // What to make was picked at the post: the opening screen asks for the words, and offers nothing else.
+    expect(screen.getByTestId("assistant-welcome")).toHaveTextContent("What do you want to say?");
+    expect(screen.queryByTestId("assistant-make")).toBeNull();
     await user.click(within(chip).getByRole("button", { name: "Take it off" }));
     expect(screen.queryByTestId("assistant-attached")).toBeNull();
+    expect(screen.getByTestId("assistant-welcome")).toHaveTextContent("What do you want to make?");
 
     await user.keyboard("{Escape}");
     await user.click(await screen.findByRole("button", { name: "Reply" }));
@@ -4024,6 +3994,31 @@ describe("the Brainstorm Assistant, besides lists", () => {
     expect(told).toContain("Does the 28 run late?");
     expect(screen.getByTestId("assistant-said-on")).toHaveTextContent("Replying to alice");
     expect(screen.getByTestId("assistant-post-on")).toHaveTextContent("Does the 28 run late?");
+  });
+
+  it("starts what is picked on the opening screen in plain words, for the person to finish", async () => {
+    anywhere();
+    const user = await open();
+    const box = screen.getByTestId("add-by-asking-input");
+    await user.click(screen.getByRole("button", { name: /^Reply/ }));
+    expect(box).toHaveValue("Reply to ");
+    expect(box).toHaveFocus();
+    await user.click(screen.getByRole("button", { name: /^Post/ }));
+    expect(box).toHaveValue("Write a post about ");
+    // Which list, asked only of whoever wants one.
+    expect(screen.queryByTestId("assistant-way")).toBeNull();
+    await pickList(user);
+    expect(screen.getAllByTestId("assistant-way")).toHaveLength(1);
+    expect(state.asked).toHaveLength(0);
+  });
+
+  it("offers what it can do at the + by the message box, and puts the cursor where it's finished", async () => {
+    anywhere();
+    const user = await open();
+    await user.click(screen.getByRole("button", { name: "What I can do" }));
+    await user.click(within(screen.getByTestId("assistant-slash")).getByText("Quote"));
+    expect(screen.getByTestId("add-by-asking-input")).toHaveValue("Quote ");
+    expect(screen.getByTestId("add-by-asking-input")).toHaveFocus();
   });
 
   it("offers what it can do at a /, and starts it in plain words", async () => {

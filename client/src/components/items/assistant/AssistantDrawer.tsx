@@ -40,7 +40,6 @@ import {
   Maximize2,
   MessageSquarePlus,
   Newspaper,
-  PenLine,
   Plus,
   Rss,
   Search,
@@ -112,7 +111,7 @@ import { readFeed } from "@/services/assistant/feed";
 import { findPeople, findPost, type SeenPost } from "@/services/assistant/posts";
 import { deletePost, publishNote } from "@/services/notes";
 import { DraftsTray } from "@/components/items/assistant/DraftsTray";
-import { SlashMenu, useSlashMenu } from "@/components/items/assistant/SlashMenu";
+import { SlashButton, slashIcon, SlashMenu, useSlashMenu } from "@/components/items/assistant/SlashMenu";
 import type { AssistantOpening, AttachedPost } from "@/hooks/useAssistant";
 import { FEATURES } from "@/config/featureFlags";
 import { INSTRUCTIONS, slashMenu } from "@/lib/assistant/instructions/registry";
@@ -366,6 +365,9 @@ const SLASH = slashMenu(
   new Set(INSTRUCTIONS.flatMap((i) => i.tools).filter((tool) => ANSWERING || tool !== READ_POST)),
 ).filter((item) => ANSWERS[item.slash as keyof typeof ANSWERS] ?? true);
 
+/** Of those, what the opening screen offers to make: each said in full there. */
+const MAKES = ["post", "reply", "quote", "list"].flatMap((name) => SLASH.filter((item) => item.slash === name));
+
 const ATTACHED = { reply: "Replying to", comment: "Commenting on", quote: "Quoting" } as const;
 /** What was attached, as it is said over the message box and over what was said of it. */
 const attachedAs = ({ as, post }: AttachedPost) =>
@@ -528,7 +530,11 @@ function Conversation({
   // every one attached while the page has been open, for a turn that names it.
   const [attached, setAttached] = useState<AttachedPost | null>(null);
   const wereAttached = useRef<SeenPost[]>([]);
-  const slash = useSlashMenu(SLASH, said, setSaid);
+  const slash = useSlashMenu(SLASH, said, setSaid, saying);
+  // What the opening screen offers to make: a list only where there is one to add to.
+  const makes = MAKES.filter((item) => item.slash !== "list" || ways.length > 0);
+  // Which list, asked of whoever wants one.
+  const [picking, setPicking] = useState(false);
   // The conversations listed in place of the one that's open, to pick another.
   const [browsing, setBrowsing] = useState(false);
   // Or the drafts that wait, in all of them.
@@ -820,6 +826,7 @@ function Conversation({
    * exchange as it was read, with whatever is said next.
    */
   const begin = (l: ListInHand) => {
+    slash.close();
     const { says, asks, eg } = l.ready.way;
     // Another picked with nothing said for the first is a change of mind, not a second thing asked
     // for: the question left unanswered gives way to this one. The same picked again has asked
@@ -1222,12 +1229,10 @@ function Conversation({
     }
   };
 
-  /** A post is said in the person's words: the box waits for what it is about. */
-  const startPost = () => {
-    setSaid("Write a post about ");
-    saying.current?.focus();
+  const askFeed = () => {
+    slash.close();
+    void send({ text: "What's new in my feed?" });
   };
-  const askFeed = () => void send({ text: "What's new in my feed?" });
   /** A search is said in the person's words too: the box waits for what to look for. */
   const startSearch = () => {
     setSaid("Search Nostr for ");
@@ -1607,64 +1612,97 @@ function Conversation({
               className="text-xl font-bold tracking-tight text-slate-900 dark:text-slate-100"
               style={{ fontFamily: "var(--font-display)" }}
             >
-              What should we add?
+              {attached ? "What do you want to say?" : "What do you want to make?"}
             </h2>
-            <p className="max-w-[18rem] text-sm text-slate-600 dark:text-slate-300">
-              Pick a list, or just name the thing. I&apos;ll find it, check the list for it, and hand you a draft. I can
-              also search Nostr and chart what I find, write a post for you, catch you up on your feed, or change a
-              setting. Nothing is published until you press Publish or confirm.
+            {!attached && (
+              <div className="grid w-full max-w-md grid-cols-2 gap-2" role="group" aria-label="Make something">
+                {makes.map((item, n) => {
+                  const Icon = slashIcon(item.slash);
+                  const lists = item.slash === "list";
+                  return (
+                    <button
+                      key={item.slash}
+                      type="button"
+                      onClick={() => (lists ? setPicking((was) => !was) : slash.pick(item))}
+                      aria-expanded={lists ? picking : undefined}
+                      className={cn(
+                        "flex min-h-[4.5rem] items-start gap-2.5 rounded-2xl border border-border bg-background p-3 text-left hover:border-brand-primary/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-primary/40",
+                        lists && picking && "border-brand-primary",
+                        n === makes.length - 1 && n % 2 === 0 && "col-span-2",
+                      )}
+                      data-make={item.slash}
+                      data-testid="assistant-make"
+                    >
+                      <span
+                        aria-hidden
+                        className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-brand-primary/10 text-brand-primary dark:text-brand-link"
+                      >
+                        <Icon className="h-4 w-4" />
+                      </span>
+                      <span className="min-w-0">
+                        <span className="block text-sm font-semibold text-slate-900 dark:text-slate-100">
+                          {item.title}
+                        </span>
+                        <span className="block text-xs text-slate-500 dark:text-slate-400">{item.hint}</span>
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+            {!attached && picking && ways.length > 0 && (
+              <div className="flex flex-wrap justify-center gap-2" role="group" aria-label="Which list?">
+                {ways.map((l) => (
+                  <Button
+                    key={l.at}
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() => begin(l)}
+                    className="gap-1 rounded-full"
+                    data-testid="assistant-way"
+                  >
+                    <Plus aria-hidden />
+                    {l.ready.way.chip}
+                  </Button>
+                ))}
+              </div>
+            )}
+            <p className="max-w-[20rem] text-sm text-slate-600 dark:text-slate-300">
+              You&apos;ll see a draft first. Nothing is published until you press Publish.
             </p>
-            <div className="mt-1 flex flex-wrap justify-center gap-2">
-              {ways.map((l) => (
+            {!attached && (
+              <div
+                className="mt-3 flex flex-wrap items-center justify-center gap-2"
+                role="group"
+                aria-label="Find something"
+              >
+                <span className="text-xs text-slate-500 dark:text-slate-400">Or find something:</span>
                 <Button
-                  key={l.at}
                   type="button"
                   variant="outline"
                   size="sm"
-                  onClick={() => begin(l)}
+                  onClick={startSearch}
                   className="gap-1 rounded-full"
-                  data-testid="assistant-way"
+                  data-testid="assistant-way-search"
                 >
-                  <Plus aria-hidden />
-                  {l.ready.way.chip}
+                  <Search aria-hidden />
+                  Search
                 </Button>
-              ))}
-              {/* A post is said in the person's words: the box waits for what it is about. */}
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                onClick={startPost}
-                className="gap-1 rounded-full"
-                data-testid="assistant-way-post"
-              >
-                <PenLine aria-hidden />
-                Post
-              </Button>
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                onClick={askFeed}
-                disabled={busy || !settled}
-                className="gap-1 rounded-full"
-                data-testid="assistant-way-feed"
-              >
-                <Rss aria-hidden />
-                My feed
-              </Button>
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                onClick={startSearch}
-                className="gap-1 rounded-full"
-                data-testid="assistant-way-search"
-              >
-                <Search aria-hidden />
-                Search
-              </Button>
-            </div>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={askFeed}
+                  disabled={busy || !settled}
+                  className="gap-1 rounded-full"
+                  data-testid="assistant-way-feed"
+                >
+                  <Rss aria-hidden />
+                  My feed
+                </Button>
+              </div>
+            )}
             {/* The other thing an AI does here has a page of its own, with one way in from the account
                 menu: said once, quietly, where a person is looking for what an AI can do. */}
             <p className="mt-4 flex items-center gap-1.5 text-xs text-slate-500 dark:text-slate-400">
@@ -1854,64 +1892,6 @@ function Conversation({
       </div>
 
       <div className="border-t border-border px-4 pb-2 pt-3" data-testid="assistant-composer">
-        {/* The lists stay in reach once the welcome has gone: the next thing can be started the same way. */}
-        {!settingUp && source.connected && entries.length > 0 && !typing && (
-          <div className="mb-2 flex flex-wrap items-center gap-1.5" role="group" aria-label="Ways to start">
-            {ways.length > 0 && <span className="text-[11px] text-slate-400 dark:text-slate-500">Add</span>}
-            {ways.map((l) => (
-              <Button
-                key={l.at}
-                type="button"
-                variant="outline"
-                size="sm"
-                onClick={() => begin(l)}
-                disabled={busy}
-                className="h-7 gap-1 rounded-full px-2.5 text-xs"
-                data-testid="assistant-way-again"
-              >
-                <Plus aria-hidden />
-                {l.ready.way.chip}
-              </Button>
-            ))}
-            {/* The rest it does, in reach as the lists are: a post, the feed, and a search. */}
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              onClick={startPost}
-              disabled={busy}
-              className="h-7 gap-1 rounded-full px-2.5 text-xs"
-              data-testid="assistant-way-post-again"
-            >
-              <PenLine aria-hidden />
-              Post
-            </Button>
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              onClick={askFeed}
-              disabled={busy || !settled}
-              className="h-7 gap-1 rounded-full px-2.5 text-xs"
-              data-testid="assistant-way-feed-again"
-            >
-              <Rss aria-hidden />
-              My feed
-            </Button>
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              onClick={startSearch}
-              disabled={busy}
-              className="h-7 gap-1 rounded-full px-2.5 text-xs"
-              data-testid="assistant-way-search-again"
-            >
-              <Search aria-hidden />
-              Search
-            </Button>
-          </div>
-        )}
         <SlashMenu menu={slash} />
         {attached && (
           <div
@@ -1935,12 +1915,13 @@ function Conversation({
           </div>
         )}
         <form
-          className="flex items-end gap-2 rounded-2xl border border-input bg-background py-1.5 pl-3 pr-1.5 focus-within:border-brand-primary focus-within:ring-2 focus-within:ring-brand-primary/20"
+          className="flex items-end gap-2 rounded-2xl border border-input bg-background px-1.5 py-1.5 focus-within:border-brand-primary focus-within:ring-2 focus-within:ring-brand-primary/20"
           onSubmit={(e) => {
             e.preventDefault();
             void send();
           }}
         >
+          <SlashButton menu={slash} disabled={settingUp || !source.connected} />
           <Textarea
             ref={saying}
             rows={1}
@@ -1965,7 +1946,7 @@ function Conversation({
                     : "Say what you want to answer"
                   : goBy
                     ? `For example: ${goBy}`
-                    : "Ask anything, or type / to see what I can do"
+                    : "Ask or make anything"
             }
             aria-label="Message the assistant"
             className="max-h-[132px] min-h-0 flex-1 resize-none border-0 bg-transparent px-0 py-1.5 shadow-none focus-visible:ring-0 focus-visible:ring-offset-0"
