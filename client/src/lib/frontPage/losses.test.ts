@@ -174,14 +174,15 @@ describe("whose loss it is", () => {
 
 describe("a loss as the lead", () => {
   const by = (n: number) => ({ pubkey: String(n).repeat(64).slice(0, 64) });
-  const corpus = corpusOf([
+  const notes = corpusOf([
     post(1, "The founder is terminally ill", { ...by(1), tags: [["e", id(9), "", "reply"]] }),
     post(2, "My father died", by(2)),
     post(3, "The singer has died", by(3)),
     post(4, "RIP to the singer", by(4)),
     post(5, "A wallet shipped", by(5)),
-    post(6, "", { ...by(6), kind: 30311 }),
   ]);
+  const recipe = post(6, "Knead the dough", { ...by(6), kind: 30023 });
+  const corpus = { ...notes, desks: { ...notes.desks, kitchen: [recipe] } } as unknown as Corpus;
   const story = (...ns: number[]) => ({ ids: ns.map(id), angle: ns.join() });
   const planOf = (lead: ReturnType<typeof story> | null, ...stories: ReturnType<typeof story>[]) => ({
     lead,
@@ -204,10 +205,16 @@ describe("a loss as the lead", () => {
     expect(led(plan)).toBe(plan);
   });
 
-  it("stays when only a stream, a column or another loss could take its place", () => {
+  it("stays when only a recipe, a column or another loss could take its place", () => {
     const column = { ids: [5, 11, 12, 13, 14].map(id), angle: "a column" };
     const plan = planOf(story(1), story(6), story(2), column);
     expect(led(plan)).toBe(plan);
+  });
+
+  it("the page is told that none of them opens it, unless one is the lead", () => {
+    const says = (lead: ReturnType<typeof story> | null) => lossesForPage(corpus, ids, [], lead);
+    expect(says(story(5))).toContain("The page opens with the plan's lead.");
+    for (const lead of [story(3, 4), null]) expect(says(lead)).not.toContain("opens with");
   });
 
   it("another lead is left alone, and so is none", () => {

@@ -222,8 +222,8 @@ const LEAD_TELLERS = 2;
 /** A planned story of more posts than this is a standing column, which doesn't lead. */
 const LEAD_MAX_POSTS = 4;
 
-/** What may take a loss's place as the lead: a note or an article, never a stream, a sale or a date. */
-const LEAD_KINDS = new Set([1, 30023]);
+/** The desks whose posts may take a loss's place as the lead: never a stream, a sale, a date or a recipe. */
+const LEAD_DESKS = ["notes", "articles"];
 
 /**
  * The plan with its lead changed when that is a loss, unless it is news to many. The plan is told so
@@ -241,13 +241,14 @@ export function withoutLossLead(
   if (!lead?.ids.some((id) => loss.has(id))) return plan;
   const byId = new Map(corpusEvents(corpus).map((e) => [e.id, e]));
   const posts = (story: PlannedStory) => story.ids.flatMap((id) => byId.get(id) ?? []);
+  const mayLead = new Set(LEAD_DESKS.flatMap((desk) => corpus.desks[desk] ?? []).map((e) => e.id));
   const tellers = posts(lead).filter((e) => loss.has(e.id) && !own.includes(e.id) && !answeredBy(e));
   if (new Set(tellers.map((e) => e.pubkey)).size >= LEAD_TELLERS) return plan;
   const next = stories.find(
     (story) =>
       story.ids.length <= LEAD_MAX_POSTS &&
       !story.ids.some((id) => loss.has(id)) &&
-      posts(story).some((e) => LEAD_KINDS.has(e.kind)),
+      story.ids.some((id) => mayLead.has(id)),
   );
   if (!next) return plan;
   return { ...plan, lead: next, stories: [lead, ...stories.filter((story) => story !== next)] };
@@ -279,9 +280,18 @@ ${named(corpus, ids)}
 - A post here that turns out to be about something else is planned like any other.`;
 }
 
-/** For the page, before its instruction; empty when no post was named. `own` are those that must run. */
-export function lossesForPage(corpus: Corpus, ids: readonly string[], own: readonly string[] = []): string {
+/**
+ * For the page, before its instruction; empty when no post was named. `own` are those that must run,
+ * and `lead` is the plan's: when it isn't one of these posts, none of them opens the page.
+ */
+export function lossesForPage(
+  corpus: Corpus,
+  ids: readonly string[],
+  own: readonly string[] = [],
+  lead: PlannedStory | null = null,
+): string {
   if (ids.length === 0) return "";
+  const opens = lead && !lead.ids.some((id) => ids.includes(id));
   return `These posts tell of a death, a grave illness or a bad injury, or answer somebody who told of one:
 ${named(corpus, ids)}${own.length > 0 ? `\nEach of these runs as a story: ${own.map((id) => `[${id}]`).join(", ")}` : ""}
 For a story built from one of them, these rules stand over the style and any voice above:
@@ -289,6 +299,6 @@ For a story built from one of them, these rules stand over the style and any voi
 - Under the headline comes the story at once, with no line between them: what the post says, in one or two sentences, and then one quote from it.
 - Every sentence is a fact from the post. None says what the loss means, does or feels like, and none repeats a play on words the post makes.
 - Another post's joke about the death stays out.
-- It is a story of its own, with nothing else in it, and it does not stand in a column of greetings, jokes, recipes or small items.
+- It is a story of its own, with nothing else in it, and it does not stand in a column of greetings, jokes, recipes or small items.${opens ? "\n- The page opens with the plan's lead. A story built from one of these posts comes after it." : ""}
 - Its kicker is one plain noun for the subject, such as "Family".`;
 }

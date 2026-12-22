@@ -1145,7 +1145,7 @@ export async function printFrontPage({
     system,
     {
       role: "user",
-      content: `\n\n${writeMessage(plan, full, lossesForPage(corpus, losses?.ids ?? [], losses?.own))}`,
+      content: `\n\n${writeMessage(plan, full, lossesForPage(corpus, lossIds, own, plan?.lead))}`,
       prefix,
     },
   ];
