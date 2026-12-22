@@ -300,6 +300,12 @@ blockquote::before {
 :root[lang] .col.span-12 .story p:not(.kicker):not(.byline):not(.dek):not(.note) {
   text-align: justify;
 }
+/* A lead set in two columns (../layout.css) has narrow ones. */
+@media (min-width: 1001px) {
+  :root[lang] .fold:not(.flowed) > .col.span-8 > .story:has(> .lead-head) > p:not(.kicker):not(.byline):not(.dek) {
+    text-align: start;
+  }
+}
 
 /* --- inside today: the section bar -------------------------------------- */
 /* One row under the nameplate at every width: the sections slide sideways, never wrap. It
@@ -313,7 +319,7 @@ blockquote::before {
   border-top: 1px solid var(--ink);
   border-bottom: 1px solid var(--ink);
   font-family: var(--mono);
-  font-size: 0.66rem;
+  font-size: 0.7rem;
   letter-spacing: 0.12em;
   text-transform: uppercase;
   overflow-x: auto;
@@ -367,7 +373,7 @@ blockquote::before {
     margin-right: -15px;
     padding: 0 15px;
     background: var(--paper);
-    font-size: 0.62rem;
+    font-size: 0.7rem;
   }
   .bs-sections a {
     display: flex;
@@ -515,7 +521,7 @@ button.bs-face:focus-visible {
 }
 .bs-about-standing {
   font-family: var(--mono);
-  font-size: 0.6rem;
+  font-size: 0.7rem;
   font-weight: 500;
   line-height: 1.4;
   letter-spacing: 0.06em;
@@ -535,7 +541,7 @@ button.bs-face:focus-visible {
 }
 .bs-about-go {
   font-family: var(--mono);
-  font-size: 0.6rem;
+  font-size: 0.7rem;
   font-weight: 500;
   letter-spacing: 0.08em;
   text-transform: uppercase;
@@ -635,7 +641,7 @@ button.bs-face:focus-visible {
   font-size: 1.2rem;
 }
 .bs-sheet .bs-about-standing {
-  font-size: 0.66rem;
+  font-size: 0.7rem;
 }
 .bs-sheet .bs-about-words {
   font-size: 0.95rem;

@@ -109,6 +109,37 @@ function gatherBoxes(lead: Element): void {
 }
 
 /**
+ * The lead's headline in the lead's size. The house has two for the top of a page, and some
+ * writers give the lead the smaller one: it is the first of them in the front page's fold.
+ */
+function setLeadHead(lead: Element): void {
+  if (!lead.querySelector(".lead-head")) lead.querySelector(".main-head")?.classList.replace("main-head", "lead-head");
+}
+
+/** A short word with a hyphen in it: "Wi-Fi", "e-cash". A long one may be needed to fill a line. */
+const HYPHENATED = /(?<![\p{L}\p{N}-])(?=[\p{L}\p{N}-]{3,8}(?![\p{L}\p{N}-]))([\p{L}\p{N}]+(?:-[\p{L}\p{N}]+)+)/u;
+
+/** Keeps a headline's short hyphenated words on one line each: a browser breaks a line at any hyphen. */
+function setHeadWords(doc: Document): void {
+  for (const head of doc.querySelectorAll("h1, h2, h3, h4, .lead-head, .main-head, .sub-head, .small-head")) {
+    const texts = doc.createTreeWalker(head, NodeFilter.SHOW_TEXT);
+    const found: Text[] = [];
+    while (texts.nextNode())
+      if (HYPHENATED.test(texts.currentNode.nodeValue ?? "")) found.push(texts.currentNode as Text);
+    for (const text of found) {
+      const parts = text.data.split(HYPHENATED).map((part, i) => {
+        if (i % 2 === 0) return part;
+        const word = doc.createElement("span");
+        word.className = "whole";
+        word.textContent = part;
+        return word;
+      });
+      text.replaceWith(...parts);
+    }
+  }
+}
+
+/**
  * The lead story first in its column, and as one piece: its heads, then its picture, then its
  * words. A box or another story over the headline goes under the whole of it. A picture set
  * above the headline pushes it down the screen, and one from a post the lead never cites is
@@ -198,8 +229,10 @@ export function setLayout(doc: Document, corpus?: Corpus): boolean {
   trimForecast(doc);
   gatherBoxes(lead);
   setOrder(lead);
+  setLeadHead(lead);
   setLeadStory(lead, corpus);
   flowFold(lead);
+  setHeadWords(doc);
   const style = doc.createElement("style");
   style.setAttribute(LAYOUT_ATTR, "");
   style.textContent = layoutCss;

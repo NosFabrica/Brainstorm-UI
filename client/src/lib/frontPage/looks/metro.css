@@ -348,6 +348,10 @@ blockquote {
   letter-spacing: -0.01em;
   text-transform: none;
 }
+/* The bar runs to a box's edges; over a column with no box, to the column's. */
+.box-head:not(.box > *) {
+  margin-inline: 0;
+}
 .wire-item,
 .agate .wire-item {
   padding: 12px 0;

@@ -34,6 +34,47 @@
   }
 }
 
+/* --- a headline's short hyphenated word, which a line would otherwise break inside --- */
+.whole {
+  white-space: nowrap;
+}
+
+/* --- the smallest label, at a size that can be read --- */
+.agate .box-head {
+  font-size: 0.7rem;
+}
+
+/* --- the lead's words in two columns where they'd run too long to follow: over a hundred
+ * characters a line, set across. In the house's own setting and Brainstorm's; every other
+ * look keeps a measure of its own. */
+@media (min-width: 1001px) {
+  html:not(:has(style[data-paper-look]:not([data-paper-look="brainstorm"])))
+    .fold:not(.flowed)
+    > .span-8
+    > .story:has(> .lead-head) {
+    display: block;
+    columns: 2;
+    column-gap: 28px;
+
+    > * + * {
+      margin-top: 9px;
+    }
+    > :is(.kicker, .lead-head, .dek, .byline, figure) {
+      column-span: all;
+    }
+    /* The space is under the last of them: over the words, it would drop the first column alone. */
+    > :is(.kicker, .lead-head, .dek, .byline, figure):not(:has(+ :is(.kicker, .lead-head, .dek, .byline, figure))) {
+      margin-bottom: 12px;
+    }
+    > :is(.kicker, .lead-head, .dek, .byline, figure) + :not(.kicker, .lead-head, .dek, .byline, figure) {
+      margin-top: 0;
+    }
+    > :is(blockquote, .box, table, li) {
+      break-inside: avoid;
+    }
+  }
+}
+
 /* --- the lead's picture, whole: a card or a banner keeps every word of it --- */
 figure.lead-art img {
   width: auto;
