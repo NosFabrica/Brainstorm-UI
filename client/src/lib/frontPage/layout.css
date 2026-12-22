@@ -34,6 +34,48 @@
   }
 }
 
+/* --- a headline's short hyphenated word, which a line would otherwise break inside. The
+ * house has a `figure.whole` too, whose caption must wrap. --- */
+span.whole {
+  white-space: nowrap;
+}
+
+/* --- the smallest label, at a size that can be read --- */
+.agate .box-head {
+  font-size: 0.7rem;
+}
+
+/* --- the lead's words in two columns where they'd run too long to follow: over a hundred
+ * characters a line, set across. In the house's own setting and Brainstorm's; every other
+ * look keeps a measure of its own. */
+@media (min-width: 1001px) {
+  html:not(:has(style[data-paper-look]:not([data-paper-look="brainstorm"])))
+    .fold:not(.flowed)
+    > .span-8
+    > .story:has(> .lead-head) {
+    display: block;
+    columns: 2;
+    column-gap: 28px;
+
+    > * + * {
+      margin-top: 9px;
+    }
+    > :is(.kicker, .lead-head, .dek, .byline, figure) {
+      column-span: all;
+    }
+    /* The space is under the last of them: over the words, it would drop the first column alone. */
+    > :is(.kicker, .lead-head, .dek, .byline, figure):not(:has(+ :is(.kicker, .lead-head, .dek, .byline, figure))) {
+      margin-bottom: 12px;
+    }
+    > :is(.kicker, .lead-head, .dek, .byline, figure) + :not(.kicker, .lead-head, .dek, .byline, figure) {
+      margin-top: 0;
+    }
+    > :is(blockquote, .box, table, li) {
+      break-inside: avoid;
+    }
+  }
+}
+
 /* --- the lead's picture, whole: a card or a banner keeps every word of it --- */
 figure.lead-art img {
   width: auto;
@@ -74,4 +116,131 @@ figure.lead-art img {
 }
 .own-boxes > .box:only-child > :not(.box-head) {
   break-inside: avoid;
+}
+/* With one thing in it, that runs across the columns rather than fill the first of them. */
+.own-boxes > .box:only-child > .box-head + :last-child {
+  break-inside: auto;
+}
+
+/* --- one rule between two sections: a fold's own is dropped where its section has one --- */
+.band > .band-head ~ .fold:last-child {
+  border-bottom: 0;
+}
+.band:not(:has(> .band-head)):has(> .fold:last-child) {
+  border-bottom: 0;
+  padding-bottom: 0;
+}
+
+/* --- a column written all in notes is the section's words, not an aside to them; a look that
+ * sets its notes upright already keeps its own --- */
+:where(
+    :is(.cell, .band .col, .band .col > .story):has(> .note):not(:has(> :not(.kicker, .box-head, h2, h3, h4, .note)))
+  )
+  > .note {
+  font-style: normal;
+  font-size: 0.925rem;
+  line-height: 1.52;
+  color: var(--ink);
+}
+
+/* --- a second heading in a box stands clear of what is over it --- */
+.box > * + .box-head {
+  margin-top: 10px;
+}
+
+@media (min-width: 1001px) {
+  /* --- a list across the whole page reads in two columns --- */
+  :not(.pair) > .band:not(.own-boxes) > .box:has(> .wire-item ~ .wire-item ~ .wire-item) {
+    display: block;
+    columns: 2;
+    column-gap: 44px;
+  }
+  :not(.pair) > .band:not(.own-boxes) > .box:has(> .wire-item ~ .wire-item ~ .wire-item) > .wire-item {
+    break-inside: avoid;
+  }
+  :not(.pair)
+    > .band:not(.own-boxes)
+    > .box:has(> .wire-item ~ .wire-item ~ .wire-item)
+    > :first-child:not(.wire-item) {
+    column-span: all;
+    margin-bottom: 6px;
+  }
+  /* --- a tall picture in a column leaves the one beside it less of a hole --- */
+  :is(.cell, .band .col) figure:not(.lead-art, .whole, .crop-4x3, .crop-16x9) img {
+    max-height: 21rem;
+  }
+}
+
+/* --- a row set again from what its stories hold (./balance.ts) --- */
+.stacked:nth-child(n) {
+  margin-top: 16px;
+}
+@media (min-width: 1001px) {
+  .sheet .set-6-6:nth-child(n) {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .sheet .set-7-5:nth-child(n) {
+    grid-template-columns: minmax(0, 7fr) minmax(0, 5fr);
+  }
+  .sheet .set-5-7:nth-child(n) {
+    grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
+  }
+  .sheet .set-8-4:nth-child(n) {
+    grid-template-columns: minmax(0, 8fr) minmax(0, 4fr);
+  }
+  .sheet .set-4-8:nth-child(n) {
+    grid-template-columns: minmax(0, 4fr) minmax(0, 8fr);
+  }
+  .sheet .set-4-4-4:nth-child(n) {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .sheet .set-5-4-3:nth-child(n) {
+    grid-template-columns: minmax(0, 5fr) minmax(0, 4fr) minmax(0, 3fr);
+  }
+  .sheet .set-5-3-4:nth-child(n) {
+    grid-template-columns: minmax(0, 5fr) minmax(0, 3fr) minmax(0, 4fr);
+  }
+  .sheet .set-4-5-3:nth-child(n) {
+    grid-template-columns: minmax(0, 4fr) minmax(0, 5fr) minmax(0, 3fr);
+  }
+  .sheet .set-3-5-4:nth-child(n) {
+    grid-template-columns: minmax(0, 3fr) minmax(0, 5fr) minmax(0, 4fr);
+  }
+  .sheet .set-4-3-5:nth-child(n) {
+    grid-template-columns: minmax(0, 4fr) minmax(0, 3fr) minmax(0, 5fr);
+  }
+  .sheet .set-3-4-5:nth-child(n) {
+    grid-template-columns: minmax(0, 3fr) minmax(0, 4fr) minmax(0, 5fr);
+  }
+  .sheet .set-3-3-3-3:nth-child(n) {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+  .sheet [class*="set-"] > :nth-child(n) {
+    grid-column: auto;
+  }
+  .run:nth-child(n) {
+    display: block;
+    columns: 2;
+    column-gap: 32px;
+
+    > * + * {
+      margin-top: 9px;
+    }
+    > :is(.kicker, .box-head, .dek, .byline, h2, h3, h4, .sub-head, .small-head, .main-head) {
+      column-span: all;
+      margin-bottom: 9px;
+    }
+    > :is(.kicker, .box-head, .dek, .byline, h2, h3, h4, .sub-head, .small-head, .main-head) + p {
+      margin-top: 0;
+    }
+  }
+}
+
+/* --- two lists of a length, side by side --- */
+@media (min-width: 1001px) {
+  .pair:has(> .band + .band) {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    column-gap: 36px;
+  }
 }

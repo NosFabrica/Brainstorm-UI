@@ -292,9 +292,6 @@ h4 {
   max-width: 70ch;
   hyphens: manual;
 }
-.col.span-4 .story p {
-  font-size: 0.95rem;
-}
 .col.span-4 .story p.dek {
   font-size: 1.08rem;
 }
@@ -347,6 +344,10 @@ blockquote {
   font-size: 1.02rem;
   letter-spacing: -0.01em;
   text-transform: none;
+}
+/* The bar runs to a box's edges; over a column with no box, to the column's. */
+.box-head:not(.box > *) {
+  margin-inline: 0;
 }
 .wire-item,
 .agate .wire-item {
@@ -560,5 +561,45 @@ td.num {
   }
   .spread + [class^="cols"] {
     margin-top: 32px;
+  }
+}
+/* The board as a section of its own: the heading over it, room above its first line. Some
+ * writers take that room out in the markup, for a sheet whose board has no ground of its own. */
+.band > .agate:nth-child(n) {
+  margin-top: 0;
+  padding-top: 34px !important;
+}
+.box:not(:has(> .box-head:first-child)) {
+  padding-top: 18px;
+}
+.sheet > .note:last-child {
+  padding-bottom: 34px;
+}
+.box > * + .box-head {
+  margin-top: 18px;
+}
+@media (min-width: 1001px) {
+  /* Five listings fit one board. */
+  .agate:has(> .cell:nth-child(5):last-child) {
+    grid-template-columns: repeat(5, 1fr);
+  }
+  /* The lead's words in two columns, on the grid. */
+  .fold:not(.flowed) > .span-8 > .story:has(> .lead-head) {
+    display: block;
+    columns: 2;
+    column-gap: 32px;
+
+    > * + * {
+      margin-top: 12px;
+    }
+    > :is(.kicker, .lead-head, .dek, .byline, figure) {
+      column-span: all;
+    }
+    > :is(.kicker, .lead-head, .dek, .byline, figure):not(:has(+ :is(.kicker, .lead-head, .dek, .byline, figure))) {
+      margin-bottom: 18px;
+    }
+    > :is(.kicker, .lead-head, .dek, .byline, figure) + :not(.kicker, .lead-head, .dek, .byline, figure) {
+      margin-top: 0;
+    }
   }
 }

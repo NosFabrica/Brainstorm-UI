@@ -45,12 +45,15 @@ function nameOf(el: Element, state: { front: boolean }): string | null {
     const head = direct(el, ".band-head");
     return label(head?.querySelector("h2") ?? direct(el, "h2"), "last");
   }
+  // What stands under a section's heading is part of it, and is found there.
+  if (el.closest(".band")?.querySelector(":scope > .band-head, :scope > h2")) return null;
+  // Nor a box beside the lead: it is on the front page.
+  if (el.parentElement?.closest(".fold") === el.ownerDocument.querySelector(".fold")) return null;
   if (el.matches(".box")) return label(direct(el, ".box-head"), "first");
   // A cell: one column of the small print, or one page of a band that has no heading.
   const head = direct(el, ".box-head");
   if (head) return label(head, "first");
-  const band = el.closest(".band");
-  if (!band || direct(band, ".band-head") || direct(band, "h2")) return null;
+  if (!el.closest(".band")) return null;
   const opener = el.firstElementChild;
   return opener?.matches(".kicker") ? label(opener, "first") : null;
 }

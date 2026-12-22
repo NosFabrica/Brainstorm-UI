@@ -123,17 +123,17 @@ const CREDIT = { text: "Weather data by Open-Meteo.com", href: "https://open-met
  * shares and the writer is sent, and nothing but this app sets a strip. Its colours and
  * faces are the house's tokens, so the look this app dresses a paper in (./skin) reaches it.
  */
-const STRIP_CSS = `
+export const STRIP_CSS = `
 .forecast{display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 22px;border-bottom:1px solid var(--ink);padding:8px 0;font-family:var(--util);font-size:.8rem;line-height:1.35;color:var(--ink-2)}
 .forecast-now{display:flex;flex-wrap:wrap;align-items:baseline;gap:0 9px}
-.forecast-place,.forecast-day{font-size:.68rem;font-weight:700;letter-spacing:.12em;text-transform:uppercase;color:var(--ink-3)}
+.forecast-place,.forecast-day{font-size:.7rem;font-weight:700;letter-spacing:.12em;text-transform:uppercase;color:var(--ink-3)}
 .forecast-temp{font-size:1rem;font-weight:700;color:var(--ink)}
 .forecast-words{color:var(--ink)}
 .forecast-days{list-style:none;margin:0;padding:0;display:flex;flex-wrap:wrap;gap:0 20px}
 .forecast-days>li{display:flex;align-items:baseline;gap:6px;white-space:nowrap}
 .forecast-range{font-weight:700;color:var(--ink);font-variant-numeric:tabular-nums}
 .forecast-range .low{font-weight:400;color:var(--ink-3)}
-.forecast-credit{margin:0 0 0 auto;font-size:.62rem;letter-spacing:.04em;color:var(--ink-3)}
+.forecast-credit{margin:0 0 0 auto;font-size:.7rem;letter-spacing:.04em;color:var(--ink-3)}
 .forecast-credit a{color:inherit}
 @media (max-width:720px){
 .forecast{gap:3px 14px}

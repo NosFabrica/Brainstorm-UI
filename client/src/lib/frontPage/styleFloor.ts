@@ -12,6 +12,7 @@ export const STYLE_FLOOR = [
   "- Plain nouns, not figures of speech.",
   "- One fact to a headline.",
   "- End a paragraph on a fact, a quote or what happens next.",
+  "- Keep stories set side by side about the same length.",
   "- Link two posts only when one answers the other.",
   "- Quote people often, in <q> or <blockquote>.",
   "- Tell a death, an illness, a crime or a loss plainly.",

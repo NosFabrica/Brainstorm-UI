@@ -1,39 +1,30 @@
-import { memo, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Link, useLocation, useSearch } from "wouter";
-import { AnimatePresence, motion } from "framer-motion";
 import {
+  AlarmClock,
   AlertTriangle,
   Check,
   ChevronRight,
-  Copy,
-  Download,
-  ExternalLink,
+  Eye,
   Globe,
   Hourglass,
-  Info,
-  Link2,
   Loader2,
   Lock,
+  Newspaper,
+  Palette,
+  Pencil,
+  Printer,
   RotateCcw,
-  Settings2,
-  Share2,
-  X,
 } from "lucide-react";
-import { BrainLogo } from "@/components/BrainLogo";
 import { AppHeader } from "@/components/AppHeader";
 import { Card } from "@/components/ui/card";
 import { Chip } from "@/components/ui/chip";
 import { SectionHeader } from "@/components/ui/section-header";
 import { Button } from "@/components/ui/button";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { Input } from "@/components/ui/input";
 import { Drawer, DrawerContent, DrawerTitle } from "@/components/ui/drawer";
-import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
-import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
-import { Switch } from "@/components/ui/switch";
-import { copyToClipboard } from "@/lib/clipboard";
-import { mergeSiteEditions, observerNaddr, observerUrl, type EditionEntry } from "@/lib/frontPage/observerSite";
+import { TooltipProvider } from "@/components/ui/tooltip";
+import { editionPath, mergeSiteEditions, observerUrl, type EditionEntry } from "@/lib/frontPage/observerSite";
 import { observerToday, type Edition } from "@/lib/frontPage/today";
 import { fetchBlob, leadHeadline } from "@/services/observerSite";
 import { useObserverSite } from "@/hooks/useObserverSite";
@@ -61,7 +52,9 @@ import {
 } from "@/services/printJob";
 import {
   PLANNING,
+  editionDate,
   editionFullDate,
+  editionIsNear,
   editionTabs,
   elapsed,
   statusLine,
@@ -75,24 +68,20 @@ import { useScoringStatus } from "@/hooks/useScoringStatus";
 import { useTrustProviderStatus } from "@/hooks/useTrustProviderStatus";
 import { useQueryClient } from "@tanstack/react-query";
 import { wotStepOf, type WotStep } from "@/lib/frontPage/setupSteps";
-import { pageWidth } from "@/lib/pageWidth";
 import { useHasMywot } from "@/hooks/useHasMywot";
 import { useAgentKeys } from "@/hooks/useAgentKeys";
 import { useHouseModel } from "@/hooks/useHouseModel";
-import { HOUSE_MAX_TOKENS, HOUSE_NAME, houseKey, isHouse } from "@/lib/houseModel";
+import { HOUSE_NAME, houseKey, isHouse } from "@/lib/houseModel";
 import { useHouseChoice } from "@/hooks/useHouseChoice";
 import { FEATURES } from "@/config/featureFlags";
-import { usePrefersReducedMotion } from "@/hooks/usePrefersReducedMotion";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { logout } from "@/accounts/login-flow";
-import { apiRoot, presetForUrl, providerName, type AgentKey } from "@/lib/agentKeys";
-import { keyName, sameKey } from "@/lib/assistantKeys";
-import { rankModels, type ModelLimits } from "@/lib/frontPage/writer";
+import { apiRoot, providerName, type AgentKey } from "@/lib/agentKeys";
+import { sameKey } from "@/lib/assistantKeys";
 import { noteworthy, type ResolveChange } from "@/lib/frontPage/resolve";
 import type { Violation } from "@/lib/frontPage/validate";
 import { DESKS, shortNpub } from "@/lib/frontPage/desks";
 import { cn } from "@/lib/utils";
-import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { dropUnownedModels, readModel, writeModel } from "@/lib/frontPage/modelMemory";
 import { withPaperCsp } from "@/lib/frontPage/validate";
 import { LOOK_GROUND, loadLook, wornLook } from "@/lib/frontPage/looks";
@@ -108,65 +97,71 @@ import {
   pickObserverKey,
   printedTodayZone,
   withHouseKey,
+  emptyObserverSchedule,
   withObserverEffort,
   withObserverKey,
   withObserverModel,
   withRememberedModel,
   type WritingEffort,
-  observerPlace,
-  withObserverPlace,
 } from "@/lib/frontPage/observerSchedule";
-import {
-  browserTimeZone,
-  formatClock,
-  formatNext,
-  nextRunAt,
-  readTask,
-  type ScheduledTask,
-  type TaskTags,
-} from "@/lib/scheduledTasks";
-import { updateObserverSchedule } from "@/services/observerSchedule";
+import { browserTimeZone, readTask, type TaskTags } from "@/lib/scheduledTasks";
 import { useObserverSchedule } from "@/hooks/useObserverSchedule";
-import { DayStrip, TODAY, type StripDay } from "@/components/frontPage/DayStrip";
-import { Where } from "@/components/frontPage/Where";
+import { TODAY, type StandPaper } from "@/components/frontPage/Newsstand";
+import { PaperBar, type BarAction, type BarOpen } from "@/components/frontPage/PaperBar";
+import { aboutEdition } from "@/lib/frontPage/aboutEdition";
+import { withFacts } from "@/lib/frontPage/editionFacts";
+import { followPaper, type Following, type PaperRoom } from "@/lib/frontPage/reading";
 import { FirstRun, type FoundOutcome } from "@/components/frontPage/FirstRun";
-import { MakeItYours, type PaperExtras } from "@/components/frontPage/MakeItYours";
 import { withFirstRunAnswers, type FirstRunAnswers } from "@/lib/frontPage/firstRun";
 import { firstRunSeen, markFirstRunSeen } from "@/lib/frontPage/firstRunSeen";
 import {
   STANDING_LOOK,
-  type LookId,
-  TEAMS_TAG,
-  TOPICS_TAG,
-  observerList,
-  observerMasthead,
-  observerMotto,
-  observerLook,
-  observerOutlets,
+  PRIVATE_BY_DEFAULT,
   privateSections,
-  withObserverList,
-  withObserverMasthead,
-  withObserverMotto,
-  withObserverLook,
-  withObserverOutlets,
   withPrivateSections,
+  type LookId,
 } from "@/lib/frontPage/readerSettings";
-import type { ObserverPlace } from "@/lib/frontPage/place";
-import { MorningSchedule, type ScheduleSites } from "@/components/frontPage/MorningSchedule";
+import {
+  MorningScreen,
+  MorningTrouble,
+  missedSays,
+  morningSays,
+  morningTitle,
+  useMorningPaper,
+  type ScheduleSites,
+} from "@/components/frontPage/yourPaper/Morning";
+import { WriterScreen, modelFor, type WriterChoice } from "@/components/frontPage/yourPaper/Writer";
+import { InsideScreen, contentsOf, contentsSay, withContents } from "@/components/frontPage/yourPaper/Inside";
+import { NameScreen, dressOf, dressSays, withDress } from "@/components/frontPage/yourPaper/NameAndLook";
+import { ReadersScreen, readersSay, type ReadersChoice } from "@/components/frontPage/yourPaper/Readers";
+import { ObserverLinks } from "@/components/frontPage/yourPaper/ObserverLinks";
+import { PlanLimit } from "@/components/frontPage/yourPaper/PlanLimit";
+import {
+  LockedSettings,
+  PaperStatus,
+  PrintButton,
+  assistantPrintsNext,
+} from "@/components/frontPage/yourPaper/PrintNow";
+import {
+  RowTrouble,
+  SettingsList,
+  type Setting,
+  type SettingsHandle,
+} from "@/components/frontPage/yourPaper/SettingsList";
+import { useKeyModels } from "@/hooks/useKeyModels";
+import { SAVED, useScheduleEdits, type Saved } from "@/hooks/useScheduleEdits";
 import { useNow } from "@/hooks/useNow";
-import { fetchModelList } from "@/services/frontPage";
-import { markRoutstr } from "@/services/routstr";
-import { estimateSats, formatSats, textModels, type RoutstrModel } from "@/lib/routstr";
-import { RoutstrPrintNote, editionEstimate } from "@/components/settings/RoutstrPanel";
+import { useReadingBars } from "@/hooks/useReadingBars";
+import { RoutstrPrintNote } from "@/components/settings/RoutstrPanel";
 
 /**
  * Today's front page: the Nostr Observer's daily paper, written from the reader's own
  * web of trust by the reader's own AI key. One page in every state: the paper fills it
  * (today's when there is one, printed here, in Amethyst, or anywhere else; else the latest,
- * dated), the days run across the top, and everything about the reader's paper (printing,
+ * dated), one bar over it says which paper it is and steps aside while it is read, and everything about the reader's paper (printing,
  * delivery, publishing) is the "Your paper" panel at the side, a sheet on a phone. With "Publish to my Observer"
  * on, each clean paper also goes to the reader's public Observer site (quartz
- * `plans/2026-11-11-observer-site.md`), and the days across the top read the earlier ones
+ * `plans/2026-11-11-observer-site.md`), and the bar's list of papers reads the earlier ones
  * back from it. The just-printed paper also survives a reload of this tab.
  */
 
@@ -179,6 +174,7 @@ function fromEntry(entry: EditionEntry, html: string): Printed {
     code: entry.code ?? "",
     model: entry.model,
     printedAt: entry.printedAt ? entry.printedAt * 1000 : Date.parse(`${entry.day}T12:00:00Z`),
+    dayOnly: !entry.printedAt,
     events: entry.posts,
     quotes: entry.quotesVerified,
     rounds: 1,
@@ -195,72 +191,14 @@ interface SiteState {
   settled?: boolean;
 }
 
+type SettingId = "morning" | "writer" | "inside" | "name" | "readers";
+/** What a schedule not made yet keeps out of the published copy: the standing choice. */
+const NO_SCHEDULE_PRIVATE = [...PRIVATE_BY_DEFAULT];
+
 const HEX_KEY = /^[0-9a-f]{64}$/;
 
 /** Where Brainstorm keeps the reader's Blossom servers (Settings › Messages › File servers). */
 const FILE_SERVERS_SETTINGS = "/settings?tab=messages&focus=file-servers";
-
-// --- the model list -------------------------------------------------------------
-
-type Models =
-  | { status: "loading" }
-  /**
-   * `routstr`: a Routstr node's entries, with their prices in sats; null for any other endpoint.
-   * `limits`: each model's output limit and context window, where the endpoint says them.
-   */
-  | { status: "listed"; ids: string[]; routstr: Map<string, RoutstrModel> | null; limits: Map<string, ModelLimits> }
-  | { status: "unlisted" };
-
-/**
- * The models a key can print with. Brainstorm AI's one model is known already, from the check
- * that offered it (hooks/useHouseModel): it isn't asked for again, so a second ask failing can't
- * leave a reader who has no model field with no model.
- */
-function useModels(key: AgentKey | null, houseModel: string | null): Models {
-  const listed = useListedModels(houseModel ? null : key);
-  const house = useMemo<Models | null>(
-    () =>
-      houseModel
-        ? {
-            status: "listed",
-            ids: [houseModel],
-            routstr: null,
-            limits: new Map([[houseModel, { maxOutputTokens: HOUSE_MAX_TOKENS }]]),
-          }
-        : null,
-    [houseModel],
-  );
-  return house ?? listed;
-}
-
-function useListedModels(key: AgentKey | null): Models {
-  const [models, setModels] = useState<Models>({ status: "loading" });
-  useEffect(() => {
-    if (!key) return;
-    const controller = new AbortController();
-    setModels({ status: "loading" });
-    fetchModelList(key, controller.signal)
-      .then(({ ids, routstr, limits }) => {
-        // A key changed mid-flight: this list is the old key's.
-        if (controller.signal.aborted) return;
-        if (routstr) markRoutstr(key.url);
-        // A Routstr node lists embeddings beside writers: only the ones that write text.
-        const writes = routstr ? new Set(textModels(routstr).map((m) => m.id)) : null;
-        const ranked = rankModels(writes ? ids.filter((id) => writes.has(id)) : ids);
-        const prices = routstr ? new Map(routstr.map((m) => [m.id, m])) : null;
-        setModels(
-          ranked.length
-            ? { status: "listed", ids: ranked, routstr: prices, limits: limits ?? new Map() }
-            : { status: "unlisted" },
-        );
-      })
-      .catch(() => {
-        if (!controller.signal.aborted) setModels({ status: "unlisted" });
-      });
-    return () => controller.abort();
-  }, [key?.url, key?.key]); // eslint-disable-line react-hooks/exhaustive-deps
-  return models;
-}
 
 // --- the page --------------------------------------------------------------------
 
@@ -301,7 +239,6 @@ function FrontPageBody({ user }: { user: ReturnType<typeof useActiveAccountDispl
   const page = job ? job.paper : stored;
   const run: Run = job?.run ?? IDLE_RUN;
   const publishState: PublishState = job?.publish ?? IDLE_PUBLISH;
-  const [publish, setPublish] = useState(() => (pubkey ? readPublish(pubkey) : true));
   // The reader's Observer site: today's edition when another device printed it, and the
   // past editions. From the store, and so from this device's copy on the first render;
   // asked again when the page is shown after a while away, so a paper a device printed
@@ -338,16 +275,32 @@ function FrontPageBody({ user }: { user: ReturnType<typeof useActiveAccountDispl
   const now = useNow(60_000);
   const scheduleState = useObserverSchedule();
   const swallowStrayClick = useUnlockGuard(scheduleState.status);
-  const syncedSchedule = scheduleState.status === "ready" ? scheduleState.schedule : null;
+  const allKeys = useMemo(() => (keys.status === "ready" ? keys.keys : []), [keys]);
+  // The plan's migration: Brainstorm's first edit writes the model this account remembered
+  // in this browser, and never one remembered before the key named its account.
+  useEffect(dropUnownedModels, []);
+  const migrate = useMemo(
+    () => (doc: TaskTags) => (pubkey ? withRememberedModel(doc, allKeys, (url) => readModel(pubkey, url)) : doc),
+    [allKeys, pubkey],
+  );
+  // Everything the panel changes goes through here, and everything below reads the schedule as
+  // those edits leave it (hooks/useScheduleEdits).
+  const edits = useScheduleEdits(scheduleState, pubkey, migrate);
+  const { doc: scheduleDoc, schedule: syncedSchedule } = edits;
+  // Whether the reader's papers go on their public page: this session's choice, else the
+  // schedule's once it is open (services/printJob), so it is read again whenever either changes.
+  const [publishTurned, setPublishTurned] = useState(0);
+  const publish = useMemo(
+    () => (pubkey ? readPublish(pubkey) : true),
+    [pubkey, publishTurned, scheduleState.status, scheduleDoc], // eslint-disable-line react-hooks/exhaustive-deps
+  );
   const todayZone = printedTodayZone(syncedSchedule, browserTimeZone());
 
   // The runner the reader's own signed schedule names (its one public `p`; NIP-FB, Runner):
   // their Brainstorm Assistant prints their paper as its own Observer site, which is read
   // beside theirs. A site from any other key that tags them is never asked for.
-  const named =
-    scheduleState.runners.length === 1 && HEX_KEY.test(scheduleState.runners[0]) && scheduleState.runners[0] !== pubkey
-      ? scheduleState.runners[0]
-      : null;
+  const runners = syncedSchedule?.runners ?? scheduleState.runners;
+  const named = runners.length === 1 && HEX_KEY.test(runners[0]) && runners[0] !== pubkey ? runners[0] : null;
   // Until the schedule is read, the runner it named last time on this device: its site is
   // then in the store from boot (lib/eventCache), so their paper is on the first render.
   const scheduleLoading = scheduleState.status === "loading";
@@ -395,15 +348,19 @@ function FrontPageBody({ user }: { user: ReturnType<typeof useActiveAccountDispl
   const when: When = useMemo(() => ({ now, zone: todayZone }), [now, todayZone]);
 
   // The key to print with: the schedule's `key` (its endpoint and last four characters,
-  // one choice for every app), else the first. One picked here shows at once, until the
-  // schedule it was written to lands (or another device's edit does).
-  const allKeys = useMemo(() => (keys.status === "ready" ? keys.keys : []), [keys]);
+  // one choice for every app), else the first. One chosen here that the schedule didn't take
+  // holds on this device, until the schedule changes.
   const scheduleEventId = scheduleState.status === "ready" ? scheduleState.eventId : null;
-  const [pickedKey, setPickedKey] = useState<{ eventId: string | null; key: AgentKey } | null>(null);
-  const picked =
-    pickedKey && pickedKey.eventId === scheduleEventId && allKeys.some((k) => sameKey(k, pickedKey.key))
-      ? pickedKey.key
+  const [writerHere, setWriterHere] = useState<{
+    eventId: string | null;
+    key: AgentKey;
+    effort: WritingEffort;
+  } | null>(null);
+  const here =
+    writerHere && writerHere.eventId === scheduleEventId && allKeys.some((k) => sameKey(k, writerHere.key))
+      ? writerHere
       : null;
+  const picked = here?.key ?? null;
   // Brainstorm AI prints over the reader's keys when they named it, here or in Settings, or
   // the schedule does (its `key` is HOUSE_KEY_URL); a key picked here since wins.
   const houseWins = house.status === "ready" && !picked && (houseNamed || namesHouse(syncedSchedule));
@@ -424,13 +381,6 @@ function FrontPageBody({ user }: { user: ReturnType<typeof useActiveAccountDispl
   // Brainstorm AI's, which answers as the one model it has.
   const keyChoice = observerKeyChoice(syncedSchedule);
   const keyFits = !!key && !printsWithHouse && !picked && (!keyChoice || apiRoot(keyChoice.url) === apiRoot(key.url));
-  // The plan's migration: Brainstorm's first edit writes the model this account remembered
-  // in this browser, and never one remembered before the key named its account.
-  useEffect(dropUnownedModels, []);
-  const migrate = useMemo(
-    () => (doc: TaskTags) => (pubkey ? withRememberedModel(doc, allKeys, (url) => readModel(pubkey, url)) : doc),
-    [allKeys, pubkey],
-  );
   // A past edition, read in the paper's place: its day is in the URL, so the browser's
   // Back returns to today and the link can be passed around the app.
   const [, navigate] = useLocation();
@@ -440,7 +390,7 @@ function FrontPageBody({ user }: { user: ReturnType<typeof useActiveAccountDispl
   // With no paper today the newest earlier one is the page, said to be that day's: a reader
   // arriving before the morning's print reads a paper, not a form.
   const latest = !asked && !today ? (past[0] ?? null) : null;
-  // Whether the strip's way back to today can step back in history (the reader left today
+  // Whether the bar's way back to today can step back in history (the reader left today
   // here, so one entry was added) or must replace a link that was opened directly. Moving
   // between past days replaces, so Back is always one step from any of them.
   const pushedPast = useRef(false);
@@ -483,10 +433,11 @@ function FrontPageBody({ user }: { user: ReturnType<typeof useActiveAccountDispl
   // from then on it is the reader's, and never opens or shuts by itself.
   const narrow = useIsMobile(PANEL_BESIDE);
   const [panel, setPanel] = useState<boolean | null>(null);
+  const [barOpen, setBarOpen] = useState<BarOpen>(null);
   const panelId = useId();
   const panelRef = useRef<HTMLDivElement>(null);
   const printRef = useRef<HTMLButtonElement>(null);
-  // The strip's "Print today's": the panel, and Print in it, wherever the reader was. Focus
+  // The bar's "Print today's", when Print can't start from there: the panel, and Print in it, wherever the reader was. Focus
   // goes to Print, or to the panel while Print is off (setup, a list still loading) and
   // can't take it. The sheet isn't in the page until after it opens, and takes its focus
   // then (`onOpenAutoFocus`), so the wish is held until one of the two has served it.
@@ -496,301 +447,175 @@ function FrontPageBody({ user }: { user: ReturnType<typeof useActiveAccountDispl
     const press = printRef.current;
     (print && press && !press.disabled ? press : panelRef.current)?.focus();
   };
-  const askPrint = () => {
-    printWanted.current = true;
-    setPanel(true);
-    setPrintAsked((n) => n + 1);
-  };
+  // One of the panel's settings may be open on a screen of its own, with changes not saved: it is
+  // asked before it goes, for the list and Print or for the panel itself.
+  const settingsRef = useRef<SettingsHandle<SettingId>>(null);
+  const [unsaved, setUnsaved] = useState(false);
+  const leaveSettings = (then: () => void) => (settingsRef.current ? settingsRef.current.leave(then) : then());
+  const shutPanel = () => leaveSettings(() => setPanel(false));
+  const askPrint = () =>
+    leaveSettings(() => {
+      settingsRef.current?.home();
+      printWanted.current = true;
+      setPanel(true);
+      setPrintAsked((n) => n + 1);
+    });
   useEffect(() => {
     if (!printWanted.current || !panelRef.current) return;
     printWanted.current = false;
     focusPanel(true);
   }, [printAsked]);
-  // The days across the top: today's place first, then the earlier papers, newest first.
+  // The reader's papers, newest first: today's when there is one, then the earlier ones.
   const tabs = editionTabs(
     past.map((e) => ({ at: editionAt(e), timed: e.printedAt !== undefined })),
     when.now,
     when.zone,
     !!today,
   );
-  const stripDays: StripDay[] = past.map((edition, i) => {
+  const leadOf = (edition: Edition<Printed>) => {
     const code = edition.from === "site" ? edition.entry.code : edition.paper.code;
-    return {
-      day: edition.day,
-      ...tabs[i],
-      lead: pastHeadline(edition) ?? (code ? `Edition No. ${code}` : null),
-    };
-  });
-  const dayStrip = (
-    <DayStrip
-      printedToday={!!today}
-      todayDate={editionFullDate(when.now, when.zone)}
-      current={asked ?? latest?.day ?? TODAY}
-      days={stripDays}
-      // With no paper today the first place is the way to print it.
-      onToday={today ? backToToday : askPrint}
-      onDay={(day) => {
-        const edition = past.find((e) => e.day === day);
-        if (edition) openPast(edition);
-      }}
-    />
-  );
-
-  // Read by the print job when a paper is ready, not when Print was pressed: turning
-  // publishing off while the paper is being written keeps that paper private.
-  // A choice the schedule didn't take holds here, but the reader's other devices don't know it.
-  const [publishSaveError, setPublishSaveError] = useState<string | null>(null);
-  const choosePublish = (on: boolean) => {
-    setPublish(on);
-    setPublishSaveError(null);
-    if (!pubkey) return;
-    void writePublish(pubkey, on).then((saved) => {
-      if (saved && !saved.success) setPublishSaveError(saved.error ?? "Couldn't save it to your schedule.");
-    });
-    if (!on) declinePublish(pubkey);
+    return editionHeadline(edition) ?? (code ? `Edition No. ${code}` : null);
   };
+  const papers: StandPaper[] = [
+    ...(today
+      ? [
+          {
+            day: TODAY,
+            label: "Today",
+            date: editionDate(when.now, when.now, when.zone),
+            near: true,
+            lead: leadOf(today),
+          },
+        ]
+      : []),
+    ...past.map((edition, i) => ({
+      day: edition.day,
+      label: tabs[i].label,
+      date: editionDate(editionAt(edition), when.now, when.zone),
+      near: editionIsNear(editionAt(edition), when.now, when.zone),
+      lead: leadOf(edition),
+    })),
+  ];
+  const openPaper = (day: string) => {
+    if (day === TODAY) return backToToday();
+    const edition = past.find((e) => e.day === day);
+    if (edition) openPast(edition);
+  };
+
   const displayName = user?.displayName ?? "";
 
-  const models = useModels(key, printsWithHouse && house.status === "ready" ? house.model : null);
+  const models = useKeyModels(key, printsWithHouse && house.status === "ready" ? house.model : null);
   // The model is one provider's: when the key changes, the last provider's choice is
   // not sent to the new one while its list loads. The schedule's `model` (one choice for
   // every app) comes first, when it is for this key's endpoint; then what this browser
   // last used there; then the endpoint's first.
   const scheduledModel = keyFits ? observerModel(syncedSchedule) : null;
-  const [chosen, setChosen] = useState<{ url: string; id: string } | null>(null);
-  const model = key && chosen?.url === key.url ? chosen.id : "";
-  useEffect(() => {
-    if (!key) return;
-    const remembered = scheduledModel ?? (pubkey && !isHouse(key.url) ? readModel(pubkey, key.url) : null);
-    if (models.status === "listed") {
-      const usable = remembered && (remembered === scheduledModel || models.ids.includes(remembered));
-      setChosen({ url: key.url, id: usable ? remembered : models.ids[0] });
-    } else if (models.status === "unlisted") {
-      setChosen({ url: key.url, id: remembered ?? "" });
-    } else {
-      setChosen(null);
-    }
-  }, [key?.url, models, scheduledModel]); // eslint-disable-line react-hooks/exhaustive-deps
-
-  // A choice made here goes to the schedule, so every app prints with it.
-  // The pickers hold while one saves (the service runs every edit after the one before).
-  const [setting, setSetting] = useState<{ saving: boolean; error: string | null }>({ saving: false, error: null });
-  /** One setting's edit of the schedule; a first edit also carries the plan's migration. */
-  const writeSetting = (change: (doc: TaskTags) => TaskTags) =>
-    updateObserverSchedule((d) => {
-      const out = change(d);
-      return out === d ? d : migrate(out);
-    }).then((outcome) => {
-      // Where the last save is, when some write relays never take a schedule: said in the panel.
-      if (outcome.success && pubkey) {
-        setSavedTo(
-          outcome.refusing?.length
-            ? { pubkey, held: outcome.accepted ?? 0, total: outcome.total ?? 0, refusing: outcome.refusing }
-            : null,
-        );
-      }
-      return outcome;
-    });
-  const [savedTo, setSavedTo] = useState<{ pubkey: string; held: number; total: number; refusing: string[] } | null>(
-    null,
+  const model = useMemo(
+    () =>
+      !key || models.status === "loading"
+        ? ""
+        : (scheduledModel ?? modelFor(models, pubkey && !printsWithHouse ? readModel(pubkey, key.url) : null)),
+    // `here`: one just remembered on this device, which the schedule didn't take.
+    [key, models, scheduledModel, pubkey, printsWithHouse, here], // eslint-disable-line react-hooks/exhaustive-deps
   );
-  const saveSetting = async (change: (doc: TaskTags) => TaskTags): Promise<boolean> => {
-    setSetting({ saving: true, error: null });
-    const outcome = await writeSetting(change);
-    setSetting({
-      saving: false,
-      error: outcome.success || outcome.cancelled ? null : (outcome.error ?? "Couldn't save it to your schedule."),
-    });
-    return outcome.success;
-  };
-  // The typed model last sent to the schedule, for this key: Enter and then leaving the
-  // field are one commit, not two. Forgotten when the save fails, so it can be sent again.
-  const committedModel = useRef<{ url: string; id: string } | null>(null);
+  // The writing effort: the schedule's `effort` (one choice for every app, the Assistant included).
+  const effort = here?.effort ?? observerEffort(syncedSchedule);
 
-  const chooseModel = (id: string) => {
-    if (!key) return;
-    setChosen({ url: key.url, id });
-    if (pubkey && !isHouse(key.url)) writeModel(pubkey, key.url, id);
-  };
-  /**
-   * The model as picked, written to the schedule (a typed id once the field is left). Never
-   * Brainstorm AI's: the schedule is for the reader's own key, which a server may print with.
-   */
-  const commitModel = (typed: string) => {
-    const id = typed.trim();
-    if (!key || isHouse(key.url) || !id || id === scheduledModel) return;
-    const last = committedModel.current;
-    if (last && last.url === key.url && last.id === id) return;
-    const commit = { url: key.url, id };
-    committedModel.current = commit;
-    void saveSetting((d) => {
-      const out = withObserverModel(d, id);
-      // The model is the key's endpoint's: a `key` naming another endpoint goes with it.
-      const choice = observerKeyChoice(readTask(out));
-      return choice && apiRoot(choice.url) !== apiRoot(key.url) ? withObserverKey(out, key) : out;
-    }).then((saved) => {
-      if (!saved && committedModel.current === commit) committedModel.current = null;
-    });
-  };
-  const chooseKey = (next: AgentKey) => {
-    if (setting.saving || (key && sameKey(next, key))) return;
-    nameHouse(false);
-    committedModel.current = null;
-    setPickedKey({ eventId: scheduleEventId, key: next });
-    void saveSetting((d) => {
-      const out = withObserverKey(d, next);
-      // Another endpoint's model doesn't apply to this one: its default (or what this
-      // browser last used there) does.
-      const prev = pickObserverKey(readTask(d), allKeys);
-      return prev && apiRoot(prev.url) === apiRoot(next.url) ? out : withObserverModel(out, null);
-    });
-  };
-
-  /**
-   * Brainstorm AI, picked here: named for this account, and, where the Observer service can
-   * write with it, for the schedule too (its `key` is HOUSE_KEY_URL, its `model` goes), so
-   * every app and the Assistant print with it. A schedule not made yet isn't made for it.
-   */
-  const scheduleHouse = () => {
-    if (!FEATURES.observerFallback || !syncedSchedule || namesHouse(syncedSchedule)) return;
-    committedModel.current = null;
-    void saveSetting((d) => withObserverModel(withHouseKey(d), null));
-  };
-  const chooseHouse = () => {
-    if (setting.saving) return;
-    setPickedKey(null);
-    nameHouse(true);
-    scheduleHouse();
-  };
-  /** Back to the reader's key: the schedule's, or, where it names Brainstorm AI, their first. */
-  const chooseOwnKey = () => {
-    if (setting.saving) return;
-    nameHouse(false);
-    if (namesHouse(syncedSchedule) && allKeys[0]) chooseKey(allKeys[0]);
-  };
   // Brainstorm AI prints here while the schedule names one of the reader's keys.
   const scheduleOwnKey =
     FEATURES.observerFallback && !!syncedSchedule && !!observerKeyChoice(syncedSchedule) && !namesHouse(syncedSchedule);
-
-  // The writing effort: the schedule's `effort` (one choice for every app, the Assistant
-  // included). One picked here shows at once, until the schedule it was written to lands (or
-  // another device's edit does).
-  const scheduledEffort = observerEffort(syncedSchedule);
-  const [pickedEffort, setPickedEffort] = useState<{ eventId: string | null; effort: WritingEffort } | null>(null);
-  const effort = pickedEffort && pickedEffort.eventId === scheduleEventId ? pickedEffort.effort : scheduledEffort;
-  const chooseEffort = (next: WritingEffort) => {
-    if (setting.saving || next === effort) return;
-    setPickedEffort({ eventId: scheduleEventId, effort: next });
-    void saveSetting((d) => withObserverEffort(d, next));
+  /**
+   * Brainstorm AI as the schedule's writer too (its `key` is HOUSE_KEY_URL, its `model` goes), so
+   * every app and the Assistant print with it, where the Observer service can write with it.
+   */
+  const scheduleHouse = () => edits.save((d) => withObserverModel(withHouseKey(d), null));
+  /**
+   * Who writes the paper, in one signature. A choice the schedule didn't take holds on this
+   * device all the same, which is said; one the reader wouldn't sign is no choice.
+   */
+  const saveWriter = async (next: WriterChoice): Promise<Saved> => {
+    const heldHere = (outcome: Saved): Saved =>
+      outcome.ok || outcome.error === null ? outcome : { ...outcome, here: true };
+    if (next.who === "house") {
+      // A schedule not made yet isn't made for it.
+      const outcome =
+        FEATURES.observerFallback && syncedSchedule && !namesHouse(syncedSchedule) ? await scheduleHouse() : SAVED;
+      if (!outcome.ok && outcome.error === null) return outcome;
+      setWriterHere(null);
+      nameHouse(true);
+      return heldHere(outcome);
+    }
+    const mine = next.key;
+    if (!mine) return { ok: false, error: "Add an AI key first." };
+    const change = (d: TaskTags) => {
+      const task = readTask(d);
+      const was = pickObserverKey(task, allKeys);
+      const choice = observerKeyChoice(task);
+      const elsewhere = !!choice && apiRoot(choice.url) !== apiRoot(mine.url);
+      let out = d;
+      if (!was || !sameKey(was, mine) || elsewhere) out = withObserverKey(out, mine);
+      // Another endpoint's model doesn't apply to this one: its default (or what this
+      // browser last used there) does.
+      if (next.model) out = withObserverModel(out, next.model);
+      else if (!was || elsewhere || apiRoot(was.url) !== apiRoot(mine.url)) out = withObserverModel(out, null);
+      return withObserverEffort(out, next.effort);
+    };
+    // Going back to the key the schedule names already changes nothing in it.
+    const held = scheduleDoc ?? emptyObserverSchedule();
+    const outcome =
+      writerHere || JSON.stringify(change(held)) !== JSON.stringify(held) ? await edits.save(change) : SAVED;
+    if (!outcome.ok && outcome.error === null) return outcome;
+    if (pubkey && next.model) writeModel(pubkey, mine.url, next.model);
+    nameHouse(false);
+    setWriterHere(outcome.ok ? null : { eventId: scheduleEventId, key: mine, effort: next.effort });
+    return heldHere(outcome);
   };
 
-  // Where the reader is, for their weather: the schedule's `place`. One picked here shows at
-  // once, until the schedule it was written to lands. Nothing here uses it, so a choice the
-  // schedule didn't take is not kept: the panel says so and shows what the schedule holds.
-  const scheduledPlace = useMemo(() => observerPlace(syncedSchedule), [syncedSchedule]);
-  const [pickedPlace, setPickedPlace] = useState<{ eventId: string | null; place: ObserverPlace | null } | null>(null);
-  const place = pickedPlace && pickedPlace.eventId === scheduleEventId ? pickedPlace.place : scheduledPlace;
-  const [placeSave, setPlaceSave] = useState<{ saving: boolean; error: string | null }>({ saving: false, error: null });
-  const choosePlace = (next: ObserverPlace | null) => {
-    if (placeSave.saving || extrasSave.saving || setting.saving) return;
-    setPickedPlace({ eventId: scheduleEventId, place: next });
-    setPlaceSave({ saving: true, error: null });
-    void writeSetting((d) => withObserverPlace(d, next)).then((outcome) => {
-      if (!outcome.success) setPickedPlace(null);
-      setPlaceSave({
-        saving: false,
-        error: outcome.success || outcome.cancelled ? null : (outcome.error ?? "Couldn't save it to your schedule."),
-      });
-    });
-  };
-
-  // Whether that forecast goes into the paper the reader publishes: the schedule's `private`
-  // tag, private until they say otherwise. Saved on its own, like the place it belongs to.
-  const [pickedWeather, setPickedWeather] = useState<{ eventId: string | null; shown: boolean } | null>(null);
-  const weatherShown =
-    pickedWeather && pickedWeather.eventId === scheduleEventId
-      ? pickedWeather.shown
-      : scheduleState.status === "ready" && !privateSections(scheduleState.doc).includes("weather");
-  const showWeather = (shown: boolean) => {
-    if (placeSave.saving || extrasSave.saving || setting.saving) return;
-    setPickedWeather({ eventId: scheduleEventId, shown });
-    setPlaceSave({ saving: true, error: null });
-    void writeSetting((d) => {
-      const others = privateSections(d).filter((s) => s !== "weather");
-      return withPrivateSections(d, shown ? others : ["weather", ...others]);
-    }).then((outcome) => {
-      if (!outcome.success) setPickedWeather(null);
-      setPlaceSave({
-        saving: false,
-        error: outcome.success || outcome.cancelled ? null : (outcome.error ?? "Couldn't save it to your schedule."),
-      });
-    });
-  };
-
-  // What makes the paper the reader's own: its name, their teams and topics and the outlets they
-  // follow, plain tags on the schedule that a print made here reads (lib/frontPage/readerSettings).
-  // The panel edits them as one draft; a save that landed shows at once, until its event does.
-  const scheduleDoc = scheduleState.status === "ready" ? scheduleState.doc : null;
-  const scheduledExtras = useMemo<PaperExtras>(
-    () => ({
-      name: (scheduleDoc && observerMasthead(scheduleDoc)) ?? "",
-      motto: (scheduleDoc && observerMotto(scheduleDoc)) ?? "",
-      look: scheduleDoc ? observerLook(scheduleDoc) : STANDING_LOOK,
-      teams: scheduleDoc ? observerList(scheduleDoc, TEAMS_TAG) : [],
-      topics: scheduleDoc ? observerList(scheduleDoc, TOPICS_TAG) : [],
-      outlets: scheduleDoc ? observerOutlets(scheduleDoc) : [],
-      keptPrivate: scheduleDoc ? privateSections(scheduleDoc).filter((s) => s !== "weather") : [],
-    }),
-    [scheduleDoc],
-  );
+  // What the paper carries, and what it is called and wears: plain tags on the schedule that a
+  // print made here reads (lib/frontPage/readerSettings).
+  const contents = useMemo(() => contentsOf(scheduleDoc), [scheduleDoc]);
+  const dress = useMemo(() => dressOf(scheduleDoc), [scheduleDoc]);
+  const keptPrivate = useMemo(() => (scheduleDoc ? privateSections(scheduleDoc) : null), [scheduleDoc]);
   // What a look is previewed on: the paper on the page, else the newest there is.
   const newestPaper = viewed?.html || (latest ? paperOf(latest).html : "");
   const lookPaper = useMemo(
-    () => (newestPaper && scheduleDoc ? { html: newestPaper, keptPrivate: privateSections(scheduleDoc) } : null),
-    [newestPaper, scheduleDoc],
+    () => (newestPaper && keptPrivate ? { html: newestPaper, keptPrivate } : null),
+    [newestPaper, keptPrivate],
   );
-  const [savedExtras, setSavedExtras] = useState<{ eventId: string | null; extras: PaperExtras } | null>(null);
-  const extras = savedExtras && savedExtras.eventId === scheduleEventId ? savedExtras.extras : scheduledExtras;
   // The paper here wears the look it is published in. A locked schedule can't say which: the last
   // this device knew stands in for it, and failing that the paper's own (PaperFrame).
-  const scheduledLook = scheduleDoc ? extras.look : null;
+  const scheduledLook = scheduleDoc ? dress.look : null;
   useEffect(() => {
     if (pubkey && scheduledLook) rememberLook(pubkey, scheduledLook);
   }, [pubkey, scheduledLook]);
   const paperLook = scheduledLook ?? (pubkey ? rememberedLook(pubkey) : null);
-  const [extrasSave, setExtrasSave] = useState<{ saving: boolean; error: string | null }>({
-    saving: false,
-    error: null,
-  });
-  const saveExtras = (next: PaperExtras) => {
-    if (extrasSave.saving || placeSave.saving || setting.saving) return;
-    const eventId = scheduleEventId;
-    setExtrasSave({ saving: true, error: null });
-    void writeSetting((d) =>
-      withPrivateSections(
-        withObserverLook(
-          withObserverMotto(
-            withObserverMasthead(
-              withObserverOutlets(
-                withObserverList(withObserverList(d, TEAMS_TAG, next.teams), TOPICS_TAG, next.topics),
-                next.outlets,
-              ),
-              next.name,
-            ),
-            next.motto,
-          ),
-          next.look,
-        ),
-        // This form decides for teams, topics and outlets; what the schedule says of the weather stays.
-        [...privateSections(d).filter((s) => s === "weather"), ...next.keptPrivate],
-      ),
-    ).then((outcome) => {
-      if (outcome.success) setSavedExtras({ eventId, extras: next });
-      setExtrasSave({
-        saving: false,
-        error: outcome.success || outcome.cancelled ? null : (outcome.error ?? "Couldn't save it to your schedule."),
-      });
+
+  /**
+   * Who can read the papers printed here, and what is left out of the copy they read, in one
+   * signature. Read by the print job when a paper is ready, not when Print was pressed: turning
+   * publishing off while the paper is being written keeps that paper private.
+   */
+  const publishUnsaved = useRef(false);
+  const saveReaders = async ({ anyone, leftOut }: ReadersChoice): Promise<Saved> => {
+    if (!pubkey) return { ok: false, error: null };
+    // Against what the screen showed: with no schedule, what it starts with is no choice to make one for.
+    const shown = keptPrivate ?? NO_SCHEDULE_PRIVATE;
+    const sections = leftOut && JSON.stringify(leftOut) !== JSON.stringify(shown) ? leftOut : null;
+    const withSections = (d: TaskTags) => (sections ? withPrivateSections(d, sections) : d);
+    if (anyone === publish && !publishUnsaved.current) return edits.save(withSections);
+    // In force here at once, whatever the schedule's write comes to.
+    const saving = edits.save(withSections, {
+      write: (edit) => writePublish(pubkey, anyone, { also: edit, create: !!sections }),
     });
+    setPublishTurned((n) => n + 1);
+    if (!anyone) declinePublish(pubkey);
+    const outcome = await saving;
+    publishUnsaved.current = !outcome.ok;
+    if (outcome.ok) return outcome;
+    const error = outcome.error ?? "you didn't approve it, so your other devices don't know.";
+    return sections
+      ? { ok: false, error: `${error} Who can read your papers has changed on this device only.` }
+      : { ok: false, error, here: true };
   };
 
   // The first-run questions' one edit: every answer, in one signature (lib/frontPage/firstRun).
@@ -802,29 +627,24 @@ function FrontPageBody({ user }: { user: ReturnType<typeof useActiveAccountDispl
       now: Date.now(),
       noticeSeen: observerNoticeSeen(pubkey),
     };
-    const outcome = await writeSetting((d) => withFirstRunAnswers(d, answers, at));
-    if (outcome.success) {
-      markFirstRunSeen(pubkey);
-      return { ok: true };
-    }
-    return { ok: false, error: outcome.cancelled ? null : (outcome.error ?? "Couldn't save it to your schedule.") };
+    const outcome = await edits.save((d) => withFirstRunAnswers(d, answers, at));
+    if (outcome.ok) markFirstRunSeen(pubkey);
+    return outcome;
   };
 
   // The picked model's Routstr prices, for the estimate and the balance check.
   const routstrModel = (models.status === "listed" && models.routstr?.get(model)) || null;
-  // Held still between renders: the schedule card is memoized against the streamed chunks.
-  const scheduleKeyNote = useMemo(
-    // Brainstorm AI is no Routstr node: nothing is asked of it as one.
-    () => (
-      <RoutstrPrintNote entry={printsWithHouse ? null : key} model={routstrModel} variant="schedule" effort={effort} />
-    ),
-    [key, printsWithHouse, routstrModel, effort],
+  // Brainstorm AI is no Routstr node: nothing is asked of it as one.
+  const scheduleKeyNote = (
+    <RoutstrPrintNote entry={printsWithHouse ? null : key} model={routstrModel} variant="schedule" effort={effort} />
   );
 
-  const print = () => {
+  const print = (from: "panel" | "bar" = "panel") => {
     if (!key || !pubkey || !model) return;
     // The sheet would cover the progress: it steps aside.
     if (narrow) setPanel(false);
+    // What it is doing, and what leaving does, are said once as it starts; the open panel says it itself.
+    if (viewed && (narrow || from === "bar")) setBarOpen("action");
     startPrint({
       pubkey,
       key,
@@ -897,115 +717,10 @@ function FrontPageBody({ user }: { user: ReturnType<typeof useActiveAccountDispl
   }, [panelStart]);
   const panelOpen = panel ?? panelStart ?? false;
 
-  // The model list's handlers keep their identity: the memoized picker then sits out every
-  // print-job update (ten a second while a paper streams), and its hundreds of items with it.
-  const modelHandlers = useRef({ chooseModel, commitModel, listed: false });
-  modelHandlers.current = { chooseModel, commitModel, listed: models.status === "listed" };
-  const onChooseModel = useCallback((id: string) => {
-    const h = modelHandlers.current;
-    h.chooseModel(id);
-    if (h.listed) h.commitModel(id);
-  }, []);
-  const onCommitModel = useCallback((id: string) => modelHandlers.current.commitModel(id), []);
-
-  const picker =
-    key && blocker === null && printsWithHouse ? (
-      <div className="flex flex-col gap-2">
-        {allKeys.length > 0 ? (
-          <p className="text-xs text-muted-foreground" data-testid="front-page-house">
-            Printed by {HOUSE_NAME}, counted against your plan, over your saved key.
-            {scheduleOwnKey && " Your scheduled papers still print with the key the schedule names."}
-          </p>
-        ) : (
-          <p className="text-xs text-muted-foreground" data-testid="front-page-house">
-            Printed by {HOUSE_NAME}, counted against your plan. To print with a model of your own,{" "}
-            <Link href={AI_SETTINGS} className="text-brand-link hover:underline">
-              add its key
-            </Link>
-            .
-          </p>
-        )}
-        {(allKeys.length > 0 || scheduleOwnKey) && (
-          <div className="flex flex-wrap gap-2">
-            {allKeys.length > 0 && (
-              <Button
-                size="sm"
-                variant="outline"
-                disabled={setting.saving}
-                onClick={chooseOwnKey}
-                data-testid="front-page-own-key"
-              >
-                Print with your key
-              </Button>
-            )}
-            {scheduleOwnKey && (
-              <Button
-                size="sm"
-                variant="ghost"
-                disabled={setting.saving}
-                onClick={scheduleHouse}
-                data-testid="front-page-schedule-house"
-              >
-                Schedule {HOUSE_NAME} too
-              </Button>
-            )}
-          </div>
-        )}
-        <SettingNote saving={setting.saving} error={setting.error} />
-      </div>
-    ) : (
-      key &&
-      blocker === null && (
-        <div className="flex flex-col gap-2">
-          {allKeys.length > 1 && (
-            <KeyPicker keys={allKeys} chosen={key} disabled={setting.saving} onChoose={chooseKey} />
-          )}
-          <ModelPicker
-            keyUrl={key.url}
-            models={models}
-            model={model}
-            saving={setting.saving}
-            onChoose={onChooseModel}
-            onCommit={onCommitModel}
-            effort={effort}
-          />
-          <EffortPicker effort={effort} saving={setting.saving} onChoose={chooseEffort} />
-          <RoutstrPrintNote entry={key} model={routstrModel} effort={effort} />
-          {house.status === "ready" && (
-            <Button
-              size="sm"
-              variant="ghost"
-              className="self-start"
-              disabled={setting.saving}
-              onClick={chooseHouse}
-              data-testid="front-page-use-house"
-            >
-              Print with {HOUSE_NAME}, on your plan
-            </Button>
-          )}
-          <SettingNote saving={setting.saving} error={setting.error} />
-        </div>
-      )
-    );
-  const publishSwitch = <PublishSwitch on={publish} onChange={choosePublish} saveError={publishSaveError} />;
-  // Today's paper is the hint, above Print. Open is offered where it does something: from
-  // another day it goes to today's, and in the sheet it uncovers the paper.
-  const printedHint = today && (
-    <PrintedTodayHint
-      printedAt={today.printedAt}
-      onOpen={asked ? backToToday : narrow ? () => setPanel(false) : undefined}
-    />
-  );
-  // A print reads the paper's name, topics and teams from the schedule this session has
-  // open (services/printJob) and prints without them when it isn't, so Print waits for it.
-  const settingsAccess: SettingsAccess =
-    scheduleState.status === "loading" || scheduleState.status === "locked" || scheduleState.status === "failed"
-      ? scheduleState.status
-      : "open";
-  // The mornings are the Assistant's, and Print still prints here: said at the button, so
-  // pressing it is never mistaken for asking the Assistant. Who prints is public in the
+  // The mornings are the Assistant's, and Print still prints here. Who prints is public in the
   // schedule, so this is known while its time is still locked.
-  const assistantPrints = named !== null && named === mywot.taPubkey;
+  const byAssistant = named !== null && named === mywot.taPubkey && (syncedSchedule?.enabled ?? true);
+  const morning = useMorningPaper(scheduleState, syncedSchedule, mywot.taPubkey ?? null, scheduleSites);
   // Whose site the links lead to: the one the newest paper is on. An Assistant prints on its
   // own site, so the reader's own address there would be an older paper, or none at all.
   const newestByRunner = mergeSiteEditions(site?.editions ?? [], runnerShown?.editions ?? [])[0]?.byRunner;
@@ -1023,44 +738,154 @@ function FrontPageBody({ user }: { user: ReturnType<typeof useActiveAccountDispl
     run.state !== "running" &&
     publishState.state === "idle" &&
     !site?.editions.some((e) => e.printedAt === today.printedAt);
-  const publishOffer = unpublished && page && (
-    <PublishOffer onPublish={() => offerPublish(pubkey, page, displayName)} />
-  );
-  const notice = publishState.state === "confirm" && pubkey && (
-    <ObserverNotice
-      pubkey={pubkey}
-      onPublish={() => confirmPublish(pubkey, displayName)}
-      onNotNow={() => declinePublish(pubkey)}
-    />
-  );
-  const runStatus = (
-    <AnimatePresence mode="wait">
-      {run.state === "running" && (
-        <Fade key="running">
-          <Progress progress={job!.progress} onCancel={cancelPrint} />
-        </Fade>
-      )}
-      {run.state === "error" && (
-        <Fade key="error">
-          <Alert variant="destructive" data-testid="front-page-error">
-            <AlertTriangle className="h-4 w-4" />
-            <AlertTitle>No paper today</AlertTitle>
-            <AlertDescription>{run.message}</AlertDescription>
-          </Alert>
-        </Fade>
-      )}
-      {run.state === "refused" && (
-        <Fade key="refused">
-          <Refused violations={run.violations} changes={run.changes} />
-        </Fade>
-      )}
-      {run.state === "pending" && pubkey && (
-        <Fade key="pending">
-          <TurnedAway settled={!!run.settled} onDismiss={() => dismissPending(pubkey)} />
-        </Fade>
-      )}
-    </AnimatePresence>
-  );
+  // "On your Observer", said for a moment once a publish goes through, and not on every visit after.
+  const justPublished = useJustPublished(publishState.state);
+  const access = scheduleState.status;
+  const closed = access === "locked" || access === "failed";
+  const readable = access === "ready" || access === "none";
+  const waiting = access === "loading";
+  const again = blocker === null && readable && model ? () => print("bar") : askPrint;
+  // The one thing there is to do about the reader's paper, or that is being done. What concerns
+  // today's paper is said beside today's alone: by an older one it would seem to be that one's.
+  const onToday = !!today && viewing === today;
+  const publishAgain = () => {
+    setBarOpen(null);
+    if (page && pubkey) offerPublish(pubkey, page, displayName);
+  };
+  const action = ((): BarAction | null => {
+    if (run.state === "running") {
+      return {
+        kind: "printing",
+        label: "Printing…",
+        state: "busy",
+        details: {
+          title: "Printing today's paper",
+          body: <Progress progress={job!.progress} onCancel={cancelPrint} />,
+        },
+      };
+    }
+    if (onToday && publishState.state === "confirm" && pubkey) {
+      return {
+        kind: "ask",
+        label: "Publish",
+        state: "do",
+        icon: Globe,
+        details: {
+          title: "Publish to your public Observer?",
+          quiet: true,
+          body: (
+            <ObserverNotice
+              pubkey={pubkey}
+              onPublish={() => confirmPublish(pubkey, displayName)}
+              onNotNow={() => {
+                setBarOpen(null);
+                declinePublish(pubkey);
+              }}
+            />
+          ),
+        },
+      };
+    }
+    if (run.state === "error" || run.state === "refused") {
+      return {
+        kind: "not-printed",
+        label: "Try again",
+        says: "today's paper didn't print",
+        state: "trouble",
+        details: {
+          title: "No paper today",
+          body: (
+            <div className="space-y-4">
+              {run.state === "error" ? (
+                <Alert variant="destructive" data-testid="front-page-error">
+                  <AlertTriangle className="h-4 w-4" />
+                  <AlertTitle>It didn't print</AlertTitle>
+                  <AlertDescription>{run.message}</AlertDescription>
+                </Alert>
+              ) : (
+                <Refused violations={run.violations} changes={run.changes} />
+              )}
+              <Button className="w-full" onClick={again} data-testid="front-page-try-again">
+                Print again
+              </Button>
+            </div>
+          ),
+        },
+      };
+    }
+    if (run.state === "pending" && pubkey) {
+      return {
+        kind: run.settled ? "ready-now" : "turned-away",
+        label: run.settled ? "Print today's" : "Not printed",
+        state: run.settled ? "do" : "trouble",
+        details: {
+          title: run.settled ? "Your ranking is ready now" : "Not printed yet",
+          body: <TurnedAway settled={!!run.settled} onPrint={again} onDismiss={() => dismissPending(pubkey)} />,
+        },
+      };
+    }
+    if (onToday && publishState.state === "publishing") {
+      return { kind: "publishing", label: "Publishing…", state: "busy" };
+    }
+    if (onToday && publishState.state === "failed") {
+      const noServer = publishState.reason === "no-servers";
+      return {
+        kind: "not-published",
+        label: noServer ? "Not published" : "Try again",
+        says: noServer ? undefined : "today's paper isn't on your Observer",
+        state: "trouble",
+        details: {
+          title: "Not on your Observer",
+          body: (
+            <div className="space-y-4 text-sm" data-testid="front-page-publish-status">
+              <p className="text-foreground">
+                {noServer ? "Your Observer needs a file server to keep your papers on." : publishState.message}
+              </p>
+              <p className="text-muted-foreground">Your paper is safe on this device.</p>
+              {noServer ? (
+                <Button asChild className="w-full">
+                  <Link href={FILE_SERVERS_SETTINGS} data-testid="front-page-publish-add-server">
+                    Add a Blossom server
+                  </Link>
+                </Button>
+              ) : (
+                <Button className="w-full" onClick={publishAgain} data-testid="front-page-publish-retry">
+                  Try again
+                </Button>
+              )}
+            </div>
+          ),
+        },
+      };
+    }
+    if (onToday && unpublished) {
+      return {
+        kind: "unpublished",
+        label: "Publish",
+        says: "today's paper isn't on your Observer yet",
+        state: "do",
+        icon: Globe,
+        onPress: publishAgain,
+      };
+    }
+    if (onToday && justPublished) return { kind: "published", label: "Published", state: "done" };
+    // Beside the open panel it would be a second Print.
+    if (!today && sitesKnown && !checking && !(panelOpen && !narrow)) {
+      return { kind: "print", label: "Print today's", state: "do", icon: Printer, onPress: again };
+    }
+    return null;
+  })();
+  const actionKind = action?.kind ?? null;
+  // The first publish is a question, so it is asked, and not left behind a button. What is open of
+  // an action that is over goes with it.
+  const hasDetails = !!action?.details;
+  useEffect(() => {
+    if (actionKind === "ask") setBarOpen("action");
+  }, [actionKind]);
+  useEffect(() => {
+    if (!hasDetails) setBarOpen((held) => (held === "action" ? null : held));
+  }, [hasDetails]);
+
   const setupCard = setupShown && (
     <SetupChecklist keyStep={keyStep} wot={wotStep} hasEditions={hasEditions} onUnlock={keys.reveal} />
   );
@@ -1069,110 +894,214 @@ function FrontPageBody({ user }: { user: ReturnType<typeof useActiveAccountDispl
       <Loader2 className="h-4 w-4 animate-spin" /> Checking…
     </div>
   );
-  const schedule = pubkey && (
-    <MorningSchedule
-      schedule={scheduleState}
-      reader={pubkey}
-      assistant={mywot.taPubkey}
-      sites={scheduleSites}
-      migrate={migrate}
-      keyNote={scheduleKeyNote}
-    />
-  );
-  const statusShown =
-    !!notice ||
-    !!publishOffer ||
-    (publishState.state !== "idle" && publishState.state !== "confirm") ||
-    run.state !== "idle";
-
-  // The panel's contents, the same beside the paper and in the sheet.
-  // Whether the schedule can be read, and so edited: one that is, or none yet.
-  const scheduleReadable =
-    scheduleState.status === "ready" || scheduleState.status === "none"
-      ? "readable"
-      : scheduleState.status === "locked"
-        ? "locked"
-        : "unknown";
+  // The panel's contents, the same beside the paper and in the sheet: where today's paper stands,
+  // Print, and a row for each setting. A print reads the paper's settings from the schedule this
+  // session has open (services/printJob) and prints without them when it isn't.
+  const { saving } = edits;
+  const settings: Setting<SettingId>[] = !pubkey
+    ? []
+    : [
+        {
+          id: "morning",
+          title: morningTitle(morning),
+          says: morningSays(morning),
+          trouble: <MorningTrouble paper={morning} />,
+          icon: AlarmClock,
+          waiting,
+          screen: (place) => (
+            <MorningScreen
+              paper={morning}
+              edits={edits}
+              reader={pubkey}
+              assistant={mywot.taPubkey ?? null}
+              sites={scheduleSites}
+              keyNote={scheduleKeyNote}
+              place={place}
+            />
+          ),
+        },
+        {
+          id: "writer",
+          title: "Who writes it",
+          says: writerSays({ house: printsWithHouse, hasKey: !!key, ownKeys: keys.status, model }),
+          trouble: printsWithHouse ? (
+            <PlanLimit row />
+          ) : (
+            key && models.status === "unlisted" && !model && <RowTrouble>Choose a model to print</RowTrouble>
+          ),
+          icon: Pencil,
+          waiting: waiting || keys.status === "loading" || (noOwnKey && house.status === "checking"),
+          screen: (place) => (
+            <WriterScreen
+              reader={pubkey}
+              who={!key ? null : printsWithHouse ? "house" : "own"}
+              ownKey={ownKey ?? pickObserverKey(syncedSchedule, allKeys) ?? allKeys[0] ?? null}
+              keys={allKeys}
+              ownKeys={keys.status === "unreadable" ? "none" : keys.status}
+              onOpenKeys={keys.reveal}
+              house={house.status === "ready"}
+              models={models}
+              model={model}
+              namedFor={(k) => {
+                const choice = observerKeyChoice(syncedSchedule);
+                return choice && apiRoot(choice.url) === apiRoot(k.url) ? observerModel(syncedSchedule) : null;
+              }}
+              effort={effort}
+              morningsApart={printsWithHouse && scheduleOwnKey && !!syncedSchedule?.enabled}
+              onHouseMornings={scheduleHouse}
+              saving={saving}
+              onSave={saveWriter}
+              place={place}
+            />
+          ),
+        },
+        {
+          id: "inside",
+          title: "What's in it",
+          says: contentsSay(contents),
+          icon: Newspaper,
+          waiting,
+          screen: (place) => (
+            <InsideScreen
+              contents={contents}
+              reader={pubkey}
+              byAssistant={byAssistant}
+              published={publish}
+              saving={saving}
+              onSave={(next) => edits.save((d) => withContents(d, next))}
+              place={place}
+            />
+          ),
+        },
+        {
+          id: "name",
+          title: "Name and look",
+          says: dressSays(dress),
+          icon: Palette,
+          waiting,
+          screen: (place) => (
+            <NameScreen
+              dress={dress}
+              paper={lookPaper}
+              byAssistant={byAssistant}
+              saving={saving}
+              onSave={(next) => edits.save((d) => withDress(d, next))}
+              place={place}
+            />
+          ),
+        },
+        {
+          id: "readers",
+          title: "Who can read it",
+          says: readersSay(publish, byAssistant),
+          icon: Eye,
+          waiting,
+          screen: (place) => (
+            <ReadersScreen
+              // With no schedule yet, what one starts with.
+              choice={{ anyone: publish, leftOut: readable ? (keptPrivate ?? NO_SCHEDULE_PRIVATE) : null }}
+              byAssistant={byAssistant}
+              saving={saving}
+              onSave={saveReaders}
+              links={observerLinks && <ObserverLinks pubkey={observerLinks} all />}
+              place={place}
+            />
+          ),
+        },
+      ];
+  // Closed, only the choice this device holds itself can be shown.
+  const shownSettings = readable || waiting ? settings : settings.filter((s) => s.id === "readers");
+  const statusKnown = today || sitesKnown;
   const panelBody = (
-    <div className="space-y-5" onClickCapture={swallowStrayClick}>
-      {/* What stands between the reader and a paper leads, while anything does. */}
-      {setupCard}
-      {checkingLine}
-      {blocker === null && (
-        <PanelSection label="Print">
-          <PrintControls
-            picker={picker}
-            printedHint={printedHint}
-            hint={models.status === "unlisted" && !model && key ? whatToName(key.url) : null}
-            busy={busy}
-            canPrint={!!model}
-            settings={settingsAccess}
-            onOpenSettings={scheduleState.reveal}
-            again={!!shown}
-            assistant={assistantPrints ? assistantPrintsNext(syncedSchedule, now) : null}
-            printRef={printRef}
-            onPrint={print}
-          />
-        </PanelSection>
-      )}
-      {schedule && <PanelSection label="Delivery">{schedule}</PanelSection>}
-      <PanelSection label="Publishing">
-        {publishSwitch}
-        {observerLinks && <ObserverLinks pubkey={observerLinks} />}
-      </PanelSection>
-      <PanelSection label="Where">
-        <Where
-          place={place}
-          schedule={scheduleReadable}
-          saving={placeSave.saving || extrasSave.saving || setting.saving}
-          error={placeSave.error}
-          onChoose={choosePlace}
-          weatherShown={weatherShown}
-          onShowWeather={showWeather}
-          onUnlock={scheduleState.reveal}
-        />
-      </PanelSection>
-      <PanelSection label="Make it yours">
-        <MakeItYours
-          name={extras.name}
-          motto={extras.motto}
-          look={extras.look}
-          teams={extras.teams}
-          topics={extras.topics}
-          outlets={extras.outlets}
-          keptPrivate={extras.keptPrivate}
-          paper={lookPaper}
-          schedule={scheduleReadable}
-          saving={extrasSave.saving || placeSave.saving || setting.saving}
-          error={extrasSave.error}
-          onSave={saveExtras}
-          onUnlock={scheduleState.reveal}
-          reader={pubkey}
-        />
-      </PanelSection>
-      {/* Who can read all of the above: the private tags are written to the printer the
-          schedule names, else to the reader alone (lib/scheduledTasks `privateTagsPeer`). */}
-      <p className="flex items-start gap-1.5 text-xs text-muted-foreground" data-testid="front-page-privacy">
-        <Lock className="mt-0.5 h-3 w-3 shrink-0" aria-hidden="true" />
-        <span>
-          Your paper's settings (when it prints, the model, where you are, what you follow) are encrypted in your
-          schedule.{" "}
-          {!named
-            ? "Only you can read them."
-            : named === mywot.taPubkey
-              ? "Only you and your Assistant, which prints it, can read them."
-              : "Only you and the key it names to print it can read them."}
-        </span>
-      </p>
-      {savedTo && savedTo.pubkey === pubkey && (
-        <p className="text-xs text-muted-foreground" data-testid="front-page-relays-note">
-          Saved to {savedTo.held} of your {savedTo.total} write relays. {savedTo.refusing.length} of them{" "}
-          {savedTo.refusing.length === 1 ? "doesn't" : "don't"} take this kind of event:{" "}
-          {savedTo.refusing.map(relayHost).join(", ")}.
-        </p>
-      )}
+    <div className="flex flex-1 flex-col" onClickCapture={swallowStrayClick}>
+      <SettingsList
+        settings={shownSettings}
+        handle={settingsRef}
+        onUnsaved={setUnsaved}
+        above={
+          <>
+            {/* What stands between the reader and a paper leads, while anything does. */}
+            {setupCard}
+            {checkingLine}
+            {blocker === null && statusKnown && (
+              <PaperStatus
+                printed={today ? { at: today.printedAt } : null}
+                busy={busy}
+                missed={missedSays(morning)}
+                next={byAssistant ? assistantPrintsNext(syncedSchedule, now) : null}
+                // Offered where it does something: from another day it goes to today's, and in the
+                // sheet it uncovers the paper.
+                onOpen={asked ? backToToday : narrow ? shutPanel : undefined}
+              />
+            )}
+            {closed && !busy ? (
+              <LockedSettings
+                failed={access === "failed"}
+                printRef={printRef}
+                onOpen={scheduleState.reveal}
+                onPrint={blocker === null && model ? () => print() : undefined}
+              />
+            ) : (
+              blocker === null && (
+                <PrintButton
+                  busy={busy}
+                  opening={waiting}
+                  canPrint={!!model}
+                  again={!!shown}
+                  printRef={printRef}
+                  onPrint={() => print()}
+                />
+              )
+            )}
+            {observerLinks && <ObserverLinks pubkey={observerLinks} />}
+          </>
+        }
+        below={
+          <>
+            {access === "unreadable" && (
+              <p className="text-sm text-muted-foreground" data-testid="front-page-settings-unreadable">
+                This account can't open your paper's settings, so they can't be changed here.
+              </p>
+            )}
+            {/* The private tags are written to the printer the schedule names, else to the reader
+                alone (lib/scheduledTasks `privateTagsPeer`). */}
+            <p className="flex items-start gap-2 text-xs text-muted-foreground" data-testid="front-page-privacy">
+              <Lock className="mt-0.5 h-3 w-3 shrink-0" aria-hidden="true" />
+              <span>
+                These settings are encrypted.{" "}
+                {!named
+                  ? "Only you can read them."
+                  : named === mywot.taPubkey
+                    ? "Only you and your Assistant can read them."
+                    : "Only you and the key named to print it can read them."}
+              </span>
+            </p>
+            {edits.heldOn && (
+              <p className="text-xs text-muted-foreground" data-testid="front-page-relays-note">
+                Saved to {edits.heldOn.held} of your {edits.heldOn.total} write relays. {edits.heldOn.refusing.length}{" "}
+                of them {edits.heldOn.refusing.length === 1 ? "doesn't" : "don't"} take this kind of event:{" "}
+                {edits.heldOn.refusing.map(relayHost).join(", ")}.
+              </p>
+            )}
+          </>
+        }
+      />
     </div>
   );
+
+  // The bars over the paper step aside while it is read, and come back for whatever is new in them.
+  const reading = useReadingBars({ reading: !!viewed?.html, held: barOpen !== null || (narrow && panelOpen) });
+  const showBars = reading.show;
+  const onPage = viewing ? `${viewing.day}-${viewed?.code}-${viewed?.printedAt}` : null;
+  useEffect(() => showBars(), [showBars, onPage, actionKind]);
+  // This paper's own address on the Observer it is published to, so what is sent is what is read:
+  // the site's front page is another paper tomorrow.
+  const viewedEntry =
+    viewing?.from === "site"
+      ? viewing.entry
+      : viewing && site?.editions.find((e) => e.printedAt !== undefined && e.printedAt === viewing.printedAt);
+  const siteOf = viewing?.from === "site" && viewing.byRunner ? runner : pubkey;
+  const viewedLink = viewedEntry && siteOf ? `${observerUrl(siteOf)}${editionPath(viewedEntry.day)}` : null;
 
   // Said once both sites have answered: a silence is never read as "none".
   const noPapers = hasEditions === false && (!runner || !!runnerShown?.settled);
@@ -1211,13 +1140,27 @@ function FrontPageBody({ user }: { user: ReturnType<typeof useActiveAccountDispl
 
   return (
     <TooltipProvider delayDuration={300}>
-      {/* One page in every state, and it reads like a reader: the whole space under the app
-          header, one slim toolbar, the paper scrolling inside its own frame, and the panel
-          beside it. What changes is which edition is in the frame. */}
-      <div className="flex h-[calc(100dvh-var(--bs-bottom-chrome,0px))] flex-col bg-background">
+      {/* One page in every state, and it reads like a reader: the paper has the whole window and
+          scrolls inside its own frame, the bars lie over its two ends and step aside while it is
+          read (hooks/useReadingBars), and the panel stands beside it. What changes is which
+          edition is in the frame. */}
+      <div
+        ref={reading.root}
+        className="relative flex h-[calc(100dvh-var(--bs-bottom-chrome,0px))] flex-col bg-background"
+        data-testid="front-page-view"
+        data-reading={reading.away}
+      >
         {/* The page is all paper and panel, with no corner to spare for a floating button: it
             stood over the text wherever the reader scrolled. It is given a place in the header. */}
-        {user && <AppHeader user={user} onLogout={() => logout()} cornerDock />}
+        <div
+          ref={reading.header}
+          className={cn("relative z-40 shrink-0 bg-background", SLIDE)}
+          style={slid(reading.up)}
+          // The Tab key gets to it while it is away: it comes back.
+          onFocusCapture={showBars}
+        >
+          {user && <AppHeader user={user} onLogout={() => logout()} cornerDock />}
+        </div>
         <main
           className="flex min-h-0 flex-1 flex-col"
           data-testid={
@@ -1229,51 +1172,85 @@ function FrontPageBody({ user }: { user: ReturnType<typeof useActiveAccountDispl
           }
           data-day={viewing?.day}
         >
-          {/* `short:` is a phone on its side (tailwind.config): every line of height not
-              spent here is the paper's. */}
-          <div className="shrink-0 border-b border-border px-3 py-1.5 sm:px-4 short:py-0.5">
-            <PaperHeader
-              when={when}
-              page={viewed}
-              strip={dayStrip}
-              missingDay={askedMissing ? asked : null}
+          <div
+            ref={reading.bar}
+            className={cn("relative z-30 shrink-0 border-b border-border bg-background", SLIDE)}
+            style={slid(reading.up)}
+            onFocusCapture={showBars}
+          >
+            <PaperBar
+              narrow={narrow}
+              title={
+                viewed
+                  ? editionFullDate(viewed.printedAt, when.zone)
+                  : askedMissing && asked
+                    ? editionFullDate(Date.parse(`${asked}T12:00:00Z`), when.zone)
+                    : "The Observer"
+              }
+              papers={papers}
+              current={asked ?? latest?.day ?? TODAY}
+              onPick={openPaper}
+              // With no paper on the page there is room to say it there.
+              action={viewed || !action?.details ? action : null}
+              link={viewedLink}
+              onDownload={viewed?.html ? () => download(viewed) : null}
+              about={viewed && <AboutEdition page={pubkey ? withFacts(pubkey, viewed) : viewed} zone={when.zone} />}
+              open={barOpen}
+              onOpen={setBarOpen}
               panelOpen={panelOpen}
               panelId={panelId}
-              onTogglePanel={() => setPanel(!panelOpen)}
+              onTogglePanel={() => (panelOpen ? shutPanel() : setPanel(true))}
             />
           </div>
-          <div className="relative flex min-h-0 flex-1">
-            <div className="flex min-w-0 flex-1 flex-col">
-              {latest && (
-                <p
-                  // On a short screen the day strip's pressed day says it alone.
-                  className="shrink-0 border-b border-border bg-muted/40 px-3 py-1.5 text-xs text-muted-foreground sm:px-4 short:hidden"
-                  data-testid="front-page-latest"
-                >
-                  Your latest paper, from{" "}
-                  <span className="font-medium text-foreground">{editionFullDate(editionAt(latest), when.zone)}</span>.{" "}
-                  {busy ? "Today's is being printed." : "Today's hasn't been printed yet."}
-                </p>
-              )}
-              {statusShown && (
-                <div className={cn(pageWidth("standard"), "max-h-[45%] shrink-0 space-y-3 overflow-y-auto py-3")}>
-                  {notice}
-                  {publishOffer}
-                  <PublishStatus
-                    state={publishState}
-                    onRetry={() => page && pubkey && offerPublish(pubkey, page, displayName)}
-                  />
-                  {runStatus}
-                </div>
-              )}
-              {viewed && viewing ? (
+          {/* The one line read out as a print goes on: the step, never the clock or the log. */}
+          {run.state === "running" && <PrintStatus progress={job!.progress} />}
+          {viewed && viewing ? (
+            <>
+              {/* How much of it is read: on the bars' edge, and at the top of the screen once they are gone. */}
+              <div
+                className={cn("pointer-events-none absolute inset-x-0 top-0 z-30 h-0.5", SLIDE)}
+                style={{ transform: `translateY(${Math.max(0, reading.bars - 2)}px)` }}
+                aria-hidden="true"
+              >
+                <div
+                  ref={reading.line}
+                  className="h-full origin-left bg-brand-primary"
+                  style={{ transform: "scaleX(0)" }}
+                  data-testid="front-page-read"
+                />
+              </div>
+              <div
+                className="absolute inset-x-0 top-0 flex"
+                style={{
+                  right: panelOpen && !narrow ? PANEL_WIDTH : 0,
+                  // Under the tab bar too, down into the room the body keeps for it.
+                  bottom: "calc(-1 * var(--bs-bottom-chrome, 0px))",
+                }}
+              >
                 <PaperFrame
-                  key={`${viewing.day}-${viewed.code}-${viewed.printedAt}`}
+                  key={onPage}
                   page={viewed}
                   zone={when.zone}
                   look={paperLook}
                   failed={failedOf(viewing)}
+                  room={reading.room}
+                  onTurn={reading.onTurn}
+                  onRead={reading.onRead}
                 />
+              </div>
+            </>
+          ) : (
+            <div
+              className="flex min-h-0 flex-1 flex-col"
+              style={{ marginRight: panelOpen && !narrow ? PANEL_WIDTH : 0 }}
+            >
+              {action?.details ? (
+                <div className="relative min-h-0 flex-1 overflow-y-auto p-4">
+                  <Card className="mx-auto w-full max-w-lg space-y-4 p-4 sm:mt-[8vh] sm:p-5">
+                    <h2 className="font-display text-lg font-semibold text-foreground">{action.details.title}</h2>
+                    {action.details.body}
+                  </Card>
+                </div>
               ) : asked ? (
                 <div className="grid min-h-0 flex-1 place-items-center bg-background p-4 text-sm text-muted-foreground">
                   {askedMissing ? (
@@ -1286,30 +1263,42 @@ function FrontPageBody({ user }: { user: ReturnType<typeof useActiveAccountDispl
                 <NoPaper founded={noPapers} />
               )}
             </div>
-            {panelOpen && !narrow && (
-              <aside
-                ref={panelRef}
-                id={panelId}
-                tabIndex={-1}
-                aria-label="Your paper"
-                className="w-[340px] shrink-0 overflow-y-auto border-l border-border bg-card outline-none"
-                data-testid="front-page-panel"
-              >
-                <div className="p-4">{panelBody}</div>
-              </aside>
-            )}
-          </div>
+          )}
+          {panelOpen && !narrow && (
+            <aside
+              ref={panelRef}
+              id={panelId}
+              tabIndex={-1}
+              aria-label="Your paper"
+              // It gains the height the header gives up. A part that scrolls is positioned, here and
+              // below: text for a screen reader alone would be laid out against the page, and the
+              // page scroll on past it.
+              className="absolute bottom-0 right-0 z-10 flex flex-col overflow-y-auto border-l border-border bg-card outline-none transition-[top] duration-200 ease-out motion-reduce:transition-none"
+              style={{ width: PANEL_WIDTH, top: reading.bars }}
+              data-testid="front-page-panel"
+            >
+              {panelBody}
+            </aside>
+          )}
         </main>
       </div>
       {/* With no room beside the paper, the same panel is a sheet from the bottom: pulled
           down, pressed away or shut with Escape, and the paper keeps the screen behind it. */}
       {narrow && (
-        <Drawer open={panelOpen} onOpenChange={setPanel} shouldScaleBackground={false}>
+        <Drawer
+          open={panelOpen}
+          onOpenChange={(open) => (open ? setPanel(true) : shutPanel())}
+          // Pulled down it would be gone before it could ask: with changes not saved it stays.
+          dismissible={!unsaved}
+          shouldScaleBackground={false}
+        >
           <DrawerContent
             ref={panelRef}
             id={panelId}
             aria-describedby={undefined}
-            className="pb-[env(safe-area-inset-bottom)] outline-none"
+            className="bg-card pb-[env(safe-area-inset-bottom)] outline-none"
+            onEscapeKeyDown={unsaved ? shutPanel : undefined}
+            onPointerDownOutside={unsaved ? shutPanel : undefined}
             // Into the sheet, not left behind it; never a field, which would raise a keyboard.
             onOpenAutoFocus={(event) => {
               event.preventDefault();
@@ -1320,8 +1309,8 @@ function FrontPageBody({ user }: { user: ReturnType<typeof useActiveAccountDispl
           >
             <DrawerTitle className="sr-only">Your paper</DrawerTitle>
             {/* A tablet's sheet is as wide as the screen: the controls keep a phone's measure. */}
-            <div className="max-h-[80dvh] overflow-y-auto p-4">
-              <div className="mx-auto w-full max-w-lg">{panelBody}</div>
+            <div className="relative mt-2 flex max-h-[80dvh] flex-col overflow-y-auto">
+              <div className="mx-auto flex w-full max-w-lg flex-1 flex-col">{panelBody}</div>
             </div>
           </DrawerContent>
         </Drawer>
@@ -1332,6 +1321,28 @@ function FrontPageBody({ user }: { user: ReturnType<typeof useActiveAccountDispl
 
 /** Below this the panel has no room beside the paper (Tailwind's lg). */
 const PANEL_BESIDE = 1024;
+const PANEL_WIDTH = 340;
+
+const SLIDE = "transition-transform duration-200 ease-out motion-reduce:transition-none";
+/** No transform at rest: one would hold what a bar opens over the whole screen inside the bar. */
+const slid = (up: number) => (up > 0 ? { transform: `translateY(-${up}px)` } : undefined);
+
+/** How long a publish that went through is said. */
+const PUBLISHED_FOR_MS = 4_000;
+/** True for a moment once a publish that was under way here goes through. */
+function useJustPublished(state: PublishState["state"]): boolean {
+  const [said, setSaid] = useState(false);
+  const was = useRef(state);
+  useEffect(() => {
+    const before = was.current;
+    was.current = state;
+    if (state !== "published" || before === "published") return setSaid(false);
+    setSaid(true);
+    const timer = setTimeout(() => setSaid(false), PUBLISHED_FOR_MS);
+    return () => clearTimeout(timer);
+  }, [state]);
+  return said;
+}
 
 /** As long as a double-click takes, and shorter than reading what just appeared. */
 const UNLOCK_GUARD_MS = 600;
@@ -1356,18 +1367,8 @@ function useUnlockGuard(status: string): (e: React.MouseEvent) => void {
   }, []);
 }
 
-/** One part of the "Your paper" panel, named for a screen reader as it is for the eye. */
 /** A relay as a reader names it: its host, without the scheme or a trailing slash. */
 const relayHost = (url: string) => url.replace(/^wss?:\/\//i, "").replace(/\/+$/, "");
-
-function PanelSection({ label, children }: { label: string; children: React.ReactNode }) {
-  return (
-    <section aria-label={label} className="space-y-3">
-      <SectionHeader kicker={label} />
-      {children}
-    </section>
-  );
-}
 
 /**
  * The paper's place with no paper to put in it. A reader with none at all is told what
@@ -1424,300 +1425,28 @@ function useEditionHtml(
   }, [sha, known, serversKey, setFetched, setMissed]);
 }
 
-function Fade({ children }: { children: React.ReactNode }) {
-  const reduced = usePrefersReducedMotion();
-  return (
-    <motion.div
-      initial={reduced ? false : { opacity: 0, y: 8 }}
-      animate={{ opacity: 1, y: 0 }}
-      exit={reduced ? undefined : { opacity: 0 }}
-      transition={{ duration: 0.2 }}
-    >
-      {children}
-    </motion.div>
-  );
-}
-
-/**
- * What to name in an empty model box: a model the reader's provider is known to have, else whose
- * names to use. A model that runs on the reader's own computer is the example only where the
- * provider is one of those, or an address of the reader's own.
- */
-function whatToName(keyUrl: string): string {
-  const preset = presetForUrl(keyUrl);
-  if (preset?.model) return `e.g. ${preset.model}`;
-  return !preset || preset.keyless ? "e.g. llama3.3" : `as ${preset.name} names it`;
-}
-
-/** When the reader's Assistant prints next, or why it doesn't; no time while their schedule is locked. */
-function assistantPrintsNext(schedule: ScheduledTask | null, now: number): string {
-  if (!schedule) return "Your Assistant prints on your schedule.";
-  if (!schedule.enabled) return "Your schedule is off, so your Assistant isn't printing.";
-  if (schedule.cron === null) return "Your schedule has no time yet, so your Assistant isn't printing.";
-  const next = nextRunAt(schedule, now);
-  if (next === null) return "This app can't tell from your schedule when your Assistant prints next.";
-  return `Your Assistant prints your next paper ${formatNext(next, now)}.`;
-}
-
-/** The paper's settings as Print finds them: `open` too when there are none, or none this account can ever read. */
-type SettingsAccess = "open" | "loading" | "locked" | "failed";
-
-/** The panel's Print: the model, the reason Print is off when it is, and Print. */
-function PrintControls({
-  picker,
-  printedHint,
-  hint,
-  busy,
-  canPrint,
-  settings,
-  onOpenSettings,
-  again,
-  assistant,
-  printRef,
-  onPrint,
-}: {
-  picker: React.ReactNode;
-  printedHint: React.ReactNode;
-  /** What to name, while the reader has yet to type a model (`whatToName`); null when there is nothing to say. */
-  hint: string | null;
-  busy: boolean;
-  canPrint: boolean;
-  /** Whether the paper's settings can be read: Print waits while they load, and asks for them when closed. */
-  settings: SettingsAccess;
-  /** Unlock the settings, or ask the signer again. */
-  onOpenSettings: () => void;
-  /** Today's paper exists: this prints it again. */
-  again: boolean;
-  /** When the Assistant prints next (`assistantPrintsNext`), while it prints the mornings; null when it doesn't. */
-  assistant: string | null;
-  printRef: React.Ref<HTMLButtonElement>;
-  onPrint: () => void;
-}) {
-  const closedId = useId();
-  // A print already running shows itself: nothing is asked until the next.
-  const opening = !busy && settings === "loading";
-  const closed = !busy && (settings === "locked" || settings === "failed") ? settings : null;
-  const printLabel = assistant
-    ? again
-      ? "Print again on this device"
-      : "Print on this device"
-    : again
-      ? "Print again"
-      : "Print today's paper";
-  return (
-    <div className="flex flex-col gap-2">
-      {picker}
-      {hint && (
-        <p className="text-xs text-muted-foreground" data-testid="front-page-model-hint">
-          Name a model to print, {hint}
-        </p>
-      )}
-      {printedHint}
-      {assistant && (
-        <p className="text-xs text-muted-foreground" data-testid="front-page-print-assistant">
-          {assistant} {closed ? "You can also print one now" : "This button prints one now"}, while Brainstorm is open.
-        </p>
-      )}
-      {closed ? (
-        <>
-          <p
-            className="flex items-start gap-1.5 text-xs text-muted-foreground"
-            id={closedId}
-            data-testid="front-page-print-closed"
-          >
-            <Lock className="mt-0.5 h-3 w-3 shrink-0" aria-hidden="true" />
-            <span>
-              {closed === "locked"
-                ? "Your paper's settings are locked. Unlock them first,"
-                : "Your paper's settings didn't open. Try again first,"}{" "}
-              or this paper won't have the name, look, topics or teams you chose.
-            </span>
-          </p>
-          <Button ref={printRef} size="lg" className="w-full" onClick={onOpenSettings} aria-describedby={closedId}>
-            {closed === "locked" ? "Unlock your paper's settings" : "Open your paper's settings again"}
-          </Button>
-          <Button
-            size="sm"
-            variant="ghost"
-            className="w-full"
-            onClick={onPrint}
-            disabled={!canPrint}
-            aria-describedby={closedId}
-            data-testid="front-page-print-without"
-          >
-            Print without them
-          </Button>
-        </>
-      ) : (
-        <Button
-          ref={printRef}
-          size="lg"
-          className="w-full"
-          onClick={onPrint}
-          disabled={busy || opening || !canPrint}
-          data-testid="front-page-print"
-        >
-          {busy || opening ? (
-            <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-          ) : (
-            // Brainstorm's own mark, not a generic "AI" sparkle.
-            <span aria-hidden className="mr-2 flex">
-              <BrainLogo size={16} mono />
-            </span>
-          )}
-          {opening ? "Opening your paper's settings" : printLabel}
-        </Button>
-      )}
-    </div>
-  );
-}
-
-/** Today's paper exists already: say so above Print, with the way to read it. Print stays on. */
-function PrintedTodayHint({ printedAt, onOpen }: { printedAt?: number; onOpen?: () => void }) {
-  return (
-    <div className="flex items-center gap-1.5 text-xs text-muted-foreground" data-testid="front-page-printed-today">
-      <Check className="h-3.5 w-3.5 shrink-0 text-emerald-600 dark:text-emerald-400" aria-hidden="true" />
-      <span className="min-w-0 flex-1">
-        Already printed today{printedAt !== undefined ? `, ${formatClock(printedAt * 1000)}` : ""}
-      </span>
-      {onOpen && (
-        <Button
-          variant="ghost"
-          size="sm"
-          className="h-7 shrink-0 px-2"
-          onClick={onOpen}
-          aria-label="Open today's paper"
-          data-testid="front-page-printed-today-open"
-        >
-          Open
-        </Button>
-      )}
-    </div>
-  );
-}
-
 /**
  * The search relay turned the print away: it doesn't rank through the reader yet. Said until
  * the reader prints again or dismisses it, including once a later check says it ranks now.
  */
-function TurnedAway({ settled, onDismiss }: { settled: boolean; onDismiss: () => void }) {
+function TurnedAway({ settled, onPrint, onDismiss }: { settled: boolean; onPrint: () => void; onDismiss: () => void }) {
   return (
-    <Alert data-testid="front-page-turned-away" data-settled={settled}>
-      <AlertTriangle className="h-4 w-4" />
-      <AlertTitle>{settled ? "Your ranking is ready now" : "Not printed yet"}</AlertTitle>
-      <AlertDescription className="flex flex-wrap items-center gap-x-2 gap-y-1">
-        <span className="min-w-0 flex-1">
-          {settled
-            ? "Search ranks through you now. Print again for today's paper."
-            : "Search isn't ranking through you yet, so the print was turned away. It's checked again; print once it's ready."}
-        </span>
-        <Button variant="ghost" size="sm" onClick={onDismiss} data-testid="front-page-turned-away-dismiss">
+    <div className="space-y-4 text-sm" data-testid="front-page-turned-away" data-settled={settled}>
+      <p className="text-foreground">
+        {settled
+          ? "Your ranking is ready now: search ranks through you. Print again for today's paper."
+          : "Search isn't ranking through you yet, so the print was turned away. It's checked again; print once it's ready."}
+      </p>
+      <div className="flex gap-2">
+        <Button variant="outline" className="flex-1" onClick={onDismiss} data-testid="front-page-turned-away-dismiss">
           Dismiss
         </Button>
-      </AlertDescription>
-    </Alert>
-  );
-}
-
-/** Publish each clean paper to the reader's public Observer site; on unless turned off. */
-function PublishSwitch({
-  on,
-  onChange,
-  saveError,
-}: {
-  on: boolean;
-  onChange: (on: boolean) => void;
-  /** The schedule didn't take the choice: it holds on this device only. */
-  saveError: string | null;
-}) {
-  return (
-    <div className="flex flex-col gap-1">
-      <label className="flex cursor-pointer items-center justify-between gap-3 text-sm text-muted-foreground">
-        <span className="flex items-center gap-1.5">
-          <Globe className="h-3.5 w-3.5" /> Publish to my Observer
-        </span>
-        <Switch checked={on} onCheckedChange={onChange} data-testid="front-page-publish-switch" />
-      </label>
-      {saveError && (
-        <p
-          className="text-xs text-amber-700 dark:text-amber-400"
-          role="status"
-          data-testid="front-page-publish-unsaved"
-        >
-          Saved on this device only, not for your other devices: {saveError}
-        </p>
-      )}
-    </div>
-  );
-}
-
-function PublishStatus({ state, onRetry }: { state: PublishState; onRetry: () => void }) {
-  if (state.state === "idle" || state.state === "confirm") return null;
-  return (
-    // Wraps on a phone: the message takes the rest of the line and the action drops below it,
-    // rather than cutting the message off.
-    <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm" data-testid="front-page-publish-status">
-      {state.state === "publishing" && (
-        <>
-          <Loader2 className="h-3.5 w-3.5 animate-spin text-muted-foreground" />
-          <span className="text-muted-foreground">Publishing to your Observer…</span>
-        </>
-      )}
-      {state.state === "published" && (
-        <>
-          <Globe className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
-          <span className="text-muted-foreground">On your Observer</span>
-        </>
-      )}
-      {state.state === "failed" && state.reason === "no-servers" && (
-        <>
-          <AlertTriangle className="h-3.5 w-3.5 shrink-0 text-amber-600 dark:text-amber-400" />
-          <span className="min-w-0 flex-1 text-muted-foreground">Your Observer needs a file server</span>
-          <Button
-            asChild
-            variant="ghost"
-            size="sm"
-            className="h-7 shrink-0 px-2"
-            data-testid="front-page-publish-add-server"
-          >
-            <Link href={FILE_SERVERS_SETTINGS}>Add a Blossom server</Link>
+        {settled && (
+          <Button className="flex-1" onClick={onPrint}>
+            Print today's
           </Button>
-        </>
-      )}
-      {state.state === "failed" && state.reason !== "no-servers" && (
-        <>
-          <AlertTriangle className="h-3.5 w-3.5 shrink-0 text-amber-600 dark:text-amber-400" />
-          <span className="min-w-0 flex-1 text-muted-foreground">{state.message}</span>
-          <Button
-            variant="ghost"
-            size="sm"
-            className="h-7 shrink-0 px-2"
-            onClick={onRetry}
-            data-testid="front-page-publish-retry"
-          >
-            <RotateCcw className="mr-1 h-3.5 w-3.5" /> Retry
-          </Button>
-        </>
-      )}
-    </div>
-  );
-}
-
-/** Today's paper, printed in this tab, isn't on the reader's Observer: the way to put it there. */
-function PublishOffer({ onPublish }: { onPublish: () => void }) {
-  return (
-    <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm" data-testid="front-page-publish-offer">
-      <Globe className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
-      <span className="min-w-0 flex-1 text-muted-foreground">Not on your Observer yet</span>
-      <Button
-        variant="ghost"
-        size="sm"
-        className="h-7 shrink-0 px-2"
-        onClick={onPublish}
-        data-testid="front-page-publish-offer-ok"
-      >
-        Publish
-      </Button>
+        )}
+      </div>
     </div>
   );
 }
@@ -1736,39 +1465,28 @@ function ObserverNotice({
   onNotNow: () => void;
 }) {
   return (
-    <Card
-      className="flex flex-col gap-4 p-4 sm:flex-row sm:items-start sm:p-5"
-      data-testid="front-page-observer-notice"
-    >
-      <div className="flex min-w-0 flex-1 items-start gap-4">
-        <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-muted text-muted-foreground">
-          <Globe className="h-5 w-5" />
-        </span>
-        <div className="min-w-0 flex-1 space-y-1">
-          <p className="font-medium text-foreground">Publish to your public Observer?</p>
-          <p className="text-sm text-muted-foreground">
-            Anyone can read{" "}
-            <a
-              href={observerUrl(pubkey)}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="font-medium text-foreground underline underline-offset-2"
-            >
-              your Observer
-            </a>
-            . Turn off “Publish to my Observer” in Print to keep papers to yourself.
-          </p>
-        </div>
-      </div>
-      <div className="flex shrink-0 gap-2 sm:self-center">
-        <Button size="sm" variant="ghost" onClick={onNotNow} data-testid="front-page-observer-notice-later">
+    <div className="space-y-4" data-testid="front-page-observer-notice">
+      <p className="text-sm text-muted-foreground">
+        Anyone can read{" "}
+        <a
+          href={observerUrl(pubkey)}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="font-medium text-foreground underline underline-offset-2"
+        >
+          your public Observer
+        </a>
+        . To keep papers to yourself, choose “Only me” in Your paper, under “Who can read it”.
+      </p>
+      <div className="flex gap-2">
+        <Button variant="outline" className="flex-1" onClick={onNotNow} data-testid="front-page-observer-notice-later">
           Not now
         </Button>
-        <Button size="sm" onClick={onPublish} data-testid="front-page-observer-notice-ok">
+        <Button className="flex-1" onClick={onPublish} data-testid="front-page-observer-notice-ok">
           Publish
         </Button>
       </div>
-    </Card>
+    </div>
   );
 }
 
@@ -1782,398 +1500,50 @@ interface When {
 const editionAt = (edition: Edition<Printed>) =>
   edition.printedAt !== undefined ? edition.printedAt * 1000 : Date.parse(`${edition.day}T12:00:00Z`);
 
-function pastHeadline(edition: Edition<Printed>): string | null {
+function editionHeadline(edition: Edition<Printed>): string | null {
   if (edition.from === "site") return edition.entry.headline?.trim() || null;
   return leadHeadline(edition.paper.html) || null;
 }
 
-function IconAction({
-  label,
-  onClick,
-  disabled,
-  testId,
-  children,
-}: {
-  label: string;
-  onClick?: () => void;
-  disabled?: boolean;
-  testId: string;
-  children: React.ReactNode;
-}) {
+/** "About this edition": what it drew on and how it was made (lib/frontPage/aboutEdition). */
+function AboutEdition({ page, zone }: { page: Printed; zone: string }) {
+  const groups = aboutEdition(page, zone);
   return (
-    <Tooltip>
-      <TooltipTrigger asChild>
-        <Button
-          variant="ghost"
-          size="icon"
-          className="h-9 w-9 text-muted-foreground hover:text-foreground"
-          onClick={onClick}
-          disabled={disabled}
-          aria-label={label}
-          data-testid={testId}
-        >
-          {children}
-        </Button>
-      </TooltipTrigger>
-      <TooltipContent>{label}</TooltipContent>
-    </Tooltip>
-  );
-}
-
-/**
- * The page's toolbar: the days across the top, with the one on the page marked, the paper's
- * actions as icons, and the button for the "Your paper" panel. The rest (edition number,
- * model, tokens, what the check removed) is one tap away in the info popover, not chips in
- * the reader's way.
- */
-function PaperHeader({
-  when,
-  page,
-  strip,
-  missingDay,
-  panelOpen,
-  panelId,
-  onTogglePanel,
-}: {
-  when: When;
-  /** Null with no paper on the page: one loading, none for the asked day, or none at all. */
-  page: Printed | null;
-  /** The days across the top: it marks the day on the page, so the title is for screen readers. */
-  strip: React.ReactNode;
-  /** An asked day with no edition: named in the title all the same. */
-  missingDay: string | null;
-  panelOpen: boolean;
-  panelId: string;
-  onTogglePanel: () => void;
-}) {
-  const at = page ? page.printedAt : missingDay ? Date.parse(`${missingDay}T12:00:00Z`) : null;
-  return (
-    <div className="flex items-center gap-2" data-testid="front-page-header">
-      <h1 className="sr-only" data-testid="front-page-day">
-        {at !== null ? editionFullDate(at, when.zone) : "The Observer"}
-      </h1>
-      {strip}
-      <div className="flex shrink-0 items-center">
-        {page && (
-          <IconAction
-            label="Download"
-            onClick={() => download(page)}
-            disabled={!page.html}
-            testId="front-page-download"
-          >
-            <Download className="h-4 w-4" />
-          </IconAction>
-        )}
-        {page && <EditionInfo page={page} zone={when.zone} />}
-        <Button
-          variant={panelOpen ? "secondary" : "ghost"}
-          size="sm"
-          // Named in words at every width: a phone's row keeps the room for it (DayStrip's "Print").
-          className="ml-1 h-9 gap-1 px-2 text-xs sm:gap-1.5 sm:px-2.5 sm:text-sm"
-          onClick={onTogglePanel}
-          aria-label="Your paper"
-          aria-expanded={panelOpen}
-          aria-controls={panelOpen ? panelId : undefined}
-          data-testid="front-page-panel-toggle"
-        >
-          <Settings2 className="h-4 w-4" />
-          <span>Your paper</span>
-        </Button>
-      </div>
+    <div className="space-y-4">
+      {groups.map(({ title, rows }) => (
+        <section key={title}>
+          <h3 className="mb-1.5 text-xs font-medium text-muted-foreground">{title}</h3>
+          <dl className="space-y-1.5 text-sm">
+            {rows.map(({ label, value }) => (
+              <div key={label} className="flex items-baseline justify-between gap-4">
+                <dt className="shrink-0 text-muted-foreground">{label}</dt>
+                <dd className="min-w-0 break-words text-right font-medium text-foreground">{value}</dd>
+              </div>
+            ))}
+          </dl>
+        </section>
+      ))}
+      <Changes changes={page.changes} />
     </div>
   );
 }
 
-function EditionInfo({ page, zone }: { page: Printed; zone: string }) {
-  const tokens = page.usage ? (page.usage.promptTokens ?? 0) + (page.usage.completionTokens ?? 0) : null;
-  const rows: [string, string][] = [["Date", editionFullDate(page.printedAt, zone)]];
-  if (page.code) rows.push(["Edition", `No. ${page.code}`]);
-  // The counts live here, not over the paper: they aren't what the reader came for.
-  if (page.events !== undefined) rows.push(["Posts", page.events.toLocaleString()]);
-  if (page.quotes !== undefined) rows.push(["Quotes verified", String(page.quotes)]);
-  if (page.unanswered) rows.push(["Searches that didn't answer", String(page.unanswered)]);
-  if (page.model) rows.push(["Model", page.model]);
-  if (tokens) rows.push(["Tokens", tokens.toLocaleString()]);
-  if (page.rounds === 2) rows.push(["Check", "Fixed once"]);
-  return (
-    <Popover>
-      <Tooltip>
-        <TooltipTrigger asChild>
-          <PopoverTrigger asChild>
-            <Button
-              variant="ghost"
-              size="icon"
-              className="h-9 w-9 text-muted-foreground hover:text-foreground"
-              aria-label="About this edition"
-              data-testid="front-page-info"
-            >
-              <Info className="h-4 w-4" />
-            </Button>
-          </PopoverTrigger>
-        </TooltipTrigger>
-        <TooltipContent>About this edition</TooltipContent>
-      </Tooltip>
-      <PopoverContent align="end" className="w-72 space-y-3" data-testid="front-page-info-panel">
-        <dl className="grid grid-cols-[auto,1fr] gap-x-3 gap-y-1 text-sm">
-          {rows.map(([label, value]) => (
-            <div key={label} className="contents">
-              <dt className="text-muted-foreground">{label}</dt>
-              <dd className="truncate text-right font-medium text-foreground">{value}</dd>
-            </div>
-          ))}
-        </dl>
-        <Changes changes={page.changes} />
-      </PopoverContent>
-    </Popover>
-  );
-}
-
-/** Open, copy or share the reader's Observer site: its web address for people, its naddr for Nostr apps. */
-function ObserverLinks({ pubkey }: { pubkey: string }) {
-  const [copied, setCopied] = useState<"link" | "naddr" | null>(null);
-  const url = observerUrl(pubkey);
-  const canShare = typeof navigator !== "undefined" && typeof navigator.share === "function";
-  const copy = (what: "link" | "naddr", text: string) => {
-    void copyToClipboard(text).then((copiedNow) => {
-      if (!copiedNow) return;
-      setCopied(what);
-      setTimeout(() => setCopied((held) => (held === what ? null : held)), 1500);
-    });
-  };
-  return (
-    <div className="space-y-2" data-testid="front-page-observer-links">
-      <div className="flex gap-2">
-        <Button
-          size="sm"
-          variant="secondary"
-          className="flex-1 justify-start"
-          onClick={() => copy("link", url)}
-          data-testid="front-page-observer-copy-link"
-        >
-          {copied === "link" ? <Check className="mr-2 h-4 w-4" /> : <Link2 className="mr-2 h-4 w-4" />}
-          {copied === "link" ? "Link copied" : "Copy link"}
-        </Button>
-        {canShare && (
-          <Button
-            size="sm"
-            variant="secondary"
-            className="flex-1 justify-start"
-            onClick={() => void navigator.share({ title: "My Observer", url }).catch(() => undefined)}
-            data-testid="front-page-observer-share"
-          >
-            <Share2 className="mr-2 h-4 w-4" /> Share
-          </Button>
-        )}
-      </div>
-      {/* Wraps: the two names don't fit side by side in the panel beside the paper. */}
-      <div className="flex flex-wrap gap-x-2 gap-y-1">
-        <Button asChild size="sm" variant="ghost" className="flex-1 justify-start">
-          <a href={url} target="_blank" rel="noopener noreferrer" data-testid="front-page-observer-open">
-            <ExternalLink className="mr-2 h-4 w-4" /> Open my Observer
-          </a>
-        </Button>
-        <Button
-          size="sm"
-          variant="ghost"
-          className="flex-1 justify-start"
-          onClick={() => copy("naddr", observerNaddr(pubkey))}
-          data-testid="front-page-observer-copy"
-        >
-          {copied === "naddr" ? <Check className="mr-2 h-4 w-4" /> : <Copy className="mr-2 h-4 w-4" />}
-          {copied === "naddr" ? "Copied" : "Copy naddr"}
-        </Button>
-      </div>
-    </div>
-  );
-}
-
-/** Which of the reader's keys prints, when they have more than one: provider and last four characters only. */
-function KeyPicker({
-  keys,
-  chosen,
-  disabled = false,
-  onChoose,
-}: {
-  keys: AgentKey[];
-  chosen: AgentKey;
-  /** A choice is being saved: the next waits for it. */
-  disabled?: boolean;
-  onChoose: (key: AgentKey) => void;
-}) {
-  const index = keys.findIndex((k) => sameKey(k, chosen));
-  return (
-    <Select
-      value={String(index)}
-      disabled={disabled}
-      onValueChange={(v) => keys[Number(v)] && onChoose(keys[Number(v)])}
-    >
-      <SelectTrigger aria-label="AI key" data-testid="front-page-key">
-        <SelectValue placeholder="AI key" />
-      </SelectTrigger>
-      <SelectContent>
-        {keys.map((k, i) => (
-          // The index, never the key, names the option.
-          <SelectItem key={i} value={String(i)}>
-            {keyName(k)}
-          </SelectItem>
-        ))}
-      </SelectContent>
-    </Select>
-  );
-}
-
-/** Saving a choice to the schedule, or why it stayed in this browser. */
-function SettingNote({ saving, error }: { saving: boolean; error: string | null }) {
-  if (saving) {
-    return (
-      <p className="flex items-center gap-1.5 text-xs text-muted-foreground" data-testid="front-page-setting-saving">
-        <Loader2 className="h-3 w-3 animate-spin" aria-hidden="true" /> Saving for your other apps…
-      </p>
-    );
-  }
-  if (!error) return null;
-  return (
-    <p className="text-xs text-muted-foreground" data-testid="front-page-setting-error">
-      Used here only: {error}
-    </p>
-  );
-}
-
-/**
- * The model list. Memoized, with its items worked out once per list, model and effort: a
- * Routstr node lists hundreds, each priced, and the page re-renders on every streamed chunk.
- */
-const ModelPicker = memo(function ModelPicker({
-  keyUrl,
-  models,
+/** What writes the paper, on its row. */
+function writerSays({
+  house,
+  hasKey,
+  ownKeys,
   model,
-  saving = false,
-  onChoose,
-  onCommit,
-  effort = "standard",
 }: {
-  keyUrl: string;
-  models: Models;
+  house: boolean;
+  hasKey: boolean;
+  ownKeys: ReturnType<typeof useAgentKeys>["status"];
   model: string;
-  /** The writing effort the sats estimate is for. */
-  effort?: WritingEffort;
-  /** A choice is being saved: the field holds still (and keeps focus) until it is. */
-  saving?: boolean;
-  onChoose: (id: string) => void;
-  /** A typed model id, once the field is left or Enter pressed. */
-  onCommit?: (id: string) => void;
-}) {
-  const items = useMemo(() => {
-    if (models.status !== "listed") return null;
-    // One estimate for the effort, then each model's price over it.
-    const tokens = editionEstimate(effort);
-    // The schedule's model, when the endpoint's list doesn't name it: still the reader's choice.
-    return (model && !models.ids.includes(model) ? [model, ...models.ids] : models.ids).map((id) => {
-      const sats = models.routstr ? estimateSats(models.routstr.get(id), tokens) : null;
-      return (
-        <SelectItem key={id} value={id}>
-          {id}
-          {sats !== null && (
-            <span className="ml-2 text-xs text-muted-foreground" data-testid="front-page-model-sats">
-              ≈ {formatSats(sats)}
-            </span>
-          )}
-        </SelectItem>
-      );
-    });
-  }, [models, model, effort]);
-  if (models.status === "loading") {
-    return (
-      <div className="flex h-10 items-center gap-2 text-xs text-muted-foreground">
-        <Loader2 className="h-3.5 w-3.5 animate-spin" /> {providerName(keyUrl)}
-      </div>
-    );
-  }
-  if (models.status === "unlisted") {
-    return (
-      <Input
-        value={model}
-        readOnly={saving}
-        aria-busy={saving || undefined}
-        onChange={(e) => onChoose(e.target.value.trim())}
-        onBlur={(e) => onCommit?.(e.target.value.trim())}
-        onKeyDown={(e) => {
-          if (e.key === "Enter") onCommit?.(e.currentTarget.value.trim());
-        }}
-        placeholder={`Model id on ${providerName(keyUrl)}`}
-        aria-label="Model"
-        data-testid="front-page-model-input"
-      />
-    );
-  }
-  return (
-    <Select value={model} onValueChange={onChoose} disabled={saving}>
-      <SelectTrigger aria-label="Model" data-testid="front-page-model">
-        <SelectValue placeholder="Model" />
-      </SelectTrigger>
-      <SelectContent className="max-h-72">{items}</SelectContent>
-    </Select>
-  );
-});
-
-const EFFORTS: { value: WritingEffort; label: string }[] = [
-  { value: "standard", label: "Standard" },
-  { value: "deep", label: "Deep" },
-];
-
-/**
- * "Writing effort": Standard or Deep, kept in the schedule (its `effort` param) so every app
- * and the Assistant print with it. Deep says it costs more; a Routstr key's estimate shows how much.
- */
-function EffortPicker({
-  effort,
-  saving,
-  onChoose,
-}: {
-  effort: WritingEffort;
-  saving: boolean;
-  onChoose: (effort: WritingEffort) => void;
-}) {
-  const labelId = useId();
-  return (
-    <div className="flex flex-col gap-1.5" data-testid="front-page-effort">
-      <span id={labelId} className="text-xs font-medium text-muted-foreground">
-        Writing effort
-      </span>
-      {/* One radio group: Tab reaches the chosen effort, the arrow keys move between them. */}
-      <ToggleGroup
-        type="single"
-        value={effort}
-        onValueChange={(v) => {
-          const picked = EFFORTS.find((e) => e.value === v);
-          if (picked) onChoose(picked.value);
-        }}
-        disabled={saving}
-        aria-labelledby={labelId}
-        className="grid grid-cols-2 gap-1 rounded-lg bg-muted p-1"
-      >
-        {EFFORTS.map(({ value, label }) => (
-          <ToggleGroupItem
-            key={value}
-            value={value}
-            className={cn(
-              "h-auto rounded-md px-3 py-1.5 text-sm font-normal transition-colors disabled:opacity-60",
-              "text-muted-foreground hover:bg-transparent hover:text-foreground",
-              "data-[state=on]:bg-background data-[state=on]:text-foreground data-[state=on]:shadow-sm",
-            )}
-            data-testid={`front-page-effort-${value}`}
-          >
-            {label}
-          </ToggleGroupItem>
-        ))}
-      </ToggleGroup>
-      {effort === "deep" && (
-        <p className="text-xs text-muted-foreground" data-testid="front-page-effort-note">
-          Deep lets the model think longer before it plans and writes. It costs more.
-        </p>
-      )}
-    </div>
-  );
+}): string {
+  if (house) return `${HOUSE_NAME}, on your plan`;
+  if (hasKey) return model ? `Your own AI: ${model}` : "Your own AI";
+  if (ownKeys === "locked") return "Your AI key is locked";
+  return ownKeys === "failed" ? "Your AI key didn't open" : "Nobody yet";
 }
 
 type KeyStep =
@@ -2397,17 +1767,25 @@ function ChangeLink({
 
 const STEPS = ["probe", "pull", "plan", "write", "check"] as const;
 
+/** What a print is doing, read out as it changes, whether or not its steps are open. */
+function PrintStatus({ progress }: { progress: PrintProgress }) {
+  const now = useNow(60_000);
+  return (
+    <p className="sr-only" role="status" aria-live="polite" data-testid="front-page-progress-status">
+      {statusLine(progress, now, false)}
+    </p>
+  );
+}
+
+/** The print, step by step, with what leaving it does and the way to stop it. */
 function Progress({ progress, onCancel }: { progress: PrintProgress; onCancel: () => void }) {
   // Each second while the model is quiet, so the wait's clock moves; each minute otherwise.
   const waiting = progress.step === "write" && progress.write?.phase === "waiting";
   const now = useNow(waiting ? 1_000 : 60_000);
   const at = STEPS.indexOf(progress.step);
-  // A line and a note while it prints, so the paper beneath keeps the screen; the steps are a tap away.
-  const [unfolded, setUnfolded] = useState(false);
   // An installed app has no tab, and a phone stops it once it is off the screen (services/printJob).
   const [installed] = useState(isInstalledApp);
   const [open, setOpen] = useState(false);
-  const stepsId = useId();
   const detailsId = useId();
   const pull = progress.pull;
   const label: Record<(typeof STEPS)[number], string> = {
@@ -2419,46 +1797,8 @@ function Progress({ progress, onCancel }: { progress: PrintProgress; onCancel: (
   };
   const secondary = progress.step === "write" ? writeDetail(progress) : null;
   return (
-    <Card className="p-2 sm:p-3" data-testid="front-page-progress">
-      {/* The one line read out as it changes: the step, never the clock or the log. */}
-      <p className="sr-only" role="status" aria-live="polite" data-testid="front-page-progress-status">
-        {statusLine(progress, now, false)}
-      </p>
-      <div className="flex items-center gap-1">
-        <button
-          type="button"
-          className="flex min-h-9 min-w-0 flex-1 items-center gap-2.5 rounded-lg px-2 py-1 text-left text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-          aria-expanded={unfolded}
-          aria-controls={stepsId}
-          aria-label={unfolded ? "Hide the steps" : "Show the steps"}
-          onClick={() => setUnfolded((u) => !u)}
-          data-testid="front-page-progress-toggle"
-        >
-          <span className="grid h-6 w-6 shrink-0 place-items-center rounded-full bg-brand-primary/15 text-brand-primary">
-            <Loader2 className="h-3.5 w-3.5 animate-spin" />
-          </span>
-          <span className="min-w-0 flex-1 truncate text-foreground">{statusLine(progress, now)}</span>
-          <span className="shrink-0 text-xs tabular-nums text-muted-foreground">
-            {at + 1} of {STEPS.length}
-          </span>
-          <ChevronRight
-            className={cn("h-4 w-4 shrink-0 text-muted-foreground transition-transform", unfolded && "rotate-90")}
-            aria-hidden="true"
-          />
-        </button>
-        <Button variant="ghost" size="sm" className="shrink-0 px-2" onClick={onCancel} data-testid="front-page-cancel">
-          <X className="hidden h-4 w-4 sm:mr-1.5 sm:block" aria-hidden="true" />
-          Cancel
-        </Button>
-      </div>
-      {/* Always in view, folded or not: what leaving does is the one thing a reader must know. */}
-      <p className="px-2 pb-1 pt-1.5 text-xs text-muted-foreground" data-testid="front-page-keep-browsing">
-        You can keep browsing Brainstorm.{" "}
-        {installed
-          ? "Keep the app on screen: if you leave it, the print stops, and picks up when you're back."
-          : "Keep this tab open."}
-      </p>
-      <div id={stepsId} hidden={!unfolded} className="px-2 pb-2 pt-3" data-testid="front-page-steps">
+    <div className="space-y-4" data-testid="front-page-progress">
+      <div data-testid="front-page-steps">
         <ol className="space-y-3" aria-hidden="true">
           {STEPS.map((s, i) => {
             const state = i < at ? "done" : i === at ? "now" : "todo";
@@ -2506,25 +1846,33 @@ function Progress({ progress, onCancel }: { progress: PrintProgress; onCancel: (
             );
           })}
         </ol>
-        <div className="mt-2 flex items-center justify-between gap-2">
-          <Button
-            variant="ghost"
-            size="sm"
-            className="-ml-2 text-muted-foreground"
-            aria-expanded={open}
-            aria-controls={detailsId}
-            onClick={() => setOpen((o) => !o)}
-            data-testid="front-page-details-toggle"
-          >
-            <ChevronRight className={cn("mr-1 h-4 w-4 transition-transform", open && "rotate-90")} aria-hidden="true" />
-            {open ? "Hide details" : "Show details"}
-          </Button>
-        </div>
+        <Button
+          variant="ghost"
+          size="sm"
+          className="-ml-2 mt-2 text-muted-foreground"
+          aria-expanded={open}
+          aria-controls={detailsId}
+          onClick={() => setOpen((o) => !o)}
+          data-testid="front-page-details-toggle"
+        >
+          <ChevronRight className={cn("mr-1 h-4 w-4 transition-transform", open && "rotate-90")} aria-hidden="true" />
+          {open ? "Hide details" : "Show details"}
+        </Button>
         <div id={detailsId} hidden={!open}>
           {open && <PrintLog progress={progress} />}
         </div>
       </div>
-    </Card>
+      {/* What leaving does is the one thing a reader must know. */}
+      <p className="text-sm text-muted-foreground" data-testid="front-page-keep-browsing">
+        You can keep browsing Brainstorm.{" "}
+        {installed
+          ? "Keep the app on screen: if you leave it, the print stops, and picks up when you're back."
+          : "Keep this tab open."}
+      </p>
+      <Button variant="outline" className="w-full" onClick={onCancel} data-testid="front-page-cancel">
+        Cancel
+      </Button>
+    </div>
   );
 }
 
@@ -2625,7 +1973,14 @@ function download(page: Printed) {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
-const SANDBOX = "allow-popups allow-popups-to-escape-sandbox";
+/**
+ * What the paper's frame may do. Never `allow-scripts`: whatever a paper holds, nothing in it
+ * runs, and its own policy forbids it a second time. `allow-same-origin` is for this page's
+ * sake, not the paper's: without it the page can't see where the reader is in the paper
+ * (lib/frontPage/reading). The two together would undo the sandbox; alone, this one gives a
+ * page with no script nothing.
+ */
+const SANDBOX = "allow-same-origin allow-popups allow-popups-to-escape-sandbox";
 /**
  * The installed app has no tabs: a new one opens outside it, signed out. There a link to one
  * of the app's own pages takes the app's window, which the frame must be allowed to leave: on
@@ -2689,7 +2044,7 @@ function useLookCss(look: LookId): string | undefined {
 }
 
 /**
- * The paper on show (today's or a past edition), filling the space under the toolbar: it
+ * The paper on show (today's or a past edition), filling the page under its bars: it
  * scrolls inside its own frame, so the page itself never does (one scrollbar, on a phone
  * too). An edition read back from the site shows a spinner while its bytes are on their
  * way, and says so when no server had them.
@@ -2699,12 +2054,19 @@ function PaperFrame({
   zone,
   look,
   failed = false,
+  room,
+  onTurn,
+  onRead,
 }: {
   page: Printed;
   zone: string;
   /** The look the reader's paper wears; null when only the paper itself can say. */
   look: LookId | null;
   failed?: boolean;
+  /** What the page's bars take over it. */
+  room: PaperRoom;
+  onTurn: (down: boolean) => void;
+  onRead: (part: number) => void;
 }) {
   const [loaded, setLoaded] = useState(false);
   // Where the paper is read: its links to a person or a note lead to this app's own pages.
@@ -2723,19 +2085,40 @@ function PaperFrame({
   const html = useMemo(() => {
     if (!page.html) return "";
     if (wears !== "brainstorm") {
-      return css === undefined ? "" : dressPaper(page.html, { theme, fonts: "", app, look: { id: wears, css } });
+      return css === undefined
+        ? ""
+        : dressPaper(page.html, { theme, fonts: "", app, look: { id: wears, css }, room: true });
     }
-    return fonts !== undefined && faces !== undefined ? dressPaper(page.html, { theme, fonts, faces, app }) : "";
+    return fonts !== undefined && faces !== undefined
+      ? dressPaper(page.html, { theme, fonts, faces, app, room: true })
+      : "";
   }, [page.html, wears, css, theme, fonts, faces, app]);
   const ground = wears === "brainstorm" ? PAPER_GROUND[theme] : LOOK_GROUND[wears];
   // A new document is a new load: the spinner covers the turn from one theme to the other.
   useEffect(() => setLoaded(false), [html]);
+  const frame = useRef<HTMLIFrameElement>(null);
+  const following = useRef<Following | null>(null);
+  const roomNow = useRef(room);
+  useLayoutEffect(() => {
+    roomNow.current = room;
+    following.current?.settle();
+  }, [room]);
+  const shown = !!html;
+  useEffect(() => {
+    if (!shown || !frame.current) return;
+    const follow = followPaper(frame.current, { room: () => roomNow.current, onTurn, onRead });
+    following.current = follow;
+    return () => {
+      following.current = null;
+      follow.stop();
+    };
+  }, [shown, onTurn, onRead]);
   return (
     // The model writes the layout, and some pages run edge to edge: a margin of the paper's
     // own ground (the look's --paper) keeps the window's edge from clipping a folio's first letter.
     <div
-      // A short screen keeps the side margin and gives the paper the top and bottom ones.
-      className="relative flex min-h-0 flex-1 p-2 sm:p-4 short:py-0"
+      // At the sides alone: at the top and the foot the paper keeps clear of the bars itself (ROOM_CSS).
+      className="relative flex min-h-0 min-w-0 flex-1 px-2 sm:px-4"
       style={{ backgroundColor: ground }}
       data-testid="front-page-paper"
     >
@@ -2760,6 +2143,7 @@ function PaperFrame({
           {/* No scripts can run in it (no allow-scripts), and its links open in a new tab,
               outside the sandbox; in the installed app, the app's own pages open in its window. */}
           <iframe
+            ref={frame}
             title={`The Observer, ${editionFullDate(page.printedAt, zone)}`}
             srcDoc={html}
             sandbox={app.installed ? INSTALLED_SANDBOX : SANDBOX}

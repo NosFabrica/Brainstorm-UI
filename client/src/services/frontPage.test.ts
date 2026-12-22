@@ -3,6 +3,8 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { Observable } from "rxjs";
 import type { NostrEvent } from "nostr-tools";
 import {
+  ConnectionLostError,
+  MAX_CUT_SHORT,
   MAX_REPAIR_ROUNDS,
   RelayOutageError,
   WriterError,
@@ -625,6 +627,9 @@ function provider({ plan = PLAN as string | Response | Error, pages = [PAGE] as 
   });
 }
 
+/** A small repair's answer: one passage of the page, and what stands there instead. */
+const fix = (find: string, put: string) => `<<<FIND\n${find}\n===WITH\n${put}\nEND>>>`;
+
 const pageCalls = (fetch: ReturnType<typeof vi.fn>) => fetch.mock.calls.filter((c) => !isPlanCall(c));
 
 describe("printFrontPage", () => {
@@ -799,7 +804,7 @@ describe("printFrontPage", () => {
       `Links: citations ${BRAINSTORM_LINKS.citeBase}<id>, people ${BRAINSTORM_LINKS.profileBase}<id>`,
       expect.stringMatching(/^Edition code: [0-9A-F]{6}$/),
       "Date: Friday, November 13, 2026",
-      "Window: the 24 hours to 07:47, on the reader's clock (America/New_York, UTC-05:00). Every time below is on that clock.",
+      "Window: the 24 hours to 7:47 a.m., on the reader's clock (America/New_York, UTC-05:00). Every time below is on that clock.",
       "The day: 2 events read, 1 voices, 2 kept in the digest.",
       THIN_DAY_LINE,
       expect.stringMatching(/^The lead's picture comes from a post the lead itself cites/),
@@ -809,7 +814,7 @@ describe("printFrontPage", () => {
   });
 
   it("sends the style floor once in every call, above the posts and outside them, and not in the shared brief", async () => {
-    const fetch = provider({ pages: [PAGE.replace(QUOTE, "A sentence nobody ever posted"), PAGE] });
+    const fetch = provider({ pages: [PAGE.replace(QUOTE, "A sentence nobody ever posted"), "Sorry?", PAGE] });
     vi.stubGlobal("fetch", fetch);
     await printFrontPage({
       key,
@@ -818,8 +823,13 @@ describe("printFrontPage", () => {
       readerName: "R",
       relay: fakeRelay().relay as never,
     });
-    expect(fetch).toHaveBeenCalledTimes(3); // the plan, the page, one repair
-    for (const call of fetch.mock.calls) {
+    expect(fetch).toHaveBeenCalledTimes(4); // the plan, the page, a small fix, a whole one
+    const [plan, page, small, whole] = fetch.mock.calls;
+    // A fix can write a sentence of its own, so it is held to the floor as well.
+    const sent = bodyOf(small).messages.map(textOf).join("\n");
+    expect(sent.split(STYLE_FLOOR)).toHaveLength(2);
+    expect(sent.indexOf(STYLE_FLOOR)).toBeLessThan(sent.indexOf("<posts>"));
+    for (const call of [plan, page, whole]) {
       const [system, first] = bodyOf(call).messages;
       const [above, posts] = textOf(first).split("\n\n<corpus>");
       expect(above.endsWith(`\n\n${STYLE_FLOOR}`)).toBe(true);
@@ -972,9 +982,104 @@ describe("printFrontPage", () => {
     for (const call of fetch.mock.calls) expect(JSON.stringify(bodyOf(call))).not.toContain("Lisbon,");
   });
 
-  it("sends a refused page back with what to fix, up to three times, and prints the fixed one", async () => {
+  it("asks for the whole page again when a small fix can't be placed, up to three rounds, and prints the fixed one", async () => {
     const bad = PAGE.replace(QUOTE, "A sentence nobody ever posted");
-    const fetch = provider({ pages: [bad, bad, PAGE] });
+    const fetch = provider({ pages: [bad, fix("words the page doesn't have", "anything"), bad, PAGE] });
+    vi.stubGlobal("fetch", fetch);
+    const result = await printFrontPage({
+      key,
+      model: "m",
+      observer: OBSERVER,
+      readerName: "R",
+      relay: fakeRelay().relay as never,
+    });
+    expect(result.status).toBe("printed");
+    if (result.status === "printed") expect(result.rounds).toBe(3);
+    const calls = pageCalls(fetch).map(bodyOf);
+    // One small fix, and none after it didn't hold.
+    expect(calls).toHaveLength(4);
+    for (const repair of calls.slice(2)) {
+      // [system, first user, the latest page, what to fix]: earlier rounds are not sent again.
+      expect(repair.messages).toHaveLength(4);
+      expect(repair.messages.slice(0, 2)).toEqual(calls[0].messages);
+      expect(repair.messages[2].role).toBe("assistant");
+      // The writer's own page: without the stylesheet the app put in.
+      expect(repair.messages[2].content).not.toContain("Tokens and primitives");
+      expect(repair.messages[3].content).toMatch(/QUOTE: not found verbatim/);
+    }
+  });
+
+  it("fixes a refused page from the page and the posts it cites, not from everything again", async () => {
+    const bad = PAGE.replace(QUOTE, "A sentence nobody ever posted");
+    const fetch = provider({ pages: [bad, fix("<q>A sentence nobody ever posted</q>", `<q>${QUOTE}</q>`)] });
+    vi.stubGlobal("fetch", fetch);
+    const events: ServiceEvent[] = [];
+    const result = await printFrontPage({
+      key,
+      model: "m",
+      observer: OBSERVER,
+      readerName: "R",
+      relay: fakeRelay().relay as never,
+      onEvent: (e) => events.push(e),
+    });
+    expect(result.status).toBe("printed");
+    if (result.status !== "printed") return;
+    expect(result.rounds).toBe(2);
+    expect(parsePage(result.html).querySelector("q")?.textContent).toBe(QUOTE);
+    // Every call is counted: the plan, the page, the fix.
+    expect(result.usage?.completionTokens).toBe(2400);
+
+    const calls = pageCalls(fetch).map(bodyOf);
+    expect(calls).toHaveLength(2);
+    const sent = calls[1].messages.map(textOf).join("\n");
+    // The page, the problem and the post the page cites, whole.
+    expect(sent).toContain("A sentence nobody ever posted");
+    expect(sent).toMatch(/QUOTE: not found verbatim/);
+    expect(sent).toContain(NOTE.content);
+    // Not the brief, the digest, or a post the page doesn't cite.
+    expect(sent).not.toContain("<corpus>");
+    expect(sent).not.toContain(systemPrompt());
+    expect(sent).not.toContain(MINE.content);
+    // What was wrong is said, not only how much.
+    expect(events.find((e) => e.type === "checked")).toMatchObject({
+      violations: 1,
+      found: [{ kind: "QUOTE", excerpt: "A sentence nobody ever posted" }],
+    });
+  });
+
+  it("throws away a small fix that leaves as much to fix, and repairs the page it was given", async () => {
+    const bad = PAGE.replace(QUOTE, "A sentence nobody ever posted");
+    const worse = fix("A sentence nobody ever posted", "Another one nobody posted");
+    const fetch = provider({ pages: [bad, worse, PAGE] });
+    vi.stubGlobal("fetch", fetch);
+    const events: ServiceEvent[] = [];
+    const result = await printFrontPage({
+      key,
+      model: "m",
+      observer: OBSERVER,
+      readerName: "R",
+      relay: fakeRelay().relay as never,
+      onEvent: (e) => events.push(e),
+    });
+    expect(result.status).toBe("printed");
+    // The same round, so a print has as many as it ever had.
+    if (result.status === "printed") expect(result.rounds).toBe(2);
+    const whole = bodyOf(pageCalls(fetch)[2]).messages;
+    expect(whole[2].content).toContain("A sentence nobody ever posted");
+    expect(JSON.stringify(whole)).not.toContain("Another one nobody posted");
+    expect(events.filter((e) => e.type === "checked" || e.type === "repair-whole").map((e) => e.type)).toEqual([
+      "checked",
+      "repair-whole",
+      "checked",
+    ]);
+  });
+
+  it("takes a small fix that leaves less, and fixes the rest the same way", async () => {
+    const second = `<p><q>Nor did anyone post this one</q></p>`;
+    const bad = PAGE.replace(QUOTE, "A sentence nobody ever posted").replace("</body>", `${second}</body>`);
+    const fetch = provider({
+      pages: [bad, fix("A sentence nobody ever posted", QUOTE), fix(second, "<p>Nobody posted it.</p>")],
+    });
     vi.stubGlobal("fetch", fetch);
     const result = await printFrontPage({
       key,
@@ -987,15 +1092,116 @@ describe("printFrontPage", () => {
     if (result.status === "printed") expect(result.rounds).toBe(3);
     const calls = pageCalls(fetch).map(bodyOf);
     expect(calls).toHaveLength(3);
-    for (const repair of calls.slice(1)) {
-      // [system, first user, the latest page, what to fix]: earlier rounds are not sent again.
-      expect(repair.messages).toHaveLength(4);
-      expect(repair.messages.slice(0, 2)).toEqual(calls[0].messages);
-      expect(repair.messages[2].role).toBe("assistant");
-      // The writer's own page: without the stylesheet the app put in.
-      expect(repair.messages[2].content).not.toContain("Tokens and primitives");
-      expect(repair.messages[3].content).toMatch(/QUOTE: not found verbatim/);
-    }
+    // The page with the first fix already in it.
+    expect(calls[2].messages[2].content).toContain(QUOTE);
+  });
+
+  it("takes a whole page back too, when that is what the writer answers", async () => {
+    const bad = PAGE.replace(QUOTE, "A sentence nobody ever posted");
+    const fetch = provider({ pages: [bad, PAGE] });
+    vi.stubGlobal("fetch", fetch);
+    const result = await printFrontPage({
+      key,
+      model: "m",
+      observer: OBSERVER,
+      readerName: "R",
+      relay: fakeRelay().relay as never,
+    });
+    expect(result.status).toBe("printed");
+    expect(pageCalls(fetch)).toHaveLength(2);
+  });
+
+  it("asks for the whole page when the small fix fails, but not when nothing more can be paid for", async () => {
+    const bad = PAGE.replace(QUOTE, "A sentence nobody ever posted");
+    const print = async (answer: () => Response) => {
+      const answers = provider({ pages: [bad, PAGE] });
+      let asked = 0;
+      const fetch = vi
+        .fn()
+        .mockImplementation((url: string, init: RequestInit) =>
+          !isPlanCall([url, init]) && ++asked === 2 ? Promise.resolve(answer()) : answers(url, init),
+        );
+      vi.stubGlobal("fetch", fetch);
+      const result = printFrontPage({
+        key,
+        model: "m",
+        observer: OBSERVER,
+        readerName: "R",
+        relay: fakeRelay().relay as never,
+      });
+      return result.then(
+        (r) => ({ outcome: r.status, calls: asked }),
+        () => ({ outcome: "failed", calls: asked }),
+      );
+    };
+    expect(await print(() => rawSse([delta("<<<FIND", "length")]))).toEqual({ outcome: "printed", calls: 3 });
+    expect(await print(() => new Response("pay", { status: 402 }))).toEqual({ outcome: "failed", calls: 2 });
+  });
+
+  it("prints a quote whose words are right in the post's own punctuation, with no repair to pay for", async () => {
+    const fetch = provider({ pages: [PAGE.replace(QUOTE, `“${QUOTE.replace(" ", ", ")}”`)] });
+    vi.stubGlobal("fetch", fetch);
+    const events: ServiceEvent[] = [];
+    const result = await printFrontPage({
+      key,
+      model: "m",
+      observer: OBSERVER,
+      readerName: "R",
+      relay: fakeRelay().relay as never,
+      onEvent: (e) => events.push(e),
+    });
+    expect(result.status).toBe("printed");
+    if (result.status !== "printed") return;
+    expect(result.rounds).toBe(1);
+    expect(parsePage(result.html).querySelector("q")?.textContent).toBe(QUOTE);
+    expect(pageCalls(fetch)).toHaveLength(1);
+    expect(events.find((e) => e.type === "checked")).toMatchObject({ violations: 0, mended: 1 });
+  });
+
+  it("asks again for a page that stops partway, though the provider says it is done", async () => {
+    const half = PAGE.slice(0, PAGE.indexOf("<figure>"));
+    const fetch = provider({ pages: [half, PAGE] });
+    vi.stubGlobal("fetch", fetch);
+    const events: ServiceEvent[] = [];
+    const result = await printFrontPage({
+      key,
+      model: "m",
+      observer: OBSERVER,
+      readerName: "R",
+      relay: fakeRelay().relay as never,
+      onEvent: (e) => events.push(e),
+    });
+    expect(result.status).toBe("printed");
+    if (result.status !== "printed") return;
+    // The same round, asked the same way: nothing was checked, so nothing is repaired.
+    expect(result.rounds).toBe(1);
+    expect(result.html).toContain("<figure>");
+    const calls = pageCalls(fetch).map(bodyOf);
+    expect(calls).toHaveLength(2);
+    expect(calls[1].messages).toEqual(calls[0].messages);
+    // What the half page cost is counted.
+    expect(result.usage?.completionTokens).toBe(2400);
+    expect(events.filter((e) => e.type === "cut-short" || e.type === "check").map((e) => e.type)).toEqual([
+      "cut-short",
+      "check",
+    ]);
+  });
+
+  it("stops asking after two pages cut short, and prints none of them", async () => {
+    const fetch = provider({ pages: [PAGE.slice(0, PAGE.indexOf("<figure>"))] });
+    vi.stubGlobal("fetch", fetch);
+    const failed = await printFrontPage({
+      key,
+      model: "m",
+      observer: OBSERVER,
+      readerName: "R",
+      relay: fakeRelay().relay as never,
+    }).catch((err: unknown) => err);
+    expect(failed).toBeInstanceOf(WriterError);
+    // An answer, not a lost connection: a print is not picked up from here on its own.
+    expect(failed).not.toBeInstanceOf(ConnectionLostError);
+    expect(String(failed)).toMatch(/stopped before it was finished/);
+    expect(pageCalls(fetch)).toHaveLength(1 + MAX_CUT_SHORT);
   });
 
   it("the validator is not negotiable: refused after three repairs means no page", async () => {
@@ -1011,7 +1217,8 @@ describe("printFrontPage", () => {
     });
     expect(result.status).toBe("refused");
     if (result.status === "refused") expect(result.violations.map((v) => v.kind)).toEqual(["QUOTE"]);
-    expect(pageCalls(fetch)).toHaveLength(1 + MAX_REPAIR_ROUNDS);
+    // The page, its three repairs, and the one small fix that was no better.
+    expect(pageCalls(fetch)).toHaveLength(1 + MAX_REPAIR_ROUNDS + 1);
   });
 
   it("puts the house stylesheet in before the check, and keeps it in the page", async () => {
@@ -1192,7 +1399,7 @@ describe("printFrontPage", () => {
 
   it("picks up a print cut off while fixing a page at the fix: the page isn't written, or paid for, from nothing again", async () => {
     const bad = PAGE.replace(QUOTE, "A sentence nobody ever posted");
-    const answers = provider({ pages: [bad, PAGE] });
+    const answers = provider({ pages: [bad, fix("A sentence nobody ever posted", QUOTE)] });
     // The first page comes back and is refused; the call that fixes it dies with the screen.
     let cut = true;
     let asked = 0;
@@ -1243,11 +1450,11 @@ describe("printFrontPage", () => {
   it("a pick-up gets no fresh rounds: three repairs in all, counted across it", async () => {
     const bad = PAGE.replace(QUOTE, "A sentence nobody ever posted");
     const answers = provider({ pages: [bad] });
-    // Two pages are refused; the second repair is cut off.
+    // Two pages are refused (the small fix between them was no better); the second repair is cut off.
     let cut = true;
     let asked = 0;
     const fetch = vi.fn().mockImplementation((url: string, init: RequestInit) => {
-      if (!isPlanCall([url, init]) && ++asked === 3 && cut) return Promise.reject(new TypeError("Load failed"));
+      if (!isPlanCall([url, init]) && ++asked === 4 && cut) return Promise.reject(new TypeError("Load failed"));
       return answers(url, init);
     });
     vi.stubGlobal("fetch", fetch);
@@ -1268,8 +1475,8 @@ describe("printFrontPage", () => {
     cut = false;
     const result = await print(kept.at(-1));
     expect(result.status).toBe("refused");
-    // Rounds 3 and 4, then no page: five calls with the one that was cut, not seven.
-    expect(pageCalls(fetch)).toHaveLength(5);
+    // Rounds 3 and 4, then no page, and no small fix tried again after the one that was no better.
+    expect(pageCalls(fetch)).toHaveLength(6);
   });
 
   it("stops when cancelled", async () => {

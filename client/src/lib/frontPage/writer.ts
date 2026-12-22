@@ -189,13 +189,16 @@ export function userMessage(
   return `${corpusPrefix(digest, editionHeader(readerName, language, context))}\n\n${WRITE_INSTRUCTION}`;
 }
 
+/** What the check found, as the writer is told it. */
+export function problemsFound(violations: Violation[]): string {
+  const lines = violations.slice(0, 40).map((v) => `- ${v.kind}: ${v.detail}\n  ${v.excerpt.replace(/\s+/g, " ")}`);
+  return ["The check found these to fix:", "", ...lines].join("\n");
+}
+
 /** One repair round: only what the check found, and a request for the whole page again. */
 export function repairMessage(violations: Violation[]): string {
-  const lines = violations.slice(0, 40).map((v) => `- ${v.kind}: ${v.detail}\n  ${v.excerpt.replace(/\s+/g, " ")}`);
   return [
-    "The check found these to fix:",
-    "",
-    ...lines,
+    problemsFound(violations),
     "",
     "QUOTE: copy the words exactly from one event, or paraphrase without <q>/<blockquote>.",
     'IMAGE: use <img src="art-N"> ids from the shortlist only.',
@@ -573,6 +576,15 @@ export function extractDocument(text: string): string {
   const end = out.toLowerCase().lastIndexOf("</html>");
   if (end >= 0) out = out.slice(0, end + "</html>".length);
   return out;
+}
+
+/**
+ * Whether a page reaches its end. A model can stop halfway and still say it is done (`stop`),
+ * and a parser closes what was left open, so half a page would read as a short one. Either
+ * closing tag will do: HTML lets a writer leave one out.
+ */
+export function isWholePage(page: string): boolean {
+  return /<\/(?:body|html)\s*>/i.test(page);
 }
 
 // --- choosing a model --------------------------------------------------------

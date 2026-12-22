@@ -8,6 +8,7 @@
  * right too. Not in house.css: that sheet is the writer's prompt, the same bytes as
  * Amethyst's. No word of a story is changed.
  */
+import { setColumns } from "./balance";
 import type { Corpus } from "./corpus";
 import { HEADS, flowFold } from "./flow";
 import { HEADED, HEADINGS, plain, sectionsOf, takeOut } from "./ownSections";
@@ -47,6 +48,17 @@ function leadFold(doc: Document): Element | null {
   return doc.querySelector(".lead-head")?.closest(".fold") ?? doc.querySelector(".fold");
 }
 
+/**
+ * What the page's parts stand in: where the nameplate is. Some writers set every fold in a
+ * section of its own, with a label over it, so the fold's own parent isn't always it.
+ */
+function pageOf(lead: Element): Element {
+  for (let el = lead.parentElement; el; el = el.parentElement) {
+    if (el.querySelector(":scope > .masthead, :scope > .folio")) return el;
+  }
+  return lead.parentElement!;
+}
+
 const enum Place {
   Top,
   Lead,
@@ -57,7 +69,7 @@ const enum Place {
 }
 
 function placeOf(el: Element, lead: Element): Place {
-  if (el === lead) return Place.Lead;
+  if (el.contains(lead)) return Place.Lead;
   if (el.matches(TOP)) return Place.Top;
   if (el.matches(".own-boxes")) return Place.Own;
   if (el.matches(".band, .box, section:not(.fold), aside") && isReadersOwn(el)) return Place.Own;
@@ -70,7 +82,7 @@ function placeOf(el: Element, lead: Element): Place {
 
 /** Runs the page's parts in the order of `Place`, each part's own order kept. */
 function setOrder(lead: Element): void {
-  const page = lead.parentElement!;
+  const page = pageOf(lead);
   const parts = Array.from(page.children).map((el) => ({ el, place: placeOf(el, lead) }));
   const sorted = [...parts].sort((a, b) => a.place - b.place);
   if (sorted.every((part, i) => part === parts[i])) return;
@@ -82,7 +94,7 @@ function setOrder(lead: Element): void {
  * and gathers them in one band. It goes where their topics do: `setOrder` places it.
  */
 function gatherBoxes(lead: Element): void {
-  const page = lead.parentElement!;
+  const page = pageOf(lead);
   // In a fold only: a box in a band of its own stands where the band does.
   const boxes = Array.from(page.querySelectorAll(".fold .box")).filter(isReadersOwn);
   if (boxes.length === 0) return;
@@ -98,7 +110,39 @@ function gatherBoxes(lead: Element): void {
 }
 
 /**
- * The lead story as one piece: its heads, then its picture, then its words. A picture set
+ * The lead's headline in the lead's size. The house has two for the top of a page, and some
+ * writers give the lead the smaller one: it is the first of them in the front page's fold.
+ */
+function setLeadHead(lead: Element): void {
+  if (!lead.querySelector(".lead-head")) lead.querySelector(".main-head")?.classList.replace("main-head", "lead-head");
+}
+
+/** A short word with a hyphen in it: "Wi-Fi", "e-cash". A long one may be needed to fill a line. */
+const HYPHENATED = /(?<![\p{L}\p{N}-])(?=[\p{L}\p{N}-]{3,8}(?![\p{L}\p{N}-]))([\p{L}\p{N}]+(?:-[\p{L}\p{N}]+)+)/u;
+
+/** Keeps a headline's short hyphenated words on one line each: a browser breaks a line at any hyphen. */
+function setHeadWords(doc: Document): void {
+  for (const head of doc.querySelectorAll("h1, h2, h3, h4, .lead-head, .main-head, .sub-head, .small-head")) {
+    const texts = doc.createTreeWalker(head, NodeFilter.SHOW_TEXT);
+    const found: Text[] = [];
+    while (texts.nextNode())
+      if (HYPHENATED.test(texts.currentNode.nodeValue ?? "")) found.push(texts.currentNode as Text);
+    for (const text of found) {
+      const parts = text.data.split(HYPHENATED).map((part, i) => {
+        if (i % 2 === 0) return part;
+        const word = doc.createElement("span");
+        word.className = "whole";
+        word.textContent = part;
+        return word;
+      });
+      text.replaceWith(...parts);
+    }
+  }
+}
+
+/**
+ * The lead story first in its column, and as one piece: its heads, then its picture, then its
+ * words. A box or another story over the headline goes under the whole of it. A picture set
  * above the headline pushes it down the screen, and one from a post the lead never cites is
  * another story's: that one is left out. Whether it cites it is known only with the `corpus`
  * the paper was made from, so a paper read back keeps the picture it was printed with.
@@ -107,6 +151,13 @@ function setLeadStory(lead: Element, corpus?: Corpus): void {
   const headline = lead.querySelector(".lead-head");
   const col = headline?.closest(".col");
   if (!headline || !col) return;
+
+  const over = Array.from(col.querySelectorAll(":scope > :is(.box, .story), :scope > .story > .box")).filter(
+    (el) => !el.contains(headline) && el.compareDocumentPosition(headline) & Node.DOCUMENT_POSITION_FOLLOWING,
+  );
+  // One inside a story that goes under goes with it.
+  const under = over.filter((el) => !over.some((other) => other !== el && other.contains(el)));
+  under.forEach((el) => el.remove());
 
   // The heads loose in the column, as some writers set them, are one story with what follows.
   let story = headline.closest(".story");
@@ -124,6 +175,7 @@ function setLeadStory(lead: Element, corpus?: Corpus): void {
     }
     story = made;
   }
+  story.after(...under);
   const above: Element[] = [];
   for (let el = story.previousElementSibling; el?.matches("figure"); el = el.previousElementSibling) above.unshift(el);
   story.prepend(...above);
@@ -135,8 +187,8 @@ function setLeadStory(lead: Element, corpus?: Corpus): void {
   );
   last.after(...early);
 
-  const under = last.nextElementSibling;
-  const picture = story.querySelector("figure.lead-art") ?? (under?.matches("figure") ? under : null);
+  const next = last.nextElementSibling;
+  const picture = story.querySelector("figure.lead-art") ?? (next?.matches("figure") ? next : null);
   if (!picture) return;
   if (corpus && !cites(story, picture, corpus)) picture.remove();
   // Whatever crop it was given: the lead's picture is shown whole (./layout.css).
@@ -178,8 +230,11 @@ export function setLayout(doc: Document, corpus?: Corpus): boolean {
   trimForecast(doc);
   gatherBoxes(lead);
   setOrder(lead);
+  setLeadHead(lead);
   setLeadStory(lead, corpus);
   flowFold(lead);
+  setColumns(doc, lead, (band) => placeOf(band, lead) === Place.Back, corpus);
+  setHeadWords(doc);
   const style = doc.createElement("style");
   style.setAttribute(LAYOUT_ATTR, "");
   style.textContent = layoutCss;

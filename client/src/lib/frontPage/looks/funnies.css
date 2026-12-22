@@ -507,8 +507,17 @@ figcaption .credit {
     padding: 10px 10px 48px;
   }
   .sheet > .masthead {
-    --cloud-2: transparent;
-    padding: 114px 12px 84px;
+    padding: 66px 12px 50px;
+    /* The same sky, lower: the news is what a phone's first screen is for. */
+    background:
+      radial-gradient(ellipse 46% 42px at 16% 100%, #6dbb72 98%, transparent) no-repeat,
+      radial-gradient(ellipse 52% 34px at 88% 100%, #7fc97d 98%, transparent) no-repeat,
+      radial-gradient(ellipse 48% 50px at 56% 100%, #a3dc92 98%, transparent) no-repeat,
+      radial-gradient(circle at calc(100% - 44px) 38px, #ffcf57 0 19px, #ffe69c 20px 27px, transparent 28px) no-repeat,
+      radial-gradient(circle at 34px 42px, var(--cloud) 0 11px, transparent 12px) no-repeat,
+      radial-gradient(circle at 51px 34px, var(--cloud) 0 16px, transparent 17px) no-repeat,
+      radial-gradient(circle at 70px 42px, var(--cloud) 0 12px, transparent 13px) no-repeat,
+      linear-gradient(#a9dcf6, #e3f4fb 78%);
   }
   .sheet > .folio,
   .sheet > .dateline {
@@ -549,5 +558,15 @@ figcaption .credit {
   .band.tinted {
     margin: 0;
     padding: 28px 0 0;
+  }
+}
+
+/* What stands beside the lead is longer than it: that side takes more of the page (../balance.ts). */
+@media (min-width: 1001px) {
+  .fold.long-rail:nth-child(n) {
+    grid-template-columns: minmax(0, 7fr) minmax(0, 5fr);
+  }
+  .fold.long-rail > .col:nth-child(n) {
+    grid-column: auto;
   }
 }

@@ -1,6 +1,7 @@
 import { useSyncExternalStore } from "react";
 import { providerName, type AgentKey } from "@/lib/agentKeys";
 import { HOUSE_NAME, isHouse } from "@/lib/houseModel";
+import { keepFacts } from "@/lib/frontPage/editionFacts";
 import { accountKey, tabKey } from "@/lib/accountStorage";
 import { EditionClock, emptyContext } from "@/lib/frontPage/edition";
 import type { EditionEntry } from "@/lib/frontPage/observerSite";
@@ -64,7 +65,15 @@ export interface Printed {
   code: string;
   /** Which model wrote it; absent on a paper printed before this was kept. */
   model?: string;
+  /** Whose AI that was: the provider's name, or Brainstorm AI. Kept on this device alone, as the next two are. */
+  by?: string;
+  /** How many people the posts it read are from. */
+  people?: number;
+  /** How long the print took, in ms. */
+  tookMs?: number;
   printedAt: number;
+  /** The edition recorded its day and no hour: `printedAt` is then that day's midday. */
+  dayOnly?: boolean;
   /** Absent for an edition read back from the site that didn't record it. */
   events?: number;
   quotes?: number;
@@ -305,8 +314,15 @@ export function publishDecision(pubkey: string): "publish" | "ask" | "off" {
  * schedule (turned back on, the notice is asked again before the next publish), and
  * remembered in this browser for the moments before the schedule is open. Answers what the
  * schedule's write came to (null when none was tried), for the page to say a failure.
+ *
+ * `also`: what else goes in the same signature. `create`: that is worth making a schedule for,
+ * which publishing alone never is.
  */
-export function writePublish(pubkey: string, on: boolean): Promise<ScheduleSave | null> {
+export function writePublish(
+  pubkey: string,
+  on: boolean,
+  { also = (tags) => tags, create = false }: { also?: (tags: TaskTags) => TaskTags; create?: boolean } = {},
+): Promise<ScheduleSave | null> {
   try {
     localStorage.setItem(publishKey(pubkey), on ? "on" : "off");
   } catch {
@@ -317,18 +333,19 @@ export function writePublish(pubkey: string, on: boolean): Promise<ScheduleSave 
     ? { publish: true, noticeSeen: was.publish && was.noticeSeen }
     : { publish: false, noticeSeen: false };
   chosen.set(pubkey, choice);
-  return saveChoice(pubkey, choice, (tags) => {
+  const change = (tags: TaskTags) => {
     const now = observerPublishing(readTask(tags, pubkey));
     return withObserverPublishing(
-      tags,
+      also(tags),
       on ? { publish: true, noticeSeen: now.publish && now.noticeSeen } : { publish: false, noticeSeen: false },
     );
-  });
+  };
+  return saveChoice(pubkey, choice, change, create);
 }
 
 /**
  * Writes a publishing change into the account's schedule, for every device: only into one it
- * has (no schedule is made for it: this browser keeps the choice until there is one), and only
+ * has unless `create` (no schedule is made for it: this browser keeps the choice until there is one), and only
  * for the account signed in now (the edit signs as it). A failure leaves this session's choice
  * in force and what this browser remembers, and the next change tries again.
  */
@@ -336,6 +353,7 @@ async function saveChoice(
   pubkey: string,
   choice: ObserverPublishing,
   change: (tags: TaskTags) => TaskTags,
+  create = false,
 ): Promise<ScheduleSave | null> {
   // The edit signs as whoever is signed in: never another account's choice into theirs.
   if (activeAccount()?.pubkey !== pubkey) return null;
@@ -348,7 +366,7 @@ async function saveChoice(
         const next = change(tags);
         return sameTags(next, tags) ? tags : next;
       },
-      { existingOnly: true },
+      { existingOnly: !create },
     );
   } catch {
     saved = { success: false, error: "Couldn't save the choice to your schedule." };
@@ -482,7 +500,7 @@ export function startPrint(start: StartPrint) {
 
 /**
  * The paper's own name, topics, teams and outlets, from the schedule this session has open for the
- * account (`heldScheduleTags`): what "Make it yours" and the first-run questions saved. None
+ * account (`heldScheduleTags`): what "Your paper" and the first-run questions saved. None
  * of them while the schedule is locked or absent, and the paper then prints as it always did.
  */
 function readerPaper(pubkey: string) {
@@ -694,6 +712,9 @@ async function runPrint(id: number, controller: AbortController, opts: StartPrin
         html: result.html,
         code: result.corpus.code,
         model,
+        by: isHouse(key.url) ? HOUSE_NAME : providerName(key.url),
+        people: new Set(Object.values(result.corpus.desks).flatMap((list) => list.map((e) => e.pubkey))).size,
+        tookMs: job ? Date.now() - job.progress.startedAt : undefined,
         printedAt: Date.now(),
         events: Object.values(result.corpus.desks).reduce((n, list) => n + list.length, 0),
         quotes: result.quotes,
@@ -703,6 +724,8 @@ async function runPrint(id: number, controller: AbortController, opts: StartPrin
         unanswered: result.corpus.unanswered?.length ?? 0,
       };
       writeLast(pubkey, printed);
+      const { by, people, tookMs, usage, rounds, unanswered } = printed;
+      keepFacts(pubkey, printed.printedAt, { by, people, tookMs, usage, rounds, unanswered });
       rememberLocalPrint(pubkey, {
         day: utcDay(printed.printedAt),
         headline: leadHeadline(printed.html),

@@ -2,9 +2,9 @@ import { LegalDocLayout, type Section } from "@/components/LegalDocLayout";
 
 // Body content is rendered VERBATIM from the source copy
 // (attached_assets/Pasted-BRAINSTORM-PRIVACY-NOTICE-...txt): original wording,
-// punctuation, and numbering are preserved as-is. The only non-text treatments
-// are the two explicitly requested by the user: support@nosfabrica.com is a
-// mailto link, and the contact address renders on separate lines.
+// punctuation, and numbering are preserved as-is.
+// `as` and `lead` say how a paragraph is set (LegalDocLayout) and never touch
+// its words; support@nosfabrica.com is a mailto link.
 const TITLE = "BRAINSTORM PRIVACY NOTICE";
 const LAST_REVISED = "Last revised on April 16th, 2026";
 
@@ -27,23 +27,26 @@ const SECTIONS: Section[] = [
       {
         type: "p",
         text: "Personal Information Provided by You. The personal information that we collect depends on the context of your interactions with us and the Services, the choices you make, and the products and features you use. The personal information we collect may include the following:",
+        lead: true,
       },
-      { type: "p", text: "Your email address (if you register with an email)" },
+      { type: "p", text: "Your email address (if you register with an email)", as: "item" },
       {
         type: "p",
         text: "Your Nostr public key (npub) if you authenticate via the Nostr protocol",
+        as: "item",
       },
       {
         type: "p",
         text: "Payment and billing information (processed by our third-party payment processors; we may not store your full payment card details)",
+        as: "item",
       },
-      { type: "p", text: "Any other information you choose to provide to us" },
-      { type: "p", text: "Information automatically collected" },
+      { type: "p", text: "Any other information you choose to provide to us", as: "item" },
+      { type: "p", text: "Information automatically collected", as: "heading" },
       {
         type: "p",
         text: "We automatically collect certain information when you visit, use, or navigate the Services. This information does not reveal your specific identity (like your name or contact information) but may include device and usage information, such as your IP address, browser and device characteristics, operating system, language preferences, referring URLs, device name, country, location, information about how and when you use our Services, and other technical information. This information is primarily needed to maintain the security and operation of our Services, and for our internal analytics and reporting purposes.",
       },
-      { type: "p", text: "Where you are" },
+      { type: "p", text: "Where you are", as: "heading" },
       {
         type: "p",
         text: "Search places results by four sources, in this order: the words you type (a town or a kind of place); your browser's language, read only to choose kilometres or miles and a currency; a rough guess from your network connection (a country or city), when our server can tell one, with nothing asked of your device; and your precise position only when you tap Near me, after your browser asks you — used for that search and not stored.",
@@ -73,54 +76,80 @@ const SECTIONS: Section[] = [
       {
         type: "p",
         text: "To facilitate account creation and authentication and otherwise manage user accounts. We may process your information so you can create and log in to your account, as well as keep your account in working order.",
+        as: "item",
+        lead: true,
       },
       {
         type: "p",
         text: "To deliver and facilitate delivery of services to the user. We may process your information to provide you with the requested service.",
+        as: "item",
+        lead: true,
       },
       {
         type: "p",
         text: "To respond to user inquiries/offer support to users. We may process your information to respond to your inquiries and solve any potential issues you might have with the requested service.",
+        as: "item",
+        lead: true,
       },
       {
         type: "p",
         text: "To send administrative information to you. We may process your information to send you details about our products and services, changes to our terms and policies, and other similar information.",
+        as: "item",
+        lead: true,
       },
       {
         type: "p",
         text: "To process payments and manage subscriptions. We may process your information to fulfill and manage your purchases, payments, and subscriptions made through the Services.",
+        as: "item",
+        lead: true,
       },
       {
         type: "p",
         text: "To request feedback. We may process your information when necessary to request feedback and to contact you about your use of our Services.",
+        as: "item",
+        lead: true,
       },
       {
         type: "p",
         text: "To protect our Services. We may process your information as part of our efforts to keep our Services safe and secure, including fraud monitoring and prevention.",
+        as: "item",
+        lead: true,
       },
       {
         type: "p",
         text: "To identify usage trends. We may process information about how you use our Services to better understand how they are being used so we can improve them.",
+        as: "item",
+        lead: true,
       },
       {
         type: "p",
         text: "To determine the effectiveness of our marketing and promotional campaigns. We may process your information to better understand how to provide marketing and promotional campaigns that are most relevant to you.",
+        as: "item",
+        lead: true,
       },
       {
         type: "p",
         text: "To save or protect an individual’s vital interest. We may process your information when necessary to save or protect an individual’s vital interest, such as to prevent harm.",
+        as: "item",
+        lead: true,
       },
       {
         type: "p",
         text: "To generate and deliver Trust Scores. We process publicly available Nostr protocol data to calculate personalized Trust Scores based on your social graph.",
+        as: "item",
+        lead: true,
       },
       {
         type: "p",
         text: "To improve our scoring algorithms. We may analyze aggregated and anonymized data to improve the accuracy and reliability of Trust Scores and the Service.",
+        as: "item",
+        lead: true,
       },
       {
         type: "p",
         text: "To detect abuse and enforce our Terms of Use. We may process your information to identify violations of our Terms, including misuse of Trust Scores.",
+        as: "item",
+        lead: true,
       },
     ],
   },
@@ -271,7 +300,6 @@ export default function PrivacyPage() {
     <LegalDocLayout
       testId="page-privacy"
       docKind="privacy"
-      eyebrow="Privacy Notice"
       title={TITLE}
       lastRevised={LAST_REVISED}
       preamble={PREAMBLE}

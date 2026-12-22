@@ -183,6 +183,44 @@ describe("print progress", () => {
     expect(p.log.map((l) => l.text)).toContain("Repair request sent: 3 problems to fix");
   });
 
+  it("says what the check found, and when a small fix gives way to the whole page", () => {
+    const found = [
+      { kind: "QUOTE" as const, detail: "not found verbatim in any source event", excerpt: "The tide  waits" },
+      { kind: "LINK" as const, detail: "only citations may be links", excerpt: "https://example.com/" },
+    ];
+    const p = run([
+      [0, w({ type: "sent", streamed: true })],
+      [1, { type: "checked", round: 1, quotes: 2, violations: 2, removed: 0, found }],
+      [2, w({ type: "sent", streamed: true }, 2)],
+      [3, { type: "repair-whole", round: 2 }],
+      [4, w({ type: "sent", streamed: true }, 2)],
+    ]);
+    expect(p.log.slice(-6).map((l) => l.text)).toEqual([
+      "Check found 2 problems",
+      "Quote: not found verbatim in any source event \u00b7 The tide waits",
+      "Link: only citations may be links \u00b7 https://example.com/",
+      "Repair request sent: 2 problems to fix",
+      "That fix didn't hold: asking for the whole page",
+      "Repair request sent: 2 problems to fix",
+    ]);
+  });
+
+  it("says a page stopped partway, and how many quotes were mended", () => {
+    const p = run([
+      [0, w({ type: "sent", streamed: true })],
+      [1, { type: "cut-short", round: 1 }],
+      [2, { type: "checked", round: 1, quotes: 3, violations: 1, removed: 0, mended: 2 }],
+      [3, { type: "checked", round: 2, quotes: 3, violations: 0, removed: 0, mended: 1 }],
+    ]);
+    expect(p.log.slice(-5).map((l) => l.text)).toEqual([
+      "The page stopped partway: asking for it again",
+      "Punctuation put right in 2 quotes",
+      "Check found 1 problem",
+      "Punctuation put right in 1 quote",
+      "Check passed: 3 quotes verified",
+    ]);
+  });
+
   it("logs publishing and how the print ended", () => {
     const p = run([
       [0, { type: "end", outcome: "printed" }],

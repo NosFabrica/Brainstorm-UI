@@ -23,6 +23,10 @@ table,
   border-bottom: 0;
   padding-bottom: 0;
 }
+/* A lead given a section of its own opens the page as one without does. */
+.band:has(> .fold:first-child :is(.lead-head, .main-head)) {
+  padding-top: 0;
+}
 @media (min-width: 1001px) {
   /* Three pictures make one block: the large one, and two stacked to its height. */
   .spread:has(> figure:nth-child(3):last-child) > figure {

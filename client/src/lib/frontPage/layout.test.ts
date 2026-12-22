@@ -53,6 +53,26 @@ describe("the order of the page", () => {
     expect(order(doc).slice(0, 2)).toEqual(["folio", "masthead"]);
   });
 
+  it("moves the lead with the section it stands in, its label still above it", () => {
+    const wrapped = lead().replace(
+      /^\s*<section class="fold" id="lead">([\s\S]*)<\/section>$/,
+      `<section class="band" id="front"><div class="band-head"><h2>The Lead</h2></div><div class="fold" id="lead">$1</div></section>`,
+    );
+    const doc = paper(
+      HEADER +
+        band("topics", "Your topics", "topics") +
+        wrapped +
+        band("builders", "The Builders") +
+        band("air", "On Air"),
+    );
+    setLayout(doc);
+    expect(order(doc).slice(-4)).toEqual(["front", "builders", "topics", "air"]);
+    expect(Array.from(doc.querySelector("#front")!.children, (el) => el.id || el.className)).toEqual([
+      "band-head",
+      "lead",
+    ]);
+  });
+
   it("knows a section by its heading alone, with a note set hard against it", () => {
     const headed = (id: string, head: string) =>
       `<section class="band" id="${id}"><div class="band-head"><h2>${head}</h2><p class="note">What you asked for</p></div><p>Words.</p></section>`;
@@ -131,6 +151,111 @@ describe("the lead's columns", () => {
     const doc = paper(HEADER + lead());
     setLayout(doc);
     expect(cols(doc)).toHaveLength(2);
+  });
+});
+
+describe("the lead's headline", () => {
+  const classes = (doc: Document) =>
+    Array.from(doc.querySelectorAll("h2, h3"), (h) => `${h.textContent}: ${h.className}`);
+
+  it("is set as the lead's, by a writer who called it a main one", () => {
+    const doc = paper(HEADER + lead().replace("lead-head", "main-head"));
+    setLayout(doc);
+    expect(classes(doc)).toEqual(["The Bridge Opens: lead-head", "Ferries: sub-head"]);
+  });
+
+  it("is one: a main headline beside it, or further down, stays a main one", () => {
+    const second = `<article class="story"><h2 class="main-head">The Tide Turns</h2><p>${words(300)}</p></article>`;
+    const doc = paper(
+      HEADER +
+        lead(second) +
+        lead(second)
+          .replace(/lead-head/, "main-head")
+          .replace("Bridge", "Port"),
+    );
+    setLayout(doc);
+    expect(classes(doc)).toEqual([
+      "The Bridge Opens: lead-head",
+      "The Tide Turns: main-head",
+      "The Port Opens: main-head",
+      "The Tide Turns: main-head",
+    ]);
+  });
+});
+
+describe("a headline's short hyphenated words", () => {
+  it("are never split over two lines, and not a letter of it changes", () => {
+    const head = `Peerings survive the Wi-Fi, a post-quantum e-cash <em>and Wi-Fi</em>`;
+    const doc = paper(HEADER + lead().replace("The Bridge Opens", head).replace("Ferries", "The Wi-Fi Ferry"));
+    setLayout(doc);
+    expect(Array.from(doc.querySelectorAll(".whole"), (el) => el.textContent)).toEqual([
+      "Wi-Fi",
+      "e-cash",
+      "Wi-Fi",
+      "Wi-Fi",
+    ]);
+    expect(doc.querySelector(".lead-head")!.textContent).toBe(head.replace(/<.?em>/g, ""));
+    expect(doc.querySelector(".lead-head em .whole")).not.toBeNull();
+  });
+});
+
+describe("the lead's place in its column", () => {
+  const BOX = `<div class="box" id="aside"><p class="note">The post came with a picture of the bridge.</p></div>`;
+  const HEADS_AND_WORDS = `<p class="kicker">The Lead</p><h2 class="lead-head">The Bridge Opens</h2><p class="dek">After nine years.</p><p class="first">${words(400)}</p>`;
+  const column = (inside: string) =>
+    paper(
+      `${HEADER}<section class="fold"><div class="col span-8" id="col">${inside}</div>
+       <div class="col span-4"><article class="story"><p>${words(300)}</p></article></div></section>`,
+    );
+  /** What the column holds, top to bottom, and how the lead story itself opens. */
+  const set = (doc: Document) => {
+    setLayout(doc);
+    const col = doc.getElementById("col")!;
+    const story = doc.querySelector(".lead-head")!.parentElement!;
+    return {
+      column: Array.from(col.children, (el) => el.id || el.className),
+      lead: Array.from(story.children, (el) => el.className),
+    };
+  };
+  const LEAD = ["kicker", "lead-head", "dek", "first"];
+
+  it("is first: a box set above the headline goes under the story", () => {
+    const doc = column(`${BOX}<article class="story">${HEADS_AND_WORDS}</article>`);
+    const before = runs(doc.body).sort();
+    expect(set(doc)).toEqual({ column: ["story", "aside"], lead: LEAD });
+    expect(runs(doc.body).sort()).toEqual(expect.arrayContaining(before.filter((t) => /picture|Bridge|years/.test(t))));
+  });
+
+  it("is first when its heads stand loose in the column, and stays in one piece", () => {
+    expect(set(column(BOX + HEADS_AND_WORDS))).toEqual({ column: ["story", "aside"], lead: LEAD });
+  });
+
+  it("is first when the box stands inside the story, or another story stands over it", () => {
+    expect(set(column(`<article class="story">${BOX}${HEADS_AND_WORDS}</article>`))).toEqual({
+      column: ["story", "aside"],
+      lead: LEAD,
+    });
+    const other = `<article class="story" id="other"><h3>Ferries</h3><p>They sail.</p></article>`;
+    expect(set(column(`${other}${BOX}<article class="story">${HEADS_AND_WORDS}</article>`))).toEqual({
+      column: ["story", "other", "aside"],
+      lead: LEAD,
+    });
+  });
+
+  it("keeps its picture under the headline when a box stood between them", () => {
+    const art = `<figure class="lead-art"><img src="https://example.com/bridge.jpg" alt=""></figure>`;
+    expect(set(column(`${art}${BOX}<article class="story">${HEADS_AND_WORDS}</article>`))).toEqual({
+      column: ["story", "aside"],
+      lead: ["kicker", "lead-head", "dek", "lead-art", "first"],
+    });
+  });
+
+  it("leaves a box under the story, and a label over it, where they are", () => {
+    const label = `<p class="kicker" id="label">Front page</p>`;
+    expect(set(column(`${label}<article class="story">${HEADS_AND_WORDS}</article>${BOX}`))).toEqual({
+      column: ["label", "story", "aside"],
+      lead: LEAD,
+    });
   });
 });
 

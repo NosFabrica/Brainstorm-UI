@@ -486,3 +486,13 @@ td.num {
     font-size: 1.7rem;
   }
 }
+
+/* What stands beside the lead is longer than it: that side takes more of the page (../balance.ts). */
+@media (min-width: 1001px) {
+  .fold.long-rail:nth-child(n) {
+    grid-template-columns: minmax(0, 7fr) minmax(0, 5fr);
+  }
+  .fold.long-rail > .col:nth-child(n) {
+    grid-column: auto;
+  }
+}

@@ -68,6 +68,8 @@ export class EditionClock {
     readonly zoneId: string,
     /** The zone's offset from UTC at an instant, in seconds. */
     private readonly offsetAt: (epochSec: number) => number,
+    /** Whether times are written "7:47 a.m." rather than "07:47". */
+    private readonly twelveHour = false,
   ) {}
 
   static readonly UTC = new EditionClock("UTC", () => 0);
@@ -89,6 +91,21 @@ export class EditionClock {
     return EditionClock.of(scheduleZone) ?? EditionClock.of(browserTimeZone()) ?? EditionClock.UTC;
   }
 
+  /**
+   * This clock, writing times as a paper in `language` prints them: "12:41 p.m." in English
+   * (or when no language is known), as the brief asks, "12:41" in any other. The writer copies
+   * a time; asked to turn "12:41" into the brief's form, it printed "12:41 a.m.".
+   */
+  writing(language: string | null): EditionClock {
+    return new EditionClock(this.zoneId, this.offsetAt, language === null || /^en\b/i.test(language.trim()));
+  }
+
+  /** The clock of the zone named `zoneId`, when this browser knows it, writing times as this one does. */
+  elsewhere(zoneId: string | null | undefined): EditionClock | null {
+    const there = EditionClock.of(zoneId);
+    return there && new EditionClock(there.zoneId, there.offsetAt, this.twelveHour);
+  }
+
   private wall(epochSec: number) {
     return epochSec + this.offsetAt(epochSec);
   }
@@ -103,13 +120,15 @@ export class EditionClock {
     return dayKey(civil(this.wall(epochSec)));
   }
 
-  /** "07:47", on the 24-hour clock. */
+  /** "07:47", on the 24-hour clock; "7:47 a.m." when it is `writing` English. */
   time(epochSec: number): string {
     const seconds = ((this.wall(epochSec) % 86_400) + 86_400) % 86_400;
-    return `${two(Math.floor(seconds / 3_600))}:${two(Math.floor((seconds % 3_600) / 60))}`;
+    const hour = Math.floor(seconds / 3_600);
+    const minute = two(Math.floor((seconds % 3_600) / 60));
+    return this.twelveHour ? `${hour % 12 || 12}:${minute} ${hour < 12 ? "a.m." : "p.m."}` : `${two(hour)}:${minute}`;
   }
 
-  /** "2026-11-13 07:47": a post's time in the digest. */
+  /** "2026-11-13 07:47", or "2026-11-13 7:47 a.m.": a post's time in the digest. */
   stamp(epochSec: number): string {
     return `${this.day(epochSec)} ${this.time(epochSec)}`;
   }
