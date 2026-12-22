@@ -51,8 +51,9 @@ export function DayStrip({
   return (
     <nav
       aria-label="Editions"
-      // The padding keeps the focus ring inside the scroller, which would clip it.
-      className="scrollbar-hide flex min-w-0 flex-1 items-center gap-1.5 overflow-x-auto px-0.5 py-1"
+      // The padding keeps the focus ring inside the scroller, which would clip it. `relative` keeps
+      // the days' full names, read out and never shown, from widening the page.
+      className="scrollbar-hide relative flex min-w-0 flex-1 items-center gap-1.5 overflow-x-auto px-0.5 py-1"
       data-testid="front-page-days"
     >
       <ToggleChip
