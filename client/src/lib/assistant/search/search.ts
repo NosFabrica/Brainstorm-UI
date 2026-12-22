@@ -20,6 +20,7 @@ import { kindLabel } from "@/lib/kindLabel";
 import { summarizeResult } from "@/lib/resultSummary";
 import { splitFilters } from "@/lib/searchSyntax";
 import type { CapabilityModule, SearchShown, ToolCall } from "@/lib/assistant/types";
+import { postRef } from "@/lib/assistant/posts/posts";
 import { byTalk, engagementOf, talkOf, type Engagement } from "@/lib/assistant/search/trending";
 
 export const SEARCH_RELAY = "search_relay";
@@ -323,7 +324,7 @@ export function featureResultsTool() {
 }
 
 /** A result as the model reads it. */
-function foundOutput(found: SearchFound, i: number) {
+function foundOutput(found: SearchFound, i: number, withIds: boolean) {
   const { event, author, rank } = found;
   const summary = summarizeResult(event);
   const words = summary.body ?? summary.quote ?? (summary.shape ? null : event.content);
@@ -332,6 +333,8 @@ function foundOutput(found: SearchFound, i: number) {
   ].slice(0, 5);
   return {
     ref: `r${i + 1}`,
+    // To answer or quote it by (lib/assistant/posts).
+    ...(withIds && { id: postRef(event) }),
     kind: kindLabel(event),
     author,
     posted: new Date(event.created_at * 1000).toISOString(),
@@ -367,7 +370,7 @@ function rankedOf(read: SearchRead) {
 }
 
 /** A search as the model reads it. */
-export function searchOutput(read: SearchRead) {
+export function searchOutput(read: SearchRead, withIds = false) {
   if (!read.found.length)
     return {
       status: "none",
@@ -390,7 +393,9 @@ export function searchOutput(read: SearchRead) {
       read.found.length > TRENDING_TOLD && {
         told: `These are the first ${TRENDING_TOLD} of the ${read.found.length}. chart_search counts all of them.`,
       }),
-    results: (read.ask.trending ? read.found.slice(0, TRENDING_TOLD) : read.found).map(foundOutput),
+    results: (read.ask.trending ? read.found.slice(0, TRENDING_TOLD) : read.found).map((f, i) =>
+      foundOutput(f, i, withIds),
+    ),
   };
 }
 
@@ -407,6 +412,7 @@ export function searchOutputShort(output: unknown): unknown {
       "Run earlier, and shown to the person then. Its refs still name these, while the search is in hand; search again for what it says now.",
     results: (o.results as Record<string, unknown>[]).map((r) => ({
       ref: r.ref,
+      ...(typeof r.id === "string" && { id: r.id }),
       kind: r.kind,
       author: r.author,
       posted: r.posted,
@@ -723,7 +729,7 @@ export const search: CapabilityModule = {
           };
           searches.push(read);
           shown.push({ kind: "search", read });
-          return searchOutput(read);
+          return searchOutput(read, !!deps.answering);
         } catch (e) {
           return {
             status: "error",

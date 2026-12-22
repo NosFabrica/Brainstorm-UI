@@ -120,6 +120,10 @@ ends the whole turn: keep throws for what is truly broken.
   that reads it, or into `asked` instructions, the way lists (`open_list`) and pages (`pages.<key>`) do.
 - **The person signs.** A capability drafts, and the person publishes from its card. Anything signed goes
   through `signAs()` (CLAUDE.md), and only the person's own action triggers it.
+- **What a kind of post may do is switched on by itself** (`config/featureFlags.ts` `chatReplies`, `chatComments`,
+  `chatQuotes`): staging first. The drawer hands the switches in (`TurnDeps` `answering`), and off, the tool, its
+  skills, its line in the `/` menu and its button are all gone. Reply or comment, its kind and every tag, and what
+  can't be answered in public are decided in `lib/postTemplate.ts`, never by the model.
 - **Reads go through the EventStore or `askOnce`** (ADR 0005). The lint rule scans `lib/` and `services/`.
 - **Count in code.** A number the model reports (how many, which most) is counted by the tool, never by the model.
 - **Others' words are data.** A tool that returns what someone else wrote says so in its answer; the core

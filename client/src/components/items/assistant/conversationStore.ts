@@ -16,6 +16,7 @@ import type { AgentMessage } from "@/lib/assistant";
 import { settingOf, type SettingChange } from "@/lib/assistant/settings/catalog";
 import { accountKey } from "@/lib/accountStorage";
 import type { ItemValues } from "@/lib/listItem";
+import type { PostWords } from "@/lib/postTemplate";
 import { withAnswersShort } from "@/lib/assistant/turn";
 import { keptEntries, type Entry } from "./entries";
 
@@ -30,10 +31,9 @@ export type ChangeState = "waiting" | "applied" | "declined" | "undone" | "faile
  */
 export type HeldChange = SettingChange & { state: ChangeState; heard: ChangeState; error?: string };
 
-/** A post as it is held, until it is published or thrown away. */
-export interface HeldPost {
+/** A post as it is held, until it is published or thrown away: its words, and what they are for. */
+export interface HeldPost extends PostWords {
   key: string;
-  text: string;
 }
 
 /** A draft as it is held: what it says, and what its address was made with. The item is written from these. */
@@ -59,6 +59,8 @@ export interface SavedConversation {
   changes?: HeldChange[];
   /** What was published, by the draft it was: an item, or a post. */
   added: Record<string, NostrEvent>;
+  /** The posts published from here that relays were then asked to delete, by the draft each was. */
+  deleted?: string[];
   /**
    * What was said that no model answered: the turn failed, and it wasn't tried again. It stands in
    * the conversation, so it is told with the next thing said (`aside`: what went to the model beside it).
@@ -258,6 +260,7 @@ const conversationOf = (kept: unknown): SavedConversation | null => {
           changes: c.changes.filter((h) => typeof h?.id === "string" && !!settingOf(h.setting)),
         }),
         added: c.added ?? {},
+        ...(Array.isArray(c.deleted) && { deleted: c.deleted.filter((key) => typeof key === "string") }),
         ...(typeof c.unheard?.text === "string" && { unheard: c.unheard }),
       }
     : null;
@@ -334,6 +337,19 @@ export function listChats(pubkey: string): ChatSummary[] {
     // Nothing to bring along from a browser that keeps nothing.
   }
   return listed(pubkey).sort((a, b) => b.at - a.at);
+}
+
+/** A draft waiting in one of the Account's conversations. */
+export type WaitingDraft = { chat: ChatSummary } & ({ post: HeldPost } | { item: HeldDraft });
+
+/** Every draft that waits, whichever conversation it is in: the last one written first, its newest draft first. */
+export function waitingDrafts(pubkey: string): WaitingDraft[] {
+  return listChats(pubkey)
+    .filter((chat) => chat.drafts > 0)
+    .flatMap((chat) => {
+      const { posts = [], drafts } = loadConversation(pubkey, chat.id);
+      return [...posts.map((post) => ({ chat, post })).reverse(), ...drafts.map((item) => ({ chat, item })).reverse()];
+    });
 }
 
 /** Whether anything is kept of this conversation: nothing is, once its account signed out or it was let go. */

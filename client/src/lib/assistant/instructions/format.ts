@@ -46,6 +46,19 @@ export interface InstructionMeta {
   order: number;
   /** Who keeps it: a team or a person's handle. */
   owner?: string;
+  /** Its line in the chat's / menu, where it has one: something a person picks to do. */
+  menu?: SlashItem;
+}
+
+/** One line of the chat's / menu. */
+export interface SlashItem {
+  /** What is typed after the /: one word. */
+  slash: string;
+  title: string;
+  /** What it does, in a few words. */
+  hint: string;
+  /** The words it puts in the message box, for the person to finish. */
+  starts: string;
 }
 
 export interface Instruction extends InstructionMeta {
@@ -60,7 +73,8 @@ export const SUMMARY_MOST = 160;
  */
 export const BODY_MOST = 4000;
 
-const FIELDS = new Set(["id", "area", "summary", "tools", "asks", "load", "order", "owner"]);
+const MENU_FIELDS = ["slash", "title", "hint", "starts"] as const;
+const FIELDS = new Set(["id", "area", "summary", "tools", "asks", "load", "order", "owner", ...MENU_FIELDS]);
 
 /** A scalar of the front matter: as it is, or what a pair of quotes holds. */
 function scalar(raw: string): string {
@@ -139,6 +153,12 @@ export function parseInstruction(text: string, folder?: string): { instruction: 
   if (body.length > BODY_MOST)
     problems.push(`It is ${body.length} characters: at most ${BODY_MOST}. Split it into one file an action.`);
   if (!body) problems.push("It has no body.");
+  const missing = MENU_FIELDS.filter((f) => !one(f));
+  const inMenu = missing.length < MENU_FIELDS.length;
+  if (inMenu && missing.length)
+    problems.push(`It is in the / menu, so it needs slash, title, hint and starts: it has no ${missing.join(", ")}.`);
+  if (one("slash") && !/^[a-z]+$/.test(one("slash")))
+    problems.push(`Its slash "${one("slash")}" isn't one word of lowercase letters.`);
   if (problems.length) return { problems };
   return {
     instruction: {
@@ -150,15 +170,21 @@ export function parseInstruction(text: string, folder?: string): { instruction: 
       load,
       order,
       ...(one("owner") && { owner: one("owner") }),
+      ...(inMenu && {
+        menu: { slash: one("slash"), title: one("title"), hint: one("hint"), starts: one("starts") },
+      }),
       body,
     },
   };
 }
 
-/** What is wrong across the instructions together: an id given twice. */
-export function problemsAcross(instructions: Pick<Instruction, "id">[]): string[] {
-  const seen = new Set<string>();
-  const twice = new Set<string>();
-  for (const { id } of instructions) (seen.has(id) ? twice : seen).add(id);
-  return [...twice].map((id) => `The id "${id}" is given to more than one instruction.`);
+/** What is wrong across the instructions together: an id, or a name in the / menu, given twice. */
+export function problemsAcross(instructions: Pick<Instruction, "id" | "menu">[]): string[] {
+  const twice = (names: string[]) => [...new Set(names.filter((name, i) => names.indexOf(name) !== i))];
+  return [
+    ...twice(instructions.map((i) => i.id)).map((id) => `The id "${id}" is given to more than one instruction.`),
+    ...twice(instructions.flatMap((i) => i.menu?.slash ?? [])).map(
+      (slash) => `The / menu's "${slash}" is given to more than one instruction.`,
+    ),
+  ];
 }

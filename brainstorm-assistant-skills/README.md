@@ -19,6 +19,8 @@ as the code does.
 - **What must never happen is code, not a skill.** Who signs, which relay an event goes to and which kinds are
   switched on are held by the capability
   ([docs/agents/assistant-capabilities.md](../docs/agents/assistant-capabilities.md)). A skill can't do more than its tools can.
+- **Something a person picks to do has a line in the `/` menu**: `slash`, `title`, `hint` and `starts` in its front
+  matter. The menu is made from these files.
 - **Ships with the questions that find it** (`asks`), and with an eval case that names it.
 
 ## Where this is going

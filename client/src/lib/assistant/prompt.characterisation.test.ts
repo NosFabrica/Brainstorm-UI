@@ -41,6 +41,20 @@ const EVERYTHING: Partial<TurnDeps<Listed>> = {
 
 const CONFIGS: [string, Partial<TurnDeps<Listed>>][] = [
   ["Everything the drawer offers, a list on screen", { ...EVERYTHING, here: BOOKS }],
+  // Where replies, comments and quotes are on (config/featureFlags): staging, and not yet the public site.
+  [
+    "Everything the drawer offers, with answering switched on",
+    {
+      ...EVERYTHING,
+      here: BOOKS,
+      answering: {
+        allows: { reply: true, comment: true, quote: true },
+        post: async () => null,
+        people: async () => [],
+        held: () => undefined,
+      },
+    },
+  ],
   ["Everything but lists (the Dictionary holds none)", { ...EVERYTHING, lists: [] }],
   ["Lists alone", { lists: LISTS }],
 ];

@@ -14,6 +14,8 @@ import type { SettingChange, SettingValue } from "@/lib/assistant/settings/catal
 import type { RelayBench } from "@/lib/assistant/relays/tools";
 import type { SearchBench, SearchChart, SearchFeature, SearchRead } from "@/lib/assistant/search/search";
 import type { Instruction } from "@/lib/assistant/instructions/format";
+import type { Answering } from "@/lib/assistant/posts/posts";
+import type { PostWords } from "@/lib/postTemplate";
 
 export interface ToolCall {
   id: string;
@@ -54,6 +56,8 @@ export type Model = (request: ModelRequest) => Promise<ModelReply>;
 export type TurnStep =
   | { at: "model" }
   | { at: "feed" }
+  | { at: "post" }
+  | { at: "people"; name: string }
   | { at: "settings" }
   | { at: "relays" }
   | { at: "search"; query: string }
@@ -63,10 +67,12 @@ export type TurnStep =
   | { at: "list"; list: string; names: string | null }
   | { at: "exists"; list: string; names: string | null };
 
-/** A post drafted for the person to read over and publish. `key` is which draft: one put right keeps its key. */
-export interface PostDraft {
+/**
+ * A post drafted for the person to read over and publish: its words, and what it answers or quotes
+ * (lib/postTemplate). `key` is which draft: one put right keeps its key.
+ */
+export interface PostDraft extends PostWords {
   key: string;
-  text: string;
 }
 
 /** One post of the person's feed, and who wrote it as they'd name them. */
@@ -96,6 +102,11 @@ export interface TurnDeps<T extends { tags: string[][] }> {
   model: Model;
   /** Whether it may draft posts for the person (`draft_post`). Drafting publishes nothing. */
   posting?: boolean;
+  /**
+   * Whether a post it drafts may answer or quote another, and how that one, and the people a post
+   * names, are found (lib/assistant/posts). Without it, only posts of their own are drafted.
+   */
+  answering?: Answering;
   /** Reads the person's feed, where it may (`read_feed`): the latest posts of the people they follow. */
   feed?: (ask: { limit: number }) => Promise<FeedRead>;
   /** Whether it may name a page of Brainstorm to take the person to (`open_page`). */
