@@ -8,6 +8,7 @@
  * right too. Not in house.css: that sheet is the writer's prompt, the same bytes as
  * Amethyst's. No word of a story is changed.
  */
+import { setColumns } from "./balance";
 import type { Corpus } from "./corpus";
 import { HEADS, flowFold } from "./flow";
 import { HEADED, HEADINGS, plain, sectionsOf, takeOut } from "./ownSections";
@@ -232,6 +233,7 @@ export function setLayout(doc: Document, corpus?: Corpus): boolean {
   setLeadHead(lead);
   setLeadStory(lead, corpus);
   flowFold(lead);
+  setColumns(doc, lead, (band) => placeOf(band, lead) === Place.Back, corpus);
   setHeadWords(doc);
   const style = doc.createElement("style");
   style.setAttribute(LAYOUT_ATTR, "");

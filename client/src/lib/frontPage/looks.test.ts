@@ -62,15 +62,13 @@ describe("the looks a published paper can wear", () => {
   });
 
   // 11px is about the smallest a label can be and still be read at arm's length.
-  it("sets nothing smaller than 11px but the name under a small portrait", async () => {
+  it("sets nothing smaller than 11px", async () => {
     const small = (css: string) =>
       Array.from(css.replace(/\/\*[^]*?\*\//g, "").matchAll(/([^{}]+)\{[^{}]*?font-size:\s*([\d.]+)rem/g))
         .filter(([, , rem]) => Number(rem) * 16 < 11)
         .map(([, selector, rem]) => `${selector.trim()} ${rem}`);
     const looks = await Promise.all(NEW.map((id) => loadLook(id)));
-    expect([layoutCss, STRIP_CSS, skinCss, ...looks].flatMap((css) => small(css ?? ""))).toEqual([
-      ".bs-face-name 0.56",
-    ]);
+    expect([layoutCss, STRIP_CSS, skinCss, ...looks].flatMap((css) => small(css ?? ""))).toEqual([]);
     // The house's own one is raised by the layout: that sheet is not this app's to change.
     const raised = small(houseCss).map((rule) => rule.replace(/ [\d.]+$/, ""));
     expect(raised).toEqual([".agate .box-head"]);

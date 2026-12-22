@@ -348,7 +348,6 @@ h4 a {
 .cols5 > .cell:nth-child(even) {
   padding-right: 0;
 }
-.cols3 > .cell:nth-child(odd):last-child,
 .cell:only-child {
   grid-column: 1 / -1;
   padding-right: 0;
@@ -441,23 +440,6 @@ figcaption .credit {
 .reverse :is(p, q, a, blockquote):nth-child(n) {
   color: inherit;
 }
-@media (min-width: 721px) {
-  .cols3 > .cell:nth-child(odd):last-child,
-  .cols3 > .cell:nth-child(odd):last-child > .story {
-    display: block;
-  }
-  .cols3 > .cell:nth-child(odd):last-child:not(:has(figure)) {
-    columns: 2;
-    column-gap: 52px;
-  }
-  .cols3 > .cell:nth-child(odd):last-child :is(.kicker, h3, .byline) {
-    column-span: all;
-    margin-bottom: 8px;
-  }
-  .cols3 > .cell:nth-child(odd):last-child p + p {
-    margin-top: 10px;
-  }
-}
 @media (max-width: 1000px) {
   .band,
   .band.tinted {
@@ -527,5 +509,35 @@ figcaption .credit {
   }
   .spread {
     gap: 18px;
+  }
+}
+/* Three pages side by side on a laptop; under that two, the odd one across. */
+@media (min-width: 1001px) {
+  .cols3 {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .cols3 > .cell:nth-child(n) {
+    padding: 0 22px;
+    border-left: 1px solid var(--rule);
+  }
+  .cols3 > .cell:first-child {
+    padding-left: 0;
+    border-left: 0;
+  }
+  .cols3 > .cell:last-child {
+    padding-right: 0;
+  }
+}
+@media (min-width: 721px) and (max-width: 1000px) {
+  .cols3 > .cell:nth-child(odd):last-child {
+    grid-column: 1 / -1;
+    padding-right: 0;
+  }
+}
+
+/* Two lists side by side leave no room for a label beside each: it goes over its own. */
+@media (min-width: 1001px) {
+  .pair > .band:nth-child(n) {
+    display: block;
   }
 }

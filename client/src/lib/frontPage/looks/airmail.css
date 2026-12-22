@@ -243,7 +243,6 @@ h4 {
   padding: 0;
   gap: 10px;
 }
-.cols3 > .cell:nth-child(odd):last-child,
 .cell:only-child {
   grid-column: 1 / -1;
 }
@@ -433,23 +432,6 @@ th {
 .reverse {
   border-radius: 4px;
 }
-@media (min-width: 721px) {
-  .cols3 > .cell:nth-child(odd):last-child,
-  .cols3 > .cell:nth-child(odd):last-child > .story {
-    display: block;
-  }
-  .cols3 > .cell:nth-child(odd):last-child:not(:has(figure)) {
-    columns: 2;
-    column-gap: 44px;
-  }
-  .cols3 > .cell:nth-child(odd):last-child :is(.kicker, h3, .byline) {
-    column-span: all;
-    margin-bottom: 8px;
-  }
-  .cols3 > .cell:nth-child(odd):last-child p + p {
-    margin-top: 10px;
-  }
-}
 @media (max-width: 1000px) {
   .sheet {
     margin: 0;
@@ -543,4 +525,17 @@ th {
 /* A letter is one column, also where a paper is set again around a gap (../flow). */
 .fold.flowed > .col {
   columns: auto;
+}
+/* Three pages side by side on a laptop; under that two, the odd one across. */
+@media (min-width: 1001px) {
+  .cols3 {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 34px 30px;
+  }
+}
+@media (min-width: 721px) and (max-width: 1000px) {
+  .cols3 > .cell:nth-child(odd):last-child {
+    grid-column: 1 / -1;
+    padding-right: 0;
+  }
 }
