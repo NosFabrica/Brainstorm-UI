@@ -927,6 +927,85 @@ describe("FrontPagePage", () => {
     expect(state.print).not.toHaveBeenCalled();
   });
 
+  // Text for a screen reader alone is set out of the flow (`sr-only`). In a part that scrolls and
+  // isn't positioned it is laid out against the page instead, which then scrolls on into nothing.
+  describe("the page never scrolls past the paper", () => {
+    const SCROLLS = /(^|\s)overflow(-[xy])?-(auto|scroll)(\s|$)/;
+    const POSITIONED = /(^|\s)(relative|absolute|fixed|sticky)(\s|$)/;
+    const classOf = (el: Element) => el.getAttribute("class") ?? "";
+    /** What in `root` is out of the flow and held by nothing up to the part it scrolls with; and how much there is. */
+    const loose = (root: Element) => {
+      const out = Array.from(root.querySelectorAll(".sr-only")).filter((el) => {
+        for (let up = el.parentElement; up; up = up.parentElement) {
+          if (POSITIONED.test(classOf(up))) return false;
+          if (SCROLLS.test(classOf(up))) return true;
+        }
+        return false;
+      });
+      return { of: root.querySelectorAll(".sr-only").length > 0, loose: out.map((el) => el.textContent) };
+    };
+
+    it("whatever its settings hold", async () => {
+      const doc = {
+        public: [],
+        private: [
+          ["task", "observer"],
+          ["cron", "0 6 * * *", "Asia/Tokyo"],
+        ],
+      };
+      state.schedule = { status: "ready", doc, schedule: readTask(doc), eventId: "e1", createdAt: 1 };
+      state.site = siteWith([todayEntry("b")]);
+      state.fetchBlob.mockResolvedValue(printed.html);
+      renderWithProviders(<FrontPagePage />);
+      await screen.findByTestId("front-page-frame");
+      fireEvent.click(screen.getByTestId("front-page-panel-toggle"));
+      expect(loose(screen.getByTestId("front-page-panel"))).toEqual({ of: true, loose: [] });
+    });
+
+    it("sideways, however many days are in the strip", async () => {
+      const at = nowSec();
+      state.site = siteWith([
+        todayEntry("b"),
+        ...["c", "d", "e"].map((c, i) => {
+          const printedAt = at - (i + 1) * 86_400;
+          return todayEntry(c, { day: new Date(printedAt * 1000).toISOString().slice(0, 10), printedAt });
+        }),
+      ]);
+      state.fetchBlob.mockResolvedValue(printed.html);
+      renderWithProviders(<FrontPagePage />);
+      await screen.findByTestId("front-page-frame");
+      expect(loose(screen.getByTestId("front-page-days"))).toEqual({ of: true, loose: [] });
+    });
+
+    it("on a phone, with the settings up as a sheet and a print under way", async () => {
+      const width = window.innerWidth;
+      window.innerWidth = 390;
+      try {
+        const doc = {
+          public: [],
+          private: [
+            ["task", "observer"],
+            ["cron", "0 6 * * *", "Asia/Tokyo"],
+          ],
+        };
+        state.schedule = { status: "ready", doc, schedule: readTask(doc), eventId: "e1", createdAt: 1 };
+        state.site = siteWith([todayEntry("b")]);
+        state.fetchBlob.mockResolvedValue(printed.html);
+        state.print.mockReturnValue(new Promise(() => {}));
+        renderWithProviders(<FrontPagePage />);
+        await screen.findByTestId("front-page-frame");
+        fireEvent.click(screen.getByTestId("front-page-panel-toggle"));
+        expect(loose(await screen.findByRole("dialog", { name: "Your paper" }))).toEqual({ of: true, loose: [] });
+        await waitFor(() => expect(screen.getByTestId("front-page-print")).not.toBeDisabled());
+        fireEvent.click(screen.getByTestId("front-page-print"));
+        await screen.findByTestId("front-page-progress");
+        expect(loose(document.body)).toEqual({ of: true, loose: [] });
+      } finally {
+        window.innerWidth = width;
+      }
+    });
+  });
+
   describe("the paper's look", () => {
     const lookIn = (tags: string[][]) => {
       const doc = { public: [], private: [["task", "observer"], ...tags] };
