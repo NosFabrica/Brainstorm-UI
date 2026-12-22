@@ -334,6 +334,19 @@ describe("the dlist-items skill's helper", () => {
     const brief = JSON.parse(run("brief", header, "--existing", existing, "--json").out);
     expect(brief.repeats).toEqual([{ field: "origin", items: 1 }]);
 
+    // Updating that item with fewer values says which ones the update would drop.
+    const update = write("repeat-update.jsonl", [
+      { d: "egyptian-mau", values: { name: "Egyptian Mau", origin: ["Egypt"] } },
+    ]);
+    const updated = JSON.parse(run("fit", header, update, "--existing", existing, "--signer", NPUB, "--json").out);
+    expect(updated.items[0].problems).toEqual([
+      expect.objectContaining({
+        code: "drops-values",
+        field: "origin",
+        message: expect.stringContaining('origin "Italy"'),
+      }),
+    ]);
+
     const fitted = write("repeats.jsonl", [
       { d: "aegean", values: { name: "Aegean", origin: ["Greece", "Cyprus", "Greece"] } },
     ]);

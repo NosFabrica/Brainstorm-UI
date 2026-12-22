@@ -949,11 +949,19 @@ function cmdFit(args) {
       const dropped = def.fields
         .map((f) => f.name)
         .filter((name) => yours.tags.some((t) => t[0] === name && t[1]) && !i.values[name]);
-      if (dropped.length)
+      // At a field the list repeats, a value the old item had and this one lacks is gone too.
+      const partly = [];
+      for (const name of repeats.keys()) {
+        if (!i.values[name] || !i.item) continue;
+        const now = new Set(i.item.tags.filter((t) => t[0] === name).map((t) => t[1]));
+        const lost = [...new Set(yours.tags.filter((t) => t[0] === name && t[1] && !now.has(t[1])).map((t) => t[1]))];
+        if (lost.length) partly.push([name, `${name} ${lost.map((v) => `"${v}"`).join(", ")}`]);
+      }
+      if (dropped.length || partly.length)
         i.problems.push({
           code: "drops-values",
-          field: dropped[0],
-          message: `replaces your item ${i.d}, which has ${dropped.join(", ")}: carry those over unless they're wrong now.`,
+          field: dropped[0] ?? partly[0][0],
+          message: `replaces your item ${i.d}, which has ${[...dropped, ...partly.map(([, said]) => said)].join(", ")}: carry those over unless they're wrong now.`,
           blocking: false,
         });
     }
