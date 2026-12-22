@@ -75,6 +75,12 @@ describe("modules only a lazy page loads", () => {
     expect(LAZY_ONLY.some((re) => re.test("/app/client/src/services/api/index.ts"))).toBe(false);
   });
 
+  it("include the Assistant's lookups, but not the line that opens it", () => {
+    const items = "/app/client/src/components/items";
+    expect(LAZY_ONLY.some((re) => re.test(`${items}/assistant/lists/placeLookup.ts`))).toBe(true);
+    expect(LAZY_ONLY.some((re) => re.test(`${items}/assistant/AssistantProvider.tsx`))).toBe(false);
+  });
+
   // The barrel spreading `oauthApi` into apiClient shipped both on every first visit.
   it("are named when the first page's chunks carry one", () => {
     const bundle = bundleOf(
