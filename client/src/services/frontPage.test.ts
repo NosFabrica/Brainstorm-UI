@@ -633,9 +633,27 @@ const fix = (find: string, put: string) => `<<<FIND\n${find}\n===WITH\n${put}\nE
 
 const pageCalls = (fetch: ReturnType<typeof vi.fn>) => fetch.mock.calls.filter((c) => !isPlanCall(c));
 
+/** Whether a request asks which posts tell of a loss (lib/frontPage/losses). */
+const isLossCall = (call: unknown[]) =>
+  /"(harm|reply)" or "no"\. Nothing else\.$/.test(textOf(bodyOf(call).messages.at(-1)));
+
+/**
+ * Stands in for the provider. The question about losses, asked before the plan, is answered here
+ * and never reaches `fetch`, so a test counts and reads only the calls that write the paper.
+ */
+function stubWriter(
+  fetch: (url: string, init: RequestInit) => unknown,
+  losses: (init: RequestInit) => Promise<Response> = () =>
+    Promise.resolve(sse(["1. no\n2. no"], { prompt_tokens: 0, completion_tokens: 0 })),
+) {
+  vi.stubGlobal("fetch", (url: string, init: RequestInit) =>
+    isLossCall([url, init]) ? losses(init) : fetch(url, init),
+  );
+}
+
 describe("printFrontPage", () => {
   it("prints a page that quotes verbatim, cites its source and uses shortlist art", async () => {
-    vi.stubGlobal("fetch", provider());
+    stubWriter(provider());
     const steps: string[] = [];
     const result = await printFrontPage({
       key,
@@ -664,7 +682,7 @@ describe("printFrontPage", () => {
 
   it("plans, then writes from the posts in full, with the brief and the digest first and the same in both", async () => {
     const fetch = provider();
-    vi.stubGlobal("fetch", fetch);
+    stubWriter(fetch);
     const events: ServiceEvent[] = [];
     await printFrontPage({
       key,
@@ -708,7 +726,7 @@ describe("printFrontPage", () => {
   it("with no plan (not JSON, an error, too slow), writes from the digest alone and says so", async () => {
     for (const plan of ["I'd rather just write the page.", new Response("overloaded", { status: 500 })]) {
       const fetch = provider({ plan });
-      vi.stubGlobal("fetch", fetch);
+      stubWriter(fetch);
       const events: ServiceEvent[] = [];
       const result = await printFrontPage({
         key,
@@ -727,6 +745,133 @@ describe("printFrontPage", () => {
     }
   });
 
+  it("names the posts that tell of a loss to the plan and the page, and counts what finding them cost", async () => {
+    const fetch = provider();
+    const asked: string[] = [];
+    stubWriter(fetch, (init) => {
+      asked.push(textOf(JSON.parse(init.body as string).messages[0]));
+      const answer = asked.length === 1 ? "1. loss\n2. no" : "1. own";
+      return Promise.resolve(sse([answer], { prompt_tokens: 100, completion_tokens: 10 }));
+    });
+    const kept: PrintCheckpoint[] = [];
+    const print = (resume?: PrintCheckpoint) =>
+      printFrontPage({
+        key,
+        model: "m",
+        observer: OBSERVER,
+        readerName: "R",
+        relay: fakeRelay().relay as never,
+        onCheckpoint: (c) => kept.push(c),
+        resume,
+      });
+    const result = await print();
+    // The day's posts, then whose loss it is.
+    expect(asked).toHaveLength(2);
+    for (const question of asked) expect(question).toContain(`1. Alice: ${QUOTE}`);
+    const [plan, page] = fetch.mock.calls.map((c) => textOf(bodyOf(c).messages[1]).split("</corpus>")[1]);
+    expect(plan).toContain(`- [${NOTE_ID}] Alice: ${QUOTE}`);
+    expect(plan.endsWith(PLAN_INSTRUCTION)).toBe(true);
+    expect(page).toContain(`- [${NOTE_ID}] Alice: ${QUOTE}`);
+    expect(page).toContain(`Each of these runs as a story: [${NOTE_ID}]`);
+    expect(page.endsWith(WRITE_INSTRUCTION)).toBe(true);
+    expect(result.status === "printed" && result.usage?.completionTokens).toBe(1620);
+    // A print picked up again doesn't ask, or pay, a second time.
+    await print(kept.at(-1));
+    expect(asked).toHaveLength(2);
+  });
+
+  it("leaves out a post whose writer says they want to die: nobody who writes the paper is shown it", async () => {
+    const fetch = provider();
+    stubWriter(fetch, (init) => {
+      const line = /(\d+)\. Alice: Sunrise/.exec(textOf(JSON.parse(init.body as string).messages[0]))![1];
+      return Promise.resolve(sse([`${line}. harm`]));
+    });
+    const kept: PrintCheckpoint[] = [];
+    await printFrontPage({
+      key,
+      model: "m",
+      observer: OBSERVER,
+      readerName: "R",
+      relay: fakeRelay().relay as never,
+      onCheckpoint: (c) => kept.push(c),
+    });
+    for (const call of fetch.mock.calls) {
+      const sent = bodyOf(call).messages.map(textOf).join("\n");
+      expect(sent).not.toContain("Sunrise over the harbour");
+      expect(sent).toContain(QUOTE);
+    }
+    // Nor is it in what a print picked up again starts from.
+    expect(JSON.stringify(kept.at(-1)!.corpus)).not.toContain("Sunrise over the harbour");
+  });
+
+  it("prints as it would without it when the question about losses fails", async () => {
+    for (const answer of [() => Promise.reject(new TypeError("Load failed")), () => Promise.resolve(sse(["Sorry?"]))]) {
+      const fetch = provider();
+      stubWriter(fetch, answer);
+      const result = await printFrontPage({
+        key,
+        model: "m",
+        observer: OBSERVER,
+        readerName: "R",
+        relay: fakeRelay().relay as never,
+      });
+      expect(result.status).toBe("printed");
+      expect(textOf(bodyOf(fetch.mock.calls[0]).messages[1]).endsWith(`</corpus>\n\n${PLAN_INSTRUCTION}`)).toBe(true);
+    }
+  });
+
+  it("says when only a part of the posts could be checked, never what was found", async () => {
+    for (const [answer, read] of [
+      [() => Promise.reject(new TypeError("Load failed")), 0],
+      [() => Promise.resolve(sse(["1. no"])), 1],
+    ] as const) {
+      stubWriter(provider(), answer);
+      const events: ServiceEvent[] = [];
+      await printFrontPage({
+        key,
+        model: "m",
+        observer: OBSERVER,
+        readerName: "R",
+        relay: fakeRelay().relay as never,
+        onEvent: (e) => events.push(e),
+      });
+      expect(events.filter((e) => e.type === "screening" || e.type === "screened")).toEqual([
+        { type: "screening" },
+        { type: "screened", read, of: 1 },
+      ]);
+    }
+  });
+
+  it("a connection lost while the app was away ends the run, to be picked up, and keeps no reading", async () => {
+    const fetch = provider();
+    stubWriter(fetch, () => Promise.reject(new TypeError("Load failed")));
+    const kept: PrintCheckpoint[] = [];
+    await expect(
+      printFrontPage({
+        key,
+        model: "m",
+        observer: OBSERVER,
+        readerName: "R",
+        relay: fakeRelay().relay as never,
+        away: () => true,
+        onCheckpoint: (c) => kept.push(c),
+      }),
+    ).rejects.toMatchObject({ connectionLost: true });
+    expect(fetch).not.toHaveBeenCalled();
+    expect(kept.map((k) => k.losses)).toEqual([undefined]);
+  });
+
+  it("a refused key ends the print at the first question, before the plan is asked", async () => {
+    const fetch = provider();
+    const losses = vi.fn(() => Promise.resolve(new Response("nope", { status: 401 })));
+    stubWriter(fetch, losses);
+    await expect(
+      printFrontPage({ key, model: "m", observer: OBSERVER, readerName: "R", relay: fakeRelay().relay as never }),
+    ).rejects.toBeInstanceOf(WriterError);
+    expect(losses).toHaveBeenCalledTimes(1);
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
   it("gives up on a plan that takes too long", async () => {
     let planCalls = 0;
     const fetch = vi.fn().mockImplementation((url: string, init: RequestInit) => {
@@ -738,7 +883,7 @@ describe("printFrontPage", () => {
       }
       return Promise.resolve(sse([PAGE]));
     });
-    vi.stubGlobal("fetch", fetch);
+    stubWriter(fetch);
     const result = await printFrontPage({
       key,
       model: "m",
@@ -760,7 +905,7 @@ describe("printFrontPage", () => {
       }),
     ]) {
       const fetch = provider({ plan: answer });
-      vi.stubGlobal("fetch", fetch);
+      stubWriter(fetch);
       await expect(
         printFrontPage({ key, model: "m", observer: OBSERVER, readerName: "R", relay: fakeRelay().relay as never }),
       ).rejects.toBeInstanceOf(WriterError);
@@ -777,7 +922,7 @@ describe("printFrontPage", () => {
 
   it("tells the writer the edition: number, clock, recent pages, the standing paper", async () => {
     const fetch = provider();
-    vi.stubGlobal("fetch", fetch);
+    stubWriter(fetch);
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(new Date("2026-11-13T12:47:00Z"));
     await printFrontPage({
@@ -816,7 +961,7 @@ describe("printFrontPage", () => {
 
   it("sends the style floor once in every call, above the posts and outside them, and not in the shared brief", async () => {
     const fetch = provider({ pages: [PAGE.replace(QUOTE, "A sentence nobody ever posted"), "Sorry?", PAGE] });
-    vi.stubGlobal("fetch", fetch);
+    stubWriter(fetch);
     await printFrontPage({
       key,
       model: "m",
@@ -848,7 +993,7 @@ describe("printFrontPage", () => {
 <p>Alice wrote: <q>Music is back on the radio</q> <a href="${toPermalink(song.id)}">source</a></p>
 </body></html>`;
     const fetch = provider({ pages: [page] });
-    vi.stubGlobal("fetch", fetch);
+    stubWriter(fetch);
     const { relay } = fakeRelay({ searches: { music: [song] } });
     const result = await printFrontPage({
       key,
@@ -893,7 +1038,7 @@ describe("printFrontPage", () => {
 <section class="band"><div class="band-head"><h2>The Classifieds</h2></div><p>Nothing for sale.</p></section>
 <section class="fold"><div class="col span-12"><div class="story"><h2 class="lead-head">A lead</h2>${body}</div></div></section></div>`,
     ).replace("<h1>The Nostr Observer</h1>\n<div", "<div");
-    vi.stubGlobal("fetch", provider({ pages: [page] }));
+    stubWriter(provider({ pages: [page] }));
     const result = await printFrontPage({
       key,
       model: "m",
@@ -911,7 +1056,7 @@ describe("printFrontPage", () => {
   });
 
   it("says who the sources of the page are", async () => {
-    vi.stubGlobal("fetch", provider({ pages: [PAGE] }));
+    stubWriter(provider({ pages: [PAGE] }));
     const result = await printFrontPage({
       key,
       model: "m",
@@ -930,7 +1075,7 @@ describe("printFrontPage", () => {
   it("marks a passage as the reader's own by the post its quote is from, not the one the writer cited", async () => {
     const song = ev({ id: "6".repeat(64), content: "Music is back on the radio, and nobody saw it coming." });
     const passage = `<p>Alice wrote: <q>Music is back on the radio</q> <a href="${toPermalink(NOTE_ID)}">Source</a></p>`;
-    vi.stubGlobal("fetch", provider({ pages: [PAGE.replace("<figure>", `${passage}<figure>`)] }));
+    stubWriter(provider({ pages: [PAGE.replace("<figure>", `${passage}<figure>`)] }));
     const result = await printFrontPage({
       key,
       model: "m",
@@ -949,7 +1094,7 @@ describe("printFrontPage", () => {
   it("keeps a passage the reader's own when its quote's source moves off their post", async () => {
     const song = ev({ id: "6".repeat(64), content: "Music is back on the radio, and nobody saw it coming." });
     const passage = `<p>Radio plays songs again, and Alice wrote: <q>${QUOTE}</q> <a href="${toPermalink(song.id)}">Source</a></p>`;
-    vi.stubGlobal("fetch", provider({ pages: [PAGE.replace("<figure>", `${passage}<figure>`)] }));
+    stubWriter(provider({ pages: [PAGE.replace("<figure>", `${passage}<figure>`)] }));
     const result = await printFrontPage({
       key,
       model: "m",
@@ -974,7 +1119,7 @@ describe("printFrontPage", () => {
         ].join(""),
       );
     const print = async (page: string) => {
-      vi.stubGlobal("fetch", provider({ pages: [page] }));
+      stubWriter(provider({ pages: [page] }));
       const result = await printFrontPage({
         key,
         model: "m",
@@ -997,7 +1142,7 @@ describe("printFrontPage", () => {
   });
 
   it("prints the number the app knows, whatever the writer put", async () => {
-    vi.stubGlobal("fetch", provider({ pages: [PAGE.replace("No. X", "Vol. I · No. 48")] }));
+    stubWriter(provider({ pages: [PAGE.replace("No. X", "Vol. I · No. 48")] }));
     const result = await printFrontPage({
       key,
       model: "m",
@@ -1017,7 +1162,7 @@ describe("printFrontPage", () => {
       '<header class="masthead"><h1>The Nostr Observer</h1></header>',
     );
     const fetch = provider({ pages: [page] });
-    vi.stubGlobal("fetch", fetch);
+    stubWriter(fetch);
     const { relay } = fakeRelay();
     const result = await printFrontPage({
       key,
@@ -1057,7 +1202,7 @@ describe("printFrontPage", () => {
   it("asks for the whole page again when a small fix can't be placed, up to three rounds, and prints the fixed one", async () => {
     const bad = PAGE.replace(QUOTE, "A sentence nobody ever posted");
     const fetch = provider({ pages: [bad, fix("words the page doesn't have", "anything"), bad, PAGE] });
-    vi.stubGlobal("fetch", fetch);
+    stubWriter(fetch);
     const result = await printFrontPage({
       key,
       model: "m",
@@ -1084,7 +1229,7 @@ describe("printFrontPage", () => {
   it("fixes a refused page from the page and the posts it cites, not from everything again", async () => {
     const bad = PAGE.replace(QUOTE, "A sentence nobody ever posted");
     const fetch = provider({ pages: [bad, fix("<q>A sentence nobody ever posted</q>", `<q>${QUOTE}</q>`)] });
-    vi.stubGlobal("fetch", fetch);
+    stubWriter(fetch);
     const events: ServiceEvent[] = [];
     const result = await printFrontPage({
       key,
@@ -1123,7 +1268,7 @@ describe("printFrontPage", () => {
     const bad = PAGE.replace(QUOTE, "A sentence nobody ever posted");
     const worse = fix("A sentence nobody ever posted", "Another one nobody posted");
     const fetch = provider({ pages: [bad, worse, PAGE] });
-    vi.stubGlobal("fetch", fetch);
+    stubWriter(fetch);
     const events: ServiceEvent[] = [];
     const result = await printFrontPage({
       key,
@@ -1152,7 +1297,7 @@ describe("printFrontPage", () => {
     const fetch = provider({
       pages: [bad, fix("A sentence nobody ever posted", QUOTE), fix(second, "<p>Nobody posted it.</p>")],
     });
-    vi.stubGlobal("fetch", fetch);
+    stubWriter(fetch);
     const result = await printFrontPage({
       key,
       model: "m",
@@ -1171,7 +1316,7 @@ describe("printFrontPage", () => {
   it("takes a whole page back too, when that is what the writer answers", async () => {
     const bad = PAGE.replace(QUOTE, "A sentence nobody ever posted");
     const fetch = provider({ pages: [bad, PAGE] });
-    vi.stubGlobal("fetch", fetch);
+    stubWriter(fetch);
     const result = await printFrontPage({
       key,
       model: "m",
@@ -1193,7 +1338,7 @@ describe("printFrontPage", () => {
         .mockImplementation((url: string, init: RequestInit) =>
           !isPlanCall([url, init]) && ++asked === 2 ? Promise.resolve(answer()) : answers(url, init),
         );
-      vi.stubGlobal("fetch", fetch);
+      stubWriter(fetch);
       const result = printFrontPage({
         key,
         model: "m",
@@ -1212,7 +1357,7 @@ describe("printFrontPage", () => {
 
   it("prints a quote whose words are right in the post's own punctuation, with no repair to pay for", async () => {
     const fetch = provider({ pages: [PAGE.replace(QUOTE, `“${QUOTE.replace(" ", ", ")}”`)] });
-    vi.stubGlobal("fetch", fetch);
+    stubWriter(fetch);
     const events: ServiceEvent[] = [];
     const result = await printFrontPage({
       key,
@@ -1233,7 +1378,7 @@ describe("printFrontPage", () => {
   it("asks again for a page that stops partway, though the provider says it is done", async () => {
     const half = PAGE.slice(0, PAGE.indexOf("<figure>"));
     const fetch = provider({ pages: [half, PAGE] });
-    vi.stubGlobal("fetch", fetch);
+    stubWriter(fetch);
     const events: ServiceEvent[] = [];
     const result = await printFrontPage({
       key,
@@ -1261,7 +1406,7 @@ describe("printFrontPage", () => {
 
   it("stops asking after two pages cut short, and prints none of them", async () => {
     const fetch = provider({ pages: [PAGE.slice(0, PAGE.indexOf("<figure>"))] });
-    vi.stubGlobal("fetch", fetch);
+    stubWriter(fetch);
     const failed = await printFrontPage({
       key,
       model: "m",
@@ -1279,7 +1424,7 @@ describe("printFrontPage", () => {
   it("the validator is not negotiable: refused after three repairs means no page", async () => {
     const bad = PAGE.replace(QUOTE, "A sentence nobody ever posted");
     const fetch = provider({ pages: [bad] });
-    vi.stubGlobal("fetch", fetch);
+    stubWriter(fetch);
     const result = await printFrontPage({
       key,
       model: "m",
@@ -1295,7 +1440,7 @@ describe("printFrontPage", () => {
 
   it("puts the house stylesheet in before the check, and keeps it in the page", async () => {
     const empty = PAGE.replace("</title>", '</title><style id="house"></style><style>.lead{color:var(--ink)}</style>');
-    vi.stubGlobal("fetch", provider({ pages: [empty] }));
+    stubWriter(provider({ pages: [empty] }));
     const result = await printFrontPage({
       key,
       model: "m",
@@ -1328,7 +1473,7 @@ describe("printFrontPage", () => {
       `<p><a href="${BRAINSTORM_LINKS.citeBase}${next.id}">Source</a></p></body>`,
     );
     const fetch = provider({ pages: [withRecipe] });
-    vi.stubGlobal("fetch", fetch);
+    stubWriter(fetch);
     const result = await printFrontPage({
       key,
       model: "m",
@@ -1367,7 +1512,7 @@ describe("printFrontPage", () => {
 
   it("marks the cacheable prefix only for OpenRouter's Anthropic models", async () => {
     const fetch = provider();
-    vi.stubGlobal("fetch", fetch);
+    stubWriter(fetch);
     await printFrontPage({
       key,
       model: "anthropic/claude-opus-4.8",
@@ -1386,7 +1531,7 @@ describe("printFrontPage", () => {
 
   it("never pulls or spends while the reader's rankings are not projected", async () => {
     const fetch = vi.fn();
-    vi.stubGlobal("fetch", fetch);
+    stubWriter(fetch);
     const { relay, asked } = fakeRelay({ observedNotes: [] });
     const result = await printFrontPage({
       key,
@@ -1402,7 +1547,7 @@ describe("printFrontPage", () => {
 
   it("never spends on the model when the relay is down", async () => {
     const fetch = vi.fn();
-    vi.stubGlobal("fetch", fetch);
+    stubWriter(fetch);
     const { relay } = closingRelay((f) => String(f.search).startsWith("observer:"));
     const result = await printFrontPage({
       key,
@@ -1423,7 +1568,7 @@ describe("printFrontPage", () => {
       if (!isPlanCall([url, init]) && cut) return Promise.reject(new TypeError("Load failed"));
       return answers(url, init);
     });
-    vi.stubGlobal("fetch", fetch);
+    stubWriter(fetch);
     const first = fakeRelay();
     const kept: PrintCheckpoint[] = [];
     await expect(
@@ -1437,8 +1582,12 @@ describe("printFrontPage", () => {
       }),
     ).rejects.toThrow();
     expect(first.asked.length).toBeGreaterThan(0);
-    // Kept twice: once the posts were read, and again once the plan was in.
-    expect(kept.map((k) => k.planned !== undefined)).toEqual([false, true]);
+    // Kept each time something was read or paid for: the posts, what they tell of a loss, the plan.
+    expect(kept.map((k) => [k.losses !== undefined, k.planned !== undefined])).toEqual([
+      [false, false],
+      [true, false],
+      [true, true],
+    ]);
 
     cut = false;
     const again = fakeRelay();
@@ -1479,7 +1628,7 @@ describe("printFrontPage", () => {
       if (!isPlanCall([url, init]) && ++asked === 2 && cut) return Promise.reject(new TypeError("Load failed"));
       return answers(url, init);
     });
-    vi.stubGlobal("fetch", fetch);
+    stubWriter(fetch);
     const kept: PrintCheckpoint[] = [];
     await expect(
       printFrontPage({
@@ -1529,7 +1678,7 @@ describe("printFrontPage", () => {
       if (!isPlanCall([url, init]) && ++asked === 4 && cut) return Promise.reject(new TypeError("Load failed"));
       return answers(url, init);
     });
-    vi.stubGlobal("fetch", fetch);
+    stubWriter(fetch);
     const kept: PrintCheckpoint[] = [];
     const print = (resume?: PrintCheckpoint) =>
       printFrontPage({

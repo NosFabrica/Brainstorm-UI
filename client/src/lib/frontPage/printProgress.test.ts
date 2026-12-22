@@ -310,6 +310,24 @@ describe("the plan pass", () => {
     expect(writing.log.filter((l) => l.text.startsWith("Read ")).length).toBe(1);
   });
 
+  it("shows the check for posts that need care as part of planning, and says when it was partial", () => {
+    const events: [number, PrintEvent][] = [
+      [100, { type: "pull", progress: { desksDone: 16, desksTotal: 16, events: 1200 } }],
+      [200, { type: "screening" }],
+      [300, { type: "screened", read: 2, of: 3 }],
+      [400, plan({ type: "sent", streamed: true })],
+    ];
+    expect(run(events.slice(0, 2)).step).toBe("plan");
+    expect(run(events).log.map((l) => l.text)).toEqual([
+      "OpenRouter · deepseek/deepseek-r1",
+      "Reading 16 desks",
+      "Read 1,200 posts from 16/16 desks",
+      "Checking for posts that need care",
+      "Posts checked in part: 2 of 3 requests came back",
+      "Planning the paper",
+    ]);
+  });
+
   it("each repair round is a fix, and only the last refusal means no paper", () => {
     const p = run([
       [0, w({ type: "sent", streamed: true })],

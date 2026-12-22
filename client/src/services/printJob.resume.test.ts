@@ -211,6 +211,39 @@ describe("a print cut off because the app left the screen", () => {
     expect(calls()).toBe(1);
   });
 
+  it("keeps a plan paid for off screen, though a post was taken out of the day before it", async () => {
+    const run = steeredRun();
+    engine.printFrontPage.mockResolvedValueOnce(PRINTED);
+    start();
+    await vi.waitFor(() => expect(calls()).toBe(1));
+    run.keep(POSTS);
+    screenIs("hidden");
+    const planned = {
+      ...POSTS,
+      corpus: { ...KEPT.corpus },
+      losses: { ids: [], own: [], usage: null },
+      planned: PLAN,
+    };
+    run.keep(planned);
+    run.cut();
+    await settled();
+    await comesBack();
+    await vi.waitFor(() => expect(calls()).toBe(2));
+    expect(asked(1).resume).toBe(planned);
+  });
+
+  it("tells a run whether the app has left the screen since it began", async () => {
+    const cut = cutOffRun();
+    start();
+    await vi.waitFor(() => expect(calls()).toBe(1));
+    const { away } = asked(0) as { away?: () => boolean };
+    expect(away?.()).toBe(false);
+    screenIs("hidden");
+    screenIs("visible");
+    expect(away?.()).toBe(true);
+    cut();
+  });
+
   it("a connection the provider never answered on is picked up, said by the engine as lost", async () => {
     const { WriterError } = (await import("@/services/printEngine")) as unknown as {
       WriterError: new (message: string) => Error;

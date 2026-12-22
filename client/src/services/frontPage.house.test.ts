@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 // Brainstorm AI's address is the server this build names, read from the page (test/setup.ts).
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const { sent, answer } = vi.hoisted(() => ({
   sent: [] as { url: string; init: RequestInit }[],
@@ -16,7 +16,9 @@ vi.mock("@/services/api/core", async (importOriginal) => ({
 }));
 
 import { carriesExtras, chatRequestBody, type ChatMessage } from "@/lib/frontPage/writer";
-import { fetchModelList, planFailureFallsBack, writePage, WriterError } from "./frontPage";
+import type { Corpus } from "@/lib/frontPage/corpus";
+import { emptyContext } from "@/lib/frontPage/edition";
+import { fetchModelList, planFailureFallsBack, printFrontPage, writePage, WriterError } from "./frontPage";
 
 const HOUSE = "http://test.invalid/user/ai/v1";
 const KEY = { key: "", url: HOUSE };
@@ -31,6 +33,8 @@ beforeEach(() => {
   sent.length = 0;
   answer.current = null;
 });
+
+afterEach(() => vi.useRealTimers());
 
 describe("a print's request to Brainstorm AI", () => {
   it("always carries a limit, at most its own, and nothing the gateway would refuse", () => {
@@ -72,9 +76,33 @@ describe("writePage, with Brainstorm AI", () => {
     expect(sent).toHaveLength(1);
   });
 
-  it("says busy, and lets the print go on as any busy provider", async () => {
+  it("asks again when its last call is still running", async () => {
+    vi.useFakeTimers();
+    answer.current = () =>
+      sent.length < 3
+        ? json(429, {}, { "X-Reason": "ai-reader-busy", "Retry-After": "10" })
+        : json(200, { choices: [{ message: { content: "1. no" }, finish_reason: "stop" }] });
+    const written = writePage({ key: KEY, model: "m", messages });
+    await vi.advanceTimersByTimeAsync(6_000);
+    expect((await written).text).toBe("1. no");
+    expect(sent).toHaveLength(3);
+  });
+
+  it("stops waiting for a busy one when the print is called off", async () => {
+    const off = new AbortController();
     answer.current = () => json(429, {}, { "X-Reason": "ai-reader-busy", "Retry-After": "10" });
-    const failed = (await writePage({ key: KEY, model: "m", messages }).catch((e: unknown) => e)) as WriterError;
+    const written = writePage({ key: KEY, model: "m", messages, signal: off.signal });
+    setTimeout(() => off.abort(), 10);
+    await expect(written).rejects.toMatchObject({ name: "AbortError" });
+    expect(sent).toHaveLength(1);
+  });
+
+  it("says busy, and lets the print go on as any busy provider", async () => {
+    vi.useFakeTimers();
+    answer.current = () => json(429, {}, { "X-Reason": "ai-reader-busy", "Retry-After": "10" });
+    const asking = writePage({ key: KEY, model: "m", messages }).catch((e: unknown) => e);
+    await vi.advanceTimersByTimeAsync(14_000);
+    const failed = (await asking) as WriterError;
     expect(failed.message).toBe("Brainstorm AI is busy. Try again in about 10 seconds.");
     expect(planFailureFallsBack(failed)).toBe(true);
   });
@@ -104,6 +132,42 @@ describe("writePage, with Brainstorm AI", () => {
     // Not a connection lost, which a print would pick up again; and the page call would meet it too.
     expect((asleep as { connectionLost?: boolean }).connectionLost).toBeUndefined();
     expect(planFailureFallsBack(asleep)).toBe(false);
+  });
+});
+
+describe("the check for posts that need care, with Brainstorm AI", () => {
+  it("asks for one batch at a time: it answers one call of a reader's at once", async () => {
+    const notes = Array.from({ length: 500 }, (_, i) => ({
+      id: String(i).padStart(64, "0"),
+      pubkey: "b".repeat(64),
+      kind: 1,
+      created_at: 1,
+      content: `Post number ${i}`,
+      tags: [],
+      sig: "",
+    }));
+    const corpus = { desks: { notes }, profiles: {}, art: [] } as unknown as Corpus;
+    let running = 0;
+    let most = 0;
+    answer.current = async () => {
+      most = Math.max(most, ++running);
+      await new Promise((r) => setTimeout(r, 5));
+      running--;
+      return json(200, { choices: [{ message: { content: "1. no" }, finish_reason: "stop" }] });
+    };
+    // Only the check is of interest: the print is called off once it is done.
+    const off = new AbortController();
+    await printFrontPage({
+      key: KEY,
+      model: "m",
+      observer: "a".repeat(64),
+      readerName: "R",
+      resume: { context: emptyContext(), corpus },
+      signal: off.signal,
+      onEvent: (e) => e.type === "screened" && off.abort(),
+    }).catch(() => {});
+    expect(sent).toHaveLength(3);
+    expect(most).toBe(1);
   });
 });
 

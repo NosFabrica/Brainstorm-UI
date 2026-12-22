@@ -36,6 +36,10 @@ export type WriteEvent =
 export type ServiceEvent =
   | { type: "probe" }
   | { type: "pull"; progress: DeskProgress }
+  /** Before the plan: the posts are read for those that need care (./losses). */
+  | { type: "screening" }
+  /** How much of that came back: `read` of its `of` calls. Never what it found. */
+  | { type: "screened"; read: number; of: number }
   /** Pass 1: the model plans the paper (which story leads, which posts to read in full). */
   | { type: "plan"; event: WriteEvent }
   /** The plan came back: its lead's angle, and how many posts go to the writer in full. */
@@ -210,6 +214,8 @@ function reducePlan(p: PrintProgress, e: WriteEvent, at: number): PrintProgress 
   if (e.type === "sent") {
     const next: PrintProgress = { ...p, step: "plan", thinking: "", write: freshWrite(at, e.streamed) };
     if (p.step !== "plan") return withLog(withReadLine(next, at), at, PLANNING);
+    // The first request of the plan's own, after the reading before it.
+    if (!p.write) return withLog(next, at, PLANNING);
     // Again: a provider that refused the stream, or a print picked up while it planned.
     return withLog(next, at, e.streamed ? "Request sent again" : "Request sent again without streaming");
   }
@@ -289,6 +295,16 @@ export function reduceProgress(p: PrintProgress, e: PrintEvent, at: number): Pri
       return p.pull === null
         ? withLog({ ...p, step: "pull", pull: e.progress }, at, `Reading ${e.progress.desksTotal} desks`)
         : { ...p, step: "pull", pull: e.progress };
+    case "screening": {
+      const next: PrintProgress = { ...p, step: "plan", thinking: "", write: null };
+      return withLog(p.step === "plan" ? next : withReadLine(next, at), at, "Checking for posts that need care");
+    }
+    case "screened":
+      return withLog(
+        p,
+        at,
+        e.read === e.of ? "Posts checked" : `Posts checked in part: ${e.read} of ${e.of} requests came back`,
+      );
     case "plan":
       return reducePlan(p, e.event, at);
     case "planned":

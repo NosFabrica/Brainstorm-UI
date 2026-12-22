@@ -18,7 +18,7 @@ import type { Relay } from "applesauce-relay";
 import { searchRelay } from "@/lib/searchRelay";
 import { isRoutstrModels, parseModels, readRoutstrError, routstrProblem, type RoutstrModel } from "@/lib/routstr";
 import { apiRoot, type AgentKey } from "@/lib/agentKeys";
-import { HouseError, houseCall, houseFailure, isHouse } from "@/lib/houseModel";
+import { HouseError, houseBusyFor, houseBusyWithACall, houseCall, houseFailure, isHouse } from "@/lib/houseModel";
 import {
   INTEREST_FETCH,
   INTEREST_KEPT,
@@ -57,6 +57,21 @@ import {
 } from "@/lib/frontPage/corpus";
 import { EditionClock, emptyContext, setNumber, type EditionContext } from "@/lib/frontPage/edition";
 import { BRAINSTORM_LINKS, type PaperLinkSet } from "@/lib/frontPage/links";
+import {
+  LOSS_ASKED_MAX,
+  LOSS_MAX_TOKENS,
+  lossBatches,
+  lossesForPage,
+  lossesForPlan,
+  lossesKept,
+  mergeReads,
+  ownIn,
+  ownQuestion,
+  readBatch,
+  withOwnLosses,
+  withoutPosts,
+  type LossBatch,
+} from "@/lib/frontPage/losses";
 import type { WritingEffort } from "@/lib/frontPage/observerSchedule";
 import {
   PLAN_INSTRUCTION,
@@ -495,6 +510,39 @@ async function failureOf(key: AgentKey, response: Response): Promise<WriterError
 const HOUSE_SESSION = "house-session";
 
 /**
+ * How long a print waits for Brainstorm AI while it is busy with a call, in seconds, before each
+ * time it asks again: a print's calls follow one another, and the last can hold on some ten seconds.
+ */
+const HOUSE_WAITS = [2, 4, 8];
+
+/** Waits, or fails as a fetch does once it is called off. */
+function pause(ms: number, signal?: AbortSignal | null): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const over = () => {
+      clearTimeout(timer);
+      signal?.removeEventListener("abort", over);
+      if (signal?.aborted) reject(signal.reason);
+      else resolve();
+    };
+    const timer = setTimeout(over, ms);
+    signal?.addEventListener("abort", over);
+    if (signal?.aborted) over();
+  });
+}
+
+/** Brainstorm AI takes one call of a reader's at a time: one it is too busy for is asked again shortly. */
+async function patientHouseCall(url: string, init: RequestInit): Promise<Response> {
+  for (const wait of HOUSE_WAITS) {
+    const response = await houseCall(url, init);
+    const asked = houseBusyFor(response);
+    if (asked === null) return response;
+    response.body?.cancel().catch(() => {});
+    await pause((houseBusyWithACall(response) ? Math.min(asked, wait) : asked) * 1000, init.signal);
+  }
+  return houseCall(url, init);
+}
+
+/**
  * A call to where the key reaches: Brainstorm AI with the reader's session (lib/houseModel
  * `houseCall`), any other provider as it is. Only a fetch that fails outright is a connection
  * lost, which a print picks up again; a session in the way ends it, in the reader's words.
@@ -502,7 +550,7 @@ const HOUSE_SESSION = "house-session";
 async function reach(key: AgentKey, url: string, init: RequestInit): Promise<Response> {
   if (isHouse(key.url)) {
     try {
-      return await houseCall(url, init);
+      return await patientHouseCall(url, init);
     } catch (err) {
       if (!(err instanceof HouseError)) throw err;
       if (err.kind === "network") throw new ConnectionLostError(err.message);
@@ -770,6 +818,8 @@ export interface PrintCheckpoint {
   context: EditionContext;
   /** The posts as read, with the window they were read for. */
   corpus: Corpus;
+  /** The posts that tell of a loss (lib/frontPage/losses), once they were asked for, and what that cost. */
+  losses?: { ids: string[]; own: string[]; usage: Usage | null };
   /** Pass 1's answer once it is in (`plan` null when none came back); absent until then. */
   planned?: { plan: EditionPlan | null; usage: Usage | null };
   /**
@@ -810,6 +860,82 @@ export function citedRecipe(html: string, corpus: Corpus): string | null {
 }
 
 /**
+ * Before the plan: which posts tell of a death, a grave illness or a bad injury, and in which the
+ * writer says they want to die, asked of the writer's model a batch at a time
+ * (lib/frontPage/losses). A batch that fails, or isn't back in `timeoutMs`, names nothing; only a
+ * failure the plan would meet too (`planFailureFallsBack`) ends the print. A connection lost with
+ * the app off the screen (`away`) ends the run too: it is picked up, and the posts are read then.
+ */
+async function findLosses({
+  key,
+  model,
+  corpus,
+  timeoutMs,
+  signal,
+  away,
+  onEvent,
+}: {
+  key: AgentKey;
+  model: string;
+  corpus: Corpus;
+  timeoutMs: number;
+  signal?: AbortSignal;
+  away?: () => boolean;
+  onEvent?: (event: ServiceEvent) => void;
+}): Promise<{ ids: string[]; own: string[]; harm: string[]; usage: Usage | null }> {
+  const controller = new AbortController();
+  const stop = () => controller.abort();
+  signal?.addEventListener("abort", stop, { once: true });
+  const timer = setTimeout(stop, timeoutMs);
+  let usage: Usage | null = null;
+  let asked = 0;
+  let answered = 0;
+  onEvent?.({ type: "screening" });
+  try {
+    /** One question's answer; empty for one that failed in a way the plan might not. */
+    const ask = async (question: string): Promise<string> => {
+      asked++;
+      if (controller.signal.aborted) return "";
+      try {
+        const written = await writePage({
+          key,
+          model,
+          messages: [{ role: "user", content: question }],
+          options: { maxTokens: LOSS_MAX_TOKENS },
+          signal: controller.signal,
+        });
+        usage = addUsage(usage, written.usage);
+        answered++;
+        return written.text;
+      } catch (err) {
+        if (signal?.aborted) throw err;
+        // A stream cut while it is read fails with the browser's own error.
+        const lost = controller.signal.aborted || err instanceof ConnectionLostError || err instanceof TypeError;
+        if (lost && away?.()) throw new ConnectionLostError("Couldn't reach your AI provider from this page.");
+        // What the plan would be refused for too ends the print here, before anything more is paid for.
+        if (!lost && !(err instanceof WriterError && planFailureFallsBack(err))) throw err;
+        return "";
+      }
+    };
+    const read = async (batch: LossBatch) => readBatch(await ask(batch.question), batch);
+    // The first alone: a key that is refused is refused once. Brainstorm AI takes one call at a time.
+    const [first, ...rest] = lossBatches(corpus);
+    const found = first ? [await read(first), ...(await pool(rest, isHouse(key.url) ? 1 : 3, read))] : [];
+    const { losses, harm } = mergeReads(found);
+    const some = losses.slice(0, LOSS_ASKED_MAX);
+    // Whose loss each is, before any is left out for number.
+    const own = some.length > 0 ? ownIn(await ask(ownQuestion(corpus, some)), some) : [];
+    onEvent?.({ type: "screened", read: answered, of: asked });
+    return { ...lossesKept(some, own), harm, usage };
+  } finally {
+    clearTimeout(timer);
+    // One that failed the print leaves no other running, or paid for.
+    controller.abort();
+    signal?.removeEventListener("abort", stop);
+  }
+}
+
+/**
  * Pass 1: the brief, the shared prefix and the planning instruction; the answer read as a
  * plan. No plan when the answer isn't one, or the call fails in a way the page call may not
  * (`planFailureFallsBack`), or takes longer than `timeoutMs`. A failure the page call would
@@ -820,6 +946,7 @@ async function planEdition({
   model,
   system,
   prefix,
+  losses,
   options,
   timeoutMs,
   signal,
@@ -829,6 +956,8 @@ async function planEdition({
   model: string;
   system: ChatMessage;
   prefix: string;
+  /** What the plan is told of the posts about a loss; empty when there is nothing to tell. */
+  losses: string;
   options: CallOptions;
   timeoutMs: number;
   signal?: AbortSignal;
@@ -842,7 +971,7 @@ async function planEdition({
     const written = await writePage({
       key,
       model,
-      messages: [system, { role: "user", content: `\n\n${PLAN_INSTRUCTION}`, prefix }],
+      messages: [system, { role: "user", content: `\n\n${losses ? `${losses}\n\n` : ""}${PLAN_INSTRUCTION}`, prefix }],
       options,
       signal: controller.signal,
       onEvent: (event) => onEvent?.({ type: "plan", event }),
@@ -879,6 +1008,7 @@ export async function printFrontPage({
   planTimeoutMs = PLAN_TIMEOUT_MS,
   resume,
   signal,
+  away,
   onStep,
   onEvent,
   onCheckpoint,
@@ -904,6 +1034,8 @@ export async function printFrontPage({
   /** An earlier run of this print, cut off: what it had done is used, not done again. */
   resume?: PrintCheckpoint;
   signal?: AbortSignal;
+  /** Whether the app has left the screen during this run: a connection lost then is picked up, not passed over. */
+  away?: () => boolean;
   onStep?: (step: PrintStep) => void;
   /** The run in detail, for its progress and log (lib/frontPage/printProgress). */
   onEvent?: (event: ServiceEvent) => void;
@@ -943,6 +1075,25 @@ export async function printFrontPage({
     onCheckpoint?.({ context, corpus });
   }
 
+  // Before anything is written from them: the posts that need care (lib/frontPage/losses).
+  let losses = resume?.losses;
+  if (!losses && !resume?.planned) {
+    onStep?.({ step: "plan" });
+    const { harm, ...found } = await findLosses({
+      key,
+      model,
+      corpus,
+      timeoutMs: planTimeoutMs,
+      signal,
+      away,
+      onEvent,
+    });
+    signal?.throwIfAborted();
+    corpus = withoutPosts(corpus, harm);
+    losses = found;
+    onCheckpoint?.({ context, corpus, losses });
+  }
+
   const events = corpusEvents(corpus);
   const language = readerLanguage();
   // Every time the writer is given is already in the form it prints.
@@ -964,16 +1115,17 @@ export async function printFrontPage({
       model,
       system,
       prefix,
+      losses: lossesForPlan(corpus, losses?.ids ?? []),
       options: { maxTokens: planTokenLimit(limits), effort },
       timeoutMs: planTimeoutMs,
       signal,
       onEvent,
     });
     signal?.throwIfAborted();
-    onCheckpoint?.({ context, corpus, planned });
+    onCheckpoint?.({ context, corpus, losses, planned });
   }
-  let usage: Usage | null = planned.usage;
-  const plan = planned.plan;
+  let usage: Usage | null = addUsage(losses?.usage ?? null, planned.usage);
+  const plan = planned.plan && withOwnLosses(planned.plan, corpus, losses?.own ?? []);
   const full = plan ? fullBlock(corpus, plan.full, clock) : null;
   // Said once, by the run that planned.
   if (!plannedBefore) {
@@ -985,7 +1137,14 @@ export async function printFrontPage({
   }
 
   // Pass 2: the page, then up to MAX_REPAIR_ROUNDS repairs.
-  const first: ChatMessage[] = [system, { role: "user", content: `\n\n${writeMessage(plan, full)}`, prefix }];
+  const first: ChatMessage[] = [
+    system,
+    {
+      role: "user",
+      content: `\n\n${writeMessage(plan, full, lossesForPage(corpus, losses?.ids ?? [], losses?.own))}`,
+      prefix,
+    },
+  ];
   // A page an earlier run of this print had refused is fixed, not written again: its rounds,
   // and what they cost, are this print's.
   let refused = resume?.refused ?? null;
@@ -1126,7 +1285,7 @@ export async function printFrontPage({
     // The writer's own page (without the inserted stylesheet) and what to fix in it; the
     // pages of earlier rounds are not sent again.
     refused = { round, page, violations: verdict.violations, usage: rounds, whole };
-    onCheckpoint?.({ context, corpus, planned, refused });
+    onCheckpoint?.({ context, corpus, losses, planned, refused });
   }
   // Unreachable: the last round always returns.
   throw new WriterError("The page could not be checked.");
