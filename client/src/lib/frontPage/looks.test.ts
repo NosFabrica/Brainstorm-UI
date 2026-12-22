@@ -32,6 +32,26 @@ describe("the looks a published paper can wear", () => {
     expect(await wearLook(await wearLook(PAPER, "metro"), "newsprint")).not.toContain("data-paper-look");
   });
 
+  // Some writers put the lead in a section of its own; the room over a section is for the ones below it.
+  // jsdom doesn't weigh one rule against another, so this reads which sections the rule is for.
+  it.each(NEW)("%s leaves no room over a lead that has a section of its own, and only there", async (id) => {
+    const sheet = document.head.appendChild(document.createElement("style"));
+    sheet.textContent = await loadLook(id);
+    const bare = [...sheet.sheet!.cssRules].filter(
+      (rule): rule is CSSStyleRule => rule instanceof CSSStyleRule && rule.style.paddingTop === "0px",
+    );
+    sheet.remove();
+    const fold = (head: string) => `<div class="fold"><div class="col span-8">${head}</div></div>`;
+    const lead = fold('<h2 class="main-head">The relay held</h2>');
+    const page = parsePage(
+      `<section class="band">${lead}</section>
+       <section class="band"><div class="band-head"><h2>Today</h2></div>${lead}</section>
+       <section class="band">${fold("<h3>Radio</h3>")}</section>`,
+    );
+    const bands = [...page.querySelectorAll(".band")];
+    expect(bands.map((band) => bare.some((rule) => band.matches(rule.selectorText)))).toEqual([true, false, false]);
+  });
+
   // The published page's policy lets nothing in but pictures over https: no fonts, no files.
   it.each(NEW)("%s asks the network for nothing", async (id) => {
     const css = await loadLook(id);
