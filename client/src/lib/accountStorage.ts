@@ -89,6 +89,8 @@ const NAMESPACES = {
   // The papers this account printed in this browser (day, lead headline, the Kitchen's
   // recipe): the next edition's number, recent headlines and recipes not to run again.
   "frontPage:prints": "device",
+  // How this browser's own prints were made (tokens, time, people), for "About this edition".
+  "frontPage:facts": "device",
   // The papers this account printed here whose published copy leaves out what the reader
   // keeps private (services/printJob `readWhole`), whole. Signing out ends them: a shared
   // device keeps no copy of what was kept off the public site.

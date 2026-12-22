@@ -9,7 +9,7 @@ import { act, cleanup, render, screen } from "@testing-library/react";
 vi.mock("@/hooks/useActiveAccountDisplay", () => ({ useActiveAccountDisplay: () => null }));
 
 import { MobileTabBar } from "./MobileTabBar";
-import { __resetBottomChrome } from "@/lib/bottomChrome";
+import { __resetBottomChrome, stepTabBarAside } from "@/lib/bottomChrome";
 
 let width: PropertyDescriptor | undefined;
 beforeEach(() => {
@@ -49,5 +49,24 @@ describe("the phone tab bar while someone types", () => {
     expect(padded).toContain("4rem");
     act(() => input.focus());
     expect(document.body.style.paddingBottom).toBe(padded);
+  });
+});
+
+describe("the phone tab bar while a paper is read", () => {
+  it("slides away and back, and comes back for a reader who gets to it by keyboard", () => {
+    render(<MobileTabBar />);
+    const bar = screen.getByTestId("mobile-tab-bar");
+    let back!: () => void;
+    act(() => void (back = stepTabBarAside()));
+    expect(bar).toHaveAttribute("data-aside", "true");
+    // Within reach still: nothing tells a screen reader that scrolling back brings it.
+    expect(bar.hasAttribute("inert")).toBe(false);
+    expect(bar).not.toHaveAttribute("aria-hidden");
+    act(() => screen.getByTestId("tab-search").focus());
+    expect(bar).not.toHaveAttribute("data-aside");
+    act(() => screen.getByTestId("tab-search").blur());
+    expect(bar).toHaveAttribute("data-aside", "true");
+    act(() => back());
+    expect(bar).not.toHaveAttribute("data-aside");
   });
 });

@@ -1,5 +1,5 @@
-import { Suspense, lazy, useEffect, useRef, useState } from "react";
-import { registerBottomChrome } from "@/lib/bottomChrome";
+import { Suspense, lazy, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { registerBottomChrome, tabBarAside, watchTabBarAside } from "@/lib/bottomChrome";
 import { useLocation } from "wouter";
 import { useLoginHref } from "@/hooks/useLoginHref";
 import { Search, Home, Users, LogIn, MessageCircle } from "lucide-react";
@@ -35,6 +35,11 @@ export function MobileTabBar() {
   // shrinks its own toolbar when a field takes focus without telling the page, and this bar
   // stayed where the toolbar used to end, with results showing through the strip below it.
   const editing = useEditingText();
+  // And while a paper is read on a phone (lib/bottomChrome). It stays within reach of a screen
+  // reader and the Tab key then: nothing says to them that scrolling back brings it.
+  const reading = useSyncExternalStore(watchTabBarAside, tabBarAside, () => false);
+  const [reached, setReached] = useState(false);
+  const aside = editing || (reading && !reached);
   const navRef = useRef<HTMLElement | null>(null);
   // Hidden is out of reach too: `inert` takes the buttons out of the tab order, which
   // aria-hidden alone does not (Tab reached invisible buttons, and Enter still navigated).
@@ -74,7 +79,7 @@ export function MobileTabBar() {
           "fixed inset-x-0 bottom-0 z-40 border-t border-slate-200/70 bg-white/85 backdrop-blur-xl backdrop-saturate-150 transition-[transform,opacity] duration-200 ease-out motion-reduce:transition-none dark:border-white/10 dark:bg-slate-950/85",
           // Faded as well as moved: Safari keeps drawing the page in the strip its toolbar
           // gave up, so a bar only slid down its own height was still there, untappable.
-          editing && "pointer-events-none opacity-0",
+          aside && "pointer-events-none opacity-0",
         )}
         style={{
           paddingBottom: "env(safe-area-inset-bottom)",
@@ -87,13 +92,16 @@ export function MobileTabBar() {
           // Safe here: a transform on this element creates a containing block for
           // its DESCENDANTS only, and the nav's children are just the tab buttons —
           // the account sheet is a sibling, not a child.
-          transform: editing ? "translate3d(0, 100%, 0)" : "translateZ(0)",
+          transform: aside ? "translate3d(0, 100%, 0)" : "translateZ(0)",
           WebkitBackfaceVisibility: "hidden",
         }}
         aria-label="Primary"
         aria-hidden={editing || undefined}
         data-testid="mobile-tab-bar"
         data-editing={editing ? "true" : undefined}
+        data-aside={aside ? "true" : undefined}
+        onFocus={() => setReached(true)}
+        onBlur={() => setReached(false)}
       >
         {/* Exactly the 4rem registered in the bottom-chrome ledger above: content-sized,
             the row came to 60px and left a 4px strip of page between it and the page. */}

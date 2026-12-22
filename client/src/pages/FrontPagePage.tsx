@@ -1,24 +1,20 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Link, useLocation, useSearch } from "wouter";
-import { AnimatePresence, motion } from "framer-motion";
 import {
   AlarmClock,
   AlertTriangle,
   Check,
   ChevronRight,
-  Download,
   Eye,
   Globe,
   Hourglass,
-  Info,
   Loader2,
   Lock,
   Newspaper,
   Palette,
   Pencil,
+  Printer,
   RotateCcw,
-  Settings2,
-  X,
 } from "lucide-react";
 import { AppHeader } from "@/components/AppHeader";
 import { Card } from "@/components/ui/card";
@@ -27,9 +23,8 @@ import { SectionHeader } from "@/components/ui/section-header";
 import { Button } from "@/components/ui/button";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Drawer, DrawerContent, DrawerTitle } from "@/components/ui/drawer";
-import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
-import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
-import { mergeSiteEditions, observerUrl, type EditionEntry } from "@/lib/frontPage/observerSite";
+import { TooltipProvider } from "@/components/ui/tooltip";
+import { editionPath, mergeSiteEditions, observerUrl, type EditionEntry } from "@/lib/frontPage/observerSite";
 import { observerToday, type Edition } from "@/lib/frontPage/today";
 import { fetchBlob, leadHeadline } from "@/services/observerSite";
 import { useObserverSite } from "@/hooks/useObserverSite";
@@ -57,7 +52,9 @@ import {
 } from "@/services/printJob";
 import {
   PLANNING,
+  editionDate,
   editionFullDate,
+  editionIsNear,
   editionTabs,
   elapsed,
   statusLine,
@@ -71,14 +68,12 @@ import { useScoringStatus } from "@/hooks/useScoringStatus";
 import { useTrustProviderStatus } from "@/hooks/useTrustProviderStatus";
 import { useQueryClient } from "@tanstack/react-query";
 import { wotStepOf, type WotStep } from "@/lib/frontPage/setupSteps";
-import { pageWidth } from "@/lib/pageWidth";
 import { useHasMywot } from "@/hooks/useHasMywot";
 import { useAgentKeys } from "@/hooks/useAgentKeys";
 import { useHouseModel } from "@/hooks/useHouseModel";
 import { HOUSE_NAME, houseKey, isHouse } from "@/lib/houseModel";
 import { useHouseChoice } from "@/hooks/useHouseChoice";
 import { FEATURES } from "@/config/featureFlags";
-import { usePrefersReducedMotion } from "@/hooks/usePrefersReducedMotion";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { logout } from "@/accounts/login-flow";
 import { apiRoot, providerName, type AgentKey } from "@/lib/agentKeys";
@@ -111,7 +106,11 @@ import {
 } from "@/lib/frontPage/observerSchedule";
 import { browserTimeZone, readTask, type TaskTags } from "@/lib/scheduledTasks";
 import { useObserverSchedule } from "@/hooks/useObserverSchedule";
-import { DayStrip, TODAY, type StripDay } from "@/components/frontPage/DayStrip";
+import { TODAY, type StandPaper } from "@/components/frontPage/Newsstand";
+import { PaperBar, type BarAction, type BarOpen } from "@/components/frontPage/PaperBar";
+import { aboutEdition } from "@/lib/frontPage/aboutEdition";
+import { withFacts } from "@/lib/frontPage/editionFacts";
+import { followPaper, type Following, type PaperRoom } from "@/lib/frontPage/reading";
 import { FirstRun, type FoundOutcome } from "@/components/frontPage/FirstRun";
 import { withFirstRunAnswers, type FirstRunAnswers } from "@/lib/frontPage/firstRun";
 import { firstRunSeen, markFirstRunSeen } from "@/lib/frontPage/firstRunSeen";
@@ -152,16 +151,17 @@ import {
 import { useKeyModels } from "@/hooks/useKeyModels";
 import { SAVED, useScheduleEdits, type Saved } from "@/hooks/useScheduleEdits";
 import { useNow } from "@/hooks/useNow";
+import { useReadingBars } from "@/hooks/useReadingBars";
 import { RoutstrPrintNote } from "@/components/settings/RoutstrPanel";
 
 /**
  * Today's front page: the Nostr Observer's daily paper, written from the reader's own
  * web of trust by the reader's own AI key. One page in every state: the paper fills it
  * (today's when there is one, printed here, in Amethyst, or anywhere else; else the latest,
- * dated), the days run across the top, and everything about the reader's paper (printing,
+ * dated), one bar over it says which paper it is and steps aside while it is read, and everything about the reader's paper (printing,
  * delivery, publishing) is the "Your paper" panel at the side, a sheet on a phone. With "Publish to my Observer"
  * on, each clean paper also goes to the reader's public Observer site (quartz
- * `plans/2026-11-11-observer-site.md`), and the days across the top read the earlier ones
+ * `plans/2026-11-11-observer-site.md`), and the bar's list of papers reads the earlier ones
  * back from it. The just-printed paper also survives a reload of this tab.
  */
 
@@ -174,6 +174,7 @@ function fromEntry(entry: EditionEntry, html: string): Printed {
     code: entry.code ?? "",
     model: entry.model,
     printedAt: entry.printedAt ? entry.printedAt * 1000 : Date.parse(`${entry.day}T12:00:00Z`),
+    dayOnly: !entry.printedAt,
     events: entry.posts,
     quotes: entry.quotesVerified,
     rounds: 1,
@@ -389,7 +390,7 @@ function FrontPageBody({ user }: { user: ReturnType<typeof useActiveAccountDispl
   // With no paper today the newest earlier one is the page, said to be that day's: a reader
   // arriving before the morning's print reads a paper, not a form.
   const latest = !asked && !today ? (past[0] ?? null) : null;
-  // Whether the strip's way back to today can step back in history (the reader left today
+  // Whether the bar's way back to today can step back in history (the reader left today
   // here, so one entry was added) or must replace a link that was opened directly. Moving
   // between past days replaces, so Back is always one step from any of them.
   const pushedPast = useRef(false);
@@ -432,10 +433,11 @@ function FrontPageBody({ user }: { user: ReturnType<typeof useActiveAccountDispl
   // from then on it is the reader's, and never opens or shuts by itself.
   const narrow = useIsMobile(PANEL_BESIDE);
   const [panel, setPanel] = useState<boolean | null>(null);
+  const [barOpen, setBarOpen] = useState<BarOpen>(null);
   const panelId = useId();
   const panelRef = useRef<HTMLDivElement>(null);
   const printRef = useRef<HTMLButtonElement>(null);
-  // The strip's "Print today's": the panel, and Print in it, wherever the reader was. Focus
+  // The bar's "Print today's", when Print can't start from there: the panel, and Print in it, wherever the reader was. Focus
   // goes to Print, or to the panel while Print is off (setup, a list still loading) and
   // can't take it. The sheet isn't in the page until after it opens, and takes its focus
   // then (`onOpenAutoFocus`), so the wish is held until one of the two has served it.
@@ -463,35 +465,42 @@ function FrontPageBody({ user }: { user: ReturnType<typeof useActiveAccountDispl
     printWanted.current = false;
     focusPanel(true);
   }, [printAsked]);
-  // The days across the top: today's place first, then the earlier papers, newest first.
+  // The reader's papers, newest first: today's when there is one, then the earlier ones.
   const tabs = editionTabs(
     past.map((e) => ({ at: editionAt(e), timed: e.printedAt !== undefined })),
     when.now,
     when.zone,
     !!today,
   );
-  const stripDays: StripDay[] = past.map((edition, i) => {
+  const leadOf = (edition: Edition<Printed>) => {
     const code = edition.from === "site" ? edition.entry.code : edition.paper.code;
-    return {
+    return editionHeadline(edition) ?? (code ? `Edition No. ${code}` : null);
+  };
+  const papers: StandPaper[] = [
+    ...(today
+      ? [
+          {
+            day: TODAY,
+            label: "Today",
+            date: editionDate(when.now, when.now, when.zone),
+            near: true,
+            lead: leadOf(today),
+          },
+        ]
+      : []),
+    ...past.map((edition, i) => ({
       day: edition.day,
-      ...tabs[i],
-      lead: pastHeadline(edition) ?? (code ? `Edition No. ${code}` : null),
-    };
-  });
-  const dayStrip = (
-    <DayStrip
-      printedToday={!!today}
-      todayDate={editionFullDate(when.now, when.zone)}
-      current={asked ?? latest?.day ?? TODAY}
-      days={stripDays}
-      // With no paper today the first place is the way to print it.
-      onToday={today ? backToToday : askPrint}
-      onDay={(day) => {
-        const edition = past.find((e) => e.day === day);
-        if (edition) openPast(edition);
-      }}
-    />
-  );
+      label: tabs[i].label,
+      date: editionDate(editionAt(edition), when.now, when.zone),
+      near: editionIsNear(editionAt(edition), when.now, when.zone),
+      lead: leadOf(edition),
+    })),
+  ];
+  const openPaper = (day: string) => {
+    if (day === TODAY) return backToToday();
+    const edition = past.find((e) => e.day === day);
+    if (edition) openPast(edition);
+  };
 
   const displayName = user?.displayName ?? "";
 
@@ -630,10 +639,12 @@ function FrontPageBody({ user }: { user: ReturnType<typeof useActiveAccountDispl
     <RoutstrPrintNote entry={printsWithHouse ? null : key} model={routstrModel} variant="schedule" effort={effort} />
   );
 
-  const print = () => {
+  const print = (from: "panel" | "bar" = "panel") => {
     if (!key || !pubkey || !model) return;
     // The sheet would cover the progress: it steps aside.
     if (narrow) setPanel(false);
+    // What it is doing, and what leaving does, are said once as it starts; the open panel says it itself.
+    if (viewed && (narrow || from === "bar")) setBarOpen("action");
     startPrint({
       pubkey,
       key,
@@ -727,44 +738,154 @@ function FrontPageBody({ user }: { user: ReturnType<typeof useActiveAccountDispl
     run.state !== "running" &&
     publishState.state === "idle" &&
     !site?.editions.some((e) => e.printedAt === today.printedAt);
-  const publishOffer = unpublished && page && (
-    <PublishOffer onPublish={() => offerPublish(pubkey, page, displayName)} />
-  );
-  const notice = publishState.state === "confirm" && pubkey && (
-    <ObserverNotice
-      pubkey={pubkey}
-      onPublish={() => confirmPublish(pubkey, displayName)}
-      onNotNow={() => declinePublish(pubkey)}
-    />
-  );
-  const runStatus = (
-    <AnimatePresence mode="wait">
-      {run.state === "running" && (
-        <Fade key="running">
-          <Progress progress={job!.progress} onCancel={cancelPrint} />
-        </Fade>
-      )}
-      {run.state === "error" && (
-        <Fade key="error">
-          <Alert variant="destructive" data-testid="front-page-error">
-            <AlertTriangle className="h-4 w-4" />
-            <AlertTitle>No paper today</AlertTitle>
-            <AlertDescription>{run.message}</AlertDescription>
-          </Alert>
-        </Fade>
-      )}
-      {run.state === "refused" && (
-        <Fade key="refused">
-          <Refused violations={run.violations} changes={run.changes} />
-        </Fade>
-      )}
-      {run.state === "pending" && pubkey && (
-        <Fade key="pending">
-          <TurnedAway settled={!!run.settled} onDismiss={() => dismissPending(pubkey)} />
-        </Fade>
-      )}
-    </AnimatePresence>
-  );
+  // "On your Observer", said for a moment once a publish goes through, and not on every visit after.
+  const justPublished = useJustPublished(publishState.state);
+  const access = scheduleState.status;
+  const closed = access === "locked" || access === "failed";
+  const readable = access === "ready" || access === "none";
+  const waiting = access === "loading";
+  const again = blocker === null && readable && model ? () => print("bar") : askPrint;
+  // The one thing there is to do about the reader's paper, or that is being done. What concerns
+  // today's paper is said beside today's alone: by an older one it would seem to be that one's.
+  const onToday = !!today && viewing === today;
+  const publishAgain = () => {
+    setBarOpen(null);
+    if (page && pubkey) offerPublish(pubkey, page, displayName);
+  };
+  const action = ((): BarAction | null => {
+    if (run.state === "running") {
+      return {
+        kind: "printing",
+        label: "Printing…",
+        state: "busy",
+        details: {
+          title: "Printing today's paper",
+          body: <Progress progress={job!.progress} onCancel={cancelPrint} />,
+        },
+      };
+    }
+    if (onToday && publishState.state === "confirm" && pubkey) {
+      return {
+        kind: "ask",
+        label: "Publish",
+        state: "do",
+        icon: Globe,
+        details: {
+          title: "Publish to your public Observer?",
+          quiet: true,
+          body: (
+            <ObserverNotice
+              pubkey={pubkey}
+              onPublish={() => confirmPublish(pubkey, displayName)}
+              onNotNow={() => {
+                setBarOpen(null);
+                declinePublish(pubkey);
+              }}
+            />
+          ),
+        },
+      };
+    }
+    if (run.state === "error" || run.state === "refused") {
+      return {
+        kind: "not-printed",
+        label: "Try again",
+        says: "today's paper didn't print",
+        state: "trouble",
+        details: {
+          title: "No paper today",
+          body: (
+            <div className="space-y-4">
+              {run.state === "error" ? (
+                <Alert variant="destructive" data-testid="front-page-error">
+                  <AlertTriangle className="h-4 w-4" />
+                  <AlertTitle>It didn't print</AlertTitle>
+                  <AlertDescription>{run.message}</AlertDescription>
+                </Alert>
+              ) : (
+                <Refused violations={run.violations} changes={run.changes} />
+              )}
+              <Button className="w-full" onClick={again} data-testid="front-page-try-again">
+                Print again
+              </Button>
+            </div>
+          ),
+        },
+      };
+    }
+    if (run.state === "pending" && pubkey) {
+      return {
+        kind: run.settled ? "ready-now" : "turned-away",
+        label: run.settled ? "Print today's" : "Not printed",
+        state: run.settled ? "do" : "trouble",
+        details: {
+          title: run.settled ? "Your ranking is ready now" : "Not printed yet",
+          body: <TurnedAway settled={!!run.settled} onPrint={again} onDismiss={() => dismissPending(pubkey)} />,
+        },
+      };
+    }
+    if (onToday && publishState.state === "publishing") {
+      return { kind: "publishing", label: "Publishing…", state: "busy" };
+    }
+    if (onToday && publishState.state === "failed") {
+      const noServer = publishState.reason === "no-servers";
+      return {
+        kind: "not-published",
+        label: noServer ? "Not published" : "Try again",
+        says: noServer ? undefined : "today's paper isn't on your Observer",
+        state: "trouble",
+        details: {
+          title: "Not on your Observer",
+          body: (
+            <div className="space-y-4 text-sm" data-testid="front-page-publish-status">
+              <p className="text-foreground">
+                {noServer ? "Your Observer needs a file server to keep your papers on." : publishState.message}
+              </p>
+              <p className="text-muted-foreground">Your paper is safe on this device.</p>
+              {noServer ? (
+                <Button asChild className="w-full">
+                  <Link href={FILE_SERVERS_SETTINGS} data-testid="front-page-publish-add-server">
+                    Add a Blossom server
+                  </Link>
+                </Button>
+              ) : (
+                <Button className="w-full" onClick={publishAgain} data-testid="front-page-publish-retry">
+                  Try again
+                </Button>
+              )}
+            </div>
+          ),
+        },
+      };
+    }
+    if (onToday && unpublished) {
+      return {
+        kind: "unpublished",
+        label: "Publish",
+        says: "today's paper isn't on your Observer yet",
+        state: "do",
+        icon: Globe,
+        onPress: publishAgain,
+      };
+    }
+    if (onToday && justPublished) return { kind: "published", label: "Published", state: "done" };
+    // Beside the open panel it would be a second Print.
+    if (!today && sitesKnown && !checking && !(panelOpen && !narrow)) {
+      return { kind: "print", label: "Print today's", state: "do", icon: Printer, onPress: again };
+    }
+    return null;
+  })();
+  const actionKind = action?.kind ?? null;
+  // The first publish is a question, so it is asked, and not left behind a button. What is open of
+  // an action that is over goes with it.
+  const hasDetails = !!action?.details;
+  useEffect(() => {
+    if (actionKind === "ask") setBarOpen("action");
+  }, [actionKind]);
+  useEffect(() => {
+    if (!hasDetails) setBarOpen((held) => (held === "action" ? null : held));
+  }, [hasDetails]);
+
   const setupCard = setupShown && (
     <SetupChecklist keyStep={keyStep} wot={wotStep} hasEditions={hasEditions} onUnlock={keys.reveal} />
   );
@@ -773,19 +894,9 @@ function FrontPageBody({ user }: { user: ReturnType<typeof useActiveAccountDispl
       <Loader2 className="h-4 w-4 animate-spin" /> Checking…
     </div>
   );
-  const statusShown =
-    !!notice ||
-    !!publishOffer ||
-    (publishState.state !== "idle" && publishState.state !== "confirm") ||
-    run.state !== "idle";
-
   // The panel's contents, the same beside the paper and in the sheet: where today's paper stands,
   // Print, and a row for each setting. A print reads the paper's settings from the schedule this
   // session has open (services/printJob) and prints without them when it isn't.
-  const access = scheduleState.status;
-  const closed = access === "locked" || access === "failed";
-  const readable = access === "ready" || access === "none";
-  const waiting = access === "loading";
   const { saving } = edits;
   const settings: Setting<SettingId>[] = !pubkey
     ? []
@@ -928,7 +1039,7 @@ function FrontPageBody({ user }: { user: ReturnType<typeof useActiveAccountDispl
                 failed={access === "failed"}
                 printRef={printRef}
                 onOpen={scheduleState.reveal}
-                onPrint={blocker === null && model ? print : undefined}
+                onPrint={blocker === null && model ? () => print() : undefined}
               />
             ) : (
               blocker === null && (
@@ -938,7 +1049,7 @@ function FrontPageBody({ user }: { user: ReturnType<typeof useActiveAccountDispl
                   canPrint={!!model}
                   again={!!shown}
                   printRef={printRef}
-                  onPrint={print}
+                  onPrint={() => print()}
                 />
               )
             )}
@@ -978,6 +1089,20 @@ function FrontPageBody({ user }: { user: ReturnType<typeof useActiveAccountDispl
     </div>
   );
 
+  // The bars over the paper step aside while it is read, and come back for whatever is new in them.
+  const reading = useReadingBars({ reading: !!viewed?.html, held: barOpen !== null || (narrow && panelOpen) });
+  const showBars = reading.show;
+  const onPage = viewing ? `${viewing.day}-${viewed?.code}-${viewed?.printedAt}` : null;
+  useEffect(() => showBars(), [showBars, onPage, actionKind]);
+  // This paper's own address on the Observer it is published to, so what is sent is what is read:
+  // the site's front page is another paper tomorrow.
+  const viewedEntry =
+    viewing?.from === "site"
+      ? viewing.entry
+      : viewing && site?.editions.find((e) => e.printedAt !== undefined && e.printedAt === viewing.printedAt);
+  const siteOf = viewing?.from === "site" && viewing.byRunner ? runner : pubkey;
+  const viewedLink = viewedEntry && siteOf ? `${observerUrl(siteOf)}${editionPath(viewedEntry.day)}` : null;
+
   // Said once both sites have answered: a silence is never read as "none".
   const noPapers = hasEditions === false && (!runner || !!runnerShown?.settled);
 
@@ -1015,13 +1140,27 @@ function FrontPageBody({ user }: { user: ReturnType<typeof useActiveAccountDispl
 
   return (
     <TooltipProvider delayDuration={300}>
-      {/* One page in every state, and it reads like a reader: the whole space under the app
-          header, one slim toolbar, the paper scrolling inside its own frame, and the panel
-          beside it. What changes is which edition is in the frame. */}
-      <div className="flex h-[calc(100dvh-var(--bs-bottom-chrome,0px))] flex-col bg-background">
+      {/* One page in every state, and it reads like a reader: the paper has the whole window and
+          scrolls inside its own frame, the bars lie over its two ends and step aside while it is
+          read (hooks/useReadingBars), and the panel stands beside it. What changes is which
+          edition is in the frame. */}
+      <div
+        ref={reading.root}
+        className="relative flex h-[calc(100dvh-var(--bs-bottom-chrome,0px))] flex-col bg-background"
+        data-testid="front-page-view"
+        data-reading={reading.away}
+      >
         {/* The page is all paper and panel, with no corner to spare for a floating button: it
             stood over the text wherever the reader scrolled. It is given a place in the header. */}
-        {user && <AppHeader user={user} onLogout={() => logout()} cornerDock />}
+        <div
+          ref={reading.header}
+          className={cn("relative z-40 shrink-0 bg-background", SLIDE)}
+          style={slid(reading.up)}
+          // The Tab key gets to it while it is away: it comes back.
+          onFocusCapture={showBars}
+        >
+          {user && <AppHeader user={user} onLogout={() => logout()} cornerDock />}
+        </div>
         <main
           className="flex min-h-0 flex-1 flex-col"
           data-testid={
@@ -1033,53 +1172,85 @@ function FrontPageBody({ user }: { user: ReturnType<typeof useActiveAccountDispl
           }
           data-day={viewing?.day}
         >
-          {/* `short:` is a phone on its side (tailwind.config): every line of height not
-              spent here is the paper's. */}
-          <div className="shrink-0 border-b border-border px-3 py-1.5 sm:px-4 short:py-0.5">
-            <PaperHeader
-              when={when}
-              page={viewed}
-              strip={dayStrip}
-              missingDay={askedMissing ? asked : null}
+          <div
+            ref={reading.bar}
+            className={cn("relative z-30 shrink-0 border-b border-border bg-background", SLIDE)}
+            style={slid(reading.up)}
+            onFocusCapture={showBars}
+          >
+            <PaperBar
+              narrow={narrow}
+              title={
+                viewed
+                  ? editionFullDate(viewed.printedAt, when.zone)
+                  : askedMissing && asked
+                    ? editionFullDate(Date.parse(`${asked}T12:00:00Z`), when.zone)
+                    : "The Observer"
+              }
+              papers={papers}
+              current={asked ?? latest?.day ?? TODAY}
+              onPick={openPaper}
+              // With no paper on the page there is room to say it there.
+              action={viewed || !action?.details ? action : null}
+              link={viewedLink}
+              onDownload={viewed?.html ? () => download(viewed) : null}
+              about={viewed && <AboutEdition page={pubkey ? withFacts(pubkey, viewed) : viewed} zone={when.zone} />}
+              open={barOpen}
+              onOpen={setBarOpen}
               panelOpen={panelOpen}
               panelId={panelId}
               onTogglePanel={() => (panelOpen ? shutPanel() : setPanel(true))}
             />
           </div>
-          <div className="relative flex min-h-0 flex-1">
-            <div className="flex min-w-0 flex-1 flex-col">
-              {latest && (
-                <p
-                  // On a short screen the day strip's pressed day says it alone.
-                  className="shrink-0 border-b border-border bg-muted/40 px-3 py-1.5 text-xs text-muted-foreground sm:px-4 short:hidden"
-                  data-testid="front-page-latest"
-                >
-                  Your latest paper, from{" "}
-                  <span className="font-medium text-foreground">{editionFullDate(editionAt(latest), when.zone)}</span>.{" "}
-                  {busy ? "Today's is being printed." : "Today's hasn't been printed yet."}
-                </p>
-              )}
-              {statusShown && (
+          {/* The one line read out as a print goes on: the step, never the clock or the log. */}
+          {run.state === "running" && <PrintStatus progress={job!.progress} />}
+          {viewed && viewing ? (
+            <>
+              {/* How much of it is read: on the bars' edge, and at the top of the screen once they are gone. */}
+              <div
+                className={cn("pointer-events-none absolute inset-x-0 top-0 z-30 h-0.5", SLIDE)}
+                style={{ transform: `translateY(${Math.max(0, reading.bars - 2)}px)` }}
+                aria-hidden="true"
+              >
                 <div
-                  className={cn(pageWidth("standard"), "relative max-h-[45%] shrink-0 space-y-3 overflow-y-auto py-3")}
-                >
-                  {notice}
-                  {publishOffer}
-                  <PublishStatus
-                    state={publishState}
-                    onRetry={() => page && pubkey && offerPublish(pubkey, page, displayName)}
-                  />
-                  {runStatus}
-                </div>
-              )}
-              {viewed && viewing ? (
+                  ref={reading.line}
+                  className="h-full origin-left bg-brand-primary"
+                  style={{ transform: "scaleX(0)" }}
+                  data-testid="front-page-read"
+                />
+              </div>
+              <div
+                className="absolute inset-x-0 top-0 flex"
+                style={{
+                  right: panelOpen && !narrow ? PANEL_WIDTH : 0,
+                  // Under the tab bar too, down into the room the body keeps for it.
+                  bottom: "calc(-1 * var(--bs-bottom-chrome, 0px))",
+                }}
+              >
                 <PaperFrame
-                  key={`${viewing.day}-${viewed.code}-${viewed.printedAt}`}
+                  key={onPage}
                   page={viewed}
                   zone={when.zone}
                   look={paperLook}
                   failed={failedOf(viewing)}
+                  room={reading.room}
+                  onTurn={reading.onTurn}
+                  onRead={reading.onRead}
                 />
+              </div>
+            </>
+          ) : (
+            <div
+              className="flex min-h-0 flex-1 flex-col"
+              style={{ marginRight: panelOpen && !narrow ? PANEL_WIDTH : 0 }}
+            >
+              {action?.details ? (
+                <div className="relative min-h-0 flex-1 overflow-y-auto p-4">
+                  <Card className="mx-auto w-full max-w-lg space-y-4 p-4 sm:mt-[8vh] sm:p-5">
+                    <h2 className="font-display text-lg font-semibold text-foreground">{action.details.title}</h2>
+                    {action.details.body}
+                  </Card>
+                </div>
               ) : asked ? (
                 <div className="grid min-h-0 flex-1 place-items-center bg-background p-4 text-sm text-muted-foreground">
                   {askedMissing ? (
@@ -1092,21 +1263,23 @@ function FrontPageBody({ user }: { user: ReturnType<typeof useActiveAccountDispl
                 <NoPaper founded={noPapers} />
               )}
             </div>
-            {panelOpen && !narrow && (
-              <aside
-                ref={panelRef}
-                id={panelId}
-                tabIndex={-1}
-                aria-label="Your paper"
-                // A part that scrolls is positioned (`relative`), here and below: text for a screen
-                // reader alone would be laid out against the page, and the page scroll on past it.
-                className="relative flex w-[340px] shrink-0 flex-col overflow-y-auto border-l border-border bg-card outline-none"
-                data-testid="front-page-panel"
-              >
-                {panelBody}
-              </aside>
-            )}
-          </div>
+          )}
+          {panelOpen && !narrow && (
+            <aside
+              ref={panelRef}
+              id={panelId}
+              tabIndex={-1}
+              aria-label="Your paper"
+              // It gains the height the header gives up. A part that scrolls is positioned, here and
+              // below: text for a screen reader alone would be laid out against the page, and the
+              // page scroll on past it.
+              className="absolute bottom-0 right-0 z-10 flex flex-col overflow-y-auto border-l border-border bg-card outline-none transition-[top] duration-200 ease-out motion-reduce:transition-none"
+              style={{ width: PANEL_WIDTH, top: reading.bars }}
+              data-testid="front-page-panel"
+            >
+              {panelBody}
+            </aside>
+          )}
         </main>
       </div>
       {/* With no room beside the paper, the same panel is a sheet from the bottom: pulled
@@ -1148,6 +1321,28 @@ function FrontPageBody({ user }: { user: ReturnType<typeof useActiveAccountDispl
 
 /** Below this the panel has no room beside the paper (Tailwind's lg). */
 const PANEL_BESIDE = 1024;
+const PANEL_WIDTH = 340;
+
+const SLIDE = "transition-transform duration-200 ease-out motion-reduce:transition-none";
+/** No transform at rest: one would hold what a bar opens over the whole screen inside the bar. */
+const slid = (up: number) => (up > 0 ? { transform: `translateY(-${up}px)` } : undefined);
+
+/** How long a publish that went through is said. */
+const PUBLISHED_FOR_MS = 4_000;
+/** True for a moment once a publish that was under way here goes through. */
+function useJustPublished(state: PublishState["state"]): boolean {
+  const [said, setSaid] = useState(false);
+  const was = useRef(state);
+  useEffect(() => {
+    const before = was.current;
+    was.current = state;
+    if (state !== "published" || before === "published") return setSaid(false);
+    setSaid(true);
+    const timer = setTimeout(() => setSaid(false), PUBLISHED_FOR_MS);
+    return () => clearTimeout(timer);
+  }, [state]);
+  return said;
+}
 
 /** As long as a double-click takes, and shorter than reading what just appeared. */
 const UNLOCK_GUARD_MS = 600;
@@ -1230,110 +1425,28 @@ function useEditionHtml(
   }, [sha, known, serversKey, setFetched, setMissed]);
 }
 
-function Fade({ children }: { children: React.ReactNode }) {
-  const reduced = usePrefersReducedMotion();
-  return (
-    <motion.div
-      initial={reduced ? false : { opacity: 0, y: 8 }}
-      animate={{ opacity: 1, y: 0 }}
-      exit={reduced ? undefined : { opacity: 0 }}
-      transition={{ duration: 0.2 }}
-    >
-      {children}
-    </motion.div>
-  );
-}
-
 /**
  * The search relay turned the print away: it doesn't rank through the reader yet. Said until
  * the reader prints again or dismisses it, including once a later check says it ranks now.
  */
-function TurnedAway({ settled, onDismiss }: { settled: boolean; onDismiss: () => void }) {
+function TurnedAway({ settled, onPrint, onDismiss }: { settled: boolean; onPrint: () => void; onDismiss: () => void }) {
   return (
-    <Alert data-testid="front-page-turned-away" data-settled={settled}>
-      <AlertTriangle className="h-4 w-4" />
-      <AlertTitle>{settled ? "Your ranking is ready now" : "Not printed yet"}</AlertTitle>
-      <AlertDescription className="flex flex-wrap items-center gap-x-2 gap-y-1">
-        <span className="min-w-0 flex-1">
-          {settled
-            ? "Search ranks through you now. Print again for today's paper."
-            : "Search isn't ranking through you yet, so the print was turned away. It's checked again; print once it's ready."}
-        </span>
-        <Button variant="ghost" size="sm" onClick={onDismiss} data-testid="front-page-turned-away-dismiss">
+    <div className="space-y-4 text-sm" data-testid="front-page-turned-away" data-settled={settled}>
+      <p className="text-foreground">
+        {settled
+          ? "Your ranking is ready now: search ranks through you. Print again for today's paper."
+          : "Search isn't ranking through you yet, so the print was turned away. It's checked again; print once it's ready."}
+      </p>
+      <div className="flex gap-2">
+        <Button variant="outline" className="flex-1" onClick={onDismiss} data-testid="front-page-turned-away-dismiss">
           Dismiss
         </Button>
-      </AlertDescription>
-    </Alert>
-  );
-}
-
-function PublishStatus({ state, onRetry }: { state: PublishState; onRetry: () => void }) {
-  if (state.state === "idle" || state.state === "confirm") return null;
-  return (
-    // Wraps on a phone: the message takes the rest of the line and the action drops below it,
-    // rather than cutting the message off.
-    <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm" data-testid="front-page-publish-status">
-      {state.state === "publishing" && (
-        <>
-          <Loader2 className="h-3.5 w-3.5 animate-spin text-muted-foreground" />
-          <span className="text-muted-foreground">Publishing to your Observer…</span>
-        </>
-      )}
-      {state.state === "published" && (
-        <>
-          <Globe className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
-          <span className="text-muted-foreground">On your Observer</span>
-        </>
-      )}
-      {state.state === "failed" && state.reason === "no-servers" && (
-        <>
-          <AlertTriangle className="h-3.5 w-3.5 shrink-0 text-amber-600 dark:text-amber-400" />
-          <span className="min-w-0 flex-1 text-muted-foreground">Your Observer needs a file server</span>
-          <Button
-            asChild
-            variant="ghost"
-            size="sm"
-            className="h-7 shrink-0 px-2"
-            data-testid="front-page-publish-add-server"
-          >
-            <Link href={FILE_SERVERS_SETTINGS}>Add a Blossom server</Link>
+        {settled && (
+          <Button className="flex-1" onClick={onPrint}>
+            Print today's
           </Button>
-        </>
-      )}
-      {state.state === "failed" && state.reason !== "no-servers" && (
-        <>
-          <AlertTriangle className="h-3.5 w-3.5 shrink-0 text-amber-600 dark:text-amber-400" />
-          <span className="min-w-0 flex-1 text-muted-foreground">{state.message}</span>
-          <Button
-            variant="ghost"
-            size="sm"
-            className="h-7 shrink-0 px-2"
-            onClick={onRetry}
-            data-testid="front-page-publish-retry"
-          >
-            <RotateCcw className="mr-1 h-3.5 w-3.5" /> Retry
-          </Button>
-        </>
-      )}
-    </div>
-  );
-}
-
-/** Today's paper, printed in this tab, isn't on the reader's Observer: the way to put it there. */
-function PublishOffer({ onPublish }: { onPublish: () => void }) {
-  return (
-    <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm" data-testid="front-page-publish-offer">
-      <Globe className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
-      <span className="min-w-0 flex-1 text-muted-foreground">Not on your Observer yet</span>
-      <Button
-        variant="ghost"
-        size="sm"
-        className="h-7 shrink-0 px-2"
-        onClick={onPublish}
-        data-testid="front-page-publish-offer-ok"
-      >
-        Publish
-      </Button>
+        )}
+      </div>
     </div>
   );
 }
@@ -1352,39 +1465,28 @@ function ObserverNotice({
   onNotNow: () => void;
 }) {
   return (
-    <Card
-      className="flex flex-col gap-4 p-4 sm:flex-row sm:items-start sm:p-5"
-      data-testid="front-page-observer-notice"
-    >
-      <div className="flex min-w-0 flex-1 items-start gap-4">
-        <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-muted text-muted-foreground">
-          <Globe className="h-5 w-5" />
-        </span>
-        <div className="min-w-0 flex-1 space-y-1">
-          <p className="font-medium text-foreground">Publish to your public Observer?</p>
-          <p className="text-sm text-muted-foreground">
-            Anyone can read{" "}
-            <a
-              href={observerUrl(pubkey)}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="font-medium text-foreground underline underline-offset-2"
-            >
-              your Observer
-            </a>
-            . To keep papers to yourself, choose “Only me” in Your paper, under “Who can read it”.
-          </p>
-        </div>
-      </div>
-      <div className="flex shrink-0 gap-2 sm:self-center">
-        <Button size="sm" variant="ghost" onClick={onNotNow} data-testid="front-page-observer-notice-later">
+    <div className="space-y-4" data-testid="front-page-observer-notice">
+      <p className="text-sm text-muted-foreground">
+        Anyone can read{" "}
+        <a
+          href={observerUrl(pubkey)}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="font-medium text-foreground underline underline-offset-2"
+        >
+          your public Observer
+        </a>
+        . To keep papers to yourself, choose “Only me” in Your paper, under “Who can read it”.
+      </p>
+      <div className="flex gap-2">
+        <Button variant="outline" className="flex-1" onClick={onNotNow} data-testid="front-page-observer-notice-later">
           Not now
         </Button>
-        <Button size="sm" onClick={onPublish} data-testid="front-page-observer-notice-ok">
+        <Button className="flex-1" onClick={onPublish} data-testid="front-page-observer-notice-ok">
           Publish
         </Button>
       </div>
-    </Card>
+    </div>
   );
 }
 
@@ -1398,149 +1500,31 @@ interface When {
 const editionAt = (edition: Edition<Printed>) =>
   edition.printedAt !== undefined ? edition.printedAt * 1000 : Date.parse(`${edition.day}T12:00:00Z`);
 
-function pastHeadline(edition: Edition<Printed>): string | null {
+function editionHeadline(edition: Edition<Printed>): string | null {
   if (edition.from === "site") return edition.entry.headline?.trim() || null;
   return leadHeadline(edition.paper.html) || null;
 }
 
-function IconAction({
-  label,
-  onClick,
-  disabled,
-  testId,
-  children,
-}: {
-  label: string;
-  onClick?: () => void;
-  disabled?: boolean;
-  testId: string;
-  children: React.ReactNode;
-}) {
+/** "About this edition": what it drew on and how it was made (lib/frontPage/aboutEdition). */
+function AboutEdition({ page, zone }: { page: Printed; zone: string }) {
+  const groups = aboutEdition(page, zone);
   return (
-    <Tooltip>
-      <TooltipTrigger asChild>
-        <Button
-          variant="ghost"
-          size="icon"
-          className="h-9 w-9 text-muted-foreground hover:text-foreground"
-          onClick={onClick}
-          disabled={disabled}
-          aria-label={label}
-          data-testid={testId}
-        >
-          {children}
-        </Button>
-      </TooltipTrigger>
-      <TooltipContent>{label}</TooltipContent>
-    </Tooltip>
-  );
-}
-
-/**
- * The page's toolbar: the days across the top, with the one on the page marked, the paper's
- * actions as icons, and the button for the "Your paper" panel. The rest (edition number,
- * model, tokens, what the check removed) is one tap away in the info popover, not chips in
- * the reader's way.
- */
-function PaperHeader({
-  when,
-  page,
-  strip,
-  missingDay,
-  panelOpen,
-  panelId,
-  onTogglePanel,
-}: {
-  when: When;
-  /** Null with no paper on the page: one loading, none for the asked day, or none at all. */
-  page: Printed | null;
-  /** The days across the top: it marks the day on the page, so the title is for screen readers. */
-  strip: React.ReactNode;
-  /** An asked day with no edition: named in the title all the same. */
-  missingDay: string | null;
-  panelOpen: boolean;
-  panelId: string;
-  onTogglePanel: () => void;
-}) {
-  const at = page ? page.printedAt : missingDay ? Date.parse(`${missingDay}T12:00:00Z`) : null;
-  return (
-    <div className="flex items-center gap-2" data-testid="front-page-header">
-      <h1 className="sr-only" data-testid="front-page-day">
-        {at !== null ? editionFullDate(at, when.zone) : "The Observer"}
-      </h1>
-      {strip}
-      <div className="flex shrink-0 items-center">
-        {page && (
-          <IconAction
-            label="Download"
-            onClick={() => download(page)}
-            disabled={!page.html}
-            testId="front-page-download"
-          >
-            <Download className="h-4 w-4" />
-          </IconAction>
-        )}
-        {page && <EditionInfo page={page} zone={when.zone} />}
-        <Button
-          variant={panelOpen ? "secondary" : "ghost"}
-          size="sm"
-          // Named in words at every width: a phone's row keeps the room for it (DayStrip's "Print").
-          className="ml-1 h-9 gap-1 px-2 text-xs sm:gap-1.5 sm:px-2.5 sm:text-sm"
-          onClick={onTogglePanel}
-          aria-label="Your paper"
-          aria-expanded={panelOpen}
-          aria-controls={panelOpen ? panelId : undefined}
-          data-testid="front-page-panel-toggle"
-        >
-          <Settings2 className="h-4 w-4" />
-          <span>Your paper</span>
-        </Button>
-      </div>
+    <div className="space-y-4">
+      {groups.map(({ title, rows }) => (
+        <section key={title}>
+          <h3 className="mb-1.5 text-xs font-medium text-muted-foreground">{title}</h3>
+          <dl className="space-y-1.5 text-sm">
+            {rows.map(({ label, value }) => (
+              <div key={label} className="flex items-baseline justify-between gap-4">
+                <dt className="shrink-0 text-muted-foreground">{label}</dt>
+                <dd className="min-w-0 break-words text-right font-medium text-foreground">{value}</dd>
+              </div>
+            ))}
+          </dl>
+        </section>
+      ))}
+      <Changes changes={page.changes} />
     </div>
-  );
-}
-
-function EditionInfo({ page, zone }: { page: Printed; zone: string }) {
-  const tokens = page.usage ? (page.usage.promptTokens ?? 0) + (page.usage.completionTokens ?? 0) : null;
-  const rows: [string, string][] = [["Date", editionFullDate(page.printedAt, zone)]];
-  if (page.code) rows.push(["Edition", `No. ${page.code}`]);
-  // The counts live here, not over the paper: they aren't what the reader came for.
-  if (page.events !== undefined) rows.push(["Posts", page.events.toLocaleString()]);
-  if (page.quotes !== undefined) rows.push(["Quotes verified", String(page.quotes)]);
-  if (page.unanswered) rows.push(["Searches that didn't answer", String(page.unanswered)]);
-  if (page.model) rows.push(["Model", page.model]);
-  if (tokens) rows.push(["Tokens", tokens.toLocaleString()]);
-  if (page.rounds === 2) rows.push(["Check", "Fixed once"]);
-  return (
-    <Popover>
-      <Tooltip>
-        <TooltipTrigger asChild>
-          <PopoverTrigger asChild>
-            <Button
-              variant="ghost"
-              size="icon"
-              className="h-9 w-9 text-muted-foreground hover:text-foreground"
-              aria-label="About this edition"
-              data-testid="front-page-info"
-            >
-              <Info className="h-4 w-4" />
-            </Button>
-          </PopoverTrigger>
-        </TooltipTrigger>
-        <TooltipContent>About this edition</TooltipContent>
-      </Tooltip>
-      <PopoverContent align="end" className="w-72 space-y-3" data-testid="front-page-info-panel">
-        <dl className="grid grid-cols-[auto,1fr] gap-x-3 gap-y-1 text-sm">
-          {rows.map(([label, value]) => (
-            <div key={label} className="contents">
-              <dt className="text-muted-foreground">{label}</dt>
-              <dd className="truncate text-right font-medium text-foreground">{value}</dd>
-            </div>
-          ))}
-        </dl>
-        <Changes changes={page.changes} />
-      </PopoverContent>
-    </Popover>
   );
 }
 
@@ -1783,17 +1767,25 @@ function ChangeLink({
 
 const STEPS = ["probe", "pull", "plan", "write", "check"] as const;
 
+/** What a print is doing, read out as it changes, whether or not its steps are open. */
+function PrintStatus({ progress }: { progress: PrintProgress }) {
+  const now = useNow(60_000);
+  return (
+    <p className="sr-only" role="status" aria-live="polite" data-testid="front-page-progress-status">
+      {statusLine(progress, now, false)}
+    </p>
+  );
+}
+
+/** The print, step by step, with what leaving it does and the way to stop it. */
 function Progress({ progress, onCancel }: { progress: PrintProgress; onCancel: () => void }) {
   // Each second while the model is quiet, so the wait's clock moves; each minute otherwise.
   const waiting = progress.step === "write" && progress.write?.phase === "waiting";
   const now = useNow(waiting ? 1_000 : 60_000);
   const at = STEPS.indexOf(progress.step);
-  // A line and a note while it prints, so the paper beneath keeps the screen; the steps are a tap away.
-  const [unfolded, setUnfolded] = useState(false);
   // An installed app has no tab, and a phone stops it once it is off the screen (services/printJob).
   const [installed] = useState(isInstalledApp);
   const [open, setOpen] = useState(false);
-  const stepsId = useId();
   const detailsId = useId();
   const pull = progress.pull;
   const label: Record<(typeof STEPS)[number], string> = {
@@ -1805,46 +1797,8 @@ function Progress({ progress, onCancel }: { progress: PrintProgress; onCancel: (
   };
   const secondary = progress.step === "write" ? writeDetail(progress) : null;
   return (
-    <Card className="p-2 sm:p-3" data-testid="front-page-progress">
-      {/* The one line read out as it changes: the step, never the clock or the log. */}
-      <p className="sr-only" role="status" aria-live="polite" data-testid="front-page-progress-status">
-        {statusLine(progress, now, false)}
-      </p>
-      <div className="flex items-center gap-1">
-        <button
-          type="button"
-          className="flex min-h-9 min-w-0 flex-1 items-center gap-2.5 rounded-lg px-2 py-1 text-left text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-          aria-expanded={unfolded}
-          aria-controls={stepsId}
-          aria-label={unfolded ? "Hide the steps" : "Show the steps"}
-          onClick={() => setUnfolded((u) => !u)}
-          data-testid="front-page-progress-toggle"
-        >
-          <span className="grid h-6 w-6 shrink-0 place-items-center rounded-full bg-brand-primary/15 text-brand-primary">
-            <Loader2 className="h-3.5 w-3.5 animate-spin" />
-          </span>
-          <span className="min-w-0 flex-1 truncate text-foreground">{statusLine(progress, now)}</span>
-          <span className="shrink-0 text-xs tabular-nums text-muted-foreground">
-            {at + 1} of {STEPS.length}
-          </span>
-          <ChevronRight
-            className={cn("h-4 w-4 shrink-0 text-muted-foreground transition-transform", unfolded && "rotate-90")}
-            aria-hidden="true"
-          />
-        </button>
-        <Button variant="ghost" size="sm" className="shrink-0 px-2" onClick={onCancel} data-testid="front-page-cancel">
-          <X className="hidden h-4 w-4 sm:mr-1.5 sm:block" aria-hidden="true" />
-          Cancel
-        </Button>
-      </div>
-      {/* Always in view, folded or not: what leaving does is the one thing a reader must know. */}
-      <p className="px-2 pb-1 pt-1.5 text-xs text-muted-foreground" data-testid="front-page-keep-browsing">
-        You can keep browsing Brainstorm.{" "}
-        {installed
-          ? "Keep the app on screen: if you leave it, the print stops, and picks up when you're back."
-          : "Keep this tab open."}
-      </p>
-      <div id={stepsId} hidden={!unfolded} className="px-2 pb-2 pt-3" data-testid="front-page-steps">
+    <div className="space-y-4" data-testid="front-page-progress">
+      <div data-testid="front-page-steps">
         <ol className="space-y-3" aria-hidden="true">
           {STEPS.map((s, i) => {
             const state = i < at ? "done" : i === at ? "now" : "todo";
@@ -1892,25 +1846,33 @@ function Progress({ progress, onCancel }: { progress: PrintProgress; onCancel: (
             );
           })}
         </ol>
-        <div className="mt-2 flex items-center justify-between gap-2">
-          <Button
-            variant="ghost"
-            size="sm"
-            className="-ml-2 text-muted-foreground"
-            aria-expanded={open}
-            aria-controls={detailsId}
-            onClick={() => setOpen((o) => !o)}
-            data-testid="front-page-details-toggle"
-          >
-            <ChevronRight className={cn("mr-1 h-4 w-4 transition-transform", open && "rotate-90")} aria-hidden="true" />
-            {open ? "Hide details" : "Show details"}
-          </Button>
-        </div>
+        <Button
+          variant="ghost"
+          size="sm"
+          className="-ml-2 mt-2 text-muted-foreground"
+          aria-expanded={open}
+          aria-controls={detailsId}
+          onClick={() => setOpen((o) => !o)}
+          data-testid="front-page-details-toggle"
+        >
+          <ChevronRight className={cn("mr-1 h-4 w-4 transition-transform", open && "rotate-90")} aria-hidden="true" />
+          {open ? "Hide details" : "Show details"}
+        </Button>
         <div id={detailsId} hidden={!open}>
           {open && <PrintLog progress={progress} />}
         </div>
       </div>
-    </Card>
+      {/* What leaving does is the one thing a reader must know. */}
+      <p className="text-sm text-muted-foreground" data-testid="front-page-keep-browsing">
+        You can keep browsing Brainstorm.{" "}
+        {installed
+          ? "Keep the app on screen: if you leave it, the print stops, and picks up when you're back."
+          : "Keep this tab open."}
+      </p>
+      <Button variant="outline" className="w-full" onClick={onCancel} data-testid="front-page-cancel">
+        Cancel
+      </Button>
+    </div>
   );
 }
 
@@ -2011,7 +1973,14 @@ function download(page: Printed) {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
-const SANDBOX = "allow-popups allow-popups-to-escape-sandbox";
+/**
+ * What the paper's frame may do. Never `allow-scripts`: whatever a paper holds, nothing in it
+ * runs, and its own policy forbids it a second time. `allow-same-origin` is for this page's
+ * sake, not the paper's: without it the page can't see where the reader is in the paper
+ * (lib/frontPage/reading). The two together would undo the sandbox; alone, this one gives a
+ * page with no script nothing.
+ */
+const SANDBOX = "allow-same-origin allow-popups allow-popups-to-escape-sandbox";
 /**
  * The installed app has no tabs: a new one opens outside it, signed out. There a link to one
  * of the app's own pages takes the app's window, which the frame must be allowed to leave: on
@@ -2075,7 +2044,7 @@ function useLookCss(look: LookId): string | undefined {
 }
 
 /**
- * The paper on show (today's or a past edition), filling the space under the toolbar: it
+ * The paper on show (today's or a past edition), filling the page under its bars: it
  * scrolls inside its own frame, so the page itself never does (one scrollbar, on a phone
  * too). An edition read back from the site shows a spinner while its bytes are on their
  * way, and says so when no server had them.
@@ -2085,12 +2054,19 @@ function PaperFrame({
   zone,
   look,
   failed = false,
+  room,
+  onTurn,
+  onRead,
 }: {
   page: Printed;
   zone: string;
   /** The look the reader's paper wears; null when only the paper itself can say. */
   look: LookId | null;
   failed?: boolean;
+  /** What the page's bars take over it. */
+  room: PaperRoom;
+  onTurn: (down: boolean) => void;
+  onRead: (part: number) => void;
 }) {
   const [loaded, setLoaded] = useState(false);
   // Where the paper is read: its links to a person or a note lead to this app's own pages.
@@ -2109,19 +2085,40 @@ function PaperFrame({
   const html = useMemo(() => {
     if (!page.html) return "";
     if (wears !== "brainstorm") {
-      return css === undefined ? "" : dressPaper(page.html, { theme, fonts: "", app, look: { id: wears, css } });
+      return css === undefined
+        ? ""
+        : dressPaper(page.html, { theme, fonts: "", app, look: { id: wears, css }, room: true });
     }
-    return fonts !== undefined && faces !== undefined ? dressPaper(page.html, { theme, fonts, faces, app }) : "";
+    return fonts !== undefined && faces !== undefined
+      ? dressPaper(page.html, { theme, fonts, faces, app, room: true })
+      : "";
   }, [page.html, wears, css, theme, fonts, faces, app]);
   const ground = wears === "brainstorm" ? PAPER_GROUND[theme] : LOOK_GROUND[wears];
   // A new document is a new load: the spinner covers the turn from one theme to the other.
   useEffect(() => setLoaded(false), [html]);
+  const frame = useRef<HTMLIFrameElement>(null);
+  const following = useRef<Following | null>(null);
+  const roomNow = useRef(room);
+  useLayoutEffect(() => {
+    roomNow.current = room;
+    following.current?.settle();
+  }, [room]);
+  const shown = !!html;
+  useEffect(() => {
+    if (!shown || !frame.current) return;
+    const follow = followPaper(frame.current, { room: () => roomNow.current, onTurn, onRead });
+    following.current = follow;
+    return () => {
+      following.current = null;
+      follow.stop();
+    };
+  }, [shown, onTurn, onRead]);
   return (
     // The model writes the layout, and some pages run edge to edge: a margin of the paper's
     // own ground (the look's --paper) keeps the window's edge from clipping a folio's first letter.
     <div
-      // A short screen keeps the side margin and gives the paper the top and bottom ones.
-      className="relative flex min-h-0 flex-1 p-2 sm:p-4 short:py-0"
+      // At the sides alone: at the top and the foot the paper keeps clear of the bars itself (ROOM_CSS).
+      className="relative flex min-h-0 min-w-0 flex-1 px-2 sm:px-4"
       style={{ backgroundColor: ground }}
       data-testid="front-page-paper"
     >
@@ -2146,6 +2143,7 @@ function PaperFrame({
           {/* No scripts can run in it (no allow-scripts), and its links open in a new tab,
               outside the sandbox; in the installed app, the app's own pages open in its window. */}
           <iframe
+            ref={frame}
             title={`The Observer, ${editionFullDate(page.printedAt, zone)}`}
             srcDoc={html}
             sandbox={app.installed ? INSTALLED_SANDBOX : SANDBOX}

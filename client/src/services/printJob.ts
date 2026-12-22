@@ -1,6 +1,7 @@
 import { useSyncExternalStore } from "react";
 import { providerName, type AgentKey } from "@/lib/agentKeys";
 import { HOUSE_NAME, isHouse } from "@/lib/houseModel";
+import { keepFacts } from "@/lib/frontPage/editionFacts";
 import { accountKey, tabKey } from "@/lib/accountStorage";
 import { EditionClock, emptyContext } from "@/lib/frontPage/edition";
 import type { EditionEntry } from "@/lib/frontPage/observerSite";
@@ -64,7 +65,15 @@ export interface Printed {
   code: string;
   /** Which model wrote it; absent on a paper printed before this was kept. */
   model?: string;
+  /** Whose AI that was: the provider's name, or Brainstorm AI. Kept on this device alone, as the next two are. */
+  by?: string;
+  /** How many people the posts it read are from. */
+  people?: number;
+  /** How long the print took, in ms. */
+  tookMs?: number;
   printedAt: number;
+  /** The edition recorded its day and no hour: `printedAt` is then that day's midday. */
+  dayOnly?: boolean;
   /** Absent for an edition read back from the site that didn't record it. */
   events?: number;
   quotes?: number;
@@ -703,6 +712,9 @@ async function runPrint(id: number, controller: AbortController, opts: StartPrin
         html: result.html,
         code: result.corpus.code,
         model,
+        by: isHouse(key.url) ? HOUSE_NAME : providerName(key.url),
+        people: new Set(Object.values(result.corpus.desks).flatMap((list) => list.map((e) => e.pubkey))).size,
+        tookMs: job ? Date.now() - job.progress.startedAt : undefined,
         printedAt: Date.now(),
         events: Object.values(result.corpus.desks).reduce((n, list) => n + list.length, 0),
         quotes: result.quotes,
@@ -712,6 +724,8 @@ async function runPrint(id: number, controller: AbortController, opts: StartPrin
         unanswered: result.corpus.unanswered?.length ?? 0,
       };
       writeLast(pubkey, printed);
+      const { by, people, tookMs, usage, rounds, unanswered } = printed;
+      keepFacts(pubkey, printed.printedAt, { by, people, tookMs, usage, rounds, unanswered });
       rememberLocalPrint(pubkey, {
         day: utcDay(printed.printedAt),
         headline: leadHeadline(printed.html),
