@@ -946,6 +946,24 @@ describe("printFrontPage", () => {
     expect(published).not.toContain("Music is back on the radio");
   });
 
+  it("keeps a passage the reader's own when its quote's source moves off their post", async () => {
+    const song = ev({ id: "6".repeat(64), content: "Music is back on the radio, and nobody saw it coming." });
+    const passage = `<p>Radio plays songs again, and Alice wrote: <q>${QUOTE}</q> <a href="${toPermalink(song.id)}">Source</a></p>`;
+    vi.stubGlobal("fetch", provider({ pages: [PAGE.replace("<figure>", `${passage}<figure>`)] }));
+    const result = await printFrontPage({
+      key,
+      model: "m",
+      observer: OBSERVER,
+      readerName: "R",
+      relay: fakeRelay({ searches: { music: [song] } }).relay as never,
+      interests: readerInterests({ topics: ["Music"], teams: [] }),
+    });
+    if (result.status !== "printed") throw new Error(result.status);
+    expect(result.html).toContain("Radio plays songs again");
+    expect(result.html).not.toContain(toPermalink(song.id));
+    expect(publishedCopy(result.html, ["topics"]).html).not.toContain("Radio plays songs again");
+  });
+
   it("leaves out a lead picture from a post the lead cited by mistake", async () => {
     const lead = (cited: string) =>
       PAGE.replace(/<p>Alice wrote[\s\S]*<\/figure>/, () =>

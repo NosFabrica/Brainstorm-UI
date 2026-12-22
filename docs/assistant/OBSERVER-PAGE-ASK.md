@@ -38,6 +38,9 @@ A writer sometimes quotes one post and links another. The link beside a quote go
 this before private sections are taken out: a post found only for the reader's topics makes the passage private, and
 the wrong link hides that. The lead's picture (rule 2) goes by the links too.
 
+A passage that cited such a post before its link moved stays private too: its own words may tell of that post. So find
+the private passages twice, before the links move and after, and take out both.
+
 Move a link only when all of these hold:
 
 - Its text is "Source". A name keeps the link the writer gave it.
