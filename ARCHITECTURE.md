@@ -49,7 +49,7 @@ The application uses a React 18 frontend with TypeScript, Vite, Tailwind CSS, an
   one loop; each capability (lists, posts, feed, pages, settings, search, relays) is a module in
   `lib/assistant/<capability>/`, listed in `lib/assistant/capabilities.ts`, with its port in
   `services/assistant/` and its entries and cards in `components/items/assistant/<capability>/`. What
-  the model is told is markdown under `lib/assistant/instructions/<area>/`, checked and indexed at
+  the model is told is markdown under `brainstorm-assistant-skills/<area>/` at the repo's root, checked and indexed at
   build time by a vite plugin (`virtual:assistant-instructions`), and mostly read on demand.
   `lib/assistant/prompt.snapshot.md` records what a model call carries. Guides:
   `docs/agents/assistant-capabilities.md`, `docs/agents/assistant-instructions.md`.

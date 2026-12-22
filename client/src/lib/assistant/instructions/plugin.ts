@@ -1,6 +1,7 @@
 /**
- * The build's side of the Assistant's instructions: every markdown file under this folder, read,
- * checked (./format) and served to the app as two kinds of module.
+ * The build's side of the Assistant's instructions, its skills: every markdown file under
+ * `brainstorm-assistant-skills/`, at the top of the repo, read, checked (./format) and served to the
+ * app as two kinds of module.
  *
  * - `virtual:assistant-instructions`: every instruction's front matter (the index the browser
  *   searches before a turn), the bodies told on every call (`always`, `offered`), and a loader per
@@ -23,7 +24,11 @@ const INDEX = "virtual:assistant-instructions";
 const AREA = `${INDEX}/area/`;
 const RESOLVED = `\0${INDEX}`;
 
-const HERE = path.dirname(fileURLToPath(import.meta.url));
+/** Where the skills are kept: a folder of their own, apart from the app's code and the coding agents' skills. */
+export const SKILLS_DIR = path.resolve(
+  path.dirname(fileURLToPath(import.meta.url)),
+  "../../../../../brainstorm-assistant-skills",
+);
 
 /** Every instruction file under `root`, by its path, and its folder. */
 function files(root: string): { file: string; folder: string }[] {
@@ -41,7 +46,7 @@ function files(root: string): { file: string; folder: string }[] {
 }
 
 /** Every instruction under `root`, read and checked: a file that is wrong throws, with what is wrong. */
-export function readInstructions(root = HERE): Instruction[] {
+export function readInstructions(root = SKILLS_DIR): Instruction[] {
   const problems: string[] = [];
   const read = files(root).flatMap(({ file, folder }) => {
     const parsed = parseInstruction(fs.readFileSync(file, "utf8"), folder);
@@ -58,7 +63,7 @@ export function readInstructions(root = HERE): Instruction[] {
 
 const told = (i: Instruction) => i.load !== "asked";
 
-export function assistantInstructions(root = HERE): Plugin {
+export function assistantInstructions(root = SKILLS_DIR): Plugin {
   let server: ViteDevServer | undefined;
   const reload = (file: string) => {
     if (!server || !file.startsWith(root) || !file.endsWith(".md")) return;

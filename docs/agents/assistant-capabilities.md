@@ -11,25 +11,26 @@ kind-10040 identity in [assistants.md](assistants.md).
 
 ## Three parts, kept apart
 
-| Part             | What it is                                                          | Where                                                    |
-| ---------------- | ------------------------------------------------------------------- | -------------------------------------------------------- |
-| **Capabilities** | Tools, and the code that runs a call                                | `lib/assistant/<capability>/`, TypeScript                |
-| **Guarantees**   | What must never happen: nothing published without the person, …     | inside a capability's `run`, never in prose              |
-| **Instructions** | When and how to use the tools: Brainstorm's facts, this chat's ways | `lib/assistant/instructions/<area>/*.md`, read on demand |
+| Part             | What it is                                                          | Where                                                     |
+| ---------------- | ------------------------------------------------------------------- | --------------------------------------------------------- |
+| **Capabilities** | Tools, and the code that runs a call                                | `lib/assistant/<capability>/`, TypeScript                 |
+| **Guarantees**   | What must never happen: nothing published without the person, …     | inside a capability's `run`, never in prose               |
+| **Instructions** | When and how to use the tools: Brainstorm's facts, this chat's ways | `brainstorm-assistant-skills/<area>/*.md`, read on demand |
 
 A guarantee written only in an instruction is not a guarantee. If the model must never do a thing,
 the capability's code refuses it, and the instruction (if any) only spares the model the refusal.
 
 ## Where a capability's code lives
 
-All paths are under `client/src/`. Each capability is in three layers, the way the rest of the app is:
+All paths but its words' are under `client/src/`. Its words are in a folder of their own at the top of the repo
+([its README](../../brainstorm-assistant-skills/README.md)). Each capability is in three layers, the way the rest of the app is:
 
-| Layer     | Path                                           | Holds                                                                                                             |
-| --------- | ---------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
-| Pure      | `lib/assistant/<capability>/<capability>.ts`   | its `CapabilityModule`: the tool definitions, `run`, its steps, queue, ending. No browser, no relays: only ports. |
-| Port      | `services/assistant/<capability>.ts`           | the browser's side of the port: relays (through `askOnce`/`askAnswer`, ADR 0005), the API, the device.            |
-| Drawn     | `components/items/assistant/<capability>/`     | `entries.ts` (what the conversation holds of a turn's work, and keeps) and its cards.                             |
-| Its words | `lib/assistant/instructions/<capability>/*.md` | what the model is told about using it.                                                                            |
+| Layer     | Path                                            | Holds                                                                                                             |
+| --------- | ----------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
+| Pure      | `lib/assistant/<capability>/<capability>.ts`    | its `CapabilityModule`: the tool definitions, `run`, its steps, queue, ending. No browser, no relays: only ports. |
+| Port      | `services/assistant/<capability>.ts`            | the browser's side of the port: relays (through `askOnce`/`askAnswer`, ADR 0005), the API, the device.            |
+| Drawn     | `components/items/assistant/<capability>/`      | `entries.ts` (what the conversation holds of a turn's work, and keeps) and its cards.                             |
+| Its words | `brainstorm-assistant-skills/<capability>/*.md` | what the model is told about using it.                                                                            |
 
 Shared, generic, and not to grow per capability:
 
@@ -100,7 +101,7 @@ ends the whole turn: keep throws for what is truly broken.
    a `keep…` if old entries are trimmed), joined into `entries.ts`; and its card. An entry nothing waits on is
    drawn by `ShownEntry`. A proposal, something the person confirms or publishes, is held by the drawer, which
    keeps its state apart from its entry, by key.
-6. **Its instructions**: an `offered` instruction in `lib/assistant/instructions/<id>/`, and `asked` ones for
+6. **Its instructions**: an `offered` instruction in `brainstorm-assistant-skills/<id>/`, and `asked` ones for
    whatever is only sometimes needed ([assistant-instructions.md](assistant-instructions.md)). An instruction's
    area must be a capability's id or `core`: the checks fail otherwise.
 7. **Tests**:
