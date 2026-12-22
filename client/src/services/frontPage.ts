@@ -33,6 +33,7 @@ import { markPersonal } from "@/lib/frontPage/personal";
 import { setForecast } from "@/lib/frontPage/weather";
 import { setGrid } from "@/lib/frontPage/grid";
 import { setLayout } from "@/lib/frontPage/layout";
+import { setSources } from "@/lib/frontPage/sources";
 import {
   DEFAULT_TRUST_FLOOR,
   DESKS,
@@ -1024,6 +1025,9 @@ export async function printFrontPage({
       setGrid(verdict.doc);
       // The lead first, whoever wrote the page: order, columns and the lead's picture (./layout).
       setLayout(verdict.doc, corpus);
+      // Who each source is, and a link on the people a story names (./sources). After the
+      // layout, which tells the lead's picture by the links the writer set.
+      setSources(verdict.doc, corpus);
       const html = withPaperCsp(serialize(verdict.doc));
       return {
         status: "printed",
