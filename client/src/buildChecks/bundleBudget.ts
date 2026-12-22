@@ -27,11 +27,14 @@ export const ENTRY_BUDGET_GZ = 400 * 1024;
  * rode in on the `services/api` barrel and cost every visitor ~2 KB gzipped for
  * a page few of them open (docs/adr/0012). Import them from their own module,
  * never through a barrel the entry holds.
+ * The Assistant's lookups (places, books, GitHub) came with the line on a list's page
+ * that opens it, ~7 KB gzipped (components/items/listAddOn).
  */
 export const LAZY_ONLY: readonly RegExp[] = [
   /\/client\/src\/services\/api\/oauth\.ts$/,
   /\/client\/src\/services\/api\/aiUsage\.ts$/,
   /\/client\/src\/lib\/oauthConsent\.ts$/,
+  /\/client\/src\/components\/items\/assistant\/lists\//,
 ];
 
 /** A chunk and every chunk it statically imports, the chunk first. */
