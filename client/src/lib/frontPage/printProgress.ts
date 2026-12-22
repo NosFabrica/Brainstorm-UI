@@ -3,6 +3,7 @@ import { formatClock, relativeDay } from "@/lib/scheduledTasks";
 // header's print indicator), and `writer` carries the brief.
 import { MASTHEAD } from "@/lib/frontPage/edition";
 import type { Usage } from "@/lib/frontPage/writer";
+import type { Violation } from "@/lib/frontPage/validate";
 
 /**
  * What a print is doing, for the reader: one status line, the steps, and a log behind
@@ -45,7 +46,18 @@ export type ServiceEvent =
   | { type: "write"; round: number; event: WriteEvent }
   | { type: "check"; round: number }
   /** `last`: no repair round follows; problems now mean no paper. */
-  | { type: "checked"; round: number; last?: boolean; quotes: number; violations: number; removed: number };
+  | {
+      type: "checked";
+      round: number;
+      last?: boolean;
+      quotes: number;
+      violations: number;
+      removed: number;
+      /** What the check found, each in its own words. */
+      found?: Violation[];
+    }
+  /** The small fix didn't hold: the same round asks for the whole page. */
+  | { type: "repair-whole"; round: number };
 
 /** Everything the log hears: the service's events, and the job's own around them. */
 export type PrintEvent =
@@ -162,6 +174,10 @@ export function latestHeadline(html: string, masthead: string | null = null): st
 const HEADLINE_LOOKBACK = 1_200;
 
 const seconds = (ms: number) => `${(ms / 1000).toFixed(1)} s`;
+/** How many of a round's problems the log names; a page with more is told by their number. */
+const PROBLEMS_SHOWN = 12;
+const PROBLEM: Record<Violation["kind"], string> = { QUOTE: "Quote", IMAGE: "Picture", LINK: "Link", MARKUP: "Markup" };
+const problemLine = (v: Violation) => `${PROBLEM[v.kind]}: ${v.detail} \u00b7 ${v.excerpt.replace(/\s+/g, " ").trim()}`;
 const kChars = (n: number) => `${(n / 1000).toFixed(1)}k characters`;
 
 function withLog(p: PrintProgress, at: number, text: string): PrintProgress {
@@ -284,12 +300,15 @@ export function reduceProgress(p: PrintProgress, e: PrintEvent, at: number): Pri
         const removed = e.removed ? `, ${e.removed} ${e.removed === 1 ? "thing" : "things"} removed` : "";
         return withLog(p, at, `Check passed: ${e.quotes} ${e.quotes === 1 ? "quote" : "quotes"} verified${removed}`);
       }
-      return withLog(
+      const count = withLog(
         { ...p, problems: e.violations },
         at,
         `Check found ${e.violations} ${e.violations === 1 ? "problem" : "problems"}${e.last ? ": not printed" : ""}`,
       );
+      return (e.found ?? []).slice(0, PROBLEMS_SHOWN).reduce((q, v) => withLog(q, at, problemLine(v)), count);
     }
+    case "repair-whole":
+      return withLog(p, at, "That fix didn't hold: asking for the whole page");
     case "publish": {
       const text =
         e.state === "confirm"

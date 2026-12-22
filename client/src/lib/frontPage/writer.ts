@@ -189,13 +189,16 @@ export function userMessage(
   return `${corpusPrefix(digest, editionHeader(readerName, language, context))}\n\n${WRITE_INSTRUCTION}`;
 }
 
+/** What the check found, as the writer is told it. */
+export function problemsFound(violations: Violation[]): string {
+  const lines = violations.slice(0, 40).map((v) => `- ${v.kind}: ${v.detail}\n  ${v.excerpt.replace(/\s+/g, " ")}`);
+  return ["The check found these to fix:", "", ...lines].join("\n");
+}
+
 /** One repair round: only what the check found, and a request for the whole page again. */
 export function repairMessage(violations: Violation[]): string {
-  const lines = violations.slice(0, 40).map((v) => `- ${v.kind}: ${v.detail}\n  ${v.excerpt.replace(/\s+/g, " ")}`);
   return [
-    "The check found these to fix:",
-    "",
-    ...lines,
+    problemsFound(violations),
     "",
     "QUOTE: copy the words exactly from one event, or paraphrase without <q>/<blockquote>.",
     'IMAGE: use <img src="art-N"> ids from the shortlist only.',
