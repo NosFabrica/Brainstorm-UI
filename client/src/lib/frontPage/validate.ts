@@ -50,20 +50,29 @@ export function serialize(doc: Document): string {
 export const PAPER_CSP =
   "default-src 'none'; img-src https:; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'";
 
+/** The same, for a page that carries its fonts inside it (Brainstorm's look, ./looks): files in the page, no address. */
+export const PAPER_FONTS_CSP = PAPER_CSP.replace(
+  "style-src 'unsafe-inline';",
+  "style-src 'unsafe-inline'; font-src data:;",
+);
+
+/** Whether `el` is the app's own policy: one of its two, to the letter. */
+export function isPaperCsp(el: Element | null): el is Element {
+  const content = el?.getAttribute("content");
+  return (
+    el?.localName === "meta" &&
+    el.getAttribute("http-equiv")?.toLowerCase() === "content-security-policy" &&
+    (content === PAPER_CSP || content === PAPER_FONTS_CSP)
+  );
+}
+
 /**
  * [html] with the paper's CSP as the first child of `<head>`. For the copies that leave
  * the app's sandbox (the Observer site, the Download). Idempotent.
  */
 export function withPaperCsp(html: string): string {
   const doc = parsePage(html);
-  const first = doc.head.firstElementChild;
-  if (
-    first?.localName === "meta" &&
-    first.getAttribute("http-equiv")?.toLowerCase() === "content-security-policy" &&
-    first.getAttribute("content") === PAPER_CSP
-  ) {
-    return serialize(doc);
-  }
+  if (isPaperCsp(doc.head.firstElementChild)) return serialize(doc);
   const meta = doc.createElement("meta");
   meta.setAttribute("http-equiv", "Content-Security-Policy");
   meta.setAttribute("content", PAPER_CSP);

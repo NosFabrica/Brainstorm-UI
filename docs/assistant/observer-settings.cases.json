@@ -39,7 +39,7 @@
       "outlets": [],
       "masthead": null,
       "motto": null,
-      "look": "newsprint",
+      "look": "brainstorm",
       "private": ["weather", "outlets"]
     }
   },
@@ -52,7 +52,7 @@
       "outlets": [],
       "masthead": null,
       "motto": null,
-      "look": "newsprint",
+      "look": "brainstorm",
       "private": []
     }
   },
@@ -65,7 +65,7 @@
       "outlets": [],
       "masthead": null,
       "motto": null,
-      "look": "newsprint",
+      "look": "brainstorm",
       "private": ["teams"]
     }
   },
@@ -78,7 +78,7 @@
       "outlets": [],
       "masthead": null,
       "motto": null,
-      "look": "newsprint",
+      "look": "brainstorm",
       "private": ["weather", "outlets"]
     }
   },
@@ -94,7 +94,7 @@
       "outlets": [],
       "masthead": "The Lisbon Reader",
       "motto": "News first",
-      "look": "newsprint",
+      "look": "brainstorm",
       "private": ["weather", "outlets"]
     }
   },
@@ -107,7 +107,7 @@
       "outlets": [],
       "masthead": null,
       "motto": null,
-      "look": "newsprint",
+      "look": "brainstorm",
       "private": ["weather", "outlets"]
     }
   },
@@ -134,13 +134,13 @@
       ],
       "masthead": null,
       "motto": null,
-      "look": "newsprint",
+      "look": "brainstorm",
       "private": ["weather", "outlets"]
     }
   },
   {
-    "why": "a look this app doesn't know prints as newsprint",
-    "tags": [["look", "hologram"]],
+    "why": "newsprint is a choice, written down like the others",
+    "tags": [["look", "newsprint"]],
     "reads": {
       "topics": [],
       "teams": [],
@@ -148,6 +148,19 @@
       "masthead": null,
       "motto": null,
       "look": "newsprint",
+      "private": ["weather", "outlets"]
+    }
+  },
+  {
+    "why": "a look this app doesn't know prints in Brainstorm's",
+    "tags": [["look", "hologram"]],
+    "reads": {
+      "topics": [],
+      "teams": [],
+      "outlets": [],
+      "masthead": null,
+      "motto": null,
+      "look": "brainstorm",
       "private": ["weather", "outlets"]
     }
   }

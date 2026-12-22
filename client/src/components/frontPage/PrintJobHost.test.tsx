@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, render, screen } from "@testing-library/react";
 import { Router } from "wouter";
 import { memoryLocation } from "wouter/memory-location";
-import { confirmPublish, getPrintJob, resetPrintJob, startPrint } from "@/services/printJob";
+import { confirmPublish, getPrintJob, resetPrintJob, rememberLook, startPrint } from "@/services/printJob";
 import { PrintJobHost, PrintingIndicator } from "./PrintJobHost";
 
 const state = vi.hoisted(() => ({
@@ -89,6 +89,8 @@ describe("PrintJobHost", () => {
     resetPrintJob();
     sessionStorage.clear();
     localStorage.clear();
+    // These are about when a paper goes out, not what it wears: the look with nothing to load.
+    rememberLook(A, "newsprint");
     // Publishing is not what these test.
     localStorage.setItem(`frontPage:publish:${A}`, "off");
     state.account = { pubkey: A };

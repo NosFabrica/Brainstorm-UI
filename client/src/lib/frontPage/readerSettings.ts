@@ -21,7 +21,7 @@ export const TOPICS_TAG = "topics";
 export const MASTHEAD_TAG = "masthead";
 /** The reader's own line under the paper's name: `["motto", line]`. */
 export const MOTTO_TAG = "motto";
-/** The look of the paper the reader publishes (./looks): `["look", id]`. */
+/** The look of the reader's paper, here and where it is published (./looks): `["look", id]`. */
 export const LOOK_TAG = "look";
 export type ListTag = typeof TEAMS_TAG | typeof TOPICS_TAG;
 
@@ -128,12 +128,12 @@ export function withObserverMotto(tags: TaskTags, line: string | null): TaskTags
   return putOne(tags, MOTTO_TAG, kept ? [MOTTO_TAG, kept] : null);
 }
 
-/** The looks a published paper can wear, as they are offered: the standing one first (./looks sets them). */
-export const LOOKS = ["newsprint", "airmail", "metro", "night-wire", "velvet", "funnies"] as const;
+/** The looks a paper can wear, as they are offered: the standing one first (./looks sets them). */
+export const LOOKS = ["brainstorm", "newsprint", "airmail", "metro", "night-wire", "velvet", "funnies"] as const;
 export type LookId = (typeof LOOKS)[number];
 export const STANDING_LOOK = LOOKS[0];
 
-/** The look of the paper the reader publishes; the standing one when they chose none, or one this app doesn't know. */
+/** The look of the reader's paper; the standing one when they chose none, or one this app doesn't know. */
 export function observerLook(tags: TaskTags): LookId {
   const value = firstTag(tags, LOOK_TAG)?.[1];
   return LOOKS.find((id) => id === value) ?? STANDING_LOOK;

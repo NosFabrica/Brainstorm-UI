@@ -76,6 +76,8 @@ const NAMESPACES = {
   // has seen (and accepted) the notice that the Observer is public.
   "frontPage:publish": "device",
   "frontPage:observerNotice": "device",
+  // The look their schedule last named for the paper, for while the schedule is locked.
+  "frontPage:look": "device",
   // Whether this account has been through, or left, the Observer's first-run questions.
   "frontPage:firstRun": "device",
   // The runner (their Brainstorm Assistant) the account's own schedule last named: whose

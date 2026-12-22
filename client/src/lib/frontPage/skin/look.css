@@ -1,7 +1,7 @@
-/* How a paper looks inside Brainstorm. Set over house.css by `dressPaper` (../skin.ts), on the
- * copy the reader's frame shows and on no other: the edition that is saved, downloaded and
- * published is the validated one, in the house look every other printer and reader shares.
- * A page that loses this block is exactly that edition.
+/* Brainstorm's own look, the standing one. Set over house.css by `dressPaper` (../skin.ts) on the
+ * copy the reader's frame shows, and by `wearLook` (../looks.ts) on the one they publish: the
+ * edition that is saved and downloaded is the validated one, in the house look every other
+ * printer and reader shares. A page that loses this block is exactly that edition.
  *
  * The look is the News and Other Stuff fork's (of NosFabrica/the-nostr-observer, MIT, see
  * ../LICENSE.observer): its `reference/living.css` and `reference/brands/brainstorm/brand.css`,
@@ -19,7 +19,7 @@
  *
  * THEMES: light on bare :root, dark under [data-theme="dark"], which `dressPaper` stamps from
  * the app's own theme. Never the device's setting: the frame sits inside the app, and a dark
- * paper in a light app (or the reverse) would be a hole in the page.
+ * paper in a light app (or the reverse) would be a hole in the page. A published paper is light.
  *
  * It fetches nothing: no address anywhere in it (skin.test.ts holds it to that). The fonts
  * arrive as files carried in the page, set in a block before this one.
