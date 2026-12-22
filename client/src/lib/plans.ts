@@ -13,7 +13,7 @@ import type { BillingPlan } from "@/services/subscription";
 // add a field to the server response instead.
 //
 // What belongs here: `TIER_FEATURES` (the promise boundary), `productClaims()`
-// (what Brainstorm does, on any plan), `ROADMAP_THEMES` / `plannedByTheme()`
+// (what Brainstorm does, on any plan), `ROADMAP_THEMES` / `nextByTheme()`
 // (/roadmap), and the formatters — amounts, billing periods, cadences, billing
 // dates, and the one status-label map both billing cards render.
 //
@@ -90,27 +90,17 @@ export interface FeatureDef {
    * list, where three named directions read as a plan.
    */
   theme?: RoadmapTheme;
+  /** Planned, with a first version people can already use: "Improving now" on the roadmap. */
+  started?: true;
 }
 
 export type RoadmapTheme = "search" | "assistant" | "scoring";
 
-/** Heading + one line of framing per roadmap group, in display order. */
-export const ROADMAP_THEMES: { key: RoadmapTheme; title: string; blurb: string }[] = [
-  {
-    key: "search",
-    title: "Search that reaches past profiles",
-    blurb: "Find what people wrote, ranked by the network you trust — not by whoever shouted loudest.",
-  },
-  {
-    key: "assistant",
-    title: "An assistant of your own",
-    blurb: "Your own assistant on Nostr, watching your network so you don't have to.",
-  },
-  {
-    key: "scoring",
-    title: "Scoring you can shape",
-    blurb: "The engine already has these knobs. We're handing them to you.",
-  },
+/** What each roadmap group is called, in display order. */
+export const ROADMAP_THEMES: { key: RoadmapTheme; title: string }[] = [
+  { key: "search", title: "Search that keeps looking" },
+  { key: "assistant", title: "An assistant that looks out for you" },
+  { key: "scoring", title: "Scoring you can shape" },
 ];
 
 /**
@@ -187,18 +177,6 @@ export const TIER_FEATURES: Record<string, FeatureDef> = {
   //     exist anywhere in the stack.
   //   • "Take your reputation to other apps" — already shipped; Settings
   //     publishes the NIP-85 declaration today.
-  "content-search": {
-    key: "content-search",
-    label: "Search what people wrote, not just who they are",
-    status: "planned",
-    theme: "search",
-  },
-  "search-ranking": {
-    key: "search-ranking",
-    label: "Results ordered by the people you trust, not by volume",
-    status: "planned",
-    theme: "search",
-  },
   "saved-searches": {
     key: "saved-searches",
     label: "Save a search and hear when something new matches it",
@@ -211,18 +189,21 @@ export const TIER_FEATURES: Record<string, FeatureDef> = {
     label: "An assistant that watches your network while you're away",
     status: "planned",
     theme: "assistant",
+    started: true,
   },
   "assistant-trends": {
     key: "assistant-trends",
     label: "What's moving in your corner of Nostr, before it's obvious",
     status: "planned",
     theme: "assistant",
+    started: true,
   },
   "assistant-rules": {
     key: "assistant-rules",
     label: "Tell it what to watch for — and how loudly to tell you",
     status: "planned",
     theme: "assistant",
+    started: true,
   },
   "impersonation-watch": {
     key: "impersonation-watch",
@@ -306,12 +287,17 @@ export function plannedFeatures(): FeatureDef[] {
   return Object.values(TIER_FEATURES).filter((f) => f.status === "planned");
 }
 
-/** Planned work grouped by direction, in `ROADMAP_THEMES` order. */
-export function plannedByTheme(): { key: RoadmapTheme; title: string; blurb: string; items: FeatureDef[] }[] {
-  const planned = plannedFeatures();
+/** Planned work with a first version out, which the roadmap calls "Improving now". */
+export function improvingFeatures(): FeatureDef[] {
+  return plannedFeatures().filter((f) => f.started);
+}
+
+/** Planned work with nothing out yet, grouped by direction, in `ROADMAP_THEMES` order. */
+export function nextByTheme(): { key: RoadmapTheme; title: string; items: FeatureDef[] }[] {
+  const next = plannedFeatures().filter((f) => !f.started);
   return ROADMAP_THEMES.map((t) => ({
     ...t,
-    items: planned.filter((f) => f.theme === t.key),
+    items: next.filter((f) => f.theme === t.key),
   })).filter((g) => g.items.length > 0);
 }
 
