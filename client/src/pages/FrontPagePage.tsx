@@ -982,27 +982,11 @@ function FrontPageBody({ user }: { user: ReturnType<typeof useActiveAccountDispl
     />
   );
   // A print reads the paper's name, topics and teams from the schedule this session has
-  // open (services/printJob): locked, it prints without them, so say so where Print is.
-  const printLocked = scheduleState.status === "locked" && (
-    <div
-      className="flex items-start gap-2 rounded-md border border-border bg-muted/40 p-2 text-xs text-muted-foreground"
-      data-testid="front-page-print-locked"
-    >
-      <Lock className="mt-0.5 h-3 w-3 shrink-0" aria-hidden="true" />
-      <span className="min-w-0 flex-1">
-        Your paper's settings are locked: a paper printed now leaves out any name, look, topics or teams you gave it.
-      </span>
-      <Button
-        size="sm"
-        variant="secondary"
-        className="shrink-0"
-        onClick={scheduleState.reveal}
-        aria-label="Unlock your paper's settings"
-      >
-        Unlock
-      </Button>
-    </div>
-  );
+  // open (services/printJob) and prints without them when it isn't, so Print waits for it.
+  const settingsAccess: SettingsAccess =
+    scheduleState.status === "loading" || scheduleState.status === "locked" || scheduleState.status === "failed"
+      ? scheduleState.status
+      : "open";
   // The mornings are the Assistant's, and Print still prints here: said at the button, so
   // pressing it is never mistaken for asking the Assistant. Who prints is public in the
   // schedule, so this is known while its time is still locked.
@@ -1103,15 +1087,12 @@ function FrontPageBody({ user }: { user: ReturnType<typeof useActiveAccountDispl
         <PanelSection label="Print">
           <PrintControls
             picker={picker}
-            printedHint={
-              <>
-                {printedHint}
-                {printLocked}
-              </>
-            }
+            printedHint={printedHint}
             hint={models.status === "unlisted" && !model && key ? whatToName(key.url) : null}
             busy={busy}
             canPrint={!!model}
+            settings={settingsAccess}
+            onOpenSettings={scheduleState.reveal}
             again={!!shown}
             assistant={assistantPrints ? assistantPrintsNext(syncedSchedule, now) : null}
             printRef={printRef}
@@ -1345,12 +1326,12 @@ const UNLOCK_GUARD_MS = 600;
  * schedule opens the panel takes no click.
  */
 function useUnlockGuard(status: string): (e: React.MouseEvent) => void {
-  const locked = useRef(false);
+  const closed = useRef(false);
   const openedAt = useRef(0);
   useLayoutEffect(() => {
-    if (locked.current && status === "ready") openedAt.current = Date.now();
+    if (closed.current && status === "ready") openedAt.current = Date.now();
     // Opening may pass through a load: it is still the same unlock.
-    locked.current = status === "locked" || (locked.current && status === "loading");
+    closed.current = status === "locked" || status === "failed" || (closed.current && status === "loading");
   }, [status]);
   return useCallback((e) => {
     if (Date.now() - openedAt.current >= UNLOCK_GUARD_MS) return;
@@ -1462,6 +1443,9 @@ function assistantPrintsNext(schedule: ScheduledTask | null, now: number): strin
   return `Your Assistant prints your next paper ${formatNext(next, now)}.`;
 }
 
+/** The paper's settings as Print finds them: `open` too when there are none, or none this account can ever read. */
+type SettingsAccess = "open" | "loading" | "locked" | "failed";
+
 /** The panel's Print: the model, the reason Print is off when it is, and Print. */
 function PrintControls({
   picker,
@@ -1469,6 +1453,8 @@ function PrintControls({
   hint,
   busy,
   canPrint,
+  settings,
+  onOpenSettings,
   again,
   assistant,
   printRef,
@@ -1480,6 +1466,10 @@ function PrintControls({
   hint: string | null;
   busy: boolean;
   canPrint: boolean;
+  /** Whether the paper's settings can be read: Print waits while they load, and asks for them when closed. */
+  settings: SettingsAccess;
+  /** Unlock the settings, or ask the signer again. */
+  onOpenSettings: () => void;
   /** Today's paper exists: this prints it again. */
   again: boolean;
   /** When the Assistant prints next (`assistantPrintsNext`), while it prints the mornings; null when it doesn't. */
@@ -1487,6 +1477,17 @@ function PrintControls({
   printRef: React.Ref<HTMLButtonElement>;
   onPrint: () => void;
 }) {
+  const closedId = useId();
+  // A print already running shows itself: nothing is asked until the next.
+  const opening = !busy && settings === "loading";
+  const closed = !busy && (settings === "locked" || settings === "failed") ? settings : null;
+  const printLabel = assistant
+    ? again
+      ? "Print again on this device"
+      : "Print on this device"
+    : again
+      ? "Print again"
+      : "Print today's paper";
   return (
     <div className="flex flex-col gap-2">
       {picker}
@@ -1498,33 +1499,59 @@ function PrintControls({
       {printedHint}
       {assistant && (
         <p className="text-xs text-muted-foreground" data-testid="front-page-print-assistant">
-          {assistant} This button prints one now, while Brainstorm is open.
+          {assistant} {closed ? "You can also print one now" : "This button prints one now"}, while Brainstorm is open.
         </p>
       )}
-      <Button
-        ref={printRef}
-        size="lg"
-        className="w-full"
-        onClick={onPrint}
-        disabled={busy || !canPrint}
-        data-testid="front-page-print"
-      >
-        {busy ? (
-          <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-        ) : (
-          // Brainstorm's own mark, not a generic "AI" sparkle.
-          <span aria-hidden className="mr-2 flex">
-            <BrainLogo size={16} mono />
-          </span>
-        )}
-        {assistant
-          ? again
-            ? "Print again on this device"
-            : "Print on this device"
-          : again
-            ? "Print again"
-            : "Print today's paper"}
-      </Button>
+      {closed ? (
+        <>
+          <p
+            className="flex items-start gap-1.5 text-xs text-muted-foreground"
+            id={closedId}
+            data-testid="front-page-print-closed"
+          >
+            <Lock className="mt-0.5 h-3 w-3 shrink-0" aria-hidden="true" />
+            <span>
+              {closed === "locked"
+                ? "Your paper's settings are locked. Unlock them first,"
+                : "Your paper's settings didn't open. Try again first,"}{" "}
+              or this paper won't have the name, look, topics or teams you chose.
+            </span>
+          </p>
+          <Button ref={printRef} size="lg" className="w-full" onClick={onOpenSettings} aria-describedby={closedId}>
+            {closed === "locked" ? "Unlock your paper's settings" : "Open your paper's settings again"}
+          </Button>
+          <Button
+            size="sm"
+            variant="ghost"
+            className="w-full"
+            onClick={onPrint}
+            disabled={!canPrint}
+            aria-describedby={closedId}
+            data-testid="front-page-print-without"
+          >
+            Print without them
+          </Button>
+        </>
+      ) : (
+        <Button
+          ref={printRef}
+          size="lg"
+          className="w-full"
+          onClick={onPrint}
+          disabled={busy || opening || !canPrint}
+          data-testid="front-page-print"
+        >
+          {busy || opening ? (
+            <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+          ) : (
+            // Brainstorm's own mark, not a generic "AI" sparkle.
+            <span aria-hidden className="mr-2 flex">
+              <BrainLogo size={16} mono />
+            </span>
+          )}
+          {opening ? "Opening your paper's settings" : printLabel}
+        </Button>
+      )}
     </div>
   );
 }
