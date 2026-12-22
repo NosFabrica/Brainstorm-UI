@@ -32,6 +32,7 @@ import { siteOf } from "@/lib/frontPage/readerSettings";
 import { markPersonal } from "@/lib/frontPage/personal";
 import { setForecast } from "@/lib/frontPage/weather";
 import { setGrid } from "@/lib/frontPage/grid";
+import { setLayout } from "@/lib/frontPage/layout";
 import {
   DEFAULT_TRUST_FLOOR,
   DESKS,
@@ -1021,6 +1022,8 @@ export async function printFrontPage({
       setForecast(verdict.doc, context.forecast);
       // A column set across a width the house stylesheet has no rule for gets one (./grid).
       setGrid(verdict.doc);
+      // The lead first, whoever wrote the page: order, columns and the lead's picture (./layout).
+      setLayout(verdict.doc, corpus);
       const html = withPaperCsp(serialize(verdict.doc));
       return {
         status: "printed",

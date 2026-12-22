@@ -1,0 +1,77 @@
+/* What the page's arrangement needs beyond the house stylesheet (./layout.ts sets it, after
+ * the paper's own styles and before any look, so a look can still say otherwise). In the
+ * house's tokens. */
+
+/* --- the head of the page: name, date and motto in as few lines as they take --- */
+.masthead {
+  border-top-width: 3px;
+  padding: 10px 0 8px;
+}
+.masthead h1 {
+  font-size: clamp(2rem, 5vw, 3.5rem);
+  line-height: 1;
+}
+.masthead .the {
+  display: inline;
+  margin: 0 0.2em 0 0;
+  font-size: 1em;
+  letter-spacing: inherit;
+  text-indent: 0;
+  color: inherit;
+}
+.motto {
+  margin-top: 6px;
+}
+@media (max-width: 720px) {
+  .sheet > .folio {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 2px 14px;
+  }
+  .sheet > .folio > :nth-child(n) {
+    text-align: center;
+  }
+}
+
+/* --- the lead's picture, whole: a card or a banner keeps every word of it --- */
+figure.lead-art img {
+  width: auto;
+  height: auto;
+  max-height: 30rem;
+  aspect-ratio: auto;
+  align-self: center;
+  object-fit: contain;
+}
+
+/* --- columns a writer set without cells, which are what carry the gutters --- */
+:is(.cols2, .cols3, .cols4, .cols5) {
+  row-gap: 22px;
+}
+:is(.cols2, .cols3, .cols4, .cols5):not(:has(> .cell)) {
+  column-gap: 34px;
+}
+:is(.cols2, .cols3, .cols4, .cols5) > .story + .story {
+  margin-top: 0;
+  padding-top: 0;
+  border-top: 0;
+}
+
+/* --- the reader's boxes, side by side below the news; one alone runs in columns --- */
+.own-boxes {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr));
+  gap: 22px;
+  align-items: start;
+}
+.own-boxes > .box:only-child {
+  display: block;
+  columns: 3 260px;
+  column-gap: 32px;
+}
+.own-boxes > .box:only-child > .box-head {
+  column-span: all;
+}
+.own-boxes > .box:only-child > :not(.box-head) {
+  break-inside: avoid;
+}

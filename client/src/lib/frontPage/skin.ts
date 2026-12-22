@@ -18,6 +18,7 @@ import lookCss from "./skin/look.css?raw";
 import { setFaces, sourcesIn, type PaperFaces, type PaperPerson } from "./skin/faces";
 import { setSectionBar } from "./skin/sections";
 import { setGrid } from "./grid";
+import { setLayout } from "./layout";
 import { takeOffLook } from "./looks";
 import { PAPER_CSP, parsePage, serialize } from "./validate";
 import { restoreLinks, setLinks, type PaperApp } from "./skin/links";
@@ -69,13 +70,14 @@ export function dressPaper(
   // A published paper may wear a look of its reader's choosing (./looks); in here it wears this one.
   takeOffLook(doc);
   doc.head.querySelectorAll(`style[${LOOK}]`).forEach((el) => el.remove());
+  // A paper printed before ./grid or ./layout, set as one printed now. Ahead of the look.
+  setGrid(doc);
+  setLayout(doc);
   const look = doc.createElement("style");
   look.setAttribute(LOOK, "");
   look.textContent = `${fonts}\n${skinCss}`;
   doc.head.append(look);
 
-  // A paper printed before ./grid, with a column across a width the house sheet lacks.
-  setGrid(doc);
   restoreLinks(doc);
   setSectionBar(doc);
   setFaces(doc, faces);

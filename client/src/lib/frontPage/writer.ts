@@ -97,6 +97,7 @@ export function editionHeader(
     lines.push(`The day: ${size.read} events read, ${size.voices} voices, ${size.kept} kept in the digest.`);
     if (size.kept <= THIN_DAY) lines.push(THIN_DAY_LINE);
   }
+  if (corpus?.art?.length) lines.push(LEAD_PICTURE);
   if (corpus?.interests?.length) lines.push(...interestLines(corpus.interests));
   if (context.recent.length > 0) {
     lines.push("Recent front pages (do not run a story again unless it moved):");
@@ -104,6 +105,10 @@ export function editionHeader(
   }
   return lines.join("\n");
 }
+
+/** The brief leaves which picture leads open. One from another story is taken off the page (./layout). */
+const LEAD_PICTURE =
+  "The lead's picture comes from a post the lead itself cites, set under its headline; with none, the lead runs without one.";
 
 /**
  * What the writer is told about the reader's topics, teams and outlets (./interests): which
@@ -143,8 +148,9 @@ function interestLines(interests: readonly InterestPosts[]): string[] {
     ...(outlets.length > 0 ? ['data-personal="outlets" on the outlets box\'s outermost element'] : []),
   ];
   lines.push(
-    `These are what the reader asked this paper to watch. Run ${asks.join(", and ")}, high on the page, ` +
-      `each item quoting and citing its posts from "${title}" in the corpus the usual way. ` +
+    `These are what the reader asked this paper to watch. Run ${asks.join(", and ")}, ` +
+      "below the day's news and above the back page: the lead story opens the paper. " +
+      `Each item quotes and cites its posts from "${title}" in the corpus the usual way. ` +
       "Report only what the posts say: never give a fixture, a score, a result or a date that is not in a post." +
       (topics.length > 0 || teams.length > 0
         ? " The posts were found by their words, so check each is about what the reader means: " +

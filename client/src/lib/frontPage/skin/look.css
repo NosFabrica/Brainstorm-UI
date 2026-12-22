@@ -139,7 +139,7 @@ figcaption .credit {
 
 .sheet > .masthead {
   position: relative;
-  padding: 16px 0 14px;
+  padding: 12px 0 9px;
   border-top: 0;
   border-bottom: 3px solid var(--ink);
   text-align: left;
@@ -155,7 +155,7 @@ figcaption .credit {
 }
 .masthead h1 {
   font-weight: 900;
-  font-size: clamp(2.3rem, 6.2vw, 5.1rem);
+  font-size: clamp(2rem, 4.8vw, 3.5rem);
   line-height: 0.95;
   letter-spacing: -0.018em;
   text-transform: none;
@@ -169,9 +169,9 @@ figcaption .credit {
   color: inherit;
 }
 .masthead .motto {
-  margin-top: 9px;
+  margin-top: 5px;
   font-family: var(--body);
-  font-size: 1.06rem;
+  font-size: 0.98rem;
   letter-spacing: 0.005em;
   text-transform: none;
   color: var(--ink-2);
@@ -187,7 +187,17 @@ figcaption .credit {
     padding: 12px 0 10px;
   }
   .masthead .motto {
-    font-size: 0.98rem;
+    font-size: 0.94rem;
+  }
+  /* A line to each of the three, all from the nameplate's left edge. */
+  .sheet > .folio {
+    justify-content: flex-start;
+  }
+  .sheet > .folio > :nth-child(n) {
+    text-align: left;
+  }
+  .sheet > .folio > :nth-child(3)::before {
+    content: none;
   }
 }
 /* Stacked on a narrow phone, the dateline keeps the nameplate's left edge: house.css

@@ -98,11 +98,11 @@ h4 {
 }
 .sheet > .masthead {
   border: 0;
-  padding: 26px 210px 0 0;
+  padding: 14px 210px 0 0;
   text-align: left;
 }
 .masthead h1 {
-  font-size: clamp(2.5rem, 6.4vw, 4.3rem);
+  font-size: clamp(2.3rem, 5.4vw, 3.6rem);
   font-style: italic;
   letter-spacing: -0.02em;
   text-transform: none;
@@ -118,7 +118,7 @@ h4 {
 }
 .masthead .motto {
   text-wrap: balance;
-  margin-top: 12px;
+  margin-top: 8px;
   font-family: var(--body);
   font-size: 1.05rem;
   letter-spacing: 0;
@@ -143,7 +143,7 @@ h4 {
 }
 .sheet > .forecast {
   border-bottom-color: var(--rule);
-  padding: 16px 0 14px;
+  padding: 14px 0 10px;
 }
 .forecast .forecast-place,
 .forecast .forecast-day {

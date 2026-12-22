@@ -53,7 +53,7 @@ describe("the forecast for a reader's place", () => {
       place: "Lisbon, Lisbon, Portugal",
       unit: "°C",
       now: { temp: 13, words: "Clear sky" },
-      today: { date: "2026-12-10", high: 14, low: 6, rain: 0, words: "Clear sky", sunrise: "07:43", sunset: "17:14" },
+      today: { date: "2026-12-10", high: 14, low: 6, rain: 0, words: "Clear sky" },
       ahead: [
         { date: "2026-12-11", high: 14, low: 5, rain: 0, words: "Mainly clear" },
         { date: "2026-12-12", high: 14, low: 6, rain: 80, words: "Rain" },
@@ -86,13 +86,15 @@ describe("the forecast strip on a printed paper", () => {
     const strip = doc.querySelector(".forecast")!;
     expect(strip.previousElementSibling?.className).toBe("dateline");
     expect(strip.nextElementSibling?.className).toBe("fold");
-    expect(text(strip.querySelector(".forecast-now"))).toBe("Lisbon 13°C Clear sky Sunrise 07:43 · Sunset 17:14");
+    expect(text(strip.querySelector(".forecast-now"))).toBe("Lisbon 13°C Clear sky");
     expect(Array.from(strip.querySelectorAll(".forecast-days > li")).map(text)).toEqual([
-      "Today 14° 6° Clear sky 0% rain",
-      "Fri 14° 5° Mainly clear 0% rain",
-      "Sat 14° 6° Rain 80% rain",
-      "Sun 15° 6° Mainly clear 0% rain",
+      "Today 14° 6°",
+      "Fri 14° 5°",
+      "Sat 14° 6°",
+      "Sun 15° 6°",
     ]);
+    // The sky and the rain of a day ahead are there for a pointer, off the line.
+    expect(strip.querySelectorAll(".forecast-days > li")[2].getAttribute("title")).toBe("Rain, 80% rain");
   });
 
   it("credits the weather service with a link that opens outside the paper", () => {
@@ -103,12 +105,6 @@ describe("the forecast strip on a printed paper", () => {
     expect(credit.getAttribute("href")).toBe("https://open-meteo.com/");
     expect(credit.getAttribute("target")).toBe("_blank");
     expect(credit.getAttribute("rel")).toBe("noopener noreferrer");
-  });
-
-  it("reads the clock in twelve hours where the temperature is in °F", () => {
-    const doc = parsePage(PAGE);
-    setForecast(doc, forecast({ ...LISBON, fahrenheit: true }));
-    expect(text(doc.querySelector(".forecast-now"))).toBe("Lisbon 13°F Clear sky Sunrise 7:43 a.m. · Sunset 5:14 p.m.");
   });
 
   it("is the reader's weather: a published copy that keeps weather private carries no trace of it", () => {

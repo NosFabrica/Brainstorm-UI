@@ -9,7 +9,7 @@
  * still say otherwise.
  */
 /** What heads a story: set across the page, above its columns. */
-const HEADS = ".kicker, .lead-head, .main-head, .dek, .byline";
+export const HEADS = ".kicker, .lead-head, .main-head, .dek, .byline";
 
 const FLOW_CSS = `
 .fold.flowed > .col { grid-column: 1 / -1; columns: 3; column-gap: 32px; }

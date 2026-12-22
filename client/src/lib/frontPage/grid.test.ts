@@ -44,8 +44,9 @@ describe("a column across a width the house stylesheet has no rule for", () => {
     expect(narrow).toContain(".span-10 { grid-column: span 12; }");
   });
 
-  it("leaves a page the house sheet already sets as it is", () => {
-    const html = paper(8, 4);
+  it("adds nothing to a page the house sheet already sets, which then goes out as it is", () => {
+    const html = publishedCopy(paper(8, 4), []).html;
+    expect(html).not.toContain("data-paper-grid");
     expect(publishedCopy(html, []).html).toBe(html);
   });
 

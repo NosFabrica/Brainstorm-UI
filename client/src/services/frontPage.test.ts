@@ -802,6 +802,7 @@ describe("printFrontPage", () => {
       "Window: the 24 hours to 07:47, on the reader's clock (America/New_York, UTC-05:00). Every time below is on that clock.",
       "The day: 2 events read, 1 voices, 2 kept in the digest.",
       THIN_DAY_LINE,
+      expect.stringMatching(/^The lead's picture comes from a post the lead itself cites/),
       "Recent front pages (do not run a story again unless it moved):",
       "- Thursday, November 12, 2026: Bitcoin loses seventy thousand",
     ]);
@@ -873,6 +874,31 @@ describe("printFrontPage", () => {
     expect(printed.querySelector("q")?.closest("p")?.getAttribute("data-personal")).toBe("topics");
   });
 
+  it("prints the lead first, whatever the writer put above it", async () => {
+    const body = PAGE.slice(PAGE.indexOf("<p>Alice wrote"), PAGE.indexOf("</body>"));
+    const page = PAGE.replace(
+      body,
+      `<div class="sheet"><header class="masthead"><h1>The Nostr Observer</h1></header>
+<section class="band"><div class="band-head"><h2>The Classifieds</h2></div><p>Nothing for sale.</p></section>
+<section class="fold"><div class="col span-12"><div class="story"><h2 class="lead-head">A lead</h2>${body}</div></div></section></div>`,
+    ).replace("<h1>The Nostr Observer</h1>\n<div", "<div");
+    vi.stubGlobal("fetch", provider({ pages: [page] }));
+    const result = await printFrontPage({
+      key,
+      model: "m",
+      observer: OBSERVER,
+      readerName: "R",
+      relay: fakeRelay().relay as never,
+    });
+    if (result.status !== "printed") throw new Error(result.status);
+    const doc = new DOMParser().parseFromString(result.html, "text/html");
+    expect(Array.from(doc.querySelector(".sheet")!.children).map((el) => el.classList[0])).toEqual([
+      "masthead",
+      "fold",
+      "band",
+    ]);
+  });
+
   it("sets the reader's forecast under the nameplate of the page that passes, and tells the writer nothing of it", async () => {
     const page = PAGE.replace(
       "<h1>The Nostr Observer</h1>",
@@ -899,8 +925,6 @@ describe("printFrontPage", () => {
             low: 6,
             rain: 0,
             words: "Clear sky",
-            sunrise: "07:43",
-            sunset: "17:14",
           },
           ahead: [{ date: "2026-12-11", high: 14, low: 5, rain: 0, words: "Mainly clear" }],
         },

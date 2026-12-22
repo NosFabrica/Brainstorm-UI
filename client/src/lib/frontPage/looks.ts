@@ -12,6 +12,7 @@
  * loaded when one is needed, never with the page.
  */
 import houseCss from "./house.css?raw";
+import { setLayout } from "./layout";
 import { STANDING_LOOK, type LookId } from "./readerSettings";
 import { parsePage, serialize, withPaperCsp } from "./validate";
 
@@ -69,5 +70,6 @@ html { overflow: hidden; }</style></head><body><div class="sheet">
 export function lookSample(id: LookId, name: string): Promise<string> {
   const doc = parsePage(SAMPLE);
   doc.querySelector("h1")!.textContent = name;
+  setLayout(doc);
   return wearLook(withPaperCsp(serialize(doc)), id);
 }
