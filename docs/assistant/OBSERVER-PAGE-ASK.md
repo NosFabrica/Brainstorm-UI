@@ -1,7 +1,7 @@
 # The page of the Assistant's paper
 
 **For:** the Observer service (`observer-service`, which prints the Assistant's morning paper)
-**From:** the UI, 2026-12-21. Rule 3 and the first two lines of rule 2 were added 2026-12-22
+**From:** the UI, 2026-12-21. Rule 3, the first two lines of rule 2 and the source of a quote were added 2026-12-22
 **Filed as:** not yet
 
 ## What it's for
@@ -14,7 +14,7 @@ The Assistant's papers don't get this on their public page, so the same reader s
 to do to a page, in what order, and cases to test it against.
 
 [OBSERVER-SETTINGS-ASK.md](OBSERVER-SETTINGS-ASK.md) is the other half: what the reader chose. Its rule on private
-sections still comes before everything here.
+sections still comes before everything here but the source of a quote.
 
 ## What to build first
 
@@ -31,6 +31,25 @@ the work shows:
 ## The rules
 
 Apply them to a page that passed the check, in this order. No word of a story changes.
+
+### First: the source of a quote
+
+A writer sometimes quotes one post and links another. The link beside a quote goes to the post its words are from. Set
+this before private sections are taken out: a post found only for the reader's topics makes the passage private, and
+the wrong link hides that. The lead's picture (rule 2) goes by the links too.
+
+A passage that cited such a post before its link moved stays private too: its own words may tell of that post. So find
+the private passages twice, before the links move and after, and take out both.
+
+Move a link only when all of these hold:
+
+- Its text is "Source". A name keeps the link the writer gave it.
+- It is the quote's only source. Either it follows the quote in the same paragraph with no word between them, or it is
+  in the quote's own attribution.
+- The quote has at least three words, and the post it cites doesn't have them.
+- No other quote in the paragraph that lacks a source of its own is in the post it cites. The link may be there for
+  that one.
+- Exactly one post has the words, or exactly one by the person already cited.
 
 ### 1. The page's order
 
@@ -158,6 +177,7 @@ Five checks on any printed paper. The first two need a browser.
 
 | What                                     | File under `client/src/lib/frontPage/`           |
 | ---------------------------------------- | ------------------------------------------------ |
+| The source of a quote                    | `sources.ts` (`setQuoteSources`)                 |
 | Order, folio, boxes, the lead's picture  | `layout.ts`, `layout.css`                        |
 | The lead across the page                 | `flow.ts`                                        |
 | The columns below the lead               | `balance.ts`, `layout.css`                       |

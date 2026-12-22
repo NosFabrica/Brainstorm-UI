@@ -33,7 +33,7 @@ import { markPersonal } from "@/lib/frontPage/personal";
 import { setForecast } from "@/lib/frontPage/weather";
 import { setGrid } from "@/lib/frontPage/grid";
 import { setLayout } from "@/lib/frontPage/layout";
-import { setSources } from "@/lib/frontPage/sources";
+import { setQuoteSources, setSources } from "@/lib/frontPage/sources";
 import {
   DEFAULT_TRUST_FLOOR,
   DESKS,
@@ -1088,7 +1088,12 @@ export async function printFrontPage({
     if (verdict.violations.length === 0) {
       // The page as checked (settled after a round trip), with the app's own CSP: it
       // may leave the sandbox, as a Download or on the reader's Observer site.
-      // What is the reader's own is marked, so the copy they publish can leave it out.
+      // What is the reader's own is marked, so the copy they publish can leave it out. Both by the
+      // post the writer cited, which the passage may tell of, and by the one its quote is from.
+      markPersonal(verdict.doc, corpus);
+      // A quote's source is the post its words are from (./sources): before the steps below, which
+      // go by what a passage cites.
+      setQuoteSources(verdict.doc, corpus);
       markPersonal(verdict.doc, corpus);
       // The reader's weather is the app's to set, after the check: the service's own figures,
       // always under the nameplate, always marked as theirs. No model is sent where they are.

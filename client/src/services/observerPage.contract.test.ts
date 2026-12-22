@@ -14,7 +14,7 @@ import { setLayout } from "@/lib/frontPage/layout";
 import { BRAINSTORM_LINKS } from "@/lib/frontPage/links";
 import { publishedCopy } from "@/lib/frontPage/personal";
 import { LOOKS, type PersonalSection } from "@/lib/frontPage/readerSettings";
-import { setSources } from "@/lib/frontPage/sources";
+import { setQuoteSources, setSources } from "@/lib/frontPage/sources";
 import { parsePage } from "@/lib/frontPage/validate";
 import { loadEditionContext } from "./editionContext";
 
@@ -26,6 +26,7 @@ interface Post {
   pubkey: string;
   name: string | null;
   picture?: string;
+  content?: string;
 }
 type Page<T> = { why: string; page: string } & T;
 const cases = JSON.parse(read("observer-page.cases.json")) as {
@@ -38,6 +39,7 @@ const cases = JSON.parse(read("observer-page.cases.json")) as {
   /** `widths` in twelfths, null for a row left as written; not given where more than one would do. */
   columns: Page<{ columns: string[][]; widths?: string | null }>[];
   lists: Page<{ pairs: string[][] }>[];
+  quotes: Page<{ becomes: string }>[];
   sources: Page<{ becomes: string }>[];
   number: {
     why: string;
@@ -54,7 +56,15 @@ const posts = Object.values(cases.posts);
 const corpus = {
   links: BRAINSTORM_LINKS,
   desks: {
-    notes: posts.map(({ id, pubkey }) => ({ id, pubkey, kind: 1, content: "", tags: [], created_at: 1, sig: "" })),
+    notes: posts.map(({ id, pubkey, content = "" }) => ({
+      id,
+      pubkey,
+      kind: 1,
+      content,
+      tags: [],
+      created_at: 1,
+      sig: "",
+    })),
   },
   profiles: Object.fromEntries(posts.map((p) => [p.pubkey, { name: p.name, nip05: null }])),
   art: posts.flatMap((p, i) => (p.picture ? [{ id: `art-${i}`, url: p.picture, eventId: p.id }] : [])),
@@ -121,6 +131,12 @@ describe("the page, as the Observer service is told to set it", () => {
     expect(Array.from(doc.querySelectorAll(".pair"), (pair) => Array.from(pair.children, (el) => el.id))).toEqual(
       c.pairs,
     );
+  });
+
+  it.each(named(cases.quotes))("a quote's source: %s", (_why, c) => {
+    const doc = parsePage(page(c.page));
+    setQuoteSources(doc, corpus);
+    expect(same(sheetOf(doc).innerHTML)).toBe(same(c.becomes));
   });
 
   it.each(named(cases.sources))("sources: %s", (_why, c) => {

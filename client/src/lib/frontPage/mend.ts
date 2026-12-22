@@ -44,6 +44,9 @@ const wordsOf = (text: string): Word[] =>
     end: m.index + m[0].length,
   }));
 
+/** Whether `text` has words enough to say which post it is from. */
+export const tellsItsPost = (text: string): boolean => wordsOf(text).length >= FEWEST_WORDS;
+
 interface Post {
   text: string;
   words: Word[];
