@@ -32,7 +32,7 @@ const HERO_SLIDES = [
   },
   {
     title: "More than search",
-    sub: "It starts with finding real people. Vendors, communities, and music are coming next.",
+    sub: "It starts with finding real people. Vendors and music are here too, and communities are coming next.",
     video: heroVideoMore,
     poster: heroPosterMore,
   },

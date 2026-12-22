@@ -6,6 +6,7 @@ import {
   chatRequest,
   editionHeader,
   extractDocument,
+  isWholePage,
   parseStreamLine,
   rankModels,
   readCompletion,
@@ -151,6 +152,16 @@ describe("the answer", () => {
     expect(extractDocument("Here is your paper:\n<!DOCTYPE html><html></html>\nEnjoy!")).toBe(
       "<!DOCTYPE html><html></html>",
     );
+  });
+
+  it("knows a page that reaches its end from one that stops partway, or isn't a page", () => {
+    expect(isWholePage("<!doctype html><html><body><p>x</p></body></html>")).toBe(true);
+    // HTML lets either closing tag be left out; a page cut short has neither.
+    expect(isWholePage("<!doctype html><body><p>x</p></BODY >")).toBe(true);
+    expect(isWholePage("<html><p>x</p></html>")).toBe(true);
+    expect(isWholePage("<!doctype html><html><body><p>The ferry sai")).toBe(false);
+    expect(isWholePage("I can't write this page.")).toBe(false);
+    expect(isWholePage("")).toBe(false);
   });
 });
 

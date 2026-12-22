@@ -53,9 +53,13 @@ export type ServiceEvent =
       quotes: number;
       violations: number;
       removed: number;
+      /** Quotes whose punctuation or markup was put right before the check. */
+      mended?: number;
       /** What the check found, each in its own words. */
       found?: Violation[];
     }
+  /** The page stopped partway: the same round asks for it again. */
+  | { type: "cut-short"; round: number }
   /** The small fix didn't hold: the same round asks for the whole page. */
   | { type: "repair-whole"; round: number };
 
@@ -296,6 +300,10 @@ export function reduceProgress(p: PrintProgress, e: PrintEvent, at: number): Pri
     case "check":
       return withLog({ ...p, step: "check", round: e.round }, at, "Checking quotes, pictures and links");
     case "checked": {
+      if (e.mended) {
+        const log = withLog(p, at, `Punctuation put right in ${e.mended} ${e.mended === 1 ? "quote" : "quotes"}`);
+        return reduceProgress(log, { ...e, mended: 0 }, at);
+      }
       if (e.violations === 0) {
         const removed = e.removed ? `, ${e.removed} ${e.removed === 1 ? "thing" : "things"} removed` : "";
         return withLog(p, at, `Check passed: ${e.quotes} ${e.quotes === 1 ? "quote" : "quotes"} verified${removed}`);
@@ -307,6 +315,8 @@ export function reduceProgress(p: PrintProgress, e: PrintEvent, at: number): Pri
       );
       return (e.found ?? []).slice(0, PROBLEMS_SHOWN).reduce((q, v) => withLog(q, at, problemLine(v)), count);
     }
+    case "cut-short":
+      return withLog(p, at, "The page stopped partway: asking for it again");
     case "repair-whole":
       return withLog(p, at, "That fix didn't hold: asking for the whole page");
     case "publish": {
@@ -431,4 +441,19 @@ export function editionFullDate(at: number, zone: string): string {
     year: "numeric",
     timeZone: zone,
   }).format(new Date(at));
+}
+
+/** The date as the list of papers says it: "Wednesday, November 11", with the year once that is another. */
+export function editionDate(at: number, now: number, zone: string): string {
+  const year = new Intl.DateTimeFormat("en-US", { year: "numeric", timeZone: zone });
+  if (year.format(new Date(at)) !== year.format(new Date(now))) return editionFullDate(at, zone);
+  return new Intl.DateTimeFormat(undefined, { weekday: "long", month: "long", day: "numeric", timeZone: zone }).format(
+    new Date(at),
+  );
+}
+
+/** Whether an edition is near enough to be named by its day (`editionDayLabel`) and not its date. */
+export function editionIsNear(at: number, now: number, zone: string): boolean {
+  const short = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric", timeZone: zone });
+  return editionDayLabel(at, now, zone) !== short.format(new Date(at));
 }

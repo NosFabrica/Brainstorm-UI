@@ -578,6 +578,15 @@ export function extractDocument(text: string): string {
   return out;
 }
 
+/**
+ * Whether a page reaches its end. A model can stop halfway and still say it is done (`stop`),
+ * and a parser closes what was left open, so half a page would read as a short one. Either
+ * closing tag will do: HTML lets a writer leave one out.
+ */
+export function isWholePage(page: string): boolean {
+  return /<\/(?:body|html)\s*>/i.test(page);
+}
+
 // --- choosing a model --------------------------------------------------------
 
 /**

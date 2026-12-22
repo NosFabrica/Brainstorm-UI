@@ -3,6 +3,8 @@
  * build checks of each file (./plugin), and what only the app can say: that the tools they name are
  * real, that each area is a capability's, and that a body names no tool it isn't sent with.
  */
+import fs from "fs";
+import path from "path";
 import { describe, expect, it } from "vitest";
 import { CAPABILITIES } from "@/lib/assistant/capabilities";
 import { assistantTurn } from "@/lib/assistant/turn";
@@ -10,7 +12,7 @@ import type { ModelRequest, TurnDeps } from "@/lib/assistant/types";
 import type { RelayBench } from "@/lib/assistant/relays/tools";
 import { LISTS } from "@/test/assistantEval/fixtures";
 import { parseInstruction } from "./format";
-import { readInstructions } from "./plugin";
+import { readInstructions, SKILLS_DIR } from "./plugin";
 import { INSTRUCTIONS, libraryFor, readInstruction } from "./registry";
 import { guideFor, READ_INSTRUCTION } from "./guide";
 import { ASSISTANT_SETTINGS } from "@/lib/assistant/settings/catalog";
@@ -55,6 +57,14 @@ describe("the Assistant's instructions", () => {
   it("are read by the build without a problem, and served as they are", () => {
     expect(all.length).toBeGreaterThan(0);
     expect(INSTRUCTIONS.map((i) => i.id)).toEqual(all.map((i) => i.id));
+  });
+
+  it("are kept in one folder of their own at the top of the repo, and nowhere else", () => {
+    expect(path.relative(process.cwd(), SKILLS_DIR)).toBe("brainstorm-assistant-skills");
+    const beside = fs
+      .readdirSync(path.join(process.cwd(), "client/src/lib/assistant/instructions"), { recursive: true })
+      .filter((file) => String(file).endsWith(".md"));
+    expect(beside).toEqual([]);
   });
 
   it("each belong to a capability, or to the core", () => {
@@ -200,6 +210,21 @@ describe("an instruction file", () => {
     expect("problems" in wrong && wrong.problems).toEqual([
       "It is read when asked about, so it needs asks: what a person says that it's for.",
     ]);
+  });
+});
+
+describe("an instruction's length", () => {
+  const long = (load: string, letters: number) =>
+    parseInstruction(
+      `---\nid: feed.x\narea: feed\nsummary: s\ntools: [read_feed]\nasks: [my feed]\nload: ${load}\n---\n${"a".repeat(letters)}`,
+      "feed",
+    );
+
+  it.each(["always", "offered", "asked"])("is held to about 1,000 tokens when it is told: %s", (load) => {
+    expect(long(load, 4000)).toHaveProperty("instruction");
+    expect(long(load, 4001)).toEqual({
+      problems: ["It is 4001 characters: at most 4000. Split it into one file an action."],
+    });
   });
 });
 

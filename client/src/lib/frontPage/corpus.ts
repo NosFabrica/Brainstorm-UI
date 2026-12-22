@@ -405,7 +405,7 @@ export function digest(corpus: Corpus, budget = DEFAULT_DIGEST_BUDGET, clock: Ed
       const author = corpus.profiles[event.pubkey]?.name || shortNpub(event.pubkey);
       p(`- [${event.id}] kind ${event.kind} · ${author} · ${clock.stamp(event.created_at)}`);
       if (title) p(`  title: ${title}`);
-      for (const fact of tagFacts(desk.key, event, corpus.profiles, excerptOf(desk.key))) p(`  ${fact}`);
+      for (const fact of tagFacts(desk.key, event, corpus.profiles, excerptOf(desk.key), clock)) p(`  ${fact}`);
       if (desk.key === "kitchen") {
         const picture = corpus.art.find((a) => a.eventId === event.id);
         if (picture) p(`  picture: ${picture.id}`);
@@ -509,9 +509,9 @@ const civilKey = (value: string) => {
  * When a NIP-52 listing happens, on the organiser's own clock: a date-based one (31922) by
  * its days, a time-based one (31923) at its `start` in its `start_tzid` (UTC when it names
  * none or one this browser doesn't know), to its `end`. "no date given" when it has no
- * readable start.
+ * readable start. Times are written as `reader`'s clock writes them.
  */
-export function calendarWhen(event: NostrEvent): string {
+export function calendarWhen(event: NostrEvent, reader: EditionClock = EditionClock.UTC): string {
   const start = tagValue(event, "start")?.trim() ?? "";
   const end = tagValue(event, "end")?.trim() ?? null;
   if (event.kind === 31922) {
@@ -525,11 +525,11 @@ export function calendarWhen(event: NostrEvent): string {
   }
   const at = /^-?\d+$/.test(start) ? Number(start) : NaN;
   if (!Number.isFinite(at) || at <= 0) return "no date given";
-  const clock = EditionClock.of(tagValue(event, "start_tzid")) ?? EditionClock.UTC;
+  const clock = reader.elsewhere(tagValue(event, "start_tzid")) ?? reader.elsewhere("UTC") ?? EditionClock.UTC;
   const from = `${clock.date(at)}, ${clock.time(at)}`;
   const endAt = end !== null && /^-?\d+$/.test(end) ? Number(end) : NaN;
   const until = Number.isFinite(endAt) && endAt > at ? endAt : null;
-  const endClock = EditionClock.of(tagValue(event, "end_tzid")) ?? clock;
+  const endClock = reader.elsewhere(tagValue(event, "end_tzid")) ?? clock;
   const to =
     until === null
       ? ""
@@ -598,6 +598,7 @@ export function tagFacts(
   event: NostrEvent,
   profiles: Record<string, Profile>,
   excerptCap = 500,
+  clock: EditionClock = EditionClock.UTC,
 ): string[] {
   const facts: (string | null)[] = [];
   switch (deskKey) {
@@ -608,7 +609,7 @@ export function tagFacts(
         .filter(Boolean)
         .join("; ")
         .slice(0, 200);
-      facts.push(`WHEN: ${calendarWhen(event)}`, location ? `LOCATION: ${location}` : null);
+      facts.push(`WHEN: ${calendarWhen(event, clock)}`, location ? `LOCATION: ${location}` : null);
       break;
     }
     case "classifieds": {
