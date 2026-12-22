@@ -18,7 +18,8 @@ import { keepSearches, searchEntries, type ChartEntry, type FeaturedEntry, type 
 import { settingEntries, type SettingEntry } from "./settings/entries";
 
 export type Entry =
-  | { kind: "you"; text: string }
+  /** `on`: what it was said about, where a post was attached: "Replying to Ana". */
+  | { kind: "you"; text: string; on?: string }
   | { kind: "assistant"; text: string }
   | ResultsEntry
   | PostEntry

@@ -72,7 +72,8 @@ export interface ToolResult {
 
 const NOW = Math.floor(Date.UTC(2026, 11, 18, 12) / 1000);
 const note = (n: number, content: string, tags: string[][] = []): NostrEvent => ({
-  id: n.toString(16).padStart(64, "0"),
+  // The start of an id is how a tool names a post (lib/assistant/posts `postRef`): each its own.
+  id: n.toString(16).padStart(8, "0").padEnd(64, "0"),
   pubkey: (n % 3).toString(16).padStart(64, "a"),
   created_at: NOW - n * 600,
   kind: 1,
@@ -80,6 +81,23 @@ const note = (n: number, content: string, tags: string[][] = []): NostrEvent => 
   content,
   sig: "",
 });
+
+const FEED = [
+  { event: note(1, "Shipping the new relay tomorrow. #nostr", [["t", "nostr"]]), author: "ana" },
+  { event: note(2, "Coffee and zaps this morning ☕⚡"), author: "bo" },
+  { event: note(3, "Anyone at the Lisbon meetup on Friday?"), author: "cy" },
+];
+/** What a link given in a case leads to, whatever it is: an article. */
+const LINKED = {
+  event: {
+    ...note(40, "Trams should run all night. Three cities tried it; ridership rose in each.", [
+      ["title", "Night trams"],
+    ]),
+    kind: 30023,
+    sig: "s",
+  },
+  author: "Dee",
+};
 
 /** What the ports answer: a small feed, a search that finds a few posts, settings as a new account has them. */
 const SETTINGS: Record<string, SettingValue> = {
@@ -94,17 +112,25 @@ export function evalDeps(model: Model): TurnDeps<Listed> {
     model,
     lists: LISTS,
     posting: true,
+    answering: {
+      allows: { reply: true, comment: true, quote: true },
+      post: async (ref) =>
+        /naddr1|nevent1|note1/.test(ref)
+          ? LINKED
+          : (FEED.map((f) => ({ ...f, event: { ...f.event, sig: "s" } })).find((f) => f.event.id.startsWith(ref)) ??
+            null),
+      // Two go by Maria, and nobody by any other name.
+      people: async (name) =>
+        /^maria$/i.test(name)
+          ? [
+              { pubkey: "b".repeat(64), name: "Maria Lopes" },
+              { pubkey: "c".repeat(64), name: "Maria Reis" },
+            ]
+          : [],
+      held: () => undefined,
+    },
     pages: true,
-    feed: async ({ limit }) => ({
-      follows: 12,
-      notes: [
-        note(1, "Shipping the new relay tomorrow. #nostr", [["t", "nostr"]]),
-        note(2, "Coffee and zaps this morning ☕⚡"),
-        note(3, "Anyone at the Lisbon meetup on Friday?"),
-      ]
-        .slice(0, limit)
-        .map((event, i) => ({ event, author: ["ana", "bo", "cy"][i] })),
-    }),
+    feed: async ({ limit }) => ({ follows: 12, notes: FEED.slice(0, limit) }),
     settings: async (key) => SETTINGS[key] ?? { kind: "choice", value: "" },
     search: {
       run: async (ask) => ({
@@ -114,6 +140,16 @@ export function evalDeps(model: Model): TurnDeps<Listed> {
           rank: 1 - i / 20,
         })),
         more: false,
+      }),
+      // Two people replied to each: a trending search's talk is counted, as it is in the app.
+      engagement: async (posts) => ({
+        counts: () => true,
+        events: posts.flatMap((post, i) =>
+          [1, 2].map((who) => ({
+            ...note(1000 + i * 2 + who, "Agreed.", [["e", post.id]]),
+            pubkey: who.toString(16).padStart(64, "b"),
+          })),
+        ),
       }),
     },
     // Asked of in no case: a relay case passes on the tools it calls, not on what relays answer.

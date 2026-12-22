@@ -13,9 +13,20 @@
  * reader's session in place of a key: it needs a limit too, and says why it refuses in its own
  * headers.
  */
-import type { AgentMessage, Model, ModelReply, ModelRequest, ToolCall } from "@/lib/assistant";
+import type { AgentMessage, Model, ModelReply, ModelRequest } from "@/lib/assistant";
 import { isSecureAgentUrl, modelsRequest } from "@/lib/agentKeys";
-import { houseCall, houseFailure, houseFetch, isHouse } from "@/lib/houseModel";
+import {
+  HOUSE_MAX_TOKENS,
+  HOUSE_NAME,
+  HouseError,
+  houseBusyFor,
+  houseBusyWithACall,
+  houseCall,
+  houseFailure,
+  houseFetch,
+  isHouse,
+} from "@/lib/houseModel";
+import { answerFromStream, answerOf, StreamBroken, type Answer } from "./answer";
 
 export interface ModelKey {
   /** The provider's API root, as `https://host/v1`. */
@@ -28,6 +39,42 @@ type Fetcher = (url: string, init: RequestInit) => Promise<Response>;
 
 /** Anthropic requires a limit on what one reply may run to; a draft and a sentence fit well inside it. */
 const ANTHROPIC_MAX_TOKENS = 4096;
+/**
+ * Brainstorm AI's: all the gateway allows. Only what is written is counted against the plan, and an answer
+ * in code can't be cut and gone on with safely: the model loses the indent (seen 2026-12-22).
+ */
+const HOUSE_REPLY_TOKENS = HOUSE_MAX_TOKENS;
+/** The limit a call that was cut off is asked again with, where going on from it can't work. */
+const LONGEST_REPLY_TOKENS = HOUSE_MAX_TOKENS;
+/** How many times an answer in words that was cut off is gone on with. */
+const GO_ON_MOST = 2;
+/** Asks for the rest of an answer. Shown where it stopped, GetSoundAI's model picks it up mid-sentence; told only to go on, it repeats words. */
+const goOn = (had: string) =>
+  `Your answer was cut off by its length limit. It stops at: "${had.slice(-80)}". Write all the rest of it, from the very next word to its end. Don't repeat what is written, start over, or say that you are going on.`;
+/** What the person reads at the end of an answer still cut off after that. */
+const CUT_OFF = "\n\n(This ran past the longest answer I can give at once. Ask me to go on.)";
+const CALL_TOO_LONG = "That was too long to write in one go. Try asking for it in smaller parts.";
+
+/** How many times a busy Brainstorm AI is waited for, a call, before the person is told. */
+const WAITS_MOST = 2;
+/**
+ * The waits before those, where it's busy with a call: most are over in a second or two, and the reader's
+ * own just stopped can hold on some ten seconds (seen on staging, 2026-12-22). The first is unsaid.
+ */
+const SOON_SECONDS = [2, 4, 8];
+
+/** Waits, or until it's stopped. */
+const pause = (ms: number, signal?: AbortSignal) =>
+  new Promise<void>((resolve) => {
+    if (signal?.aborted) return resolve();
+    const over = () => {
+      clearTimeout(timer);
+      signal?.removeEventListener("abort", over);
+      resolve();
+    };
+    const timer = setTimeout(over, ms);
+    signal?.addEventListener("abort", over, { once: true });
+  });
 
 function hostOf(url: string): URL | null {
   try {
@@ -55,36 +102,11 @@ function wireMessage(message: AgentMessage): Record<string, unknown> {
   };
 }
 
-function parsed(json: unknown): unknown {
-  if (typeof json !== "string") return json ?? null;
-  try {
-    return JSON.parse(json);
-  } catch {
-    return null;
-  }
-}
-
-function replyOf(body: unknown): ModelReply {
-  const message = (body as { choices?: { message?: Record<string, unknown> }[] } | null)?.choices?.[0]?.message;
-  const calls = Array.isArray(message?.tool_calls) ? (message.tool_calls as Record<string, unknown>[]) : [];
-  return {
-    text: typeof message?.content === "string" && message.content ? message.content : null,
-    toolCalls: calls.map((call, i): ToolCall => {
-      const fn = (call.function ?? {}) as { name?: unknown; arguments?: unknown };
-      return {
-        id: typeof call.id === "string" ? call.id : `call-${i}`,
-        name: typeof fn.name === "string" ? fn.name : "",
-        input: parsed(fn.arguments),
-      };
-    }),
-  };
-}
-
 /** One draft's request, as every provider takes it. */
-function requestBody(model: string, request: ModelRequest) {
+function requestBody(model: string, request: ModelRequest, messages: AgentMessage[]) {
   return {
     model,
-    messages: [{ role: "system", content: request.system }, ...request.messages.map(wireMessage)],
+    messages: [{ role: "system", content: request.system }, ...messages.map(wireMessage)],
     tools: request.tools.map((tool) => ({
       type: "function",
       function: { name: tool.name, description: tool.description, parameters: tool.inputSchema },
@@ -94,29 +116,136 @@ function requestBody(model: string, request: ModelRequest) {
   };
 }
 
+/** The least and most that what goes on may repeat of what it goes on from. */
+const REPEATS_LEAST = 6;
+const REPEATS_MOST = 300;
+
+/** The longest part of an answer let go of to go on from a whole line or sentence, and from a whole word. */
+const UNFINISHED_MOST = 600;
+const WORD_MOST = 40;
+
 /**
- * Brainstorm AI: the reader's session goes with each call (`houseCall`), and the gateway holds
- * every call to a limit, so one is always sent, as small as Anthropic's: a draft fits well inside it.
+ * An answer cut off, up to its last whole line or sentence, or word where that is far back. A limit falls
+ * inside a word as easily as after one, and a model asked to go on mid-sentence or mid-line of code drops
+ * a word now and then (GetSoundAI's, 2026-12-22): what was left unfinished is written again instead.
  */
-function houseModel({ url, model }: { url: string; model: string }, fetcher: Fetcher): Model {
-  return async (request: ModelRequest) => {
-    const response = await houseCall(
-      `${url.replace(/\/+$/, "")}/chat/completions`,
-      {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ ...requestBody(model, request), max_tokens: ANTHROPIC_MAX_TOKENS }),
-      },
-      fetcher,
-    );
-    if (!response.ok) {
-      const failed = await houseFailure(response);
-      if (failed.said && NOT_AS_ASKED.includes(response.status) && NO_TOOLS.test(failed.said))
-        throw new Error(`Brainstorm AI can't use tools here, and adding to a list needs them. It said: ${failed.said}`);
-      throw new Error(failed.message);
+export function toLastWhole(text: string): string {
+  const ends = [...text.matchAll(/\n|[.!?]["”’)*]*\s+|[。！？]/g)].at(-1);
+  const whole = ends ? ends.index + ends[0].length : 0;
+  if (whole && text.length - whole <= UNFINISHED_MOST) return text.slice(0, whole);
+  return text.replace(/(?<=\s)\S+$/, (word) => (word.length > WORD_MOST ? word : ""));
+}
+
+/** An answer cut off (`toLastWhole`), and what went on from it, which may repeat a few words of the end first. */
+export function joined(had: string, more: string): string {
+  if (!had || !more) return had + more;
+  const start = more.trimStart();
+  const end = had.trimEnd();
+  for (let n = Math.min(REPEATS_MOST, start.length, end.length); n >= REPEATS_LEAST; n--)
+    if (end.endsWith(start.slice(0, n))) return end + start.slice(n);
+  // At a line's start, spaces are its indent; after a space, they're one too many.
+  if (/\n$/.test(had)) return had + more.replace(/^\n+/, "");
+  return had + (/\s$/.test(had) ? start : more);
+}
+
+/**
+ * The whole of an answer, though a limit cut it off. Words are gone on with from where they stop. A
+ * tool call can't be: half a call is no call, so it is asked for again with all the room there is.
+ *
+ * `ask` makes one call: the conversation, the limit on its answer (null: none is sent), and the
+ * words already had, that what it streams comes after.
+ */
+async function whole(
+  messages: AgentMessage[],
+  limit: number | null,
+  ask: (messages: AgentMessage[], limit: number | null, before: string) => Promise<Answer>,
+): Promise<ModelReply> {
+  /** The answer so far, up to its last whole line or sentence, and as it was cut. */
+  let had = "";
+  let asCut = "";
+  let room = limit;
+  for (let gone = 0; ;) {
+    const asked: AgentMessage[] = had
+      ? [...messages, { role: "assistant", text: had, toolCalls: [] }, { role: "user", text: goOn(had) }]
+      : messages;
+    const { reply, cut } = await ask(asked, room, had);
+    const text = reply.text ? joined(had, reply.text) : asCut;
+    if (!cut) return { ...reply, text: text || null };
+    if (reply.toolCalls.length || !reply.text) {
+      if (room !== null && room < LONGEST_REPLY_TOKENS) {
+        room = LONGEST_REPLY_TOKENS;
+        continue;
+      }
+      if (!asCut) throw new Error(CALL_TOO_LONG);
+      return { text: asCut + CUT_OFF, toolCalls: [] };
     }
-    return replyOf(await response.json().catch(() => null));
-  };
+    asCut = text;
+    had = toLastWhole(text);
+    if (++gone > GO_ON_MOST) return { text: text + CUT_OFF, toolCalls: [] };
+  }
+}
+
+/**
+ * Brainstorm AI: the reader's session goes with each call (`houseCall`), and the gateway holds every
+ * call to a limit, so one is always sent. Its words are streamed to whoever shows them (`saying`).
+ * Busy is waited for: a turn may be several calls in, and what it has done would go with it.
+ */
+export function houseModel(
+  { url, model }: { url: string; model: string },
+  fetcher: Fetcher = houseFetch,
+  wait: typeof pause = pause,
+): Model {
+  return (request, live) =>
+    whole(request.messages, HOUSE_REPLY_TOKENS, async (messages, limit, before) => {
+      const { signal, saying, waiting } = live ?? {};
+      const call = () =>
+        houseCall(
+          `${url.replace(/\/+$/, "")}/chat/completions`,
+          {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              ...requestBody(model, request, messages),
+              max_tokens: limit,
+              ...(saying && { stream: true, stream_options: { include_usage: true } }),
+            }),
+            ...(signal && { signal }),
+          },
+          fetcher,
+        );
+      let response = await call();
+      for (let soon = 0, waited = 0; ;) {
+        const asked = houseBusyFor(response);
+        if (asked === null) break;
+        const early = houseBusyWithACall(response) ? SOON_SECONDS[soon] : undefined;
+        if (early === undefined && waited++ === WAITS_MOST) break;
+        const seconds = Math.min(asked, early ?? asked);
+        const said = early === undefined || soon++ > 0;
+        void response.body?.cancel().catch(() => {});
+        if (said) waiting?.(seconds);
+        await wait(seconds * 1000, signal);
+        signal?.throwIfAborted();
+        if (said) waiting?.(null);
+        response = await call();
+      }
+      if (!response.ok) {
+        const failed = await houseFailure(response);
+        if (failed.said && NOT_AS_ASKED.includes(response.status) && NO_TOOLS.test(failed.said))
+          throw new Error(
+            `Brainstorm AI can't use tools here, and adding to a list needs them. It said: ${failed.said}`,
+          );
+        throw new Error(failed.message);
+      }
+      const streamed = saying && /event-stream/i.test(response.headers.get("content-type") ?? "");
+      if (!streamed || !response.body) return answerOf(await response.json().catch(() => null), limit);
+      try {
+        return await answerFromStream(response.body, limit, (text) => saying(joined(before, text)));
+      } catch (e) {
+        if (signal?.aborted) throw e;
+        if (e instanceof StreamBroken && e.said) throw new Error(`${HOUSE_NAME} stopped mid-answer: ${e.said}`);
+        throw new HouseError(`${HOUSE_NAME} stopped before its answer was finished. Try again shortly.`, "network");
+      }
+    });
 }
 
 /** What of a provider's own words is passed on: enough to say what is wrong, not a page of it. */
@@ -159,9 +288,9 @@ const NO_TOOLS = new RegExp(
 const NOT_AS_ASKED = [400, 404, 422];
 
 export function chatCompletionsModel({ url, key, model }: ModelKey, fetcher?: Fetcher): Model {
-  if (isHouse(url)) return houseModel({ url, model }, fetcher ?? houseFetch);
+  if (isHouse(url)) return houseModel({ url, model }, fetcher);
   const send: Fetcher = fetcher ?? ((u, init) => fetch(u, init));
-  return async (request: ModelRequest) => {
+  return async (request: ModelRequest, live) => {
     const root = hostOf(url);
     // A key in cleartext is a key given away: the one rule for a saved key's address (lib/agentKeys).
     if (!root || !isSecureAgentUrl(url, key)) throw new Error("Your AI provider's address must start with https://.");
@@ -173,45 +302,52 @@ export function chatCompletionsModel({ url, key, model }: ModelKey, fetcher?: Fe
       ...modelsRequest({ key, url }).headers,
       "Content-Type": "application/json",
     };
-    const body = {
-      ...requestBody(model, request),
-      ...(anthropic && { max_tokens: ANTHROPIC_MAX_TOKENS }),
-    };
+    // Not streamed: its words are shown once they are whole.
+    return whole(request.messages, anthropic ? ANTHROPIC_MAX_TOKENS : null, async (messages, limit) => {
+      const body = {
+        ...requestBody(model, request, messages),
+        ...(limit !== null && { max_tokens: limit }),
+      };
 
-    let response: Response;
-    try {
-      response = await send(`${url.replace(/\/+$/, "")}/chat/completions`, {
-        method: "POST",
-        headers,
-        body: JSON.stringify(body),
-      });
-    } catch {
-      throw new Error("Couldn't reach your AI provider from this page.");
-    }
-    if (response.status === 401) throw new Error("Your AI provider refused that key.");
-    if (response.status === 429)
-      throw new Error("Your AI provider is turning requests away for now. Try again shortly.");
-    if (!response.ok) {
-      const why = saidWrong(await response.json().catch(() => null), key);
-      // A balance held against the key has run out: the key is good, and is not what to change.
-      if (response.status === 402)
-        throw new Error(
-          why
-            ? `The balance on your key won't cover this: ${why}`
-            : "The balance on your key won't cover this. Add to it with your AI provider, or pick a model that costs less.",
-        );
-      // The model, or whoever hosts it, takes no tool calls: said as that, since the key and the
-      // address are good and another model is the way on. The provider's words are kept beside it,
-      // in case they meant something else.
-      if (why && NOT_AS_ASKED.includes(response.status) && NO_TOOLS.test(why))
-        throw new Error(
-          `This model can't use tools, and adding to a list needs them. Pick another model, or use another key. Your AI provider said: ${why}`,
-        );
-      // A 403 with a reason is a limit reached or a model not on the plan; with none, most likely the key.
-      if (response.status === 403)
-        throw new Error(why ? `Your AI provider turned this down (403): ${why}` : "Your AI provider refused that key.");
-      throw new Error(`Your AI provider answered with an error (${response.status})${why ? `: ${why}` : "."}`);
-    }
-    return replyOf(await response.json().catch(() => null));
+      let response: Response;
+      try {
+        response = await send(`${url.replace(/\/+$/, "")}/chat/completions`, {
+          method: "POST",
+          headers,
+          body: JSON.stringify(body),
+          ...(live?.signal && { signal: live.signal }),
+        });
+      } catch (e) {
+        if (live?.signal?.aborted) throw e;
+        throw new Error("Couldn't reach your AI provider from this page.");
+      }
+      if (response.status === 401) throw new Error("Your AI provider refused that key.");
+      if (response.status === 429)
+        throw new Error("Your AI provider is turning requests away for now. Try again shortly.");
+      if (!response.ok) {
+        const why = saidWrong(await response.json().catch(() => null), key);
+        // A balance held against the key has run out: the key is good, and is not what to change.
+        if (response.status === 402)
+          throw new Error(
+            why
+              ? `The balance on your key won't cover this: ${why}`
+              : "The balance on your key won't cover this. Add to it with your AI provider, or pick a model that costs less.",
+          );
+        // The model, or whoever hosts it, takes no tool calls: said as that, since the key and the
+        // address are good and another model is the way on. The provider's words are kept beside it,
+        // in case they meant something else.
+        if (why && NOT_AS_ASKED.includes(response.status) && NO_TOOLS.test(why))
+          throw new Error(
+            `This model can't use tools, and adding to a list needs them. Pick another model, or use another key. Your AI provider said: ${why}`,
+          );
+        // A 403 with a reason is a limit reached or a model not on the plan; with none, most likely the key.
+        if (response.status === 403)
+          throw new Error(
+            why ? `Your AI provider turned this down (403): ${why}` : "Your AI provider refused that key.",
+          );
+        throw new Error(`Your AI provider answered with an error (${response.status})${why ? `: ${why}` : "."}`);
+      }
+      return answerOf(await response.json().catch(() => null), limit);
+    });
   };
 }

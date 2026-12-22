@@ -4,10 +4,10 @@
  * one of them is read. Served by ./plugin from the markdown files beside this one.
  */
 import { AREAS, BODIES, INDEX } from "virtual:assistant-instructions";
-import type { Instruction, InstructionMeta } from "./format";
+import type { Instruction, InstructionMeta, SlashItem } from "./format";
 import { libraryOf, type Library } from "./find";
 
-export type { Instruction, InstructionMeta } from "./format";
+export type { Instruction, InstructionMeta, SlashItem } from "./format";
 
 /** Every instruction's front matter, in id order. */
 export const INSTRUCTIONS: readonly InstructionMeta[] = INDEX;
@@ -32,6 +32,22 @@ export function toldOf(area: string, offered: ReadonlySet<string>): string[] {
   )
     .sort(inOrder)
     .map((i) => BODIES[i.id]);
+}
+
+/** The / menu's areas, in the order a person meets them: writing, adding, finding, then the rest. */
+const MENU_AREAS = ["posts", "lists", "search", "feed", "settings"];
+const menuPlace = (i: InstructionMeta) => {
+  // Reading one thing is finding, whichever capability reads it.
+  const area = i.area === "posts" && !i.tools.includes("draft_post") ? "feed" : i.area;
+  const at = MENU_AREAS.indexOf(area);
+  return at < 0 ? MENU_AREAS.length : at;
+};
+
+/** The chat's / menu: what a person can pick to do, from the skills whose tools are all offered. */
+export function slashMenu(offered: ReadonlySet<string>): SlashItem[] {
+  return INSTRUCTIONS.filter((i) => i.menu && toolsOffered(i, offered))
+    .sort((a, b) => menuPlace(a) - menuPlace(b) || inOrder(a, b))
+    .map((i) => i.menu!);
 }
 
 const areas = new Map<string, Promise<Record<string, string>>>();

@@ -20,6 +20,7 @@ import { kindLabel } from "@/lib/kindLabel";
 import { summarizeResult } from "@/lib/resultSummary";
 import { splitFilters } from "@/lib/searchSyntax";
 import type { CapabilityModule, SearchShown, ToolCall } from "@/lib/assistant/types";
+import { postRef } from "@/lib/assistant/posts/posts";
 import { byTalk, engagementOf, talkOf, type Engagement } from "@/lib/assistant/search/trending";
 
 export const SEARCH_RELAY = "search_relay";
@@ -241,7 +242,7 @@ export function searchRelayTool() {
   const tabs = TAB_NAMES.map((t) => `- ${t}: ${SEARCH_TABS[t]}`).join("\n");
   return {
     name: SEARCH_RELAY,
-    description: `Search Brainstorm's relay, which holds far more of Nostr than public relays, ranked through the person's web of trust: the same search as Brainstorm's Search page. Reports the results, each with a ref (r1, r2, …), its kind, author, when it was posted and its words, and the search's id for chart_search and feature_results. The person sees the search as a collapsed list with a link to its Search page. Searching changes nothing. The tabs:\n${tabs}`,
+    description: `Search Brainstorm's relay, which holds far more of Nostr than public relays, ranked through the person's web of trust: the same search as Brainstorm's Search page. Reports the results, each with a ref (r1, r2, …), its kind, author, when it was posted and its words, and the search's id for chart_search and feature_results, which are offered once a search has been run. The person sees the search as a collapsed list with a link to its Search page. Searching changes nothing. The tabs:\n${tabs}`,
     inputSchema: {
       type: "object",
       properties: {
@@ -323,7 +324,7 @@ export function featureResultsTool() {
 }
 
 /** A result as the model reads it. */
-function foundOutput(found: SearchFound, i: number) {
+function foundOutput(found: SearchFound, i: number, withIds: boolean) {
   const { event, author, rank } = found;
   const summary = summarizeResult(event);
   const words = summary.body ?? summary.quote ?? (summary.shape ? null : event.content);
@@ -332,6 +333,8 @@ function foundOutput(found: SearchFound, i: number) {
   ].slice(0, 5);
   return {
     ref: `r${i + 1}`,
+    // To answer or quote it by (lib/assistant/posts).
+    ...(withIds && { id: postRef(event) }),
     kind: kindLabel(event),
     author,
     posted: new Date(event.created_at * 1000).toISOString(),
@@ -367,7 +370,7 @@ function rankedOf(read: SearchRead) {
 }
 
 /** A search as the model reads it. */
-export function searchOutput(read: SearchRead) {
+export function searchOutput(read: SearchRead, withIds = false) {
   if (!read.found.length)
     return {
       status: "none",
@@ -390,7 +393,9 @@ export function searchOutput(read: SearchRead) {
       read.found.length > TRENDING_TOLD && {
         told: `These are the first ${TRENDING_TOLD} of the ${read.found.length}. chart_search counts all of them.`,
       }),
-    results: (read.ask.trending ? read.found.slice(0, TRENDING_TOLD) : read.found).map(foundOutput),
+    results: (read.ask.trending ? read.found.slice(0, TRENDING_TOLD) : read.found).map((f, i) =>
+      foundOutput(f, i, withIds),
+    ),
   };
 }
 
@@ -407,6 +412,7 @@ export function searchOutputShort(output: unknown): unknown {
       "Run earlier, and shown to the person then. Its refs still name these, while the search is in hand; search again for what it says now.",
     results: (o.results as Record<string, unknown>[]).map((r) => ({
       ref: r.ref,
+      ...(typeof r.id === "string" && { id: r.id }),
       kind: r.kind,
       author: r.author,
       posted: r.posted,
@@ -687,6 +693,8 @@ export const search: CapabilityModule = {
     if (!bench) return null;
     const searches: SearchRead[] = [];
     const shown: SearchShown[] = [];
+    const all = [searchRelayTool(), chartSearchTool(), featureResultsTool()];
+    const searchedBefore = turn.history.some((m) => m.role === "tool" && m.name === SEARCH_RELAY);
     /** A search by its id: one of this turn's, or one an earlier turn ran, while it is in hand. */
     const searchOf = (id: unknown) => {
       const key = typeof id === "string" ? id.trim() : "";
@@ -723,7 +731,7 @@ export const search: CapabilityModule = {
           };
           searches.push(read);
           shown.push({ kind: "search", read });
-          return searchOutput(read);
+          return searchOutput(read, !!deps.answering);
         } catch (e) {
           return {
             status: "error",
@@ -750,7 +758,14 @@ export const search: CapabilityModule = {
     };
     return {
       id: "search",
-      tools: [searchRelayTool(), chartSearchTool(), featureResultsTool()],
+      // A chart or a pick is of a search: until the conversation has one, neither is sent.
+      get tools() {
+        return searches.length || searchedBefore ? all : [all[0]];
+      },
+      accepts: [...SEARCH_TOOLS],
+      get later() {
+        return searches.length || searchedBefore ? [] : [CHART_SEARCH, FEATURE_RESULTS];
+      },
       rules: [],
       // A model can't know what day it is, and since: and until: are reckoned from it.
       context: [todayOf(new Date())],

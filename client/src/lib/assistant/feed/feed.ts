@@ -4,6 +4,7 @@
  * it's read is the caller's (services/assistant/feed, in the browser).
  */
 import type { CapabilityModule, FeedRead, ToolSpec } from "@/lib/assistant/types";
+import { postRef } from "@/lib/assistant/posts/posts";
 
 export const READ_FEED = "read_feed";
 /** Posts the model is shown of a feed read, at most, and of each post's text. */
@@ -34,7 +35,7 @@ function readFeedTool(): ToolSpec {
 }
 
 /** The feed as the model reads it: who, when and what, each post's text cut short where it is long. */
-function feedOutput(read: FeedRead) {
+function feedOutput(read: FeedRead, withIds: boolean) {
   if (!read.follows)
     return { status: "no-follows", message: "They follow no one yet, so their feed has nothing in it." };
   if (!read.notes.length)
@@ -46,6 +47,8 @@ function feedOutput(read: FeedRead) {
     status: "read",
     shown: "The person sees these posts as cards beside your reply.",
     posts: read.notes.map(({ event, author }) => ({
+      // To answer or quote it by (lib/assistant/posts).
+      ...(withIds && { id: postRef(event) }),
       author,
       posted: new Date(event.created_at * 1000).toISOString(),
       text: event.content.length > FEED_TEXT ? `${event.content.slice(0, FEED_TEXT)}…` : event.content,
@@ -64,7 +67,8 @@ export function feedOutputShort(out: unknown): unknown {
   return {
     status: output.status,
     earlier: "Read earlier, and shown to the person then. Read the feed again for what it says now.",
-    posts: (output.posts as { author?: unknown; posted?: unknown; text?: unknown }[]).map((p) => ({
+    posts: (output.posts as { id?: unknown; author?: unknown; posted?: unknown; text?: unknown }[]).map((p) => ({
+      ...(typeof p.id === "string" && { id: p.id }),
       author: p.author,
       posted: p.posted,
       starts:
@@ -94,7 +98,7 @@ export const feed: CapabilityModule = {
         turn.doing({ at: "feed" });
         try {
           read = await reading({ limit });
-          return feedOutput(read);
+          return feedOutput(read, !!deps.answering);
         } catch (e) {
           return {
             status: "error",

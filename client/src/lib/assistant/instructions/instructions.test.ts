@@ -3,16 +3,20 @@
  * build checks of each file (./plugin), and what only the app can say: that the tools they name are
  * real, that each area is a capability's, and that a body names no tool it isn't sent with.
  */
+import fs from "fs";
+import path from "path";
 import { describe, expect, it } from "vitest";
 import { CAPABILITIES } from "@/lib/assistant/capabilities";
 import { assistantTurn } from "@/lib/assistant/turn";
 import type { ModelRequest, TurnDeps } from "@/lib/assistant/types";
 import type { RelayBench } from "@/lib/assistant/relays/tools";
 import { LISTS } from "@/test/assistantEval/fixtures";
-import { parseInstruction } from "./format";
-import { readInstructions } from "./plugin";
-import { INSTRUCTIONS, libraryFor, readInstruction } from "./registry";
+import { parseInstruction, problemsAcross } from "./format";
+import { readInstructions, SKILLS_DIR } from "./plugin";
+import { INSTRUCTIONS, libraryFor, readInstruction, slashMenu } from "./registry";
 import { guideFor, READ_INSTRUCTION } from "./guide";
+import { ASSISTANT_SETTINGS } from "@/lib/assistant/settings/catalog";
+import { settingInstruction } from "@/lib/assistant/settings/settings";
 import { ASSISTANT_PAGES } from "@/lib/assistant/pages/catalog";
 import { pageInstruction } from "@/lib/assistant/pages/pages";
 
@@ -28,6 +32,12 @@ async function everyTool(): Promise<Set<string>> {
     },
     lists: LISTS,
     posting: true,
+    answering: {
+      allows: { reply: true, comment: true, quote: true },
+      post: async () => null,
+      people: async () => [],
+      held: () => undefined,
+    },
     pages: true,
     feed: async () => ({ notes: [], follows: 0 }),
     settings: async () => ({ kind: "choice", value: "" }),
@@ -36,7 +46,14 @@ async function everyTool(): Promise<Set<string>> {
     tail: () => "t",
   };
   // A conversation that has worked with relays already is offered their tools whole.
-  await assistantTurn([{ role: "tool", callId: "c", name: "work_with_relays", output: {} }], "hi", deps);
+  await assistantTurn(
+    [
+      { role: "tool", callId: "c", name: "work_with_relays", output: {} },
+      { role: "tool", callId: "s", name: "search_relay", output: {} },
+    ],
+    "hi",
+    deps,
+  );
   return new Set(asked!.tools.map((t) => t.name));
 }
 
@@ -46,6 +63,14 @@ describe("the Assistant's instructions", () => {
   it("are read by the build without a problem, and served as they are", () => {
     expect(all.length).toBeGreaterThan(0);
     expect(INSTRUCTIONS.map((i) => i.id)).toEqual(all.map((i) => i.id));
+  });
+
+  it("are kept in one folder of their own at the top of the repo, and nowhere else", () => {
+    expect(path.relative(process.cwd(), SKILLS_DIR)).toBe("brainstorm-assistant-skills");
+    const beside = fs
+      .readdirSync(path.join(process.cwd(), "client/src/lib/assistant/instructions"), { recursive: true })
+      .filter((file) => String(file).endsWith(".md"));
+    expect(beside).toEqual([]);
   });
 
   it("each belong to a capability, or to the core", () => {
@@ -74,12 +99,15 @@ describe("the Assistant's instructions", () => {
   });
 });
 
+/** The instructions capabilities make of what they hold, found among the files'. */
+const MADE = [...ASSISTANT_PAGES.map(pageInstruction), ...ASSISTANT_SETTINGS.map(settingInstruction)];
+
 describe("finding an instruction by what is said (no model)", () => {
   /** How far down an instruction may be found for one of its own asks. */
   const TOP = 3;
 
   it("finds each by every one of its asks, among the first few", async () => {
-    const library = libraryFor(await everyTool(), ASSISTANT_PAGES.map(pageInstruction));
+    const library = libraryFor(await everyTool(), MADE);
     const missed = all
       .filter((i) => i.load === "asked")
       .flatMap((i) =>
@@ -99,15 +127,26 @@ describe("finding an instruction by what is said (no model)", () => {
   });
 
   it("finds each page by what is done on it", async () => {
-    const library = libraryFor(await everyTool(), ASSISTANT_PAGES.map(pageInstruction));
+    const library = libraryFor(await everyTool(), MADE);
     const missed = ASSISTANT_PAGES.filter(
       (p) => !library.find(p.holds, TOP).some((f) => f.meta.id === `pages.${p.key}`),
     ).map((p) => p.key);
     expect(missed).toEqual([]);
   });
 
+  it("finds each setting by what it decides, and by its choices", async () => {
+    const library = libraryFor(await everyTool(), MADE);
+    const finds = (said: string) => library.find(said, TOP).map((f) => f.meta.id);
+    const missed = ASSISTANT_SETTINGS.filter((s) => !finds(s.about).includes(`settings.${s.key}`)).map((s) => s.key);
+    expect(missed).toEqual([]);
+    expect(finds("switch to dark mode")).toContain("settings.theme");
+    expect(finds("make my messages disappear after a week")).toContain("settings.dm-timer");
+    expect(finds("who can message me")).toContain("settings.dm-reach");
+    expect(finds("add a relay to my relays")).toContain("settings.relays");
+  });
+
   it("finds nothing for what no instruction is about", async () => {
-    const library = libraryFor(await everyTool(), ASSISTANT_PAGES.map(pageInstruction));
+    const library = libraryFor(await everyTool(), MADE);
     expect(library.find("write me a haiku about autumn leaves")).toEqual([]);
     expect(library.find("hi")).toEqual([]);
   });
@@ -160,7 +199,7 @@ describe("an instruction file", () => {
   it("says what is wrong with it", () => {
     const wrong = parseInstruction(file("id: Search.x\narea: feed\nload: offered\ncolour: red"), "search");
     expect("problems" in wrong && wrong.problems).toEqual([
-      'There is no field "colour". The fields are: id, area, summary, tools, asks, load, order, owner.',
+      'There is no field "colour". The fields are: id, area, summary, tools, asks, load, order, owner, slash, title, hint, starts.',
       'Its id "Search.x" doesn\'t start with its area, "feed.".',
       'Its id "Search.x" isn\'t <area>.<name> in lowercase letters, digits and hyphens.',
       'Its area is "feed", but it is in the folder "search".',
@@ -177,6 +216,66 @@ describe("an instruction file", () => {
     expect("problems" in wrong && wrong.problems).toEqual([
       "It is read when asked about, so it needs asks: what a person says that it's for.",
     ]);
+  });
+});
+
+describe("an instruction in the / menu", () => {
+  const head = "id: posts.x\narea: posts\nsummary: s\ntools: [draft_post]\nasks: [reply to this]";
+  const read = (more: string) => parseInstruction(`---\n${head}\n${more}\n---\nDo it.`, "posts");
+
+  it("says what it's called there, what it does, and the words it starts", () => {
+    expect(read('slash: reply\ntitle: Reply\nhint: Answer a post\nstarts: "Reply to "')).toMatchObject({
+      instruction: { menu: { slash: "reply", title: "Reply", hint: "Answer a post", starts: "Reply to " } },
+    });
+    expect(read("")).not.toHaveProperty("instruction.menu");
+  });
+
+  it("is refused half said, or by a name that can't be typed", () => {
+    expect(read("slash: reply")).toEqual({
+      problems: ["It is in the / menu, so it needs slash, title, hint and starts: it has no title, hint, starts."],
+    });
+    expect(read("slash: Re ply\ntitle: Reply\nhint: h\nstarts: s")).toEqual({
+      problems: ['Its slash "Re ply" isn\'t one word of lowercase letters.'],
+    });
+  });
+
+  it("lists every one in the folder once, and only those whose tools are offered", async () => {
+    const menu = slashMenu(await everyTool());
+    expect(menu.map((m) => m.slash)).toEqual([
+      "post",
+      "reply",
+      "comment",
+      "quote",
+      "list",
+      "search",
+      "trending",
+      "feed",
+      "summarize",
+      "setting",
+    ]);
+    expect(slashMenu(new Set(["draft_post"])).map((m) => m.slash)).toEqual(["post"]);
+  });
+
+  it("is refused where two have one name", () => {
+    const one = { id: "a.b", menu: { slash: "post", title: "", hint: "", starts: "" } };
+    expect(problemsAcross([one, { ...one, id: "a.c" }])).toEqual([
+      'The / menu\'s "post" is given to more than one instruction.',
+    ]);
+  });
+});
+
+describe("an instruction's length", () => {
+  const long = (load: string, letters: number) =>
+    parseInstruction(
+      `---\nid: feed.x\narea: feed\nsummary: s\ntools: [read_feed]\nasks: [my feed]\nload: ${load}\n---\n${"a".repeat(letters)}`,
+      "feed",
+    );
+
+  it.each(["always", "offered", "asked"])("is held to about 1,000 tokens when it is told: %s", (load) => {
+    expect(long(load, 4000)).toHaveProperty("instruction");
+    expect(long(load, 4001)).toEqual({
+      problems: ["It is 4001 characters: at most 4000. Split it into one file an action."],
+    });
   });
 });
 

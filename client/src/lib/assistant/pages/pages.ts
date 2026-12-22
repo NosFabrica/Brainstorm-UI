@@ -3,6 +3,7 @@
  * never a path the model makes up. The page is handed back in the turn's `page`, for the drawer to
  * open beside the chat.
  */
+import { OPENED } from "@/lib/assistant/claims";
 import { SEARCH_TABS } from "@/lib/assistant/search/search";
 import type { Instruction } from "@/lib/assistant/instructions/format";
 import type { CapabilityModule, ToolSpec } from "@/lib/assistant/types";
@@ -36,7 +37,8 @@ function openPageTool(): ToolSpec {
     inputSchema: {
       type: "object",
       properties: {
-        page: { type: "string", enum: ASSISTANT_PAGES.map((p) => p.key), description: "Which page, by its key." },
+        // Listed above with their names, and not again as an enum: `pageFor` answers a key that is none.
+        page: { type: "string", description: "Which page, by its key." },
         about: { type: "string", description: "For a page that needs it: who or what the page is of." },
         tab: {
           type: "string",
@@ -57,6 +59,7 @@ export const pages: CapabilityModule = {
     let page: { path: string; name: string } | null = null;
     return {
       id: "pages",
+      claims: [OPENED],
       tools: [openPageTool()],
       rules: [],
       instructions: ASSISTANT_PAGES.map(pageInstruction),

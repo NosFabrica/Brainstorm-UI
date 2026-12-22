@@ -8,12 +8,15 @@
  * the same for all of them: it offers each one's tools, sends a call to the capability its tool
  * belongs to, and gathers what each made of the turn.
  */
+import type { Claim } from "@/lib/assistant/claims";
 import type { NostrEvent } from "nostr-tools";
 import type { AddList, AddOutcome } from "@/lib/assistant/lists/lists";
 import type { SettingChange, SettingValue } from "@/lib/assistant/settings/catalog";
 import type { RelayBench } from "@/lib/assistant/relays/tools";
 import type { SearchBench, SearchChart, SearchFeature, SearchRead } from "@/lib/assistant/search/search";
 import type { Instruction } from "@/lib/assistant/instructions/format";
+import type { Answering } from "@/lib/assistant/posts/posts";
+import type { PostWords } from "@/lib/postTemplate";
 
 export interface ToolCall {
   id: string;
@@ -44,7 +47,17 @@ export interface ModelReply {
   toolCalls: ToolCall[];
 }
 
-export type Model = (request: ModelRequest) => Promise<ModelReply>;
+/** What goes on while a model is asked: how to stop it, and who hears of it meanwhile. All optional to heed. */
+export interface ModelLive {
+  /** Aborted when the person stops the turn. */
+  signal?: AbortSignal;
+  /** Told the reply's words so far, as they come. Without it, nothing is streamed. */
+  saying?: (text: string) => void;
+  /** Told the seconds it will wait for a model that is busy; null once it asks again. */
+  waiting?: (seconds: number | null) => void;
+}
+
+export type Model = (request: ModelRequest, live?: ModelLive) => Promise<ModelReply>;
 
 /**
  * What a turn is doing, said as it starts each thing: waiting on the model, reading a list's
@@ -53,7 +66,10 @@ export type Model = (request: ModelRequest) => Promise<ModelReply>;
  */
 export type TurnStep =
   | { at: "model" }
+  | { at: "busy"; seconds: number }
   | { at: "feed" }
+  | { at: "post" }
+  | { at: "people"; name: string }
   | { at: "settings" }
   | { at: "relays" }
   | { at: "search"; query: string }
@@ -63,10 +79,12 @@ export type TurnStep =
   | { at: "list"; list: string; names: string | null }
   | { at: "exists"; list: string; names: string | null };
 
-/** A post drafted for the person to read over and publish. `key` is which draft: one put right keeps its key. */
-export interface PostDraft {
+/**
+ * A post drafted for the person to read over and publish: its words, and what it answers or quotes
+ * (lib/postTemplate). `key` is which draft: one put right keeps its key.
+ */
+export interface PostDraft extends PostWords {
   key: string;
-  text: string;
 }
 
 /** One post of the person's feed, and who wrote it as they'd name them. */
@@ -96,6 +114,11 @@ export interface TurnDeps<T extends { tags: string[][] }> {
   model: Model;
   /** Whether it may draft posts for the person (`draft_post`). Drafting publishes nothing. */
   posting?: boolean;
+  /**
+   * Whether a post it drafts may answer or quote another, and how that one, and the people a post
+   * names, are found (lib/assistant/posts). Without it, only posts of their own are drafted.
+   */
+  answering?: Answering;
   /** Reads the person's feed, where it may (`read_feed`): the latest posts of the people they follow. */
   feed?: (ask: { limit: number }) => Promise<FeedRead>;
   /** Whether it may name a page of Brainstorm to take the person to (`open_page`). */
@@ -124,6 +147,10 @@ export interface TurnDeps<T extends { tags: string[][] }> {
   here?: string | null;
   /** The random tail of a drafted item's `d` (listItem `randomTail`), and of every id a turn makes. */
   tail: () => string;
+  /** Stops the turn: what it has done by then is its result, and nothing more is asked or run. */
+  signal?: AbortSignal;
+  /** Told the words of the reply being written, as they come; "" as each call to the model starts. */
+  saying?: (text: string) => void;
   /** Told each thing the turn starts on, for whoever is showing the wait. */
   doing?: (step: TurnStep) => void;
   /**
@@ -158,6 +185,8 @@ export interface AssistantTurn<T> extends TurnParts<T> {
   /** The conversation so far, to hand to the next turn. */
   messages: AgentMessage[];
   reply: string;
+  /** The person stopped it: what is here is what it had come to. */
+  stopped?: boolean;
 }
 
 /** What the turn hands a capability as it opens it, for that turn. */
@@ -186,6 +215,14 @@ export interface Capability<T> {
   readonly tools: ToolSpec[];
   /** Tools it runs though they aren't offered just now: called by a model that knows them, they still work. */
   accepts?: string[];
+  /**
+   * Of those, the ones that follow from its others and are offered once there is something to use
+   * them on (a chart, of a search). Instructions that name them are told and found meanwhile: the
+   * model is to know what comes next.
+   */
+  readonly later?: string[];
+  /** The words that say its work was done, and the tools that do it (./claims): a reply is held to them. */
+  claims?: readonly Claim[];
   /**
    * Instructions of its own, read when asked about (instructions/format `asked`): made from what
    * it holds, as the pages are from their catalog. Found and read as the files' are.

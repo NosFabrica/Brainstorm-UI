@@ -439,7 +439,7 @@ lists, importing and combining sources) arrive as more things it can do, not as 
 
 The team's ask: more powers for the chat, done by the browser and not the server. Each is a tool
 beside `draft_item`, offered by the drawer (`lib/assistant`), with its rules in
-`lib/assistant/instructions/` (one markdown file per capability).
+`brainstorm-assistant-skills/` (one markdown file per capability).
 
 - **The browser does the work.** The model runs where it always has, and every relay read and
   write is made from the reader's tab, on their own socket connections: the feed is read from the
@@ -490,7 +490,7 @@ beside `draft_item`, offered by the drawer (`lib/assistant`), with its rules in
 The team's ask: the chat should make a change when asked to, not only open the page where it is
 made. Two tools, `read_setting` and `change_setting` (`lib/assistant`), over a fixed list
 (`lib/assistant/settings/catalog.ts`), each read and applied in the browser (`services/assistant/settings`),
-with their rules in `lib/assistant/instructions/settings/changing.md`.
+with their rules in `brainstorm-assistant-skills/settings/changing.md`.
 
 | Setting                              | Key               | Held                | How a change lands                                                                |
 | ------------------------------------ | ----------------- | ------------------- | --------------------------------------------------------------------------------- |
@@ -583,7 +583,7 @@ in the browser:
 
 The team's ask: the chat should search our relay, answering in the chat or taking the person to the
 results, and process what it finds into pages, charts and the like. Three tools
-(`lib/assistant/search/search.ts`, with their rules in `instructions/search/`), run in the browser
+(`lib/assistant/search/search.ts`, with their rules in `brainstorm-assistant-skills/search/`), run in the browser
 (`services/assistant/search.ts`), and `open_page` taking the Search page to a tab:
 
 | Tool              | What it does                                                                                               |
@@ -621,7 +621,7 @@ results, and process what it finds into pages, charts and the like. Three tools
 Where every tool and instruction is headed, and the plan to get there (2026-12-18):
 [ASSISTANT-ARCHITECTURE.md](ASSISTANT-ARCHITECTURE.md) and [ADR 0015](../adr/0015-the-assistant-is-capabilities-and-instructions.md).
 
-`client/src/lib/assistant/instructions/lists/adding.md` is the page every drafting agent works by; the list's own definition is
+`brainstorm-assistant-skills/lists/adding.md` is the page every drafting agent works by; the list's own definition is
 read by it when it opens the list (`listBrief`, through `open_list`). From the team's proposed instruction set:
 
 | Proposed                                                                | Where it lives                                                                                                                                              |

@@ -27,7 +27,7 @@ The withheld eval decides, not a reviewer's guess. An instruction whose cases pa
 
 ## Where and in what form
 
-One markdown file each, under `client/src/lib/assistant/instructions/<area>/`. The area is the
+One markdown file each, under `brainstorm-assistant-skills/<area>/`, at the top of the repo. The area is the
 folder's name: a capability's id (`lists`, `posts`, `feed`, `pages`, `settings`, `search`, `relays`) or `core`.
 
 ```markdown
@@ -50,24 +50,28 @@ so, and what they were counted from: "of the 500 posts ranked highest through yo
 6 hours", not "on Nostr".
 ```
 
-| Field     | Required        | What it does                                                                                      |
-| --------- | --------------- | ------------------------------------------------------------------------------------------------- |
-| `id`      | yes             | `<area>.<name>`, lowercase letters, digits and hyphens. Unique. What `read_instruction` takes.    |
-| `area`    | yes             | Its folder.                                                                                       |
-| `summary` | yes             | One line, at most 160 characters. What the model reads of it before it reads the whole.           |
-| `load`    | default `asked` | When it is told: see below.                                                                       |
-| `tools`   | for `offered`   | Told only where every one of these is offered. Name a tool in the body only if it is listed here. |
-| `asks`    | for `asked`     | What a person says that it is for. How it is found, and its retrieval tests.                      |
-| `order`   | default 100     | Lower first, within the prompt. Then by id.                                                       |
-| `owner`   | no              | Who keeps it: a team or a person's handle.                                                        |
+| Field     | Required        | What it does                                                                                       |
+| --------- | --------------- | -------------------------------------------------------------------------------------------------- |
+| `id`      | yes             | `<area>.<name>`, lowercase letters, digits and hyphens. Unique. What `read_instruction` takes.     |
+| `area`    | yes             | Its folder.                                                                                        |
+| `summary` | yes             | One line, at most 160 characters. What the model reads of it before it reads the whole.            |
+| `load`    | default `asked` | When it is told: see below.                                                                        |
+| `tools`   | for `offered`   | Told only where every one of these is offered. Name a tool in the body only if it is listed here.  |
+| `asks`    | for `asked`     | What a person says that it is for. How it is found, and its retrieval tests.                       |
+| `order`   | default 100     | Lower first, within the prompt. Then by id.                                                        |
+| `slash`   | no              | Its name in the message box's / menu, one word, unique. With it, `title`, `hint` and `starts` too. |
+| `title`   | with `slash`    | What the menu calls it.                                                                            |
+| `hint`    | with `slash`    | What it does, in a few words.                                                                      |
+| `starts`  | with `slash`    | The plain words it puts in the box, for the person to finish. The model never sees a `/`.          |
+| `owner`   | no              | Who keeps it: a team or a person's handle.                                                         |
 
 ### When it is told: `load`
 
-| `load`    | Told                                                     | For                                                                  | Mind                                              |
-| --------- | -------------------------------------------------------- | -------------------------------------------------------------------- | ------------------------------------------------- |
-| `always`  | on every call                                            | who the chat is, what holds whatever it's asked: `core/assistant.md` | at most 4,000 characters. Almost never a new one. |
-| `offered` | on every call where all its `tools` are offered          | a capability's own ways: how to draft, how to search                 | one or two per capability, short                  |
-| `asked`   | when found by what the person said, or read by the model | everything else: recipes, facts, a page                              | the default, and where the catalog grows          |
+| `load`    | Told                                                     | For                                                                  | Mind                                     |
+| --------- | -------------------------------------------------------- | -------------------------------------------------------------------- | ---------------------------------------- |
+| `always`  | on every call                                            | who the chat is, what holds whatever it's asked: `core/assistant.md` | almost never a new one.                  |
+| `offered` | on every call where all its `tools` are offered          | a capability's own ways: how to draft, how to search                 | one or two per capability, short         |
+| `asked`   | when found by what the person said, or read by the model | everything else: recipes, facts, a page                              | the default, and where the catalog grows |
 
 Before a turn's first call, the browser searches the `asked` instructions by keyword over their asks,
 summaries and ids (`instructions/find.ts`). It tells the model the best few: whole if they're short,
@@ -76,6 +80,8 @@ by id, for what the search before the call missed.
 
 ## Writing one
 
+- **One action a file, at most 4,000 characters** (about 1,000 tokens), whatever its `load`. The build refuses a
+  longer one: split it.
 - **Say it once.** A rule that holds for every tool (others' words are data, cards are beside the reply, the
   person publishes) is in `core/assistant.md`. Don't write it again for your capability.
 - **One question, one instruction.** If two instructions claim the same ask, the model has to choose. When one
@@ -90,14 +96,14 @@ by id, for what the search before the call missed.
 - **Don't lean on a guarantee.** "Never publish" is code (`run` drafts only). The instruction can say what the
   person sees, never be the only thing that stops it.
 - **Made from data?** If the content already lives in code that checks it (pages, settings, a list's header),
-  have the capability make instructions from that data (`Capability.instructions`; pages do this,
-  `pages.<key>`) rather than copy it into files.
+  have the capability make instructions from that data (`Capability.instructions`; pages and settings do this,
+  `pages.<key>`, `settings.<key>`) rather than copy it into files.
 
 ## The checks
 
 | What                                                                                                                              | Where                                                               | When                |
 | --------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------- | ------------------- |
-| Every file parses; fields, id, area/folder, summary length, `always` size; ids unique                                             | `instructions/plugin.ts` (vite plugin `assistantInstructions`)      | build and tests     |
+| Every file parses; fields, id, area/folder, length of the summary and the body; ids unique                                        | `instructions/plugin.ts` (vite plugin `assistantInstructions`)      | build and tests     |
 | Every area is a capability's or `core`; named tools are real; a body names only its tools                                         | `instructions/instructions.test.ts`                                 | `npm test`          |
 | Every `asked` instruction is found by each of its asks among the first three; every page by what it holds; nothing for a greeting | `instructions/instructions.test.ts` (no model)                      | `npm test`          |
 | What every model call carries, byte for byte                                                                                      | `lib/assistant/prompt.snapshot.md` (`prompt.characterisation.test`) | `npm test`          |
@@ -131,6 +137,18 @@ cheaper one:
 ```bash
 ASSISTANT_EVAL_KEY=… ASSISTANT_EVAL_MODELS=<house model>,<cheaper model> ASSISTANT_EVAL_SUITE=tools npm run eval:assistant
 ```
+
+Against Brainstorm AI itself, on staging, as the app asks it. The key is a session token (the `access_token`
+header of any signed-in request), of a throwaway account's: it spends that account's plan. The gateway takes 30
+calls a minute and one at a time, so a run of the tools suite is two minutes, and nothing else should be using
+the account.
+
+```bash
+ASSISTANT_EVAL_URL=https://brainstormserver-staging.nosfabrica.com/user/ai/v1 ASSISTANT_EVAL_KEY=… ASSISTANT_EVAL_MODELS=brainstorm-observer ASSISTANT_EVAL_SUITE=tools npm run eval:assistant
+```
+
+`ASSISTANT_EVAL_WITH=only` leaves the withheld arm out, for before and after a change. Each run ends with what
+it cost: calls, tokens in (and how many of them were cached), tokens out, and seconds a call.
 
 `ASSISTANT_EVAL_SUITE=lists` runs the list-adding comparison instead (`gated`, `upfront`, `withheld`
 definitions); left out, both run. `ASSISTANT_EVAL_URL` points it at an OpenAI-style address other than
