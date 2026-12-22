@@ -1,7 +1,6 @@
 import { useEffect, useId, useMemo, useRef, useState } from "react";
-import * as RadioGroup from "@radix-ui/react-radio-group";
 import { Link } from "wouter";
-import { Bot, Check, KeyRound, Loader2, Info, MonitorSmartphone, Printer, Sparkles } from "lucide-react";
+import { Bot, Check, KeyRound, Loader2, Info, MonitorSmartphone, Printer } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { FEATURES } from "@/config/featureFlags";
 import { HOUSE_NAME } from "@/lib/houseModel";
@@ -9,6 +8,7 @@ import { Chip } from "@/components/ui/chip";
 import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
 import { ListField } from "@/components/frontPage/ListField";
+import { HouseMark, Ways, type Way } from "@/components/frontPage/yourPaper/kit";
 import { useTeamListed, useTeamSuggestions } from "@/hooks/useTeamSuggestions";
 import { Where } from "@/components/frontPage/Where";
 import { MASTHEAD } from "@/lib/frontPage/edition";
@@ -49,12 +49,6 @@ const TOPIC_IDEAS = [
   "AI",
 ];
 
-interface Way {
-  title: string;
-  line: string;
-  icon: typeof Bot;
-}
-
 const PRINTERS: Record<FirstRunPrinter, Way> = {
   assistant: {
     title: "My Brainstorm Assistant",
@@ -71,7 +65,7 @@ const PRINTERS: Record<FirstRunPrinter, Way> = {
 
 /** Who writes what the Assistant prints, where Brainstorm's service can (`FEATURES.observerFallback`). */
 const WRITERS: Record<FirstRunWriter, Way> = {
-  house: { title: HOUSE_NAME, line: "Writes it once a day, counted against your plan.", icon: Sparkles },
+  house: { title: HOUSE_NAME, line: "Writes it once a day, counted against your plan.", icon: HouseMark },
   own: {
     title: "My own model",
     line: "With a key you give your Assistant, once your paper is set.",
@@ -201,13 +195,13 @@ export function FirstRun({
       title: "Where are you?",
       help: "A city. It is for your weather, and picks °F or °C.",
       body: (
-        <Where
-          place={answers.place}
-          schedule="readable"
-          saving={saving}
-          error={null}
-          onChoose={(place) => set({ place })}
-        />
+        <div className="space-y-2">
+          <Where place={answers.place} disabled={saving} onChoose={(place) => set({ place })} />
+          <p className="text-xs text-muted-foreground" data-testid="front-page-where-effect">
+            Papers you print here carry the forecast for your place. When a print starts, its position, to about a
+            kilometre, goes from your browser to Open-Meteo.
+          </p>
+        </div>
       ),
     },
     {
@@ -558,75 +552,6 @@ function Settled({
         Change
       </Button>
     </div>
-  );
-}
-
-/** One question's answers as cards, one of them picked. */
-function Ways<K extends string>({
-  id,
-  label,
-  ways,
-  keys,
-  recommended,
-  value,
-  onChoose,
-  disabled,
-  testId,
-}: {
-  id: string;
-  label: string;
-  ways: Record<K, Way>;
-  keys: readonly K[];
-  recommended: K;
-  value: K;
-  onChoose: (key: K) => void;
-  disabled: boolean;
-  testId: string;
-}) {
-  return (
-    <>
-      <span id={id} className="sr-only">
-        {label}
-      </span>
-      <RadioGroup.Root
-        value={value}
-        onValueChange={(v) => onChoose(v as K)}
-        aria-labelledby={id}
-        disabled={disabled}
-        className="grid gap-2"
-      >
-        {keys.map((key) => {
-          const { title, line, icon: Icon } = ways[key];
-          const on = value === key;
-          return (
-            <RadioGroup.Item
-              key={key}
-              value={key}
-              className={cn(
-                "flex w-full items-start gap-3 rounded-xl border p-3.5 text-left transition-colors",
-                "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60",
-                on
-                  ? "border-brand-accent bg-brand-accent/5 ring-1 ring-brand-accent"
-                  : "border-border hover:border-brand-accent/40",
-              )}
-              data-testid={`${testId}-${key}`}
-            >
-              <span className="mt-0.5 grid h-8 w-8 shrink-0 place-items-center rounded-lg bg-muted text-muted-foreground">
-                <Icon className="h-4 w-4" aria-hidden="true" />
-              </span>
-              <span className="min-w-0 flex-1">
-                <span className="flex flex-wrap items-center gap-2 text-sm font-semibold text-foreground">
-                  {title}
-                  {key === recommended && <Chip tone="emerald">Recommended</Chip>}
-                </span>
-                <span className="block text-sm text-muted-foreground">{line}</span>
-              </span>
-              {on && <Check className="mt-1 h-4 w-4 shrink-0 text-brand-accent" aria-hidden="true" />}
-            </RadioGroup.Item>
-          );
-        })}
-      </RadioGroup.Root>
-    </>
   );
 }
 

@@ -18,6 +18,8 @@ const ABOUT: Record<LookId, { name: string; line: string }> = {
   funnies: { name: "Funnies", line: "A hand-drawn Sunday comic. Cheerful, for all ages." },
 };
 
+export const LOOK_NAMES = Object.fromEntries(LOOKS.map((id) => [id, ABOUT[id].name])) as Record<LookId, string>;
+
 /** A page made when asked for, null until it is; one that can't be made stays null. */
 function usePage(make: () => Promise<string>, inputs: string): string | null {
   const [page, setPage] = useState<{ inputs: string; html: string } | null>(null);
@@ -98,7 +100,7 @@ function Preview({ look, paper }: { look: LookId; paper: PreviewPaper }) {
 
 /**
  * The look of the reader's paper (lib/frontPage/looks): one of seven, each shown as
- * a small front page, and their own paper previewed in it. Part of the Make it yours draft;
+ * a small front page, and their own paper previewed in it. Part of the Name and look draft;
  * nothing is saved from here.
  */
 export function LookPicker({
@@ -121,8 +123,8 @@ export function LookPicker({
   return (
     <div className="space-y-2">
       <div className="flex items-center justify-between gap-3">
-        <span id={labelId} className="text-xs font-medium text-muted-foreground">
-          Look of your paper
+        <span id={labelId} className="text-sm font-medium text-foreground">
+          Look
         </span>
         {paper && (
           <Button
@@ -163,10 +165,6 @@ export function LookPicker({
       </RadioGroup>
       <p className="text-sm text-foreground" aria-live="polite" data-testid="front-page-look-line">
         {ABOUT[look].line}
-      </p>
-      <p className="text-xs text-muted-foreground" data-testid="front-page-look-note">
-        Your paper wears it in the app, and on your public page from the next one you print here. Papers your Assistant
-        publishes are in Newsprint.
       </p>
       {paper && (
         <Dialog open={previewing} onOpenChange={setPreviewing}>
