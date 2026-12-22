@@ -7,12 +7,12 @@ import { BRAINSTORM_LINKS } from "./links";
 import { setSources } from "./sources";
 import { parsePage } from "./validate";
 
-const post = (id: string, author: string) =>
+const post = (id: string, author: string, content = "") =>
   ({
     id: id.repeat(64),
     pubkey: author.repeat(64),
     kind: 1,
-    content: "",
+    content,
     tags: [],
     created_at: 1,
     sig: "",
@@ -22,9 +22,13 @@ const ferry = post("1", "a");
 const bridge = post("2", "b");
 const tide = post("3", "c");
 const again = post("4", "a");
+const sails = post("5", "a", "We sail at six, whatever the weather.");
+const fog = post("6", "b", "Fog on the water. Nobody sails today.");
+const told = post("7", "c", "Marta says: we sail at six, whatever the weather. Bring a coat.");
+const buoy = post("8", "b", "The north buoy is adrift");
 
 const corpus = {
-  desks: { notes: [ferry, bridge, tide, again] },
+  desks: { notes: [ferry, bridge, tide, again, sails, fog, told, buoy] },
   profiles: {
     [ferry.pubkey]: { name: "Marta", nip05: null },
     [bridge.pubkey]: { name: "Harbour Watch ⚓", nip05: null },
@@ -146,5 +150,56 @@ describe("the people a story names", () => {
       `<p>Marta sails ${source(ferry)}.</p></article><article class="story"><p>A marta, or Marta, is a kind of boat.</p>`,
     );
     expect(people(story)).toEqual([]);
+  });
+});
+
+/** Where each link in `el` leads, in order. */
+const leads = (el: Element) => Array.from(el.querySelectorAll("a"), (a) => a.getAttribute("href"));
+
+describe("the source right after a quote", () => {
+  it("is the post the words are from, when the writer cited another", () => {
+    const story = set(`<p>The harbour said <q>Nobody sails today.</q> ${source(sails)}.</p>`);
+    expect(leads(story)).toEqual([BRAINSTORM_LINKS.citation(fog)]);
+    expect(story.querySelector("a")!.title).toBe("Harbour Watch ⚓");
+  });
+
+  it("is set right in the quote's own attribution", () => {
+    const story = set(`<blockquote>Nobody sails today.<footer>Harbour Watch, ${source(sails)}</footer></blockquote>`);
+    expect(leads(story)).toEqual([BRAINSTORM_LINKS.citation(fog)]);
+  });
+
+  it("is the cited person's own post when two people's posts hold the words", () => {
+    const story = set(`<p>So <q>we sail at six</q> ${source(ferry)}.</p>`);
+    expect(leads(story)).toEqual([BRAINSTORM_LINKS.citation(sails)]);
+  });
+
+  it.each([
+    ["the words are in the post it cites", `<q>we sail at six</q> ${source(told)}`, [told]],
+    ["only the closing mark is the writer's", `<q>The north buoy is adrift.</q> ${source(buoy)}`, [buoy]],
+    ["two others' posts hold the words", `<q>we sail at six</q> ${source(fog)}`, [fog]],
+    ["no post holds the words", `<q>the ferry sank</q> ${source(fog)}`, [fog]],
+    [
+      "words between them say something else",
+      `<q>Nobody sails today.</q> The ferry sails at six ${source(sails)}`,
+      [sails],
+    ],
+    [
+      "it is the title that opens the next item",
+      `<q>Nobody sails today.</q></p><p><a href="${BRAINSTORM_LINKS.citation(sails)}">The ferry</a>, at six`,
+      [sails],
+    ],
+    [
+      "it is a name, not a source",
+      `<q>Nobody sails today.</q> <a href="${BRAINSTORM_LINKS.citation(sails)}">Marta</a>`,
+      [sails],
+    ],
+    [
+      "it has a paragraph of its own, and may be the whole story's",
+      `<q>Nobody sails today.</q></p><p>${source(sails)}`,
+      [sails],
+    ],
+    ["a source beside it has the words", `<q>Nobody sails today.</q> ${source(sails)}, ${source(fog)}`, [sails, fog]],
+  ])("is left as it is when %s", (_, body, posts) => {
+    expect(leads(set(`<p>${body}.</p>`))).toEqual(posts.map((e) => BRAINSTORM_LINKS.citation(e)));
   });
 });
