@@ -247,7 +247,7 @@ counts them all.
 
 ### Instructions
 
-One markdown file each, under `client/src/lib/assistant/instructions/<area>/`:
+One markdown file each, under `brainstorm-assistant-skills/<area>/`:
 
 ```markdown
 ---

@@ -54,8 +54,11 @@ export interface Instruction extends InstructionMeta {
 
 /** The longest a summary may be: it is read on every call where its instruction may be found. */
 export const SUMMARY_MOST = 160;
-/** The longest an instruction told on every call may be, in characters. */
-export const ALWAYS_MOST = 4000;
+/**
+ * The longest an instruction may be, in characters: about 1,000 tokens. Each is one action, read
+ * whole and paid for by whoever is asking, so a longer one is two.
+ */
+export const BODY_MOST = 4000;
 
 const FIELDS = new Set(["id", "area", "summary", "tools", "asks", "load", "order", "owner"]);
 
@@ -133,8 +136,8 @@ export function parseInstruction(text: string, folder?: string): { instruction: 
     problems.push("It is read when asked about, so it needs asks: what a person says that it's for.");
   if (load === "offered" && !many("tools").length)
     problems.push("It is told where its tools are offered, so it needs tools.");
-  if (load === "always" && body.length > ALWAYS_MOST)
-    problems.push(`It is told on every call, and is ${body.length} characters: at most ${ALWAYS_MOST}.`);
+  if (body.length > BODY_MOST)
+    problems.push(`It is ${body.length} characters: at most ${BODY_MOST}. Split it into one file an action.`);
   if (!body) problems.push("It has no body.");
   if (problems.length) return { problems };
   return {

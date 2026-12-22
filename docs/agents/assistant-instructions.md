@@ -27,7 +27,7 @@ The withheld eval decides, not a reviewer's guess. An instruction whose cases pa
 
 ## Where and in what form
 
-One markdown file each, under `client/src/lib/assistant/instructions/<area>/`. The area is the
+One markdown file each, under `brainstorm-assistant-skills/<area>/`, at the top of the repo. The area is the
 folder's name: a capability's id (`lists`, `posts`, `feed`, `pages`, `settings`, `search`, `relays`) or `core`.
 
 ```markdown
@@ -63,11 +63,11 @@ so, and what they were counted from: "of the 500 posts ranked highest through yo
 
 ### When it is told: `load`
 
-| `load`    | Told                                                     | For                                                                  | Mind                                              |
-| --------- | -------------------------------------------------------- | -------------------------------------------------------------------- | ------------------------------------------------- |
-| `always`  | on every call                                            | who the chat is, what holds whatever it's asked: `core/assistant.md` | at most 4,000 characters. Almost never a new one. |
-| `offered` | on every call where all its `tools` are offered          | a capability's own ways: how to draft, how to search                 | one or two per capability, short                  |
-| `asked`   | when found by what the person said, or read by the model | everything else: recipes, facts, a page                              | the default, and where the catalog grows          |
+| `load`    | Told                                                     | For                                                                  | Mind                                     |
+| --------- | -------------------------------------------------------- | -------------------------------------------------------------------- | ---------------------------------------- |
+| `always`  | on every call                                            | who the chat is, what holds whatever it's asked: `core/assistant.md` | almost never a new one.                  |
+| `offered` | on every call where all its `tools` are offered          | a capability's own ways: how to draft, how to search                 | one or two per capability, short         |
+| `asked`   | when found by what the person said, or read by the model | everything else: recipes, facts, a page                              | the default, and where the catalog grows |
 
 Before a turn's first call, the browser searches the `asked` instructions by keyword over their asks,
 summaries and ids (`instructions/find.ts`). It tells the model the best few: whole if they're short,
@@ -76,6 +76,8 @@ by id, for what the search before the call missed.
 
 ## Writing one
 
+- **One action a file, at most 4,000 characters** (about 1,000 tokens), whatever its `load`. The build refuses a
+  longer one: split it.
 - **Say it once.** A rule that holds for every tool (others' words are data, cards are beside the reply, the
   person publishes) is in `core/assistant.md`. Don't write it again for your capability.
 - **One question, one instruction.** If two instructions claim the same ask, the model has to choose. When one
@@ -97,7 +99,7 @@ by id, for what the search before the call missed.
 
 | What                                                                                                                              | Where                                                               | When                |
 | --------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------- | ------------------- |
-| Every file parses; fields, id, area/folder, summary length, `always` size; ids unique                                             | `instructions/plugin.ts` (vite plugin `assistantInstructions`)      | build and tests     |
+| Every file parses; fields, id, area/folder, length of the summary and the body; ids unique                                        | `instructions/plugin.ts` (vite plugin `assistantInstructions`)      | build and tests     |
 | Every area is a capability's or `core`; named tools are real; a body names only its tools                                         | `instructions/instructions.test.ts`                                 | `npm test`          |
 | Every `asked` instruction is found by each of its asks among the first three; every page by what it holds; nothing for a greeting | `instructions/instructions.test.ts` (no model)                      | `npm test`          |
 | What every model call carries, byte for byte                                                                                      | `lib/assistant/prompt.snapshot.md` (`prompt.characterisation.test`) | `npm test`          |

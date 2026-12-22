@@ -63,3 +63,11 @@ All of the decisions above are in code, with three differences:
 With everything on, a call carries 22,680 characters before the conversation, down from 30,868.
 `read_setting`'s description (2,705) is now the largest catalog left. No eval has run against a model
 yet. The cases are in place, and the withheld arm decides what is cut next.
+
+## Amended (2026-12-22): the instructions have a folder of their own
+
+The instruction files moved, unchanged, from `client/src/lib/assistant/instructions/<area>/` to
+`brainstorm-assistant-skills/<area>/` at the top of the repo, apart from the skills coding agents read
+(`skills/`, `.agents/skills/`, `.claude/skills/`). The code that checks, serves and finds them stays in
+`lib/assistant/instructions/`. The place is provisional: whether they end up beside brainstorm_server's MCP
+is still not decided. Each is one action, at most 4,000 characters, whenever it is told.
