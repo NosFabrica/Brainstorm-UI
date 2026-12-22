@@ -1937,9 +1937,10 @@ describe("FrontPagePage: settings and the Assistant through the schedule", () =>
       state.schedule = { status: "locked", reveal: vi.fn(), runners: [ASSISTANT] };
       renderWithProviders(<FrontPagePage />);
       expect(await screen.findByTestId("front-page-print-assistant")).toHaveTextContent(
-        "Your Assistant prints on your schedule. This button prints one now",
+        "Your Assistant prints on your schedule. You can also print one now, while Brainstorm is open.",
       );
-      expect(screen.getByTestId("front-page-print")).toHaveTextContent("Print on this device");
+      // The button there is Unlock, so the line doesn't call it Print's.
+      expect(screen.getByRole("button", { name: "Unlock your paper's settings" })).toBeInTheDocument();
     });
 
     it.each([
@@ -2513,7 +2514,7 @@ describe("FrontPagePage: settings and the Assistant through the schedule", () =>
       expect(within(section).queryByRole("textbox", { name: "City" })).toBeNull();
     });
 
-    it("a locked schedule unlocks from Where, from Make it yours, and from beside Print, which says what a print leaves out", async () => {
+    it("a locked schedule unlocks from Where, from Make it yours, and from where Print goes", async () => {
       const reveal = vi.fn();
       state.schedule = { status: "locked", reveal };
       renderWithProviders(<FrontPagePage />);
@@ -2525,22 +2526,71 @@ describe("FrontPagePage: settings and the Assistant through the schedule", () =>
         }),
       );
       expect(reveal).toHaveBeenCalledTimes(2);
-      // A print reads the name, topics and teams from the open schedule: locked, it has none.
-      const note = within(panel).getByTestId("front-page-print-locked");
-      expect(note).toHaveTextContent(
-        "Your paper's settings are locked: a paper printed now leaves out any name, look, topics or teams you gave it.",
-      );
-      fireEvent.click(within(note).getByRole("button", { name: "Unlock your paper's settings" }));
+      fireEvent.click(within(panel).getByRole("button", { name: "Unlock your paper's settings" }));
       expect(reveal).toHaveBeenCalledTimes(3);
     });
 
-    it("the second click of a double-click on Unlock prints nothing and turns nothing off", async () => {
+    // A print reads the name, topics and teams from the open schedule: until it opens, a paper
+    // printed has none of them.
+    it("with the schedule locked, asks to unlock it before Print, and prints only when told to go without", async () => {
+      state.schedule = { status: "locked", reveal: vi.fn() };
+      state.print.mockReturnValue(new Promise(() => {}));
+      renderWithProviders(<FrontPagePage />);
+      const panel = await screen.findByTestId("front-page-panel");
+      expect(await within(panel).findByTestId("front-page-print-closed")).toHaveTextContent(
+        "Your paper's settings are locked. Unlock them first, or this paper won't have the name, look, topics or teams you chose.",
+      );
+      expect(within(panel).queryByTestId("front-page-print")).toBeNull();
+      fireEvent.click(within(panel).getByRole("button", { name: "Unlock your paper's settings" }));
+      expect(state.print).not.toHaveBeenCalled();
+
+      const anyway = within(panel).getByRole("button", { name: "Print without them" });
+      await waitFor(() => expect(anyway).not.toBeDisabled());
+      fireEvent.click(anyway);
+      await waitFor(() => expect(state.print).toHaveBeenCalledTimes(1));
+    });
+
+    it("while the schedule is read, Print waits for it, then prints", async () => {
+      state.schedule = { status: "loading" };
+      state.print.mockReturnValue(new Promise(() => {}));
+      const { rerender } = renderWithProviders(<FrontPagePage />);
+      const waiting = await screen.findByRole("button", { name: "Opening your paper's settings" });
+      // Everything else is ready by now: it is the schedule alone that Print waits for.
+      await screen.findByTestId("front-page-panel");
+      expect(waiting).toBeDisabled();
+      fireEvent.click(waiting);
+      expect(state.print).not.toHaveBeenCalled();
+
+      state.schedule = scheduleWith([["masthead", "The Lisbon Reader"]]);
+      rerender(<FrontPagePage />);
+      await waitFor(() => expect(screen.getByTestId("front-page-print")).not.toBeDisabled());
+      fireEvent.click(screen.getByTestId("front-page-print"));
+      await waitFor(() => expect(state.print).toHaveBeenCalledTimes(1));
+    });
+
+    it("when the signer didn't open the schedule, offers to try again before Print", async () => {
+      const reveal = vi.fn();
+      state.schedule = { status: "failed", error: "Your signer didn't answer.", reveal };
+      renderWithProviders(<FrontPagePage />);
+      expect(await screen.findByTestId("front-page-print-closed")).toHaveTextContent(
+        "Your paper's settings didn't open. Try again first, or this paper won't have the name, look, topics or teams you chose.",
+      );
+      expect(screen.queryByTestId("front-page-print")).toBeNull();
+      fireEvent.click(screen.getByRole("button", { name: "Open your paper's settings again" }));
+      expect(reveal).toHaveBeenCalledTimes(1);
+      expect(state.print).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ["Unlock", { status: "locked" }],
+      ["Try again", { status: "failed", error: "Your signer didn't answer." }],
+    ])("the second click of a double-click on %s prints nothing and turns nothing off", async (_name, closed) => {
       vi.useFakeTimers({ toFake: ["Date"] });
       try {
-        state.schedule = { status: "locked", reveal: vi.fn() };
+        state.schedule = { ...closed, reveal: vi.fn() };
         state.print.mockReturnValue(new Promise(() => {}));
         const { rerender } = renderWithProviders(<FrontPagePage />);
-        await waitFor(() => expect(screen.getByTestId("front-page-print")).not.toBeDisabled());
+        await waitFor(() => expect(screen.getByRole("button", { name: "Print without them" })).not.toBeDisabled());
         // Unlocked between the two clicks: Print and the morning's switch are where Unlock was.
         state.schedule = scheduleWith([["cron", "0 6 * * *", "UTC", "1"]]);
         rerender(<FrontPagePage />);
@@ -2561,7 +2611,7 @@ describe("FrontPagePage: settings and the Assistant through the schedule", () =>
       renderWithProviders(<FrontPagePage />);
       const panel = await screen.findByTestId("front-page-panel");
       await waitFor(() => expect(within(panel).getByTestId("front-page-print")).not.toBeDisabled());
-      expect(within(panel).queryByTestId("front-page-print-locked")).toBeNull();
+      expect(within(panel).queryByTestId("front-page-print-closed")).toBeNull();
     });
 
     it("the privacy line names who else can read the settings when someone prints for the reader", async () => {
