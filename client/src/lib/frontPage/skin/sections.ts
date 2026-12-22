@@ -17,6 +17,7 @@
 
 export const SECTION_BAR = "bs-sections";
 const TARGET = "data-bs-section";
+const OWN_ID = /^bs-section-\d+$/;
 const MIN_SECTIONS = 3;
 const MAX_LABEL = 32;
 
@@ -54,9 +55,21 @@ function nameOf(el: Element, state: { front: boolean }): string | null {
   return opener?.matches(".kicker") ? label(opener, "first") : null;
 }
 
-/** Sets the section bar into [doc], or leaves it as it is. Idempotent. */
-export function setSectionBar(doc: Document): void {
+/** Takes the section bar off [doc], and the places on the page it was given. */
+export function takeOffSectionBar(doc: Document): void {
   doc.querySelectorAll(`nav.${SECTION_BAR}`).forEach((el) => el.remove());
+  for (const el of Array.from(doc.querySelectorAll(`[${TARGET}]`))) {
+    el.removeAttribute(TARGET);
+    if (OWN_ID.test(el.id)) el.removeAttribute("id");
+  }
+}
+
+/**
+ * Sets the section bar into [doc], or leaves it as it is. Idempotent. [page] is the address
+ * its links are on: the frame's, or none for a page that stands at an address of its own.
+ */
+export function setSectionBar(doc: Document, page = "about:srcdoc"): void {
+  takeOffSectionBar(doc);
 
   const masthead = doc.querySelector(".masthead");
   if (!masthead) return;
@@ -79,7 +92,7 @@ export function setSectionBar(doc: Document): void {
     if (!el.id) el.id = `bs-section-${i + 1}`;
     el.setAttribute(TARGET, "");
     const a = doc.createElement("a");
-    a.setAttribute("href", `about:srcdoc#${el.id}`);
+    a.setAttribute("href", `${page}#${el.id}`);
     a.textContent = text;
     nav.append(a);
   });

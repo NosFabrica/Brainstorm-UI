@@ -26,6 +26,7 @@ import {
   observerOutlets,
   privateSections,
   type PersonalSection,
+  LOOKS,
   STANDING_LOOK,
   type LookId,
 } from "@/lib/frontPage/readerSettings";
@@ -200,10 +201,31 @@ function keptPrivate(pubkey: string): readonly PersonalSection[] {
   return tags ? privateSections(tags) : PERSONAL_SECTIONS;
 }
 
-/** The look the account's published paper wears; the standing one while their schedule isn't open. */
+const lookKey = (pubkey: string) => accountKey("frontPage:look", pubkey);
+
+/** Keeps the look the account's schedule names, for when the schedule is locked: anyone can see it on their paper. */
+export function rememberLook(pubkey: string, look: LookId) {
+  try {
+    localStorage.setItem(lookKey(pubkey), look);
+  } catch {
+    // Storage refused: the standing look, until the schedule is open.
+  }
+}
+
+/** The look this device last knew the account to have; null when it never did. */
+export function rememberedLook(pubkey: string): LookId | null {
+  try {
+    const kept = localStorage.getItem(lookKey(pubkey));
+    return LOOKS.find((look) => look === kept) ?? null;
+  } catch {
+    return null;
+  }
+}
+
+/** The look of the account's paper: their schedule's, or while that isn't open the last one known. */
 function chosenLook(pubkey: string): LookId {
   const tags = heldScheduleTags(pubkey);
-  return tags ? observerLook(tags) : STANDING_LOOK;
+  return tags ? observerLook(tags) : (rememberedLook(pubkey) ?? STANDING_LOOK);
 }
 
 const publishKey = (pubkey: string) => accountKey("frontPage:publish", pubkey);
@@ -795,6 +817,15 @@ export function declinePublish(pubkey: string) {
   update(job.id, (j) => ({ ...j, publish: { state: "idle" } }));
 }
 
+/** `copy` in the look it goes out in, with the people `printed` quotes where the look shows them. */
+async function dressed(copy: string, look: LookId, printed: string): Promise<string> {
+  const [{ wearLook }, faces] = await Promise.all([
+    import("@/lib/frontPage/looks"),
+    look === "brainstorm" ? import("@/services/paperFaces").then((m) => m.paperFacesSoon(printed)) : undefined,
+  ]);
+  return wearLook(copy, look, { faces });
+}
+
 async function publishPaper(pubkey: string, printed: Printed, displayName: string) {
   if (!job || job.pubkey !== pubkey) return;
   const id = job.id;
@@ -815,8 +846,7 @@ async function publishPaper(pubkey: string, printed: Printed, displayName: strin
     const copy = publishedCopy(printed.html, keptPrivate(pubkey));
     // And it goes out in the look they chose; the edition kept here stays as it was printed.
     const look = chosenLook(pubkey);
-    const html =
-      look === STANDING_LOOK ? copy.html : await (await import("@/lib/frontPage/looks")).wearLook(copy.html, look);
+    const html = look === "newsprint" ? copy.html : await dressed(copy.html, look, printed.html);
     if (controller.signal.aborted) return;
     const out = await publishToObserver({
       signal: controller.signal,

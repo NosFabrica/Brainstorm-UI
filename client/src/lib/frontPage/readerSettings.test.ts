@@ -33,21 +33,24 @@ describe("a reader's own teams, topics and paper name, as plain tags on the sche
     expect(oneLine("   ", 60)).toBe("");
   });
 
-  it("the look of the published paper is one private tag, and newsprint, the standing one, is none", () => {
-    expect(observerLook(base)).toBe("newsprint");
+  it("the look of the paper is one private tag, and Brainstorm's, the standing one, is none", () => {
+    expect(observerLook(base)).toBe("brainstorm");
     const metro = withObserverLook(base, "metro");
     expect(metro).toEqual({ public: [], private: [["task", "observer"], ["paused"], ["look", "metro"]] });
     expect(observerLook(metro)).toBe("metro");
     expect(withObserverLook(metro, "velvet").private).toContainEqual(["look", "velvet"]);
-    expect(withObserverLook(metro, "newsprint")).toEqual(base);
+    expect(withObserverLook(metro, "brainstorm")).toEqual(base);
+    // Newsprint was the standing look before: it is written down now, so it stays the reader's choice.
+    expect(withObserverLook(base, "newsprint").private).toContainEqual(["look", "newsprint"]);
+    expect(observerLook(withObserverLook(base, "newsprint"))).toBe("newsprint");
     // It says nothing about how the task runs, so every printer still runs it.
     expect(observerUnderstands(readTask(metro))).toBe(true);
   });
 
-  it("a look this app doesn't know prints as newsprint, and is kept until the reader picks another", () => {
+  it("a look this app doesn't know prints in Brainstorm's, and is kept until the reader picks another", () => {
     const later: TaskTags = { public: [], private: [...base.private, ["look", "hologram"]] };
-    expect(observerLook(later)).toBe("newsprint");
-    expect(withObserverLook(later, "newsprint")).toBe(later);
+    expect(observerLook(later)).toBe("brainstorm");
+    expect(withObserverLook(later, "brainstorm")).toBe(later);
     expect(withObserverLook(later, "funnies").private).toEqual([...base.private, ["look", "funnies"]]);
   });
 

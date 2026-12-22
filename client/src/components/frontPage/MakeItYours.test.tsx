@@ -28,7 +28,7 @@ vi.mock("@/services/interestCheck", () => ({ checkReaderInterest: (...args: unkn
 const saved = {
   name: "The Daily Me",
   motto: "",
-  look: "newsprint" as const,
+  look: "brainstorm" as const,
   teams: ["Chicago Bulls"],
   topics: ["Jazz"],
   outlets: [] as { site: string; name: string }[],
@@ -69,7 +69,7 @@ describe("MakeItYours (the Your paper panel: name, teams, topics)", () => {
     expect(onSave).toHaveBeenCalledWith({
       name: "The Morning Me",
       motto: "",
-      look: "newsprint",
+      look: "brainstorm",
       teams: ["Chicago Bulls", "Chicago Cubs"],
       topics: [],
       outlets: [],
@@ -91,19 +91,19 @@ describe("MakeItYours (the Your paper panel: name, teams, topics)", () => {
     expect(onSave).toHaveBeenCalledWith({ ...saved, motto: "News from the people I trust" });
   });
 
-  it("offers six looks for the published paper, the standing one chosen, and saves the one picked", () => {
+  it("offers seven looks for the paper, Brainstorm's chosen, and saves the one picked", () => {
     const { onSave } = show();
-    const looks = screen.getByRole("radiogroup", { name: "Look of your published paper" });
+    const looks = screen.getByRole("radiogroup", { name: "Look of your paper" });
     expect(
       within(looks)
         .getAllByRole("radio")
         .map((r) => r.getAttribute("aria-label")),
-    ).toEqual(["Newsprint", "Airmail", "Metro", "Night Wire", "Velvet", "Funnies"]);
-    expect(within(looks).getByRole("radio", { name: "Newsprint" })).toBeChecked();
-    expect(screen.getByTestId("front-page-look-line")).toHaveTextContent("The classic front page.");
-    // Where it shows and where it doesn't: the paper in the app never changes with it.
+    ).toEqual(["Brainstorm", "Newsprint", "Airmail", "Metro", "Night Wire", "Velvet", "Funnies"]);
+    expect(within(looks).getByRole("radio", { name: "Brainstorm" })).toBeChecked();
+    expect(screen.getByTestId("front-page-look-line")).toHaveTextContent("Brainstorm's own. Clean and modern.");
+    // Where it shows, from when, and the one place it doesn't.
     expect(screen.getByTestId("front-page-look-note")).toHaveTextContent(
-      "Your published paper wears it from the next one you print here. In the app your paper keeps Brainstorm's look, and your Assistant prints in Newsprint.",
+      "Your paper wears it in the app, and on your public page from the next one you print here. Papers your Assistant publishes are in Newsprint.",
     );
 
     fireEvent.click(within(looks).getByRole("radio", { name: "Metro" }));
@@ -115,10 +115,10 @@ describe("MakeItYours (the Your paper panel: name, teams, topics)", () => {
 
   it("the arrow keys pick a look too", async () => {
     show();
-    const newsprint = screen.getByRole("radio", { name: "Newsprint" });
-    newsprint.focus();
-    fireEvent.keyDown(newsprint, { key: "ArrowDown" });
-    await waitFor(() => expect(screen.getByRole("radio", { name: "Airmail" })).toBeChecked());
+    const standing = screen.getByRole("radio", { name: "Brainstorm" });
+    standing.focus();
+    fireEvent.keyDown(standing, { key: "ArrowDown" });
+    await waitFor(() => expect(screen.getByRole("radio", { name: "Newsprint" })).toBeChecked());
   });
 
   it("with no paper yet there is nothing to preview", () => {

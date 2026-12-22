@@ -2,6 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { TaskTags } from "@/lib/scheduledTasks";
 import { emptyContext, type EditionContext } from "@/lib/frontPage/edition";
+import { BRAINSTORM_LINKS } from "@/lib/frontPage/links";
 import { forgetHeldSchedules, holdSchedule } from "@/lib/frontPage/heldSchedule";
 
 const engine = vi.hoisted(() => ({
@@ -13,6 +14,8 @@ vi.mock("@/accounts/signing", async (importOriginal) => ({
   ...(await importOriginal<object>()),
   activeAccount: () => ({ pubkey: "a".repeat(64) }),
 }));
+const people = vi.hoisted(() => ({ paperFacesSoon: vi.fn() }));
+vi.mock("@/services/paperFaces", () => people);
 vi.mock("@/services/observerSchedule", () => ({ updateObserverSchedule: async () => ({ success: true }) }));
 vi.mock("@/services/printEngine", async () => {
   const { emptyContext } = await import("@/lib/frontPage/edition");
@@ -32,7 +35,15 @@ vi.mock("@/services/printEngine", async () => {
   };
 });
 
-import { confirmPublish, offerPublish, readWhole, resetPrintJob, startPrint, type Printed } from "@/services/printJob";
+import {
+  confirmPublish,
+  offerPublish,
+  readWhole,
+  rememberLook,
+  resetPrintJob,
+  startPrint,
+  type Printed,
+} from "@/services/printJob";
 
 const A = "a".repeat(64);
 const B = "b".repeat(64);
@@ -56,6 +67,8 @@ async function asked(): Promise<{ interests: unknown; context: EditionContext }>
   const args = engine.printFrontPage.mock.calls[0][0] as { interests: unknown; context: Promise<EditionContext> };
   return { interests: args.interests, context: await args.context };
 }
+
+beforeEach(() => people.paperFacesSoon.mockResolvedValue({ authors: {}, people: {} }));
 
 describe("a print carries the weather for where the reader is", () => {
   const WITH_PLACE: TaskTags = {
@@ -223,8 +236,8 @@ describe("what a reader keeps private stays out of the paper they publish", () =
     expect(readWhole(A)[0].html).toContain("Benfica drew at home.");
   });
 
-  it("with nothing private in it the paper is published as it is, and no second copy is kept", async () => {
-    holdSchedule(A, 100, withPrivate());
+  it("in Newsprint with nothing private in it the paper is published as it is, and no second copy is kept", async () => {
+    holdSchedule(A, 100, { public: [], private: [...withPrivate().private, ["look", "newsprint"]] });
 
     expect(await published()).toBe(html);
     expect(readWhole(A)).toEqual([]);
@@ -250,6 +263,30 @@ describe("what a reader keeps private stays out of the paper they publish", () =
     // The edition kept here stays as it was printed.
     await vi.waitFor(() => expect(readWhole(A)).toHaveLength(1));
     expect(readWhole(A)[0].html).toBe(html);
+  });
+
+  it("goes out in Brainstorm's look when they chose none, with the people it quotes", async () => {
+    const quoted = html.replace(
+      "<p>All night.</p>",
+      `<div class="fold"><div class="story"><p><q>It held.</q> <a href="${BRAINSTORM_LINKS.profile(B)}">Ada</a></p></div></div>`,
+    );
+    people.paperFacesSoon.mockResolvedValue({
+      authors: {},
+      people: { [B]: { name: "Ada", picture: "https://pics.example/ada.jpg", standing: ["You follow them"] } },
+    });
+    holdSchedule(A, 100, withPrivate());
+
+    const sent = (await sentToObserver({ ...paper, html: quoted })).html;
+
+    expect(sent).toContain('<style data-paper-look="brainstorm">');
+    expect(sent).toContain('<span class="bs-face-name">Ada</span>');
+    expect(sent).not.toContain("You follow them");
+  });
+
+  it("while the schedule is locked it goes out in the look this device last knew", async () => {
+    rememberLook(A, "metro");
+
+    expect(await published()).toContain('<style data-paper-look="metro">');
   });
 
   it("goes out in the look the reader has when it is published, not the one they had when it printed", async () => {

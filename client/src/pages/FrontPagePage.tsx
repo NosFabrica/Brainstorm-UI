@@ -48,6 +48,8 @@ import {
   readLast,
   readWhole,
   readPublish,
+  rememberedLook,
+  rememberLook,
   settlePending,
   startPrint,
   usePrintJob,
@@ -93,6 +95,7 @@ import { cn } from "@/lib/utils";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { dropUnownedModels, readModel, writeModel } from "@/lib/frontPage/modelMemory";
 import { withPaperCsp } from "@/lib/frontPage/validate";
+import { LOOK_GROUND, loadLook, wornLook } from "@/lib/frontPage/looks";
 import { PAPER_GROUND, dressPaper, loadPaperFonts, paperFontsNow, type PaperFaces } from "@/lib/frontPage/skin";
 import { PAPER_FACES_WAIT_MS, loadPaperFaces, paperFacesNow, paperFacesSoFar } from "@/services/paperFaces";
 import { useRootDark } from "@/hooks/useRootDark";
@@ -132,6 +135,7 @@ import { withFirstRunAnswers, type FirstRunAnswers } from "@/lib/frontPage/first
 import { firstRunSeen, markFirstRunSeen } from "@/lib/frontPage/firstRunSeen";
 import {
   STANDING_LOOK,
+  type LookId,
   TEAMS_TAG,
   TOPICS_TAG,
   observerList,
@@ -743,6 +747,13 @@ function FrontPageBody({ user }: { user: ReturnType<typeof useActiveAccountDispl
   );
   const [savedExtras, setSavedExtras] = useState<{ eventId: string | null; extras: PaperExtras } | null>(null);
   const extras = savedExtras && savedExtras.eventId === scheduleEventId ? savedExtras.extras : scheduledExtras;
+  // The paper here wears the look it is published in. A locked schedule can't say which: the last
+  // this device knew stands in for it, and failing that the paper's own (PaperFrame).
+  const scheduledLook = scheduleDoc ? extras.look : null;
+  useEffect(() => {
+    if (pubkey && scheduledLook) rememberLook(pubkey, scheduledLook);
+  }, [pubkey, scheduledLook]);
+  const paperLook = scheduledLook ?? (pubkey ? rememberedLook(pubkey) : null);
   const [extrasSave, setExtrasSave] = useState<{ saving: boolean; error: string | null }>({
     saving: false,
     error: null,
@@ -1256,6 +1267,7 @@ function FrontPageBody({ user }: { user: ReturnType<typeof useActiveAccountDispl
                   key={`${viewing.day}-${viewed.code}-${viewed.printedAt}`}
                   page={viewed}
                   zone={when.zone}
+                  look={paperLook}
                   failed={failedOf(viewing)}
                 />
               ) : asked ? (
@@ -2656,31 +2668,62 @@ function usePaperFaces(html: string): PaperFaces | undefined {
   return mine ?? known;
 }
 
+/** The stylesheet of a look other than Brainstorm's: `undefined` until it is in, and for Brainstorm's (./skin has it). */
+function useLookCss(look: LookId): string | undefined {
+  const [loaded, setLoaded] = useState<{ look: LookId; css: string }>();
+  useEffect(() => {
+    if (look === "brainstorm") return;
+    let live = true;
+    const settle = (css: string) => live && setLoaded({ look, css });
+    // A look that can't be loaded leaves the paper as it was printed.
+    void loadLook(look).then(settle, () => settle(""));
+    return () => {
+      live = false;
+    };
+  }, [look]);
+  return loaded?.look === look ? loaded.css : undefined;
+}
+
 /**
  * The paper on show (today's or a past edition), filling the space under the toolbar: it
  * scrolls inside its own frame, so the page itself never does (one scrollbar, on a phone
  * too). An edition read back from the site shows a spinner while its bytes are on their
  * way, and says so when no server had them.
  */
-function PaperFrame({ page, zone, failed = false }: { page: Printed; zone: string; failed?: boolean }) {
+function PaperFrame({
+  page,
+  zone,
+  look,
+  failed = false,
+}: {
+  page: Printed;
+  zone: string;
+  /** The look the reader's paper wears; null when only the paper itself can say. */
+  look: LookId | null;
+  failed?: boolean;
+}) {
   const [loaded, setLoaded] = useState(false);
   // Where the paper is read: its links to a person or a note lead to this app's own pages.
   const [app] = useState(() => ({ origin: window.location.origin, installed: isInstalledApp() }));
   const theme = useRootDark() ? "dark" : "light";
+  const wears = useMemo(() => look ?? wornLook(page.html) ?? STANDING_LOOK, [look, page.html]);
+  const css = useLookCss(wears);
   const fonts = usePaperFonts();
-  const faces = usePaperFaces(page.html);
-  // The reader's copy, dressed in Brainstorm's look and the app's theme, with its sections
-  // listed under the nameplate and a face beside a quotation, which shows what is known of
-  // the person (lib/frontPage/skin); the edition itself stays as printed. It leads with the frame's CSP, which an edition
+  // Only Brainstorm's look has faces: in another, nobody is looked up.
+  const faces = usePaperFaces(wears === "brainstorm" ? page.html : "");
+  // The reader's copy, in the look they publish in. Brainstorm's follows the app's theme, with the
+  // paper's sections listed under the nameplate and a face beside a quotation, which shows what
+  // is known of the person (lib/frontPage/skin); the edition itself stays as printed. It leads with the frame's CSP, which an edition
   // printed elsewhere (another app, the runner) and read back from Blossom may lack: without
   // one a remote image or stylesheet would tell a server the reader's IP.
-  const html = useMemo(
-    () =>
-      page.html && fonts !== undefined && faces !== undefined
-        ? dressPaper(page.html, { theme, fonts, faces, app })
-        : "",
-    [page.html, theme, fonts, faces, app],
-  );
+  const html = useMemo(() => {
+    if (!page.html) return "";
+    if (wears !== "brainstorm") {
+      return css === undefined ? "" : dressPaper(page.html, { theme, fonts: "", app, look: { id: wears, css } });
+    }
+    return fonts !== undefined && faces !== undefined ? dressPaper(page.html, { theme, fonts, faces, app }) : "";
+  }, [page.html, wears, css, theme, fonts, faces, app]);
+  const ground = wears === "brainstorm" ? PAPER_GROUND[theme] : LOOK_GROUND[wears];
   // A new document is a new load: the spinner covers the turn from one theme to the other.
   useEffect(() => setLoaded(false), [html]);
   return (
@@ -2689,7 +2732,7 @@ function PaperFrame({ page, zone, failed = false }: { page: Printed; zone: strin
     <div
       // A short screen keeps the side margin and gives the paper the top and bottom ones.
       className="relative flex min-h-0 flex-1 p-2 sm:p-4 short:py-0"
-      style={{ backgroundColor: PAPER_GROUND[theme] }}
+      style={{ backgroundColor: ground }}
       data-testid="front-page-paper"
     >
       {!html ? (
@@ -2719,7 +2762,7 @@ function PaperFrame({ page, zone, failed = false }: { page: Printed; zone: strin
             referrerPolicy="no-referrer"
             onLoad={() => setLoaded(true)}
             className="block h-full w-full flex-1 border-0"
-            style={{ backgroundColor: PAPER_GROUND[theme] }}
+            style={{ backgroundColor: ground }}
             data-testid="front-page-frame"
           />
         </>

@@ -16,15 +16,15 @@ the Assistant.
 
 They are plain tags, not `param`s, so a printer that doesn't know them still runs the schedule.
 
-| Tag                       | Holds                                                                                 | In the paper                        |
-| ------------------------- | ------------------------------------------------------------------------------------- | ----------------------------------- |
-| `["topics", phrase, …]`   | up to 5, 40 characters each                                                           | a band headed "Your topics"         |
-| `["teams", name, …]`      | up to 5, 40 characters each                                                           | a box headed "Your teams"           |
-| `["outlet", site, name]`  | one tag each, up to 5                                                                 | a box headed "Your outlets"         |
-| `["masthead", name]`      | 60 characters                                                                         | the paper's name                    |
-| `["motto", line]`         | 120 characters                                                                        | the line under the name             |
-| `["look", id]`            | `newsprint` (the standing one), `airmail`, `metro`, `night-wire`, `velvet`, `funnies` | the stylesheet                      |
-| `["private", section, …]` | `weather`, `teams`, `topics`, `outlets`                                               | **left out of the published paper** |
+| Tag                       | Holds                                                                                               | In the paper                        |
+| ------------------------- | --------------------------------------------------------------------------------------------------- | ----------------------------------- |
+| `["topics", phrase, …]`   | up to 5, 40 characters each                                                                         | a band headed "Your topics"         |
+| `["teams", name, …]`      | up to 5, 40 characters each                                                                         | a box headed "Your teams"           |
+| `["outlet", site, name]`  | one tag each, up to 5                                                                               | a box headed "Your outlets"         |
+| `["masthead", name]`      | 60 characters                                                                                       | the paper's name                    |
+| `["motto", line]`         | 120 characters                                                                                      | the line under the name             |
+| `["look", id]`            | `brainstorm` (the standing one), `newsprint`, `airmail`, `metro`, `night-wire`, `velvet`, `funnies` | the stylesheet                      |
+| `["private", section, …]` | `weather`, `teams`, `topics`, `outlets`                                                             | **left out of the published paper** |
 
 For example:
 
@@ -66,7 +66,10 @@ against the same file.
 | Finding the posts: one search each through the reader's web of trust, 50 asked for, 8 kept | `interests.ts`, `corpus.ts`            |
 | What the writer is told                                                                    | `writer.ts` (`interestLines`)          |
 | Marking and taking out private sections                                                    | `personal.ts`                          |
-| The looks: a stylesheet added to the finished paper, with no model call                    | `looks.ts`, `looks/*.css`              |
+| The looks: a stylesheet added to the finished paper, with no model call                    | `looks.ts`, `looks/*.css`, `skin/`     |
 
 The name, the tagline and the look need no extra model calls. Topics, teams and outlets add posts to what the writer
 reads, so they add to what the reader's plan is charged. The look is the smallest piece to start with.
+
+`brainstorm` became the standing look on 2026-12-22; before that it was `newsprint`, which wrote no tag. It is the one
+look that carries fonts in the page, so its page's policy needs `font-src data:` too (`PAPER_FONTS_CSP` in `validate.ts`).

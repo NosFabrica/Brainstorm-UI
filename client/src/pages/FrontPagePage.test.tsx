@@ -893,6 +893,36 @@ describe("FrontPagePage", () => {
     expect(state.print).not.toHaveBeenCalled();
   });
 
+  describe("the paper's look", () => {
+    const lookIn = (tags: string[][]) => {
+      const doc = { public: [], private: [["task", "observer"], ...tags] };
+      return { status: "ready", doc, schedule: readTask(doc), eventId: "e1", createdAt: 1 };
+    };
+    const shown = async (html = printed.html) => {
+      state.site = siteWith([todayEntry("b", { posts: 12 })]);
+      state.fetchBlob.mockResolvedValue(html);
+      const page = renderWithProviders(<FrontPagePage />);
+      const frame = await screen.findByTestId("front-page-frame");
+      const look = /<style data-paper-look="([a-z-]+)">/.exec(frame.getAttribute("srcdoc") ?? "")?.[1] ?? null;
+      page.unmount();
+      return { look, ground: frame.style.backgroundColor };
+    };
+
+    it("is the one the reader chose for the paper they publish, on its own ground", async () => {
+      state.schedule = lookIn([["look", "velvet"]]);
+      expect(await shown()).toEqual({ look: "velvet", ground: "rgb(44, 15, 31)" });
+      // And still is while the schedule is locked: this device has seen it.
+      state.schedule = { status: "locked", reveal: vi.fn(), runners: [] };
+      expect((await shown()).look).toBe("velvet");
+    });
+
+    it("is the one the paper went out in, on a device that never saw their choice", async () => {
+      state.schedule = { status: "locked", reveal: vi.fn(), runners: [] };
+      const { wearLook } = await import("@/lib/frontPage/looks");
+      expect((await shown(await wearLook(printed.html, "metro"))).look).toBe("metro");
+    });
+  });
+
   it("reads 'today' on the schedule's clock when there is a readable schedule", async () => {
     const now = Date.now();
     // A fixed-offset zone where it is now `hour` o'clock (IANA's Etc/GMT signs are inverted).
