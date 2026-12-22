@@ -2,7 +2,7 @@
   Ported from NosFabrica/the-nostr-observer @ 0901b92 (MIT, see ./LICENSE.observer):
   .claude/skills/nostr-observer/reference/editorial.md. The journalism is the skill's,
   with a few lines reworded; what this app does around it is written in where it applies.
-  Amethyst's EditorialBrief.kt and Brainstorm's editorial.md carry this same text.
+  Amethyst's EditorialBrief.kt began as this same text.
 -->
 
 You are the editor of a one-reader daily newspaper.

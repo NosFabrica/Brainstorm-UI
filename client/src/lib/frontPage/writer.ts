@@ -4,8 +4,8 @@
  * speaks OpenAI Chat Completions.
  *
  * The prompt is NosFabrica/the-nostr-observer's editorial brief and house stylesheet (MIT,
- * see ./LICENSE.observer), rewritten for the apps in ./editorial.md: the same text as
- * Amethyst's `EditorialBrief.kt` (a test pins its hash in both). Matched to Amethyst's
+ * see ./LICENSE.observer), rewritten for the apps in ./editorial.md, which began as the
+ * same text as Amethyst's `EditorialBrief.kt` (a test pins each one's hash). Matched to Amethyst's
  * `commons/.../frontpage/Writer.kt`. Unlike the Observer server, this has no Message Batches
  * and no fixed model: the reader's key decides the provider, and the reader picks the model.
  */
@@ -28,7 +28,7 @@ export const MASTHEAD = { name: HOUSE_MASTHEAD };
  * so a provider that caches a prefix reads it once: the brief, then the house stylesheet for
  * reference, without its maintainer notes (`HOUSE_CSS_FOR_WRITER`). The page carries an empty
  * `<style id="house">` that `insertHouseCss` fills with the whole sheet. The leading newline
- * matches Amethyst's constant, so the two apps send the same bytes. Built once.
+ * matches Amethyst's constant. Built once.
  */
 const SYSTEM_PROMPT = `\n${brief}\n\n## The house stylesheet\n\nFor reference: the app puts this into your page's \`<style id="house">\`. Do not copy it.\n\n\`\`\`css\n${HOUSE_CSS_FOR_WRITER}\n\`\`\``;
 
@@ -113,7 +113,7 @@ const LEAD_PICTURE =
 /**
  * What the writer is told about the reader's topics, teams and outlets (./interests): which
  * have posts in the corpus's part for them, what to set them in, and which were quiet. Ours,
- * so in the header and not in the corpus. The brief is Amethyst's text and says nothing of
+ * so in the header and not in the corpus. The brief says nothing of
  * these, so everything the writer needs is here. There is no sports wire and no news wire: a
  * team's news is what a post says, and so is an outlet's story.
  */

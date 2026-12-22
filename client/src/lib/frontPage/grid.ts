@@ -6,7 +6,7 @@
  * so the rule is put in, beside the house stylesheet: before the writer's own restyle and any
  * look, so either can still say otherwise.
  *
- * Not in house.css: that sheet is the writer's prompt, the same bytes as Amethyst's, and a
+ * Not in house.css: that sheet is the writer's prompt, and a
  * paper printed before this carries its own copy of it. Set when a paper is printed, read and
  * published, so a paper printed before this is set right too.
  */

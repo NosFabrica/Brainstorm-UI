@@ -5,7 +5,8 @@
  * calls, so a provider that caches a prefix reads them once. A plan that doesn't come back
  * leaves today's one pass.
  *
- * Matched to Amethyst's `commons/.../frontpage/FrontPagePlan.kt`.
+ * Matched to Amethyst's `commons/.../frontpage/FrontPagePlan.kt`, apart from some of the wording
+ * of `PLAN_INSTRUCTION`.
  */
 import type { NostrEvent } from "nostr-tools";
 import { corpusEvents, type Corpus } from "./corpus";
@@ -14,9 +15,8 @@ import { EditionClock } from "./edition";
 import houseCss from "./house.css?raw";
 
 /**
- * The house stylesheet as the app carries it. The leading newline matches Amethyst's
- * `HOUSE_CSS` byte for byte, so the system prompt and the inserted `<style>` are the same
- * text in both apps.
+ * The house stylesheet as the app carries it. The leading newline is there because
+ * Amethyst's `HOUSE_CSS` has one. The two sheets were the same and no longer are.
  */
 export const HOUSE_CSS = `\n${houseCss}`;
 
@@ -26,7 +26,7 @@ const LAYOUTS_MARKER = "LAYOUTS THE MARKUP CAN USE";
  * The house stylesheet as the writer reads it in its prompt: every rule, and the list of layouts
  * it can use, without the notes kept for the people who edit it. Every byte of the prompt is paid
  * for on every print, by the reader's own key; the notes are about a third of the sheet.
- * Amethyst's `houseCssForWriter`, line for line, so the two apps send the same prompt.
+ * Ported line for line from Amethyst's `houseCssForWriter`.
  */
 export function houseCssForWriter(css: string): string {
   return css
