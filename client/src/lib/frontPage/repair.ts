@@ -14,7 +14,7 @@ import { EditionClock } from "./edition";
 import { linksLine } from "./links";
 import { STYLE_FLOOR } from "./styleFloor";
 import { anyCitedEvent, linksOf, type Violation } from "./validate";
-import { extractDocument, problemsFound, type ChatMessage } from "./writer";
+import { extractDocument, isWholePage, problemsFound, type ChatMessage } from "./writer";
 
 /** The most of one post a small repair carries, and of them all: a long read is not sent whole. */
 export const REPAIR_POST_CHARS = 6_000;
@@ -124,11 +124,11 @@ const WHOLE_PAGE = /<!doctype html|<html[\s>]/i;
 /**
  * `page` with every passage of `answer` put in; null when there is none, or when one of them
  * isn't in the page exactly once. All or nothing: half a fix is not one. A writer that sends
- * the page back whole is taken at its word.
+ * the page back whole is taken at its word, unless that page stops partway.
  */
 export function applyRepair(page: string, answer: string): string | null {
   const blocks = Array.from(answer.replace(/\r\n/g, "\n").matchAll(BLOCK));
-  if (blocks.length === 0) return WHOLE_PAGE.test(answer) ? extractDocument(answer) : null;
+  if (blocks.length === 0) return WHOLE_PAGE.test(answer) && isWholePage(answer) ? extractDocument(answer) : null;
   let fixed = page;
   for (const [, find, put] of blocks) {
     if (!find.trim()) return null;

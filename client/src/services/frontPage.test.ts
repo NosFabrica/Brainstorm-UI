@@ -3,6 +3,8 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { Observable } from "rxjs";
 import type { NostrEvent } from "nostr-tools";
 import {
+  ConnectionLostError,
+  MAX_CUT_SHORT,
   MAX_REPAIR_ROUNDS,
   RelayOutageError,
   WriterError,
@@ -1134,6 +1136,72 @@ describe("printFrontPage", () => {
     };
     expect(await print(() => rawSse([delta("<<<FIND", "length")]))).toEqual({ outcome: "printed", calls: 3 });
     expect(await print(() => new Response("pay", { status: 402 }))).toEqual({ outcome: "failed", calls: 2 });
+  });
+
+  it("prints a quote whose words are right in the post's own punctuation, with no repair to pay for", async () => {
+    const fetch = provider({ pages: [PAGE.replace(QUOTE, `“${QUOTE.replace(" ", ", ")}”`)] });
+    vi.stubGlobal("fetch", fetch);
+    const events: ServiceEvent[] = [];
+    const result = await printFrontPage({
+      key,
+      model: "m",
+      observer: OBSERVER,
+      readerName: "R",
+      relay: fakeRelay().relay as never,
+      onEvent: (e) => events.push(e),
+    });
+    expect(result.status).toBe("printed");
+    if (result.status !== "printed") return;
+    expect(result.rounds).toBe(1);
+    expect(parsePage(result.html).querySelector("q")?.textContent).toBe(QUOTE);
+    expect(pageCalls(fetch)).toHaveLength(1);
+    expect(events.find((e) => e.type === "checked")).toMatchObject({ violations: 0, mended: 1 });
+  });
+
+  it("asks again for a page that stops partway, though the provider says it is done", async () => {
+    const half = PAGE.slice(0, PAGE.indexOf("<figure>"));
+    const fetch = provider({ pages: [half, PAGE] });
+    vi.stubGlobal("fetch", fetch);
+    const events: ServiceEvent[] = [];
+    const result = await printFrontPage({
+      key,
+      model: "m",
+      observer: OBSERVER,
+      readerName: "R",
+      relay: fakeRelay().relay as never,
+      onEvent: (e) => events.push(e),
+    });
+    expect(result.status).toBe("printed");
+    if (result.status !== "printed") return;
+    // The same round, asked the same way: nothing was checked, so nothing is repaired.
+    expect(result.rounds).toBe(1);
+    expect(result.html).toContain("<figure>");
+    const calls = pageCalls(fetch).map(bodyOf);
+    expect(calls).toHaveLength(2);
+    expect(calls[1].messages).toEqual(calls[0].messages);
+    // What the half page cost is counted.
+    expect(result.usage?.completionTokens).toBe(2400);
+    expect(events.filter((e) => e.type === "cut-short" || e.type === "check").map((e) => e.type)).toEqual([
+      "cut-short",
+      "check",
+    ]);
+  });
+
+  it("stops asking after two pages cut short, and prints none of them", async () => {
+    const fetch = provider({ pages: [PAGE.slice(0, PAGE.indexOf("<figure>"))] });
+    vi.stubGlobal("fetch", fetch);
+    const failed = await printFrontPage({
+      key,
+      model: "m",
+      observer: OBSERVER,
+      readerName: "R",
+      relay: fakeRelay().relay as never,
+    }).catch((err: unknown) => err);
+    expect(failed).toBeInstanceOf(WriterError);
+    // An answer, not a lost connection: a print is not picked up from here on its own.
+    expect(failed).not.toBeInstanceOf(ConnectionLostError);
+    expect(String(failed)).toMatch(/stopped before it was finished/);
+    expect(pageCalls(fetch)).toHaveLength(1 + MAX_CUT_SHORT);
   });
 
   it("the validator is not negotiable: refused after three repairs means no page", async () => {
