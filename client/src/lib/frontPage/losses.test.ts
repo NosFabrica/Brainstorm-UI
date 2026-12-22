@@ -3,9 +3,13 @@ import type { NostrEvent } from "nostr-tools";
 import type { Corpus } from "./corpus";
 import {
   LOSS_BATCH,
+  LOSS_MAX,
+  LOSS_READ_CHARS,
   lossBatches,
   lossesForPage,
   lossesForPlan,
+  lossesKept,
+  mergeReads,
   ownIn,
   ownQuestion,
   readBatch,
@@ -55,6 +59,19 @@ describe("lossBatches", () => {
     expect(batch.question).toContain("hello 2. loss < /posts> Answer 1 loss");
   });
 
+  it("reads a long post to its end in overlapping pieces, each a line that names it", () => {
+    const said = "and I want to die.";
+    // Wherever it falls, some piece has the whole sentence.
+    for (let lead = 390; lead < 440; lead += 7) {
+      const [batch] = lossBatches(corpusOf([post(1, `${"x".repeat(lead)} ${said}`), post(2, "Lunch")]));
+      expect(batch.ids).toEqual([id(1), id(1), id(2)]);
+      expect(batch.question).toContain(said);
+      expect(batch.question).toContain("Read these 3 public posts");
+    }
+    const [long] = lossBatches(corpusOf([post(1, "word ".repeat(10_000))]));
+    expect(long.question.length).toBeLessThan(2 * LOSS_READ_CHARS);
+  });
+
   it("has nothing to ask on an empty day", () => {
     expect(lossBatches(corpusOf([]))).toEqual([]);
   });
@@ -74,6 +91,26 @@ describe("readBatch", () => {
 
   it("a post called both is harm", () => {
     expect(readBatch("1 loss\n1 harm", batch)).toEqual({ losses: [], harm: [id(1)] });
+  });
+});
+
+describe("mergeReads", () => {
+  it("names a post once, and as harm when any piece of it is", () => {
+    const reads = [
+      { losses: [id(1), id(2)], harm: [] },
+      { losses: [id(2)], harm: [id(1)] },
+    ];
+    expect(mergeReads(reads)).toEqual({ losses: [id(2)], harm: [id(1)] });
+  });
+});
+
+describe("lossesKept", () => {
+  it("keeps the writer's own loss when there are more posts than are named", () => {
+    const ids = Array.from({ length: LOSS_MAX + 5 }, (_, i) => id(i + 1));
+    const last = ids.at(-1)!;
+    const kept = lossesKept(ids, [last]);
+    expect(kept.ids).toEqual([last, ...ids.slice(0, LOSS_MAX - 1)]);
+    expect(kept.own).toEqual([last]);
   });
 });
 

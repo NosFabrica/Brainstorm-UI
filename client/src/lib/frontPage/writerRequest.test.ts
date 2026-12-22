@@ -171,7 +171,9 @@ describe("the writing effort", () => {
     const deep = editionTokens(200_000, 50_000, "deep");
     expect(deep.completion - standard.completion).toBe(2 * DEEP_REASONING_TOKENS);
     // Each request pays a node's per-request fee.
-    expect(estimateCost({ prompt: 0, completion: 0, request: 3, maxCost: null }, standard)).toBe(18);
+    expect(estimateCost({ prompt: 0, completion: 0, request: 3, maxCost: null }, standard)).toBe(
+      3 * (LOSS_TOKENS.requests + 2),
+    );
     expect(estimateCost({ prompt: 0, completion: 0, request: 3, maxCost: null }, { prompt: 0, completion: 0 })).toBe(3);
   });
 });

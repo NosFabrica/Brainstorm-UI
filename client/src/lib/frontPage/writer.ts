@@ -221,8 +221,11 @@ export const EXPECTED_FULL_CHARS = FULL_BLOCK_CHARS / 2;
 /** What Deep adds to each of the two calls, for the estimate: the reasoning, billed as output. */
 export const DEEP_REASONING_TOKENS = 12_000;
 
-/** The reading for losses (./losses), for the estimate: three calls over the day and a short one, measured on 37 days of about 530 posts. */
-export const LOSS_TOKENS = { prompt: 26_000, completion: 3_000, requests: 4 };
+/**
+ * The reading for losses (./losses), for the estimate: five calls over the day and a short one. Two
+ * days of about 500 posts, read on 2026-12-22, came to 750 lines and 45,000 tokens in five calls.
+ */
+export const LOSS_TOKENS = { prompt: 52_000, completion: 4_500, requests: 6 };
 
 /** A rough token count: about four characters a token, for English-heavy text. */
 export const approxTokens = (chars: number) => Math.ceil(chars / 4);

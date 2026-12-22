@@ -820,6 +820,47 @@ describe("printFrontPage", () => {
     }
   });
 
+  it("says when only a part of the posts could be checked, never what was found", async () => {
+    for (const [answer, read] of [
+      [() => Promise.reject(new TypeError("Load failed")), 0],
+      [() => Promise.resolve(sse(["1. no"])), 1],
+    ] as const) {
+      stubWriter(provider(), answer);
+      const events: ServiceEvent[] = [];
+      await printFrontPage({
+        key,
+        model: "m",
+        observer: OBSERVER,
+        readerName: "R",
+        relay: fakeRelay().relay as never,
+        onEvent: (e) => events.push(e),
+      });
+      expect(events.filter((e) => e.type === "screening" || e.type === "screened")).toEqual([
+        { type: "screening" },
+        { type: "screened", read, of: 1 },
+      ]);
+    }
+  });
+
+  it("a connection lost while the app was away ends the run, to be picked up, and keeps no reading", async () => {
+    const fetch = provider();
+    stubWriter(fetch, () => Promise.reject(new TypeError("Load failed")));
+    const kept: PrintCheckpoint[] = [];
+    await expect(
+      printFrontPage({
+        key,
+        model: "m",
+        observer: OBSERVER,
+        readerName: "R",
+        relay: fakeRelay().relay as never,
+        away: () => true,
+        onCheckpoint: (c) => kept.push(c),
+      }),
+    ).rejects.toMatchObject({ connectionLost: true });
+    expect(fetch).not.toHaveBeenCalled();
+    expect(kept.map((k) => k.losses)).toEqual([undefined]);
+  });
+
   it("a refused key ends the print at the first question, before the plan is asked", async () => {
     const fetch = provider();
     const losses = vi.fn(() => Promise.resolve(new Response("nope", { status: 401 })));

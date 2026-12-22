@@ -599,7 +599,12 @@ function backOnScreen(signal: AbortSignal): Promise<void> {
 async function throughInterruptions(
   id: number,
   signal: AbortSignal,
-  print: (resume: PrintCheckpoint | undefined, keep: (kept: PrintCheckpoint) => void) => Promise<PrintResult>,
+  print: (
+    resume: PrintCheckpoint | undefined,
+    keep: (kept: PrintCheckpoint) => void,
+    /** Whether the app has left the screen during this run. */
+    away: () => boolean,
+  ) => Promise<PrintResult>,
   /** Whether a failure is a connection that was lost, not an answer that was given. */
   lostConnection: (err: unknown) => boolean,
 ): Promise<PrintResult | null> {
@@ -612,12 +617,13 @@ async function throughInterruptions(
     // did come back, over posts already kept, is: it is whole, and paid for. So is a page that
     // came back to be fixed, written from such a plan or from the one already kept.
     const keep = (checkpoint: PrintCheckpoint) => {
-      const samePosts = checkpoint.corpus === kept?.corpus;
+      // The same reading of the relay, by its code: the posts taken out of it since don't change that.
+      const samePosts = checkpoint.corpus.code === kept?.corpus.code;
       const planHolds = !!checkpoint.planned?.plan || checkpoint.planned === kept?.planned;
       if (!screen.left() || (samePosts && planHolds)) kept = checkpoint;
     };
     try {
-      const result = await print(kept, keep);
+      const result = await print(kept, keep, screen.left);
       // The ranking check says "unreachable" where the writer would throw: with the app off
       // the screen that is the same cut-off, not the relay's outage.
       const relayCutOff = result.status === "not-ready" && result.reason === "relay-unreachable" && screen.left();
@@ -673,7 +679,7 @@ async function runPrint(id: number, controller: AbortController, opts: StartPrin
     const result = await throughInterruptions(
       id,
       controller.signal,
-      (resume, onCheckpoint) =>
+      (resume, onCheckpoint, away) =>
         printFrontPage({
           key,
           model,
@@ -685,6 +691,7 @@ async function runPrint(id: number, controller: AbortController, opts: StartPrin
           interests: readerInterests(paper),
           resume,
           onCheckpoint,
+          away,
           signal: controller.signal,
           onEvent: (event) => log(id, event, event.type === "write" || event.type === "pull"),
         }),

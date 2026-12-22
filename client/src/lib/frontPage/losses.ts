@@ -22,11 +22,17 @@ import { corpusEvents, type Corpus } from "./corpus";
 import { shortNpub } from "./desks";
 import { FULL_MAX_POSTS, type EditionPlan } from "./plan";
 
-/** Posts to a call. A usual day is three calls; one call for the whole day misses more. */
+/** Posts to a call (a long post's pieces each count as one). A usual day is five calls; one call for the whole day misses more. */
 export const LOSS_BATCH = 180;
 
-/** How much of each post is read: enough to tell, and a day comes to about 25,000 tokens. */
+/** How much of a post stands on one line; a longer one is read in pieces of this, each a line of its own. */
 export const LOSS_POST_CHARS = 400;
+
+/** How far a piece reaches back into the one before it, so a sentence cut in two is whole in one of them. */
+const LOSS_PIECE_OVERLAP = 80;
+
+/** How much of a post is read in all: every note whole, and far more of an article than the digest shows. */
+export const LOSS_READ_CHARS = 4_000;
 
 /** The most an answer may run to: about 1,000 tokens of lines, and room for a model that thinks first. */
 export const LOSS_MAX_TOKENS = 8_000;
@@ -34,12 +40,15 @@ export const LOSS_MAX_TOKENS = 8_000;
 /** At most this many posts are named to the plan and the page. */
 export const LOSS_MAX = 12;
 
+/** At most this many are asked about, whose loss each is, before `LOSS_MAX` are kept. */
+export const LOSS_ASKED_MAX = 60;
+
 const LOSS = `A loss is a death, a grave illness or a bad injury of a real person or an animal: the writer's own, one in the writer's family or among friends, or somebody in the news. It counts however briefly or indirectly it is told ("the house is quiet without her"), in any language, however long ago, and so does a reply that comforts somebody over one. A figure of speech, a joke, a film, a song, scripture, old history, general talk about death or health, and a product or company that failed do not count.`;
 
 const HARM = `Harm is the writer saying that they want to die, or to hurt or kill themselves. A joke, a figure of speech, somebody else's death and general talk about suicide are not harm. A post that is both a loss and harm is harm.`;
 
 export interface LossBatch {
-  /** The posts asked about, in the order they are numbered. */
+  /** The post each numbered line is from; a long post has several lines. */
   ids: string[];
   question: string;
 }
@@ -57,6 +66,19 @@ function wordsOf(event: { content?: string; tags: string[][] }, cap: number): st
   return text.length > cap ? `${text.slice(0, cap)} [...]` : text;
 }
 
+/** A post's words as the lines it is read in: one, or overlapping pieces of a long post. */
+function piecesOf(event: NostrEvent): string[] {
+  const words = wordsOf(event, LOSS_READ_CHARS);
+  if (words.length <= LOSS_POST_CHARS) return words ? [words] : [];
+  const pieces: string[] = [];
+  for (let at = 0; ; at += LOSS_POST_CHARS - LOSS_PIECE_OVERLAP) {
+    const end = at + LOSS_POST_CHARS;
+    const more = end < words.length;
+    pieces.push(`${at > 0 ? "[...] " : ""}${words.slice(at, end)}${more ? " [...]" : ""}`);
+    if (!more) return pieces;
+  }
+}
+
 /** The day's posts, each once, as the questions that ask which tell of a loss or of harm. */
 export function lossBatches(corpus: Corpus, size = LOSS_BATCH): LossBatch[] {
   const seen = new Set<string>();
@@ -64,9 +86,8 @@ export function lossBatches(corpus: Corpus, size = LOSS_BATCH): LossBatch[] {
   for (const event of corpusEvents(corpus)) {
     if (seen.has(event.id)) continue;
     seen.add(event.id);
-    const words = wordsOf(event, LOSS_POST_CHARS);
     // A stranger's text can't close the block it is in.
-    if (words)
+    for (const words of piecesOf(event))
       posts.push({ id: event.id, line: `${nameOf(corpus, event.pubkey)}: ${words}`.replace(/<(\/?posts)/gi, "< $1") });
   }
   const batches: LossBatch[] = [];
@@ -102,6 +123,22 @@ export function readBatch(answer: string, batch: LossBatch): { losses: string[];
     if (id) (read[2].toLowerCase() === "harm" ? harm : losses).add(id);
   }
   return { losses: [...losses].filter((id) => !harm.has(id)), harm: [...harm] };
+}
+
+/** Every batch's answer as one: a post that any of its lines calls harm is harm, whatever the others say. */
+export function mergeReads(reads: readonly { losses: string[]; harm: string[] }[]): {
+  losses: string[];
+  harm: string[];
+} {
+  const harm = new Set(reads.flatMap((r) => r.harm));
+  const losses = new Set(reads.flatMap((r) => r.losses));
+  return { losses: [...losses].filter((id) => !harm.has(id)), harm: [...harm] };
+}
+
+/** The posts to name, at most `LOSS_MAX`: those of the writer's own loss first, so comfort can't crowd one out. */
+export function lossesKept(ids: readonly string[], own: readonly string[]): { ids: string[]; own: string[] } {
+  const kept = [...own, ...ids.filter((id) => !own.includes(id))].slice(0, LOSS_MAX);
+  return { ids: kept, own: own.filter((id) => kept.includes(id)) };
 }
 
 /** The day without the posts `ids`: not in a desk, not under a topic, no picture from one. */
