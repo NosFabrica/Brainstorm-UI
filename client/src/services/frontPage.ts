@@ -944,10 +944,13 @@ export async function printFrontPage({
   }
 
   const events = corpusEvents(corpus);
-  const text = digest(corpus, undefined, context.clock);
+  const language = readerLanguage();
+  // Every time the writer is given is already in the form it prints.
+  const clock = context.clock.writing(language);
+  const text = digest(corpus, undefined, clock);
   const size = { read: events.length, voices: new Set(events.map((e) => e.pubkey)).size, kept: keptInDigest(corpus) };
   // The system brief and this prefix are first, and the same, in every call of the print.
-  const header = editionHeader(readerName, readerLanguage(), context, corpus, size);
+  const header = editionHeader(readerName, language, { ...context, clock }, corpus, size);
   const prefix = corpusPrefix(text, `${header}\n\n${STYLE_FLOOR}`);
   const system: ChatMessage = { role: "system", content: systemPrompt() };
 
@@ -971,7 +974,7 @@ export async function printFrontPage({
   }
   let usage: Usage | null = planned.usage;
   const plan = planned.plan;
-  const full = plan ? fullBlock(corpus, plan.full, context.clock) : null;
+  const full = plan ? fullBlock(corpus, plan.full, clock) : null;
   // Said once, by the run that planned.
   if (!plannedBefore) {
     onEvent?.(
@@ -1037,7 +1040,7 @@ export async function printFrontPage({
     const doc = resolve(insertHouseCss(before.page), corpus).doc;
     let answer: string;
     try {
-      answer = await ask(round, smallRepair(before.page, doc, before.violations, corpus, context.clock), true);
+      answer = await ask(round, smallRepair(before.page, doc, before.violations, corpus, clock), true);
     } catch (err) {
       // What would refuse the whole page's call too ends the print, as it does the plan's.
       const lost = err instanceof ConnectionLostError;

@@ -254,6 +254,36 @@ describe("the digest", () => {
     expect(text).toContain(" · 2026-11-13 03:53");
     expect(digest(corpus)).toContain("on the reader's clock: UTC.");
   });
+
+  it("writes a post's time and a listing's as an English paper prints them", async () => {
+    const listing = ev({
+      id: "2".repeat(64),
+      kind: 31923,
+      content: "",
+      created_at: 1_794_560_000,
+      tags: [
+        ["d", "x"],
+        ["title", "Meetup"],
+        ["start", "1796493600"],
+        ["end", "1796500800"],
+        ["start_tzid", "Europe/Lisbon"],
+      ],
+    });
+    const corpus = await assemble({
+      observer: OBSERVER,
+      relay: "wss://search.example/",
+      floor: 20,
+      since: 1_794_487_620,
+      until: 1_794_574_020,
+      desks: { calendar: [listing] },
+      control: [],
+      profiles: {},
+    });
+    const text = digest(corpus, undefined, EditionClock.fixed("America/New_York", -5 * 3600).writing("en-US"));
+    expect(text).toContain("Window: 2026-11-12 7:47 a.m. to 2026-11-13 7:47 a.m. (24 hours, fixed)");
+    expect(text).toContain(" · 2026-11-13 3:53 a.m.");
+    expect(text).toContain("WHEN: Saturday, December 5, 2026, 6:00 p.m. to 8:00 p.m. (Europe/Lisbon, UTC+00:00)");
+  });
 });
 
 describe("the reader's topics and teams", () => {
