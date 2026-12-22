@@ -5,7 +5,8 @@ import {
   PRODUCT_CLAIM_KEYS,
   cadenceDays,
   plannedFeatures,
-  plannedByTheme,
+  improvingFeatures,
+  nextByTheme,
   productClaims,
   formatAmount,
   billingDeadlineMs,
@@ -43,9 +44,9 @@ describe("plans — the promise boundary", () => {
   });
 
   it("gives every planned item a theme, so none vanishes from the roadmap", () => {
-    // plannedByTheme() filters by theme; an item without one renders nowhere,
+    // The roadmap shows what has started, and the rest by theme; an item in neither renders nowhere,
     // which is a silent disappearance rather than a visible mistake.
-    const themed = plannedByTheme().flatMap((g) => g.items.map((f) => f.key));
+    const themed = [...improvingFeatures(), ...nextByTheme().flatMap((g) => g.items)].map((f) => f.key);
     for (const f of plannedFeatures()) {
       expect(themed, `${f.key} has no theme`).toContain(f.key);
     }
