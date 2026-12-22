@@ -854,7 +854,9 @@ describe("printFrontPage", () => {
         relay: fakeRelay().relay as never,
         context: Promise.resolve({ ...emptyContext(), ...(voice && { voice }) }),
       });
-      const above = fetch.mock.calls.map((call) => textOf(bodyOf(call).messages[1]).split("\n\n<corpus>")[0]);
+      // The calls that send the day: the plan's and the page's.
+      const sent = fetch.mock.calls.map((call) => bodyOf(call).messages).filter((messages) => messages.length > 1);
+      const above = sent.map((messages) => textOf(messages[1]).split("\n\n<corpus>")[0]);
       return { above, html: result.status === "printed" ? result.html : "" };
     };
     const letter = await print("letter");
