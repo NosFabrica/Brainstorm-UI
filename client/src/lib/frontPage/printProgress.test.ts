@@ -183,6 +183,28 @@ describe("print progress", () => {
     expect(p.log.map((l) => l.text)).toContain("Repair request sent: 3 problems to fix");
   });
 
+  it("says what the check found, and when a small fix gives way to the whole page", () => {
+    const found = [
+      { kind: "QUOTE" as const, detail: "not found verbatim in any source event", excerpt: "The tide  waits" },
+      { kind: "LINK" as const, detail: "only citations may be links", excerpt: "https://example.com/" },
+    ];
+    const p = run([
+      [0, w({ type: "sent", streamed: true })],
+      [1, { type: "checked", round: 1, quotes: 2, violations: 2, removed: 0, found }],
+      [2, w({ type: "sent", streamed: true }, 2)],
+      [3, { type: "repair-whole", round: 2 }],
+      [4, w({ type: "sent", streamed: true }, 2)],
+    ]);
+    expect(p.log.slice(-6).map((l) => l.text)).toEqual([
+      "Check found 2 problems",
+      "Quote: not found verbatim in any source event \u00b7 The tide waits",
+      "Link: only citations may be links \u00b7 https://example.com/",
+      "Repair request sent: 2 problems to fix",
+      "That fix didn't hold: asking for the whole page",
+      "Repair request sent: 2 problems to fix",
+    ]);
+  });
+
   it("logs publishing and how the print ended", () => {
     const p = run([
       [0, { type: "end", outcome: "printed" }],
