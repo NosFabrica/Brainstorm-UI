@@ -1,8 +1,8 @@
 # The page of the Assistant's paper
 
 **For:** the Observer service (`observer-service`, which prints the Assistant's morning paper)
-**From:** the UI, 2026-12-21
-**Filed as:** not yet. Draft: a real print's results are still to be added, at the end
+**From:** the UI, 2026-12-21. Rule 3 and the first two lines of rule 2 were added 2026-12-22
+**Filed as:** not yet
 
 ## What it's for
 
@@ -25,7 +25,7 @@ the work shows:
 | -------------------------- | ----------------------------------------------------------------------------- |
 | 1. Sources and names       | Only the printer knows who wrote each post, so the app can't add these later  |
 | 2. The number              | Small, and two printers give one reader two papers with the same number today |
-| 3. Order, lead and picture | The public page only: the app already does it for its own copy                |
+| 3. Order, lead and columns | The public page only: the app already does it for its own copy                |
 | 4. The look                | The public page only. A stylesheet, once the page is arranged                 |
 
 ## The rules
@@ -51,13 +51,46 @@ lead empty, or less than half as tall as the lead, the lead is set across the wh
 The folio and the dateline become one line above the nameplate: number and ranking, then the date, then the window and
 the counts. Only when each has its three parts; otherwise both stay as written.
 
-### 2. The lead's picture
+### 2. The lead story and its picture
 
-- It stands under the headline and the line below it, never above them.
-- It is shown whole, never cropped to a shape.
-- It comes from a post the lead story cites. One from any other post is left out, and nothing takes its place.
+- The story comes first in its column. A box or another story the writer set over its headline goes under the whole of it.
+- Its headline is a `.lead-head`. When the fold has none, its first `.main-head` becomes one.
+- The picture stands under the headline and the line below it, never above them.
+- The picture is shown whole, never cropped to a shape.
+- The picture comes from a post the lead story cites. One from any other post is left out, and nothing takes its place.
 
-### 3. Sources and names
+### 3. The columns below the lead
+
+A writer often gives every column in a row the same width, so a short story leaves a hole beside a long one. Each row
+under the lead is set again from how much its stories hold. No story is cut.
+
+A row is a `.fold`, or a `.cols2` to `.cols5`, that isn't the lead's fold and isn't inside a box or another column.
+When a story in a row has columns of its own, the row keeps its widths.
+
+1. **Reckon each column's height** from its words, headings and pictures, at its width on a laptop. Nothing is drawn, so
+   this needs no browser.
+2. **Leave a good row alone.** Set a row again only when more than 7% of it is empty, and the new setting wins back at
+   least 3% of the row.
+3. **Try these, and keep the one with the least empty space:**
+   - Widths that fit the stories: halves, 7 and 5, 8 and 4, thirds, 5, 4 and 3, or quarters, in twelfths of the page. A
+     column eight wide holds one story, in two columns of words.
+   - Short stories that follow each other share a column.
+   - A picture under a story's words gets a column of its own. It never stands over another story.
+   - In a `.fold`, a full column hands a story to an emptier one. The story at the head of each column stays there.
+4. **Keep the order the writer gave**, but for a story handed over in a `.fold`. Only on the back page may two stories
+   that weren't neighbours share a column.
+5. **Never mix in the reader's own.** In a row that holds any of their topics, teams or outlets, every story keeps its
+   own column, and only the widths change. Otherwise taking out a private section could take a public story with it, or
+   leave a private one in.
+6. **Pair the back page's lists.** Two sections that follow each other, each only a heading and one box, stand side by
+   side when the shorter is at least 80% as tall as the longer.
+
+The safest way is to use `balance.ts` as it is: it needs a DOM and no browser. A service that writes its own will reckon
+heights a little differently, so on a close call it may choose another setting. The cases are all clear ones.
+
+On a phone every row is one column, in the order of the page.
+
+### 4. Sources and names
 
 - One source keeps the word "Source", with the author's name in the link's `title`.
 - Two or more side by side become names: "Sources: Marta, Harbour Watch". Side by side means nothing between them but
@@ -68,7 +101,7 @@ the counts. Only when each has its three parts; otherwise both stay as written.
   that doesn't cite them uses the same word. "Bitcoin" is somebody's name.
 - Someone without a name goes by their short address.
 
-### 4. The number
+### 5. The number
 
 `Vol. I · No. N` goes on from the last paper's, whoever printed it.
 
@@ -81,12 +114,12 @@ the counts. Only when each has its three parts; otherwise both stay as written.
 - Set the number on the finished page wherever `Vol. I · No. …` stands. A model that copies the brief's example would
   otherwise number every later paper wrong.
 
-### 5. The comment that lists the sections
+### 6. The comment that lists the sections
 
 `<!-- sections: A · B -->` is in the page's source for anyone to read. Take out the names of the sections left out as
 private, and the whole comment when none is left.
 
-### 6. The look
+### 7. The look
 
 The look goes on last: one stylesheet after every other one in the page. Copy the files as they are.
 
@@ -97,7 +130,8 @@ The look goes on last: one stylesheet after every other one in the page. Copy th
 | `newsprint`                                           | none: the paper as it was printed         |
 
 - `layout.css` goes into every paper, after the house stylesheet and before the look. It carries the rules for the
-  picture and the top of the page.
+  picture, the top of the page and the columns.
+- Put it in a `<style data-paper-layout>`. That tells this app the page is already set, so it doesn't set it again.
 - `brainstorm` carries its fonts inside the page, about 250 KB. Its policy adds `font-src data:` and no address. The
   others keep the stricter policy.
 - `brainstorm` also has a row of section links and a face beside a quotation. Both can come later. If faces are built,
@@ -112,12 +146,13 @@ becomes. Copy it into the service's tests. This app is tested against the same f
 
 ## How to tell it worked
 
-Four checks on any printed paper. The first two need a browser.
+Five checks on any printed paper. The first two need a browser.
 
 1. The lead's headline is on the first screen of a laptop, 1440 by 814.
 2. The lead's picture is whole.
 3. The lead's picture is from a post the lead cites.
 4. No column at the top of the page is less than half as tall as the one beside it.
+5. Below the lead, no story stands beside a hole while another setting of rule 3 would fill it.
 
 ## Where the UI does it
 
@@ -125,6 +160,7 @@ Four checks on any printed paper. The first two need a browser.
 | ---------------------------------------- | ------------------------------------------------ |
 | Order, folio, boxes, the lead's picture  | `layout.ts`, `layout.css`                        |
 | The lead across the page                 | `flow.ts`                                        |
+| The columns below the lead               | `balance.ts`, `layout.css`                       |
 | Column widths the house stylesheet lacks | `grid.ts`                                        |
 | Sources and names                        | `sources.ts`                                     |
 | The number                               | `edition.ts`, `../../services/editionContext.ts` |
@@ -140,7 +176,7 @@ name, and the morning's then replaces the evening's on the public page. Nothing 
 
 ## Results from a real print
 
-One paper, printed in the app with Brainstorm AI on December 22, 2026, not published. No morning paper by another model
+One paper, printed in the app with Brainstorm AI on December 22, 2026, before rule 3 was written, and not published. No morning paper by another model
 was there to compare it with.
 
 | Check                        | Result                                                                                        |

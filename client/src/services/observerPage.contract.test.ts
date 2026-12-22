@@ -34,6 +34,10 @@ const cases = JSON.parse(read("observer-page.cases.json")) as {
   order: Page<{ order: string[]; across: boolean }>[];
   folio: Page<{ folio: string[]; dateline: boolean }>[];
   picture: Page<{ lead: string[] }>[];
+  story: Page<{ column: string[]; headline: string }>[];
+  /** `widths` in twelfths, null for a row left as written; not given where more than one would do. */
+  columns: Page<{ columns: string[][]; widths?: string | null }>[];
+  lists: Page<{ pairs: string[][] }>[];
   sources: Page<{ becomes: string }>[];
   number: {
     why: string;
@@ -91,6 +95,32 @@ describe("the page, as the Observer service is told to set it", () => {
     const doc = parsePage(page(c.page));
     setLayout(doc, corpus);
     expect(Array.from(doc.querySelector(".lead-head")!.parentElement!.children, (el) => el.className)).toEqual(c.lead);
+  });
+
+  it.each(named(cases.story))("the lead story: %s", (_why, c) => {
+    const doc = parsePage(page(c.page));
+    setLayout(doc);
+    expect(Array.from(doc.querySelector("#lead > .col")!.children, (el) => el.id)).toEqual(c.column);
+    expect(doc.querySelector("#head")!.className).toBe(c.headline);
+  });
+
+  it.each(named(cases.columns))("columns: %s", (_why, c) => {
+    const doc = parsePage(page(c.page));
+    setLayout(doc, corpus);
+    const row = doc.querySelector("#row")!;
+    // What is in a column is named by the ids inside it: a story set under another leaves its own element.
+    expect(Array.from(row.children, (col) => Array.from(col.querySelectorAll("[id]"), (el) => el.id))).toEqual(
+      c.columns,
+    );
+    if (c.widths !== undefined) expect(/\bset-([\d-]+)/.exec(row.className)?.[1] ?? null).toBe(c.widths);
+  });
+
+  it.each(named(cases.lists))("lists: %s", (_why, c) => {
+    const doc = parsePage(page(c.page));
+    setLayout(doc);
+    expect(Array.from(doc.querySelectorAll(".pair"), (pair) => Array.from(pair.children, (el) => el.id))).toEqual(
+      c.pairs,
+    );
   });
 
   it.each(named(cases.sources))("sources: %s", (_why, c) => {
