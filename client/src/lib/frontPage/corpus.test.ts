@@ -229,6 +229,9 @@ describe("the digest", () => {
     expect(text).not.toMatch(/watch:|zap\.stream|https:\/\/brainstorm\.world/);
     expect(text).toContain("returned 2 notes");
     expect(corpus.overlap).toBe(1);
+    // A sentence that says what the overlap means gets printed in the paper as the editor's own.
+    expect(text).toContain("print the two counts alone, in The Instrument");
+    expect(text).not.toMatch(/is the measurement|doing the work/);
     expect(text).not.toContain(SOMEBODY);
     expect(text).toContain("edition code: " + corpus.code);
   });
