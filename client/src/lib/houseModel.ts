@@ -166,6 +166,22 @@ export function backIn(retryAfter: string | null): string {
   return `in about ${Math.round(seconds / 86_400)} days`;
 }
 
+/** The refusals that are only a matter of time: this reader's last call still running, or everyone's at once. */
+const BUSY = ["ai-reader-rate", "ai-reader-busy", "ai-gateway-busy"];
+/** The longest wait worth making a reader sit through. */
+const WAIT_AT_MOST = 60;
+
+/** Whether it is busy with a call, this reader's or another's: most are over in a second or two. */
+export const houseBusyWithACall = (response: Pick<Response, "status" | "headers">): boolean =>
+  response.status === 429 && ["ai-reader-busy", "ai-gateway-busy"].includes(response.headers.get("x-reason") ?? "");
+
+/** How many seconds to wait before asking a busy Brainstorm AI again; null for any other answer, or too long a wait. */
+export function houseBusyFor(response: Pick<Response, "status" | "headers">): number | null {
+  if (response.status !== 429 || !BUSY.includes(response.headers.get("x-reason") ?? "")) return null;
+  const seconds = Number(response.headers.get("retry-after") ?? 10);
+  return Number.isFinite(seconds) && seconds <= WAIT_AT_MOST ? Math.max(1, Math.ceil(seconds)) : null;
+}
+
 /** Where a reader adds a model of their own, said in the words its page uses. */
 const OWN_MODEL = "add your own model in Settings › Assistants › AI model";
 

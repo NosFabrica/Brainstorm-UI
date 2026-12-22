@@ -43,6 +43,7 @@ import {
   Plus,
   Rss,
   Search,
+  Square,
   FilePen,
   ThumbsUp,
   Trash2,
@@ -88,8 +89,12 @@ import {
   testKeysFor,
   watchChats,
   watchConversation,
+  stopWorking,
   waitingDrafts,
   watchWorking,
+  watchWriting,
+  writeSoFar,
+  writtenSoFar,
   type ChatSummary,
   type Entry,
   type HeldDraft,
@@ -875,7 +880,8 @@ function Conversation({
     const aside = [carried?.aside, picked?.aside, on && attachedToModel(on)].filter(Boolean).join("\n\n");
     // Working until it's done, though the person may be elsewhere: it isn't let go as the oldest
     // meanwhile, and whoever shows it then sees it working.
-    const done = holdConversation(me, asked);
+    const stop = new AbortController();
+    const done = holdConversation(me, asked, () => stop.abort());
     setBusy(true);
     setError(null);
     setFailed(null);
@@ -1025,6 +1031,8 @@ function Conversation({
       });
       const turn = await assistantTurn(messages, heard, {
         model: chatCompletionsModel(source.connection()),
+        signal: stop.signal,
+        saying: (text) => writeSoFar(me, asked, text),
         posting: true,
         ...(ANSWERING && {
           answering: {
@@ -1136,7 +1144,8 @@ function Conversation({
       const heldAs = (c: SettingChange, here: boolean): HeldChange => {
         const told = waitsForConfirm(settingOf(c.setting)!) ? "waiting" : "applied";
         // Away from it, nothing is changed unseen: it waits for them, as the model will hear.
-        return { ...c, state: here ? told : "waiting", heard: told };
+        // Nor once they stopped the turn: what it was about to change is theirs to say.
+        return { ...c, state: here && !turn.stopped ? told : "waiting", heard: told };
       };
       const came: Entry[] = [
         ...results,
@@ -1201,7 +1210,7 @@ function Conversation({
       );
       // The page it named opens beside the chat, which stays open to say what to do there. Not from
       // the assistant's own page, which the chat would leave: there the page is a link in the reply.
-      if (turn.page && !slot) navigate(turn.page.path);
+      if (turn.page && !slot && !turn.stopped) navigate(turn.page.path);
       setHeld((was) => withMade(fresh)(gone.length ? was.filter((d) => !gone.includes(d.key)) : was));
       setEntries((e) => withTurn(e, came));
       // The model has heard these now. One changed again while it worked is still to be told.
@@ -1827,37 +1836,54 @@ function Conversation({
             </Button>
           </div>
         )}
+        {busy && <Writing me={me} chatId={chatId} />}
         {busy && (
-          <p
-            className="flex items-center gap-2 text-sm text-slate-500 dark:text-slate-400"
-            role="status"
-            data-testid="add-by-asking-working"
-          >
-            <Mark working />
-            {step?.at === "feed"
-              ? "Reading your feed…"
-              : step?.at === "post"
-                ? "Finding the post…"
-                : step?.at === "people"
-                  ? `Looking for ${step.name}…`
-                  : step?.at === "search"
-                    ? "Searching Brainstorm…"
-                    : step?.at === "relays"
-                      ? "Talking to relays…"
-                      : step?.at === "nip"
-                        ? `Reading NIP-${step.nip}…`
-                        : step?.at === "settings"
-                          ? "Reading your settings…"
-                          : step?.at === "instructions"
-                            ? "Reading Brainstorm's instructions…"
-                            : step?.at === "list"
-                              ? `Looking for ${saidAs(step.names)} on the list…`
-                              : step?.at === "exists"
-                                ? `Asking ${byAt.get(step.list)?.ready.asks ?? "around"} about ${saidAs(step.names)}…`
-                                : step?.at === "dictionary"
-                                  ? `Reading ${allOf(step.lists.flatMap((at) => byAt.get(at)?.list.plural ?? [])) || "the list"} in the Dictionary…`
-                                  : "Thinking…"}
-          </p>
+          <div className="flex items-center gap-2">
+            <p
+              className="flex items-center gap-2 text-sm text-slate-500 dark:text-slate-400"
+              role="status"
+              data-testid="add-by-asking-working"
+            >
+              <Mark working />
+              {step?.at === "busy" ? (
+                `${HOUSE_NAME} is busy. Trying again in ${step.seconds} second${step.seconds === 1 ? "" : "s"}…`
+              ) : step?.at === "feed" ? (
+                "Reading your feed…"
+              ) : step?.at === "post" ? (
+                "Finding the post…"
+              ) : step?.at === "people" ? (
+                `Looking for ${step.name}…`
+              ) : step?.at === "search" ? (
+                "Searching Brainstorm…"
+              ) : step?.at === "relays" ? (
+                "Talking to relays…"
+              ) : step?.at === "nip" ? (
+                `Reading NIP-${step.nip}…`
+              ) : step?.at === "settings" ? (
+                "Reading your settings…"
+              ) : step?.at === "instructions" ? (
+                "Reading Brainstorm's instructions…"
+              ) : step?.at === "list" ? (
+                `Looking for ${saidAs(step.names)} on the list…`
+              ) : step?.at === "exists" ? (
+                `Asking ${byAt.get(step.list)?.ready.asks ?? "around"} about ${saidAs(step.names)}…`
+              ) : step?.at === "dictionary" ? (
+                `Reading ${allOf(step.lists.flatMap((at) => byAt.get(at)?.list.plural ?? [])) || "the list"} in the Dictionary…`
+              ) : (
+                <ThinkingOrWriting me={me} chatId={chatId} />
+              )}
+            </p>
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              className="ml-auto h-7 px-2.5 text-xs"
+              onClick={() => stopWorking(me, chatId)}
+              data-testid="assistant-stop"
+            >
+              <Square className="mr-1 h-3 w-3 fill-current" aria-hidden /> Stop
+            </Button>
+          </div>
         )}
         {error && (
           <Alert variant="destructive" data-testid="add-by-asking-error">
@@ -2447,15 +2473,39 @@ function Bubble({ children, testId }: { children: React.ReactNode; testId?: stri
 /** A reply longer than this is folded to its first lines: the card beside it says what was drafted. */
 const LONG_REPLY = 240;
 
+/** Something of the reply being written, `of` its words so far. Redrawn only when that changes. */
+function useWriting<T extends string | boolean>(me: string, chatId: string, of: (words: string) => T): T {
+  return useSyncExternalStore(
+    useCallback((changed: () => void) => watchWriting(me, chatId, changed), [me, chatId]),
+    () => of(writtenSoFar(me, chatId)),
+  );
+}
+
+/** What the wait on the model says: its words are coming, or not yet. */
+function ThinkingOrWriting({ me, chatId }: { me: string; chatId: string }) {
+  return useWriting(me, chatId, (words) => !!words.trim()) ? "Writing…" : "Thinking…";
+}
+
+/** The reply as it is being written. By itself, so each word more draws this and not the whole drawer. */
+function Writing({ me, chatId }: { me: string; chatId: string }) {
+  const text = useWriting(me, chatId, (words) => words);
+  // Not read out word by word: the whole reply is there to be read once it's written.
+  return text.trim() ? (
+    <div aria-live="off" aria-busy="true" data-testid="assistant-writing">
+      <Reply text={text} whole />
+    </div>
+  ) : null;
+}
+
 /**
  * What the assistant said. A long reply shows its first lines, with the rest a tap away; one with
  * code shows whole, the code as code, since code read three lines at a time is no use.
  */
-function Reply({ text }: { text: string }) {
+function Reply({ text, whole = false }: { text: string; whole?: boolean }) {
   const [open, setOpen] = useState(false);
   const parts = replyParts(text);
   const coded = parts.some((p) => p.code);
-  const long = !coded && text.length > LONG_REPLY;
+  const long = !whole && !coded && text.length > LONG_REPLY;
   return (
     <div className="flex items-start gap-2">
       <Mark />

@@ -8,7 +8,9 @@
  * Whether an answer is a reply or a comment, what can't be answered from here, and who is told of it
  * are decided by code (lib/postTemplate), never by the model.
  */
-import type { AgentMessage, CapabilityModule, PostDraft, ToolSpec } from "@/lib/assistant/types";
+import { DRAFTED } from "@/lib/assistant/claims";
+import { postsDrafted } from "@/lib/assistant/history";
+import type { CapabilityModule, PostDraft, ToolSpec } from "@/lib/assistant/types";
 import { kindLabel } from "@/lib/kindLabel";
 import {
   cantAnswer,
@@ -90,16 +92,6 @@ function readPostTool(): ToolSpec {
       additionalProperties: false,
     },
   };
-}
-
-/** The ids of the posts drafted earlier in the conversation, as the model was told them. */
-function postsDrafted(history: AgentMessage[]): Set<string> {
-  return new Set(
-    history.flatMap((m) => {
-      const output = m.role === "tool" && m.name === DRAFT_POST ? (m.output as { id?: unknown } | null) : null;
-      return typeof output?.id === "string" ? [output.id] : [];
-    }),
-  );
 }
 
 const cut = (text: string, most: number) => (text.length > most ? `${text.slice(0, most)}…` : text);
@@ -248,6 +240,7 @@ export const posts: CapabilityModule = {
 
     return {
       id: "posts",
+      claims: [DRAFTED],
       tools: [draftPostTool(!!bench), ...(bench ? [readPostTool()] : [])],
       rules: [],
       // One after another: a draft put right in the same reply is the one drafted before it.

@@ -222,9 +222,12 @@ describe("a turn that searches", () => {
     const turn = await assistantTurn([], "chart coffee posts", deps(model, { search, doing }));
     expect(search.run).toHaveBeenCalledWith({ query: "coffee sort:recent", tab: "notes", limit: 30 });
     expect(doing).toHaveBeenCalledWith({ at: "search", query: "coffee sort:recent" });
-    expect(model.asked[0].tools.map((t) => t.name)).toEqual(
-      expect.arrayContaining(["search_relay", "chart_search", "feature_results"]),
-    );
+    // What is done with a search is offered once there is one, and told of before.
+    const offered = (at: number) => model.asked[at].tools.map((t) => t.name);
+    expect(offered(0)).toContain("search_relay");
+    expect(offered(0)).not.toContain("chart_search");
+    expect(model.asked[0].system).toContain("call chart_search");
+    expect(offered(1)).toEqual(expect.arrayContaining(["search_relay", "chart_search", "feature_results"]));
     expect(model.asked[0].system).toContain("search_relay");
     expect(turn.shown.map((s) => s.kind)).toEqual(["search", "chart", "feature"]);
     expect(turn.searches[0]).toMatchObject({ id: "search-t1", more: true, href: "/?q=coffee&t=notes&f=sort%3Arecent" });

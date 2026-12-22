@@ -211,3 +211,142 @@ describe("the chat's tools besides lists", () => {
     expect(earlier.output.posts[0].starts.length).toBeLessThan(100);
   });
 });
+
+describe("a turn the person stops", () => {
+  it("keeps what was done and the words so far, and asks no more", async () => {
+    const stop = new AbortController();
+    const saying = vi.fn();
+    const asked: number[] = [];
+    const model: Model = async (_request, live) => {
+      asked.push(1);
+      if (asked.length === 1) return calls("draft_post", { text: "gm" });
+      live?.saying?.("I've drafted");
+      stop.abort();
+      throw new DOMException("stopped", "AbortError");
+    };
+    const turn = await assistantTurn([], "post gm", deps(model, { signal: stop.signal, saying }));
+    expect(turn).toMatchObject({ stopped: true, reply: "I've drafted", posts: [{ text: "gm" }] });
+    expect(turn.messages.at(-1)).toEqual({ role: "assistant", text: "I've drafted", toolCalls: [] });
+    expect(asked).toHaveLength(2);
+    // Each call to the model starts on a clean line.
+    expect(saying.mock.calls.map(([t]) => t)).toEqual(["", "", "I've drafted"]);
+  });
+
+  it("doesn't wait for a tool still working, and leaves no call unanswered", async () => {
+    const stop = new AbortController();
+    const model = scripted(calls("read_feed", {}));
+    const turn = await assistantTurn(
+      [],
+      "feed",
+      deps(model, {
+        signal: stop.signal,
+        feed: () => {
+          queueMicrotask(() => stop.abort());
+          return new Promise(() => {});
+        },
+      }),
+    );
+    expect(turn).toMatchObject({ stopped: true, reply: "Stopped.", feed: null });
+    expect(turn.messages.at(-2)).toMatchObject({ role: "tool", output: { status: "stopped" } });
+  });
+
+  it("has a model that says it drafted, and didn't, draft it: the note to it isn't kept", async () => {
+    const model = scripted(
+      says('I\'ve drafted "gm".'),
+      calls("draft_post", { text: "gm" }),
+      says("Drafted: publish it."),
+    );
+    const turn = await assistantTurn([], "post gm", deps(model));
+    expect(turn.posts).toEqual([{ key: "post-t1", text: "gm" }]);
+    expect(turn.reply).toBe("Drafted: publish it.");
+    expect(model.asked[1].messages.at(-1)).toMatchObject({
+      role: "user",
+      text: expect.stringContaining("nothing was drafted"),
+    });
+    expect(model.asked[2].messages.map((m) => m.role)).toEqual(["user", "assistant", "tool"]);
+    expect(JSON.stringify(turn.messages)).not.toContain("nothing was drafted");
+  });
+
+  it("never tells the person of a draft that isn't there, and lets one made earlier be spoken of", async () => {
+    const claims = says("I've drafted it.");
+    expect((await assistantTurn([], "post gm", deps(scripted(claims, claims)))).reply).toContain(
+      "couldn't get that drafted",
+    );
+    const before = await assistantTurn(
+      [],
+      "post gm",
+      deps(scripted(calls("draft_post", { text: "gm" }), says("Done."))),
+    );
+    const after = await assistantTurn(before.messages, "what did you do?", deps(scripted(claims, claims)));
+    expect(after.reply).toBe("I've drafted it.");
+  });
+
+  it("holds a page said to be opened, and a setting said to be changed, to the same", async () => {
+    const opens = scripted(
+      says("I've opened that page."),
+      calls("open_page", { page: "settings-backup" }),
+      says("There it is."),
+    );
+    expect((await assistantTurn([], "back up my key", deps(opens))).page).not.toBeNull();
+    const never = says("I've opened that page beside this chat.");
+    expect((await assistantTurn([], "open it", deps(scripted(never, never)))).reply).toContain(
+      "couldn't open that page",
+    );
+    const changed = says("I've switched it to dark.");
+    const settings = async () => ({ kind: "choice" as const, value: "light" });
+    expect((await assistantTurn([], "dark", deps(scripted(changed, changed), { settings }))).reply).toContain(
+      "Nothing was changed",
+    );
+    // Said of something it didn't do itself, it stands.
+    const how = says("Drafts are opened from the menu.");
+    expect((await assistantTurn([], "how?", deps(scripted(how)))).reply).toBe("Drafts are opened from the menu.");
+  });
+
+  it("reads as stopped where it was stopped in the last step it had", async () => {
+    const run = async (stopAt: number) => {
+      const stop = new AbortController();
+      let asked = 0;
+      const turn = await assistantTurn(
+        [],
+        "my feed",
+        deps(async () => calls("read_feed", {}, `c${++asked}`), {
+          signal: stop.signal,
+          feed: async () => {
+            if (asked === stopAt) stop.abort();
+            return { notes: [], follows: 0 };
+          },
+        }),
+      );
+      return { asked, turn };
+    };
+    const { asked, turn } = await run(Infinity);
+    expect(turn.stopped).toBeUndefined();
+    expect((await run(asked)).turn.stopped).toBe(true);
+  });
+
+  it("runs nothing a model asked for as it was stopped, and one that failed otherwise still fails", async () => {
+    const stop = new AbortController();
+    const late: Model = async () => {
+      stop.abort();
+      return calls("draft_post", { text: "gm" });
+    };
+    expect((await assistantTurn([], "post gm", deps(late, { signal: stop.signal }))).posts).toEqual([]);
+    const broken: Model = async () => {
+      throw new Error("offline");
+    };
+    await expect(assistantTurn([], "hi", deps(broken, { signal: new AbortController().signal }))).rejects.toThrow(
+      "offline",
+    );
+  });
+
+  it("says it is waiting for a busy model, then asking it", async () => {
+    const doing = vi.fn();
+    const model: Model = async (_request, live) => {
+      live?.waiting?.(30);
+      live?.waiting?.(null);
+      return says("Hi.");
+    };
+    await assistantTurn([], "hi", deps(model, { doing }));
+    expect(doing.mock.calls.map(([s]) => s)).toEqual([{ at: "model" }, { at: "busy", seconds: 30 }, { at: "model" }]);
+  });
+});

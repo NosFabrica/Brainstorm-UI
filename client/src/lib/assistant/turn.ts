@@ -17,12 +17,25 @@ import { CAPABILITIES, ENDINGS_FIRST } from "@/lib/assistant/capabilities";
 import { libraryFor, toldOf } from "@/lib/assistant/instructions/registry";
 import { guideFor } from "@/lib/assistant/instructions/guide";
 import type { Library } from "@/lib/assistant/instructions/find";
-import type { AgentMessage, AssistantTurn, Capability, TurnContext, TurnDeps, TurnParts } from "@/lib/assistant/types";
+import { correctionOf } from "@/lib/assistant/claims";
+import { DRAFT_POST } from "@/lib/assistant/posts/posts";
+import { postsDrafted, withRoom } from "@/lib/assistant/history";
+import type {
+  AgentMessage,
+  AssistantTurn,
+  Capability,
+  ModelReply,
+  TurnContext,
+  TurnDeps,
+  TurnParts,
+} from "@/lib/assistant/types";
 
 /** How many times one turn may ask the model: a draft, a fix or two, an answer. Capabilities add their own. */
 const MAX_STEPS = 6;
 /** What the person reads where the model ended without a word, and nothing that was done says more. */
 const NOTHING_DONE = "I couldn't get that drafted. Try saying what to add another way.";
+/** What the person reads where they stopped a turn before it said anything. */
+const STOPPED = "Stopped.";
 /** What a turn with no capability to offer says. */
 const NOTHING_OFFERED = "This list's community list couldn't be found, so there's nowhere to add to.";
 
@@ -55,12 +68,14 @@ export async function assistantTurn<T extends { tags: string[][] }>(
   said: string,
   deps: TurnDeps<T>,
 ): Promise<AssistantTurn<T>> {
-  const messages: AgentMessage[] = [...withAnswersShort(history), { role: "user", text: said }];
+  // What a long conversation let go of, no capability counts on: a list opened then is opened again.
+  const kept = withRoom(withAnswersShort(history));
+  const messages: AgentMessage[] = [...kept, { role: "user", text: said }];
   // A turn that ended on a failure says nothing more: whatever its other work was still doing
   // comes back to a turn the person has already been told failed.
   let ended = false;
   const context: TurnContext = {
-    history,
+    history: kept,
     said,
     tail: deps.tail,
     doing: (step) => {
@@ -90,8 +105,11 @@ export async function assistantTurn<T extends { tags: string[][] }>(
   }
   // What can be found of the instructions follows what is offered: worked out again when that changes.
   let library: { key: string; library: Library } | null = null;
+  /** The tools instructions may speak of: those offered now, and those that will follow from them. */
+  const spokenOf = (some: Capability<T>[]) =>
+    new Set(some.flatMap((c) => [...c.tools.map((t) => t.name), ...(c.later ?? [])]));
   const libraryNow = () => {
-    const offered = new Set(open.flatMap((c) => c.tools.map((t) => t.name)));
+    const offered = spokenOf(open);
     const key = [...offered].sort().join(" ");
     if (library?.key !== key)
       library = {
@@ -113,11 +131,24 @@ export async function assistantTurn<T extends { tags: string[][] }>(
     const owner = new Map(
       all.flatMap((c) => [...c.tools.map((t) => t.name), ...(c.accepts ?? [])].map((name) => [name, c] as const)),
     );
-    return { tools, offered, owner, system: systemPrompt(all, offered) };
+    return { tools, offered, owner, system: systemPrompt(all, spokenOf(all)) };
   };
   /** What the person reads of what was done, where the model ended without a word. */
   const inPlainWords = () =>
     ENDINGS_FIRST.map((id) => open.find((c) => c.id === id)?.ending?.()).find((words) => !!words) ?? NOTHING_DONE;
+
+  const { signal } = deps;
+  const halted = signal && new Promise<void>((r) => signal.addEventListener("abort", () => r(), { once: true }));
+  /** The turn as the person stopped it: what was done stays done, and what still runs says nothing more. */
+  const stopped = (words: string): AssistantTurn<T> => {
+    ended = true;
+    return { ...done(words.trim() || STOPPED), stopped: true };
+  };
+
+  /** Whether the model was told that what it says it did wasn't done (./claims): once a turn. What it was told stays out of the conversation. */
+  let corrected = false;
+  const called = new Set<string>();
+  let correction: AgentMessage[] = [];
 
   // Work that runs long once started gets its steps only in a turn that has started on it.
   const started = new Set<Capability<T>>();
@@ -125,14 +156,59 @@ export async function assistantTurn<T extends { tags: string[][] }>(
     MAX_STEPS +
     all.reduce((n, c) => n + (c.steps ?? 0), 0) +
     [...started].reduce((n, c) => n + (c.long?.steps ?? 0), 0);
+  if (signal?.aborted) return stopped("");
   for (let step = 0; step < steps(); step++) {
     context.doing({ at: "model" });
+    let words = "";
+    deps.saying?.("");
     const { tools, offered, owner, system } = offer();
     // Long work's last step is the model's to report on, not a stop mid-way.
     const long = [...started].find((c) => c.long)?.long;
     const last = !!long && step === steps() - 1;
-    const reply = await deps.model({ system: last ? `${system}\n\n${long.lastStep}` : system, messages, tools });
+    let reply: ModelReply;
+    try {
+      reply = await deps.model(
+        { system: last ? `${system}\n\n${long.lastStep}` : system, messages: [...messages, ...correction], tools },
+        {
+          signal,
+          waiting: (seconds) => context.doing(seconds === null ? { at: "model" } : { at: "busy", seconds }),
+          ...(deps.saying && {
+            saying: (text: string) => {
+              if (signal?.aborted) return;
+              words = text;
+              deps.saying?.(text);
+            },
+          }),
+        },
+      );
+    } catch (e) {
+      if (signal?.aborted) return stopped(words);
+      throw e;
+    }
+    // Stopped as it answered: its words stand, and what it asked to have done isn't.
+    if (signal?.aborted) return stopped(reply.text ?? "");
     if (last && reply.toolCalls.length) return done(reply.text?.trim() || long.stopped);
+    correction = [];
+    reply.toolCalls.forEach((call) => called.add(call.name));
+    const text = reply.toolCalls.length ? "" : (reply.text ?? "");
+    const claim = open
+      .flatMap((c) => c.claims ?? [])
+      .find((c) => c.said.test(text) && ![...called].some((name) => c.by.test(name)));
+    if (claim && !corrected && step < steps() - 1) {
+      corrected = true;
+      correction = [
+        { role: "assistant", text, toolCalls: [] },
+        { role: "user", text: correctionOf(claim) },
+      ];
+      continue;
+    }
+    // Said again, with nothing in all the conversation it could mean.
+    const before =
+      claim &&
+      (messages.some((m) => m.role === "tool" && claim.by.test(m.name)) ||
+        // Posts of turns let go are known by the note of them alone.
+        (claim.by.test(DRAFT_POST) && postsDrafted(messages).size > 0));
+    if (claim && !before) return done(claim.instead);
     // What the person is shown is what the conversation holds: a model that ends without a word
     // would otherwise leave an empty message behind, which a provider refuses on every turn after.
     if (!reply.toolCalls.length) return done(reply.text?.trim() || inPlainWords());
@@ -166,12 +242,18 @@ export async function assistantTurn<T extends { tags: string[][] }>(
         queues.set(queue, (queues.get(queue) ?? Promise.resolve()).then(go));
       }
     });
-    await Promise.all([...running, ...queues.values()]);
+    const ran = Promise.all([...running, ...queues.values()]);
+    await (halted ? Promise.race([ran, halted]) : ran);
+    // A provider refuses a conversation with a call that was never answered.
+    if (signal?.aborted)
+      reply.toolCalls.forEach((_, i) => (results[i] ??= { status: "stopped", message: "The person stopped this." }));
     for (const c of all) c.settled?.();
     reply.toolCalls.forEach((call, i) =>
       messages.push({ role: "tool", callId: call.id, name: call.name, output: results[i] }),
     );
+    // Here and not as the next step begins: this may be the last.
+    if (signal?.aborted) return stopped("");
   }
-  // Stopped, not finished: what the person is told is kept in the conversation here too.
+  // Out of steps, not finished: what the person is told is kept in the conversation here too.
   return done(inPlainWords());
 }

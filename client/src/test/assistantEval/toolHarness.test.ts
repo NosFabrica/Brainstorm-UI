@@ -33,7 +33,14 @@ async function everyTool(): Promise<Set<string>> {
   const first = scripted(says("Hi."));
   await assistantTurn([], "hi", evalDeps(first));
   const opened = scripted(says("Hi."));
-  await assistantTurn([{ role: "tool", callId: "c", name: "work_with_relays", output: {} }], "hi", evalDeps(opened));
+  await assistantTurn(
+    [
+      { role: "tool", callId: "c", name: "work_with_relays", output: {} },
+      { role: "tool", callId: "s", name: "search_relay", output: {} },
+    ],
+    "hi",
+    evalDeps(opened),
+  );
   return new Set([...first.asked, ...opened.asked].flatMap((r) => r.tools.map((t) => t.name)));
 }
 

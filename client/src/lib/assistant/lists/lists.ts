@@ -11,6 +11,7 @@
  * say (its adapter: components/items/assistant/lists/readyLists). A model that skips a step can't
  * skip it. Nothing here signs or publishes, and the model is given nothing that does.
  */
+import { DRAFTED } from "@/lib/assistant/claims";
 import type { EventTemplate } from "@/lib/conceptCopy";
 import type { HeaderEvent } from "@/lib/conceptResolution";
 import {
@@ -467,6 +468,7 @@ function openLists<T extends { tags: string[][] }>(deps: TurnDeps<T>, turn: Turn
 
   return {
     id: "lists",
+    claims: [DRAFTED],
     tools: [openListTool(names), draftItemTool(names)],
     rules: [`The house dictionary's lists you can add to, by name:\n${JSON.stringify(index, null, 2)}`],
     context:

@@ -141,6 +141,16 @@ export function evalDeps(model: Model): TurnDeps<Listed> {
         })),
         more: false,
       }),
+      // Two people replied to each: a trending search's talk is counted, as it is in the app.
+      engagement: async (posts) => ({
+        counts: () => true,
+        events: posts.flatMap((post, i) =>
+          [1, 2].map((who) => ({
+            ...note(1000 + i * 2 + who, "Agreed.", [["e", post.id]]),
+            pubkey: who.toString(16).padStart(64, "b"),
+          })),
+        ),
+      }),
     },
     // Asked of in no case: a relay case passes on the tools it calls, not on what relays answer.
     relays: {
