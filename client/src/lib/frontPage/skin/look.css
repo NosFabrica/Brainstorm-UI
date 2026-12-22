@@ -320,7 +320,7 @@ blockquote::before {
   border-bottom: 1px solid var(--ink);
   font-family: var(--mono);
   font-size: 0.7rem;
-  letter-spacing: 0.12em;
+  letter-spacing: 0.04em;
   text-transform: uppercase;
   overflow-x: auto;
   overflow-y: hidden;
@@ -348,6 +348,16 @@ blockquote::before {
   padding-left: 0;
   border-left: 0;
 }
+/* A laptop has no finger to slide the row with: there it takes a second line before it is cut off. */
+@media (min-width: 721px) {
+  .bs-sections {
+    flex-wrap: wrap;
+    overflow: visible;
+  }
+  .bs-sections a {
+    padding: 8px 8px;
+  }
+}
 /* Under a pointer only: on a touch screen a tapped name would stay lit. */
 @media (hover: hover) {
   .bs-sections a:hover {
@@ -374,6 +384,8 @@ blockquote::before {
     padding: 0 15px;
     background: var(--paper);
     font-size: 0.7rem;
+    /* There is more to the right: the last name in sight fades. */
+    mask-image: linear-gradient(90deg, #000 calc(100% - 44px), transparent);
   }
   .bs-sections a {
     display: flex;
@@ -429,12 +441,11 @@ blockquote::before {
   transition: filter 0.2s ease;
 }
 .bs-face-name {
-  font-family: var(--mono);
-  font-size: 0.56rem;
+  font-family: var(--brand);
+  font-size: 0.7rem;
   font-weight: 500;
-  line-height: 1.3;
-  letter-spacing: 0.02em;
-  text-transform: uppercase;
+  line-height: 1.2;
+  letter-spacing: -0.01em;
   text-indent: 0;
   color: var(--ink-3);
   overflow-wrap: anywhere;
