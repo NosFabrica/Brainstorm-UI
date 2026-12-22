@@ -432,3 +432,18 @@ export function editionFullDate(at: number, zone: string): string {
     timeZone: zone,
   }).format(new Date(at));
 }
+
+/** The date as the list of papers says it: "Wednesday, November 11", with the year once that is another. */
+export function editionDate(at: number, now: number, zone: string): string {
+  const year = new Intl.DateTimeFormat("en-US", { year: "numeric", timeZone: zone });
+  if (year.format(new Date(at)) !== year.format(new Date(now))) return editionFullDate(at, zone);
+  return new Intl.DateTimeFormat(undefined, { weekday: "long", month: "long", day: "numeric", timeZone: zone }).format(
+    new Date(at),
+  );
+}
+
+/** Whether an edition is near enough to be named by its day (`editionDayLabel`) and not its date. */
+export function editionIsNear(at: number, now: number, zone: string): boolean {
+  const short = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric", timeZone: zone });
+  return editionDayLabel(at, now, zone) !== short.format(new Date(at));
+}

@@ -1,3 +1,4 @@
+import { tabBarAside } from "@/lib/bottomChrome";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { PAPER_CSP } from "@/lib/frontPage/validate";
 import { FRAME_CSP, PAPER_GROUND, type PaperFaces } from "@/lib/frontPage/skin";
@@ -293,6 +294,26 @@ const openWriterOptions = async () => {
   if (!at.queryByRole("group", { name: "Writing effort" }))
     fireEvent.click(at.getByRole("button", { name: "More options" }));
   return at;
+};
+/** The bar's list of papers, opened. */
+const openPapers = async () => {
+  fireEvent.click(await screen.findByTestId("front-page-date"));
+  return within(await screen.findByTestId("front-page-newsstand"));
+};
+const pickPaper = async (day: string) => fireEvent.click((await openPapers()).getByTestId(`front-page-paper-${day}`));
+/** Something in the bar's "…" menu, pressed. */
+const pickMore = async (item: "copy-link" | "download" | "info") => {
+  fireEvent.keyDown(await screen.findByTestId("front-page-more"), { key: "Enter" });
+  fireEvent.click(await screen.findByTestId(`front-page-${item}`));
+};
+const openAbout = async () => {
+  await pickMore("info");
+  return screen.findByTestId("front-page-info-panel");
+};
+/** What the bar's one action opens. */
+const openAction = async () => {
+  fireEvent.click(await screen.findByTestId("front-page-action"));
+  return screen.findByTestId("front-page-action-details");
 };
 const press = (at: ReturnType<typeof within>, name: string | RegExp) =>
   fireEvent.click(at.getByRole("button", { name }));
@@ -642,7 +663,7 @@ describe("FrontPagePage", () => {
       await waitFor(() => expect(screen.queryByTestId("front-page-turned-away")).toBeNull());
     });
 
-    it("over today's paper, a turned-away Print again shows why above the paper, and the setup in the panel", async () => {
+    it("over today's paper, a turned-away Print again says so in the bar, with why behind it, and the setup in the panel", async () => {
       state.site = siteWith([todayEntry("b")]);
       state.fetchBlob.mockResolvedValue(printed.html);
       state.print.mockResolvedValue({ status: "not-ready", reason: "projection-pending" });
@@ -652,9 +673,8 @@ describe("FrontPagePage", () => {
       const panel = screen.getByTestId("front-page-panel");
       await waitFor(() => expect(within(panel).getByTestId("front-page-print")).not.toBeDisabled());
       fireEvent.click(within(panel).getByTestId("front-page-print"));
-      const today = screen.getByTestId("front-page-today");
-      const notice = await within(today).findByTestId("front-page-turned-away");
-      expect(panel).not.toContainElement(notice);
+      await waitFor(() => expect(screen.getByTestId("front-page-action")).toHaveTextContent("Not printed"));
+      expect(within(await openAction()).getByTestId("front-page-turned-away")).toHaveTextContent("turned away");
       // Said once, where the rest of the reader's paper is.
       expect(screen.getAllByTestId("front-page-setup")).toHaveLength(1);
       expect(within(panel).getByTestId("front-page-setup")).toBeInTheDocument();
@@ -678,7 +698,9 @@ describe("FrontPagePage", () => {
     fireEvent.click(screen.getByTestId("front-page-print"));
 
     const frame = await screen.findByTestId("front-page-frame");
-    expect(frame.getAttribute("sandbox")).toBe("allow-popups allow-popups-to-escape-sandbox");
+    expect(frame.getAttribute("sandbox")).toBe("allow-same-origin allow-popups allow-popups-to-escape-sandbox");
+    // Nothing in a paper runs. With the page let in to see how far it is read, this is the line that holds.
+    expect(frame.getAttribute("sandbox")).not.toContain("allow-scripts");
     expect(frame.getAttribute("srcdoc")).toContain("The Nostr Observer");
     expect(state.print.mock.calls[0][0]).toMatchObject({
       model: "anthropic/claude-sonnet-4.5",
@@ -691,12 +713,12 @@ describe("FrontPagePage", () => {
     expect(screen.queryByTestId("front-page-no-paper")).toBeNull();
     expect(screen.queryByTestId("front-page-hero")).toBeNull();
     expect(screen.queryByTestId("front-page-facts")).toBeNull();
-    // The counts, edition number, model and what the check removed sit behind the info button.
+    // The counts, edition number, model and what the check removed sit in the "…" menu, in "About this edition".
     expect(screen.queryByText("No. 4F2A9C")).toBeNull();
-    fireEvent.click(screen.getByTestId("front-page-info"));
-    const info = await screen.findByTestId("front-page-info-panel");
-    expect(info.textContent).toContain("Posts2");
-    expect(info.textContent).toContain("Quotes verified3");
+    const info = await openAbout();
+    expect(info.textContent).toContain("Posts read2");
+    expect(info.textContent).toContain("Quotes checked3");
+    expect(info.textContent).toContain("Written byOpenRouter");
     expect(info.textContent).toContain("No. 4F2A9C");
     expect(info.textContent).toContain("anthropic/claude-sonnet-4.5");
     expect(screen.getByTestId("front-page-changes").textContent).toContain("evil.example");
@@ -730,9 +752,9 @@ describe("FrontPagePage", () => {
       ]);
       state.fetchBlob.mockResolvedValue(printed.html);
       renderWithProviders(<FrontPagePage />);
-      const strip = await screen.findByTestId("front-page-days");
-      expect(screen.getByTestId("front-page-days-today")).toHaveTextContent("Today");
-      expect(within(strip).getByTestId("front-page-past-edition-day")).toHaveTextContent(/^Today, 6:00\sAM$/);
+      const papers = (await openPapers()).getAllByRole("button");
+      expect(papers[0]).toHaveTextContent(/^Today · /);
+      expect(papers[1]).toHaveTextContent(/^Today, 6:00\sAM · /);
     } finally {
       vi.useRealTimers();
     }
@@ -816,7 +838,7 @@ describe("FrontPagePage", () => {
       expect(paper.querySelector(".bs-face-name")?.textContent).toBe("Ada");
     });
 
-    const SANDBOX = "allow-popups allow-popups-to-escape-sandbox";
+    const SANDBOX = "allow-same-origin allow-popups allow-popups-to-escape-sandbox";
     const adaLink = () => {
       const paper = new DOMParser().parseFromString(srcdoc(), "text/html");
       const a = Array.from(paper.querySelectorAll("a")).find((link) => link.textContent === "Ada")!;
@@ -904,7 +926,7 @@ describe("FrontPagePage", () => {
       try {
         await shown();
         await screen.findByTestId("front-page-frame");
-        fireEvent.click(screen.getByTestId("front-page-download"));
+        await pickMore("download");
         expect(saved).toHaveLength(1);
         const html = await new Promise<string>((resolve) => {
           const reader = new FileReader();
@@ -934,13 +956,16 @@ describe("FrontPagePage", () => {
     // Printed elsewhere (another app, the runner), it is shown under the frame's CSP all the same.
     expect(frame.getAttribute("srcdoc")).toContain(FRAME_CSP);
     expect(screen.queryByTestId("front-page-facts")).toBeNull();
-    fireEvent.click(screen.getByTestId("front-page-info"));
-    expect(await screen.findByTestId("front-page-info-panel")).toHaveTextContent("Posts12");
+    const about = await openAbout();
+    expect(about).toHaveTextContent("Posts read12");
+    // What a site's edition doesn't record isn't guessed at.
+    expect(about).not.toHaveTextContent("Tokens");
+    fireEvent.keyDown(about, { key: "Escape" });
     // Nothing around the paper: with today's printed and setup done, the panel starts shut.
     expect(screen.queryByTestId("front-page-hero")).toBeNull();
     expect(screen.queryByTestId("front-page-panel")).toBeNull();
-    // Nothing before today: the strip holds today alone.
-    expect(within(screen.getByTestId("front-page-days")).getAllByRole("button")).toHaveLength(1);
+    // Nothing to do about it, and the bar has no button for that.
+    expect(screen.queryByTestId("front-page-action")).toBeNull();
     const toggle = screen.getByTestId("front-page-panel-toggle");
     expect(toggle).toHaveAttribute("aria-expanded", "false");
     fireEvent.click(toggle);
@@ -1001,7 +1026,7 @@ describe("FrontPagePage", () => {
       expect(found.some((f) => f.of)).toBe(true);
     });
 
-    it("sideways, however many days are in the strip", async () => {
+    it("however many papers are in the list", async () => {
       const at = nowSec();
       state.site = siteWith([
         todayEntry("b"),
@@ -1013,7 +1038,8 @@ describe("FrontPagePage", () => {
       state.fetchBlob.mockResolvedValue(printed.html);
       renderWithProviders(<FrontPagePage />);
       await screen.findByTestId("front-page-frame");
-      expect(loose(screen.getByTestId("front-page-days"))).toEqual({ of: true, loose: [] });
+      await openPapers();
+      expect(loose(document.body)).toEqual({ of: true, loose: [] });
     });
 
     it("on a phone, with the settings up as a sheet and a print under way", async () => {
@@ -1117,15 +1143,8 @@ describe("FrontPagePage", () => {
     // Where it is noon, it is yesterday's: the latest paper, said to be that, and no hint.
     state.schedule = scheduleIn(zoneAt(12));
     renderWithProviders(<FrontPagePage />);
-    const strip = await screen.findByTestId("front-page-days");
-    expect(within(strip).getAllByTestId(/^front-page-past-edition-\d/)).toHaveLength(1);
-    // Nothing printed today: the strip's first place is the way to print it.
-    const first = within(strip).getAllByRole("button")[0];
-    expect(first).toBe(screen.getByTestId("front-page-days-today"));
-    expect(first).toHaveTextContent("Print today's");
-    expect(first).toHaveAttribute("aria-pressed", "false");
+    expect(await screen.findByTestId("front-page-date")).toHaveTextContent("Yesterday");
     expect(screen.getByTestId("front-page-past-view")).toBeInTheDocument();
-    expect(screen.getByTestId("front-page-latest")).toBeInTheDocument();
     expect(screen.queryByTestId("front-page-today")).toBeNull();
     const panel = screen.getByTestId("front-page-panel");
     await waitFor(() => expect(within(panel).getByTestId("front-page-print")).not.toBeDisabled());
@@ -1150,18 +1169,17 @@ describe("FrontPagePage", () => {
     expect(view).toHaveAttribute("data-day", "2026-11-10");
     expect(window.location.search).toBe("");
     expect(state.fetchBlob).toHaveBeenCalledTimes(1);
-    // It says which day it is, and that it isn't today's.
-    const latest = screen.getByTestId("front-page-latest");
-    expect(latest).toHaveTextContent("Tuesday, November 10, 2026");
-    expect(latest).toHaveTextContent("Today's hasn't been printed yet");
+    // It says which day it is, and today's is there to print, once: the open panel has it.
+    expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("Tuesday, November 10, 2026");
+    expect(screen.getByTestId("front-page-date")).toHaveTextContent("November 10");
     expect(screen.queryByTestId("front-page-today")).toBeNull();
     expect(screen.getByTestId("front-page-status")).toHaveTextContent("No paper yet today.");
-    expect(screen.getByTestId("front-page-past-edition-2026-11-10")).toHaveAttribute("aria-pressed", "true");
-    expect(screen.getByTestId("front-page-past-edition-2026-11-09")).toHaveAttribute("aria-pressed", "false");
-    // One way to print: the strip's first place. No hero around the paper, no Print again.
-    const first = screen.getByTestId("front-page-days-today");
-    expect(first).toHaveTextContent("Print today's");
-    expect(first).toHaveAttribute("aria-pressed", "false");
+    expect(screen.queryByTestId("front-page-action")).toBeNull();
+    fireEvent.click(screen.getByTestId("front-page-panel-toggle"));
+    expect(screen.getByTestId("front-page-action")).toHaveTextContent("Print today's");
+    // The list holds papers alone: today isn't one yet.
+    const papers = await openPapers();
+    expect(papers.getAllByRole("button").map((b) => b.getAttribute("aria-current"))).toEqual(["page", null]);
     expect(screen.queryByTestId("front-page-hero")).toBeNull();
     expect(screen.queryByTestId("front-page-print-again")).toBeNull();
   });
@@ -1189,25 +1207,46 @@ describe("FrontPagePage", () => {
       expect(words.className).not.toMatch(/\bhidden\b|sr-only/);
     });
 
-    it("makes the room for that with a shorter Print, whose whole name is still read out", async () => {
+    it("lies under the bars at its two ends alone: the paper keeps clear of them itself, and has the rest", async () => {
       lastPaper();
-      const print = await screen.findByTestId("front-page-days-today");
-      expect(print).toHaveTextContent("Print today's");
-      // On a phone "today's" is for a screen reader only; it is never taken out of the name.
-      const rest = within(print).getByText("today's");
-      expect(rest.className).toContain("sr-only");
-      expect(rest.className).toContain("sm:not-sr-only");
+      const frame = await screen.findByTestId("front-page-frame");
+      expect(frame.getAttribute("srcdoc")).toContain("--bs-room-top");
+      expect(frame.closest("[data-testid=front-page-paper]")!.className).not.toMatch(/(^|\s)(p|py)-/);
     });
 
-    it("gives a short screen to the paper: the line saying which day it is goes, the day strip still says", async () => {
-      lastPaper();
-      const latest = await screen.findByTestId("front-page-latest");
-      expect(latest.className).toContain("short:hidden");
-      expect(screen.getByTestId("front-page-past-edition-2026-11-10")).toHaveAttribute("aria-pressed", "true");
-      // The bar and the paper's own margin give up their height too.
-      expect(screen.getByTestId("front-page-header").parentElement!.className).toContain("short:py-0.5");
-      const frame = await screen.findByTestId("front-page-frame");
-      expect(frame.closest("[data-testid=front-page-paper]")!.className).toContain("short:py-0");
+    it("steps the bars and the tab bar aside while the paper is read, and back at a turn or by keyboard", async () => {
+      const width = window.innerWidth;
+      window.innerWidth = 390;
+      try {
+        lastPaper();
+        const frame = (await screen.findByTestId("front-page-frame")) as HTMLIFrameElement;
+        const view = screen.getByTestId("front-page-view");
+        expect(view).toHaveAttribute("data-reading", "false");
+        let y = 0;
+        const inside = frame.contentWindow!;
+        Object.defineProperty(inside, "scrollY", { configurable: true, get: () => y });
+        Object.defineProperty(inside, "innerHeight", { configurable: true, value: 700 });
+        Object.defineProperty(inside.document.documentElement, "scrollHeight", { configurable: true, value: 9000 });
+        const read = async (...to: number[]) => {
+          for (const next of to) {
+            y = next;
+            await act(async () => void (await new Promise((done) => setTimeout(done, 130))));
+          }
+        };
+        await read(0, 300, 600);
+        expect(view).toHaveAttribute("data-reading", "true");
+        expect(tabBarAside()).toBe(true);
+        await read(570);
+        expect(view).toHaveAttribute("data-reading", "false");
+        expect(tabBarAside()).toBe(false);
+        // The Tab key gets to a button while it is away: it comes back.
+        await read(900);
+        expect(view).toHaveAttribute("data-reading", "true");
+        act(() => screen.getByTestId("front-page-panel-toggle").focus());
+        expect(view).toHaveAttribute("data-reading", "false");
+      } finally {
+        window.innerWidth = width;
+      }
     });
   });
 
@@ -1258,7 +1297,7 @@ describe("FrontPagePage", () => {
       ]);
       state.fetchBlob.mockImplementation((sha: string) => Promise.resolve(`<p>edition ${sha.slice(0, 1)}</p>`));
       renderWithProviders(<FrontPagePage />);
-      fireEvent.click(await screen.findByTestId("front-page-past-edition-2026-11-10"));
+      await pickPaper("2026-11-10");
       await screen.findByTestId("front-page-past-view");
       // The panel is the reader's paper, whichever day is on the page: Print is here too.
       fireEvent.click(screen.getByTestId("front-page-panel-toggle"));
@@ -1289,14 +1328,11 @@ describe("FrontPagePage", () => {
         state.print.mockReturnValue(new Promise((r) => (finish = r)));
         renderWithProviders(<FrontPagePage />);
         await screen.findByTestId("front-page-frame");
-        expect(screen.getByTestId("front-page-latest")).toBeInTheDocument();
         expect(screen.queryByTestId("front-page-panel")).toBeNull();
-        // The strip's first place is the visible way to print.
-        fireEvent.click(screen.getByTestId("front-page-days-today"));
-        const press = within(screen.getByTestId("front-page-panel")).getByTestId("front-page-print");
+        expect(screen.getByTestId("front-page-action")).toHaveTextContent("Print today's");
+        fireEvent.click(screen.getByTestId("front-page-panel-toggle"));
+        const press = within(await screen.findByTestId("front-page-panel")).getByTestId("front-page-print");
         await waitFor(() => expect(press).not.toBeDisabled());
-        // Asked for Print, the sheet opens at it.
-        expect(press).toHaveFocus();
         fireEvent.click(press);
         // The sheet would cover the progress.
         expect(await screen.findByTestId("front-page-progress")).toBeInTheDocument();
@@ -1364,11 +1400,10 @@ describe("FrontPagePage", () => {
     const page = screen.getByTestId("front-page-no-paper");
     expect(page).toContainElement(empty);
     expect(screen.queryByTestId("front-page-frame")).toBeNull();
-    // The strip is there with no days in it: its one place is the way to print.
-    const days = within(screen.getByTestId("front-page-days")).getAllByRole("button");
-    expect(days).toHaveLength(1);
-    expect(days[0]).toHaveTextContent("Print today's");
-    // And the panel is open beside it, with Print.
+    // With no paper there is no list of them, and nothing to say of one.
+    expect(screen.queryByTestId("front-page-date")).toBeNull();
+    expect(screen.queryByTestId("front-page-more")).toBeNull();
+    // The panel is open beside it, with Print.
     const panel = screen.getByTestId("front-page-panel");
     await waitFor(() => expect(within(panel).getByTestId("front-page-print")).not.toBeDisabled());
     expect(panel).not.toContainElement(empty);
@@ -1418,13 +1453,12 @@ describe("FrontPagePage", () => {
     };
     sessionStorage.setItem(`frontPage:last:${"a".repeat(64)}`, JSON.stringify(paper));
     renderWithProviders(<FrontPagePage />);
-    const offer = await screen.findByTestId("front-page-publish-offer");
-    expect(offer).toHaveTextContent("Not on your Observer yet");
-    fireEvent.click(within(offer).getByTestId("front-page-publish-offer-ok"));
+    const offer = await screen.findByTestId("front-page-action");
+    expect(offer).toHaveAccessibleName("Publish: today's paper isn't on your Observer yet");
+    fireEvent.click(offer);
     await waitFor(() => expect(state.publish).toHaveBeenCalledTimes(1));
     expect(state.publish.mock.calls[0][0]).toMatchObject({ code: "OLD001", printedAt: paper.printedAt });
-    expect(await screen.findByTestId("front-page-publish-status")).toHaveTextContent("On your Observer");
-    expect(screen.queryByTestId("front-page-publish-offer")).toBeNull();
+    await waitFor(() => expect(screen.getByTestId("front-page-action")).toHaveTextContent("Published"));
     // Published: the tab's copy says so, and a reload doesn't offer it again.
     expect(JSON.parse(sessionStorage.getItem(`frontPage:last:${"a".repeat(64)}`)!).published).toBe(true);
   });
@@ -1444,7 +1478,7 @@ describe("FrontPagePage", () => {
     );
     renderWithProviders(<FrontPagePage />);
     await screen.findByTestId("front-page-header");
-    expect(screen.queryByTestId("front-page-publish-offer")).toBeNull();
+    expect(screen.queryByTestId("front-page-action")).toBeNull();
   });
 
   it("a refused page is never shown; the violations are", async () => {
@@ -1474,6 +1508,8 @@ describe("FrontPagePage", () => {
     // Nothing goes out before the reader says yes.
     const notice = await screen.findByTestId("front-page-observer-notice");
     expect(notice).toHaveTextContent("public");
+    // It comes by itself, so the rest of the page is as it was: the settings are still in reach.
+    expect(screen.getByRole("button", { name: "Your paper" })).toBeInTheDocument();
     expect(state.publish).not.toHaveBeenCalled();
     fireEvent.click(screen.getByTestId("front-page-observer-notice-ok"));
     expect(screen.queryByTestId("front-page-observer-notice")).toBeNull();
@@ -1489,16 +1525,13 @@ describe("FrontPagePage", () => {
       quotesVerified: 3,
       model: "anthropic/claude-sonnet-4.5",
     });
-    expect(await screen.findByTestId("front-page-publish-status")).toHaveTextContent("On your Observer");
+    await waitFor(() => expect(screen.getByTestId("front-page-action")).toHaveTextContent("Published"));
 
     // The way to the site is with who can read it.
     const readers = await openSetting("Who can read it");
     const links = await readers.findByTestId("front-page-observer-links");
     expect(links.querySelector("a")?.getAttribute("href")).toMatch(/observer\.nsite\.lol$/);
-    fireEvent.click(screen.getByTestId("front-page-info"));
-    expect(
-      within(await screen.findByTestId("front-page-info-panel")).queryByTestId("front-page-observer-links"),
-    ).toBeNull();
+    expect(within(await openAbout()).queryByTestId("front-page-observer-links")).toBeNull();
   });
 
   /** "Only me" in "Who can read it", saved. */
@@ -1577,7 +1610,8 @@ describe("FrontPagePage", () => {
     renderWithProviders(<FrontPagePage />);
     await waitFor(() => expect(screen.getByTestId("front-page-print")).not.toBeDisabled());
     fireEvent.click(screen.getByTestId("front-page-print"));
-    const add = await screen.findByTestId("front-page-publish-add-server");
+    await waitFor(() => expect(screen.getByTestId("front-page-action")).toHaveTextContent("Not published"));
+    const add = within(await openAction()).getByTestId("front-page-publish-add-server");
     expect(add.getAttribute("href")).toBe("/settings?tab=messages&focus=file-servers");
   });
 
@@ -1614,13 +1648,14 @@ describe("FrontPagePage", () => {
     renderWithProviders(<FrontPagePage />);
     await waitFor(() => expect(screen.getByTestId("front-page-print")).not.toBeDisabled());
     fireEvent.click(screen.getByTestId("front-page-print"));
-    expect(await screen.findByTestId("front-page-publish-retry")).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByTestId("front-page-action")).toHaveTextContent("Try again"));
+    await openAction();
     expect(screen.getByTestId("front-page-frame")).toBeInTheDocument();
     fireEvent.click(screen.getByTestId("front-page-publish-retry"));
     await waitFor(() => expect(state.publish).toHaveBeenCalledTimes(2));
   });
 
-  it("lists the days across the top, today first, and reads one in the paper's place, with Download", async () => {
+  it("lists the papers, today's first, and reads one in the paper's place", async () => {
     state.site = siteWith([
       todayEntry("3", { code: "NOW003", headline: "Today's lead" }),
       { day: "2026-11-09", path: "/2026-11-09.html", sha256: hash("1"), code: "OLD001" },
@@ -1643,45 +1678,76 @@ describe("FrontPagePage", () => {
     expect(state.fetchBlob).toHaveBeenCalledTimes(1);
     expect(state.fetchBlob).toHaveBeenCalledWith(hash("3"), ["https://files.example"], expect.anything());
 
-    // The days are on the page, not behind a dialog: today, then the earlier ones, newest first.
-    const strip = screen.getByRole("navigation", { name: "Editions" });
-    expect(strip).toBe(screen.getByTestId("front-page-days"));
-    expect(screen.queryByTestId("front-page-past")).toBeNull();
-    const days = within(strip).getAllByRole("button");
-    expect(days.map((d) => d.getAttribute("data-testid"))).toEqual([
-      "front-page-days-today",
-      "front-page-past-edition-2026-11-10",
-      "front-page-past-edition-2026-11-09",
+    // Each by its day and what led it, newest first, with the one on the page marked.
+    const papers = (await openPapers()).getAllByRole("button");
+    expect(papers.map((p) => p.getAttribute("data-testid"))).toEqual([
+      "front-page-paper-today",
+      "front-page-paper-2026-11-10",
+      "front-page-paper-2026-11-09",
     ]);
-    expect(days[0]).toHaveTextContent("Today");
-    expect(days[0]).toHaveAttribute("aria-pressed", "true");
-    expect(days[1]).toHaveAttribute("aria-pressed", "false");
-    // A day says what led it, to a pointer and to a screen reader.
-    expect(days[1]).toHaveTextContent("Relays went quiet");
-    expect(days[1]).toHaveAttribute("title", expect.stringContaining("Relays went quiet"));
-    expect(days[2]).toHaveTextContent("Edition No. OLD001");
+    expect(papers[0]).toHaveTextContent("Today's lead");
+    expect(papers[0]).toHaveAttribute("aria-current", "page");
+    expect(papers[1]).toHaveTextContent("Relays went quiet");
+    expect(papers[1]).not.toHaveAttribute("aria-current");
+    expect(papers[2]).toHaveTextContent("Edition No. OLD001");
 
-    fireEvent.click(days[2]);
+    fireEvent.click(papers[2]);
     const view = await screen.findByTestId("front-page-past-view");
+    expect(screen.queryByTestId("front-page-newsstand")).toBeNull();
     expect(window.location.search).toBe("?day=2026-11-09");
     await waitFor(() =>
       expect(within(view).getByTestId("front-page-frame").getAttribute("srcdoc")).toContain("edition 1"),
     );
     expect(screen.getAllByTestId("front-page-frame")).toHaveLength(1);
     expect(screen.queryByTestId("front-page-today")).toBeNull();
-    // The strip stays, and marks the day on the page.
-    expect(screen.getByTestId("front-page-past-edition-2026-11-09")).toHaveAttribute("aria-pressed", "true");
-    expect(screen.getByTestId("front-page-days-today")).toHaveAttribute("aria-pressed", "false");
-    expect(screen.getByTestId("front-page-download")).not.toBeDisabled();
-    // Print again is today's; from a past edition, Today in the strip is the way back.
-    expect(screen.queryByTestId("front-page-print-again")).toBeNull();
-    expect(screen.queryByTestId("front-page-back-today")).toBeNull();
-    fireEvent.click(screen.getByTestId("front-page-info"));
-    expect(await screen.findByTestId("front-page-info-panel")).toHaveTextContent("No. OLD001");
-    fireEvent.click(screen.getByTestId("front-page-days-today"));
+    const about = await openAbout();
+    expect(about).toHaveTextContent("No. OLD001");
+    fireEvent.keyDown(about, { key: "Escape" });
+
+    // The paper after it is a press away, and there is none before it.
+    expect(screen.getByTestId("front-page-older")).toBeDisabled();
+    fireEvent.click(screen.getByTestId("front-page-newer"));
+    await waitFor(() => expect(window.location.search).toBe("?day=2026-11-10"));
+    await pickPaper("today");
     await waitFor(() => expect(screen.getByTestId("front-page-today")).toBeInTheDocument());
     expect(window.location.search).toBe("");
+    expect(screen.getByTestId("front-page-newer")).toBeDisabled();
     expect(screen.getByTestId("front-page-frame").getAttribute("srcdoc")).toContain("edition 3");
+  });
+
+  it("copies the address of the paper on the page, and has none to copy for one that isn't published", async () => {
+    const copied: string[] = [];
+    const before = Object.getOwnPropertyDescriptor(navigator, "clipboard");
+    Object.defineProperty(navigator, "clipboard", {
+      configurable: true,
+      value: { writeText: async (text: string) => void copied.push(text) },
+    });
+    Object.defineProperty(window, "isSecureContext", { configurable: true, value: true });
+    try {
+      state.site = siteWith([{ day: "2026-11-10", path: "/2026-11-10.html", sha256: hash("2"), headline: "Quiet" }]);
+      state.fetchBlob.mockResolvedValue("<p>edition 2</p>");
+      const view = renderWithProviders(<FrontPagePage />);
+      await screen.findByTestId("front-page-frame");
+      await pickMore("copy-link");
+      // The day's own page: the front page of the site is another paper tomorrow.
+      await waitFor(() => expect(copied).toEqual([expect.stringMatching(/observer\.nsite\.lol\/2026-11-10/)]));
+      expect(await screen.findByText("Link copied")).toBeInTheDocument();
+      view.unmount();
+
+      localStorage.setItem(`frontPage:publish:${"a".repeat(64)}`, "off");
+      state.site = siteWith([]);
+      state.print.mockResolvedValue(printed);
+      renderWithProviders(<FrontPagePage />);
+      await waitFor(() => expect(screen.getByTestId("front-page-print")).not.toBeDisabled());
+      fireEvent.click(screen.getByTestId("front-page-print"));
+      fireEvent.keyDown(await screen.findByTestId("front-page-more"), { key: "Enter" });
+      expect(await screen.findByTestId("front-page-download")).toBeInTheDocument();
+      expect(screen.queryByTestId("front-page-copy-link")).toBeNull();
+    } finally {
+      Reflect.deleteProperty(window, "isSecureContext");
+      if (before) Object.defineProperty(navigator, "clipboard", before);
+      else Reflect.deleteProperty(navigator, "clipboard");
+    }
   });
 
   it("the browser's Back from a past edition returns to today", async () => {
@@ -1691,7 +1757,7 @@ describe("FrontPagePage", () => {
     ]);
     state.fetchBlob.mockImplementation((sha: string) => Promise.resolve(`<p>edition ${sha.slice(0, 1)}</p>`));
     renderWithProviders(<FrontPagePage />);
-    fireEvent.click(await screen.findByTestId("front-page-past-edition-2026-11-10"));
+    await pickPaper("2026-11-10");
     expect(await screen.findByTestId("front-page-past-view")).toBeInTheDocument();
     act(() => window.history.back());
     await waitFor(() => expect(screen.getByTestId("front-page-today")).toBeInTheDocument());
@@ -1707,55 +1773,67 @@ describe("FrontPagePage", () => {
     await waitFor(() =>
       expect(within(view).getByTestId("front-page-frame").getAttribute("srcdoc")).toContain("edition 2"),
     );
-    // A day a link named is the reader's choice: no "latest" note.
-    expect(screen.queryByTestId("front-page-latest")).toBeNull();
-    // Nothing today: the strip's first place goes to Print in the panel, and the day stays.
-    const press = within(screen.getByTestId("front-page-panel")).getByTestId("front-page-print");
-    await waitFor(() => expect(press).not.toBeDisabled());
-    fireEvent.click(screen.getByTestId("front-page-days-today"));
-    await waitFor(() => expect(press).toHaveFocus());
-    expect(window.location.search).toBe("?day=2026-11-10");
     first.unmount();
 
     window.history.replaceState(null, "", "/front-page?day=2026-01-01");
     renderWithProviders(<FrontPagePage />);
     expect(await screen.findByTestId("front-page-day-missing")).toBeInTheDocument();
-    // No day is marked, and the days that do exist are still a press away.
-    const days = within(screen.getByTestId("front-page-days")).getAllByRole("button");
-    expect(days.map((d) => d.getAttribute("data-testid"))).toEqual([
-      "front-page-days-today",
-      "front-page-past-edition-2026-11-10",
-    ]);
-    for (const day of days) expect(day).toHaveAttribute("aria-pressed", "false");
+    // None is marked, and the papers there are are still a press away.
+    const papers = (await openPapers()).getAllByRole("button");
+    expect(papers.map((p) => p.getAttribute("data-testid"))).toEqual(["front-page-paper-2026-11-10"]);
+    expect(papers[0]).not.toHaveAttribute("aria-current");
   });
 
-  it("with no paper today, Print today's in the strip opens the panel at Print, beside the paper", async () => {
+  it("with no paper today and the panel shut, prints today's from the bar, and says what it is doing", async () => {
     state.site = siteWith([{ day: "2026-11-10", path: "/2026-11-10.html", sha256: hash("2"), headline: "Quiet day" }]);
     state.fetchBlob.mockResolvedValue("<html><body><p>edition 2</p></body></html>");
-    state.print.mockResolvedValue(printed);
+    let finish: (v: unknown) => void = () => {};
+    state.print.mockReturnValue(new Promise((done) => (finish = done)));
     renderWithProviders(<FrontPagePage />);
     await screen.findByTestId("front-page-frame");
-    // The reader shut the panel: the strip's first place isn't a paper to read, it is the way back to Print.
+    await waitFor(() => expect(screen.getByTestId("front-page-print")).not.toBeDisabled());
+    // Print is in the open panel: a second one in the bar would only ask which.
+    expect(screen.queryByTestId("front-page-action")).toBeNull();
     fireEvent.click(screen.getByTestId("front-page-panel-toggle"));
-    expect(screen.queryByTestId("front-page-print")).toBeNull();
-    fireEvent.click(screen.getByTestId("front-page-days-today"));
-    const panel = screen.getByTestId("front-page-panel");
-    expect(within(panel).queryByTestId("front-page-printed-today")).toBeNull();
-    // The paper stays where it was, and so does the address.
-    expect(screen.getByTestId("front-page-past-view")).toContainElement(screen.getByTestId("front-page-frame"));
-    expect(window.location.search).toBe("");
-    const press = within(panel).getByTestId("front-page-print");
-    await waitFor(() => expect(press).not.toBeDisabled());
-    expect(press).toHaveTextContent("Print today's paper");
-    fireEvent.click(press);
+    fireEvent.click(screen.getByTestId("front-page-action"));
     await waitFor(() => expect(state.print).toHaveBeenCalledTimes(1));
-    // Printed: today's paper takes the page, and the strip's first place is it.
+    // What leaving does is said at once, not behind a press; the paper stays where it was.
+    expect(await screen.findByTestId("front-page-keep-browsing")).toHaveTextContent("Keep this tab open");
+    expect(screen.getByTestId("front-page-action")).toHaveTextContent("Printing…");
+    expect(screen.getByTestId("front-page-past-view")).toContainElement(screen.getByTestId("front-page-frame"));
+    fireEvent.keyDown(screen.getByTestId("front-page-action-details"), { key: "Escape" });
+    await waitFor(() => expect(screen.queryByTestId("front-page-progress")).toBeNull());
+    expect(within(await openAction()).getByTestId("front-page-cancel")).toBeInTheDocument();
+
+    await act(async () => finish(printed));
     expect(await screen.findByTestId("front-page-today")).toBeInTheDocument();
-    expect(screen.getByTestId("front-page-days-today")).toHaveTextContent("Today");
-    expect(screen.queryByTestId("front-page-latest")).toBeNull();
-    expect(within(screen.getByTestId("front-page-panel")).getByTestId("front-page-print")).toHaveTextContent(
-      "Print again",
-    );
+    expect(screen.getByTestId("front-page-date")).toHaveTextContent("Today");
+  });
+
+  it("goes to Print in the panel when it can't print from the bar yet", async () => {
+    state.models = [];
+    state.site = siteWith([{ day: "2026-11-10", path: "/2026-11-10.html", sha256: hash("2") }]);
+    state.fetchBlob.mockResolvedValue("<p>edition 2</p>");
+    renderWithProviders(<FrontPagePage />);
+    await screen.findByTestId("front-page-frame");
+    fireEvent.click(screen.getByTestId("front-page-panel-toggle"));
+    fireEvent.click(screen.getByTestId("front-page-action"));
+    expect(await screen.findByTestId("front-page-panel")).toBeInTheDocument();
+    expect(state.print).not.toHaveBeenCalled();
+  });
+
+  it("says in the bar that today's didn't print, with why and the way to print again behind it", async () => {
+    state.site = siteWith([{ day: "2026-11-10", path: "/2026-11-10.html", sha256: hash("2") }]);
+    state.fetchBlob.mockResolvedValue("<p>edition 2</p>");
+    state.print.mockRejectedValue(new Error("boom"));
+    renderWithProviders(<FrontPagePage />);
+    await waitFor(() => expect(screen.getByTestId("front-page-print")).not.toBeDisabled());
+    fireEvent.click(screen.getByTestId("front-page-print"));
+    const button = await screen.findByRole("button", { name: "Try again: today's paper didn't print" });
+    fireEvent.click(button);
+    expect(await screen.findByTestId("front-page-error")).toHaveTextContent("Something went wrong while printing");
+    fireEvent.click(screen.getByTestId("front-page-try-again"));
+    await waitFor(() => expect(state.print).toHaveBeenCalledTimes(2));
   });
 
   it("from the latest paper, another day adds one history entry, so Back returns to the latest", async () => {
@@ -1766,15 +1844,12 @@ describe("FrontPagePage", () => {
     state.fetchBlob.mockImplementation((sha: string) => Promise.resolve(`<p>edition ${sha.slice(0, 1)}</p>`));
     renderWithProviders(<FrontPagePage />);
     await waitFor(() => expect(screen.getByTestId("front-page-frame").getAttribute("srcdoc")).toContain("edition 2"));
-    fireEvent.click(screen.getByTestId("front-page-past-edition-2026-11-09"));
+    await pickPaper("2026-11-09");
     await waitFor(() => expect(screen.getByTestId("front-page-frame").getAttribute("srcdoc")).toContain("edition 1"));
     expect(window.location.search).toBe("?day=2026-11-09");
-    // A day the reader chose says so in the strip alone: the note is the default's.
-    expect(screen.queryByTestId("front-page-latest")).toBeNull();
     act(() => window.history.back());
     await waitFor(() => expect(screen.getByTestId("front-page-frame").getAttribute("srcdoc")).toContain("edition 2"));
     expect(window.location.search).toBe("");
-    expect(screen.getByTestId("front-page-latest")).toBeInTheDocument();
   });
 
   it("an edition the first servers didn't have is fetched again from the full list (audit, 2026-11-20)", async () => {
@@ -1806,11 +1881,11 @@ describe("FrontPagePage", () => {
     await screen.findByTestId("front-page-frame");
     expect(screen.queryByTestId("front-page-panel")).toBeNull();
     // Today's paper is gone (the day turned, a site answer without it): how the panel is, is
-    // the reader's by now, and the strip's first place is the way to print.
+    // the reader's by now, and the bar has the way to print.
     await act(async () => gone(siteWith([])));
     await screen.findByTestId("front-page-no-paper");
     expect(screen.queryByTestId("front-page-panel")).toBeNull();
-    expect(screen.getByTestId("front-page-days-today")).toHaveTextContent("Print today's");
+    expect(screen.getByTestId("front-page-action")).toHaveTextContent("Print today's");
     // It comes back: the paper, and no panel the reader didn't open.
     await act(async () => back(withToday));
     await screen.findByTestId("front-page-frame");
@@ -1873,33 +1948,19 @@ describe("FrontPagePage", () => {
       expect(state.print).toHaveBeenCalledTimes(1);
     });
 
-    it("is a line and a note while it prints, the steps a tap away, so the paper keeps the screen", async () => {
+    it("with no paper on the page yet, shows its steps there, with what leaving does and the way to stop", async () => {
       const held = heldPrint();
       renderWithProviders(<FrontPagePage />);
       await waitFor(() => expect(screen.getByTestId("front-page-print")).not.toBeDisabled());
       fireEvent.click(screen.getByTestId("front-page-print"));
       await waitFor(() => expect(state.print).toHaveBeenCalled());
       await act(async () => held.emit({ type: "plan", event: { type: "sent", streamed: true } }));
-
-      const fold = await screen.findByTestId("front-page-progress-toggle");
-      expect(fold).toHaveAttribute("aria-expanded", "false");
-      // Folded, it says what the print is doing and how far along it is.
-      await waitFor(() => expect(fold).toHaveTextContent("Planning the paper"));
-      expect(fold).toHaveTextContent("3 of 5");
-      // (The card fades in, so "visible" is asked of the fold itself, not of the page.)
-      const steps = screen.getByTestId("front-page-steps");
-      expect(steps).toHaveAttribute("hidden");
-      // Stopping it never needs the card opened, nor does knowing what leaving does.
-      expect(steps).not.toContainElement(screen.getByTestId("front-page-cancel"));
-      expect(steps).not.toContainElement(screen.getByTestId("front-page-keep-browsing"));
-      expect(screen.getByTestId("front-page-cancel")).toHaveTextContent("Cancel");
-
-      fireEvent.click(fold);
-      expect(fold).toHaveAttribute("aria-expanded", "true");
-      expect(steps).not.toHaveAttribute("hidden");
-      expect(within(steps).getByTestId("front-page-step-plan")).toHaveAttribute("data-state", "now");
-      fireEvent.click(fold);
-      expect(steps).toHaveAttribute("hidden");
+      const page = within(screen.getByTestId("front-page-no-paper"));
+      expect(await page.findByTestId("front-page-step-plan")).toHaveAttribute("data-state", "now");
+      expect(page.getByTestId("front-page-keep-browsing")).toBeInTheDocument();
+      expect(page.getByTestId("front-page-cancel")).toHaveTextContent("Cancel");
+      // Said on the page, it isn't said in the bar again.
+      expect(screen.queryByTestId("front-page-action")).toBeNull();
     });
 
     it("in the installed app, says what leaving it does: there is no tab to keep open", async () => {
@@ -1983,7 +2044,6 @@ describe("FrontPagePage", () => {
         expect(screen.getByTestId("front-page-write-line")).toHaveTextContent("Writing: Relays went quiet"),
       );
 
-      fireEvent.click(screen.getByTestId("front-page-progress-toggle"));
       const toggle = screen.getByTestId("front-page-details-toggle");
       expect(toggle).toHaveAttribute("aria-expanded", "false");
       expect(screen.queryByTestId("front-page-details")).toBeNull();
@@ -2012,7 +2072,6 @@ describe("FrontPagePage", () => {
       await act(async () => held.emit({ type: "planned", lead: "The relay held, then went quiet", full: 7 }));
       await act(async () => held.emit({ type: "write", round: 1, event: { type: "sent", streamed: true } }));
       await waitFor(() => expect(screen.getByTestId("front-page-step-plan")).toHaveAttribute("data-state", "done"));
-      fireEvent.click(screen.getByTestId("front-page-progress-toggle"));
       fireEvent.click(screen.getByTestId("front-page-details-toggle"));
       expect(screen.getByTestId("front-page-details")).toHaveTextContent(
         "Planned · posts read in full: 7 · lead: The relay held, then went quiet",
@@ -2026,17 +2085,14 @@ describe("FrontPagePage", () => {
       state.fetchBlob.mockResolvedValue(printed.html);
       renderWithProviders(<FrontPagePage />);
       await screen.findByTestId("front-page-frame");
-      const today = screen.getByTestId("front-page-days-today");
-      expect(today).toHaveTextContent("Today");
-      expect(today).toHaveAttribute("aria-pressed", "true");
+      expect(screen.getByTestId("front-page-date")).toHaveTextContent(/^Today/);
       const heading = screen.getByRole("heading", { level: 1 });
       const year = String(new Date().getFullYear());
       expect(heading).toHaveTextContent(year);
-      fireEvent.click(screen.getByTestId("front-page-info"));
-      expect(await screen.findByTestId("front-page-info-panel")).toHaveTextContent(year);
+      expect(await openAbout()).toHaveTextContent(year);
     });
 
-    it("names past editions by relative day in the strip, with the full date for screen readers", async () => {
+    it("names past papers by relative day in the list, with the full date for screen readers", async () => {
       const yesterday = Math.floor(Date.now() / 1000) - 86_400;
       const day = new Date(yesterday * 1000).toISOString().slice(0, 10);
       state.site = siteWith([
@@ -2044,13 +2100,12 @@ describe("FrontPagePage", () => {
       ]);
       state.fetchBlob.mockResolvedValue("<html><body>old</body></html>");
       renderWithProviders(<FrontPagePage />);
-      const row = await screen.findByTestId(`front-page-past-edition-${day}`);
-      expect(within(row).getByTestId("front-page-past-edition-day")).toHaveTextContent("Yesterday");
+      const row = (await openPapers()).getByTestId(`front-page-paper-${day}`);
+      expect(row).toHaveTextContent(/^Yesterday · /);
       fireEvent.click(row);
       await screen.findByTestId("front-page-past-view");
       const year = String(new Date(yesterday * 1000).getFullYear());
       expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent(year);
-      expect(screen.getByTestId(`front-page-past-edition-${day}`)).toHaveAttribute("aria-pressed", "true");
     });
   });
 });

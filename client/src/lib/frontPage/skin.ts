@@ -15,6 +15,7 @@
  * the look carries inside the page can load. It lets in no address: the paper still
  * fetches nothing but its art.
  */
+import { ROOM_CSS } from "./reading";
 import lookCss from "./skin/look.css?raw";
 import { setFaces, sourcesIn, type PaperFaces, type PaperPerson } from "./skin/faces";
 import { setSectionBar, takeOffSectionBar } from "./skin/sections";
@@ -61,7 +62,16 @@ export function dressPaper(
     faces,
     app,
     look,
-  }: { theme: PaperTheme; fonts: string; faces?: PaperFaces; app?: PaperApp; look?: { id: LookId; css: string } },
+    room,
+  }: {
+    theme: PaperTheme;
+    fonts: string;
+    faces?: PaperFaces;
+    app?: PaperApp;
+    look?: { id: LookId; css: string };
+    /** The paper lies under the page's bars and keeps clear of them (./reading). */
+    room?: boolean;
+  },
 ): string {
   const doc = parsePage(html);
 
@@ -96,6 +106,12 @@ export function dressPaper(
     setSectionBar(doc);
     setFaces(doc, faces);
     doc.documentElement.setAttribute("data-theme", theme);
+  }
+  if (room) {
+    const clear = doc.createElement("style");
+    clear.setAttribute(LOOK, "");
+    clear.textContent = ROOM_CSS;
+    doc.head.append(clear);
   }
   // Last, so that a face's own link is led home with the rest (./skin/links.ts).
   setLinks(doc, app);
