@@ -221,12 +221,15 @@ export const EXPECTED_FULL_CHARS = FULL_BLOCK_CHARS / 2;
 /** What Deep adds to each of the two calls, for the estimate: the reasoning, billed as output. */
 export const DEEP_REASONING_TOKENS = 12_000;
 
+/** The reading for losses (./losses), for the estimate: three calls over the day and a short one, measured on 37 days of about 530 posts. */
+export const LOSS_TOKENS = { prompt: 26_000, completion: 3_000, requests: 4 };
+
 /** A rough token count: about four characters a token, for English-heavy text. */
 export const approxTokens = (chars: number) => Math.ceil(chars / 4);
 
 /**
  * The tokens one print sends and gets back, before it runs (Amethyst's `editionTokens`):
- * two calls, the plan reading the brief and the digest and writing about
+ * the reading for losses (`LOSS_TOKENS`), then two calls, the plan reading the brief and the digest and writing about
  * `PLAN_OUTPUT_TOKENS`, the page reading them again with the posts in full and writing a
  * page; Deep adds `DEEP_REASONING_TOKENS` of reasoning to each. Brainstorm keeps no last
  * digest size, so the digest's budget stands in: the most a day sends, which is the right
@@ -240,9 +243,9 @@ export function editionTokens(
   const prompt = approxTokens(digestChars + briefChars);
   const reasoning = effort === "deep" ? 2 * DEEP_REASONING_TOKENS : 0;
   return {
-    prompt: prompt + prompt + approxTokens(EXPECTED_FULL_CHARS),
-    completion: PLAN_OUTPUT_TOKENS + EXPECTED_OUTPUT_TOKENS + reasoning,
-    requests: 2,
+    prompt: LOSS_TOKENS.prompt + prompt + prompt + approxTokens(EXPECTED_FULL_CHARS),
+    completion: LOSS_TOKENS.completion + PLAN_OUTPUT_TOKENS + EXPECTED_OUTPUT_TOKENS + reasoning,
+    requests: LOSS_TOKENS.requests + 2,
   };
 }
 
@@ -364,6 +367,8 @@ export function chatRequestBody(
   { maxTokens = null, effort = "standard" }: CallOptions = {},
 ): Record<string, unknown> {
   const marks = cachesPrefixes(url, model);
+  // A post cut at a length can lose half of an emoji, and a provider refuses the whole call for it.
+  const whole = (text: string) => text.replace(/\p{Surrogate}/gu, "\ufffd");
   const body: Record<string, unknown> = {
     model,
     messages: messages.map((m) =>
@@ -372,11 +377,11 @@ export function chatRequestBody(
             role: m.role,
             // OpenRouter's explicit breakpoint: everything through this block is the cached prefix.
             content: [
-              { type: "text", text: m.prefix, cache_control: { type: "ephemeral" } },
-              { type: "text", text: m.content },
+              { type: "text", text: whole(m.prefix), cache_control: { type: "ephemeral" } },
+              { type: "text", text: whole(m.content) },
             ],
           }
-        : { role: m.role, content: messageText(m) },
+        : { role: m.role, content: whole(messageText(m)) },
     ),
     stream,
   };

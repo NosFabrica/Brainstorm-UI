@@ -57,6 +57,19 @@ import {
 } from "@/lib/frontPage/corpus";
 import { EditionClock, emptyContext, setNumber, type EditionContext } from "@/lib/frontPage/edition";
 import { BRAINSTORM_LINKS, type PaperLinkSet } from "@/lib/frontPage/links";
+import {
+  LOSS_MAX,
+  LOSS_MAX_TOKENS,
+  lossBatches,
+  lossesForPage,
+  lossesForPlan,
+  ownIn,
+  ownQuestion,
+  readBatch,
+  withOwnLosses,
+  withoutPosts,
+  type LossBatch,
+} from "@/lib/frontPage/losses";
 import type { WritingEffort } from "@/lib/frontPage/observerSchedule";
 import {
   PLAN_INSTRUCTION,
@@ -770,6 +783,8 @@ export interface PrintCheckpoint {
   context: EditionContext;
   /** The posts as read, with the window they were read for. */
   corpus: Corpus;
+  /** The posts that tell of a loss (lib/frontPage/losses), once they were asked for, and what that cost. */
+  losses?: { ids: string[]; own: string[]; usage: Usage | null };
   /** Pass 1's answer once it is in (`plan` null when none came back); absent until then. */
   planned?: { plan: EditionPlan | null; usage: Usage | null };
   /**
@@ -810,6 +825,64 @@ export function citedRecipe(html: string, corpus: Corpus): string | null {
 }
 
 /**
+ * Before the plan: which posts tell of a death, a grave illness or a bad injury, and in which the
+ * writer says they want to die, asked of the writer's model a batch at a time
+ * (lib/frontPage/losses). A batch that fails, or isn't back in `timeoutMs`, names nothing; only a
+ * failure the plan would meet too (`planFailureFallsBack`) ends the print.
+ */
+async function findLosses({
+  key,
+  model,
+  corpus,
+  timeoutMs,
+  signal,
+}: {
+  key: AgentKey;
+  model: string;
+  corpus: Corpus;
+  timeoutMs: number;
+  signal?: AbortSignal;
+}): Promise<{ ids: string[]; own: string[]; harm: string[]; usage: Usage | null }> {
+  const controller = new AbortController();
+  const stop = () => controller.abort();
+  signal?.addEventListener("abort", stop, { once: true });
+  const timer = setTimeout(stop, timeoutMs);
+  let usage: Usage | null = null;
+  try {
+    /** One question's answer; empty for one that failed in a way the plan might not. */
+    const ask = async (question: string): Promise<string> => {
+      if (controller.signal.aborted) return "";
+      try {
+        const written = await writePage({
+          key,
+          model,
+          messages: [{ role: "user", content: question }],
+          options: { maxTokens: LOSS_MAX_TOKENS },
+          signal: controller.signal,
+        });
+        usage = addUsage(usage, written.usage);
+        return written.text;
+      } catch (err) {
+        if (signal?.aborted) throw err;
+        // What the plan would be refused for too ends the print here, before anything more is paid for.
+        if (!controller.signal.aborted && !(err instanceof WriterError && planFailureFallsBack(err))) throw err;
+        return "";
+      }
+    };
+    const read = async (batch: LossBatch) => readBatch(await ask(batch.question), batch);
+    // The first alone: a key that is refused is refused once.
+    const [first, ...rest] = lossBatches(corpus);
+    const found = first ? [await read(first), ...(await pool(rest, 3, read))] : [];
+    const ids = found.flatMap((f) => f.losses).slice(0, LOSS_MAX);
+    const own = ids.length > 0 ? ownIn(await ask(ownQuestion(corpus, ids)), ids) : [];
+    return { ids, own, harm: found.flatMap((f) => f.harm), usage };
+  } finally {
+    clearTimeout(timer);
+    signal?.removeEventListener("abort", stop);
+  }
+}
+
+/**
  * Pass 1: the brief, the shared prefix and the planning instruction; the answer read as a
  * plan. No plan when the answer isn't one, or the call fails in a way the page call may not
  * (`planFailureFallsBack`), or takes longer than `timeoutMs`. A failure the page call would
@@ -820,6 +893,7 @@ async function planEdition({
   model,
   system,
   prefix,
+  losses,
   options,
   timeoutMs,
   signal,
@@ -829,6 +903,8 @@ async function planEdition({
   model: string;
   system: ChatMessage;
   prefix: string;
+  /** What the plan is told of the posts about a loss; empty when there is nothing to tell. */
+  losses: string;
   options: CallOptions;
   timeoutMs: number;
   signal?: AbortSignal;
@@ -842,7 +918,7 @@ async function planEdition({
     const written = await writePage({
       key,
       model,
-      messages: [system, { role: "user", content: `\n\n${PLAN_INSTRUCTION}`, prefix }],
+      messages: [system, { role: "user", content: `\n\n${losses ? `${losses}\n\n` : ""}${PLAN_INSTRUCTION}`, prefix }],
       options,
       signal: controller.signal,
       onEvent: (event) => onEvent?.({ type: "plan", event }),
@@ -943,6 +1019,17 @@ export async function printFrontPage({
     onCheckpoint?.({ context, corpus });
   }
 
+  // Before anything is written from them: the posts that need care (lib/frontPage/losses).
+  let losses = resume?.losses;
+  if (!losses && !resume?.planned) {
+    onStep?.({ step: "plan" });
+    const { harm, ...found } = await findLosses({ key, model, corpus, timeoutMs: planTimeoutMs, signal });
+    signal?.throwIfAborted();
+    corpus = withoutPosts(corpus, harm);
+    losses = found;
+    onCheckpoint?.({ context, corpus, losses });
+  }
+
   const events = corpusEvents(corpus);
   const language = readerLanguage();
   // Every time the writer is given is already in the form it prints.
@@ -964,16 +1051,17 @@ export async function printFrontPage({
       model,
       system,
       prefix,
+      losses: lossesForPlan(corpus, losses?.ids ?? []),
       options: { maxTokens: planTokenLimit(limits), effort },
       timeoutMs: planTimeoutMs,
       signal,
       onEvent,
     });
     signal?.throwIfAborted();
-    onCheckpoint?.({ context, corpus, planned });
+    onCheckpoint?.({ context, corpus, losses, planned });
   }
-  let usage: Usage | null = planned.usage;
-  const plan = planned.plan;
+  let usage: Usage | null = addUsage(losses?.usage ?? null, planned.usage);
+  const plan = planned.plan && withOwnLosses(planned.plan, corpus, losses?.own ?? []);
   const full = plan ? fullBlock(corpus, plan.full, clock) : null;
   // Said once, by the run that planned.
   if (!plannedBefore) {
@@ -985,7 +1073,14 @@ export async function printFrontPage({
   }
 
   // Pass 2: the page, then up to MAX_REPAIR_ROUNDS repairs.
-  const first: ChatMessage[] = [system, { role: "user", content: `\n\n${writeMessage(plan, full)}`, prefix }];
+  const first: ChatMessage[] = [
+    system,
+    {
+      role: "user",
+      content: `\n\n${writeMessage(plan, full, lossesForPage(corpus, losses?.ids ?? [], losses?.own))}`,
+      prefix,
+    },
+  ];
   // A page an earlier run of this print had refused is fixed, not written again: its rounds,
   // and what they cost, are this print's.
   let refused = resume?.refused ?? null;
@@ -1126,7 +1221,7 @@ export async function printFrontPage({
     // The writer's own page (without the inserted stylesheet) and what to fix in it; the
     // pages of earlier rounds are not sent again.
     refused = { round, page, violations: verdict.violations, usage: rounds, whole };
-    onCheckpoint?.({ context, corpus, planned, refused });
+    onCheckpoint?.({ context, corpus, losses, planned, refused });
   }
   // Unreachable: the last round always returns.
   throw new WriterError("The page could not be checked.");
