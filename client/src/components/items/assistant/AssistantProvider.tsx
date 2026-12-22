@@ -13,9 +13,10 @@
  * A signed-in admin's, or every signed-in reader's where FEATURES.assistantForAll
  * is on: nothing of it shows to anyone else, signed in or not.
  */
-import { createContext, Suspense, useContext, useMemo, useState, type ReactNode } from "react";
+import { Suspense, useMemo, useState, type ReactNode } from "react";
 import { FEATURES } from "@/config/featureFlags";
 import { useActiveAccountDisplay } from "@/hooks/useActiveAccountDisplay";
+import { AssistantContext, useAssistant, type Assistant, type AssistantOpening } from "@/hooks/useAssistant";
 import { AssistantPageContext, type AssistantPage } from "@/hooks/useAssistantPage";
 import type { HeaderEvent } from "@/lib/conceptResolution";
 import { lazyWithReload } from "@/lib/lazyWithReload";
@@ -24,27 +25,14 @@ const AssistantDrawer = lazyWithReload(() =>
   import("@/components/items/assistant/AssistantDrawer").then((m) => ({ default: m.AssistantDrawer })),
 );
 
-interface Assistant {
-  /**
-   * Opens it. With `say`, that is put in the message box for the person to send or change: where
-   * something wasn't found, what to add is already written.
-   */
-  open: (say?: string) => void;
-  /** The list whose page is on screen, said by that page for as long as it is. */
-  setPageList: (header: HeaderEvent | null) => void;
-}
-
-const AssistantContext = createContext<Assistant | null>(null);
-
-/** The assistant, where there is one for this reader; null where there isn't. */
-export const useAssistant = (): Assistant | null => useContext(AssistantContext);
+export { useAssistant };
 
 export function AssistantProvider({ children }: { children: ReactNode }) {
   const me = useActiveAccountDisplay();
   const [isOpen, setOpen] = useState(false);
   const [pageList, setPageList] = useState<HeaderEvent | null>(null);
   // What it was opened to say. One of these each time it's asked, so the same words asked twice are put again.
-  const [say, setSay] = useState<{ text: string } | null>(null);
+  const [say, setSay] = useState<AssistantOpening | null>(null);
   // Words waiting for one account are not the next one's to find in its message box.
   const whose = me?.pubkey ?? null;
   const [saidTo, setSaidTo] = useState(whose);
@@ -69,6 +57,7 @@ export function AssistantProvider({ children }: { children: ReactNode }) {
       open: (text) => {
         // A button may hand its click here: only words are something to say.
         if (typeof text === "string" && text.trim()) setSay({ text: text.trim() });
+        else if (typeof text === "object" && text?.on?.post) setSay({ text: "", on: text.on });
         setOpen(true);
       },
       setPageList,

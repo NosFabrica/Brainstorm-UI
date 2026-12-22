@@ -5,10 +5,12 @@
  *
  * Done once, when a paper is printed: only then is it known who wrote what.
  */
+import type { NostrEvent } from "nostr-tools";
 import type { Corpus } from "./corpus";
 import { shortNpub } from "./desks";
 import { BRAINSTORM_LINKS } from "./links";
-import { anyCitedEvent } from "./validate";
+import { tellsItsPost } from "./mend";
+import { anyCitedEvent, corpusIndex, isQuoted, linksOf, normalize, quoteText } from "./validate";
 
 /** The word the brief gives a citation. */
 const SOURCE = /^sources?$/i;
@@ -41,6 +43,84 @@ function nameRun(run: { a: Element; name: string }[]): void {
     between(run[i - 1].a, a)?.forEach((text) => text.remove());
     a.before(", ");
   });
+}
+
+const WORDS = /[\p{L}\p{N}]/u;
+/** What a writer may close a quote with that its post didn't. */
+const CLOSING = /[\s.,;:!?\u2026]+$/;
+
+/** The text on the page from the end of `a` to the start of `b`. */
+function textBetween(a: Element, b: Element): string {
+  const range = a.ownerDocument.createRange();
+  range.setStartAfter(a);
+  range.setEndBefore(b);
+  return range.toString();
+}
+
+/**
+ * The sources of `quote`: those in its own attribution, else those right after it in its own
+ * paragraph, no word between. A link that isn't called a source is a name or a title, which
+ * often opens the next item; one in a paragraph of its own may be the whole story's.
+ */
+function sourcesOf(quote: Element, links: Element[], corpus: Corpus): Element[] {
+  const inside = links.filter((a) => quote.contains(a) && authorOf(a, corpus));
+  if (inside.length > 0) return inside;
+  const paragraph = quote.closest(PROSE);
+  const run: Element[] = [];
+  for (const a of links) {
+    if (!paragraph?.contains(a) || quote.compareDocumentPosition(a) !== Node.DOCUMENT_POSITION_FOLLOWING) continue;
+    const text = textBetween(run.at(-1) ?? quote, a);
+    const beside = run.length > 0 ? BESIDE.test(text) : !WORDS.test(text);
+    if (!beside || !SOURCE.test(a.textContent?.trim() ?? "") || !authorOf(a, corpus)) break;
+    run.push(a);
+  }
+  return run;
+}
+
+/**
+ * Points the source of a quote at the post its words are from, where the writer cited
+ * another: the check knows some post says them, not that it is the one cited. Only a link
+ * called a source that is plainly the quote's (`sourcesOf`), and only when the words tell which
+ * post it is, by being in no other, or in one other by the person cited.
+ *
+ * It comes before every step that goes by what a passage cites: what is the reader's own
+ * (./personal), the lead's picture (./layout) and who the sources are (`setSources`).
+ */
+export function setQuoteSources(doc: Document, corpus: Corpus): void {
+  const links = Array.from(doc.body.querySelectorAll("a[href]"));
+  const events = Array.from(corpusIndex(corpus).events.values());
+  // Most sources are right, so a post's words are only read when a quote needs them.
+  const texts = new Map<NostrEvent, string[]>();
+  const textOf = (event: NostrEvent) => {
+    const text = texts.get(event) ?? [normalize(event.content || "")];
+    texts.set(event, text);
+    return text;
+  };
+  const quotes = Array.from(doc.body.querySelectorAll("q, blockquote"), (quote) => ({
+    quote,
+    words: quoteText(quote).replace(CLOSING, ""),
+    sources: sourcesOf(quote, links, corpus),
+  }));
+  for (const { quote, words, sources } of quotes) {
+    const [source] = sources;
+    if (sources.length !== 1 || !SOURCE.test(source.textContent?.trim() ?? "") || !tellsItsPost(words)) continue;
+    const cited = anyCitedEvent(source.getAttribute("href") ?? "", corpus)!;
+    if (isQuoted(words, textOf(cited))) continue;
+    // Another quote in the paragraph, with no source of its own, may be what it is cited for.
+    const paragraph = quote.closest(PROSE);
+    const shared = quotes.some(
+      (other) =>
+        other.sources.length === 0 &&
+        other.words &&
+        paragraph?.contains(other.quote) &&
+        isQuoted(other.words, textOf(cited)),
+    );
+    if (shared) continue;
+    const said = events.filter((event) => isQuoted(words, textOf(event)));
+    const own = said.filter((event) => event.pubkey === cited.pubkey);
+    const [from] = said.length === 1 ? said : own.length === 1 ? own : [];
+    if (from) source.setAttribute("href", linksOf(corpus).citation(from));
+  }
 }
 
 /** One story: what a name must be cited in to be linked there. */

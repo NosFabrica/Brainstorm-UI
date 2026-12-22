@@ -50,16 +50,20 @@ so, and what they were counted from: "of the 500 posts ranked highest through yo
 6 hours", not "on Nostr".
 ```
 
-| Field     | Required        | What it does                                                                                      |
-| --------- | --------------- | ------------------------------------------------------------------------------------------------- |
-| `id`      | yes             | `<area>.<name>`, lowercase letters, digits and hyphens. Unique. What `read_instruction` takes.    |
-| `area`    | yes             | Its folder.                                                                                       |
-| `summary` | yes             | One line, at most 160 characters. What the model reads of it before it reads the whole.           |
-| `load`    | default `asked` | When it is told: see below.                                                                       |
-| `tools`   | for `offered`   | Told only where every one of these is offered. Name a tool in the body only if it is listed here. |
-| `asks`    | for `asked`     | What a person says that it is for. How it is found, and its retrieval tests.                      |
-| `order`   | default 100     | Lower first, within the prompt. Then by id.                                                       |
-| `owner`   | no              | Who keeps it: a team or a person's handle.                                                        |
+| Field     | Required        | What it does                                                                                       |
+| --------- | --------------- | -------------------------------------------------------------------------------------------------- |
+| `id`      | yes             | `<area>.<name>`, lowercase letters, digits and hyphens. Unique. What `read_instruction` takes.     |
+| `area`    | yes             | Its folder.                                                                                        |
+| `summary` | yes             | One line, at most 160 characters. What the model reads of it before it reads the whole.            |
+| `load`    | default `asked` | When it is told: see below.                                                                        |
+| `tools`   | for `offered`   | Told only where every one of these is offered. Name a tool in the body only if it is listed here.  |
+| `asks`    | for `asked`     | What a person says that it is for. How it is found, and its retrieval tests.                       |
+| `order`   | default 100     | Lower first, within the prompt. Then by id.                                                        |
+| `slash`   | no              | Its name in the message box's / menu, one word, unique. With it, `title`, `hint` and `starts` too. |
+| `title`   | with `slash`    | What the menu calls it.                                                                            |
+| `hint`    | with `slash`    | What it does, in a few words.                                                                      |
+| `starts`  | with `slash`    | The plain words it puts in the box, for the person to finish. The model never sees a `/`.          |
+| `owner`   | no              | Who keeps it: a team or a person's handle.                                                         |
 
 ### When it is told: `load`
 

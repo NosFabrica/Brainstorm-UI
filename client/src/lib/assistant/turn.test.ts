@@ -49,6 +49,43 @@ const note = (id: string, content: string, created_at = 1_700_000_000): NostrEve
   sig: "",
 });
 
+describe("a post's id, to answer it by", () => {
+  const bench = {
+    allows: { reply: true, comment: true, quote: true },
+    post: async () => null,
+    people: async () => [],
+    held: () => undefined,
+  };
+  const seen = { event: note("abcdef0123456789", "gm"), author: "alice" };
+  const read = async (tool: string, input: unknown, answering: boolean) => {
+    const turn = await assistantTurn(
+      [],
+      "go",
+      deps(scripted(calls(tool, input), says("Read.")), {
+        ...(answering && { answering: bench }),
+        feed: async () => ({ notes: [seen], follows: 1 }),
+        search: { run: async () => ({ found: [{ ...seen, rank: 1 }], more: false }) },
+      }),
+    );
+    return { output: turn.messages.find((m) => m.role === "tool")!.output as Record<string, unknown[]>, turn };
+  };
+
+  it("comes with each post of the feed and each result, where posts can be answered, and is kept in later turns", async () => {
+    const feed = await read("read_feed", {}, true);
+    expect(feed.output.posts[0]).toMatchObject({ id: "abcdef01" });
+    const search = await read("search_relay", { query: "gm" }, true);
+    expect(search.output.results[0]).toMatchObject({ ref: "r1", id: "abcdef01" });
+    const later = scripted(says("ok"));
+    await assistantTurn([...feed.turn.messages, ...search.turn.messages], "reply to it", deps(later));
+    expect(JSON.stringify(later.asked[0].messages).match(/"id":"abcdef01"/g)).toHaveLength(2);
+  });
+
+  it("isn't sent where they can't", async () => {
+    expect((await read("read_feed", {}, false)).output.posts[0]).not.toHaveProperty("id");
+    expect((await read("search_relay", { query: "gm" }, false)).output.results[0]).not.toHaveProperty("id");
+  });
+});
+
 describe("the chat's tools besides lists", () => {
   it("offers only the tools it was given, and tells the model it may help with code", async () => {
     const model = scripted(says("Hi."));

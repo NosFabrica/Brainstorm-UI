@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { NostrEvent } from "nostr-tools";
 import { pickFeed } from "./feed";
-import { noteTemplate } from "@/services/notes";
 
 const A = "a".repeat(64);
 const B = "b".repeat(64);
@@ -32,18 +31,5 @@ describe("the feed the Assistant reads", () => {
     const picked = pickFeed(events, { muted: new Set(["c".repeat(64)]), limit: 10 });
     expect(picked.map((e) => e.id)).toEqual(["5", "2", "3", "4"]);
     expect(pickFeed(events, { muted: new Set(), limit: 2 }).map((e) => e.id)).toEqual(["7", "5"]);
-  });
-});
-
-describe("a post's template", () => {
-  it("is the text, trimmed, with its hashtags as t tags once each", () => {
-    expect(noteTemplate("  gm #Nostr and #nostr, #café_2 x#not ")).toEqual({
-      kind: 1,
-      content: "gm #Nostr and #nostr, #café_2 x#not",
-      tags: [
-        ["t", "nostr"],
-        ["t", "café_2"],
-      ],
-    });
   });
 });

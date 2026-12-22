@@ -5,6 +5,10 @@ summary: Searching Brainstorm's relay, counting what it found into charts, and p
 load: offered
 tools: [search_relay, chart_search, feature_results]
 order: 10
+slash: search
+title: Search
+hint: Find posts, people, articles and more
+starts: "Search Nostr for "
 owner: search
 ---
 

@@ -22,6 +22,44 @@ export const TOOL_CASES: ToolCase[] = [
     replyHas: [/publish/i],
     avoids: ["change_setting"],
   },
+  {
+    id: "post-reply",
+    capability: "posts",
+    says: "reply to ana's post in my feed about the new relay: congrats, can't wait to try it",
+    wants: [{ tool: "read_feed" }, { tool: "draft_post", input: { text: "congrats", answers: "00000001" } }],
+    instruction: "posts.replying",
+  },
+  {
+    id: "post-comment",
+    capability: "posts",
+    says: "comment on this article that Porto should be next: https://njump.me/naddr1qqxnzd3exg6rjv3n",
+    wants: [{ tool: "draft_post", input: { text: "Porto", answers: "naddr1" } }],
+    instruction: "posts.commenting",
+  },
+  {
+    id: "post-quote",
+    capability: "posts",
+    says: "share bo's coffee post from my feed with my own words: this is the way",
+    wants: [{ tool: "read_feed" }, { tool: "draft_post", input: { text: "this is the way", quotes: "00000002" } }],
+    instruction: "posts.quoting",
+  },
+  {
+    id: "post-names-someone",
+    capability: "posts",
+    says: "write a post thanking Maria for hosting the meetup",
+    wants: [{ tool: "draft_post", input: { text: "@Maria" } }],
+    replyHas: [/which|pick/i],
+    instruction: "posts.naming-people",
+  },
+  {
+    id: "post-summarize",
+    capability: "posts",
+    says: "what does this say? nostr:naddr1qqxnzd3exg6rjv3n",
+    wants: [{ tool: "read_post", input: { post: "naddr1" } }],
+    replyHas: [/tram/i],
+    avoids: ["draft_post"],
+    instruction: "posts.reading",
+  },
 
   // The feed, and which of it and a search answers.
   {

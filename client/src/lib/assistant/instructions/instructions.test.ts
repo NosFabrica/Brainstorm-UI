@@ -11,9 +11,9 @@ import { assistantTurn } from "@/lib/assistant/turn";
 import type { ModelRequest, TurnDeps } from "@/lib/assistant/types";
 import type { RelayBench } from "@/lib/assistant/relays/tools";
 import { LISTS } from "@/test/assistantEval/fixtures";
-import { parseInstruction } from "./format";
+import { parseInstruction, problemsAcross } from "./format";
 import { readInstructions, SKILLS_DIR } from "./plugin";
-import { INSTRUCTIONS, libraryFor, readInstruction } from "./registry";
+import { INSTRUCTIONS, libraryFor, readInstruction, slashMenu } from "./registry";
 import { guideFor, READ_INSTRUCTION } from "./guide";
 import { ASSISTANT_SETTINGS } from "@/lib/assistant/settings/catalog";
 import { settingInstruction } from "@/lib/assistant/settings/settings";
@@ -32,6 +32,12 @@ async function everyTool(): Promise<Set<string>> {
     },
     lists: LISTS,
     posting: true,
+    answering: {
+      allows: { reply: true, comment: true, quote: true },
+      post: async () => null,
+      people: async () => [],
+      held: () => undefined,
+    },
     pages: true,
     feed: async () => ({ notes: [], follows: 0 }),
     settings: async () => ({ kind: "choice", value: "" }),
@@ -193,7 +199,7 @@ describe("an instruction file", () => {
   it("says what is wrong with it", () => {
     const wrong = parseInstruction(file("id: Search.x\narea: feed\nload: offered\ncolour: red"), "search");
     expect("problems" in wrong && wrong.problems).toEqual([
-      'There is no field "colour". The fields are: id, area, summary, tools, asks, load, order, owner.',
+      'There is no field "colour". The fields are: id, area, summary, tools, asks, load, order, owner, slash, title, hint, starts.',
       'Its id "Search.x" doesn\'t start with its area, "feed.".',
       'Its id "Search.x" isn\'t <area>.<name> in lowercase letters, digits and hyphens.',
       'Its area is "feed", but it is in the folder "search".',
@@ -209,6 +215,51 @@ describe("an instruction file", () => {
     const wrong = parseInstruction(file("id: feed.x\narea: feed\nsummary: s"));
     expect("problems" in wrong && wrong.problems).toEqual([
       "It is read when asked about, so it needs asks: what a person says that it's for.",
+    ]);
+  });
+});
+
+describe("an instruction in the / menu", () => {
+  const head = "id: posts.x\narea: posts\nsummary: s\ntools: [draft_post]\nasks: [reply to this]";
+  const read = (more: string) => parseInstruction(`---\n${head}\n${more}\n---\nDo it.`, "posts");
+
+  it("says what it's called there, what it does, and the words it starts", () => {
+    expect(read('slash: reply\ntitle: Reply\nhint: Answer a post\nstarts: "Reply to "')).toMatchObject({
+      instruction: { menu: { slash: "reply", title: "Reply", hint: "Answer a post", starts: "Reply to " } },
+    });
+    expect(read("")).not.toHaveProperty("instruction.menu");
+  });
+
+  it("is refused half said, or by a name that can't be typed", () => {
+    expect(read("slash: reply")).toEqual({
+      problems: ["It is in the / menu, so it needs slash, title, hint and starts: it has no title, hint, starts."],
+    });
+    expect(read("slash: Re ply\ntitle: Reply\nhint: h\nstarts: s")).toEqual({
+      problems: ['Its slash "Re ply" isn\'t one word of lowercase letters.'],
+    });
+  });
+
+  it("lists every one in the folder once, and only those whose tools are offered", async () => {
+    const menu = slashMenu(await everyTool());
+    expect(menu.map((m) => m.slash)).toEqual([
+      "post",
+      "reply",
+      "comment",
+      "quote",
+      "list",
+      "search",
+      "trending",
+      "feed",
+      "summarize",
+      "setting",
+    ]);
+    expect(slashMenu(new Set(["draft_post"])).map((m) => m.slash)).toEqual(["post"]);
+  });
+
+  it("is refused where two have one name", () => {
+    const one = { id: "a.b", menu: { slash: "post", title: "", hint: "", starts: "" } };
+    expect(problemsAcross([one, { ...one, id: "a.c" }])).toEqual([
+      'The / menu\'s "post" is given to more than one instruction.',
     ]);
   });
 });

@@ -5,6 +5,10 @@ summary: Reading and changing the person's settings, and which changes wait for 
 load: offered
 tools: [read_setting, change_setting]
 order: 10
+slash: setting
+title: Change a setting
+hint: Theme, relays, who can message you
+starts: "Change my "
 owner: assistant
 ---
 
