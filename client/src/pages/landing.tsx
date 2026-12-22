@@ -979,9 +979,9 @@ export default function Landing() {
 
       {/* Footer (Google-search pattern): secondary/info links sit quietly at the
           bottom, muted and small, so they never compete with the search box.
-          Hidden on mobile — on a phone the viewport belongs to the search box,
-          and these wrap into a block that crowds it. The mobile tab bar already
-          carries the primary navigation. */}
+          A phone shows Privacy and Terms only: the viewport belongs to the search
+          box, and all six wrap into a block that crowds it. The mobile tab bar
+          already carries the primary navigation. */}
       <HomeFooter />
     </div>
   );
