@@ -455,18 +455,22 @@ export async function assemble(input: {
   /** The reader's topics and teams with the posts found about each; none of either leaves the corpus as it was. */
   interests?: InterestPosts[];
 }): Promise<Corpus> {
-  const { interests: asked, ...rest } = input;
+  const { interests: asked, desks: answered, ...rest } = input;
+  // What is over by the close isn't coming up, so the writer never sees it.
+  const read = answered.calendar
+    ? { ...answered, calendar: answered.calendar.filter((e) => !calendarOver(e, input.until)) }
+    : answered;
   const interests = asked?.length ? asked : null;
   // A post a desk already holds is not read twice.
   const held = new Set(
-    Object.values(input.desks)
+    Object.values(read)
       .flat()
       .map((e) => e.id),
   );
   const found = (interests ?? []).flatMap((i) => i.events).filter((e) => !held.has(e.id) && held.add(e.id));
-  const desks = found.length > 0 ? { ...input.desks, [INTERESTS_DESK]: found } : input.desks;
+  const desks = found.length > 0 ? { ...read, [INTERESTS_DESK]: found } : read;
   const all = Object.values(desks).flat();
-  const rankedNoteIds = new Set((input.desks.notes || []).map((e) => e.id));
+  const rankedNoteIds = new Set((read.notes || []).map((e) => e.id));
   const overlap = input.control.filter((e) => rankedNoteIds.has(e.id)).length;
   const code = await editionCode(
     input.observer,
@@ -505,6 +509,44 @@ const civilKey = (value: string) => {
   return Math.floor(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3])) / 1000);
 };
 
+/** A date-based listing's (31922) first and last day, as UTC midnights; null with no readable start. */
+function daySpan(event: NostrEvent): { first: number; last: number } | null {
+  const first = civilKey(tagValue(event, "start")?.trim() ?? "");
+  if (first === null) return null;
+  return { first, last: Math.max(first, civilKey(tagValue(event, "end")?.trim() ?? "") ?? first) };
+}
+
+/** A time-based listing's (31923) start, and its end when it gives one after that; null with no readable start. */
+function timeSpan(event: NostrEvent): { at: number; until: number | null } | null {
+  const seconds = (tag: string) => {
+    const value = tagValue(event, tag)?.trim() ?? "";
+    return /^-?\d+$/.test(value) ? Number(value) : NaN;
+  };
+  const at = seconds("start");
+  if (!Number.isFinite(at) || at <= 0) return null;
+  const end = seconds("end");
+  return { at, until: Number.isFinite(end) && end > at ? end : null };
+}
+
+/** A day is over everywhere this long after it began in UTC: the last place to leave it is at UTC-12. */
+const DAY_OVER_EVERYWHERE = 36 * 60 * 60;
+
+/**
+ * Whether a NIP-52 listing is over at `close`, so it isn't "coming up". A time-based one with no
+ * end is over once it starts, as the NIP has it. A date-based one names no zone, so it stays until
+ * its last day is over everywhere. (The NIP counts `end` as the day after; `WHEN` prints it as the
+ * last day, so it is read that way here and kept a day longer at most.) One with no readable start
+ * isn't over: the brief leaves it out.
+ */
+function calendarOver(event: NostrEvent, close: number): boolean {
+  if (event.kind === 31922) {
+    const days = daySpan(event);
+    return days !== null && days.last + DAY_OVER_EVERYWHERE <= close;
+  }
+  const time = timeSpan(event);
+  return time !== null && (time.until ?? time.at) <= close;
+}
+
 /**
  * When a NIP-52 listing happens, on the organiser's own clock: a date-based one (31922) by
  * its days, a time-based one (31923) at its `start` in its `start_tzid` (UTC when it names
@@ -512,23 +554,19 @@ const civilKey = (value: string) => {
  * readable start. Times are written as `reader`'s clock writes them.
  */
 export function calendarWhen(event: NostrEvent, reader: EditionClock = EditionClock.UTC): string {
-  const start = tagValue(event, "start")?.trim() ?? "";
-  const end = tagValue(event, "end")?.trim() ?? null;
   if (event.kind === 31922) {
-    const from = civilKey(start);
-    if (from === null) return "no date given";
-    const to = end !== null ? civilKey(end) : null;
+    const days = daySpan(event);
+    if (days === null) return "no date given";
     const utc = EditionClock.UTC;
-    return to === null || utc.day(to) <= utc.day(from)
-      ? `${utc.date(from)} (all day)`
-      : `${utc.date(from)} to ${utc.date(to)} (all day)`;
+    return days.last === days.first
+      ? `${utc.date(days.first)} (all day)`
+      : `${utc.date(days.first)} to ${utc.date(days.last)} (all day)`;
   }
-  const at = /^-?\d+$/.test(start) ? Number(start) : NaN;
-  if (!Number.isFinite(at) || at <= 0) return "no date given";
+  const time = timeSpan(event);
+  if (time === null) return "no date given";
+  const { at, until } = time;
   const clock = reader.elsewhere(tagValue(event, "start_tzid")) ?? reader.elsewhere("UTC") ?? EditionClock.UTC;
   const from = `${clock.date(at)}, ${clock.time(at)}`;
-  const endAt = end !== null && /^-?\d+$/.test(end) ? Number(end) : NaN;
-  const until = Number.isFinite(endAt) && endAt > at ? endAt : null;
   const endClock = reader.elsewhere(tagValue(event, "end_tzid")) ?? clock;
   const to =
     until === null

@@ -286,6 +286,76 @@ describe("the digest", () => {
   });
 });
 
+describe("events already over when the paper closes", () => {
+  // The close is Sunday, August 16, 2026, 13:20 UTC.
+  const HOUR = 3600;
+  const listing = (id: string, kind: number, start: string | null, end?: string) =>
+    ev({
+      id: id.repeat(64),
+      kind,
+      tags: [["d", id], ...(start === null ? [] : [["start", start]]), ...(end === undefined ? [] : [["end", end]])],
+    });
+  const kept = async (...calendar: NostrEvent[]) => {
+    const corpus = await assemble({
+      observer: OBSERVER,
+      relay: "r",
+      floor: 20,
+      since: SINCE,
+      until: UNTIL,
+      desks: { notes: [ev({ id: "f".repeat(64) })], calendar },
+      control: [],
+      profiles: {},
+    });
+    expect(corpus.desks.notes).toHaveLength(1);
+    return corpus.desks.calendar.map((e) => e.id[0]);
+  };
+  const at = (hours: number) => String(UNTIL + hours * HOUR);
+
+  it("a timed one goes once it has ended, and stays while it runs", async () => {
+    expect(
+      await kept(
+        listing("1", 31923, at(-3), at(-1)),
+        listing("2", 31923, at(-3), at(0)),
+        listing("3", 31923, at(-48), at(1)),
+        listing("4", 31923, at(2), at(4)),
+      ),
+    ).toEqual(["3", "4"]);
+  });
+
+  it("a timed one with no end, or one before its start, goes once it has started", async () => {
+    expect(
+      await kept(
+        listing("1", 31923, at(-1)),
+        listing("2", 31923, at(1)),
+        listing("3", 31923, at(1), at(-5)),
+        listing("4", 31923, at(-1), "soon"),
+      ),
+    ).toEqual(["2", "3"]);
+  });
+
+  it("an all-day one stays until its last day is over everywhere", async () => {
+    expect(
+      await kept(
+        listing("1", 31922, "2026-08-14"),
+        // The 15th ended at 12:00 UTC on the 16th in the last place to leave it.
+        listing("2", 31922, "2026-08-15"),
+        listing("3", 31922, "2026-08-16"),
+        listing("4", 31922, "2026-08-10", "2026-08-15"),
+        listing("5", 31922, "2026-08-10", "2026-08-16"),
+        listing("6", 31922, "2026-08-20"),
+      ),
+    ).toEqual(["3", "5", "6"]);
+  });
+
+  it("one with no readable date is left for the brief, which says not to print it", async () => {
+    expect(await kept(listing("1", 31923, null), listing("2", 31922, "next week"), listing("3", 31923, "0"))).toEqual([
+      "1",
+      "2",
+      "3",
+    ]);
+  });
+});
+
 describe("the reader's topics and teams", () => {
   const MUSIC = { kind: "topic" as const, name: "Music", words: "music" };
   const BENFICA = { kind: "team" as const, name: "Benfica", words: "benfica" };
