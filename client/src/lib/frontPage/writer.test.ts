@@ -379,5 +379,7 @@ describe("the reader's own name, topics and teams in the edition's header", () =
     expect(at(THIN_DAY).split("\n")).toContain(THIN_DAY_LINE);
     expect(at(THIN_DAY + 1)).not.toContain(THIN_DAY_LINE);
     expect(editionHeader("Vitor", null, emptyContext())).not.toContain(THIN_DAY_LINE);
+    // It stands on its own: it names nothing the brief would have to say too.
+    expect(THIN_DAY_LINE).not.toContain("the brief");
   });
 });
