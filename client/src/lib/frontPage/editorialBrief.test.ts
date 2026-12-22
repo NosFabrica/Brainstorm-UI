@@ -8,7 +8,7 @@ import { PLAN_INSTRUCTION } from "./plan";
  * trimmed text (EditorialBriefTest). Change both, and this, together. Amethyst's was f3b16ee7
  * when this one stopped asking for "the thread" and "why it is on this page"; it needs the same.
  */
-const BRIEF_SHA256 = "fcd54a7d668e411de3a9e757e978a88eea8a55fe27e50d39f8ce1ad85d3eccce";
+const BRIEF_SHA256 = "631773cfad9026eae551b333fde1e2217d6666a42b710176b77df2b7f570e820";
 
 describe("the editorial brief", () => {
   it("is the one Amethyst carries", () => {

@@ -44,15 +44,15 @@ export interface DaySize {
 }
 
 /**
- * At most this many events kept: a thin day, set in one column. The brief says a quiet day is
- * a short single-column edition, but a writer left with a post or two still builds the grid
- * and rails a box beside a lead with nothing to fill either.
+ * At most this many events kept: a thin day, set in one column. The brief says one thin column
+ * is enough on a quiet day, but a writer left with a post or two still builds the grid and
+ * rails a box beside a lead with nothing to fill either.
  */
 export const THIN_DAY = 3;
 
 /** What the writer is told on a thin day. Brainstorm's own: Amethyst's header has no such line. */
 export const THIN_DAY_LINE =
-  "A thin day: set it as the brief's short single-column edition. The front page is one column " +
+  "A thin day: the front page is one column " +
   'across the page (`<div class="col span-12">`), with anything else below the lead, not beside it.';
 
 /**
