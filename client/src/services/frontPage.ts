@@ -87,6 +87,7 @@ import { mendQuotes } from "@/lib/frontPage/mend";
 import type { ServiceEvent, WriteEvent } from "@/lib/frontPage/printProgress";
 import { REPAIR_OUTPUT_TOKENS, applyRepair, smallRepair } from "@/lib/frontPage/repair";
 import { STYLE_FLOOR } from "@/lib/frontPage/styleFloor";
+import { markVoice, voiceText } from "@/lib/frontPage/voices";
 import { check, serialize, withPaperCsp, type Violation } from "@/lib/frontPage/validate";
 import {
   approxTokens,
@@ -1102,7 +1103,8 @@ export async function printFrontPage({
   const size = { read: events.length, voices: new Set(events.map((e) => e.pubkey)).size, kept: keptInDigest(corpus) };
   // The system brief and this prefix are first, and the same, in every call of the print.
   const header = editionHeader(readerName, language, { ...context, clock }, corpus, size);
-  const prefix = corpusPrefix(text, `${header}\n\n${STYLE_FLOOR}`);
+  const style = [STYLE_FLOOR, voiceText(context.voice ?? "plain")].filter(Boolean).join("\n\n");
+  const prefix = corpusPrefix(text, `${header}\n\n${style}`);
   const system: ChatMessage = { role: "system", content: systemPrompt() };
 
   // Pass 1: the plan. Anything short of a usable plan leaves today's single pass.
@@ -1266,6 +1268,7 @@ export async function printFrontPage({
       setSources(verdict.doc, corpus);
       // The paper's number is the app's to say, as its weather is.
       setNumber(verdict.doc, context.number);
+      markVoice(verdict.doc, context.voice ?? "plain");
       const html = withPaperCsp(serialize(verdict.doc));
       return {
         status: "printed",

@@ -78,7 +78,10 @@ export function editionHeader(
       `Motto: ${motto}`,
       "The reader wrote this motto: print it under the name as it is, whatever the plan says, and do not announce another.",
     );
-  } else if (context.paper.motto) lines.push(`Motto: ${context.paper.motto}`);
+  } else {
+    if (context.paper.motto) lines.push(`Motto: ${context.paper.motto}`);
+    if (context.voice && context.voice !== "plain") lines.push(context.paper.motto ? KEEP_MOTTO : FIRST_MOTTO);
+  }
   if (context.paper.sections.length > 0) lines.push(`Standing sections: ${context.paper.sections.join(" \u00b7 ")}`);
   lines.push(`Reader: ${readerName}`);
   const tag = language?.trim();
@@ -105,6 +108,15 @@ export function editionHeader(
   }
   return lines.join("\n");
 }
+
+/**
+ * The brief has a motto announced only when it changes. A voice starts without one, and the next
+ * paper reads it back only from a page that announces it (./edition `standingPaper`), so a paper
+ * in a voice announces it every time. The usual wording's header is unchanged.
+ */
+const FIRST_MOTTO =
+  "This paper has no motto yet: write one, print it under the name, and announce it in the `<!-- motto: ... -->` comment. Later papers keep it.";
+const KEEP_MOTTO = "Announce the motto you print in the `<!-- motto: ... -->` comment, changed or not.";
 
 /** The brief leaves which picture leads open. One from another story is taken off the page (./layout). */
 const LEAD_PICTURE =

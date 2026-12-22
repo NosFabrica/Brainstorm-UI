@@ -275,6 +275,21 @@ describe("the reader's own name, topics and teams in the edition's header", () =
     expect(plain).not.toMatch(/reader wrote/);
   });
 
+  it("a paper in a voice announces its motto every time, so the next one can keep it", () => {
+    const paper = (motto: string | null) => ({ masthead: "The Purple Gazette", motto, sections: [] });
+    const first = editionHeader("Vitor", null, { ...emptyContext(), paper: paper(null), voice: "letter" });
+    expect(first).toContain("has no motto yet: write one");
+    const later = editionHeader("Vitor", null, { ...emptyContext(), paper: paper("Dear reader"), voice: "letter" });
+    expect(later).toContain("Motto: Dear reader\nAnnounce the motto you print");
+    // The reader's own line is never announced, and the usual wording's header is as it was.
+    const own = { ...emptyContext(), paper: paper(null), voice: "letter" as const, readerMotto: "Mine" };
+    expect(editionHeader("Vitor", null, own)).not.toMatch(/no motto yet|Announce the motto/);
+    for (const voice of [undefined, "plain" as const]) {
+      const header = editionHeader("Vitor", null, { ...emptyContext(), paper: paper(null), voice });
+      expect(header).toBe("Masthead: The Purple Gazette\nReader: Vitor");
+    }
+  });
+
   it("keeps the standing name, and says nothing more, when the reader named none", () => {
     const standing = { masthead: "The Evening Relay", motto: null, sections: [] };
     const header = editionHeader("Vitor", null, { ...emptyContext(), paper: standing });

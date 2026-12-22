@@ -19,6 +19,8 @@ import {
   type KnownEdition,
 } from "@/lib/frontPage/edition";
 import { utcDay, type EditionEntry } from "@/lib/frontPage/observerSite";
+import type { VoiceId } from "@/lib/frontPage/readerSettings";
+import { writtenIn } from "@/lib/frontPage/voices";
 import { fetchBlob, leadHeadline } from "@/services/observerSite";
 
 /** How many of the newest editions are read back for the masthead, motto and sections. */
@@ -27,8 +29,14 @@ export const PAGES_READ_BACK = 7;
 /** How many of this browser's own prints it remembers, per account. */
 const PRINTS_KEPT = 60;
 
-/** How long the newest edition's page is waited for, before the print goes on without it. */
-const NEWEST_PAGE_TIMEOUT_MS = 8_000;
+/**
+ * How many older pages are fetched, all at once, when no page in hand is in the voice this
+ * paper is written in: the motto and the sections come from such a page only.
+ */
+export const VOICE_PAGES_FETCHED = 3;
+
+/** How long a site's page is waited for, before the print goes on without it. */
+const PAGE_TIMEOUT_MS = 8_000;
 
 /** One print this browser made: its day (the UTC day that names the site's file), headline and recipe. */
 export interface LocalPrint {
@@ -89,19 +97,22 @@ export interface EditionHistory {
 
 /**
  * The edition's context as of a print at `now` (ms) for `pubkey`, on the schedule's `zone`
- * (else this browser's). The newest edition's page may be fetched from a site; the rest
- * only if this browser holds them.
+ * (else this browser's). The newest edition's page may be fetched from a site, and a few older
+ * ones when none in hand is in this paper's voice; the rest only if this browser holds them.
  */
 export async function loadEditionContext({
   pubkey,
   history,
   zone,
+  voice,
   now = Date.now(),
   signal,
 }: {
   pubkey: string;
   history: EditionHistory;
   zone: string | null;
+  /** The voice this paper is written in; none is plain. */
+  voice?: VoiceId;
   now?: number;
   signal?: AbortSignal;
 }): Promise<EditionContext> {
@@ -115,38 +126,54 @@ export async function loadEditionContext({
     ...(session ? [{ day: utcDay(session.printedAt), headline: leadHeadline(session.html) }] : []),
   ];
 
-  // The newest pages, one per day: this tab's paper is in hand, a site's is fetched by hash.
-  type Page = { day: string; at: number; html: () => Promise<string | null>; fetched: boolean };
-  const pages: Page[] = fromSites.map((e) => ({
+  // The pages of the newest days: this tab's paper is in hand, a site's is fetched by hash. A day
+  // may have two, the reader's own print and the Assistant's, each in its own voice.
+  type Page = { day: string; at: number; html: string | null; sha256: string | null; own: boolean };
+  const toPage = (e: EditionEntry, own: boolean): Page => ({
     day: e.day,
     at: e.printedAt ?? Date.parse(`${e.day}T12:00:00Z`) / 1000,
-    html: () => held(e.sha256),
-    fetched: true,
-  }));
+    html: null,
+    sha256: e.sha256,
+    own,
+  });
+  const pages: Page[] = [
+    ...history.site.map((e) => toPage(e, true)),
+    ...(history.runnerSite ?? []).map((e) => toPage(e, false)),
+  ];
   if (session) {
     pages.push({
       day: utcDay(session.printedAt),
       at: session.printedAt / 1000 + 0.5,
-      html: async () => session.html,
-      fetched: false,
+      html: session.html,
+      sha256: null,
+      own: true,
     });
   }
   pages.sort((a, b) => (a.day < b.day ? 1 : a.day > b.day ? -1 : b.at - a.at));
-  const newest = pages.filter((p, i) => pages.findIndex((q) => q.day === p.day) === i).slice(0, PAGES_READ_BACK);
-  const read = await Promise.all(
-    newest.map(async (page, index) => {
-      try {
-        const html = await page.html();
-        if (html !== null || index > 0 || !page.fetched) return html;
-        const entry = fromSites.find((e) => e.day === page.day);
-        return entry
-          ? await fetchBlob(entry.sha256, [...history.servers], { signal, timeoutMs: NEWEST_PAGE_TIMEOUT_MS })
-          : null;
-      } catch {
-        return null;
-      }
+  const days = new Set([...new Set(pages.map((p) => p.day))].slice(0, PAGES_READ_BACK));
+  const recent = pages.filter((p) => days.has(p.day));
+  const newest = recent.at(0);
+
+  const fetched = async (page: Page) => {
+    if (page.sha256 === null) return;
+    page.html = await fetchBlob(page.sha256, [...history.servers], { signal, timeoutMs: PAGE_TIMEOUT_MS }).catch(
+      () => null,
+    );
+  };
+  await Promise.all(
+    recent.map(async (page) => {
+      if (page.sha256 !== null) page.html = await held(page.sha256);
+      if (page === newest && page.html === null) await fetched(page);
     }),
   );
+  // With the newest page out of reach the servers are too: no more is asked of them.
+  const wanted = voice ?? "plain";
+  if (newest?.html && !recent.some((p) => p.html !== null && writtenIn(p.html) === wanted)) {
+    const older = recent.filter((p) => p.html === null);
+    // The Assistant's papers are plain so far: for another voice, the reader's own come first.
+    if (wanted !== "plain") older.sort((a, b) => Number(b.own) - Number(a.own));
+    await Promise.all(older.slice(0, VOICE_PAGES_FETCHED).map(fetched));
+  }
 
   const clock = EditionClock.forReader(zone);
   // A count of the papers known here falls short of the ones printed: another browser's, or
@@ -156,11 +183,14 @@ export async function loadEditionContext({
     known.map((e) => e.day),
     today,
   );
-  const last = read[0] ? printedNumber(read[0]) : null;
-  const again = newest[0]?.day === today && clock.day(Math.floor(newest[0].at)) === clock.day(Math.floor(now / 1000));
+  const last = newest?.html ? printedNumber(newest.html) : null;
+  const again = newest?.day === today && clock.day(Math.floor(newest.at)) === clock.day(Math.floor(now / 1000));
 
   return {
-    paper: standingPaper(read.filter((html): html is string => !!html)),
+    paper: standingPaper(
+      recent.map((p) => p.html).filter((html): html is string => !!html),
+      voice,
+    ),
     number: last === null ? counted : again ? last : Math.max(counted, last + 1),
     recent: recentHeadlines(known, today),
     clock,

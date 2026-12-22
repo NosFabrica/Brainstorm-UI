@@ -63,6 +63,15 @@ describe("continuity", () => {
     expect(paper.motto).toBe("Read through one reader's trust");
     expect(paper.sections).toEqual(["The Diary", "Long Reads", "The Classifieds"]);
     expect(standingPaper([]).masthead).toBe(MASTHEAD);
+    // Another voice keeps the paper's name, and writes its own motto and sections.
+    expect(standingPaper([newest, older], "letter")).toEqual({
+      masthead: "The Purple Gazette",
+      motto: null,
+      sections: [],
+    });
+    const letter = "<!-- sections: From Abroad · The Post --><p>x</p><!-- voice: letter -->";
+    expect(standingPaper([newest, letter, older], "letter").sections).toEqual(["From Abroad", "The Post"]);
+    expect(standingPaper([letter, newest, older]).sections).toEqual(["The Diary", "Long Reads", "The Classifieds"]);
     // The writer's words come back as one plain line: no markup.
     expect(announcedIn("<!-- masthead: <b>Bold</b>\n name | x -->").masthead).toBe("Bold name");
     expect(announcedIn("<!-- restyle: black borders -->").masthead).toBeNull();

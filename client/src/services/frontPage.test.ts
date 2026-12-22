@@ -28,6 +28,8 @@ import { EditionClock, emptyContext } from "@/lib/frontPage/edition";
 import { BRAINSTORM_LINKS } from "@/lib/frontPage/links";
 import { HOUSE_CSS, PLAN_INSTRUCTION, PLAN_MAX_TOKENS, WRITE_INSTRUCTION } from "@/lib/frontPage/plan";
 import { STYLE_FLOOR } from "@/lib/frontPage/styleFloor";
+import { voiceText, writtenIn } from "@/lib/frontPage/voices";
+import type { VoiceId } from "@/lib/frontPage/readerSettings";
 import { systemPrompt, THIN_DAY_LINE } from "@/lib/frontPage/writer";
 
 // The fixtures aren't signed: a signature fails only when a test says so (`sig: "forged"`).
@@ -983,6 +985,34 @@ describe("printFrontPage", () => {
       expect(posts).not.toContain(STYLE_FLOOR);
       expect(textOf(system)).toBe(systemPrompt());
     }
+  });
+
+  it("sends the paper's voice under the floor in every call, and notes it on the page for the next one", async () => {
+    const print = async (voice?: VoiceId) => {
+      const fetch = provider({ pages: [PAGE] });
+      vi.stubGlobal("fetch", fetch);
+      const result = await printFrontPage({
+        key,
+        model: "m",
+        observer: OBSERVER,
+        readerName: "R",
+        relay: fakeRelay().relay as never,
+        context: Promise.resolve({ ...emptyContext(), ...(voice && { voice }) }),
+      });
+      // The calls that send the day: the plan's and the page's.
+      const sent = fetch.mock.calls.map((call) => bodyOf(call).messages).filter((messages) => messages.length > 1);
+      const above = sent.map((messages) => textOf(messages[1]).split("\n\n<corpus>")[0]);
+      return { above, html: result.status === "printed" ? result.html : "" };
+    };
+    const letter = await print("letter");
+    expect(letter.above).toHaveLength(2);
+    for (const above of letter.above) expect(above.endsWith(`${STYLE_FLOOR}\n\n${voiceText("letter")}`)).toBe(true);
+    expect(writtenIn(letter.html)).toBe("letter");
+
+    const plain = await print();
+    for (const above of plain.above) expect(above.endsWith(STYLE_FLOOR)).toBe(true);
+    expect(writtenIn(plain.html)).toBe("plain");
+    expect(plain.html).not.toContain("voice:");
   });
 
   it("a reader's own name, topics and teams reach the writer, and a post found for a topic can be quoted", async () => {

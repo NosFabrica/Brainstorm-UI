@@ -2,6 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createHash } from "node:crypto";
 import type { EditionEntry } from "@/lib/frontPage/observerSite";
+import { __resetBlobCache } from "@/lib/blobCache";
 import { loadEditionContext, readLocalPrints, rememberLocalPrint } from "./editionContext";
 
 const READER = "aa".repeat(32);
@@ -20,7 +21,10 @@ const entry = (day: string, html: string, headline: string): EditionEntry => ({
   printedAt: Math.floor(Date.parse(`${day}T06:00:00Z`) / 1000),
 });
 
-beforeEach(() => localStorage.clear());
+beforeEach(() => {
+  localStorage.clear();
+  __resetBlobCache();
+});
 afterEach(() => vi.unstubAllGlobals());
 
 describe("the edition's context", () => {
@@ -75,6 +79,69 @@ describe("the edition's context", () => {
     expect(context.paper.motto).toBe("Read through one reader's trust");
     expect(context.number).toBe(3);
     expect(fetch).not.toHaveBeenCalled();
+  });
+
+  describe("the motto and sections come from the last paper in the same voice", () => {
+    const LETTER = page("<!-- motto: Dear reader --><!-- sections: From Abroad --><!-- voice: letter -->");
+    const PLAIN = page("<!-- motto: The usual --><!-- sections: The Diary -->No. 8");
+    const letter = { masthead: "The Nostr Observer", motto: "Dear reader", sections: ["From Abroad"] };
+    /** Serves `pages` by hash, and says which were asked for. */
+    const serve = (...pages: string[]) => {
+      const fetch = vi.fn((url: string) => {
+        const found = pages.find((html) => url.endsWith(sha(html)));
+        return found ? Promise.resolve(new Response(found)) : Promise.reject(new Error("gone"));
+      });
+      vi.stubGlobal("fetch", fetch);
+      return fetch;
+    };
+    const load = (history: { site: EditionEntry[]; runnerSite?: EditionEntry[] }, voice?: "letter") =>
+      loadEditionContext({
+        pubkey: READER,
+        history: { ...history, servers: ["https://blossom.example"] },
+        zone: "UTC",
+        voice,
+        now: NOW,
+      });
+    // Each test's pages are its own: a page fetched once is held from then on.
+    const unique = (html: string, n: string) => html.replace("</body>", `<p>${n}</p></body>`);
+
+    it("fetched when the newest is in another voice, the reader's own before the Assistant's", async () => {
+      const [mine, newest] = [unique(LETTER, "a"), unique(PLAIN, "a")];
+      const others = ["b", "c", "d", "e"].map((n) => unique(PLAIN, n));
+      const fetch = serve(mine, newest, ...others);
+      const context = await load(
+        {
+          site: [entry("2026-11-08", mine, "Mine")],
+          runnerSite: [
+            entry("2026-11-13", newest, "Today"),
+            ...others.map((html, i) => entry(`2026-11-${12 - i}`.replace(/-(\d)$/, "-0$1"), html, "Older")),
+          ],
+        },
+        "letter",
+      );
+      expect(context.paper).toEqual(letter);
+      expect(fetch).toHaveBeenCalledTimes(4);
+    });
+
+    it("found though another paper was printed later the same day", async () => {
+      const [mine, theirs] = [unique(LETTER, "f"), unique(PLAIN, "f")];
+      serve(mine, theirs);
+      const later = entry("2026-11-12", theirs, "Theirs");
+      const history = {
+        site: [entry("2026-11-12", mine, "Mine")],
+        runnerSite: [{ ...later, printedAt: later.printedAt! + 3600 }],
+      };
+      expect((await load(history, "letter")).paper).toEqual(letter);
+      // The usual wording still reads the usual paper.
+      expect((await load(history)).paper.motto).toBe("The usual");
+    });
+
+    it("nothing more is asked of the servers when the newest page can't be had", async () => {
+      const fetch = serve();
+      const site = [entry("2026-11-12", unique(PLAIN, "g"), "x"), entry("2026-11-11", unique(LETTER, "g"), "y")];
+      expect((await load({ site }, "letter")).paper.motto).toBeNull();
+      expect(fetch).toHaveBeenCalledTimes(1);
+    });
   });
 
   describe("the number follows the last paper's own", () => {
