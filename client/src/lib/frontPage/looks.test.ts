@@ -3,10 +3,12 @@ import { describe, expect, it } from "vitest";
 import { toNevent } from "./desks";
 import { BRAINSTORM_LINKS } from "./links";
 import houseCss from "./house.css?raw";
+import layoutCss from "./layout.css?raw";
 import { LOOK_GROUND, loadLook, wearLook } from "./looks";
 import { LOOKS, type LookId } from "./readerSettings";
 import { dressPaper, skinCss } from "./skin";
 import { PAPER_CSP, PAPER_FONTS_CSP, parsePage, withPaperCsp } from "./validate";
+import { STRIP_CSS } from "./weather";
 
 const PAPER = `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>The Lisbon Morning</title><style id="house">body { color: #111; }</style><style>.lead { color: red; }</style></head><body>
 <header class="masthead"><h1>The Lisbon Morning</h1></header><h2>The relay held</h2><p>All night.</p></body></html>`;
@@ -42,14 +44,37 @@ describe("the looks a published paper can wear", () => {
     );
     sheet.remove();
     const fold = (head: string) => `<div class="fold"><div class="col span-8">${head}</div></div>`;
-    const lead = fold('<h2 class="main-head">The relay held</h2>');
+    const lead = fold('<h2 class="lead-head">The relay held</h2>');
+    // As a paper set before the lead's headline was always the lead's own still has it.
+    const main = fold('<h2 class="main-head">The relay held</h2>');
     const page = parsePage(
-      `<section class="band">${lead}</section>
+      `<section class="band">${lead}</section><section class="band">${main}</section>
        <section class="band"><div class="band-head"><h2>Today</h2></div>${lead}</section>
        <section class="band">${fold("<h3>Radio</h3>")}</section>`,
     );
     const bands = [...page.querySelectorAll(".band")];
-    expect(bands.map((band) => bare.some((rule) => band.matches(rule.selectorText)))).toEqual([true, false, false]);
+    expect(bands.map((band) => bare.some((rule) => band.matches(rule.selectorText)))).toEqual([
+      true,
+      true,
+      false,
+      false,
+    ]);
+  });
+
+  // 11px is about the smallest a label can be and still be read at arm's length.
+  it("sets nothing smaller than 11px but the name under a small portrait", async () => {
+    const small = (css: string) =>
+      Array.from(css.replace(/\/\*[^]*?\*\//g, "").matchAll(/([^{}]+)\{[^{}]*?font-size:\s*([\d.]+)rem/g))
+        .filter(([, , rem]) => Number(rem) * 16 < 11)
+        .map(([, selector, rem]) => `${selector.trim()} ${rem}`);
+    const looks = await Promise.all(NEW.map((id) => loadLook(id)));
+    expect([layoutCss, STRIP_CSS, skinCss, ...looks].flatMap((css) => small(css ?? ""))).toEqual([
+      ".bs-face-name 0.56",
+    ]);
+    // The house's own one is raised by the layout: that sheet is not this app's to change.
+    const raised = small(houseCss).map((rule) => rule.replace(/ [\d.]+$/, ""));
+    expect(raised).toEqual([".agate .box-head"]);
+    expect(layoutCss).toMatch(/\.agate \.box-head \{\s*font-size: 0\.7rem;/);
   });
 
   // The published page's policy lets nothing in but pictures over https: no fonts, no files.

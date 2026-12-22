@@ -154,6 +154,51 @@ describe("the lead's columns", () => {
   });
 });
 
+describe("the lead's headline", () => {
+  const classes = (doc: Document) =>
+    Array.from(doc.querySelectorAll("h2, h3"), (h) => `${h.textContent}: ${h.className}`);
+
+  it("is set as the lead's, by a writer who called it a main one", () => {
+    const doc = paper(HEADER + lead().replace("lead-head", "main-head"));
+    setLayout(doc);
+    expect(classes(doc)).toEqual(["The Bridge Opens: lead-head", "Ferries: sub-head"]);
+  });
+
+  it("is one: a main headline beside it, or further down, stays a main one", () => {
+    const second = `<article class="story"><h2 class="main-head">The Tide Turns</h2><p>${words(300)}</p></article>`;
+    const doc = paper(
+      HEADER +
+        lead(second) +
+        lead(second)
+          .replace(/lead-head/, "main-head")
+          .replace("Bridge", "Port"),
+    );
+    setLayout(doc);
+    expect(classes(doc)).toEqual([
+      "The Bridge Opens: lead-head",
+      "The Tide Turns: main-head",
+      "The Port Opens: main-head",
+      "The Tide Turns: main-head",
+    ]);
+  });
+});
+
+describe("a headline's short hyphenated words", () => {
+  it("are never split over two lines, and not a letter of it changes", () => {
+    const head = `Peerings survive the Wi-Fi, a post-quantum e-cash <em>and Wi-Fi</em>`;
+    const doc = paper(HEADER + lead().replace("The Bridge Opens", head).replace("Ferries", "The Wi-Fi Ferry"));
+    setLayout(doc);
+    expect(Array.from(doc.querySelectorAll(".whole"), (el) => el.textContent)).toEqual([
+      "Wi-Fi",
+      "e-cash",
+      "Wi-Fi",
+      "Wi-Fi",
+    ]);
+    expect(doc.querySelector(".lead-head")!.textContent).toBe(head.replace(/<.?em>/g, ""));
+    expect(doc.querySelector(".lead-head em .whole")).not.toBeNull();
+  });
+});
+
 describe("the lead's place in its column", () => {
   const BOX = `<div class="box" id="aside"><p class="note">The post came with a picture of the bridge.</p></div>`;
   const HEADS_AND_WORDS = `<p class="kicker">The Lead</p><h2 class="lead-head">The Bridge Opens</h2><p class="dek">After nine years.</p><p class="first">${words(400)}</p>`;
