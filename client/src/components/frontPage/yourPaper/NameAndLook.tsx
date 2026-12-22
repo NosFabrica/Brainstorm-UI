@@ -1,5 +1,6 @@
 import { useId } from "react";
 import { Input } from "@/components/ui/input";
+import { Switch } from "@/components/ui/switch";
 import { LOOK_NAMES, LookPicker } from "@/components/frontPage/LookPicker";
 import { Nameplate } from "@/components/frontPage/Nameplate";
 import { Field, HowThisWorks, Notice } from "@/components/frontPage/yourPaper/kit";
@@ -7,9 +8,11 @@ import { SettingScreen, useDraft, type ScreenPlace } from "@/components/frontPag
 import type { Saved } from "@/hooks/useScheduleEdits";
 import { MASTHEAD } from "@/lib/frontPage/edition";
 import {
+  LOOK_VOICE,
   MOTTO_MAX,
   NAME_MAX,
   STANDING_LOOK,
+  keepsPlainVoice,
   observerLook,
   observerMasthead,
   observerMotto,
@@ -17,8 +20,10 @@ import {
   withObserverLook,
   withObserverMasthead,
   withObserverMotto,
+  withPlainVoice,
   type LookId,
   type PersonalSection,
+  type VoiceId,
 } from "@/lib/frontPage/readerSettings";
 import type { TaskTags } from "@/lib/scheduledTasks";
 
@@ -29,18 +34,64 @@ export interface PaperDress {
   motto: string;
   /** The look the reader's paper wears (lib/frontPage/looks). */
   look: LookId;
+  /** The stories keep the plain voice, whatever the look brings. */
+  plainVoice: boolean;
 }
 
 export const dressOf = (doc: TaskTags | null): PaperDress => ({
   name: (doc && observerMasthead(doc)) ?? "",
   motto: (doc && observerMotto(doc)) ?? "",
   look: doc ? observerLook(doc) : STANDING_LOOK,
+  plainVoice: !!doc && keepsPlainVoice(doc),
 });
 
 export const withDress = (doc: TaskTags, next: PaperDress): TaskTags =>
-  withObserverLook(withObserverMotto(withObserverMasthead(doc, next.name), next.motto), next.look);
+  withPlainVoice(
+    withObserverLook(withObserverMotto(withObserverMasthead(doc, next.name), next.motto), next.look),
+    next.plainVoice,
+  );
 
 export const dressSays = ({ name, look }: PaperDress) => `${name || MASTHEAD}, ${LOOK_NAMES[look]}`;
+
+/** What a look's voice does to the stories, for the reader. */
+const VOICE_LINE: Record<Exclude<VoiceId, "plain">, string> = {
+  letter: "Stories are told like a letter, in the order things happened.",
+  notice: "Stories are short, and open with how things stand now.",
+  programme: "Stories open with a person and what they did, like a theatre programme.",
+  sunday: "Stories use short sentences and easy words.",
+};
+
+/** What the look does to the wording, and the switch that keeps it as it was; nothing for a look that leaves it alone. */
+function VoiceRow({
+  look,
+  plain,
+  onChange,
+  disabled,
+}: {
+  look: LookId;
+  plain: boolean;
+  onChange: (plain: boolean) => void;
+  disabled: boolean;
+}) {
+  const id = useId();
+  const voice = LOOK_VOICE[look];
+  if (voice === "plain") return null;
+  return (
+    <div className="flex items-start justify-between gap-3">
+      <div className="text-sm">
+        <label htmlFor={id} className="font-medium text-foreground">
+          Keep the usual wording
+        </label>
+        <p id={`${id}-line`} className="text-muted-foreground" data-testid="front-page-voice-line">
+          {plain
+            ? `${LOOK_NAMES[look]} changes only how your paper looks.`
+            : `${VOICE_LINE[voice]} This starts with your next paper.`}
+        </p>
+      </div>
+      <Switch id={id} aria-describedby={`${id}-line`} checked={plain} onCheckedChange={onChange} disabled={disabled} />
+    </div>
+  );
+}
 
 /** The paper's name, the line under it, and what it wears. */
 export function NameScreen({
@@ -64,6 +115,7 @@ export function NameScreen({
   const ids = useId();
   const next: PaperDress = {
     look: draft.look,
+    plainVoice: draft.plainVoice,
     name: oneLine(draft.name, NAME_MAX),
     motto: oneLine(draft.motto, MOTTO_MAX),
   };
@@ -71,14 +123,19 @@ export function NameScreen({
     <SettingScreen
       title="Name and look"
       place={place}
-      changed={next.name !== dress.name || next.motto !== dress.motto || next.look !== dress.look}
+      changed={
+        next.name !== dress.name ||
+        next.motto !== dress.motto ||
+        next.look !== dress.look ||
+        next.plainVoice !== dress.plainVoice
+      }
       saving={saving}
       onSave={() => onSave(next)}
     >
       {byAssistant && (
         <Notice>
           Your Assistant's morning papers don't use your name and tagline yet, and only wear your look here in the app.
-          Papers you print yourself use all three.
+          Their stories keep the usual wording. Papers you print yourself use everything you set here.
         </Notice>
       )}
       <Nameplate name={next.name} motto={next.motto} />
@@ -111,10 +168,17 @@ export function NameScreen({
         paper={paper}
         disabled={saving}
       />
+      <VoiceRow
+        look={draft.look}
+        plain={draft.plainVoice}
+        onChange={(plainVoice) => set({ plainVoice })}
+        disabled={saving}
+      />
       <HowThisWorks>
         <p>
           Your papers wear the look here in the app straight away, and on your public page from the next one you print.
         </p>
+        <p>The wording that comes with a look starts with the next paper you print.</p>
       </HowThisWorks>
     </SettingScreen>
   );

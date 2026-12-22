@@ -154,6 +154,27 @@ describe("a print uses the paper's own name, topics and teams", () => {
     forgetHeldSchedules();
   });
 
+  it("is written in the voice the look brings, in the plain one when the reader keeps it, or while the schedule is locked", async () => {
+    const voiceOf = async (more?: string[][]) => {
+      resetPrintJob();
+      forgetHeldSchedules();
+      engine.printFrontPage.mockClear();
+      if (more) holdSchedule(A, 10, { public: [], private: [...SCHEDULE.private, ...more] });
+      start(A);
+      return (await asked()).context.voice ?? "plain";
+    };
+    expect(await voiceOf([["look", "velvet"]])).toBe("programme");
+    expect(
+      await voiceOf([
+        ["look", "velvet"],
+        ["voice", "plain"],
+      ]),
+    ).toBe("plain");
+    expect(await voiceOf([])).toBe("plain");
+    rememberLook(A, "velvet");
+    expect(await voiceOf()).toBe("plain");
+  });
+
   it("reads them from the schedule this session has open", async () => {
     holdSchedule(A, 10, SCHEDULE);
     start(A);

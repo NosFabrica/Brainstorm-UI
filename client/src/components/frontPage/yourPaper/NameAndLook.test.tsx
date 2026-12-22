@@ -3,7 +3,7 @@ import { act, fireEvent, render, screen, waitFor, within } from "@testing-librar
 import { NameScreen, type PaperDress } from "./NameAndLook";
 import type { ScreenPlace } from "./SettingsList";
 
-const saved: PaperDress = { name: "The Daily Me", motto: "", look: "brainstorm" };
+const saved: PaperDress = { name: "The Daily Me", motto: "", look: "brainstorm", plainVoice: false };
 const place: ScreenPlace = { onBack: vi.fn(), goTo: vi.fn(), asked: { current: null }, onUnsaved: vi.fn() };
 const show = ({ dress = saved, ...props }: Partial<Parameters<typeof NameScreen>[0]> = {}) => {
   const onSave = vi.fn().mockResolvedValue({ ok: true });
@@ -44,6 +44,25 @@ describe("Name and look (the Your paper panel)", () => {
     expect(onSave).not.toHaveBeenCalled();
     await pressSave();
     expect(onSave).toHaveBeenCalledWith({ ...saved, look: "metro" });
+  });
+
+  it("says what a look does to the wording, and lets the reader keep the usual one", async () => {
+    const { onSave } = show();
+    // Brainstorm's own look leaves the wording alone.
+    expect(screen.queryByRole("switch")).toBeNull();
+    fireEvent.click(screen.getByRole("radio", { name: "Airmail" }));
+    expect(screen.getByTestId("front-page-voice-line")).toHaveTextContent(
+      "Stories are told like a letter, in the order things happened. This starts with your next paper.",
+    );
+    const keep = screen.getByRole("switch", { name: "Keep the usual wording" });
+    expect(keep).not.toBeChecked();
+    fireEvent.click(keep);
+    expect(screen.getByTestId("front-page-voice-line")).toHaveTextContent("Airmail changes only how your paper looks.");
+    // It stays kept under another look.
+    fireEvent.click(screen.getByRole("radio", { name: "Funnies" }));
+    expect(screen.getByRole("switch")).toBeChecked();
+    await pressSave();
+    expect(onSave).toHaveBeenCalledWith({ ...saved, look: "funnies", plainVoice: true });
   });
 
   it("the arrow keys pick a look too", async () => {

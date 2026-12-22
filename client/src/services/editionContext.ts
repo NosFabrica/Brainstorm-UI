@@ -19,6 +19,7 @@ import {
   type KnownEdition,
 } from "@/lib/frontPage/edition";
 import { utcDay, type EditionEntry } from "@/lib/frontPage/observerSite";
+import type { VoiceId } from "@/lib/frontPage/readerSettings";
 import { fetchBlob, leadHeadline } from "@/services/observerSite";
 
 /** How many of the newest editions are read back for the masthead, motto and sections. */
@@ -96,12 +97,15 @@ export async function loadEditionContext({
   pubkey,
   history,
   zone,
+  voice,
   now = Date.now(),
   signal,
 }: {
   pubkey: string;
   history: EditionHistory;
   zone: string | null;
+  /** The voice this paper is written in; none is plain. */
+  voice?: VoiceId;
   now?: number;
   signal?: AbortSignal;
 }): Promise<EditionContext> {
@@ -160,7 +164,10 @@ export async function loadEditionContext({
   const again = newest[0]?.day === today && clock.day(Math.floor(newest[0].at)) === clock.day(Math.floor(now / 1000));
 
   return {
-    paper: standingPaper(read.filter((html): html is string => !!html)),
+    paper: standingPaper(
+      read.filter((html): html is string => !!html),
+      voice,
+    ),
     number: last === null ? counted : again ? last : Math.max(counted, last + 1),
     recent: recentHeadlines(known, today),
     clock,

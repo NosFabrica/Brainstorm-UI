@@ -7,6 +7,8 @@
  * Matched to Amethyst's `commons/.../frontpage/FrontPageEdition.kt`.
  */
 import { browserTimeZone, isValidTimeZone, zoneOffset } from "@/lib/scheduledTasks";
+import type { VoiceId } from "./readerSettings";
+import { writtenIn } from "./voices";
 import type { Forecast } from "./weather";
 
 /** The paper's house name: its masthead until an edition announces another (`standingPaper`). */
@@ -177,6 +179,8 @@ export interface EditionContext {
    * another. Brainstorm's own: Amethyst's print doesn't read the tag yet.
    */
   readerMasthead?: string | null;
+  /** The voice the paper is written in (./voices); none is plain. The app notes it on the page. */
+  voice?: VoiceId;
   /** The line the reader wrote to go under it (the schedule's `motto` tag): printed in place of the standing motto. */
   readerMotto?: string | null;
   /**
@@ -333,13 +337,16 @@ export function announcedIn(html: string): Announced {
 
 /**
  * The paper as `pages` (newest first) leave it: each of the masthead, the motto and the
- * sections from the newest page that announces it; the house name, and none, otherwise.
+ * sections from the newest page that announces it; the house name, and none, otherwise. The
+ * motto and the sections are in the words of the voice that wrote them, so they are taken only
+ * from a page written in `voice`.
  */
-export function standingPaper(pages: readonly string[]): StandingPaper {
+export function standingPaper(pages: readonly string[], voice: VoiceId = "plain"): StandingPaper {
   const read = pages.map(announcedIn);
+  const sameVoice = pages.filter((page) => writtenIn(page) === voice).map(announcedIn);
   return {
     masthead: read.find((r) => r.masthead)?.masthead ?? MASTHEAD,
-    motto: read.find((r) => r.motto)?.motto ?? null,
-    sections: read.find((r) => r.sections)?.sections ?? [],
+    motto: sameVoice.find((r) => r.motto)?.motto ?? null,
+    sections: sameVoice.find((r) => r.sections)?.sections ?? [],
   };
 }

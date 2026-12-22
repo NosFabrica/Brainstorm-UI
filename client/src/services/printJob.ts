@@ -25,6 +25,7 @@ import {
   observerMasthead,
   observerMotto,
   observerOutlets,
+  observerVoice,
   privateSections,
   type PersonalSection,
   LOOKS,
@@ -499,16 +500,17 @@ export function startPrint(start: StartPrint) {
 }
 
 /**
- * The paper's own name, topics, teams and outlets, from the schedule this session has open for the
+ * The paper's own name, voice, topics, teams and outlets, from the schedule this session has open for the
  * account (`heldScheduleTags`): what "Your paper" and the first-run questions saved. None
  * of them while the schedule is locked or absent, and the paper then prints as it always did.
  */
 function readerPaper(pubkey: string) {
   const tags = heldScheduleTags(pubkey);
-  if (!tags) return { masthead: null, motto: null, topics: [], teams: [], outlets: [] };
+  if (!tags) return { masthead: null, motto: null, voice: "plain" as const, topics: [], teams: [], outlets: [] };
   return {
     masthead: observerMasthead(tags),
     motto: observerMotto(tags),
+    voice: observerVoice(tags),
     topics: observerList(tags, TOPICS_TAG),
     teams: observerList(tags, TEAMS_TAG),
     outlets: observerOutlets(tags),
@@ -657,6 +659,7 @@ async function runPrint(id: number, controller: AbortController, opts: StartPrin
       pubkey,
       history: { site: [], servers: [], ...opts.history, session: readLast(pubkey) ?? opts.history?.session ?? null },
       zone: opts.zone ?? null,
+      voice: paper.voice,
       signal: controller.signal,
     })
       .catch(() => emptyContext(EditionClock.forReader(opts.zone ?? null)))
@@ -665,6 +668,7 @@ async function runPrint(id: number, controller: AbortController, opts: StartPrin
         const weather = await forecast;
         return {
           ...gathered,
+          ...(paper.voice !== "plain" ? { voice: paper.voice } : {}),
           ...(paper.masthead ? { readerMasthead: paper.masthead } : {}),
           ...(paper.motto ? { readerMotto: paper.motto } : {}),
           ...(weather ? { forecast: weather } : {}),
