@@ -899,6 +899,21 @@ describe("printFrontPage", () => {
     ]);
   });
 
+  it("says who the sources of the page are", async () => {
+    vi.stubGlobal("fetch", provider({ pages: [PAGE] }));
+    const result = await printFrontPage({
+      key,
+      model: "m",
+      observer: OBSERVER,
+      readerName: "R",
+      relay: fakeRelay().relay as never,
+    });
+    if (result.status !== "printed") throw new Error(result.status);
+    const doc = new DOMParser().parseFromString(result.html, "text/html");
+    const source = Array.from(doc.querySelectorAll("a")).find((a) => a.textContent === "source");
+    expect(source?.title).toBe("Alice");
+  });
+
   it("sets the reader's forecast under the nameplate of the page that passes, and tells the writer nothing of it", async () => {
     const page = PAGE.replace(
       "<h1>The Nostr Observer</h1>",
