@@ -46,21 +46,21 @@ describe("Name and look (the Your paper panel)", () => {
     expect(onSave).toHaveBeenCalledWith({ ...saved, look: "metro" });
   });
 
-  it("says what a look does to the wording, and lets the reader keep the usual one", async () => {
+  it("the writing matches the look until the reader says otherwise, and the line says what that does", async () => {
     const { onSave } = show();
-    // Brainstorm's own look leaves the wording alone.
+    // Brainstorm's own look leaves the writing alone.
     expect(screen.queryByRole("switch")).toBeNull();
     fireEvent.click(screen.getByRole("radio", { name: "Airmail" }));
     expect(screen.getByTestId("front-page-voice-line")).toHaveTextContent(
-      "On: Airmail changes only how your paper looks. Off: from your next paper, stories are told like a letter, in the order things happened.",
+      "On: from your next paper, stories are told like a letter, in the order things happened. Off: Airmail changes only how your paper looks.",
     );
-    const keep = screen.getByRole("switch", { name: "Keep the usual wording" });
-    expect(keep).not.toBeChecked();
-    fireEvent.click(keep);
-    expect(keep).toBeChecked();
-    // It stays kept under another look.
+    const matches = screen.getByRole("switch", { name: "Writing style matches the look" });
+    expect(matches).toBeChecked();
+    fireEvent.click(matches);
+    expect(matches).not.toBeChecked();
+    // It stays off under another look.
     fireEvent.click(screen.getByRole("radio", { name: "Funnies" }));
-    expect(screen.getByRole("switch")).toBeChecked();
+    expect(screen.getByRole("switch")).not.toBeChecked();
     await pressSave();
     expect(onSave).toHaveBeenCalledWith({ ...saved, look: "funnies", plainVoice: true });
   });
