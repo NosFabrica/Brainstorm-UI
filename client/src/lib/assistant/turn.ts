@@ -20,6 +20,10 @@ import type { Library } from "@/lib/assistant/instructions/find";
 import { correctionOf } from "@/lib/assistant/claims";
 import { DRAFT_POST } from "@/lib/assistant/posts/posts";
 import { postsDrafted, withRoom } from "@/lib/assistant/history";
+import { openAsk } from "@/lib/assistant/writing/ask";
+import { voice } from "@/lib/assistant/writing/voice";
+import { openDesk } from "@/lib/assistant/writing/writing";
+import { inTime } from "@/lib/inTime";
 import type {
   AgentMessage,
   AssistantTurn,
@@ -32,6 +36,8 @@ import type {
 
 /** How many times one turn may ask the model: a draft, a fix or two, an answer. Capabilities add their own. */
 const MAX_STEPS = 6;
+/** How long a turn waits for how the person writes before it goes on without. */
+const VOICE_WAIT_MS = 1_000;
 /** What the person reads where the model ended without a word, and nothing that was done says more. */
 const NOTHING_DONE = "I couldn't get that drafted. Try saying what to add another way.";
 /** What the person reads where they stopped a turn before it said anything. */
@@ -76,6 +82,11 @@ export async function assistantTurn<T extends { tags: string[][] }>(
   // A turn that ended on a failure says nothing more: whatever its other work was still doing
   // comes back to a turn the person has already been told failed.
   let ended = false;
+  let mine: string[] = [];
+  // What a draft is held to: all that was said, what a long conversation let go of too, and what the
+  // screen says. Their older posts are how they write, and nothing they said now.
+  const heardNow = () => [...history, ...messages.slice(kept.length)];
+  const toldNow = () => open.filter((c) => c.id !== voice.id).flatMap((c) => c.context ?? []);
   const context: TurnContext = {
     history: kept,
     said,
@@ -83,11 +94,16 @@ export async function assistantTurn<T extends { tags: string[][] }>(
     doing: (step) => {
       if (!ended) deps.doing?.(step);
     },
+    desk: openDesk(heardNow, toldNow, () => mine),
+    toAsk: openAsk(heardNow, toldNow),
+    get mine() {
+      return mine;
+    },
     get ended() {
       return ended;
     },
   };
-  const open = CAPABILITIES.flatMap((m) => m.open(deps, context) ?? []);
+  const open: Capability<T>[] = CAPABILITIES.flatMap((m) => m.open(deps, context) ?? []);
   const parts = (): TurnParts<T> => ({
     outcomes: [],
     posts: [],
@@ -97,6 +113,7 @@ export async function assistantTurn<T extends { tags: string[][] }>(
     plans: [],
     feed: null,
     notices: null,
+    health: null,
     found: [],
     page: null,
     changes: [],
@@ -132,7 +149,8 @@ export async function assistantTurn<T extends { tags: string[][] }>(
   };
   const guide = guideFor<T>(libraryNow, context, deps.skill ? skillNamed(deps.skill)?.id : undefined);
   const all = [...open, guide];
-  await guide.prepare();
+  const own = deps.voice?.() ?? Promise.resolve([]);
+  [mine] = await Promise.all([inTime(own, () => [], VOICE_WAIT_MS), guide.prepare()]);
   /** What a call to the model is offered and told, as the capabilities stand now. */
   const offer = () => {
     const tools = all.flatMap((c) => c.tools);
@@ -217,7 +235,7 @@ export async function assistantTurn<T extends { tags: string[][] }>(
       (messages.some((m) => m.role === "tool" && claim.by.test(m.name)) ||
         // Posts of turns let go are known by the note of them alone.
         (claim.by.test(DRAFT_POST) && postsDrafted(messages).size > 0));
-    if (claim && !before) return done(claim.instead);
+    if (claim?.instead && !before) return done(claim.instead);
     // What the person is shown is what the conversation holds: a model that ends without a word
     // would otherwise leave an empty message behind, which a provider refuses on every turn after.
     if (!reply.toolCalls.length) return done(reply.text?.trim() || inPlainWords());

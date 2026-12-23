@@ -6,6 +6,7 @@ import type { MouseEvent } from "react";
 import { FileText, PenLine } from "lucide-react";
 import { Link } from "wouter";
 import { ChoiceList } from "@/components/items/assistant/ChoiceList";
+import { Voiced } from "@/components/items/assistant/Voiced";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { minutesToRead, wordCount } from "@/lib/articles/article";
@@ -97,6 +98,7 @@ export function ArticleCard({
                 ? `${waiting} ${waiting === 1 ? "suggestion" : "suggestions"} to look at`
                 : `Draft · ${words} ${words === 1 ? "word" : "words"} · ${minutesToRead(words)} min read`}
           </p>
+          {draft && <Voiced by={entry} />}
         </div>
       </div>
       {draft &&

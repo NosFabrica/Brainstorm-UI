@@ -10,7 +10,8 @@
  * are decided by code (lib/postTemplate), never by the model.
  */
 import { DRAFTED } from "@/lib/assistant/claims";
-import { aroundTold, saidBy, type AnswerAround } from "@/lib/assistant/posts/around";
+import { writtenOut } from "@/lib/assistant/writing/writtenOut";
+import { aroundTold, saidBy, THEIR_WAY, type AnswerAround } from "@/lib/assistant/posts/around";
 import { postsDrafted } from "@/lib/assistant/history";
 import type { CapabilityModule, PostDraft, ToolSpec } from "@/lib/assistant/types";
 import { kindLabel } from "@/lib/kindLabel";
@@ -169,6 +170,13 @@ async function whoIs(
 
 export const posts: CapabilityModule = {
   id: "posts",
+  short: {
+    // How they write was for the answer drafted then. It isn't sent again, as they may have turned it off since.
+    [READ_POST]: (output) => {
+      const { [THEIR_WAY]: _, ...rest } = (output ?? {}) as Record<string, unknown>;
+      return rest;
+    },
+  },
   open: (deps, turn) => {
     if (!deps.posting) return null;
     const bench = deps.answering;
@@ -213,7 +221,10 @@ export const posts: CapabilityModule = {
       // One put right keeps its key, so its card is the one that changes; any other is a new draft.
       const known = replaces && (draftedBefore.has(replaces) || drafted.some((p) => p.key === replaces));
       const key = known ? replaces : `post-${turn.tail()}`;
-      if (!bench) return put({ key, text }, {});
+      if (!bench) {
+        const toAsk = known ? null : turn.toAsk([text]);
+        return toAsk ? { status: "problems", message: toAsk } : put({ key, text }, {});
+      }
 
       const answers = words(input?.answers);
       const quotes = words(input?.quotes);
@@ -246,6 +257,9 @@ export const posts: CapabilityModule = {
       if (more?.length && as === "comment") return problem("a comment is one post. Say it in one, or draft a thread.");
       const then = more?.length ? { then: more } : {};
       const all = textsOf({ text, ...then });
+      // An answer or a quote has what it is for to go by, and a change what it changes.
+      const toAsk = as === "post" && !known ? turn.toAsk(all) : null;
+      if (toAsk) return { status: "problems", message: toAsk };
       const names = namesIn(all.join("\n\n"), input?.people);
       const who = await Promise.all(
         names.map((name) => {
@@ -261,19 +275,34 @@ export const posts: CapabilityModule = {
           ...(as !== "post" && { to: (on.answers ?? on.quotes)!.author }),
           ...(who.length && { people: Object.fromEntries(who.map((w) => [`@${w.person.name}`, w.told])) }),
         },
+        before && textsOf(before),
       );
     };
 
-    const put = (post: PostDraft, said: Record<string, unknown>) => {
+    const put = (post: PostDraft, said: Record<string, unknown>, before?: string[]) => {
       const at = drafted.findIndex((p) => p.key === post.key);
       if (at >= 0) drafted.splice(at, 1);
-      drafted.push(post);
-      return { status: "drafted", id: post.key, ...said, published: false };
+      drafted.push({ ...post, ...(turn.mine.length > 0 && { voiced: true }) });
+      const on = post.answers ?? post.quotes;
+      const looked = turn.desk.look({
+        id: post.key,
+        texts: textsOf(post),
+        said: before,
+        read: on && [on.event.content],
+        names: post.people?.map((person) => person.name),
+        put: ([text, ...then]) => {
+          const now = drafted.findIndex((p) => p.key === post.key);
+          if (now < 0) return false;
+          drafted[now] = { ...drafted[now], text, ...(then.length && { then }) };
+          return true;
+        },
+      });
+      return { status: "drafted", id: post.key, ...said, published: false, ...looked };
     };
 
     return {
       id: "posts",
-      claims: [DRAFTED],
+      claims: [DRAFTED, writtenOut(turn.said)],
       tools: [draftPostTool(!!bench, !!bench?.threads), ...(bench ? [readPostTool()] : [])],
       rules: [],
       // One after another: a draft put right in the same reply is the one drafted before it.

@@ -133,7 +133,7 @@ export const making: CapabilityModule = {
       if (why) return problem(`${why} Ask them, if they haven't said. Today is ${today()}.`);
       const at = drafted.findIndex((d) => d.key === key);
       if (at >= 0) drafted.splice(at, 1);
-      drafted.push({ key, ...words });
+      drafted.push({ key, ...words, ...(turn.mine.length > 0 && { voiced: true }) });
       return { status: "drafted", id: key, ...said, published: false };
     };
 
@@ -166,11 +166,35 @@ export const making: CapabilityModule = {
         );
       if (!isZone(makes.zone)) return problem(`${makes.zone} isn't a time zone. Give one like Europe/Lisbon.`);
       const { when, yours } = whenOf(makes, zone, "en-US");
-      return put(
-        before?.key ?? `event-${turn.tail()}`,
-        { text: given(input.title) ?? before?.text ?? "", makes },
+      const key = before?.key ?? `event-${turn.tail()}`;
+      const title = given(input.title) ?? before?.text ?? "";
+      const told = put(
+        key,
+        { text: title, makes },
         { when, zone: makes.zone, ...(yours && { for_them: yours }), ...(makes.place && { place: makes.place }) },
       );
+      if (told.status !== "drafted") return told;
+      const looked = turn.desk.look({
+        id: key,
+        texts: [title, makes.about ?? ""],
+        // Its day, hour and place are fields of their own, settled above: what it says may name them.
+        said: [
+          when,
+          yours ?? "",
+          makes.time ?? "",
+          makes.endTime ?? "",
+          makes.place ?? "",
+          before?.text ?? "",
+          was.about ?? "",
+        ],
+        put: ([text, about]) => {
+          const at = drafted.findIndex((d) => d.key === key);
+          if (at < 0) return false;
+          drafted[at] = { ...drafted[at], text, makes: trimmed<EventPlan>({ ...makes, about }) };
+          return true;
+        },
+      });
+      return { ...told, ...looked };
     };
 
     /** A time to close at: as given, as it was, or a week from now. Undefined to stay open; null where it isn't one. */

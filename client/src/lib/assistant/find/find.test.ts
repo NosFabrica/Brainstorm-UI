@@ -271,8 +271,8 @@ describe("the events they said they're going to", () => {
   it("are never answered by the model, whatever it says", () => {
     const [claim] = open({ going: vi.fn() }).claims!;
     for (const said of ["I've RSVP'd you.", "I have marked you as going.", "I RSVPed for you", "I’ve signed you up!"])
-      expect(said).toMatch(claim.said);
-    for (const said of ["You've RSVP'd to one.", "Press I'm going to RSVP."]) expect(said).not.toMatch(claim.said);
+      expect(claim.said.test(said)).toBe(true);
+    for (const said of ["You've RSVP'd to one.", "Press I'm going to RSVP."]) expect(claim.said.test(said)).toBe(false);
     expect([FIND_THINGS, MY_EVENTS].some((name) => claim.by.test(name))).toBe(false);
   });
 

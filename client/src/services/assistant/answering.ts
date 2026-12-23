@@ -1,16 +1,18 @@
 /**
  * Reads what an answer is written from (lib/assistant/posts/around): the posts above the one being
- * answered, a few of the others' answers, and the person's own recent words. Reads only, and keeps
- * nothing. The person is waiting on it, so what hasn't come in a few seconds is gone on without.
+ * answered, a few of the others' answers, and the person's own recent words, which the chat's other
+ * drafts are written from too (`readOwnPosts`). Reads only, and keeps nothing. The person is waiting
+ * on it, so what hasn't come in a few seconds is gone on without.
  */
 import type { NostrEvent } from "nostr-tools";
-import { howTheyWrite, type AnswerAround } from "@/lib/assistant/posts/around";
+import { howTheyWrite, ownPosts, type AnswerAround } from "@/lib/assistant/posts/around";
 import { askAnswer } from "@/lib/askOnce";
 import { coordinateOf } from "@/lib/dlistFields";
 import { inTime } from "@/lib/inTime";
 import { nameOf } from "@/lib/displayName";
 import { eventStore } from "@/lib/eventStore";
 import { replyRefs } from "@/lib/noteRefs";
+import { ownVoiceOn } from "@/lib/ownVoice";
 import type { PostOn } from "@/lib/postTemplate";
 import { outboxRelays } from "@/lib/relayRouting";
 import { PROFILE_RELAYS } from "@/lib/relays";
@@ -69,12 +71,17 @@ async function readOthers(post: NostrEvent, me: string): Promise<NostrEvent[]> {
     .reverse();
 }
 
+/** The person's own latest, for how they write: none is asked for where they'd rather it weren't (lib/ownVoice). */
 async function readMine(me: string): Promise<NostrEvent[]> {
+  if (!ownVoiceOn()) return [];
   const mine = await askAnswer(`own-words:${me}`, MINE_WINDOW, async () =>
     fetchEventsByFilter({ kinds: [1, 1111], authors: [me], limit: 80 }, await outboxRelays(me), WAIT_MS),
   );
   return (mine ?? []) as NostrEvent[];
 }
+
+/** How the person writes, for something new of theirs. */
+export const readOwnPosts = async (me: string): Promise<string[]> => ownPosts(await readMine(me));
 
 export async function readAround({ event }: PostOn, me: string): Promise<AnswerAround> {
   const [above, others, mine] = await Promise.all([

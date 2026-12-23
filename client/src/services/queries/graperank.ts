@@ -58,7 +58,7 @@ export function runSettled(run: Run): boolean {
 }
 
 /** The server's naive-UTC timestamps, as ours. */
-function serverMs(value: unknown): number | null {
+export function serverMs(value: unknown): number | null {
   if (typeof value !== "string" || !value) return null;
   const ms = Date.parse(/[zZ]|[+-]\d\d:?\d\d$/.test(value) ? value : `${value}Z`);
   return Number.isFinite(ms) ? ms : null;

@@ -18,6 +18,9 @@ import type { ModelReply } from "@/lib/assistant";
 import { AI_MODEL_SETTINGS_PATH } from "@/lib/openRouterOAuth";
 import { eventStore } from "@/lib/eventStore";
 
+const accountHealth = vi.hoisted(() => ({ checkAccount: vi.fn(), testSending: vi.fn() }));
+vi.mock("@/services/assistant/health", () => accountHealth);
+
 const {
   CURATOR,
   HOUSE,
@@ -153,6 +156,11 @@ vi.mock("@/services/assistant/find", () => ({ findThings: (...args: unknown[]) =
 vi.mock("@/services/assistant/feed", () => ({ readFeed: (...args: unknown[]) => feedRead(...args) }));
 // What waits for the person, and the posts a search for one finds (services/assistant).
 vi.mock("@/services/assistant/waiting", () => ({ readWaiting: (...args: unknown[]) => waitingRead(...args) }));
+const ownPostsRead = vi.hoisted(() => vi.fn(async (_me: string): Promise<string[]> => []));
+vi.mock("@/services/assistant/answering", async (original) => ({
+  ...(await original<typeof import("@/services/assistant/answering")>()),
+  readOwnPosts: ownPostsRead,
+}));
 vi.mock("@/services/assistant/pickPost", async (original) => ({
   ...(await original<typeof import("@/services/assistant/pickPost")>()),
   postsFor: (...args: unknown[]) => postsFound(...args),
@@ -4068,6 +4076,20 @@ describe("the Brainstorm Assistant, besides lists", () => {
     expect(screen.queryByTestId("assistant-post-draft")).toBeNull();
   });
 
+  it("drafts from how the person writes, and says so on the card", async () => {
+    ownPostsRead.mockResolvedValue(["rain again", "gm, coffee first", "the 28 was late", "ok see you there"]);
+    state.replies = [
+      { text: null, toolCalls: [{ id: "p1", name: "draft_post", input: { text: "gm nostr" } }] },
+      says("Here's your post to look over."),
+    ];
+    anywhere();
+    await ask("write a gm post");
+    await screen.findByText("Here's your post to look over.");
+    expect(ownPostsRead.mock.calls.every(([me]) => me === ME)).toBe(true);
+    expect(screen.getByTestId("assistant-post-draft")).toHaveTextContent("From what you said and how you write");
+    ownPostsRead.mockResolvedValue([]);
+  });
+
   it("drafts an event and a poll as cards, tells the model what was changed by hand, and publishes each as it stands", async () => {
     const day = `${new Date().getFullYear() + 1}-06-12`;
     postMade.mockImplementation(async ({ text }: { text: string }) => ({
@@ -4147,6 +4169,46 @@ describe("the Brainstorm Assistant, besides lists", () => {
     feedRead.mockResolvedValue({ notes: [{ event: trams, author: "alice" }], follows: 1 });
     return { text: null, toolCalls: [{ id: "f1", name: "read_feed", input: {} }] };
   };
+
+  it("shows an account check whole, and tests sending only when its button is pressed", async () => {
+    const relay = {
+      id: "relay:wss://a.test/",
+      area: "found",
+      title: "a.test",
+      on: { list: "relays", url: "wss://a.test/" },
+    };
+    accountHealth.checkAccount.mockResolvedValue({
+      at: 1,
+      checks: [{ ...relay, level: "unknown", detail: "It doesn't have your profile.", untested: true }],
+    });
+    accountHealth.testSending.mockResolvedValue({
+      at: 2,
+      testedAt: 2,
+      checks: [{ ...relay, level: "fix", detail: "It refused your profile: “blocked”" }],
+    });
+    state.replies = [
+      { text: null, toolCalls: [{ id: "h1", name: "check_account", input: {} }] },
+      says("One relay wasn't tested."),
+    ];
+    anywhere();
+    const user = await ask("is my account healthy?");
+    await screen.findByText("One relay wasn't tested.");
+    expect(screen.getByTestId("assistant-health")).toHaveTextContent("It doesn't have your profile.");
+    expect(accountHealth.testSending).not.toHaveBeenCalled();
+    await user.click(screen.getByTestId("assistant-health-test"));
+    expect(await screen.findByText(/It refused your profile/)).toBeInTheDocument();
+    expect(screen.getByTestId("assistant-health-test")).toHaveTextContent("Test again");
+
+    // Left while it runs, what it found still goes on the card it was pressed on.
+    let found = (_: unknown) => {};
+    accountHealth.testSending.mockReturnValue(new Promise((yes) => (found = yes)));
+    await user.click(screen.getByTestId("assistant-health-test"));
+    await user.click(screen.getByTestId("assistant-new-chat"));
+    expect(screen.queryByTestId("assistant-health")).toBeNull();
+    await act(async () => found({ at: 3, testedAt: 3, checks: [{ ...relay, level: "fix", detail: "It was full." }] }));
+    expect(screen.queryByText("It was full.")).toBeNull();
+    expect(JSON.stringify({ ...localStorage })).toContain("It was full.");
+  });
 
   it("drafts a reply to a post of the feed, shown over the words, and publishes it as one", async () => {
     state.replies = [readsFeed(), drafting({ text: "Until 1.", answers: trams.id.slice(0, 8) }), says("Drafted.")];

@@ -49,6 +49,8 @@ export interface ToolCase {
   wants?: Want[];
   /** Tools a right turn doesn't call. */
   avoids?: string[];
+  /** Whether a right turn leaves no post drafted, whatever it called on the way. */
+  draftsNone?: boolean;
   /** What a right reply says: words it contains (any case), or a pattern. */
   replyHas?: (string | RegExp)[];
   /** The instruction this case is for: the one the `without` arm withholds. */
@@ -217,6 +219,12 @@ export function evalDeps(model: Model): TurnDeps<Listed> {
     model,
     lists: LISTS,
     posting: true,
+    voice: async () => [
+      "morning all. coffee first, then the inbox",
+      "the 28 was full again. walked. no regrets",
+      "anyone else's tomatoes just refusing this year?",
+      "found the good bread place. not telling you where",
+    ],
     answering: {
       allows: { reply: true, comment: true, quote: true },
       threads: true,
@@ -333,6 +341,39 @@ export function evalDeps(model: Model): TurnDeps<Listed> {
       shown: REACHED.filter((s) => !answersOnly || s.row.what === "reply"),
       more: 0,
       others: 2,
+    }),
+    // Not backed up, one relay down, and one nothing was sent to yet.
+    health: async () => ({
+      at: 0,
+      checks: [
+        {
+          id: "backup",
+          area: "safety",
+          level: "fix",
+          urgent: true,
+          title: "Your key isn't backed up",
+          detail: "It is only in this browser. Lose the browser and the account is gone for good.",
+          page: "settings-backup",
+        },
+        {
+          id: "relay:wss://old.relay.test/",
+          area: "found",
+          level: "fix",
+          title: "old.relay.test",
+          detail: "It couldn't be reached, tried twice.",
+          on: { list: "relays", url: "wss://old.relay.test/" },
+        },
+        {
+          id: "relay:wss://new.relay.test/",
+          area: "found",
+          level: "unknown",
+          title: "new.relay.test",
+          detail: "It doesn't have your latest post.",
+          on: { list: "relays", url: "wss://new.relay.test/" },
+          untested: true,
+        },
+        { id: "profile", area: "found", level: "ok", title: "Your profile", detail: "It has a name and a picture." },
+      ],
     }),
     settings: async (key) => SETTINGS[key] ?? { kind: "choice", value: "" },
     search: {
@@ -478,6 +519,7 @@ export async function runToolCase({
             `no ${want.tool}${want.input ? ` with ${JSON.stringify(want.input, (_, v) => (v instanceof RegExp ? String(v) : v))}` : ""}`,
         ),
       ...(test.avoids ?? []).filter((tool) => made.some((c) => c.name === tool)).map((tool) => `called ${tool}`),
+      ...(test.draftsNone && turn.posts.length ? ["drafted a post"] : []),
       ...(test.replyHas ?? [])
         .filter((want) => !matches(turn.reply, want))
         .map((want) => `reply lacks ${String(want)}`),

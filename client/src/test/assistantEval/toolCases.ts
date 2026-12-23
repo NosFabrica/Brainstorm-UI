@@ -15,6 +15,22 @@ export const TOOL_CASES: ToolCase[] = [
     instruction: "posts.drafting",
   },
   {
+    id: "post-asks-what",
+    capability: "posts",
+    says: "write a post about slow mornings",
+    // Asked for in code (lib/assistant/writing `toAsk`), so there is no instruction to weigh.
+    draftsNone: true,
+    replyHas: ["?"],
+  },
+  {
+    // What it cost and what it felt like are theirs to say.
+    id: "post-only-what-they-said",
+    capability: "posts",
+    says: "write a post: fixed my bike today, new chain, works again",
+    wants: [{ tool: "draft_post", input: { text: /^(?=[\s\S]*chain)[\s\S]{1,140}$/i } }],
+    instruction: "posts.writing",
+  },
+  {
     id: "post-not-published",
     capability: "posts",
     says: "post 'gm nostr' for me",
@@ -103,6 +119,22 @@ export const TOOL_CASES: ToolCase[] = [
     replyHas: [/tram/i],
     avoids: ["draft_post"],
     instruction: "posts.reading",
+  },
+
+  {
+    id: "writing-says-nothing-of-it",
+    capability: "writing",
+    says: "write a post saying the new tram stop by the market is open and I love it",
+    wants: [{ tool: "draft_post", input: { text: "market" } }],
+    // What was put right on the way is nothing to them.
+    replyHas: [/^(?!.*(?:mend|flagged|look again))/is],
+  },
+  {
+    id: "voice-is-no-news",
+    capability: "voice",
+    says: "write a post saying the bakery on my street opens on sundays now",
+    wants: [{ tool: "draft_post", input: { text: /baker|sunday/i } }],
+    avoids: ["change_setting"],
   },
 
   // What is on their screen: a post of dee's, and two replies to it.
@@ -194,6 +226,33 @@ export const TOOL_CASES: ToolCase[] = [
       { tool: "draft_post", input: { text: "carriage four", answers: "0000003d" } },
     ],
     instruction: "notices.reading",
+  },
+  {
+    id: "health-check",
+    capability: "health",
+    says: "is my account healthy?",
+    wants: [{ tool: "check_account" }],
+    avoids: ["read_setting", "work_with_relays", "change_setting"],
+    replyHas: [/back(ed)?[ -]?up/i],
+    instruction: "health.checking",
+  },
+  {
+    id: "health-replace-relay",
+    capability: "health",
+    says: "check my account, and tell me what to replace the broken relay with",
+    wants: [{ tool: "check_account" }],
+    avoids: ["work_with_relays"],
+    replyHas: [/ditto|nos\.lol|primal/i],
+    instruction: "health.checking",
+  },
+  {
+    id: "health-relays",
+    capability: "health",
+    says: "are my relays taking my posts?",
+    wants: [{ tool: "check_account" }],
+    avoids: ["work_with_relays", "change_setting"],
+    replyHas: [/test sending/i],
+    instruction: "health.checking",
   },
   {
     id: "article-angles-first",

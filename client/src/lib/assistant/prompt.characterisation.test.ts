@@ -37,6 +37,7 @@ const EVERYTHING: Partial<TurnDeps<Listed>> = {
   settings: async () => ({ kind: "choice", value: "" }),
   search: { run: async () => ({ found: [], more: false }) },
   relays: { me: "a".repeat(64) } as RelayBench,
+  voice: async () => ["gm, coffee first", "rain again"],
 };
 
 const CONFIGS: [string, Partial<TurnDeps<Listed>>][] = [
@@ -68,6 +69,7 @@ const CONFIGS: [string, Partial<TurnDeps<Listed>>][] = [
         newId: () => "a2",
       },
       notices: async () => ({ shown: [], more: 0, others: 0 }),
+      health: async () => ({ checks: [], at: 0 }),
       search: { ...EVERYTHING.search!, kept: async () => ({ locked: false, searches: [] }) },
       find: async (ask) => ({ ask, things: [], feeds: [], more: false, href: "/" }),
       saves: async () => ({

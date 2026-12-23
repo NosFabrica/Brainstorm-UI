@@ -48,20 +48,33 @@ export function serverScopeTags(servers: string[]): string[][] {
   return domains.map((domain) => ["server", domain]);
 }
 
-/** Leave to upload one file, to `servers` and nowhere else, for ten minutes: a header, signed. */
-export const uploadAuth = (hash: string, description: string, servers: string[]): Promise<string> =>
+/** Leave to upload or delete one file, at `servers` and nowhere else, for ten minutes: a header, signed. */
+export const blossomAuth = (
+  verb: "upload" | "delete",
+  hash: string,
+  description: string,
+  servers: string[],
+  account?: BrainstormAccount,
+): Promise<string> =>
   // One signature serves every server we try, and only those: a BUD-11 `server` tag
   // per domain, so a server that saw the token can't spend it anywhere else.
-  nostrAuthHeader({
-    kind: 24242,
-    tags: [
-      ["t", "upload"],
-      ["x", hash],
-      ...serverScopeTags(servers),
-      ["expiration", String(Math.floor(Date.now() / 1000) + 600)],
-    ],
-    content: description,
-  });
+  nostrAuthHeader(
+    {
+      kind: 24242,
+      tags: [
+        ["t", verb],
+        ["x", hash],
+        ...serverScopeTags(servers),
+        ["expiration", String(Math.floor(Date.now() / 1000) + 600)],
+      ],
+      content: description,
+    },
+    account,
+  );
+
+/** Leave to upload one file (`blossomAuth`). */
+export const uploadAuth = (hash: string, description: string, servers: string[]): Promise<string> =>
+  blossomAuth("upload", hash, description, servers);
 
 /**
  * Upload a blob; resolves to its URL. `description` is the auth event's human-readable

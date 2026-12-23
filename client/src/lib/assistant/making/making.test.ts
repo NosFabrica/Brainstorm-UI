@@ -250,3 +250,18 @@ it("a draft let go to keep the conversation short can still be put right", async
     { key: "poll-t1", text: "Best line?", makes: { what: "poll", options: ["The 28", "The 15", "The 12"] } },
   ]);
 });
+
+describe("an event put right after it was drafted again", () => {
+  it("keeps the day it was drafted for last", async () => {
+    const { made, told } = await turn([
+      calls("draft_event", { ...meetup, date: "2027-01-08", about: "Room for 25 people." }),
+      calls("draft_event", { replaces: "event-t1", date: "2027-01-09" }),
+      calls("mend_draft", { id: "event-t1", changes: [{ n: 1, say: "Room for plenty." }] }),
+      says("Drafted."),
+    ]);
+    expect(told[0]).toHaveProperty("look_again");
+    expect(told[2]).toMatchObject({ status: "none" });
+    expect(made).toHaveLength(1);
+    expect(made[0].makes).toMatchObject({ date: "2027-01-09" });
+  });
+});

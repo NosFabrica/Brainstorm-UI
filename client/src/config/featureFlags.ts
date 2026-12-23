@@ -90,6 +90,8 @@ export const FEATURES = {
   /** Drafting calendar events and polls in the chat: each waits for the same policy. */
   chatEvents: onStagingHost(),
   chatPolls: onStagingHost(),
+  /** "Is my account healthy?": the chat's account check, and its card's test of sending to the reader's own relays. */
+  chatHealth: onStagingHost(),
   /** Maybe beside "I'm going", and answering events from the chat's cards. */
   rsvps: onStagingHost(),
   /** Saving things for later, privately: the bookmark on cards and pages, and the Saved page. */

@@ -19,6 +19,7 @@ import { Footer } from "@/components/Footer";
 import { BillingCard } from "@/components/billing/BillingCard";
 import { AiUsageCard } from "@/components/billing/AiUsageCard";
 import { BrainstormAssistantCard } from "@/components/BrainstormAssistantCard";
+import { OwnVoiceCard } from "@/components/settings/OwnVoiceCard";
 import { FEATURES } from "@/config/featureFlags";
 import { NoticesSettingsCard } from "@/components/settings/NoticesSettingsCard";
 import { MessagesSettingsCard } from "@/components/settings/MessagesSettingsCard";
@@ -349,9 +350,12 @@ export default function SettingsPage() {
               )}
               {/* One card while everything happens on this site; the others join it once there are some. */}
               {assistantView === "yours" && (
-                <YourAssistants viewer={user?.pubkey}>
-                  <BrainstormAssistantCard variant="settings" lastCalculated={lastCalculated} />
-                </YourAssistants>
+                <>
+                  <YourAssistants viewer={user?.pubkey}>
+                    <BrainstormAssistantCard variant="settings" lastCalculated={lastCalculated} />
+                  </YourAssistants>
+                  <OwnVoiceCard />
+                </>
               )}
               {(assistantView === "all" || assistantView === "duties") && (
                 <AssistantsTab viewer={user?.pubkey} view={assistantView === "duties" ? "duties" : "assistants"} />

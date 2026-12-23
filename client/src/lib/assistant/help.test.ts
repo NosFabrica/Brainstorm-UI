@@ -23,6 +23,18 @@ describe("help with the words", () => {
     expect(request.system).not.toContain("Does the 28 run late?");
   });
 
+  it("is told what holds for all they publish, where it writes and not where it only mends", async () => {
+    const told = async (how: HelpAsk["how"]) => {
+      const model = answering('["ok", "ha"]');
+      await helpWrite(model, ask({ how, text: "yes" }));
+      return model.mock.calls[0][0].system;
+    };
+    for (const how of ["ideas", "draft", "mine"] as const)
+      expect(await told(how)).toContain("goes out under their name");
+    for (const how of ["shorter", "clearer", "spelling"] as const)
+      expect(await told(how)).not.toContain("goes out under their name");
+  });
+
   it("changes only what it's given: no words, nothing to shorten", async () => {
     const model = answering("x");
     await expect(helpWrite(model, ask({ how: "shorter", text: "  " }))).rejects.toThrow(/nothing/i);

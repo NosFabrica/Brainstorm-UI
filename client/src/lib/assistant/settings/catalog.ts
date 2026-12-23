@@ -136,6 +136,20 @@ export const ASSISTANT_SETTINGS: AssistantSetting[] = [
     ],
   },
   {
+    // Without "write" and "draft", by which near every ask for a post would find it.
+    key: "own-voice",
+    name: "Your voice and style",
+    held: "device",
+    type: "choice",
+    page: "settings-assistant",
+    about:
+      "Whether what you prepare for them sounds like them: their voice and style, copied from what they published lately, which goes to the AI model they use. Kept on this device.",
+    choices: [
+      { value: "on", label: "On" },
+      { value: "off", label: "Off" },
+    ],
+  },
+  {
     key: "trust-preset",
     name: "Trust perspective",
     held: "server",

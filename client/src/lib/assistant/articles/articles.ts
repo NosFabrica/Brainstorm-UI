@@ -45,6 +45,8 @@ export interface ArticleMade {
   id: string;
   title: string;
   did: "drafted" | "suggested";
+  /** Drafted with posts of the person's own to write it by, as a post is (lib/assistant `PostDraft`). */
+  voiced?: boolean;
 }
 
 /** What an article could be: angles to choose between, or the parts of one. */
@@ -163,7 +165,8 @@ export const articles: CapabilityModule = {
     const did = (id: string, title: string, how: ArticleMade["did"]) => {
       const before = made.findIndex((m) => m.id === id);
       const [was] = before < 0 ? [] : made.splice(before, 1);
-      made.push({ id, title, did: was?.did === "drafted" ? "drafted" : how });
+      const all = was?.did === "drafted" ? "drafted" : how;
+      made.push({ id, title, did: all, ...(all === "drafted" && turn.mine.length > 0 && { voiced: true }) });
     };
 
     const plan = (input: Record<string, unknown>) => {
@@ -190,7 +193,19 @@ export const articles: CapabilityModule = {
       if (!bench.keep({ ...newArticle(id), title, subtitle: words(input.subtitle), body, topics }))
         return problem("Nothing was drafted: this browser is out of room to keep it. Say so.");
       did(id, title, "drafted");
-      return { status: "drafted", id, words: wordCount(body), published: false };
+      const looked = turn.desk.look({
+        id,
+        texts: [title, words(input.subtitle), body],
+        put: ([nextTitle, subtitle, story]) => {
+          // Its writer may have been at it meanwhile: then it is theirs.
+          const now = find(id);
+          if (!now || now.body !== body || now.title !== title || now.subtitle !== words(input.subtitle)) return false;
+          if (!bench.keep({ ...now, title: nextTitle, subtitle, body: story })) return false;
+          did(id, nextTitle, "drafted");
+          return true;
+        },
+      });
+      return { status: "drafted", id, words: wordCount(body), published: false, ...looked };
     };
 
     /** The article a call is about, or what to tell the model where that isn't plain. */

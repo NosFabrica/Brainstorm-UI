@@ -6,6 +6,7 @@
 import { useId, useRef, useState, type ReactNode } from "react";
 import { CalendarDays, Globe, Loader2, MapPin, Plus, X } from "lucide-react";
 import type { NostrEvent } from "nostr-tools";
+import { Voiced } from "@/components/items/assistant/Voiced";
 import { EventDateTile } from "@/components/share/EventDateTile";
 import { PollCard } from "@/components/share/PollCard";
 import { Button } from "@/components/ui/button";
@@ -395,6 +396,7 @@ export function MadeCard({
         )}
       </div>
       <div className="border-t border-border px-3.5 py-2.5">
+        <Voiced by={draft} />
         <p className="flex items-start gap-1.5 py-1 text-xs text-slate-600 dark:text-slate-300">
           <Globe className="mt-px h-3.5 w-3.5 shrink-0" aria-hidden />
           <span>

@@ -3,7 +3,8 @@
  * post is read (components/share/answer): one ask of the reader's own AI model, and words back for
  * the box, or a few to pick from. No tools: it can't look up or publish anything, and what it writes
  * is the reader's to change, publish or undo. What it answers from (./posts/around) is read for it,
- * and how to answer is the chat's own skill, `posts.answering`. What needs more than words is the
+ * and how to answer, and what holds for all that is published, are the chat's own skills
+ * (`posts.answering`, `posts.writing`). What needs more than words is the
  * chat's (./turn).
  */
 import type { Model } from "@/lib/assistant";
@@ -92,12 +93,14 @@ export async function helpWrite(
   const words = ask.text.trim();
   if (how !== "ideas" && !words) throw new Error("There's nothing written to change yet.");
   const title = titleOf(on);
-  const skill = needsAround(how) ? (await readInstruction("posts.answering"))?.body : undefined;
+  const skills = needsAround(how)
+    ? await Promise.all(["posts.writing", "posts.answering"].map(async (id) => (await readInstruction(id))?.body))
+    : [];
   const asked = async (more?: string) =>
     (
       await model(
         {
-          system: [SYSTEM, skill].filter(Boolean).join("\n\n"),
+          system: [SYSTEM, ...skills].filter(Boolean).join("\n\n"),
           tools: [],
           messages: [
             {

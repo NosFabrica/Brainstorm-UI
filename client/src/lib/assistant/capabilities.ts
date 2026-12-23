@@ -11,6 +11,7 @@ import { making } from "@/lib/assistant/making/making";
 import { articles } from "@/lib/assistant/articles/articles";
 import { feed } from "@/lib/assistant/feed/feed";
 import { find } from "@/lib/assistant/find/find";
+import { health } from "@/lib/assistant/health/health";
 import { notices } from "@/lib/assistant/notices/notices";
 import { pages } from "@/lib/assistant/pages/pages";
 import { settings } from "@/lib/assistant/settings/settings";
@@ -18,6 +19,8 @@ import { search } from "@/lib/assistant/search/search";
 import { screens } from "@/lib/assistant/screens/screens";
 import { screen } from "@/lib/assistant/screen/screen";
 import { relays } from "@/lib/assistant/relays/relays";
+import { voice } from "@/lib/assistant/writing/voice";
+import { writing } from "@/lib/assistant/writing/writing";
 
 export const CAPABILITIES: readonly CapabilityModule[] = [
   lists,
@@ -25,8 +28,10 @@ export const CAPABILITIES: readonly CapabilityModule[] = [
   actions,
   making,
   articles,
+  writing,
   feed,
   notices,
+  health,
   pages,
   settings,
   find,
@@ -34,6 +39,8 @@ export const CAPABILITIES: readonly CapabilityModule[] = [
   screens,
   relays,
   screen,
+  // Last: what is said last in the prompt weighs most on how a draft is written.
+  voice,
 ];
 
 /**
@@ -48,6 +55,7 @@ export const ENDINGS_FIRST: readonly string[] = [
   "making",
   "articles",
   "notices",
+  "health",
   "feed",
   "settings",
   "find",

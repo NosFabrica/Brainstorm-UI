@@ -16,6 +16,7 @@ import type { AddList, AddOutcome } from "@/lib/assistant/lists/lists";
 import type { SettingChange, SettingValue } from "@/lib/assistant/settings/catalog";
 import type { ScreenBench } from "@/lib/assistant/screen/screen";
 import type { Find, FindRead, FindWhat, Going, Saves } from "@/lib/assistant/find/find";
+import type { HealthRead } from "@/lib/accountHealth";
 import type { NoticesRead, ReadNotices } from "@/lib/assistant/notices/notices";
 import type { RelayBench } from "@/lib/assistant/relays/tools";
 import type { SearchBench, SearchChart, SearchFeature, SearchRead } from "@/lib/assistant/search/search";
@@ -24,6 +25,8 @@ import type { Instruction } from "@/lib/assistant/instructions/format";
 import type { ArticleBench, ArticleMade, ArticlePlan } from "@/lib/assistant/articles/articles";
 import type { Answering } from "@/lib/assistant/posts/posts";
 import type { MakingBench } from "@/lib/assistant/making/making";
+import type { ToAsk } from "@/lib/assistant/writing/ask";
+import type { Desk } from "@/lib/assistant/writing/writing";
 import type { MadeWords } from "@/lib/making";
 import type { PostWords } from "@/lib/postTemplate";
 
@@ -79,6 +82,7 @@ export type TurnStep =
   | { at: "busy"; seconds: number }
   | { at: "feed" }
   | { at: "notices" }
+  | { at: "health" }
   | { at: "find"; what: FindWhat | "saved"; words: string }
   | { at: "post" }
   | { at: "article" }
@@ -101,11 +105,15 @@ export type TurnStep =
  */
 export interface PostDraft extends PostWords {
   key: string;
+  /** Whether the model had posts of the person's own to write it by: said on its card. */
+  voiced?: boolean;
 }
 
 /** An event or a poll drafted for the person to read over and publish (lib/making). `key` is which draft. */
 export interface MadeDraft extends MadeWords {
   key: string;
+  /** As a post's. */
+  voiced?: boolean;
 }
 
 /** One post of the person's feed, and who wrote it as they'd name them. */
@@ -145,6 +153,11 @@ export interface TurnDeps<T extends { tags: string[][] }> {
    * (lib/assistant/actions). Nothing is done in the turn: a proposal is handed back in its `acts`.
    */
   acting?: Acting;
+  /**
+   * Posts of the person's own, to write as they do (lib/assistant/writing/voice): read as the turn
+   * begins, and gone on without where they are slow. None where they would rather it didn't.
+   */
+  voice?: () => Promise<string[]>;
   /** Whether it may draft calendar events and polls (`draft_event`, `draft_poll`), and the person's clock. */
   making?: MakingBench;
   /** The articles the person is writing, where it may draft one and suggest changes to it (lib/assistant/articles). */
@@ -153,6 +166,8 @@ export interface TurnDeps<T extends { tags: string[][] }> {
   feed?: (ask: { limit: number }) => Promise<FeedRead>;
   /** Reads what reached the person about their own posts, where it may (`read_notifications`). */
   notices?: ReadNotices;
+  /** Checks the person's own account, where it may (`check_account`). Reads only: it sends nothing. */
+  health?: () => Promise<HealthRead>;
   /** Finds things to play, watch, read, buy, install, cook, go to, join, work on or give to, where it may (`find_things`). */
   find?: Find;
   /** Reads the events they said they're going to, where they may answer one from its card (`my_events`). */
@@ -231,6 +246,8 @@ export interface TurnParts<T> {
   feed: FeedRead | null;
   /** The person's notifications, where the turn read them: as they were last read. */
   notices: NoticesRead | null;
+  /** What was found of the person's account, where the turn checked it. */
+  health: HealthRead | null;
   /** What the turn found for the person, a kind at a time, in the order found. */
   found: FindRead[];
   /** The page the turn named to take the person to, where it named one: the last it named. */
@@ -263,6 +280,18 @@ export interface TurnContext {
   tail: () => string;
   /** Says what the turn is doing, for whoever shows the wait. Says nothing once the turn has ended. */
   doing: (step: TurnStep) => void;
+  /** The person's own posts, as this turn's model is shown them for how they write (`TurnDeps` `voice`). Empty where it is shown none. */
+  readonly mine: readonly string[];
+  /**
+   * Where what is drafted for the person to publish is looked over (lib/assistant/writing): a tool
+   * that drafts hands its draft to `desk.look`, and adds what comes back to its answer.
+   */
+  desk: Desk;
+  /**
+   * Whether to ask the person what they have to say, in place of a new draft (lib/assistant/writing/ask):
+   * a tool that drafts something new answers with what comes back, where that isn't null.
+   */
+  toAsk: ToAsk;
   /** Whether the turn has ended on a failure: a capability's work still under way says nothing more. */
   readonly ended: boolean;
 }
