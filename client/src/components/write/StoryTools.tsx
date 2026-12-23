@@ -126,6 +126,7 @@ export function StoryTools({
   few = false,
   named = false,
   onLink,
+  onPhoto,
   className,
 }: {
   state: EditorState;
@@ -136,6 +137,8 @@ export function StoryTools({
   named?: boolean;
   /** Asks for an address to link to. */
   onLink: () => void;
+  /** Asks for photos to add, where there can be any. */
+  onPhoto?: () => void;
   className?: string;
 }) {
   const buttons = (tools: Tool[]): ReactNode =>
@@ -163,6 +166,14 @@ export function StoryTools({
           <Rule />
           {named && <StyleMenu state={state} run={run} />}
           {buttons(named ? STYLES.slice(2) : STYLES)}
+          {onPhoto && (
+            <ToolButton
+              tool={{ name: "Photo", icon: ImageIcon, run: () => true }}
+              state={state}
+              // Not once the story has the cursor back: the browser opens its files only on the press itself.
+              run={onPhoto}
+            />
+          )}
           {buttons([DIVIDER])}
           <Rule />
           {buttons(STEPS)}
@@ -236,6 +247,7 @@ export function LineMenu({
   onOpenChange,
   onClosed,
   onAsk,
+  onPhoto,
 }: {
   state: EditorState;
   run: (command: Command) => void;
@@ -245,6 +257,7 @@ export function LineMenu({
   onClosed: () => void;
   /** Opens the assistant beside the article, where there is one. */
   onAsk?: () => void;
+  onPhoto?: () => void;
 }) {
   const item = ({ name, icon: Icon, run: command, on }: Tool) => (
     <DropdownMenuItem key={name} className="gap-2.5" onSelect={() => run(command)}>
@@ -279,9 +292,9 @@ export function LineMenu({
         <DropdownMenuSeparator />
         <DropdownMenuLabel className="text-xs font-medium text-slate-500 dark:text-slate-400">Insert</DropdownMenuLabel>
         {item(DIVIDER)}
-        <DropdownMenuItem disabled className="gap-2.5">
+        <DropdownMenuItem disabled={!onPhoto} className="gap-2.5" onSelect={onPhoto}>
           <ImageIcon className="h-4 w-4" aria-hidden />
-          Photo <span className="ml-auto text-xs">Soon</span>
+          Photo {!onPhoto && <span className="ml-auto text-xs">Soon</span>}
         </DropdownMenuItem>
         {onAsk && (
           <>

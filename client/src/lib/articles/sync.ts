@@ -11,6 +11,7 @@
 import { sha256 } from "@noble/hashes/sha2.js";
 import { bytesToHex, utf8ToBytes } from "@noble/hashes/utils.js";
 import { hasWords, type ArticleDraft } from "@/lib/articles/article";
+import { photoTags } from "@/lib/articles/photos";
 import { ARTICLE_KIND, draftOf } from "@/lib/articles/template";
 
 export const DRAFT_KIND = 31234;
@@ -35,11 +36,19 @@ export interface Held {
 }
 
 /** A hash of all its writer wrote: two copies that say the same have the same one. */
-export const wordsOf = ({ title, subtitle, body, topics, published }: ArticleDraft): string =>
+export const wordsOf = ({ title, subtitle, body, topics, published, cover, photos }: ArticleDraft): string =>
   bytesToHex(
     sha256(
       utf8ToBytes(
-        JSON.stringify([title, subtitle, body, topics, published ? [published.d, published.at, published.tags] : null]),
+        JSON.stringify([
+          title,
+          subtitle,
+          body,
+          topics,
+          published ? [published.d, published.at, published.tags] : null,
+          // Only where there are any: an article with none has the hash it had before there could be.
+          ...(cover || photos?.length ? [photoTags({ body, cover, photos })] : []),
+        ]),
       ),
     ),
   );
@@ -57,6 +66,7 @@ export function wrapped(me: string, draft: ArticleDraft): string {
       ["title", draft.title],
       ["summary", draft.subtitle],
       ...draft.topics.map((t) => ["t", t]),
+      ...photoTags(draft),
       // Only one published before has it: how a change to an article is told from a new one.
       ...(published ? [["published_at", String(published.at)], ...published.tags] : []),
     ],

@@ -46,6 +46,20 @@ describe("chatCompletionsModel", () => {
     expect(Object.keys(fetcher.sent[0].body).sort()).toEqual(["messages", "model"]);
   });
 
+  it("shows the model a photo beside the words about it", async () => {
+    const fetcher = provider(saying({ role: "assistant", content: "A tram." }));
+    const model = chatCompletionsModel({ url: "https://openrouter.ai/api/v1", key: "sk-test", model: "m" }, fetcher);
+    const photo = "data:image/jpeg;base64,AAAA";
+    await model({ system: "s", tools: [], messages: [{ role: "user", text: "What is it?", photo }] });
+    expect((fetcher.sent[0].body.messages as unknown[])[1]).toEqual({
+      role: "user",
+      content: [
+        { type: "text", text: "What is it?" },
+        { type: "image_url", image_url: { url: photo } },
+      ],
+    });
+  });
+
   it("asks the provider as a chat completion, with the conversation and what the model can do", async () => {
     const fetcher = provider(saying({ role: "assistant", content: "Here's octocat." }));
     const model = chatCompletionsModel({ url: "https://openrouter.ai/api/v1/", key: "sk-test", model: "m" }, fetcher);

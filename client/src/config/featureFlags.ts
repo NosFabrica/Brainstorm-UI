@@ -1,3 +1,4 @@
+import { normalizeServer } from "@/lib/serverAddress";
 import { env } from "@/lib/runtimeEnv";
 
 /**
@@ -28,6 +29,17 @@ const STAGING_HOSTS = ["brainstorm-staging.nosfabrica.com", "brainstorm-staging.
 export function onStagingHost(host = typeof window !== "undefined" ? window.location.hostname : ""): boolean {
   return STAGING_HOSTS.includes(host) || host === "localhost" || host === "127.0.0.1" || host.endsWith(".localhost");
 }
+
+/**
+ * Where an article's photos go: a Blossom server that checks each one for illegal images before
+ * anyone can see it. Null until a deployment names one (VITE_PHOTO_SERVER), and then there are no
+ * photos: an address is the only switch, so they can't be on with nowhere that checks them.
+ */
+export function photoServerOf(said: string | undefined): string | null {
+  const server = normalizeServer(said ?? "");
+  return server?.startsWith("https://") ? server : null;
+}
+export const PHOTO_SERVER = photoServerOf(env.VITE_PHOTO_SERVER);
 
 export const FEATURES = {
   agentSuite: boolEnv(env.VITE_FEATURE_AGENT_SUITE, false),
@@ -65,6 +77,8 @@ export const FEATURES = {
   reposts: onStagingHost(),
   /** Writing articles: the page at /write and the chat's drafts of them. Waits for the same policy. */
   articles: onStagingHost(),
+  /** Photos in an article, and its cover (PHOTO_SERVER). */
+  photos: onStagingHost() && !!PHOTO_SERVER,
   /** The bell and the Notifications page: who replied to, commented on, quoted, named or reposted the reader. */
   notices: onStagingHost(),
 } as const;

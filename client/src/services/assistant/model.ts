@@ -85,7 +85,18 @@ function hostOf(url: string): URL | null {
 }
 
 function wireMessage(message: AgentMessage): Record<string, unknown> {
-  if (message.role === "user") return { role: "user", content: message.text };
+  if (message.role === "user") {
+    const { text, photo } = message;
+    return {
+      role: "user",
+      content: photo
+        ? [
+            { type: "text", text },
+            { type: "image_url", image_url: { url: photo } },
+          ]
+        : text,
+    };
+  }
   if (message.role === "tool") {
     return { role: "tool", tool_call_id: message.callId, content: JSON.stringify(message.output) };
   }

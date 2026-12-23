@@ -135,6 +135,7 @@ import { articlesOf, beginArticle } from "@/services/assistant/articles";
 import type { BesidePage } from "@/hooks/useAssistantPage";
 import { SlashButton, slashIcon, SlashMenu, useSlashMenu } from "@/components/items/assistant/SlashMenu";
 import type { AssistantOpening, AttachedPost, HelpRequest } from "@/hooks/useAssistant";
+import { describePhoto } from "@/lib/assistant/articles/describing";
 import { helpWrite, needsAround } from "@/lib/assistant/help";
 import { readAround } from "@/services/assistant/answering";
 import { answerWays } from "@/lib/answerWays";
@@ -388,6 +389,7 @@ function useHelping(asked: HelpRequest | null, source: ModelSource, me: string |
     if (!source.connected) return asked.done({ setup: true });
     const { ask, signal } = asked;
     const write = async () => {
+      if ("photo" in ask) return describePhoto(chatCompletionsModel(source.connection()), ask, signal);
       const around = me && needsAround(ask.how) ? await readAround(ask.on, me) : undefined;
       signal.throwIfAborted();
       return helpWrite(chatCompletionsModel(source.connection()), ask, signal, around);

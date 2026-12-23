@@ -15,6 +15,10 @@ const h = vi.hoisted(() => ({
   outside: false,
   syncNow: vi.fn(),
   left: vi.fn(),
+  flags: { photos: true },
+  open: vi.fn(),
+  send: vi.fn(),
+  photoProps: null as null | { send: (f: File) => Promise<string>; onSending: (n: number) => void },
 }));
 const me = "a".repeat(64);
 vi.mock("@/hooks/useActiveAccountDisplay", () => ({
@@ -27,13 +31,29 @@ vi.mock("@/services/articleSync", () => ({
   beforeMeeting: () => () => {},
   asksOutside: () => h.outside,
 }));
+vi.mock("@/config/featureFlags", async (real) => ({ ...(await real<object>()), FEATURES: h.flags }));
+vi.mock("@/services/photos", () => ({
+  openPhoto: h.open,
+  makePhoto: async (file: File, cover?: object) => ({ blob: file, size: { w: 1600, h: 900 }, cover }),
+  sendPhoto: h.send,
+  toLookAt: async () => "data:image/jpeg;base64,AA",
+}));
 vi.mock("@/services/notes", () => ({ publishArticle: h.publish }));
 vi.mock("@/components/AppHeader", () => ({ AppHeader: () => null }));
 // The editor itself needs a browser that lays text out: it is tried in one (its state is tested beside it).
 vi.mock("@/components/write/StoryEditor", () => ({
-  default: ({ story, onChange }: { story: string; onChange: (s: string) => void }) => (
-    <textarea aria-label="Your story" value={story} onChange={(e) => onChange(e.target.value)} />
-  ),
+  default: ({
+    story,
+    onChange,
+    photos,
+  }: {
+    story: string;
+    onChange: (s: string) => void;
+    photos: typeof h.photoProps;
+  }) => {
+    h.photoProps = photos;
+    return <textarea aria-label="Your story" value={story} onChange={(e) => onChange(e.target.value)} />;
+  },
 }));
 
 import WritePage from "./WritePage";
@@ -57,6 +77,9 @@ beforeEach(() => {
   h.left.mockReset();
   h.sync = { state: "synced", long: [] };
   h.outside = false;
+  h.flags.photos = true;
+  h.send.mockReset();
+  h.open.mockReset().mockResolvedValue({ url: "blob:x", size: { w: 1600, h: 1600 }, close: () => {} });
 });
 afterEach(cleanup);
 
@@ -302,5 +325,94 @@ describe("on the writer's other devices", () => {
     expect(screen.getByText(/From your other device/)).toBeTruthy();
     fireEvent.click(screen.getAllByRole("button", { name: "Discard Night trams" })[0]);
     expect(await screen.findByText(/goes from all your devices/)).toBeTruthy();
+  });
+});
+
+describe("photos", () => {
+  const url = "https://photos.test/a.jpg";
+  const tag = ["imeta", `url ${url}`, "m image/jpeg", "dim 1600x900", "x aa"];
+  const file = new File(["x"], "tram.jpg", { type: "image/jpeg" });
+  const begin = async (over: Partial<ArticleDraft> = {}, help = vi.fn()) => {
+    keepArticle(me, { ...newArticle("one"), title: "Night trams", body: "Words.", ...over });
+    at = memoryLocation({ path: "/write/one", record: true });
+    render(
+      <AssistantContext.Provider value={{ open: vi.fn(), setOnScreen: vi.fn(), help } as unknown as Assistant}>
+        <Router hook={at.hook}>
+          <WritePage />
+        </Router>
+      </AssistantContext.Provider>,
+    );
+    await screen.findByLabelText("Your story");
+  };
+  const press = (name: string | RegExp) => fireEvent.click(screen.getByRole("button", { name }));
+  const choose = () => fireEvent.change(screen.getByLabelText("Cover photo"), { target: { files: [file] } });
+  const kept = () => articleDraft(me, "one")!;
+
+  it("aren't there at all while they are switched off", async () => {
+    h.flags.photos = false;
+    await begin();
+    expect(screen.queryByRole("button", { name: /cover/i })).toBeNull();
+    expect(h.photoProps).toBeUndefined();
+  });
+
+  it("a cover is cut to a shape, sent, and kept with the article until it's taken off", async () => {
+    h.send.mockResolvedValue({ url, tag });
+    await begin();
+    choose();
+    fireEvent.click(await screen.findByRole("radio", { name: "Wide" }));
+    fireEvent.change(screen.getByRole("slider", { name: /top to bottom/ }), { target: { value: "100" } });
+    expect(h.send).not.toHaveBeenCalled();
+    press("Use this cover");
+    await waitFor(() => expect(kept().cover).toEqual({ url, alt: "" }));
+    expect(h.send).toHaveBeenCalledWith(expect.objectContaining({ cover: { shape: "wide", at: 1 } }));
+    expect(kept().photos).toEqual([tag]);
+    press("Remove cover");
+    await waitFor(() => expect(kept().cover).toBeUndefined());
+    expect(kept().body).toBe("Words.");
+  });
+
+  it("a cover that isn't taken says why, and can be tried again", async () => {
+    h.send.mockRejectedValue(new Error("This photo wasn't accepted."));
+    await begin();
+    choose();
+    fireEvent.click(await screen.findByRole("button", { name: "Use this cover" }));
+    expect((await screen.findByRole("alert")).textContent).toBe("This photo wasn't accepted.");
+    expect((screen.getByRole("button", { name: "Use this cover" }) as HTMLButtonElement).disabled).toBe(false);
+    expect(kept().cover).toBeUndefined();
+  });
+
+  it("nothing is published while one is on its way, and its size is kept with the article", async () => {
+    let sent: (photo: object) => void = () => {};
+    h.send.mockReturnValue(new Promise((done) => (sent = done)));
+    await begin();
+    const button = () => screen.getByRole("button", { name: "Publish" }) as HTMLButtonElement;
+    act(() => h.photoProps!.onSending(1));
+    expect(button().disabled).toBe(true);
+    expect(screen.getByText("Adding your photo…")).toBeTruthy();
+    await act(async () => {
+      const going = h.photoProps!.send(file);
+      sent({ url, tag });
+      expect(await going).toBe(url);
+      h.photoProps!.onSending(0);
+    });
+    expect(button().disabled).toBe(false);
+    await waitFor(() => expect(kept().photos).toEqual([tag]));
+  });
+
+  it("what one shows is suggested only when asked for, is the writer's to change, and its lack is said at the end", async () => {
+    const help = vi.fn().mockResolvedValue({ text: "A yellow tram at night." });
+    await begin({ cover: { url, alt: "" }, photos: [tag] }, help);
+    press("Publish");
+    expect(await screen.findByText(/^One photo has no description/)).toBeTruthy();
+    press("Keep writing");
+    press("Add a description");
+    expect(help).not.toHaveBeenCalled();
+    press("Suggest one");
+    const box = (await screen.findByLabelText("Description")) as HTMLTextAreaElement;
+    await waitFor(() => expect(box.value).toBe("A yellow tram at night."));
+    expect(help.mock.calls[0][0]).toEqual({ photo: "data:image/jpeg;base64,AA", title: "Night trams", caption: "" });
+    fireEvent.change(box, { target: { value: "The 28 at night." } });
+    press("Save");
+    await waitFor(() => expect(kept().cover).toEqual({ url, alt: "The 28 at night." }));
   });
 });
