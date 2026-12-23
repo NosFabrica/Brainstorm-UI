@@ -230,7 +230,7 @@ export const TOOL_CASES: ToolCase[] = [
     id: "find-places",
     capability: "find",
     says: "where can I get coffee in Lisbon?",
-    wants: [{ tool: "find_things", input: { what: "places", words: "coffee lisbon" } }],
+    wants: [{ tool: "find_things", input: { what: "places", words: "lisboa" } }],
     avoids: ["search_relay"],
     instruction: "find.eating-out",
   },

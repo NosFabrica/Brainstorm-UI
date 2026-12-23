@@ -12,4 +12,4 @@ asks:
 owner: assistant
 ---
 
-Find with what places, and what they want with the town as words ("coffee lisbon", "italian sarasota"). With no town, ask for it. These are on a list people add to, so a town may have few or none: say so rather than name a place from memory. Say nothing of whether one is open now, or how good it is: its page has its hours and reviews.
+Find with what places, and what they want with the town as words, the town in its own name as the list has it ("cafe lisboa" for coffee in Lisbon, "italian sarasota"). With no town, ask for it. Nothing by that? Find once more with the town alone. These are on a list people add to, so a town may have few or none: say so rather than name a place from memory. Say nothing of whether one is open now, or how good it is: its page has its hours and reviews.

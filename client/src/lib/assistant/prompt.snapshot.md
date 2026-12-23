@@ -421,7 +421,7 @@ Today is 2026-01-01. Reckon since: and until: from it for "this week", "yesterda
 
 ## Everything the drawer offers, with answering switched on
 
-14072 characters of system prompt, 16182 of tools (18): 30254 in all.
+14072 characters of system prompt, 16197 of tools (18): 30269 in all.
 
 ### System prompt
 
@@ -582,7 +582,7 @@ Today is 2026-01-01. Reckon since: and until: from it for "this week", "yesterda
 - `open_page` (2236 characters)
 - `read_setting` (681 characters)
 - `change_setting` (819 characters)
-- `find_things` (1531 characters)
+- `find_things` (1546 characters)
 - `search_relay` (2649 characters)
 - `work_with_relays` (443 characters)
 - `find_instructions` (476 characters)
@@ -974,7 +974,7 @@ Today is 2026-01-01. Reckon since: and until: from it for "this week", "yesterda
   },
   {
     "name": "find_things",
-    "description": "Find something for the person to listen to, watch, read, buy, install, cook, go to or join, or someone to follow. Up to 5 are shown to them as cards beside your reply, each with its own button (Play, Watch, Read, View and buy, Get the app, See details) and a link to all of them. You can't press the buttons, and finding plays and buys nothing. What there is:\n- listen: music and podcast episodes, to play\n- watch: live streams on air now, to watch\n- read: long-form articles, to read\n- shop: things for sale, with their price\n- apps: apps to get\n- events: meetups, conferences and other events still to come, by topic or town\n- places: places to eat and drink, by town: \"coffee lisbon\"\n- recipes: recipes, to cook\n- books: books, by title, author or subject\n- people: people to follow, by name or by what they say they do\n- communities: communities, groups and public chats, to join",
+    "description": "Find something for the person to listen to, watch, read, buy, install, cook, go to or join, or someone to follow. Up to 5 are shown to them as cards beside your reply, each with its own button (Play, Watch, Read, View and buy, Get the app, See details) and a link to all of them. You can't press the buttons, and finding plays and buys nothing. What there is:\n- listen: music and podcast episodes, to play\n- watch: live streams on air now, to watch\n- read: long-form articles, to read\n- shop: things for sale, with their price\n- apps: apps to get\n- events: meetups, conferences and other events still to come, by topic or town\n- places: places to eat and drink, by town, in its own name: \"cafe lisboa\"\n- recipes: recipes, to cook\n- books: books, by title, author or subject\n- people: people to follow, by name or by what they say they do\n- communities: communities, groups and public chats, to join",
     "inputSchema": {
       "type": "object",
       "properties": {

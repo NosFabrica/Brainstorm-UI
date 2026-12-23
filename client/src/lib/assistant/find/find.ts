@@ -21,7 +21,7 @@ export const FINDS = {
   shop: { tab: "shop", said: "things for sale, with their price" },
   apps: { tab: "apps", said: "apps to get" },
   events: { tab: "events", said: "meetups, conferences and other events still to come, by topic or town" },
-  places: { tab: "places", said: 'places to eat and drink, by town: "coffee lisbon"' },
+  places: { tab: "places", said: 'places to eat and drink, by town, in its own name: "cafe lisboa"' },
   recipes: { tab: "recipes", said: "recipes, to cook" },
   books: { tab: "books", said: "books, by title, author or subject" },
   people: { tab: "people", said: "people to follow, by name or by what they say they do" },
@@ -274,7 +274,9 @@ function output({ ask, things, feeds, near, more }: FindRead, answers: boolean) 
       status: "none",
       ...also,
       message: ask.words
-        ? "Nothing goes by that, nor by a name close to it. If you know its right spelling, find it once more by that. Otherwise say so, and suggest one other search."
+        ? ask.what === "places"
+          ? "None are listed by that. If you haven't yet, find once more with the town's own name (Lisboa, not Lisbon), then with the town alone. Otherwise say so: the list has few or none there."
+          : "Nothing goes by that, nor by a name close to it. If you know its right spelling, find it once more by that. Otherwise say so, and suggest one other search."
         : "There is nothing just now. Say so.",
     };
   return {
