@@ -8,6 +8,8 @@
 export interface BuiltFile {
   type: "chunk" | "asset";
   fileName: string;
+  /** The chunk's own name: a page's module, for a page. */
+  name?: string;
   isEntry?: boolean;
   isDynamicEntry?: boolean;
   facadeModuleId?: string | null;
@@ -39,8 +41,12 @@ export const APP_SCREENS = [
  */
 export const SHELL_PARTS = ["PrintJobHost", "RoutstrPurchaseHost"];
 
-/** A lazy chunk's module name: `/…/pages/MessagesPage.tsx` → `MessagesPage`. */
-const moduleName = (file: BuiltFile) => (file.facadeModuleId ?? "").replace(/^.*\//, "").replace(/\.[jt]sx?$/, "");
+/**
+ * A lazy chunk's module name: `/…/pages/MessagesPage.tsx` → `MessagesPage`. Rollup names no module for
+ * one that also holds what other chunks import; its own name is then the module's.
+ */
+const moduleName = (file: BuiltFile): string =>
+  (file.facadeModuleId ?? file.name ?? "").replace(/^.*\//, "").replace(/\.[jt]sx?$/, "");
 
 /**
  * Fonts belong in the shell, or an offline launch draws in the fallback face —
@@ -73,9 +79,7 @@ export function precacheLists(
   for (const file of Object.values(bundle))
     if (file.type === "asset" && SHELL_FONT.test(file.fileName)) shell.add(file.fileName);
 
-  const lazyChunks = Object.values(bundle).filter(
-    (file) => file.type === "chunk" && file.isDynamicEntry && file.facadeModuleId,
-  );
+  const lazyChunks = Object.values(bundle).filter((file) => file.type === "chunk" && file.isDynamicEntry);
   const found = new Set<string>();
   for (const file of lazyChunks) {
     const name = moduleName(file);
