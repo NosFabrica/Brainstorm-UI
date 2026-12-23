@@ -7,7 +7,7 @@ order: 20
 slash: reply
 title: Reply
 hint: Pick a post to answer
-starts: "Reply to "
+prompt: "Say what you want to answer"
 asks:
   - reply to this post
   - reply to them saying thanks

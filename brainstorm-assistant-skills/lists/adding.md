@@ -8,7 +8,7 @@ order: 10
 slash: list
 title: Add to a list
 hint: A book, a place, a GitHub account
-starts: "Add "
+prompt: "What is it?"
 owner: lists
 ---
 

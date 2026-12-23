@@ -8,7 +8,7 @@ order: 10
 slash: setting
 title: Change a setting
 hint: Theme, relays, who can message you
-starts: "Change my "
+prompt: "Which one?"
 owner: assistant
 ---
 

@@ -7,7 +7,7 @@ order: 40
 slash: quote
 title: Quote
 hint: Pick a post, add your words
-starts: "Quote "
+prompt: "Say what you think of it"
 asks:
   - quote this post
   - share this post with my own words

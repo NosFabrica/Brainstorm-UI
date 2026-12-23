@@ -10,16 +10,18 @@ import { SlashButton, SlashMenu, useSlashMenu } from "./SlashMenu";
 Element.prototype.scrollIntoView ??= () => {};
 
 const ITEMS = [
-  { slash: "post", title: "Post", hint: "A short public note", starts: "Write a post about " },
-  { slash: "reply", title: "Reply", hint: "Answer someone's post", starts: "Reply to " },
-  { slash: "search", title: "Search", hint: "Find posts and people", starts: "Search Nostr for " },
+  { slash: "post", title: "Post", hint: "A short public note", prompt: "What is it about?" },
+  { slash: "reply", title: "Reply", hint: "Answer someone's post", prompt: "Say what you want to answer" },
+  { slash: "search", title: "Search", hint: "Find posts and people", prompt: "What are you looking for?" },
 ];
 
 function Box() {
   const [said, setSaid] = useState("");
-  const slash = useSlashMenu(ITEMS, said, setSaid);
+  const [picked, setPicked] = useState("");
+  const slash = useSlashMenu(ITEMS, said, setSaid, (item) => setPicked(item.slash));
   return (
     <>
+      <output>{picked}</output>
       <SlashMenu menu={slash} />
       <SlashButton menu={slash} />
       <textarea
@@ -36,6 +38,7 @@ const show = () => {
   renderWithProviders(<Box />);
   return { user: userEvent.setup(), box: screen.getByLabelText("box") };
 };
+const pickedIs = (slash: string) => expect(screen.getByRole("status")).toHaveTextContent(slash);
 const titles = () => screen.queryAllByRole("option").map((o) => o.getAttribute("data-slash"));
 
 describe("the / menu", () => {
@@ -51,16 +54,17 @@ describe("the / menu", () => {
     expect(screen.getByTestId("assistant-slash-none")).toBeInTheDocument();
   });
 
-  it("puts the picked one's words in the box, by key or by press", async () => {
+  it("picks by key or by press, and leaves nothing of the / in the box", async () => {
     const { user, box } = show();
     await user.type(box, "/{ArrowDown}");
     expect(box).toHaveAttribute("aria-activedescendant", screen.getAllByRole("option")[1].id);
     await user.keyboard("{Enter}");
-    expect(box).toHaveValue("Reply to ");
-    await user.clear(box);
+    pickedIs("reply");
+    expect(box).toHaveValue("");
     await user.type(box, "/");
     await user.click(screen.getByText("Search"));
-    expect(box).toHaveValue("Search Nostr for ");
+    pickedIs("search");
+    expect(box).toHaveValue("");
   });
 
   it("has one row picked out, the last the keys or the mouse went to", async () => {
@@ -78,13 +82,14 @@ describe("the / menu", () => {
     await user.keyboard("{ArrowUp}");
     expect(picked()).toEqual(["reply"]);
     await user.keyboard("{Enter}");
-    expect(box).toHaveValue("Reply to ");
+    pickedIs("reply");
   });
 
   it("takes a whole name and a space as picking it", async () => {
     const { user, box } = show();
     await user.type(box, "/post trams");
-    expect(box).toHaveValue("Write a post about trams");
+    pickedIs("post");
+    expect(box).toHaveValue("trams");
   });
 
   it("goes at Escape, and is no part of a sentence with a / in it", async () => {
@@ -96,7 +101,7 @@ describe("the / menu", () => {
   });
 
   it("opens at the + too, for whoever wouldn't think to type a /, and goes at a second press", async () => {
-    const { user, box } = show();
+    const { user } = show();
     const plus = screen.getByRole("button", { name: "What I can do" });
     expect(plus).toHaveAttribute("aria-expanded", "false");
     await user.click(plus);
@@ -106,17 +111,18 @@ describe("the / menu", () => {
     expect(titles()).toEqual([]);
     await user.click(plus);
     await user.click(screen.getByText("Reply"));
-    expect(box).toHaveValue("Reply to ");
+    pickedIs("reply");
     expect(titles()).toEqual([]);
   });
 
-  it("keeps what was typed when the + is pressed: it goes on from what is picked", async () => {
+  it("keeps what was typed when the + is pressed: it goes with what is picked", async () => {
     const { user, box } = show();
     await user.type(box, "the night tram");
     await user.click(screen.getByRole("button", { name: "What I can do" }));
     expect(box).toHaveValue("the night tram");
     await user.click(screen.getByText("Post"));
-    expect(box).toHaveValue("Write a post about the night tram");
+    pickedIs("post");
+    expect(box).toHaveValue("the night tram");
   });
 
   it("goes when the person types on, with nothing they typed lost", async () => {

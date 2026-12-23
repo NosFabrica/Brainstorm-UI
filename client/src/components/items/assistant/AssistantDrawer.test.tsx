@@ -956,7 +956,7 @@ describe("the Brainstorm Assistant", () => {
 
     await user.click(screen.getByRole("button", { name: "What I can do" }));
     await user.click(within(screen.getByTestId("assistant-slash")).getByText("Add to a list"));
-    expect(screen.getByTestId("add-by-asking-input")).toHaveValue("Add ");
+    expect(screen.getByTestId("assistant-skill")).toHaveTextContent("Add to a list");
   });
 
   it("holds to what shows above a phone's keyboard while the message box has focus", async () => {
@@ -4673,12 +4673,14 @@ describe("the Brainstorm Assistant, besides lists", () => {
     });
   });
 
-  it("starts what is picked on the opening screen in plain words, for the person to finish", async () => {
+  it("starts what is picked on the opening screen as a skill in the box, for the person to say the rest", async () => {
     anywhere();
     const user = await open();
     const box = screen.getByTestId("add-by-asking-input");
     await user.click(screen.getByRole("button", { name: /^Post/ }));
-    expect(box).toHaveValue("Write a post about ");
+    expect(screen.getByTestId("assistant-skill")).toHaveTextContent("Post");
+    expect(box).toHaveValue("");
+    expect(box).toHaveAttribute("placeholder", "What is it about?");
     expect(box).toHaveFocus();
     // Which list, asked only of whoever wants one.
     expect(screen.queryByTestId("assistant-way")).toBeNull();
@@ -4687,16 +4689,110 @@ describe("the Brainstorm Assistant, besides lists", () => {
     expect(state.asked).toHaveLength(0);
   });
 
-  it("offers what it can do at the + by the message box, and puts the cursor where it's finished", async () => {
-    anywhere();
-    const user = await open();
-    await user.click(screen.getByRole("button", { name: "What I can do" }));
-    await user.click(within(screen.getByTestId("assistant-slash")).getByText("Trending"));
-    expect(screen.getByTestId("add-by-asking-input")).toHaveValue("What's trending on Nostr today?");
-    expect(screen.getByTestId("add-by-asking-input")).toHaveFocus();
+  describe("a skill picked", () => {
+    const pick = async (user: ReturnType<typeof userEvent.setup>, name: string) => {
+      await user.click(screen.getByRole("button", { name: "What I can do" }));
+      await user.click(within(screen.getByTestId("assistant-slash")).getByText(name));
+    };
+    const box = () => screen.getByTestId("add-by-asking-input");
+    const tag = () => screen.queryByTestId("assistant-skill");
+    const askedAt = (n: number) => state.asked.at(n) as { system: string; messages: unknown };
+    const sent = (n = 0) => JSON.stringify(askedAt(n).messages);
+
+    it("goes with what is said, stays on it, and leaves the box clear for the next thing", async () => {
+      state.replies = [says("Which day?"), says("Friday it is.")];
+      anywhere();
+      const user = await open();
+      await pick(user, "Event");
+      expect(tag()).toHaveTextContent("Event");
+      expect(box()).toHaveAccessibleDescription(/Event/);
+      await say(user, "a photo walk");
+      await screen.findByText("Which day?");
+      // The model has the skill whole, though nothing said would have found it.
+      expect(sent()).toContain("a photo walk");
+      expect(sent()).toMatch(/picked the skill .*Event/);
+      expect(askedAt(0).system).toContain("An event is one draft_event");
+      expect(screen.getByTestId("assistant-said-skill")).toHaveTextContent("Event");
+      expect(tag()).toBeNull();
+      expect(box()).toHaveAttribute("placeholder", "Ask or make anything");
+
+      await say(user, "friday");
+      await screen.findByText("Friday it is.");
+      expect(screen.getAllByTestId("assistant-said-skill")).toHaveLength(1);
+    });
+
+    it("that needs nothing added is sent as it is", async () => {
+      state.replies = [says("Trams.")];
+      anywhere();
+      const user = await open();
+      expect(screen.getByTestId("add-by-asking-send")).toBeDisabled();
+      await pick(user, "Trending");
+      expect(box()).toHaveAttribute("placeholder", "Ready to send");
+      await user.keyboard("{Enter}");
+      await screen.findByText("Trams.");
+      expect(sent()).toContain("What's trending on Nostr today?");
+      expect(screen.getByText("What's trending on Nostr today?")).toBeInTheDocument();
+    });
+
+    it("gives way to another, with what was typed kept", async () => {
+      anywhere();
+      const user = await open();
+      await user.type(box(), "night trams");
+      await pick(user, "Poll");
+      await pick(user, "Event");
+      expect(screen.getAllByTestId("assistant-skill")).toHaveLength(1);
+      expect(tag()).toHaveTextContent("Event");
+      expect(box()).toHaveValue("night trams");
+    });
+
+    it("comes off at its x, or at a second Backspace before the words, and never by clearing them", async () => {
+      anywhere();
+      const user = await open();
+      await pick(user, "Event");
+      await user.type(box(), "ab{Backspace}{Backspace}");
+      expect(box()).toHaveValue("");
+      expect(tag()).not.toHaveAttribute("data-going");
+      await user.keyboard("{Backspace}");
+      expect(tag()).toHaveAttribute("data-going");
+      // Anything else is a change of mind.
+      await user.keyboard("a");
+      expect(tag()).not.toHaveAttribute("data-going");
+      await user.keyboard("{Backspace}{Backspace}{Backspace}");
+      expect(tag()).toBeNull();
+      expect(box()).toHaveFocus();
+
+      await pick(user, "Event");
+      await user.click(screen.getByRole("button", { name: "Take off Event" }));
+      expect(tag()).toBeNull();
+      expect(box()).toHaveFocus();
+    });
+
+    it("is not lost where the box is cleared by holding Backspace down", async () => {
+      anywhere();
+      const user = await open();
+      await pick(user, "Event");
+      for (let i = 0; i < 5; i++) fireEvent.keyDown(box(), { key: "Backspace", repeat: true });
+      expect(tag()).toHaveTextContent("Event");
+    });
+
+    it("goes again with what is tried again", async () => {
+      state.replies = [
+        () => {
+          throw new Error("The model is busy.");
+        },
+        says("Which day?"),
+      ];
+      anywhere();
+      const user = await open();
+      await pick(user, "Event");
+      await say(user, "a photo walk");
+      await user.click(await screen.findByRole("button", { name: /try again/i }));
+      await screen.findByText("Which day?");
+      expect(askedAt(-1).system).toContain("An event is one draft_event");
+    });
   });
 
-  it("offers what it can do at a /, and starts it in plain words", async () => {
+  it("offers what it can do at a /, and starts it as a skill in the box", async () => {
     anywhere();
     const user = await open();
     const box = screen.getByTestId("add-by-asking-input");
@@ -4710,7 +4806,8 @@ describe("the Brainstorm Assistant, besides lists", () => {
     expect(screen.queryByTestId("assistant-slash")).toBeNull();
     expect(screen.getByTestId("assistant")).toBeInTheDocument();
     await user.type(box, "/po{Enter}");
-    expect(box).toHaveValue("Write a post about ");
+    expect(screen.getByTestId("assistant-skill")).toHaveTextContent("Post");
+    expect(box).toHaveValue("");
     expect(state.asked).toHaveLength(0);
   });
 

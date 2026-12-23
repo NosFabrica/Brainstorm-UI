@@ -11,7 +11,7 @@ asks:
 slash: trending
 title: Trending
 hint: What people you trust are talking about
-starts: "What's trending on Nostr today?"
+says: "What's trending on Nostr today?"
 owner: search
 ---
 

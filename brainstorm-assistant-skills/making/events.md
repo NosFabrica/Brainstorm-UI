@@ -7,7 +7,7 @@ order: 16
 slash: event
 title: Event
 hint: Something people can come to
-starts: "Plan an event: "
+prompt: "What, when, where?"
 asks:
   - plan a meetup on Friday at 7
   - create an event for our workshop

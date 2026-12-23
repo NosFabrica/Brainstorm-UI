@@ -8,7 +8,7 @@ order: 10
 slash: replies
 title: My replies
 hint: Who answered you, and what they said
-starts: "Did anyone reply to me?"
+says: "Did anyone reply to me?"
 owner: assistant
 ---
 
