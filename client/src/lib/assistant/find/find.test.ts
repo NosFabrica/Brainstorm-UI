@@ -27,6 +27,26 @@ describe("what is asked for", () => {
   });
 });
 
+describe("somewhere to go, something to cook, someone to follow", () => {
+  it("is looked for by what names it, without the words for the kind of thing it is", () => {
+    expect(findAskOf({ what: "events", words: "bitcoin events in Lisbon" })).toMatchObject({ words: "bitcoin lisbon" });
+    expect(findAskOf({ what: "books", words: "books by Abel Marlow" })).toMatchObject({ words: "abel marlow" });
+    expect(findAskOf({ what: "recipes", words: "recipes" })).toMatchObject({ words: "" });
+  });
+
+  it("takes when, for events alone", () => {
+    expect(findAskOf({ what: "events", when: "weekend" })).toMatchObject({ when: "weekend" });
+    expect(findAskOf({ what: "events", when: "someday" })).not.toHaveProperty("when");
+    expect(findAskOf({ what: "books", when: "week" })).not.toHaveProperty("when");
+  });
+
+  it("asks which town, and who, rather than show just any", () => {
+    expect(findAskOf({ what: "places" })).toEqual({ problem: expect.stringMatching(/town/) });
+    expect(findAskOf({ what: "places", words: "food places" })).toEqual({ problem: expect.stringMatching(/town/) });
+    expect(findAskOf({ what: "people" })).toEqual({ problem: expect.stringMatching(/ask/i) });
+  });
+});
+
 describe("a near spelling", () => {
   it("is a letter or two off, or two letters swapped", () => {
     expect(isNear("able marlow", "Abel Marlow")).toBe(true);
@@ -106,5 +126,41 @@ describe("which of what came back is shown", () => {
     const shown = arrange([thing("Wire story", "News Bot", { feed: true })], ask({ what: "read", words: "news bot" }));
     expect(titles(shown.things)).toEqual(["Wire story"]);
     expect(shown.feeds).toEqual([]);
+  });
+
+  it("takes one and many of a thing as the same word", () => {
+    const shown = arrange([thing("Bitcoin Meetup", "Lisbon")], ask({ what: "events", words: "bitcoin meetups" }));
+    expect(titles(shown.things)).toEqual(["Bitcoin Meetup"]);
+    expect(shown.near).toBeUndefined();
+  });
+
+  it("takes a near spelling of how a longer title begins", () => {
+    const books = [thing("Hornblower and the Harbour", "Bo Reis"), thing("The Harbour", "Ana Costa")];
+    const shown = arrange(books, ask({ what: "books", words: "hornblowr" }));
+    expect(titles(shown.things)).toEqual(["Hornblower and the Harbour"]);
+    expect(shown.near).toEqual(["Hornblower and the Harbour"]);
+  });
+
+  it("shows the sooner of two events held under one name", () => {
+    const shown = arrange([thing("Tram Night", "Bo", { at: 900 }), thing("Tram Night", "Bo", { at: 300 })], {
+      ...ask({ what: "events" }),
+    });
+    expect(shown.things.map((t) => t.at)).toEqual([300]);
+  });
+
+  it("shows two places of one name, in two towns", () => {
+    const two = [
+      thing("Tram Coffee", "", { line: "Cafe · Lisbon" }),
+      thing("Tram Coffee", "", { line: "Cafe · Porto" }),
+    ];
+    expect(arrange(two, ask({ what: "places", words: "tram coffee" })).things).toHaveLength(2);
+  });
+
+  it("puts events by when they are, the soonest first, however many one organizer holds", () => {
+    const shown = arrange(
+      [thing("June", "Hall", { at: 600 }), thing("April", "Hall", { at: 400 }), thing("May", "Hall", { at: 500 })],
+      ask({ what: "events" }),
+    );
+    expect(titles(shown.things)).toEqual(["April", "May", "June"]);
   });
 });

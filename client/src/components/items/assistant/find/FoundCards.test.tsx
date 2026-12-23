@@ -153,3 +153,21 @@ it("is kept with the conversation, less what only a page needs", () => {
   expect(long.read.things[0]).not.toHaveProperty("event");
   expect(last.read.things[0].event).toEqual(event);
 });
+
+it("opens an event, a person or a place on its page here, and says where the rest are", () => {
+  const see = { do: "see" } as const;
+  const { rerender } = show(
+    read([thing({ title: "Tram Night", href: "/e/night", act: see })], {
+      ask: { what: "events", words: "", fresh: false },
+    }),
+  );
+  expect(screen.getByRole("link", { name: "See details Tram Night" })).toHaveAttribute("href", "/e/night");
+  expect(screen.getByRole("link", { name: "See all in Events" })).toBeInTheDocument();
+  const person = thing({ title: "Ana Costa", href: "/p/ana", act: see });
+  rerender(
+    <FoundCards read={read([person], { ask: { what: "people", words: "ana", fresh: false } })} onOpen={onOpen} />,
+  );
+  expect(screen.getByRole("link", { name: "View Ana Costa" })).toHaveAttribute("href", "/p/ana");
+  rerender(<FoundCards read={read([person], { ask: { what: "places", words: "x", fresh: false } })} onOpen={onOpen} />);
+  expect(screen.getByRole("link", { name: "See all in Places" })).toBeInTheDocument();
+});

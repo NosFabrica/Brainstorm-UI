@@ -4716,6 +4716,19 @@ describe("the Brainstorm Assistant, besides lists", () => {
       expect(screen.getByRole("button", { name: "Play Swamp" })).toBeInTheDocument();
     });
 
+    it("looks for a book or a place on its list, as the Dictionary defines it", async () => {
+      finds([song]);
+      state.replies = [
+        { text: null, toolCalls: [{ id: "f1", name: "find_things", input: { what: "books", words: "night trams" } }] },
+        says("Here it is."),
+      ];
+      onListPage(booksList);
+      await ask("find me the book night trams");
+      await screen.findByText("Here it is.");
+      const { listed } = thingsFound.mock.calls[0][1] as { listed: (what: string) => { headers: string[] } | null };
+      expect(listed("books")?.headers).toContain(BOOKS);
+    });
+
     it("browses from the opening screen without asking a model, which hears of it with the next thing said", async () => {
       finds([song]);
       state.replies = [says("It's his newest.")];
