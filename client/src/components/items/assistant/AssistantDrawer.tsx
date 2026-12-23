@@ -143,7 +143,7 @@ import { helpWrite, needsAround } from "@/lib/assistant/help";
 import { readAround } from "@/services/assistant/answering";
 import { answerWays } from "@/lib/answerWays";
 import { openAnswer } from "@/lib/answerBox";
-import { useAnswerDrafts, type AnswerDraft } from "@/lib/answerDrafts";
+import { firstWords, useAnswerDrafts, type AnswerDraft } from "@/lib/answerDrafts";
 import { FEATURES } from "@/config/featureFlags";
 import { INSTRUCTIONS, slashMenu } from "@/lib/assistant/instructions/registry";
 import { BROWSED, browsedTold, type FindAsk } from "@/lib/assistant/find/find";
@@ -1996,7 +1996,7 @@ function Conversation({
     if (article && article.at > Math.max(answer?.at ?? 0, inChat?.chat.at ?? 0))
       return { what: "article", words: article.title.trim() || article.body, open: () => openArticle(article.id) };
     if (answer && !(inChat && inChat.chat.at > answer.at))
-      return { what: whatDraft(answer.as, answer.on), words: answer.text, open: () => openAnswerDraft(answer) };
+      return { what: whatDraft(answer.as, answer.on), words: firstWords(answer), open: () => openAnswerDraft(answer) };
     if (!inChat) return null;
     const { chat } = inChat;
     if ("post" in inChat) {

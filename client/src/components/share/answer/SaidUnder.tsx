@@ -12,7 +12,7 @@ import { eventPath } from "@/lib/shareId";
 
 /** What was just published: an answer as it reads in the conversation, a quote or a repost by its link; with Delete. */
 export function SaidUnder({
-  said: { event, as, deleted },
+  said: { event, as, thread: all, deleted },
   me,
   brief,
   onDeleted = () => saidDeleted(event.id),
@@ -24,20 +24,22 @@ export function SaidUnder({
   /** Relays took the request to delete it. */
   onDeleted?: () => void;
 }) {
+  const thread = useMemo(() => all ?? [event], [all, event]);
   const [asked, setAsked] = useState(false);
   const [working, setWorking] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
-  const named = useMemo(() => mentionPubkeysFromContent(event.content), [event.content]);
+  const named = useMemo(() => thread.flatMap((e) => mentionPubkeysFromContent(e.content)), [thread]);
   const profiles = useLiveProfiles(named);
   const repost = as === "repost";
+  const many = thread.length > 1;
   if (deleted)
     return (
       <p
         className="rounded-xl border border-border p-3 text-sm text-slate-600 dark:text-slate-300"
         data-testid="answer-deleted"
       >
-        Relays were asked to {repost ? "remove" : "delete"} your {as}. Copies may remain on relays that don&apos;t
-        follow the request.
+        Relays were asked to {repost ? "remove" : "delete"} your {many ? "thread" : as}. Copies may remain on relays
+        that don&apos;t follow the request.
       </p>
     );
   const remove = async () => {
@@ -45,7 +47,7 @@ export function SaidUnder({
     setProblem(null);
     try {
       const { deletePost } = await import("@/services/notes");
-      await deletePost(event);
+      await deletePost(...thread);
       onDeleted();
     } catch (e) {
       setProblem(signingProblem(e, "Relays couldn't be asked just now. Try again."));
@@ -60,12 +62,12 @@ export function SaidUnder({
           {repost
             ? "Reposted"
             : as === "quote"
-              ? "Quoted"
+              ? `Quoted${many ? `, in ${thread.length} posts` : ""}`
               : brief
                 ? as === "reply"
-                  ? "Replied"
+                  ? `Replied${many ? `, in ${thread.length} posts` : ""}`
                   : "Commented"
-                : `Your ${as} is published`}
+                : `Your ${many ? "thread" : as} is published`}
         </span>
         <Button size="sm" variant="ghost" className="h-9 px-2 text-xs" asChild>
           <Link href={eventPath(event)}>See it</Link>
@@ -78,12 +80,13 @@ export function SaidUnder({
       </div>
       {asked && (
         <div className="mb-2 flex flex-wrap items-center gap-2 text-xs text-slate-600 dark:text-slate-300">
-          <span>Relays are asked to remove it. Most do, but copies may remain.</span>
+          <span>Relays are asked to remove {many ? "them" : "it"}. Most do, but copies may remain.</span>
           <Button size="sm" variant="destructive" onClick={() => void remove()} disabled={working}>
-            {working ? <Loader2 className="animate-spin" /> : <Trash2 />} {repost ? "Undo repost" : "Delete it"}
+            {working ? <Loader2 className="animate-spin" /> : <Trash2 />}{" "}
+            {repost ? "Undo repost" : many ? `Delete all ${thread.length}` : "Delete it"}
           </Button>
           <Button size="sm" variant="ghost" onClick={() => setAsked(false)} disabled={working}>
-            Keep it
+            {many ? "Keep them" : "Keep it"}
           </Button>
         </div>
       )}
@@ -93,12 +96,17 @@ export function SaidUnder({
         </p>
       )}
       {as !== "quote" && !repost && !brief && (
-        <EmbeddedNoteCard
-          event={event}
-          author={{ display_name: me.displayName, picture: me.picture, nip05: me.nip05 }}
-          profiles={profiles}
-          href={eventPath(event)}
-        />
+        <div className="space-y-2">
+          {thread.map((one) => (
+            <EmbeddedNoteCard
+              key={one.id}
+              event={one}
+              author={{ display_name: me.displayName, picture: me.picture, nip05: me.nip05 }}
+              profiles={profiles}
+              href={eventPath(one)}
+            />
+          ))}
+        </div>
       )}
     </div>
   );

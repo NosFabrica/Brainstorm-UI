@@ -180,6 +180,8 @@ choices of its own (an article's angles, which book) uses `ChoiceList` as well, 
   publishes what the person types, behind the same switches (`lib/answerWays.ts`). "Help me write" asks their
   model once, with no tools (`lib/assistant/help.ts`), through `useAssistant().help`: the drawer has the keys.
   Unfinished ones are kept per account (`lib/answerDrafts.ts`) and listed in the chat's Drafts.
+  A reply or a quote goes on into a thread there too, through the same `publishThread`; how far it got is kept
+  with the draft, and one being published can't be sent again from a box opened meanwhile (`useGoing`).
 - **A count leads to what it counts.** On a card, a bubble with a number unfolds the answers (`CardAnswers`, at most
   three, the most trusted first) and a bare one opens the box. Who answered is one ask for every card on the page
   (`services/replyCounts.ts`).

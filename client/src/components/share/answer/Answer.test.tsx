@@ -11,10 +11,11 @@ const h = vi.hoisted(() => ({
   me: null as null | { pubkey: string; displayName: string },
   narrow: false,
   publish: vi.fn<(post: unknown) => Promise<unknown>>(),
-  remove: vi.fn<(post: unknown) => Promise<void>>(),
+  thread: vi.fn<(post: unknown, sent: unknown, step: (now: object) => void) => Promise<unknown>>(),
+  remove: vi.fn<(...posts: unknown[]) => Promise<void>>(),
   people: [] as { pubkey: string; npub: string; name: string }[],
   assistant: null as null | { open: ReturnType<typeof vi.fn>; help: ReturnType<typeof vi.fn> },
-  features: { chatReplies: true, chatComments: true, chatQuotes: true, reposts: false },
+  features: { chatReplies: true, chatComments: true, chatQuotes: true, chatThreads: true, reposts: false },
   repost: vi.fn<(post: unknown) => Promise<unknown>>(),
   reposted: [] as unknown[],
   answers: vi.fn<(id: string, address?: string) => Promise<unknown[]>>(),
@@ -30,7 +31,12 @@ vi.mock("@/hooks/useLiveProfile", () => ({
     ),
   useLiveProfile: () => undefined,
 }));
-vi.mock("@/services/notes", () => ({ publishNote: h.publish, deletePost: h.remove, publishRepost: h.repost }));
+vi.mock("@/services/notes", () => ({
+  publishNote: h.publish,
+  publishThread: h.thread,
+  deletePost: h.remove,
+  publishRepost: h.repost,
+}));
 vi.mock("@/services/replyCounts", () => ({ askAnswersTo: h.answers }));
 vi.mock("@/hooks/useAuthorScores", () => ({ useAuthorScores: () => () => null }));
 vi.mock("@/hooks/useMyRepost", () => ({ useMyRepost: () => h.reposted[0] ?? null }));
@@ -89,9 +95,16 @@ beforeEach(() => {
   h.people = [];
   h.assistant = null;
   h.publish.mockReset().mockImplementation(async (post) => signed((post as PostWords).text));
+  h.thread.mockReset();
   h.remove.mockReset().mockResolvedValue(undefined);
   h.answers.mockReset().mockResolvedValue([]);
-  Object.assign(h.features, { chatReplies: true, chatComments: true, chatQuotes: true, reposts: false });
+  Object.assign(h.features, {
+    chatReplies: true,
+    chatComments: true,
+    chatQuotes: true,
+    chatThreads: true,
+    reposts: false,
+  });
   h.reposted = [];
   h.repost.mockReset().mockResolvedValue(signed("", { kind: 6, id: "6".repeat(64) }));
   act(() => {
@@ -470,6 +483,167 @@ describe("help with the words", () => {
       }),
     );
     expect(screen.queryByRole("textbox")).toBeNull();
+  });
+});
+
+describe("going on into a thread", () => {
+  const out = ["1", "2", "3"].map((n) => signed(["One", "Two", "Three"][+n - 1], { id: n.repeat(64) }));
+  const another = () => userEvent.click(screen.getByRole("button", { name: "Add another post" }));
+  const writeThree = async () => {
+    await start(screen.getByRole("button", { name: /Write a reply…|Your draft/ }));
+    await userEvent.type(box(), "One");
+    await another();
+    await userEvent.type(screen.getByRole("textbox", { name: "Post 2" }), "Two");
+    await another();
+    await userEvent.type(screen.getByRole("textbox", { name: "Post 3" }), "Three");
+  };
+  const publishAll = () => userEvent.click(screen.getByRole("button", { name: "Publish all 3" }));
+  const stopsAfterOne = () =>
+    h.thread.mockImplementationOnce(async (_post, _sent, step) => {
+      step({ out: [out[0]] });
+      step({ out: [out[0]], signed: out[1] });
+      throw new Error("No relay took the post.");
+    });
+
+  it("publishes each after the one before, shows them all there, and deletes them all", async () => {
+    h.thread.mockResolvedValue(out);
+    const post = event();
+    row(post);
+    await writeThree();
+    await publishAll();
+    expect(h.thread.mock.calls[0].slice(0, 2)).toEqual([
+      { text: "One", then: ["Two", "Three"], answers: { event: post, author: "Ana" }, people: [] },
+      undefined,
+    ]);
+    expect(h.publish).not.toHaveBeenCalled();
+    const said = await screen.findByTestId("answer-said");
+    expect(said).toHaveTextContent(/Your thread is published.*One.*Two.*Three/);
+    expect(answerDrafts(ME)).toEqual([]);
+    await userEvent.click(screen.getByRole("button", { name: "Delete" }));
+    await userEvent.click(screen.getByRole("button", { name: "Delete all 3" }));
+    expect(h.remove).toHaveBeenCalledWith(...out);
+    expect(await screen.findByText(/Relays were asked to delete your thread/)).toBeInTheDocument();
+  });
+
+  it("is offered once there are words, to a post, where it is switched on", async () => {
+    const { unmount } = row();
+    await start(screen.getByRole("button", { name: "Write a reply…" }));
+    const offer = () => screen.queryByRole("button", { name: "Add another post" });
+    expect(offer()).toBeNull();
+    await userEvent.type(box(), "One");
+    expect(offer()).not.toBeNull();
+    unmount();
+    act(closeAnswer);
+
+    // A comment can't begin one: what follows it would not be posts.
+    const article = row(event(30023, { id: "9".repeat(64), tags: [["d", "x"]] }));
+    await start(screen.getByRole("button", { name: "Write a comment…" }));
+    await userEvent.type(box(), "One");
+    expect(offer()).toBeNull();
+    article.unmount();
+    act(closeAnswer);
+
+    h.features.chatThreads = false;
+    row(event(1, { id: "8".repeat(64) }));
+    await start(screen.getByRole("button", { name: "Write a reply…" }));
+    await userEvent.type(box(), "One");
+    expect(offer()).toBeNull();
+  });
+
+  it("lets go of one taken out or left empty: a single post is published as one", async () => {
+    row();
+    await writeThree();
+    await userEvent.click(screen.getByRole("button", { name: "Take out post 2" }));
+    expect(screen.getByRole("textbox", { name: "Post 2" })).toHaveValue("Three");
+    await userEvent.clear(screen.getByRole("textbox", { name: "Post 2" }));
+    await publish();
+    expect(h.publish).toHaveBeenCalledWith(expect.objectContaining({ text: "One" }));
+    expect(h.thread).not.toHaveBeenCalled();
+  });
+
+  it("is kept whole when closed", async () => {
+    row();
+    await writeThree();
+    await userEvent.click(screen.getByRole("button", { name: "Close" }));
+    await userEvent.click(screen.getByRole("button", { name: /Your draft: One/ }));
+    expect(await screen.findByRole("textbox", { name: "Post 3" })).toHaveValue("Three");
+  });
+
+  it("stopped partway, says so, keeps what is out as it is, and goes on from there", async () => {
+    stopsAfterOne();
+    row();
+    await writeThree();
+    await publishAll();
+    expect(await screen.findByText(/1 of 3 published/)).toBeInTheDocument();
+    // Closed and opened again: it still knows.
+    await userEvent.click(screen.getByRole("button", { name: "Close" }));
+    await start(screen.getByRole("button", { name: /Your draft/ }));
+    expect(screen.getAllByRole("textbox")).toHaveLength(1);
+    await userEvent.type(screen.getByRole("textbox", { name: "Post 3" }), "!");
+    h.thread.mockResolvedValueOnce(out);
+    await userEvent.click(screen.getByRole("button", { name: "Continue" }));
+    expect(h.thread.mock.calls[1].slice(0, 2)).toEqual([
+      expect.objectContaining({ text: "One", then: ["Two", "Three!"] }),
+      { out: [out[0]], signed: out[1] },
+    ]);
+    expect(await screen.findByTestId("answer-said")).toBeInTheDocument();
+  });
+
+  it("can be left where it stopped", async () => {
+    stopsAfterOne();
+    row();
+    await writeThree();
+    await publishAll();
+    await userEvent.click(await screen.findByRole("button", { name: "Stop here" }));
+    expect(screen.getByTestId("answer-said")).toHaveTextContent("One");
+    expect(answerDrafts(ME)).toEqual([]);
+  });
+
+  it("closed while it goes out, can't be sent again from a box opened meanwhile", async () => {
+    let finish = () => {};
+    h.thread.mockImplementationOnce(async (_post, _sent, step) => {
+      step({ out: [out[0]] });
+      await new Promise<void>((done) => (finish = done));
+      return out;
+    });
+    row();
+    await writeThree();
+    await publishAll();
+    await userEvent.click(screen.getByRole("button", { name: "Close" }));
+    await userEvent.click(screen.getByRole("button", { name: /Your draft/ }));
+    expect(await screen.findByRole("button", { name: /Publishing 2 of 3/ })).toBeDisabled();
+    await act(async () => finish());
+    expect(await screen.findByTestId("answer-said")).toBeInTheDocument();
+    expect(h.thread).toHaveBeenCalledTimes(1);
+  });
+
+  it("names people in any of its posts", async () => {
+    const pubkey = "c".repeat(64);
+    h.people = [{ pubkey, npub: "npub1maria", name: "Maria" }];
+    h.thread.mockResolvedValue(out);
+    row();
+    await start(screen.getByRole("button", { name: "Write a reply…" }));
+    await userEvent.type(box(), "One");
+    await another();
+    await userEvent.type(screen.getByRole("textbox", { name: "Post 2" }), "Ask @mar{Enter}");
+    await userEvent.click(screen.getByRole("button", { name: "Publish all 2" }));
+    expect(h.thread.mock.calls[0][0]).toMatchObject({ then: ["Ask @Maria"], people: [{ name: "Maria", pubkey }] });
+  });
+
+  it("gets help with the post being written, and Undo is for that one", async () => {
+    h.assistant = { open: vi.fn(), help: vi.fn().mockResolvedValue({ text: "2" }) };
+    row();
+    await writeThree();
+    await userEvent.click(screen.getByRole("textbox", { name: "Post 2" }));
+    await userEvent.click(screen.getByRole("button", { name: "Help me write" }));
+    // Ideas are for what to answer: a later post goes on from one's own words.
+    expect(screen.queryByRole("menuitem", { name: "Other ideas" })).toBeNull();
+    await userEvent.click(screen.getByRole("menuitem", { name: "Make it shorter" }));
+    expect(h.assistant.help.mock.calls[0][0]).toMatchObject({ how: "shorter", text: "Two" });
+    await waitFor(() => expect(screen.getByRole("textbox", { name: "Post 2" })).toHaveValue("2"));
+    expect(screen.getByRole("textbox", { name: "Post 3" })).toHaveValue("Three");
+    await userEvent.click(screen.getByRole("button", { name: "Undo" }));
+    expect(screen.getByRole("textbox", { name: "Post 2" })).toHaveValue("Two");
   });
 });
 
