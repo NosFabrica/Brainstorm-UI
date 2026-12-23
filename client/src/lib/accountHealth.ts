@@ -24,7 +24,11 @@ export interface HealthCheck {
   /** The page that puts it right (lib/assistant/pages/catalog key). */
   page?: string;
   /** The relay or server it is of, and the list that names it. */
-  on?: { list: CheckedList; url: string };
+  on?: { list: CheckedList; url: string; use?: ("write" | "read")[] };
+  /** Nothing answers there. */
+  down?: boolean;
+  /** Down, and the rest of its list does without it: taking it off is all there is to do. */
+  removable?: boolean;
   /** To put right before anything else. */
   urgent?: boolean;
   /** Only sending something would tell (`Test sending`). */
@@ -73,18 +77,34 @@ export const withTested = (checks: readonly HealthCheck[], tested: readonly Heal
 const stands = (tested: HealthCheck, now: HealthCheck) =>
   (!tested.untested || tested.level === "fix") && (now.about ?? []).every((id) => tested.about?.includes(id));
 
-/** A list none of whose relays or servers works is urgent; one bad one of several is not. */
-export function markDeadLists(checks: readonly HealthCheck[]): HealthCheck[] {
+/** Another on its list answers, and for a relay, on each side (where they post, where they're answered) it is on it for. */
+function doneWithout(c: HealthCheck, checks: readonly HealthCheck[]): boolean {
+  const { list, use = [] } = c.on!;
+  const works = checks.filter(
+    (o) => o.id !== c.id && o.on?.list === list && o.level !== "fix" && (o.level !== "unknown" || o.untested),
+  );
+  return works.length > 0 && use.every((side) => works.some((o) => o.on!.use?.includes(side)));
+}
+
+/**
+ * What the rest of a list says of each on it. A list none of whose relays or servers works is urgent;
+ * one bad one of several is not, and one that is down may simply go.
+ */
+export function markLists(checks: readonly HealthCheck[]): HealthCheck[] {
   const dead = (list: CheckedList) => {
     const rows = checks.filter((c) => c.on?.list === list);
     return rows.length > 0 && rows.every((c) => c.level === "fix");
   };
   // Files have servers to fall back to.
-  const urgent = new Set((["relays", "dm-inbox-relays"] as const).filter(dead));
+  const urgent = new Set<CheckedList>((["relays", "dm-inbox-relays"] as const).filter(dead));
   return checks.map((c) => {
-    if (!c.on || c.on.list === "file-servers") return c;
-    const { urgent: _was, ...rest } = c;
-    return urgent.has(c.on.list) ? { ...rest, urgent: true } : rest;
+    if (!c.on) return c;
+    const { urgent: _urgent, removable: _removable, ...rest } = c;
+    return {
+      ...rest,
+      ...(urgent.has(c.on.list) && { urgent: true }),
+      ...(c.level === "fix" && c.down && doneWithout(c, checks) && { removable: true }),
+    };
   });
 }
 

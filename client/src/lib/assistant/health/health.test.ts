@@ -66,6 +66,13 @@ describe("check_account", () => {
     expect((await turn(async () => READ)).output).not.toHaveProperty("suggested");
   });
 
+  it("says of one that is down to just remove it, and suggests nothing in its place", async () => {
+    const down = { ...READ.checks[0], level: "fix" as const, untested: undefined, down: true, removable: true };
+    const { output } = await turn(async () => ({ at: 1, checks: [down] }));
+    expect(output.to_fix).toMatchObject([{ about: "a.test", just_remove: expect.any(String) }]);
+    expect(output).not.toHaveProperty("suggested");
+  });
+
   it("never lets a failed check pass for a healthy account", async () => {
     const { made, output } = await turn(async () => Promise.reject(new Error("offline")));
     expect(output).toMatchObject({ status: "error" });

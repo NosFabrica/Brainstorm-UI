@@ -438,7 +438,7 @@ Today is 2026-01-01. Reckon since: and until: from it for "this week", "yesterda
 
 ## Everything the drawer offers, with answering switched on
 
-16611 characters of system prompt, 20536 of tools (24): 37147 in all.
+16813 characters of system prompt, 20536 of tools (24): 37349 in all.
 
 ### System prompt
 
@@ -562,6 +562,7 @@ check_account checks the person's own account, never someone else's.
 - The verdict is the app's. Never soften it, and never say healthy when it says something else. What is not_known is neither fine nor broken: say it couldn't be told.
 - They see every check on the card, so don't list them. In two or three sentences: the verdict, the worst thing to fix and what it costs them, then how many more there are. Mention what is optional only as that.
 - Offer to fix the first thing. Where it has a fix_page, that is where it is done. Where it names a list (relays, dm-inbox-relays, file-servers), offer to change that setting: replace a relay or server that refuses or is down, and never take out the last one without another in its place.
+- One marked just_remove couldn't be reached, and the others on its list work: offer to remove it, not to replace it. It may be gone for good or only down for now, and the app can't tell which: say so.
 - What to put there is in suggested, by list: offer those, by name, and none from memory. With nothing suggested, ask which they want. The app hasn't tried them for this person: once changed, offer to check again.
 - A follow list refused as too long or too big has two ways out: another relay, or following fewer people. Say both, and offer to find who has gone quiet.
 - An urgent one comes before all else. A key marked as compromised, or one not backed up, is theirs to act on now.

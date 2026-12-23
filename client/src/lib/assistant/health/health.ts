@@ -29,12 +29,12 @@ const SUGGESTED: Record<CheckedList, readonly string[]> = {
   "file-servers": ENCRYPTED_BLOSSOM_SERVERS,
 };
 
-/** For each list with something wrong, or with nothing on it, what the app itself would put there and isn't. */
+/** For each list with something to replace, or with nothing on it, what the app itself would put there and isn't. */
 function suggestions(checks: readonly HealthCheck[]): Partial<Record<CheckedList, string[]>> {
   const out: Partial<Record<CheckedList, string[]>> = {};
   for (const list of Object.keys(SUGGESTED) as CheckedList[]) {
     const rows = checks.filter((c) => c.on?.list === list);
-    const wanting = (c: HealthCheck) => c.level === "fix" || c.level === "optional";
+    const wanting = (c: HealthCheck) => (c.level === "fix" && !c.removable) || c.level === "optional";
     if (![...rows, ...checks.filter((c) => c.id === `list-${list}`)].some(wanting)) continue;
     const has = new Set(rows.map((c) => hostOf(c.on!.url).toLowerCase()));
     // One that failed them anywhere isn't offered again, whichever list it failed on.
@@ -51,6 +51,7 @@ const told = (c: HealthCheck) => ({
   ...(c.urgent && { urgent: true }),
   ...(c.page && { fix_page: c.page }),
   ...(c.on && { list: c.on.list }),
+  ...(c.removable && { just_remove: "The rest of the list does without it." }),
 });
 
 function output({ checks, testedAt }: HealthRead) {

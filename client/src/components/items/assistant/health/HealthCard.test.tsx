@@ -42,6 +42,12 @@ describe("HealthCard", () => {
     expect(screen.queryByTestId("assistant-health-test")).toBeNull();
   });
 
+  it("says of one the list does without that it can just go", () => {
+    show([relay("fix", { down: true, removable: true }), relay("ok", { id: "b" })]);
+    expect(screen.getByText(/just remove it/)).toBeTruthy();
+    expect(screen.getByText("Ask here to remove it.")).toBeTruthy();
+  });
+
   it("tests sending only when pressed, says what goes, and shows what came of it", async () => {
     const read = { checks: [relay("ok")], at: 2, testedAt: 2 };
     testSending.mockResolvedValue(read);

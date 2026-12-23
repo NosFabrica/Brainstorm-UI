@@ -12,7 +12,7 @@ import type { BrainstormAccount } from "@/accounts/metadata";
 import { activeAccount, signAs } from "@/accounts/signing";
 import {
   accountChecks,
-  markDeadLists,
+  markLists,
   withTested,
   worstFirst,
   type AccountReadings,
@@ -192,7 +192,7 @@ async function look(me: string, send: ReadonlySet<CheckedList>): Promise<HealthR
     }),
     ...unlessOffline([...ofRelays.rows, ...ofServers.rows], online),
   ];
-  return { checks: worstFirst(markDeadLists(checks)), at: Date.now(), ...(send.size && { testedAt: Date.now() }) };
+  return { checks: worstFirst(markLists(checks)), at: Date.now(), ...(send.size && { testedAt: Date.now() }) };
 }
 
 const followsOf = (contacts: NostrEvent | null | undefined) =>
@@ -203,7 +203,7 @@ export async function checkAccount(me: string): Promise<HealthRead> {
   const found = await look(me, new Set());
   const tested = lastTested.get(me);
   if (!tested?.testedAt || Date.now() - tested.testedAt > TESTED_FOR_MS) return found;
-  const checks = worstFirst(markDeadLists(withTested(found.checks, tested.checks)));
+  const checks = worstFirst(markLists(withTested(found.checks, tested.checks)));
   return { ...found, checks, testedAt: tested.testedAt };
 }
 

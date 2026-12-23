@@ -95,12 +95,13 @@ interface Part {
   level: HealthLevel;
   detail: string;
   untested?: boolean;
+  down?: boolean;
 }
 const WORST: HealthLevel[] = ["fix", "unknown", "optional", "ok"];
 
 /** What a relay does wrong before anything is sent to it; null where it answered. */
 function trouble(answer: Answer): Part | null {
-  if (answer.is === "down") return { level: "fix", detail: "It couldn't be reached, tried twice." };
+  if (answer.is === "down") return { level: "fix", detail: "It couldn't be reached, tried twice.", down: true };
   if (answer.is === "refused") return { level: "fix", detail: `It refused to be read${because(answer.why)}` };
   if (answer.is === "elsewhere")
     return {
@@ -203,7 +204,8 @@ export function relayRow(
     level,
     title: hostOf(url),
     detail: said.join(" "),
-    on: { list: "relays", url },
+    on: { list: "relays", url, use: (["write", "read"] as const).filter((side) => parts[side]) },
+    ...(both.some((p) => p.down) && { down: true }),
     ...(both.some((p) => p.untested) && { untested: true }),
     ...(about.length && { about }),
   };
@@ -277,7 +279,7 @@ export function serverRow(url: string, up: boolean, sent?: FilesSent | "unsigned
   const part = ((): Part => {
     if (!sent)
       return !up
-        ? { level: "fix", detail: "It couldn't be reached, tried twice." }
+        ? { level: "fix", detail: "It couldn't be reached, tried twice.", down: true }
         : {
             level: "unknown",
             detail: "It answers. Not tested with a file yet.",

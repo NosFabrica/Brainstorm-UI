@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   accountChecks,
-  markDeadLists,
+  markLists,
   verdictOf,
   withTested,
   worstFirst,
@@ -84,9 +84,29 @@ const row = (url: string, level: HealthCheck["level"], over: Partial<HealthCheck
 
 describe("the relays of a list", () => {
   it("are urgent only when none of them works", () => {
-    expect(markDeadLists([row("a", "fix"), row("b", "ok")]).some((c) => c.urgent)).toBe(false);
-    expect(markDeadLists([row("a", "fix"), row("b", "fix")]).every((c) => c.urgent)).toBe(true);
-    expect(markDeadLists([row("a", "fix", { on: { list: "file-servers", url: "a" } })])[0].urgent).toBeUndefined();
+    expect(markLists([row("a", "fix"), row("b", "ok")]).some((c) => c.urgent)).toBe(false);
+    expect(markLists([row("a", "fix"), row("b", "fix")]).every((c) => c.urgent)).toBe(true);
+    expect(markLists([row("a", "fix", { on: { list: "file-servers", url: "a" } })])[0].urgent).toBeUndefined();
+  });
+
+  it("may simply go when down, where another does what they did", () => {
+    const relay = (url: string, level: HealthCheck["level"], use: ("write" | "read")[], over = {}) =>
+      row(url, level, { on: { list: "relays", url, use }, ...over });
+    const gone = (...checks: HealthCheck[]) =>
+      markLists(checks)
+        .filter((c) => c.removable)
+        .map((c) => c.id);
+    const down = relay("a", "fix", ["write", "read"], { down: true });
+    expect(gone(down, relay("b", "ok", ["write", "read"]))).toEqual(["a"]);
+    expect(gone(down, relay("b", "unknown", ["write"], { untested: true }), relay("c", "ok", ["read"]))).toEqual(["a"]);
+    // The only one they're answered on, the only one that works, or one that is up and refuses.
+    expect(gone(down, relay("b", "ok", ["write"]))).toEqual([]);
+    expect(gone(down, relay("b", "fix", ["write", "read"]), relay("c", "unknown", ["write", "read"]))).toEqual([]);
+    expect(gone(relay("a", "fix", ["write"]), relay("b", "ok", ["write"]))).toEqual([]);
+    const server = (url: string, over = {}) => row(url, "ok", { on: { list: "file-servers", url }, ...over });
+    expect(gone(server("s", { level: "fix", down: true }), server("t"))).toEqual(["s"]);
+    // Weighed anew: a mark from before doesn't stand.
+    expect(gone({ ...down, removable: true })).toEqual([]);
   });
 
   it("keep what a test found where looking can't tell, and not where it can", () => {

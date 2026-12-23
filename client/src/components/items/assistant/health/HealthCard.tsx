@@ -53,7 +53,10 @@ function Row({ check, onOpen }: { check: HealthCheck; onOpen: (e: MouseEvent) =>
             </span>
           )}
         </p>
-        <p className="break-words text-slate-500 dark:text-slate-400">{check.detail}</p>
+        <p className="break-words text-slate-500 dark:text-slate-400">
+          {check.detail}
+          {check.removable && " If it stays that way, just remove it: the rest of your list does without it."}
+        </p>
         {fix && (
           <Link
             href={fix.path}
@@ -65,7 +68,9 @@ function Row({ check, onOpen }: { check: HealthCheck; onOpen: (e: MouseEvent) =>
         )}
         {/* The relay list has no page of its own: the chat changes it. */}
         {check.level === "fix" && check.on?.list === "relays" && !fix && (
-          <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">Ask here to replace or remove it.</p>
+          <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
+            Ask here to {check.removable ? "remove" : "replace or remove"} it.
+          </p>
         )}
       </div>
     </li>
