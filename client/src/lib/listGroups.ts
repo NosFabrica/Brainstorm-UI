@@ -1,3 +1,5 @@
+import { describeThing } from "@/lib/thing";
+
 /**
  * Same-tag follow packs, folded. Brainstorm's pinned-tag follow sets are one
  * kind-30000 list per person who pins a tag, so a search for "nostr" met ten
@@ -43,6 +45,19 @@ const titleOf = (e: EventLike) => e.tags.find((t) => (t[0] === "title" || t[0] =
 const membersOf = (e: EventLike) => e.tags.filter((t) => t[0] === "p" && t[1]).map((t) => t[1]);
 const isPeoplePack = (e: EventLike) =>
   e.tags.some((t) => t[0] === "p") && !e.tags.some((t) => ["e", "a", "r"].includes(t[0]));
+
+/**
+ * Lists must earn their place: untitled or empty ones are app
+ * machine-state, not content.
+ * People-packs — the lists a searcher actually wants — lead.
+ */
+export function listsWorthShowing<H extends { event: EventLike & { content: string } }>(hits: H[]): H[] {
+  const itemCount = (e: EventLike) => e.tags.filter((t) => ["p", "e", "a", "r"].includes(t[0])).length;
+  // Badges and emoji packs hold no p/e/a/r items; they stay when lib/thing can name them.
+  const namedThing = (e: H["event"]) => (e.kind === 30009 || e.kind === 30030) && describeThing(e) !== null;
+  const shown = hits.filter((h) => namedThing(h.event) || (!!titleOf(h.event) && itemCount(h.event) > 0));
+  return [...shown.filter((h) => isPeoplePack(h.event)), ...shown.filter((h) => !isPeoplePack(h.event))];
+}
 
 export function groupPeoplePacks<T>(
   items: T[],

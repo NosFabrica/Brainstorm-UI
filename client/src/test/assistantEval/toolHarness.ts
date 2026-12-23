@@ -198,6 +198,13 @@ export function evalDeps(model: Model): TurnDeps<Listed> {
         books: foundThing(78, "Night Trams", "", { do: "read" }, "Abel Marlow · 1998"),
         people: foundThing(79, "Ana Costa", "ana.test", { do: "see" }, "Photographer in Lisbon"),
         communities: foundThing(80, "Tram people", "Community", { do: "see" }, "All about trams"),
+        repos: foundThing(81, "night-bus", "Ana", { do: "see" }, "Every night route, offline"),
+        issues: foundThing(82, "Night stops are missing", "Bo", { do: "see" }, "Open · night-bus"),
+        prs: foundThing(83, "Add night stops", "Cy", { do: "see" }, "Merged · night-bus"),
+        nips: foundThing(84, "Night timetables", "Dee", { do: "see" }, "Dec 2, 2026 · Kind 30999"),
+        fundraisers: foundThing(85, "Fix the depot roof", "Ana", { do: "see" }, "Goal 250,000 sats"),
+        reviews: foundThing(86, "relay.tram.test", "Bo", { do: "see" }, "4 of 5 · Fast, and always up."),
+        lists: foundThing(87, "Tram drivers", "Ana", { do: "see" }, "24 people"),
       };
       const near = ask.what === "listen" && /^able marlow$/i.test(ask.words) ? { near: ["Abel Marlow"] } : {};
       return { ask, things: [things[ask.what]], feeds: [], more: false, href: "/", ...near };

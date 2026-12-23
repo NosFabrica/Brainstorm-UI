@@ -13,10 +13,15 @@ import {
   BookOpen,
   CalendarDays,
   ChefHat,
+  CircleDot,
   ChevronDown,
   ChevronRight,
   Download,
   ExternalLink,
+  FolderGit2,
+  GitPullRequest,
+  HandHeart,
+  ListChecks,
   Loader2,
   MapPin,
   MessagesSquare,
@@ -24,7 +29,9 @@ import {
   Pause,
   Play,
   Radio,
+  ScrollText,
   ShoppingBag,
+  Star,
   Users,
   X,
   type LucideIcon,
@@ -57,6 +64,26 @@ export const FIND_ICONS: Record<FindWhat, LucideIcon> = {
   books: BookMarked,
   people: Users,
   communities: MessagesSquare,
+  repos: FolderGit2,
+  issues: CircleDot,
+  prs: GitPullRequest,
+  nips: ScrollText,
+  fundraisers: HandHeart,
+  reviews: Star,
+  lists: ListChecks,
+};
+
+/** What the button that opens a thing's own page says: what they do there. "View", for the rest. */
+const SEE: Partial<Record<FindWhat, string>> = {
+  events: "See details",
+  places: "See details",
+  fundraisers: "See details",
+  reviews: "Read",
+  repos: "Open",
+  issues: "Open",
+  prs: "Open",
+  nips: "Open",
+  lists: "Open",
 };
 
 /** Where all of them are: a tab of the Search page's, or a list's own page there. */
@@ -226,12 +253,7 @@ function FoundRow({ thing, what, onPlay }: { thing: FoundThing; what: FindWhat; 
               />
             )}
             {act.do === "see" && (
-              <PageButton
-                thing={thing}
-                to={thing.href}
-                says={what === "events" || what === "places" ? "See details" : "View"}
-                icon={ArrowRight}
-              />
+              <PageButton thing={thing} to={thing.href} says={SEE[what] ?? "View"} icon={ArrowRight} />
             )}
             {act.do === "get" && <PageButton thing={thing} to={act.to} says="Get the app" icon={Download} />}
             {event && (
