@@ -61,7 +61,7 @@ const eventTool: ToolSpec = {
       zone: {
         type: "string",
         description:
-          "Only when it happens where clocks differ from the person's: that place's IANA time zone, like Europe/Lisbon.",
+          "The IANA time zone of the place, like Europe/Lisbon, worked out from its town. Needed with a place and a time. Leave out online: it is then on the person's own.",
       },
       place: { type: "string", description: "Where, as people would read it, or a link to join." },
       about: { type: "string", description: "What it is and what to know, in a few sentences." },
@@ -148,6 +148,13 @@ export const making: CapabilityModule = {
         if (day && !isDay(day)) return problem(`${day} isn't a day. Give it as YYYY-MM-DD.`);
       for (const time of [makes.time, makes.endTime])
         if (time && !isTime(time)) return problem(`${time} isn't a 24-hour time. Give it as HH:MM, like 19:00.`);
+      // Held somewhere, whose clock it is on is asked for, not taken to be the person's: a model that
+      // was only told their zone still drafted 7pm in Lisbon on it.
+      const moved = given(input.place) && given(input.place) !== was.place;
+      if (moved && makes.time && !given(input.zone) && !/^https?:/i.test(makes.place ?? ""))
+        return problem(
+          `give zone too: the time zone of that place, like Europe/Lisbon, as people there read ${makes.time}. The person's own is ${zone}: give that only if the place is on it.`,
+        );
       if (!isZone(makes.zone)) return problem(`${makes.zone} isn't a time zone. Give one like Europe/Lisbon.`);
       const { when, yours } = whenOf(makes, zone, "en-US");
       return put(

@@ -14,7 +14,7 @@ const bench = (over: Partial<MakingBench> = {}): MakingBench => ({
   held: () => undefined,
   ...over,
 });
-const meetup = { title: "Tram night", date: "2026-12-25", time: "19:00", place: "Café Tejo" };
+const meetup = { title: "Tram night", date: "2026-12-25", time: "19:00", place: "Café Tejo", zone: LISBON };
 const lines = { question: "Best line?", answers: ["The 28", "The 15"] };
 
 async function turn(replies: ModelReply[], making: MakingBench | undefined = bench(), history: AgentMessage[] = []) {
@@ -50,6 +50,21 @@ describe("an event", () => {
     expect(told[0].when).toContain("Fri, Dec 25, 2026");
     expect(told[0]).toMatchObject({ zone: LISBON });
     expect(reply).toBe("I've drafted your event. It's yours to read over and publish.");
+  });
+
+  it("isn't drafted at a place until it is said whose clock the time is on", async () => {
+    // Told only their zone, a live model drafted 7pm in Lisbon on the person's own clock.
+    const { zone: _zone, ...nowhere } = meetup;
+    const { made, told } = await turn([calls("draft_event", nowhere)]);
+    expect(made).toEqual([]);
+    expect(told[0]).toMatchObject({ status: "problems", message: expect.stringMatching(/zone.*Europe\/Lisbon/) });
+    // Online, or with no place, it is on theirs.
+    for (const place of ["https://meet.tram.test/night", undefined]) {
+      const online = await turn([calls("draft_event", { ...nowhere, place })]);
+      expect(online.made[0].makes).toMatchObject({ zone: LISBON });
+    }
+    const allDay = await turn([calls("draft_event", { ...nowhere, time: undefined })]);
+    expect(allDay.made).toHaveLength(1);
   });
 
   it("is on the clock of where it happens, where that is said", async () => {
