@@ -29,7 +29,7 @@ export const MENU_TRIGGER_CLASS =
   "inline-flex h-9 w-9 md:h-8 md:w-8 shrink-0 items-center justify-center rounded-lg text-slate-500 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-slate-800 dark:hover:text-slate-200 transition-colors";
 
 /** One copy row: its own 1.5 s "Copied" so two rows never share a check. */
-function CopyMenuItem({ item }: { item: CopyItem }) {
+export function CopyMenuItem({ item }: { item: CopyItem }) {
   const { copied, failed, copy } = useCopied();
   return (
     <DropdownMenuItem

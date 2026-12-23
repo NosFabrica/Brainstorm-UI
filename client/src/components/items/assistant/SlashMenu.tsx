@@ -8,6 +8,7 @@ import { useEffect, useId, useRef, useState, type KeyboardEvent, type RefObject 
 import {
   BarChart3,
   Bell,
+  Compass,
   ListPlus,
   MessageCircle,
   PenLine,
@@ -33,6 +34,7 @@ const ICONS: Record<string, LucideIcon> = {
   comment: MessageCircle,
   quote: Quote,
   list: ListPlus,
+  find: Compass,
   search: Search,
   trending: BarChart3,
   feed: Rss,

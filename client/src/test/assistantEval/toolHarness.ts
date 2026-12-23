@@ -22,6 +22,7 @@ import {
   type ToolCall,
   type TurnDeps,
 } from "@/lib/assistant";
+import type { FindWhat, FoundThing, ThingAct } from "@/lib/assistant/find/find";
 import type { NoticeShown } from "@/lib/assistant/notices/notices";
 import type { RelayBench } from "@/lib/assistant/relays/tools";
 import type { SettingValue } from "@/lib/assistant/settings/catalog";
@@ -123,6 +124,17 @@ const reached = (n: number, what: "reply" | "repost", who: string, content: stri
 };
 const REACHED = [reached(61, "reply", "ana", "I am! Which carriage are you in?"), reached(62, "repost", "bo", "")];
 
+const foundThing = (n: number, title: string, by: string, act: ThingAct, line: string): FoundThing => ({
+  id: String(n),
+  title,
+  by,
+  line,
+  act,
+  href: "/",
+  at: 1,
+  event: { ...note(n, title), sig: "s" },
+});
+
 export function evalDeps(model: Model): TurnDeps<Listed> {
   return {
     model,
@@ -148,6 +160,18 @@ export function evalDeps(model: Model): TurnDeps<Listed> {
     },
     pages: true,
     feed: async ({ limit }) => ({ follows: 12, notes: FEED.slice(0, limit) }),
+    // One of each kind, and one artist, whose name isn't quite as it is typed.
+    find: async (ask) => {
+      const things: Record<FindWhat, FoundThing> = {
+        listen: foundThing(70, "Swamp", "Abel Marlow", { do: "play", src: "https://a.test/1.mp3" }, "3:42"),
+        watch: foundThing(71, "Late train radio", "Cy", { do: "watch", src: "https://a.test/1.m3u8" }, "120 watching"),
+        read: foundThing(72, "Why trams should run all night", "Dee", { do: "read" }, "Dec 20, 2026 · 4 min read"),
+        shop: foundThing(73, "Wildflower honey", "Bo", { do: "buy", to: "https://bees.test/honey" }, "€12 · Crete"),
+        apps: foundThing(74, "Amber", "Ana", { do: "get", to: "https://zapstore.dev/apps/x" }, "Signs for you"),
+      };
+      const near = ask.what === "listen" && /^able marlow$/i.test(ask.words) ? { near: ["Abel Marlow"] } : {};
+      return { ask, things: [things[ask.what]], feeds: [], more: false, href: "/", ...near };
+    },
     // Ana answered a post of theirs, and Bo reposted it; two strangers wrote as well.
     notices: async ({ answersOnly }) => ({
       shown: REACHED.filter((s) => !answersOnly || s.row.what === "reply"),

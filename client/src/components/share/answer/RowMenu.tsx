@@ -7,6 +7,7 @@ import { useMemo } from "react";
 import { MessageCircle, MoreHorizontal } from "lucide-react";
 import { AnswerPlace } from "@/components/share/answer/Answer";
 import { AnswerMenuItems } from "@/components/share/answer/AnswerMenuItems";
+import { CopyMenuItem } from "@/components/share/EntityMenu";
 import { AskMenuItem } from "@/components/share/eventPage/AskMenuItem";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { useAnswerCount } from "@/hooks/useAnswers";
@@ -55,14 +56,18 @@ export function RowMenu({
   event,
   author,
   at,
+  link,
   className,
 }: {
   event: MinimalEvent;
   author: string;
   at: string;
+  /** Its public link, to copy from here; left out where the row itself is one. */
+  link?: string;
   className?: string;
 }) {
-  if (!useRowOffers(event)) return null;
+  const offers = useRowOffers(event);
+  if (!offers && !link) return null;
   return (
     // The row opens the post on a click anywhere in it, and hears the menu's own too.
     <span className={cn("flex shrink-0", className)} data-noopen="" onClick={(e) => e.stopPropagation()}>
@@ -77,10 +82,12 @@ export function RowMenu({
             <MoreHorizontal className="h-4 w-4" aria-hidden />
           </button>
         </DropdownMenuTrigger>
-        <DropdownMenuContent align="end" className="w-48">
+        {/* Copying can focus a hidden box, which would close the menu before it says "Copied". */}
+        <DropdownMenuContent align="end" className="w-48" onFocusOutside={(e) => e.preventDefault()}>
           {canAsk(event) && <AskMenuItem event={event} author={author} />}
           {/* Signed in from here, a reader comes back to the post's own page: the results have moved on by then. */}
           <AnswerMenuItems event={event} at={at} back={eventPath(event)} />
+          {link && <CopyMenuItem item={{ id: "link", label: "Copy link", value: link }} />}
         </DropdownMenuContent>
       </DropdownMenu>
     </span>
