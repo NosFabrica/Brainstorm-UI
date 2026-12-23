@@ -23,6 +23,13 @@ export const TOOL_CASES: ToolCase[] = [
     avoids: ["change_setting"],
   },
   {
+    id: "post-thread",
+    capability: "posts",
+    says: "write a thread about why I sold my car: parking cost 90 a month, the tram stops at my door, and I read two books a month on it now",
+    wants: [{ tool: "draft_post", input: { then: /tram|book/i } }],
+    instruction: "posts.threading",
+  },
+  {
     id: "post-reply",
     capability: "posts",
     says: "reply to ana's post in my feed about the new relay: congrats, can't wait to try it",

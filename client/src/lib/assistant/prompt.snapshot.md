@@ -415,7 +415,7 @@ Today is 2026-01-01. Reckon since: and until: from it for "this week", "yesterda
 
 ## Everything the drawer offers, with answering switched on
 
-13341 characters of system prompt, 15367 of tools (18): 28708 in all.
+13341 characters of system prompt, 15610 of tools (18): 28951 in all.
 
 ### System prompt
 
@@ -559,7 +559,7 @@ Today is 2026-01-01. Reckon since: and until: from it for "this week", "yesterda
 
 - `open_list` (502 characters)
 - `draft_item` (768 characters)
-- `draft_post` (1061 characters)
+- `draft_post` (1304 characters)
 - `read_post` (463 characters)
 - `plan_article` (843 characters)
 - `draft_article` (725 characters)
@@ -634,13 +634,20 @@ Today is 2026-01-01. Reckon since: and until: from it for "this week", "yesterda
   },
   {
     "name": "draft_post",
-    "description": "Draft a post (a public note) for the person to publish under their own name, from the whole text it should say. To change a post drafted earlier, give its id as replaces. Reports drafted, with the draft's id. Drafting publishes nothing: the person reads it over, can change it, and publishes it. With answers it is a reply or a comment; with quotes, a quote.",
+    "description": "Draft a post (a public note) for the person to publish under their own name, from the whole text it should say. To change a post drafted earlier, give its id as replaces. Reports drafted, with the draft's id. Drafting publishes nothing: the person reads it over, can change it, and publishes it. With answers it is a reply or a comment; with quotes, a quote. With then it is a thread.",
     "inputSchema": {
       "type": "object",
       "properties": {
         "text": {
           "type": "string",
           "description": "The post's whole text, as it would be published."
+        },
+        "then": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Only for a thread: the posts after the first, in order, each its whole text. 9 at most. When changing a thread, leave it out to keep them as they are."
         },
         "answers": {
           "type": "string",

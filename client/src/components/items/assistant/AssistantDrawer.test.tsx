@@ -26,6 +26,7 @@ const {
   endorse,
   toast,
   postNote,
+  postThread,
   unpost,
   people,
   feedRead,
@@ -98,6 +99,7 @@ const {
   toast: vi.fn(),
   // A post signed and sent (services/notes), and the feed read from the relays (services/assistant/feed).
   postNote: vi.fn(),
+  postThread: vi.fn(),
   // One deleted again (services/notes), and who goes by a name (services/assistant/posts).
   unpost: vi.fn(),
   people: vi.fn(),
@@ -132,7 +134,8 @@ vi.mock("@/hooks/useLinkTemplates", () => {
 vi.mock("@/services/lists", () => ({ publishListEvent: (t: unknown) => publish(t) }));
 vi.mock("@/services/notes", () => ({
   publishNote: (post: unknown) => postNote(post),
-  deletePost: (event: unknown) => unpost(event),
+  publishThread: (...args: unknown[]) => postThread(...args),
+  deletePost: (...events: unknown[]) => unpost(...events),
 }));
 vi.mock("@/services/assistant/posts", async (original) => ({
   ...(await original<typeof import("@/services/assistant/posts")>()),
@@ -3856,6 +3859,7 @@ describe("the Brainstorm Assistant, besides lists", () => {
   beforeEach(async () => {
     (await import("@/lib/askOnce")).__resetAsks();
     postNote.mockReset();
+    postThread.mockReset();
     postNote.mockImplementation(async ({ text }: { text: string }) => ({ ...feedNote("e", text), pubkey: ME }));
     unpost.mockReset();
     people.mockReset();
@@ -3981,6 +3985,79 @@ describe("the Brainstorm Assistant, besides lists", () => {
     expect(await screen.findByTestId("assistant-post-deleted")).toBeInTheDocument();
     expect(unpost).toHaveBeenLastCalledWith(expect.objectContaining({ content: "gm" }));
     expect(listChats(ME).flatMap((c) => loadConversation(ME, c.id).deleted ?? [])).toHaveLength(1);
+  });
+
+  describe("a thread", () => {
+    type Step = (now: { out: object[]; signed?: object }) => void;
+    const [one, two, three] = ["1", "2", "3"].map((n) => ({ ...feedNote(n, `Post ${n}`), pubkey: ME }));
+    const begun = async () => {
+      state.replies = [drafting({ text: "Post 1", then: ["Post 2", "Post 3"] }), says("Drafted.")];
+      const shown = anywhere();
+      const user = await ask("write a thread");
+      await screen.findByText("Drafted.");
+      return { user, shown };
+    };
+    const stopsAfterOne = async (_: unknown, _sent: unknown, step: Step) => {
+      step({ out: [one] });
+      step({ out: [one], signed: two });
+      throw new Error("No relay took the post.");
+    };
+
+    it("goes out at one press, and is deleted whole", async () => {
+      postThread.mockResolvedValue([one, two, three]);
+      const { user } = await begun();
+      await user.click(screen.getByRole("button", { name: "Publish all 3" }));
+      expect(await screen.findByTestId("assistant-post-published")).toHaveTextContent("Thread of 3, published");
+      expect(postNote).not.toHaveBeenCalled();
+      await user.click(screen.getByTestId("assistant-post-delete"));
+      await user.click(screen.getByTestId("assistant-post-delete-sure"));
+      await screen.findByTestId("assistant-post-deleted");
+      expect(unpost).toHaveBeenCalledWith(one, two, three);
+    });
+
+    it("stopped partway, is kept as far as it got, through a reload, and goes on from there", async () => {
+      postThread.mockImplementationOnce(stopsAfterOne);
+      const { user, shown } = await begun();
+      await user.click(screen.getByRole("button", { name: "Publish all 3" }));
+      expect(await screen.findByTestId("add-by-asking-error")).toHaveTextContent("No relay took the post.");
+      expect(screen.getByTestId("assistant-post-draft")).toHaveTextContent("1 of 3 published");
+      const [kept] = listChats(ME).flatMap((c) => loadConversation(ME, c.id).posts ?? []);
+      expect(kept.sent).toEqual({ out: [one], signed: two });
+
+      shown.unmount();
+      anywhere();
+      await user.click(await screen.findByTestId("add-by-asking-open"));
+      postThread.mockResolvedValueOnce([one, two, three]);
+      await user.click(await screen.findByRole("button", { name: "Continue" }));
+      expect(postThread.mock.calls[1][1]).toEqual({ out: [one], signed: two });
+      expect(await screen.findByTestId("assistant-post-published")).toHaveTextContent("Thread of 3, published");
+    });
+
+    it("can be left where it stopped: what is out stays, and nothing waits", async () => {
+      postThread.mockImplementationOnce(stopsAfterOne);
+      const { user } = await begun();
+      await user.click(screen.getByRole("button", { name: "Publish all 3" }));
+      await user.click(await screen.findByRole("button", { name: "Stop here" }));
+      expect(screen.getByTestId("assistant-post-published")).toHaveTextContent("Post 1");
+      expect(listChats(ME)[0].drafts).toBe(0);
+    });
+
+    it("cut short by hand after it began, never sends its first post again", async () => {
+      postThread.mockImplementationOnce(async (_: unknown, _sent: unknown, step: Step) => {
+        step({ out: [one] });
+        throw new Error("The signer said no.");
+      });
+      const { user } = await begun();
+      await user.click(screen.getByRole("button", { name: "Publish all 3" }));
+      await screen.findByRole("button", { name: "Continue" });
+      await user.click(screen.getByTestId("assistant-post-edit"));
+      await user.click(screen.getByRole("button", { name: "Take out post 3" }));
+      await user.click(screen.getByRole("button", { name: "Take out post 2" }));
+      postThread.mockResolvedValueOnce([one]);
+      await user.click(screen.getByRole("button", { name: "Continue" }));
+      expect(await screen.findByTestId("assistant-post-published")).toHaveTextContent("Post 1");
+      expect(postNote).not.toHaveBeenCalled();
+    });
   });
 
   it("opens with a post attached: it is said over the box, told to the model once, and can be taken off", async () => {

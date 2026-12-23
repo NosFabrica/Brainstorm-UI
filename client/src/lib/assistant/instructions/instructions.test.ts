@@ -253,6 +253,7 @@ describe("an instruction in the / menu", () => {
     const menu = slashMenu(await everyTool());
     expect(menu.map((m) => m.slash)).toEqual([
       "post",
+      "thread",
       "reply",
       "comment",
       "quote",

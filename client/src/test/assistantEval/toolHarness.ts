@@ -142,6 +142,7 @@ export function evalDeps(model: Model): TurnDeps<Listed> {
     posting: true,
     answering: {
       allows: { reply: true, comment: true, quote: true },
+      threads: true,
       post: async (ref) =>
         /naddr1|nevent1|note1/.test(ref)
           ? LINKED

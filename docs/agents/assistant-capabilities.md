@@ -162,9 +162,12 @@ ends the whole turn: keep throws for what is truly broken.
 - **The person signs.** A capability drafts, and the person publishes from its card. Anything signed goes
   through `signAs()` (CLAUDE.md), and only the person's own action triggers it.
 - **What a kind of post may do is switched on by itself** (`config/featureFlags.ts` `chatReplies`, `chatComments`,
-  `chatQuotes`): staging first. The drawer hands the switches in (`TurnDeps` `answering`), and off, the tool, its
+  `chatQuotes`, `chatThreads`): staging first. The drawer hands the switches in (`TurnDeps` `answering`), and off, the tool, its
   skills, its line in the `/` menu and its button are all gone. Reply or comment, its kind and every tag, and what
   can't be answered in public are decided in `lib/postTemplate.ts`, never by the model.
+- **A thread is one draft** (`PostWords.then`), ten posts at most, published in order by `publishThread`
+  (`services/notes.ts`). It stops at the first post no relay takes. Each post is kept once signed (`HeldPost.sent`),
+  so going on sends the same signed event again and never a second copy of a post that may already be out.
 - **Answering where it's read needs no model** (`components/share/answer/`). The box under a post or a comment
   publishes what the person types, behind the same switches (`lib/answerWays.ts`). "Help me write" asks their
   model once, with no tools (`lib/assistant/help.ts`), through `useAssistant().help`: the drawer has the keys.

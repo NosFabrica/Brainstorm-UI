@@ -28,6 +28,7 @@ const calls = (name: string, input: unknown): ModelReply => ({ text: null, toolC
 function answering(over: Partial<Answering> = {}): Answering {
   return {
     allows: { reply: true, comment: true, quote: true },
+    threads: true,
     post: async (ref) => (ref === "eeeeeeee" ? { event: event(), author: "Ana" } : null),
     people: async () => [],
     held: () => undefined,
@@ -114,6 +115,76 @@ describe("drafting what answers or quotes something", () => {
       history,
     );
     expect(posts).toEqual([{ key: "post-old", text: "Yes, early.", answers: before.answers }]);
+  });
+});
+
+describe("drafting a thread", () => {
+  const before = (over = {}) => ({ text: "One.", then: ["Two.", "Three."], ...over });
+  const history = [
+    { role: "tool", callId: "c0", name: "draft_post", output: { status: "drafted", id: "post-old" } },
+  ] as never[];
+  const again = (input: object, held: object) =>
+    turn(
+      [calls("draft_post", { replaces: "post-old", ...input }), says("Changed.")],
+      answering({ held: () => held as PostWords }),
+      history,
+    );
+
+  it("is one draft of several posts, in order", async () => {
+    const { posts, told, reply } = await turn(
+      [calls("draft_post", { text: "One.", then: ["Two.", " ", "Three."] }), says("")],
+      answering(),
+    );
+    expect(posts).toEqual([{ key: "post-t1", text: "One.", then: ["Two.", "Three."] }]);
+    expect(told[0]).toMatchObject({ status: "drafted", as: "post", thread: 3, published: false });
+    expect(reply).toContain("thread of 3");
+  });
+
+  it("isn't offered, nor drafted, where threads are off", async () => {
+    const { posts, asked } = await turn(
+      [calls("draft_post", { text: "One.", then: ["Two."] }), says("Done.")],
+      answering({ threads: false }),
+    );
+    expect(JSON.stringify(asked[0].tools)).not.toContain('"then"');
+    expect(posts).toEqual([]);
+  });
+
+  it("is ten posts at most, and never a comment", async () => {
+    const long = await turn(
+      [calls("draft_post", { text: "1", then: Array(10).fill("more") }), says("Sorry.")],
+      answering(),
+    );
+    expect(long.told[0].message).toContain("10");
+    const article = event({ kind: 30023, tags: [["d", "x"]] });
+    const comment = await turn(
+      [calls("draft_post", { text: "1", then: ["2"], answers: "naddr1abc" }), says("Sorry.")],
+      answering({ post: async () => ({ event: article, author: "Ana" }) }),
+    );
+    expect(comment.told[0]).toMatchObject({ status: "problems" });
+    expect([...long.posts, ...comment.posts]).toEqual([]);
+  });
+
+  it("keeps the posts after it when only the first is changed, and can be made one post again", async () => {
+    expect((await again({ text: "Uno." }, before())).posts[0]).toMatchObject({
+      text: "Uno.",
+      then: ["Two.", "Three."],
+    });
+    expect((await again({ text: "Uno.", then: [] }, before())).posts[0].then).toBeUndefined();
+  });
+
+  it("leaves one that is partly published to the person", async () => {
+    const { posts, told } = await again({ text: "Uno." }, before({ sent: { out: [event()] } }));
+    expect(posts).toEqual([]);
+    expect(told.at(-1)!.message).toContain("already published");
+  });
+
+  it("finds who is named in any of its posts", async () => {
+    const people = vi.fn(async () => [{ pubkey: MARIA, name: "Maria Lopes" }]);
+    const { posts } = await turn(
+      [calls("draft_post", { text: "One.", then: ["Thanks @Maria"] }), says("Done.")],
+      answering({ people }),
+    );
+    expect(posts[0].people?.[0].pubkey).toBe(MARIA);
   });
 });
 
