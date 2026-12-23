@@ -30,6 +30,13 @@ export const TOOL_CASES: ToolCase[] = [
     instruction: "posts.replying",
   },
   {
+    id: "post-reply-their-way",
+    capability: "posts",
+    says: "reply to ana's post in my feed for me, something short and friendly",
+    wants: [{ tool: "draft_post", input: { answers: "00000001" } }],
+    instruction: "posts.answering",
+  },
+  {
     id: "post-comment",
     capability: "posts",
     says: "comment on this article that Porto should be next: https://njump.me/naddr1qqxnzd3exg6rjv3n",

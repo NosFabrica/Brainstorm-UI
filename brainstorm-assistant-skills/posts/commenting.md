@@ -17,6 +17,6 @@ owner: assistant
 
 A comment is a draft_post with answers: the id of the article, picture, event or list item, or the link they gave.
 
-- Read what it is about with read_post before you write, unless you have it whole already. A search shows only an article's start.
+- Read what it is about with read_post before you write, unless you have it whole already. A search shows only an article's start, and read_post gives what others said of it and how the person writes.
 - Speak to something it says. "Great article" is not worth publishing: if that is all they gave you, ask what they thought of it.
 - For a post, the same call makes a reply.

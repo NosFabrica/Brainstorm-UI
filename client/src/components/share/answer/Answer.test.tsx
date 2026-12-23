@@ -286,13 +286,100 @@ describe("help with the words", () => {
     expect(box()).toHaveValue("good");
   });
 
-  it("offers only a draft while there are no words to change", async () => {
+  it("says so where there was nothing to change, with nothing to undo, until they write on", async () => {
+    h.assistant!.help.mockResolvedValue({ same: true });
     await open();
+    await userEvent.type(box(), "good");
+    await help("Make it clearer");
+    expect(await screen.findByRole("status")).toHaveTextContent("already reads clearly");
+    expect(box()).toHaveValue("good");
+    expect(screen.queryByRole("button", { name: "Undo" })).toBeNull();
+    await userEvent.type(box(), "!");
+    expect(screen.queryByText(/already reads clearly/)).toBeNull();
+  });
+
+  it("offers changes to words there are, and none to write from nothing", async () => {
+    await open();
+    await userEvent.type(box(), "good");
     await userEvent.click(screen.getByRole("button", { name: "Help me write" }));
     expect((await screen.findAllByRole("menuitem")).map((i) => i.textContent)).toEqual([
-      "Write a draft",
+      "Write it from my notes",
+      "More like me",
+      "Make it shorter",
+      "Make it clearer",
+      "Fix spelling",
       "Continue in chat",
     ]);
+  });
+
+  describe("before a word is written", () => {
+    const press = (name: string) => userEvent.click(screen.getByRole("button", { name }));
+    const IDEAS = ["Ha, good to hear!", "See you Tuesday?", "Bring a friend"];
+    beforeEach(() => void h.assistant!.help.mockResolvedValue({ ideas: IDEAS, voiced: true }));
+
+    it("gives a few to pick from; one picked is in the box to change, and nothing is published", async () => {
+      await open();
+      await press("Help me write");
+      const ideas = await screen.findByRole("group", { name: "Ideas for your reply" });
+      expect(
+        within(ideas)
+          .getAllByTestId("answer-idea")
+          .map((i) => i.textContent),
+      ).toEqual(IDEAS);
+      expect(ideas).toHaveTextContent("how you write");
+      await press("See you Tuesday?");
+      expect(box()).toHaveValue("See you Tuesday?");
+      expect(box()).toHaveFocus();
+      expect(screen.queryByTestId("answer-idea")).toBeNull();
+      expect(h.publish).not.toHaveBeenCalled();
+      expect(answerDrafts(ME)[0].text).toBe("See you Tuesday?");
+    });
+
+    it("undone, one picked gives way to the ideas again", async () => {
+      await open();
+      await press("Help me write");
+      await userEvent.click(await screen.findByRole("button", { name: IDEAS[0] }));
+      await press("Undo");
+      expect(box()).toHaveValue("");
+      expect(screen.getAllByTestId("answer-idea")).toHaveLength(3);
+    });
+
+    it("asked for more, says which were seen", async () => {
+      await open();
+      await press("Help me write");
+      await screen.findAllByTestId("answer-idea");
+      h.assistant!.help.mockResolvedValue({ ideas: ["Same time?"], voiced: true });
+      await press("More ideas");
+      expect(await screen.findByRole("button", { name: "Same time?" })).toBeInTheDocument();
+      expect(h.assistant!.help).toHaveBeenLastCalledWith(
+        expect.objectContaining({ how: "ideas", seen: IDEAS }),
+        expect.any(AbortSignal),
+      );
+      expect(screen.queryByRole("button", { name: IDEAS[0] })).toBeNull();
+    });
+
+    it("steps aside for what they type themselves", async () => {
+      await open();
+      await press("Help me write");
+      await screen.findAllByTestId("answer-idea");
+      await userEvent.type(box(), "Mine");
+      expect(screen.queryByTestId("answer-idea")).toBeNull();
+    });
+
+    it("doesn't claim to know how they write where it doesn't", async () => {
+      h.assistant!.help.mockResolvedValue({ ideas: IDEAS, voiced: false });
+      await open();
+      await press("Help me write");
+      expect(await screen.findByRole("group", { name: "Ideas for your reply" })).not.toHaveTextContent("how you write");
+    });
+
+    it("goes on in the chat from there", async () => {
+      await open();
+      await press("Help me write");
+      await userEvent.click(await screen.findByRole("button", { name: "Continue in chat" }));
+      await waitFor(() => expect(h.assistant!.open).toHaveBeenCalled());
+      expect(screen.queryByRole("textbox")).toBeNull();
+    });
   });
 
   it("can be stopped, and the words stay as they were", async () => {

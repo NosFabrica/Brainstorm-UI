@@ -122,7 +122,8 @@ import { deletePost, publishNote } from "@/services/notes";
 import { DraftsTray } from "@/components/items/assistant/DraftsTray";
 import { SlashButton, slashIcon, SlashMenu, useSlashMenu } from "@/components/items/assistant/SlashMenu";
 import type { AssistantOpening, AttachedPost, HelpRequest } from "@/hooks/useAssistant";
-import { helpWrite } from "@/lib/assistant/help";
+import { helpWrite, needsAround } from "@/lib/assistant/help";
+import { readAround } from "@/services/assistant/answering";
 import { answerWays } from "@/lib/answerWays";
 import { openAnswer } from "@/lib/answerBox";
 import { useAnswerDrafts, type AnswerDraft } from "@/lib/answerDrafts";
@@ -291,7 +292,7 @@ export function AssistantDrawer({
   const house = useHouseModel(opened ? me : null);
   // The model is the assistant's: one key, whatever is added to whichever list.
   const source = useModelSource(me, saved, house);
-  useHelping(helping, source);
+  useHelping(helping, source, me);
   const [inHand, setInHand] = useState<Record<string, ListInHand>>({});
   const report = useCallback<Report>(
     (at, list) =>
@@ -356,7 +357,7 @@ export function AssistantDrawer({
 }
 
 /** Answers help asked for with an answer's words, once it is known which model there is to ask. */
-function useHelping(asked: HelpRequest | null, source: ModelSource) {
+function useHelping(asked: HelpRequest | null, source: ModelSource, me: string | null) {
   const taken = useRef<HelpRequest | null>(null);
   // Which model is theirs isn't known until their saved keys are read, and Brainstorm AI is asked about.
   const unknown =
@@ -366,11 +367,14 @@ function useHelping(asked: HelpRequest | null, source: ModelSource) {
     if (!asked || unknown || taken.current === asked || asked.signal.aborted) return;
     taken.current = asked;
     if (!source.connected) return asked.done({ setup: true });
-    void helpWrite(chatCompletionsModel(source.connection()), asked.ask, asked.signal).then(
-      (text) => asked.done({ text }),
-      asked.failed,
-    );
-  }, [asked, unknown, source]);
+    const { ask, signal } = asked;
+    const write = async () => {
+      const around = me && needsAround(ask.how) ? await readAround(ask.on, me) : undefined;
+      signal.throwIfAborted();
+      return helpWrite(chatCompletionsModel(source.connection()), ask, signal, around);
+    };
+    void write().then(asked.done, asked.failed);
+  }, [asked, unknown, source, me]);
 }
 
 const SAVED_UNREAD: SavedKeys = { status: "loading", reveal: () => {} };
@@ -1140,6 +1144,7 @@ function Conversation({
           answering: {
             allows: ANSWERS,
             post: (ref) => findPost(ref, seen),
+            around: (on) => readAround(on, me),
             // Through the perspective their Search page uses; one ask a window for the same name.
             people: async (name) => {
               const pov = searchPovNow();

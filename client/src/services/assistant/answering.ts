@@ -1,0 +1,95 @@
+/**
+ * Reads what an answer is written from (lib/assistant/posts/around): the posts above the one being
+ * answered, a few of the others' answers, and the person's own recent words. Reads only, and keeps
+ * nothing. The person is waiting on it, so what hasn't come in a few seconds is gone on without.
+ */
+import type { NostrEvent } from "nostr-tools";
+import { howTheyWrite, type AnswerAround } from "@/lib/assistant/posts/around";
+import { askAnswer } from "@/lib/askOnce";
+import { coordinateOf } from "@/lib/dlistFields";
+import { nameOf } from "@/lib/displayName";
+import { eventStore } from "@/lib/eventStore";
+import { replyRefs } from "@/lib/noteRefs";
+import type { PostOn } from "@/lib/postTemplate";
+import { outboxRelays } from "@/lib/relayRouting";
+import { PROFILE_RELAYS } from "@/lib/relays";
+import { loadAddressForPage, loadEventForPage } from "@/services/eventPageLoad";
+import { fetchEventsByFilter, fetchProfileMap } from "@/services/nostr";
+import { fetchMuteList, getMutedPubkeys } from "@/services/socialActions";
+import { askReplies, REPLIES_WINDOW, repliesKey } from "@/services/threadReplies";
+
+const WAIT_MS = 4_000;
+/** Steps up a conversation, and others' answers, at most. */
+const ABOVE_MOST = 6;
+const OTHERS_MOST = 5;
+const MINE_WINDOW = { minMs: 10 * 60_000 };
+
+/** What comes in time, or that instead. */
+const inTime = <T>(asked: Promise<T>, otherwise: () => T, ms = WAIT_MS): Promise<T> => {
+  let timer: ReturnType<typeof setTimeout>;
+  const late = new Promise<T>((done) => void (timer = setTimeout(() => done(otherwise()), ms)));
+  return Promise.race([asked.catch(otherwise), late]).finally(() => clearTimeout(timer));
+};
+
+/** What a post answers: by its id, or, for a comment on an article, by its address. */
+async function answeredBy(post: NostrEvent): Promise<NostrEvent | undefined> {
+  const { parentId, parentAddr, hints } = replyRefs(post);
+  if (parentId) {
+    const held = eventStore.getEvent(parentId) as NostrEvent | undefined;
+    return held ?? (await loadEventForPage({ id: parentId, relays: hints }))[0];
+  }
+  return parentAddr && (await loadAddressForPage(parentAddr))[0];
+}
+
+/** The posts above it, the first first; those found so far, where the rest are slow. */
+function readAbove(post: NostrEvent): Promise<NostrEvent[]> {
+  const found: NostrEvent[] = [];
+  const climb = async () => {
+    let at: NostrEvent | undefined = post;
+    while (found.length < ABOVE_MOST && (at = await answeredBy(at)) && !found.includes(at) && at !== post)
+      found.unshift(at);
+    // Further up than that, only how it began.
+    const { rootId } = replyRefs(post);
+    if (found.length === ABOVE_MOST && rootId && !found.some((e) => e.id === rootId)) {
+      const [root] = await loadEventForPage({ id: rootId });
+      if (root) found.unshift(root);
+    }
+    return found;
+  };
+  return inTime(climb(), () => [...found]);
+}
+
+async function readOthers(post: NostrEvent, me: string): Promise<NostrEvent[]> {
+  const coord = post.kind >= 30_000 && post.kind < 40_000 ? (coordinateOf(post) ?? undefined) : undefined;
+  const [replies, muted] = await Promise.all([
+    askAnswer(repliesKey(post.id, coord), REPLIES_WINDOW, () => askReplies(post.id, coord, PROFILE_RELAYS)),
+    fetchMuteList(me)
+      .then(getMutedPubkeys)
+      .catch(() => new Set<string>()),
+  ]);
+  const all = [...new Map(((replies ?? []) as NostrEvent[]).map((e) => [e.id, e])).values()];
+  return all
+    .filter((e) => e.id !== post.id && !muted.has(e.pubkey))
+    .sort((a, b) => b.created_at - a.created_at)
+    .slice(0, OTHERS_MOST)
+    .reverse();
+}
+
+async function readMine(me: string): Promise<NostrEvent[]> {
+  const mine = await askAnswer(`own-words:${me}`, MINE_WINDOW, async () =>
+    fetchEventsByFilter({ kinds: [1, 1111], authors: [me], limit: 80 }, await outboxRelays(me), WAIT_MS),
+  );
+  return (mine ?? []) as NostrEvent[];
+}
+
+export async function readAround({ event }: PostOn, me: string): Promise<AnswerAround> {
+  const [above, others, mine] = await Promise.all([
+    readAbove(event),
+    inTime(readOthers(event, me), () => []),
+    inTime(readMine(me), () => []),
+  ]);
+  const authors = [...new Set([...above, ...others].map((e) => e.pubkey))];
+  const profiles = authors.length ? await fetchProfileMap(authors, 2_000).catch(() => new Map()) : new Map();
+  const named = (e: NostrEvent): PostOn => ({ event: e, author: nameOf(e.pubkey, profiles) });
+  return { me, above: above.map(named), others: others.map(named), mine: howTheyWrite(mine) };
+}
