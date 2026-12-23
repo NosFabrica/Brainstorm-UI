@@ -291,8 +291,11 @@ screen size. `scripts/pwa-assets.mjs` draws all the raster art from `favicon.svg
 - **Writing articles** (`/write`; staging only, `FEATURES.articles`): long-form content (kind 30023)
   written in place, set as the reader sets it. The editor is ProseMirror and loads with the page
   (`components/write`); what it holds, keeps and publishes is Markdown (`lib/articles`), and what it
-  can't write (a table, HTML) it gives back letter for letter. Drafts stay in the browser, per
-  account, and outlast signing out. A suggested change is kept beside the draft and drawn over the
+  can't write (a table, HTML) it gives back letter for letter. Drafts are kept in the browser, per
+  account, and outlast signing out. Each also goes to the writer's own relays, encrypted to their key
+  (kind 31234, NIP-37; `services/articleSync`), for their other devices: by itself with a key held
+  here, and with an outside signer only once they press for it. Written further on two devices, both
+  versions are kept (`lib/articles/sync`). A suggested change is kept beside the draft and drawn over the
   story: it becomes the words only when the writer keeps it. The chat plans and drafts one
   (`lib/assistant/articles`) and sits beside it on its page (`useAssistantPage` `beside`); the two
   meet only in the kept draft, so what is typed meanwhile is never written over.

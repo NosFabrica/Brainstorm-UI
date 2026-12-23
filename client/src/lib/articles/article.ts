@@ -39,6 +39,8 @@ export interface ArticleDraft {
   published?: { d: string; at: number; tags: string[][] };
   /** A published one opened to be changed, and nothing of it changed yet: no draft of theirs. */
   untouched?: boolean;
+  /** Another device's version of one written further on both: kept beside it (lib/articles/sync). */
+  copy?: boolean;
   /** What the chat has suggested, and the writer has yet to keep or turn down. */
   changes?: ArticleChange[];
 }
