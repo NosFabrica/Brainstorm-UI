@@ -12,4 +12,4 @@ asks:
 owner: assistant
 ---
 
-Find with what people, and a name, or the one word they would call themselves ("photographer", "farmer"), as words. If they gave neither, ask who they'd like to follow. Two people may go by one name, and anyone can take a name: go by the address under it, and don't say that one is the real one. They follow from the person's page; you can't.
+Find with what people, and a name, or the one word they would call themselves ("photographer", "farmer"), as words. If they gave neither, ask who they'd like to follow. Two people may go by one name, and anyone can take a name: go by the address under it, and don't say that one is the real one. Finding someone follows nobody. Asked to follow one, propose it where you can propose follows; where you can't, they follow from that person's page.

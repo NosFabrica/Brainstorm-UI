@@ -50,6 +50,22 @@ export function settingInstruction(s: AssistantSetting): Instruction {
   };
 }
 
+/** The one setting that is changed elsewhere, where the chat can propose acts on people: with everyone on a card. */
+const MUTED = "muted";
+
+/** Each setting's instruction; muting's says whose it is where acts can be proposed. */
+const settingInstructions = (acting: boolean): Instruction[] =>
+  ASSISTANT_SETTINGS.map((s) => {
+    const made = settingInstruction(s);
+    return acting && s.key === MUTED
+      ? {
+          ...made,
+          tools: [READ_SETTING, PROPOSE_ACTION],
+          body: `Setting "${s.key}" (${s.name}): ${s.about} Read it with ${READ_SETTING}. It isn't changed as a setting: to mute or unmute someone, use ${PROPOSE_ACTION} with action mute or unmute, and the person confirms it on its card.`,
+        }
+      : made;
+  });
+
 /** The keys are in the description, each with its setting, and not again as an enum: `noSuchSetting` answers one that is none. */
 function readSettingTool(): ToolSpec {
   return {
@@ -221,7 +237,7 @@ export const settings: CapabilityModule = {
       claims: [CHANGED],
       tools: [readSettingTool(), changeSettingTool()],
       rules: [],
-      instructions: ASSISTANT_SETTINGS.map(settingInstruction),
+      instructions: settingInstructions(!!deps.acting),
       // One at a time: a change is weighed against the setting as it stands, a change before it in the turn counted.
       queue: () => "settings",
       run: async (call) => {
@@ -233,7 +249,7 @@ export const settings: CapabilityModule = {
             return setting ? settingOutput(setting.key, await readSetting(setting.key)) : noSuchSetting();
           }
           // One way to mute: with everyone on a card, names and all.
-          if (deps.acting && typeof key === "string" && key.trim() === "muted")
+          if (deps.acting && typeof key === "string" && key.trim() === MUTED)
             return {
               status: "error",
               message: `Nothing was changed: muting and unmuting people is ${PROPOSE_ACTION}'s, with action mute or unmute.`,

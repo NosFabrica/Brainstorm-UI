@@ -2,8 +2,7 @@
 id: articles.describing-photos
 area: articles
 summary: Saying what a photo shows, for people who can't see it
-load: asked
-asks: [describe a photo, photo description, alt text]
+load: app
 order: 30
 owner: assistant
 ---
