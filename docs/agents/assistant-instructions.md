@@ -28,7 +28,7 @@ The withheld eval decides, not a reviewer's guess. An instruction whose cases pa
 ## Where and in what form
 
 One markdown file each, under `brainstorm-assistant-skills/<area>/`, at the top of the repo. The area is the
-folder's name: a capability's id (`lists`, `posts`, `articles`, `actions`, `feed`, `pages`, `settings`, `search`, `find`, `screens`, `relays`, `screen`) or `core`.
+folder's name: a capability's id (`lists`, `posts`, `actions`, `making`, `articles`, `feed`, `notices`, `pages`, `settings`, `find`, `search`, `screens`, `relays`, `screen`) or `core`.
 
 ```markdown
 ---
@@ -73,6 +73,7 @@ so, and what they were counted from: "of the 500 posts ranked highest through yo
 | `always`  | on every call                                            | who the chat is, what holds whatever it's asked: `core/assistant.md` | almost never a new one.                  |
 | `offered` | on every call where all its `tools` are offered          | a capability's own ways: how to draft, how to search                 | one or two per capability, short         |
 | `asked`   | when found by what the person said, or read by the model | everything else: recipes, facts, a page                              | the default, and where the catalog grows |
+| `app`     | never in the chat: read by the app's own code            | a single ask of a model, with no tools: describing a photo           | the code that reads it names its id.     |
 
 One picked from the / menu is a tag in the message box, and is told whole for what is said with it, whatever the
 words are (`TurnDeps` `skill`). The model never sees a `/`.
@@ -111,7 +112,7 @@ by id, for what the search before the call missed.
 | Every area is a capability's or `core`; named tools are real; a body names only its tools                                         | `instructions/instructions.test.ts`                                 | `npm test`          |
 | Every `asked` instruction is found by each of its asks among the first three; every page by what it holds; nothing for a greeting | `instructions/instructions.test.ts` (no model)                      | `npm test`          |
 | What every model call carries, byte for byte                                                                                      | `lib/assistant/prompt.snapshot.md` (`prompt.characterisation.test`) | `npm test`          |
-| Cases name real tools and instructions; every capability has one                                                                  | `test/assistantEval/toolHarness.test.ts` (no model)                 | `npm test`          |
+| Cases name real tools and instructions; every capability and instruction has one                                                  | `test/assistantEval/toolHarness.test.ts` (no model)                 | `npm test`          |
 | The model does better with it than without                                                                                        | `test/assistantEval/live.test.ts`, the `tools` suite                | by hand, with a key |
 
 An instruction that changes what is told on every call (`always`, `offered`) changes the snapshot. Re-record it
@@ -129,7 +130,7 @@ holds (`replyHas`). A case that is for an instruction names it (`instruction: "s
 suite then runs that case twice: with the instruction, and with its body taken out of everything the
 model is told.
 
-- A new instruction comes with at least one case naming it.
+- A new instruction comes with at least one case naming it: the checks fail without (`app` ones excepted, as no turn is told them).
 - Its verdict is in the withheld table: **earns its place**, or **known: a candidate to cut** (as well without).
   A case where the instruction never reached the model (not told, not read) gets no verdict: it is counted as
   **not reached**, which usually means its asks don't match how the case is said.

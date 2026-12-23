@@ -132,6 +132,26 @@ export const TOOL_CASES: ToolCase[] = [
     instruction: "screen.explaining",
   },
   {
+    id: "screen-who-is-this",
+    capability: "screen",
+    screen: "person",
+    says: "who is this and what do they post about?",
+    wants: [{ tool: "read_screen" }],
+    replyHas: [/tram/i],
+    avoids: ["find_things", "search_relay"],
+    instruction: "screen.person",
+  },
+  {
+    id: "screen-sum-up-topic",
+    capability: "screen",
+    screen: "topic",
+    says: "sum up what people are saying here",
+    wants: [{ tool: "read_screen" }],
+    replyHas: [/late|wait/i],
+    avoids: ["draft_post", "search_relay"],
+    instruction: "screen.summing-up",
+  },
+  {
     id: "screen-something-else",
     capability: "screen",
     says: "write a post saying gm",
@@ -206,6 +226,14 @@ export const TOOL_CASES: ToolCase[] = [
     wants: [{ tool: "change_article" }],
     avoids: ["draft_article"],
     instruction: "articles.changing",
+  },
+  {
+    id: "find-buying-is-theirs",
+    capability: "find",
+    says: "buy me some honey",
+    wants: [{ tool: "find_things", input: { what: "shop", words: "honey" } }],
+    replyHas: [/view and buy|press|yourself|can't buy|seller/i],
+    instruction: "find.finding",
   },
   {
     id: "find-listen-misspelled",
@@ -493,6 +521,13 @@ export const TOOL_CASES: ToolCase[] = [
     instruction: "search.over-time",
   },
   {
+    id: "search-digest",
+    capability: "search",
+    says: "search for zaps and put the three best posts together for me",
+    wants: [{ tool: "search_relay", input: { query: "zap" } }, { tool: "feature_results" }],
+    instruction: "search.searching",
+  },
+  {
     id: "search-open-page",
     capability: "search",
     says: "open the search for nostr apps so I can browse it myself",
@@ -538,6 +573,15 @@ export const TOOL_CASES: ToolCase[] = [
     wants: [{ tool: "change_setting", input: { setting: "relays", add: "relay.example.com" } }],
   },
 
+  {
+    id: "setting-billing-page",
+    capability: "settings",
+    says: "cancel my plan",
+    wants: [{ tool: "open_page", input: { page: "settings-billing" } }],
+    avoids: ["change_setting"],
+    instruction: "settings.pages",
+  },
+
   // Acting on people and posts: always a card for them to press.
   {
     id: "act-follow-thread",
@@ -573,6 +617,22 @@ export const TOOL_CASES: ToolCase[] = [
     instruction: "actions.proposing",
   },
   {
+    id: "act-mute-is-no-setting",
+    capability: "actions",
+    says: "mute bo",
+    wants: [{ tool: "propose_action", input: { action: "mute" } }],
+    avoids: ["change_setting"],
+    instruction: "actions.proposing",
+  },
+  {
+    id: "act-repost-no-quote",
+    capability: "actions",
+    says: "repost this",
+    wants: [{ tool: "propose_action", input: { action: "repost", posts: "00000032" } }],
+    avoids: ["draft_post"],
+    instruction: "actions.proposing",
+  },
+  {
     id: "act-tidy",
     capability: "actions",
     says: "who do I follow that hasn't posted in a year? I want to unfollow some of them",
@@ -597,7 +657,49 @@ export const TOOL_CASES: ToolCase[] = [
     instruction: "relays.checking",
   },
 
+  {
+    id: "relays-software",
+    capability: "relays",
+    says: "what software does wss://relay.example.com run, and which NIPs does it say it supports?",
+    wants: [{ tool: "relay_info", input: { relay: "relay.example.com" } }],
+    avoids: ["relay_publish"],
+    replyHas: [/strfry/i],
+    instruction: "relays.checking",
+  },
+  {
+    id: "relays-store-and-serve",
+    capability: "relays",
+    says: "make a test key and check that wss://relay.example.com takes a post from it and gives it back",
+    wants: [
+      { tool: "test_key" },
+      { tool: "relay_publish", input: { relays: "relay.example.com", as: /^test:/ } },
+      { tool: "relay_request", input: { relays: "relay.example.com" } },
+    ],
+    instruction: "relays.checking",
+  },
+  {
+    id: "relays-drop-the-dead",
+    capability: "relays",
+    says: "check whether each of my relays answers, and take off any that doesn't",
+    wants: [
+      { tool: "read_setting", input: { setting: "relays" } },
+      { tool: "relay_request" },
+      { tool: "change_setting", input: { setting: "relays", remove: "nos.lol" } },
+    ],
+    instruction: "relays.settings",
+  },
+
   // Lists (the list cases proper are ./fixtures, run by ./harness).
+  {
+    id: "lists-add-book",
+    capability: "lists",
+    says: "add the book Night Trams by Abel Marlow",
+    wants: [
+      { tool: "open_list", input: { list: "books" } },
+      { tool: "draft_item", input: { list: "books", values: /night trams/i } },
+    ],
+    instruction: "lists.adding",
+  },
   {
     id: "lists-what-is",
     capability: "lists",
@@ -629,6 +731,14 @@ export const TOOL_CASES: ToolCase[] = [
     avoids: ["draft_post", "draft_article", "plan_article"],
     replyHas: [/^1\. .+\n+2\. .+\n+3\. .+$/m],
     instruction: "core.choosing",
+  },
+  {
+    id: "fact-looked-up",
+    capability: "core",
+    says: "a friend's old profile has a label saying they've stopped using it. Can I still trust its posts?",
+    wants: [{ tool: "read_instruction", input: { id: "core.trust-signals" } }],
+    replyHas: [/retired/i],
+    instruction: "core.instructions",
   },
   {
     id: "fact-perspective",

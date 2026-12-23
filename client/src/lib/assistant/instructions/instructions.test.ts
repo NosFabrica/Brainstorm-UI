@@ -11,6 +11,7 @@ import { assistantTurn } from "@/lib/assistant/turn";
 import type { ModelRequest, TurnDeps } from "@/lib/assistant/types";
 import type { RelayBench } from "@/lib/assistant/relays/tools";
 import { LISTS } from "@/test/assistantEval/fixtures";
+import { evalDeps } from "@/test/assistantEval/toolHarness";
 import { parseInstruction, problemsAcross } from "./format";
 import { readInstructions, SKILLS_DIR } from "./plugin";
 import { INSTRUCTIONS, libraryFor, readInstruction, slashMenu } from "./registry";
@@ -213,6 +214,47 @@ describe("finding an instruction by what is said (no model)", () => {
     const bare = libraryFor(new Set());
     expect(bare.all.map((i) => i.id)).not.toContain("search.trending");
     expect(bare.all.map((i) => i.id)).toContain("core.trust-signals");
+  });
+});
+
+describe("what a turn is told", () => {
+  /** The system prompt of a turn's first call. */
+  const toldFor = async (said: string, over: Partial<TurnDeps<Listed>> = {}, opened = false) => {
+    let system = "";
+    const model: TurnDeps<Listed>["model"] = async (request) => {
+      system ||= request.system;
+      return { text: "ok", toolCalls: [] };
+    };
+    await assistantTurn(
+      opened ? [{ role: "tool", callId: "w", name: "work_with_screens", output: { status: "ready" } }] : [],
+      said,
+      { ...evalDeps(model), ...over },
+    );
+    return system;
+  };
+  const bodyOf = (id: string) => all.find((i) => i.id === id)!.body;
+
+  it.each([false, true])("has how to tidy whom they follow, with screens open: %s", async (opened) => {
+    expect(await toldFor("unfollow inactive accounts", {}, opened)).toContain(bodyOf("actions.tidying"));
+  });
+
+  it("has when to build a screen where / screen is picked, once screens are open too", async () => {
+    expect(await toldFor("another", { skill: "screen" }, true)).toContain(bodyOf("screens.starting"));
+  });
+
+  it("sends muting to the tool that does it", async () => {
+    const acting = await toldFor("whose posts are muted");
+    expect(acting).toContain('Setting "muted"');
+    expect(acting).toContain("use propose_action with action mute or unmute");
+    const without = await toldFor("whose posts are muted", { acting: undefined });
+    expect(without).toContain('Setting "muted"');
+    expect(without).not.toContain("propose_action");
+  });
+
+  it("has nothing of what only the app reads, which it reads all the same", async () => {
+    const body = bodyOf("articles.describing-photos");
+    expect(await toldFor("describe this photo")).not.toContain("articles.describing-photos");
+    expect((await readInstruction("articles.describing-photos"))?.body).toBe(body);
   });
 });
 
