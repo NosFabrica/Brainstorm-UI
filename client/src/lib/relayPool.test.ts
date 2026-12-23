@@ -313,6 +313,19 @@ describe("events a relay sends that the filter didn't ask for", () => {
   }, 4000);
 });
 
+describe("one filter a relay, given as a function", () => {
+  it("reaches our search relay as its filter, not as a read of everything it holds", async () => {
+    const asked: unknown[][] = [];
+    const eose: Script = (id, send, _socket, filters) => (asked.push(filters), send(["EOSE", id]));
+    scripts.set(SEARCH_RELAY.replace(/\/$/, ""), eose);
+    const pool = createPool({ WebSocket: FakeSocket as unknown as typeof WebSocket });
+    await firstValueFrom(
+      pool.request([SEARCH_RELAY], () => ({ kinds: [7], authors: ["a"] }), { eventStore: null }).pipe(toArray()),
+    );
+    expect(asked).toEqual([[{ kinds: [7], authors: ["a"], search: "include:spam" }]]);
+  });
+});
+
 describe("purplepag.es, the profile index", () => {
   const PURPLE = "wss://purplepag.es";
   /** The filters each REQ that reached it carried. */
