@@ -1,12 +1,13 @@
 // @vitest-environment jsdom
-/** Which comments were answered: said under each, with who by, and the way to read them. */
-import { describe, expect, it, vi } from "vitest";
-import { screen, within } from "@testing-library/react";
+/** Comments under the ones they answer: how far in, what is folded away, and what the filter leaves. */
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { renderWithProviders } from "@/test/utils";
 
-const relay = vi.hoisted(() => ({ thread: [] as unknown[], under: [] as unknown[], asked: [] as string[] }));
+const relay = vi.hoisted(() => ({ thread: [] as unknown[], under: [] as unknown[], session: true }));
 
-vi.mock("@/hooks/useHasSession", () => ({ useHasSession: () => true }));
+vi.mock("@/hooks/useHasSession", () => ({ useHasSession: () => relay.session }));
 vi.mock("@/hooks/useActiveAccountDisplay", () => ({ useActiveAccountDisplay: () => null }));
 vi.mock("@/hooks/useVerifiedNoFollows", () => ({ useVerifiedNoFollows: () => "unknown" }));
 vi.mock("@/hooks/useCanSearchMywot", () => ({ useCanSearchMywot: () => ({ canUseMywot: false }) }));
@@ -16,16 +17,15 @@ vi.mock("@/hooks/useLiveProfile", () => ({
 }));
 vi.mock("@/hooks/useStoreEvents", () => ({
   useStoreEvents: (key: string | null) => {
-    if (key) relay.asked.push(key);
-    if (key?.startsWith("thread-replies")) return { events: relay.thread, loading: false };
-    if (key?.startsWith("thread-under")) return { events: relay.under, loading: false };
-    return { events: [], loading: false };
+    if (key?.startsWith("thread-replies")) return { events: relay.thread, loading: false, settled: true };
+    if (key?.startsWith("thread-under")) return { events: relay.under, loading: false, settled: true };
+    return { events: [], loading: false, settled: true };
   },
 }));
 vi.mock("@/services/trustAnchor", () => ({ triggerScoringAndAnchor: vi.fn() }));
 vi.mock("@/services/trustSignals", async (original) => ({
   ...(await original<typeof import("@/services/trustSignals")>()),
-  lookupTrustSignals: async () => ({ influence: 0.9 }),
+  lookupTrustSignals: async (pk: string) => ({ influence: pk.startsWith("f") ? 0.001 : 0.9 }),
 }));
 
 import { EventThread } from "./EventThread";
@@ -42,64 +42,113 @@ const says = (n: number, by: string, tags: string[][], kind = 1) => ({
 });
 const toRoot = ["e", ROOT, "", "root"];
 const show = () => renderWithProviders(<EventThread eventId={ROOT} authorNpub="npub1x" relayHints={[]} />);
-const row = (n: number) =>
-  screen.getAllByTestId("thread-comment").find((el) => el.textContent?.includes(`comment ${n}`))!;
-const under = (n: number) => within(row(n)).queryByTestId("comment-replies");
-
-describe("a comment that was answered", () => {
-  it("says how many replies it has, and leads to them", () => {
-    relay.thread = [says(1, "a", [toRoot]), says(2, "b", [toRoot, ["e", id(1), "", "reply"]])];
-    relay.under = [];
-    show();
-    expect(under(1)).toHaveTextContent("1 reply");
-    expect(under(1)).toHaveAttribute("href", expect.stringMatching(/^\/e\/nevent1/));
+const reply = (n: number, by: string, to: number) => says(n, by, [toRoot, ["e", id(to), "", "reply"]]);
+/** The comments drawn, in order, each with how many lines it sits behind. */
+const drawn = () =>
+  screen.getAllByTestId(/^thread-comment(-hidden)?$/).map((el) => {
+    let deep = 0;
+    for (let at = el.parentElement; at; at = at.parentElement) if (at.dataset.testid === "thread-replies") deep++;
+    return `${deep}:${el.textContent?.match(/comment (\d)/)?.[1] ?? "hidden"}`;
   });
 
-  it("says nothing of one nobody answered", () => {
-    relay.thread = [says(1, "a", [toRoot])];
-    relay.under = [];
-    show();
-    expect(under(1)).toBeNull();
-  });
+beforeEach(() => {
+  relay.session = true;
+  relay.thread = [];
+  relay.under = [];
+});
 
-  it("counts those that name only the comment, which the post's own thread never brings", () => {
-    relay.thread = [says(1, "a", [toRoot]), says(2, "b", [toRoot, ["e", id(1), "", "reply"]])];
-    relay.under = [says(2, "b", [toRoot, ["e", id(1), "", "reply"]]), says(3, "c", [["e", id(1), "", "root"]])];
-    show();
-    expect(under(1)).toHaveTextContent("2 replies");
-  });
-
-  it("counts comments on a comment, as an article's are", () => {
+describe("a conversation's replies", () => {
+  it("keeps a back-and-forth at one indent, apart from the comments around it", () => {
     relay.thread = [
-      says(
-        1,
-        "a",
-        [
-          ["E", ROOT],
-          ["e", ROOT],
-        ],
-        1111,
-      ),
-      says(
-        2,
-        "b",
-        [
-          ["E", ROOT],
-          ["e", id(1)],
-        ],
-        1111,
-      ),
+      says(1, "a", [toRoot]),
+      says(2, "c", [toRoot]),
+      reply(3, "b", 1),
+      reply(4, "a", 3),
+      reply(5, "b", 4),
     ];
-    relay.under = [];
     show();
-    expect(under(1)).toHaveTextContent("1 reply");
+    expect(drawn()).toEqual(["0:1", "1:3", "1:4", "1:5", "0:2"]);
+    expect(screen.getAllByTestId("thread-joined")).toHaveLength(2);
   });
 
-  it("names who answered, once each", () => {
-    relay.thread = [says(1, "a", [toRoot])];
-    relay.under = [2, 3, 4].map((n) => says(n, n === 4 ? "c" : "b", [["e", id(1), "", "reply"]]));
+  it("goes further in where it branches", () => {
+    relay.thread = [says(1, "a", [toRoot]), reply(2, "b", 1), reply(3, "c", 1), reply(4, "a", 2)];
     show();
-    expect(under(1)).toHaveAccessibleName("3 replies to name-a, from name-b and name-c");
-    expect(within(under(1)!).getAllByTestId("comment-replies-face")).toHaveLength(2);
+    expect(drawn()).toEqual(["0:1", "1:2", "2:4", "1:3"]);
+    expect(screen.queryByTestId("thread-joined")).toBeNull();
+  });
+
+  it("nests what names only the comment, and comments on a comment, as an article's are", () => {
+    const on = (e: string) => [
+      ["E", ROOT],
+      ["e", e],
+    ];
+    relay.thread = [says(1, "a", on(ROOT), 1111), says(2, "b", on(id(1)), 1111)];
+    relay.under = [says(3, "c", [["e", id(2), "", "root"]])];
+    show();
+    expect(drawn()).toEqual(["0:1", "1:2", "1:3"]);
+    expect(screen.getByText("(3)")).toBeInTheDocument();
+  });
+
+  it("past the deepest indent, leads to the comment's own page", () => {
+    relay.thread = [
+      says(1, "a", [toRoot]),
+      ...[reply(2, "b", 1), reply(3, "b", 1), reply(4, "b", 2), reply(5, "b", 2)],
+      ...[reply(6, "b", 4), reply(7, "b", 4), reply(8, "c", 6), reply(9, "b", 8)],
+    ];
+    show();
+    expect(drawn()).toEqual(["0:1", "1:2", "2:4", "3:6", "3:7", "2:5", "1:3"]);
+    const on = screen.getByRole("link", { name: "Continue this thread: 2 replies to name-b, from name-c and name-b" });
+    expect(on).toHaveAttribute("href", expect.stringMatching(/^\/e\/nevent1/));
+  });
+
+  it("shows the first few of many, and the rest when asked", async () => {
+    relay.thread = [says(1, "a", [toRoot]), ...[2, 3, 4, 5, 6].map((n) => reply(n, "b", 1)), reply(7, "c", 6)];
+    show();
+    expect(drawn()).toEqual(["0:1", "1:2", "1:3", "1:4"]);
+    await userEvent.click(screen.getByRole("button", { name: "Show 3 more replies" }));
+    expect(drawn()).toEqual(["0:1", "1:2", "1:3", "1:4", "1:5", "1:6", "2:7"]);
+  });
+
+  it("counts all that a long back-and-forth leaves out", () => {
+    relay.thread = [says(1, "a", [toRoot]), ...[2, 3, 4, 5, 6, 7].map((n) => reply(n, "b", n - 1))];
+    show();
+    expect(drawn()).toEqual(["0:1", "1:2", "1:3", "1:4"]);
+    expect(screen.getByRole("button", { name: "Show 3 more replies" })).toBeInTheDocument();
+  });
+
+  it("folds a branch by its line, and opens it again", async () => {
+    relay.thread = [says(1, "a", [toRoot]), reply(2, "b", 1), reply(3, "c", 2)];
+    show();
+    await userEvent.click(screen.getByRole("button", { name: "Hide replies to name-a" }));
+    expect(drawn()).toEqual(["0:1"]);
+    await userEvent.click(screen.getByRole("button", { name: "Show 2 replies to name-a, from name-b and name-c" }));
+    expect(drawn()).toEqual(["0:1", "1:2", "1:3"]);
+  });
+
+  it("says so where the comment answered couldn't be found", () => {
+    relay.thread = [says(1, "a", [toRoot]), reply(2, "b", 9)];
+    show();
+    expect(drawn()).toEqual(["0:1", "0:2"]);
+    expect(screen.getAllByTestId("thread-comment-lost")).toHaveLength(1);
+  });
+
+  it("filtered, keeps the place of a hidden comment only where something under it stays", async () => {
+    relay.thread = [says(1, "f", [toRoot]), reply(2, "a", 1), says(3, "f", [toRoot]), reply(4, "f", 3)];
+    show();
+    await userEvent.click(screen.getByTestId(/thread-filter-high|thread-filter-verified/));
+    await waitFor(() => expect(drawn()).toEqual(["0:hidden", "1:2"]));
+    expect(screen.getByTestId("thread-filter-status")).toHaveTextContent("3 comments hidden");
+  });
+
+  it("signed out, shows the first five as they are read", () => {
+    relay.session = false;
+    relay.thread = [
+      ...[says(1, "a", [toRoot]), says(2, "c", [toRoot]), says(3, "c", [toRoot])],
+      ...[reply(4, "b", 1), reply(5, "a", 4), reply(6, "b", 5)],
+    ];
+    show();
+    expect(drawn()).toEqual(["0:1", "1:4", "1:5", "1:6", "0:2"]);
+    expect(within(screen.getByTestId("thread-gate")).getByText(/all 6 comments/)).toBeInTheDocument();
   });
 });
