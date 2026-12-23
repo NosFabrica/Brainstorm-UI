@@ -291,6 +291,11 @@ export interface Capability<T> {
   run: (call: ToolCall, at: number) => unknown;
   /** Told once all of a reply's calls have run. */
   settled?: () => void;
+  /**
+   * What only the person can say, asked in these words once a reply's calls have run: the turn ends
+   * on it, with no more asked of the model. For what a model told to ask doesn't.
+   */
+  asks?: () => string | null;
   /** What the person reads of this capability's work when the model ends the turn without a word. */
   ending?: () => string | null;
   /** Its part of the turn's result. */
