@@ -1,7 +1,7 @@
 /** The card of a post the chat drafted: what it is for, who it names, where it goes, and what is left once it's out. */
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { NostrEvent } from "nostr-tools";
-import { screen, within } from "@testing-library/react";
+import { cleanup, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 import { renderWithProviders } from "@/test/utils";
@@ -68,6 +68,14 @@ describe("a drafted post's card", () => {
     expect(card).toHaveTextContent("Post, not published yet");
     expect(card).toHaveTextContent("Reader");
     expect(within(card).getByTestId("assistant-post-goes")).toHaveTextContent(/Public/);
+  });
+
+  it("says when it was written from how they write, and only then", () => {
+    show({ post: { key: "p", text: "gm", voiced: true } });
+    expect(screen.getByTestId("assistant-post-draft")).toHaveTextContent("From what you said and how you write");
+    cleanup();
+    show({ post: { key: "p", text: "gm" } });
+    expect(screen.queryByTestId("assistant-voiced")).toBeNull();
   });
 
   it("shows the post a reply answers over the words, and says its author is tagged", () => {

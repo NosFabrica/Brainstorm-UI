@@ -35,19 +35,54 @@ const plain = (text: string) =>
     .trim();
 
 /** How somebody writes, from posts of theirs: replies first, as what is being written is one. */
-export function howTheyWrite(posts: NostrEvent[]): string[] {
+export const howTheyWrite = (posts: NostrEvent[]): string[] =>
+  firstOf(posts, isReply, (e) => cut(plain(e.content), MINE_CHARS), MINE_MOST);
+
+const isReply = (e: NostrEvent) => {
+  const { parentId, parentAddr } = replyRefs(e);
+  return !!(parentId || parentAddr);
+};
+
+/** Somebody's posts, the newest first, of one sort before the rest: each once, as `told`, and none where they are too few. */
+function firstOf(
+  posts: NostrEvent[],
+  sooner: (e: NostrEvent) => boolean,
+  told: (e: NostrEvent) => string,
+  most: number,
+): string[] {
   const theirs = posts
     .filter((e) => (e.kind === 1 || e.kind === 1111) && !isBlankEvent(e))
     .sort((a, b) => b.created_at - a.created_at);
-  const isReply = (e: NostrEvent) => {
-    const { parentId, parentAddr } = replyRefs(e);
-    return !!(parentId || parentAddr);
-  };
-  const said = [...theirs.filter(isReply), ...theirs.filter((e) => !isReply(e))]
-    .map((e) => cut(plain(e.content), MINE_CHARS))
+  const said = [...theirs.filter(sooner), ...theirs.filter((e) => !sooner(e))]
+    .map(told)
     .filter((text) => /\p{L}/u.test(text));
-  const once = [...new Set(said)].slice(0, MINE_MOST);
+  const once = [...new Set(said)].slice(0, most);
   return once.length < MINE_LEAST ? [] : once;
+}
+
+/** Of the person's own for something new: how many, and how much of each. */
+const OWN_MOST = 15;
+const OWN_CHARS = 500;
+
+/**
+ * How somebody writes, for a post, a thread, an article or an event of theirs: what they began
+ * themselves first, and replies where that isn't many. Laid out as they wrote it, without its links:
+ * where a line breaks is as much theirs as the words.
+ */
+export function ownPosts(posts: NostrEvent[]): string[] {
+  const laidOut = (text: string) =>
+    text
+      .replace(/(https?:\/\/|nostr:)\S+/gi, "")
+      .replace(/[^\S\n]+/g, " ")
+      .replace(/ ?\n ?/g, "\n")
+      .replace(/\n{3,}/g, "\n\n")
+      .trim();
+  return firstOf(
+    posts,
+    (e) => !isReply(e),
+    (e) => cut(laidOut(e.content), OWN_CHARS),
+    OWN_MOST,
+  );
 }
 
 /** Who wrote it, as a model is told: the person themselves, or somebody by name. */
@@ -62,6 +97,6 @@ export function aroundTold({ me, above, others, mine }: AnswerAround) {
   return {
     ...(above.length && { conversation_so_far: above.map(said) }),
     ...(others.length && { others_answered: others.map(said) }),
-    [THEIR_WAY]: mine.length ? mine : "Unknown: they have posted little. Keep it short and plain.",
+    [THEIR_WAY]: mine.length ? mine : "Unknown. Keep it short and plain.",
   };
 }

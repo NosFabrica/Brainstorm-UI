@@ -23,6 +23,7 @@ import { BLOSSOM_SERVER_LIST_KIND, parseBlossomServers } from "@/lib/blossomServ
 import { DM_RELAY_LIST_KIND, parseDmRelays } from "@/lib/dm/inboxRelays";
 import { readDmPrefs, updateDmPrefs, type DmReach } from "@/lib/dm/prefs";
 import { eventStore } from "@/lib/eventStore";
+import { ownVoiceOn, setOwnVoice } from "@/lib/ownVoice";
 import { queryClient } from "@/lib/queryClient";
 import { RELAY_LIST_KIND, dedupeRelays } from "@/lib/relayList";
 import { LIST_NOT_READ, createdAtPast, probeReplaceable } from "@/lib/replaceableDraft";
@@ -90,6 +91,8 @@ export async function readSetting(setting: AssistantSetting, env: SettingsEnv): 
       return choice(env.theme);
     case "technical-view":
       return choice(technicalViewOn() ? "on" : "off");
+    case "own-voice":
+      return choice(ownVoiceOn() ? "on" : "off");
     case "trust-preset": {
       const answer = await queryClient.fetchQuery({
         queryKey: trustPresetQueryKey(env.pubkey),
@@ -115,6 +118,9 @@ async function applyChoice(key: string, to: string, env: SettingsEnv): Promise<A
       return { ok: true };
     case "technical-view":
       setTechnicalView(to === "on");
+      return { ok: true };
+    case "own-voice":
+      setOwnVoice(to === "on");
       return { ok: true };
     case "trust-preset": {
       const preset = to as TrustPreset;

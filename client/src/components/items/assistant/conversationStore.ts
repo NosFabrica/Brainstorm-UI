@@ -40,6 +40,8 @@ export interface HeldPost extends PostWords {
   key: string;
   /** What it is instead of a post, where it is an event or a poll (lib/making): `text` is its title or its question. */
   makes?: Making;
+  /** Written from posts of the person's own too (lib/assistant `PostDraft`). */
+  voiced?: boolean;
   /** How far its thread has got, where publishing it stopped partway: what goes on goes on from here. */
   sent?: ThreadSent;
 }

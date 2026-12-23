@@ -45,6 +45,8 @@ export interface ArticleMade {
   id: string;
   title: string;
   did: "drafted" | "suggested";
+  /** Drafted with posts of the person's own to write it by, as a post is (lib/assistant `PostDraft`). */
+  voiced?: boolean;
 }
 
 /** What an article could be: angles to choose between, or the parts of one. */
@@ -163,7 +165,8 @@ export const articles: CapabilityModule = {
     const did = (id: string, title: string, how: ArticleMade["did"]) => {
       const before = made.findIndex((m) => m.id === id);
       const [was] = before < 0 ? [] : made.splice(before, 1);
-      made.push({ id, title, did: was?.did === "drafted" ? "drafted" : how });
+      const all = was?.did === "drafted" ? "drafted" : how;
+      made.push({ id, title, did: all, ...(all === "drafted" && turn.mine.length > 0 && { voiced: true }) });
     };
 
     const plan = (input: Record<string, unknown>) => {

@@ -156,6 +156,11 @@ vi.mock("@/services/assistant/find", () => ({ findThings: (...args: unknown[]) =
 vi.mock("@/services/assistant/feed", () => ({ readFeed: (...args: unknown[]) => feedRead(...args) }));
 // What waits for the person, and the posts a search for one finds (services/assistant).
 vi.mock("@/services/assistant/waiting", () => ({ readWaiting: (...args: unknown[]) => waitingRead(...args) }));
+const ownPostsRead = vi.hoisted(() => vi.fn(async (_me: string): Promise<string[]> => []));
+vi.mock("@/services/assistant/answering", async (original) => ({
+  ...(await original<typeof import("@/services/assistant/answering")>()),
+  readOwnPosts: ownPostsRead,
+}));
 vi.mock("@/services/assistant/pickPost", async (original) => ({
   ...(await original<typeof import("@/services/assistant/pickPost")>()),
   postsFor: (...args: unknown[]) => postsFound(...args),
@@ -4069,6 +4074,20 @@ describe("the Brainstorm Assistant, besides lists", () => {
     const posted = await screen.findByTestId("assistant-post-published");
     expect(posted).toHaveTextContent("gm everyone");
     expect(screen.queryByTestId("assistant-post-draft")).toBeNull();
+  });
+
+  it("drafts from how the person writes, and says so on the card", async () => {
+    ownPostsRead.mockResolvedValue(["rain again", "gm, coffee first", "the 28 was late", "ok see you there"]);
+    state.replies = [
+      { text: null, toolCalls: [{ id: "p1", name: "draft_post", input: { text: "gm nostr" } }] },
+      says("Here's your post to look over."),
+    ];
+    anywhere();
+    await ask("write a gm post");
+    await screen.findByText("Here's your post to look over.");
+    expect(ownPostsRead.mock.calls.every(([me]) => me === ME)).toBe(true);
+    expect(screen.getByTestId("assistant-post-draft")).toHaveTextContent("From what you said and how you write");
+    ownPostsRead.mockResolvedValue([]);
   });
 
   it("drafts an event and a poll as cards, tells the model what was changed by hand, and publishes each as it stands", async () => {

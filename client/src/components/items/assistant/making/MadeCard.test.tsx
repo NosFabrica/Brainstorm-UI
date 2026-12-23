@@ -61,6 +61,11 @@ describe("a drafted event", () => {
     expect(does.publish).toHaveBeenCalledOnce();
   });
 
+  it("says when it was written from how they write", () => {
+    show({ ...event(), voiced: true });
+    expect(card()).toHaveTextContent("From what you said and how you write");
+  });
+
   it("says whose clock the time is on wherever it is held, so a wrong one is seen", () => {
     // With no place yet as well: a town may only be in its title.
     show(event({ place: undefined }));

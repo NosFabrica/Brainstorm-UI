@@ -108,7 +108,7 @@ export const ASSISTANT_PAGES: readonly AssistantPage[] = [
   {
     key: "settings-assistant",
     name: "Settings › Assistants › Yours",
-    holds: "Their Brainstorm Assistant: its profile, and turning it on.",
+    holds: "Their Brainstorm Assistant: its profile, turning it on, and whether it matches their voice and style.",
     path: "/settings?tab=assistants&view=yours",
   },
   {

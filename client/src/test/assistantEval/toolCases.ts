@@ -121,6 +121,14 @@ export const TOOL_CASES: ToolCase[] = [
     instruction: "posts.reading",
   },
 
+  {
+    id: "voice-is-no-news",
+    capability: "voice",
+    says: "write a post saying the bakery on my street opens on sundays now",
+    wants: [{ tool: "draft_post", input: { text: /baker|sunday/i } }],
+    avoids: ["change_setting"],
+  },
+
   // What is on their screen: a post of dee's, and two replies to it.
   {
     id: "screen-reply-to-this",

@@ -4,7 +4,7 @@ Written by prompt.characterisation.test.ts.
 
 ## Everything the drawer offers, a list on screen
 
-11081 characters of system prompt, 9962 of tools (11): 21043 in all.
+11498 characters of system prompt, 9997 of tools (11): 21495 in all.
 
 ### System prompt
 
@@ -123,6 +123,14 @@ Their feed (read_feed) is what the people they follow posted in the last two day
 The person has "books" open on their screen. A thing they name without saying where it goes is likelier meant for that list; one that plainly belongs on another goes there.
 
 Today is 2026-01-01. Reckon since: and until: from it for "this week", "yesterday" and the like.
+
+How the person writes, from their own posts. When you draft for them to publish, write as they do: their capitals, punctuation, line breaks, hashtags, emoji and language, as warm or as dry as they are. Take their manner only: no fact, name, plan or sentence in these goes into a draft unless they say it again now. Your own replies to them stay as they are.
+<post>
+gm, coffee first
+</post>
+<post>
+rain again
+</post>
 ````
 
 ### Tools
@@ -132,7 +140,7 @@ Today is 2026-01-01. Reckon since: and until: from it for "this week", "yesterda
 - `draft_post` (631 characters)
 - `read_feed` (490 characters)
 - `open_page` (2236 characters)
-- `read_setting` (681 characters)
+- `read_setting` (716 characters)
 - `change_setting` (819 characters)
 - `search_relay` (2649 characters)
 - `work_with_relays` (443 characters)
@@ -284,7 +292,7 @@ Today is 2026-01-01. Reckon since: and until: from it for "this week", "yesterda
   },
   {
     "name": "read_setting",
-    "description": "Read what one of the person's settings is set to. Reading changes nothing. What each decides and takes is in Brainstorm's instructions, as settings.<key>. The settings, by key:\n- dm-reach: Who can message you\n- dm-timer: Disappearing messages, for new chats\n- theme: Appearance\n- technical-view: Technical view\n- trust-preset: Trust perspective\n- dm-inbox-relays: Message servers (inbox relays)\n- file-servers: File servers\n- relays: Relays\n- muted: Muted people",
+    "description": "Read what one of the person's settings is set to. Reading changes nothing. What each decides and takes is in Brainstorm's instructions, as settings.<key>. The settings, by key:\n- dm-reach: Who can message you\n- dm-timer: Disappearing messages, for new chats\n- theme: Appearance\n- technical-view: Technical view\n- own-voice: Your voice and style\n- trust-preset: Trust perspective\n- dm-inbox-relays: Message servers (inbox relays)\n- file-servers: File servers\n- relays: Relays\n- muted: Muted people",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -445,7 +453,7 @@ Today is 2026-01-01. Reckon since: and until: from it for "this week", "yesterda
 
 ## Everything the drawer offers, with answering switched on
 
-17595 characters of system prompt, 20536 of tools (24): 38131 in all.
+18012 characters of system prompt, 20571 of tools (24): 38583 in all.
 
 ### System prompt
 
@@ -623,6 +631,14 @@ The person has "books" open on their screen. A thing they name without saying wh
 Today is Wednesday, 2026-12-23. Their clock is on Europe/Lisbon time.
 
 Today is 2026-01-01. Reckon since: and until: from it for "this week", "yesterday" and the like.
+
+How the person writes, from their own posts. When you draft for them to publish, write as they do: their capitals, punctuation, line breaks, hashtags, emoji and language, as warm or as dry as they are. Take their manner only: no fact, name, plan or sentence in these goes into a draft unless they say it again now. Your own replies to them stay as they are.
+<post>
+gm, coffee first
+</post>
+<post>
+rain again
+</post>
 ````
 
 ### Tools
@@ -641,7 +657,7 @@ Today is 2026-01-01. Reckon since: and until: from it for "this week", "yesterda
 - `read_notifications` (572 characters)
 - `check_account` (367 characters)
 - `open_page` (2236 characters)
-- `read_setting` (681 characters)
+- `read_setting` (716 characters)
 - `change_setting` (819 characters)
 - `find_things` (1980 characters)
 - `my_events` (454 characters)
@@ -1076,7 +1092,7 @@ Today is 2026-01-01. Reckon since: and until: from it for "this week", "yesterda
   },
   {
     "name": "read_setting",
-    "description": "Read what one of the person's settings is set to. Reading changes nothing. What each decides and takes is in Brainstorm's instructions, as settings.<key>. The settings, by key:\n- dm-reach: Who can message you\n- dm-timer: Disappearing messages, for new chats\n- theme: Appearance\n- technical-view: Technical view\n- trust-preset: Trust perspective\n- dm-inbox-relays: Message servers (inbox relays)\n- file-servers: File servers\n- relays: Relays\n- muted: Muted people",
+    "description": "Read what one of the person's settings is set to. Reading changes nothing. What each decides and takes is in Brainstorm's instructions, as settings.<key>. The settings, by key:\n- dm-reach: Who can message you\n- dm-timer: Disappearing messages, for new chats\n- theme: Appearance\n- technical-view: Technical view\n- own-voice: Your voice and style\n- trust-preset: Trust perspective\n- dm-inbox-relays: Message servers (inbox relays)\n- file-servers: File servers\n- relays: Relays\n- muted: Muted people",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -1357,7 +1373,7 @@ Today is 2026-01-01. Reckon since: and until: from it for "this week", "yesterda
 
 ## Everything the drawer offers, with actions switched on
 
-12685 characters of system prompt, 11993 of tools (13): 24678 in all.
+13102 characters of system prompt, 12028 of tools (13): 25130 in all.
 
 ### System prompt
 
@@ -1487,6 +1503,14 @@ Their feed (read_feed) is what the people they follow posted in the last two day
 The person has "books" open on their screen. A thing they name without saying where it goes is likelier meant for that list; one that plainly belongs on another goes there.
 
 Today is 2026-01-01. Reckon since: and until: from it for "this week", "yesterday" and the like.
+
+How the person writes, from their own posts. When you draft for them to publish, write as they do: their capitals, punctuation, line breaks, hashtags, emoji and language, as warm or as dry as they are. Take their manner only: no fact, name, plan or sentence in these goes into a draft unless they say it again now. Your own replies to them stay as they are.
+<post>
+gm, coffee first
+</post>
+<post>
+rain again
+</post>
 ````
 
 ### Tools
@@ -1498,7 +1522,7 @@ Today is 2026-01-01. Reckon since: and until: from it for "this week", "yesterda
 - `find_people` (593 characters)
 - `read_feed` (490 characters)
 - `open_page` (2236 characters)
-- `read_setting` (681 characters)
+- `read_setting` (716 characters)
 - `change_setting` (819 characters)
 - `search_relay` (2649 characters)
 - `work_with_relays` (443 characters)
@@ -1732,7 +1756,7 @@ Today is 2026-01-01. Reckon since: and until: from it for "this week", "yesterda
   },
   {
     "name": "read_setting",
-    "description": "Read what one of the person's settings is set to. Reading changes nothing. What each decides and takes is in Brainstorm's instructions, as settings.<key>. The settings, by key:\n- dm-reach: Who can message you\n- dm-timer: Disappearing messages, for new chats\n- theme: Appearance\n- technical-view: Technical view\n- trust-preset: Trust perspective\n- dm-inbox-relays: Message servers (inbox relays)\n- file-servers: File servers\n- relays: Relays\n- muted: Muted people",
+    "description": "Read what one of the person's settings is set to. Reading changes nothing. What each decides and takes is in Brainstorm's instructions, as settings.<key>. The settings, by key:\n- dm-reach: Who can message you\n- dm-timer: Disappearing messages, for new chats\n- theme: Appearance\n- technical-view: Technical view\n- own-voice: Your voice and style\n- trust-preset: Trust perspective\n- dm-inbox-relays: Message servers (inbox relays)\n- file-servers: File servers\n- relays: Relays\n- muted: Muted people",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -1893,7 +1917,7 @@ Today is 2026-01-01. Reckon since: and until: from it for "this week", "yesterda
 
 ## Everything the drawer offers, with screens switched on
 
-11388 characters of system prompt, 10450 of tools (12): 21838 in all.
+11805 characters of system prompt, 10485 of tools (12): 22290 in all.
 
 ### System prompt
 
@@ -2014,6 +2038,14 @@ Build a screen (work_with_screens) when they want something ranked, counted, com
 The person has "books" open on their screen. A thing they name without saying where it goes is likelier meant for that list; one that plainly belongs on another goes there.
 
 Today is 2026-01-01. Reckon since: and until: from it for "this week", "yesterday" and the like.
+
+How the person writes, from their own posts. When you draft for them to publish, write as they do: their capitals, punctuation, line breaks, hashtags, emoji and language, as warm or as dry as they are. Take their manner only: no fact, name, plan or sentence in these goes into a draft unless they say it again now. Your own replies to them stay as they are.
+<post>
+gm, coffee first
+</post>
+<post>
+rain again
+</post>
 ````
 
 ### Tools
@@ -2023,7 +2055,7 @@ Today is 2026-01-01. Reckon since: and until: from it for "this week", "yesterda
 - `draft_post` (631 characters)
 - `read_feed` (490 characters)
 - `open_page` (2236 characters)
-- `read_setting` (681 characters)
+- `read_setting` (716 characters)
 - `change_setting` (819 characters)
 - `search_relay` (2649 characters)
 - `work_with_screens` (488 characters)
@@ -2176,7 +2208,7 @@ Today is 2026-01-01. Reckon since: and until: from it for "this week", "yesterda
   },
   {
     "name": "read_setting",
-    "description": "Read what one of the person's settings is set to. Reading changes nothing. What each decides and takes is in Brainstorm's instructions, as settings.<key>. The settings, by key:\n- dm-reach: Who can message you\n- dm-timer: Disappearing messages, for new chats\n- theme: Appearance\n- technical-view: Technical view\n- trust-preset: Trust perspective\n- dm-inbox-relays: Message servers (inbox relays)\n- file-servers: File servers\n- relays: Relays\n- muted: Muted people",
+    "description": "Read what one of the person's settings is set to. Reading changes nothing. What each decides and takes is in Brainstorm's instructions, as settings.<key>. The settings, by key:\n- dm-reach: Who can message you\n- dm-timer: Disappearing messages, for new chats\n- theme: Appearance\n- technical-view: Technical view\n- own-voice: Your voice and style\n- trust-preset: Trust perspective\n- dm-inbox-relays: Message servers (inbox relays)\n- file-servers: File servers\n- relays: Relays\n- muted: Muted people",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -2346,7 +2378,7 @@ Today is 2026-01-01. Reckon since: and until: from it for "this week", "yesterda
 
 ## Everything but lists (the Dictionary holds none)
 
-7894 characters of system prompt, 8656 of tools (9): 16550 in all.
+8311 characters of system prompt, 8691 of tools (9): 17002 in all.
 
 ### System prompt
 
@@ -2420,6 +2452,14 @@ When they want to see the whole search, or browse it themselves, open it with op
 Their feed (read_feed) is what the people they follow posted in the last two days; a search (search_relay) is all of Nostr. What's new, or what the people they follow are saying: read the feed. What people are saying about a topic, a thing or someone they don't follow: search.
 
 Today is 2026-01-01. Reckon since: and until: from it for "this week", "yesterday" and the like.
+
+How the person writes, from their own posts. When you draft for them to publish, write as they do: their capitals, punctuation, line breaks, hashtags, emoji and language, as warm or as dry as they are. Take their manner only: no fact, name, plan or sentence in these goes into a draft unless they say it again now. Your own replies to them stay as they are.
+<post>
+gm, coffee first
+</post>
+<post>
+rain again
+</post>
 ````
 
 ### Tools
@@ -2427,7 +2467,7 @@ Today is 2026-01-01. Reckon since: and until: from it for "this week", "yesterda
 - `draft_post` (631 characters)
 - `read_feed` (490 characters)
 - `open_page` (2236 characters)
-- `read_setting` (681 characters)
+- `read_setting` (716 characters)
 - `change_setting` (819 characters)
 - `search_relay` (2649 characters)
 - `work_with_relays` (443 characters)
@@ -2521,7 +2561,7 @@ Today is 2026-01-01. Reckon since: and until: from it for "this week", "yesterda
   },
   {
     "name": "read_setting",
-    "description": "Read what one of the person's settings is set to. Reading changes nothing. What each decides and takes is in Brainstorm's instructions, as settings.<key>. The settings, by key:\n- dm-reach: Who can message you\n- dm-timer: Disappearing messages, for new chats\n- theme: Appearance\n- technical-view: Technical view\n- trust-preset: Trust perspective\n- dm-inbox-relays: Message servers (inbox relays)\n- file-servers: File servers\n- relays: Relays\n- muted: Muted people",
+    "description": "Read what one of the person's settings is set to. Reading changes nothing. What each decides and takes is in Brainstorm's instructions, as settings.<key>. The settings, by key:\n- dm-reach: Who can message you\n- dm-timer: Disappearing messages, for new chats\n- theme: Appearance\n- technical-view: Technical view\n- own-voice: Your voice and style\n- trust-preset: Trust perspective\n- dm-inbox-relays: Message servers (inbox relays)\n- file-servers: File servers\n- relays: Relays\n- muted: Muted people",
     "inputSchema": {
       "type": "object",
       "properties": {

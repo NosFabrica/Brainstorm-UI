@@ -30,6 +30,7 @@ const open = (here: string | null = null) => {
     tail: () => `t${++tails}`,
     doing: () => {},
     ended: false,
+    mine: [],
     toAsk: () => null,
   };
   const cap = articles.open({ articles: bench(here) } as never, turn)!;

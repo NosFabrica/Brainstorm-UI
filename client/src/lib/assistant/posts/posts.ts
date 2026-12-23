@@ -10,7 +10,8 @@
  * are decided by code (lib/postTemplate), never by the model.
  */
 import { DRAFTED } from "@/lib/assistant/claims";
-import { aroundTold, saidBy, type AnswerAround } from "@/lib/assistant/posts/around";
+import { writtenOut } from "@/lib/assistant/writing/writtenOut";
+import { aroundTold, saidBy, THEIR_WAY, type AnswerAround } from "@/lib/assistant/posts/around";
 import { postsDrafted } from "@/lib/assistant/history";
 import type { CapabilityModule, PostDraft, ToolSpec } from "@/lib/assistant/types";
 import { kindLabel } from "@/lib/kindLabel";
@@ -169,6 +170,13 @@ async function whoIs(
 
 export const posts: CapabilityModule = {
   id: "posts",
+  short: {
+    // How they write was for the answer drafted then. It isn't sent again, as they may have turned it off since.
+    [READ_POST]: (output) => {
+      const { [THEIR_WAY]: _, ...rest } = (output ?? {}) as Record<string, unknown>;
+      return rest;
+    },
+  },
   open: (deps, turn) => {
     if (!deps.posting) return null;
     const bench = deps.answering;
@@ -273,13 +281,13 @@ export const posts: CapabilityModule = {
     const put = (post: PostDraft, said: Record<string, unknown>) => {
       const at = drafted.findIndex((p) => p.key === post.key);
       if (at >= 0) drafted.splice(at, 1);
-      drafted.push(post);
+      drafted.push({ ...post, ...(turn.mine.length > 0 && { voiced: true }) });
       return { status: "drafted", id: post.key, ...said, published: false };
     };
 
     return {
       id: "posts",
-      claims: [DRAFTED],
+      claims: [DRAFTED, writtenOut(turn.said)],
       tools: [draftPostTool(!!bench, !!bench?.threads), ...(bench ? [readPostTool()] : [])],
       rules: [],
       // One after another: a draft put right in the same reply is the one drafted before it.

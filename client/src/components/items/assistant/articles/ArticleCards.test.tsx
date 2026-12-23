@@ -44,4 +44,8 @@ it("opens the draft to write on or to publish, and says when it is gone", () => 
   expect(screen.getByText("Last tram")).toBeTruthy();
   expect(link(/Open and write/)).toBe("/write/one");
   expect(link(/Publish/)).toBe("/write/one?publish");
+  expect(screen.queryByText(/how you write/)).toBeNull();
+  cleanup();
+  render(<ArticleCard me={me} entry={{ ...entry, voiced: true }} onOpen={vi.fn()} />);
+  expect(screen.getByText("From what you said and how you write")).toBeTruthy();
 });

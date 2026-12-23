@@ -104,11 +104,15 @@ export type TurnStep =
  */
 export interface PostDraft extends PostWords {
   key: string;
+  /** Whether the model had posts of the person's own to write it by: said on its card. */
+  voiced?: boolean;
 }
 
 /** An event or a poll drafted for the person to read over and publish (lib/making). `key` is which draft. */
 export interface MadeDraft extends MadeWords {
   key: string;
+  /** As a post's. */
+  voiced?: boolean;
 }
 
 /** One post of the person's feed, and who wrote it as they'd name them. */
@@ -148,6 +152,11 @@ export interface TurnDeps<T extends { tags: string[][] }> {
    * (lib/assistant/actions). Nothing is done in the turn: a proposal is handed back in its `acts`.
    */
   acting?: Acting;
+  /**
+   * Posts of the person's own, to write as they do (lib/assistant/writing/voice): read as the turn
+   * begins, and gone on without where they are slow. None where they would rather it didn't.
+   */
+  voice?: () => Promise<string[]>;
   /** Whether it may draft calendar events and polls (`draft_event`, `draft_poll`), and the person's clock. */
   making?: MakingBench;
   /** The articles the person is writing, where it may draft one and suggest changes to it (lib/assistant/articles). */
@@ -270,6 +279,8 @@ export interface TurnContext {
   tail: () => string;
   /** Says what the turn is doing, for whoever shows the wait. Says nothing once the turn has ended. */
   doing: (step: TurnStep) => void;
+  /** The person's own posts, as this turn's model is shown them for how they write (`TurnDeps` `voice`). Empty where it is shown none. */
+  readonly mine: readonly string[];
   /**
    * Whether to ask the person what they have to say, in place of a new draft (lib/assistant/writing/ask):
    * a tool that drafts something new answers with what comes back, where that isn't null.

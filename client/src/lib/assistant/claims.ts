@@ -7,13 +7,13 @@
  * The words are English: a claim in another language is not seen.
  */
 export interface Claim {
-  said: RegExp;
+  said: Pick<RegExp, "test">;
   /** The tools any of which makes it true. */
   by: RegExp;
   /** What wasn't done, as the model is told it. */
   not: string;
-  /** What the person reads where the model says it again, and nothing in the conversation makes it so. */
-  instead: string;
+  /** What the person reads where the model says it again, and nothing in the conversation makes it so. Without it the reply stands. */
+  instead?: string;
 }
 
 const I_HAVE = "\\bI(?:['’]ve| have)?(?: just| now| also)? ";

@@ -9,6 +9,7 @@ import { Link } from "wouter";
 import type { NostrEvent } from "nostr-tools";
 import { Check, ChevronDown, Globe, Loader2, Plus, Trash2, X } from "lucide-react";
 import type { HeldPost } from "@/components/items/assistant/conversationStore";
+import { Voiced } from "@/components/items/assistant/Voiced";
 import { MadeCard, PublishedMade } from "@/components/items/assistant/making/MadeCard";
 import { PostOnCard as On, Said, type Profiles } from "@/components/share/answer/PostOnCard";
 import { DefaultAvatarImg } from "@/components/share/DefaultAvatarImg";
@@ -464,6 +465,7 @@ export function PostCard({
           <WhichPerson key={p.name} person={p} profiles={profiles} onPick={(who) => pick(p.name, who)} />
         ))}
       <div className="border-t border-border px-3.5 py-2.5">
+        <Voiced by={post} />
         <Goes post={post} as={as} />
         <div className="mt-1.5 flex items-center gap-2">
           <Button

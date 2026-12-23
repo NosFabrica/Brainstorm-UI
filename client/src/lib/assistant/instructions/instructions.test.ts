@@ -400,6 +400,7 @@ describe("an instruction that can't be loaded", () => {
     tail: () => "t",
     doing: () => {},
     ended: false,
+    mine: [],
     toAsk: () => null,
   };
 
