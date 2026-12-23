@@ -26,6 +26,7 @@ import type { ArticleBench, ArticleMade, ArticlePlan } from "@/lib/assistant/art
 import type { Answering } from "@/lib/assistant/posts/posts";
 import type { MakingBench } from "@/lib/assistant/making/making";
 import type { ToAsk } from "@/lib/assistant/writing/ask";
+import type { Desk } from "@/lib/assistant/writing/writing";
 import type { MadeWords } from "@/lib/making";
 import type { PostWords } from "@/lib/postTemplate";
 
@@ -281,6 +282,11 @@ export interface TurnContext {
   doing: (step: TurnStep) => void;
   /** The person's own posts, as this turn's model is shown them for how they write (`TurnDeps` `voice`). Empty where it is shown none. */
   readonly mine: readonly string[];
+  /**
+   * Where what is drafted for the person to publish is looked over (lib/assistant/writing): a tool
+   * that drafts hands its draft to `desk.look`, and adds what comes back to its answer.
+   */
+  desk: Desk;
   /**
    * Whether to ask the person what they have to say, in place of a new draft (lib/assistant/writing/ask):
    * a tool that drafts something new answers with what comes back, where that isn't null.

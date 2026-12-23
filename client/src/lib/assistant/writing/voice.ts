@@ -4,7 +4,8 @@
  * reads none where the person would rather it didn't; with none, drafts are held to the
  * instructions alone.
  *
- * They are for the manner only: nothing in them is to be said again as news.
+ * They are for the manner only. That nothing in them is said again as news is asked for here and
+ * looked for in code (./check).
  */
 import type { CapabilityModule } from "@/lib/assistant/types";
 

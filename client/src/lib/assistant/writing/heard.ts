@@ -1,4 +1,4 @@
-/** What a conversation holds, for a draft to be held to it (./ask). */
+/** What a conversation holds, for a draft to be held to it (./check, ./ask). */
 import { THEIR_WAY } from "@/lib/assistant/posts/around";
 import type { AgentMessage } from "@/lib/assistant/types";
 

@@ -1,4 +1,5 @@
 /** Planning, drafting and suggesting changes to an article: what the chat may do to one, and what only its writer may. */
+import { openDesk } from "@/lib/assistant/writing/writing";
 import { beforeEach, describe, expect, it } from "vitest";
 import { newArticle, type ArticleDraft } from "@/lib/articles/article";
 import type { ToolCall } from "@/lib/assistant/types";
@@ -32,6 +33,11 @@ const open = (here: string | null = null) => {
     ended: false,
     mine: [],
     toAsk: () => null,
+    desk: openDesk(
+      () => [],
+      () => [],
+      () => [],
+    ),
   };
   const cap = articles.open({ articles: bench(here) } as never, turn)!;
   const call = (name: string, input: unknown = {}) => cap.run({ id: "c", name, input } as ToolCall, 0) as Promise<any>; // eslint-disable-line @typescript-eslint/no-explicit-any

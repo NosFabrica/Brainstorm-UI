@@ -20,6 +20,7 @@ import { screens } from "@/lib/assistant/screens/screens";
 import { screen } from "@/lib/assistant/screen/screen";
 import { relays } from "@/lib/assistant/relays/relays";
 import { voice } from "@/lib/assistant/writing/voice";
+import { writing } from "@/lib/assistant/writing/writing";
 
 export const CAPABILITIES: readonly CapabilityModule[] = [
   lists,
@@ -27,6 +28,7 @@ export const CAPABILITIES: readonly CapabilityModule[] = [
   actions,
   making,
   articles,
+  writing,
   feed,
   notices,
   health,

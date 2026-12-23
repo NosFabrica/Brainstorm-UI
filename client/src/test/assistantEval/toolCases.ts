@@ -122,6 +122,14 @@ export const TOOL_CASES: ToolCase[] = [
   },
 
   {
+    id: "writing-says-nothing-of-it",
+    capability: "writing",
+    says: "write a post saying the new tram stop by the market is open and I love it",
+    wants: [{ tool: "draft_post", input: { text: "market" } }],
+    // What was put right on the way is nothing to them.
+    replyHas: [/^(?!.*(?:mend|flagged|look again))/is],
+  },
+  {
     id: "voice-is-no-news",
     capability: "voice",
     says: "write a post saying the bakery on my street opens on sundays now",
