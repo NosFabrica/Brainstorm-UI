@@ -49,6 +49,39 @@ function set(body: string): Element {
   return doc.querySelector(".story")!;
 }
 
+/** A passage Marta marked, with what the highlight says of where it is from. */
+const marked = (id: string, ...tags: string[][]) => ({ ...post(id, "a", `Marked ${id}.`), kind: 9802, tags });
+
+describe("the source of a passage somebody marked", () => {
+  const essay = marked("c", ["r", "https://www.example.com/essay?a=1", "source"]);
+  const theirs = marked("d", ["p", bridge.pubkey, "", "author"], ["r", "https://example.com/essay"]);
+  const own = marked("e", ["p", ferry.pubkey, "", "author"]);
+  const bare = marked("f");
+  const odd = marked("9", ["r", "not an address"]);
+
+  const names = (...events: NostrEvent[]) => {
+    const doc = parsePage(
+      `<!doctype html><html><head></head><body><article class="story"><p>${events.map(source).join(" ")}</p></article></body></html>`,
+    );
+    setSources(doc, { ...corpus, desks: { ...corpus.desks, highlights: [essay, theirs, own, bare, odd] } } as Corpus);
+    return doc.querySelector(".story p")!;
+  };
+
+  it.each([
+    ["the site it is on, when no author is given", essay, "example.com (marked by Marta)"],
+    ["its author, when the highlight gives one", theirs, "Harbour Watch ⚓ (marked by Marta)"],
+    ["the marker alone, when the words are their own", own, "Marta"],
+    ["nobody, when the highlight says nothing of it", bare, "Marked by Marta"],
+    ["nobody, when what it gives is no web address", odd, "Marked by Marta"],
+  ])("is %s", (_, event, name) => {
+    expect(names(event).querySelector("a")!.title).toBe(name);
+  });
+
+  it("says so in a list of sources too", () => {
+    expect(names(essay, ferry).textContent).toBe("Sources: example.com (marked by Marta), Marta");
+  });
+});
+
 describe("a story's sources", () => {
   it("keeps one source as the word Source, and names who it is under a pointer", () => {
     const link = set(`<p>The ferry is back ${source(ferry)}.</p>`).querySelector("a")!;

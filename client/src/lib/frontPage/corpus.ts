@@ -599,7 +599,7 @@ function priceOf(event: NostrEvent): string | null {
 }
 
 /** Who wrote what a NIP-84 highlight marked: a `p` tagged author (or editor), else the author of the `a` it cites. */
-function highlightAuthor(event: NostrEvent, profiles: Record<string, Profile>): string | null {
+export function highlightAuthor(event: NostrEvent, profiles: Record<string, Profile>): string | null {
   const people = event.tags.filter((t) => t.length > 1 && t[0] === "p" && isEventIdHex(String(t[1]).toLowerCase()));
   const author = people.find((t) => t[3] === "author") ?? people.find((t) => t[3] !== "mention");
   if (author) return nameOf(author[1], profiles);
@@ -607,11 +607,17 @@ function highlightAuthor(event: NostrEvent, profiles: Record<string, Profile>): 
   return addressed && isEventIdHex(addressed.toLowerCase()) ? nameOf(addressed, profiles) : null;
 }
 
-/** Where a NIP-84 highlight is from: its `r` URL (a `source` one first), else the kind of Nostr post it cites. */
-function highlightSource(event: NostrEvent): string | null {
+/** The web address a NIP-84 highlight gives for what it marked: a `source` one first. */
+export function highlightUrl(event: NostrEvent): string | null {
   const urls = event.tags.filter((t) => t.length > 1 && t[0] === "r");
   const url = urls.find((t) => t[2] === "source") ?? urls.find((t) => t[2] !== "mention");
-  if (url) return String(url[1]).trim().slice(0, 200);
+  return url ? String(url[1]).trim() : null;
+}
+
+/** Where a NIP-84 highlight is from: its web address, else the kind of Nostr post it cites. */
+function highlightSource(event: NostrEvent): string | null {
+  const url = highlightUrl(event);
+  if (url !== null) return url.slice(0, 200);
   const address = tagValue(event, "a");
   if (address !== null) {
     const kind = address.split(":")[0];
