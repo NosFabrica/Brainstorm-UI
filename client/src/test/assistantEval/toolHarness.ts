@@ -24,8 +24,9 @@ import {
 } from "@/lib/assistant";
 import type { FindWhat, FoundThing, ThingAct } from "@/lib/assistant/find/find";
 import type { NoticeShown } from "@/lib/assistant/notices/notices";
-import type { RelayBench } from "@/lib/assistant/relays/tools";
+import type { ReadScreen } from "@/lib/assistant/screen/screen";
 import type { SettingValue } from "@/lib/assistant/settings/catalog";
+import { RelayLab } from "@/services/assistant/relayLab";
 import { LISTS } from "./fixtures";
 
 type Listed = { id: string; tags: string[][] };
@@ -42,6 +43,8 @@ export interface ToolCase {
   /** The capability it tests, for reading the table by. */
   capability: string;
   says: string;
+  /** For a case about what is on screen: which page they are on. A post's conversation, if not given. */
+  screen?: Exclude<ReadScreen["kind"], "post">;
   /** Calls a right turn makes, in any order, at any step. */
   wants?: Want[];
   /** Tools a right turn doesn't call. */
@@ -147,6 +150,67 @@ const foundThing = (n: number, title: string, by: string, act: ThingAct, line: s
   at: 1,
   event: { ...note(n, title), sig: "s" },
 });
+
+/** The other pages a case can be on, each with the same few posts. */
+const PAGES: Record<NonNullable<ToolCase["screen"]>, ReadScreen> = {
+  person: { kind: "person", pubkey: SCREEN.event.pubkey, name: SCREEN.author },
+  topic: { kind: "topic", tag: "trams" },
+  search: { kind: "search", query: "trams", tab: "all" },
+  list: { kind: "list", name: "Trams" },
+};
+const onPage = (kind: NonNullable<ToolCase["screen"]>): NonNullable<TurnDeps<Listed>["screen"]> => ({
+  on: PAGES[kind],
+  read: async () => ({
+    ...(kind === "list" && { names: ["The 28", "The 15"] }),
+    found:
+      kind === "list"
+        ? []
+        : [
+            { event: note(53, "The 28 was twenty minutes late again. I walked."), author: "dee" },
+            {
+              event: note(54, "Counted forty people waiting for the night tram."),
+              author: kind === "person" ? "dee" : "bo",
+            },
+          ],
+    total: 2,
+  }),
+});
+
+/** The relays of the fixtures: every one answers, but nos.lol. Keys and signatures are the bench's own. */
+function evalRelays() {
+  const down = (relay: string) => /nos\.lol/.test(relay);
+  const sent: NostrEvent[] = [];
+  const bench = new RelayLab({ me: "f".repeat(64), ownRelays: async () => [], keys: new Map() });
+  return Object.assign(bench, {
+    readNip: async (nip: string) => ({ nip, text: `NIP-${nip}: what the spec says.`, length: 30 }),
+    info: async (relay: string) =>
+      down(relay)
+        ? { relay, problem: "it didn't answer" }
+        : { relay, document: { name: "Tram relay", software: "strfry", supported_nips: [1, 11, 42] } },
+    request: (async (relay, _filters, opts) => ({
+      relay,
+      as: opts?.as ?? "none",
+      ended: down(relay) ? "error" : "eose",
+      events: down(relay) ? [] : sent,
+      invalid: 0,
+      dropped: 0,
+      ...(down(relay) && { message: "it couldn't be reached" }),
+      notices: [],
+      ms: 80,
+    })) satisfies RelayLab["request"],
+    publish: (async (relay, event, opts) => {
+      if (!down(relay)) sent.push(event);
+      return {
+        relay,
+        as: opts?.as ?? "none",
+        accepted: !down(relay),
+        message: down(relay) ? "it couldn't be reached" : "",
+        notices: [],
+        ms: 80,
+      };
+    }) satisfies RelayLab["publish"],
+  });
+}
 
 export function evalDeps(model: Model): TurnDeps<Listed> {
   return {
@@ -359,12 +423,7 @@ export function evalDeps(model: Model): TurnDeps<Listed> {
         total: 2,
       }),
     },
-    // Asked of in no case: a relay case passes on the tools it calls, not on what relays answer.
-    relays: {
-      me: "f".repeat(64),
-      readNip: async (nip: string) => ({ nip, text: `NIP-${nip}: what the spec says.`, length: 30 }),
-      testKeys: () => [],
-    } as unknown as RelayBench,
+    relays: evalRelays(),
     tail: () => "eval",
   };
 }
@@ -440,7 +499,10 @@ export async function runToolCase({
   try {
     // Something is on screen in the cases about it, and in no other: it is part of what is asked.
     const { screen, ...elsewhere } = evalDeps(counted);
-    const turn = await assistantTurn([], test.says, { ...elsewhere, ...(test.capability === "screen" && { screen }) });
+    const turn = await assistantTurn([], test.says, {
+      ...elsewhere,
+      ...(test.capability === "screen" && { screen: test.screen ? onPage(test.screen) : screen }),
+    });
     const why = [
       ...(test.wants ?? [])
         .filter((want) => !made.some((call) => answers(call, want)))

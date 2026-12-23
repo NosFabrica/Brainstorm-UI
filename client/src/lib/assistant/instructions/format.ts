@@ -27,6 +27,8 @@ export const LOADS = {
   offered: "every call where its tools are offered",
   /** When it's asked about: found by what the person said, or read by the model (`read_instruction`). */
   asked: "when it's asked about",
+  /** Never in the chat: read by code of the app's that asks a model something of its own (`readInstruction`). */
+  app: "only by the app's own code",
 } as const;
 export type Load = keyof typeof LOADS;
 

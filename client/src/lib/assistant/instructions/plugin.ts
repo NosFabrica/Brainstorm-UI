@@ -7,7 +7,7 @@
  *   searches before a turn), the bodies told on every call (`always`, `offered`), and a loader per
  *   area for the rest.
  * - `virtual:assistant-instructions/area/<area>`: the bodies of an area's instructions that are
- *   read when asked about, loaded the first time one of them is.
+ *   read when asked about, or by the app itself, loaded the first time one of them is.
  *
  * So what a page loads grows with the instructions' summaries, not their bodies. A file that is
  * wrong fails the build, and the dev server says what is wrong with it.
@@ -61,7 +61,7 @@ export function readInstructions(root = SKILLS_DIR): Instruction[] {
   return read;
 }
 
-const told = (i: Instruction) => i.load !== "asked";
+const told = (i: Instruction) => i.load === "always" || i.load === "offered";
 
 export function assistantInstructions(root = SKILLS_DIR): Plugin {
   let server: ViteDevServer | undefined;

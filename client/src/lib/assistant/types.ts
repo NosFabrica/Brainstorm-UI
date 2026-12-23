@@ -288,7 +288,8 @@ export interface Capability<T> {
   /**
    * Of those, the ones that follow from its others and are offered once there is something to use
    * them on (a chart, of a search). Instructions that name them are told and found meanwhile: the
-   * model is to know what comes next.
+   * model is to know what comes next. So too a tool that opened the others and went (the screens'
+   * gate): what is said of it holds for as long as they are open.
    */
   readonly later?: string[];
   /** The words that say its work was done, and the tools that do it (./claims): a reply is held to them. */

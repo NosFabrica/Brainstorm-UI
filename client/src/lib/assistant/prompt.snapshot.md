@@ -4,7 +4,7 @@ Written by prompt.characterisation.test.ts.
 
 ## Everything the drawer offers, a list on screen
 
-10299 characters of system prompt, 9972 of tools (11): 20271 in all.
+10299 characters of system prompt, 9962 of tools (11): 20261 in all.
 
 ### System prompt
 
@@ -129,7 +129,7 @@ Today is 2026-01-01. Reckon since: and until: from it for "this week", "yesterda
 - `change_setting` (819 characters)
 - `search_relay` (2649 characters)
 - `work_with_relays` (443 characters)
-- `find_instructions` (463 characters)
+- `find_instructions` (453 characters)
 - `read_instruction` (254 characters)
 
 ````json
@@ -401,7 +401,7 @@ Today is 2026-01-01. Reckon since: and until: from it for "this week", "yesterda
   },
   {
     "name": "find_instructions",
-    "description": "Look through Brainstorm's own instructions: how things are done on Brainstorm, what its words mean, and its pages. Reports the best matches, each by id with what it's for. Instructions are kept on: articles, core, lists, pages, search, settings.",
+    "description": "Look through Brainstorm's own instructions: how things are done on Brainstorm, what its words mean, and its pages. Reports the best matches, each by id with what it's for. Instructions are kept on: core, lists, pages, search, settings.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -438,7 +438,7 @@ Today is 2026-01-01. Reckon since: and until: from it for "this week", "yesterda
 
 ## Everything the drawer offers, with answering switched on
 
-16611 characters of system prompt, 20546 of tools (24): 37157 in all.
+16611 characters of system prompt, 20536 of tools (24): 37147 in all.
 
 ### System prompt
 
@@ -634,7 +634,7 @@ Today is 2026-01-01. Reckon since: and until: from it for "this week", "yesterda
 - `search_relay` (2649 characters)
 - `my_searches` (413 characters)
 - `work_with_relays` (443 characters)
-- `find_instructions` (484 characters)
+- `find_instructions` (474 characters)
 - `read_instruction` (254 characters)
 
 ````json
@@ -1305,7 +1305,7 @@ Today is 2026-01-01. Reckon since: and until: from it for "this week", "yesterda
   },
   {
     "name": "find_instructions",
-    "description": "Look through Brainstorm's own instructions: how things are done on Brainstorm, what its words mean, and its pages. Reports the best matches, each by id with what it's for. Instructions are kept on: articles, core, find, lists, making, pages, posts, search, settings.",
+    "description": "Look through Brainstorm's own instructions: how things are done on Brainstorm, what its words mean, and its pages. Reports the best matches, each by id with what it's for. Instructions are kept on: core, find, lists, making, pages, posts, search, settings.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -1342,7 +1342,7 @@ Today is 2026-01-01. Reckon since: and until: from it for "this week", "yesterda
 
 ## Everything the drawer offers, with actions switched on
 
-11903 characters of system prompt, 12003 of tools (13): 23906 in all.
+11903 characters of system prompt, 11993 of tools (13): 23896 in all.
 
 ### System prompt
 
@@ -1480,7 +1480,7 @@ Today is 2026-01-01. Reckon since: and until: from it for "this week", "yesterda
 - `change_setting` (819 characters)
 - `search_relay` (2649 characters)
 - `work_with_relays` (443 characters)
-- `find_instructions` (463 characters)
+- `find_instructions` (453 characters)
 - `read_instruction` (254 characters)
 
 ````json
@@ -1834,7 +1834,7 @@ Today is 2026-01-01. Reckon since: and until: from it for "this week", "yesterda
   },
   {
     "name": "find_instructions",
-    "description": "Look through Brainstorm's own instructions: how things are done on Brainstorm, what its words mean, and its pages. Reports the best matches, each by id with what it's for. Instructions are kept on: articles, core, lists, pages, search, settings.",
+    "description": "Look through Brainstorm's own instructions: how things are done on Brainstorm, what its words mean, and its pages. Reports the best matches, each by id with what it's for. Instructions are kept on: core, lists, pages, search, settings.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -1871,7 +1871,7 @@ Today is 2026-01-01. Reckon since: and until: from it for "this week", "yesterda
 
 ## Everything the drawer offers, with screens switched on
 
-10606 characters of system prompt, 10460 of tools (12): 21066 in all.
+10606 characters of system prompt, 10450 of tools (12): 21056 in all.
 
 ### System prompt
 
@@ -1999,7 +1999,7 @@ Today is 2026-01-01. Reckon since: and until: from it for "this week", "yesterda
 - `search_relay` (2649 characters)
 - `work_with_screens` (488 characters)
 - `work_with_relays` (443 characters)
-- `find_instructions` (463 characters)
+- `find_instructions` (453 characters)
 - `read_instruction` (254 characters)
 
 ````json
@@ -2280,7 +2280,7 @@ Today is 2026-01-01. Reckon since: and until: from it for "this week", "yesterda
   },
   {
     "name": "find_instructions",
-    "description": "Look through Brainstorm's own instructions: how things are done on Brainstorm, what its words mean, and its pages. Reports the best matches, each by id with what it's for. Instructions are kept on: articles, core, lists, pages, search, settings.",
+    "description": "Look through Brainstorm's own instructions: how things are done on Brainstorm, what its words mean, and its pages. Reports the best matches, each by id with what it's for. Instructions are kept on: core, lists, pages, search, settings.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -2317,7 +2317,7 @@ Today is 2026-01-01. Reckon since: and until: from it for "this week", "yesterda
 
 ## Everything but lists (the Dictionary holds none)
 
-7112 characters of system prompt, 8666 of tools (9): 15778 in all.
+7112 characters of system prompt, 8656 of tools (9): 15768 in all.
 
 ### System prompt
 
@@ -2395,7 +2395,7 @@ Today is 2026-01-01. Reckon since: and until: from it for "this week", "yesterda
 - `change_setting` (819 characters)
 - `search_relay` (2649 characters)
 - `work_with_relays` (443 characters)
-- `find_instructions` (463 characters)
+- `find_instructions` (453 characters)
 - `read_instruction` (254 characters)
 
 ````json
@@ -2609,7 +2609,7 @@ Today is 2026-01-01. Reckon since: and until: from it for "this week", "yesterda
   },
   {
     "name": "find_instructions",
-    "description": "Look through Brainstorm's own instructions: how things are done on Brainstorm, what its words mean, and its pages. Reports the best matches, each by id with what it's for. Instructions are kept on: articles, core, lists, pages, search, settings.",
+    "description": "Look through Brainstorm's own instructions: how things are done on Brainstorm, what its words mean, and its pages. Reports the best matches, each by id with what it's for. Instructions are kept on: core, lists, pages, search, settings.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -2646,7 +2646,7 @@ Today is 2026-01-01. Reckon since: and until: from it for "this week", "yesterda
 
 ## Lists alone
 
-6037 characters of system prompt, 1998 of tools (4): 8035 in all.
+6037 characters of system prompt, 1988 of tools (4): 8025 in all.
 
 ### System prompt
 
@@ -2721,7 +2721,7 @@ The house dictionary's lists you can add to, by name:
 
 - `open_list` (520 characters)
 - `draft_item` (786 characters)
-- `find_instructions` (438 characters)
+- `find_instructions` (428 characters)
 - `read_instruction` (254 characters)
 
 ````json
@@ -2786,7 +2786,7 @@ The house dictionary's lists you can add to, by name:
   },
   {
     "name": "find_instructions",
-    "description": "Look through Brainstorm's own instructions: how things are done on Brainstorm, what its words mean, and its pages. Reports the best matches, each by id with what it's for. Instructions are kept on: articles, core, lists.",
+    "description": "Look through Brainstorm's own instructions: how things are done on Brainstorm, what its words mean, and its pages. Reports the best matches, each by id with what it's for. Instructions are kept on: core, lists.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -2823,7 +2823,7 @@ The house dictionary's lists you can add to, by name:
 
 ## A topic's page on screen, and posting
 
-4284 characters of system prompt, 1660 of tools (4): 5944 in all.
+4284 characters of system prompt, 1650 of tools (4): 5934 in all.
 
 ### System prompt
 
@@ -2869,7 +2869,7 @@ On their screen: the topic #trams.
 
 - `draft_post` (631 characters)
 - `read_screen` (329 characters)
-- `find_instructions` (446 characters)
+- `find_instructions` (436 characters)
 - `read_instruction` (254 characters)
 
 ````json
@@ -2906,7 +2906,7 @@ On their screen: the topic #trams.
   },
   {
     "name": "find_instructions",
-    "description": "Look through Brainstorm's own instructions: how things are done on Brainstorm, what its words mean, and its pages. Reports the best matches, each by id with what it's for. Instructions are kept on: articles, core, lists, screen.",
+    "description": "Look through Brainstorm's own instructions: how things are done on Brainstorm, what its words mean, and its pages. Reports the best matches, each by id with what it's for. Instructions are kept on: core, lists, screen.",
     "inputSchema": {
       "type": "object",
       "properties": {
