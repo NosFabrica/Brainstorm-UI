@@ -69,6 +69,10 @@ vi.mock("@/services/compromised", () => ({
   __resetCompromised: () => {},
 }));
 
+// Nobody has answered anything unless a test says so. Every card and search result asks who has
+// (services/replyCounts); a suite about it mocks an answer of its own, or unmocks this.
+vi.mock("@/services/replyCounts", () => ({ askAnswersTo: () => Promise.resolve([]) }));
+
 // No Web Locks unless a test brings its own. Node has them, and they are process-wide:
 // a signer request a test leaves hanging under fake timers (never reaching its
 // timeout) held accounts/extension's lock into every later test in the file.

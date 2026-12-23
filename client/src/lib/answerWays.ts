@@ -46,6 +46,13 @@ export const answeredIn = (shown: MinimalEvent): MinimalEvent | null =>
 export const isReplyTo = (shown: MinimalEvent): boolean =>
   shown.kind === 1 || shown.kind === COMMENT_KIND || shown.kind === VOICE_REPLY_KIND;
 
+/** How many answered it, in words: "3 replies", "1 comment". */
+export const saidCount = (shown: MinimalEvent, n: number): string =>
+  `${n} ${isReplyTo(shown) ? (n === 1 ? "reply" : "replies") : n === 1 ? "comment" : "comments"}`;
+
+/** A count as a card has room for it. */
+export const shortCount = (n: number): string => (n > 99 ? "99+" : String(n));
+
 /** What a comment is on, in words: "Ana's article". */
 export const commentedOn = ({ event, author }: { event: MinimalEvent; author: string }): string => {
   const kind = kindLabel(event);
