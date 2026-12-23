@@ -5,6 +5,7 @@
  */
 import type { CapabilityModule } from "@/lib/assistant/types";
 import { lists } from "@/lib/assistant/lists/lists";
+import { actions } from "@/lib/assistant/actions/actions";
 import { posts } from "@/lib/assistant/posts/posts";
 import { making } from "@/lib/assistant/making/making";
 import { articles } from "@/lib/assistant/articles/articles";
@@ -14,12 +15,14 @@ import { notices } from "@/lib/assistant/notices/notices";
 import { pages } from "@/lib/assistant/pages/pages";
 import { settings } from "@/lib/assistant/settings/settings";
 import { search } from "@/lib/assistant/search/search";
+import { screens } from "@/lib/assistant/screens/screens";
 import { screen } from "@/lib/assistant/screen/screen";
 import { relays } from "@/lib/assistant/relays/relays";
 
 export const CAPABILITIES: readonly CapabilityModule[] = [
   lists,
   posts,
+  actions,
   making,
   articles,
   feed,
@@ -28,6 +31,7 @@ export const CAPABILITIES: readonly CapabilityModule[] = [
   settings,
   find,
   search,
+  screens,
   relays,
   screen,
 ];
@@ -39,6 +43,8 @@ export const CAPABILITIES: readonly CapabilityModule[] = [
 export const ENDINGS_FIRST: readonly string[] = [
   "lists",
   "posts",
+  "actions",
+  "screens",
   "making",
   "articles",
   "notices",

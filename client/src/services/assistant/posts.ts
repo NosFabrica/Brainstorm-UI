@@ -79,6 +79,9 @@ function profileIn(event: NostrEvent): { name?: unknown; display_name?: unknown 
   }
 }
 
+/** A follow list as it is read; null where it wasn't. */
+export type Contacts = Awaited<ReturnType<typeof fetchContactList>>;
+
 /**
  * Who goes by `name`, those the person follows first, then in the order their trust ranks them.
  * Rejects where the search couldn't be made: that is not nobody having the name.
@@ -87,12 +90,14 @@ export async function findPeople(
   name: string,
   me: string,
   pov: Parameters<typeof runAssistantSearch>[1]["pov"],
+  /** Reads their follow list: handed in by one asking for several names in a row, to read it once for all of them. */
+  follows: () => Promise<Contacts> = () => fetchContactList(me).catch(() => null),
 ): Promise<FoundPerson[]> {
   const asked = wordsOf(name);
   if (!asked.length) return [];
   const [people, contacts] = await Promise.all([
     runAssistantSearch({ query: name, tab: "people", limit: LOOKED_AT }, { pov, userPubkey: me }),
-    fetchContactList(me).catch(() => null),
+    follows(),
   ]);
   const followed = getFollowedPubkeys(contacts);
   return people.found

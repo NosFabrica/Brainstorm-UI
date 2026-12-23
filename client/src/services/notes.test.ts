@@ -18,6 +18,7 @@ import {
   publishMade,
   publishNote,
   publishRepost,
+  Unconfirmed,
   publishThread,
   type ThreadSent,
 } from "./notes";
@@ -34,7 +35,7 @@ describe("publishing a post", () => {
   it("signs an answer as an answer", async () => {
     const sent = await publishNote({ text: "Yes.", answers: { event: theirs, author: "Ana" } });
     expect(sent.tags).toContainEqual(["e", theirs.id, "", "root", theirs.pubkey]);
-    expect(h.send).toHaveBeenCalledWith(sent);
+    expect(h.send.mock.calls[0][0]).toEqual(sent);
   });
   it("signs nothing while a name could be several people", async () => {
     const people = [{ name: "Maria", pubkey: null, choices: [{ pubkey: ME, name: "Maria L." }] }];
@@ -100,13 +101,22 @@ describe("reposting", () => {
     const sent = await publishRepost(theirs as NostrEvent);
     expect(sent.kind).toBe(6);
     expect(JSON.parse(sent.content)).toEqual(theirs);
-    expect(h.send).toHaveBeenCalledWith(sent);
+    expect(h.send.mock.calls[0][0]).toEqual(sent);
   });
   it("signs nothing for what can't be, and says so where no relay takes it", async () => {
     await expect(publishRepost({ ...theirs, kind: 4 } as NostrEvent)).rejects.toThrow(/private/);
     expect(h.sign).not.toHaveBeenCalled();
     h.send.mockResolvedValue({ success: false });
     await expect(publishRepost(theirs as NostrEvent)).rejects.toThrow(/No relay/);
+  });
+});
+
+describe("one no relay answered for", () => {
+  it("comes back as it was signed, to be sent again", async () => {
+    h.send.mockResolvedValue({ success: false, unanswered: true, error: "timed out" });
+    const failed = await publishRepost(theirs as NostrEvent).catch((e) => e);
+    expect(failed).toBeInstanceOf(Unconfirmed);
+    expect(failed.event).toEqual(h.send.mock.calls[0][0]);
   });
 });
 

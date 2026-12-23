@@ -4,6 +4,7 @@
  * setting as it stands and handed back in the turn's `changes`, for the drawer to apply at once or
  * once the person confirms it on its card (./catalog `waitsForConfirm`).
  */
+import { PROPOSE_ACTION } from "@/lib/assistant/actions/actions";
 import { CHANGED } from "@/lib/assistant/claims";
 import type { Instruction } from "@/lib/assistant/instructions/format";
 import type { CapabilityModule, ToolSpec } from "@/lib/assistant/types";
@@ -231,6 +232,12 @@ export const settings: CapabilityModule = {
             const setting = typeof key === "string" ? settingOf(key.trim()) : undefined;
             return setting ? settingOutput(setting.key, await readSetting(setting.key)) : noSuchSetting();
           }
+          // One way to mute: with everyone on a card, names and all.
+          if (deps.acting && typeof key === "string" && key.trim() === "muted")
+            return {
+              status: "error",
+              message: `Nothing was changed: muting and unmuting people is ${PROPOSE_ACTION}'s, with action mute or unmute.`,
+            };
           const made = await settingChange(call.input, readSetting, `setting-${turn.tail()}`);
           if (made.change) {
             const at = changes.findIndex((c) => c.setting === made.change!.setting);

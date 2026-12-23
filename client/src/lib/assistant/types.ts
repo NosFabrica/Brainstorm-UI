@@ -8,6 +8,8 @@
  * the same for all of them: it offers each one's tools, sends a call to the capability its tool
  * belongs to, and gathers what each made of the turn.
  */
+import type { Act } from "@/lib/assistant/actions/act";
+import type { Acting } from "@/lib/assistant/actions/actions";
 import type { Claim } from "@/lib/assistant/claims";
 import type { NostrEvent } from "nostr-tools";
 import type { AddList, AddOutcome } from "@/lib/assistant/lists/lists";
@@ -17,6 +19,7 @@ import type { Find, FindRead, FindWhat } from "@/lib/assistant/find/find";
 import type { NoticesRead, ReadNotices } from "@/lib/assistant/notices/notices";
 import type { RelayBench } from "@/lib/assistant/relays/tools";
 import type { SearchBench, SearchChart, SearchFeature, SearchRead } from "@/lib/assistant/search/search";
+import type { ScreensBench, ScreenMade } from "@/lib/assistant/screens/screens";
 import type { Instruction } from "@/lib/assistant/instructions/format";
 import type { ArticleBench, ArticleMade, ArticlePlan } from "@/lib/assistant/articles/articles";
 import type { Answering } from "@/lib/assistant/posts/posts";
@@ -84,6 +87,7 @@ export type TurnStep =
   | { at: "settings" }
   | { at: "relays" }
   | { at: "search"; query: string }
+  | { at: "building"; title: string }
   | { at: "nip"; nip: string }
   | { at: "instructions" }
   | { at: "dictionary"; list: string }
@@ -135,6 +139,11 @@ export interface TurnDeps<T extends { tags: string[][] }> {
    * names, are found (lib/assistant/posts). Without it, only posts of their own are drafted.
    */
   answering?: Answering;
+  /**
+   * Whether it may propose something done as the person, to people or posts, and how those are found
+   * (lib/assistant/actions). Nothing is done in the turn: a proposal is handed back in its `acts`.
+   */
+  acting?: Acting;
   /** Whether it may draft calendar events and polls (`draft_event`, `draft_poll`), and the person's clock. */
   making?: MakingBench;
   /** The articles the person is writing, where it may draft one and suggest changes to it (lib/assistant/articles). */
@@ -162,6 +171,11 @@ export interface TurnDeps<T extends { tags: string[][] }> {
    * what it finds). Reads only.
    */
   search?: SearchBench;
+  /**
+   * Runs the programs it writes for the person's screens, where it may (`run_screen`): in a sandbox,
+   * with reads only (lib/assistant/screens).
+   */
+  screens?: ScreensBench;
   /** What the person is looking at, where a page says (lib/assistant/screen), and how the rest of it is read. */
   screen?: ScreenBench;
   /** The lists the turn can add to. One whose community list can't be found is left out. */
@@ -200,6 +214,8 @@ export interface TurnParts<T> {
   outcomes: AddOutcome<T>[];
   /** The posts drafted in the turn, in the order drafted: one drafted again is here once, as it last was. */
   posts: PostDraft[];
+  /** What the turn proposed doing to people and posts, for the person to press, in the order proposed. */
+  acts: Act[];
   /** The events and polls drafted in the turn, the same way. */
   made: MadeDraft[];
   /** The articles the turn drafted or suggested changes to: each once, as it last was. */
@@ -220,6 +236,8 @@ export interface TurnParts<T> {
   searches: SearchRead[];
   /** What the turn showed of its searches, in the order shown: each search, and the charts and picks made of them. */
   shown: SearchShown[];
+  /** The screens the turn built or ran again, each once, as it last ran. */
+  screens: ScreenMade[];
 }
 
 export interface AssistantTurn<T> extends TurnParts<T> {
@@ -310,6 +328,8 @@ export interface CapabilityModule {
    * what the model still needs. Applied whether or not this turn offers the tool.
    */
   short?: Record<string, (output: unknown) => unknown>;
+  /** The conversation as later turns carry it, with what is no longer needed of its own calls taken out. */
+  shorten?: (history: AgentMessage[]) => AgentMessage[];
   /** Opened for one turn, where the caller offers it; null where it doesn't. */
   open: <T extends { tags: string[][] }>(deps: TurnDeps<T>, turn: TurnContext) => Capability<T> | null;
 }

@@ -15,11 +15,11 @@ import type { NostrEvent } from "nostr-tools";
 import { ChevronDown, ChevronRight, Search } from "lucide-react";
 import { Card } from "@/components/ui/card";
 import { AllResultRow } from "@/components/search/AllResultRow";
+import { ChartPlot } from "@/components/ChartPlot";
 import { useLiveProfiles } from "@/hooks/useLiveProfile";
 import { nameIn } from "@/lib/displayName";
 import { querySaid, SEARCH_TABS, type SearchChart } from "@/lib/assistant/search/search";
 import { TAB_LABELS, type SearchTab } from "@/services/search/tabs";
-import { cn } from "@/lib/utils";
 
 /** The search's words as the person reads them: without the ranking and date tokens. */
 const said = (query: string) => querySaid(query).words;
@@ -156,15 +156,6 @@ export function FeaturedResults({
 /** A chart of a search's results: columns over time, rows for who and what, and its table. */
 export function SearchChartCard({ chart, onOpen }: { chart: SearchChart; onOpen: (e: MouseEvent) => void }) {
   const [table, setTable] = useState(false);
-  const [hover, setHover] = useState<number | null>(null);
-  const max = Math.max(1, ...chart.points.map((p) => p.value));
-  // Others is the rest folded together: it would set the scale and flatten every bar that is
-  // someone. It is drawn against the named bars, at most the row's width, its count beside it.
-  const named = Math.max(1, ...chart.points.filter((p) => p.label !== "Others").map((p) => p.value));
-  const total = chart.points.reduce((n, p) => n + p.value, 0);
-  const at = hover !== null ? chart.points[hover] : null;
-  // The axis names the first, the middle and the last column: every one would collide.
-  const ticks = new Set([0, Math.floor((chart.points.length - 1) / 2), chart.points.length - 1]);
   return (
     <Card className="space-y-3 p-3" data-testid="assistant-chart">
       <div className="flex items-start justify-between gap-3">
@@ -185,99 +176,7 @@ export function SearchChartCard({ chart, onOpen }: { chart: SearchChart; onOpen:
           {table ? "Chart" : "Table"}
         </button>
       </div>
-      {table ? (
-        <table className="w-full text-xs" data-testid="assistant-chart-table">
-          <thead>
-            <tr className="text-left text-slate-500 dark:text-slate-400">
-              <th className="pb-1 font-medium">{chart.layout === "columns" ? "When" : "Which"}</th>
-              <th className="pb-1 text-right font-medium">Results</th>
-            </tr>
-          </thead>
-          <tbody>
-            {chart.points.map((p) => (
-              <tr key={p.label} className="border-t border-slate-100 dark:border-slate-800">
-                <td className="py-1 pr-2 text-slate-700 dark:text-slate-200">{p.label}</td>
-                <td className="py-1 text-right tabular-nums text-slate-700 dark:text-slate-200">{p.value}</td>
-              </tr>
-            ))}
-            <tr className="border-t border-slate-200 font-medium dark:border-slate-700">
-              <td className="py-1 pr-2 text-slate-900 dark:text-slate-100">Total</td>
-              <td className="py-1 text-right tabular-nums text-slate-900 dark:text-slate-100">{total}</td>
-            </tr>
-          </tbody>
-        </table>
-      ) : chart.layout === "columns" ? (
-        <div>
-          {/* The hovered column's value, read out over the plot rather than over the bar. */}
-          <p className="h-4 text-[11px] tabular-nums text-slate-600 dark:text-slate-300" aria-live="polite">
-            {at ? `${at.label}: ${at.value}` : `Most: ${max}`}
-          </p>
-          <div
-            className="flex h-28 items-end gap-[2px] border-b border-slate-200 dark:border-slate-700"
-            onMouseLeave={() => setHover(null)}
-            role="img"
-            aria-label={`${chart.title}: ${chart.points.map((p) => `${p.label} ${p.value}`).join(", ")}`}
-          >
-            {chart.points.map((p, i) => (
-              // The hit target is the whole column, not only its bar.
-              <div
-                key={p.label}
-                className="flex h-full min-w-0 flex-1 items-end"
-                onMouseEnter={() => setHover(i)}
-                title={`${p.label}: ${p.value}`}
-                data-testid="assistant-chart-column"
-              >
-                <div
-                  className={cn(
-                    "w-full rounded-t-[4px] bg-brand-primary transition-opacity",
-                    hover !== null && hover !== i && "opacity-50",
-                  )}
-                  style={{ height: p.value ? `max(2px, ${(p.value / max) * 100}%)` : 0 }}
-                />
-              </div>
-            ))}
-          </div>
-          <div className="mt-1 flex gap-[2px] text-[10px] text-slate-400 dark:text-slate-500">
-            {chart.points.map((p, i) => (
-              <span
-                key={p.label}
-                className={cn(
-                  "min-w-0 flex-1 whitespace-nowrap",
-                  i === chart.points.length - 1 && chart.points.length > 1 ? "text-right" : "",
-                  i !== 0 && i === Math.floor((chart.points.length - 1) / 2) && "text-center",
-                )}
-                style={{ overflow: "visible" }}
-              >
-                {ticks.has(i) ? p.label : ""}
-              </span>
-            ))}
-          </div>
-        </div>
-      ) : (
-        <ul className="space-y-1.5" aria-label={chart.title}>
-          {chart.points.map((p) => (
-            <li
-              key={p.label}
-              className="grid grid-cols-[minmax(0,9rem)_1fr_auto] items-center gap-2 text-xs"
-              data-testid="assistant-chart-row"
-            >
-              <span className="truncate text-slate-700 dark:text-slate-200" title={p.label}>
-                {p.label}
-              </span>
-              <span className="h-2.5">
-                <span
-                  className={cn(
-                    "block h-full rounded-r-[4px]",
-                    p.label === "Others" ? "bg-slate-300 dark:bg-slate-600" : "bg-brand-primary",
-                  )}
-                  style={{ width: `max(2px, ${Math.min(100, (p.value / named) * 100)}%)` }}
-                />
-              </span>
-              <span className="tabular-nums text-slate-600 dark:text-slate-300">{p.value}</span>
-            </li>
-          ))}
-        </ul>
-      )}
+      <ChartPlot title={chart.title} points={chart.points} layout={chart.layout} table={table} counts="Results" />
       <Link href={chart.href} onClick={onOpen} className="inline-block text-xs text-brand-link hover:underline">
         Open the search
       </Link>

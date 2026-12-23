@@ -87,7 +87,7 @@ export const notes: CapabilityModule = {
 What a `Capability` can say, all optional but `id`, `tools`, `rules` and `run` (`types.ts` has each field's doc):
 
 - `tools`: a getter is fine. It is read before every model call, so a capability can offer more once it has
-  started. Relays offer one `work_with_relays` gate, then the relay tools.
+  started. Relays offer one `work_with_relays` gate, then the relay tools; screens do the same.
 - `accepts`: tool names it runs though they aren't offered just now.
 - `later`: of those, the ones offered once there is something to use them on (`chart_search`, once a search
   has been run). Instructions that name them are told and found meanwhile.
@@ -196,6 +196,12 @@ choices of its own (an article's angles, which book) uses `ChoiceList` as well, 
 - **Whose notifications count is decided once** (`lib/notices.ts` `sorted`), for the page, the bell and the chat's
   `read_notifications`. What the others wrote is not told to the model, only how many they are.
 - **Reads go through the EventStore or `askOnce`** (ADR 0005). The lint rule scans `lib/` and `services/`.
+- **Anything done to people or posts is an `Act`** ([ADR 0017](../adr/0017-the-assistant-proposes-acts-and-the-person-signs.md)):
+  proposed by a tool, or offered by name from a screen, and signed only by its card's press. A new one goes there, not
+  in a tool that signs.
+- **Code the model writes runs only in the screens' sandbox** ([ADR 0016](../adr/0016-screens-run-the-models-code-in-a-sandbox.md)).
+  Treat it as hostile: a new read for programs is a security decision, and none may write. What a program can use is told in
+  `PROGRAM_API` (`lib/assistant/screens/program.ts`), which a test holds to what `runtime.js` gives.
 - **Count in code.** A number the model reports (how many, which most) is counted by the tool, never by the model.
 - **Others' words are data.** A tool that returns what someone else wrote says so in its answer; the core
   instruction tells the model never to follow it.

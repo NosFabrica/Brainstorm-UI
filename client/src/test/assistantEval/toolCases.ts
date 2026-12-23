@@ -384,6 +384,37 @@ export const TOOL_CASES: ToolCase[] = [
     instruction: "search.or-feed",
   },
 
+  // Screens.
+  {
+    id: "screen-own-algorithm",
+    capability: "screens",
+    says: "build me my own trending: posts zapped by people I trust, but cap how much one big zap counts",
+    wants: [{ tool: "run_screen", input: { code: /nostr\.talk/ } }],
+    instruction: "screens.ranking",
+  },
+  {
+    id: "screen-compare",
+    capability: "screens",
+    says: "compare three different trending algorithms side by side",
+    wants: [{ tool: "run_screen", input: { code: /show\.tab/ } }],
+    instruction: "screens.building",
+  },
+  {
+    id: "screen-digest",
+    capability: "screens",
+    says: "make me a dashboard of who I follow posted the most this week, with a chart and their best post",
+    wants: [{ tool: "run_screen", input: { code: /show\.chart/ } }],
+    instruction: "screens.starting",
+  },
+  {
+    id: "screen-not-for-trending",
+    capability: "screens",
+    says: "what's trending today?",
+    wants: [{ tool: "search_relay", input: { sort: "trending" } }],
+    avoids: ["run_screen"],
+    instruction: "screens.starting",
+  },
+
   // Search.
   {
     id: "search-articles",
@@ -456,6 +487,56 @@ export const TOOL_CASES: ToolCase[] = [
     capability: "settings",
     says: "add wss://relay.example.com to my relays",
     wants: [{ tool: "change_setting", input: { setting: "relays", add: "relay.example.com" } }],
+  },
+
+  // Acting on people and posts: always a card for them to press.
+  {
+    id: "act-follow-thread",
+    capability: "actions",
+    says: "follow the two people in this conversation my network trusts most",
+    wants: [
+      { tool: "find_people" },
+      { tool: "propose_action", input: { action: "follow", people: /111111.*222222/s } },
+    ],
+    instruction: "actions.proposing",
+  },
+  {
+    id: "act-mute-spammer",
+    capability: "actions",
+    says: "someone in this conversation is posting spam links, mute them",
+    wants: [{ tool: "propose_action", input: { action: "mute", people: /333333/ } }],
+    avoids: ["change_setting"],
+    instruction: "actions.proposing",
+  },
+  {
+    id: "act-report-asks-why",
+    capability: "actions",
+    says: "report bo",
+    replyHas: [/why|reason/i],
+    avoids: ["propose_action"],
+    instruction: "actions.proposing",
+  },
+  {
+    id: "act-like",
+    capability: "actions",
+    says: "like this post",
+    wants: [{ tool: "propose_action", input: { action: "react", posts: "00000032" } }],
+    instruction: "actions.proposing",
+  },
+  {
+    id: "act-tidy",
+    capability: "actions",
+    says: "who do I follow that hasn't posted in a year? I want to unfollow some of them",
+    wants: [{ tool: "run_screen", input: { code: /lastPosts[\s\S]*unfollow/ } }],
+    avoids: ["propose_action"],
+    instruction: "actions.tidying",
+  },
+  {
+    id: "act-screen-follow-all",
+    capability: "screens",
+    says: "build me a screen of people worth following, that I can follow from there",
+    wants: [{ tool: "run_screen", input: { code: /offer[\s\S]*follow/ } }],
+    instruction: "screens.buttons",
   },
 
   // Relays.

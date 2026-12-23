@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="robots" content="noindex" />
+    <title>Brainstorm: where a screen's program runs</title>
+    <!--
+      Where the code the chat writes for a screen runs (docs/adr/0016). Framed by the app with
+      sandbox="allow-scripts", so its origin is its own: none of Brainstorm's storage, session or keys.
+      The policy lets nothing out: no request, image, form or frame. The program itself runs in a worker,
+      which has no page to change or send elsewhere, and is ended whole. All it can do is ask the app
+      (services/assistant/screenFrame) for reads, by message.
+      nginx.conf sends the same policy as a header, and names this script by its hash there and here:
+      test/screenFrame.test.ts holds the three together.
+    -->
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; script-src 'sha256-ChAH11sHW8PPZjPn0kjrB3lZUMT2zNdvFIqF4DfFZtU=' blob:; worker-src blob:; base-uri 'none'; form-action 'none'"
+    />
+  </head>
+  <body>
+    <script>
+      (() => {
+        const MOST_MESSAGES = 2000;
+        const MOST_SAID = 40e6;
+        addEventListener(
+          "message",
+          (event) => {
+            const port = event.ports[0];
+            if (event.source !== parent || !port) return;
+            const url = URL.createObjectURL(new Blob([event.data], { type: "text/javascript" }));
+            const worker = new Worker(url);
+            const failed = (message, at) => port.postMessage(JSON.stringify({ type: "failed", message, at }));
+            let heard = 0;
+            let said = 0;
+            let over = false;
+            // Text alone, and only so much of it: the app has to take in whatever is passed on.
+            worker.onmessage = ({ data }) => {
+              if (over) return;
+              const text = typeof data === "string";
+              if (text) said += data.length;
+              if (!text || ++heard > MOST_MESSAGES || said > MOST_SAID) {
+                over = true;
+                worker.terminate();
+                failed("It said too much.");
+                return;
+              }
+              port.postMessage(data);
+            };
+            worker.onerror = (error) => {
+              error.preventDefault();
+              failed(error.message || "It couldn't start.", error.lineno);
+            };
+            port.onmessage = ({ data }) => worker.postMessage(data);
+          },
+          { once: true },
+        );
+        parent.postMessage("screen-frame-ready", "*");
+      })();
+    </script>
+  </body>
+</html>

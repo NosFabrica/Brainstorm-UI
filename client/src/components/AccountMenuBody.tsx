@@ -18,6 +18,7 @@ import {
   Tag as TagIcon,
   CalendarClock,
   Gauge,
+  LayoutDashboard,
   MessageCircle,
   Smartphone,
   ListChecks,
@@ -57,6 +58,7 @@ import type { AppKey } from "@/components/AppsLauncher";
 import { Nip05Handle } from "@/components/Nip05Check";
 import { useInstallApp } from "@/components/InstallApp";
 import { hasOwnScores } from "@/lib/ownScores";
+import { useKeptScreens } from "@/lib/assistant/screens/kept";
 
 /**
  * Where "add another account" goes. Adding one is an errand, not a destination, so
@@ -271,6 +273,8 @@ export function AccountMenuBody({
   // before "my perspective" means anything. Without it the control renders as
   // an honest single Brainstorm chip rather than a switch that does nothing.
   const calcDone = hasOwnScores(user.pubkey);
+  // Built in the chat and kept: a row once there is one to open.
+  const screens = useKeptScreens(user.pubkey);
   const canPersonalize = !!user.pubkey && calcDone;
 
   if (pane === "switcher") {
@@ -481,6 +485,14 @@ export function AccountMenuBody({
           onClick={() => onNavigate("/front-page")}
           testId="dropdown-front-page"
         />
+        {FEATURES.chatScreens && screens.length > 0 && (
+          <MenuRow
+            icon={LayoutDashboard}
+            label="Your screens"
+            onClick={() => onNavigate("/screens")}
+            testId="dropdown-screens"
+          />
+        )}
         {FEATURES.articles && (
           <MenuRow icon={PenLine} label="Write" onClick={() => onNavigate("/write")} testId="dropdown-write" />
         )}

@@ -68,6 +68,8 @@ export interface SearchAsk {
    * since: is a day, and a day of posts is more than one page of them holds.
    */
   hours?: number;
+  /** Where that ends, in hours back from when it is run: now, where not said. */
+  endHours?: number;
 }
 
 /** One result, and who wrote it as the person would name them. */

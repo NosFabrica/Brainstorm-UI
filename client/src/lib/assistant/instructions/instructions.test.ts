@@ -38,6 +38,15 @@ async function everyTool(): Promise<Set<string>> {
       people: async () => [],
       held: () => undefined,
     },
+    acting: {
+      me: "f".repeat(64),
+      allows: ["follow", "unfollow", "mute", "unmute", "report", "repost", "react"],
+      who: async () => [],
+      post: async () => null,
+      inThread: async () => [],
+      seen: async () => [],
+      standing: async () => ({ already: new Set<string>() }),
+    },
     making: { allows: { event: true, poll: true }, zone: "UTC", now: () => 0, held: () => undefined },
     pages: true,
     articles: {
@@ -52,6 +61,12 @@ async function everyTool(): Promise<Set<string>> {
     find: async (ask) => ({ ask, things: [], feeds: [], more: false, href: "/" }),
     settings: async () => ({ kind: "choice", value: "" }),
     search: { run: async () => ({ found: [], more: false }) },
+    screens: {
+      run: async () => Promise.reject(new Error("not here")),
+      recall: () => undefined,
+      here: () => [],
+      kept: () => [],
+    },
     relays: { me: "a".repeat(64) } as RelayBench,
     screen: { on: { kind: "topic", tag: "trams" }, read: async () => ({ found: [], total: 0 }) },
     tail: () => "t",
@@ -61,11 +76,13 @@ async function everyTool(): Promise<Set<string>> {
     [
       { role: "tool", callId: "c", name: "work_with_relays", output: {} },
       { role: "tool", callId: "s", name: "search_relay", output: {} },
+      { role: "tool", callId: "w", name: "work_with_screens", output: {} },
     ],
     "hi",
     deps,
   );
-  return new Set(asked!.tools.map((t) => t.name));
+  // The screens' gate goes once they are open, and an instruction speaks of it.
+  return new Set([...asked!.tools.map((t) => t.name), "work_with_screens"]);
 }
 
 const all = readInstructions();
@@ -281,6 +298,8 @@ describe("an instruction in the / menu", () => {
       "summarize",
       "replies",
       "setting",
+      "screen",
+      "follow",
     ]);
     expect(slashMenu(new Set(["draft_post"])).map((m) => m.slash)).toEqual(["post"]);
   });

@@ -37,6 +37,8 @@ const {
   postsFound,
   settingNow,
   settingApply,
+  actRun,
+  actUndo,
 } = vi.hoisted(() => ({
   CURATOR: "b83a28b7e4e5d20bd960c5faeb6625f95529166b8bdb045d42634a2f35919450",
   HOUSE: "be7bf5de068c1d842ed34a7c270507ec940f5ea51671cfd062a95e9d09420d0a",
@@ -114,6 +116,8 @@ const {
   // A setting read and a change applied, in the browser (services/assistant/settings).
   settingNow: vi.fn(),
   settingApply: vi.fn(),
+  actRun: vi.fn(),
+  actUndo: vi.fn(),
 }));
 
 vi.mock("@/hooks/useActiveAccountDisplay", () => ({
@@ -153,6 +157,14 @@ vi.mock("@/services/assistant/pickPost", async (original) => ({
   postsFor: (...args: unknown[]) => postsFound(...args),
 }));
 vi.mock("@/services/assistant/screen", () => ({ readScreen: (...args: unknown[]) => screenRead(...args) }));
+vi.mock("@/services/assistant/actions", () => ({
+  findWho: async (ref: string) => [{ pubkey: (ref === "Ana" ? "a" : "b").repeat(64), name: ref }],
+  seePeople: async (people: object[]) => people.map((p) => ({ ...p, follows: false, muted: false })),
+  threadPeople: async () => [],
+  standingOf: async () => ({ already: new Set() }),
+  runAct: (...args: unknown[]) => actRun(...args),
+  undoAct: (...args: unknown[]) => actUndo(...args),
+}));
 vi.mock("@/services/assistant/settings", () => ({
   readSetting: (...args: unknown[]) => settingNow(...args),
   applySetting: (...args: unknown[]) => settingApply(...args),
@@ -773,6 +785,7 @@ describe("the Brainstorm Assistant", () => {
       "answer",
       "article",
       "list",
+      "screen",
     ]);
     expect(screen.getByTestId("assistant-welcome")).toHaveTextContent("Nothing is published until you press Publish");
 
@@ -898,6 +911,64 @@ describe("the Brainstorm Assistant", () => {
     });
     expect(await screen.findByTestId("add-by-asking-added")).toBeInTheDocument();
     expect(screen.queryByTestId("add-by-asking-publish")).toBeNull();
+  });
+
+  describe("doing things to people", () => {
+    const proposes = (people: string[], more: object = {}): ModelReply => ({
+      text: null,
+      toolCalls: [{ id: "act", name: "propose_action", input: { action: "follow", people, ...more } }],
+    });
+    const heard = () => JSON.stringify((state.asked.at(-1) as { messages: unknown[] }).messages);
+
+    it("shows everyone it proposes to follow, and signs for those left ticked at the press, and no sooner", async () => {
+      state.replies = [proposes(["Ana", "Bo"]), says("Look them over."), says("Good.")];
+      actRun.mockResolvedValue({ done: ["a".repeat(64)], left: [], made: [] });
+      anywhere();
+      const user = await ask("follow Ana and Bo");
+      const card = await screen.findByTestId("act-card");
+      expect(screen.getAllByTestId("act-row").map((r) => r.textContent)).toEqual([
+        expect.stringContaining("Ana"),
+        expect.stringContaining("Bo"),
+      ]);
+      expect(actRun).not.toHaveBeenCalled();
+      await user.click(within(card).getByRole("checkbox", { name: /^Bo/ }));
+      await user.click(screen.getByRole("button", { name: "Follow 1 person" }));
+      await waitFor(() => expect(card).toHaveAttribute("data-state", "done"));
+      expect(actRun).toHaveBeenCalledTimes(1);
+      expect(actRun.mock.calls[0].slice(1, 3)).toEqual([["a".repeat(64)], state.me]);
+      await say(user, "thanks");
+      await screen.findByText("Good.");
+      expect(heard()).toContain("these actions on people and posts stand so");
+      // And it is told once.
+      state.replies = [says("Bye.")];
+      await say(user, "bye");
+      await screen.findByText("Bye.");
+      expect(heard().match(/these actions on people and posts stand so/g)).toHaveLength(1);
+    });
+
+    it("keeps one that waits with its conversation, and undoes what was done", async () => {
+      state.replies = [proposes(["Ana"]), says("Look.")];
+      actRun.mockResolvedValue({ done: ["a".repeat(64)], left: [], made: [] });
+      actUndo.mockResolvedValue({ done: ["a".repeat(64)], left: [], made: [] });
+      const { unmount } = anywhere();
+      await ask("follow Ana");
+      await screen.findByTestId("act-card");
+      unmount();
+      anywhere();
+      const user = await open();
+      await user.click(await screen.findByTestId("act-confirm"));
+      await user.click(await screen.findByTestId("act-undo"));
+      expect(await screen.findByText("Undone")).toBeInTheDocument();
+    });
+
+    it("leaves it be at Not now", async () => {
+      state.replies = [proposes(["Ana"]), says("Look.")];
+      anywhere();
+      const user = await ask("follow Ana");
+      await user.click(await screen.findByTestId("act-decline"));
+      expect(screen.getByTestId("act-card")).toHaveAttribute("data-state", "declined");
+      expect(actRun).not.toHaveBeenCalled();
+    });
   });
 
   it("shows a draft the moment it's made, to publish while the model is still to say its last word", async () => {

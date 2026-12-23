@@ -72,6 +72,8 @@ const NAMESPACES = {
   // Whether the account named Brainstorm AI as its model, over any key it saved (lib/houseChoice):
   // the chat, the paper and the AI model settings read the same answer.
   brainstorm_house_chosen: "device",
+  // The screens the account kept from the chat: their programs (lib/assistant/screens/kept).
+  brainstorm_screens: "device",
   // When they last looked at their notifications here, and whether this device shows them (lib/noticePrefs).
   brainstorm_notices: "device",
   brainstorm_relay_auth: "device",

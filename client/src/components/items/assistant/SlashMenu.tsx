@@ -10,6 +10,7 @@ import {
   Bell,
   CalendarDays,
   Compass,
+  LayoutDashboard,
   FileText,
   ListPlus,
   MessageCircle,
@@ -49,6 +50,7 @@ const ICONS: Record<string, LucideIcon> = {
   replies: Bell,
   summarize: ScrollText,
   setting: Settings,
+  screen: LayoutDashboard,
 };
 export const slashIcon = (slash: string): LucideIcon => ICONS[slash] ?? Sparkles;
 

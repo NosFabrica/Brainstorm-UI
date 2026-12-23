@@ -40,8 +40,10 @@ export async function readAuthorRanks(ref: TrustSourceRef, pubkeys: string[]): P
   const unique = [...new Set(pubkeys.filter(Boolean))];
   const out: NostrEvent[] = [];
   for (let i = 0; i < unique.length; i += CHUNK) {
+    const chunk = unique.slice(i, i + CHUNK);
     const events = await fetchEventsByFilter(
-      { kinds: [30382], authors: [ref.taPubkey], "#d": unique.slice(i, i + CHUNK) },
+      // One a person, and said: without a limit the scorer's relay is some 30 times slower to finish.
+      { kinds: [30382], authors: [ref.taPubkey], "#d": chunk, limit: chunk.length },
       [ref.relay],
       TIMEOUT_MS,
     ).catch(() => [] as NostrEvent[]);

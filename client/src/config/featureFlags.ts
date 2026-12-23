@@ -73,6 +73,13 @@ export const FEATURES = {
   chatReplies: onStagingHost(),
   chatComments: onStagingHost(),
   chatQuotes: onStagingHost(),
+  /** The screens the chat builds by writing a program (docs/adr/0016), and the page of those kept. */
+  chatScreens: onStagingHost(),
+  /**
+   * The chat proposing a follow, unfollow, mute, report, repost or reaction for the reader to confirm, and the same
+   * from a screen it built (docs/adr/0017). Reposts also need `reposts`.
+   */
+  chatActions: onStagingHost(),
   /** Threads: several posts drafted and published as one. */
   chatThreads: onStagingHost(),
   /** Drafting calendar events and polls in the chat: each waits for the same policy. */

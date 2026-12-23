@@ -243,6 +243,7 @@ export function askForTab(query: string, params: SearchParams, observer: string 
       ...params.tags,
     },
     since: params.since,
+    until: params.until,
   });
   // The Events tab asks Event Index's list items beside NIP-52 (config/events): public events
   // from Luma, Meetup and other feeds reach Brainstorm only as those items. Not under a typed
@@ -255,6 +256,7 @@ export function askForTab(query: string, params: SearchParams, observer: string 
           searchString: (terms) => withObserver(terms, observer),
           base: { "#z": [...EVENT_LISTS] },
           since: params.since,
+          until: params.until,
         })
       : [];
   const filters =

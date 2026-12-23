@@ -14,6 +14,7 @@ import type { ArticleDraft } from "@/lib/articles/article";
 import { articleTemplate } from "@/lib/articles/template";
 import { madeTemplate, type MadeWords } from "@/lib/making";
 import { addressOf, cantAnswer, postTemplate, textsOf, unpicked, type PostWords } from "@/lib/postTemplate";
+import { reactionTemplate } from "@/lib/reactionTemplate";
 import { repostTemplate } from "@/lib/repostTemplate";
 import { outboxRelaysFromDb, relayHintFor, tagWithHint } from "@/lib/relayRouting";
 import { publishToRelays } from "@/services/nostr";
@@ -31,6 +32,8 @@ export async function publishNote(post: PostWords): Promise<NostrEvent> {
   return signed;
 }
 
+/** How many relays are enough to call it published, for several in a row: the rest are still sent it, unwaited for. */
+export type Enough = Parameters<typeof publishToRelays>[2];
 /** How far a thread has got: the posts that are out, and one signed that no relay is known to have taken. */
 export interface ThreadSent {
   out: NostrEvent[];
@@ -107,15 +110,44 @@ export async function publishMade(post: MadeWords & { key: string }): Promise<No
 }
 
 /** Signs and publishes a repost (NIP-18). Throws where it can't be, isn't signed, or no relay takes it. */
-export async function publishRepost(on: NostrEvent): Promise<NostrEvent> {
+export const publishRepost = (on: NostrEvent, enough?: Enough): Promise<NostrEvent> =>
+  publishOn(on, (at) => repostTemplate(on, at), "No relay took the repost.", enough);
+
+/** Signs and publishes a reaction (NIP-25). Throws as a repost does. */
+export const publishReaction = (on: NostrEvent, content: string, enough?: Enough): Promise<NostrEvent> =>
+  publishOn(on, (at) => reactionTemplate(on, content, at), "No relay took the reaction.", enough);
+
+/** Publishes something that points at a post: `template` is handed a relay the post can be found at. */
+async function publishOn(
+  on: NostrEvent,
+  template: (at: string | undefined) => { kind: number; content: string; tags: string[][] },
+  refused: string,
+  enough?: Enough,
+): Promise<NostrEvent> {
   const why = cantAnswer(on);
   if (why) throw new Error(why);
   const account = requireActiveAccount();
-  // NIP-18 wants a relay it can be found at: where its author keeps their posts, else where it was seen.
+  // Where its author keeps their posts, else where it was seen.
   const at = relayHintFor(on.pubkey) ?? [...(getSeenRelays(on) ?? [])][0];
-  const signed = (await signAs(account, repostTemplate(on, at))) as NostrEvent;
-  const sent = await publishToRelays(signed as never);
-  if (!sent.success) throw new Error(sent.error || "No relay took the repost.");
+  return sendSigned((await signAs(account, template(at))) as NostrEvent, enough, refused);
+}
+
+/** Signed and sent, and no relay said in time whether it took it: it may be out, so it is this one that is sent again. */
+export class Unconfirmed extends Error {
+  constructor(readonly event: NostrEvent) {
+    super("No relay confirmed it in time, so it may be out already. Trying again sends the same one.");
+  }
+}
+
+/** Publishes what is signed already. Throws `Unconfirmed` where no relay answered for it, and plainly where they refused. */
+export async function sendSigned(
+  signed: NostrEvent,
+  enough?: Enough,
+  refused = "No relay took it.",
+): Promise<NostrEvent> {
+  const sent = await publishToRelays(signed as never, [], enough);
+  if (sent.unanswered) throw new Unconfirmed(signed);
+  if (!sent.success) throw new Error(sent.error || refused);
   return signed;
 }
 
@@ -124,7 +156,10 @@ export async function publishRepost(on: NostrEvent): Promise<NostrEvent> {
  * relay may not follow it, and copies may be kept elsewhere. Throws where it isn't signed, or no
  * relay takes it.
  */
-export async function deletePost(...posts: NostrEvent[]): Promise<void> {
+export const deletePost = (...posts: NostrEvent[]): Promise<void> => deletePosts(posts);
+
+/** As `deletePost`, in one request for all of them, waiting for no more relays than are enough. */
+export async function deletePosts(posts: NostrEvent[], enough?: Enough): Promise<void> {
   const account = requireActiveAccount();
   if (posts.some((post) => post.pubkey !== account.pubkey))
     throw new Error("Only the account that published it can delete it.");
@@ -138,6 +173,6 @@ export async function deletePost(...posts: NostrEvent[]): Promise<void> {
       ...new Map(posts.flatMap((post) => post.tags.filter((t) => t[0] === "p").map((t) => [t[1], t]))).values(),
     ],
   });
-  const sent = await publishToRelays(signed as never);
+  const sent = await publishToRelays(signed as never, [], enough);
   if (!sent.success) throw new Error(sent.error || "No relay took the request.");
 }

@@ -50,6 +50,8 @@ export interface SearchParams {
   /** Epoch lower bound, to the second — the home feed's "last 24 hours".
    *  (The grammar's since:YYYY-MM-DD is day-precision; this is not.) */
   since?: number;
+  /** And where it ends, to the second. */
+  until?: number;
   /**
    * The pages a previous life of this search had loaded (a reader came back
    * from a result): shown at once, the first page refreshes in front of them,

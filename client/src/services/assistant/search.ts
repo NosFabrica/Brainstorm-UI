@@ -33,7 +33,8 @@ export function streamToEnd(
     userPubkey,
     limit,
     since,
-  }: { tab: SearchTab; pov: SearchPov; userPubkey?: string; limit: number; since?: number },
+    until,
+  }: { tab: SearchTab; pov: SearchPov; userPubkey?: string; limit: number; since?: number; until?: number },
   deadlineMs = SEARCH_DEADLINE_MS,
 ): Promise<{ hits: SearchHit[]; more: boolean }> {
   return new Promise((resolve, reject) => {
@@ -54,7 +55,7 @@ export function streamToEnd(
       else finish(new Error("search didn't answer in time"));
     }, deadlineMs);
     // A page of the size asked, so one REQ answers it.
-    const handle = searchStream(query, { tab, pov, userPubkey, limit, since }, (snapshot) => {
+    const handle = searchStream(query, { tab, pov, userPubkey, limit, since, until }, (snapshot) => {
       latest = snapshot.hits;
       if (snapshot.error && !snapshot.hits.length) return finish(new Error(snapshot.error));
       if (!snapshot.eose || snapshot.loadingMore) return;
@@ -85,8 +86,14 @@ export async function runAssistantSearch(
   lens: { pov: SearchPov; userPubkey?: string },
 ): Promise<{ found: SearchFound[]; more: boolean }> {
   // A search that goes by hours starts that long before it is run, to the second.
-  const since = ask.hours ? Math.floor(Date.now() / 1000) - ask.hours * 3600 : undefined;
-  const { hits, more } = await streamToEnd(ask.query, { tab: ask.tab, limit: ask.limit, since, ...lens });
+  const back = (hours: number | undefined) => (hours ? Math.floor(Date.now() / 1000 - hours * 3600) : undefined);
+  const { hits, more } = await streamToEnd(ask.query, {
+    tab: ask.tab,
+    limit: ask.limit,
+    since: back(ask.hours),
+    until: back(ask.endHours),
+    ...lens,
+  });
   // Authors the stream hadn't named yet are asked for together; one that doesn't answer is a short key.
   const unnamed = [...new Set(hits.filter((h) => !h.author).map((h) => h.event.pubkey))];
   const profiles: ReadonlyMap<string, NamedProfile> = unnamed.length
@@ -116,6 +123,9 @@ const ENGAGEMENT_CHUNK = 100;
 const PUBLIC_MOST = 500;
 const OURS_MOST = 5000;
 const RANKS_CHUNK = 100;
+const RANKS_AT_ONCE = 8;
+/** People in one ask of Brainstorm's relay, which takes a socket's asks one after another. */
+const COPY_CHUNK = 500;
 
 const chunksOf = <T>(all: T[], size: number): T[][] => {
   const out: T[][] = [];
@@ -183,23 +193,60 @@ export async function readEngagement(
   if (posts.length && !answers.some(spoke)) throw new Error("the relays didn't answer");
   // engagementOf counts each event once, whichever reads it came back in.
   const events = answers.flatMap((a) => a.events);
-  const talkers = talkersOf(events);
-  const ref = await scorer;
-  if (!ref) throw new Error("whose trust counts couldn't be found");
-  const ranked = await Promise.all(
-    chunksOf(talkers, RANKS_CHUNK).map((chunk) =>
-      requestAllWithReach(
-        [ref.relay],
-        { kinds: [30382], authors: [ref.taPubkey], "#d": chunk },
-        ENGAGEMENT_DEADLINE_MS,
-      ),
-    ),
-  );
-  if (ranked.length && !ranked.some(spoke)) throw new Error("whose trust counts couldn't be read");
-  const ranks = authorRanksFrom(
-    ranked.flatMap((r) => r.events),
-    ref.taPubkey,
-    talkers,
-  );
+  const ranks = await ranksBy(await scorer, talkersOf(events));
   return { events, counts: (pubkey) => pubkey === lens.userPubkey || inWebOfTrust(ranks, pubkey) };
 }
+
+/** This scorer's assertions about these people from one relay, and the people it wasn't heard on. */
+async function cardsFrom(relay: string, taPubkey: string, people: string[], size: number) {
+  const events: NostrEvent[] = [];
+  const unheard: string[] = [];
+  for (const some of chunksOf(chunksOf(people, size), RANKS_AT_ONCE)) {
+    const reads = await Promise.all(
+      some.map((chunk) =>
+        requestAllWithReach(
+          [relay],
+          // One a person: told how many, a relay stops once it has them all.
+          { kinds: [30382], authors: [taPubkey], "#d": chunk, limit: chunk.length },
+          ENGAGEMENT_DEADLINE_MS,
+        ),
+      ),
+    );
+    reads.forEach((read, i) => (spoke(read) ? events.push(...read.events) : unheard.push(...some[i])));
+  }
+  return { events, unheard };
+}
+
+/**
+ * These people's ranks (0-100, none for whom it hasn't one) by this scorer. Throws where they couldn't
+ * be read: none of them, or with `whole` any, since one who wasn't read looks the same as one it doesn't rank.
+ *
+ * Brainstorm's relay is asked first: it ranks its searches by its copy of these, and has finished
+ * in half a second where the scorer's own relay, asked of anyone it doesn't rank, hadn't in fifteen
+ * (600 people, probed 2026-12-23). Whom it wasn't heard on, and everyone where it holds nothing of this
+ * scorer's, the scorer's own relay is asked about.
+ */
+async function ranksBy(
+  ref: TrustSourceRef | null,
+  people: string[],
+  { whole = false } = {},
+): Promise<Map<string, number>> {
+  if (!ref) throw new Error("whose trust counts couldn't be found");
+  if (!people.length) return new Map();
+  const [held, copy] = await Promise.all([
+    requestAllWithReach([SEARCH_RELAY], { kinds: [30382], authors: [ref.taPubkey], limit: 1 }, ENGAGEMENT_DEADLINE_MS),
+    cardsFrom(SEARCH_RELAY, ref.taPubkey, people, COPY_CHUNK),
+  ]);
+  const holds = held.events.length > 0 || copy.events.length > 0;
+  const own = await cardsFrom(ref.relay, ref.taPubkey, holds ? copy.unheard : people, RANKS_CHUNK);
+  const events = [...copy.events, ...own.events];
+  if (own.unheard.length && whole) throw new Error("not everyone's trust could be read. Try again.");
+  if (own.unheard.length === people.length) throw new Error("whose trust counts couldn't be read");
+  return authorRanksFrom(events, ref.taPubkey, people);
+}
+
+/** These people's ranks, 0-100, through the perspective searched through: whom it doesn't rank is absent. Throws where any went unread. */
+export const readRanks = async (
+  people: string[],
+  lens: { pov: SearchPov; userPubkey?: string },
+): Promise<Map<string, number>> => ranksBy(await scorerFor(lens), people, { whole: true });

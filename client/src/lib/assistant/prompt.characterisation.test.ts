@@ -71,6 +71,37 @@ const CONFIGS: [string, Partial<TurnDeps<Listed>>][] = [
       find: async (ask) => ({ ask, things: [], feeds: [], more: false, href: "/" }),
     },
   ],
+  // Where acting on people and posts is on (config/featureFlags): staging, and not yet the public site.
+  [
+    "Everything the drawer offers, with actions switched on",
+    {
+      ...EVERYTHING,
+      here: BOOKS,
+      acting: {
+        me: "f".repeat(64),
+        allows: ["follow", "unfollow", "mute", "unmute", "report", "repost", "react"],
+        who: async () => [],
+        post: async () => null,
+        inThread: async () => [],
+        seen: async () => [],
+        standing: async () => ({ already: new Set<string>() }),
+      },
+    },
+  ],
+  // Where screens are on (config/featureFlags): staging, and not yet the public site.
+  [
+    "Everything the drawer offers, with screens switched on",
+    {
+      ...EVERYTHING,
+      here: BOOKS,
+      screens: {
+        run: async () => Promise.reject(new Error("not here")),
+        recall: () => undefined,
+        here: () => [],
+        kept: () => [],
+      },
+    },
+  ],
   ["Everything but lists (the Dictionary holds none)", { ...EVERYTHING, lists: [] }],
   ["Lists alone", { lists: LISTS }],
   // Over a page that says what it shows (lib/assistant/screen): what every other offer gains by it.
