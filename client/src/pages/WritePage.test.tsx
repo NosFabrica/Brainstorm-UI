@@ -352,7 +352,17 @@ describe("photos", () => {
     h.flags.photos = false;
     await begin();
     expect(screen.queryByRole("button", { name: /cover/i })).toBeNull();
+    expect(screen.queryByText(/Photos are public/)).toBeNull();
     expect(h.photoProps).toBeUndefined();
+  });
+
+  it("are said to be public before any is chosen, and still are with a cover on", async () => {
+    await begin();
+    const line = "Photos are public as soon as you add them, even before you publish.";
+    expect(screen.getByText(line)).toBeTruthy();
+    cleanup();
+    await begin({ cover: { url, alt: "" } });
+    expect(screen.getByText(line)).toBeTruthy();
   });
 
   it("a cover is cut to a shape, sent, and kept with the article until it's taken off", async () => {
