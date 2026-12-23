@@ -742,6 +742,7 @@ describe("the Brainstorm Assistant", () => {
       "reply",
       "quote",
       "list",
+      "screen",
     ]);
     expect(screen.getByTestId("assistant-welcome")).toHaveTextContent("Nothing is published until you press Publish");
 

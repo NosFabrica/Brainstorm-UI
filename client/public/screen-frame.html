@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="robots" content="noindex" />
+    <title>Brainstorm: where a screen's program runs</title>
+    <!--
+      Where the code the chat writes for a screen runs (docs/adr/0016). Framed by the app with
+      sandbox="allow-scripts", so its origin is its own: none of Brainstorm's storage, session or keys.
+      The policy lets nothing out: no request, image, form or frame. The program itself runs in a worker,
+      which has no page to change or send elsewhere, and is ended whole. All it can do is ask the app
+      (services/assistant/screenFrame) for reads, by message.
+      nginx.conf sends the same policy as a header, and names this script by its hash there and here:
+      test/screenFrame.test.ts holds the three together.
+    -->
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; script-src 'sha256-k6apjSdFVL9cxXKlU7Dyo+ALAaerjSg4cCXgCOYbwgU=' blob:; worker-src blob:; base-uri 'none'; form-action 'none'"
+    />
+  </head>
+  <body>
+    <script>
+      (() => {
+        const MOST_MESSAGES = 2000;
+        addEventListener(
+          "message",
+          (event) => {
+            const port = event.ports[0];
+            if (event.source !== parent || !port) return;
+            const url = URL.createObjectURL(new Blob([event.data], { type: "text/javascript" }));
+            const worker = new Worker(url);
+            let heard = 0;
+            worker.onmessage = ({ data }) => {
+              if (++heard > MOST_MESSAGES) {
+                worker.terminate();
+                if (heard === MOST_MESSAGES + 1) port.postMessage({ type: "failed", message: "It said too much." });
+                return;
+              }
+              port.postMessage(data);
+            };
+            worker.onerror = (error) => {
+              error.preventDefault();
+              port.postMessage({ type: "failed", message: error.message || "It couldn't start.", at: error.lineno });
+            };
+            port.onmessage = ({ data }) => worker.postMessage(data);
+          },
+          { once: true },
+        );
+        parent.postMessage("screen-frame-ready", "*");
+      })();
+    </script>
+  </body>
+</html>

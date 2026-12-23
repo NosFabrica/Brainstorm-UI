@@ -70,6 +70,7 @@ const ConnectPage = lazyWithReload(() => import("@/pages/ConnectPage"));
 const ConnectionListPage = lazyWithReload(() => import("@/pages/ConnectionListPage"));
 const DashboardPage = lazyWithReload(() => import("@/pages/DashboardPage"));
 const MessagesPage = lazyWithReload(() => import("@/pages/MessagesPage"));
+const ScreensPage = lazyWithReload(() => import("@/pages/ScreensPage"));
 const AssistantPage = lazyWithReload(() => import("@/pages/AssistantPage"));
 const DeveloperMcpPage = lazyWithReload(() => import("@/pages/DeveloperMcpPage"));
 const DeveloperNip50Page = lazyWithReload(() => import("@/pages/DeveloperNip50Page"));
@@ -250,6 +251,8 @@ function Router() {
             <Route path="/messages">{() => <RequireAuth component={MessagesPage} />}</Route>
             <Route path="/messages/:slug">{() => <RequireAuth component={MessagesPage} />}</Route>
             <Route path="/assistant">{() => <RequireAuth component={AssistantPage} />}</Route>
+            {FEATURES.chatScreens && <Route path="/screens">{() => <RequireAuth component={ScreensPage} />}</Route>}
+            {FEATURES.chatScreens && <Route path="/screens/:id">{() => <RequireAuth component={ScreensPage} />}</Route>}
             <Route path="/search" component={SearchRedirect} />
             <Route path="/open" component={OpenRedirect} />
             {/* Deprecated for users — see ProfileRoute. /p/:id is THE profile page. */}

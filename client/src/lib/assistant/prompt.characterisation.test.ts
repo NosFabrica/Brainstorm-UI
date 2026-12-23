@@ -55,6 +55,15 @@ const CONFIGS: [string, Partial<TurnDeps<Listed>>][] = [
       },
     },
   ],
+  // Where screens are on (config/featureFlags): staging, and not yet the public site.
+  [
+    "Everything the drawer offers, with screens switched on",
+    {
+      ...EVERYTHING,
+      here: BOOKS,
+      screens: { run: async () => Promise.reject(new Error("not here")), recall: () => undefined, kept: () => [] },
+    },
+  ],
   ["Everything but lists (the Dictionary holds none)", { ...EVERYTHING, lists: [] }],
   ["Lists alone", { lists: LISTS }],
 ];

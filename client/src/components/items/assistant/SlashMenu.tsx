@@ -7,6 +7,7 @@
 import { useEffect, useId, useRef, useState, type KeyboardEvent, type RefObject } from "react";
 import {
   BarChart3,
+  LayoutDashboard,
   ListPlus,
   MessageCircle,
   PenLine,
@@ -36,6 +37,7 @@ const ICONS: Record<string, LucideIcon> = {
   feed: Rss,
   summarize: ScrollText,
   setting: Settings,
+  screen: LayoutDashboard,
 };
 export const slashIcon = (slash: string): LucideIcon => ICONS[slash] ?? Sparkles;
 

@@ -94,6 +94,7 @@ export async function assistantTurn<T extends { tags: string[][] }>(
     changes: [],
     searches: [],
     shown: [],
+    screens: [],
     ...Object.assign({}, ...open.map((c) => c.parts?.() ?? {})),
   });
   const done = (reply: string): AssistantTurn<T> => {

@@ -61,6 +61,8 @@ export const FEATURES = {
   chatReplies: onStagingHost(),
   chatComments: onStagingHost(),
   chatQuotes: onStagingHost(),
+  /** The screens the chat builds by writing a program (docs/adr/0016), and the page of those kept. */
+  chatScreens: onStagingHost(),
 } as const;
 
 export type FeatureFlag = keyof typeof FEATURES;

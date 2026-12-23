@@ -49,6 +49,8 @@ const PASSTHROUGH = [
   "/github/",
   "/openlibrary/",
   "/osm/",
+  // Where a screen's program runs: its own headers are its walls, and the kept shell has none of them.
+  "/screen-frame.html",
 ];
 
 /**

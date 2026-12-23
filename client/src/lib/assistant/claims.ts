@@ -37,6 +37,13 @@ export const CHANGED: Claim = {
   instead: "Nothing was changed. Ask me again, or change it in Settings.",
 };
 
+export const BUILT: Claim = {
+  said: new RegExp(`${I_HAVE}(?:built|made|put together|updated)\\b[^.\\n]{0,60}\\bscreen\\b`, "i"),
+  by: /^run_screen$/,
+  not: "no screen was run, and there is none beside your reply",
+  instead: "I couldn't get that screen built. Ask me again, or say another way what it should show.",
+};
+
 /** What the model is told of a claim nothing makes true. */
 export const correctionOf = (claim: Claim) =>
   `[Brainstorm, not the person: ${claim.not}: you called no tool that does it. If they asked for it, call the tool now. If you spoke of something done earlier, or of nothing, answer them again. Don't mention this note.]`;

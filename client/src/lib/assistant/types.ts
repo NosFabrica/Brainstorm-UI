@@ -14,6 +14,7 @@ import type { AddList, AddOutcome } from "@/lib/assistant/lists/lists";
 import type { SettingChange, SettingValue } from "@/lib/assistant/settings/catalog";
 import type { RelayBench } from "@/lib/assistant/relays/tools";
 import type { SearchBench, SearchChart, SearchFeature, SearchRead } from "@/lib/assistant/search/search";
+import type { ScreenBench, ScreenMade } from "@/lib/assistant/screens/screens";
 import type { Instruction } from "@/lib/assistant/instructions/format";
 import type { Answering } from "@/lib/assistant/posts/posts";
 import type { PostWords } from "@/lib/postTemplate";
@@ -73,6 +74,7 @@ export type TurnStep =
   | { at: "settings" }
   | { at: "relays" }
   | { at: "search"; query: string }
+  | { at: "screen"; title: string }
   | { at: "nip"; nip: string }
   | { at: "instructions" }
   | { at: "dictionary"; list: string }
@@ -138,6 +140,11 @@ export interface TurnDeps<T extends { tags: string[][] }> {
    * what it finds). Reads only.
    */
   search?: SearchBench;
+  /**
+   * Runs the programs it writes for the person's screens, where it may (`run_screen`): in a sandbox,
+   * with reads only (lib/assistant/screens).
+   */
+  screens?: ScreenBench;
   /** The lists the turn can add to. One whose community list can't be found is left out. */
   lists: AddList<T>[];
   /**
@@ -179,6 +186,8 @@ export interface TurnParts<T> {
   searches: SearchRead[];
   /** What the turn showed of its searches, in the order shown: each search, and the charts and picks made of them. */
   shown: SearchShown[];
+  /** The screens the turn built or ran again, each once, as it last ran. */
+  screens: ScreenMade[];
 }
 
 export interface AssistantTurn<T> extends TurnParts<T> {

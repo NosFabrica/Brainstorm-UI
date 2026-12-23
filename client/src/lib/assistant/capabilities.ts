@@ -10,12 +10,13 @@ import { feed } from "@/lib/assistant/feed/feed";
 import { pages } from "@/lib/assistant/pages/pages";
 import { settings } from "@/lib/assistant/settings/settings";
 import { search } from "@/lib/assistant/search/search";
+import { screens } from "@/lib/assistant/screens/screens";
 import { relays } from "@/lib/assistant/relays/relays";
 
-export const CAPABILITIES: readonly CapabilityModule[] = [lists, posts, feed, pages, settings, search, relays];
+export const CAPABILITIES: readonly CapabilityModule[] = [lists, posts, feed, pages, settings, search, screens, relays];
 
 /**
  * Whose words close a turn the model ends without any of its own, first to last: of what was done,
  * the most particular. A draft says more than a page opened beside it.
  */
-export const ENDINGS_FIRST: readonly string[] = ["lists", "posts", "feed", "settings", "search", "pages"];
+export const ENDINGS_FIRST: readonly string[] = ["lists", "posts", "screens", "feed", "settings", "search", "pages"];

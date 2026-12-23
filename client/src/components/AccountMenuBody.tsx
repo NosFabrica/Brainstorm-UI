@@ -18,6 +18,7 @@ import {
   Tag as TagIcon,
   CalendarClock,
   Gauge,
+  LayoutDashboard,
   MessageCircle,
   Smartphone,
   ListChecks,
@@ -55,6 +56,8 @@ import type { AppKey } from "@/components/AppsLauncher";
 import { Nip05Handle } from "@/components/Nip05Check";
 import { useInstallApp } from "@/components/InstallApp";
 import { hasOwnScores } from "@/lib/ownScores";
+import { FEATURES } from "@/config/featureFlags";
+import { useKeptScreens } from "@/lib/assistant/screens/kept";
 
 /**
  * Where "add another account" goes. Adding one is an errand, not a destination, so
@@ -269,6 +272,8 @@ export function AccountMenuBody({
   // before "my perspective" means anything. Without it the control renders as
   // an honest single Brainstorm chip rather than a switch that does nothing.
   const calcDone = hasOwnScores(user.pubkey);
+  // Built in the chat and kept: a row once there is one to open.
+  const screens = useKeptScreens(user.pubkey);
   const canPersonalize = !!user.pubkey && calcDone;
 
   if (pane === "switcher") {
@@ -479,6 +484,14 @@ export function AccountMenuBody({
           onClick={() => onNavigate("/front-page")}
           testId="dropdown-front-page"
         />
+        {FEATURES.chatScreens && screens.length > 0 && (
+          <MenuRow
+            icon={LayoutDashboard}
+            label="Your screens"
+            onClick={() => onNavigate("/screens")}
+            testId="dropdown-screens"
+          />
+        )}
         <MenuRow icon={Gauge} label="Insights" onClick={() => onNavigate("/insights")} testId="dropdown-insights" />
         {isFree && billingAvailable !== false && (
           // NOT a lightning bolt. On a Nostr client ⚡ means zaps and Lightning,

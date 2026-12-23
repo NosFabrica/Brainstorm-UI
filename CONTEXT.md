@@ -245,7 +245,7 @@ _Avoid_: the Assistant, the agent (in prose)
 
 **Capability**:
 One thing the AI chat can do — lists, posts, feed, pages, settings, search,
-relays — as its tools and the code that runs a call (`lib/assistant/<capability>/`,
+relays, screens — as its tools and the code that runs a call (`lib/assistant/<capability>/`,
 ADR 0015). What must never happen is held in that code.
 _Avoid_: skill, plugin, tool (a Capability has tools)
 
@@ -261,6 +261,13 @@ What a turn of the AI chat leaves waiting on the User: an item's draft, a post's
 draft, a setting change to confirm. Nothing is published or applied until they
 act on its card.
 _Avoid_: suggestion, pending action
+
+**Screen**:
+A program the AI chat wrote for the User, and what it lays out: posts, people,
+charts and text, ranked by an algorithm of their own, with controls they set. It runs in
+a sandbox in their browser that can only read public events (ADR 0016). A Kept
+Screen is one they saved, on this device, for this Account: it runs again without a model.
+_Avoid_: app, widget, artifact, dashboard (that is the signed-in home), feed
 
 ### Private messages
 

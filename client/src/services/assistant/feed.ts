@@ -62,11 +62,19 @@ async function followListOf(pubkey: string): Promise<object | null> {
   throw new Error("their follow list couldn't be read from their relays");
 }
 
-/** The latest posts of the people `pubkey` follows, at most `limit`, each with its author's name. */
-export async function readFeed(pubkey: string, { limit }: { limit: number }): Promise<FeedRead> {
+/** Whom they follow, less anyone they mute and themselves. Throws where their relays didn't answer. */
+export async function followsOf(pubkey: string): Promise<{ follows: string[]; muted: Set<string> }> {
   const [contacts, mutes] = await Promise.all([followListOf(pubkey), fetchMuteList(pubkey).catch(() => null)]);
   const muted = getMutedPubkeys(mutes as never);
-  const follows = [...getFollowedPubkeys(contacts as never)].filter((pk) => !muted.has(pk) && pk !== pubkey);
+  return {
+    follows: [...getFollowedPubkeys(contacts as never)].filter((pk) => !muted.has(pk) && pk !== pubkey),
+    muted,
+  };
+}
+
+/** The latest posts of the people `pubkey` follows, at most `limit`, each with its author's name. */
+export async function readFeed(pubkey: string, { limit }: { limit: number }): Promise<FeedRead> {
+  const { follows, muted } = await followsOf(pubkey);
   if (!follows.length) return { notes: [], follows: 0 };
   const since = Math.floor(Date.now() / 1000) - WINDOW_S;
   const events = (await fetchEventsByAuthors(follows.slice(0, MAX_AUTHORS), {

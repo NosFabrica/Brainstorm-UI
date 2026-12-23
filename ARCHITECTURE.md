@@ -46,13 +46,18 @@ The application uses a React 18 frontend with TypeScript, Vite, Tailwind CSS, an
   perspective and, for the reader's own, per viewer and preset), and `pages/agentsuite/`
   My Panel's cards, its form hook and its model.
 - **The chat in the drawer** is capabilities and instructions (ADR 0015). `lib/assistant/turn.ts` is the
-  one loop; each capability (lists, posts, feed, pages, settings, search, relays) is a module in
+  one loop; each capability (lists, posts, feed, pages, settings, search, relays, screens) is a module in
   `lib/assistant/<capability>/`, listed in `lib/assistant/capabilities.ts`, with its port in
   `services/assistant/` and its entries and cards in `components/items/assistant/<capability>/`. What
   the model is told is markdown under `brainstorm-assistant-skills/<area>/` at the repo's root, checked and indexed at
   build time by a vite plugin (`virtual:assistant-instructions`), and mostly read on demand.
   `lib/assistant/prompt.snapshot.md` records what a model call carries. Guides:
   `docs/agents/assistant-capabilities.md`, `docs/agents/assistant-instructions.md`.
+- **Screens** (ADR 0016, `FEATURES.chatScreens`, staging first) are programs the chat writes to rank and lay out Nostr
+  posts its own way. `services/assistant/screenFrame.ts` runs one in a worker inside a hidden sandboxed iframe
+  (`client/public/screen-frame.html`) with no origin and no network; `services/assistant/screens.ts` answers the few
+  reads it may ask for; `lib/assistant/screens/view.ts` checks what it lays out, and `components/screens/` draws it, in
+  the chat and at `/screens`.
 - **Search and tags behind their barrels.** `services/search.ts` and `services/tags.ts` are
   the only entry points; the work is in `services/search/` (`tabs`, `query`, `stream`,
   `counts`, `lists`, `suggest`, `sideAsks` for the per-row side-socket questions) and
@@ -339,7 +344,9 @@ Real-device checks before shipping a change here: `docs/agents/pwa-checklist.md`
   even after a revert; raise it (a year is 31536000) once every host serving the
   image is https only. A location with its own
   `add_header` inherits none of the server's, so each one includes the file again
-  (`client/src/test/securityHeaders.test.ts`). Dev and the APK send no CSP.
+  (`client/src/test/securityHeaders.test.ts`). `/screen-frame.html` alone has a
+  policy of its own instead, stricter, and enforced whatever `CSP_MODE` is: it is
+  where a screen's program runs. Dev and the APK send no CSP.
 - **Third-party JSON**: `/github/*` and `/openlibrary/*` are proxied and cached by
   nginx (1 day, stale on error or rate limit), and in dev by Vite. `/osm/search` and
   `/osm/lookup` go to OpenStreetMap's search the same way, for the assistant's Food and

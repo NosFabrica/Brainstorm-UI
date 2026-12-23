@@ -42,6 +42,7 @@ async function everyTool(): Promise<Set<string>> {
     feed: async () => ({ notes: [], follows: 0 }),
     settings: async () => ({ kind: "choice", value: "" }),
     search: { run: async () => ({ found: [], more: false }) },
+    screens: { run: async () => Promise.reject(new Error("not here")), recall: () => undefined, kept: () => [] },
     relays: { me: "a".repeat(64) } as RelayBench,
     tail: () => "t",
   };
@@ -50,11 +51,13 @@ async function everyTool(): Promise<Set<string>> {
     [
       { role: "tool", callId: "c", name: "work_with_relays", output: {} },
       { role: "tool", callId: "s", name: "search_relay", output: {} },
+      { role: "tool", callId: "w", name: "work_with_screens", output: {} },
     ],
     "hi",
     deps,
   );
-  return new Set(asked!.tools.map((t) => t.name));
+  // The screens' gate goes once they are open, and an instruction speaks of it.
+  return new Set([...asked!.tools.map((t) => t.name), "work_with_screens"]);
 }
 
 const all = readInstructions();
@@ -252,6 +255,7 @@ describe("an instruction in the / menu", () => {
       "feed",
       "summarize",
       "setting",
+      "screen",
     ]);
     expect(slashMenu(new Set(["draft_post"])).map((m) => m.slash)).toEqual(["post"]);
   });

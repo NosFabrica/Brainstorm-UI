@@ -8,6 +8,7 @@
  */
 import type { FeedRead, PostDraft, SearchShown } from "@/lib/assistant";
 import type { SettingChange } from "@/lib/assistant/settings/catalog";
+import type { ScreenMade } from "@/lib/assistant/screens/screens";
 import type { LabAction } from "@/services/assistant/relayLab";
 import { feedEntries, keepFeeds, type FeedEntry } from "./feed/entries";
 import type { ResultsEntry } from "./lists/entries";
@@ -15,6 +16,7 @@ import { pageEntries, type PageEntry } from "./pages/entries";
 import { postEntries, type PostEntry } from "./posts/entries";
 import { relayEntries, type RelaysEntry } from "./relays/entries";
 import { keepSearches, searchEntries, type ChartEntry, type FeaturedEntry, type SearchEntry } from "./search/entries";
+import { keepScreens, screenEntries, type ScreenEntry } from "./screens/entries";
 import { settingEntries, type SettingEntry } from "./settings/entries";
 
 export type Entry =
@@ -29,7 +31,8 @@ export type Entry =
   | RelaysEntry
   | SearchEntry
   | ChartEntry
-  | FeaturedEntry;
+  | FeaturedEntry
+  | ScreenEntry;
 
 /** What a turn made besides items, as the conversation shows it, in this order. */
 export interface TurnMade {
@@ -40,16 +43,18 @@ export interface TurnMade {
   /** What the turn did on relays (services/assistant/relayLab `log`). */
   relays: LabAction[];
   shown: SearchShown[];
+  screens: ScreenMade[];
 }
 
-export const turnEntries = ({ posts, feed, page, changes, relays, shown }: TurnMade): Entry[] => [
+export const turnEntries = ({ posts, feed, page, changes, relays, shown, screens }: TurnMade): Entry[] => [
   ...relayEntries(relays),
   ...feedEntries(feed),
   ...searchEntries(shown),
+  ...screenEntries(screens),
   ...postEntries(posts),
   ...settingEntries(changes),
   ...pageEntries(page),
 ];
 
 /** The entries as they are kept: what each capability keeps of its own. */
-export const keptEntries = (entries: Entry[]): Entry[] => keepSearches(keepFeeds(entries));
+export const keptEntries = (entries: Entry[]): Entry[] => keepScreens(keepSearches(keepFeeds(entries)));

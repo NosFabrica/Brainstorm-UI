@@ -106,6 +106,7 @@ import { PostCard } from "@/components/items/assistant/posts/PostCards";
 import { SettingCard } from "@/components/items/assistant/settings/SettingCards";
 import { turnEntries } from "@/components/items/assistant/entries";
 import { ShownEntry } from "@/components/items/assistant/EntryCard";
+import { ScreenCard } from "@/components/items/assistant/screens/ScreenCard";
 import type { SearchRead } from "@/lib/assistant/search/search";
 import { readEngagement, runAssistantSearch, searchPovNow } from "@/services/assistant/search";
 import { choiceLabel, settingOf, waitsForConfirm, type SettingChange } from "@/lib/assistant/settings/catalog";
@@ -113,6 +114,8 @@ import { useOptionalTheme } from "@/lib/theme";
 import { applySetting, readSetting, type SettingsEnv } from "@/services/assistant/settings";
 import { askAnswer } from "@/lib/askOnce";
 import { readFeed } from "@/services/assistant/feed";
+import { runScreen } from "@/services/assistant/screens";
+import { keptScreens } from "@/lib/assistant/screens/kept";
 import { findPeople, findPost, type SeenPost } from "@/services/assistant/posts";
 import { deletePost, publishNote } from "@/services/notes";
 import { DraftsTray } from "@/components/items/assistant/DraftsTray";
@@ -368,10 +371,12 @@ const ANSWERING = Object.values(ANSWERS).some(Boolean);
 /** The / menu: every skill whose tools the chat has, less those switched off. */
 const SLASH = slashMenu(
   new Set(INSTRUCTIONS.flatMap((i) => i.tools).filter((tool) => ANSWERING || tool !== READ_POST)),
-).filter((item) => ANSWERS[item.slash as keyof typeof ANSWERS] ?? true);
+).filter((item) => ({ ...ANSWERS, screen: FEATURES.chatScreens })[item.slash] ?? true);
 
 /** Of those, what the opening screen offers to make: each said in full there. */
-const MAKES = ["post", "reply", "quote", "list"].flatMap((name) => SLASH.filter((item) => item.slash === name));
+const MAKES = ["post", "reply", "quote", "list", "screen"].flatMap((name) =>
+  SLASH.filter((item) => item.slash === name),
+);
 
 const ATTACHED = { reply: "Replying to", comment: "Commenting on", quote: "Quoting" } as const;
 /** What was attached, as it is said over the message box and over what was said of it. */
@@ -1000,7 +1005,9 @@ function Conversation({
             ? entry.notes
             : entry.kind === "search" || entry.kind === "featured"
               ? entry.events
-              : []
+              : entry.kind === "screen"
+                ? (entry.run?.posts ?? [])
+                : []
           ).map((event) => ({ event })),
         ),
       ];
@@ -1083,6 +1090,23 @@ function Conversation({
           },
           recall: (id) => searched.current.get(id),
         },
+        // Its programs run in a sandbox of this page's, with reads only.
+        ...(FEATURES.chatScreens && {
+          screens: {
+            run: async (source) => {
+              // eslint-disable-next-line no-restricted-syntax -- relay probe: a program run for the turn; its reads are asked once
+              const ran = await runScreen(source, me, stop.signal);
+              seen.push(...ran.posts.map((event) => ({ event, author: ran.names[event.pubkey] })));
+              return ran;
+            },
+            // As it stands on its card, which the person may have set and run since; else as kept.
+            recall: (id) => {
+              const entry = entries.findLast((e) => e.kind === "screen" && e.screen.id === id);
+              return entry?.kind === "screen" ? entry.screen : keptScreens(me).find((s) => s.id === id);
+            },
+            kept: () => keptScreens(me).map(({ id, title }) => ({ id, title })),
+          },
+        }),
         // Read here, in the browser, from the relays of whom they follow: one ask a window, as a page's.
         feed: async ({ limit }) => {
           const read = await askAnswer(`assistant-feed:${me}:${limit}`, FEED_WINDOW, () => readFeed(me, { limit }));
@@ -1812,6 +1836,15 @@ function Conversation({
               onDiscard={discard}
               onEdit={edit}
             />
+          ) : entry.kind === "screen" ? (
+            // By which screen it is and where: a turn's entries can come in front of others.
+            <ScreenCard
+              key={`${entry.screen.id}-${i}`}
+              me={me}
+              entry={entry}
+              onEntry={(now) => setEntries((was) => was.map((e) => (e === entry ? now : e)))}
+              onOpen={stepAside}
+            />
           ) : (
             <ShownEntry key={i} entry={entry} slot={!!slot} onOpen={stepAside} />
           ),
@@ -1855,6 +1888,8 @@ function Conversation({
                 `Looking for ${step.name}…`
               ) : step?.at === "search" ? (
                 "Searching Brainstorm…"
+              ) : step?.at === "screen" ? (
+                `Running “${step.title}”…`
               ) : step?.at === "relays" ? (
                 "Talking to relays…"
               ) : step?.at === "nip" ? (

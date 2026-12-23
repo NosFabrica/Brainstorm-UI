@@ -291,6 +291,8 @@ export const LEFT_OUT: Readonly<Record<string, string>> = {
   "/developers/nip-50": "for developers, reached from Developers",
   "/developers/open-ranking": "for developers, reached from Developers",
   "/developers/trusted-assertions": "for developers, reached from Developers",
+  "/screens": "behind a feature flag",
+  "/screens/:id": "one screen they kept, reached from Your screens",
   "/agentsuite": "behind a feature flag",
   "/admin": "admins only",
   "/dev/renderers": "a development tool",

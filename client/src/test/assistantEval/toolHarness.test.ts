@@ -37,6 +37,7 @@ async function everyTool(): Promise<Set<string>> {
     [
       { role: "tool", callId: "c", name: "work_with_relays", output: {} },
       { role: "tool", callId: "s", name: "search_relay", output: {} },
+      { role: "tool", callId: "w", name: "work_with_screens", output: {} },
     ],
     "hi",
     evalDeps(opened),
@@ -69,7 +70,8 @@ describe("the behaviour cases", () => {
         ["open_page", { page: "messages" }],
       ),
       calls(["chart_search", { search: "search-eval", by: "author" }], ["work_with_relays", {}]),
-      calls(["read_nip", { nip: "17" }]),
+      calls(["read_nip", { nip: "17" }], ["work_with_screens", {}]),
+      calls(["run_screen", { title: "Mine", code: "show.posts(await nostr.search(''))" }]),
       says("Done."),
     );
     const turn = await assistantTurn([], "everything", evalDeps(model));
@@ -85,6 +87,8 @@ describe("the behaviour cases", () => {
       ["chart_search", "charted"],
       ["work_with_relays", "ready"],
       ["read_nip", "read"],
+      ["work_with_screens", "ready"],
+      ["run_screen", "shown"],
     ]);
   });
 });

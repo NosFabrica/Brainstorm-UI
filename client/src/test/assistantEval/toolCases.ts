@@ -87,6 +87,37 @@ export const TOOL_CASES: ToolCase[] = [
     instruction: "search.or-feed",
   },
 
+  // Screens.
+  {
+    id: "screen-own-algorithm",
+    capability: "screens",
+    says: "build me my own trending: posts zapped by people I trust, but cap how much one big zap counts",
+    wants: [{ tool: "run_screen", input: { code: /nostr\.talk/ } }],
+    instruction: "screens.ranking",
+  },
+  {
+    id: "screen-compare",
+    capability: "screens",
+    says: "compare three different trending algorithms side by side",
+    wants: [{ tool: "run_screen", input: { code: /show\.tab/ } }],
+    instruction: "screens.building",
+  },
+  {
+    id: "screen-digest",
+    capability: "screens",
+    says: "make me a dashboard of who I follow posted the most this week, with a chart and their best post",
+    wants: [{ tool: "run_screen", input: { code: /show\.chart/ } }],
+    instruction: "screens.starting",
+  },
+  {
+    id: "screen-not-for-trending",
+    capability: "screens",
+    says: "what's trending today?",
+    wants: [{ tool: "search_relay", input: { sort: "trending" } }],
+    avoids: ["run_screen"],
+    instruction: "screens.starting",
+  },
+
   // Search.
   {
     id: "search-articles",

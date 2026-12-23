@@ -152,6 +152,22 @@ export function evalDeps(model: Model): TurnDeps<Listed> {
         ),
       }),
     },
+    // A program isn't run here: every one lays out the same two posts.
+    screens: {
+      run: async () => ({
+        blocks: [
+          { type: "text" as const, text: "Ranked as you asked." },
+          { type: "posts" as const, items: FEED.slice(0, 2).map((f) => ({ id: f.event.id, note: "" })) },
+        ],
+        controls: [],
+        posts: FEED.slice(0, 2).map((f) => f.event),
+        names: Object.fromEntries(FEED.map((f) => [f.event.pubkey, f.author])),
+        logs: [],
+        at: 0,
+      }),
+      recall: () => undefined,
+      kept: () => [],
+    },
     // Asked of in no case: a relay case passes on the tools it calls, not on what relays answer.
     relays: {
       me: "f".repeat(64),

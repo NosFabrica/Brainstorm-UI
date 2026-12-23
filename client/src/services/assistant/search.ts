@@ -183,11 +183,15 @@ export async function readEngagement(
   if (posts.length && !answers.some(spoke)) throw new Error("the relays didn't answer");
   // engagementOf counts each event once, whichever reads it came back in.
   const events = answers.flatMap((a) => a.events);
-  const talkers = talkersOf(events);
-  const ref = await scorer;
+  const ranks = await ranksBy(await scorer, talkersOf(events));
+  return { events, counts: (pubkey) => pubkey === lens.userPubkey || inWebOfTrust(ranks, pubkey) };
+}
+
+/** These people's ranks (0-100, none for whom it hasn't one) by this scorer. Throws where they couldn't be read. */
+async function ranksBy(ref: TrustSourceRef | null, people: string[]): Promise<Map<string, number>> {
   if (!ref) throw new Error("whose trust counts couldn't be found");
   const ranked = await Promise.all(
-    chunksOf(talkers, RANKS_CHUNK).map((chunk) =>
+    chunksOf(people, RANKS_CHUNK).map((chunk) =>
       requestAllWithReach(
         [ref.relay],
         { kinds: [30382], authors: [ref.taPubkey], "#d": chunk },
@@ -196,10 +200,15 @@ export async function readEngagement(
     ),
   );
   if (ranked.length && !ranked.some(spoke)) throw new Error("whose trust counts couldn't be read");
-  const ranks = authorRanksFrom(
+  return authorRanksFrom(
     ranked.flatMap((r) => r.events),
     ref.taPubkey,
-    talkers,
+    people,
   );
-  return { events, counts: (pubkey) => pubkey === lens.userPubkey || inWebOfTrust(ranks, pubkey) };
 }
+
+/** These people's ranks, 0-100, through the perspective searched through: whom it doesn't rank is absent. */
+export const readRanks = async (
+  people: string[],
+  lens: { pov: SearchPov; userPubkey?: string },
+): Promise<Map<string, number>> => ranksBy(await scorerFor(lens), people);
