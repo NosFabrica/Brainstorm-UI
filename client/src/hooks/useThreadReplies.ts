@@ -58,12 +58,18 @@ export function useThreadReplies(
   );
 
   // What is under those, once they are all in: asked about as they arrive, it would be an ask each.
+  // Kept as they were then: one published since has nothing under it yet, and isn't worth asking it all again.
   const ready = pageQuery.settled && (!scopeKey || scopeQuery.settled);
-  const belowKey = ready ? idsKey(onPage) : "";
+  const asked = useMemo(
+    () => (ready ? onPage : []),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [ready, eventId, addressCoord, scopeKey, pageQuery.answer, scopeQuery.answer],
+  );
+  const belowKey = useMemo(() => idsKey(asked), [asked]);
   const belowQuery = useStoreEvents(
     belowKey ? `thread-under:${eventId}:${belowKey}` : null,
     null,
-    () => askBelow(eventId, onPage, relays),
+    () => askBelow(eventId, asked, relays),
     REPLIES_WINDOW,
   );
 
@@ -82,7 +88,7 @@ export function useThreadReplies(
       held.filter((e) => known.has(replyRefs(e).parentId ?? "")),
     );
   }, [eventId, onPage, belowQuery.events, held, ids]);
-  const key = idsKey(replies);
+  const key = useMemo(() => idsKey(replies), [replies]);
   useEffect(() => setSeen({ on: eventId, ids: key ? key.split(",") : NONE }), [eventId, key]);
 
   return { replies, loading: pageQuery.loading, settled: ready && (!belowKey || belowQuery.settled) };

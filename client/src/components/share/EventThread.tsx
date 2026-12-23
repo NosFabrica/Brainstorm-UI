@@ -13,7 +13,7 @@ import { apiClient } from "@/services/api";
 import { lookupTrustSignals } from "@/services/trustSignals";
 import { collectRefs, type MinimalEvent } from "@/lib/noteRefs";
 import { AnswerRow } from "@/components/share/answer/Answer";
-import { useSaid } from "@/lib/answerBox";
+import { useOpenAnswer, useSaid, wantedOn } from "@/lib/answerBox";
 import { answerWays } from "@/lib/answerWays";
 import { eventsIn, firstOf, sieve, threadTree, without } from "@/lib/threadTree";
 import { DEFAULT_VERIFIED_LINE, TIER_THRESHOLDS, TIER_LABELS } from "@/services/trustThreshold";
@@ -133,37 +133,38 @@ export function EventThread({
   const [minTrust, setMinTrust] = useState(0);
   const [granularity] = useTierGranularity();
   const scoreCache = useRef(new Map<string, number | null>());
+  // Comments arrive a few at a time: a score on its way isn't asked for again.
+  const scoresAsked = useRef(new Set<string>());
   const [scoreVersion, setScoreVersion] = useState(0);
   const [scoring, setScoring] = useState(false);
 
   const fetchScores = useCallback(
     async (pubkeys: string[]) => {
       const key = (pk: string) => `${povTag}:${pk}`;
-      const todo = pubkeys.filter((pk) => !scoreCache.current.has(key(pk)));
+      const asked = scoresAsked.current;
+      const todo = pubkeys.filter((pk) => !scoreCache.current.has(key(pk)) && !asked.has(key(pk)));
       if (!todo.length) return;
+      todo.forEach((pk) => asked.add(key(pk)));
       setScoring(true);
-      if (!usePersonal) {
-        const res = await Promise.all(todo.map(async (pk) => ({ pk, s: (await lookupTrustSignals(pk)).influence })));
-        res.forEach((r) => scoreCache.current.set(key(r.pk), r.s));
-        setScoreVersion((v) => v + 1);
-        setScoring(false);
-        return;
-      }
-      for (let i = 0; i < todo.length; i += 8) {
-        const batch = todo.slice(i, i + 8);
-        const res = await Promise.allSettled(
-          batch.map(async (pk) => {
-            const ov = (await apiClient.getUserOverview(pk)) as { data?: { influence?: unknown } };
-            const s = ov?.data?.influence;
-            return { pk, s: typeof s === "number" && Number.isFinite(s) ? s : null };
-          }),
-        );
-        res.forEach((r) => {
-          if (r.status === "fulfilled") scoreCache.current.set(key(r.value.pk), r.value.s);
+      const personal = async (pk: string) => {
+        const ov = (await apiClient.getUserOverview(pk)) as { data?: { influence?: unknown } };
+        const s = ov?.data?.influence;
+        return typeof s === "number" && Number.isFinite(s) ? s : null;
+      };
+      // The house's come in one batched lookup; personal ones are asked one by one, eight at a time.
+      const scoreOf = usePersonal ? personal : async (pk: string) => (await lookupTrustSignals(pk)).influence;
+      const size = usePersonal ? 8 : todo.length;
+      for (let i = 0; i < todo.length; i += size) {
+        const batch = todo.slice(i, i + size);
+        const res = await Promise.allSettled(batch.map(scoreOf));
+        res.forEach((r, n) => {
+          // One that failed is free to be asked again.
+          asked.delete(key(batch[n]));
+          if (r.status === "fulfilled") scoreCache.current.set(key(batch[n]), r.value);
         });
         setScoreVersion((v) => v + 1);
       }
-      setScoring(false);
+      if (!asked.size) setScoring(false);
     },
     [povTag, usePersonal],
   );
@@ -187,21 +188,28 @@ export function EventThread({
     () => without(tree, new Set(said.flatMap((s) => (s.thread ?? [s.event]).map((e) => e.id)))),
     [tree, said],
   );
+  // Comments being answered here, or just answered: the box and the answer show under them, so they stay in sight.
+  const writingOn = useOpenAnswer()?.on;
+  const [wanted] = useState(wantedOn);
+  const kept = useMemo(
+    () => new Set([writingOn, wanted, ...said.map((s) => s.on)].filter((id): id is string => !!id)),
+    [writingOn, wanted, said],
+  );
   const filtered = useMemo(() => {
     if (minTrust <= 0) return listed;
     return sieve(listed, (r) => {
       // The reader's own is never theirs to be kept from.
-      if (r.pubkey === myPubkey) return true;
+      if (r.pubkey === myPubkey || kept.has(r.id)) return true;
       const s = scoreFor(r.pubkey);
       return s == null ? true : s >= minTrust; // not-yet-scored stays visible
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [listed, minTrust, scoreVersion, povTag, myPubkey]);
+  }, [listed, minTrust, scoreVersion, povTag, myPubkey, kept]);
 
   const hiddenCount = eventsIn(listed).length - eventsIn(filtered).length;
   const shown = loggedIn ? filtered : firstOf(tree, TEASER_COUNT);
   const deepest = useIsMobile() ? 2 : 3;
-  const look = { profiles, scoreOf: scoreFor, relayHints, deepest };
+  const look = { profiles, scoreOf: scoreFor, relayHints, deepest, kept };
   const gatedCount = replies.length - TEASER_COUNT;
   const isAnonGated = !loggedIn && gatedCount > 0;
 

@@ -1,10 +1,11 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { MinimalEvent } from "@/lib/noteRefs";
 
-const relay = vi.hoisted(() => ({ held: [] as unknown[], asked: [] as string[][] }));
+const relay = vi.hoisted(() => ({ held: [] as unknown[], asked: [] as string[][], of: [] as string[][] }));
 vi.mock("@/services/nostr", async () => ({
   ...(await import("@/test/fakeNostr")).nostrReadDefaults,
-  fetchEventsByFilter: async (f: { "#e": string[] }) => {
+  fetchEventsByFilter: async (f: { "#e": string[] }, relays: string[]) => {
+    relay.of.push(relays);
     relay.asked.push(f["#e"]);
     return (relay.held as MinimalEvent[]).filter((e) => e.tags.some((t) => t[0] === "e" && f["#e"].includes(t[1])));
   },
@@ -12,6 +13,7 @@ vi.mock("@/services/nostr", async () => ({
   fetchFromSearchRelayByFilters: async () => [],
 }));
 
+import { PROFILE_RELAYS, SEARCH_RELAY } from "@/lib/relays";
 import { askBelow } from "./threadReplies";
 
 const hex = (c: string) => c.repeat(64);
@@ -30,6 +32,7 @@ const found = async (onPage: MinimalEvent[]) => (await askBelow(PAGE, onPage, []
 beforeEach(() => {
   relay.held = [];
   relay.asked = [];
+  relay.of = [];
 });
 
 describe("askBelow", () => {
@@ -48,5 +51,11 @@ describe("askBelow", () => {
     relay.held = [comment("2", PAGE)];
     const orphan = comment("1", hex("2"), { tags: [["E", PAGE], ["e", hex("2")]] }); // prettier-ignore
     expect(await found([orphan])).toEqual(["2"]);
+  });
+
+  it("asks the search relay on its own, not among the others too", async () => {
+    await askBelow(PAGE, [comment("1", PAGE)], PROFILE_RELAYS);
+    expect(PROFILE_RELAYS).toContain(SEARCH_RELAY);
+    expect(relay.of).toEqual([PROFILE_RELAYS.filter((url) => url !== SEARCH_RELAY)]);
   });
 });

@@ -58,7 +58,7 @@ export function CommentReplies({
       {inside}
     </Link>
   ) : (
-    <button type="button" onClick={way.onOpen} aria-expanded={false} {...look}>
+    <button type="button" autoFocus onClick={way.onOpen} aria-expanded={false} {...look}>
       {inside}
     </button>
   );

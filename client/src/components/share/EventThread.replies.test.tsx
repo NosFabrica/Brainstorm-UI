@@ -122,8 +122,10 @@ describe("a conversation's replies", () => {
     show();
     await userEvent.click(screen.getByRole("button", { name: "Hide replies to name-a" }));
     expect(drawn()).toEqual(["0:1"]);
+    expect(screen.getByTestId("comment-replies")).toHaveFocus();
     await userEvent.click(screen.getByRole("button", { name: "Show 2 replies to name-a, from name-b and name-c" }));
     expect(drawn()).toEqual(["0:1", "1:2", "1:3"]);
+    expect(screen.getByTestId("thread-fold")).toHaveFocus();
   });
 
   it("says so where the comment answered couldn't be found", () => {

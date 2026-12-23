@@ -4,6 +4,7 @@
  */
 import type { Filter } from "applesauce-core/helpers/filter";
 import { replyRefs, type MinimalEvent } from "@/lib/noteRefs";
+import { SEARCH_RELAY } from "@/lib/relays";
 import { missingParent } from "@/lib/threadTree";
 import { fetchEventsByFilter, fetchEventsByIds, fetchFromSearchRelayByFilters } from "@/services/nostr";
 import { fetchCommentsByAddress } from "@/services/search";
@@ -31,14 +32,18 @@ export function replyFilters(eventId: string, addressCoord?: string): Filter[] {
   return filters;
 }
 
+/** The search relay is among most lists of relays, and here is always asked on its own: not twice. */
+const besideSearch = (relays: string[]) => relays.filter((url) => url !== SEARCH_RELAY);
+
 /**
  * Asks these relays AND the search relay: marketplace apps publish comments to their own relays,
  * which the search relay indexes and the profile relays never see. One conversation, deduped by id.
  */
 export async function askReplies(eventId: string, addressCoord: string | undefined, relays: string[]) {
+  const others = besideSearch(relays);
   const [results, indexed] = await Promise.all([
     Promise.all(
-      replyFilters(eventId, addressCoord).map((f) => fetchEventsByFilter(f as Record<string, unknown>, relays, 7000)),
+      replyFilters(eventId, addressCoord).map((f) => fetchEventsByFilter(f as Record<string, unknown>, others, 7000)),
     ),
     fetchCommentsByAddress(addressCoord ?? null, eventId).catch(() => [] as MinimalEvent[]),
   ]);
@@ -64,8 +69,9 @@ export function underFilters(ids: string[]): Filter[] {
 
 /** These filters, asked of the relays and of the search relay. */
 export async function askThread(filters: Filter[], relays: string[]): Promise<MinimalEvent[]> {
+  const others = besideSearch(relays);
   const [results, indexed] = await Promise.all([
-    Promise.all(filters.map((f) => fetchEventsByFilter(f as Record<string, unknown>, relays, 7000))),
+    Promise.all(filters.map((f) => fetchEventsByFilter(f as Record<string, unknown>, others, 7000))),
     fetchFromSearchRelayByFilters(filters as Record<string, unknown>[], 7000).catch(() => []),
   ]);
   return [...results.flat(), ...indexed];

@@ -118,10 +118,22 @@ function forgetWanted(): void {
   }
 }
 
+const readWanted = () =>
+  JSON.parse(sessionStorage.getItem(WANTED) ?? "null") as { on: string; as: UnderAs; at: number } | null;
+
+/** Which post a box was pressed on before signing in, left to be taken. */
+export function wantedOn(): string | null {
+  try {
+    return readWanted()?.on ?? null;
+  } catch {
+    return null;
+  }
+}
+
 /** The box that was pressed on this post before signing in, once. */
 export function takeWanted(on: string): UnderAs | null {
   try {
-    const kept = JSON.parse(sessionStorage.getItem(WANTED) ?? "null") as (OpenAnswer & { at: number }) | null;
+    const kept = readWanted();
     if (kept?.on !== on) return null;
     sessionStorage.removeItem(WANTED);
     return Date.now() - kept.at < WANTED_FOR_MS && ["reply", "comment", "quote", "repost"].includes(kept.as)

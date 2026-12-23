@@ -22,6 +22,8 @@ export interface ThreadLook {
   relayHints: string[];
   /** How many times replies go further in before the rest are read on a page of their own. */
   deepest: number;
+  /** Comments the reader is answering or has just answered: never left behind "Show more". */
+  kept: ReadonlySet<string>;
 }
 
 /** A comment and what answers it, further in only where the conversation branches (lib/threadTree's `indentUnder`). */
@@ -60,7 +62,8 @@ function Comment({ node, look, on = null }: { node: ThreadNode; look: ThreadLook
 
 /** The replies to a comment, beside a line that folds them away. */
 function Under({ node, look, depth }: { node: ThreadNode; look: ThreadLook; depth: number }) {
-  const [folded, setFolded] = useState(false);
+  /** Null until the reader folds or opens it: from then on, focus follows to the button that undoes it. */
+  const [folded, setFolded] = useState<boolean | null>(null);
   const [all, setAll] = useState(false);
   if (!node.replies.length) return null;
   const to = node.hidden ? "a hidden comment" : nameOf(node.event.pubkey, look.profiles);
@@ -74,11 +77,14 @@ function Under({ node, look, depth }: { node: ThreadNode; look: ThreadLook; dept
   const shown = all || items.length <= SHOWN + 1 ? items : items.slice(0, SHOWN);
   // A chain's comments hold one another, so the first one left out has the rest.
   const rest = shown === items ? [] : chain ? [items[SHOWN]] : items.slice(SHOWN);
-  const more = eventsIn(rest).length;
+  const left = eventsIn(rest);
+  if (left.some((e) => look.kept.has(e.id))) setAll(true);
+  const more = left.length;
   return (
     <div className="flex" data-testid="thread-replies">
       <button
         type="button"
+        autoFocus={folded === false}
         onClick={() => setFolded(true)}
         aria-expanded
         aria-label={`Hide replies to ${to}`}
