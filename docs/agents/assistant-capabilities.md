@@ -176,6 +176,12 @@ choices of its own (an article's angles, which book) uses `ChoiceList` as well, 
 - **A thread is one draft** (`PostWords.then`), ten posts at most, published in order by `publishThread`
   (`services/notes.ts`). It stops at the first post no relay takes. Each post is kept once signed (`HeldPost.sent`),
   so going on sends the same signed event again and never a second copy of a post that may already be out.
+- **An event or a poll is a draft like a post** (`HeldPost.makes`), held, listed in Drafts, published and deleted by
+  the same code, and drafted by the `making` capability (`chatEvents`, `chatPolls`). Its days and times are kept as
+  they were said, on the clock of the place they are for. Which instant that is, every tag, and what stands in the
+  way of publishing are decided in `lib/making.ts`, for the card and the model alike. The model is told the weekday
+  a date fell on, so a wrong one is noticed. An event is signed under its draft's key, so sending it again after no
+  relay answered is the same event.
 - **Answering where it's read needs no model** (`components/share/answer/`). The box under a post or a comment
   publishes what the person types, behind the same switches (`lib/answerWays.ts`). "Help me write" asks their
   model once, with no tools (`lib/assistant/help.ts`), through `useAssistant().help`: the drawer has the keys.

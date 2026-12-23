@@ -13,6 +13,7 @@ import { postKindOf } from "@/lib/postTemplate";
 import { relativeTime } from "@/lib/relativeTime";
 
 const NAMES = { post: "Post", reply: "Reply", comment: "Comment", quote: "Quote" } as const;
+const MADE = { event: "Event", poll: "Poll" } as const;
 
 function Row({
   what,
@@ -101,9 +102,11 @@ export function DraftsTray({
               key={`${chat.id}:${held.key}`}
               what={
                 "post" in draft
-                  ? draft.post.then
-                    ? "Thread"
-                    : NAMES[postKindOf(draft.post)]
+                  ? draft.post.makes
+                    ? MADE[draft.post.makes.what]
+                    : draft.post.then
+                      ? "Thread"
+                      : NAMES[postKindOf(draft.post)]
                   : (listName(draft.item.list) ?? "List item")
               }
               on={"post" in draft ? (draft.post.answers ?? draft.post.quotes)?.author : undefined}

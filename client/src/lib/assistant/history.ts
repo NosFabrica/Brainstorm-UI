@@ -25,7 +25,7 @@ const sizeOf = (messages: AgentMessage[]) => messages.reduce((n, m) => n + JSON.
 
 /** The id of the post a tool's answer says was drafted; null for any other answer. */
 export function draftedPostId(m: Extract<AgentMessage, { role: "tool" }>): string | null {
-  const id = m.name === "draft_post" ? (m.output as { id?: unknown } | null)?.id : null;
+  const id = /^draft_(post|event|poll)$/.test(m.name) ? (m.output as { id?: unknown } | null)?.id : null;
   return typeof id === "string" ? id : null;
 }
 

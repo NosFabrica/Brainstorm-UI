@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { formatEventTime, parseCalendarEvent, shortPlace } from "./calendarEvent";
+import { formatEventTime, parseCalendarEvent, shortPlace, timeThere } from "./calendarEvent";
 
 describe("formatEventTime", () => {
   it("says the clock time, or All day for a date-only event", () => {
@@ -139,5 +139,23 @@ describe("parseCalendarEvent — a cancelled NIP-52 event", () => {
     const off = parseCalendarEvent(nip52([["title", "Cancelled: Meetup"]]));
     expect(off.cancelled).toBe(true);
     expect(off.title).toBe("Meetup");
+  });
+});
+
+describe("timeThere", () => {
+  const here = Intl.DateTimeFormat().resolvedOptions().timeZone;
+  // 20:00 on 1 January in Lisbon, 05:00 the next day in Tokyo.
+  const at = Date.parse("2027-01-01T20:00:00Z") / 1000;
+  it("says an event's time where it is, with its day, where the reader's clock says otherwise", () => {
+    const [zone, said] =
+      new Date(at * 1000).getHours() === 5
+        ? ["Europe/Lisbon", /1.*8:00.PM in Lisbon/]
+        : ["Asia/Tokyo", /2.*5:00.AM in Tokyo/];
+    expect(timeThere(at, zone)).toMatch(said);
+  });
+  it("says nothing where the clocks agree, or the zone isn't one", () => {
+    expect(timeThere(at, here)).toBeNull();
+    expect(timeThere(at, "Lisbon time")).toBeNull();
+    expect(timeThere(at, undefined)).toBeNull();
   });
 });
