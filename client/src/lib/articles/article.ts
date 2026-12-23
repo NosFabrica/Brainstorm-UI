@@ -55,21 +55,34 @@ export const newArticle = (id: string): ArticleDraft => ({
 /** Whether there is anything in it to keep. */
 export const hasWords = ({ title, subtitle, body }: ArticleDraft): boolean => !!`${title}${subtitle}${body}`.trim();
 
-/** The story's blocks: a paragraph, a heading, a list. */
+/** Which kind of list a line starts an item of, or none. */
+const itemOf = (line: string) => /^(?:([-*+])|\d+([.)]))\s/.exec(line)?.slice(1).join("") || null;
+
+/** The story's blocks: a paragraph, a heading, a list, its items standing apart or together. */
 export function blocksOf(markdown: string): string[] {
   const blocks: string[] = [];
   let block: string[] = [];
   let fence = "";
+  let apart = 0;
   const end = () => {
     if (block.length) blocks.push(block.join("\n"));
     block = [];
+    apart = 0;
   };
   for (const line of markdown.split("\n")) {
     const mark = /^\s*(`{3,}|~{3,})/.exec(line)?.[1];
     if (mark && !fence) fence = mark;
     else if (mark && mark.startsWith(fence)) fence = "";
-    if (line.trim() || fence) block.push(line);
-    else end();
+    if (!line.trim() && !fence) {
+      apart++;
+      continue;
+    }
+    // After a gap a list goes on with another item of its kind, or with more of the last one.
+    const list = block.length ? itemOf(block[0]) : null;
+    if (apart && !(list && (itemOf(line) === list || /^\s{2,}/.test(line)))) end();
+    if (block.length) block.push(...Array<string>(apart).fill(""));
+    apart = 0;
+    block.push(line);
   }
   end();
   return blocks;

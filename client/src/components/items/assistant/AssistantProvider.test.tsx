@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { act, render, screen } from "@testing-library/react";
 import type { Assistant, HelpRequest } from "@/hooks/useAssistant";
+import { useAssistantPage, type AssistantPage } from "@/hooks/useAssistantPage";
 import { AssistantProvider, useAssistant } from "./AssistantProvider";
 
 const me = vi.hoisted(() => ({ value: null as { pubkey: string; isAdmin?: boolean } | null }));
@@ -11,10 +12,14 @@ vi.mock("@/config/featureFlags", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/config/featureFlags")>()),
   FEATURES: features,
 }));
-const drawer = vi.hoisted(() => ({ helping: null as HelpRequest | null }));
+const drawer = vi.hoisted(() => ({
+  helping: null as HelpRequest | null,
+  isOpen: false,
+  slot: null as HTMLElement | null,
+}));
 vi.mock("@/components/items/assistant/AssistantDrawer", () => ({
-  AssistantDrawer: ({ helping }: { helping: HelpRequest | null }) => {
-    drawer.helping = helping;
+  AssistantDrawer: (props: typeof drawer) => {
+    Object.assign(drawer, props);
     return <div data-testid="assistant-drawer" />;
   },
 }));
@@ -99,5 +104,31 @@ describe("help with the words of an answer", () => {
     act(() => void (help = assistant!.help(ask, stop.signal)));
     stop.abort();
     await expect(help).rejects.toThrow("Stopped");
+  });
+});
+
+describe("beside a page's own work", () => {
+  it("opens in the room the page gives it, and as a drawer again once the page is left", async () => {
+    features.assistantForAll = true;
+    me.value = { pubkey: READER };
+    let [assistant, page] = [null as Assistant | null, null as AssistantPage | null];
+    const Both = () => ((assistant = useAssistant()), (page = useAssistantPage()), null);
+    render(
+      <AssistantProvider>
+        <Both />
+      </AssistantProvider>,
+    );
+    await screen.findByTestId("assistant-drawer");
+    const element = document.createElement("div");
+    const room = { element: null, open: vi.fn(), close: vi.fn(), show: vi.fn() };
+    act(() => page!.beside(room));
+    act(() => assistant!.open());
+    expect(room.open).toHaveBeenCalledOnce();
+    act(() => page!.beside({ ...room, element }));
+    expect(drawer).toMatchObject({ isOpen: false, slot: element });
+    act(() => page!.beside(null));
+    act(() => assistant!.open());
+    expect(room.open).toHaveBeenCalledOnce();
+    expect(drawer).toMatchObject({ isOpen: true, slot: null });
   });
 });

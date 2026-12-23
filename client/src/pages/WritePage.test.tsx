@@ -4,7 +4,8 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-libra
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Router } from "wouter";
 import { memoryLocation } from "wouter/memory-location";
-import { newArticle } from "@/lib/articles/article";
+import { AssistantContext, type Assistant } from "@/hooks/useAssistant";
+import { newArticle, type ArticleDraft } from "@/lib/articles/article";
 import { articleDrafts, keepArticle } from "@/lib/articles/drafts";
 
 const h = vi.hoisted(() => ({ publish: vi.fn() }));
@@ -154,5 +155,59 @@ describe("publishing", () => {
     type("Title", "T");
     act(() => type("Your story", "S"));
     expect(screen.getByRole("button", { name: "Publish" })).toHaveProperty("disabled", false);
+  });
+});
+
+describe("with the assistant beside it", () => {
+  const story = () => screen.getByLabelText<HTMLTextAreaElement>("Your story").value;
+  const suggest = (changes: ArticleDraft["changes"]) =>
+    act(() => void keepArticle(me, { ...articleDrafts(me)[0], changes }));
+  const heads = (texts: string[]) =>
+    texts.map((text, i) => ({ id: `t${i}`, part: "title" as const, was: "Night trams", text }));
+  beforeEach(() => {
+    keepArticle(me, { ...newArticle("one"), title: "Night trams", body: "One." });
+  });
+
+  it("takes up other titles as they come, and one is picked or the writer's stays", async () => {
+    open("/write/one");
+    await screen.findByLabelText("Your story");
+    suggest(heads(["Last tram", "One o'clock"]));
+    fireEvent.click(screen.getByRole("button", { name: /One o'clock/ }));
+    expect(screen.getByLabelText<HTMLTextAreaElement>("Title").value).toBe("One o'clock");
+    expect(articleDrafts(me)[0]).toMatchObject({ title: "One o'clock", changes: [] });
+    suggest(heads(["Last tram"]));
+    fireEvent.click(screen.getByRole("button", { name: "Keep my title" }));
+    expect(screen.queryByRole("group", { name: /Other titles/ })).toBeNull();
+    expect(articleDrafts(me)[0].title).toBe("One o'clock");
+  });
+
+  it("keeps the words being typed when a suggestion comes in the middle of them", async () => {
+    open("/write/one");
+    await screen.findByLabelText("Your story");
+    type("Your story", "One. Two");
+    suggest(heads(["Last tram"]));
+    expect(story()).toBe("One. Two");
+    expect(screen.getByRole("button", { name: /Last tram/ })).toBeTruthy();
+    fireEvent.blur(screen.getByLabelText("Your story"));
+    expect(articleDrafts(me)[0]).toMatchObject({ body: "One. Two", changes: [{ text: "Last tram" }] });
+  });
+
+  it("shows what was drafted into an empty one, and says which article is on screen", async () => {
+    const setOnScreen = vi.fn();
+    at = memoryLocation({ path: "/write/new", record: true });
+    render(
+      <AssistantContext.Provider value={{ setOnScreen } as unknown as Assistant}>
+        <Router hook={at.hook}>
+          <WritePage />
+        </Router>
+      </AssistantContext.Provider>,
+    );
+    await screen.findByLabelText("Your story");
+    const on = setOnScreen.mock.lastCall![0];
+    expect(on).toMatchObject({ kind: "article", begun: false });
+    act(() => void keepArticle(me, { ...newArticle(on.id), title: "Trams", body: "Drafted." }));
+    expect(story()).toBe("Drafted.");
+    expect(here()).toBe(`/write/${on.id}`);
+    expect(setOnScreen.mock.lastCall![0]).toMatchObject({ id: on.id, title: "Trams", begun: true });
   });
 });

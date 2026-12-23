@@ -128,6 +128,11 @@ import { postKindOf, type PostKind, type PostOn } from "@/lib/postTemplate";
 import { useOpening } from "@/components/items/assistant/opening/useOpening";
 import { isPostLink } from "@/services/assistant/pickPost";
 import { DraftsTray } from "@/components/items/assistant/DraftsTray";
+import { ArticleCard, PlanCard } from "@/components/items/assistant/articles/ArticleCards";
+import { DRAFT_ARTICLE } from "@/lib/assistant/articles/articles";
+import { useArticleDrafts } from "@/lib/articles/drafts";
+import { articlesOf, beginArticle } from "@/services/assistant/articles";
+import type { BesidePage } from "@/hooks/useAssistantPage";
 import { SlashButton, slashIcon, SlashMenu, useSlashMenu } from "@/components/items/assistant/SlashMenu";
 import type { AssistantOpening, AttachedPost, HelpRequest } from "@/hooks/useAssistant";
 import { helpWrite, needsAround } from "@/lib/assistant/help";
@@ -270,6 +275,7 @@ export function AssistantDrawer({
   helping = null,
   me,
   slot = null,
+  beside = null,
 }: {
   isOpen: boolean;
   onOpenChange: (open: boolean) => void;
@@ -286,6 +292,8 @@ export function AssistantDrawer({
    * page and not a drawer. The same conversation either way, so one started in the drawer goes on there.
    */
   slot?: HTMLElement | null;
+  /** Where the page has room for it beside its own work: `slot` is in it while it is open there, and it has no button of its own. */
+  beside?: BesidePage | null;
 }) {
   // The person's saved AI model keys are read once they have opened this, or asked it for help with
   // an answer they are writing, never before: a page that
@@ -354,11 +362,12 @@ export function AssistantDrawer({
         without={without}
         here={here}
         // On its own page there is no other behind it to be looking at.
-        page={slot ? null : onScreen}
+        page={slot && !beside ? null : onScreen}
         say={say}
         source={source}
         me={me ?? "0".repeat(64)}
         slot={slot}
+        beside={beside}
         isOpen={isOpen}
         onOpenChange={onOpenChange}
       />
@@ -420,7 +429,10 @@ const ANSWERING = Object.values(ANSWERS).some(Boolean);
 const SLASH = slashMenu(
   new Set(
     INSTRUCTIONS.flatMap((i) => i.tools).filter(
-      (tool) => (ANSWERING || tool !== READ_POST) && (FEATURES.notices || tool !== READ_NOTIFICATIONS),
+      (tool) =>
+        (ANSWERING || tool !== READ_POST) &&
+        (FEATURES.notices || tool !== READ_NOTIFICATIONS) &&
+        (FEATURES.articles || tool !== DRAFT_ARTICLE),
     ),
   ),
 ).filter((item) => ANSWERS[item.slash as keyof typeof ANSWERS] ?? true);
@@ -430,7 +442,7 @@ const MAKES: SlashItem[] = [
   ...SLASH.filter((item) => item.slash === "post"),
   // One for both: which post comes first, and which of the two is said on it.
   ...(ANSWERING ? [{ slash: "answer", title: "Reply or quote", hint: "Pick a post", starts: "" }] : []),
-  ...SLASH.filter((item) => item.slash === "list"),
+  ...SLASH.filter((item) => item.slash === "article" || item.slash === "list"),
 ];
 
 /** Each kind of thing the opening screen has a button to browse: what pressing it says, and is told. */
@@ -499,7 +511,9 @@ function saidOf(entries: Entry[], i: number): string | null {
   if (said.kind !== "you") return null;
   if (said.on) return said.on;
   const before = entries.slice(0, i).findLast((e) => e.kind === "you");
-  return said.about && !(before?.kind === "you" && before.about === said.about) ? `On ${said.about}` : null;
+  return said.about && !(before?.kind === "you" && before.about === said.about)
+    ? `On ${said.about.replace(/^Your/, "your")}`
+    : null;
 }
 
 const ATTACHED = { reply: "Replying to", comment: "Commenting on", quote: "Quoting" } as const;
@@ -601,6 +615,7 @@ function Conversation({
   source,
   me,
   slot,
+  beside,
   isOpen,
   onOpenChange,
 }: {
@@ -620,6 +635,7 @@ function Conversation({
   source: ModelSource;
   me: string;
   slot: HTMLElement | null;
+  beside: BesidePage | null;
   isOpen: boolean;
   onOpenChange: (open: boolean) => void;
 }) {
@@ -741,6 +757,11 @@ function Conversation({
     cursorToBox.current = true;
     saying.current?.focus();
   }, [say]);
+  // Opened beside a page's work, the cursor is in the message box; not on a phone, whose keyboard would cover it all.
+  const besideNow = !!beside && !!slot;
+  useEffect(() => {
+    if (besideNow && !isTouchScreen()) saying.current?.focus();
+  }, [besideNow]);
   // Shut, it opens again on the conversation: the list of them is somewhere to go, not to be left.
   useEffect(() => {
     if (isOpen) return;
@@ -1257,30 +1278,32 @@ function Conversation({
           },
         }),
         pages: true,
-        ...(about && {
-          screen: {
-            on: about,
-            // One ask a window for the same thing, as a page's.
-            read: async () => {
-              const pov = searchPovNow();
-              const read = await askAnswer<ScreenRead>(
-                `assistant-screen:${me}:${pov}:${screenKey(about)}`,
-                SEARCH_WINDOW,
-                async () => {
-                  if (about.kind !== "list") return readScreen(about, { me, pov });
-                  if (!listHere) throw new Error("the list isn't in hand");
-                  return namesOn(listHere, await loadConceptItems([listHere.at]));
-                },
-              );
-              if (!read) throw new Error("the relays didn't answer");
-              const posts = [...(read.above ?? []), ...read.found];
-              seen.push(...posts);
-              // A later turn may answer one of them by its id.
-              wereAttached.current.push(...posts);
-              return read;
+        ...(FEATURES.articles && { articles: articlesOf(me, about?.kind === "article" ? about.id : null) }),
+        ...(about &&
+          about.kind !== "article" && {
+            screen: {
+              on: about,
+              // One ask a window for the same thing, as a page's.
+              read: async () => {
+                const pov = searchPovNow();
+                const read = await askAnswer<ScreenRead>(
+                  `assistant-screen:${me}:${pov}:${screenKey(about)}`,
+                  SEARCH_WINDOW,
+                  async () => {
+                    if (about.kind !== "list") return readScreen(about, { me, pov });
+                    if (!listHere) throw new Error("the list isn't in hand");
+                    return namesOn(listHere, await loadConceptItems([listHere.at]));
+                  },
+                );
+                if (!read) throw new Error("the relays didn't answer");
+                const posts = [...(read.above ?? []), ...read.found];
+                seen.push(...posts);
+                // A later turn may answer one of them by its id.
+                wereAttached.current.push(...posts);
+                return read;
+              },
             },
-          },
-        }),
+          }),
         // Read here, in the browser: a device's from this device, a list from the person's relays,
         // newest, as a change to it is weighed against it.
         // eslint-disable-next-line no-restricted-syntax -- relay probe: the list a change is asked against, read before the person signs it
@@ -1746,6 +1769,12 @@ function Conversation({
     if (entry.kind === "post") lastPostTurnOf.set(entry.key, i);
   });
 
+  // An article's card is one too: earlier ones would say the same of it as it stands now.
+  const lastArticleTurnOf = new Map<string, number>();
+  entries.forEach((entry, i) => {
+    if (entry.kind === "article") lastArticleTurnOf.set(entry.id, i);
+  });
+
   // A field changed by hand: the same draft, written again by the list's rules, at the same address.
   const edit = (draft: Draft, field: string, value: string) => {
     const values = { ...draft.values, [field]: value };
@@ -1794,7 +1823,9 @@ function Conversation({
   // And the answers begun under a post, not published yet: those of a kind that can be written here.
   const allAnswers = useAnswerDrafts(me);
   const answers = useMemo(() => allAnswers.filter((d) => answerWays(d.on.event).includes(d.as)), [allAnswers]);
-  const unpublished = waiting.length + answers.length;
+  const begun = useArticleDrafts(me);
+  const articles = useMemo(() => (FEATURES.articles ? begun.filter((d) => !d.untouched) : []), [begun]);
+  const unpublished = waiting.length + answers.length + articles.length;
   const startNew = (
     <button type="button" onClick={newChat} className={quiet} data-testid="assistant-new-chat">
       <MessageSquarePlus className="h-3.5 w-3.5" aria-hidden />
@@ -1845,10 +1876,18 @@ function Conversation({
     navigate(eventPath(on.event));
     openAnswer(on.event.id, as);
   };
-  /** The draft left last, for the opening screen: under its post, or in a conversation. */
+  const openArticle = (id: string) => {
+    onOpenChange(false);
+    setTray(false);
+    navigate(`/write/${encodeURIComponent(id)}`);
+  };
+  /** The draft left last, for the opening screen: under its post, in a conversation, or an article. */
   const leftDraft = ((): LeftDraft | null => {
     const [answer] = answers;
     const [inChat] = waiting;
+    const [article] = articles;
+    if (article && article.at > Math.max(answer?.at ?? 0, inChat?.chat.at ?? 0))
+      return { what: "article", words: article.title.trim() || article.body, open: () => openArticle(article.id) };
     if (answer && !(inChat && inChat.chat.at > answer.at))
       return { what: whatDraft(answer.as, answer.on), words: answer.text, open: () => openAnswerDraft(answer) };
     if (!inChat) return null;
@@ -1866,13 +1905,23 @@ function Conversation({
       open: () => openDraft(chat.id, item.key),
     };
   })();
+  /** An outline taken as it is, to write under. */
+  const writeFrom = async (plan: { title: string; outline: string[] }) => {
+    const here = lookingAt?.kind === "article" ? lookingAt.id : null;
+    const id = await beginArticle(me, here, plan);
+    if (!id) return setError("This browser is out of room, so the draft couldn't be kept.");
+    if (id !== here) return openArticle(id);
+    beside?.show();
+  };
   const drafted = tray && (
     <DraftsTray
       waiting={waiting}
       answers={answers}
+      articles={articles}
       listName={(at) => byAt.get(at)?.list.singular}
       onOpen={openDraft}
       onOpenAnswer={openAnswerDraft}
+      onOpenArticle={(draft) => openArticle(draft.id)}
     />
   );
   const opening = entries.length === 0;
@@ -1962,6 +2011,8 @@ function Conversation({
     ? screenActions(lookingAt, answered).filter((a) => source.connected || "answers" in a.does)
     : [];
   // What was picked for its page isn't offered over again as something else to make.
+  // Beside an article, the article is what there is to do.
+  const writing = lookingAt?.kind === "article";
   const otherMakes = lookingAt?.kind === "post" ? makes.filter((m) => m.slash === "post" || m.slash === "list") : makes;
   const talking = (
     <>
@@ -1995,7 +2046,7 @@ function Conversation({
             {!attached && !lookingAt && (
               <Opening waiting={answersToMe} feed={feedNow} draft={leftDraft} onPick={attach} onOpen={stepAside} />
             )}
-            {!attached && (
+            {!attached && !writing && (
               <div
                 className="flex flex-wrap items-center justify-center gap-2"
                 role="group"
@@ -2049,9 +2100,11 @@ function Conversation({
               </div>
             )}
             <p className="max-w-[20rem] text-sm text-slate-600 dark:text-slate-300">
-              You&apos;ll see a draft first. Nothing is published until you press Publish.
+              {writing
+                ? "What I suggest is shown in your article. Your words stay as they are until you keep it."
+                : "You'll see a draft first. Nothing is published until you press Publish."}
             </p>
-            {!attached && (
+            {!attached && !writing && (
               <div
                 className="mt-3 flex flex-wrap items-center justify-center gap-2"
                 role="group"
@@ -2092,21 +2145,23 @@ function Conversation({
             )}
             {/* The other thing an AI does here has a page of its own, with one way in from the account
                 menu: said once, quietly, where a person is looking for what an AI can do. */}
-            <p className="mt-4 flex items-center gap-1.5 text-xs text-slate-500 dark:text-slate-400">
-              <Newspaper className="h-3.5 w-3.5 shrink-0" aria-hidden />
-              <span>
-                For today&apos;s paper from your web of trust, open{" "}
-                <Link
-                  href={OBSERVER_PATH}
-                  onClick={stepAside}
-                  className="text-brand-link hover:underline"
-                  data-testid="assistant-observer-link"
-                >
-                  The Observer
-                </Link>
-                .
-              </span>
-            </p>
+            {!writing && (
+              <p className="mt-4 flex items-center gap-1.5 text-xs text-slate-500 dark:text-slate-400">
+                <Newspaper className="h-3.5 w-3.5 shrink-0" aria-hidden />
+                <span>
+                  For today&apos;s paper from your web of trust, open{" "}
+                  <Link
+                    href={OBSERVER_PATH}
+                    onClick={stepAside}
+                    className="text-brand-link hover:underline"
+                    data-testid="assistant-observer-link"
+                  >
+                    The Observer
+                  </Link>
+                  .
+                </span>
+              </p>
+            )}
           </div>
         )}
 
@@ -2150,6 +2205,24 @@ function Conversation({
                 }}
                 onDelete={() => void unpublish(entry.key, added[entry.key])}
                 onOpen={stepAside}
+              />
+            )
+          ) : entry.kind === "plan" ? (
+            <PlanCard
+              key={i}
+              plan={entry.plan}
+              live={!busy && source.connected && i > entries.findLastIndex((e) => e.kind === "you")}
+              onSay={(text) => void send({ text })}
+              onBegin={(plan) => void writeFrom(plan)}
+            />
+          ) : entry.kind === "article" ? (
+            lastArticleTurnOf.get(entry.id) === i && (
+              <ArticleCard
+                key={i}
+                me={me}
+                entry={entry}
+                onOpen={stepAside}
+                onShow={beside && pageOn?.kind === "article" && pageOn.id === entry.id ? beside.show : undefined}
               />
             )
           ) : entry.kind === "setting" ? (
@@ -2235,6 +2308,8 @@ function Conversation({
                 ) : (
                   BROWSE[step.what].looking
                 )
+              ) : step?.at === "article" ? (
+                "Reading your article…"
               ) : step?.at === "screen" ? (
                 "Reading what's on your screen…"
               ) : step?.at === "post" ? (
@@ -2419,6 +2494,43 @@ function Conversation({
       </div>
     </>
   );
+
+  // Beside a page's own work, whose button to it is the page's: as narrow as the drawer, and shut from here.
+  if (beside)
+    return (
+      slot &&
+      createPortal(
+        <div className="flex h-full min-h-0 w-full flex-col" onMouseDown={keepTyping} data-testid="assistant-beside">
+          <header className="space-y-1 border-b border-border px-4 py-2.5">
+            <div className="flex items-center justify-between gap-2">
+              <h2 className="flex min-w-0 items-center gap-2 text-base font-semibold">
+                <span aria-hidden className="flex">
+                  <BrainLogo size={18} />
+                </span>
+                <span className="truncate">{proto?.name ?? CHAT_NAME}</span>
+              </h2>
+              <div className="flex shrink-0 items-center gap-2">
+                {whoRunsInTitle}
+                {seeChats()}
+                {startNew}
+                <button
+                  type="button"
+                  onClick={beside.close}
+                  aria-label={`Close ${CHAT_NAME}`}
+                  className={`${quiet} min-w-8 justify-center`}
+                  data-testid="assistant-beside-close"
+                >
+                  <X className="h-4 w-4" aria-hidden />
+                </button>
+              </div>
+            </div>
+            {whoRunsBelow}
+          </header>
+          {browsing ? history : chooser || drafted || talking}
+        </div>,
+        slot,
+      )
+    );
 
   // On its own page: the conversations beside the one that's open, which has the room to read in.
   if (slot)

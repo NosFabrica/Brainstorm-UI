@@ -1,7 +1,7 @@
 /** What the chat knows of the page it is opened over, and how it reads it (./screen). */
 import { describe, expect, it, vi } from "vitest";
 import { assistantTurn, type ModelReply, type ModelRequest, type TurnDeps } from "@/lib/assistant";
-import { screenLabel, type OnScreen, type ScreenRead } from "./screen";
+import { screenLabel, type ReadScreen, type ScreenRead } from "./screen";
 
 const note = (id: string, content: string, kind = 1, tags: string[][] = []) => ({
   id: id.padEnd(64, "0"),
@@ -12,8 +12,8 @@ const note = (id: string, content: string, kind = 1, tags: string[][] = []) => (
   tags,
   sig: "s",
 });
-const POST: OnScreen = { kind: "post", on: { event: note("1a2b3c4d", "The 28 tram is late again."), author: "Ana" } };
-const ARTICLE: OnScreen = {
+const POST: ReadScreen = { kind: "post", on: { event: note("1a2b3c4d", "The 28 tram is late again."), author: "Ana" } };
+const ARTICLE: ReadScreen = {
   kind: "post",
   on: { event: note("aa11bb22", "Trams. ".repeat(900), 30023, [["d", "t"], ["title", "A tram's day"]]), author: "Bo" }, // prettier-ignore
 };
@@ -21,7 +21,7 @@ const ARTICLE: OnScreen = {
 const says = (text: string): ModelReply => ({ text, toolCalls: [] });
 const reads: ModelReply = { text: null, toolCalls: [{ id: "c1", name: "read_screen", input: {} }] };
 
-async function turn(on: OnScreen | undefined, read: Partial<ScreenRead> | Error, ...replies: ModelReply[]) {
+async function turn(on: ReadScreen | undefined, read: Partial<ScreenRead> | Error, ...replies: ModelReply[]) {
   const asked: ModelRequest[] = [];
   const deps: TurnDeps<{ id: string; tags: string[][] }> = {
     model: async (request) => {

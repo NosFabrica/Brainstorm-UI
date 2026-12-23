@@ -11,6 +11,8 @@ import type { FindRead } from "@/lib/assistant/find/find";
 import type { NoticesRead } from "@/lib/assistant/notices/notices";
 import type { SettingChange } from "@/lib/assistant/settings/catalog";
 import type { LabAction } from "@/services/assistant/relayLab";
+import type { ArticleMade, ArticlePlan } from "@/lib/assistant/articles/articles";
+import { articleEntries, type ArticleEntry, type PlanEntry } from "./articles/entries";
 import { feedEntries, keepFeeds, type FeedEntry } from "./feed/entries";
 import { foundEntries, keepFound, type FoundEntry } from "./find/entries";
 import type { ResultsEntry } from "./lists/entries";
@@ -33,6 +35,8 @@ export type Entry =
   | { kind: "assistant"; text: string }
   | ResultsEntry
   | PostEntry
+  | ArticleEntry
+  | PlanEntry
   | FeedEntry
   | NoticesEntry
   | FoundEntry
@@ -46,6 +50,8 @@ export type Entry =
 /** What a turn made besides items, as the conversation shows it, in this order. */
 export interface TurnMade {
   posts: PostDraft[];
+  articles: ArticleMade[];
+  plans: ArticlePlan[];
   feed: FeedRead | null;
   notices: NoticesRead | null;
   found: FindRead[];
@@ -56,13 +62,25 @@ export interface TurnMade {
   shown: SearchShown[];
 }
 
-export const turnEntries = ({ posts, feed, notices, found, page, changes, relays, shown }: TurnMade): Entry[] => [
+export const turnEntries = ({
+  posts,
+  articles,
+  plans,
+  feed,
+  notices,
+  found,
+  page,
+  changes,
+  relays,
+  shown,
+}: TurnMade): Entry[] => [
   ...relayEntries(relays),
   ...feedEntries(feed),
   ...noticesEntries(notices),
   ...foundEntries(found),
   ...searchEntries(shown),
   ...postEntries(posts),
+  ...articleEntries(articles, plans),
   ...settingEntries(changes),
   ...pageEntries(page),
 ];

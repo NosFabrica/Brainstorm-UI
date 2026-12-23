@@ -158,6 +158,23 @@ export function evalDeps(model: Model): TurnDeps<Listed> {
           : [],
       held: () => undefined,
     },
+    // One begun, its middle longer than it need be. What is suggested isn't kept: each case starts from the same.
+    articles: {
+      here: null,
+      begun: () => [
+        {
+          id: "a1",
+          title: "The last tram",
+          subtitle: "",
+          body: "The 28 stops at 12:52.\n\n## Who chose the hour\n\nNobody at the depot could tell me who it was that chose the hour, and I asked everyone there was to ask at the depot, and none of them knew.",
+          topics: [],
+          at: 1,
+        },
+      ],
+      keep: () => true,
+      tidy: async (text) => text.trim(),
+      newId: () => "a2",
+    },
     pages: true,
     feed: async ({ limit }) => ({ follows: 12, notes: FEED.slice(0, limit) }),
     // One of each kind, and one artist, whose name isn't quite as it is typed.

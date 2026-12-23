@@ -293,7 +293,9 @@ screen size. `scripts/pwa-assets.mjs` draws all the raster art from `favicon.svg
   (`components/write`); what it holds, keeps and publishes is Markdown (`lib/articles`), and what it
   can't write (a table, HTML) it gives back letter for letter. Drafts stay in the browser, per
   account, and outlast signing out. A suggested change is kept beside the draft and drawn over the
-  story: it becomes the words only when the writer keeps it.
+  story: it becomes the words only when the writer keeps it. The chat plans and drafts one
+  (`lib/assistant/articles`) and sits beside it on its page (`useAssistantPage` `beside`); the two
+  meet only in the kept draft, so what is typed meanwhile is never written over.
 - **Replies and mentions** (`/notifications`, the bell in the header; staging only,
   `FEATURES.notices`): replies, comments, quotes, mentions and reposts that `p`-tag the
   reader, read from their inbox relays (`services/notices`) and sorted by `lib/notices`:

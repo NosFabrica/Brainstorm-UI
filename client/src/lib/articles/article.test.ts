@@ -12,6 +12,15 @@ const draft = (over: Partial<ArticleDraft> = {}): ArticleDraft => ({
   ...over,
 });
 
+it("takes a list for one block, though its items stand apart", () => {
+  expect(blocksOf("* a\n\n* b\n\n  more of b\n\nEnd.\n\n1. x\n\n* y")).toEqual([
+    "* a\n\n* b\n\n  more of b",
+    "End.",
+    "1. x",
+    "* y",
+  ]);
+});
+
 describe("an article's blocks", () => {
   it("are its paragraphs, headings and lists, and a block of code is one whatever is in it", () => {
     expect(blocksOf("One.\n\n## Two\n\n* a\n* b\n\n```\nx\n\ny\n```")).toEqual([
