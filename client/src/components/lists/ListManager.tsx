@@ -43,7 +43,7 @@ export function ListManager() {
 
   return (
     <Card className="overflow-hidden" data-testid="list-manager">
-      <div className="flex flex-wrap items-center gap-3 border-b border-border bg-slate-50 px-5 py-4 dark:bg-slate-900">
+      <div className="flex flex-wrap items-center gap-3 border-b border-border px-5 py-4">
         <Link
           href={list ? listManagerPath() : "/settings?tab=dictionary"}
           className="inline-flex items-center gap-1.5 text-sm font-medium text-brand-link hover:underline"

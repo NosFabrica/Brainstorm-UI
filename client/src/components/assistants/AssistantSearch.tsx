@@ -95,7 +95,7 @@ export function AssistantSearch({
           onChange={(e) => setQuery(e.target.value)}
           placeholder="Search by name, NIP-05 or npub"
           aria-label="Find a profile to tag as an Assistant"
-          className="pl-9"
+          className="pl-9 md:text-base lg:text-sm"
           data-testid="input-assistant-search"
         />
       </div>

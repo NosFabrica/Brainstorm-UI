@@ -247,7 +247,7 @@ function Hero({
               <TooltipTrigger asChild>
                 <button
                   type="button"
-                  className="rounded-full p-1 text-muted-foreground hover:text-foreground"
+                  className="-m-1 rounded-full p-2 text-muted-foreground hover:text-foreground"
                   aria-label="About spending limits"
                   data-testid="ai-model-info"
                 >
