@@ -50,20 +50,21 @@ so, and what they were counted from: "of the 500 posts ranked highest through yo
 6 hours", not "on Nostr".
 ```
 
-| Field     | Required        | What it does                                                                                       |
-| --------- | --------------- | -------------------------------------------------------------------------------------------------- |
-| `id`      | yes             | `<area>.<name>`, lowercase letters, digits and hyphens. Unique. What `read_instruction` takes.     |
-| `area`    | yes             | Its folder.                                                                                        |
-| `summary` | yes             | One line, at most 160 characters. What the model reads of it before it reads the whole.            |
-| `load`    | default `asked` | When it is told: see below.                                                                        |
-| `tools`   | for `offered`   | Told only where every one of these is offered. Name a tool in the body only if it is listed here.  |
-| `asks`    | for `asked`     | What a person says that it is for. How it is found, and its retrieval tests.                       |
-| `order`   | default 100     | Lower first, within the prompt. Then by id.                                                        |
-| `slash`   | no              | Its name in the message box's / menu, one word, unique. With it, `title`, `hint` and `starts` too. |
-| `title`   | with `slash`    | What the menu calls it.                                                                            |
-| `hint`    | with `slash`    | What it does, in a few words.                                                                      |
-| `starts`  | with `slash`    | The plain words it puts in the box, for the person to finish. The model never sees a `/`.          |
-| `owner`   | no              | Who keeps it: a team or a person's handle.                                                         |
+| Field     | Required        | What it does                                                                                                  |
+| --------- | --------------- | ------------------------------------------------------------------------------------------------------------- |
+| `id`      | yes             | `<area>.<name>`, lowercase letters, digits and hyphens. Unique. What `read_instruction` takes.                |
+| `area`    | yes             | Its folder.                                                                                                   |
+| `summary` | yes             | One line, at most 160 characters. What the model reads of it before it reads the whole.                       |
+| `load`    | default `asked` | When it is told: see below.                                                                                   |
+| `tools`   | for `offered`   | Told only where every one of these is offered. Name a tool in the body only if it is listed here.             |
+| `asks`    | for `asked`     | What a person says that it is for. How it is found, and its retrieval tests.                                  |
+| `order`   | default 100     | Lower first, within the prompt. Then by id.                                                                   |
+| `slash`   | no              | Its name in the message box's / menu, one word, unique. With it, `title`, `hint`, and `prompt` or `says` too. |
+| `title`   | with `slash`    | What the menu calls it.                                                                                       |
+| `hint`    | with `slash`    | What it does, in a few words.                                                                                 |
+| `prompt`  | with `slash`    | What the empty box asks once it is picked, in two or three words. Not with `says`.                            |
+| `says`    | or this         | For one with nothing to add: the message sent where the person types none.                                    |
+| `owner`   | no              | Who keeps it: a team or a person's handle.                                                                    |
 
 ### When it is told: `load`
 
@@ -72,6 +73,9 @@ so, and what they were counted from: "of the 500 posts ranked highest through yo
 | `always`  | on every call                                            | who the chat is, what holds whatever it's asked: `core/assistant.md` | almost never a new one.                  |
 | `offered` | on every call where all its `tools` are offered          | a capability's own ways: how to draft, how to search                 | one or two per capability, short         |
 | `asked`   | when found by what the person said, or read by the model | everything else: recipes, facts, a page                              | the default, and where the catalog grows |
+
+One picked from the / menu is a tag in the message box, and is told whole for what is said with it, whatever the
+words are (`TurnDeps` `skill`). The model never sees a `/`.
 
 Before a turn's first call, the browser searches the `asked` instructions by keyword over their asks,
 summaries and ids (`instructions/find.ts`). It tells the model the best few: whole if they're short,

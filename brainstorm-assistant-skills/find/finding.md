@@ -8,7 +8,7 @@ order: 10
 slash: find
 title: Find something
 hint: Music, events, places, books, people, things to buy
-starts: "Find me "
+prompt: "What or who?"
 owner: assistant
 ---
 

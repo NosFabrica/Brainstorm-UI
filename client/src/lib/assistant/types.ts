@@ -171,6 +171,11 @@ export interface TurnDeps<T extends { tags: string[][] }> {
    * doesn't say where it goes is likelier meant for there.
    */
   here?: string | null;
+  /**
+   * The skill the person picked for what they say, by its name in the / menu: the model is told it
+   * whole, whether or not their words would have found it.
+   */
+  skill?: string;
   /** The random tail of a drafted item's `d` (listItem `randomTail`), and of every id a turn makes. */
   tail: () => string;
   /** Stops the turn: what it has done by then is its result, and nothing more is asked or run. */

@@ -7,7 +7,7 @@ order: 10
 slash: summarize
 title: Summarize a link
 hint: A post or an article on Nostr
-starts: "Summarize "
+prompt: "Paste a link"
 asks:
   - summarize this article
   - what does this nevent say

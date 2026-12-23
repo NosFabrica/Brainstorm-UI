@@ -14,7 +14,7 @@
  * The model is a function: whoever calls this says how one is reached (services/assistant/model).
  */
 import { CAPABILITIES, ENDINGS_FIRST } from "@/lib/assistant/capabilities";
-import { libraryFor, toldOf } from "@/lib/assistant/instructions/registry";
+import { libraryFor, toldOf, skillNamed } from "@/lib/assistant/instructions/registry";
 import { guideFor } from "@/lib/assistant/instructions/guide";
 import type { Library } from "@/lib/assistant/instructions/find";
 import { correctionOf } from "@/lib/assistant/claims";
@@ -126,7 +126,7 @@ export async function assistantTurn<T extends { tags: string[][] }>(
       };
     return library.library;
   };
-  const guide = guideFor<T>(libraryNow, context);
+  const guide = guideFor<T>(libraryNow, context, deps.skill ? skillNamed(deps.skill)?.id : undefined);
   const all = [...open, guide];
   await guide.prepare();
   /** What a call to the model is offered and told, as the capabilities stand now. */

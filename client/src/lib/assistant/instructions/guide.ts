@@ -63,11 +63,13 @@ async function told(found: Found[], library: Library): Promise<string | null> {
 
 /**
  * The guide for one turn, over `library()` as it stands (what the turn offers decides what is in
- * it). Offered only where there is something to find.
+ * it). Offered only where there is something to find. `picked`: the instruction whose skill the
+ * person picked, told whole whatever they said.
  */
 export function guideFor<T>(
   library: () => Library,
   turn: TurnContext,
+  picked?: string,
 ): Capability<T> & { prepare: () => Promise<void> } {
   let first: string | null = null;
   /** Whether the model has looked: the steps reading takes are given only to a turn that does. */
@@ -87,12 +89,17 @@ export function guideFor<T>(
     },
     prepare: async () => {
       const lib = library();
+      // One not in the library is one told on every call already, or whose tools aren't offered.
+      const skill =
+        picked && lib.all.some((i) => i.id === picked) ? await lib.read(picked).catch(() => undefined) : undefined;
       // Only what matched near as well as the best: a word in common is no reason to tell one.
       const found = lib.all.length ? lib.find(turn.said, TOLD_FIRST) : [];
-      first = await told(
-        found.filter((f) => f.score >= found[0].score * NEAR_BEST),
+      const others = await told(
+        found.filter((f) => f.score >= found[0].score * NEAR_BEST && f.meta.id !== skill?.id),
         lib,
       );
+      const chosen = skill && `Brainstorm's instructions for the skill they picked:\n\n${skill.id}:\n${skill.body}`;
+      first = [chosen, others].filter(Boolean).join("\n\n") || null;
     },
     run: async (call) => {
       const input = (call.input ?? {}) as { query?: unknown; id?: unknown };

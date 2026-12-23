@@ -210,7 +210,7 @@ describe("an instruction file", () => {
   it("says what is wrong with it", () => {
     const wrong = parseInstruction(file("id: Search.x\narea: feed\nload: offered\ncolour: red"), "search");
     expect("problems" in wrong && wrong.problems).toEqual([
-      'There is no field "colour". The fields are: id, area, summary, tools, asks, load, order, owner, slash, title, hint, starts.',
+      'There is no field "colour". The fields are: id, area, summary, tools, asks, load, order, owner, slash, title, hint, prompt, says.',
       'Its id "Search.x" doesn\'t start with its area, "feed.".',
       'Its id "Search.x" isn\'t <area>.<name> in lowercase letters, digits and hyphens.',
       'Its area is "feed", but it is in the folder "search".',
@@ -234,18 +234,30 @@ describe("an instruction in the / menu", () => {
   const head = "id: posts.x\narea: posts\nsummary: s\ntools: [draft_post]\nasks: [reply to this]";
   const read = (more: string) => parseInstruction(`---\n${head}\n${more}\n---\nDo it.`, "posts");
 
-  it("says what it's called there, what it does, and the words it starts", () => {
-    expect(read('slash: reply\ntitle: Reply\nhint: Answer a post\nstarts: "Reply to "')).toMatchObject({
-      instruction: { menu: { slash: "reply", title: "Reply", hint: "Answer a post", starts: "Reply to " } },
+  it("says what it's called there, what it does, and what to say with it", () => {
+    expect(read('slash: reply\ntitle: Reply\nhint: Answer a post\nprompt: "What do you want to say?"')).toMatchObject({
+      instruction: {
+        menu: { slash: "reply", title: "Reply", hint: "Answer a post", prompt: "What do you want to say?" },
+      },
+    });
+    // One there is nothing to add to says what it says by itself.
+    expect(read('slash: feed\ntitle: My feed\nhint: h\nsays: "What\'s new?"')).toMatchObject({
+      instruction: { menu: { slash: "feed", says: "What's new?" } },
     });
     expect(read("")).not.toHaveProperty("instruction.menu");
   });
 
   it("is refused half said, or by a name that can't be typed", () => {
     expect(read("slash: reply")).toEqual({
-      problems: ["It is in the / menu, so it needs slash, title, hint and starts: it has no title, hint, starts."],
+      problems: ["It is in the / menu, so it needs slash, title, hint, and prompt or says: it has no title, hint."],
     });
-    expect(read("slash: Re ply\ntitle: Reply\nhint: h\nstarts: s")).toEqual({
+    for (const both of ["", "\nprompt: p\nsays: s"])
+      expect(read(`slash: reply\ntitle: Reply\nhint: h${both}`)).toEqual({
+        problems: [
+          "It is in the / menu, so it needs one of prompt (what to say with it) and says (what it says by itself).",
+        ],
+      });
+    expect(read("slash: Re ply\ntitle: Reply\nhint: h\nprompt: s")).toEqual({
       problems: ['Its slash "Re ply" isn\'t one word of lowercase letters.'],
     });
   });
@@ -274,7 +286,7 @@ describe("an instruction in the / menu", () => {
   });
 
   it("is refused where two have one name", () => {
-    const one = { id: "a.b", menu: { slash: "post", title: "", hint: "", starts: "" } };
+    const one = { id: "a.b", menu: { slash: "post", title: "", hint: "", prompt: "" } };
     expect(problemsAcross([one, { ...one, id: "a.c" }])).toEqual([
       'The / menu\'s "post" is given to more than one instruction.',
     ]);

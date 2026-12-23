@@ -8,7 +8,7 @@ order: 10
 slash: feed
 title: My feed
 hint: The latest from people you follow
-starts: "What's new in my feed?"
+says: "What's new in my feed?"
 owner: assistant
 ---
 

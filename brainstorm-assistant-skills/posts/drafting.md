@@ -8,7 +8,7 @@ order: 10
 slash: post
 title: Post
 hint: A short public note
-starts: "Write a post about "
+prompt: "What is it about?"
 owner: assistant
 ---
 

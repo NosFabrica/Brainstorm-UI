@@ -8,7 +8,7 @@ order: 10
 slash: article
 title: Article
 hint: A longer piece, with a title
-starts: "Write an article about "
+prompt: "What is it about?"
 owner: assistant
 ---
 
