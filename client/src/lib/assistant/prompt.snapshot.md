@@ -415,7 +415,7 @@ Today is 2026-01-01. Reckon since: and until: from it for "this week", "yesterda
 
 ## Everything the drawer offers, with answering switched on
 
-11069 characters of system prompt, 11398 of tools (13): 22467 in all.
+11797 characters of system prompt, 12363 of tools (14): 24160 in all.
 
 ### System prompt
 
@@ -514,6 +514,14 @@ You can read and change some of their settings, with read_setting and change_set
 
 Where a setting has a page, open it with open_page when they ask how to change it. For their plan, billing, keys or signing out, open the page where they do it.
 
+When they want something to do rather than something to know (listen to an artist, watch what's live, read about a topic, shop for a thing, get an app), find it with find_things. "New", "latest" and "just out" are newest.
+
+- Reply in one sentence: what they are looking at, and what stands out. The cards have the rest.
+- They press the button; you can't. Don't say that anything is playing, open or bought.
+- Asked to reply to, comment on or quote one of them, draft it with that one's id.
+
+find_things is for a thing to play, watch, read, buy or install. search_relay is for what people say, who someone is, counts and charts, and every other kind: people, events, recipes, code. Use one of them, not both, for the same ask.
+
 You can search Brainstorm's relay with search_relay: posts, people, articles, media, apps, events and every other kind of thing on Nostr, ranked through their web of trust.
 
 - Search when they ask to find, look up or search for something on Nostr, what people are saying about something, or a question posts would answer.
@@ -542,9 +550,10 @@ Today is 2026-01-01. Reckon since: and until: from it for "this week", "yesterda
 - `open_page` (2236 characters)
 - `read_setting` (681 characters)
 - `change_setting` (819 characters)
+- `find_things` (959 characters)
 - `search_relay` (2649 characters)
 - `work_with_relays` (443 characters)
-- `find_instructions` (460 characters)
+- `find_instructions` (466 characters)
 - `read_instruction` (254 characters)
 
 ````json
@@ -791,6 +800,37 @@ Today is 2026-01-01. Reckon since: and until: from it for "this week", "yesterda
     }
   },
   {
+    "name": "find_things",
+    "description": "Find something for the person to listen to, watch, read, buy or install. Up to 5 are shown to them as cards beside your reply, each with its own button (Play, Watch, Read, View and buy, Get the app) and a link to all of them. You can't press the buttons, and finding plays and buys nothing. What there is:\n- listen: music and podcast episodes, to play\n- watch: live streams on air now, to watch\n- read: long-form articles, to read\n- shop: things for sale, with their price\n- apps: apps to get",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "what": {
+          "type": "string",
+          "enum": [
+            "listen",
+            "watch",
+            "read",
+            "shop",
+            "apps"
+          ]
+        },
+        "words": {
+          "type": "string",
+          "description": "Only what names it: an artist, a title, a product, a topic (\"honey\", not \"shop for honey\"). Leave out to browse."
+        },
+        "newest": {
+          "type": "boolean",
+          "description": "Only the last week's, newest first: for what's new."
+        }
+      },
+      "required": [
+        "what"
+      ],
+      "additionalProperties": false
+    }
+  },
+  {
     "name": "search_relay",
     "description": "Search Brainstorm's relay, which holds far more of Nostr than public relays, ranked through the person's web of trust: the same search as Brainstorm's Search page. Reports the results, each with a ref (r1, r2, …), its kind, author, when it was posted and its words, and the search's id for chart_search and feature_results, which are offered once a search has been run. The person sees the search as a collapsed list with a link to its Search page. Searching changes nothing. The tabs:\n- all: everything, every kind mixed\n- people: profiles\n- notes: short posts, highlights and polls\n- articles: long-form articles, wiki pages and specs\n- media: pictures, videos, files and voice notes\n- apps: apps and Nostr sites\n- shop: listings for sale\n- repos: git repositories\n- issues: git issues\n- prs: git patches and pull requests\n- events: calendar events and meetups\n- live: live streams\n- music: music tracks and podcast episodes\n- lists: lists, follow sets and starter packs\n- recipes: recipes\n- nips: NIPs: Nostr's protocol specs\n- communities: communities, groups and channels\n- fundraisers: fundraisers and zap goals\n- reviews: reviews and ratings",
     "inputSchema": {
@@ -864,7 +904,7 @@ Today is 2026-01-01. Reckon since: and until: from it for "this week", "yesterda
   },
   {
     "name": "find_instructions",
-    "description": "Look through Brainstorm's own instructions: how things are done on Brainstorm, what its words mean, and its pages. Reports the best matches, each by id with what it's for. Instructions are kept on: core, lists, pages, posts, search, settings.",
+    "description": "Look through Brainstorm's own instructions: how things are done on Brainstorm, what its words mean, and its pages. Reports the best matches, each by id with what it's for. Instructions are kept on: core, find, lists, pages, posts, search, settings.",
     "inputSchema": {
       "type": "object",
       "properties": {

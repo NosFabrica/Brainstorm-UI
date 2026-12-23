@@ -54,6 +54,7 @@ const CONFIGS: [string, Partial<TurnDeps<Listed>>][] = [
         held: () => undefined,
       },
       notices: async () => ({ shown: [], more: 0, others: 0 }),
+      find: async (ask) => ({ ask, things: [], feeds: [], more: false, href: "/" }),
     },
   ],
   ["Everything but lists (the Dictionary holds none)", { ...EVERYTHING, lists: [] }],

@@ -1,0 +1,19 @@
+---
+id: find.finding
+area: find
+summary: Finding something for the person to play, watch, read, buy or install, shown as cards with a button each
+load: offered
+tools: [find_things]
+order: 10
+slash: find
+title: Find something
+hint: Music, live streams, articles, things to buy, apps
+starts: "Find me "
+owner: assistant
+---
+
+When they want something to do rather than something to know (listen to an artist, watch what's live, read about a topic, shop for a thing, get an app), find it with find_things. "New", "latest" and "just out" are newest.
+
+- Reply in one sentence: what they are looking at, and what stands out. The cards have the rest.
+- They press the button; you can't. Don't say that anything is playing, open or bought.
+- Asked to reply to, comment on or quote one of them, draft it with that one's id.

@@ -35,7 +35,7 @@ export function toldOf(area: string, offered: ReadonlySet<string>): string[] {
 }
 
 /** The / menu's areas, in the order a person meets them: writing, adding, finding, then the rest. */
-const MENU_AREAS = ["posts", "lists", "search", "feed", "notices", "settings"];
+const MENU_AREAS = ["posts", "lists", "find", "search", "feed", "notices", "settings"];
 const menuPlace = (i: InstructionMeta) => {
   // Reading one thing is finding, whichever capability reads it.
   const area = i.area === "posts" && !i.tools.includes("draft_post") ? "feed" : i.area;

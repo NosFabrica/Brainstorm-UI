@@ -28,6 +28,7 @@ const {
   unpost,
   people,
   feedRead,
+  thingsFound,
   screenRead,
   waitingRead,
   postsFound,
@@ -100,6 +101,7 @@ const {
   unpost: vi.fn(),
   people: vi.fn(),
   feedRead: vi.fn(),
+  thingsFound: vi.fn(),
   // What is on screen, read (services/assistant/screen).
   screenRead: vi.fn(),
   waitingRead: vi.fn(async (..._: unknown[]): Promise<unknown> => []),
@@ -135,6 +137,7 @@ vi.mock("@/services/assistant/posts", async (original) => ({
   ...(await original<typeof import("@/services/assistant/posts")>()),
   findPeople: (name: string) => people(name),
 }));
+vi.mock("@/services/assistant/find", () => ({ findThings: (...args: unknown[]) => thingsFound(...args) }));
 vi.mock("@/services/assistant/feed", () => ({ readFeed: (...args: unknown[]) => feedRead(...args) }));
 // What waits for the person, and the posts a search for one finds (services/assistant).
 vi.mock("@/services/assistant/waiting", () => ({ readWaiting: (...args: unknown[]) => waitingRead(...args) }));
@@ -4476,6 +4479,91 @@ describe("the Brainstorm Assistant, besides lists", () => {
     await user.click(rows[1]);
     expect(screen.queryByTestId("assistant-drafts")).toBeNull();
     expect(screen.getByTestId("assistant-post-says")).toHaveTextContent("first words");
+  });
+
+  describe("finding something to do", () => {
+    const song = {
+      id: "wavlake:1",
+      title: "Swamp",
+      by: "Abel Marlow",
+      href: "https://wavlake.com/track/1",
+      act: { do: "play", src: "https://a.test/1.mp3" },
+      at: 0,
+    };
+    const finds = (things: unknown[]) =>
+      thingsFound.mockImplementation(async (ask: unknown) => ({
+        ask,
+        things,
+        feeds: [],
+        more: false,
+        href: "/?t=music",
+      }));
+    beforeEach(() => {
+      thingsFound.mockReset();
+    });
+
+    it("shows what was asked for as cards to act on, beside the reply", async () => {
+      finds([song]);
+      state.replies = [
+        { text: null, toolCalls: [{ id: "f1", name: "find_things", input: { what: "listen", words: "abel marlow" } }] },
+        says("Here's Abel Marlow."),
+      ];
+      anywhere();
+      await ask("I want to listen to Abel Marlow");
+      await screen.findByText("Here's Abel Marlow.");
+      expect(thingsFound).toHaveBeenCalledWith(
+        { what: "listen", words: "abel marlow", fresh: false },
+        expect.objectContaining({ userPubkey: ME }),
+      );
+      expect(screen.getByRole("button", { name: "Play Swamp" })).toBeInTheDocument();
+    });
+
+    it("browses from the opening screen without asking a model, which hears of it with the next thing said", async () => {
+      finds([song]);
+      state.replies = [says("It's his newest.")];
+      anywhere();
+      const user = await open();
+      const row = within(screen.getByRole("group", { name: "Find something" }));
+      expect(row.getAllByRole("button").map((b) => b.textContent)).toEqual([
+        "Listen",
+        "Watch",
+        "Read",
+        "Shop",
+        "Apps",
+        "More",
+      ]);
+      await user.click(row.getByRole("button", { name: "Listen" }));
+      expect(await screen.findByRole("button", { name: "Play Swamp" })).toBeInTheDocument();
+      expect(screen.getByText("Something to listen to")).toBeInTheDocument();
+      expect(state.asked).toHaveLength(0);
+
+      await say(user, "tell me about it");
+      await screen.findByText("It's his newest.");
+      expect(JSON.stringify(state.asked[0])).toContain("Swamp");
+    });
+
+    it("says there is nothing where there is nothing, and that it couldn't look where it couldn't", async () => {
+      finds([]);
+      anywhere();
+      const user = await open();
+      await user.click(screen.getByRole("button", { name: "Watch" }));
+      expect(await screen.findByText("Nobody is live just now.")).toBeInTheDocument();
+      await user.click(screen.getByTestId("assistant-new-chat"));
+      thingsFound.mockImplementation(async () => {
+        throw new Error("the search relay didn't answer");
+      });
+      await user.click(screen.getByRole("button", { name: "Shop" }));
+      expect(await screen.findByText(/couldn't look just now/)).toBeInTheDocument();
+    });
+
+    it("has the rest of what it can do under More", async () => {
+      anywhere();
+      const user = await open();
+      await user.click(
+        within(screen.getByRole("group", { name: "Find something" })).getByRole("button", { name: "More" }),
+      );
+      expect(within(screen.getByTestId("assistant-slash")).getByText("My feed")).toBeInTheDocument();
+    });
   });
 
   it("reads the feed in the browser and shows its posts beside the reply", async () => {
