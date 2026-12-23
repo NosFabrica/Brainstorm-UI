@@ -6,12 +6,12 @@
  */
 import { useEffect, useSyncExternalStore } from "react";
 import type { NostrEvent } from "nostr-tools";
-import type { AnswerAs } from "@/lib/answerWays";
+import type { UnderAs } from "@/lib/answerWays";
 
 export interface OpenAnswer {
   /** What it is under, by its event id. */
   on: string;
-  as: AnswerAs;
+  as: UnderAs;
   /** Which of its places on the page, where one was pressed: a post can be in a feed twice. */
   at?: string;
 }
@@ -19,7 +19,7 @@ export interface OpenAnswer {
 /** What was published here, and under what. */
 export interface SaidHere {
   on: string;
-  as: AnswerAs;
+  as: UnderAs;
   event: NostrEvent;
   /** Relays were asked to delete it. */
   deleted?: boolean;
@@ -34,7 +34,7 @@ const subscribe = (changed: () => void) => {
   return () => void listeners.delete(changed);
 };
 
-export function openAnswer(on: string, as: AnswerAs, at?: string): void {
+export function openAnswer(on: string, as: UnderAs, at?: string): void {
   open = at ? { on, as, at } : { on, as };
   // What was pressed before this is no longer what they want.
   forgetWanted();
@@ -73,7 +73,7 @@ const move = (on: string, to: readonly string[]) => {
  * was pressed, or at the first of them where none was (a draft opened from the chat). The page
  * left, its box is shut: coming back doesn't spring it open.
  */
-export function useAnswerPlace(on: string, at: string): AnswerAs | null {
+export function useAnswerPlace(on: string, at: string): UnderAs | null {
   useEffect(() => {
     move(on, [...(places.get(on) ?? []), at]);
     return () => {
@@ -98,7 +98,7 @@ const WANTED = "brainstorm_answer_wanted";
 const WANTED_FOR_MS = 60 * 60_000;
 
 /** Says which box a signed-out reader pressed. It names a public post, and is this tab's only. */
-export function wantAnswer(on: string, as: AnswerAs): void {
+export function wantAnswer(on: string, as: UnderAs): void {
   try {
     sessionStorage.setItem(WANTED, JSON.stringify({ on, as, at: Date.now() }));
   } catch {
@@ -115,12 +115,14 @@ function forgetWanted(): void {
 }
 
 /** The box that was pressed on this post before signing in, once. */
-export function takeWanted(on: string): AnswerAs | null {
+export function takeWanted(on: string): UnderAs | null {
   try {
     const kept = JSON.parse(sessionStorage.getItem(WANTED) ?? "null") as (OpenAnswer & { at: number }) | null;
     if (kept?.on !== on) return null;
     sessionStorage.removeItem(WANTED);
-    return Date.now() - kept.at < WANTED_FOR_MS && ["reply", "comment", "quote"].includes(kept.as) ? kept.as : null;
+    return Date.now() - kept.at < WANTED_FOR_MS && ["reply", "comment", "quote", "repost"].includes(kept.as)
+      ? kept.as
+      : null;
   } catch {
     return null;
   }

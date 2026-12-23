@@ -12,7 +12,7 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuTrigger } from "@/compon
 import { useAssistant } from "@/hooks/useAssistant";
 import { useLiveProfiles } from "@/hooks/useLiveProfile";
 import { useOpenAnswer, useSaid } from "@/lib/answerBox";
-import { answerWays, canAsk } from "@/lib/answerWays";
+import { canAsk, underWays } from "@/lib/answerWays";
 import { nameIn, shortNpub } from "@/lib/displayName";
 import type { MinimalEvent } from "@/lib/noteRefs";
 import { eventPath } from "@/lib/shareId";
@@ -28,7 +28,7 @@ export function useRowAuthor(event: MinimalEvent | null, said?: string): string 
 /** Whether there is anything to choose for it: the row keeps room for its … where there is. */
 export function useRowOffers(event: MinimalEvent | null): boolean {
   const assistant = useAssistant();
-  return !!event && ((!!assistant && canAsk(event)) || answerWays(event).length > 0);
+  return !!event && ((!!assistant && canAsk(event)) || underWays(event).length > 0);
 }
 
 export function RowMenu({

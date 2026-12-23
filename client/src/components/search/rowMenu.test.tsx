@@ -18,7 +18,10 @@ vi.mock("@/hooks/useAuthorScores", () => ({ useAuthorScores: () => () => 0.7 }))
 vi.mock("@/services/nostr", async () => ({ ...(await import("@/test/fakeNostr")).nostrReadDefaults }));
 vi.mock("@/config/featureFlags", async (original) => {
   const real = await original<typeof import("@/config/featureFlags")>();
-  return { ...real, FEATURES: { ...real.FEATURES, chatReplies: true, chatComments: true, chatQuotes: true } };
+  return {
+    ...real,
+    FEATURES: { ...real.FEATURES, chatReplies: true, chatComments: true, chatQuotes: true, reposts: true },
+  };
 });
 
 import { closeAnswer, wantAnswer } from "@/lib/answerBox";
@@ -62,7 +65,7 @@ beforeEach(() => {
 describe.each(Object.entries(ROWS))("the … on %s", (_, row) => {
   it("offers what can be done with the post, and stays on the results", async () => {
     renderWithProviders(row(event()));
-    expect(await choices()).toEqual(["Ask Brainstorm", "Reply", "Quote"]);
+    expect(await choices()).toEqual(["Ask Brainstorm", "Reply", "Repost", "Quote"]);
     expect(window.location.pathname).toBe("/");
   });
 
@@ -118,7 +121,7 @@ describe.each(Object.entries(ROWS))("the … on %s", (_, row) => {
         }),
       ),
     );
-    expect(await choices()).toEqual(["Comment", "Quote"]);
+    expect(await choices()).toEqual(["Comment", "Repost", "Quote"]);
   });
 
   it("asks a signed-out reader to sign in, and to come back to the post", async () => {
@@ -142,5 +145,5 @@ it("is on a shared page's row too, where Top names no author", async () => {
   );
   const row = screen.getByTestId(`serp-row-${"e".repeat(64)}`);
   expect(within(row).getByTestId("news-source")).toBeInTheDocument();
-  expect(await choices()).toEqual(["Ask Brainstorm", "Reply", "Quote"]);
+  expect(await choices()).toEqual(["Ask Brainstorm", "Reply", "Repost", "Quote"]);
 });

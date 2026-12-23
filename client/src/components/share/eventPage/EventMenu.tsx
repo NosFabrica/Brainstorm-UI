@@ -2,7 +2,7 @@ import { EntityMenu } from "@/components/share/EntityMenu";
 import { AnswerMenuItems } from "@/components/share/answer/AnswerMenuItems";
 import { AskMenuItem } from "@/components/share/eventPage/AskMenuItem";
 import { useAssistant } from "@/hooks/useAssistant";
-import { answerWays } from "@/lib/answerWays";
+import { underWays } from "@/lib/answerWays";
 import { originClientOf } from "@/lib/openInApp";
 import type { MinimalEvent } from "@/lib/noteRefs";
 
@@ -38,7 +38,7 @@ export function EventMenu({
   return (
     <EntityMenu
       leading={
-        (asks || answerWays(note).length > 0) && (
+        (asks || underWays(note).length > 0) && (
           <>
             {asks && <AskMenuItem event={note} author={author} />}
             <AnswerMenuItems event={note} />

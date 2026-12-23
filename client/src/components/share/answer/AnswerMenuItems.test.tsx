@@ -9,7 +9,10 @@ vi.mock("@/hooks/useAssistant", () => ({ useAssistant: () => null }));
 vi.mock("@/components/messages/usePeopleSearch", () => ({ usePeopleSearch: () => ({ people: [], searching: false }) }));
 vi.mock("@/config/featureFlags", async (original) => {
   const real = await original<typeof import("@/config/featureFlags")>();
-  return { ...real, FEATURES: { ...real.FEATURES, chatReplies: true, chatComments: true, chatQuotes: true } };
+  return {
+    ...real,
+    FEATURES: { ...real.FEATURES, chatReplies: true, chatComments: true, chatQuotes: true, reposts: true },
+  };
 });
 
 import { DropdownMenu, DropdownMenuContent, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
@@ -56,6 +59,6 @@ describe("from the post's menu", () => {
   it("comments on what isn't a post", async () => {
     show(event(30023, [["d", "x"]]));
     await userEvent.click(screen.getByText("More"));
-    expect((await screen.findAllByRole("menuitem")).map((i) => i.textContent)).toEqual(["Comment", "Quote"]);
+    expect((await screen.findAllByRole("menuitem")).map((i) => i.textContent)).toEqual(["Comment", "Repost", "Quote"]);
   });
 });

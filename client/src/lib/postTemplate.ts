@@ -74,7 +74,8 @@ export function cantAnswer(event: NostrEvent): string | null {
 /** Everyone in a conversation is told of a reply; a post that names hundreds isn't answered to all of them. */
 const TOLD_MOST = 20;
 
-const addressOf = (event: NostrEvent): string | null =>
+/** An addressable event's address, `kind:pubkey:d`; null for the rest. */
+export const addressOf = (event: NostrEvent): string | null =>
   event.kind >= 30000 && event.kind < 40000
     ? `${event.kind}:${event.pubkey}:${event.tags.find((t) => t[0] === "d")?.[1] ?? ""}`
     : null;
