@@ -20,8 +20,8 @@ export function NoticesSettingsCard() {
             Replies and mentions
           </h2>
           <p className="text-xs text-slate-500 dark:text-slate-400">
-            The bell counts replies, comments, quotes, mentions and reposts from people you follow and people Brainstorm
-            has verified.
+            The bell counts replies, comments, quotes, mentions and reposts from your network: people you follow and
+            people who are verified.
           </p>
         </div>
       </div>

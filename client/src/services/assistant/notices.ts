@@ -8,11 +8,12 @@ import type { NostrEvent } from "nostr-tools";
 import { ANSWERS, type NoticesRead } from "@/lib/assistant/notices/notices";
 import { nameOf } from "@/lib/displayName";
 import { readNoticePrefs } from "@/lib/noticePrefs";
+import { hasOwnScores } from "@/lib/ownScores";
 import { aboutIn, addressesOf, heldOf, isNew, referredTo, sorted } from "@/lib/notices";
 import { fetchEventsByAuthors, fetchProfileMap } from "@/services/nostr";
 import { fetchNotices } from "@/services/notices";
+import { readerScores } from "@/services/readerScores";
 import { fetchContactList, fetchMuteList, getFollowedPubkeys, getMutedPubkeys } from "@/services/socialActions";
-import { lookupTrustSignals } from "@/services/trustSignals";
 
 /** The most posts of theirs asked for at once, to say which was answered. */
 const MAX_REFERRED = 200;
@@ -45,11 +46,11 @@ export async function readNotices(
   const follows = getFollowedPubkeys(contacts as never);
   const muted = getMutedPubkeys(mutes as never);
   const strangers = [...new Set(events.map((e) => e.pubkey))].filter((pk) => pk !== me && !follows.has(pk));
-  const [held, scores] = await Promise.all([
+  const [held, scoreOf] = await Promise.all([
     theirsIn(events, me).then(heldOf),
-    Promise.all(strangers.map(async (pk) => [pk, (await lookupTrustSignals(pk, { now: true })).influence] as const)),
+    // Not reached: they are counted with the others, as on the page.
+    readerScores(strangers, hasOwnScores(me)).catch(() => new Map<string, number | null>()),
   ]);
-  const scoreOf = new Map(scores);
   const { you, others } = sorted(events, me, held, {
     follows,
     scoreOf: (pk) => scoreOf.get(pk) ?? null,
