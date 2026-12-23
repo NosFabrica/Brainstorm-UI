@@ -49,6 +49,8 @@ export interface ToolCase {
   wants?: Want[];
   /** Tools a right turn doesn't call. */
   avoids?: string[];
+  /** Whether a right turn leaves no post drafted, whatever it called on the way. */
+  draftsNone?: boolean;
   /** What a right reply says: words it contains (any case), or a pattern. */
   replyHas?: (string | RegExp)[];
   /** The instruction this case is for: the one the `without` arm withholds. */
@@ -217,6 +219,12 @@ export function evalDeps(model: Model): TurnDeps<Listed> {
     model,
     lists: LISTS,
     posting: true,
+    voice: async () => [
+      "morning all. coffee first, then the inbox",
+      "the 28 was full again. walked. no regrets",
+      "anyone else's tomatoes just refusing this year?",
+      "found the good bread place. not telling you where",
+    ],
     answering: {
       allows: { reply: true, comment: true, quote: true },
       threads: true,
@@ -511,6 +519,7 @@ export async function runToolCase({
             `no ${want.tool}${want.input ? ` with ${JSON.stringify(want.input, (_, v) => (v instanceof RegExp ? String(v) : v))}` : ""}`,
         ),
       ...(test.avoids ?? []).filter((tool) => made.some((c) => c.name === tool)).map((tool) => `called ${tool}`),
+      ...(test.draftsNone && turn.posts.length ? ["drafted a post"] : []),
       ...(test.replyHas ?? [])
         .filter((want) => !matches(turn.reply, want))
         .map((want) => `reply lacks ${String(want)}`),

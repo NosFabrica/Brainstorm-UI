@@ -3,7 +3,12 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { NostrEvent } from "nostr-tools";
 
-const relay = vi.hoisted(() => ({ events: [] as unknown[], muted: [] as string[], never: false }));
+const relay = vi.hoisted(() => ({
+  events: [] as unknown[],
+  muted: [] as string[],
+  never: false,
+  asked: [] as string[],
+}));
 const matching = (want: (e: NostrEvent) => boolean) => (relay.events as NostrEvent[]).filter(want);
 vi.mock("@/services/eventPageLoad", () => ({
   loadEventForPage: async ({ id }: { id: string }) =>
@@ -18,7 +23,10 @@ vi.mock("@/services/threadReplies", async (original) => ({
 vi.mock("@/services/nostr", async () => ({
   ...(await import("@/test/fakeNostr")).nostrReadDefaults,
   fetchProfileMap: async (pks: string[]) => new Map(pks.map((pk) => [pk, { name: `name-${pk[0]}` }])),
-  fetchEventsByFilter: async (f: { authors?: string[] }) => matching((e) => !!f.authors?.includes(e.pubkey)),
+  fetchEventsByFilter: async (f: { authors?: string[] }) => {
+    relay.asked.push(...(f.authors ?? []));
+    return matching((e) => !!f.authors?.includes(e.pubkey));
+  },
 }));
 vi.mock("@/lib/relayRouting", async (original) => ({
   ...(await original<typeof import("@/lib/relayRouting")>()),
@@ -30,7 +38,8 @@ vi.mock("@/services/socialActions", () => ({
 }));
 
 import { __resetAsks } from "@/lib/askOnce";
-import { readAround } from "./answering";
+import { setOwnVoice } from "@/lib/ownVoice";
+import { readAround, readOwnPosts } from "./answering";
 
 const ME = "f".repeat(64);
 let made = 0;
@@ -55,7 +64,8 @@ const words = (posts: { event: NostrEvent }[]) => posts.map((p) => p.event.conte
 
 beforeEach(() => {
   __resetAsks();
-  Object.assign(relay, { events: [], muted: [], never: false });
+  setOwnVoice(true);
+  Object.assign(relay, { events: [], muted: [], never: false, asked: [] });
 });
 
 describe("what an answer is written from", () => {
@@ -122,5 +132,35 @@ describe("what an answer is written from", () => {
     await vi.advanceTimersByTimeAsync(5_000);
     expect((await read).above).toEqual([]);
     vi.useRealTimers();
+  });
+});
+
+describe("how the person writes, for something new", () => {
+  const root = says("Best tram?", "a");
+
+  it("is what they began themselves, the newest first, as they laid it out, then their replies", async () => {
+    holds(
+      says("ha, true", "f", to(root)),
+      says("One line.\n\nThen another https://example.com/x", "f"),
+      says("gm", "f"),
+      says("Rain again.", "f"),
+      says("somebody else's", "b"),
+    );
+    expect(await readOwnPosts(ME)).toEqual(["Rain again.", "gm", "One line.\n\nThen another", "ha, true"]);
+  });
+
+  it("is nothing where they have posted too little to tell", async () => {
+    holds(says("gm", "f"), says("Rain again.", "f"), says("ha, true", "f"));
+    expect(await readOwnPosts(ME)).toEqual([]);
+  });
+
+  it("isn't asked for where they turned it off, for a post or for an answer", async () => {
+    holds(root, ...["one", "two", "three", "four", "five"].map((t) => says(t, "f")));
+    setOwnVoice(false);
+    expect(await readOwnPosts(ME)).toEqual([]);
+    expect((await readAround({ event: root, author: "Ana" }, ME)).mine).toEqual([]);
+    expect(relay.asked).toEqual([]);
+    setOwnVoice(true);
+    expect(await readOwnPosts(ME)).toHaveLength(5);
   });
 });

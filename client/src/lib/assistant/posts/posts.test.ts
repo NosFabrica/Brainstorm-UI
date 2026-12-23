@@ -288,6 +288,17 @@ describe("reading one post", () => {
     });
   });
 
+  it("says how the person writes for that turn alone: they may have turned it off by the next", async () => {
+    const first = await turn(
+      [calls("read_post", { post: "eeeeeeee" }), says("Ok.")],
+      answering({ around: async () => ({ me: "d".repeat(64), above: [], others: [], mine: ["ha, true"] }) }),
+    );
+    expect(JSON.stringify(first.asked[1].messages)).toContain("ha, true");
+    const next = await turn([says("Hi.")], answering(), first.messages as never[]);
+    expect(JSON.stringify(next.asked)).toContain("Is the tram worth it?");
+    expect(JSON.stringify(next.asked)).not.toContain("ha, true");
+  });
+
   it("says it couldn't be found", async () => {
     const { told } = await turn([calls("read_post", { post: "zzz" }), says("I couldn't.")], answering());
     expect(told[0]).toMatchObject({ status: "none" });

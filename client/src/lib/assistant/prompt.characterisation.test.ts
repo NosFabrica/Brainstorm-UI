@@ -37,6 +37,7 @@ const EVERYTHING: Partial<TurnDeps<Listed>> = {
   settings: async () => ({ kind: "choice", value: "" }),
   search: { run: async () => ({ found: [], more: false }) },
   relays: { me: "a".repeat(64) } as RelayBench,
+  voice: async () => ["gm, coffee first", "rain again"],
 };
 
 const CONFIGS: [string, Partial<TurnDeps<Listed>>][] = [

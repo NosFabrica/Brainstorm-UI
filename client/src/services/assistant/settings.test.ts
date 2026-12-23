@@ -29,6 +29,7 @@ vi.mock("@/accounts/signing", () => ({
 }));
 
 import { applySetting, readSetting, type SettingsEnv } from "./settings";
+import { ownVoiceOn } from "@/lib/ownVoice";
 import { settingOf, type SettingChange } from "@/lib/assistant/settings/catalog";
 
 const env: SettingsEnv = { pubkey: "a".repeat(64), theme: "light", setTheme: vi.fn() };
@@ -196,5 +197,16 @@ describe("applying the chat's settings changes", () => {
       values: ["b".repeat(64)],
       hidden: true,
     });
+  });
+
+  it("turns the drafts written as they write off and on, on this device", async () => {
+    const setting = settingOf("own-voice")!;
+    const change = (to: string): SettingChange => ({ id: "s1", setting: "own-voice", type: "choice", from: "", to });
+    expect(await readSetting(setting, env)).toEqual({ kind: "choice", value: "on" });
+    expect(await applySetting(change("off"), env)).toEqual({ ok: true });
+    expect(ownVoiceOn()).toBe(false);
+    expect(await readSetting(setting, env)).toEqual({ kind: "choice", value: "off" });
+    await applySetting(change("on"), env);
+    expect(ownVoiceOn()).toBe(true);
   });
 });

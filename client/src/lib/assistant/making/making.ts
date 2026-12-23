@@ -133,7 +133,7 @@ export const making: CapabilityModule = {
       if (why) return problem(`${why} Ask them, if they haven't said. Today is ${today()}.`);
       const at = drafted.findIndex((d) => d.key === key);
       if (at >= 0) drafted.splice(at, 1);
-      drafted.push({ key, ...words });
+      drafted.push({ key, ...words, ...(turn.mine.length > 0 && { voiced: true }) });
       return { status: "drafted", id: key, ...said, published: false };
     };
 

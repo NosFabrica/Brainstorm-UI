@@ -117,6 +117,8 @@ ends the whole turn: keep throws for what is truly broken.
   opened that page", in a turn that called no tool for it, is not shown as the answer: the model is told once
   that it wasn't done, and answers again. That note isn't kept in the conversation. A capability that does
   something for the person names its `claims`. English words only.
+  A post written out in the reply is held the same way (`writing/writtenOut.ts`), as the person can't publish it from
+  there. Told so once, the model drafts it; where it says it again, it was an answer, and it stands.
 - **Busy is waited for.** A 429 that is only a matter of time (`houseBusyFor`) is asked again after its
   `Retry-After`, twice at most, and the drawer says so. Before those, one busy with a call is asked
   again after 2, 4 and 8 seconds: most calls are over by then, though one just stopped can hold on some ten. A used-up plan is told at once.
@@ -175,6 +177,13 @@ choices of its own (an article's angles, which book) uses `ChoiceList` as well, 
   `chatQuotes`, `chatThreads`): staging first. The drawer hands the switches in (`TurnDeps` `answering`), and off, the tool, its
   skills, its line in the `/` menu and its button are all gone. Reply or comment, its kind and every tag, and what
   can't be answered in public are decided in `lib/postTemplate.ts`, never by the model.
+- **A draft for the public goes through two things in code** (`lib/assistant/writing/`), so a new drafting tool
+  calls them and writes none of its own:
+  - `turn.mine` is how the person writes: older posts of theirs, told last in the prompt (`voice.ts`). It is empty where
+    they turned that off (`lib/ownVoice.ts`), have no posts, or none could be read in time. A draft written with it is
+    marked `voiced`, and its card says so (`Voiced`).
+  - `turn.toAsk(texts)`, before a new draft is kept: where most of it is the model's own, it returns what to answer
+    instead, and the model asks the person what they have to say (`ask.ts`). It does so once a turn at most.
 - **A thread is one draft** (`PostWords.then`), ten posts at most, published in order by `publishThread`
   (`services/notes.ts`). It stops at the first post no relay takes. Each post is kept once signed (`HeldPost.sent`),
   so going on sends the same signed event again and never a second copy of a post that may already be out.

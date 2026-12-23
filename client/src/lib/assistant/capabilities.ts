@@ -19,6 +19,7 @@ import { search } from "@/lib/assistant/search/search";
 import { screens } from "@/lib/assistant/screens/screens";
 import { screen } from "@/lib/assistant/screen/screen";
 import { relays } from "@/lib/assistant/relays/relays";
+import { voice } from "@/lib/assistant/writing/voice";
 
 export const CAPABILITIES: readonly CapabilityModule[] = [
   lists,
@@ -36,6 +37,8 @@ export const CAPABILITIES: readonly CapabilityModule[] = [
   screens,
   relays,
   screen,
+  // Last: what is said last in the prompt weighs most on how a draft is written.
+  voice,
 ];
 
 /**
