@@ -6,9 +6,10 @@ import { PLAN_INSTRUCTION } from "./plan";
 /**
  * The hash of the brief's trimmed text, so it changes only on purpose. Amethyst's `EditorialBrief.kt`
  * pins its own (EditorialBriefTest). The two were one text, f3b16ee7, until this one stopped asking
- * for "the thread" and "why it is on this page".
+ * for "the thread" and "why it is on this page". It also leaves the facts of streams, listings
+ * and events to the app (./columns).
  */
-const BRIEF_SHA256 = "5b37d30ea79397b5ba39585e80dc0da170973846dc08c38751953884d6ad1559";
+const BRIEF_SHA256 = "82b5c487945515d022ee68f73860b247f9c4c1d27ccfad869a1e98e618744329";
 
 describe("the editorial brief", () => {
   it("changes only on purpose", () => {

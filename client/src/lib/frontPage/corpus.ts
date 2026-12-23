@@ -510,14 +510,14 @@ const civilKey = (value: string) => {
 };
 
 /** A date-based listing's (31922) first and last day, as UTC midnights; null with no readable start. */
-function daySpan(event: NostrEvent): { first: number; last: number } | null {
+export function daySpan(event: NostrEvent): { first: number; last: number } | null {
   const first = civilKey(tagValue(event, "start")?.trim() ?? "");
   if (first === null) return null;
   return { first, last: Math.max(first, civilKey(tagValue(event, "end")?.trim() ?? "") ?? first) };
 }
 
 /** A time-based listing's (31923) start, and its end when it gives one after that; null with no readable start. */
-function timeSpan(event: NostrEvent): { at: number; until: number | null } | null {
+export function timeSpan(event: NostrEvent): { at: number; until: number | null } | null {
   const seconds = (tag: string) => {
     const value = tagValue(event, tag)?.trim() ?? "";
     return /^-?\d+$/.test(value) ? Number(value) : NaN;
