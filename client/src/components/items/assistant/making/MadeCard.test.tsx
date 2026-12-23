@@ -61,6 +61,12 @@ describe("a drafted event", () => {
     expect(does.publish).toHaveBeenCalledOnce();
   });
 
+  it("says whose clock the time is on wherever it is held, so a wrong one is seen", () => {
+    // With no place yet as well: a town may only be in its title.
+    show(event({ place: undefined }));
+    expect(card()).toHaveTextContent("7:00 PM, Denver time");
+  });
+
   it("says a time that is on another clock in both", () => {
     show(event({ zone: "Europe/Lisbon" }));
     expect(card()).toHaveTextContent("7:00 PM, Lisbon time");

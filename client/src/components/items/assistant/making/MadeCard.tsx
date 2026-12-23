@@ -275,6 +275,8 @@ function EventLook({ title, plan }: { title: string; plan: EventPlan }) {
             <CalendarDays className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />
             <span>
               {when}
+              {/* Whose clock it is on is said even where it is the reader's: a wrong one is seen. */}
+              {!yours && plan.time && `, ${zoneName(plan.zone)} time`}
               {yours && <span className="block text-xs text-slate-500 dark:text-slate-400">{yours}</span>}
             </span>
           </p>

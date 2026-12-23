@@ -3917,7 +3917,7 @@ describe("the Brainstorm Assistant, besides lists", () => {
           {
             id: "p1",
             name: "draft_event",
-            input: { title: "Tram night", date: day, time: "19:00", place: "Café Tejo" },
+            input: { title: "Tram night", date: day, time: "19:00", place: "Café Tejo", zone: "Europe/Lisbon" },
           },
           { id: "p2", name: "draft_poll", input: { question: "Which line?", answers: ["The 28", "The 15"] } },
         ],

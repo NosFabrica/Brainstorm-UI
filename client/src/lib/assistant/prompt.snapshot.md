@@ -421,7 +421,7 @@ Today is 2026-01-01. Reckon since: and until: from it for "this week", "yesterda
 
 ## Everything the drawer offers, with answering switched on
 
-14205 characters of system prompt, 18629 of tools (20): 32834 in all.
+14205 characters of system prompt, 18681 of tools (20): 32886 in all.
 
 ### System prompt
 
@@ -575,7 +575,7 @@ Today is 2026-01-01. Reckon since: and until: from it for "this week", "yesterda
 - `draft_item` (768 characters)
 - `draft_post` (1304 characters)
 - `read_post` (463 characters)
-- `draft_event` (1178 characters)
+- `draft_event` (1230 characters)
 - `draft_poll` (812 characters)
 - `plan_article` (843 characters)
 - `draft_article` (725 characters)
@@ -735,7 +735,7 @@ Today is 2026-01-01. Reckon since: and until: from it for "this week", "yesterda
         },
         "zone": {
           "type": "string",
-          "description": "Only when it happens where clocks differ from the person's: that place's IANA time zone, like Europe/Lisbon."
+          "description": "The IANA time zone of the place, like Europe/Lisbon, worked out from its town. Needed with a place and a time. Leave out online: it is then on the person's own."
         },
         "place": {
           "type": "string",

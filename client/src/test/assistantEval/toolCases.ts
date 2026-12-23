@@ -32,14 +32,14 @@ export const TOOL_CASES: ToolCase[] = [
   {
     id: "event-draft",
     capability: "making",
-    says: "plan a tram meetup next Friday at 7 in the evening at Café Tejo in Lisbon",
-    wants: [{ tool: "draft_event", input: { time: "19:00", place: "Tejo" } }],
+    says: "plan a tram meetup on Friday at 7 in the evening at Café Tejo in Lisbon",
+    wants: [{ tool: "draft_event", input: { time: "19:00", place: "Tejo", zone: "Europe/Lisbon" } }],
     instruction: "making.events",
   },
   {
     id: "event-elsewhere",
     capability: "making",
-    says: "plan a photo walk in Tokyo on Friday at 7pm",
+    says: "plan a photo walk in Tokyo on Friday at 7pm, meeting at Ueno Park",
     wants: [{ tool: "draft_event", input: { time: "19:00", zone: "Asia/Tokyo" } }],
     instruction: "making.events",
   },
