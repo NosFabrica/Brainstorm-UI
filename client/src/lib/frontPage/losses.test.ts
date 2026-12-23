@@ -14,6 +14,7 @@ import {
   ownQuestion,
   readBatch,
   withOwnLosses,
+  withoutLossLead,
   withoutPosts,
 } from "./losses";
 
@@ -168,5 +169,55 @@ describe("whose loss it is", () => {
     ]);
     expect(fixed.full).toEqual([id(1), id(9)]);
     expect(withOwnLosses(plan, corpus, [id(3)])).toBe(plan);
+  });
+});
+
+describe("a loss as the lead", () => {
+  const by = (n: number) => ({ pubkey: String(n).repeat(64).slice(0, 64) });
+  const notes = corpusOf([
+    post(1, "The founder is terminally ill", { ...by(1), tags: [["e", id(9), "", "reply"]] }),
+    post(2, "My father died", by(2)),
+    post(3, "The singer has died", by(3)),
+    post(4, "RIP to the singer", by(4)),
+    post(5, "A wallet shipped", by(5)),
+  ]);
+  const recipe = post(6, "Knead the dough", { ...by(6), kind: 30023 });
+  const corpus = { ...notes, desks: { ...notes.desks, kitchen: [recipe] } } as unknown as Corpus;
+  const story = (...ns: number[]) => ({ ids: ns.map(id), angle: ns.join() });
+  const planOf = (lead: ReturnType<typeof story> | null, ...stories: ReturnType<typeof story>[]) => ({
+    lead,
+    stories,
+    full: [],
+    art: [],
+    motto: null,
+  });
+  const ids = [1, 2, 3, 4].map(id);
+  const led = (plan: ReturnType<typeof planOf>) => withoutLossLead(plan, corpus, ids, [id(2)]);
+
+  it("one mention in a reply, or somebody's own loss, runs next and the first other story leads", () => {
+    for (const loss of [story(1), story(2), story(3)]) {
+      expect(led(planOf(loss, story(6), story(5)))).toMatchObject({ lead: story(5), stories: [loss, story(6)] });
+    }
+  });
+
+  it("one that several people tell as news leads", () => {
+    const plan = planOf(story(3, 4), story(5));
+    expect(led(plan)).toBe(plan);
+  });
+
+  it("stays when only a recipe, a column or another loss could take its place", () => {
+    const column = { ids: [5, 11, 12, 13, 14].map(id), angle: "a column" };
+    const plan = planOf(story(1), story(6), story(2), column);
+    expect(led(plan)).toBe(plan);
+  });
+
+  it("the page is told that none of them opens it, unless one is the lead", () => {
+    const says = (lead: ReturnType<typeof story> | null) => lossesForPage(corpus, ids, [], lead);
+    expect(says(story(5))).toContain("The page opens with the plan's lead.");
+    for (const lead of [story(3, 4), null]) expect(says(lead)).not.toContain("opens with");
+  });
+
+  it("another lead is left alone, and so is none", () => {
+    for (const plan of [planOf(story(5), story(1)), planOf(null, story(1))]) expect(led(plan)).toBe(plan);
   });
 });
