@@ -6,8 +6,17 @@ import { DropdownMenuItem } from "@/components/ui/dropdown-menu";
 import { answerWays, isReplyTo, type AnswerAs } from "@/lib/answerWays";
 import type { MinimalEvent } from "@/lib/noteRefs";
 
-export function AnswerMenuItems({ event }: { event: MinimalEvent }) {
-  const start = useStartAnswer(event.id);
+export function AnswerMenuItems({
+  event,
+  at,
+  back,
+}: {
+  event: MinimalEvent;
+  /** The place under it that they open, and where a reader who has to sign in comes back to. */
+  at?: string;
+  back?: string;
+}) {
+  const start = useStartAnswer(event.id, at, back);
   // Once the menu has faded out and given the focus back, which it does last: the box then takes it.
   const chosen = useRef<AnswerAs | null>(null);
   const begin = useRef(start);
