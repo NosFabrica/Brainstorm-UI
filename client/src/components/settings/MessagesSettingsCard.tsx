@@ -26,14 +26,13 @@ import {
 } from "@/components/ui/alert-dialog";
 import { Chip } from "@/components/ui/chip";
 import { publishInboxRelays } from "@/services/dm";
+import { ToggleRow, useDeviceNotifications } from "@/components/settings/deviceNotifications";
 import { FileServersSection } from "@/components/settings/FileServersSection";
 import { DM_RELAY_LIST_KIND, MAX_INBOX_RELAYS, SUGGESTED_INBOX_RELAYS, parseDmRelays } from "@/lib/dm/inboxRelays";
 import { TIMER_CHOICES, setNotifyPrefs, updateDmPrefs, type DmNotifyPrefs, type DmReach } from "@/lib/dm/prefs";
-import { Switch } from "@/components/ui/switch";
 import { playChime } from "@/lib/chime";
 import { dedupeRelays } from "@/lib/relayRouting";
 import { cn } from "@/lib/utils";
-import { isInstalledApp, isInstalledPhoneApp } from "@/lib/installedApp";
 import { useReplaceableListDraft } from "@/hooks/useReplaceableListDraft";
 import { ListDraftNotice } from "@/components/settings/ListDraftNotice";
 
@@ -45,78 +44,24 @@ const REACH: { value: DmReach; label: string; hint: string }[] = [
 
 const host = (url: string) => url.replace(/^wss?:\/\//, "").replace(/\/$/, "");
 
-function permissionNow(): NotificationPermission | "unsupported" {
-  return typeof Notification === "undefined" ? "unsupported" : Notification.permission;
-}
-
-function ToggleRow({
-  id,
-  label,
-  hint,
-  checked,
-  disabled,
-  onChange,
-}: {
-  id: string;
-  label: string;
-  hint?: string;
-  checked: boolean;
-  disabled?: boolean;
-  onChange: (on: boolean) => void;
-}) {
-  return (
-    <div className="flex items-start justify-between gap-4">
-      <label htmlFor={id} className="min-w-0">
-        <span className="block text-sm font-medium">{label}</span>
-        {hint && <span className="text-xs text-slate-500 dark:text-slate-400">{hint}</span>}
-      </label>
-      <Switch id={id} checked={checked} disabled={disabled} onCheckedChange={onChange} data-testid={id} />
-    </div>
-  );
-}
-
 function NotificationSettings({ pubkey, notify }: { pubkey: string; notify: DmNotifyPrefs }) {
-  const [permission, setPermission] = useState(permissionNow);
-  // Installed, there is no tab to keep open. On a phone the system also pauses the app
-  // soon after it leaves the screen, so "while it's open" is the promise; a desktop's
-  // installed app runs on, and its permission still lives in the browser's site settings.
-  const [installed] = useState(isInstalledApp);
-  const [onPhone] = useState(isInstalledPhoneApp);
-  const desktopOn = notify.desktop && permission === "granted";
-  const setDesktop = async (on: boolean) => {
-    if (!on) return setNotifyPrefs(pubkey, { desktop: false });
-    if (permission === "unsupported") return;
-    const result = permission === "granted" ? "granted" : await Notification.requestPermission();
-    setPermission(result);
-    setNotifyPrefs(pubkey, { desktop: result === "granted" });
-  };
+  const { granted, refused, ask, label, whenOpen, hint } = useDeviceNotifications();
+  const desktopOn = notify.desktop && granted;
+  const setDesktop = async (on: boolean) => setNotifyPrefs(pubkey, { desktop: on && (await ask()) });
   return (
     <section className="flex flex-col gap-3">
       <div>
         <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100">Notifications</h3>
         <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
-          {onPhone
-            ? "While the app is open — your phone pauses it soon after you switch away."
-            : installed
-              ? "While the app is open."
-              : "While Brainstorm is open in a tab."}{" "}
-          Muted chats, and requests below your trust threshold, stay quiet.
+          {whenOpen} Muted chats, and requests below your trust threshold, stay quiet.
         </p>
       </div>
       <ToggleRow
         id="dm-notify-desktop"
-        label={installed ? "Notifications" : "Browser notifications"}
-        hint={
-          permission === "denied"
-            ? onPhone
-              ? "Blocked in your phone's notification settings for this app."
-              : "Blocked in your browser's site settings."
-            : permission === "unsupported"
-              ? "This browser doesn't offer them."
-              : undefined
-        }
+        label={label}
+        hint={hint}
         checked={desktopOn}
-        disabled={permission === "denied" || permission === "unsupported"}
+        disabled={refused}
         onChange={(on) => void setDesktop(on)}
       />
       <ToggleRow

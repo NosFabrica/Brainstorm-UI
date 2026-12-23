@@ -14,6 +14,7 @@
  * added here, or said not to be one to send anyone to.
  */
 import { nip19 } from "nostr-tools";
+import { FEATURES } from "@/config/featureFlags";
 import { profilePath } from "@/lib/shareId";
 import { SEARCH_TABS, searchHref } from "@/lib/assistant/search/search";
 
@@ -141,6 +142,16 @@ export const ASSISTANT_PAGES: readonly AssistantPage[] = [
     holds: "Their private conversations (DMs): reading and writing them.",
     path: "/messages",
   },
+  ...(FEATURES.notices
+    ? [
+        {
+          key: "notifications",
+          name: "Notifications",
+          holds: "Who replied to, commented on, quoted, mentioned or reposted them.",
+          path: "/notifications",
+        },
+      ]
+    : []),
   {
     key: "alerts",
     name: "Alerts",
@@ -295,6 +306,7 @@ export const LEFT_OUT: Readonly<Record<string, string>> = {
   "/admin": "admins only",
   "/dev/renderers": "a development tool",
   "/dev/messages": "a development tool",
+  ...(FEATURES.notices ? {} : { "/notifications": "on staging only, for now" }),
   "/dev/who-runs": "a development tool",
   "/dev/links": "a development tool",
   "/:entity": "a redirect for a bare npub, note or naddr",
