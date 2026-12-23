@@ -62,9 +62,6 @@ export function tagsIn(plain: string): Tags | null {
   }
 }
 
-/** Locked the old way (NIP-04), as NIP-51 tells them apart. */
-export const isOldLock = (content: string): boolean => content.includes("?iv=");
-
 /** What this device remembers of one thing saved: enough to know it again, not to say what it is. */
 export const markOf = (me: string, target: string): string =>
   bytesToHex(sha256(utf8ToBytes(`${me}:${target}`))).slice(0, 16);

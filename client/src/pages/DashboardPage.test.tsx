@@ -15,6 +15,10 @@ import { accountKey } from "@/lib/accountStorage";
 const ME = "f".repeat(64);
 
 // The header carries the page's one search box (the real bar's default).
+vi.mock("@/services/savedSearches", async (original) => ({
+  ...(await original<object>()),
+  lookAtSearches: async () => {},
+}));
 vi.mock("@/components/AppHeader", () => ({
   AppHeader: ({ search = true }: { search?: boolean }) => (
     <div data-testid="app-header" data-search={String(search)}>
