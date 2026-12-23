@@ -288,6 +288,12 @@ screen size. `scripts/pwa-assets.mjs` draws all the raster art from `favicon.svg
 - **Notifications** go through the worker (`showAppNotification`); a tapped one
   focuses the open app and navigates (`onOpenUrl`). The unread count is also on the
   app icon (`lib/appBadge`).
+- **Writing articles** (`/write`; staging only, `FEATURES.articles`): long-form content (kind 30023)
+  written in place, set as the reader sets it. The editor is ProseMirror and loads with the page
+  (`components/write`); what it holds, keeps and publishes is Markdown (`lib/articles`), and what it
+  can't write (a table, HTML) it gives back letter for letter. Drafts stay in the browser, per
+  account, and outlast signing out. A suggested change is kept beside the draft and drawn over the
+  story: it becomes the words only when the writer keeps it.
 - **Replies and mentions** (`/notifications`, the bell in the header; staging only,
   `FEATURES.notices`): replies, comments, quotes, mentions and reposts that `p`-tag the
   reader, read from their inbox relays (`services/notices`) and sorted by `lib/notices`:

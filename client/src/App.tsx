@@ -67,6 +67,7 @@ const DutyMenuSetupPage = lazyWithReload(() => import("@/pages/DutyMenuSetupPage
 const OpenRouterCallbackPage = lazyWithReload(() => import("@/pages/OpenRouterCallbackPage"));
 const TreasureMapSetupPage = lazyWithReload(() => import("@/pages/TreasureMapSetupPage"));
 const ActivatePage = lazyWithReload(() => import("@/pages/ActivatePage"));
+const WritePage = lazyWithReload(() => import("@/pages/WritePage"));
 const NotificationsPage = lazyWithReload(() => import("@/pages/NotificationsPage"));
 const AlertsPage = lazyWithReload(() => import("@/pages/AlertsPage"));
 const BillingReturnPage = lazyWithReload(() => import("@/pages/BillingReturnPage"));
@@ -249,6 +250,8 @@ function Router() {
             {FEATURES.notices && (
               <Route path="/notifications">{() => <RequireAuth component={NotificationsPage} />}</Route>
             )}
+            {FEATURES.articles && <Route path="/write">{() => <RequireAuth component={WritePage} />}</Route>}
+            {FEATURES.articles && <Route path="/write/:id">{() => <RequireAuth component={WritePage} />}</Route>}
             <Route path="/alerts">{() => <RequireAuth component={AlertsPage} />}</Route>
             <Route path="/reading">{() => <RequireAuth component={ReadingPage} />}</Route>
             <Route path="/insights">{() => <RequireAuth component={InsightsPage} />}</Route>

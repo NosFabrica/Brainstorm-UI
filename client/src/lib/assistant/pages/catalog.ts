@@ -152,6 +152,16 @@ export const ASSISTANT_PAGES: readonly AssistantPage[] = [
         },
       ]
     : []),
+  ...(FEATURES.articles
+    ? [
+        {
+          key: "write",
+          name: "Write",
+          holds: "Writing an article (long-form), and the drafts of articles they've begun.",
+          path: "/write",
+        },
+      ]
+    : []),
   {
     key: "alerts",
     name: "Alerts",
@@ -306,6 +316,8 @@ export const LEFT_OUT: Readonly<Record<string, string>> = {
   "/admin": "admins only",
   "/dev/renderers": "a development tool",
   "/dev/messages": "a development tool",
+  ...(FEATURES.articles ? {} : { "/write": "on staging only, for now" }),
+  "/write/:id": "one draft, reached from Write",
   ...(FEATURES.notices ? {} : { "/notifications": "on staging only, for now" }),
   "/dev/who-runs": "a development tool",
   "/dev/links": "a development tool",

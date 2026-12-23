@@ -1,0 +1,353 @@
+/**
+ * Writing articles (/write). With articles begun, they are listed; an article's own page (/write/<id>)
+ * is where it is written, in place and as it will be read: title, subtitle and story, with the
+ * formatting along the top. It is kept in this browser as it is typed (lib/articles/drafts) and
+ * goes nowhere until its writer presses Publish.
+ *
+ * One screen tall, as Messages is, and on a phone held to what shows above the keyboard, so the
+ * formatting stands just over it.
+ */
+import { Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
+import { ArrowLeft, FileText, PenLine, Plus, Trash2 } from "lucide-react";
+import { Link, useLocation } from "wouter";
+import { logout } from "@/accounts/login-flow";
+import { AppHeader } from "@/components/AppHeader";
+import { BusyConfirmDialog } from "@/components/BusyConfirmDialog";
+import { Button } from "@/components/ui/button";
+import { Card } from "@/components/ui/card";
+import { EmptyState } from "@/components/ui/empty-state";
+import { PublishArticle } from "@/components/write/PublishArticle";
+import { useActiveAccountDisplay } from "@/hooks/useActiveAccountDisplay";
+import { useAssistant } from "@/hooks/useAssistant";
+import { useEditingText } from "@/hooks/useEditingText";
+import { useKeyboardViewport } from "@/hooks/useKeyboardViewport";
+import {
+  applyChange,
+  hasWords,
+  newArticle,
+  wordCount,
+  type ArticleDraft,
+  type StoryChange,
+} from "@/lib/articles/article";
+import {
+  articleDraft,
+  articleDrafts,
+  dropArticle,
+  keepArticle,
+  newArticleId,
+  useArticleDrafts,
+} from "@/lib/articles/drafts";
+import { lazyWithReload } from "@/lib/lazyWithReload";
+import { pageWidth } from "@/lib/pageWidth";
+import { eventPath } from "@/lib/shareId";
+import { cn } from "@/lib/utils";
+import { publishArticle } from "@/services/notes";
+
+const StoryEditor = lazyWithReload(() => import("@/components/write/StoryEditor"));
+
+/** How long after the last key it is kept: every key of a long article would be written out whole. */
+const KEEP_AFTER_MS = 400;
+
+export default function WritePage() {
+  const user = useActiveAccountDisplay();
+  const [path] = useLocation();
+  const me = user?.pubkey;
+  const drafts = useArticleDrafts(me).filter((d) => !d.untouched);
+  // Which is written is settled as the page is come to: the first words typed make a draft of it.
+  const at = decodeURIComponent(path.split("/")[2] ?? "");
+  const [begun, setBegun] = useState<ArticleDraft | null>(null);
+  if (!user || !me) return null;
+  const fresh = at === "new" || (!at && !drafts.length);
+  if (begun && (fresh || begun.id === at))
+    return <Writing key={begun.id} me={me} author={user.displayName || "You"} start={begun} />;
+  if (fresh) {
+    setBegun(newArticle(newArticleId()));
+    return null;
+  }
+  const found = at ? articleDraft(me, at) : undefined;
+  if (found) return <Writing key={`${me}:${found.id}`} me={me} author={user.displayName || "You"} start={found} />;
+  return (
+    <div className="flex min-h-page flex-col bg-white dark:bg-slate-950">
+      <AppHeader user={user} onLogout={() => logout()} />
+      <main className={cn(pageWidth("standard"), "flex-1 py-6 sm:py-8")}>
+        <div className="mb-5 flex items-center justify-between gap-3">
+          <h1 className="text-2xl font-bold text-slate-900 dark:text-slate-100">Your drafts</h1>
+          <Button asChild>
+            <Link href="/write/new" onClick={() => setBegun(null)}>
+              <Plus className="mr-1.5 h-4 w-4" aria-hidden /> New article
+            </Link>
+          </Button>
+        </div>
+        {at && (
+          <p role="status" className="mb-4 text-sm text-slate-600 dark:text-slate-300">
+            That draft isn't in this browser.
+          </p>
+        )}
+        {drafts.length ? (
+          <DraftList me={me} drafts={drafts} />
+        ) : (
+          <EmptyState
+            icon={PenLine}
+            title="Nothing begun"
+            description="What you write is kept here until you publish it."
+          />
+        )}
+      </main>
+    </div>
+  );
+}
+
+function DraftList({ me, drafts }: { me: string; drafts: ArticleDraft[] }) {
+  const [going, setGoing] = useState<ArticleDraft | null>(null);
+  const nameOf = (d: ArticleDraft) => d.title.trim() || "Untitled";
+  return (
+    <>
+      <ul className="space-y-3">
+        {drafts.map((d) => (
+          <li key={d.id}>
+            <Card className="flex items-center gap-2 p-2 pl-4">
+              <Link
+                href={`/write/${encodeURIComponent(d.id)}`}
+                className="flex min-w-0 flex-1 items-center gap-3 rounded-lg py-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-primary/50"
+              >
+                <FileText className="h-5 w-5 shrink-0 text-slate-400" aria-hidden />
+                <span className="min-w-0">
+                  <span className="block truncate font-semibold text-slate-900 dark:text-slate-100">{nameOf(d)}</span>
+                  <span className="block truncate text-xs text-slate-500 dark:text-slate-400">
+                    {d.published ? "Changes to a published article" : "Draft"} · {wordCount(d.body)} words ·{" "}
+                    {new Date(d.at).toLocaleDateString(undefined, { month: "short", day: "numeric" })}
+                  </span>
+                </span>
+              </Link>
+              <Button variant="ghost" size="icon" aria-label={`Discard ${nameOf(d)}`} onClick={() => setGoing(d)}>
+                <Trash2 className="h-4 w-4" aria-hidden />
+              </Button>
+            </Card>
+          </li>
+        ))}
+      </ul>
+      <BusyConfirmDialog
+        open={!!going}
+        onOpenChange={(open) => !open && setGoing(null)}
+        title={`Discard "${going ? nameOf(going) : ""}"?`}
+        description={
+          going?.published
+            ? "Your changes go. The published article stays as it is."
+            : "It is only in this browser, so it can't be brought back."
+        }
+        confirmLabel="Discard"
+        destructive
+        onConfirm={async () => {
+          if (going) dropArticle(me, going.id);
+          setGoing(null);
+        }}
+      />
+    </>
+  );
+}
+
+/** A line that grows with what is typed in it. Enter goes on to what is under it. */
+function Line({
+  label,
+  value,
+  onChange,
+  onNext,
+  className,
+  autoFocus,
+}: {
+  label: string;
+  value: string;
+  onChange: (value: string) => void;
+  onNext: () => void;
+  className: string;
+  autoFocus?: boolean;
+}) {
+  const field = useRef<HTMLTextAreaElement>(null);
+  const fit = useCallback(() => {
+    const el = field.current;
+    if (!el) return;
+    el.style.height = "auto";
+    el.style.height = `${el.scrollHeight}px`;
+  }, []);
+  useLayoutEffect(fit, [fit, value]);
+  useEffect(() => {
+    window.addEventListener("resize", fit);
+    return () => window.removeEventListener("resize", fit);
+  }, [fit]);
+  return (
+    <textarea
+      ref={field}
+      rows={1}
+      autoFocus={autoFocus}
+      aria-label={label}
+      placeholder={label}
+      value={value}
+      onChange={(e) => onChange(e.target.value.replace(/\n+/g, " "))}
+      onKeyDown={(e: KeyboardEvent) => {
+        if (e.key !== "Enter" || e.nativeEvent.isComposing) return;
+        e.preventDefault();
+        onNext();
+      }}
+      className={cn(
+        "block w-full resize-none overflow-hidden bg-transparent outline-none placeholder:text-slate-400 dark:placeholder:text-slate-500",
+        className,
+      )}
+    />
+  );
+}
+
+function Writing({ me, author, start }: { me: string; author: string; start: ArticleDraft }) {
+  const [, navigate] = useLocation();
+  const assistant = useAssistant();
+  const [draft, setDraft] = useState(start);
+  const [kept, setKept] = useState<"empty" | "saving" | "saved" | "not">(hasWords(start) ? "saved" : "empty");
+  const [publishing, setPublishing] = useState(false);
+  const [bar, setBar] = useState<HTMLElement | null>(null);
+  const page = useRef<HTMLDivElement>(null);
+  const editing = useEditingText();
+  useKeyboardViewport(editing && !publishing, page);
+
+  // The last words typed that aren't kept yet, and the wait to keep them.
+  const waiting = useRef<{ draft: ArticleDraft; timer: ReturnType<typeof setTimeout> } | null>(null);
+  const keep = useCallback(() => {
+    if (!waiting.current) return;
+    clearTimeout(waiting.current.timer);
+    const { draft: last } = waiting.current;
+    waiting.current = null;
+    setKept(!keepArticle(me, last) ? "not" : hasWords(last) ? "saved" : "empty");
+  }, [me]);
+  const latest = useRef(start);
+  const write = useCallback(
+    (part: Partial<ArticleDraft>) => {
+      const next = { ...latest.current, ...part, untouched: undefined };
+      latest.current = next;
+      setDraft(next);
+      setKept("saving");
+      if (waiting.current) clearTimeout(waiting.current.timer);
+      waiting.current = { draft: next, timer: setTimeout(keep, KEEP_AFTER_MS) };
+      // A page reloaded finds it by its address.
+      const address = `/write/${encodeURIComponent(next.id)}`;
+      if (window.location.pathname !== address) navigate(address, { replace: true });
+    },
+    [keep, navigate],
+  );
+  // Left, closed or put away on a phone before the wait was up.
+  useEffect(() => {
+    window.addEventListener("pagehide", keep);
+    document.addEventListener("visibilitychange", keep);
+    return () => {
+      window.removeEventListener("pagehide", keep);
+      document.removeEventListener("visibilitychange", keep);
+      keep();
+    };
+  }, [keep]);
+
+  const words = wordCount(draft.body);
+  const ready = !!draft.title.trim() && !!draft.body.trim();
+  const story = () => page.current?.querySelector<HTMLElement>('[aria-label="Your story"]')?.focus();
+  const settle = (change: StoryChange, kept: boolean) => {
+    const now = latest.current;
+    const changed = kept ? applyChange(now, change) : now;
+    write({ ...(changed ?? now), changes: now.changes?.filter((c) => c.id !== change.id) });
+  };
+
+  return (
+    <div
+      ref={page}
+      className={cn(
+        "flex flex-col bg-background text-foreground",
+        // As pages/AssistantPage has it: the phone's tab bar steps aside while a field has focus.
+        editing
+          ? "mb-[calc(-1*var(--bs-chrome-tabbar,0px))] h-[calc(100dvh-var(--bs-bottom-chrome,0px)+var(--bs-chrome-tabbar,0px))]"
+          : "h-[calc(100dvh-var(--bs-bottom-chrome,0px))]",
+      )}
+      data-testid="page-write"
+    >
+      <header className="flex h-14 shrink-0 items-center gap-2 border-b border-border px-2 sm:px-4">
+        <Button variant="ghost" size="icon" asChild>
+          <Link
+            // With nothing begun, the drafts are only this page again.
+            href={hasWords(draft) || articleDrafts(me).length ? "/write" : "/dashboard"}
+            onClick={keep}
+            aria-label="Back"
+            title="Back"
+          >
+            <ArrowLeft className="h-5 w-5" aria-hidden />
+          </Link>
+        </Button>
+        <p role="status" className="min-w-0 flex-1 truncate text-sm text-slate-500 dark:text-slate-400">
+          {kept === "not" ? (
+            <span className="text-red-600 dark:text-red-400">Not saved: this browser is out of room</span>
+          ) : kept === "empty" ? (
+            "New article"
+          ) : kept === "saving" ? (
+            "Saving…"
+          ) : (
+            <>
+              Saved<span className="hidden sm:inline"> · only you can see this</span> · {words}{" "}
+              {words === 1 ? "word" : "words"}
+            </>
+          )}
+        </p>
+        <Button size="sm" disabled={!ready} onClick={() => (keep(), setPublishing(true))}>
+          Publish
+        </Button>
+      </header>
+      {/* On a phone it comes with the keyboard: at rest, the chat's button stands where it would be. */}
+      <div
+        ref={setBar}
+        className={cn(
+          "order-last shrink-0 border-t border-border md:order-none md:block md:border-b md:border-t-0",
+          !editing && "hidden",
+        )}
+      />
+      <main className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
+        <div className="mx-auto w-full max-w-[46rem] px-4 pb-24 pt-8 md:px-14 md:pt-12">
+          <h1 className="sr-only">Write an article</h1>
+          <Line
+            label="Title"
+            value={draft.title}
+            autoFocus={!hasWords(start)}
+            onChange={(title) => write({ title })}
+            onNext={() => page.current?.querySelector<HTMLElement>('[aria-label="Subtitle"]')?.focus()}
+            className="text-3xl font-bold leading-tight tracking-tight text-slate-900 dark:text-slate-100 sm:text-4xl"
+          />
+          <Line
+            label="Subtitle"
+            value={draft.subtitle}
+            onChange={(subtitle) => write({ subtitle })}
+            onNext={story}
+            className="mt-3 text-lg leading-snug text-slate-600 dark:text-slate-300 sm:text-xl"
+          />
+          <hr className="my-6 border-border" />
+          <Suspense fallback={<div className="min-h-56" />}>
+            <StoryEditor
+              story={draft.body}
+              changes={(draft.changes ?? []).filter((c): c is StoryChange => c.part === "story")}
+              focus={false}
+              bar={bar}
+              onChange={(body) => write({ body })}
+              onKeep={(change) => settle(change, true)}
+              onDrop={(change) => settle(change, false)}
+              onAsk={assistant ? () => assistant.open() : undefined}
+            />
+          </Suspense>
+        </div>
+      </main>
+      {publishing && (
+        <PublishArticle
+          draft={draft}
+          author={author}
+          onClose={() => setPublishing(false)}
+          onPublish={async (topics) => {
+            write({ topics });
+            keep();
+            const sent = await publishArticle(latest.current);
+            dropArticle(me, latest.current.id);
+            navigate(eventPath(sent), { replace: true });
+          }}
+        />
+      )}
+    </div>
+  );
+}

@@ -11,7 +11,7 @@ vi.mock("@/lib/relayRouting", async (original) => ({
   relayHintFor: () => undefined,
 }));
 
-import { deletePost, publishNote, publishRepost } from "./notes";
+import { deletePost, publishArticle, publishNote, publishRepost } from "./notes";
 
 const theirs = { id: "e".repeat(64), pubkey: "a".repeat(64), kind: 1, created_at: 1, content: "?", tags: [], sig: "s" };
 
@@ -36,6 +36,22 @@ describe("publishing a post", () => {
     await expect(publishNote({ text: "  " })).rejects.toThrow(/nothing/);
     h.send.mockResolvedValue({ success: false });
     await expect(publishNote({ text: "gm" })).rejects.toThrow(/No relay/);
+  });
+});
+
+describe("publishing an article", () => {
+  const article = { id: "k3x9", title: "Trams", subtitle: "", body: "Words.", topics: [], at: 1 };
+  it("signs it as long-form writing, and sends it where a post goes", async () => {
+    const sent = await publishArticle(article);
+    expect(sent.kind).toBe(30023);
+    expect(sent.tags).toContainEqual(["d", "trams-k3x9"]);
+    expect(h.send).toHaveBeenCalledWith(sent);
+  });
+  it("signs nothing unfinished, and says so where no relay takes it", async () => {
+    await expect(publishArticle({ ...article, title: "" })).rejects.toThrow(/title/);
+    expect(h.sign).not.toHaveBeenCalled();
+    h.send.mockResolvedValue({ success: false });
+    await expect(publishArticle(article)).rejects.toThrow(/No relay/);
   });
 });
 
