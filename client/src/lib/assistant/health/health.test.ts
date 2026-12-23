@@ -57,11 +57,11 @@ describe("check_account", () => {
     });
     const { output } = await turn(async () => ({
       at: 1,
-      checks: [relay("nos.lol", "fix"), relay("relay.damus.io", "ok"), relay("x.test", "fix", "dm-inbox-relays")],
+      checks: [relay("nos.lol", "fix"), relay("relay.ditto.pub", "ok"), relay("x.test", "fix", "dm-inbox-relays")],
     }));
     expect(output.suggested).toEqual({
       relays: ["wss://relay.primal.net/"],
-      "dm-inbox-relays": ["wss://auth.nostr1.com/"],
+      "dm-inbox-relays": ["wss://relay.ditto.pub/"],
     });
     expect((await turn(async () => READ)).output).not.toHaveProperty("suggested");
   });
