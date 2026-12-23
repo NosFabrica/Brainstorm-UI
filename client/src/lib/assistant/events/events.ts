@@ -64,7 +64,11 @@ const proposeTool: ToolSpec = {
         items: { type: "string" },
         description: `Relays to send it to besides their own: at most ${MAX_RELAYS}. Only where asked.`,
       },
-      replaces: { type: "string", description: "The id of a waiting proposal this one takes the place of." },
+      replaces: {
+        type: "string",
+        description:
+          "The id of a waiting proposal this one takes the place of. Give all of the change again: nothing is kept of that one.",
+      },
     },
     required: ["kind"],
     additionalProperties: false,
@@ -91,7 +95,9 @@ export const events: CapabilityModule = {
       const made = eventFrom(given, aim, base);
       if (sameAsBefore(made))
         return { status: "unchanged", message: "Their newest version says exactly that already." };
-      const replaces = typeof input.replaces === "string" ? input.replaces.trim() : "";
+      const named = typeof input.replaces === "string" ? input.replaces.trim() : "";
+      // Only one there is: an id made up would pass for a draft already looked over.
+      const replaces = proposed.some((p) => p.id === named) || write!.held(named)?.state === "waiting" ? named : "";
       const prose = PROSE.has(aim.kind) && made.content !== base?.content;
       if (prose && !replaces) {
         const toAsk = turn.toAsk([made.content]);

@@ -13,8 +13,13 @@ const shown = (over: Partial<EventProposal>, state: "waiting" | "done" = "waitin
 
 describe("EventCard", () => {
   it("shows all that would be signed, hidden characters written out, and signs on the press alone", async () => {
-    const on = shown({ kind: 30315, content: "hi\u202eevil", tags: [["d", "general"]], relays: ["wss://x.test/"] });
-    expect(screen.getByTestId("event-content")).toHaveTextContent("hi\\u202eevil");
+    const on = shown({
+      kind: 30315,
+      content: "hi\u202eevil\u{e0041}👩‍🚀",
+      tags: [["d", "general"]],
+      relays: ["wss://x.test/"],
+    });
+    expect(screen.getByTestId("event-content")).toHaveTextContent("hi\\u202eevil\\u{e0041}👩‍🚀");
     expect(screen.getByTestId("event-tags")).toHaveTextContent('["d","general"]');
     expect(screen.getByTestId("event-relays")).toHaveTextContent("wss://x.test/");
     expect(on.onSign).not.toHaveBeenCalled();

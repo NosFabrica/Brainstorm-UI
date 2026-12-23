@@ -7,7 +7,7 @@ import type { LabRead } from "@/services/assistant/relayLab";
 import type { EventBench } from "./events";
 import { cantSign } from "./kinds";
 import { fieldsChanged, heldEvent, keepEvents, withEvents } from "./propose";
-import { filtersOf, readShort } from "./read";
+import { filtersOf, readEvents, readShort } from "./read";
 import { whoTold } from "./who";
 
 const key = generateSecretKey();
@@ -104,21 +104,62 @@ describe("reading events", () => {
     expect((await read({ filters }, silent.events)).out.status).toBe("unanswered");
   });
 
-  it("asks the relays named, signing in only where told to", async () => {
-    const { events, request, from } = bench({});
-    await read({ filters: [{ kinds: [1] }], relays: [A], sign_in: true }, events);
+  it("asks the relays named once each, signing in only where told to and only where a relay wants it", async () => {
+    const shut = eose(A, [], { ended: "closed", message: "auth-required: who are you" });
+    const { events, request, from } = bench({ [A]: shut });
+    const input = { filters: [{ kinds: [1] }], relays: [A, "wss://A.test", B] };
+    await read(input, events);
     expect(from).not.toHaveBeenCalled();
-    expect(request).toHaveBeenCalledWith(A, [{ kinds: [1], limit: 20 }], { as: "me" });
+    expect(request.mock.calls.map(([r, , o]) => [r, (o as { as: string }).as])).toEqual([[A, "none"], [B, "none"]]); // prettier-ignore
+    request.mockClear();
+    await read({ ...input, sign_in: true }, events);
+    expect(request.mock.calls.map(([r, , o]) => [r, (o as { as: string }).as])).toEqual([[A, "none"], [B, "none"], [A, "me"]]); // prettier-ignore
+  });
+
+  it("isn't held up by one relay that is down, unless that relay was named", async () => {
+    vi.useFakeTimers();
+    try {
+      const mine = signed(0, { content: "{}" });
+      const { events, request } = bench({ [SEARCH]: eose(SEARCH, [mine]), [A]: eose(A, [mine]), [B]: eose(B, []) });
+      const answer = request.getMockImplementation()!;
+      request.mockImplementation((r, f) => (r === B ? new Promise<LabRead>(() => {}) : answer(r, f)));
+      const reading = readEvents({ filters: [{ kinds: [0], authors: ["me"] }] }, me, events.read);
+      await vi.advanceTimersByTimeAsync(2_600);
+      expect(await reading).toMatchObject({
+        status: "read",
+        relays: [{ answered: true }, { answered: true }, { relay: "b.test", answered: false }],
+      });
+      let done = false;
+      void readEvents({ filters: [{ kinds: [0] }], relays: [A, B] }, me, events.read).then(() => (done = true));
+      await vi.advanceTimersByTimeAsync(5_000);
+      expect(done).toBe(false);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("keeps the tags of many events, and one event's own, within what a model should read", async () => {
+    const wide = (n: number) => signed(1, { created_at: 1_700_000_000 + n, tags: Array.from({ length: 300 }, (_, i) => [`x${i}`, ...Array(50).fill("v")]) }); // prettier-ignore
+    const { events } = bench({
+      [A]: eose(
+        A,
+        Array.from({ length: 20 }, (_, n) => wide(n)),
+      ),
+    });
+    const { out } = await read({ filters: [{ kinds: [1] }] }, events);
+    expect(out.events[0].tags).toHaveLength(15);
+    expect(out.events[0].tags[0]).toHaveLength(8);
+    expect(Object.keys(out.events[0].tag_counts)).toHaveLength(20);
   });
 
   it("says what it cut, counts the tags, and never hands over a message's ciphertext", async () => {
-    const follows = signed(3, { tags: Array.from({ length: 80 }, (_, i) => ["p", String(i)]) });
+    const follows = signed(3, { tags: Array.from({ length: 280 }, (_, i) => ["p", String(i)]) });
     const dm = signed(4, { content: "secret?iv=x" });
     const long = signed(30023, { content: "x".repeat(20_000), tags: [["d", "a"]] });
     const { events } = bench({ [A]: eose(A, [follows, dm, long]) });
     const { out } = await read({ filters: [{ authors: ["me"] }] }, events);
     const by = Object.fromEntries((out.events as { kind: number }[]).map((e) => [e.kind, e])) as Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
-    expect(by[3]).toMatchObject({ tags_cut_from: 80, tag_counts: { p: 80 } });
+    expect(by[3]).toMatchObject({ tags_cut_from: 280, tag_counts: { p: 280 } });
     expect(by[4].content).toMatch(/^\(encrypted/);
     expect(by[30023]).toMatchObject({ content_cut_from: 20_000 });
   });
@@ -133,6 +174,8 @@ describe("reading events", () => {
     expect(filtersOf({ authors: [nip19.npubEncode(me)], since: "2026-01-01", limit: 9999 }, me).filters).toEqual([
       { authors: [me], since: 1_767_225_600, limit: 200 },
     ]);
+    const note = nip19.neventEncode({ id: "c".repeat(64) });
+    expect(filtersOf({ "#e": [note], "#a": [naddr], "#t": ["trams"], since: 1_767_225_600_000 }, me).filters[0]).toMatchObject({ "#e": ["c".repeat(64)], "#a": [`30023:${me}:x`], "#t": ["trams"], since: 1_767_225_600 }); // prettier-ignore
     for (const bad of [{}, { limit: 5 }, { authors: ["ana"] }, { kinds: ["0"] }, { author: [me] }, { since: "soon" }])
       expect(() => filtersOf(bad, me)).toThrow();
   });
@@ -198,6 +241,24 @@ describe("proposing an event", () => {
     ]);
   });
 
+  it("shows a change of a value's type, and proposes nothing where only the spacing would change", async () => {
+    const now = signed(0, { content: '{ "name": "ana",  "bot": "true" }' });
+    const same = await propose({ kind: 0, content_fields: { name: "ana" } }, bench({}, now).events);
+    expect(same.out.status).toBe("unchanged");
+    const typed = await propose({ kind: 0, content: '{"name":"ana","bot":true}' }, bench({}, now).events);
+    expect(fieldsChanged(typed.proposals[0])).toEqual([{ field: "bot", from: '"true"', to: "true" }]);
+  });
+
+  it("asks what to say before a note made up from a subject, whatever their profile says or it claims to replace", async () => {
+    const words = "Trams glide quietly through sleepy streets carrying dreamers, bakers, nurses and poets towards another golden morning beside rivers"; // prettier-ignore
+    const profile = signed(0, { content: JSON.stringify({ name: "ana", about: words }) });
+    const { events } = bench();
+    const input = { kind: 1, content: words, replaces: "event-made-up" };
+    const { out, proposals } = await call("propose_nostr_event", input, { ...events, who: { profile } }, "a note on trams"); // prettier-ignore
+    expect(out).toMatchObject({ status: "problems", message: expect.stringContaining("ask them") });
+    expect(proposals).toEqual([]);
+  });
+
   it("changes a list by what to add and take off, and says what goes where all of it is replaced", async () => {
     const now = signed(10002, { tags: [["r", A], ["r", B, "read"]] }); // prettier-ignore
     const edited = await propose({ kind: 10002, add_tags: [["r", SEARCH]], remove_tags: [["r", B]] }, bench({}, now).events); // prettier-ignore
@@ -218,6 +279,9 @@ describe("proposing an event", () => {
     const locked = signed(10000, { content: `${"Ab1+".repeat(40)}==` });
     const lost = await propose({ kind: 10000, content: "" }, bench({}, locked).events);
     expect(lost.out.message).toMatch(/private part/);
+    // NIP-04, and a list of one: short, and lost all the same.
+    const brief = signed(10000, { content: "c2hvcnQgY2lwaGVydGV4dA==?iv=AAAAAAAAAAAAAAAAAAAAAA==" });
+    expect((await propose({ kind: 10000, content: "" }, bench({}, brief).events)).out.message).toMatch(/private part/);
     const kept = await propose({ kind: 10000, add_tags: [["p", me]] }, bench({}, locked).events);
     expect(kept.proposals[0].content).toBe(locked.content);
   });

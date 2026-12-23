@@ -22,6 +22,7 @@ import { DRAFT_POST } from "@/lib/assistant/posts/posts";
 import { postsDrafted, withRoom } from "@/lib/assistant/history";
 import { openAsk } from "@/lib/assistant/writing/ask";
 import { voice } from "@/lib/assistant/writing/voice";
+import { events } from "@/lib/assistant/events/events";
 import { openDesk } from "@/lib/assistant/writing/writing";
 import { inTime } from "@/lib/inTime";
 import type {
@@ -87,7 +88,8 @@ export async function assistantTurn<T extends { tags: string[][] }>(
   // What a draft is held to: all that was said, what a long conversation let go of too, and what the
   // screen says. What they published before is how they write, and nothing they said now.
   const heardNow = () => [...history, ...messages.slice(kept.length)];
-  const toldNow = () => open.filter((c) => c.id !== voice.id).flatMap((c) => c.context ?? []);
+  const toldNow = (less?: string) =>
+    open.filter((c) => c.id !== voice.id && c.id !== less).flatMap((c) => c.context ?? []);
   const context: TurnContext = {
     history: kept,
     said,
@@ -96,7 +98,8 @@ export async function assistantTurn<T extends { tags: string[][] }>(
       if (!ended) deps.doing?.(step);
     },
     desk: openDesk(heardNow, toldNow, () => mine),
-    toAsk: openAsk(heardNow, toldNow),
+    // Their profile is no more to say about a subject: with it counted, one long enough would have a post written from it.
+    toAsk: openAsk(heardNow, () => toldNow(events.id)),
     get mine() {
       return mine;
     },

@@ -79,6 +79,16 @@ describe("signEvent", () => {
     expect(h.signAs).toHaveBeenCalledTimes(1);
   });
 
+  it("never makes a second one of one that may be out, where relays then refuse it", async () => {
+    h.publish.mockResolvedValueOnce({ success: false, unanswered: true });
+    const unsure = await signEvent(status, me);
+    h.publish.mockResolvedValueOnce({ success: false, error: "blocked" });
+    const again = await signEvent(unsure, me);
+    expect(again).toMatchObject({ state: "unsure", error: expect.stringContaining("blocked") });
+    await signEvent(again, me);
+    expect(h.signAs).toHaveBeenCalledTimes(1);
+  });
+
   it("leaves it waiting where they closed the prompt", async () => {
     h.signAs.mockRejectedValueOnce(new Error("closed"));
     expect(await signEvent(status, me)).toBe(status);

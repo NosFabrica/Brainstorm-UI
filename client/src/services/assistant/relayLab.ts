@@ -227,6 +227,7 @@ class Connection {
   constructor(
     readonly url: string,
     open: (url: string) => LabSocket,
+    private verify: (event: NostrEvent) => boolean = safeVerify,
   ) {
     this.socket = open(url);
     this.opened = new Promise<void>((resolve, reject) => {
@@ -267,7 +268,7 @@ class Connection {
       const event = b as NostrEvent;
       // Past the cap an event is only counted: checking a signature nobody keeps is time spent for nothing.
       if (sub.events.length >= LAB_LIMITS.events) sub.dropped++;
-      else if (!event || typeof event !== "object" || !safeVerify(event)) sub.invalid++;
+      else if (!event || typeof event !== "object" || !this.verify(event)) sub.invalid++;
       else sub.events.push(event);
     } else if (type === "EOSE" && typeof a === "string") {
       this.subs.get(a)?.done.resolve({ ended: "eose" });
@@ -410,6 +411,25 @@ function safeVerify(event: NostrEvent): boolean {
 export class RelayLab {
   readonly log: LabAction[] = [];
   private connections = new Map<string, Connection>();
+  private verified = new Set<string>();
+  private closed = false;
+  /**
+   * The same event comes from most relays asked. Its signature is checked once; its hash each time, as
+   * that is what ties the signature to what this relay sent.
+   */
+  private verifyOnce = (event: NostrEvent): boolean => {
+    const key = `${event.id}:${event.sig}`;
+    if (!this.verified.has(key)) {
+      if (!safeVerify(event)) return false;
+      this.verified.add(key);
+      return true;
+    }
+    try {
+      return getEventHash(event) === event.id;
+    } catch {
+      return false;
+    }
+  };
   /** Those still opening: two asks at once share one socket, and both wait for it. */
   private opening = new Map<string, Promise<Connection>>();
   private relays = new Set<string>();
@@ -665,6 +685,7 @@ export class RelayLab {
 
   /** Every socket closed: the turn is over. */
   close() {
+    this.closed = true;
     this.connections.forEach((c) => c.close());
     this.connections.clear();
   }
@@ -701,7 +722,7 @@ export class RelayLab {
     // A connection that fails is tried once more, a moment later: a relay can turn away one of
     // several sockets opened at once from the same browser.
     for (let attempt = 0; ; attempt++) {
-      const conn = new Connection(url, open);
+      const conn = new Connection(url, open, this.verifyOnce);
       this.connections.set(key, conn);
       try {
         await conn.opened;
@@ -711,6 +732,8 @@ export class RelayLab {
         conn.close();
         if (attempt >= 1) throw e;
         await new Promise((r) => setTimeout(r, RETRY_MS));
+        // The turn may have ended meanwhile: a socket opened now is one nobody closes.
+        if (this.closed) throw e;
       }
     }
   }

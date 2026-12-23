@@ -17,12 +17,12 @@ const QUIET =
 const BOX =
   "max-h-60 overflow-y-auto overscroll-contain whitespace-pre-wrap break-words rounded-lg bg-slate-50 p-2 text-xs text-slate-800 dark:bg-slate-800/60 dark:text-slate-200";
 
-/** Text as it is: characters that hide, or turn what follows them around, are written out. */
+/** Text as it is: characters that hide, or turn what follows them around, are written out. Joiners make emoji and script. */
 const plain = (text: string) =>
-  text.replace(
-    /[\u200b\u200e\u200f\u202a-\u202e\u2060\u2066-\u2069\ufeff]/g,
-    (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, "0")}`,
-  );
+  text.replace(/(?![\n\t\u200c\u200d])[\p{Cc}\p{Cf}]/gu, (c) => {
+    const code = c.codePointAt(0)!.toString(16);
+    return code.length > 4 ? `\\u{${code}}` : `\\u${code.padStart(4, "0")}`;
+  });
 
 function Tags({ title, tags, testId }: { title: string; tags: string[][]; testId: string }) {
   if (!tags.length) return null;

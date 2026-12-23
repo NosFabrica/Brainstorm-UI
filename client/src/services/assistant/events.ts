@@ -97,6 +97,8 @@ export async function signEvent(event: HeldEvent, me: string): Promise<HeldEvent
       signed,
       error: "No relay confirmed it in time, so it may be out already. Trying again sends the same one.",
     };
+  // One that may be out already stays so: made anew, it would stand twice.
+  if (event.state === "unsure") return { ...event, error: `Relays didn't take it this time: ${sent.error}` };
   return failed(event, sent.error || "No relay took it.");
 }
 

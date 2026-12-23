@@ -7,11 +7,11 @@
 import { nip19, type NostrEvent } from "nostr-tools";
 import type { ToolSpec } from "@/lib/assistant/types";
 import { kindLabel } from "@/lib/kindLabel";
-import { beats } from "@/lib/newerEvent";
+import { addressOf, isNewerVersion } from "@/lib/newestPerAddress";
 import { SEARCH_RELAY, SEARCH_RELAY_READ_TOKEN } from "@/lib/relays";
 import type { LabRead } from "@/services/assistant/relayLab";
 import type { RelayBench } from "@/lib/assistant/relays/tools";
-import { addressIn } from "./kinds";
+import { isReplaced } from "./kinds";
 
 export const READ_EVENTS = "read_nostr_events";
 
@@ -23,8 +23,15 @@ const MOST_LIMIT = 200;
 const SHOWN = 20;
 const CONTENT_ALL = 24_000;
 const CONTENT_ONE = 8_000;
-const TAGS_ONE = 60;
+/** Tags they share, the most of one event, and the least each has where there are many. */
+const TAGS_ALL = 300;
+const TAGS_ONE = 200;
+const TAGS_LEAST = 12;
 const TAG_VALUE = 300;
+const TAG_PARTS = 8;
+const TAG_NAMES = 20;
+/** Once half the usual relays have answered, how long the rest have: one that is down would hold up every read. */
+const STRAGGLE_MS = 2_500;
 
 /** Where events are read from: the turn's relay bench, and which relays to ask where none is named. */
 export interface EventReading {
@@ -89,10 +96,20 @@ function keyOf(value: unknown, me: string): { pubkey: string; relays: string[] }
 }
 
 function secondsOf(value: unknown, key: string): number {
-  if (typeof value === "number" && Number.isFinite(value)) return Math.floor(value);
+  // Milliseconds are taken for what they are: as seconds they are a date no event has.
+  if (typeof value === "number" && Number.isFinite(value)) return Math.floor(value > 1e11 ? value / 1000 : value);
   const at = typeof value === "string" ? Date.parse(value) : NaN;
   if (Number.isNaN(at)) throw new Problem(`${key} is Unix seconds, or a date such as "2026-01-31".`);
   return Math.floor(at / 1000);
+}
+
+/** What a tag is asked for by: an event's link as its id, an address's as the address. */
+function tagged(key: string, value: string): string {
+  const link = /^#[eqa]$/i.test(key) ? decoded(value) : null;
+  if (link?.type === "note") return link.data;
+  if (link?.type === "nevent") return link.data.id;
+  if (link?.type === "naddr") return `${link.data.kind}:${link.data.pubkey}:${link.data.identifier}`;
+  return value;
 }
 
 const listOf = (value: unknown, key: string): unknown[] => {
@@ -141,7 +158,7 @@ export function filtersOf(given: unknown, me: string): { filters: Filter[]; auth
     else if (key === "search") {
       if (typeof value !== "string") throw new Problem("search is text.");
       if (value.trim()) out.search = value.trim();
-    } else if (/^#[a-zA-Z]$/.test(key)) out[key] = listOf(value, key).map(String);
+    } else if (/^#[a-zA-Z]$/.test(key)) out[key] = listOf(value, key).map((v) => tagged(key, String(v)));
     else if (key !== "limit") throw new Problem(`A filter has no ${JSON.stringify(key)}.`);
   }
   if (!Object.keys(out).length && !ids?.length && !addresses.length)
@@ -154,14 +171,19 @@ export function filtersOf(given: unknown, me: string): { filters: Filter[]; auth
   return { filters: [...own, ...addresses], authors, hints };
 }
 
-const hostOf = (url: string) => url.replace(/^wss?:\/\//, "").replace(/\/+$/, "");
+const hostOf = (url: string) =>
+  url
+    .trim()
+    .replace(/^wss?:\/\//i, "")
+    .replace(/\/+$/, "")
+    .toLowerCase();
 const cut = (text: string, most: number) => (text.length > most ? `${text.slice(0, most)}…` : text);
 const PRIVATE = new Set([4, 13, 1059]);
 
 /** An event as the model reads it. What is cut is said to be, with how much there was. */
-function shown(event: NostrEvent, me: string, room: number) {
-  const counts: Record<string, number> = {};
-  for (const [name] of event.tags) counts[name] = (counts[name] ?? 0) + 1;
+function shown(event: NostrEvent, me: string, room: number, tagRoom: number) {
+  const counts = new Map<string, number>();
+  for (const [name] of event.tags) counts.set(cut(String(name), 40), (counts.get(cut(String(name), 40)) ?? 0) + 1);
   const locked = PRIVATE.has(event.kind);
   return {
     id: event.id,
@@ -172,8 +194,11 @@ function shown(event: NostrEvent, me: string, room: number) {
     date: new Date(event.created_at * 1000).toISOString(),
     content: locked ? `(encrypted, ${event.content.length} characters)` : cut(event.content, room),
     ...(!locked && event.content.length > room && { content_cut_from: event.content.length }),
-    tags: event.tags.slice(0, TAGS_ONE).map((t) => t.map((v) => cut(String(v), TAG_VALUE))),
-    ...(event.tags.length > TAGS_ONE && { tags_cut_from: event.tags.length, tag_counts: counts }),
+    tags: event.tags.slice(0, tagRoom).map((t) => t.slice(0, TAG_PARTS).map((v) => cut(String(v), TAG_VALUE))),
+    ...(event.tags.length > tagRoom && {
+      tags_cut_from: event.tags.length,
+      tag_counts: Object.fromEntries([...counts].sort((a, b) => b[1] - a[1]).slice(0, TAG_NAMES)),
+    }),
   };
 }
 
@@ -181,6 +206,27 @@ function shown(event: NostrEvent, me: string, room: number) {
 const dated = (event: NostrEvent) => Number.isFinite(event.created_at) && Math.abs(event.created_at) < 8.64e12;
 
 type Asked = LabRead | { relay: string; refused: string };
+
+/** Every answer, but for those still out a while after half of the relays answered: these are told as not waited for. */
+function mostOf(asking: Promise<Asked>[], relays: string[]): Promise<Asked[]> {
+  return new Promise((resolve) => {
+    const got: (Asked | undefined)[] = relays.map(() => undefined);
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const end = () => {
+      clearTimeout(timer);
+      resolve(got.map((a, i) => a ?? { relay: relays[i], refused: "no answer yet, and it wasn't waited for" }));
+    };
+    asking.forEach((ask, i) => {
+      void ask.then((answer) => {
+        got[i] = answer;
+        const heard = got.filter((a) => a && !("refused" in a) && a.ended === "eose").length;
+        if (got.every(Boolean)) end();
+        else if (heard * 2 >= relays.length) timer ??= setTimeout(end, STRAGGLE_MS);
+      });
+    });
+    if (!asking.length) end();
+  });
+}
 
 export async function readEvents(input: unknown, me: string, bench: EventReading): Promise<Record<string, unknown>> {
   const { filters: given, relays: named, sign_in } = (input ?? {}) as Record<string, unknown>;
@@ -190,23 +236,30 @@ export async function readEvents(input: unknown, me: string, bench: EventReading
   if (filters.length > MAX_FILTERS) throw new Problem(`At most ${MAX_FILTERS} filters, a naddr counting as one.`);
   const theirs = Array.isArray(named) ? named.filter((r): r is string => typeof r === "string" && !!r.trim()) : [];
   if (theirs.length > MAX_RELAYS) throw new Problem(`At most ${MAX_RELAYS} relays a call.`);
-  let relays = [...new Set(theirs)];
+  /** Each once, however its address is written. */
+  const once = (urls: string[]) => [...new Map(urls.map((r) => [hostOf(r), r] as const).reverse()).values()].reverse();
+  let relays = once(theirs);
   if (!relays.length) {
     const usual = await bench.from([...new Set(parsed.flatMap((p) => p.authors))]);
     const hints = parsed.flatMap((p) => p.hints).filter((r) => r.startsWith("wss://"));
     // Where a link says it is, right after Brainstorm's own.
-    relays = [...new Set([...usual.slice(0, 1), ...hints.slice(0, 2), ...usual.slice(1)])].slice(0, MAX_RELAYS);
+    relays = once([...usual.slice(0, 1), ...hints.slice(0, 2), ...usual.slice(1)]).slice(0, MAX_RELAYS);
   }
-  const answers = await Promise.all(
-    relays.map((relay): Promise<Asked> => {
-      // Brainstorm's relay answers a plain read only with one of its search tokens (lib/relays).
-      const ours = hostOf(relay) === hostOf(SEARCH_RELAY);
-      const ask = ours ? filters.map((f) => (f.search ? f : { ...f, search: SEARCH_RELAY_READ_TOKEN })) : filters;
-      return bench
-        .request(relay, ask, { as: sign_in === true ? "me" : "none" })
-        .catch((e: unknown) => ({ relay, refused: e instanceof Error ? e.message : String(e) }));
-    }),
-  );
+  const asking = relays.map(async (relay): Promise<Asked> => {
+    // Brainstorm's relay answers a plain read only with one of its search tokens (lib/relays).
+    const ours = hostOf(relay) === hostOf(SEARCH_RELAY);
+    const ask = ours ? filters.map((f) => (f.search ? f : { ...f, search: SEARCH_RELAY_READ_TOKEN })) : filters;
+    try {
+      const read = await bench.request(relay, ask, { as: "none" });
+      // Signed in only where it is asked for: the rest answer anyone, and needn't know who reads.
+      const refused = read.ended === "closed" && /^(auth-required|restricted):/.test(read.message ?? "");
+      return sign_in === true && refused ? await bench.request(relay, ask, { as: "me" }) : read;
+    } catch (e) {
+      return { relay, refused: e instanceof Error ? e.message : String(e) };
+    }
+  });
+  // Relays named, and a sign-in the person may be answering, are waited for.
+  const answers = await (theirs.length || sign_in === true ? Promise.all(asking) : mostOf(asking, relays));
 
   const found = new Map<string, { event: NostrEvent; on: string[] }>();
   const newest = new Map<string, NostrEvent>();
@@ -220,13 +273,14 @@ export async function readEvents(input: unknown, me: string, bench: EventReading
         continue;
       }
       found.set(event.id, { event, on: [hostOf(answer.relay)] });
-      const at = addressIn(event);
-      if (at && beats(event, newest.get(at))) newest.set(at, event);
+      const at = addressOf(event);
+      if (isNewerVersion(event, newest.get(at))) newest.set(at, event);
     }
   }
   const all = [...found.values()].sort((a, b) => b.event.created_at - a.event.created_at);
   const some = all.slice(0, SHOWN);
   const room = Math.min(CONTENT_ONE, Math.floor(CONTENT_ALL / Math.max(1, some.length)));
+  const tagRoom = Math.min(TAGS_ONE, Math.max(TAGS_LEAST, Math.floor(TAGS_ALL / Math.max(1, some.length))));
   const answered = answers.some((a) => !("refused" in a) && (a.ended === "eose" || a.events.length > 0));
   const heard = answers.map((a) =>
     "refused" in a
@@ -252,10 +306,9 @@ export async function readEvents(input: unknown, me: string, bench: EventReading
     found: all.length,
     ...(all.length > some.length && { not_shown: all.length - some.length }),
     events: some.map(({ event, on }) => {
-      const at = addressIn(event);
-      const last = at && newest.get(at);
+      const last = isReplaced(event.kind) && newest.get(addressOf(event));
       return {
-        ...shown(event, me, room),
+        ...shown(event, me, room, tagRoom),
         on,
         ...(last && (last.id === event.id ? { newest_found: true } : { replaced_by: last.id })),
       };

@@ -79,7 +79,8 @@ const jsonIn = (text: string): Record<string, unknown> | null => {
 };
 
 /** NIP-44, or NIP-04 with its iv: a list's private part, which only their signer opens. */
-const isSealed = (content: string) => /^[A-Za-z0-9+/]{60,}={0,2}(?:\?iv=[A-Za-z0-9+/=]+)?$/.test(content.trim());
+const isSealed = (content: string) =>
+  /^(?:[A-Za-z0-9+/]{60,}={0,2}|[A-Za-z0-9+/]+={0,2}\?iv=[A-Za-z0-9+/=]+)$/.test(content.trim());
 
 export interface Given {
   kind?: unknown;
@@ -136,6 +137,10 @@ export function eventFrom(
     const next = Object.entries({ ...now, ...fields }).filter(([, v]) => v !== null);
     content = JSON.stringify(Object.fromEntries(next));
   }
+  // JSON over JSON is written out from what its fields are, which is what the card shows; the same fields are no change.
+  const [before, after] = [jsonIn(base?.content ?? ""), jsonIn(content)];
+  if (base && before && after)
+    content = fieldsChanged({ content, was: { content: base.content } })!.length ? JSON.stringify(after) : base.content;
   if (kind === 0 && !jsonIn(content)) throw new Problem("a profile's content is a JSON object. Use content_fields.");
   if (base && content !== base.content && isSealed(base.content))
     throw new Problem("its content is its private part, encrypted, and would be lost. Leave content out to keep it.");
@@ -164,16 +169,21 @@ export interface FieldChange {
   from?: string;
   to?: string;
 }
-const said = (v: unknown) => (v === undefined ? undefined : typeof v === "string" ? v : JSON.stringify(v));
+/** Text as it is, and anything else as JSON; text that reads as JSON of another type keeps its quotes. */
+const said = (v: unknown) => {
+  if (v === undefined) return undefined;
+  if (typeof v !== "string") return JSON.stringify(v);
+  return /^(?:-?\d+(?:\.\d+)?|true|false|null)$/.test(v) ? JSON.stringify(v) : v;
+};
 
 /** Of content that was and is JSON, the fields that change; null where it isn't. */
-export function fieldsChanged(p: Pick<EventProposal, "content" | "was">): FieldChange[] | null {
+export function fieldsChanged(p: { content: string; was?: Pick<Replaced, "content"> }): FieldChange[] | null {
   const now = jsonIn(p.content);
   const before = p.was && jsonIn(p.was.content);
   if (!now || !before) return null;
   return [...new Set([...Object.keys(before), ...Object.keys(now)])]
-    .map((field) => ({ field, from: said(before[field]), to: said(now[field]) }))
-    .filter((c) => c.from !== c.to);
+    .filter((field) => JSON.stringify(before[field]) !== JSON.stringify(now[field]))
+    .map((field) => ({ field, from: said(before[field]), to: said(now[field]) }));
 }
 
 export const heldEvent = (p: EventProposal): HeldEvent => ({ ...p, state: "waiting", heard: "waiting" });
@@ -186,6 +196,7 @@ export const isHeldEvent = (e: Partial<HeldEvent> | null): e is HeldEvent =>
   typeof e.state === "string" &&
   isTags(e.tags) &&
   Array.isArray(e.relays) &&
+  e.relays.every((r) => typeof r === "string") &&
   (e.was === undefined ||
     (typeof e.was?.id === "string" &&
       typeof e.was.created_at === "number" &&
