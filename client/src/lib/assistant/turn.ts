@@ -91,6 +91,7 @@ export async function assistantTurn<T extends { tags: string[][] }>(
   const parts = (): TurnParts<T> => ({
     outcomes: [],
     posts: [],
+    acts: [],
     feed: null,
     notices: null,
     page: null,

@@ -21,7 +21,8 @@ what it was told.
   policy, and nginx serves it with its own headers.
 - **The app answers a short list of reads, and nothing else** (`services/assistant/screens.ts`): search, events,
   follows, ranks, and who talked about what. The app picks the relays, refuses private kinds, and caps how many reads a
-  run makes. There is no call that publishes, signs, changes a setting or opens a page.
+  run makes. There is no call that publishes, signs, changes a setting or opens a page. A list may offer what the person
+  can do to it, by name; the card and the signing are the app's ([ADR 0017](0017-the-assistant-proposes-acts-and-the-person-signs.md)).
 - **It describes a screen; the app draws it** (`lib/assistant/screens/view.ts`). Never HTML. A post is named by its id,
   and only one the run really read is shown, so a program can't put words in someone's mouth. Everything it describes is
   checked and cut to size, each block and the screen as a whole, since a screen is saved with its conversation.

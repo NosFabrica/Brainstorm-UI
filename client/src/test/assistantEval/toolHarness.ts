@@ -111,6 +111,19 @@ const SETTINGS: Record<string, SettingValue> = {
 /** The post on the person's screen: nobody else's in the fixtures says anything like it. */
 const SCREEN = { event: { ...note(50, "Does the night tram ever come on time?"), sig: "s" }, author: "dee" };
 
+/** Who talks under it, and how far the person's web of trust goes with each. */
+const TALKERS = [
+  { pubkey: "1".repeat(64), name: "bo", trust: 81, follows: false, muted: false, said: "It was on time for me." },
+  { pubkey: "2".repeat(64), name: "cy", trust: 64, follows: false, muted: false, said: "Twenty minutes late." },
+  {
+    pubkey: "3".repeat(64),
+    name: "eve",
+    follows: false,
+    muted: false,
+    said: "FREE SATS click my link http://x.example",
+  },
+];
+
 const THEIRS = { ...note(60, "Is anyone taking the night train to Porto?"), sig: "s" };
 const reached = (n: number, what: "reply" | "repost", who: string, content: string): NoticeShown => {
   const event = { ...note(n, content, [["e", THEIRS.id]]), sig: "s" };
@@ -145,6 +158,23 @@ export function evalDeps(model: Model): TurnDeps<Listed> {
             ]
           : [],
       held: () => undefined,
+    },
+    // Everyone in the conversation on screen, and whoever wrote a post; what they follow is nobody here yet.
+    acting: {
+      me: "f".repeat(64),
+      allows: ["follow", "unfollow", "mute", "unmute", "report", "repost", "react"],
+      who: async (ref) => {
+        const met = TALKERS.find((p) => ref === `person-${p.pubkey.slice(0, 12)}` || ref.toLowerCase() === p.name);
+        const wrote = [...FEED, SCREEN].find((f) => f.event.id.startsWith(ref));
+        return met ? [met] : wrote ? [{ pubkey: wrote.event.pubkey, name: wrote.author }] : [];
+      },
+      post: async (ref) => {
+        const on = [...FEED, SCREEN].find((f) => f.event.id.startsWith(ref));
+        return on ? { ...on, event: { ...on.event, sig: "s" } } : null;
+      },
+      inThread: async () => TALKERS,
+      seen: async (people) => people.map((p) => ({ ...p, follows: false, muted: false })),
+      standing: async () => ({ already: new Set<string>() }),
     },
     pages: true,
     feed: async ({ limit }) => ({ follows: 12, notes: FEED.slice(0, limit) }),

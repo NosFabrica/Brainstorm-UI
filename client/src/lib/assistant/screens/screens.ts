@@ -11,7 +11,8 @@
 import type { AgentMessage, CapabilityModule, ToolSpec } from "@/lib/assistant/types";
 import { BUILT } from "@/lib/assistant/claims";
 import { postRef } from "@/lib/assistant/posts/posts";
-import { CODE_MOST, PROGRAM_API, type ControlValues } from "./program";
+import { personRef } from "@/lib/assistant/actions/actions";
+import { CODE_MOST, offersTold, PROGRAM_API, type ControlValues } from "./program";
 import { valuesOf, type Block, type Control, type LeafBlock, type ScreenRun } from "./view";
 
 export const WORK_WITH_SCREENS = "work_with_screens";
@@ -112,7 +113,7 @@ const TOLD_MOST = 16_000;
 const cut = (text: string, most: number) => (text.length > most ? `${text.slice(0, most)}…` : text);
 
 /** A screen as the model reads it: each block, its posts by who and how they start. */
-function outlineOf(run: ScreenRun, withIds: boolean) {
+function outlineOf(run: ScreenRun, withIds: boolean, withPeople: boolean) {
   const posts = new Map(run.posts.map((p) => [p.id, p]));
   let told = 0;
   const some = <T, U>(items: T[], most: number, as: (item: T) => U) => ({
@@ -137,12 +138,18 @@ function outlineOf(run: ScreenRun, withIds: boolean) {
               text: cut(post.content, POST_TEXT),
             };
           }),
+          ...(block.offer && { offer: block.offer }),
         };
       }
       case "people":
         return {
           type: "people",
-          ...some(block.items, ROWS_TOLD, ({ pubkey, note }) => ({ name: run.names[pubkey], ...(note && { note }) })),
+          ...some(block.items, ROWS_TOLD, ({ pubkey, note }) => ({
+            ...(withPeople && { id: personRef(pubkey) }),
+            name: run.names[pubkey],
+            ...(note && { note }),
+          })),
+          ...(block.offer && { offer: block.offer }),
         };
       case "table":
         return {
@@ -258,6 +265,7 @@ export const screens: CapabilityModule = {
     // Its turns may have been let go for room (../history), with its screens still on their cards.
     const before = workedOnScreens(turn.history) || bench.here().length > 0;
     let opened = before;
+    const program = `${PROGRAM_API}${offersTold(deps.acting?.allows ?? [])}`;
     const made = new Map<string, ScreenMade>();
     /** Programs that failed, by the id they were run under, so the next try can name the screen it puts right. */
     const failing = new Map<string, ScreenSource>();
@@ -307,7 +315,7 @@ export const screens: CapabilityModule = {
           screen: source.id,
           title,
           shown: "The person sees it as a card beside your reply. They can keep it, and change its controls.",
-          blocks: outlineOf(ran, !!deps.answering),
+          blocks: outlineOf(ran, !!deps.answering || !!deps.acting, !!deps.acting),
           ...(ran.controls.length && { controls: ran.controls }),
           ...(ran.logs.length && { logs: ran.logs }),
         };
@@ -333,7 +341,7 @@ export const screens: CapabilityModule = {
       claims: [BUILT],
       rules: [],
       get context() {
-        return before ? [PROGRAM_API, ...namedOf(bench)] : [];
+        return before ? [program, ...namedOf(bench)] : [];
       },
       long: { steps: SCREEN_STEPS, lastStep: LAST_STEP, stopped: STOPPED },
       // One at a time, in the order asked: a run is many reads.
@@ -342,7 +350,7 @@ export const screens: CapabilityModule = {
         opened = true;
         const input = (call.input ?? {}) as Record<string, unknown>;
         if (call.name === WORK_WITH_SCREENS)
-          return { status: "ready", tools: SCREEN_TOOLS, kept: bench.kept(), ...(!before && { program: PROGRAM_API }) };
+          return { status: "ready", tools: SCREEN_TOOLS, kept: bench.kept(), ...(!before && { program }) };
         if (call.name === READ_PROGRAM) {
           const screen = find(input.screen);
           return screen

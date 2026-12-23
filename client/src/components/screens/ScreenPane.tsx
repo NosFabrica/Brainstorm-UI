@@ -13,6 +13,7 @@ import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Slider } from "@/components/ui/slider";
 import { Switch } from "@/components/ui/switch";
+import type { HeldAct } from "@/lib/assistant/actions/act";
 import { keepScreen, useKeptScreens } from "@/lib/assistant/screens/kept";
 import type { ControlValue, ControlValues } from "@/lib/assistant/screens/program";
 import { ProgramFailed, type ScreenSource } from "@/lib/assistant/screens/screens";
@@ -81,6 +82,7 @@ export function ScreenPane({
   run,
   onRan,
   onOpen,
+  onAct,
   autoRun = false,
   aside,
 }: {
@@ -91,6 +93,8 @@ export function ScreenPane({
   /** Run again, with what its controls were set to then. */
   onRan: (run: ScreenRun, values: ControlValues) => void;
   onOpen?: (e: MouseEvent) => void;
+  /** Told how something done from one of its buttons stands (components/acts/ScreenOffers). */
+  onAct?: (act: HeldAct) => void;
   /** Run as it is opened, where there is nothing of it to show. */
   autoRun?: boolean;
   /** More to do with it, at the end of its buttons. */
@@ -212,7 +216,7 @@ export function ScreenPane({
       {run && !run.blocks.length && (
         <p className="text-sm text-slate-500 dark:text-slate-400">It ran, and had nothing to show.</p>
       )}
-      {run && <ScreenBlocks key={run.at} run={run} onOpen={onOpen} />}
+      {run && <ScreenBlocks key={run.at} run={run} onOpen={onOpen} onAct={onAct} />}
     </div>
   );
 }

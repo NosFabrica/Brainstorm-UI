@@ -11,6 +11,7 @@ import type { NostrEvent } from "nostr-tools";
 import { requireActiveAccount, signAs } from "@/accounts/signing";
 import { getSeenRelays } from "applesauce-core/helpers/relays";
 import { cantAnswer, postTemplate, unpicked, type PostWords } from "@/lib/postTemplate";
+import { reactionTemplate } from "@/lib/reactionTemplate";
 import { repostTemplate } from "@/lib/repostTemplate";
 import { relayHintFor, tagWithHint } from "@/lib/relayRouting";
 import { publishToRelays } from "@/services/nostr";
@@ -28,16 +29,32 @@ export async function publishNote(post: PostWords): Promise<NostrEvent> {
   return signed;
 }
 
+/** How many relays are enough to call it published, for several in a row: the rest are still sent it, unwaited for. */
+export type Enough = Parameters<typeof publishToRelays>[2];
+
 /** Signs and publishes a repost (NIP-18). Throws where it can't be, isn't signed, or no relay takes it. */
-export async function publishRepost(on: NostrEvent): Promise<NostrEvent> {
+export const publishRepost = (on: NostrEvent, enough?: Enough): Promise<NostrEvent> =>
+  publishOn(on, (at) => repostTemplate(on, at), "No relay took the repost.", enough);
+
+/** Signs and publishes a reaction (NIP-25). Throws as a repost does. */
+export const publishReaction = (on: NostrEvent, content: string, enough?: Enough): Promise<NostrEvent> =>
+  publishOn(on, (at) => reactionTemplate(on, content, at), "No relay took the reaction.", enough);
+
+/** Publishes something that points at a post: `template` is handed a relay the post can be found at. */
+async function publishOn(
+  on: NostrEvent,
+  template: (at: string | undefined) => { kind: number; content: string; tags: string[][] },
+  refused: string,
+  enough?: Enough,
+): Promise<NostrEvent> {
   const why = cantAnswer(on);
   if (why) throw new Error(why);
   const account = requireActiveAccount();
-  // NIP-18 wants a relay it can be found at: where its author keeps their posts, else where it was seen.
+  // Where its author keeps their posts, else where it was seen.
   const at = relayHintFor(on.pubkey) ?? [...(getSeenRelays(on) ?? [])][0];
-  const signed = (await signAs(account, repostTemplate(on, at))) as NostrEvent;
-  const sent = await publishToRelays(signed as never);
-  if (!sent.success) throw new Error(sent.error || "No relay took the repost.");
+  const signed = (await signAs(account, template(at))) as NostrEvent;
+  const sent = await publishToRelays(signed as never, [], enough);
+  if (!sent.success) throw new Error(sent.error || refused);
   return signed;
 }
 
@@ -46,7 +63,7 @@ export async function publishRepost(on: NostrEvent): Promise<NostrEvent> {
  * relay may not follow it, and copies may be kept elsewhere. Throws where it isn't signed, or no
  * relay takes it.
  */
-export async function deletePost(post: NostrEvent): Promise<void> {
+export async function deletePost(post: NostrEvent, enough?: Enough): Promise<void> {
   const account = requireActiveAccount();
   if (post.pubkey !== account.pubkey) throw new Error("Only the account that published it can delete it.");
   const signed = await signAs(account, {
@@ -58,6 +75,6 @@ export async function deletePost(post: NostrEvent): Promise<void> {
       ...post.tags.filter((t) => t[0] === "p"),
     ],
   });
-  const sent = await publishToRelays(signed as never);
+  const sent = await publishToRelays(signed as never, [], enough);
   if (!sent.success) throw new Error(sent.error || "No relay took the request.");
 }

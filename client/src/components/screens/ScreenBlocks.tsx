@@ -7,6 +7,7 @@ import { Link } from "wouter";
 import type { NostrEvent } from "nostr-tools";
 import { ChartPlot } from "@/components/ChartPlot";
 import { DefaultAvatarImg } from "@/components/share/DefaultAvatarImg";
+import { ScreenOffers } from "@/components/acts/ScreenOffers";
 import { ShareNoteCard } from "@/components/share/ShareNoteCard";
 import { AllResultRow } from "@/components/search/AllResultRow";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
@@ -15,8 +16,10 @@ import { Card } from "@/components/ui/card";
 import { StatTile } from "@/components/ui/stat-tile";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useLiveProfiles } from "@/hooks/useLiveProfile";
-import { nameIn } from "@/lib/displayName";
+import { nameIn, shortNpub } from "@/lib/displayName";
 import { eventPath, profilePath } from "@/lib/shareId";
+import { ACTS_ON } from "@/lib/assistant/actions/allowed";
+import type { HeldAct } from "@/lib/assistant/actions/act";
 import { peopleOf, type Block, type LeafBlock, type ScreenRun } from "@/lib/assistant/screens/view";
 
 type Profiles = ReturnType<typeof useLiveProfiles>;
@@ -24,6 +27,30 @@ interface Drawn {
   run: Pick<ScreenRun, "blocks" | "posts" | "names">;
   posts: Map<string, NostrEvent>;
   profiles: Profiles;
+  onAct?: (act: HeldAct) => void;
+  onOpen?: (e: MouseEvent) => void;
+}
+
+/** What the person can do to a whole list of them, where its program offered it. */
+function Offers({ block, run, posts, profiles, onAct, onOpen }: { block: LeafBlock } & Drawn) {
+  if (block.type !== "posts" && block.type !== "people") return null;
+  // One kept from when more was switched on offers what still is.
+  const offer = block.offer?.filter((does) => ACTS_ON.includes(does)) ?? [];
+  if (!offer.length) return null;
+  const nameFor = (pubkey: string) => nameIn(profiles.get(pubkey)) ?? run.names[pubkey] ?? shortNpub(pubkey);
+  const events = block.type === "posts" ? block.items.flatMap((p) => posts.get(p.id) ?? []) : [];
+  const people = block.type === "people" ? block.items.map((p) => p.pubkey) : events.map((e) => e.pubkey);
+  return (
+    <ScreenOffers
+      offer={offer}
+      about={{
+        people: [...new Set(people)].map((pubkey) => ({ pubkey, name: nameFor(pubkey) })),
+        posts: events.map((event) => ({ event, author: nameFor(event.pubkey) })),
+      }}
+      onAct={onAct}
+      onOpen={onOpen}
+    />
+  );
 }
 
 /** Posts and people drawn before the rest are asked for: a card each, and a drawer is narrow. */
@@ -50,7 +77,12 @@ const Note = ({ children }: { children: string }) =>
     </p>
   ) : null;
 
-function Post({ event, note, posts, profiles }: { event: NostrEvent; note: string } & Omit<Drawn, "run">) {
+function Post({
+  event,
+  note,
+  posts,
+  profiles,
+}: { event: NostrEvent; note: string } & Pick<Drawn, "posts" | "profiles">) {
   const profile = profiles.get(event.pubkey);
   return (
     <div data-testid="screen-post">
@@ -85,7 +117,8 @@ function ChartBlock({ block }: { block: Extract<LeafBlock, { type: "chart" }> })
   );
 }
 
-function Leaf({ block, run, posts, profiles }: { block: LeafBlock } & Drawn) {
+function Leaf({ block, ...drawn }: { block: LeafBlock } & Drawn) {
+  const { run, posts, profiles } = drawn;
   switch (block.type) {
     case "heading":
       return <h3 className="text-base font-semibold text-slate-900 dark:text-slate-100">{block.text}</h3>;
@@ -112,6 +145,7 @@ function Leaf({ block, run, posts, profiles }: { block: LeafBlock } & Drawn) {
               return event && <Post key={id} event={event} note={note} posts={posts} profiles={profiles} />;
             }}
           </MoreAfter>
+          <Offers block={block} {...drawn} />
         </div>
       );
     case "people":
@@ -144,6 +178,7 @@ function Leaf({ block, run, posts, profiles }: { block: LeafBlock } & Drawn) {
               );
             }}
           </MoreAfter>
+          <Offers block={block} {...drawn} />
         </div>
       );
     case "chart":
@@ -178,14 +213,14 @@ function Leaf({ block, run, posts, profiles }: { block: LeafBlock } & Drawn) {
   }
 }
 
-export function ScreenBlocks({ run, onOpen }: { run: Drawn["run"]; onOpen?: (e: MouseEvent) => void }) {
+export function ScreenBlocks({ run, onOpen, onAct }: Pick<Drawn, "run" | "onOpen" | "onAct">) {
   const posts = useMemo(() => new Map(run.posts.map((p) => [p.id, p])), [run.posts]);
   const people = useMemo(
     () => [...new Set([...run.posts.map((p) => p.pubkey), ...peopleOf(run.blocks)])],
     [run.posts, run.blocks],
   );
   const profiles = useLiveProfiles(people);
-  const drawn = { run, posts, profiles };
+  const drawn = { run, posts, profiles, onAct, onOpen };
   const draw = (block: Block, i: number) =>
     block.type === "tabs" ? (
       <Tabs key={i} defaultValue="0">

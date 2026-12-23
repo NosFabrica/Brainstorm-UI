@@ -154,7 +154,7 @@ describe("a screen's program", () => {
       `for (const [name, has] of Object.entries({ nostr, show, control })) log(Object.keys(has).map((k) => name + "." + k).join(" "));`,
     );
     const has = logs.flatMap((l) => l.split(" ")).sort();
-    const told = [...new Set(PROGRAM_API.match(/\b(?:nostr|show|control)\.[a-z]+/g))].sort();
+    const told = [...new Set(PROGRAM_API.match(/\b(?:nostr|show|control)\.[a-zA-Z]+/g))].sort();
     expect(told).toEqual(has);
   });
 });

@@ -2,6 +2,7 @@
  * A screen's program: the code the chat writes, as it goes into the sandbox, and what it is told of
  * what is there to use (`PROGRAM_API`). The two are one contract with ./runtime.js.
  */
+import { POST_ACTS, type Does } from "@/lib/assistant/actions/act";
 import runtime from "./runtime.js?raw";
 
 /** What a person can set on a screen, by the control's name. */
@@ -29,6 +30,14 @@ export function lineIn(code: string, at: unknown): number | undefined {
     .find((line) => line >= 1 && line <= most);
 }
 
+/** What a program is told of offers, where they are switched on (lib/assistant/actions/act). */
+export const offersTold = (allows: readonly Does[]): string =>
+  allows.length
+    ? `
+
+Buttons: show.people and show.posts take offer, a list of what they can do to all of that list: ${allows.join(", ")} (${POST_ACTS.join(" and ")} on posts only; the others, on posts, act on their authors). A button for each stands under the list. Pressed, the app shows everyone in it to tick, and they confirm: the program does none of it and isn't told. For example show.people(quiet, { note, offer: ["unfollow"] }). Reply, repost and quote are on each post already.`
+    : "";
+
 /** What the model is told a program can use, once a conversation works on screens. */
 export const PROGRAM_API = `The program is the body of an async JavaScript function, run in a sandbox: no network, page, storage or imports. It reads Nostr with nostr.*, works out what it likes, and lays the screen out with show.*, top to bottom. It returns nothing.
 
@@ -38,6 +47,7 @@ Reads (all async; at most 40 a run, so ask for many things in one call, never on
 - nostr.follows() -> pubkeys they follow, less those they mute. May be none: then use nostr.search.
 - nostr.ranks(pubkeys) -> { pubkey: 0..100 }, how much each is trusted, through their perspective. 2 or more is in their web of trust; missing is unranked.
 - nostr.talk(posts) -> { id: { replies, reposts, reactions, zaps, sats, score } }, counted once a person and only from their web of trust; at most 500 posts. For who took part, read events with "#e".
+- nostr.lastPosts(pubkeys, { days }) -> { pubkey: seconds }, when each last posted, replied or reposted in that many days (365; at most 730), up to 2000 people. Missing: nothing found on Brainstorm's relays or their own. For who has gone quiet, use this and never nostr.events, whose newest are all by whoever posts most.
 - nostr.profiles(pubkeys) -> { pubkey: { name, about, nip05 } }
 An event is { id, pubkey, created_at (seconds), kind, tags, content, isReply, topics (its hashtags) }. A read no relay answers throws.
 

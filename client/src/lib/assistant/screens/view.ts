@@ -5,14 +5,16 @@
  * so a program can't show words no one posted as someone's post.
  */
 import type { NostrEvent } from "nostr-tools";
+import { isDoes, isOnPeople, type Does } from "@/lib/assistant/actions/act";
 import type { ControlValue } from "./program";
 
 export type LeafBlock =
   | { type: "heading"; text: string }
   | { type: "text"; text: string }
   | { type: "stats"; items: { label: string; value: string }[] }
-  | { type: "posts"; items: { id: string; note: string }[] }
-  | { type: "people"; items: { pubkey: string; note: string }[] }
+  /** `offer`: what the person can do to all of them, from a button under the list (components/acts/ScreenOffers). */
+  | { type: "posts"; items: { id: string; note: string }[]; offer?: Does[] }
+  | { type: "people"; items: { pubkey: string; note: string }[]; offer?: Does[] }
   | { type: "chart"; title: string; layout: "rows" | "columns"; points: { label: string; value: number }[] }
   | { type: "table"; columns: string[]; rows: string[][] };
 export type Block = LeafBlock | { type: "tabs"; tabs: { title: string; blocks: LeafBlock[] }[] };
@@ -75,6 +77,17 @@ const words = (value: unknown, most = LINE_MOST): string => {
 const numberOf = (value: unknown, or: number): number =>
   typeof value === "number" && Number.isFinite(value) ? value : or;
 const HEX64 = /^[0-9a-f]{64}$/;
+const OFFERS_MOST = 4;
+
+/**
+ * What a list offers: acts by name, each once. A post's list can offer what is done to its authors
+ * too. A program only names an act: whose it is, how many and what the button says are the app's.
+ */
+function offerOf(value: unknown, on: "posts" | "people", allows: readonly Does[]): { offer?: Does[] } {
+  const named = (Array.isArray(value) ? value : [value]).filter(isDoes);
+  const offer = [...new Set(named)].filter((does) => allows.includes(does) && (on === "posts" || isOnPeople(does)));
+  return offer.length ? { offer: offer.slice(0, OFFERS_MOST) } : {};
+}
 
 /** Whether there is room for this post too. One shown already takes none. */
 function fits(event: NostrEvent, room: Room): boolean {
@@ -88,7 +101,12 @@ function fits(event: NostrEvent, room: Room): boolean {
   return true;
 }
 
-function leafOf(value: unknown, read: (id: string) => NostrEvent | undefined, room: Room): LeafBlock | null {
+function leafOf(
+  value: unknown,
+  read: (id: string) => NostrEvent | undefined,
+  room: Room,
+  allows: readonly Does[],
+): LeafBlock | null {
   const raw = rawOf(value);
   const items = (most: number) => listOf(raw.items, most).map(rawOf);
   switch (raw.type) {
@@ -113,13 +131,13 @@ function leafOf(value: unknown, read: (id: string) => NostrEvent | undefined, ro
         seen.add(p.id);
         return [{ id: p.id, note: words(p.note) }];
       });
-      return posts.length ? { type: "posts", items: posts } : null;
+      return posts.length ? { type: "posts", items: posts, ...offerOf(raw.offer, "posts", allows) } : null;
     }
     case "people": {
       const people = items(PEOPLE_MOST).flatMap((p) =>
         typeof p.pubkey === "string" && HEX64.test(p.pubkey) ? [{ pubkey: p.pubkey, note: words(p.note) }] : [],
       );
-      return people.length ? { type: "people", items: people } : null;
+      return people.length ? { type: "people", items: people, ...offerOf(raw.offer, "people", allows) } : null;
     }
     case "chart": {
       const points = listOf(raw.points, POINTS_MOST)
@@ -144,10 +162,17 @@ function leafOf(value: unknown, read: (id: string) => NostrEvent | undefined, ro
   }
 }
 
-/** The blocks a program handed back, as they may be drawn. `read` is the post of an id, where the run read it. */
-export function blocksOf(value: unknown, read: (id: string) => NostrEvent | undefined): Block[] {
+/**
+ * The blocks a program handed back, as they may be drawn. `read` is the post of an id, where the run
+ * read it; `allows`, the acts a list may offer.
+ */
+export function blocksOf(
+  value: unknown,
+  read: (id: string) => NostrEvent | undefined,
+  allows: readonly Does[] = [],
+): Block[] {
   const room: Room = { posts: new Set(), size: 0, cells: 0, text: 0 };
-  const leaves = (list: unknown) => listOf(list, BLOCKS_MOST).flatMap((b) => leafOf(b, read, room) ?? []);
+  const leaves = (list: unknown) => listOf(list, BLOCKS_MOST).flatMap((b) => leafOf(b, read, room, allows) ?? []);
   return listOf(value, BLOCKS_MOST).flatMap((block): Block[] => {
     const raw = rawOf(block);
     if (raw.type !== "tabs") return leaves([block]);

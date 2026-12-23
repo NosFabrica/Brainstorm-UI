@@ -85,15 +85,17 @@
         type: "stats",
         items: Array.isArray(stats) ? stats : Object.entries(stats).map(([label, value]) => ({ label, value })),
       }),
-    posts: (posts, { note } = {}) =>
+    posts: (posts, { note, offer } = {}) =>
       void into.push({
         type: "posts",
         items: list(posts, "show.posts").map((p, i) => ({ id: idOf(p), note: text(note?.(p, i)) })),
+        offer,
       }),
-    people: (people, { note } = {}) =>
+    people: (people, { note, offer } = {}) =>
       void into.push({
         type: "people",
         items: list(people, "show.people").map((p, i) => ({ pubkey: keyOf(p), note: text(note?.(p, i)) })),
+        offer,
       }),
     chart: (title, points, { as } = {}) =>
       void into.push({
@@ -191,7 +193,9 @@
 
   Object.assign(self, {
     nostr: Object.freeze(
-      Object.fromEntries(["search", "events", "follows", "ranks", "talk", "profiles"].map((name) => [name, ask(name)])),
+      Object.fromEntries(
+        ["search", "events", "follows", "ranks", "talk", "profiles", "lastPosts"].map((name) => [name, ask(name)]),
+      ),
     ),
     show: Object.freeze(show),
     control: Object.freeze(control),

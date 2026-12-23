@@ -5,6 +5,8 @@
  *
  * - it names a read, never a relay, and gets public events: no private message kinds, no signing,
  *   no publishing, and nothing of the account's but its follows;
+ * - what it offers doing to a list is a name, and the button, the card and the signing are the app's
+ *   (docs/adr/0017);
  * - each read is checked and capped, and so is how many a run makes, since the search relay is
  *   everyone's;
  * - the posts it shows are events this run read (their signatures checked on the way into the
@@ -15,12 +17,13 @@ import { SEARCH_TABS, type SearchAsk, type SearchTabName } from "@/lib/assistant
 import { engagementOf, talkOf } from "@/lib/assistant/search/trending";
 import { lineIn, sourceOf, type ControlValues } from "@/lib/assistant/screens/program";
 import { blocksOf, controlsOf, peopleOf, postIdsOf, type ScreenRun } from "@/lib/assistant/screens/view";
+import { ACTS_ON } from "@/lib/assistant/actions/allowed";
 import { askAnswer } from "@/lib/askOnce";
 import { nameOf } from "@/lib/displayName";
 import { analyzeNote } from "@/lib/noteRefs";
 import { CONTENT_RELAYS } from "@/lib/relays";
 import { requestAllWithReach } from "@/lib/relayRequest";
-import { fetchProfileMap } from "@/services/nostr";
+import { fetchEventsByAuthors, fetchProfileMap } from "@/services/nostr";
 import { followsOf } from "./feed";
 import { readEngagement, readRanks, runAssistantSearch, searchPovNow } from "./search";
 import { runInFrame } from "./screenFrame";
@@ -124,6 +127,56 @@ function spreadOver(ask: SearchAsk): SearchAsk[] {
   }));
 }
 
+/** What counts as having posted: posts, replies, reposts, pictures, videos, polls, comments, voice, articles. */
+const POSTED_KINDS = [1, 6, 16, 20, 21, 22, 1068, 1111, 1222, 1244, 30023];
+const QUIET_PEOPLE_MOST = 2000;
+const QUIET_DAYS = { or: 365, most: 730 };
+/** Rounds of asking after those not heard of yet: each finds whoever posts most among the rest. */
+const QUIET_ROUNDS = 12;
+
+/**
+ * When each of these last posted since then. The newest page of many people's posts is a few of
+ * them, so those found are taken out and the rest asked for again until a page comes back empty.
+ * Whoever is left is asked for at their own relays: "gone quiet" is what a person may unfollow for,
+ * and posting only at home isn't that. Throws where it couldn't be told.
+ */
+async function lastPostsOf(people: string[], since: number): Promise<[string, number][]> {
+  const last = new Map<string, number>();
+  const asked = new Set(people);
+  const latest = Date.now() / 1000 + AHEAD_S;
+  const take = (events: NostrEvent[]) => {
+    for (const e of events)
+      // A relay may hand over what it wasn't asked for.
+      if (asked.has(e.pubkey) && e.created_at <= latest)
+        last.set(e.pubkey, Math.max(last.get(e.pubkey) ?? 0, e.created_at));
+  };
+  const chunks: string[][] = [];
+  for (let i = 0; i < people.length; i += AUTHORS_CHUNK) chunks.push(people.slice(i, i + AUTHORS_CHUNK));
+  await Promise.all(
+    chunks.map(async (chunk) => {
+      let left = chunk;
+      for (let round = 0; left.length; round++) {
+        if (round === QUIET_ROUNDS) throw new Error("that is too many to tell. Try fewer people, or fewer days.");
+        const filter = { kinds: POSTED_KINDS, authors: left, since, limit: EVENTS_MOST };
+        const { events, reach } = await requestAllWithReach(CONTENT_RELAYS, filter, EVENTS_TIMEOUT_MS);
+        if (!events.length && !reach.answered.length) throw new Error("the relays didn't answer. Try again.");
+        take(events);
+        const still = left.filter((pk) => !last.has(pk));
+        if (still.length === left.length) break;
+        left = still;
+      }
+    }),
+  );
+  let quiet = people.filter((pk) => !last.has(pk));
+  for (let round = 0; quiet.length && round < QUIET_ROUNDS; round++) {
+    take(await fetchEventsByAuthors(quiet, { kinds: POSTED_KINDS, since, limit: EVENTS_MOST }));
+    const still = quiet.filter((pk) => !last.has(pk));
+    if (still.length === quiet.length) break;
+    quiet = still;
+  }
+  return [...last];
+}
+
 /** The filter in parts, where it names more authors than go in one: each with the whole limit, so its newest are in it. */
 function byAuthors(filter: Filter): Filter[] {
   const authors = filter.authors ?? [];
@@ -210,6 +263,13 @@ export function readsFor(me: string, held: Map<string, NostrEvent>) {
         [...engagementOf(events, about, counts)].map(([id, talk]) => [id, { ...talk, score: talkOf(talk) }]),
       );
     },
+    lastPosts: async (pubkeys: unknown, options: unknown) => {
+      const people = keysIn(pubkeys, QUIET_PEOPLE_MOST, "nostr.lastPosts");
+      const days = whole((options as { days?: unknown } | null)?.days, QUIET_DAYS.or, QUIET_DAYS.most);
+      if (!people.length) return {};
+      const read = () => lastPostsOf(people, Math.floor(Date.now() / 1000 - days * 86_400));
+      return Object.fromEntries(await once("lastPosts", { people, days }, read));
+    },
     profiles: async (pubkeys: unknown) => {
       const people = keysIn(pubkeys, PEOPLE_MOST, "nostr.profiles");
       const profiles = await fetchProfileMap(people, 6000, { warm: false });
@@ -266,7 +326,7 @@ export async function runScreen(
       });
     },
   }).finally(() => (over = true));
-  const laid = blocksOf(blocks, (id) => held.get(id));
+  const laid = blocksOf(blocks, (id) => held.get(id), ACTS_ON);
   const posts = postIdsOf(laid).map((id) => held.get(id)!);
   const people = [...new Set([...posts.map((p) => p.pubkey), ...peopleOf(laid)])];
   const profiles = await fetchProfileMap(people, 4000, { warm: false }).catch(() => new Map());

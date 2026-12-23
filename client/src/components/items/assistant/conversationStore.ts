@@ -18,6 +18,8 @@ import { accountKey } from "@/lib/accountStorage";
 import type { ItemValues } from "@/lib/listItem";
 import type { PostWords } from "@/lib/postTemplate";
 import { withAnswersShort } from "@/lib/assistant/turn";
+import type { HeldAct } from "@/lib/assistant/actions/act";
+import { isHeldAct, keepActs } from "./actions/entries";
 import { keptEntries, type Entry } from "./entries";
 
 export type { Entry } from "./entries";
@@ -57,6 +59,11 @@ export interface SavedConversation {
   posts?: HeldPost[];
   /** The settings changes asked for in it: none, where it has none. */
   changes?: HeldChange[];
+  /**
+   * What was proposed doing to people and posts in it, and what was done from its screens' buttons:
+   * none, where it has none.
+   */
+  acts?: HeldAct[];
   /** What was published, by the draft it was: an item, or a post. */
   added: Record<string, NostrEvent>;
   /** The posts published from here that relays were then asked to delete, by the draft each was. */
@@ -307,6 +314,7 @@ const conversationOf = (kept: unknown): SavedConversation | null => {
           // Only a setting there still is: one a later version took out is no change to make.
           changes: c.changes.filter((h) => typeof h?.id === "string" && !!settingOf(h.setting)),
         }),
+        ...(Array.isArray(c.acts) && { acts: c.acts.filter(isHeldAct) }),
         added: c.added ?? {},
         ...(Array.isArray(c.deleted) && { deleted: c.deleted.filter((key) => typeof key === "string") }),
         ...(typeof c.unheard?.text === "string" && { unheard: c.unheard }),
@@ -328,7 +336,8 @@ const summaryOf = (id: string, conversation: SavedConversation): ChatSummary => 
   drafts:
     conversation.drafts.length +
     (conversation.posts?.length ?? 0) +
-    (conversation.changes?.filter((c) => c.state === "waiting").length ?? 0),
+    (conversation.changes?.filter((c) => c.state === "waiting").length ?? 0) +
+    (conversation.acts?.filter((a) => a.state === "waiting").length ?? 0),
 });
 
 function listed(pubkey: string): ChatSummary[] {
@@ -443,7 +452,8 @@ export function saveConversation(
       !conversation.entries.length &&
       !conversation.drafts.length &&
       !conversation.posts?.length &&
-      !conversation.changes?.length
+      !conversation.changes?.length &&
+      !conversation.acts?.length
     ) {
       // Nothing in it is nothing to go back to.
       if (localStorage.getItem(row) !== null || listed(pubkey).some((chat) => chat.id === id)) {
@@ -457,6 +467,7 @@ export function saveConversation(
       const long = conversation.entries.length > MAX_ENTRIES;
       const kept: SavedConversation = {
         ...conversation,
+        ...(conversation.acts?.length && { acts: keepActs(conversation.acts) }),
         entries: keptEntries(conversation.entries.slice(-MAX_ENTRIES)),
         // The model's own record can't be cut mid-exchange, so past the limit it starts again. Each
         // tool's earlier answers are kept as the next turn would send them (lib/assistant `short`).

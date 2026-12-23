@@ -38,6 +38,15 @@ async function everyTool(): Promise<Set<string>> {
       people: async () => [],
       held: () => undefined,
     },
+    acting: {
+      me: "f".repeat(64),
+      allows: ["follow", "unfollow", "mute", "unmute", "report", "repost", "react"],
+      who: async () => [],
+      post: async () => null,
+      inThread: async () => [],
+      seen: async () => [],
+      standing: async () => ({ already: new Set<string>() }),
+    },
     pages: true,
     feed: async () => ({ notes: [], follows: 0 }),
     notices: async () => ({ shown: [], more: 0, others: 0 }),
@@ -264,6 +273,7 @@ describe("an instruction in the / menu", () => {
       "replies",
       "setting",
       "screen",
+      "follow",
     ]);
     expect(slashMenu(new Set(["draft_post"])).map((m) => m.slash)).toEqual(["post"]);
   });

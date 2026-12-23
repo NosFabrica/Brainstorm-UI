@@ -8,6 +8,8 @@
  * the same for all of them: it offers each one's tools, sends a call to the capability its tool
  * belongs to, and gathers what each made of the turn.
  */
+import type { Act } from "@/lib/assistant/actions/act";
+import type { Acting } from "@/lib/assistant/actions/actions";
 import type { Claim } from "@/lib/assistant/claims";
 import type { NostrEvent } from "nostr-tools";
 import type { AddList, AddOutcome } from "@/lib/assistant/lists/lists";
@@ -125,6 +127,11 @@ export interface TurnDeps<T extends { tags: string[][] }> {
    * names, are found (lib/assistant/posts). Without it, only posts of their own are drafted.
    */
   answering?: Answering;
+  /**
+   * Whether it may propose something done as the person, to people or posts, and how those are found
+   * (lib/assistant/actions). Nothing is done in the turn: a proposal is handed back in its `acts`.
+   */
+  acting?: Acting;
   /** Reads the person's feed, where it may (`read_feed`): the latest posts of the people they follow. */
   feed?: (ask: { limit: number }) => Promise<FeedRead>;
   /** Reads what reached the person about their own posts, where it may (`read_notifications`). */
@@ -184,6 +191,8 @@ export interface TurnParts<T> {
   outcomes: AddOutcome<T>[];
   /** The posts drafted in the turn, in the order drafted: one drafted again is here once, as it last was. */
   posts: PostDraft[];
+  /** What the turn proposed doing to people and posts, for the person to press, in the order proposed. */
+  acts: Act[];
   /** The feed, where the turn read it: as it was last read. */
   feed: FeedRead | null;
   /** The person's notifications, where the turn read them: as they were last read. */

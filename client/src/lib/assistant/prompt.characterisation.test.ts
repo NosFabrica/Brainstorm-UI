@@ -56,6 +56,23 @@ const CONFIGS: [string, Partial<TurnDeps<Listed>>][] = [
       notices: async () => ({ shown: [], more: 0, others: 0 }),
     },
   ],
+  // Where acting on people and posts is on (config/featureFlags): staging, and not yet the public site.
+  [
+    "Everything the drawer offers, with actions switched on",
+    {
+      ...EVERYTHING,
+      here: BOOKS,
+      acting: {
+        me: "f".repeat(64),
+        allows: ["follow", "unfollow", "mute", "unmute", "report", "repost", "react"],
+        who: async () => [],
+        post: async () => null,
+        inThread: async () => [],
+        seen: async () => [],
+        standing: async () => ({ already: new Set<string>() }),
+      },
+    },
+  ],
   // Where screens are on (config/featureFlags): staging, and not yet the public site.
   [
     "Everything the drawer offers, with screens switched on",

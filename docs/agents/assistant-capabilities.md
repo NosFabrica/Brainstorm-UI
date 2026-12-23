@@ -166,6 +166,9 @@ ends the whole turn: keep throws for what is truly broken.
 - **Whose notifications count is decided once** (`lib/notices.ts` `sorted`), for the page, the bell and the chat's
   `read_notifications`. What the others wrote is not told to the model, only how many they are.
 - **Reads go through the EventStore or `askOnce`** (ADR 0005). The lint rule scans `lib/` and `services/`.
+- **Anything done to people or posts is an `Act`** ([ADR 0017](../adr/0017-the-assistant-proposes-acts-and-the-person-signs.md)):
+  proposed by a tool, or offered by name from a screen, and signed only by its card's press. A new one goes there, not
+  in a tool that signs.
 - **Code the model writes runs only in the screens' sandbox** ([ADR 0016](../adr/0016-screens-run-the-models-code-in-a-sandbox.md)).
   Treat it as hostile: a new read for programs is a security decision, and none may write. What a program can use is told in
   `PROGRAM_API` (`lib/assistant/screens/program.ts`), which a test holds to what `runtime.js` gives.

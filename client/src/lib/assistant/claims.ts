@@ -37,6 +37,16 @@ export const CHANGED: Claim = {
   instead: "Nothing was changed. Ask me again, or change it in Settings.",
 };
 
+export const ACTED: Claim = {
+  said: new RegExp(
+    `${I_HAVE}(?:proposed\\b|(?:un)?(?:followed|muted)\\b|reported (?:them|him|her|it|that|this|@|the account)|reposted\\b|liked (?:it|that|this|the)\\b|reacted\\b)`,
+    "i",
+  ),
+  by: /^propose_action$/,
+  not: "nobody was followed, unfollowed, muted or reported, nothing was reposted or liked, and there is no card for them to press",
+  instead: "Nothing was done. Ask me again, saying who or which post you mean.",
+};
+
 export const BUILT: Claim = {
   said: new RegExp(`${I_HAVE}(?:built|made|put together|updated)\\b[^.\\n]{0,60}\\bscreen\\b`, "i"),
   by: /^run_screen$/,

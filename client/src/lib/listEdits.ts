@@ -25,20 +25,23 @@ function set(key: string, next: ListEdits) {
   emit();
 }
 
-/** Show `target` as added to / removed from the list until `publish` settles. */
+/** Show `target` (one person, or several) as added to / removed from the list until `publish` settles. */
 export async function withListEdit<T>(
   kind: number,
   pubkey: string,
-  target: string,
+  target: string | readonly string[],
   action: "add" | "remove",
   publish: () => Promise<T>,
 ): Promise<T> {
   const key = keyOf(kind, pubkey);
+  const targets = typeof target === "string" ? [target] : target;
   const cur = edits.get(key) ?? NONE;
   const add = new Set(cur.add);
   const remove = new Set(cur.remove);
-  (action === "add" ? add : remove).add(target);
-  (action === "add" ? remove : add).delete(target);
+  for (const each of targets) {
+    (action === "add" ? add : remove).add(each);
+    (action === "add" ? remove : add).delete(each);
+  }
   set(key, { add, remove });
   try {
     return await publish();
@@ -46,7 +49,7 @@ export async function withListEdit<T>(
     const now = edits.get(key) ?? NONE;
     const a = new Set(now.add);
     const r = new Set(now.remove);
-    (action === "add" ? a : r).delete(target);
+    for (const each of targets) (action === "add" ? a : r).delete(each);
     set(key, { add: a, remove: r });
   }
 }

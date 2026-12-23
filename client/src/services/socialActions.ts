@@ -227,6 +227,8 @@ export type FollowOutcome = PublishOutcome & {
   needsBaseConfirmation?: boolean;
   /** On success, what reached the server: only `ingested` means it holds this list now. */
   followList?: FollowListDelivery;
+  /** On success, whom it changed: anyone who was that way already isn't here. */
+  changed?: string[];
 };
 
 /** `unchanged`: nothing new to publish, so nothing was sent and whether the server has the list is unknown. */
@@ -371,24 +373,39 @@ export async function unfollowUser(
 ): Promise<PublishOutcome> {
   const account = activeAccount();
   if (!account) return NOT_LOGGED_IN;
-  return oneAtATime(3, account.pubkey, () => unfollowNow(account, targetPubkey, cachedContactList));
+  return oneAtATime(3, account.pubkey, () => unfollowNow(account, [targetPubkey], cachedContactList));
+}
+
+/** Unfollow any number of accounts in one signed kind-3. */
+export async function unfollowPubkeys(targetPubkeys: string[]): Promise<FollowOutcome> {
+  const account = activeAccount();
+  if (!account) return NOT_LOGGED_IN;
+  return oneAtATime(3, account.pubkey, () => unfollowNow(account, targetPubkeys, null));
 }
 
 async function unfollowNow(
   account: BrainstormAccount,
-  targetPubkey: string,
+  targetPubkeys: string[],
   cachedContactList: NostrEvent | null | undefined,
-): Promise<PublishOutcome> {
+): Promise<FollowOutcome> {
   const { base, unsafe } = await resolveContactBase(account.pubkey, cachedContactList);
   if (unsafe || !base) {
     return { success: false, error: "Couldn't load your full follow list — try again in a moment." };
   }
   recordFollowList(account.pubkey, base);
 
-  if (!base.tags.some(isPTagFor(targetPubkey))) return { success: true };
+  const { tags } = base;
+  const gone = [...new Set(targetPubkeys)].filter((pk) => tags.some(isPTagFor(pk)));
+  if (!gone.length) return { success: true, changed: [] };
 
-  return publishContactList(account, base, (f) => f.removeContact(targetPubkey));
+  return withChanged(
+    await publishContactList(account, base, (f) => gone.reduce((acc, pk) => acc.removeContact(pk), f)),
+    gone,
+  );
 }
+
+const withChanged = (outcome: FollowOutcome, changed: string[]): FollowOutcome =>
+  outcome.success ? { ...outcome, changed } : outcome;
 
 /**
  * Follow one or more accounts in a single signed kind-3 — used by the post-signup
@@ -417,10 +434,13 @@ async function followManyNow(
   if (base) recordFollowList(account.pubkey, base);
   const baseTags = base?.tags ?? [];
   const have = new Set(baseTags.filter((t) => t[0] === "p").map((t) => t[1]));
-  const additions = wanted.filter((pk) => !have.has(pk));
-  if (!additions.length) return { success: true, followList: "unchanged" };
+  const additions = [...new Set(wanted)].filter((pk) => !have.has(pk));
+  if (!additions.length) return { success: true, followList: "unchanged", changed: [] };
 
-  return publishContactList(account, base, (f) => additions.reduce((acc, pk) => acc.addContact(contact(pk)), f));
+  return withChanged(
+    await publishContactList(account, base, (f) => additions.reduce((acc, pk) => acc.addContact(contact(pk)), f)),
+    additions,
+  );
 }
 
 export type RecoverFollowListOutcome =
@@ -558,21 +578,39 @@ async function resolveMuteBase(pubkey: string, cached?: NostrEvent | null): Prom
 }
 
 export async function muteUser(targetPubkey: string, cachedMuteList?: NostrEvent | null): Promise<PublishOutcome> {
+  return mutePubkeys([targetPubkey], cachedMuteList);
+}
+
+/** Mute any number of accounts in one signed kind-10000. */
+export async function mutePubkeys(targetPubkeys: string[], cachedMuteList?: NostrEvent | null): Promise<FollowOutcome> {
   const account = activeAccount();
   if (!account) return NOT_LOGGED_IN;
-  if (account.pubkey === targetPubkey) return { success: false, error: "Cannot mute yourself" };
+  const wanted = [...new Set(targetPubkeys)].filter((pk) => pk !== account.pubkey);
+  if (!wanted.length) return { success: false, error: "Cannot mute yourself" };
 
   return oneAtATime(10000, account.pubkey, async () => {
     const current = await resolveMuteBase(account.pubkey, cachedMuteList);
     if (!current) return { success: false, error: "Could not fetch your mute list from relays. Please try again." };
 
-    if (current.tags.some(isPTagFor(targetPubkey))) return { success: true };
+    const added = wanted.filter((pk) => !current.tags.some(isPTagFor(pk)));
+    if (!added.length) return { success: true, changed: [] };
 
-    return publishMuteList(account, current, (f) => f.mutePubkey(targetPubkey));
+    return withChanged(
+      await publishMuteList(account, current, (f) => added.reduce((acc, pk) => acc.mutePubkey(pk), f)),
+      added,
+    );
   });
 }
 
 export async function unmuteUser(targetPubkey: string, cachedMuteList?: NostrEvent | null): Promise<PublishOutcome> {
+  return unmutePubkeys([targetPubkey], cachedMuteList);
+}
+
+/** Unmute any number of accounts in one signed kind-10000: those on its public part. */
+export async function unmutePubkeys(
+  targetPubkeys: string[],
+  cachedMuteList?: NostrEvent | null,
+): Promise<FollowOutcome> {
   const account = activeAccount();
   if (!account) return NOT_LOGGED_IN;
 
@@ -580,13 +618,23 @@ export async function unmuteUser(targetPubkey: string, cachedMuteList?: NostrEve
     const current = await newestMuteList(account.pubkey, cachedMuteList);
     if (!current) return { success: false, error: "Could not fetch your mute list" };
 
-    if (!current.tags.some(isPTagFor(targetPubkey))) return { success: true };
+    const gone = [...new Set(targetPubkeys)].filter((pk) => current.tags.some(isPTagFor(pk)));
+    if (!gone.length) return { success: true, changed: [] };
 
-    return publishMuteList(account, current, (f) => f.unmutePubkey(targetPubkey));
+    return withChanged(
+      await publishMuteList(account, current, (f) => gone.reduce((acc, pk) => acc.unmutePubkey(pk), f)),
+      gone,
+    );
   });
 }
 
-export async function reportUser(targetPubkey: string, reason: string, note?: string): Promise<PublishOutcome> {
+export async function reportUser(
+  targetPubkey: string,
+  reason: string,
+  note?: string,
+  /** How many relays are enough, for several in a row (services/nostr `publishToRelays`). */
+  enough?: Parameters<typeof publishToRelays>[2],
+): Promise<PublishOutcome & { event?: SignedEvent }> {
   const account = activeAccount();
   if (!account) return NOT_LOGGED_IN;
   if (account.pubkey === targetPubkey) return { success: false, error: "Cannot report yourself" };
@@ -599,7 +647,7 @@ export async function reportUser(targetPubkey: string, reason: string, note?: st
       tags: [["p", targetPubkey, reason]],
       content: (note ?? "").trim(),
     });
-    return await publishToRelays(signed);
+    return { ...(await publishToRelays(signed, [], enough)), event: signed as SignedEvent };
   } catch (e) {
     return signingFailure(e);
   }

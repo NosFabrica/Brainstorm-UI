@@ -4,6 +4,8 @@ import type { NostrEvent } from "nostr-tools";
 
 const relays = vi.hoisted(() => ({ requestAllWithReach: vi.fn() }));
 const frame = vi.hoisted(() => ({ runInFrame: vi.fn() }));
+const nostr = vi.hoisted(() => ({ fetchEventsByAuthors: vi.fn() }));
+vi.mock("@/services/nostr", async (original) => ({ ...(await original<object>()), ...nostr }));
 const search = vi.hoisted(() => ({ runAssistantSearch: vi.fn() }));
 vi.mock("./search", async (original) => ({ ...(await original<object>()), ...search }));
 vi.mock("./screenFrame", () => frame);
@@ -52,6 +54,29 @@ describe("a program's reads", () => {
   beforeEach(() => {
     forgetSettled();
     relays.requestAllWithReach.mockReset();
+  });
+
+  describe("of when people last posted", () => {
+    const [LOUD, SOFT, AWAY, GONE] = ["a", "b", "c", "d"].map((c) => c.repeat(64));
+    const answered = { asked: [], answered: ["x"] };
+
+    it("asks again for those a loud few hid, then at their own relays, before anyone is quiet", async () => {
+      // The newest page is all the loudest of whoever is asked for.
+      relays.requestAllWithReach.mockImplementation(async (_: string[], { authors }: { authors: string[] }) => ({
+        events: [LOUD, SOFT].filter((pk) => authors.includes(pk)).slice(0, 1).map((pubkey) => event({ pubkey })), // prettier-ignore
+        reach: answered,
+      }));
+      nostr.fetchEventsByAuthors.mockImplementation(async (left: string[]) =>
+        left.includes(AWAY) ? [event({ pubkey: AWAY, created_at: 7 })] : [],
+      );
+      const last = await readsFor(ME, new Map()).lastPosts([LOUD, SOFT, AWAY, GONE], { days: 365 });
+      expect(last).toEqual({ [LOUD]: 5, [SOFT]: 5, [AWAY]: 7 });
+    });
+
+    it("fails where no relay answered, rather than call everyone quiet", async () => {
+      relays.requestAllWithReach.mockResolvedValue({ events: [], reach: { asked: ["x"], answered: [] } });
+      await expect(readsFor(ME, new Map()).lastPosts([LOUD], {})).rejects.toThrow("didn't answer");
+    });
   });
 
   it("keep what they gave, to be shown by id, less what is private or dated in the future", async () => {

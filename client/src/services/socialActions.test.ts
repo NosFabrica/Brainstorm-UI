@@ -656,7 +656,25 @@ describe("recovering a follow list from a named relay", () => {
   });
 });
 
+describe("unfollowing several at once", () => {
+  it("takes them off in one signed event and leaves the rest", async () => {
+    relayHas.set(3, [listEvent(3, [OTHER, THEM, NEWER])]);
+    const res = await social.unfollowPubkeys([OTHER, NEWER, "8".repeat(64)]);
+    expect(res).toMatchObject({ success: true, changed: [OTHER, NEWER] });
+    expect(signedPubkeys()).toEqual([THEM]);
+    expect(signAs).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe("muting", () => {
+  it("mutes and unmutes several in one signed event each, and says whom it changed", async () => {
+    relayHas.set(10000, [listEvent(10000, [OTHER])]);
+    expect(await social.mutePubkeys([OTHER, THEM, NEWER])).toMatchObject({ success: true, changed: [THEM, NEWER] });
+    expect(signedPubkeys()).toEqual([OTHER, THEM, NEWER]);
+    expect(await social.unmutePubkeys([OTHER, "8".repeat(64)])).toMatchObject({ success: true, changed: [OTHER] });
+    expect(signAs).toHaveBeenCalledTimes(2);
+  });
+
   it("adds a pubkey to the existing list", async () => {
     relayHas.set(10000, [listEvent(10000, [OTHER])]);
 

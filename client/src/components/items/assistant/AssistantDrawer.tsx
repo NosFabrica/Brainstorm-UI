@@ -121,6 +121,13 @@ import { readFeed } from "@/services/assistant/feed";
 import { readNotices } from "@/services/assistant/notices";
 import { runScreen } from "@/services/assistant/screens";
 import { keptScreens } from "@/lib/assistant/screens/kept";
+import { findWho, seePeople, standingOf, threadPeople } from "@/services/assistant/actions";
+import { usePressAct } from "@/components/acts/usePressAct";
+import { ActCard } from "@/components/acts/ActCard";
+import { PROPOSE_ACTION } from "@/lib/assistant/actions/actions";
+import { ACTS_ON } from "@/lib/assistant/actions/allowed";
+import { actNews, held as heldAct, type HeldAct } from "@/lib/assistant/actions/act";
+import { withActs } from "@/components/items/assistant/actions/entries";
 import { findPeople, findPost, type SeenPost } from "@/services/assistant/posts";
 import { deletePost, publishNote } from "@/services/notes";
 import { DraftsTray } from "@/components/items/assistant/DraftsTray";
@@ -415,7 +422,10 @@ const ANSWERING = Object.values(ANSWERS).some(Boolean);
 const SLASH = slashMenu(
   new Set(
     INSTRUCTIONS.flatMap((i) => i.tools).filter(
-      (tool) => (ANSWERING || tool !== READ_POST) && (FEATURES.notices || tool !== READ_NOTIFICATIONS),
+      (tool) =>
+        (ANSWERING || tool !== READ_POST) &&
+        (ACTS_ON.length || tool !== PROPOSE_ACTION) &&
+        (FEATURES.notices || tool !== READ_NOTIFICATIONS),
     ),
   ),
 ).filter((item) => ({ ...ANSWERS, screen: FEATURES.chatScreens })[item.slash] ?? true);
@@ -608,6 +618,8 @@ function Conversation({
   // The post attached to the message box, to be answered or quoted with what is said next; and
   // every one attached while the page has been open, for a turn that names it.
   const [attached, setAttached] = useState<AttachedPost | null>(null);
+  /** Whom the conversation has met, pubkey to name (services/assistant/actions `findWho`). */
+  const met = useRef(new Map<string, string>());
   const wereAttached = useRef<SeenPost[]>([]);
   // What they are looking at, which goes with what they say: something picked from the page to ask
   // about, else what the page shows, unless they left it out. A page they move to is another thing.
@@ -689,6 +701,8 @@ function Conversation({
   const [posts, setPosts] = useState<HeldPost[]>(kept.posts ?? []);
   // The settings changes it asked for: those waiting on the person, and how the rest went.
   const [changes, setChanges] = useState<HeldChange[]>(kept.changes ?? []);
+  // What it proposed doing to people and posts, and what was done from its screens' buttons.
+  const [acts, setActs] = useState<HeldAct[]>(kept.acts ?? []);
   // What was published, by the draft it was.
   const [added, setAdded] = useState<Record<string, NostrEvent>>(kept.added);
   // Which of those relays were then asked to delete.
@@ -704,11 +718,12 @@ function Conversation({
       drafts: held,
       posts,
       changes,
+      ...(acts.length && { acts }),
       added,
       ...(deleted.length && { deleted }),
       ...(unheard && { unheard }),
     });
-  }, [me, chatId, entries, messages, held, posts, changes, added, deleted, unheard]);
+  }, [me, chatId, entries, messages, held, posts, changes, acts, added, deleted, unheard]);
   // A turn sent from an earlier showing of this conversation finishes into what is kept of it
   // (`send`): this showing reads it from there.
   useEffect(
@@ -720,6 +735,7 @@ function Conversation({
         setHeld(now.drafts);
         setPosts(now.posts ?? []);
         setChanges(now.changes ?? []);
+        setActs(now.acts ?? []);
         setAdded(now.added);
         setDeleted(now.deleted ?? []);
         setUnheard(now.unheard ?? null);
@@ -909,6 +925,7 @@ function Conversation({
     setHeld(now.drafts);
     setPosts(now.posts ?? []);
     setChanges(now.changes ?? []);
+    setActs(now.acts ?? []);
     setAdded(now.added);
     setDeleted(now.deleted ?? []);
     setUnheard(now.unheard ?? null);
@@ -924,7 +941,7 @@ function Conversation({
   };
   // A new one, unless this one is: nothing has been said in it.
   const newChat = () =>
-    openChat(entries.length || held.length || posts.length || changes.length ? newChatId() : chatId);
+    openChat(entries.length || held.length || posts.length || changes.length || acts.length ? newChatId() : chatId);
   /** Lets a conversation go, with what waits in it. The one that's open gives way to a new one. */
   const letGo = (id: string) => {
     deleteChat(me, id);
@@ -1019,12 +1036,22 @@ function Conversation({
       // And of the settings changes that stand otherwise than it was told: confirmed, declined, undone.
       const news = changes.filter((c) => c.state !== c.heard);
       const newsOf = new Map(news.map((c) => [c.id, c.state]));
+      // And of what they did, or didn't, with what was proposed, and from a screen's buttons.
+      const actsNews = acts.filter((a) => a.state !== a.heard);
+      const actsHeard = new Map(actsNews.map((a) => [a.id, a.state]));
+      const actsTold = (was: HeldAct[]) =>
+        was.map((a) => (actsHeard.has(a.id) ? { ...a, heard: actsHeard.get(a.id)! } : a));
       const heard = [
         toModel,
         ...(aside ? [aside] : []),
         ...(news.length
           ? [
               `[Since your last message, these settings changes stand otherwise than you were told: ${JSON.stringify(news.map(changeNews))}.]`,
+            ]
+          : []),
+        ...(actsNews.length
+          ? [
+              `[Since your last message, these actions on people and posts stand so: ${JSON.stringify(actsNews.map(actNews))}.]`,
             ]
           : []),
         ...(changed.length
@@ -1112,6 +1139,7 @@ function Conversation({
         ...wereAttached.current,
         ...[...searched.current.values()].flatMap((s) => s.found),
         ...posts.flatMap((p) => p.answers ?? p.quotes ?? []),
+        ...acts.flatMap((a) => a.posts),
         ...entries.flatMap((entry) =>
           (entry.kind === "feed"
             ? entry.notes
@@ -1125,6 +1153,24 @@ function Conversation({
           ).map((event) => ({ event })),
         ),
       ];
+      // Whom the conversation has met, for an act on them by the short id a tool gave.
+      for (const entry of entries)
+        if (entry.kind === "screen") Object.entries(entry.run?.names ?? {}).forEach(([pk, name]) => met.current.set(pk, name)); // prettier-ignore
+      for (const act of acts) act.people.forEach((p) => met.current.set(p.pubkey, p.name));
+      const meet = <P extends { pubkey: string; name: string }>(people: P[]): P[] => {
+        people.forEach((p) => met.current.set(p.pubkey, p.name));
+        return people;
+      };
+      const postOf = (ref: string) => findPost(ref, seen);
+      const byName = async (name: string) => {
+        // Through the perspective their Search page uses; one ask a window for the same name.
+        const pov = searchPovNow();
+        const found = await askAnswer(`assistant-people:${me}:${pov}:${name.toLowerCase()}`, SEARCH_WINDOW, () =>
+          findPeople(name, me, pov),
+        );
+        if (!found) throw new Error("the search relay didn't answer");
+        return meet(found);
+      };
       // The turn's relay bench: its own sockets, closed when the turn ends, and the conversation's test keys.
       lab = new RelayLab({
         me,
@@ -1158,18 +1204,25 @@ function Conversation({
         ...(ANSWERING && {
           answering: {
             allows: ANSWERS,
-            post: (ref) => findPost(ref, seen),
+            post: postOf,
             around: (on) => readAround(on, me),
-            // Through the perspective their Search page uses; one ask a window for the same name.
-            people: async (name) => {
-              const pov = searchPovNow();
-              const found = await askAnswer(`assistant-people:${me}:${pov}:${name.toLowerCase()}`, SEARCH_WINDOW, () =>
-                findPeople(name, me, pov),
-              );
-              if (!found) throw new Error("the search relay didn't answer");
-              return found;
-            },
+            people: byName,
             held: (key) => posts.find((p) => p.key === key),
+          },
+        }),
+        // Finds whom and what an act is for. It does none: what a turn proposes is handed back in its `acts`.
+        ...(ACTS_ON.length && {
+          acting: {
+            me,
+            allows: ACTS_ON,
+            // eslint-disable-next-line no-restricted-syntax -- relay probe: whom it means now, for an act on them
+            who: async (ref) => meet(await findWho(ref, { known: met.current, post: postOf, names: byName })),
+            post: postOf,
+            inThread: async (on) => meet(await threadPeople(on, { me, pov: searchPovNow() })),
+            // eslint-disable-next-line no-restricted-syntax -- relay probe: their own lists now, beside whom an act is for
+            seen: (people) => seePeople(people, { me, pov: searchPovNow() }),
+            // eslint-disable-next-line no-restricted-syntax -- relay probe: the person's own list, before an act on it is proposed
+            standing: (does, keys) => standingOf(does, keys, me),
           },
         }),
         pages: true,
@@ -1236,6 +1289,7 @@ function Conversation({
               // eslint-disable-next-line no-restricted-syntax -- relay probe: a program run for the turn; its reads are asked once
               const ran = await runScreen(source, me, stop.signal);
               seen.push(...ran.posts.map((event) => ({ event, author: ran.names[event.pubkey] })));
+              meet(Object.entries(ran.names).map(([pubkey, name]) => ({ pubkey, name })));
               return ran;
             },
             // As it stands on its card, which the person may have set and run since; else as kept.
@@ -1348,6 +1402,7 @@ function Conversation({
             changes: withChanges(turn.changes.map((c) => heldAs(c, false)))(
               (left.changes ?? []).map((c) => (newsOf.has(c.id) ? { ...c, heard: newsOf.get(c.id)! } : c)),
             ),
+            acts: withActs(turn.acts.map((a) => heldAct(a, "waiting")))(actsTold(left.acts ?? [])),
             entries: withTurn(left.entries, [
               ...results,
               ...turnEntries({ ...turn, posts: keptPosts, relays: lab.log }),
@@ -1369,6 +1424,7 @@ function Conversation({
       setMessages(turn.messages);
       setUnheard(null);
       setPosts(withPosts(madePosts));
+      setActs((was) => withActs(turn.acts.map((a) => heldAct(a, "waiting")))(actsTold(was)));
       // Those made at once are made now, as the reply is shown; one that fails is told with the next thing said.
       const madeChanges = await Promise.all(
         turn.changes.map(async (c) => {
@@ -1625,6 +1681,31 @@ function Conversation({
     const result = await applySetting({ ...change, from: change.to, to: change.from }, settingsEnv());
     if (result.ok) settleChange(asked, change.id, { state: "undone" });
     else if (onScreen(asked)) setError(result.error);
+  };
+
+  /** An act put the way it now stands, in the conversation it is of, whichever is open. One of a screen's joins them. */
+  const settleAct = (asked: string, act: HeldAct) => {
+    const put = (was: HeldAct[]) =>
+      was.some((a) => a.id === act.id)
+        ? was.map((a) => (a.id === act.id ? { ...act, heard: a.heard } : a))
+        : [...was, act];
+    if (onScreen(asked)) setActs(put);
+    else if (hasConversation(me, asked)) {
+      const left = loadConversation(me, asked);
+      saveConversation(me, asked, { ...left, acts: put(left.acts ?? []) }, true);
+    }
+  };
+  const signAct = usePressAct(me);
+  /** Does what the person pressed on an act's card, or undoes it, as them: each is signed from here. */
+  const pressAct = async (act: HeldAct, press: () => Promise<HeldAct>) => {
+    const asked = chatId;
+    const done = holdSigning(me, asked, act.id);
+    if (!done) return;
+    try {
+      settleAct(asked, await press());
+    } finally {
+      done();
+    }
   };
 
   // A post drafted in more than one turn is shown once, in the last turn that drafted it.
@@ -2033,6 +2114,23 @@ function Conversation({
                 onOpen={stepAside}
               />
             )
+          ) : entry.kind === "act" ? (
+            (() => {
+              const act = acts.find((a) => a.id === entry.id);
+              return (
+                act && (
+                  <ActCard
+                    key={act.id}
+                    act={act}
+                    working={publishing === act.id}
+                    onConfirm={(keys, reason) => void pressAct(act, () => signAct.press(act, keys, reason))}
+                    onDecline={() => settleAct(chatId, { ...act, state: "declined" })}
+                    onUndo={() => void pressAct(act, () => signAct.undo(act))}
+                    onOpen={stepAside}
+                  />
+                )
+              );
+            })()
           ) : entry.kind === "setting" ? (
             (() => {
               const change = changes.find((c) => c.id === entry.id);
@@ -2077,6 +2175,7 @@ function Conversation({
               key={`${entry.screen.id}-${i}`}
               me={me}
               entry={entry}
+              onAct={(act) => settleAct(chatId, act)}
               onEntry={(now) => setEntries((was) => was.map((e) => (e === entry ? now : e)))}
               onOpen={stepAside}
             />
@@ -2292,6 +2391,7 @@ function Conversation({
           </p>
         )}
       </div>
+      {signAct.dialog}
     </>
   );
 
@@ -2360,7 +2460,8 @@ function Conversation({
           held.filter((h) => !off.has(h.list)).length +
           posts.length +
           answers.length +
-          changes.filter((c) => c.state === "waiting").length
+          changes.filter((c) => c.state === "waiting").length +
+          acts.filter((a) => a.state === "waiting").length
         }
       />
       <Sheet open={isOpen} onOpenChange={onOpenChange}>

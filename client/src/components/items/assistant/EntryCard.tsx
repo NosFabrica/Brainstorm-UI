@@ -13,7 +13,7 @@ import { RelayCard } from "./relays/RelayCard";
 import { FeaturedResults, SearchChartCard, SearchEntryCard } from "./search/SearchCards";
 
 /** The entries drawn here: those of the conversation that hold no proposal and aren't words. */
-export type Shown = Exclude<Entry, { kind: "you" | "assistant" | "results" | "post" | "setting" | "screen" }>;
+export type Shown = Exclude<Entry, { kind: "you" | "assistant" | "results" | "post" | "act" | "setting" | "screen" }>;
 
 export function ShownEntry({
   entry,
