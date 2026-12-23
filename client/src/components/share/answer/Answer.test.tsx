@@ -303,6 +303,7 @@ describe("help with the words", () => {
     await userEvent.type(box(), "good");
     await userEvent.click(screen.getByRole("button", { name: "Help me write" }));
     expect((await screen.findAllByRole("menuitem")).map((i) => i.textContent)).toEqual([
+      "Other ideas",
       "Write it from my notes",
       "More like me",
       "Make it shorter",
@@ -379,6 +380,45 @@ describe("help with the words", () => {
       await userEvent.click(await screen.findByRole("button", { name: "Continue in chat" }));
       await waitFor(() => expect(h.assistant!.open).toHaveBeenCalled());
       expect(screen.queryByRole("textbox")).toBeNull();
+    });
+  });
+
+  describe("other ideas than the words there are", () => {
+    const IDEAS = ["Ha, good to hear!", "See you Tuesday?"];
+    const press = (name: string) => userEvent.click(screen.getByRole("button", { name }));
+    const askedOver = async (words: string) => {
+      h.assistant!.help.mockResolvedValue({ ideas: IDEAS, voiced: true });
+      await open();
+      await userEvent.type(box(), words);
+      await help("Other ideas");
+      await screen.findByRole("group", { name: "Ideas for your reply" });
+    };
+
+    it("are shown with the words still there; one picked takes their place, and Undo brings them back", async () => {
+      await askedOver("What convinced you?");
+      expect(h.assistant!.help).toHaveBeenCalledWith(
+        expect.objectContaining({ how: "ideas", text: "What convinced you?" }),
+        expect.any(AbortSignal),
+      );
+      expect(box()).toHaveValue("What convinced you?");
+      await press("See you Tuesday?");
+      expect(box()).toHaveValue("See you Tuesday?");
+      expect(screen.queryByTestId("answer-idea")).toBeNull();
+      await press("Undo");
+      expect(box()).toHaveValue("What convinced you?");
+      expect(screen.getAllByTestId("answer-idea")).toHaveLength(2);
+      expect(h.publish).not.toHaveBeenCalled();
+    });
+
+    it("can be asked for again, or turned down for the words there are", async () => {
+      await askedOver("What convinced you?");
+      h.assistant!.help.mockResolvedValue({ ideas: ["Same time?"], voiced: true });
+      await press("More ideas");
+      expect(await screen.findByRole("button", { name: "Same time?" })).toBeInTheDocument();
+      await press("Keep mine");
+      expect(screen.queryByTestId("answer-idea")).toBeNull();
+      expect(box()).toHaveValue("What convinced you?");
+      expect(screen.getByRole("button", { name: "Help me write" })).toBeInTheDocument();
     });
   });
 

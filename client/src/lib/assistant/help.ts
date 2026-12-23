@@ -110,7 +110,11 @@ export async function helpWrite(
                   ...(title && { title }),
                   says: on.event.content.slice(0, POST_MOST),
                 })}`,
-                words ? `Their words: ${JSON.stringify(words)}` : "They have written nothing yet.",
+                !words
+                  ? "They have written nothing yet."
+                  : how === "ideas"
+                    ? `What is in their box, which they don't want to send as it says the wrong thing: ${JSON.stringify(words)}. Say something else, not that in other words.`
+                    : `Their words: ${JSON.stringify(words)}`,
                 toDo(ask),
                 ...(more ? [more] : []),
               ].join("\n\n"),
@@ -123,7 +127,9 @@ export async function helpWrite(
   const said = await asked();
   const nothing = () => new Error("Your AI model didn't write anything. Try again.");
   if (how === "ideas") {
-    const ideas = [...new Set(ideasIn(said).map(unquoted))].filter((one) => one && !seen.includes(one));
+    const ideas = [...new Set(ideasIn(said).map(unquoted))].filter(
+      (one) => one && one !== words && !seen.includes(one),
+    );
     if (!ideas.length) throw nothing();
     return { ideas: ideas.slice(0, IDEAS), voiced: !!around?.mine.length };
   }
