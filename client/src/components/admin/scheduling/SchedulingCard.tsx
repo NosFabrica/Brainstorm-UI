@@ -7,6 +7,7 @@ import {
   Trash2,
   Users2,
   LifeBuoy,
+  SlidersHorizontal,
   Loader2,
   Receipt,
   ChevronLeft,
@@ -598,6 +599,17 @@ export function SchedulingCard({ active }: { active: boolean }) {
                               data-testid={`policy-support-${p.id}`}
                             >
                               Support
+                            </Chip>
+                          )}
+                          {p.score_tuning_included && (
+                            <Chip
+                              size="sm"
+                              tone="violet"
+                              icon={SlidersHorizontal}
+                              title="Users on this policy can choose their score algorithm and edit their weights"
+                              data-testid={`policy-tuning-${p.id}`}
+                            >
+                              Tuning
                             </Chip>
                           )}
                           {paidPolicyIds.has(p.id) && !isPublicPolicy(p) && (

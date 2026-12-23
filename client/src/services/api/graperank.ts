@@ -46,6 +46,40 @@ async function postTrustSignals(
   return out;
 }
 
+/** One weight an account can tune, as the server describes it. */
+export interface WeightParam {
+  name: string;
+  label: string;
+  explanation: string;
+  min: number;
+  max: number;
+}
+
+/** A score algorithm an account may pick. */
+export interface AlgorithmChoice {
+  name: string;
+  label: string;
+  explanation: string;
+}
+
+/** What Settings needs to offer score tuning; `canTune` false on a Policy without it. */
+export interface ScoreTuning {
+  canTune: boolean;
+  algorithm: string;
+  algorithms: AlgorithmChoice[];
+  defaults: Record<string, number>;
+  custom: Record<string, number> | null;
+  params: WeightParam[];
+}
+
+/** The server refused some weights; `fields` says why, by weight. */
+export class WeightErrors extends Error {
+  constructor(readonly fields: Record<string, string>) {
+    super("Some weights were not accepted.");
+    this.name = "WeightErrors";
+  }
+}
+
 export const grapeRankApi = {
   async triggerGrapeRank() {
     const response = await authenticatedFetch(`${getBrainstormApi()}/user/graperank`, {
@@ -140,7 +174,7 @@ export const grapeRankApi = {
   },
 
   async setGrapeRankPreset(
-    preset: "DEFAULT" | "PERMISSIVE" | "RESTRICTIVE",
+    preset: "DEFAULT" | "PERMISSIVE" | "RESTRICTIVE" | "CUSTOM",
   ): Promise<{ code?: number; message?: string; data?: { preset?: string } }> {
     const response = await authenticatedFetch(`${getBrainstormApi()}/user/graperank/preset`, {
       method: "PUT",
@@ -151,6 +185,64 @@ export const grapeRankApi = {
       throw new Error(`Couldn't save your trust perspective. Please try again (${response.status}).`);
     }
     return await response.json();
+  },
+
+  async getScoreTuning(): Promise<ScoreTuning> {
+    const response = await authenticatedFetch(`${getBrainstormApi()}/user/graperank/presets`);
+    if (!response.ok) {
+      throw new Error(`Failed to load your score settings (${response.status}).`);
+    }
+    const data = ((await response.json()) as { data?: Record<string, unknown> }).data ?? {};
+    const properties =
+      (data.paramsSchema as { properties?: Record<string, Record<string, unknown>> } | undefined)?.properties ?? {};
+    return {
+      canTune: data.canTune === true,
+      algorithm: typeof data.algorithm === "string" ? data.algorithm : "graperank",
+      algorithms: Array.isArray(data.algorithms) ? (data.algorithms as AlgorithmChoice[]) : [],
+      defaults: (data.defaults as Record<string, number> | undefined) ?? {},
+      custom: (data.custom as { params?: Record<string, number> } | null | undefined)?.params ?? null,
+      params: Object.entries(properties).map(([name, field]) => ({
+        name,
+        label: typeof field.title === "string" ? field.title : name,
+        explanation: typeof field.description === "string" ? field.description : "",
+        min: typeof field.minimum === "number" ? field.minimum : 0,
+        max: typeof field.maximum === "number" ? field.maximum : 1,
+      })),
+    };
+  },
+
+  async saveCustomWeights(weights: Record<string, number>): Promise<void> {
+    const response = await authenticatedFetch(`${getBrainstormApi()}/user/graperank/preset/custom`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(weights),
+    });
+    if (response.ok) return;
+    if (response.status === 422) {
+      const body = (await response.json().catch(() => null)) as {
+        detail?: { loc?: unknown[]; msg?: string }[];
+      } | null;
+      const fields: Record<string, string> = {};
+      for (const error of Array.isArray(body?.detail) ? body.detail : []) {
+        const field = error.loc?.[error.loc.length - 1];
+        if (typeof field === "string") fields[field] = error.msg ?? "Not accepted";
+      }
+      throw new WeightErrors(fields);
+    }
+    const { message, code } = await readApiError(response);
+    throw new ApiError(message || `Couldn't save your weights (${response.status}).`, response.status, code);
+  },
+
+  async setScoreAlgorithm(algorithm: string): Promise<void> {
+    const response = await authenticatedFetch(`${getBrainstormApi()}/user/score-algorithm`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ algorithm }),
+    });
+    if (!response.ok) {
+      const { message, code } = await readApiError(response);
+      throw new ApiError(message || `Couldn't change your algorithm (${response.status}).`, response.status, code);
+    }
   },
 
   async triggerUserGraperank(pubkey: string) {

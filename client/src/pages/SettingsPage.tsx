@@ -45,6 +45,7 @@ import { useRecalculateGrapeRank } from "./settings/useRecalculateGrapeRank";
 import { ServiceProviderCard } from "./settings/ServiceProviderCard";
 import { TrustCalcCard } from "./settings/TrustCalcCard";
 import { useTrustPresetChoice } from "./settings/useTrustPresetChoice";
+import { useScoreTuning } from "./settings/useScoreTuning";
 import { PresetsCard } from "./settings/PresetsCard";
 import { PersonalizationCard } from "./settings/PersonalizationCard";
 import { NetworkAlertsCard, useNetworkAlertsSummary } from "./settings/NetworkAlertsCard";
@@ -156,6 +157,7 @@ export default function SettingsPage() {
   const { toast } = useToast();
 
   const presetChoice = useTrustPresetChoice(user?.pubkey, !!user, () => triggerGrapeRankMutation.mutate());
+  const scoreTuning = useScoreTuning(user?.pubkey, !!user, presetChoice, () => triggerGrapeRankMutation.mutate());
 
   useEffect(() => {
     if (!user) navigate("/", { replace: true });
@@ -264,7 +266,7 @@ export default function SettingsPage() {
     />
   );
 
-  const presetsCard = <PresetsCard choice={presetChoice} />;
+  const presetsCard = <PresetsCard choice={presetChoice} tuning={scoreTuning} />;
 
   const personalizationCard = <PersonalizationCard npub={user?.npub} />;
 

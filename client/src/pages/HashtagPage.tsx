@@ -14,7 +14,13 @@ import { hashtagAuthors, scoreHashtagAuthors, rankHashtagEvents, type SortMode }
 import { fetchNotesByHashtag } from "@/services/nostr";
 import { isBlankEvent } from "@/lib/blankEvent";
 import { useStoreEvents } from "@/hooks/useStoreEvents";
-import { getActivePreset, presetDisplayLabel, presetDescription, type TrustPreset } from "@/services/trustThreshold";
+import {
+  BUILTIN_PRESETS,
+  getActivePreset,
+  presetDisplayLabel,
+  presetDescription,
+  type BuiltinPreset,
+} from "@/services/trustThreshold";
 import { eventPath } from "@/lib/shareId";
 import { hashtagShortLink, useMintShortLink } from "@/hooks/useShortLink";
 import type { MinimalEvent } from "@/lib/noteRefs";
@@ -34,7 +40,7 @@ const SORTS: { key: SortMode; label: string }[] = [
 // Page-local floors for ranking relay notes by their author's score — a "how
 // noisy a feed do you want" knob with no backend equivalent. NOT the verified
 // line, which is per-relationship and server-owned (see trustThreshold.ts).
-const STRICTNESS_FLOOR: Record<TrustPreset, number> = {
+const STRICTNESS_FLOOR: Record<BuiltinPreset, number> = {
   relax: 0.0,
   default: 0.02,
   strict: 0.15,
@@ -46,12 +52,14 @@ const STRICTNESS_FLOOR: Record<TrustPreset, number> = {
 // identical values Wide/Balanced/Strict here (as an earlier cut did) meant a user
 // who chose "Relax" in Settings arrived to find "Wide" selected — one setting
 // wearing two names. Settings' descriptions ride along as tooltips.
-const PRESETS: { key: TrustPreset; label: string; hint: string }[] = (["relax", "default", "strict"] as const).map(
-  (key) => ({ key, label: presetDisplayLabel(key), hint: presetDescription(key) }),
-);
+const PRESETS: { key: BuiltinPreset; label: string; hint: string }[] = BUILTIN_PRESETS.map((key) => ({
+  key,
+  label: presetDisplayLabel(key),
+  hint: presetDescription(key),
+}));
 const MIN_RESULTS = 5;
 // Next-wider preset for the auto-widen fallback (strict → default → relax → none).
-const WIDER: Record<TrustPreset, TrustPreset | null> = { strict: "default", default: "relax", relax: null };
+const WIDER: Record<BuiltinPreset, BuiltinPreset | null> = { strict: "default", default: "relax", relax: null };
 
 /** Set/reset the document title + OG meta for shareable previews. */
 function useHashtagMeta(tag: string) {
@@ -128,7 +136,7 @@ export default function HashtagPage() {
   // Latest by default (Benjamin's call): landing on a topic should mean
   // landing on what's FRESH — Top stays one tap away for the greatest hits.
   const [sort, setSort] = useState<SortMode>("latest");
-  const [preset, setPreset] = useState<TrustPreset>(() => getActivePreset());
+  const [preset, setPreset] = useState<BuiltinPreset>(() => getActivePreset());
 
   const hashtagFilter = useMemo(() => ({ kinds: [1, 30023, PUBLICATION_INDEX_KIND], "#t": [tag], limit: 100 }), [tag]);
   const notes = useStoreEvents(
