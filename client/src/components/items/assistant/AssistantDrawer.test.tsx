@@ -27,6 +27,7 @@ const {
   toast,
   postNote,
   postThread,
+  postMade,
   unpost,
   people,
   feedRead,
@@ -100,6 +101,7 @@ const {
   // A post signed and sent (services/notes), and the feed read from the relays (services/assistant/feed).
   postNote: vi.fn(),
   postThread: vi.fn(),
+  postMade: vi.fn(),
   // One deleted again (services/notes), and who goes by a name (services/assistant/posts).
   unpost: vi.fn(),
   people: vi.fn(),
@@ -135,6 +137,7 @@ vi.mock("@/services/lists", () => ({ publishListEvent: (t: unknown) => publish(t
 vi.mock("@/services/notes", () => ({
   publishNote: (post: unknown) => postNote(post),
   publishThread: (...args: unknown[]) => postThread(...args),
+  publishMade: (draft: unknown) => postMade(draft),
   deletePost: (...events: unknown[]) => unpost(...events),
 }));
 vi.mock("@/services/assistant/posts", async (original) => ({
@@ -3892,6 +3895,62 @@ describe("the Brainstorm Assistant, besides lists", () => {
     const posted = await screen.findByTestId("assistant-post-published");
     expect(posted).toHaveTextContent("gm everyone");
     expect(screen.queryByTestId("assistant-post-draft")).toBeNull();
+  });
+
+  it("drafts an event and a poll as cards, tells the model what was changed by hand, and publishes each as it stands", async () => {
+    const day = `${new Date().getFullYear() + 1}-06-12`;
+    postMade.mockImplementation(async ({ text }: { text: string }) => ({
+      ...feedNote("e", ""),
+      pubkey: ME,
+      kind: 31923,
+      tags: [
+        ["d", "event-1"],
+        ["title", text],
+        ["start", String(Date.parse(`${day}T19:00:00Z`) / 1000)],
+        ["location", "Café Tejo"],
+      ],
+    }));
+    state.replies = [
+      {
+        text: null,
+        toolCalls: [
+          {
+            id: "p1",
+            name: "draft_event",
+            input: { title: "Tram night", date: day, time: "19:00", place: "Café Tejo" },
+          },
+          { id: "p2", name: "draft_poll", input: { question: "Which line?", answers: ["The 28", "The 15"] } },
+        ],
+      },
+      says("Here are both."),
+      says("Fine as it is."),
+    ];
+    anywhere();
+    const user = await ask("plan a tram night and ask which line");
+    await screen.findByText("Here are both.");
+    expect(screen.getByTestId("assistant-waiting")).toHaveTextContent("2");
+    const [event, poll] = screen.getAllByTestId("assistant-made-draft").map((card) => within(card));
+    expect(poll.getByText("Which line?")).toBeInTheDocument();
+
+    await user.click(event.getByTestId("assistant-made-edit"));
+    await user.type(event.getByLabelText("Title"), "!");
+    await user.type(screen.getByTestId("add-by-asking-input"), "all good?");
+    await user.click(screen.getByTestId("add-by-asking-send"));
+    await screen.findByText("Fine as it is.");
+    const heard = (state.asked.at(-1) as { messages: { text?: string }[] }).messages.at(-1)!.text;
+    expect(heard).toContain("changed these drafts by hand");
+    expect(heard).toContain("Tram night!");
+
+    await user.click(event.getByTestId("assistant-made-publish"));
+    expect(postMade).toHaveBeenCalledWith(
+      expect.objectContaining({ text: "Tram night!", makes: expect.objectContaining({ date: day, time: "19:00" }) }),
+    );
+    expect(postNote).not.toHaveBeenCalled();
+    const out = await screen.findByTestId("assistant-post-published");
+    expect(out).toHaveTextContent("Event, published");
+    expect(out).toHaveTextContent("Tram night!");
+    expect(out).toHaveTextContent("Café Tejo");
+    expect(screen.getAllByTestId("assistant-made-draft")).toHaveLength(1);
   });
 
   it("leaves a post a draft where the signer says no, and says why", async () => {

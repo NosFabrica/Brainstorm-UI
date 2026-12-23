@@ -20,6 +20,8 @@ import type { SearchBench, SearchChart, SearchFeature, SearchRead } from "@/lib/
 import type { Instruction } from "@/lib/assistant/instructions/format";
 import type { ArticleBench, ArticleMade, ArticlePlan } from "@/lib/assistant/articles/articles";
 import type { Answering } from "@/lib/assistant/posts/posts";
+import type { MakingBench } from "@/lib/assistant/making/making";
+import type { MadeWords } from "@/lib/making";
 import type { PostWords } from "@/lib/postTemplate";
 
 export interface ToolCall {
@@ -96,6 +98,11 @@ export interface PostDraft extends PostWords {
   key: string;
 }
 
+/** An event or a poll drafted for the person to read over and publish (lib/making). `key` is which draft. */
+export interface MadeDraft extends MadeWords {
+  key: string;
+}
+
 /** One post of the person's feed, and who wrote it as they'd name them. */
 export interface FeedNote {
   event: NostrEvent;
@@ -128,6 +135,8 @@ export interface TurnDeps<T extends { tags: string[][] }> {
    * names, are found (lib/assistant/posts). Without it, only posts of their own are drafted.
    */
   answering?: Answering;
+  /** Whether it may draft calendar events and polls (`draft_event`, `draft_poll`), and the person's clock. */
+  making?: MakingBench;
   /** The articles the person is writing, where it may draft one and suggest changes to it (lib/assistant/articles). */
   articles?: ArticleBench;
   /** Reads the person's feed, where it may (`read_feed`): the latest posts of the people they follow. */
@@ -186,6 +195,8 @@ export interface TurnParts<T> {
   outcomes: AddOutcome<T>[];
   /** The posts drafted in the turn, in the order drafted: one drafted again is here once, as it last was. */
   posts: PostDraft[];
+  /** The events and polls drafted in the turn, the same way. */
+  made: MadeDraft[];
   /** The articles the turn drafted or suggested changes to: each once, as it last was. */
   articles: ArticleMade[];
   /** What it proposed an article be, for the person to choose from. */

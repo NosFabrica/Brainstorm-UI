@@ -9,6 +9,7 @@ export type {
   AssistantTurn,
   FeedNote,
   FeedRead,
+  MadeDraft,
   Model,
   ModelLive,
   ModelReply,

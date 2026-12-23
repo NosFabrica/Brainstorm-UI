@@ -174,6 +174,9 @@ describe("EventHero", () => {
       expect(when).toHaveTextContent(/\d{1,2}:\d{2}/); // a start time
       expect(when).toHaveTextContent(/–|to/); // and an end
       expect(when).toHaveTextContent("Chicago");
+      // Never its zone beside the reader's own time: the time there, or nothing but the place.
+      if (new Date().getTimezoneOffset() !== 300 && new Date().getTimezoneOffset() !== 360)
+        expect(when).toHaveTextContent(/\d{1,2}:\d{2}.[AP]M in Chicago/);
       const guests = await screen.findByTestId("event-hero-guests");
       expect(guests).toHaveTextContent("3 going");
       expect(guests.querySelectorAll('[data-testid^="event-hero-guest-"]')).toHaveLength(3);

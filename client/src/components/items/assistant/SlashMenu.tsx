@@ -8,6 +8,7 @@ import { useEffect, useId, useRef, useState, type KeyboardEvent, type RefObject 
 import {
   BarChart3,
   Bell,
+  CalendarDays,
   Compass,
   FileText,
   ListPlus,
@@ -22,6 +23,7 @@ import {
   Search,
   Settings,
   Sparkles,
+  Vote,
   type LucideIcon,
 } from "lucide-react";
 import type { SlashItem } from "@/lib/assistant/instructions/format";
@@ -37,6 +39,8 @@ const ICONS: Record<string, LucideIcon> = {
   comment: MessageCircle,
   quote: Quote,
   thread: Rows3,
+  event: CalendarDays,
+  poll: Vote,
   list: ListPlus,
   find: Compass,
   search: Search,

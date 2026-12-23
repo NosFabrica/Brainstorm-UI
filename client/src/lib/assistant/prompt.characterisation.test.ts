@@ -54,6 +54,12 @@ const CONFIGS: [string, Partial<TurnDeps<Listed>>][] = [
         people: async () => [],
         held: () => undefined,
       },
+      making: {
+        allows: { event: true, poll: true },
+        zone: "Europe/Lisbon",
+        now: () => Date.parse("2026-12-23T12:00:00Z") / 1000,
+        held: () => undefined,
+      },
       articles: {
         here: null,
         begun: () => [{ id: "a1", title: "Night trams", subtitle: "", body: "One.", topics: [], at: 1 }],

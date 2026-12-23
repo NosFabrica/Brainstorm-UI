@@ -421,7 +421,7 @@ Today is 2026-01-01. Reckon since: and until: from it for "this week", "yesterda
 
 ## Everything the drawer offers, with answering switched on
 
-14134 characters of system prompt, 16616 of tools (18): 30750 in all.
+14167 characters of system prompt, 18629 of tools (20): 32796 in all.
 
 ### System prompt
 
@@ -564,6 +564,8 @@ Their feed (read_feed) is what the people they follow posted in the last two day
 
 The person has "books" open on their screen. A thing they name without saying where it goes is likelier meant for that list; one that plainly belongs on another goes there.
 
+Today is Wednesday, 2026-12-23.
+
 Today is 2026-01-01. Reckon since: and until: from it for "this week", "yesterday" and the like.
 ````
 
@@ -573,6 +575,8 @@ Today is 2026-01-01. Reckon since: and until: from it for "this week", "yesterda
 - `draft_item` (768 characters)
 - `draft_post` (1304 characters)
 - `read_post` (463 characters)
+- `draft_event` (1178 characters)
+- `draft_poll` (812 characters)
 - `plan_article` (843 characters)
 - `draft_article` (725 characters)
 - `read_article` (338 characters)
@@ -582,10 +586,10 @@ Today is 2026-01-01. Reckon since: and until: from it for "this week", "yesterda
 - `open_page` (2236 characters)
 - `read_setting` (681 characters)
 - `change_setting` (819 characters)
-- `find_things` (1965 characters)
+- `find_things` (1980 characters)
 - `search_relay` (2649 characters)
 - `work_with_relays` (443 characters)
-- `find_instructions` (476 characters)
+- `find_instructions` (484 characters)
 - `read_instruction` (254 characters)
 
 ````json
@@ -701,6 +705,83 @@ Today is 2026-01-01. Reckon since: and until: from it for "this week", "yesterda
       "required": [
         "post"
       ],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "draft_event",
+    "description": "Draft a calendar event for the person to publish under their own name. Reports drafted, with the draft's id and when it is, or what is missing. Drafting publishes nothing: they read it over, can change it, and publish it.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "title": {
+          "type": "string"
+        },
+        "date": {
+          "type": "string",
+          "description": "The day it is, or starts: YYYY-MM-DD."
+        },
+        "time": {
+          "type": "string",
+          "description": "When it starts, 24-hour HH:MM. Leave out only for all day."
+        },
+        "end_date": {
+          "type": "string",
+          "description": "Its last day, when it goes on past the first: YYYY-MM-DD."
+        },
+        "end_time": {
+          "type": "string",
+          "description": "When it ends, HH:MM."
+        },
+        "zone": {
+          "type": "string",
+          "description": "Only when it happens where clocks differ from the person's: that place's IANA time zone, like Europe/Lisbon."
+        },
+        "place": {
+          "type": "string",
+          "description": "Where, as people would read it, or a link to join."
+        },
+        "about": {
+          "type": "string",
+          "description": "What it is and what to know, in a few sentences."
+        },
+        "replaces": {
+          "type": "string",
+          "description": "The id of one drafted earlier that this changes. Give only what changes; the rest stays."
+        }
+      },
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "draft_poll",
+    "description": "Draft a poll for the person to publish under their own name. Reports drafted, with the draft's id and when it closes, or what is missing. Drafting publishes nothing: they read it over, can change it, and publish it.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "question": {
+          "type": "string"
+        },
+        "answers": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Two to 10 short answers, in order."
+        },
+        "many": {
+          "type": "boolean",
+          "description": "True when people may pick more than one."
+        },
+        "closes": {
+          "type": "string",
+          "description": "When voting ends, on the person's clock: YYYY-MM-DDTHH:MM, or never. Left out, in a week."
+        },
+        "replaces": {
+          "type": "string",
+          "description": "The id of one drafted earlier that this changes. Give only what changes; the rest stays."
+        }
+      },
       "additionalProperties": false
     }
   },
@@ -974,7 +1055,7 @@ Today is 2026-01-01. Reckon since: and until: from it for "this week", "yesterda
   },
   {
     "name": "find_things",
-    "description": "Find something for the person to listen to, watch, read, buy, install, cook, go to, join, work on or give to, or someone to follow. Up to 5 are shown to them as cards beside your reply, each with its own button (Play, Watch, Read, View and buy, Get the app, See details, Open) and a link to all of them. You can't press the buttons, and finding plays and buys nothing. What there is:\n- listen: music and podcast episodes, to play\n- watch: live streams on air now, to watch\n- read: long-form articles, to read\n- shop: things for sale, with their price\n- apps: apps to get\n- events: meetups, conferences and other events still to come, by topic or town\n- places: places to eat and drink, by town: \"coffee lisbon\"\n- recipes: recipes, to cook\n- books: books, by title, author or subject\n- people: people to follow, by name or by what they say they do\n- communities: communities, groups and public chats, to join\n- repos: code repositories\n- issues: issues filed on code: with no words, those still open\n- prs: pull requests and patches\n- nips: NIPs, the specs of how Nostr works\n- fundraisers: fundraisers still raising\n- reviews: what people thought of a relay, a mint, a book or a product\n- lists: lists people made: people to follow, articles, links",
+    "description": "Find something for the person to listen to, watch, read, buy, install, cook, go to, join, work on or give to, or someone to follow. Up to 5 are shown to them as cards beside your reply, each with its own button (Play, Watch, Read, View and buy, Get the app, See details, Open) and a link to all of them. You can't press the buttons, and finding plays and buys nothing. What there is:\n- listen: music and podcast episodes, to play\n- watch: live streams on air now, to watch\n- read: long-form articles, to read\n- shop: things for sale, with their price\n- apps: apps to get\n- events: meetups, conferences and other events still to come, by topic or town\n- places: places to eat and drink, by town, in its own name: \"cafe lisboa\"\n- recipes: recipes, to cook\n- books: books, by title, author or subject\n- people: people to follow, by name or by what they say they do\n- communities: communities, groups and public chats, to join\n- repos: code repositories\n- issues: issues filed on code: with no words, those still open\n- prs: pull requests and patches\n- nips: NIPs, the specs of how Nostr works\n- fundraisers: fundraisers still raising\n- reviews: what people thought of a relay, a mint, a book or a product\n- lists: lists people made: people to follow, articles, links",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -1100,7 +1181,7 @@ Today is 2026-01-01. Reckon since: and until: from it for "this week", "yesterda
   },
   {
     "name": "find_instructions",
-    "description": "Look through Brainstorm's own instructions: how things are done on Brainstorm, what its words mean, and its pages. Reports the best matches, each by id with what it's for. Instructions are kept on: articles, core, find, lists, pages, posts, search, settings.",
+    "description": "Look through Brainstorm's own instructions: how things are done on Brainstorm, what its words mean, and its pages. Reports the best matches, each by id with what it's for. Instructions are kept on: articles, core, find, lists, making, pages, posts, search, settings.",
     "inputSchema": {
       "type": "object",
       "properties": {

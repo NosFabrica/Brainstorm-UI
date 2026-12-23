@@ -38,6 +38,7 @@ async function everyTool(): Promise<Set<string>> {
       people: async () => [],
       held: () => undefined,
     },
+    making: { allows: { event: true, poll: true }, zone: "UTC", now: () => 0, held: () => undefined },
     pages: true,
     articles: {
       here: null,
@@ -258,6 +259,8 @@ describe("an instruction in the / menu", () => {
       "comment",
       "quote",
       "article",
+      "event",
+      "poll",
       "list",
       "find",
       "search",

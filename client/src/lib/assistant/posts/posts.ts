@@ -46,7 +46,7 @@ export interface Answering {
   /** Who goes by a name, the likeliest first, through the person's trust. */
   people: (name: string) => Promise<FoundPerson[]>;
   /** A draft from earlier in the conversation, as it stands now. `sent`: some of its thread is out. */
-  held: (key: string) => (PostWords & { sent?: unknown }) | undefined;
+  held: (key: string) => (PostWords & { sent?: unknown; makes?: unknown }) | undefined;
 }
 
 /** How a tool names a post, for the model to answer it by: the start of its id. */
@@ -219,6 +219,8 @@ export const posts: CapabilityModule = {
       const quotes = words(input?.quotes);
       if (answers && quotes) return problem("a post answers another or quotes one, not both. Give one of them.");
       const before = known ? (drafted.find((p) => p.key === key) ?? bench.held(key)) : undefined;
+      if (before && "makes" in before && before.makes)
+        return problem("that draft isn't a post. Change it with the tool that drafted it, or draft a post of its own.");
       if (before && "sent" in before && before.sent)
         return problem(
           "part of that thread is already published. What is left is theirs to change and publish on its card. Say so.",

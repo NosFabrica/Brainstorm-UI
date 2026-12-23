@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { arrange, findAskOf, isNear, type FindAsk, type FoundThing } from "./find";
+import type { CapabilityModule } from "../types";
+import { arrange, find, findAskOf, isNear, type FindAsk, type FoundThing } from "./find";
 
 const ask = (over: Partial<FindAsk> = {}): FindAsk => ({ what: "listen", words: "", fresh: false, ...over });
 let n = 0;
@@ -168,5 +169,23 @@ describe("which of what came back is shown", () => {
       ask({ what: "events" }),
     );
     expect(titles(shown.things)).toEqual(["April", "May", "June"]);
+  });
+});
+
+describe("nothing found", () => {
+  const toldOf = async (input: object) => {
+    const deps = { find: async (a: FindAsk) => ({ ask: a, things: [], feeds: [], more: false, href: "/" }) };
+    const [on, turn] = [deps, { doing: () => {} }] as unknown as Parameters<CapabilityModule["open"]>;
+    return find.open(on, turn)!.run({ id: "c1", name: "find_things", input }, 0);
+  };
+
+  it("has a place looked for again by its town's own name: the list has Lisboa, not Lisbon", async () => {
+    expect(await toldOf({ what: "places", words: "coffee lisbon" })).toMatchObject({
+      status: "none",
+      message: expect.stringMatching(/own name.*town alone/),
+    });
+    expect(await toldOf({ what: "books", words: "zzz" })).toMatchObject({
+      message: expect.not.stringMatching(/town/),
+    });
   });
 });

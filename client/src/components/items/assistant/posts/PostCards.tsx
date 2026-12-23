@@ -9,6 +9,7 @@ import { Link } from "wouter";
 import type { NostrEvent } from "nostr-tools";
 import { Check, ChevronDown, Globe, Loader2, Plus, Trash2, X } from "lucide-react";
 import type { HeldPost } from "@/components/items/assistant/conversationStore";
+import { MadeCard, PublishedMade } from "@/components/items/assistant/making/MadeCard";
 import { PostOnCard as On, Said, type Profiles } from "@/components/share/answer/PostOnCard";
 import { DefaultAvatarImg } from "@/components/share/DefaultAvatarImg";
 import { NoteContent } from "@/components/share/NoteContent";
@@ -19,6 +20,8 @@ import { Textarea } from "@/components/ui/textarea";
 import { FEATURES } from "@/config/featureFlags";
 import { useLiveProfiles } from "@/hooks/useLiveProfile";
 import { nameOf } from "@/lib/displayName";
+import { isMade } from "@/lib/making";
+import { POLL_KIND } from "@/lib/polls";
 import {
   nameInText,
   postKindOf,
@@ -37,6 +40,7 @@ import { cn } from "@/lib/utils";
 const SHOWN = 3;
 
 const NAMES: Record<PostKind, string> = { post: "Post", reply: "Reply", comment: "Comment", quote: "Quote" };
+const MADE = { event: "Event", poll: "Poll" };
 /** The words as they were drafted, their names and hashtags marked as they will be. */
 function Words({ text, people = [] }: Pick<PostWords, "text" | "people">) {
   const tied = people.filter((p) => p.pubkey).map((p) => p.name.toLocaleLowerCase());
@@ -185,14 +189,16 @@ function Out({
   const [asked, setAsked] = useState(false);
   const [all, setAll] = useState(false);
   const shown = all ? thread : thread.slice(0, SHOWN);
-  const as: PostKind =
-    event.kind === 1111
+  const made = event.kind === POLL_KIND ? "poll" : event.kind === 31922 || event.kind === 31923 ? "event" : null;
+  const as: PostKind | "event" | "poll" =
+    made ??
+    (event.kind === 1111
       ? "comment"
       : event.tags.some((t) => t[0] === "q")
         ? "quote"
         : event.tags.some((t) => t[0] === "e")
           ? "reply"
-          : "post";
+          : "post");
   if (deleted)
     return (
       <Card className="p-3 text-sm text-slate-600 dark:text-slate-300" data-testid="assistant-post-deleted">
@@ -207,10 +213,11 @@ function Out({
     >
       <p className="flex items-center gap-1.5 px-3.5 pt-3 text-xs font-semibold text-slate-600 dark:text-slate-300">
         <Check className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" aria-hidden />
-        {thread.length > 1 ? `Thread of ${thread.length}` : NAMES[as]}, published
+        {thread.length > 1 ? `Thread of ${thread.length}` : made ? MADE[made] : NAMES[as as PostKind]}, published
       </p>
       <div className="px-3.5 py-3">
-        {shown.map((one, i) => (
+        {made && <PublishedMade event={event} />}
+        {(made ? [] : shown).map((one, i) => (
           <Said
             key={one.id}
             pubkey={one.pubkey}
@@ -298,7 +305,7 @@ export function PostCard({
   publishing: string | null;
   onPublish: () => void;
   onDiscard: () => void;
-  onChange: (change: Partial<PostWords>) => void;
+  onChange: (change: Partial<HeldPost>) => void;
   onDelete: () => void;
   /** The published post's own page was opened. */
   onOpen: (e: MouseEvent) => void;
@@ -331,6 +338,10 @@ export function PostCard({
     );
   // Thrown away: nothing is left of it to show.
   if (!post) return null;
+  if (isMade(post))
+    return (
+      <MadeCard draft={post} publishing={publishing} onPublish={onPublish} onDiscard={onDiscard} onChange={onChange} />
+    );
   const as = postKindOf(post);
   const texts = textsOf(post);
   const people = (post.people ?? []).filter((p) => texts.some((text) => nameInText(p.name).test(text)));

@@ -20,6 +20,8 @@ export interface SearchSnapshot {
   /** Stamped at EOSE — the "About N results in Xs" line. */
   timeMs: number | null;
   error: string | null;
+  /** The error is the search servers' own failure, not something about this search: asking again later may answer. */
+  down?: boolean;
   /** A further page is on its way (the handle's `more`). */
   loadingMore?: boolean;
   /** The last page brought nothing new — there is no more to turn. */
