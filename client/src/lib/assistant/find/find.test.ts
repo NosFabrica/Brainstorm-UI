@@ -1,6 +1,16 @@
 import { describe, expect, it, vi } from "vitest";
 import type { CapabilityModule } from "../types";
-import { arrange, find, FIND_THINGS, findAskOf, isNear, MY_EVENTS, type FindAsk, type FoundThing } from "./find";
+import {
+  arrange,
+  find,
+  FIND_THINGS,
+  findAskOf,
+  isNear,
+  MY_EVENTS,
+  MY_SAVES,
+  type FindAsk,
+  type FoundThing,
+} from "./find";
 
 const ask = (over: Partial<FindAsk> = {}): FindAsk => ({ what: "listen", words: "", fresh: false, ...over });
 let n = 0;
@@ -247,5 +257,58 @@ describe("the events they said they're going to", () => {
   it("are all shown, two on different days of one name too", () => {
     const many = Array.from({ length: 7 }, (_, i) => thing("Tram Night", "Ana", { at: 100 + i }));
     expect(arrange(many, { ...ask({ what: "events" }), mine: true }).things).toHaveLength(7);
+  });
+});
+
+describe("what they saved", () => {
+  const open = (deps: object) => find.open({ find: vi.fn(), ...deps } as never, { doing: vi.fn() } as never)!;
+  const call = (input: unknown) => ({ id: "1", name: MY_SAVES, input }) as never;
+  const saved = (things: FoundThing[], lost?: number) => ({
+    ask: { ...ask({ what: "read" }), saved: true as const },
+    things,
+    feeds: [],
+    more: false,
+    href: "/saved",
+    ...(lost && { lost }),
+  });
+
+  it("can be asked for only where there is saving", () => {
+    expect(open({}).tools.map((t) => t.name)).not.toContain(MY_SAVES);
+    expect(open({ saves: vi.fn() }).tools.map((t) => t.name)).toContain(MY_SAVES);
+  });
+
+  it("is looked through by words and by kind, and shown as cards", async () => {
+    const asked = vi.fn(async () => saved([thing("Raw honey", "Ana", { what: "shop" })]));
+    expect(await open({ saves: asked }).run(call({ words: " honey ", what: "shop" }), 0)).toMatchObject({
+      status: "found",
+      found: [{ title: "Raw honey" }],
+    });
+    expect(asked).toHaveBeenCalledWith({ words: "honey", what: "shop" });
+    await open({ saves: asked }).run(call({ what: "cars" }), 0);
+    expect(asked).toHaveBeenLastCalledWith({ words: "" });
+  });
+
+  it("says what there is none of: nothing saved at all, or nothing by those words", async () => {
+    const none = open({ saves: async () => saved([]) });
+    expect(await none.run(call({}), 0)).toMatchObject({ status: "none", message: expect.stringMatching(/bookmark/) });
+    const by = { ...saved([]), ask: { ...saved([]).ask, words: "honey" } };
+    expect(await open({ saves: async () => by }).run(call({ words: "honey" }), 0)).toMatchObject({
+      message: expect.stringMatching(/Nothing they saved goes by that/),
+    });
+  });
+
+  it("keeps the order they were saved in, whoever made them", () => {
+    const things = ["c", "a", "b", "d"].map((t, i) => thing(t, "Ana", { at: i, feed: true }));
+    const out = arrange(things, { ...ask({ what: "read" }), saved: true });
+    expect(titles(out.things)).toEqual(["c", "a", "b", "d"]);
+    expect(out.feeds).toEqual([]);
+  });
+
+  it("is never saved by the model, whatever it says", () => {
+    const claims = open({ saves: vi.fn() }).claims!;
+    const caught = (said: string) => claims.some((c) => c.said.test(said) && !c.by.test(MY_SAVES));
+    for (const said of ["I've saved it for you.", "I bookmarked that.", "I've saved the article."])
+      expect(caught(said)).toBe(true);
+    for (const said of ["You saved two.", "Press the bookmark to save it."]) expect(caught(said)).toBe(false);
   });
 });

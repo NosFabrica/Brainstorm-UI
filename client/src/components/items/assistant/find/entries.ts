@@ -14,9 +14,10 @@ export function keepFound<E extends { kind: string }>(entries: E[]): E[] {
   return entries.map((entry, i): E => {
     if (entry.kind !== "found") return entry;
     const { read } = entry as unknown as FoundEntry;
-    const bare = ({ text: _text, event, ...thing }: FoundThing): FoundThing => ({
+    const bare = ({ text: _text, event, keep, ...thing }: FoundThing): FoundThing => ({
       ...thing,
       ...(event && i === last && JSON.stringify(event).length <= EVENT_MOST && { event }),
+      ...(keep && i === last && { keep }),
     });
     const kept: FoundEntry = {
       kind: "found",

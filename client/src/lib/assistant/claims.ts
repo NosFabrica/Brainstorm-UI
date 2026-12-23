@@ -56,6 +56,17 @@ export const ANSWERED: Claim = {
   instead: "I can't RSVP for you. Press I'm going or Maybe on the event's card, or on its page.",
 };
 
+/** Nor of this: the bookmark is theirs to press. A draft is kept as it is written, so "saved" of one is left be. */
+export const SAVED: Claim = {
+  said: new RegExp(
+    `${I_HAVE}(?:bookmarked\\b|saved (?:it|that|this|them|the (?:article|event|post|recipe|place|book|app))\\b(?! as))`,
+    "i",
+  ),
+  by: /^(?:draft_|change_)/,
+  not: "nothing was saved: only the person's own press on its bookmark saves a thing",
+  instead: "I can't save it for you. Press the bookmark on its card, or under the post.",
+};
+
 export const BUILT: Claim = {
   said: new RegExp(`${I_HAVE}(?:built|made|put together|updated)\\b[^.\\n]{0,60}\\bscreen\\b`, "i"),
   by: /^run_screen$/,

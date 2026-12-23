@@ -69,6 +69,13 @@ const CONFIGS: [string, Partial<TurnDeps<Listed>>][] = [
       },
       notices: async () => ({ shown: [], more: 0, others: 0 }),
       find: async (ask) => ({ ask, things: [], feeds: [], more: false, href: "/" }),
+      saves: async () => ({
+        ask: { what: "read", words: "", fresh: false, saved: true },
+        things: [],
+        feeds: [],
+        more: false,
+        href: "/saved",
+      }),
       going: async () => ({
         ask: { what: "events", words: "", fresh: false, mine: true },
         things: [],
