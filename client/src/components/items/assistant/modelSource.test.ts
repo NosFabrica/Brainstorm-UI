@@ -210,6 +210,8 @@ describe("Brainstorm AI", () => {
     expect(result.current.model).toBe("brainstorm-chat-agent");
     expect(result.current.connection().model).toBe("brainstorm-chat-agent");
     expect(result.current.connection("words").model).toBe("brainstorm-chat");
+    expect(result.current.connection("words").instead).toBe("brainstorm-observer");
+    expect(result.current.connection("photo")).not.toHaveProperty("instead");
     expect(result.current.connection("photo").model).toBe("brainstorm-observer");
 
     const saved = savedKeys({ key: "saved-key-0001", url: "https://openrouter.ai/api/v1" });

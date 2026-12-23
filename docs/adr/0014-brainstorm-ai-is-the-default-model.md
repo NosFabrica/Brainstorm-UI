@@ -44,7 +44,8 @@ needs no key of their own for either: Brainstorm AI thinks for them, and they do
   server lists the pages' first, then, where it holds the chat key, the chat models, each with its `use`
   (brainstorm_server ADR ai-gateway/0003). The chat, which works by tools, asks `agent`'s; help with the words of a
   reply or quote asks `chat`'s; the front page asks the first (`lib/houseModel.ts` `houseModelFor`). A job whose
-  model isn't listed is done by the first, so an older server works as before. Photos stay with the first until
+  model isn't listed is done by the first, so an older server works as before; one
+  the server has since stopped offering (a 422, the list read before) is asked of the first too. Photos stay with the first until
   GetSoundAI says which chat models see images. The server's `reasoning` model isn't used yet. The names are the
   server's: none is written here.
 - **It is spoken of as a key with no key.** Its address is an `AgentKey` `{url: <API>/user/ai/v1, key: ""}`, told

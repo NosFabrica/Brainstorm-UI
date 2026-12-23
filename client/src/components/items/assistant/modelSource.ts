@@ -178,8 +178,10 @@ export function useModelSource(
      * next time. Brainstorm AI has a model for each job; a saved key's one does them all.
      */
     connection: (job: ModelJob = "chat"): ModelKey => {
-      if (using.from === "house" && house.status === "ready")
-        return { url: houseRoot(), key: "", model: houseModelFor(house, job) };
+      if (using.from === "house" && house.status === "ready") {
+        const model = houseModelFor(house, job);
+        return { url: houseRoot(), key: "", model, ...(model !== house.model && { instead: house.model }) };
+      }
       // Asked for only once `connected`: a turn is never started with nothing to think with.
       if (using.from !== "saved") throw new Error("No AI model is connected.");
       const kept = savedChoices(owner);
