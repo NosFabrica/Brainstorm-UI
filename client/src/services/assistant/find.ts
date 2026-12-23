@@ -16,7 +16,7 @@ import {
 import { hrefOf, searchHref, type SearchFound } from "@/lib/assistant/search/search";
 import { platformWords } from "@/lib/appPlatforms";
 import { formatTime } from "@/lib/audioPlayer";
-import { eventEndSec, formatEventDate, parseCalendarEvent, shortPlace } from "@/lib/calendarEvent";
+import { eventEndSec, formatEventDate, parseCalendarEvent, shortPlace, timeThere } from "@/lib/calendarEvent";
 import { dictionaryRelays } from "@/config/dictionary";
 import { gitItemSummaryOf, gitItemTitleOf } from "@/lib/gitPatch";
 import {
@@ -174,11 +174,14 @@ const READERS: Record<OnRelay, (event: SearchFound["event"], state?: GitState) =
     if (event.kind === 31924) return null;
     const on = parseCalendarEvent(event);
     if (!on.startSec || on.cancelled || eventEndSec(on) * 1000 <= Date.now()) return null;
+    // One to go to goes by the clock where it is held; one online, by the reader's.
+    const inPerson = on.location && !on.isDateOnly && !/^https?:/i.test(on.location);
+    const there = inPerson ? timeThere(on.startSec, tagOf(event, "start_tzid")) : null;
     return {
       title: on.title,
       ...(on.organizer && { by: on.organizer }),
       picture: on.image,
-      line: [formatEventDate(on.startSec, on.isDateOnly), shortPlace(on.location)].filter(Boolean).join(" · "),
+      line: [there ?? formatEventDate(on.startSec, on.isDateOnly), shortPlace(on.location)].filter(Boolean).join(" · "),
       href: eventPath(event, event.kind === 39999 ? dictionaryRelays() : undefined),
       act: { do: "see" },
       at: on.startSec,
