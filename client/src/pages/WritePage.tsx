@@ -1,8 +1,9 @@
 /**
  * Writing articles (/write). With articles begun, they are listed; an article's own page (/write/<id>)
  * is where it is written, in place and as it will be read: title, subtitle and story, with the
- * formatting along the top. It is kept in this browser as it is typed (lib/articles/drafts) and
- * goes nowhere until its writer presses Publish.
+ * formatting along the top. It is kept in this browser as it is typed (lib/articles/drafts), and
+ * locked to its writer on their other devices (services/articleSync); nobody else reads it until they
+ * press Publish.
  *
  * The Brainstorm Assistant is beside it for whoever asks for it (hooks/useAssistantPage `beside`):
  * what it suggests comes in through the draft as it is kept, and is drawn over the writer's words.
@@ -30,6 +31,7 @@ import { BrainLogo } from "@/components/BrainLogo";
 import { Card } from "@/components/ui/card";
 import { EmptyState } from "@/components/ui/empty-state";
 import { PublishArticle } from "@/components/write/PublishArticle";
+import { SyncBar, SyncMark } from "@/components/write/SyncMark";
 import { useActiveAccountDisplay } from "@/hooks/useActiveAccountDisplay";
 import { useAssistant, useOnScreen } from "@/hooks/useAssistant";
 import { useAssistantPage } from "@/hooks/useAssistantPage";
@@ -50,12 +52,14 @@ import {
   dropArticle,
   keepArticle,
   newArticleId,
+  syncRow,
   useArticleDrafts,
 } from "@/lib/articles/drafts";
 import { lazyWithReload } from "@/lib/lazyWithReload";
 import { pageWidth } from "@/lib/pageWidth";
 import { eventPath } from "@/lib/shareId";
 import { cn } from "@/lib/utils";
+import { beforeMeeting, sendOnLeaving, useArticleSync, type ArticleSync } from "@/services/articleSync";
 import { publishArticle } from "@/services/notes";
 
 const StoryEditor = lazyWithReload(() => import("@/components/write/StoryEditor"));
@@ -68,19 +72,23 @@ export default function WritePage() {
   const [path] = useLocation();
   const me = user?.pubkey;
   const drafts = useArticleDrafts(me).filter((d) => !d.untouched);
+  const sync = useArticleSync(me);
   // Which is written is settled as the page is come to: the first words typed make a draft of it.
   const at = decodeURIComponent(path.split("/")[2] ?? "");
   const [begun, setBegun] = useState<ArticleDraft | null>(null);
   if (!user || !me) return null;
-  const fresh = at === "new" || (!at && !drafts.length);
+  // On a device that never met the others' drafts, they may be on their way.
+  const looking = sync.state === "syncing" && !drafts.length && !syncRow(me).met;
+  const fresh = at === "new" || (!at && !drafts.length && !looking);
   if (begun && (fresh || begun.id === at))
-    return <Writing key={begun.id} me={me} author={user.displayName || "You"} start={begun} />;
+    return <Writing key={begun.id} me={me} author={user.displayName || "You"} start={begun} sync={sync} />;
   if (fresh) {
     setBegun(newArticle(newArticleId()));
     return null;
   }
   const found = at ? articleDraft(me, at) : undefined;
-  if (found) return <Writing key={`${me}:${found.id}`} me={me} author={user.displayName || "You"} start={found} />;
+  if (found)
+    return <Writing key={`${me}:${found.id}`} me={me} author={user.displayName || "You"} start={found} sync={sync} />;
   return (
     <div className="flex min-h-page flex-col bg-white dark:bg-slate-950">
       <AppHeader user={user} onLogout={() => logout()} />
@@ -93,12 +101,17 @@ export default function WritePage() {
             </Link>
           </Button>
         </div>
-        {at && (
+        {at && !looking && (
           <p role="status" className="mb-4 text-sm text-slate-600 dark:text-slate-300">
             That draft isn't in this browser.
           </p>
         )}
-        {drafts.length ? (
+        <SyncBar me={me} sync={sync} />
+        {looking ? (
+          <p role="status" className="py-10 text-center text-sm text-slate-600 dark:text-slate-300">
+            Looking for your drafts on your other devices…
+          </p>
+        ) : drafts.length ? (
           <DraftList me={me} drafts={drafts} />
         ) : (
           <EmptyState
@@ -129,7 +142,8 @@ function DraftList({ me, drafts }: { me: string; drafts: ArticleDraft[] }) {
                 <span className="min-w-0">
                   <span className="block truncate font-semibold text-slate-900 dark:text-slate-100">{nameOf(d)}</span>
                   <span className="block truncate text-xs text-slate-500 dark:text-slate-400">
-                    {d.published ? "Changes to a published article" : "Draft"} · {wordCount(d.body)} words ·{" "}
+                    {d.copy ? "From your other device" : d.published ? "Changes to a published article" : "Draft"} ·{" "}
+                    {wordCount(d.body)} words ·{" "}
                     {new Date(d.at).toLocaleDateString(undefined, { month: "short", day: "numeric" })}
                   </span>
                 </span>
@@ -148,7 +162,9 @@ function DraftList({ me, drafts }: { me: string; drafts: ArticleDraft[] }) {
         description={
           going?.published
             ? "Your changes go. The published article stays as it is."
-            : "It is only in this browser, so it can't be brought back."
+            : going && syncRow(me).drafts[going.id]
+              ? "It goes from all your devices, and can't be brought back."
+              : "It is only in this browser, so it can't be brought back."
         }
         confirmLabel="Discard"
         destructive
@@ -250,7 +266,7 @@ function Offered({
   );
 }
 
-function Writing({ me, author, start }: { me: string; author: string; start: ArticleDraft }) {
+function Writing({ me, author, start, sync }: { me: string; author: string; start: ArticleDraft; sync: ArticleSync }) {
   const [, navigate] = useLocation();
   const assistant = useAssistant();
   const [draft, setDraft] = useState(start);
@@ -273,6 +289,8 @@ function Writing({ me, author, start }: { me: string; author: string; start: Art
     waiting.current = null;
     setKept(!keepArticle(me, last) ? "not" : hasWords(last) ? "saved" : "empty");
   }, [me]);
+  // What another device wrote is met with every word typed here.
+  useEffect(() => beforeMeeting(keep), [keep]);
   const latest = useRef(start);
   /** A page reloaded finds it by its address. */
   const addressed = useCallback(
@@ -302,8 +320,9 @@ function Writing({ me, author, start }: { me: string; author: string; start: Art
       window.removeEventListener("pagehide", keep);
       document.removeEventListener("visibilitychange", keep);
       keep();
+      sendOnLeaving(me);
     };
-  }, [keep]);
+  }, [keep, me]);
 
   const words = wordCount(draft.body);
   const ready = canPublish(draft);
@@ -396,7 +415,7 @@ function Writing({ me, author, start }: { me: string; author: string; start: Art
             <ArrowLeft className="h-5 w-5" aria-hidden />
           </Link>
         </Button>
-        <p role="status" className="min-w-0 flex-1 truncate text-sm text-slate-500 dark:text-slate-400">
+        <p role="status" className="min-w-0 truncate text-sm text-slate-500 dark:text-slate-400">
           {kept === "not" ? (
             <span className="text-red-600 dark:text-red-400">Not saved: this browser is out of room</span>
           ) : kept === "empty" ? (
@@ -410,6 +429,8 @@ function Writing({ me, author, start }: { me: string; author: string; start: Art
             </>
           )}
         </p>
+        {stored && !stored.untouched && <SyncMark me={me} draft={stored} sync={sync} />}
+        <span className="flex-1" />
         {assistant && (
           <Button
             size="sm"

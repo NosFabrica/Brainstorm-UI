@@ -6,12 +6,26 @@ import { Router } from "wouter";
 import { memoryLocation } from "wouter/memory-location";
 import { AssistantContext, type Assistant } from "@/hooks/useAssistant";
 import { newArticle, type ArticleDraft } from "@/lib/articles/article";
-import { articleDrafts, keepArticle } from "@/lib/articles/drafts";
+import { articleDraft, articleDrafts, keepArticle, keepSyncRow } from "@/lib/articles/drafts";
+import { wordsOf } from "@/lib/articles/sync";
 
-const h = vi.hoisted(() => ({ publish: vi.fn() }));
+const h = vi.hoisted(() => ({
+  publish: vi.fn(),
+  sync: { state: "synced", long: [] } as { state: string; long: string[] },
+  outside: false,
+  syncNow: vi.fn(),
+  left: vi.fn(),
+}));
 const me = "a".repeat(64);
 vi.mock("@/hooks/useActiveAccountDisplay", () => ({
   useActiveAccountDisplay: () => ({ pubkey: "a".repeat(64), displayName: "Reader" }),
+}));
+vi.mock("@/services/articleSync", () => ({
+  useArticleSync: () => h.sync,
+  syncArticles: h.syncNow,
+  sendOnLeaving: h.left,
+  beforeMeeting: () => () => {},
+  asksOutside: () => h.outside,
 }));
 vi.mock("@/services/notes", () => ({ publishArticle: h.publish }));
 vi.mock("@/components/AppHeader", () => ({ AppHeader: () => null }));
@@ -39,6 +53,10 @@ const here = () => at.history![at.history!.length - 1];
 beforeEach(() => {
   localStorage.clear();
   h.publish.mockReset();
+  h.syncNow.mockReset();
+  h.left.mockReset();
+  h.sync = { state: "synced", long: [] };
+  h.outside = false;
 });
 afterEach(cleanup);
 
@@ -209,5 +227,80 @@ describe("with the assistant beside it", () => {
     expect(story()).toBe("Drafted.");
     expect(here()).toBe(`/write/${on.id}`);
     expect(setOnScreen.mock.lastCall![0]).toMatchObject({ id: on.id, title: "Trams", begun: true });
+  });
+});
+
+describe("on the writer's other devices", () => {
+  const keep = () => keepArticle(me, { ...newArticle("one"), title: "Night trams", body: "Words." });
+  const cloud = async (name: RegExp) => fireEvent.click(await screen.findByRole("button", { name }));
+
+  it("says once it is there too, and that only its writer can read it", async () => {
+    keep();
+    keepSyncRow(me, { drafts: { one: { event: "e", at: 1, words: wordsOf(articleDraft(me, "one")!) } } });
+    open("/write/one");
+    await cloud(/On all your devices/);
+    expect(await screen.findByText(/only you can read it/)).toBeTruthy();
+    await screen.findByLabelText("Your story");
+    type("Title", "Night trams, later");
+    expect(await screen.findByRole("button", { name: /Not synced yet/ })).toBeTruthy();
+  });
+
+  it("goes there as it is left for the list, with its last words", async () => {
+    open("/write/new");
+    await screen.findByLabelText("Your story");
+    type("Title", "Night trams");
+    h.left.mockImplementation(() => expect(articleDrafts(me)[0].title).toBe("Night trams"));
+    fireEvent.click(screen.getByRole("link", { name: "Back" }));
+    await screen.findByRole("heading", { name: "Your drafts" });
+    expect(h.left).toHaveBeenCalledWith(me);
+  });
+
+  it("asks nothing of an outside signer until its owner presses", async () => {
+    keep();
+    h.sync = { state: "off", long: [] };
+    h.outside = true;
+    open("/write/one");
+    await cloud(/Only in this browser/);
+    expect(await screen.findByText(/Your signer may ask you/)).toBeTruthy();
+    expect(h.syncNow).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Sync my drafts" }));
+    expect(h.syncNow).toHaveBeenCalledWith(me, { asked: true });
+  });
+
+  it("says it is safe here where the relays don't answer, and tries again", async () => {
+    keep();
+    h.sync = { state: "waiting", long: [] };
+    open("/write/one");
+    await cloud(/Not synced yet/);
+    fireEvent.click(await screen.findByRole("button", { name: "Try again" }));
+    expect(h.syncNow).toHaveBeenCalled();
+  });
+
+  it("says which is too long to go", async () => {
+    keep();
+    h.sync = { state: "synced", long: ["one"] };
+    open("/write/one");
+    expect(await screen.findByRole("button", { name: /Too long to sync/ })).toBeTruthy();
+  });
+
+  it("looks for them before opening an empty one, on a device that never had any", async () => {
+    h.sync = { state: "syncing", long: [] };
+    const page = open("/write");
+    expect(screen.getByText(/Looking for your drafts/)).toBeTruthy();
+    expect(screen.queryByLabelText("Title")).toBeNull();
+    page.unmount();
+    keepSyncRow(me, { met: 1 });
+    open("/write");
+    expect(await screen.findByLabelText("Title")).toBeTruthy();
+  });
+
+  it("tells another device's version from the one it was kept beside, and what discarding does", async () => {
+    keep();
+    keepArticle(me, { ...newArticle("two"), title: "Night trams", body: "Other words.", copy: true });
+    keepSyncRow(me, { drafts: { two: { event: "e", at: 1, words: "w" } } });
+    open("/write");
+    expect(screen.getByText(/From your other device/)).toBeTruthy();
+    fireEvent.click(screen.getAllByRole("button", { name: "Discard Night trams" })[0]);
+    expect(await screen.findByText(/goes from all your devices/)).toBeTruthy();
   });
 });
