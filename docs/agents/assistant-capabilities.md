@@ -206,6 +206,9 @@ choices of its own (an article's angles, which book) uses `ChoiceList` as well, 
   in a tool that signs.
 - **An RSVP is the person's press on the event's own card** (`find/GoingRow`), as on its page: no tool answers an event.
   `my_events` reads back what they said, and a reply that says it answered one for them is corrected (`claims.ts`).
+- **Saving is the person's press on a bookmark** (`share/SaveButton`), on a card, under a post or in a `…`. It goes in the
+  locked part of their own kind 10003 list (`services/saves`), and **a list that couldn't be read is never written over**.
+  `my_saves` looks through it: the model is told only of what it shows.
 - **Code the model writes runs only in the screens' sandbox** ([ADR 0016](../adr/0016-screens-run-the-models-code-in-a-sandbox.md)).
   Treat it as hostile: a new read for programs is a security decision, and none may write. What a program can use is told in
   `PROGRAM_API` (`lib/assistant/screens/program.ts`), which a test holds to what `runtime.js` gives.

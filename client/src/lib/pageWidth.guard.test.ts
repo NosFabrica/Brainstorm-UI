@@ -93,6 +93,7 @@ describe("which page gets which width", () => {
         "pages/PricingPage.tsx",
         // A feed too: what others said, answered in place.
         "pages/NotificationsPage.tsx",
+        "pages/SavedPage.tsx",
         "pages/TreasureMapSetupPage.tsx",
         "pages/WelcomePage.tsx",
       ].sort(),

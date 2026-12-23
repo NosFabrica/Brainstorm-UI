@@ -17,6 +17,7 @@ import {
   ChevronDown,
   ChevronRight,
   Download,
+  FileText,
   ExternalLink,
   FolderGit2,
   GitPullRequest,
@@ -37,6 +38,7 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { RowMenu, RowPlace } from "@/components/share/answer/RowMenu";
+import { SaveButton } from "@/components/share/SaveButton";
 import { steppingAside } from "@/components/items/assistant/stepAside";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -159,11 +161,12 @@ function PageButton({
   );
 }
 
-function FoundRow({ thing, what, onPlay }: { thing: FoundThing; what: FindWhat; onPlay: () => void }) {
+function FoundRow({ thing, what, onPlay }: { thing: FoundThing; what?: FindWhat; onPlay: () => void }) {
   const [watching, setWatching] = useState(false);
   const [broken, setBroken] = useState(false);
   const { act, event } = thing;
   const going = goingTo(thing, useActiveAccountDisplay()?.pubkey);
+  const saves = event ?? thing.keep;
   const menu = event && (
     <RowMenu
       event={event}
@@ -173,7 +176,7 @@ function FoundRow({ thing, what, onPlay }: { thing: FoundThing; what: FindWhat; 
       className="ml-auto"
     />
   );
-  const Kind = FIND_ICONS[what];
+  const Kind = what ? FIND_ICONS[what] : FileText;
   const none = (
     <span className="flex h-full w-full items-center justify-center">
       <Kind className="h-6 w-6 text-slate-400 dark:text-slate-500" aria-hidden />
@@ -218,12 +221,15 @@ function FoundRow({ thing, what, onPlay }: { thing: FoundThing; what: FindWhat; 
           )}
         </div>
         <div className="min-w-0 flex-1">
-          <PageLink
-            to={thing.href}
-            className="line-clamp-2 break-words text-sm font-semibold text-slate-900 hover:underline dark:text-slate-100"
-          >
-            {thing.title}
-          </PageLink>
+          <div className="flex items-start gap-1">
+            <PageLink
+              to={thing.href}
+              className="line-clamp-2 min-w-0 flex-1 break-words text-sm font-semibold text-slate-900 hover:underline dark:text-slate-100"
+            >
+              {thing.title}
+            </PageLink>
+            {saves && <SaveButton event={saves} of={thing.title} className="-mb-2 -mt-2" />}
+          </div>
           {thing.by && <p className="truncate text-xs text-slate-500 dark:text-slate-400">{thing.by}</p>}
           {thing.line && (
             <p
@@ -268,7 +274,7 @@ function FoundRow({ thing, what, onPlay }: { thing: FoundThing; what: FindWhat; 
                 />
               )}
               {(act.do === "see" || act.do === "go") && (
-                <PageButton thing={thing} to={thing.href} says={SEE[what] ?? "View"} icon={ArrowRight} />
+                <PageButton thing={thing} to={thing.href} says={(what && SEE[what]) ?? "View"} icon={ArrowRight} />
               )}
               {act.do === "get" && <PageButton thing={thing} to={act.to} says="Get the app" icon={Download} />}
               {menu}
@@ -306,7 +312,12 @@ export function FoundCards({ read, onOpen }: { read: FindRead; onOpen: (e: Mouse
       )}
       <ul className="divide-y divide-slate-100 dark:divide-slate-800">
         {things.map((thing) => (
-          <FoundRow key={thing.id} thing={thing} what={ask.what} onPlay={() => setPlaylist(songs)} />
+          <FoundRow
+            key={thing.id}
+            thing={thing}
+            what={ask.saved ? thing.what : ask.what}
+            onPlay={() => setPlaylist(songs)}
+          />
         ))}
       </ul>
       {things.some((t) => goingTo(t, me)) && (
@@ -349,7 +360,7 @@ export function FoundCards({ read, onOpen }: { read: FindRead; onOpen: (e: Mouse
           href={href}
           className="block border-t border-slate-100 px-3 py-3 text-sm font-semibold text-brand-link hover:underline dark:border-slate-800"
         >
-          See all in {TABS[FINDS[ask.what].tab]}
+          See all in {ask.saved ? "Saved" : TABS[FINDS[ask.what].tab]}
         </Link>
       )}
     </Card>

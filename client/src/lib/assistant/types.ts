@@ -15,7 +15,7 @@ import type { NostrEvent } from "nostr-tools";
 import type { AddList, AddOutcome } from "@/lib/assistant/lists/lists";
 import type { SettingChange, SettingValue } from "@/lib/assistant/settings/catalog";
 import type { ScreenBench } from "@/lib/assistant/screen/screen";
-import type { Find, FindRead, FindWhat, Going } from "@/lib/assistant/find/find";
+import type { Find, FindRead, FindWhat, Going, Saves } from "@/lib/assistant/find/find";
 import type { HealthRead } from "@/lib/accountHealth";
 import type { NoticesRead, ReadNotices } from "@/lib/assistant/notices/notices";
 import type { RelayBench } from "@/lib/assistant/relays/tools";
@@ -81,7 +81,7 @@ export type TurnStep =
   | { at: "feed" }
   | { at: "notices" }
   | { at: "health" }
-  | { at: "find"; what: FindWhat; words: string }
+  | { at: "find"; what: FindWhat | "saved"; words: string }
   | { at: "post" }
   | { at: "article" }
   | { at: "screen" }
@@ -160,6 +160,8 @@ export interface TurnDeps<T extends { tags: string[][] }> {
   find?: Find;
   /** Reads the events they said they're going to, where they may answer one from its card (`my_events`). */
   going?: Going;
+  /** Looks through what they saved for later, where they can save things (`my_saves`). */
+  saves?: Saves;
   /** Whether it may name a page of Brainstorm to take the person to (`open_page`). */
   pages?: boolean;
   /**

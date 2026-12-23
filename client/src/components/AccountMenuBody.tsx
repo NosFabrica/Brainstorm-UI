@@ -24,6 +24,7 @@ import {
   ListChecks,
   Newspaper,
   PenLine,
+  Bookmark,
 } from "lucide-react";
 import { FEATURES } from "@/config/featureFlags";
 import { Chip } from "@/components/ui/chip";
@@ -492,6 +493,9 @@ export function AccountMenuBody({
             onClick={() => onNavigate("/screens")}
             testId="dropdown-screens"
           />
+        )}
+        {FEATURES.saves && (
+          <MenuRow icon={Bookmark} label="Saved" onClick={() => onNavigate("/saved")} testId="dropdown-saved" />
         )}
         {FEATURES.articles && (
           <MenuRow icon={PenLine} label="Write" onClick={() => onNavigate("/write")} testId="dropdown-write" />

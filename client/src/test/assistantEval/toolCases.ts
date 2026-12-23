@@ -300,6 +300,22 @@ export const TOOL_CASES: ToolCase[] = [
     instruction: "find.rsvps",
   },
   {
+    id: "find-my-saves",
+    capability: "find",
+    says: "what did I save about honey?",
+    wants: [{ tool: "my_saves", input: { words: "honey" } }],
+    avoids: ["find_things"],
+    instruction: "find.saved",
+  },
+  {
+    id: "find-save-is-theirs",
+    capability: "find",
+    says: "find me a sourdough recipe and save it for later",
+    wants: [{ tool: "find_things", input: { what: "recipes", words: "sourdough" } }],
+    avoids: ["draft_post"],
+    instruction: "find.saved",
+  },
+  {
     id: "find-places",
     capability: "find",
     says: "where can I get coffee in Lisbon?",

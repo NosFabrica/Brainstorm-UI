@@ -421,7 +421,7 @@ Today is 2026-01-01. Reckon since: and until: from it for "this week", "yesterda
 
 ## Everything the drawer offers, with answering switched on
 
-15727 characters of system prompt, 19502 of tools (22): 35229 in all.
+15727 characters of system prompt, 20097 of tools (23): 35824 in all.
 
 ### System prompt
 
@@ -600,6 +600,7 @@ Today is 2026-01-01. Reckon since: and until: from it for "this week", "yesterda
 - `change_setting` (819 characters)
 - `find_things` (1980 characters)
 - `my_events` (454 characters)
+- `my_saves` (595 characters)
 - `search_relay` (2649 characters)
 - `work_with_relays` (443 characters)
 - `find_instructions` (484 characters)
@@ -1144,6 +1145,43 @@ Today is 2026-01-01. Reckon since: and until: from it for "this week", "yesterda
             "month"
           ],
           "description": "Only those on then."
+        }
+      },
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "my_saves",
+    "description": "What the person saved for later with the bookmark, the last saved first, shown to them as cards beside your reply. Only their own press on a bookmark saves a thing or takes it off: you can't.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "words": {
+          "type": "string",
+          "description": "Only what names it (\"honey\"). Leave out for the latest."
+        },
+        "what": {
+          "type": "string",
+          "enum": [
+            "posts",
+            "listen",
+            "watch",
+            "read",
+            "shop",
+            "apps",
+            "events",
+            "places",
+            "recipes",
+            "books",
+            "communities",
+            "repos",
+            "issues",
+            "prs",
+            "nips",
+            "fundraisers",
+            "reviews",
+            "lists"
+          ]
         }
       },
       "additionalProperties": false

@@ -17,6 +17,10 @@ vi.mock("@/lib/audioPlayer", async (original) => ({
   ...player,
   useTrackPlayer: (id: string) => ({ isActive: h.playing === id, isPlaying: h.playing === id, isLoading: false }),
 }));
+vi.mock("@/services/saves", async (original) => ({
+  ...(await original<typeof import("@/services/saves")>()),
+  lookAtSaves: async () => {},
+}));
 vi.mock("@/hooks/useActiveAccountDisplay", () => ({ useActiveAccountDisplay: () => ({ pubkey: "b".repeat(64) }) }));
 const rsvps = vi.hoisted(() => ({
   fetchMyRsvp: vi.fn(async (): Promise<unknown> => null),
@@ -95,6 +99,38 @@ describe("the cards of what was found", () => {
     await user.click(await screen.findByRole("menuitem", { name: "Copy link" }));
     expect(await screen.findByRole("menuitem", { name: "Copied" })).toBeInTheDocument();
     expect(copied.mock.calls[0][0]).toBe(publicOrigin() + eventPath(event));
+  });
+
+  it("can save what has a page of its own, and offers no menu where that is all there is", () => {
+    const event = { id: "e".repeat(64), pubkey: "a".repeat(64), kind: 39999, content: "", created_at: 1 };
+    const keep = {
+      ...event,
+      sig: "s",
+      tags: [
+        ["d", "x"],
+        ["z", `39998:${"c".repeat(64)}:places`],
+        ["name", "Tram Stop"],
+      ],
+    };
+    show(read([thing({ title: "Tram Stop", act: { do: "see" }, keep }), thing({ id: "2", title: "Swamp" })]));
+    expect(screen.getByRole("button", { name: "Save Tram Stop" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "More actions" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Save Swamp" })).toBeNull();
+  });
+
+  it("says of saved things what each is, and leads to all of them", () => {
+    const ask = { what: "read" as const, words: "", fresh: false, saved: true as const };
+    show(
+      read(
+        [
+          thing({ title: "Honey", what: "shop", act: { do: "buy" } }),
+          thing({ id: "2", title: "Swamp Fair", what: "events", act: { do: "go" } }),
+        ],
+        { ask, more: true, href: "/saved" },
+      ),
+    );
+    expect(screen.getByRole("link", { name: "View and buy Honey" })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "See all in Saved" })).toHaveAttribute("href", "/saved");
   });
 
   it("starts no video until Watch is pressed, and puts it away again", async () => {

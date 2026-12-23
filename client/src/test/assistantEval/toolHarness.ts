@@ -239,6 +239,19 @@ export function evalDeps(model: Model): TurnDeps<Listed> {
       const near = ask.what === "listen" && /^able marlow$/i.test(ask.words) ? { near: ["Abel Marlow"] } : {};
       return { ask, things: [things[ask.what]], feeds: [], more: false, href: "/", ...near };
     },
+    saves: async ({ words }) => ({
+      ask: { what: "read", words, fresh: false, saved: true },
+      things: [
+        {
+          ...foundThing(89, "Keeping bees on a balcony", "Dee", { do: "read" }, "Nov 2, 2026 · 6 min read"),
+          what: "read",
+        },
+        { ...foundThing(90, "Raw honey, 500 g", "Ana", { do: "buy" }, "12 EUR · Sintra"), what: "shop" },
+      ],
+      feeds: [],
+      more: false,
+      href: "/saved",
+    }),
     going: async (when) => ({
       ask: { what: "events", words: "", fresh: false, mine: true, ...(when && { when }) },
       things: [

@@ -152,6 +152,16 @@ export const ASSISTANT_PAGES: readonly AssistantPage[] = [
         },
       ]
     : []),
+  ...(FEATURES.saves
+    ? [
+        {
+          key: "saved",
+          name: "Saved",
+          holds: "What they saved for later: posts, articles, events, places and the rest. Only they can see it.",
+          path: "/saved",
+        },
+      ]
+    : []),
   ...(FEATURES.articles
     ? [
         {
@@ -320,6 +330,7 @@ export const LEFT_OUT: Readonly<Record<string, string>> = {
   "/dev/messages": "a development tool",
   ...(FEATURES.articles ? {} : { "/write": "on staging only, for now" }),
   "/write/:id": "one draft, reached from Write",
+  ...(FEATURES.saves ? {} : { "/saved": "on staging only, for now" }),
   ...(FEATURES.notices ? {} : { "/notifications": "on staging only, for now" }),
   "/dev/who-runs": "a development tool",
   "/dev/links": "a development tool",
