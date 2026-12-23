@@ -20,7 +20,7 @@ import type { AgentKeysState } from "@/hooks/useAgentKeys";
 import { useHouseChoice } from "@/hooks/useHouseChoice";
 import { accountKey } from "@/lib/accountStorage";
 import { apiRoot, keyEnding, presetForUrl, type AgentKey } from "@/lib/agentKeys";
-import { houseRoot, type HouseModel } from "@/lib/houseModel";
+import { houseModelFor, houseRoot, type HouseModel, type ModelJob } from "@/lib/houseModel";
 import type { ModelKey } from "@/services/assistant/model";
 import { listModels, type ListedModel, type ModelList } from "@/services/modelCatalog";
 
@@ -112,7 +112,7 @@ export function useModelSource(
   const houseReady = house.status === "ready";
   const using: { from: "saved"; key: AgentKey } | { from: "house"; model: string } | { from: "none" } =
     houseReady && (houseNamed || (!savedKey && nothingSaved))
-      ? { from: "house", model: house.model }
+      ? { from: "house", model: houseModelFor(house, "chat") }
       : savedKey
         ? { from: "saved", key: savedKey }
         : { from: "none" };
@@ -128,7 +128,7 @@ export function useModelSource(
     : "";
   const connected = using.from === "house" || (using.from === "saved" && !!savedModel.trim());
   return {
-    /** The model that will be asked: Brainstorm AI's, or the one picked for the saved key that answers. */
+    /** The model the chat will ask: Brainstorm AI's, or the one picked for the saved key that answers. */
     model: using.from === "house" ? using.model : using.from === "saved" ? savedModel : "",
     /** Whether Brainstorm AI is offered here, being asked about, couldn't be asked just now, or not. */
     house: house.status,
@@ -173,9 +173,13 @@ export function useModelSource(
       setPickedKey({ owner, key: next });
       keepSavedChoices(owner, { ...savedChoices(owner), key: markOf(next) });
     },
-    /** What services/assistant/model needs to reach the model, the saved key's model remembered for next time. */
-    connection: (): ModelKey => {
-      if (using.from === "house") return { url: houseRoot(), key: "", model: using.model };
+    /**
+     * What services/assistant/model needs to reach the model, the saved key's model remembered for
+     * next time. Brainstorm AI has a model for each job; a saved key's one does them all.
+     */
+    connection: (job: ModelJob = "chat"): ModelKey => {
+      if (using.from === "house" && house.status === "ready")
+        return { url: houseRoot(), key: "", model: houseModelFor(house, job) };
       // Asked for only once `connected`: a turn is never started with nothing to think with.
       if (using.from !== "saved") throw new Error("No AI model is connected.");
       const kept = savedChoices(owner);

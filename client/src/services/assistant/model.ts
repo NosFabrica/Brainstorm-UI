@@ -40,7 +40,7 @@ type Fetcher = (url: string, init: RequestInit) => Promise<Response>;
 /** Anthropic requires a limit on what one reply may run to; a draft and a sentence fit well inside it. */
 const ANTHROPIC_MAX_TOKENS = 4096;
 /**
- * Brainstorm AI's: all the gateway allows. Only what is written is counted against the plan, and an answer
+ * Brainstorm AI's: all the gateway allows. Only what is written, a model's thinking with it, is counted against the plan, and an answer
  * in code can't be cut and gone on with safely: the model loses the indent (seen 2026-12-22).
  */
 const HOUSE_REPLY_TOKENS = HOUSE_MAX_TOKENS;

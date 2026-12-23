@@ -204,6 +204,19 @@ describe("Brainstorm AI", () => {
     });
   });
 
+  it("asks the model made for each job, where the server has them; a saved key's one does them all", () => {
+    const house = { ...HOUSE, agent: "brainstorm-chat-agent", quick: "brainstorm-chat" };
+    const { result } = renderHook(() => useModelSource("me", nothingSaved, house));
+    expect(result.current.model).toBe("brainstorm-chat-agent");
+    expect(result.current.connection().model).toBe("brainstorm-chat-agent");
+    expect(result.current.connection("words").model).toBe("brainstorm-chat");
+    expect(result.current.connection("photo").model).toBe("brainstorm-observer");
+
+    const saved = savedKeys({ key: "saved-key-0001", url: "https://openrouter.ai/api/v1" });
+    const own = renderHook(() => useModelSource("me", saved, house)).result.current;
+    expect(own.connection("words")).toEqual(own.connection());
+  });
+
   it("waits for the saved keys before it answers: a saved key may be on its way", () => {
     const loading = { status: "loading" as const, keys: [], reveal: vi.fn() };
     const { result } = renderHook(() => useModelSource("me", loading, HOUSE));

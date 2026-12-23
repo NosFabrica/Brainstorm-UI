@@ -85,7 +85,7 @@ const {
     // Whether Brainstorm AI is offered (hooks/useHouseModel): it is, and thinks, unless a test says.
     house: { status: "ready", model: "brainstorm-observer" } as
       | { status: "off" | "checking" }
-      | { status: "ready"; model: string }
+      | { status: "ready"; model: string; agent?: string; quick?: string }
       | { status: "unreachable"; retry?: () => void },
     // The person's saved AI model keys as hooks/useAgentKeys has them, and how often they were read.
     saved: { status: "none" } as {
@@ -4689,6 +4689,25 @@ describe("the Brainstorm Assistant, besides lists", () => {
         </AssistantProvider>,
       );
     beforeEach(() => void helped.mockReset());
+
+    it("asks Brainstorm AI's quick model for the words, and its model with tools for the chat", async () => {
+      state.house = {
+        status: "ready",
+        model: "brainstorm-observer",
+        agent: "brainstorm-chat-agent",
+        quick: "brainstorm-chat",
+      };
+      page();
+      await screen.findByTestId("add-by-asking-open");
+      state.replies = [says("Until one."), says("They stop at one.")];
+      await userEvent.click(screen.getByRole("button", { name: "Help" }));
+      await waitFor(() => expect(helped).toHaveBeenCalledWith({ text: "Until one." }));
+      expect(state.keys.at(-1)).toMatchObject({ model: "brainstorm-chat" });
+      const user = await open();
+      await say(user, "when do trams stop?");
+      await screen.findByText("They stop at one.");
+      expect(state.keys.at(-1)).toMatchObject({ model: "brainstorm-chat-agent" });
+    });
 
     it("helps with the words from the person's own model, with the chat left shut", async () => {
       page();

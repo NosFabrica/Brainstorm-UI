@@ -400,10 +400,10 @@ function useHelping(asked: HelpRequest | null, source: ModelSource, me: string |
     if (!source.connected) return asked.done({ setup: true });
     const { ask, signal } = asked;
     const write = async () => {
-      if ("photo" in ask) return describePhoto(chatCompletionsModel(source.connection()), ask, signal);
+      if ("photo" in ask) return describePhoto(chatCompletionsModel(source.connection("photo")), ask, signal);
       const around = me && needsAround(ask.how) ? await readAround(ask.on, me) : undefined;
       signal.throwIfAborted();
-      return helpWrite(chatCompletionsModel(source.connection()), ask, signal, around);
+      return helpWrite(chatCompletionsModel(source.connection("words")), ask, signal, around);
     };
     void write().then(asked.done, asked.failed);
   }, [asked, unknown, source, me]);
