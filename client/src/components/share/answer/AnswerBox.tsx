@@ -33,6 +33,7 @@ import { publishNote } from "@/services/notes";
 
 const NOT_SENT = "It wasn't published. Your words are kept here.";
 const CHANGES: { how: HelpHow; label: string }[] = [
+  { how: "ideas", label: "Other ideas" },
   { how: "draft", label: "Write it from my notes" },
   { how: "mine", label: "More like me" },
   { how: "shorter", label: "Make it shorter" },
@@ -110,12 +111,13 @@ export function AnswerBox({
   };
   // Help with the words, from the reader's own AI model: asked for, stopped, and undone here.
   const assistant = useAssistant();
-  const [helping, setHelping] = useState<AbortController | null>(null);
+  const [helping, setHelping] = useState<{ stop: AbortController; how: HelpHow } | null>(null);
   const [before, setBefore] = useState<{ text: string; helped: string } | null>(null);
   const [noModel, setNoModel] = useState(false);
   const [same, setSame] = useState<string | null>(null);
-  // A few to pick from, before a word is written; and every one shown so far, so more are others.
-  const [ideas, setIdeas] = useState<{ all: string[]; voiced: boolean } | null>(null);
+  // A few to pick from, instead of the words they were asked over (or of none), and shown while those
+  // are in the box; and every one shown so far, so more are others.
+  const [ideas, setIdeas] = useState<{ all: string[]; voiced: boolean; over: string } | null>(null);
   const [seen, setSeen] = useState<string[]>([]);
   const stopping = useRef<AbortController | null>(null);
   useEffect(() => () => stopping.current?.abort(), []);
@@ -123,7 +125,7 @@ export function AnswerBox({
     if (!assistant || helping) return;
     const stop = new AbortController();
     stopping.current = stop;
-    setHelping(stop);
+    setHelping({ stop, how });
     setProblem(null);
     setNoModel(false);
     setSame(null);
@@ -135,7 +137,7 @@ export function AnswerBox({
       if (stop.signal.aborted) return;
       if ("setup" in answer) setNoModel(true);
       else if ("ideas" in answer) {
-        setIdeas({ all: answer.ideas, voiced: answer.voiced });
+        setIdeas({ all: answer.ideas, voiced: answer.voiced, over: text.trim() });
         setSeen((before) => [...before, ...answer.ideas]);
       } else if ("same" in answer) {
         if (how !== "ideas") setSame(SAME[how]);
@@ -152,11 +154,13 @@ export function AnswerBox({
   };
   const pick = (idea: string) => {
     write(idea);
-    setBefore({ text: "", helped: idea });
+    setBefore({ text, helped: idea });
     box.current?.focus({ preventScroll: true });
   };
   const word = as === "quote" ? "quote" : isReplyTo(on.event) ? "reply" : "comment";
   const blank = !text.trim();
+  const thinking = helping?.how === "ideas";
+  const picking = !helping && ideas?.over === text.trim() ? ideas : null;
   const toChat = useRef(false);
   const inChat = () => assistant?.open({ text, on: { as, post: on } });
   const naming = useNaming({ me: me.pubkey, box, text, people, onChange: write });
@@ -170,7 +174,7 @@ export function AnswerBox({
     if (!sheet) el.closest("[data-answer-box]")?.scrollIntoView?.({ block: "nearest", behavior: "smooth" });
   }, [sheet]);
   // Ideas make it taller: all of it stays where it can be seen.
-  const taller = blank && (!!helping || !!ideas);
+  const taller = thinking || !!picking;
   useEffect(() => {
     if (taller && !sheet)
       box.current?.closest("[data-answer-box]")?.scrollIntoView?.({ block: "nearest", behavior: "smooth" });
@@ -296,7 +300,7 @@ export function AnswerBox({
           )}
         </div>
       </div>
-      {blank && helping && (
+      {thinking && (
         <div className="mt-2 space-y-2" aria-hidden data-testid="answer-ideas-coming">
           {["w-3/5", "w-4/5", "w-1/2"].map((width) => (
             <div key={width} className="rounded-xl border border-border px-3 py-3">
@@ -305,9 +309,9 @@ export function AnswerBox({
           ))}
         </div>
       )}
-      {blank && !helping && ideas && (
+      {picking && (
         <div role="group" aria-label={`Ideas for your ${word}`} className="mt-2 space-y-2" data-testid="answer-ideas">
-          {ideas.all.map((idea) => (
+          {picking.all.map((idea) => (
             <button
               key={idea}
               type="button"
@@ -319,7 +323,7 @@ export function AnswerBox({
             </button>
           ))}
           <p className="text-xs text-slate-500 dark:text-slate-400">
-            From this conversation{ideas.voiced && " and how you write"}. Pick one, then make it yours.
+            From this conversation{picking.voiced && " and how you write"}. Pick one, then make it yours.
           </p>
         </div>
       )}
@@ -348,27 +352,28 @@ export function AnswerBox({
             <>
               <span role="status" className="flex items-center gap-1.5 text-sm text-slate-600 dark:text-slate-300">
                 <Loader2 className="h-4 w-4 animate-spin" aria-hidden />{" "}
-                {blank ? "Reading the conversation…" : "Writing…"}
+                {thinking ? "Reading the conversation…" : "Writing…"}
               </span>
-              <Button type="button" size="sm" variant="ghost" onClick={() => helping.abort()}>
+              <Button type="button" size="sm" variant="ghost" onClick={() => helping.stop.abort()}>
                 Stop
               </Button>
             </>
-          ) : blank ? (
+          ) : blank || picking ? (
             <>
-              <HelpButton onClick={() => void help("ideas")}>{ideas ? "More ideas" : "Help me write"}</HelpButton>
-              {ideas && (
+              <HelpButton onClick={() => void help("ideas")}>{picking ? "More ideas" : "Help me write"}</HelpButton>
+              {picking && (
                 <Button
                   type="button"
                   size="sm"
                   variant="ghost"
                   className="px-2 text-slate-600 dark:text-slate-300"
                   onClick={() => {
+                    if (!blank) return setIdeas(null);
                     inChat();
                     onClose();
                   }}
                 >
-                  Continue in chat
+                  {blank ? "Continue in chat" : "Keep mine"}
                 </Button>
               )}
             </>

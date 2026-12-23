@@ -113,6 +113,17 @@ describe("help with the words", () => {
   });
 });
 
+it("asked for ideas over words there are, wants others than those", async () => {
+  const model = answering('["Love it.", "ha, glad!"]');
+  expect(await helpWrite(model, ask({ how: "ideas", text: "Love it." }))).toEqual({
+    ideas: ["ha, glad!"],
+    voiced: false,
+  });
+  const told = JSON.stringify(model.mock.calls[0][0].messages);
+  expect(told).toMatch(/don't want to send.*Love it\./);
+  expect(told).not.toContain("Their words");
+});
+
 describe("words handed back as they were", () => {
   /** A model that gives each of these in turn. */
   const inTurn = (...texts: string[]) => {
