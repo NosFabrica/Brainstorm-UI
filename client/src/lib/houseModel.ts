@@ -121,18 +121,21 @@ export async function houseFailure(response: Response): Promise<HouseFailure> {
   };
 }
 
-/** What the reader's AI model is asked to do: the chat, which works by tools; a few words for a box; a photo described. */
-export type ModelJob = "chat" | "words" | "photo";
+/**
+ * What the reader's AI model is asked to do: the chat, which works by tools; the chat asked to think longer; a few
+ * words for a box; a photo described.
+ */
+export type ModelJob = "chat" | "reasoning" | "words" | "photo";
 
 export type HouseModel =
   /** Being asked whether this server offers it. */
   | { status: "checking" }
   /**
    * Offered, with the model it answers as: the paper's, and every job's that has none of its own.
-   * `agent` is the one for a chat with tools and `quick` the one for words with none, where the
-   * server has them (brainstorm_server ADR ai-gateway/0003).
+   * `agent` is the one for a chat with tools, `quick` the one for words with none and `reasoning`
+   * the one that thinks longer, where the server has them (brainstorm_server ADR ai-gateway/0003).
    */
-  | { status: "ready"; model: string; agent?: string; quick?: string }
+  | { status: "ready"; model: string; agent?: string; quick?: string; reasoning?: string }
   /** Not offered here: signed out, an older server, readers' AI off, or not open to this account. */
   | { status: "off" }
   /**
@@ -148,6 +151,7 @@ export type HouseModel =
  */
 export function houseModelFor(house: Extract<HouseModel, { status: "ready" }>, job: ModelJob): string {
   if (job === "chat") return house.agent ?? house.model;
+  if (job === "reasoning") return house.reasoning ?? house.agent ?? house.model;
   if (job === "words") return house.quick ?? house.model;
   return house.model;
 }
@@ -175,7 +179,14 @@ export async function readHouseModel(fetcher: typeof houseFetch = optionalAuthFe
   if (!model) return { status: "off" };
   const agent = listed.find((m) => m.use === "agent")?.id;
   const quick = listed.find((m) => m.use === "chat")?.id;
-  return { status: "ready", model, ...(agent && { agent }), ...(quick && { quick }) };
+  const reasoning = listed.find((m) => m.use === "reasoning")?.id;
+  return {
+    status: "ready",
+    model,
+    ...(agent && { agent }),
+    ...(quick && { quick }),
+    ...(reasoning && { reasoning }),
+  };
 }
 
 /** "in about 3 hours", from a `Retry-After` in seconds; "" when there is none. */

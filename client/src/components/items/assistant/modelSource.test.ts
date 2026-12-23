@@ -14,6 +14,7 @@ const { listModels } = vi.hoisted(() => ({
 // The provider is asked over the network (services/modelCatalog, tested there).
 vi.mock("@/services/modelCatalog", () => ({ listModels }));
 
+import { FEATURES } from "@/config/featureFlags";
 import { useModelSource, useSavedKeyModels } from "./modelSource";
 
 beforeEach(() => {
@@ -217,6 +218,41 @@ describe("Brainstorm AI", () => {
     const saved = savedKeys({ key: "saved-key-0001", url: "https://openrouter.ai/api/v1" });
     const own = renderHook(() => useModelSource("me", saved, house)).result.current;
     expect(own.connection("words")).toEqual(own.connection());
+  });
+
+  it("thinks longer where the server has a model for it, for the chat alone and the account that asked", () => {
+    const house = { ...HOUSE, agent: "brainstorm-chat-agent", quick: "brainstorm-chat", reasoning: "brainstorm-deep" };
+    const at = (owner: string, now: Parameters<typeof useModelSource>[2] = house) => ({ owner, now });
+    const { result, rerender } = renderHook(({ owner, now }) => useModelSource(owner, nothingSaved, now), {
+      initialProps: at("me"),
+    });
+    expect(result.current.thinking?.on).toBe(false);
+    act(() => result.current.thinking!.set(true));
+    expect(result.current.model).toBe("brainstorm-deep");
+    expect(result.current.connection()).toMatchObject({ model: "brainstorm-deep", instead: "brainstorm-observer" });
+    expect(result.current.connection("words").model).toBe("brainstorm-chat");
+    expect(result.current.connection("photo").model).toBe("brainstorm-observer");
+    rerender(at("someone-else"));
+    expect(result.current.thinking?.on).toBe(false);
+    expect(result.current.connection().model).toBe("brainstorm-chat-agent");
+    // A server without it, now: no button, and the chat goes on with the model it has.
+    rerender(at("me", { ...HOUSE, agent: "brainstorm-chat-agent" }));
+    expect(result.current.thinking).toBeNull();
+    expect(result.current.connection().model).toBe("brainstorm-chat-agent");
+  });
+
+  it("offers no thinking longer with a saved key, nor where it is switched off", () => {
+    const house = { ...HOUSE, reasoning: "brainstorm-deep" };
+    const saved = savedKeys({ key: "saved-key-0001", url: "https://openrouter.ai/api/v1" });
+    expect(renderHook(() => useModelSource("me", saved, house)).result.current.thinking).toBeNull();
+    const flags = FEATURES as { chatReasoning: boolean };
+    const was = flags.chatReasoning;
+    flags.chatReasoning = false;
+    try {
+      expect(renderHook(() => useModelSource("me", nothingSaved, house)).result.current.thinking).toBeNull();
+    } finally {
+      flags.chatReasoning = was;
+    }
   });
 
   it("waits for the saved keys before it answers: a saved key may be on its way", () => {

@@ -46,8 +46,14 @@ needs no key of their own for either: Brainstorm AI thinks for them, and they do
   reply or quote asks `chat`'s; the front page asks the first (`lib/houseModel.ts` `houseModelFor`). A job whose
   model isn't listed is done by the first, so an older server works as before; one
   the server has since stopped offering (a 422, the list read before) is asked of the first too. Photos stay with the first until
-  GetSoundAI says which chat models see images. The server's `reasoning` model isn't used yet. The names are the
+  GetSoundAI says which chat models see images. The names are the
   server's: none is written here.
+- **"Think longer" is `reasoning`'s model** (2026-12-23), a button in the message box, there where Brainstorm AI
+  answers and the server lists that model. It is for the chat only, and lasts until the page is reloaded, since a
+  reasoning answer is expected to take longer and count for more. Staging only (`FEATURES.chatReasoning`):
+  GetSoundAI names it for "chat with reasoning" and names tools only for `agent`'s, and the chat reads and drafts by
+  tools. Before the host check goes, see on staging that it calls them, that its thinking isn't in its answer's text,
+  and what it costs a plan beside `agent`'s (`ai_usage`, by model).
 - **It is spoken of as a key with no key.** Its address is an `AgentKey` `{url: <API>/user/ai/v1, key: ""}`, told
   apart by `isHouse(url)`, so the code that asks a model for a draft or a page is the same code. What differs:
   - **How it is reached:** with the reader's session (`houseFetch`, `services/api/core`'s `authenticatedFetch`),

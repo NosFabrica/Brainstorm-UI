@@ -51,18 +51,21 @@ describe("readHouseModel", () => {
       model: "brainstorm-observer",
       agent: "brainstorm-chat-agent",
       quick: "brainstorm-chat",
+      reasoning: "brainstorm-chat-reasoning",
     };
     expect(await readHouseModel(answering(200, { data: listed }))).toEqual(ready);
     // The paper's is the one with no use, wherever it is listed.
     expect(await readHouseModel(answering(200, { data: [...listed].reverse() }))).toEqual(ready);
     expect(houseModelFor(ready, "chat")).toBe("brainstorm-chat-agent");
+    expect(houseModelFor(ready, "reasoning")).toBe("brainstorm-chat-reasoning");
     expect(houseModelFor(ready, "words")).toBe("brainstorm-chat");
     expect(houseModelFor(ready, "photo")).toBe("brainstorm-observer");
   });
 
   it("does every job with its one model where the server lists no others", () => {
     const ready = { status: "ready" as const, model: "brainstorm-observer" };
-    for (const job of ["chat", "words", "photo"] as const) expect(houseModelFor(ready, job)).toBe(ready.model);
+    for (const job of ["chat", "reasoning", "words", "photo"] as const)
+      expect(houseModelFor(ready, job)).toBe(ready.model);
   });
 
   it("is off where the server doesn't offer it, isn't open to the account, or lists nothing to use", async () => {
