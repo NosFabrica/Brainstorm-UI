@@ -53,6 +53,8 @@ const AboutPage = lazyWithReload(() => import("@/pages/AboutPage"));
 const PrintJobHost = lazyWithReload(() =>
   import("@/components/frontPage/PrintJobHost").then((m) => ({ default: m.PrintJobHost })),
 );
+// After the page, as the print job's: what the bell counts (components/notices).
+const NoticesHost = lazyWithReload(() => import("@/components/notices/NoticesHost"));
 const RoutstrPurchaseHost = lazyWithReload(() =>
   import("@/components/settings/RoutstrPurchaseHost").then((m) => ({ default: m.RoutstrPurchaseHost })),
 );
@@ -64,6 +66,7 @@ const DutyMenuSetupPage = lazyWithReload(() => import("@/pages/DutyMenuSetupPage
 const OpenRouterCallbackPage = lazyWithReload(() => import("@/pages/OpenRouterCallbackPage"));
 const TreasureMapSetupPage = lazyWithReload(() => import("@/pages/TreasureMapSetupPage"));
 const ActivatePage = lazyWithReload(() => import("@/pages/ActivatePage"));
+const NotificationsPage = lazyWithReload(() => import("@/pages/NotificationsPage"));
 const AlertsPage = lazyWithReload(() => import("@/pages/AlertsPage"));
 const BillingReturnPage = lazyWithReload(() => import("@/pages/BillingReturnPage"));
 const ConnectPage = lazyWithReload(() => import("@/pages/ConnectPage"));
@@ -242,6 +245,9 @@ function Router() {
             <Route path="/login" component={LoginPage} />
             <Route path="/onboarding">{() => <RequireAuth component={OnboardingPage} />}</Route>
             <Route path="/dashboard">{() => <RequireAuth component={DashboardPage} />}</Route>
+            {FEATURES.notices && (
+              <Route path="/notifications">{() => <RequireAuth component={NotificationsPage} />}</Route>
+            )}
             <Route path="/alerts">{() => <RequireAuth component={AlertsPage} />}</Route>
             <Route path="/reading">{() => <RequireAuth component={ReadingPage} />}</Route>
             <Route path="/insights">{() => <RequireAuth component={InsightsPage} />}</Route>
@@ -359,6 +365,7 @@ function App() {
                 <DmNotifications />
                 <Suspense fallback={null}>
                   <PrintJobHost />
+                  {FEATURES.notices && <NoticesHost />}
                   <RoutstrPurchaseHost />
                   <DemoScoreDisplaySwitcher />
                 </Suspense>

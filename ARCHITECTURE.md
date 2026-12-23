@@ -288,6 +288,13 @@ screen size. `scripts/pwa-assets.mjs` draws all the raster art from `favicon.svg
 - **Notifications** go through the worker (`showAppNotification`); a tapped one
   focuses the open app and navigates (`onOpenUrl`). The unread count is also on the
   app icon (`lib/appBadge`).
+- **Replies and mentions** (`/notifications`, the bell in the header; staging only,
+  `FEATURES.notices`): replies, comments, quotes, mentions and reposts that `p`-tag the
+  reader, read from their inbox relays (`services/notices`) and sorted by `lib/notices`:
+  people they follow or verified count, everyone else waits under "Others". The work is
+  in a chunk fetched after the page (`components/notices/NoticesHost`), which looks each
+  minute while the app is open; a closed app hears nothing. When they last looked and the
+  device switch are kept on the device (`lib/noticePrefs`).
 - **Coming back** (`lib/appResume` → `services/appResume`): relays skip their
   reconnect backoff (`wakeRelays`; the DM live subscription's retry is woken too),
   a newer build is looked for, and after 10 minutes away the API queries are
