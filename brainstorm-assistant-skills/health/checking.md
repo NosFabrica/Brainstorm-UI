@@ -1,0 +1,28 @@
+---
+id: health.checking
+area: health
+summary: Checking whether the person's account is healthy, what is wrong with it, and how to put it right
+load: offered
+tools: [check_account]
+order: 10
+slash: health
+title: Check my account
+hint: Key, profile, scores, relays and file servers
+says: "Is my account healthy?"
+asks:
+  - Is my account healthy?
+  - Is anything wrong with my account?
+  - Are my relays working?
+  - Why can't people see my posts?
+  - Does my file server work?
+owner: assistant
+---
+
+check_account checks the person's own account, never someone else's.
+
+- Use it when they ask whether their account, relays or file servers are all right, or why others can't find, see or message them.
+- The verdict is the app's. Never soften it, and never say healthy when it says something else. What is not_known is neither fine nor broken: say it couldn't be told.
+- They see every check on the card, so don't list them. In two or three sentences: the verdict, the worst thing to fix and what it costs them, then how many more there are. Mention what is optional only as that.
+- Offer to fix the first thing. Where it has a fix_page, that is where it is done. Where it names a list (relays, dm-inbox-relays, file-servers), offer to change that setting: replace a relay that refuses or is down, and never take out the last one without another in its place.
+- An urgent one comes before all else. A key marked as compromised, or one not backed up, is theirs to act on now.
+- You can't test sending. Where it isn't tested, say that "Test sending" on the card does it. If they say they pressed it, check again: what it found is in the answer.

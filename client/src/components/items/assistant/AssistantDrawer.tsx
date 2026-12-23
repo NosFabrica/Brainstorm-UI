@@ -111,6 +111,7 @@ import { turnEntries } from "@/components/items/assistant/entries";
 import { FIND_ICONS } from "./find/FoundCards";
 import { listedOf } from "./find/listed";
 import { ShownEntry } from "@/components/items/assistant/EntryCard";
+import { HealthCard } from "@/components/items/assistant/health/HealthCard";
 import { ScreenCard } from "@/components/items/assistant/screens/ScreenCard";
 import type { SearchRead } from "@/lib/assistant/search/search";
 import { readScreen } from "@/services/assistant/screen";
@@ -123,6 +124,7 @@ import { inTurn } from "@/lib/inTurn";
 import { fetchContactList } from "@/services/socialActions";
 import { readFeed } from "@/services/assistant/feed";
 import { findThings } from "@/services/assistant/find";
+import { checkAccount } from "@/services/assistant/health";
 import { readNotices } from "@/services/assistant/notices";
 import { runScreen } from "@/services/assistant/screens";
 import { keptScreens } from "@/lib/assistant/screens/kept";
@@ -160,6 +162,7 @@ import { answerWays } from "@/lib/answerWays";
 import { openAnswer } from "@/lib/answerBox";
 import { firstWords, useAnswerDrafts, type AnswerDraft } from "@/lib/answerDrafts";
 import { FEATURES } from "@/config/featureFlags";
+import { CHECK_ACCOUNT } from "@/lib/assistant/health/health";
 import { INSTRUCTIONS, slashMenu } from "@/lib/assistant/instructions/registry";
 import { BROWSED, browsedTold, type FindAsk } from "@/lib/assistant/find/find";
 import { READ_NOTIFICATIONS } from "@/lib/assistant/notices/notices";
@@ -448,6 +451,7 @@ const SLASH = slashMenu(
         (ANSWERING || tool !== READ_POST) &&
         (ACTS_ON.length || tool !== PROPOSE_ACTION) &&
         (FEATURES.notices || tool !== READ_NOTIFICATIONS) &&
+        (FEATURES.chatHealth || tool !== CHECK_ACCOUNT) &&
         (FEATURES.articles || tool !== DRAFT_ARTICLE),
     ),
   ),
@@ -1538,6 +1542,9 @@ function Conversation({
             return read;
           },
         }),
+        ...(FEATURES.chatHealth && {
+          health: () => checkAccount(me),
+        }),
         lists: lists.map(({ at, header, list, known, templates, ready }): AddList<DictionaryItem> => ({
           opened: header,
           governing: list,
@@ -2586,6 +2593,14 @@ function Conversation({
               onEntry={(now) => setEntries((was) => was.map((e) => (e === entry ? now : e)))}
               onOpen={stepAside}
             />
+          ) : entry.kind === "health" ? (
+            <HealthCard
+              key={i}
+              me={me}
+              entry={entry}
+              onEntry={(now) => setEntries((was) => was.map((e) => (e === entry ? now : e)))}
+              onOpen={stepAside}
+            />
           ) : (
             <ShownEntry key={i} entry={entry} slot={!!slot} onOpen={stepAside} />
           ),
@@ -2625,6 +2640,8 @@ function Conversation({
                 "Reading your feed…"
               ) : step?.at === "notices" ? (
                 "Reading your notifications…"
+              ) : step?.at === "health" ? (
+                "Checking your account, relays and file servers…"
               ) : step?.at === "find" ? (
                 step.words ? (
                   `Looking for ${step.words}…`

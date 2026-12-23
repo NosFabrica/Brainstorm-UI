@@ -11,6 +11,7 @@ import { making } from "@/lib/assistant/making/making";
 import { articles } from "@/lib/assistant/articles/articles";
 import { feed } from "@/lib/assistant/feed/feed";
 import { find } from "@/lib/assistant/find/find";
+import { health } from "@/lib/assistant/health/health";
 import { notices } from "@/lib/assistant/notices/notices";
 import { pages } from "@/lib/assistant/pages/pages";
 import { settings } from "@/lib/assistant/settings/settings";
@@ -27,6 +28,7 @@ export const CAPABILITIES: readonly CapabilityModule[] = [
   articles,
   feed,
   notices,
+  health,
   pages,
   settings,
   find,
@@ -48,6 +50,7 @@ export const ENDINGS_FIRST: readonly string[] = [
   "making",
   "articles",
   "notices",
+  "health",
   "feed",
   "settings",
   "find",

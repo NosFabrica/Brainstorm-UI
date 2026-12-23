@@ -85,6 +85,8 @@ export const FEATURES = {
   /** Drafting calendar events and polls in the chat: each waits for the same policy. */
   chatEvents: onStagingHost(),
   chatPolls: onStagingHost(),
+  /** "Is my account healthy?": the chat's account check, and its card's test of sending to the reader's own relays. */
+  chatHealth: onStagingHost(),
   /** Reposting, from under a post and from its menus: waits for the same policy. */
   reposts: onStagingHost(),
   /** Writing articles: the page at /write and the chat's drafts of them. Waits for the same policy. */

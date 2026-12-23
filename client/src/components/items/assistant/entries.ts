@@ -8,6 +8,7 @@
  */
 import type { FeedRead, PostDraft, SearchShown } from "@/lib/assistant";
 import type { FindRead } from "@/lib/assistant/find/find";
+import type { HealthRead } from "@/lib/accountHealth";
 import type { NoticesRead } from "@/lib/assistant/notices/notices";
 import type { SettingChange } from "@/lib/assistant/settings/catalog";
 import type { ScreenMade } from "@/lib/assistant/screens/screens";
@@ -18,6 +19,7 @@ import type { ArticleMade, ArticlePlan } from "@/lib/assistant/articles/articles
 import { articleEntries, type ArticleEntry, type PlanEntry } from "./articles/entries";
 import { feedEntries, keepFeeds, type FeedEntry } from "./feed/entries";
 import { foundEntries, keepFound, type FoundEntry } from "./find/entries";
+import { healthEntries, type HealthEntry } from "./health/entries";
 import type { ResultsEntry } from "./lists/entries";
 import { keepNotices, noticesEntries, type NoticesEntry } from "./notices/entries";
 import { pageEntries, type PageEntry } from "./pages/entries";
@@ -46,6 +48,7 @@ export type Entry =
   | PlanEntry
   | FeedEntry
   | NoticesEntry
+  | HealthEntry
   | FoundEntry
   | PageEntry
   | SettingEntry
@@ -63,6 +66,7 @@ export interface TurnMade {
   plans: ArticlePlan[];
   feed: FeedRead | null;
   notices: NoticesRead | null;
+  health: HealthRead | null;
   found: FindRead[];
   page: { path: string; name: string } | null;
   changes: SettingChange[];
@@ -79,6 +83,7 @@ export const turnEntries = ({
   plans,
   feed,
   notices,
+  health,
   found,
   page,
   changes,
@@ -89,6 +94,7 @@ export const turnEntries = ({
   ...relayEntries(relays),
   ...feedEntries(feed),
   ...noticesEntries(notices),
+  ...healthEntries(health),
   ...foundEntries(found),
   ...searchEntries(shown),
   ...screenEntries(screens),

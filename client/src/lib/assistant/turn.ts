@@ -97,6 +97,7 @@ export async function assistantTurn<T extends { tags: string[][] }>(
     plans: [],
     feed: null,
     notices: null,
+    health: null,
     found: [],
     page: null,
     changes: [],

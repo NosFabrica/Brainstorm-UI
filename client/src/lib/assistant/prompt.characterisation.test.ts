@@ -68,6 +68,7 @@ const CONFIGS: [string, Partial<TurnDeps<Listed>>][] = [
         newId: () => "a2",
       },
       notices: async () => ({ shown: [], more: 0, others: 0 }),
+      health: async () => ({ checks: [], at: 0 }),
       find: async (ask) => ({ ask, things: [], feeds: [], more: false, href: "/" }),
     },
   ],
