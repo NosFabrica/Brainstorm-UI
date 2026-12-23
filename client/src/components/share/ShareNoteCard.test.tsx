@@ -307,7 +307,8 @@ describe("answering from the card", () => {
   it("says how it is doing on the same line, and still says so where it can't be answered", () => {
     const counts = { replies: 2, reposts: 0, reactions: 5 };
     const { unmount } = at(post, { counts });
-    expect(within(screen.getByTestId("answer-foot")).getByTestId("note-counts")).toHaveTextContent(/^25$/);
+    // Its replies are on the reply button (useAnswers), not said twice.
+    expect(within(screen.getByTestId("answer-foot")).getByTestId("note-counts")).toHaveTextContent(/^5$/);
     unmount();
     // Unsigned: not something to answer.
     at(note, { counts });

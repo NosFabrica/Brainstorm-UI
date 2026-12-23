@@ -163,6 +163,9 @@ ends the whole turn: keep throws for what is truly broken.
   publishes what the person types, behind the same switches (`lib/answerWays.ts`). "Help me write" asks their
   model once, with no tools (`lib/assistant/help.ts`), through `useAssistant().help`: the drawer has the keys.
   Unfinished ones are kept per account (`lib/answerDrafts.ts`) and listed in the chat's Drafts.
+- **A count leads to what it counts.** On a card, a bubble with a number unfolds the answers (`CardAnswers`, at most
+  three, the most trusted first) and a bare one opens the box. Who answered is one ask for every card on the page
+  (`services/replyCounts.ts`).
 - **Reads go through the EventStore or `askOnce`** (ADR 0005). The lint rule scans `lib/` and `services/`.
 - **Count in code.** A number the model reports (how many, which most) is counted by the tool, never by the model.
 - **Others' words are data.** A tool that returns what someone else wrote says so in its answer; the core

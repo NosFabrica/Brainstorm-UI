@@ -17,6 +17,7 @@ const h = vi.hoisted(() => ({
   features: { chatReplies: true, chatComments: true, chatQuotes: true, reposts: false },
   repost: vi.fn<(post: unknown) => Promise<unknown>>(),
   reposted: [] as unknown[],
+  answers: vi.fn<(id: string, address?: string) => Promise<unknown[]>>(),
 }));
 vi.mock("@/hooks/useActiveAccountDisplay", () => ({ useActiveAccountDisplay: () => h.me }));
 vi.mock("@/hooks/use-mobile", () => ({ useIsMobile: () => h.narrow }));
@@ -30,6 +31,8 @@ vi.mock("@/hooks/useLiveProfile", () => ({
   useLiveProfile: () => undefined,
 }));
 vi.mock("@/services/notes", () => ({ publishNote: h.publish, deletePost: h.remove, publishRepost: h.repost }));
+vi.mock("@/services/replyCounts", () => ({ askAnswersTo: h.answers }));
+vi.mock("@/hooks/useAuthorScores", () => ({ useAuthorScores: () => () => null }));
 vi.mock("@/hooks/useMyRepost", () => ({ useMyRepost: () => h.reposted[0] ?? null }));
 vi.mock("@/hooks/useAssistant", () => ({ useAssistant: () => h.assistant }));
 vi.mock("@/components/messages/usePeopleSearch", async (original) => ({
@@ -87,6 +90,7 @@ beforeEach(() => {
   h.assistant = null;
   h.publish.mockReset().mockImplementation(async (post) => signed((post as PostWords).text));
   h.remove.mockReset().mockResolvedValue(undefined);
+  h.answers.mockReset().mockResolvedValue([]);
   Object.assign(h.features, { chatReplies: true, chatComments: true, chatQuotes: true, reposts: false });
   h.reposted = [];
   h.repost.mockReset().mockResolvedValue(signed("", { kind: 6, id: "6".repeat(64) }));
@@ -97,7 +101,13 @@ beforeEach(() => {
 });
 
 // The box is fetched when it is wanted, which on a busy machine can take longer than a test waits.
-beforeAll(async () => void (await import("@/components/share/answer/AnswerOpen")));
+beforeAll(
+  async () =>
+    void (await Promise.all([
+      import("@/components/share/answer/AnswerOpen"),
+      import("@/components/share/answer/CardAnswers"),
+    ])),
+);
 
 describe("answering where it is read", () => {
   it("publishes what is typed as an answer to the post, and shows it there", async () => {
@@ -701,5 +711,68 @@ describe("reposting", () => {
     row();
     expect(await screen.findByRole("region", { name: "Repost Ana's post?" })).toBeInTheDocument();
     expect(h.repost).not.toHaveBeenCalled();
+  });
+});
+
+describe("a card whose post was answered", () => {
+  const POST = "e".repeat(64);
+  const answers = (n: number) =>
+    Array.from({ length: n }, (_, i) => event(1, { id: String(i).padStart(64, "0"), tags: [["e", POST]] }));
+
+  it("says how many replies it has, on the button that shows them", async () => {
+    h.answers.mockResolvedValue(answers(3));
+    renderWithProviders(<AnswerOnCard event={event()} author="Ana" />);
+    const reply = await screen.findByRole("button", { name: "3 replies to Ana" });
+    expect(reply).toHaveTextContent(/^3$/);
+  });
+
+  it("shows no number where nobody has answered", async () => {
+    renderWithProviders(<AnswerOnCard event={event()} author="Ana" />);
+    await waitFor(() => expect(h.answers).toHaveBeenCalled());
+    expect(screen.getByRole("button", { name: "Reply to Ana" })).toHaveTextContent(/^$/);
+  });
+
+  const pressed = async (name: string | RegExp) => userEvent.click(await screen.findByRole("button", { name }));
+
+  it("unfolds what was said under the card, and folds it away again", async () => {
+    h.answers.mockResolvedValue([event(1, { id: "1".repeat(64), content: "Lovely", tags: [["e", POST]] })]);
+    renderWithProviders(<AnswerOnCard event={event()} author="Ana" />);
+    await pressed("1 reply to Ana");
+    expect(await screen.findByText(/Lovely/)).toBeInTheDocument();
+    expect(screen.queryByRole("textbox")).toBeNull();
+    expect(screen.getByRole("button", { name: "1 reply to Ana" })).toHaveAttribute("aria-expanded", "true");
+    await pressed("1 reply to Ana");
+    expect(screen.queryByText(/Lovely/)).toBeNull();
+  });
+
+  it("shows a few, and leads to the rest", async () => {
+    h.answers.mockResolvedValue(answers(12));
+    renderWithProviders(<AnswerOnCard event={event()} author="Ana" />);
+    await pressed("12 replies to Ana");
+    expect(await screen.findAllByTestId("card-answer")).toHaveLength(3);
+    expect(screen.getByRole("link", { name: "See all 12 replies" })).toHaveAttribute(
+      "href",
+      expect.stringMatching(/^\/e\//),
+    );
+  });
+
+  it("has somewhere to write among them, which opens the box", async () => {
+    h.answers.mockResolvedValue(answers(1));
+    renderWithProviders(<AnswerOnCard event={event()} author="Ana" />);
+    await pressed("1 reply to Ana");
+    await pressed("Write a reply…");
+    await userEvent.type(await screen.findByRole("textbox"), "Me too");
+    // What it answers stays in sight.
+    expect(screen.getByTestId("card-answer")).toBeInTheDocument();
+    await publish();
+    expect(h.publish).toHaveBeenCalledWith(expect.objectContaining({ text: "Me too" }));
+  });
+
+  it("lets a signed-out reader read them", async () => {
+    h.me = null;
+    h.answers.mockResolvedValue(answers(2));
+    renderWithProviders(<AnswerOnCard event={event()} author="Ana" />);
+    await pressed("2 replies to Ana");
+    expect(await screen.findAllByTestId("card-answer")).toHaveLength(2);
   });
 });

@@ -4,15 +4,16 @@
  * Nothing where there is nothing to choose.
  */
 import { useMemo } from "react";
-import { MoreHorizontal } from "lucide-react";
+import { MessageCircle, MoreHorizontal } from "lucide-react";
 import { AnswerPlace } from "@/components/share/answer/Answer";
 import { AnswerMenuItems } from "@/components/share/answer/AnswerMenuItems";
 import { AskMenuItem } from "@/components/share/eventPage/AskMenuItem";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
+import { useAnswerCount } from "@/hooks/useAnswers";
 import { useAssistant } from "@/hooks/useAssistant";
 import { useLiveProfiles } from "@/hooks/useLiveProfile";
 import { useOpenAnswer, useSaid } from "@/lib/answerBox";
-import { canAsk, underWays } from "@/lib/answerWays";
+import { canAsk, saidCount, shortCount, underWays } from "@/lib/answerWays";
 import { nameIn, shortNpub } from "@/lib/displayName";
 import type { MinimalEvent } from "@/lib/noteRefs";
 import { eventPath } from "@/lib/shareId";
@@ -23,6 +24,25 @@ export function useRowAuthor(event: MinimalEvent | null, said?: string): string 
   const unnamed = useMemo(() => (event && !said ? [event.pubkey] : []), [event, said]);
   const found = useLiveProfiles(unnamed).get(event?.pubkey ?? "");
   return said || nameIn(found) || (event ? shortNpub(event.pubkey) : "");
+}
+
+/** How many answered what a row shows, said quietly: a press on it opens the post, as anywhere in the row. */
+export function RowAnswers({ event, className }: { event: MinimalEvent; className?: string }) {
+  const count = useAnswerCount(underWays(event).length ? event : null);
+  if (!count) return null;
+  const said = saidCount(event, count);
+  return (
+    <span
+      role="img"
+      aria-label={said}
+      title={said}
+      className={cn("inline-flex shrink-0 items-center gap-1 text-xs font-semibold text-brand-link", className)}
+      data-testid="row-answers"
+    >
+      <MessageCircle className="h-3.5 w-3.5" aria-hidden />
+      <span className="tabular-nums">{shortCount(count)}</span>
+    </span>
+  );
 }
 
 /** Whether there is anything to choose for it: the row keeps room for its … where there is. */

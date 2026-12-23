@@ -26,7 +26,7 @@ import { MediaImg } from "@/components/ui/media-img";
 import { useTierRing } from "@/components/score/VerificationCoin";
 import { useConnectionSpeed } from "@/lib/connection";
 import { VideoFirstFrame } from "@/components/share/VideoFirstFrame";
-import { RowMenu, RowPlace, useRowAuthor, useRowOffers } from "@/components/share/answer/RowMenu";
+import { RowAnswers, RowMenu, RowPlace, useRowAuthor, useRowOffers } from "@/components/share/answer/RowMenu";
 import { SensitiveTile } from "@/components/share/SensitiveMedia";
 import { Headline } from "@/components/search/SerpRow";
 import { ago } from "@/lib/ago";
@@ -156,6 +156,7 @@ export const AllResultRow = memo(function AllResultRow({
               </span>
               <span className="shrink-0 text-xs text-slate-400 dark:text-slate-500">· {ago(postedAtOf(event))}</span>
               <span className="flex-1" />
+              {answered && <RowAnswers event={answered} className="mr-1" />}
               <Chip
                 tone={kindTone(event.kind)}
                 size="sm"

@@ -37,6 +37,7 @@ import { EmbeddedWords } from "@/components/share/embed/EmbeddedWords";
 import { repostedEvent } from "@/components/share/embed/repostedEvent";
 import { nameIn } from "@/lib/displayName";
 import { linkHref } from "@/lib/safeHref";
+import { cn } from "@/lib/utils";
 
 type ProfileLite = { name?: string; display_name?: string; picture?: string; nip05?: string };
 
@@ -57,6 +58,8 @@ export type EmbeddedNoteCardProps = {
   showReplyContext?: boolean;
   /** Drawn at the card's foot, inside it: what can be done with the note. */
   footer?: ReactNode;
+  /** Without its frame and ground: one of several under a post, where a box each would be a stack of boxes. */
+  plain?: boolean;
   /** A card shown inside another card: its own quotes and articles stay links — one level, never a stack. */
   nested?: boolean;
 };
@@ -132,6 +135,7 @@ function NoteCardBody({
   showReplyContext = false,
   nested = false,
   footer,
+  plain = false,
   shape,
   thing,
 }: EmbeddedNoteCardProps & { shape: EmbedShape; thing: Thing | null }) {
@@ -215,7 +219,18 @@ function NoteCardBody({
   if (blank) return <DeletedStub who={nameIn(author)} className="mt-2" testId="embedded-deleted" />;
   return (
     <div
-      className={`${WATERMARK_HOST} not-prose mt-2 rounded-xl border border-slate-200 bg-slate-50/70 p-3 dark:border-slate-800 dark:bg-slate-900/70 ${href ? "cursor-pointer hover:border-slate-300 dark:hover:border-slate-700" : ""}`}
+      className={cn(
+        WATERMARK_HOST,
+        "not-prose rounded-xl",
+        plain
+          ? "px-2 py-1.5"
+          : "mt-2 border border-slate-200 bg-slate-50/70 p-3 dark:border-slate-800 dark:bg-slate-900/70",
+        href && "cursor-pointer",
+        href &&
+          (plain
+            ? "hover:bg-slate-50 dark:hover:bg-slate-800/40"
+            : "hover:border-slate-300 dark:hover:border-slate-700"),
+      )}
       data-testid="embedded-note"
       onClick={onClick}
     >

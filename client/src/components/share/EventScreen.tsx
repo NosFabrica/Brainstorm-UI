@@ -14,7 +14,7 @@ import { loadEventForPage, seedSearchWithHeld } from "@/services/eventPageLoad";
 import { NoteTagChips } from "@/components/share/NoteTagChips";
 import { tagAddressOf } from "@/lib/tagTarget";
 import { useBackupNeed } from "@/hooks/useBackupNeed";
-import { replyRefs, type MinimalEvent } from "@/lib/noteRefs";
+import { addressCoordOf, replyRefs, type MinimalEvent } from "@/lib/noteRefs";
 import { TechnicalStrip } from "@/components/share/TechnicalStrip";
 import { CuratorFooter } from "@/components/search/cards";
 import { ItemPage } from "@/components/items/ItemPage";
@@ -61,14 +61,6 @@ import { useEventRefs } from "@/components/share/eventPage/useEventRefs";
 
 // Where the app's routes have always found them.
 export { decodeEventId, type EventPointer } from "@/components/share/eventPage/eventPointer";
-
-/** Addressable kinds (30000–39999) are commented on by coordinate, not id —
- *  a listing's questions tag `30402:<seller>:<d>`, never the event id. */
-function addressCoordOf(ev: { kind: number; pubkey: string; tags: string[][] }): string | undefined {
-  if (ev.kind < 30000 || ev.kind >= 40000) return undefined;
-  const d = ev.tags.find((t) => t[0] === "d")?.[1];
-  return d === undefined ? undefined : `${ev.kind}:${ev.pubkey}:${d}`;
-}
 
 /**
  * On-site event/note landing page (`/e/:nevent`) — Brainstorm's njump replacement
