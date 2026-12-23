@@ -53,6 +53,7 @@ const CONFIGS: [string, Partial<TurnDeps<Listed>>][] = [
         people: async () => [],
         held: () => undefined,
       },
+      notices: async () => ({ shown: [], more: 0, others: 0 }),
     },
   ],
   ["Everything but lists (the Dictionary holds none)", { ...EVERYTHING, lists: [] }],

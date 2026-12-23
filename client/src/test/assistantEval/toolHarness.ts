@@ -22,6 +22,7 @@ import {
   type ToolCall,
   type TurnDeps,
 } from "@/lib/assistant";
+import type { NoticeShown } from "@/lib/assistant/notices/notices";
 import type { RelayBench } from "@/lib/assistant/relays/tools";
 import type { SettingValue } from "@/lib/assistant/settings/catalog";
 import { LISTS } from "./fixtures";
@@ -110,6 +111,18 @@ const SETTINGS: Record<string, SettingValue> = {
 /** The post on the person's screen: nobody else's in the fixtures says anything like it. */
 const SCREEN = { event: { ...note(50, "Does the night tram ever come on time?"), sig: "s" }, author: "dee" };
 
+const THEIRS = { ...note(60, "Is anyone taking the night train to Porto?"), sig: "s" };
+const reached = (n: number, what: "reply" | "repost", who: string, content: string): NoticeShown => {
+  const event = { ...note(n, content, [["e", THEIRS.id]]), sig: "s" };
+  return {
+    row: { event, what, key: event.id, at: event.created_at, people: [event.pubkey] },
+    about: THEIRS,
+    who: [who],
+    fresh: true,
+  };
+};
+const REACHED = [reached(61, "reply", "ana", "I am! Which carriage are you in?"), reached(62, "repost", "bo", "")];
+
 export function evalDeps(model: Model): TurnDeps<Listed> {
   return {
     model,
@@ -120,7 +133,7 @@ export function evalDeps(model: Model): TurnDeps<Listed> {
       post: async (ref) =>
         /naddr1|nevent1|note1/.test(ref)
           ? LINKED
-          : ([...FEED, SCREEN]
+          : ([...FEED, SCREEN, { event: REACHED[0].row.event, author: "ana" }]
               .map((f) => ({ ...f, event: { ...f.event, sig: "s" } }))
               .find((f) => f.event.id.startsWith(ref)) ?? null),
       // Two go by Maria, and nobody by any other name.
@@ -135,6 +148,12 @@ export function evalDeps(model: Model): TurnDeps<Listed> {
     },
     pages: true,
     feed: async ({ limit }) => ({ follows: 12, notes: FEED.slice(0, limit) }),
+    // Ana answered a post of theirs, and Bo reposted it; two strangers wrote as well.
+    notices: async ({ answersOnly }) => ({
+      shown: REACHED.filter((s) => !answersOnly || s.row.what === "reply"),
+      more: 0,
+      others: 2,
+    }),
     settings: async (key) => SETTINGS[key] ?? { kind: "choice", value: "" },
     search: {
       run: async (ask) => ({

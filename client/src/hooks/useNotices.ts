@@ -5,15 +5,14 @@ import { useAuthorScores } from "@/hooks/useAuthorScores";
 import { useMutedPeople } from "@/hooks/useDirectMessages";
 import { useMyFollows } from "@/hooks/useMyFollows";
 import { useStoreEvents } from "@/hooks/useStoreEvents";
-import { addrCoord, type AddressRef } from "@/lib/noteRefs";
+import { addrCoord } from "@/lib/noteRefs";
 import {
+  aboutIn,
   addressesOf,
-  grouped,
+  heldOf,
   NOTICE_KINDS,
-  noticeOf,
-  reaches,
   referredTo,
-  type Held,
+  sorted,
   type Notice,
   type NoticeRow,
 } from "@/lib/notices";
@@ -22,8 +21,6 @@ import { fetchNotices } from "@/services/notices";
 
 /** The most posts of theirs asked for at once, to say which was answered. */
 const MAX_REFERRED = 200;
-/** A clock ahead of ours by more than this would keep a post at the top, and new, for good. */
-const AHEAD_S = 10 * 60;
 
 export interface Notices {
   you: NoticeRow[];
@@ -77,37 +74,15 @@ export function useNotices(me: string): Notices {
   const placed = settled && (!ids.length || posts.settled) && (!addresses.length || things.settled);
 
   return useMemo(() => {
-    const idMap = new Map(posts.events.map((e) => [e.id, e]));
-    const addressMap = new Map(
-      things.events.map((e) => [
-        addrCoord({ kind: e.kind, pubkey: e.pubkey, identifier: e.tags.find((t) => t[0] === "d")?.[1] ?? "" }),
-        e,
-      ]),
-    );
-    const held: Held = {
-      event: (id) => idMap.get(id),
-      address: (ref: AddressRef) => addressMap.get(addrCoord(ref)),
-    };
-    const latest = Date.now() / 1000 + AHEAD_S;
-    const you: Notice[] = [];
-    const others: Notice[] = [];
-    let deciding = !ready;
-    for (const event of events) {
-      if (event.created_at > latest) continue;
-      const where = reaches(event.pubkey, { follows, scoreOf, mutedOf });
-      if (where === "never") continue;
-      const notice = noticeOf(event, me, held);
-      if (!notice) continue;
-      if (where === "waiting") deciding = true;
-      else (where === "you" ? you : others).push(notice);
-    }
+    const held = heldOf([...posts.events, ...things.events]);
+    const { you, others, waiting } = sorted(events, me, held, { follows, scoreOf, mutedOf });
     return {
-      you: grouped(you),
-      others: grouped(others),
-      deciding,
+      you,
+      others,
+      deciding: !ready || waiting,
       loading,
       placed,
-      aboutOf: ({ about }) => (!about ? undefined : "id" in about ? held.event(about.id) : held.address(about.address)),
+      aboutOf: (notice) => aboutIn(held, notice),
       oldest: events.at(-1)?.created_at,
     };
   }, [events, posts.events, things.events, follows, ready, scoreOf, mutedOf, me, loading, placed]);
