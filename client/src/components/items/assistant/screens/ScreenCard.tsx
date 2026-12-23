@@ -4,22 +4,25 @@ import { Link } from "wouter";
 import { Card } from "@/components/ui/card";
 import { ScreenPane } from "@/components/screens/ScreenPane";
 import { useKeptScreens } from "@/lib/assistant/screens/kept";
-import type { HeldAct } from "@/lib/assistant/actions/act";
+import type { ScreenActs } from "@/components/acts/ScreenActs";
 import type { ScreenEntry } from "./entries";
 
 export function ScreenCard({
   me,
   entry,
   onEntry,
-  onAct,
+  acts,
+  last,
   onOpen,
 }: {
   me: string;
   entry: ScreenEntry;
   /** Run again from its card: what it shows and is set to now. */
   onEntry: (entry: ScreenEntry) => void;
-  /** Something done from one of its buttons, as it now stands. */
-  onAct: (act: HeldAct) => void;
+  /** What was done from its buttons, and how one is pressed. */
+  acts: ScreenActs;
+  /** Whether no later turn shows the same screen: what was done from it is drawn there. */
+  last: boolean;
   onOpen: (e: MouseEvent) => void;
 }) {
   const kept = useKeptScreens(me).some((s) => s.id === entry.screen.id);
@@ -42,7 +45,8 @@ export function ScreenCard({
         screen={entry.screen}
         run={entry.run}
         onRan={(run, values) => onEntry({ ...entry, screen: { ...entry.screen, values }, run })}
-        onAct={onAct}
+        acts={acts}
+        settled={last}
         onOpen={onOpen}
       />
     </Card>

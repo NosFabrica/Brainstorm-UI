@@ -6,6 +6,7 @@ import { useState } from "react";
 import { Link, Redirect, useLocation, useParams } from "wouter";
 import { ArrowLeft, LayoutDashboard, Trash2 } from "lucide-react";
 import { logout } from "@/accounts/login-flow";
+import { usePageActs } from "@/components/acts/usePageActs";
 import { AppHeader } from "@/components/AppHeader";
 import { Footer } from "@/components/Footer";
 import { ScreenPane } from "@/components/screens/ScreenPane";
@@ -25,6 +26,7 @@ function OneScreen({ me, kept }: { me: string; kept: KeptScreen }) {
   // As it is now set, which is the person's to keep or not.
   const [now, setNow] = useState<{ screen: ScreenSource; run: ScreenRun | null }>({ screen: kept, run: null });
   const [, navigate] = useLocation();
+  const { acts, dialog } = usePageActs(me, kept.id);
   return (
     <>
       <Link
@@ -39,6 +41,7 @@ function OneScreen({ me, kept }: { me: string; kept: KeptScreen }) {
         screen={now.screen}
         run={now.run}
         onRan={(run, values) => setNow((was) => ({ screen: { ...was.screen, values }, run }))}
+        acts={acts}
         autoRun
         aside={
           <Button
@@ -53,6 +56,7 @@ function OneScreen({ me, kept }: { me: string; kept: KeptScreen }) {
           </Button>
         }
       />
+      {dialog}
     </>
   );
 }

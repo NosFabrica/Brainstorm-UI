@@ -129,8 +129,24 @@ async function publishOn(
   const account = requireActiveAccount();
   // Where its author keeps their posts, else where it was seen.
   const at = relayHintFor(on.pubkey) ?? [...(getSeenRelays(on) ?? [])][0];
-  const signed = (await signAs(account, template(at))) as NostrEvent;
+  return sendSigned((await signAs(account, template(at))) as NostrEvent, enough, refused);
+}
+
+/** Signed and sent, and no relay said in time whether it took it: it may be out, so it is this one that is sent again. */
+export class Unconfirmed extends Error {
+  constructor(readonly event: NostrEvent) {
+    super("No relay confirmed it in time, so it may be out already. Trying again sends the same one.");
+  }
+}
+
+/** Publishes what is signed already. Throws `Unconfirmed` where no relay answered for it, and plainly where they refused. */
+export async function sendSigned(
+  signed: NostrEvent,
+  enough?: Enough,
+  refused = "No relay took it.",
+): Promise<NostrEvent> {
   const sent = await publishToRelays(signed as never, [], enough);
+  if (sent.unanswered) throw new Unconfirmed(signed);
   if (!sent.success) throw new Error(sent.error || refused);
   return signed;
 }

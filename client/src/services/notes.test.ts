@@ -18,6 +18,7 @@ import {
   publishMade,
   publishNote,
   publishRepost,
+  Unconfirmed,
   publishThread,
   type ThreadSent,
 } from "./notes";
@@ -107,6 +108,15 @@ describe("reposting", () => {
     expect(h.sign).not.toHaveBeenCalled();
     h.send.mockResolvedValue({ success: false });
     await expect(publishRepost(theirs as NostrEvent)).rejects.toThrow(/No relay/);
+  });
+});
+
+describe("one no relay answered for", () => {
+  it("comes back as it was signed, to be sent again", async () => {
+    h.send.mockResolvedValue({ success: false, unanswered: true, error: "timed out" });
+    const failed = await publishRepost(theirs as NostrEvent).catch((e) => e);
+    expect(failed).toBeInstanceOf(Unconfirmed);
+    expect(failed.event).toEqual(h.send.mock.calls[0][0]);
   });
 });
 

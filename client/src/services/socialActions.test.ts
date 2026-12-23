@@ -664,6 +664,18 @@ describe("unfollowing several at once", () => {
     expect(signedPubkeys()).toEqual([THEM]);
     expect(signAs).toHaveBeenCalledTimes(1);
   });
+
+  it("hands back the tags it took, and following by them puts the name and the relay back", async () => {
+    const theirs = ["p", THEM, "wss://her.example/", "Annie"];
+    const list = { ...listEvent(3, [OTHER]), tags: [["p", OTHER], theirs] };
+    relayHas.set(3, [list as never]);
+    const { removed } = await social.unfollowPubkeys([THEM]);
+    expect(removed).toEqual([theirs]);
+    signAs.mockClear();
+    relayHas.set(3, [listEvent(3, [OTHER])]);
+    await social.followPubkeys([THEM], { tags: removed });
+    expect((signAs.mock.calls[0] as unknown as [unknown, { tags: string[][] }])[1].tags).toContainEqual(theirs);
+  });
 });
 
 describe("muting", () => {

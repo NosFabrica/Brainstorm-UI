@@ -4,8 +4,12 @@ import type { NostrEvent } from "nostr-tools";
 
 const relays = vi.hoisted(() => ({ requestAllWithReach: vi.fn() }));
 const frame = vi.hoisted(() => ({ runInFrame: vi.fn() }));
-const nostr = vi.hoisted(() => ({ fetchEventsByAuthors: vi.fn() }));
-vi.mock("@/services/nostr", async (original) => ({ ...(await original<object>()), ...nostr }));
+const own = vi.hoisted(() => ({ requestAllWithReach: vi.fn(), planOutboxReads: vi.fn() }));
+vi.mock("@/lib/requestAllWithReach", () => ({ requestAllWithReach: own.requestAllWithReach }));
+vi.mock("@/lib/relayRouting", async (original) => ({
+  ...(await original<object>()),
+  planOutboxReads: own.planOutboxReads,
+}));
 const search = vi.hoisted(() => ({ runAssistantSearch: vi.fn() }));
 vi.mock("./search", async (original) => ({ ...(await original<object>()), ...search }));
 vi.mock("./screenFrame", () => frame);
@@ -57,7 +61,7 @@ describe("a program's reads", () => {
   });
 
   describe("of when people last posted", () => {
-    const [LOUD, SOFT, AWAY, GONE] = ["a", "b", "c", "d"].map((c) => c.repeat(64));
+    const [LOUD, SOFT, AWAY, GONE, LOST] = ["a", "b", "c", "d", "9"].map((c) => c.repeat(64));
     const answered = { asked: [], answered: ["x"] };
 
     it("asks again for those a loud few hid, then at their own relays, before anyone is quiet", async () => {
@@ -66,11 +70,25 @@ describe("a program's reads", () => {
         events: [LOUD, SOFT].filter((pk) => authors.includes(pk)).slice(0, 1).map((pubkey) => event({ pubkey })), // prettier-ignore
         reach: answered,
       }));
-      nostr.fetchEventsByAuthors.mockImplementation(async (left: string[]) =>
-        left.includes(AWAY) ? [event({ pubkey: AWAY, created_at: 7 })] : [],
+      const [HOME, DOWN] = ["wss://home.example/", "wss://down.example/"];
+      own.planOutboxReads.mockResolvedValue({
+        relays: [HOME, DOWN],
+        outboxes: { [HOME]: [{ pubkey: AWAY }, { pubkey: GONE }], [DOWN]: [{ pubkey: GONE }, { pubkey: LOST }] },
+      });
+      const asked: string[][] = [];
+      own.requestAllWithReach.mockImplementation(
+        async (at: string[], filterAt: (r: string) => { authors: string[] }) => {
+          asked.push(...at.map((r) => filterAt(r).authors));
+          return { events: [event({ pubkey: AWAY, created_at: 7 })], complete: [HOME] };
+        },
       );
-      const last = await readsFor(ME, new Map()).lastPosts([LOUD, SOFT, AWAY, GONE], { days: 365 });
-      expect(last).toEqual({ [LOUD]: 5, [SOFT]: 5, [AWAY]: 7 });
+      const last = await readsFor(ME, new Map()).lastPosts([LOUD, SOFT, AWAY, GONE, LOST], { days: 365 });
+      // Gone is quiet: one of their relays said it has nothing. Lost's one relay never answered.
+      expect(last).toEqual({ [LOUD]: 5, [SOFT]: 5, [AWAY]: 7, [LOST]: "unknown" });
+      expect(asked).toEqual([
+        [AWAY, GONE],
+        [GONE, LOST],
+      ]);
     });
 
     it("fails where no relay answered, rather than call everyone quiet", async () => {

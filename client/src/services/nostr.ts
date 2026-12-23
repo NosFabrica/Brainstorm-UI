@@ -24,7 +24,7 @@ import { PUBLICATION_INDEX_KIND } from "@/lib/publication";
 import { isNewerVersion, newestPerAddress } from "@/lib/newestPerAddress";
 import { withObserver } from "@/lib/searchSyntax";
 import { resolveHouseObserver } from "@/services/trustSource";
-import { publishUntilEnough } from "@/lib/publishQuorum";
+import { publishUntilEnough, refusesForGood } from "@/lib/publishQuorum";
 import { loadProfileElsewhere, loadReplaceable } from "@/lib/loaders";
 import { profileContentOf } from "@/lib/profileContent";
 import {
@@ -1515,25 +1515,38 @@ export async function publishToRelays(
    * 30 seconds. The slow ones keep going in the background.
    */
   opts?: { need?: number; timeoutMs?: number },
-): Promise<{ success: boolean; relay?: string; error?: string; accepted?: number; total?: number }> {
+): Promise<{
+  success: boolean;
+  relay?: string;
+  error?: string;
+  accepted?: number;
+  total?: number;
+  /** With `need`: none accepted it, and one that was sent it never answered. It may be out all the same. */
+  unanswered?: boolean;
+}> {
   const writeRelays = await publishRelaysFor(signedEvent, extraRelays);
 
   if (opts?.need) {
     const timeoutMs = opts.timeoutMs ?? 8000;
+    const refused = new Set<string>();
     const { accepted, failed, total } = await publishUntilEnough(
       writeRelays,
       (url) =>
         pool
           .relay(url)
           .publish(signedEvent, { timeout: timeoutMs })
-          .then((r) => ({ ok: r.ok, from: url, message: r.message })),
+          .then((r) => {
+            if (!r.ok) refused.add(url);
+            return { ok: r.ok, from: url, message: r.message };
+          }),
       { need: opts.need, timeoutMs },
     );
     if (accepted.length) {
       eventStore.add(signedEvent);
       return { success: true, relay: accepted[0], accepted: accepted.length, total };
     }
-    return { success: false, error: failed[0]?.message || "All relays failed", accepted: 0, total };
+    const unanswered = failed.some((f) => !refused.has(f.from) && !refusesForGood(f));
+    return { success: false, error: failed[0]?.message || "All relays failed", accepted: 0, total, unanswered };
   }
 
   try {

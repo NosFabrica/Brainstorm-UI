@@ -47,7 +47,7 @@ Reads (all async; at most 40 a run, so ask for many things in one call, never on
 - nostr.follows() -> pubkeys they follow, less those they mute. May be none: then use nostr.search.
 - nostr.ranks(pubkeys) -> { pubkey: 0..100 }, how much each is trusted, through their perspective. 2 or more is in their web of trust; missing is unranked.
 - nostr.talk(posts) -> { id: { replies, reposts, reactions, zaps, sats, score } }, counted once a person and only from their web of trust; at most 500 posts. For who took part, read events with "#e".
-- nostr.lastPosts(pubkeys, { days }) -> { pubkey: seconds }, when each last posted, replied or reposted in that many days (365; at most 730), up to 2000 people. Missing: nothing found on Brainstorm's relays or their own. For who has gone quiet, use this and never nostr.events, whose newest are all by whoever posts most.
+- nostr.lastPosts(pubkeys, { days }) -> { pubkey: seconds or "unknown" }, when each last posted, replied or reposted in that many days (365; at most 730), up to 2000 people. Missing: nothing found on Brainstorm's relays or their own. "unknown": their relays didn't answer, so never count them as quiet; say how many there were. For who has gone quiet, use this and never nostr.events, whose newest are all by whoever posts most.
 - nostr.profiles(pubkeys) -> { pubkey: { name, about, nip05 } }
 An event is { id, pubkey, created_at (seconds), kind, tags, content, isReply, topics (its hashtags) }. A read no relay answers throws.
 

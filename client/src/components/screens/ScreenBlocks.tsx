@@ -19,7 +19,6 @@ import { useLiveProfiles } from "@/hooks/useLiveProfile";
 import { nameIn, shortNpub } from "@/lib/displayName";
 import { eventPath, profilePath } from "@/lib/shareId";
 import { ACTS_ON } from "@/lib/assistant/actions/allowed";
-import type { HeldAct } from "@/lib/assistant/actions/act";
 import { peopleOf, type Block, type LeafBlock, type ScreenRun } from "@/lib/assistant/screens/view";
 
 type Profiles = ReturnType<typeof useLiveProfiles>;
@@ -27,12 +26,11 @@ interface Drawn {
   run: Pick<ScreenRun, "blocks" | "posts" | "names">;
   posts: Map<string, NostrEvent>;
   profiles: Profiles;
-  onAct?: (act: HeldAct) => void;
   onOpen?: (e: MouseEvent) => void;
 }
 
 /** What the person can do to a whole list of them, where its program offered it. */
-function Offers({ block, run, posts, profiles, onAct, onOpen }: { block: LeafBlock } & Drawn) {
+function Offers({ block, run, posts, profiles, onOpen }: { block: LeafBlock } & Drawn) {
   if (block.type !== "posts" && block.type !== "people") return null;
   // One kept from when more was switched on offers what still is.
   const offer = block.offer?.filter((does) => ACTS_ON.includes(does)) ?? [];
@@ -47,7 +45,6 @@ function Offers({ block, run, posts, profiles, onAct, onOpen }: { block: LeafBlo
         people: [...new Set(people)].map((pubkey) => ({ pubkey, name: nameFor(pubkey) })),
         posts: events.map((event) => ({ event, author: nameFor(event.pubkey) })),
       }}
-      onAct={onAct}
       onOpen={onOpen}
     />
   );
@@ -213,14 +210,14 @@ function Leaf({ block, ...drawn }: { block: LeafBlock } & Drawn) {
   }
 }
 
-export function ScreenBlocks({ run, onOpen, onAct }: Pick<Drawn, "run" | "onOpen" | "onAct">) {
+export function ScreenBlocks({ run, onOpen }: Pick<Drawn, "run" | "onOpen">) {
   const posts = useMemo(() => new Map(run.posts.map((p) => [p.id, p])), [run.posts]);
   const people = useMemo(
     () => [...new Set([...run.posts.map((p) => p.pubkey), ...peopleOf(run.blocks)])],
     [run.posts, run.blocks],
   );
   const profiles = useLiveProfiles(people);
-  const drawn = { run, posts, profiles, onAct, onOpen };
+  const drawn = { run, posts, profiles, onOpen };
   const draw = (block: Block, i: number) =>
     block.type === "tabs" ? (
       <Tabs key={i} defaultValue="0">

@@ -21,7 +21,18 @@ behind a screen is code it wrote after reading them. So neither may do one.
 - **A cap for each act**: 100 for a list, signed once; 10 reports, 5 reposts and 20 reactions, signed one by one, since
   each is an event of its own and some signers ask each time. The first signature refused stops the rest.
 - **What was done and what wasn't are kept apart**, so a card can try the rest again, and Undo reverses only what it
-  changed. Undoing a report, repost or reaction asks relays to delete it, which they may not do.
+  changed. Undoing a report, repost or reaction asks relays to delete it, which they may not do. Undoing an unfollow puts
+  back the tags it took, petname and relay with them. An undo is one signature, so it is done or it isn't: one that
+  fails leaves the card as it was, and says why.
+- **No answer is not a no.** Where no relay said in time whether it took an event, it may be out. The signed event is
+  kept with the act (`unsure`), trying again sends that one, and Undo asks for its deletion too.
+- **Undo outlives the screen it was offered on.** What was done from a screen is held above it (`ScreenActs`): in the
+  conversation, or for the tab's life on the screen's own page. Its tabs, running it again and closing the card lose
+  nothing. One thing is signed at a time.
+- **A proposal that replaces one being signed** leaves out whoever the first was done for.
+- **A look that failed is told apart from nobody there**, all the way to the model: a list, a post or a name not read is
+  said to be so.
+- **Names are strangers' text.** The model is told them cut to a name's length, on one line and without brackets.
 - **The model is told what the person did**, with their next message. A reply that says "done" with nothing done is
   corrected in code (`claims.ts`).
 
@@ -29,7 +40,7 @@ Muting moved here from `change_setting`, so there is one way to do it, with a ca
 
 `nostr.lastPosts` came with this: "who has gone quiet" is what people unfollow for, and working it out from
 `nostr.events` is wrong, since the newest of many people's posts are all by whoever posts most. It asks again for those
-not heard of yet, then at their own relays, and fails rather than give a partial answer.
+not heard of yet, then at their own relays. Someone none of whose relays gave a whole answer is `"unknown"`, never quiet.
 
 ## Not decided
 

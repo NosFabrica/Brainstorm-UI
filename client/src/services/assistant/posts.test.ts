@@ -114,6 +114,15 @@ describe("finding who a name means", () => {
     ]);
   });
 
+  it("reads their follow list no more than it is handed, for many names in a row", async () => {
+    h.suggest.mockResolvedValue({ found: [person("e", "Maria")], more: false });
+    h.contacts.mockClear();
+    const follows = async () => ({ tags: [["p", "e".repeat(64)]] }) as never;
+    const found = await Promise.all([1, 2, 3].map(() => findPeople("Maria", "1".repeat(64), "nosfabrica", follows)));
+    expect(found.map((f) => f[0].follows)).toEqual([true, true, true]);
+    expect(h.contacts).not.toHaveBeenCalled();
+  });
+
   it("doesn't take a search that failed for nobody having the name", async () => {
     h.suggest.mockRejectedValue(new Error("Search didn't answer"));
     await expect(findPeople("Maria", "1".repeat(64), "nosfabrica")).rejects.toThrow();

@@ -37,6 +37,7 @@ const QUIET =
 export function ActCard({
   act,
   working,
+  held = false,
   picked = true,
   onConfirm,
   onDecline,
@@ -46,6 +47,8 @@ export function ActCard({
   act: HeldAct;
   /** It is being signed, or undone. */
   working: boolean;
+  /** Something is being signed, this or another: one at a time. */
+  held?: boolean;
   /** Whether all of them start ticked: where the person asked for these. Else each is theirs to tick. */
   picked?: boolean;
   /** Pressed, for these of them (a pubkey, or a post's id), with a report's reason. */
@@ -54,6 +57,7 @@ export function ActCard({
   onUndo: () => void;
   onOpen?: (e: MouseEvent) => void;
 }) {
+  const stuck = working || held;
   const all = useMemo(() => keysOf(act), [act]);
   const id = useId();
   const [ticked, setTicked] = useState<ReadonlySet<string>>(() => new Set(picked || all.length === 1 ? all : []));
@@ -102,13 +106,15 @@ export function ActCard({
             ? didWords(act, act.done.length)
             : act.state === "undone"
               ? "Undone"
-              : `${doWords(act, all.length)}${waiting ? "?" : ""}`}
+              : act.unsure
+                ? `${doWords(act, all.length)}: not confirmed`
+                : `${doWords(act, all.length)}${waiting ? "?" : ""}`}
         </h3>
         {waiting && all.length > 1 && (
           <button
             type="button"
             className={QUIET}
-            disabled={working}
+            disabled={stuck}
             onClick={() => setTicked(new Set(chosen.length ? [] : all.slice(0, most)))}
             data-testid="act-all"
           >
@@ -129,7 +135,7 @@ export function ActCard({
                 id={`${id}-${row.key}`}
                 checked={ticked.has(row.key)}
                 onCheckedChange={() => toggle(row.key)}
-                disabled={working}
+                disabled={stuck}
                 aria-label={`${row.called}, ${row.says}`}
               />
             )}
@@ -149,7 +155,7 @@ export function ActCard({
 
       {waiting && act.does === "report" && (
         <div className="space-y-1.5">
-          <Select value={reason} onValueChange={setReason} disabled={working}>
+          <Select value={reason} onValueChange={setReason} disabled={stuck}>
             <SelectTrigger aria-label="Reason" data-testid="act-reason">
               <SelectValue placeholder="Pick a reason" />
             </SelectTrigger>
@@ -171,13 +177,13 @@ export function ActCard({
             <Button
               size="sm"
               onClick={() => onConfirm(chosen, reason)}
-              disabled={working || !chosen.length || chosen.length > most || (act.does === "report" && !reason)}
+              disabled={stuck || !chosen.length || chosen.length > most || (act.does === "report" && !reason)}
               data-testid="act-confirm"
             >
               {working && <Loader2 className="mr-1 h-4 w-4 animate-spin" aria-hidden />}
               {chosen.length ? doWords(act, chosen.length) : "Tick some first"}
             </Button>
-            <button type="button" className={QUIET} onClick={onDecline} disabled={working} data-testid="act-decline">
+            <button type="button" className={QUIET} onClick={onDecline} disabled={stuck} data-testid="act-decline">
               Not now
             </button>
           </div>
@@ -195,7 +201,9 @@ export function ActCard({
               {act.state === "declined"
                 ? "Left as it was."
                 : act.state === "failed"
-                  ? `Nothing was done. ${act.error ?? "Try again."}`
+                  ? act.unsure
+                    ? act.error
+                    : `Nothing was done. ${act.error ?? "Try again."}`
                   : `Not for the other ${act.left.length}. ${act.error ?? ""}`}
             </span>
           )}
@@ -204,18 +212,19 @@ export function ActCard({
               type="button"
               className="text-brand-link hover:underline disabled:opacity-50"
               onClick={() => onConfirm(act.left, act.reason)}
-              disabled={working}
+              disabled={stuck}
               data-testid="act-retry"
             >
               {act.state === "failed" ? "Try again" : `Try the other ${act.left.length}`}
             </button>
           )}
-          {act.done.length > 0 && (
+          {act.undoError && <span className="text-slate-500 dark:text-slate-400">Not undone. {act.undoError}</span>}
+          {(act.done.length > 0 || act.unsure) && (
             <button
               type="button"
               className="text-brand-link hover:underline disabled:opacity-50"
               onClick={onUndo}
-              disabled={working}
+              disabled={stuck}
               data-testid="act-undo"
             >
               {working ? "Undoing…" : "Undo"}

@@ -21,9 +21,12 @@ import { ACTS_ON } from "@/lib/assistant/actions/allowed";
 import { askAnswer } from "@/lib/askOnce";
 import { nameOf } from "@/lib/displayName";
 import { analyzeNote } from "@/lib/noteRefs";
+import { inTurn } from "@/lib/inTurn";
 import { CONTENT_RELAYS } from "@/lib/relays";
 import { requestAllWithReach } from "@/lib/relayRequest";
-import { fetchEventsByAuthors, fetchProfileMap } from "@/services/nostr";
+import { dedupeRelays, planOutboxReads } from "@/lib/relayRouting";
+import { requestAllWithReach as requestAllPerRelay } from "@/lib/requestAllWithReach";
+import { fetchProfileMap } from "@/services/nostr";
 import { followsOf } from "./feed";
 import { readEngagement, readRanks, runAssistantSearch, searchPovNow } from "./search";
 import { runInFrame } from "./screenFrame";
@@ -133,14 +136,60 @@ const QUIET_PEOPLE_MOST = 2000;
 const QUIET_DAYS = { or: 365, most: 730 };
 /** Rounds of asking after those not heard of yet: each finds whoever posts most among the rest. */
 const QUIET_ROUNDS = 12;
+const OWN_TIMEOUT_MS = 8000;
+
+/** Asks for these at their own relays, `take`s what comes, and says of whom one of those relays gave its whole answer. */
+async function atTheirOwn(
+  people: string[],
+  since: number,
+  last: ReadonlyMap<string, number>,
+  take: (events: NostrEvent[]) => void,
+): Promise<Set<string>> {
+  const heard = new Set<string>();
+  if (!people.length) return heard;
+  const plan = await planOutboxReads(people, CONTENT_RELAYS);
+  // By the relay's one spelling, whom it is asked about.
+  const on = new Map<string, string[]>();
+  for (const [relay, users] of Object.entries(plan.outboxes)) {
+    const at = dedupeRelays([relay])[0];
+    if (at) on.set(at, [...new Set([...(on.get(at) ?? []), ...users.map((u) => u.pubkey)])]);
+  }
+  for (let round = 0; on.size && round < QUIET_ROUNDS; round++) {
+    const filterAt = (relay: string): Filter => ({
+      kinds: POSTED_KINDS,
+      authors: on.get(relay) ?? [],
+      since,
+      limit: EVENTS_MOST,
+    });
+    const { events, complete } = await requestAllPerRelay([...on.keys()], filterAt, OWN_TIMEOUT_MS);
+    take(events);
+    for (const relay of complete) {
+      on.get(relay)?.forEach((pk) => heard.add(pk));
+      on.delete(relay);
+    }
+    // A full page hides whoever posts less: asked again, less those now found. One that gave nothing isn't.
+    let fewer = false;
+    for (const [relay, authors] of on) {
+      const still = authors.filter((pk) => !last.has(pk));
+      if (still.length === authors.length || !still.length) on.delete(relay);
+      else {
+        on.set(relay, still);
+        fewer = true;
+      }
+    }
+    if (!fewer) break;
+  }
+  return heard;
+}
 
 /**
  * When each of these last posted since then. The newest page of many people's posts is a few of
  * them, so those found are taken out and the rest asked for again until a page comes back empty.
  * Whoever is left is asked for at their own relays: "gone quiet" is what a person may unfollow for,
- * and posting only at home isn't that. Throws where it couldn't be told.
+ * and posting only at home isn't that. Someone none of whose relays gave a whole answer is "unknown",
+ * not missing. Throws where nothing could be told.
  */
-async function lastPostsOf(people: string[], since: number): Promise<[string, number][]> {
+async function lastPostsOf(people: string[], since: number): Promise<[string, number | "unknown"][]> {
   const last = new Map<string, number>();
   const asked = new Set(people);
   const latest = Date.now() / 1000 + AHEAD_S;
@@ -167,14 +216,12 @@ async function lastPostsOf(people: string[], since: number): Promise<[string, nu
       }
     }),
   );
-  let quiet = people.filter((pk) => !last.has(pk));
-  for (let round = 0; quiet.length && round < QUIET_ROUNDS; round++) {
-    take(await fetchEventsByAuthors(quiet, { kinds: POSTED_KINDS, since, limit: EVENTS_MOST }));
-    const still = quiet.filter((pk) => !last.has(pk));
-    if (still.length === quiet.length) break;
-    quiet = still;
-  }
-  return [...last];
+  const quiet = people.filter((pk) => !last.has(pk));
+  const heard = await atTheirOwn(quiet, since, last, take);
+  return people.flatMap((pk): [string, number | "unknown"][] => {
+    const at = last.get(pk);
+    return at !== undefined ? [[pk, at]] : heard.has(pk) ? [] : [[pk, "unknown"]];
+  });
 }
 
 /** The filter in parts, where it names more authors than go in one: each with the whole limit, so its newest are in it. */
@@ -280,23 +327,6 @@ export function readsFor(me: string, held: Map<string, NostrEvent>) {
         }),
       );
     },
-  };
-}
-
-/** `run`, at most `most` at once; the rest wait their turn. */
-function inTurn(most: number) {
-  let running = 0;
-  const waiting: (() => void)[] = [];
-  return async <T>(run: () => Promise<T>): Promise<T> => {
-    if (running >= most) await new Promise<void>((next) => waiting.push(next));
-    else running++;
-    try {
-      return await run();
-    } finally {
-      const next = waiting.shift();
-      if (next) next();
-      else running--;
-    }
   };
 }
 

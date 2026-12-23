@@ -1,5 +1,5 @@
 /** What the conversation holds of something a turn proposed doing (lib/assistant/actions): where its card stands. */
-import { isDoes, type Act, type HeldAct } from "@/lib/assistant/actions/act";
+import { isDoes, lessDone, type Act, type HeldAct } from "@/lib/assistant/actions/act";
 
 /** An act proposed, by its id. The act itself is held apart (`HeldAct`). */
 export type ActEntry = { kind: "act"; id: string };
@@ -31,10 +31,13 @@ export const isHeldAct = (a: Partial<HeldAct> | null): a is HeldAct =>
   typeof a.state === "string" &&
   [a.people, a.posts, a.done, a.left, a.made].every(Array.isArray);
 
-/** The acts held, with those a turn proposed: one put right takes the place of the one it replaces, where that still waits. */
+/**
+ * The acts held, with those a turn proposed: one put right takes the place of the one it replaces, where that
+ * still waits. One being signed stays, to say what comes of it, and whoever it is done for leaves the new one.
+ */
 export const withActs =
-  (fresh: HeldAct[]) =>
+  (fresh: HeldAct[], signing: string | null = null) =>
   (was: HeldAct[]): HeldAct[] => [
-    ...was.filter((a) => !(a.state === "waiting" && fresh.some((f) => f.replaces === a.id))),
-    ...fresh,
+    ...was.filter((a) => a.id === signing || !(a.state === "waiting" && fresh.some((f) => f.replaces === a.id))),
+    ...fresh.map((f) => was.reduce(lessDone, f)),
   ];

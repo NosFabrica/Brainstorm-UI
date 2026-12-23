@@ -229,6 +229,8 @@ export type FollowOutcome = PublishOutcome & {
   followList?: FollowListDelivery;
   /** On success, whom it changed: anyone who was that way already isn't here. */
   changed?: string[];
+  /** On an unfollow, the tags it took off the list: what `FollowOptions.tags` puts back. */
+  removed?: string[][];
 };
 
 /** `unchanged`: nothing new to publish, so nothing was sent and whether the server has the list is unknown. */
@@ -243,6 +245,8 @@ export interface FollowOptions {
    * even if the floor write silently failed (private mode) and relays are quiet.
    */
   cachedBase?: NostrEvent | null;
+  /** `p` tags to follow by, where these were on the list before: the relay and the petname (NIP-02) come back with them. */
+  tags?: string[][];
 }
 
 const UNCONFIRMED_BASE: FollowOutcome = {
@@ -398,10 +402,8 @@ async function unfollowNow(
   const gone = [...new Set(targetPubkeys)].filter((pk) => tags.some(isPTagFor(pk)));
   if (!gone.length) return { success: true, changed: [] };
 
-  return withChanged(
-    await publishContactList(account, base, (f) => gone.reduce((acc, pk) => acc.removeContact(pk), f)),
-    gone,
-  );
+  const sent = await publishContactList(account, base, (f) => gone.reduce((acc, pk) => acc.removeContact(pk), f));
+  return { ...withChanged(sent, gone), removed: tags.filter((t) => t[0] === "p" && gone.includes(t[1])) };
 }
 
 const withChanged = (outcome: FollowOutcome, changed: string[]): FollowOutcome =>
@@ -437,8 +439,14 @@ async function followManyNow(
   const additions = [...new Set(wanted)].filter((pk) => !have.has(pk));
   if (!additions.length) return { success: true, followList: "unchanged", changed: [] };
 
+  const was = new Map(opts.tags?.map((t) => [t[1], t]));
   return withChanged(
-    await publishContactList(account, base, (f) => additions.reduce((acc, pk) => acc.addContact(contact(pk)), f)),
+    await publishContactList(account, base, (f) =>
+      additions.reduce((acc, pk) => {
+        const [, , relay, petname] = was.get(pk) ?? [];
+        return acc.addContact(relay ? { pubkey: pk, relays: [relay] } : contact(pk), petname);
+      }, f),
+    ),
     additions,
   );
 }
@@ -634,7 +642,7 @@ export async function reportUser(
   note?: string,
   /** How many relays are enough, for several in a row (services/nostr `publishToRelays`). */
   enough?: Parameters<typeof publishToRelays>[2],
-): Promise<PublishOutcome & { event?: SignedEvent }> {
+): Promise<PublishOutcome & { event?: SignedEvent; unanswered?: boolean }> {
   const account = activeAccount();
   if (!account) return NOT_LOGGED_IN;
   if (account.pubkey === targetPubkey) return { success: false, error: "Cannot report yourself" };

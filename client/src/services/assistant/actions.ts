@@ -13,14 +13,15 @@ import { coordinateOf } from "@/lib/dlistFields";
 import { nameOf } from "@/lib/displayName";
 import { eventStore } from "@/lib/eventStore";
 import { withListEdit } from "@/lib/listEdits";
-import { replyRefs } from "@/lib/noteRefs";
+import { addrCoord, replyRefs } from "@/lib/noteRefs";
 import type { PostOn } from "@/lib/postTemplate";
 import { LIKE } from "@/lib/reactionTemplate";
 import { PROFILE_RELAYS } from "@/lib/relays";
+import { probeReplaceable } from "@/lib/replaceableDraft";
 import { askAnswer } from "@/lib/askOnce";
 import { readRanks, type searchPovNow } from "@/services/assistant/search";
-import { loadEventForPage } from "@/services/eventPageLoad";
-import { deletePosts, publishReaction, publishRepost } from "@/services/notes";
+import { loadAddressForPage, loadEventForPage } from "@/services/eventPageLoad";
+import { deletePosts, publishReaction, publishRepost, sendSigned, Unconfirmed } from "@/services/notes";
 import { fetchEventsByAuthors, fetchProfileMap } from "@/services/nostr";
 import {
   fetchContactList,
@@ -79,7 +80,8 @@ export async function findWho(
   if (met) return [...known].filter(([pubkey]) => pubkey.startsWith(met)).map(([pubkey, name]) => ({ pubkey, name }));
   const key = keyIn(asked);
   // A whole hex could be a post's id as well as a key: one it is known to be is taken for that.
-  const on = !key || (HEX64.test(asked) && !known.has(key)) ? (looksLikePost(asked) ? await post(asked) : null) : null;
+  const maybe = looksLikePost(asked) && (!key || (HEX64.test(asked) && !known.has(key)));
+  const on = maybe ? await post(asked).catch((e) => (key ? null : Promise.reject(e))) : null;
   if (on) return [{ pubkey: on.event.pubkey, name: on.author }];
   if (key) return [{ pubkey: key, name: known.get(key) ?? nameOf(key, await profilesOf([key])) }];
   return looksLikePost(asked) ? [] : names(asked);
@@ -87,35 +89,56 @@ export async function findWho(
 const looksLikePost = (ref: string) =>
   /^[0-9a-f]{8,64}$/i.test(ref) || /(?:note1|nevent1|naddr1)/i.test(ref) || /^https?:\/\//i.test(ref);
 
+/** A list of theirs; null where the relays say there is none, and undefined where they didn't answer. */
+async function ownList(
+  kind: 3 | 10000,
+  me: string,
+): Promise<ReturnType<typeof fetchContactList> extends Promise<infer L> ? L | undefined : never> {
+  const held = await (kind === 3 ? fetchContactList(me) : fetchMuteList(me)).catch(() => null);
+  if (held) return held;
+  const { event, provenAbsent } = await probeReplaceable(kind, me);
+  return event ?? (provenAbsent ? null : undefined);
+}
+
 /** People with the person's own lists and trust beside them. A list or rank that can't be read is left out, not guessed. */
 export async function seePeople(people: { pubkey: string; name: string; said?: string }[], { me, pov }: Lens) {
   const keys = people.map((p) => p.pubkey);
   const [contacts, mutes, ranks] = await Promise.all([
-    fetchContactList(me).catch(() => null),
-    fetchMuteList(me).catch(() => null),
+    ownList(3, me),
+    ownList(10000, me),
     readRanks(keys, { pov, userPubkey: me }).catch(() => new Map<string, number>()),
   ]);
-  const follows = getFollowedPubkeys(contacts);
-  const muted = getMutedPubkeys(mutes);
-  return people.map((p): PersonSeen => {
-    const trust = ranks.get(p.pubkey);
+  const follows = contacts === undefined ? null : getFollowedPubkeys(contacts);
+  const muted = mutes === undefined ? null : getMutedPubkeys(mutes);
+  return people.map(({ pubkey, name, said }): PersonSeen => {
+    const trust = ranks.get(pubkey);
     return {
-      ...p,
+      pubkey,
+      name,
+      ...(said !== undefined && { said }),
       ...(trust !== undefined && { trust: Math.round(trust) }),
-      follows: follows.has(p.pubkey),
-      muted: muted.has(p.pubkey),
+      ...(follows && { follows: follows.has(pubkey) }),
+      ...(muted && { muted: muted.has(pubkey) }),
     };
   });
 }
 
 /** Everyone who wrote in a post's conversation, from its first post down, each once with the first thing they said. */
 export async function threadPeople({ event }: PostOn, lens: Lens): Promise<PersonSeen[]> {
-  const { rootId } = replyRefs(event);
-  const root = rootId
-    ? (eventStore.getEvent(rootId) ?? (await loadEventForPage({ id: rootId }).catch(() => []))[0])
-    : event;
-  const coord = root && root.kind >= 30_000 && root.kind < 40_000 ? (coordinateOf(root) ?? undefined) : undefined;
-  const id = rootId ?? event.id;
+  const refs = replyRefs(event);
+  // A comment names an article by its address; and a reply may name only what it answers.
+  const above = refs.rootId ?? (refs.rootAddr ? undefined : refs.parentId);
+  const root = above
+    ? (eventStore.getEvent(above) ?? (await loadEventForPage({ id: above }).catch(() => []))[0])
+    : refs.rootAddr
+      ? (await loadAddressForPage(refs.rootAddr).catch(() => []))[0]
+      : event;
+  const coord = refs.rootAddr
+    ? addrCoord(refs.rootAddr)
+    : root && root.kind >= 30_000 && root.kind < 40_000
+      ? (coordinateOf(root) ?? undefined)
+      : undefined;
+  const id = above ?? root?.id ?? event.id;
   const replies = await askAnswer(repliesKey(id, coord), REPLIES_WINDOW, () => askReplies(id, coord, PROFILE_RELAYS));
   if (!replies) throw new Error("the relays didn't answer");
   const said = [...(root ? [root] : []), event, ...(replies as NostrEvent[])].sort(
@@ -132,8 +155,12 @@ export async function threadPeople({ event }: PostOn, lens: Lens): Promise<Perso
 
 const NOT_READ = { follow: "Their follow list couldn't be read", mute: "Their mute list couldn't be read" };
 
-/** Which of these it is that way for already (services/assistant/actions `Standing`). */
-export async function standingOf(does: Does, keys: string[], me: string): Promise<Standing> {
+/** A reaction as it counts: an empty one is a like (NIP-25). */
+const reactionIn = (content: string) => content.trim() || LIKE;
+
+/** Which of these it is that way for already (lib/assistant/actions `Standing`); for a reaction, with this same `emoji`. */
+export async function standingOf(does: Does, keys: string[], me: string, emoji = LIKE): Promise<Standing> {
+  if (!keys.length) return { already: new Set() };
   const those = (is: (key: string) => boolean) => new Set(keys.filter(is));
   switch (does) {
     case "follow":
@@ -164,9 +191,10 @@ export async function standingOf(does: Does, keys: string[], me: string): Promis
     case "react": {
       const kinds = does === "repost" ? [6, 16] : [7];
       const mine = await fetchEventsByAuthors([me], { kinds, "#e": keys, limit: 200 }).catch(() => []);
-      return {
-        already: those((k) => mine.some((e) => e.pubkey === me && e.tags.some((t) => t[0] === "e" && t[1] === k))),
-      };
+      const same = mine.filter((e) => e.pubkey === me && (does === "repost" || reactionIn(e.content) === emoji));
+      // The last `e` is what it is for (NIP-25): some apps put the whole thread's before it.
+      const on = new Set(same.map((e) => e.tags.findLast((t) => t[0] === "e")?.[1]));
+      return { already: those((k) => on.has(k)) };
     }
   }
 }
@@ -200,7 +228,13 @@ async function editList(does: ListAct, keys: string[], me: string, options?: Fol
     };
   // Whom it changed: undoing it is for them alone.
   const done = sent.changed ?? keys;
-  return { done, left: [], made: [], ...(!done.length && { error: "It was that way already" }) };
+  return {
+    done,
+    left: [],
+    made: [],
+    ...(does === "unfollow" && { tags: sent.removed }),
+    ...(!done.length && { error: "It was that way already" }),
+  };
 }
 
 /** An event for each, signed one after another: the first that isn't stops the rest. */
@@ -223,6 +257,9 @@ async function oneByOne(
     try {
       sent = await send(key);
     } catch (e) {
+      // Maybe out: kept as it is signed, so that trying again can't put a second beside it.
+      if (e instanceof Unconfirmed)
+        return { ...stop({ success: false, error: e.message }), unsure: { [key]: e.event } };
       return stop(signingFailure(e));
     }
     if (!sent.outcome.success) return stop(sent.outcome);
@@ -250,33 +287,32 @@ export async function runAct(act: HeldAct, keys: string[], me: string, options?:
     return whole(on.event);
   };
   if (onList(act.does)) return editList(act.does, keys, me, options);
-  switch (act.does) {
-    case "report":
-      return oneByOne(keys, me, async (key) => {
-        const { event, ...outcome } = await reportUser(key, act.reason ?? "other", act.note, ENOUGH);
-        return { event, outcome };
-      });
-    case "repost":
-      return oneByOne(keys, me, async (key) => sent(await publishRepost(await post(key), ENOUGH)));
-    case "react":
-      return oneByOne(keys, me, async (key) => sent(await publishReaction(await post(key), act.emoji ?? LIKE, ENOUGH)));
-  }
+  const { does } = act;
+  return oneByOne(keys, me, async (key) => {
+    // Signed the last time, and not known to be out: that one, not another.
+    const before = act.unsure?.[key];
+    if (before) return sent(await sendSigned(before, ENOUGH));
+    if (does === "repost") return sent(await publishRepost(await post(key), ENOUGH));
+    if (does === "react") return sent(await publishReaction(await post(key), act.emoji ?? LIKE, ENOUGH));
+    const { event, ...outcome } = await reportUser(key, act.reason ?? "other", act.note, ENOUGH);
+    if (event && outcome.unanswered) throw new Unconfirmed(event as NostrEvent);
+    return { event: event as NostrEvent | undefined, outcome };
+  });
 }
 
-/** Undoes what an act did: the list put back for them, or relays asked to delete what was published. */
+/** Undoes what an act did, with one signature: the list put back for them, or relays asked to delete what was published. */
 export async function undoAct(act: HeldAct, me: string): Promise<ActRan> {
-  if (activeAccount()?.pubkey !== me) return { ...nothing(act.done, OTHER_ACCOUNT), made: act.made };
+  if (activeAccount()?.pubkey !== me) return nothing(act.done, OTHER_ACCOUNT);
   if (onList(act.does)) {
-    const ran = await editList(OPPOSITE[act.does], act.done, me);
+    const ran = await editList(OPPOSITE[act.does], act.done, me, { tags: act.tags });
     // Put back already, here or elsewhere, is put back.
-    return ran.error === undefined || !ran.left.length ? { ...ran, done: act.done, error: undefined } : ran;
+    return ran.left.length ? ran : { ...ran, done: act.done, error: undefined };
   }
-  // `made` is in the order of `done`: one event each.
-  const byKey = new Map(act.done.map((key, i) => [key, act.made[i]]));
-  const ran = await oneByOne(act.done, me, async (key) => {
-    const event = byKey.get(key);
-    if (event) await deletePosts([event], ENOUGH);
-    return { outcome: { success: true } };
-  });
-  return { ...ran, made: ran.left.flatMap((key) => byKey.get(key) ?? []) };
+  try {
+    await deletePosts([...act.made, ...Object.values(act.unsure ?? {})], ENOUGH);
+    return { done: act.done, left: [], made: [] };
+  } catch (e) {
+    const { cancelled, error } = signingFailure(e);
+    return { ...nothing(act.done, error ?? "No relay took the request."), cancelled };
+  }
 }

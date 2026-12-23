@@ -89,4 +89,15 @@ describe("publishToRelays holds what it published", () => {
     expect(add).not.toHaveBeenCalled();
     relayPublish.mockReset();
   });
+
+  it("tells a no from no answer, on the quorum path", async () => {
+    relayPublish.mockImplementation(async (url) => fail(url));
+    expect((await publishToRelays(signed, [], { need: 1, timeoutMs: 50 })).unanswered).toBe(false);
+    relayPublish.mockImplementation(() => new Promise(() => {}));
+    expect(await publishToRelays(signed, [], { need: 1, timeoutMs: 50 })).toMatchObject({
+      success: false,
+      unanswered: true,
+    });
+    relayPublish.mockReset();
+  });
 });
