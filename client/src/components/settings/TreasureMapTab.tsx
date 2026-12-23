@@ -124,7 +124,7 @@ export function TreasureMapTab({ viewer }: { viewer: string | null | undefined }
   return (
     <>
       <Card className="overflow-hidden" data-testid="card-treasure-map">
-        <div className="flex items-start gap-3 border-b border-border bg-slate-50 px-5 py-4 dark:bg-slate-900">
+        <div className="flex items-start gap-3 border-b border-border px-5 py-4">
           <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-slate-100 bg-white shadow-sm ring-1 ring-slate-100 dark:border-slate-800/60 dark:bg-slate-900 dark:ring-slate-800/60">
             <MapIcon className="h-4 w-4 text-brand-deep" />
           </div>
@@ -146,7 +146,7 @@ export function TreasureMapTab({ viewer }: { viewer: string | null | undefined }
         </Card>
       ) : (
         <Card className="overflow-hidden" data-testid="card-treasure-map-categories">
-          <div className="flex items-center justify-between gap-3 border-b border-border bg-slate-50 px-5 py-3 dark:bg-slate-900">
+          <div className="flex items-center justify-between gap-3 border-b border-border px-5 py-3">
             <h2 className="font-display text-sm font-bold tracking-tight text-slate-900 dark:text-slate-100">
               Assistants by category
             </h2>

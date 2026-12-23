@@ -30,6 +30,7 @@ import { isTouchScreen } from "@/lib/touchScreen";
 const ICONS: Record<string, LucideIcon> = {
   post: PenLine,
   reply: Reply,
+  answer: Reply,
   comment: MessageCircle,
   quote: Quote,
   list: ListPlus,
@@ -68,6 +69,8 @@ export function useSlashMenu(
   said: string,
   setSaid: (text: string) => void,
   box?: RefObject<HTMLTextAreaElement | null>,
+  /** Does what one is for there and then, in place of its words in the box; false for those it leaves. */
+  take?: (item: SlashItem) => boolean,
 ): SlashMenuState {
   const id = useId();
   // What the box held when the + was pressed. Any change to it, typed, picked or sent, is done with the menu.
@@ -85,6 +88,11 @@ export function useSlashMenu(
     setAt(0);
   }
   const pick = (item: SlashItem) => {
+    if (take?.(item)) {
+      if (typed !== undefined) setSaid("");
+      setPressedOn(null);
+      return;
+    }
     // What another pick put there goes with it; the person's own words stay.
     const other = items.find((i) => said.startsWith(i.starts));
     const own = typed !== undefined ? "" : said.slice(other?.starts.length ?? 0).trim();
@@ -114,7 +122,8 @@ export function useSlashMenu(
     type: (text) => {
       const named = /^\/(\S+)\s$/.exec(text)?.[1].toLowerCase();
       const item = named && items.find((i) => i.slash === named);
-      setSaid(item ? item.starts : text);
+      if (item && take?.(item)) setSaid("");
+      else setSaid(item ? item.starts : text);
     },
     key: (e) => {
       if (!open || e.nativeEvent.isComposing) return false;

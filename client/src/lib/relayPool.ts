@@ -202,11 +202,10 @@ class ReadFirstRelay extends Relay {
    * One-shot reads never wait for a login; live ones do, and are asked again
    * by [liveReq]'s rules rather than the library's.
    */
-  override req(input: ReqFilters, opts?: ReqOptions): ReqMessages {
-    // One filter a relay (lib/relayRequest requestAllByRelay) comes as a function. It is read here, before
-    // what follows looks into it: taken for a filter it has no fields, and with the search token added
-    // it asked our search relay for everything it holds.
-    let filters: ReqFilters = typeof input === "function" ? input(this) : input;
+  override req(filters: ReqFilters, opts?: ReqOptions): ReqMessages {
+    // Asked with a filter for each relay (lib/relayRequest `requestAllByRelay`): this one's, before
+    // anything below adds to it. Spread as a filter, a function is an empty one, which asks for everything.
+    if (typeof filters === "function") return this.req(filters(this), opts);
     if (normalizeURL(this.url) === PROFILE_INDEX) {
       const answerable = forProfileIndex(filters);
       // Nothing it can answer: done at once, as an EOSE, so a read waiting on

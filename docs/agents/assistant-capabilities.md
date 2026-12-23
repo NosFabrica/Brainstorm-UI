@@ -53,7 +53,13 @@ search. The chat opened over it then says so at its top, offers what can be done
 (`components/items/assistant/screen/actions.ts`), and tells the model which thing "this" is. The rest of it is read
 only when the model asks (`read_screen`). A new page with something to ask about: call the hook, and give a new kind
 of thing its case in `OnScreen` (`lib/assistant/screen/screen.ts`), its reader (`services/assistant/screen.ts`) and its
-buttons. Nothing is asked of a relay or a model by opening the chat.
+buttons. Opening the chat asks no model
+anything. Where no page has something of its own to offer, its opening screen reads the relays (`opening/useOpening`):
+who waits for an answer (`services/assistant/waiting`), or else the latest of the people they follow.
+
+- **Nobody is asked for a link.** To reply or quote from the chat is to pick a post (`opening/PostPicker`): one that
+  answered them, one opened in this tab (`lib/openedPosts`, memory only), one of their feed, or one found by a name or
+  words. A link pasted in the message box shows its post, to answer or quote.
 
 ## The module
 
@@ -163,6 +169,9 @@ ends the whole turn: keep throws for what is truly broken.
   publishes what the person types, behind the same switches (`lib/answerWays.ts`). "Help me write" asks their
   model once, with no tools (`lib/assistant/help.ts`), through `useAssistant().help`: the drawer has the keys.
   Unfinished ones are kept per account (`lib/answerDrafts.ts`) and listed in the chat's Drafts.
+- **A count leads to what it counts.** On a card, a bubble with a number unfolds the answers (`CardAnswers`, at most
+  three, the most trusted first) and a bare one opens the box. Who answered is one ask for every card on the page
+  (`services/replyCounts.ts`).
 - **Whose notifications count is decided once** (`lib/notices.ts` `sorted`), for the page, the bell and the chat's
   `read_notifications`. What the others wrote is not told to the model, only how many they are.
 - **Reads go through the EventStore or `askOnce`** (ADR 0005). The lint rule scans `lib/` and `services/`.

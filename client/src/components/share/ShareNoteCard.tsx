@@ -17,6 +17,7 @@ import { contentWarningOf } from "@/lib/nip36";
 import { TranslateLine } from "@/components/share/TranslateLine";
 import { parseNoteContent } from "@/lib/noteContent";
 import { AnswerOnCard } from "@/components/share/answer/Answer";
+import { underWays } from "@/lib/answerWays";
 import { EmbeddedNoteCard } from "@/components/share/EmbeddedNoteCard";
 import { NoteTagRow } from "@/components/share/NoteTagChips";
 import type { NoteTag } from "@/services/tags";
@@ -304,6 +305,8 @@ export const ShareNoteCard = memo(function ShareNoteCard({
   const collapsed = isLong && !expanded && !forceExpanded;
 
   const heading = noteHeadingOf(event);
+  // Where it can be answered, the reply button says how many have (useAnswers): not twice.
+  const answerable = underWays(event).length > 0;
   const authorProfile = profiles.get(event.pubkey);
   const authorName = nameIn(authorProfile) || (authorNpub ? `${authorNpub.slice(0, 10)}…` : "Someone");
   const authorHandle = authorProfile?.nip05
@@ -502,7 +505,7 @@ export const ShareNoteCard = memo(function ShareNoteCard({
         <AnswerOnCard
           event={event}
           author={nameIn(authorProfile)}
-          beside={counts && <NoteCountsLine counts={counts} />}
+          beside={counts && <NoteCountsLine counts={answerable ? { ...counts, replies: 0 } : counts} />}
         />
       )}
     </div>

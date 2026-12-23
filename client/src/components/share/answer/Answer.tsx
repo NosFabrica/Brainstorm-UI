@@ -2,12 +2,13 @@
  * Answering a post, or quoting or reposting it, where it is read. A page's own post has a row to start from
  * (`AnswerRow`), a comment and a card in a list two small icons (`AnswerIcons`, `AnswerOnCard`), and
  * each has a place under it
- * (`AnswerPlace`) where the box opens and where what was published from it shows. On a phone the
+ * (`AnswerPlace`) where the box opens and where what was published from it shows. A card whose post was
+ * answered says how many did, and unfolds a few of them under it (`CardAnswers`). On a phone the
  * box comes up from the bottom, with the post in it. One is open at a time (lib/answerBox).
  *
  * Signed out, it is all there: pressed, it asks for sign-in, and the box is open on the way back.
  */
-import { Suspense, useEffect, useId, useMemo, type ReactNode } from "react";
+import { Suspense, useEffect, useId, useMemo, useState, type ReactNode } from "react";
 import { useLocation } from "wouter";
 import { MessageCircle, Quote, Repeat2 } from "lucide-react";
 import type { NostrEvent } from "nostr-tools";
@@ -15,6 +16,7 @@ import { Face } from "@/components/share/answer/Face";
 import { RepostOrQuote } from "@/components/share/answer/RepostOrQuote";
 import { SaidUnder } from "@/components/share/answer/SaidUnder";
 import { Button } from "@/components/ui/button";
+import { useAnswers } from "@/hooks/useAnswers";
 import { useActiveAccountDisplay } from "@/hooks/useActiveAccountDisplay";
 import { useLiveProfiles } from "@/hooks/useLiveProfile";
 import { useIsMobile } from "@/hooks/use-mobile";
@@ -30,7 +32,7 @@ import {
   wantAnswer,
 } from "@/lib/answerBox";
 import { useAnswerDrafts } from "@/lib/answerDrafts";
-import { commentedOn, isReplyTo, underWays, type UnderAs } from "@/lib/answerWays";
+import { commentedOn, isReplyTo, saidCount, shortCount, underWays, type UnderAs } from "@/lib/answerWays";
 import type { MinimalEvent } from "@/lib/noteRefs";
 import { lazyWithReload } from "@/lib/lazyWithReload";
 import { loginHref } from "@/lib/loginHref";
@@ -40,7 +42,9 @@ import { cn } from "@/lib/utils";
 
 // Fetched when a reader reaches for it: a feed is mostly read, and is on the first page people open.
 const AnswerOpen = lazyWithReload(() => import("@/components/share/answer/AnswerOpen"));
-const reachFor = { onPointerEnter: () => void AnswerOpen.preload(), onFocus: () => void AnswerOpen.preload() };
+const CardAnswers = lazyWithReload(() => import("@/components/share/answer/CardAnswers"));
+const reach = () => void Promise.all([AnswerOpen.preload(), CardAnswers.preload()]);
+const reachFor = { onPointerEnter: reach, onFocus: reach };
 
 /**
  * Opens the box under a post, at one of its places where that is said; signed out, asks for sign-in
@@ -61,11 +65,19 @@ export function useStartAnswer(on: string, at?: string, back?: string): (as: Und
 export function AnswerIcons({
   event,
   author,
+  answers = 0,
+  onAnswers,
+  unfolded,
   at,
   back,
 }: {
   event: MinimalEvent;
   author: string;
+  /** How many answered it: said on the bubble, which then shows them (`onAnswers`) rather than ask for another. */
+  answers?: number;
+  onAnswers?: () => void;
+  /** They are showing, where they show in place. */
+  unfolded?: boolean;
   /** The place under it that they open, and where a reader who has to sign in comes back to. */
   at?: string;
   back?: string;
@@ -80,26 +92,32 @@ export function AnswerIcons({
       {ways.map((as) => {
         const repost = as === "repost";
         const Icon = repost ? Repeat2 : as === "quote" ? Quote : MessageCircle;
+        const count = !repost && as !== "quote" && onAnswers ? answers : 0;
         const word = repost ? "Repost or quote" : as === "quote" ? "Quote" : isReplyTo(event) ? "Reply" : "Comment";
         const button = (
           <button
             key={as}
             type="button"
-            onClick={repost ? undefined : () => start(as)}
+            onClick={repost ? undefined : count ? onAnswers : () => start(as)}
+            aria-expanded={count ? unfolded : undefined}
             aria-label={
               repost
                 ? `Repost or quote ${author}`
                 : as === "quote"
                   ? `Quote ${author}`
                   : isReplyTo(event)
-                    ? `Reply to ${author}`
-                    : `Comment on ${commentedOn({ event, author })}`
+                    ? `${count ? saidCount(event, count) : "Reply"} to ${author}`
+                    : `${count ? saidCount(event, count) : "Comment"} on ${commentedOn({ event, author })}`
             }
-            title={word}
-            className="flex h-9 min-w-9 items-center justify-center rounded-full text-slate-500 hover:bg-brand-primary/10 hover:text-brand-link focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-primary/40 dark:text-slate-400"
+            title={count ? saidCount(event, count) : word}
+            className={cn(
+              "flex h-9 min-w-9 items-center justify-center gap-1 rounded-full hover:bg-brand-primary/10 hover:text-brand-link focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-primary/40",
+              count ? "px-2.5 text-brand-link" : "text-slate-500 dark:text-slate-400",
+            )}
             data-testid={`answer-icon-${as}`}
           >
             <Icon className="h-4 w-4" aria-hidden />
+            {count > 0 && <span className="text-xs font-semibold tabular-nums">{shortCount(count)}</span>}
           </button>
         );
         return repost ? (
@@ -118,33 +136,61 @@ export function AnswerIcons({
  * Along the foot of a post's or an article's card in a list: the two icons, and the box under them,
  * in the card. What was published from it is said in a line: the card stays the post's.
  */
-export function AnswerOnCard({
-  event,
-  author: said,
-  beside,
-}: {
+export function AnswerOnCard({ beside, ...card }: OnCard) {
+  // Where it can't be answered there is nothing to look up either.
+  return underWays(card.event).length ? <AnswerableCard {...card} beside={beside} /> : <>{beside}</>;
+}
+
+type OnCard = {
   event: MinimalEvent;
   /** Its author's name, where the page has it; else it is looked up. */
   author?: string;
   /** Said on the icons' line, across from them; there whether or not it can be answered. */
   beside?: ReactNode;
-}) {
+  /** Its answers are a page away, not unfolded here: it is an answer in a card itself. */
+  leads?: boolean;
+};
+
+function AnswerableCard({ event, author: said, beside, leads = false }: OnCard) {
   const at = useId();
-  const offered = underWays(event).length > 0;
-  const unnamed = useMemo(() => (said || !offered ? [] : [event.pubkey]), [said, offered, event.pubkey]);
+  const [, navigate] = useLocation();
+  const [unfolded, setUnfolded] = useState(false);
+  const narrow = useIsMobile();
+  const writing = useAnswerPlace(event.id, at);
+  const start = useStartAnswer(event.id, at, eventPath(event));
+  const answer = underWays(event).find((as) => as !== "quote" && as !== "repost");
+  const unnamed = useMemo(() => (said ? [] : [event.pubkey]), [said, event.pubkey]);
   const found = useLiveProfiles(unnamed).get(event.pubkey);
-  if (!offered) return <>{beside}</>;
+  const answers = useAnswers(event);
   const author = said || nameIn(found) || shortNpub(event.pubkey);
   return (
     // The card opens the post's page on a click anywhere in it, and hears the ones in the sheet too.
     <div onClick={(e) => e.stopPropagation()}>
       {/* Signed in from here, a reader comes back to the post's own page: a feed has moved on by then. */}
       <div className="flex items-center justify-between gap-2" data-testid="answer-foot">
-        <AnswerIcons event={event} author={author} at={at} back={eventPath(event)} />
+        <AnswerIcons
+          event={event}
+          author={author}
+          answers={answers.length}
+          onAnswers={() => (leads ? navigate(eventPath(event)) : setUnfolded((shown) => !shown))}
+          unfolded={leads ? undefined : unfolded}
+          at={at}
+          back={eventPath(event)}
+        />
         {/* Level with the icons, which sit low in the line to keep the card's foot tight. */}
         {beside && <div className="translate-y-1">{beside}</div>}
       </div>
       <AnswerPlace event={event} author={author} at={at} onCard />
+      {unfolded && answers.length > 0 && (
+        <Suspense fallback={null}>
+          <CardAnswers
+            event={event}
+            answers={answers}
+            // The box, open in the card, is the place to write.
+            onWrite={answer && (narrow || !writing) ? () => start(answer) : undefined}
+          />
+        </Suspense>
+      )}
     </div>
   );
 }

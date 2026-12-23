@@ -313,19 +313,6 @@ describe("events a relay sends that the filter didn't ask for", () => {
   }, 4000);
 });
 
-describe("one filter a relay, given as a function", () => {
-  it("reaches our search relay as its filter, not as a read of everything it holds", async () => {
-    const asked: unknown[][] = [];
-    const eose: Script = (id, send, _socket, filters) => (asked.push(filters), send(["EOSE", id]));
-    scripts.set(SEARCH_RELAY.replace(/\/$/, ""), eose);
-    const pool = createPool({ WebSocket: FakeSocket as unknown as typeof WebSocket });
-    await firstValueFrom(
-      pool.request([SEARCH_RELAY], () => ({ kinds: [7], authors: ["a"] }), { eventStore: null }).pipe(toArray()),
-    );
-    expect(asked).toEqual([[{ kinds: [7], authors: ["a"], search: "include:spam" }]]);
-  });
-});
-
 describe("purplepag.es, the profile index", () => {
   const PURPLE = "wss://purplepag.es";
   /** The filters each REQ that reached it carried. */
@@ -376,6 +363,30 @@ describe("purplepag.es, the profile index", () => {
         .pipe(toArray()),
     );
     expect(received).toEqual([[{ kinds: [0], authors: ["a".repeat(64)] }]]);
+  }, 4000);
+});
+
+describe("a read that asks each relay for its own (requestAllByRelay)", () => {
+  const PURPLE = "wss://purplepag.es/";
+  const received = new Map<string, unknown[]>();
+  scripts.set(SEARCH_RELAY, (id, send) => send(["EOSE", id]));
+  class RecordingSocket extends FakeSocket {
+    override send(data: string) {
+      const frame = JSON.parse(data) as unknown[];
+      if (frame[0] === "REQ") received.set(normalizeURL(this.url), frame.slice(2));
+      super.send(data);
+    }
+  }
+
+  it("asks our search relay and the profile index for that, and never for everything they hold", async () => {
+    const pool = createPool({ WebSocket: RecordingSocket as unknown as typeof WebSocket });
+    const theirs = (relay: { url: string }) => ({
+      kinds: [3],
+      authors: [(normalizeURL(relay.url) === PURPLE ? "a" : "b").repeat(64)],
+    });
+    await firstValueFrom(pool.request([SEARCH_RELAY, PURPLE], theirs, { eventStore: null }).pipe(toArray()));
+    expect(received.get(SEARCH_RELAY)).toEqual([{ kinds: [3], authors: ["b".repeat(64)], search: "include:spam" }]);
+    expect(received.get(PURPLE)).toEqual([{ kinds: [3], authors: ["a".repeat(64)] }]);
   }, 4000);
 });
 

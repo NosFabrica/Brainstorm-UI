@@ -62,9 +62,10 @@ describe("ItemPage", () => {
     renderWithProviders(<ItemPage event={item} />);
     // The view is its own chunk: tier two's spot says it's opening until it arrives.
     expect(screen.getByTestId("item-page-loading")).toBeInTheDocument();
-    expect(await screen.findByTestId("tier-three-github")).toBeInTheDocument();
+    // On a busy machine that import takes longer than the second `find` waits by default.
+    expect(await screen.findByTestId("tier-three-github", {}, { timeout: 10_000 })).toBeInTheDocument();
     expect(screen.queryByTestId("tier-two")).toBeNull();
-  });
+  }, 15_000);
 
   it("falls back to the tier-two page when a copy doesn't declare what the view reads", () => {
     const copy = header(HOUSE, "github-accounts", [

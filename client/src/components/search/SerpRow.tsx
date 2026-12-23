@@ -22,7 +22,7 @@ import { RELEASE_KIND } from "@/lib/release";
 import { GitStatusCard, ReleaseCard, RepoStateCard } from "@/components/search/kindCards";
 import { CALENDAR_EVENT_KINDS, embedShapeOf, PEOPLE_LIST_KINDS } from "@/lib/embedShape";
 import { ITEM_LIST_KINDS } from "@/lib/listItems";
-import { RowMenu, RowPlace, useRowAuthor } from "@/components/share/answer/RowMenu";
+import { RowAnswers, RowMenu, RowPlace, useRowAuthor } from "@/components/share/answer/RowMenu";
 import { answeredIn } from "@/lib/answerWays";
 import { createContext, memo, useCallback, useContext, useId, useMemo, useRef, useState, type ReactNode } from "react";
 import { sourceAppFor } from "@/lib/sourceApp";
@@ -567,7 +567,13 @@ export const SerpRow = memo(function SerpRow(props: SerpRowProps) {
   const answered = useMemo(() => answeredIn(event) as NostrEvent | null, [event]);
   const name = useRowAuthor(answered, answered === event && author ? getDisplayLabel(author) : undefined);
   const menu = useMemo(
-    () => answered && <RowMenu event={answered} author={name} at={at} className="-my-1.5 ml-auto" />,
+    () =>
+      answered && (
+        <span className="-my-1.5 ml-auto flex shrink-0 items-center gap-1">
+          <RowAnswers event={answered} />
+          <RowMenu event={answered} author={name} at={at} />
+        </span>
+      ),
     [answered, name, at],
   );
   return (

@@ -124,7 +124,7 @@ export function BillingCard() {
         </div>
         <Link
           href="/insights"
-          className="text-[13px] font-medium text-brand-link hover:underline"
+          className="inline-flex min-h-9 items-center text-[13px] font-medium text-brand-link hover:underline"
           data-testid="billing-insights-link"
         >
           Schedule & history →
@@ -283,71 +283,76 @@ export function BillingCard() {
             )}
           </div>
 
-          {/* Actions */}
-          <div className="flex flex-wrap items-center gap-2 border-t border-slate-100 bg-slate-50/60 px-5 py-4 dark:border-slate-800/60 dark:bg-slate-900/40 sm:px-6">
-            {billingAvailable !== false && (
-              <Button asChild variant={paid ? "outline" : "primary"} className="gap-1.5">
-                <Link href="/pricing" data-testid="billing-change-plan">
-                  {paid ? "Change plan" : solePurchasableName ? `Get ${solePurchasableName}` : "See plans"}
-                  <ArrowRight className="h-4 w-4" />
-                </Link>
-              </Button>
-            )}
+          {/* Actions — no strip at all when there is nothing in it to press. */}
+          {(billingAvailable !== false || (paid && manageUrl)) && (
+            <div
+              className="flex flex-wrap items-center gap-2 border-t border-slate-100 bg-slate-50/60 px-5 py-4 dark:border-slate-800/60 dark:bg-slate-900/40 sm:px-6"
+              data-testid="billing-actions"
+            >
+              {billingAvailable !== false && (
+                <Button asChild variant={paid ? "outline" : "primary"} className="gap-1.5">
+                  <Link href="/pricing" data-testid="billing-change-plan">
+                    {paid ? "Change plan" : solePurchasableName ? `Get ${solePurchasableName}` : "See plans"}
+                    <ArrowRight className="h-4 w-4" />
+                  </Link>
+                </Button>
+              )}
 
-            {/* The portal is also where an expiring card or a Lightning connection
+              {/* The portal is also where an expiring card or a Lightning connection
               gets updated — the most common billing event there is, so it can't
               be reachable only by starting a cancel. New tab: the portal is
               Flash's page, and the app stays alive behind it. */}
-            {paid && manageUrl && (
-              <Button
-                variant="outline"
-                className="gap-1.5"
-                onClick={() => window.open(manageUrl, "_blank", "noopener,noreferrer")}
-                data-testid="billing-manage"
-              >
-                <ExternalLink className="h-4 w-4" /> Manage payment method
-              </Button>
-            )}
-
-            {canCancel && !confirming && (
-              <Button
-                variant="ghost"
-                className="text-slate-600 dark:text-slate-300"
-                onClick={() => setConfirming(true)}
-                data-testid="billing-cancel"
-              >
-                Cancel subscription
-              </Button>
-            )}
-
-            {canCancel && confirming && (
-              <div className="flex flex-wrap items-center gap-2" data-testid="billing-cancel-confirm-row">
-                {/* Straight to the portal — more friction than subscribing is
-                  already the wrong side of several jurisdictions' rules. */}
+              {paid && manageUrl && (
                 <Button
-                  variant="destructive"
-                  onClick={() => {
-                    window.location.href = manageUrl;
-                  }}
-                  data-testid="billing-cancel-confirm"
+                  variant="outline"
+                  className="gap-1.5"
+                  onClick={() => window.open(manageUrl, "_blank", "noopener,noreferrer")}
+                  data-testid="billing-manage"
                 >
-                  Continue to cancel
+                  <ExternalLink className="h-4 w-4" /> Manage payment method
                 </Button>
-                <Button variant="ghost" onClick={() => setConfirming(false)}>
-                  Keep it
-                </Button>
-              </div>
-            )}
+              )}
 
-            {confirming && (
-              <p className="w-full text-[13px] leading-relaxed text-slate-500 dark:text-slate-400">
-                You'll keep {planName} until{" "}
-                {accessEnds ? formatBillingDate(accessEnds) : "the end of the period you've paid for"} — nothing stops
-                today. After that your scores go back to the free schedule. Cancelling happens on Flash's page — they'll
-                sign you in with a link sent to the email you subscribed with.
-              </p>
-            )}
-          </div>
+              {canCancel && !confirming && (
+                <Button
+                  variant="ghost"
+                  className="text-slate-600 dark:text-slate-300"
+                  onClick={() => setConfirming(true)}
+                  data-testid="billing-cancel"
+                >
+                  Cancel subscription
+                </Button>
+              )}
+
+              {canCancel && confirming && (
+                <div className="flex flex-wrap items-center gap-2" data-testid="billing-cancel-confirm-row">
+                  {/* Straight to the portal — more friction than subscribing is
+                  already the wrong side of several jurisdictions' rules. */}
+                  <Button
+                    variant="destructive"
+                    onClick={() => {
+                      window.location.href = manageUrl;
+                    }}
+                    data-testid="billing-cancel-confirm"
+                  >
+                    Continue to cancel
+                  </Button>
+                  <Button variant="ghost" onClick={() => setConfirming(false)}>
+                    Keep it
+                  </Button>
+                </div>
+              )}
+
+              {confirming && (
+                <p className="w-full text-[13px] leading-relaxed text-slate-500 dark:text-slate-400">
+                  You'll keep {planName} until{" "}
+                  {accessEnds ? formatBillingDate(accessEnds) : "the end of the period you've paid for"} — nothing stops
+                  today. After that your scores go back to the free schedule. Cancelling happens on Flash's page —
+                  they'll sign you in with a link sent to the email you subscribed with.
+                </p>
+              )}
+            </div>
+          )}
         </>
       )}
     </Card>

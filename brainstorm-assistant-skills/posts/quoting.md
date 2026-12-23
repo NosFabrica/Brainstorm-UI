@@ -6,7 +6,7 @@ tools: [draft_post, read_post]
 order: 40
 slash: quote
 title: Quote
-hint: Paste a link, add your words
+hint: Pick a post, add your words
 starts: "Quote "
 asks:
   - quote this post

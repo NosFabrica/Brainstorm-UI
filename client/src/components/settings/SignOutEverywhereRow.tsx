@@ -18,7 +18,7 @@ export function SignOutEverywhereRow({ onSignedOut }: { onSignedOut: () => void 
       <button
         type="button"
         onClick={() => setOpen(true)}
-        className="inline-flex items-center gap-2 text-sm font-semibold text-slate-600 transition-colors hover:text-red-600 dark:text-slate-300 dark:hover:text-red-400"
+        className="inline-flex min-h-9 items-center gap-2 text-sm font-semibold text-slate-600 transition-colors hover:text-red-600 dark:text-slate-300 dark:hover:text-red-400"
         data-testid="button-account-logout-everywhere"
       >
         <LogOut className="h-4 w-4" /> Sign out everywhere

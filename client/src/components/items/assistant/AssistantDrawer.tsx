@@ -130,6 +130,12 @@ import { actNews, held as heldAct, type HeldAct } from "@/lib/assistant/actions/
 import { withActs } from "@/components/items/assistant/actions/entries";
 import { findPeople, findPost, type SeenPost } from "@/services/assistant/posts";
 import { deletePost, publishNote } from "@/services/notes";
+import { Opening, type LeftDraft } from "@/components/items/assistant/opening/Opening";
+import { LinkedPost, PostPicker } from "@/components/items/assistant/opening/PostPicker";
+import type { SlashItem } from "@/lib/assistant/instructions/format";
+import { postKindOf, type PostKind, type PostOn } from "@/lib/postTemplate";
+import { useOpening } from "@/components/items/assistant/opening/useOpening";
+import { isPostLink } from "@/services/assistant/pickPost";
 import { DraftsTray } from "@/components/items/assistant/DraftsTray";
 import { SlashButton, slashIcon, SlashMenu, useSlashMenu } from "@/components/items/assistant/SlashMenu";
 import type { AssistantOpening, AttachedPost, HelpRequest } from "@/hooks/useAssistant";
@@ -431,9 +437,18 @@ const SLASH = slashMenu(
 ).filter((item) => ({ ...ANSWERS, screen: FEATURES.chatScreens })[item.slash] ?? true);
 
 /** Of those, what the opening screen offers to make: each said in full there. */
-const MAKES = ["post", "reply", "quote", "list", "screen"].flatMap((name) =>
-  SLASH.filter((item) => item.slash === name),
-);
+const MAKES: SlashItem[] = [
+  ...SLASH.filter((item) => item.slash === "post"),
+  // One for both: which post comes first, and which of the two is said on it.
+  ...(ANSWERING ? [{ slash: "answer", title: "Reply or quote", hint: "Pick a post", starts: "" }] : []),
+  ...SLASH.filter((item) => item.slash === "list" || item.slash === "screen"),
+];
+
+/** A draft as the opening screen names it: "reply to Ana". */
+const whatDraft = (as: PostKind, on?: PostOn) =>
+  as === "post" || !on
+    ? as
+    : `${as === "comment" ? "comment on" : as === "quote" ? "quote of" : "reply to"} ${on.author}${as === "comment" ? "'s" : ""}`;
 
 /** What a list on screen holds, by the name each thing is known by there. */
 function namesOn(list: ListInHand, items: DictionaryItem[]): ScreenRead {
@@ -640,7 +655,29 @@ function Conversation({
   // With a post attached, what is said is about that.
   const lookingAt = attached || leftOut ? null : (askedAbout ?? pageOn);
   const answered = useAnswered(lookingAt);
-  const slash = useSlashMenu(SLASH, said, setSaid, saying);
+  // The post picker, in place of the conversation while a post is chosen to reply to or quote.
+  const [choosing, setChoosing] = useState(false);
+  /** A post in hand, to be answered or quoted with what is said next. */
+  const attach = (on: AttachedPost) => {
+    setAttached(on);
+    setChoosing(false);
+    saying.current?.focus();
+  };
+  // The message box is put away while a post is chosen: back from that, the cursor is in it.
+  const chose = useRef(false);
+  useEffect(() => {
+    if (chose.current && !choosing) saying.current?.focus();
+    chose.current = choosing;
+  }, [choosing]);
+  // To answer or quote is to have a post to: the one in hand or on screen, else one they pick.
+  const slash = useSlashMenu(SLASH, said, setSaid, saying, ({ slash: name }) => {
+    if (!(name in ANSWERS)) return false;
+    const post = attached?.post ?? (lookingAt?.kind === "post" ? lookingAt.on : null);
+    const as = post && answerWays(post.event).find((way) => (way === "quote") === (name === "quote"));
+    if (post && as) attach({ as, post });
+    else setChoosing(true);
+    return true;
+  });
   // What the opening screen offers to make: a list only where there is one to add to.
   const makes = MAKES.filter((item) => item.slash !== "list" || ways.length > 0);
   // Which list, asked of whoever wants one.
@@ -657,6 +694,7 @@ function Conversation({
       setLeftOut(false);
       setAttached(null);
       setTray(false);
+      setChoosing(false);
       setBrowsing(false);
       cursorToBox.current = true;
       saying.current?.focus();
@@ -666,6 +704,7 @@ function Conversation({
     if (!say.on || say.text) setSaid(say.text);
     setAttached(say.on ?? null);
     setTray(false);
+    setChoosing(false);
     // The message box is the conversation's: it is that which shows, wherever the drawer was left.
     setBrowsing(false);
     cursorToBox.current = true;
@@ -674,6 +713,7 @@ function Conversation({
   // Shut, it opens again on the conversation: the list of them is somewhere to go, not to be left.
   useEffect(() => {
     if (isOpen) return;
+    setChoosing(false);
     setBrowsing(false);
     setTray(false);
   }, [isOpen]);
@@ -915,6 +955,7 @@ function Conversation({
    */
   const openChat = (id: string) => {
     setBrowsing(false);
+    setChoosing(false);
     setTray(false);
     if (id === chatId) return;
     openId.current = id;
@@ -1791,6 +1832,7 @@ function Conversation({
       type="button"
       onClick={() => {
         setBrowsing(false);
+        setChoosing(false);
         setTray((was) => !was);
       }}
       aria-pressed={tray}
@@ -1812,6 +1854,27 @@ function Conversation({
     navigate(eventPath(on.event));
     openAnswer(on.event.id, as);
   };
+  /** The draft left last, for the opening screen: under its post, or in a conversation. */
+  const leftDraft = ((): LeftDraft | null => {
+    const [answer] = answers;
+    const [inChat] = waiting;
+    if (answer && !(inChat && inChat.chat.at > answer.at))
+      return { what: whatDraft(answer.as, answer.on), words: answer.text, open: () => openAnswerDraft(answer) };
+    if (!inChat) return null;
+    const { chat } = inChat;
+    if ("post" in inChat) {
+      const { post } = inChat;
+      const on = post.answers ?? post.quotes;
+      const open = () => openDraft(chat.id, post.key);
+      return { what: whatDraft(postKindOf(post), on), words: post.text, open };
+    }
+    const { item } = inChat;
+    return {
+      what: byAt.get(item.list)?.list.singular ?? "list item",
+      words: Object.values(item.values).find((v) => v?.trim()) ?? "",
+      open: () => openDraft(chat.id, item.key),
+    };
+  })();
   const drafted = tray && (
     <DraftsTray
       waiting={waiting}
@@ -1819,6 +1882,21 @@ function Conversation({
       listName={(at) => byAt.get(at)?.list.singular}
       onOpen={openDraft}
       onOpenAnswer={openAnswerDraft}
+    />
+  );
+  const opening = entries.length === 0;
+  const { waiting: answersToMe, feed: feedNow } = useOpening(me, {
+    opening: (isOpen || !!slot) && opening && source.connected && !settingUp && !attached && !lookingAt,
+    picking: choosing,
+  });
+  const chooser = choosing && (
+    <PostPicker
+      me={me}
+      waiting={answersToMe}
+      feed={feedNow}
+      onPick={attach}
+      onOpen={stepAside}
+      onClose={() => setChoosing(false)}
     />
   );
   const history = <ChatList chats={chats} open={chatId} onOpen={openChat} onLetGo={letGo} />;
@@ -1892,7 +1970,6 @@ function Conversation({
   const actions = lookingAt
     ? screenActions(lookingAt, answered).filter((a) => source.connected || "answers" in a.does)
     : [];
-  const opening = entries.length === 0;
   // What was picked for its page isn't offered over again as something else to make.
   const otherMakes = lookingAt?.kind === "post" ? makes.filter((m) => m.slash === "post" || m.slash === "list") : makes;
   const talking = (
@@ -1916,31 +1993,24 @@ function Conversation({
 
         {/* Nothing said yet: not an empty transcript, a way in. */}
         {!settingUp && source.connected && entries.length === 0 && (
-          <div className="flex flex-col items-center gap-3 px-2 pb-2 pt-8 text-center" data-testid="assistant-welcome">
-            <span
-              aria-hidden
-              className="flex h-14 w-14 items-center justify-center rounded-2xl bg-gradient-to-br from-brand-primary/15 to-cyan-400/15 ring-1 ring-brand-primary/20"
-            >
-              <BrainLogo size={30} />
-            </span>
+          <div className="flex flex-col items-center gap-3 px-2 pb-2 pt-4 text-center" data-testid="assistant-welcome">
             <h2
               className="text-xl font-bold tracking-tight text-slate-900 dark:text-slate-100"
               style={{ fontFamily: "var(--font-display)" }}
             >
-              {attached
-                ? "What do you want to say?"
-                : lookingAt
-                  ? "What do you want to do?"
-                  : "What do you want to make?"}
+              {attached ? "What do you want to say?" : "What do you want to do?"}
             </h2>
             {lookingAt && <ScreenCards on={lookingAt} actions={actions} busy={busy || !settled} onDo={actOn} />}
-            {lookingAt && (
+            {!attached && !lookingAt && (
+              <Opening waiting={answersToMe} feed={feedNow} draft={leftDraft} onPick={attach} onOpen={stepAside} />
+            )}
+            {!attached && (
               <div
                 className="flex flex-wrap items-center justify-center gap-2"
                 role="group"
-                aria-label="Make something else"
+                aria-label={lookingAt ? "Make something else" : "Make something"}
               >
-                <span className="text-xs text-slate-500 dark:text-slate-400">Make something else:</span>
+                {lookingAt && <span className="text-xs text-slate-500 dark:text-slate-400">Make something else:</span>}
                 {otherMakes.map((item) => {
                   const Icon = slashIcon(item.slash);
                   const lists = item.slash === "list";
@@ -1950,7 +2020,13 @@ function Conversation({
                       type="button"
                       variant="outline"
                       size="sm"
-                      onClick={() => (lists ? setPicking((was) => !was) : slash.pick(item))}
+                      onClick={() =>
+                        lists
+                          ? setPicking((was) => !was)
+                          : item.slash === "answer"
+                            ? setChoosing(true)
+                            : slash.pick(item)
+                      }
                       aria-expanded={lists ? picking : undefined}
                       className="gap-1 rounded-full"
                       data-make={item.slash}
@@ -1959,42 +2035,6 @@ function Conversation({
                       <Icon aria-hidden />
                       {item.title}
                     </Button>
-                  );
-                })}
-              </div>
-            )}
-            {!attached && !lookingAt && (
-              <div className="grid w-full max-w-md grid-cols-2 gap-2" role="group" aria-label="Make something">
-                {makes.map((item, n) => {
-                  const Icon = slashIcon(item.slash);
-                  const lists = item.slash === "list";
-                  return (
-                    <button
-                      key={item.slash}
-                      type="button"
-                      onClick={() => (lists ? setPicking((was) => !was) : slash.pick(item))}
-                      aria-expanded={lists ? picking : undefined}
-                      className={cn(
-                        "flex min-h-[4.5rem] items-start gap-2.5 rounded-2xl border border-border bg-background p-3 text-left hover:border-brand-primary/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-primary/40",
-                        lists && picking && "border-brand-primary",
-                        n === makes.length - 1 && n % 2 === 0 && "col-span-2",
-                      )}
-                      data-make={item.slash}
-                      data-testid="assistant-make"
-                    >
-                      <span
-                        aria-hidden
-                        className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-brand-primary/10 text-brand-primary dark:text-brand-link"
-                      >
-                        <Icon className="h-4 w-4" />
-                      </span>
-                      <span className="min-w-0">
-                        <span className="block text-sm font-semibold text-slate-900 dark:text-slate-100">
-                          {item.title}
-                        </span>
-                        <span className="block text-xs text-slate-500 dark:text-slate-400">{item.hint}</span>
-                      </span>
-                    </button>
                   );
                 })}
               </div>
@@ -2292,6 +2332,17 @@ function Conversation({
 
       <div className="border-t border-border px-4 pb-2 pt-3" data-testid="assistant-composer">
         <SlashMenu menu={slash} />
+        {!attached && isPostLink(said) && (
+          <LinkedPost
+            link={said.trim()}
+            me={me}
+            onPick={(on) => {
+              setSaid("");
+              attach(on);
+            }}
+            onOpen={stepAside}
+          />
+        )}
         {attached && (
           <div
             className="mb-2 flex items-center gap-2 rounded-xl border border-border py-1 pl-3 pr-1 text-sm"
@@ -2445,7 +2496,7 @@ function Conversation({
                 "[&>[data-testid=assistant-composer]]:pb-[max(0.5rem,var(--bs-bottom-inset,env(safe-area-inset-bottom,0px)))]",
             )}
           >
-            {drafted || talking}
+            {chooser || drafted || talking}
           </div>
         </section>
       </div>,
@@ -2474,9 +2525,10 @@ function Conversation({
           onMouseDown={keepTyping}
           // The / menu is what is over everything while it's open: Escape puts that away first.
           onEscapeKeyDown={(e) => {
-            if (!slash.open) return;
+            if (!slash.open && !choosing) return;
             e.preventDefault();
-            slash.close();
+            if (choosing) setChoosing(false);
+            else slash.close();
           }}
           onOpenAutoFocus={(e) => {
             if (!cursorToBox.current) return;
@@ -2518,7 +2570,7 @@ function Conversation({
             </SheetDescription>
             {whoRunsBelow}
           </SheetHeader>
-          {browsing ? history : drafted || talking}
+          {browsing ? history : chooser || drafted || talking}
           {proto && <PrototypeSwitcher fixed={false} />}
         </SheetContent>
       </Sheet>
