@@ -23,7 +23,7 @@ const ROWS = 40;
 
 /**
  * Who replied to, commented on, quoted, named or reposted the reader, newest first. People they
- * follow and people verified come first, and are what the bell counts; everyone else waits under
+ * follow and people their web of trust verifies come first, under "Your network", and are what the bell counts; everyone else waits under
  * "Others". Looking here is what "seen" means: what was new keeps its tint for this visit.
  */
 export default function NotificationsPage() {
@@ -124,12 +124,12 @@ function NoticeList({ me }: { me: string }) {
         aria-label="Whose"
         className="mb-4 inline-flex rounded-full border border-slate-200 bg-slate-100/70 p-0.5 dark:border-slate-800 dark:bg-slate-800/50"
       >
-        {pick("you", "For you")}
+        {pick("you", "Your network")}
         {pick("others", "Others", others.length)}
       </div>
       {tab === "others" && (
         <p className="mb-4 text-sm text-slate-600 dark:text-slate-300">
-          People you don't follow and Brainstorm hasn't verified. They don't add to the bell.
+          People you don't follow and who aren't verified. They don't add to the bell.
         </p>
       )}
       {shown.length ? (
@@ -159,7 +159,7 @@ function NoticeList({ me }: { me: string }) {
           title={tab === "you" ? "Nothing yet" : "Nobody else yet"}
           description={
             tab === "you"
-              ? "Replies, comments, quotes, mentions and reposts of what you publish show up here."
+              ? "Replies, comments, quotes, mentions and reposts from people you follow or who are verified show up here."
               : "Replies from people you don't know wait here."
           }
         />

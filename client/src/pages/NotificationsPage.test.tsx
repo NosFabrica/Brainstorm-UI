@@ -33,7 +33,7 @@ vi.mock("@/hooks/useActiveAccountDisplay", () => ({
   useActiveAccountDisplay: () => ({ pubkey: h.me, npub: "", displayName: "Reader" }),
 }));
 vi.mock("@/hooks/useMyFollows", () => ({ useMyFollows: () => ({ follows: FOLLOWS, ready: true, signedIn: true }) }));
-vi.mock("@/hooks/useAuthorScores", () => ({ useAuthorScores: () => (pk: string) => h.scores[pk] }));
+vi.mock("@/hooks/useReaderScores", () => ({ useReaderScores: () => (pk: string) => h.scores[pk] }));
 vi.mock("@/hooks/useDirectMessages", () => ({ useMutedPeople: () => (pk: string) => pk === MUTED }));
 vi.mock("@/hooks/useLiveProfile", () => ({ useLiveProfiles: () => NAMES, useLiveProfile: () => null }));
 vi.mock("@/components/AppHeader", () => ({ AppHeader: () => null }));

@@ -315,7 +315,9 @@ screen size. `scripts/pwa-assets.mjs` draws all the raster art from `favicon.svg
 - **Replies and mentions** (`/notifications`, the bell in the header; staging only,
   `FEATURES.notices`): replies, comments, quotes, mentions and reposts that `p`-tag the
   reader, read from their inbox relays (`services/notices`) and sorted by `lib/notices`:
-  people they follow or verified count, everyone else waits under "Others". The work is
+  people they follow, or whom their own web of trust puts at the verified line
+  (`services/readerScores`; the house's scores until they have their own), count under
+  "Your network"; everyone else waits under "Others". The work is
   in a chunk fetched after the page (`components/notices/NoticesHost`), which looks each
   minute while the app is open; a closed app hears nothing. When they last looked and the
   device switch are kept on the device (`lib/noticePrefs`).

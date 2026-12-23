@@ -14,7 +14,7 @@ import {
   VOICE_REPLY_KIND,
   type AddressRef,
 } from "@/lib/noteRefs";
-import { TRUSTED_FROM } from "@/lib/dm/prefs";
+import { DEFAULT_VERIFIED_LINE } from "@/services/trustThreshold";
 
 /** Everything that can be one: posts, comments, spoken replies, and both kinds of repost. */
 export const NOTICE_KINDS = [1, 6, 16, COMMENT_KIND, VOICE_REPLY_KIND];
@@ -96,21 +96,21 @@ export function addressesOf(events: readonly NostrEvent[], me: string): AddressR
 
 export interface Trust {
   follows: ReadonlySet<string>;
-  /** Verification Score 0–1, null when unrated, undefined while loading. */
+  /** Verification Score 0–1 from the reader's own web of trust, null when unrated, undefined while loading. */
   scoreOf(pubkey: string): number | null | undefined;
   mutedOf(pubkey: string): boolean;
 }
 
 /**
- * Whether what someone says is for the reader to see first and be told about (the rule messages
- * can use), waits with the others, waits for their score, or is never shown.
+ * Whether what someone says is for the reader to see first and be told about (whom they follow, and
+ * whom their web of trust puts at the app's verified line or over), waits with the others, waits for their score, or is never shown.
  */
 export function reaches(pubkey: string, trust: Trust): "you" | "others" | "waiting" | "never" {
   if (trust.mutedOf(pubkey)) return "never";
   if (trust.follows.has(pubkey)) return "you";
   const score = trust.scoreOf(pubkey);
   if (score === undefined) return "waiting";
-  return score !== null && score >= TRUSTED_FROM ? "you" : "others";
+  return score !== null && score >= DEFAULT_VERIFIED_LINE ? "you" : "others";
 }
 
 /** What those events are, for `noticeOf` to look up. */

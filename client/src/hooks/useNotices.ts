@@ -1,9 +1,9 @@
 /** The reader's notifications, live from the EventStore: whose count, and what waits with the others. */
 import { useMemo } from "react";
 import type { NostrEvent } from "nostr-tools";
-import { useAuthorScores } from "@/hooks/useAuthorScores";
 import { useMutedPeople } from "@/hooks/useDirectMessages";
 import { useMyFollows } from "@/hooks/useMyFollows";
+import { useReaderScores } from "@/hooks/useReaderScores";
 import { useStoreEvents } from "@/hooks/useStoreEvents";
 import { addrCoord } from "@/lib/noteRefs";
 import {
@@ -68,8 +68,15 @@ export function useNotices(me: string): Notices {
 
   const { follows, ready } = useMyFollows();
   const mutedOf = useMutedPeople(me);
-  const people = useMemo(() => [...new Set(events.map((e) => e.pubkey))].filter((pk) => pk !== me), [events, me]);
-  const scoreOf = useAuthorScores(people);
+  // Asked as they arrive, each once (services/trustSignals gathers them), and only of people their follows and mutes don't already place.
+  const people = useMemo(
+    () =>
+      ready
+        ? [...new Set(events.map((e) => e.pubkey))].filter((pk) => pk !== me && !follows.has(pk) && !mutedOf(pk))
+        : [],
+    [ready, events, me, follows, mutedOf],
+  );
+  const scoreOf = useReaderScores(me, people);
 
   const placed = settled && (!ids.length || posts.settled) && (!addresses.length || things.settled);
 

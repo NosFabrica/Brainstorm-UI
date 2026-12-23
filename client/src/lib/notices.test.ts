@@ -217,8 +217,8 @@ describe("whose count", () => {
   });
   it("people they follow, and people verified; the rest are others", () => {
     expect(reaches(ANA, trust(null, { follows: new Set([ANA]) }))).toBe("you");
-    expect(reaches(ANA, trust(0.5))).toBe("you");
-    expect(reaches(ANA, trust(0.49))).toBe("others");
+    expect(reaches(ANA, trust(0.02))).toBe("you");
+    expect(reaches(ANA, trust(0.019))).toBe("others");
     expect(reaches(ANA, trust(null))).toBe("others");
   });
   it("nobody before their score is in, and never someone muted", () => {

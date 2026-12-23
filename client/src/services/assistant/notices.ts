@@ -11,8 +11,8 @@ import { readNoticePrefs } from "@/lib/noticePrefs";
 import { aboutIn, addressesOf, heldOf, isNew, referredTo, sorted } from "@/lib/notices";
 import { fetchEventsByAuthors, fetchProfileMap } from "@/services/nostr";
 import { fetchNotices } from "@/services/notices";
+import { readerTrustNow, verifiedScore } from "@/services/readerScores";
 import { fetchContactList, fetchMuteList, getFollowedPubkeys, getMutedPubkeys } from "@/services/socialActions";
-import { lookupTrustSignals } from "@/services/trustSignals";
 
 /** The most posts of theirs asked for at once, to say which was answered. */
 const MAX_REFERRED = 200;
@@ -45,9 +45,11 @@ export async function readNotices(
   const follows = getFollowedPubkeys(contacts as never);
   const muted = getMutedPubkeys(mutes as never);
   const strangers = [...new Set(events.map((e) => e.pubkey))].filter((pk) => pk !== me && !follows.has(pk));
+  const trust = readerTrustNow(me);
   const [held, scores] = await Promise.all([
     theirsIn(events, me).then(heldOf),
-    Promise.all(strangers.map(async (pk) => [pk, (await lookupTrustSignals(pk, { now: true })).influence] as const)),
+    // One ask for them all. Not reached: they are counted with the others, as on the page.
+    Promise.all(strangers.map(async (pk) => [pk, verifiedScore(await trust.lookup(pk))] as const)),
   ]);
   const scoreOf = new Map(scores);
   const { you, others } = sorted(events, me, held, {

@@ -12,7 +12,13 @@ const getTrustSignals = vi.fn<(pubkeys: string[]) => Promise<Map<string, TrustSi
 );
 vi.mock("@/services/api", () => ({ apiClient: { getTrustSignals: (pks: string[]) => getTrustSignals(pks) } }));
 
-import { hasSettledTrustSignals, lookupTrustSignals, settledTrustSignals, __resetTrustSignals } from "./trustSignals";
+import {
+  createTrustMemo,
+  hasSettledTrustSignals,
+  lookupTrustSignals,
+  settledTrustSignals,
+  __resetTrustSignals,
+} from "./trustSignals";
 import { __resetConnectionSpeed } from "@/lib/connection";
 
 const pk = (n: number) => String(n).padStart(64, "0");
@@ -94,5 +100,31 @@ describe("a failed request", () => {
     expect(settledTrustSignals(pk(1))).toEqual({ influence: null, flagged: false });
     await lookupTrustSignals(pk(1), { now: true });
     expect(getTrustSignals).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("a memo that is refreshed or forgotten", () => {
+  it("lets go of whoever waited, and remembers nothing of the old answer", async () => {
+    const answers: ((found: Map<string, TrustSignals>) => void)[] = [];
+    const memo = createTrustMemo(() => new Promise((resolve) => answers.push(resolve)));
+    const old = memo.lookup(pk(1), { now: true });
+    memo.refresh();
+    const fresh = memo.lookup(pk(1), { now: true });
+    answers[0](new Map([[pk(1), { influence: 0.9, flagged: false }]]));
+    await old;
+    expect(memo.settled(pk(1))).toBeUndefined();
+    answers[1](new Map([[pk(1), { influence: 0.1, flagged: false }]]));
+    expect((await fresh).influence).toBe(0.1);
+    expect(memo.settled(pk(1))?.influence).toBe(0.1);
+  });
+
+  it("lets go of a lookup that was still gathering", async () => {
+    const memo = createTrustMemo(async (who) => new Map(who.map((w) => [w, { influence: 0.2, flagged: false }])));
+    const old = memo.lookup(pk(1));
+    memo.forget();
+    const fresh = memo.lookup(pk(1));
+    await vi.advanceTimersByTimeAsync(60);
+    expect((await old).influence).toBe(0.2);
+    expect((await fresh).influence).toBe(0.2);
   });
 });
