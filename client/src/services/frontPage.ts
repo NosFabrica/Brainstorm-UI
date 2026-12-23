@@ -33,7 +33,7 @@ import { markPersonal } from "@/lib/frontPage/personal";
 import { setForecast } from "@/lib/frontPage/weather";
 import { setGrid } from "@/lib/frontPage/grid";
 import { setLayout } from "@/lib/frontPage/layout";
-import { setQuoteSources, setSources } from "@/lib/frontPage/sources";
+import { setNamedLinks, setQuoteSources, setSources } from "@/lib/frontPage/sources";
 import {
   DEFAULT_TRUST_FLOOR,
   DESKS,
@@ -1253,8 +1253,9 @@ export async function printFrontPage({
       // post the writer cited, which the passage may tell of, and by the one its quote is from.
       markPersonal(verdict.doc, corpus);
       // A quote's source is the post its words are from (./sources): before the steps below, which
-      // go by what a passage cites.
+      // go by what a passage cites. A link that names a post by its title opens that post, likewise.
       setQuoteSources(verdict.doc, corpus);
+      setNamedLinks(verdict.doc, corpus);
       markPersonal(verdict.doc, corpus);
       // The reader's weather is the app's to set, after the check: the service's own figures,
       // always under the nameplate, always marked as theirs. No model is sent where they are.
