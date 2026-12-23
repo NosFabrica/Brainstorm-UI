@@ -310,7 +310,12 @@ export default function HashtagPage() {
                 )}
                 {events.map((ev) =>
                   ev.kind === 30023 || ev.kind === PUBLICATION_INDEX_KIND ? (
-                    <EmbeddedArticleCard key={ev.id} event={ev as MinimalEvent} author={profiles.get(ev.pubkey)} />
+                    <EmbeddedArticleCard
+                      key={ev.id}
+                      event={ev as MinimalEvent}
+                      author={profiles.get(ev.pubkey)}
+                      answers
+                    />
                   ) : (
                     <div
                       key={ev.id}

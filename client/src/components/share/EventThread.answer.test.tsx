@@ -1,5 +1,5 @@
 /** The conversation under a post, joined where it is read: the first word invited, and any comment answered. */
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -85,6 +85,9 @@ beforeEach(() => {
   });
 });
 
+// The box is fetched when it is wanted, which on a busy machine can take longer than a test waits.
+beforeAll(async () => void (await import("@/components/share/answer/AnswerOpen")));
+
 describe("joining the conversation", () => {
   it("invites the first reply where there are none", async () => {
     show();
@@ -118,7 +121,7 @@ describe("joining the conversation", () => {
     show();
     const row = await screen.findByTestId("thread-comment");
     await userEvent.click(within(row).getByRole("button", { name: /^Reply to/ }));
-    await userEvent.type(screen.getByRole("textbox"), "Thanks!");
+    await userEvent.type(await screen.findByRole("textbox"), "Thanks!");
     await userEvent.click(screen.getByRole("button", { name: "Publish" }));
     expect(h.publish).toHaveBeenCalledWith(
       expect.objectContaining({

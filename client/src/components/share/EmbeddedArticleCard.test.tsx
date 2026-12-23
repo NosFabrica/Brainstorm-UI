@@ -10,9 +10,11 @@ import { setTechnicalView } from "@/lib/technicalView";
 beforeEach(() => localStorage.setItem("brainstorm_active_account", "acct-1"));
 import { render, screen, within } from "@testing-library/react";
 import type { MinimalEvent } from "@/lib/noteRefs";
+import { signed } from "@/test/signedEvent";
 import { renderWithProviders } from "@/test/utils";
 import { EmbeddedArticleCard } from "./EmbeddedArticleCard";
 
+vi.mock("@/hooks/useActiveAccountDisplay", () => ({ useActiveAccountDisplay: () => null }));
 vi.mock("@/hooks/useAuthorScores", () => ({ useAuthorScores: () => () => 0.7 }));
 // The author's NIP-05 check is a fetch of their domain — watched, never made.
 const verifyNip05 = vi.hoisted(() => vi.fn(() => new Promise<never>(() => {})));
@@ -399,5 +401,28 @@ describe("EmbeddedArticleCard — a video, and anything marked sensitive", () =>
     expect(within(card).getByTestId("sensitive-tile")).toHaveTextContent("Sensitive");
     expect(card.querySelector('img[src*="thumb"]')).toBeNull();
     expect(card.querySelector('img[width="1280"]')).toBeNull();
+  });
+});
+
+describe("answering from the article's card", () => {
+  const article = signed({
+    kind: 30023,
+    content: "# Tea",
+    created_at: 1_700_000_000,
+    tags: [
+      ["d", "tea"],
+      ["title", "Tea"],
+    ],
+  });
+
+  it("offers a comment and a quote where the card is the thing listed", () => {
+    renderWithProviders(<EmbeddedArticleCard event={article} author={{ name: "Ana" }} answers />);
+    expect(screen.getByRole("button", { name: "Comment on Ana's article" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Quote Ana" })).toBeInTheDocument();
+  });
+
+  it("offers neither where it is only shown inside something else", () => {
+    renderWithProviders(<EmbeddedArticleCard event={article} author={{ name: "Ana" }} />);
+    expect(screen.queryByTestId("answer-icons")).toBeNull();
   });
 });

@@ -1,5 +1,5 @@
 /** Answering or quoting a post where it is read (AnswerRow, AnswerIcons, AnswerPlace): written, published and taken back there. */
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { nip19, type NostrEvent } from "nostr-tools";
@@ -48,8 +48,9 @@ vi.mock("@/config/featureFlags", async (original) => ({
   FEATURES: h.features,
 }));
 
-import { AnswerIcons, AnswerPlace, AnswerRow } from "./Answer";
-import { closeAnswer, forgetSaid } from "@/lib/answerBox";
+import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet";
+import { AnswerIcons, AnswerOnCard, AnswerPlace, AnswerRow } from "./Answer";
+import { closeAnswer, forgetSaid, openAnswer } from "@/lib/answerBox";
 import { answerDrafts } from "@/lib/answerDrafts";
 
 const event = (kind = 1, more: Partial<NostrEvent> = {}): NostrEvent => ({
@@ -66,6 +67,11 @@ const signed = (content: string, more: Partial<NostrEvent> = {}) =>
   event(1, { id: "f".repeat(64), pubkey: ME, content, ...more });
 const box = () => screen.getByRole("textbox");
 const row = (on = event(), none = false) => renderWithProviders(<AnswerRow event={on} author="Ana" none={none} />);
+/** Presses what opens the box, which is fetched the first time it is wanted. */
+const start = async (button: HTMLElement) => {
+  await userEvent.click(button);
+  await screen.findByRole("textbox");
+};
 const publish = () => userEvent.click(screen.getByRole("button", { name: "Publish" }));
 
 beforeEach(() => {
@@ -85,11 +91,14 @@ beforeEach(() => {
   });
 });
 
+// The box is fetched when it is wanted, which on a busy machine can take longer than a test waits.
+beforeAll(async () => void (await import("@/components/share/answer/AnswerOpen")));
+
 describe("answering where it is read", () => {
   it("publishes what is typed as an answer to the post, and shows it there", async () => {
     const post = event();
     row(post);
-    await userEvent.click(screen.getByRole("button", { name: "Write a reply…" }));
+    await start(screen.getByRole("button", { name: "Write a reply…" }));
     expect(box()).toHaveFocus();
     await userEvent.type(box(), "Well said");
     await publish();
@@ -104,7 +113,7 @@ describe("answering where it is read", () => {
     h.people = [{ pubkey, name: "Maria" }] as typeof h.people;
     h.publish.mockResolvedValue(signed(`Ask nostr:${nip19.npubEncode(pubkey)}`));
     row();
-    await userEvent.click(screen.getByRole("button", { name: "Write a reply…" }));
+    await start(screen.getByRole("button", { name: "Write a reply…" }));
     await userEvent.type(box(), "Ask her");
     await publish();
     expect(await screen.findByTestId("answer-said")).toHaveTextContent("names Maria");
@@ -121,7 +130,7 @@ describe("answering where it is read", () => {
   it("quotes it, with the quoted post under the words, and links to the new post", async () => {
     const post = event();
     row(post);
-    await userEvent.click(screen.getByRole("button", { name: "Quote" }));
+    await start(screen.getByRole("button", { name: "Quote" }));
     expect(screen.getByTestId("answer-on")).toHaveTextContent("gm");
     await userEvent.type(box(), "Read this");
     await publish();
@@ -133,7 +142,7 @@ describe("answering where it is read", () => {
 
   it("publishes on Cmd or Ctrl and Enter, and Enter alone is a new line", async () => {
     row();
-    await userEvent.click(screen.getByRole("button", { name: "Write a reply…" }));
+    await start(screen.getByRole("button", { name: "Write a reply…" }));
     await userEvent.type(box(), "one{Enter}two");
     expect(h.publish).not.toHaveBeenCalled();
     await userEvent.keyboard("{Control>}{Enter}{/Control}");
@@ -142,7 +151,7 @@ describe("answering where it is read", () => {
 
   it("won't publish nothing", async () => {
     row();
-    await userEvent.click(screen.getByRole("button", { name: "Write a reply…" }));
+    await start(screen.getByRole("button", { name: "Write a reply…" }));
     await userEvent.type(box(), "   ");
     expect(screen.getByRole("button", { name: "Publish" })).toBeDisabled();
   });
@@ -150,7 +159,7 @@ describe("answering where it is read", () => {
   it("keeps the words where publishing fails, to try again", async () => {
     h.publish.mockRejectedValueOnce(new Error("No relay took the post."));
     row();
-    await userEvent.click(screen.getByRole("button", { name: "Write a reply…" }));
+    await start(screen.getByRole("button", { name: "Write a reply…" }));
     await userEvent.type(box(), "Well said");
     await publish();
     expect(await screen.findByRole("alert")).toHaveTextContent("Your words are kept");
@@ -162,7 +171,7 @@ describe("answering where it is read", () => {
 
   it("closed, keeps the words, and says so where it opens", async () => {
     const { unmount } = row();
-    await userEvent.click(screen.getByRole("button", { name: "Write a reply…" }));
+    await start(screen.getByRole("button", { name: "Write a reply…" }));
     await userEvent.type(box(), "Half a thought");
     await userEvent.click(screen.getByRole("button", { name: "Close" }));
     expect(screen.queryByRole("textbox")).toBeNull();
@@ -177,7 +186,7 @@ describe("answering where it is read", () => {
 
   it("asks before deleting what was published", async () => {
     row();
-    await userEvent.click(screen.getByRole("button", { name: "Write a reply…" }));
+    await start(screen.getByRole("button", { name: "Write a reply…" }));
     await userEvent.type(box(), "Oops");
     await publish();
     await userEvent.click(await screen.findByRole("button", { name: "Delete" }));
@@ -197,7 +206,7 @@ describe("answering where it is read", () => {
         <AnswerPlace event={other} author="Rui" />
       </>,
     );
-    await userEvent.click(screen.getByRole("button", { name: "Reply to Ana" }));
+    await start(screen.getByRole("button", { name: "Reply to Ana" }));
     expect(screen.getByText("Replying to Ana")).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Reply to Rui" }));
     expect(screen.getAllByRole("textbox")).toHaveLength(1);
@@ -207,7 +216,7 @@ describe("answering where it is read", () => {
   it("on a phone, comes up from the bottom with the post above it", async () => {
     h.narrow = true;
     row();
-    await userEvent.click(screen.getByRole("button", { name: "Write a reply…" }));
+    await start(screen.getByRole("button", { name: "Write a reply…" }));
     const sheet = await screen.findByRole("dialog");
     expect(within(sheet).getByTestId("answer-on")).toHaveTextContent("gm");
     expect(within(sheet).getByRole("textbox")).toBeInTheDocument();
@@ -216,7 +225,7 @@ describe("answering where it is read", () => {
   it("tags someone picked by typing @", async () => {
     h.people = [{ pubkey: "c".repeat(64), npub: "npub1c", name: "Maria Lopes" }];
     row();
-    await userEvent.click(screen.getByRole("button", { name: "Write a reply…" }));
+    await start(screen.getByRole("button", { name: "Write a reply…" }));
     await userEvent.type(box(), "ask @mar");
     await userEvent.click(await screen.findByRole("option", { name: /Maria Lopes/ }));
     expect(box()).toHaveValue("ask @Maria Lopes ");
@@ -235,7 +244,7 @@ describe("answering where it is read", () => {
       { pubkey: "d".repeat(64), npub: "npub1d", name: "Marta" },
     ];
     row();
-    await userEvent.click(screen.getByRole("button", { name: "Write a reply…" }));
+    await start(screen.getByRole("button", { name: "Write a reply…" }));
     await userEvent.type(box(), "@mar{ArrowDown}{Enter}");
     expect(box()).toHaveValue("@Marta ");
   });
@@ -244,7 +253,7 @@ describe("answering where it is read", () => {
 describe("help with the words", () => {
   const open = async () => {
     row();
-    await userEvent.click(screen.getByRole("button", { name: "Write a reply…" }));
+    await start(screen.getByRole("button", { name: "Write a reply…" }));
   };
   const help = async (what: string) => {
     await userEvent.click(screen.getByRole("button", { name: "Help me write" }));
@@ -339,6 +348,96 @@ describe("signed out", () => {
     await act(async () => {});
     row();
     await waitFor(() => expect(screen.queryByRole("textbox")).toBeNull());
+  });
+});
+
+describe("on a card in a feed", () => {
+  const opened = vi.fn();
+  const cards = (...posts: NostrEvent[]) =>
+    renderWithProviders(
+      <>
+        {posts.map((post, i) => (
+          <div key={i} data-testid="card" onClick={opened}>
+            <p>{post.content}</p>
+            <AnswerOnCard event={post} author="Ana" />
+          </div>
+        ))}
+      </>,
+    );
+  const reply = (i = 0) => within(screen.getAllByTestId("card")[i]).getByRole("button", { name: "Reply to Ana" });
+  beforeEach(() => void opened.mockReset());
+
+  it("opens the box in the card, says it is replied to, and never opens the card's page", async () => {
+    cards(event());
+    await start(reply());
+    await userEvent.type(box(), "Well said");
+    await userEvent.click(box());
+    await publish();
+    const said = await screen.findByTestId("answer-said");
+    expect(said).toHaveTextContent("Replied");
+    // The card is the post's: what was said to it is a press away, not drawn in it.
+    expect(said).not.toHaveTextContent("Well said");
+    expect(within(said).getByRole("link", { name: "See it" })).toHaveAttribute("href", expect.stringContaining("/e/"));
+    await userEvent.click(within(said).getByRole("button", { name: "Delete" }));
+    await userEvent.click(within(said).getByRole("button", { name: "Delete it" }));
+    expect(await screen.findByTestId("answer-deleted")).toBeInTheDocument();
+    expect(opened).not.toHaveBeenCalled();
+  });
+
+  it("on a phone, closing what came up from the bottom doesn't open the card's page", async () => {
+    // jsdom has no pointer capture, which the sheet's drag asks for.
+    HTMLElement.prototype.setPointerCapture ??= () => {};
+    h.narrow = true;
+    cards(event());
+    await start(reply());
+    await userEvent.click(await screen.findByRole("button", { name: "Close" }));
+    expect(opened).not.toHaveBeenCalled();
+  });
+
+  it("on a phone, takes the cursor from the chat it was opened in", async () => {
+    h.narrow = true;
+    renderWithProviders(
+      <Sheet open>
+        <SheetContent aria-describedby={undefined}>
+          <SheetTitle>Chat</SheetTitle>
+          <AnswerOnCard event={event()} author="Ana" />
+        </SheetContent>
+      </Sheet>,
+    );
+    await start(screen.getByRole("button", { name: "Reply to Ana" }));
+    await waitFor(() => expect(box()).toHaveFocus());
+    await userEvent.keyboard("From the chat");
+    expect(box()).toHaveValue("From the chat");
+  });
+
+  it("opens under the card pressed, where the same post is on the page twice", async () => {
+    cards(event(), event());
+    await start(reply(1));
+    expect(screen.getAllByRole("textbox")).toHaveLength(1);
+    expect(within(screen.getAllByTestId("card")[1]).getByRole("textbox")).toBeInTheDocument();
+  });
+
+  it("opens under the first of them where no card was pressed: a draft from the tray", async () => {
+    cards(event(), event());
+    act(() => openAnswer("e".repeat(64), "reply"));
+    expect(await within(screen.getAllByTestId("card")[0]).findByRole("textbox")).toBeInTheDocument();
+    expect(screen.getAllByRole("textbox")).toHaveLength(1);
+  });
+
+  it("finds the author's name itself where the page didn't say it", async () => {
+    h.people = [{ pubkey: "a".repeat(64), name: "Rui" }] as typeof h.people;
+    renderWithProviders(<AnswerOnCard event={event()} />);
+    await start(screen.getByRole("button", { name: "Reply to Rui" }));
+    expect(screen.getByText("Replying to Rui")).toBeInTheDocument();
+  });
+
+  it("signed out, comes back to the post's own page: the feed will have moved on", async () => {
+    h.me = null;
+    window.history.replaceState(null, "", "/t/trams");
+    cards(event());
+    await userEvent.click(reply());
+    expect(window.location.pathname).toBe("/login");
+    expect(new URLSearchParams(window.location.search).get("next")).toMatch(/^\/e\/nevent1/);
   });
 });
 

@@ -9,10 +9,9 @@ import type { NostrEvent } from "nostr-tools";
 import { signingProblem } from "@/accounts/signing";
 import { personLabel } from "@/components/messages/usePeopleSearch";
 import { BrainLogo } from "@/components/BrainLogo";
-import { DefaultAvatarImg } from "@/components/share/DefaultAvatarImg";
+import { Face } from "@/components/share/answer/Face";
 import { PostOnCard } from "@/components/share/answer/PostOnCard";
 import { useNaming } from "@/components/share/answer/useNaming";
-import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
@@ -25,12 +24,10 @@ import type { AccountDisplay } from "@/accounts/display";
 import { useAssistant } from "@/hooks/useAssistant";
 import { useLiveProfiles } from "@/hooks/useLiveProfile";
 import { answerDraftFor, dropAnswerDraft, keepAnswerDraft } from "@/lib/answerDrafts";
-import { isReplyTo, type AnswerAs } from "@/lib/answerWays";
+import { answeringWhat, isReplyTo, type AnswerAs } from "@/lib/answerWays";
 import type { HelpHow } from "@/lib/assistant/help";
 import { nameInText, type PostOn, type PostPerson } from "@/lib/postTemplate";
 import { shortNpub } from "@/lib/displayName";
-import { kindLabel } from "@/lib/kindLabel";
-import type { MinimalEvent } from "@/lib/noteRefs";
 import { cn } from "@/lib/utils";
 import { publishNote } from "@/services/notes";
 
@@ -42,31 +39,6 @@ const CHANGES: { how: HelpHow; label: string }[] = [
 ];
 /** The tallest it grows with its words, then it scrolls. */
 const TALLEST = 260;
-
-export function Face({ picture, className }: { picture?: string; className?: string }) {
-  return (
-    <Avatar className={cn("h-8 w-8 shrink-0 rounded-full ring-1 ring-slate-200 dark:ring-slate-800", className)}>
-      {picture ? <AvatarImage src={picture} alt="" className="object-cover" /> : null}
-      <AvatarFallback className="overflow-hidden rounded-full">
-        <DefaultAvatarImg />
-      </AvatarFallback>
-    </Avatar>
-  );
-}
-
-/** What a comment is on, in words: "Ana's article". */
-export const commentedOn = ({ event, author }: { event: MinimalEvent; author: string }): string => {
-  const kind = kindLabel(event);
-  return `${author}'s ${kind.charAt(0).toLowerCase()}${kind.slice(1)}`;
-};
-
-/** What it is, in words: "Replying to Ana". */
-export const answeringWhat = (as: AnswerAs, on: PostOn): string =>
-  as === "quote"
-    ? `Quoting ${on.author}`
-    : isReplyTo(on.event)
-      ? `Replying to ${on.author}`
-      : `Commenting on ${commentedOn(on)}`;
 
 export function AnswerBox({
   me,
@@ -175,6 +147,7 @@ export function AnswerBox({
     <section
       aria-label={answeringWhat(as, on)}
       data-answer-box=""
+      data-noopen=""
       data-testid="answer-box"
       className={cn(
         "text-left",

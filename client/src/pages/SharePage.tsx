@@ -1361,6 +1361,7 @@ export default function SharePage() {
             >
               {READER_KINDS.has(featured.kind) ? (
                 <EmbeddedArticleCard
+                  answers
                   event={featured}
                   author={{
                     name: profile.name,
@@ -1428,6 +1429,7 @@ export default function SharePage() {
               <div className="space-y-3">
                 {articleEvents.map((ev) => (
                   <EmbeddedArticleCard
+                    answers
                     key={ev.id}
                     event={ev as MinimalEvent}
                     author={{

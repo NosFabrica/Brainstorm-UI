@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { fireEvent, screen, waitFor } from "@testing-library/react";
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { nip19 } from "nostr-tools";
 import { stubVisibleIntersectionObserver } from "@/test/visibleIntersectionObserver";
 
@@ -21,6 +21,7 @@ const clientLink = vi.hoisted(() => ({
   peek: vi.fn<(ref: unknown) => unknown>(() => undefined),
 }));
 vi.mock("@/services/clientLinks", () => ({ resolveClientLink: clientLink.resolve, peekClientLink: clientLink.peek }));
+vi.mock("@/hooks/useActiveAccountDisplay", () => ({ useActiveAccountDisplay: () => null }));
 vi.mock("@/hooks/useAuthorScores", () => ({ useAuthorScores: () => () => null }));
 // A market the note names is read from the relays when the card doesn't hold it; these do.
 vi.mock("@/services/nostr", async (orig) => ({
@@ -276,5 +277,46 @@ describe("a repost's note (NIP-18)", () => {
     const original = signed({ kind: 1, content: "carried and signed" });
     renderWithProviders(card(repostOf(JSON.stringify(original), [["e", original.id]])));
     expect(screen.getByText("carried and signed")).toBeInTheDocument();
+  });
+});
+
+describe("answering from the card", () => {
+  const at = (event: MinimalEvent, more: Partial<Parameters<typeof ShareNoteCard>[0]> = {}) =>
+    renderWithProviders(<ShareNoteCard event={event} profiles={new Map()} eventsById={new Map()} {...more} />);
+
+  const post = signed({ kind: 1, content: "hello", tags: [], created_at: 1_700_000_000 });
+
+  it("offers a reply and a quote along the foot of a post", () => {
+    at(post);
+    expect(screen.getByTestId("answer-icon-reply")).toBeInTheDocument();
+    expect(screen.getByTestId("answer-icon-quote")).toBeInTheDocument();
+  });
+
+  it("offers neither where the post is its page's own: the page has them", () => {
+    at(post, { reading: true });
+    expect(screen.queryByTestId("answer-icons")).toBeNull();
+  });
+
+  it("answers the post a repost is of, once, under its author's name", () => {
+    const profiles = new Map([[post.pubkey, { name: "Ana" }]]);
+    at({ ...repost, tags: [["e", post.id]] }, { profiles, eventsById: new Map([[post.id, post]]) });
+    expect(screen.getAllByTestId("answer-icons")).toHaveLength(1);
+    expect(screen.getByRole("button", { name: "Reply to Ana" })).toBeInTheDocument();
+  });
+
+  it("says how it is doing on the same line, and still says so where it can't be answered", () => {
+    const counts = { replies: 2, reposts: 0, reactions: 5 };
+    const { unmount } = at(post, { counts });
+    expect(within(screen.getByTestId("answer-foot")).getByTestId("note-counts")).toHaveTextContent(/^25$/);
+    unmount();
+    // Unsigned: not something to answer.
+    at(note, { counts });
+    expect(screen.queryByTestId("answer-icons")).toBeNull();
+    expect(screen.getByTestId("note-counts")).toHaveTextContent(/^25$/);
+  });
+
+  it("offers nothing on a repost whose post hasn't been found", () => {
+    at(repost);
+    expect(screen.queryByTestId("answer-icons")).toBeNull();
   });
 });

@@ -3,7 +3,7 @@ import { useStoreReplaceable } from "@/hooks/useStoreReplaceable";
 import { useStoreEvents } from "@/hooks/useStoreEvents";
 import { useLiveProfiles } from "@/hooks/useLiveProfile";
 import { useLocation } from "wouter";
-import { MessagesSquare, Loader2, Flame, Clock, Heart, Repeat2, MessageSquare } from "lucide-react";
+import { MessagesSquare, Loader2, Flame, Clock } from "lucide-react";
 import { Card } from "@/components/ui/card";
 import { MoreResults } from "@/components/search/MoreResults";
 import { ShareNoteCard } from "@/components/share/ShareNoteCard";
@@ -284,32 +284,8 @@ export function NetworkThreadModule({
                     href={eventPath(e)}
                     showAuthor
                     authorScore={authorScoreOf(e.pubkey)}
+                    counts={mode === "trending" && s && s.score > 0 ? s : undefined}
                   />
-                  {mode === "trending" && s && s.score > 0 && (
-                    <div
-                      className="mt-1 flex items-center gap-3 px-1 text-[11px] text-slate-400 dark:text-slate-500"
-                      data-testid="network-thread-engagement"
-                    >
-                      {s.replies > 0 && (
-                        <span className="inline-flex items-center gap-1">
-                          <MessageSquare className="h-3 w-3" />
-                          {s.replies}
-                        </span>
-                      )}
-                      {s.reposts > 0 && (
-                        <span className="inline-flex items-center gap-1">
-                          <Repeat2 className="h-3 w-3" />
-                          {s.reposts}
-                        </span>
-                      )}
-                      {s.reactions > 0 && (
-                        <span className="inline-flex items-center gap-1">
-                          <Heart className="h-3 w-3" />
-                          {s.reactions}
-                        </span>
-                      )}
-                    </div>
-                  )}
                 </div>
               );
             })}
