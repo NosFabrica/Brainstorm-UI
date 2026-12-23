@@ -13,6 +13,7 @@ import {
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { minutesToRead, wordCount, type ArticleDraft } from "@/lib/articles/article";
+import { photosIn } from "@/lib/articles/photos";
 import { topicOf } from "@/lib/articles/template";
 
 const topicsIn = (said: string) => [
@@ -50,6 +51,7 @@ export function PublishArticle({
     }
   };
   const again = !!draft.published;
+  const unsaid = [...(draft.cover ? [draft.cover] : []), ...photosIn(draft.body)].filter((p) => !p.alt.trim()).length;
   return (
     <Dialog open onOpenChange={(open) => !open && !busy && onClose()}>
       <DialogContent className="max-w-lg">
@@ -62,6 +64,9 @@ export function PublishArticle({
           </DialogDescription>
         </DialogHeader>
         <div className="rounded-xl border border-border bg-card p-4">
+          {draft.cover && (
+            <img src={draft.cover.url} alt={draft.cover.alt} className="mb-3 max-h-40 w-full rounded-lg object-cover" />
+          )}
           <p className="break-words text-lg font-bold leading-snug text-slate-900 dark:text-slate-100">{draft.title}</p>
           {draft.subtitle.trim() && (
             <p className="mt-1 break-words text-sm text-slate-600 dark:text-slate-300">{draft.subtitle}</p>
@@ -85,6 +90,11 @@ export function PublishArticle({
             They help people find it. Separate them with commas.
           </p>
         </div>
+        {unsaid > 0 && (
+          <p className="text-sm text-slate-600 dark:text-slate-300">
+            {unsaid === 1 ? "One photo has" : `${unsaid} photos have`} no description for people who can't see it.
+          </p>
+        )}
         {!!draft.changes?.length && (
           <p className="text-sm text-slate-600 dark:text-slate-300">Suggestions you haven't kept are left out.</p>
         )}

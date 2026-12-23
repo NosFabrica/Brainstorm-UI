@@ -299,6 +299,11 @@ screen size. `scripts/pwa-assets.mjs` draws all the raster art from `favicon.svg
   story: it becomes the words only when the writer keeps it. The chat plans and drafts one
   (`lib/assistant/articles`) and sits beside it on its page (`useAssistantPage` `beside`); the two
   meet only in the kept draft, so what is typed meanwhile is never written over.
+  **Photos** are there only where a deployment names a server that checks each one before anyone sees it
+  (`VITE_PHOTO_SERVER` → `FEATURES.photos`), and are sent nowhere else. `services/photos` redraws each
+  first, which turns it upright, sizes it and drops what the camera wrote in it. In the story one is a
+  Markdown image, its title the caption; sizes travel as `imeta` tags (NIP-92), so a page holds each
+  one's place before it loads. A photo is sent as it is added: its address works before the article is published.
 - **Replies and mentions** (`/notifications`, the bell in the header; staging only,
   `FEATURES.notices`): replies, comments, quotes, mentions and reposts that `p`-tag the
   reader, read from their inbox relays (`services/notices`) and sorted by `lib/notices`:

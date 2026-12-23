@@ -29,7 +29,8 @@ export interface ToolCall {
 }
 
 export type AgentMessage =
-  | { role: "user"; text: string }
+  /** `photo`: one to look at, as a data: address. */
+  | { role: "user"; text: string; photo?: string }
   | { role: "assistant"; text: string | null; toolCalls: ToolCall[] }
   | { role: "tool"; callId: string; name: string; output: unknown };
 

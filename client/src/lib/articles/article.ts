@@ -5,6 +5,7 @@
  *
  * Pure, and without the editor: the chat reads and suggests with no editor on the page.
  */
+import { withoutPhotos, type Cover } from "@/lib/articles/photos";
 
 /** A change to some of the story's blocks (`was`), or with none, more to follow the block `after`. */
 export interface StoryChange {
@@ -33,6 +34,9 @@ export interface ArticleDraft {
   /** Markdown. */
   body: string;
   topics: string[];
+  cover?: Cover;
+  /** The `imeta` tag of each photo it has had: its size and type (lib/articles/photos). */
+  photos?: string[][];
   /** When it was last written, in milliseconds. */
   at: number;
   /** Where it is a published one being changed: its address, its first date, and the tags kept as they were. */
@@ -55,7 +59,8 @@ export const newArticle = (id: string): ArticleDraft => ({
 });
 
 /** Whether there is anything in it to keep. */
-export const hasWords = ({ title, subtitle, body }: ArticleDraft): boolean => !!`${title}${subtitle}${body}`.trim();
+export const hasWords = ({ title, subtitle, body, cover }: ArticleDraft): boolean =>
+  !!cover || !!`${title}${subtitle}${body}`.trim();
 
 /** Which kind of list a line starts an item of, or none. */
 const itemOf = (line: string) => /^(?:([-*+])|\d+([.)]))\s/.exec(line)?.slice(1).join("") || null;
@@ -112,7 +117,9 @@ export function applyChange(draft: ArticleDraft, change: ArticleChange): Article
 
 /** How many words a reader reads. */
 export function wordCount(markdown: string): number {
-  const read = markdown.replace(/\]\([^)\s]*\)/g, "]").replace(/^\s*(?:#{1,6}|[*+-]|\d+[.)]|>)\s+/gm, "");
+  const read = withoutPhotos(markdown)
+    .replace(/\]\([^)\s]*\)/g, "]")
+    .replace(/^\s*(?:#{1,6}|[*+-]|\d+[.)]|>)\s+/gm, "");
   return read.match(/[\p{L}\p{N}][\p{L}\p{N}'’.:,-]*/gu)?.length ?? 0;
 }
 

@@ -30,7 +30,7 @@ describe("an article sent to the writer's other devices", () => {
     const draft = article("x1", "The *28* stops here.", {
       subtitle: "Why at one?",
       topics: ["lisbon", "trams"],
-      published: { d: "trams-x1", at: 1_700_000_000, tags: [["image", "https://a.example/t.jpg"]] },
+      published: { d: "trams-x1", at: 1_700_000_000, tags: [["zap", "b".repeat(64), "", "1"]] },
     });
     const sent = wrapped(me, draft);
     expect(JSON.parse(sent)).toMatchObject({ kind: 30023, pubkey: me, content: "The *28* stops here." });
