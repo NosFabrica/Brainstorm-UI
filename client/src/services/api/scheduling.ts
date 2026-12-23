@@ -41,6 +41,8 @@ export interface SchedulingItem {
   is_public?: boolean;
   /** Users on this policy may file support tickets. Optional: older servers don't send it. */
   support_included?: boolean;
+  /** Users on this policy may choose their score algorithm and edit their weights. Optional, as above. */
+  score_tuning_included?: boolean;
   manual_quota_limit: number;
   manual_quota_window_seconds: number;
   /**
@@ -62,6 +64,8 @@ export interface CreateSchedulingBody {
   is_public?: boolean;
   /** Users on this policy may file support tickets. */
   support_included?: boolean;
+  /** Users on this policy may choose their score algorithm and edit their weights. */
+  score_tuning_included?: boolean;
   manual_quota_limit?: number;
   manual_quota_window_seconds?: number;
   /** null is no limit, 0 is no AI. On an update, an explicit null lifts the limit; left out keeps it. */
@@ -113,6 +117,13 @@ export const schedulingApi = {
   /** Exact, a few seconds per observer; the 15s default timeout is too tight for big ones. */
   async relayAudit(pubkey: string): Promise<RelayAudit> {
     return adminJson(`/admin/users/${pubkey}/relay-audit`, "Failed to audit the relay", {}, 150_000);
+  },
+
+  /** Puts an account back on the Default preset and removes its custom weights; its algorithm stays. */
+  async resetScoreSettings(
+    pubkey: string,
+  ): Promise<{ pubkey: string; preset_before: string; had_custom_weights: boolean; preset: string }> {
+    return adminJson(`/admin/users/${pubkey}/score-settings/reset`, "Failed to reset the weights", { method: "POST" });
   },
 
   async resyncObserver(pubkey: string) {

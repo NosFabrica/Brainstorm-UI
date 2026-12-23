@@ -1,6 +1,6 @@
 /**
  * What code can see in a draft before its writer does (./mend puts it right): a number nobody gave,
- * a stretch of an older post of theirs, the shapes models lean on and people seldom write, and a
+ * a stretch of an older post or article of theirs, the shapes models lean on and people seldom write, and a
  * dash they don't use. Each is a `Look` of its own in `LOOKS`: take one out, or add one, there.
  *
  * It names no more than it can tell. Made-up feelings and opinions have no mark code could find; and
@@ -15,7 +15,11 @@ export interface Against {
   /** What was read in it: posts, articles, search results. */
   read: string;
   /** Older posts of theirs, as the model was shown them for how they write. */
-  mine: string[];
+  mine: readonly string[];
+  /** Articles they published, the same. */
+  articles?: readonly string[];
+  /** The draft is an article. */
+  article?: boolean;
 }
 
 /** One thing seen: where, and what the model is told of it. */
@@ -108,15 +112,15 @@ const numbers: Look = (draft, { said, read }) => {
     .map((m) => ({ at: m.index, to: m.index + m[0].length, why: `nobody gave the number ${m[0].trim()}` }));
 };
 
-// Their older posts.
+// What they published before.
 
 /** Words in a row that say it was copied. */
 const RUN = 6;
 
 const spaced = (words: { word: string }[]) => ` ${words.map((w) => w.word).join(" ")} `;
 
-/** Older posts as their words, each once: one may have been read twice, and cut short ("…") at another place. */
-function apart(mine: string[]): string[] {
+/** Older texts as their words, each once: one may have been read twice, and cut short ("…") at another place. */
+function apart(mine: readonly string[]): string[] {
   const posts = mine.map((post) => {
     const words = wordsIn(post);
     // A cut may have gone through its last word.
@@ -134,11 +138,11 @@ function apart(mine: string[]): string[] {
     .map(({ all }) => all);
 }
 
-const copied: Look = (draft, { said, read, mine }) => {
-  if (!mine.length) return [];
+const copied: Look = (draft, { said, read, mine, articles = [] }) => {
+  if (!mine.length && !articles.length) return [];
   const words = wordsIn(draft);
   const weight = (from: number, to: number) => lengthOf(words.slice(from, to));
-  const older = apart(mine);
+  const older = [apart(mine), apart(articles)];
   const known = spaced(wordsIn(`${said}\n${read}`));
   const faults: Fault[] = [];
   for (let from = 0; from < words.length; from++) {
@@ -146,14 +150,16 @@ const copied: Look = (draft, { said, read, mine }) => {
     while (to < words.length && weight(from, to) < RUN - 1e-9) to++;
     if (weight(from, to) < RUN - 1e-9) break;
     const run = spaced(words.slice(from, to));
-    // In two posts of theirs it is something they say, not something they said once.
-    const from1 = older.filter((post) => post.includes(run));
-    if (from1.length !== 1 || known.includes(run)) continue;
-    while (to < words.length && from1[0].includes(spaced(words.slice(from, to + 1)))) to++;
+    // In two posts of theirs, or two articles, it is something they say, not something they said once.
+    // In one of each it may be the article and the post that told of it.
+    const found = older.map((texts) => texts.filter((text) => text.includes(run)));
+    const source = found.flat()[0];
+    if (!source || found.some((texts) => texts.length > 1) || known.includes(run)) continue;
+    while (to < words.length && source.includes(spaced(words.slice(from, to + 1)))) to++;
     faults.push({
       at: words[from].at,
       to: words[to - 1].to,
-      why: "this is from an older post of theirs, not from what they said now",
+      why: "this is from something they published before, not from what they said now",
     });
     from = to - 1;
   }
@@ -189,8 +195,14 @@ const shapes: Look = (draft, { said }) => {
     }));
 };
 
-const dashes: Look = (draft, { said, mine }) =>
-  [said, ...mine].some((text) => text.includes("—"))
+/** What they published of the draft's own kind; with none of it, of the other. */
+const alike = ({ mine, articles = [], article }: Against) => {
+  const [own, other] = article ? [articles, mine] : [mine, articles];
+  return own.length ? own : other;
+};
+
+const dashes: Look = (draft, against) =>
+  [against.said, ...alike(against)].some((text) => text.includes("—"))
     ? []
     : [...draft.matchAll(/—/g)].map((m) => ({ at: m.index, to: m.index + 1, why: "they don't write dashes like —" }));
 

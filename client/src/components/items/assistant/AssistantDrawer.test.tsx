@@ -159,9 +159,11 @@ vi.mock("@/services/assistant/feed", () => ({ readFeed: (...args: unknown[]) => 
 // What waits for the person, and the posts a search for one finds (services/assistant).
 vi.mock("@/services/assistant/waiting", () => ({ readWaiting: (...args: unknown[]) => waitingRead(...args) }));
 const ownPostsRead = vi.hoisted(() => vi.fn(async (_me: string): Promise<string[]> => []));
+const ownArticlesRead = vi.hoisted(() => vi.fn(async (_me: string): Promise<string[]> => []));
 vi.mock("@/services/assistant/answering", async (original) => ({
   ...(await original<typeof import("@/services/assistant/answering")>()),
   readOwnPosts: ownPostsRead,
+  readOwnArticles: ownArticlesRead,
 }));
 vi.mock("@/services/assistant/pickPost", async (original) => ({
   ...(await original<typeof import("@/services/assistant/pickPost")>()),
@@ -4117,6 +4119,7 @@ describe("the Brainstorm Assistant, besides lists", () => {
 
   it("drafts from how the person writes, and says so on the card", async () => {
     ownPostsRead.mockResolvedValue(["rain again", "gm, coffee first", "the 28 was late", "ok see you there"]);
+    ownArticlesRead.mockResolvedValue(["# Trams"]);
     state.replies = [
       { text: null, toolCalls: [{ id: "p1", name: "draft_post", input: { text: "gm nostr" } }] },
       says("Here's your post to look over."),
@@ -4126,7 +4129,13 @@ describe("the Brainstorm Assistant, besides lists", () => {
     await screen.findByText("Here's your post to look over.");
     expect(ownPostsRead.mock.calls.every(([me]) => me === ME)).toBe(true);
     expect(screen.getByTestId("assistant-post-draft")).toHaveTextContent("From what you said and how you write");
+    // Their articles are told with them, for an article.
+    expect(ownArticlesRead.mock.calls.every(([me]) => me === ME)).toBe(true);
+    const { system } = state.asked[0] as { system: string };
+    expect(system).toContain("<post>\nthe 28 was late\n</post>");
+    expect(system).toContain("<article>\n# Trams\n</article>");
     ownPostsRead.mockResolvedValue([]);
+    ownArticlesRead.mockResolvedValue([]);
   });
 
   it("drafts an event and a poll as cards, tells the model what was changed by hand, and publishes each as it stands", async () => {

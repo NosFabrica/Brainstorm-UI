@@ -260,12 +260,14 @@ export function evalDeps(model: Model): TurnDeps<Listed> {
     model,
     lists: LISTS,
     posting: true,
-    voice: async () => [
-      "morning all. coffee first, then the inbox",
-      "the 28 was full again. walked. no regrets",
-      "anyone else's tomatoes just refusing this year?",
-      "found the good bread place. not telling you where",
-    ],
+    voice: {
+      posts: async () => [
+        "morning all. coffee first, then the inbox",
+        "the 28 was full again. walked. no regrets",
+        "anyone else's tomatoes just refusing this year?",
+        "found the good bread place. not telling you where",
+      ],
+    },
     answering: {
       allows: { reply: true, comment: true, quote: true },
       threads: true,

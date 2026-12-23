@@ -136,6 +136,12 @@ export type SearchShown =
   | { kind: "chart"; chart: SearchChart }
   | { kind: "feature"; feature: SearchFeature };
 
+/** What the person published before, as a model is shown it for how they write. */
+export interface OwnWords {
+  posts: readonly string[];
+  articles: readonly string[];
+}
+
 /**
  * What the caller hands a turn: the model, and each capability's port, where it offers that
  * capability. A capability whose port is left out isn't offered: its tools aren't there, and
@@ -156,10 +162,11 @@ export interface TurnDeps<T extends { tags: string[][] }> {
    */
   acting?: Acting;
   /**
-   * Posts of the person's own, to write as they do (lib/assistant/writing/voice): read as the turn
-   * begins, and gone on without where they are slow. None where they would rather it didn't.
+   * The person's own words, to write as they do (lib/assistant/writing/voice): their posts, and where it
+   * may draft articles, theirs. Each is read as the turn begins, and gone on without where it is slow.
+   * None where they would rather it didn't.
    */
-  voice?: () => Promise<string[]>;
+  voice?: { posts: () => Promise<string[]>; articles?: () => Promise<string[]> };
   /** Whether it may draft calendar events and polls (`draft_event`, `draft_poll`), and the person's clock. */
   making?: MakingBench;
   /** The articles the person is writing, where it may draft one and suggest changes to it (lib/assistant/articles). */
@@ -289,8 +296,8 @@ export interface TurnContext {
   tail: () => string;
   /** Says what the turn is doing, for whoever shows the wait. Says nothing once the turn has ended. */
   doing: (step: TurnStep) => void;
-  /** The person's own posts, as this turn's model is shown them for how they write (`TurnDeps` `voice`). Empty where it is shown none. */
-  readonly mine: readonly string[];
+  /** The person's own words, as this turn's model is shown them for how they write (`TurnDeps` `voice`). Empty where it is shown none. */
+  readonly mine: OwnWords;
   /**
    * Where what is drafted for the person to publish is looked over (lib/assistant/writing): a tool
    * that drafts hands its draft to `desk.look`, and adds what comes back to its answer.

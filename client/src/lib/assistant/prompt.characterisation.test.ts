@@ -41,7 +41,7 @@ const EVERYTHING: Partial<TurnDeps<Listed>> = {
     me: "a".repeat(64),
     read: { request: async () => Promise.reject(new Error("not here")), from: async () => [] },
   },
-  voice: async () => ["gm, coffee first", "rain again"],
+  voice: { posts: async () => ["gm, coffee first", "rain again"] },
 };
 
 const CONFIGS: [string, Partial<TurnDeps<Listed>>][] = [
@@ -65,6 +65,7 @@ const CONFIGS: [string, Partial<TurnDeps<Listed>>][] = [
         now: () => Date.parse("2026-12-23T12:00:00Z") / 1000,
         held: () => undefined,
       },
+      voice: { ...EVERYTHING.voice!, articles: async () => ["# Night trams\n\nI asked at the depot."] },
       articles: {
         here: null,
         begun: () => [{ id: "a1", title: "Night trams", subtitle: "", body: "One.", topics: [], at: 1 }],

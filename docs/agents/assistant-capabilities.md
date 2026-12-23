@@ -179,13 +179,14 @@ choices of its own (an article's angles, which book) uses `ChoiceList` as well, 
   can't be answered in public are decided in `lib/postTemplate.ts`, never by the model.
 - **A draft for the public goes through three things in code** (`lib/assistant/writing/`), so a new drafting tool
   calls them and writes none of its own:
-  - `turn.mine` is how the person writes: older posts of theirs, told last in the prompt (`voice.ts`). It is empty where
-    they turned that off (`lib/ownVoice.ts`), have no posts, or none could be read in time. A draft written with it is
-    marked `voiced`, and its card says so (`Voiced`).
+  - `turn.mine` is how the person writes: older `posts` of theirs, and the start and end of `articles` they published
+    (`ownArticles.ts`), told last in the prompt, each with what it is for (`voice.ts`). Either is empty where they turned
+    that off (`lib/ownVoice.ts`), have none, or none could be read in time. A draft written with what is meant for its
+    kind is marked `voiced`, and its card says so (`Voiced`). An article goes by their posts where they have no articles.
   - `turn.toAsk(texts)`, before a new draft is kept: where most of it is the model's own, it returns what to answer
     instead, and the model asks the person what they have to say (`ask.ts`). It does so once a turn at most.
   - `turn.desk.look(draft)`, once the draft is kept: add what it returns to the tool's answer. It names the sentences
-    with a number nobody gave, a stretch of an older post, a turn of phrase models lean on or a dash the person doesn't
+    with a number nobody gave, a stretch of an older post or article, a turn of phrase models lean on or a dash the person doesn't
     use (`check.ts`), and the model may change those sentences alone, once (`mend.ts`). The draft stands whatever
     comes of it, and a new draft in its place lets go of what was found in the old one. Another thing to look for is one more `Look` in `LOOKS`; try it on posts people wrote before
     adding it, as most words said to give a model away are ones people use too.

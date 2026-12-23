@@ -29,6 +29,7 @@ import type {
   AssistantTurn,
   Capability,
   ModelReply,
+  OwnWords,
   TurnContext,
   TurnDeps,
   TurnParts,
@@ -82,9 +83,9 @@ export async function assistantTurn<T extends { tags: string[][] }>(
   // A turn that ended on a failure says nothing more: whatever its other work was still doing
   // comes back to a turn the person has already been told failed.
   let ended = false;
-  let mine: string[] = [];
+  let mine: OwnWords = { posts: [], articles: [] };
   // What a draft is held to: all that was said, what a long conversation let go of too, and what the
-  // screen says. Their older posts are how they write, and nothing they said now.
+  // screen says. What they published before is how they write, and nothing they said now.
   const heardNow = () => [...history, ...messages.slice(kept.length)];
   const toldNow = () => open.filter((c) => c.id !== voice.id).flatMap((c) => c.context ?? []);
   const context: TurnContext = {
@@ -150,8 +151,9 @@ export async function assistantTurn<T extends { tags: string[][] }>(
   };
   const guide = guideFor<T>(libraryNow, context, deps.skill ? skillNamed(deps.skill)?.id : undefined);
   const all = [...open, guide];
-  const own = deps.voice?.() ?? Promise.resolve([]);
-  [mine] = await Promise.all([inTime(own, () => [], VOICE_WAIT_MS), guide.prepare()]);
+  const own = async (read?: () => Promise<string[]>) => (read ? inTime(read(), () => [], VOICE_WAIT_MS) : []);
+  const [posts, articles] = await Promise.all([own(deps.voice?.posts), own(deps.voice?.articles), guide.prepare()]);
+  mine = { posts, articles };
   /** What a call to the model is offered and told, as the capabilities stand now. */
   const offer = () => {
     const tools = all.flatMap((c) => c.tools);

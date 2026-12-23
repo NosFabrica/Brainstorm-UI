@@ -1,4 +1,4 @@
-/** What a conversation holds for a draft to be held to: what was said, what was read as it reads, and their older posts apart. */
+/** What a conversation holds for a draft to be held to: what was said, what was read as it reads, and what they published before apart. */
 import { expect, it } from "vitest";
 import { heardIn } from "./heard";
 

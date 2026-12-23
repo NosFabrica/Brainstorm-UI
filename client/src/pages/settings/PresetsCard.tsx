@@ -3,12 +3,15 @@
  * saved to the Account) and, on this device only, how many rungs the trust
  * ladder has and how a person's standing is drawn.
  */
+import { useState } from "react";
 import { Link } from "wouter";
 import { Loader2 } from "lucide-react";
 import { useScoreDisplayMode, type ScoreDisplayMode } from "@/hooks/useScoreDisplayMode";
 import { useTierGranularity } from "@/hooks/useTierGranularity";
 import type { Granularity } from "@/lib/trustLadder";
-import { presetDescription, presetDisplayLabel } from "@/services/trustThreshold";
+import { BUILTIN_PRESETS, presetDescription, presetDisplayLabel } from "@/services/trustThreshold";
+import { AlgorithmPicker, CustomWeightsEditor } from "./ScoreTuning";
+import type { ScoreTuningControl } from "./useScoreTuning";
 import type { TrustPresetChoice } from "./useTrustPresetChoice";
 
 // The three renderings of the one tier ladder (docs/score-display/DECISIONS.md).
@@ -24,8 +27,17 @@ const SCORE_DISPLAY_CHOICES: { key: ScoreDisplayMode; label: string; desc: strin
   { key: "off", label: "Off", desc: "nothing shown" },
 ];
 
-export function PresetsCard({ choice: presetChoice }: { choice: TrustPresetChoice }) {
+export function PresetsCard({
+  choice: presetChoice,
+  tuning: control,
+}: {
+  choice: TrustPresetChoice;
+  /** Score tuning, for an Account whose Policy includes it; nothing is shown otherwise. */
+  tuning?: ScoreTuningControl | null;
+}) {
   const { serverPreset, presetLoading, activePreset, setPresetMutation, handlePresetChange } = presetChoice;
+  const tuning = control?.tuning?.canTune ? control.tuning : null;
+  const [editingWeights, setEditingWeights] = useState(false);
   // Rendered from one list so labels can't drift from the store's values.
   const [scoreDisplayMode, setScoreDisplayModeChoice] = useScoreDisplayMode();
   const [tierGranularity, setTierGranularityChoice] = useTierGranularity();
@@ -76,6 +88,15 @@ export function PresetsCard({ choice: presetChoice }: { choice: TrustPresetChoic
           </Link>
         </p>
 
+        {tuning && control && (
+          <AlgorithmPicker
+            algorithms={tuning.algorithms}
+            current={tuning.algorithm}
+            pending={control.pickAlgorithm.isPending}
+            onPick={(name) => control.pickAlgorithm.mutate(name)}
+          />
+        )}
+
         {presetLoading && !serverPreset ? (
           <div className="grid grid-cols-3 gap-2" data-testid="row-presets-chips-loading">
             {[0, 1, 2].map((i) => (
@@ -86,13 +107,15 @@ export function PresetsCard({ choice: presetChoice }: { choice: TrustPresetChoic
             ))}
           </div>
         ) : (
-          <div className="grid grid-cols-3 gap-2" data-testid="row-presets-chips">
+          <div
+            className={tuning ? "grid grid-cols-2 gap-2 sm:grid-cols-4" : "grid grid-cols-3 gap-2"}
+            data-testid="row-presets-chips"
+          >
             {/* Label + description come from trustThreshold, the shared preset
                 vocabulary — the topic-page filter reads the same helpers, so the
                 two surfaces can't drift into calling one setting by two names. */}
-            {(["relax", "default", "strict"] as const)
-              .map((key) => ({ key, label: presetDisplayLabel(key), desc: presetDescription(key) }))
-              .map((preset) => {
+            {BUILTIN_PRESETS.map((key) => ({ key, label: presetDisplayLabel(key), desc: presetDescription(key) })).map(
+              (preset) => {
                 const isActive = activePreset === preset.key;
                 const isPendingThis = setPresetMutation.isPending && setPresetMutation.variables === preset.key;
                 return (
@@ -120,8 +143,54 @@ export function PresetsCard({ choice: presetChoice }: { choice: TrustPresetChoic
                     <span className="mt-0.5 block text-[10px] text-slate-500 dark:text-slate-400">{preset.desc}</span>
                   </button>
                 );
-              })}
+              },
+            )}
+            {tuning && (
+              <button
+                onClick={() => setEditingWeights((open) => !open)}
+                aria-expanded={editingWeights}
+                className={
+                  "cursor-pointer rounded-xl border px-3 py-2.5 text-center transition-all duration-200 " +
+                  (activePreset === "custom"
+                    ? "border-brand-accent/30 bg-brand-deep/5 ring-1 ring-brand-accent/20"
+                    : "border-slate-200 bg-slate-50 hover:border-slate-300 hover:bg-slate-100 dark:border-slate-800 dark:bg-slate-900 dark:hover:border-slate-700 dark:hover:bg-slate-800")
+                }
+                data-testid="chip-preset-custom"
+              >
+                <span
+                  className={
+                    "block text-xs font-bold " +
+                    (activePreset === "custom" ? "text-brand-deep" : "text-slate-500 dark:text-slate-400")
+                  }
+                >
+                  {presetDisplayLabel("custom")}
+                </span>
+                <span className="mt-0.5 block text-[10px] text-slate-500 dark:text-slate-400">
+                  {presetDescription("custom")}
+                </span>
+              </button>
+            )}
           </div>
+        )}
+
+        {tuning && editingWeights && control && (
+          <div className="rounded-xl border border-slate-200 p-4 dark:border-slate-800">
+            <CustomWeightsEditor
+              params={tuning.params}
+              defaults={tuning.defaults}
+              saved={tuning.custom}
+              saving={control.saveWeights.isPending}
+              errors={control.weightErrors}
+              onSave={(weights) => control.saveWeights.mutate(weights)}
+            />
+          </div>
+        )}
+
+        {activePreset === "custom" && (
+          <p className="text-xs text-slate-500 dark:text-slate-400" data-testid="text-preset-custom-active">
+            You&rsquo;re on <span className="font-semibold text-slate-700 dark:text-slate-200">Custom</span>:{" "}
+            {presetDescription("custom").toLowerCase()}. Picking a preset above switches away from it.
+          </p>
         )}
 
         {/* How people's verification is SHOWN — sibling of the preset above:

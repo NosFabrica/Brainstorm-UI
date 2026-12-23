@@ -1,4 +1,4 @@
-/** Said on a draft's card where the model had the person's own posts to write it by (lib/assistant/writing/voice). */
+/** Said on a draft's card where the model had the person's own posts or articles to write it by (lib/assistant/writing/voice). */
 import { PenLine } from "lucide-react";
 
 export function Voiced({ by }: { by: { voiced?: boolean } }) {

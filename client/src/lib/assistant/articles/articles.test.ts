@@ -2,7 +2,7 @@
 import { openDesk } from "@/lib/assistant/writing/writing";
 import { beforeEach, describe, expect, it } from "vitest";
 import { newArticle, type ArticleDraft } from "@/lib/articles/article";
-import type { ToolCall } from "@/lib/assistant/types";
+import type { AgentMessage, ToolCall } from "@/lib/assistant/types";
 import { articles, type ArticleBench } from "./articles";
 
 let kept: ArticleDraft[];
@@ -24,19 +24,19 @@ const bench = (here: string | null = null): ArticleBench => ({
   tidy: async (text) => text.trim(),
   newId: () => `new${++tails}`,
 });
-const open = (here: string | null = null) => {
+const open = (here: string | null = null, said = "", history: AgentMessage[] = []) => {
   const turn = {
-    history: [],
-    said: "",
+    history,
+    said,
     tail: () => `t${++tails}`,
     doing: () => {},
     ended: false,
-    mine: [],
+    mine: { posts: [], articles: [] },
     toAsk: () => null,
     desk: openDesk(
       () => [],
       () => [],
-      () => [],
+      () => ({ posts: [], articles: [] }),
     ),
   };
   const cap = articles.open({ articles: bench(here) } as never, turn)!;
@@ -72,6 +72,31 @@ describe("planning one", () => {
     ]);
     expect(kept).toEqual([]);
     expect(await call("plan_article", { angles: [] })).toMatchObject({ status: "problems" });
+  });
+});
+
+describe("the outline of a subject they said nothing about", () => {
+  const NOTES =
+    "write it from this: the last tram left at eleven, the depot chose the hour, nobody wrote down why. ".repeat(3);
+  const asked = (...texts: string[]): AgentMessage[] => texts.map((text) => ({ role: "user", text }));
+  const outline = async (said: string, ...before: string[]) =>
+    (await open(null, said, asked(...before)).call("plan_article", { title: "Trams", outline: ["One", "Two"] }))
+      .message;
+
+  it("is what there is to write from, and only then", async () => {
+    expect(await outline("the first one", "an article on night trams")).toContain("generally known");
+    expect(await outline("the first one", NOTES)).not.toContain("generally known");
+    expect(await outline(NOTES)).not.toContain("generally known");
+    // What they said earlier, of something else, isn't about this.
+    expect(await outline("the first one", NOTES, "thanks", "now an article on night trams")).toContain(
+      "generally known",
+    );
+  });
+
+  it("isn't said of angles, which they have yet to choose between", async () => {
+    const angles = [1, 2].map((n) => ({ name: `Angle ${n}`, about: "x" }));
+    const { message } = await open(null, "an article on night trams").call("plan_article", { angles });
+    expect(message).not.toContain("generally known");
   });
 });
 
