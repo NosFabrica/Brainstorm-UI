@@ -13,6 +13,7 @@ import {
   eventDateTile,
   isUpcoming,
   relativeEventTime,
+  timeThere,
 } from "@/lib/calendarEvent";
 import { RsvpButton } from "@/components/share/RsvpButton";
 import { useLightbox } from "@/components/share/Lightbox";
@@ -337,7 +338,12 @@ export function EventHero({ event }: { event: MinimalEvent }) {
                 <EventDateTile startSec={e.startSec} size="sm" />
                 <div className="min-w-0" data-testid="event-hero-when">
                   <div className="font-medium text-slate-900 dark:text-slate-100">{when}</div>
-                  {tz && <div className="text-xs text-slate-500 dark:text-slate-400">{tz.replace(/_/g, " ")}</div>}
+                  {/* The time above is the reader's own: the zone it is in goes with the time there. */}
+                  {tz && (
+                    <div className="text-xs text-slate-500 dark:text-slate-400">
+                      {(!e.isDateOnly && timeThere(e.startSec, tz)) || tz.replace(/_/g, " ")}
+                    </div>
+                  )}
                 </div>
               </div>
             )}

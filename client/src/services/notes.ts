@@ -12,9 +12,10 @@ import { requireActiveAccount, signAs } from "@/accounts/signing";
 import { getSeenRelays } from "applesauce-core/helpers/relays";
 import type { ArticleDraft } from "@/lib/articles/article";
 import { articleTemplate } from "@/lib/articles/template";
-import { cantAnswer, postTemplate, textsOf, unpicked, type PostWords } from "@/lib/postTemplate";
+import { madeTemplate, type MadeWords } from "@/lib/making";
+import { addressOf, cantAnswer, postTemplate, textsOf, unpicked, type PostWords } from "@/lib/postTemplate";
 import { repostTemplate } from "@/lib/repostTemplate";
-import { relayHintFor, tagWithHint } from "@/lib/relayRouting";
+import { outboxRelaysFromDb, relayHintFor, tagWithHint } from "@/lib/relayRouting";
 import { publishToRelays } from "@/services/nostr";
 
 /** Signs and publishes a post. Throws when it isn't ready or isn't signed, or no relay takes it. */
@@ -90,6 +91,21 @@ export async function publishArticle(draft: ArticleDraft): Promise<NostrEvent> {
   return signed;
 }
 
+/**
+ * Signs and publishes a calendar event or a poll (lib/making), its key the event's own name: sent
+ * again, it is the same event. Throws where it isn't ready or isn't signed, or no relay takes it.
+ */
+export async function publishMade(post: MadeWords & { key: string }): Promise<NostrEvent> {
+  const account = requireActiveAccount();
+  // A poll's votes are asked for where its author posts: readers look there, and so does its card.
+  const relays = outboxRelaysFromDb(account.pubkey);
+  const template = madeTemplate(post, { id: post.key, now: Math.floor(Date.now() / 1000), relays });
+  const signed = (await signAs(account, template)) as NostrEvent;
+  const sent = await publishToRelays(signed as never);
+  if (!sent.success) throw new Error(sent.error || `No relay took the ${post.makes.what}.`);
+  return signed;
+}
+
 /** Signs and publishes a repost (NIP-18). Throws where it can't be, isn't signed, or no relay takes it. */
 export async function publishRepost(on: NostrEvent): Promise<NostrEvent> {
   const why = cantAnswer(on);
@@ -117,6 +133,7 @@ export async function deletePost(...posts: NostrEvent[]): Promise<void> {
     content: "",
     tags: [
       ...posts.map((post) => tagWithHint("e", post.id, relayHintFor(account.pubkey))),
+      ...posts.flatMap((post) => (addressOf(post) ? [["a", addressOf(post)!]] : [])),
       ...[...new Set(posts.map((post) => String(post.kind)))].map((kind) => ["k", kind]),
       ...new Map(posts.flatMap((post) => post.tags.filter((t) => t[0] === "p").map((t) => [t[1], t]))).values(),
     ],

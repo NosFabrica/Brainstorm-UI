@@ -16,6 +16,7 @@ import type { AgentMessage } from "@/lib/assistant";
 import { settingOf, type SettingChange } from "@/lib/assistant/settings/catalog";
 import { accountKey } from "@/lib/accountStorage";
 import type { ItemValues } from "@/lib/listItem";
+import type { Making } from "@/lib/making";
 import type { PostWords } from "@/lib/postTemplate";
 import type { ThreadSent } from "@/services/notes";
 import { withAnswersShort } from "@/lib/assistant/turn";
@@ -35,6 +36,8 @@ export type HeldChange = SettingChange & { state: ChangeState; heard: ChangeStat
 /** A post as it is held, until it is published or thrown away: its words, and what they are for. */
 export interface HeldPost extends PostWords {
   key: string;
+  /** What it is instead of a post, where it is an event or a poll (lib/making): `text` is its title or its question. */
+  makes?: Making;
   /** How far its thread has got, where publishing it stopped partway: what goes on goes on from here. */
   sent?: ThreadSent;
 }

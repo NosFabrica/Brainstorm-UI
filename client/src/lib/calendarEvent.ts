@@ -85,6 +85,26 @@ export function formatEventDate(startSec: number, isDateOnly: boolean): string {
   return `${datePart} · ${d.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" })}`;
 }
 
+/** An event's start on the clock of the zone it is in, "Fri, Jan 1, 8:00 PM in Lisbon": null where that reads as it does here, or it names no zone. */
+export function timeThere(startSec: number, zone: string | undefined): string | null {
+  if (!startSec || !zone) return null;
+  const say = (timeZone?: string) =>
+    new Date(startSec * 1000).toLocaleString(undefined, {
+      weekday: "short",
+      month: "short",
+      day: "numeric",
+      hour: "numeric",
+      minute: "2-digit",
+      timeZone,
+    });
+  try {
+    const there = say(zone);
+    return there === say() ? null : `${there} in ${zone.split("/").at(-1)!.replace(/_/g, " ")}`;
+  } catch {
+    return null;
+  }
+}
+
 export const isUpcoming = (startSec: number): boolean => startSec >= Math.floor(Date.now() / 1000);
 
 /** When the event is over: its `end`, else the end of its day for a
