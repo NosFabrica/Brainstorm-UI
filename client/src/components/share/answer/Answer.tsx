@@ -31,7 +31,7 @@ import {
   useSaid,
   wantAnswer,
 } from "@/lib/answerBox";
-import { useAnswerDrafts } from "@/lib/answerDrafts";
+import { firstWords, useAnswerDrafts } from "@/lib/answerDrafts";
 import { commentedOn, isReplyTo, saidCount, shortCount, underWays, type UnderAs } from "@/lib/answerWays";
 import type { MinimalEvent } from "@/lib/noteRefs";
 import { lazyWithReload } from "@/lib/lazyWithReload";
@@ -214,7 +214,8 @@ export function AnswerRow({
   const ways = underWays(event);
   if (!ways.length) return null;
   const answer = ways.find((as) => as !== "quote" && as !== "repost");
-  const begun = answer && drafts.find((d) => d.on.event.id === event.id && d.as === answer)?.text;
+  const draft = drafts.find((d) => d.on.event.id === event.id && d.as === answer);
+  const begun = draft && firstWords(draft);
   const word = isReplyTo(event) ? "reply" : "comment";
   return (
     <div className="space-y-2">
@@ -312,10 +313,10 @@ export function AnswerPlace({
             on={{ event: event as NostrEvent, author }}
             as={as}
             sheet={narrow}
-            onClose={closeAnswer}
-            onPublished={(published) => {
-              addSaid({ on: event.id, as, event: published });
-              closeAnswer();
+            onClose={() => closeAnswer()}
+            onPublished={(published, thread) => {
+              addSaid({ on: event.id, as, event: published, ...(thread && { thread }) });
+              closeAnswer(event.id);
             }}
           />
         </Suspense>

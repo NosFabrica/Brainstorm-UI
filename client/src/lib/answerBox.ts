@@ -21,6 +21,8 @@ export interface SaidHere {
   on: string;
   as: UnderAs;
   event: NostrEvent;
+  /** Every post of it, where it went on into a thread. */
+  thread?: NostrEvent[];
   /** Relays were asked to delete it. */
   deleted?: boolean;
 }
@@ -40,7 +42,9 @@ export function openAnswer(on: string, as: UnderAs, at?: string): void {
   forgetWanted();
   tell();
 }
-export function closeAnswer(): void {
+/** Shuts the box; said which post it is under, only if it is still the one open. */
+export function closeAnswer(on?: string): void {
+  if (on && open?.on !== on) return;
   open = null;
   tell();
 }

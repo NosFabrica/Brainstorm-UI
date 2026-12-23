@@ -8,7 +8,7 @@
 import { ChevronRight } from "lucide-react";
 import type { WaitingDraft } from "@/components/items/assistant/conversationStore";
 import type { ArticleDraft } from "@/lib/articles/article";
-import type { AnswerDraft } from "@/lib/answerDrafts";
+import { firstWords, type AnswerDraft } from "@/lib/answerDrafts";
 import { postKindOf } from "@/lib/postTemplate";
 import { relativeTime } from "@/lib/relativeTime";
 
@@ -89,7 +89,7 @@ export function DraftsTray({
             what={NAMES[draft.as]}
             on={draft.on.author}
             at={draft.at}
-            words={draft.text}
+            words={firstWords(draft)}
             onOpen={() => onOpenAnswer(draft)}
           />
         ))}
