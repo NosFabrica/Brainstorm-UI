@@ -18,6 +18,7 @@ import type { NoticesRead, ReadNotices } from "@/lib/assistant/notices/notices";
 import type { RelayBench } from "@/lib/assistant/relays/tools";
 import type { SearchBench, SearchChart, SearchFeature, SearchRead } from "@/lib/assistant/search/search";
 import type { Instruction } from "@/lib/assistant/instructions/format";
+import type { ArticleBench, ArticleMade, ArticlePlan } from "@/lib/assistant/articles/articles";
 import type { Answering } from "@/lib/assistant/posts/posts";
 import type { PostWords } from "@/lib/postTemplate";
 
@@ -74,6 +75,7 @@ export type TurnStep =
   | { at: "notices" }
   | { at: "find"; what: FindWhat; words: string }
   | { at: "post" }
+  | { at: "article" }
   | { at: "screen" }
   | { at: "people"; name: string }
   | { at: "settings" }
@@ -125,6 +127,8 @@ export interface TurnDeps<T extends { tags: string[][] }> {
    * names, are found (lib/assistant/posts). Without it, only posts of their own are drafted.
    */
   answering?: Answering;
+  /** The articles the person is writing, where it may draft one and suggest changes to it (lib/assistant/articles). */
+  articles?: ArticleBench;
   /** Reads the person's feed, where it may (`read_feed`): the latest posts of the people they follow. */
   feed?: (ask: { limit: number }) => Promise<FeedRead>;
   /** Reads what reached the person about their own posts, where it may (`read_notifications`). */
@@ -181,6 +185,10 @@ export interface TurnParts<T> {
   outcomes: AddOutcome<T>[];
   /** The posts drafted in the turn, in the order drafted: one drafted again is here once, as it last was. */
   posts: PostDraft[];
+  /** The articles the turn drafted or suggested changes to: each once, as it last was. */
+  articles: ArticleMade[];
+  /** What it proposed an article be, for the person to choose from. */
+  plans: ArticlePlan[];
   /** The feed, where the turn read it: as it was last read. */
   feed: FeedRead | null;
   /** The person's notifications, where the turn read them: as they were last read. */

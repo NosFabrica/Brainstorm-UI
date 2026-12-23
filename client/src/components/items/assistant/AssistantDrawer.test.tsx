@@ -4,6 +4,7 @@
  * conversation, and nothing is signed until the admin presses Publish.
  */
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { useEffect, useMemo, useState } from "react";
 import type { NostrEvent } from "nostr-tools";
 import { neventEncode } from "nostr-tools/nip19";
 import { act, fireEvent, renderHook, screen, waitFor, within } from "@testing-library/react";
@@ -353,6 +354,8 @@ import { AssistantProvider, useAssistant } from "./AssistantProvider";
 import { useOnScreen } from "@/hooks/useAssistant";
 import type { OnScreen } from "@/lib/assistant/screen/screen";
 import { closeAnswer, useOpenAnswer } from "@/lib/answerBox";
+import { newArticle } from "@/lib/articles/article";
+import { articleDrafts, keepArticle } from "@/lib/articles/drafts";
 import { keepAnswerDraft } from "@/lib/answerDrafts";
 import { listChats, loadConversation } from "./conversationStore";
 
@@ -762,6 +765,7 @@ describe("the Brainstorm Assistant", () => {
     expect(welcome.getAllByTestId("assistant-make").map((w) => w.getAttribute("data-make"))).toEqual([
       "post",
       "answer",
+      "article",
       "list",
     ]);
     expect(screen.getByTestId("assistant-welcome")).toHaveTextContent("Nothing is published until you press Publish");
@@ -4177,6 +4181,42 @@ describe("the Brainstorm Assistant, besides lists", () => {
       expect(makes).toEqual(["post", "list"]);
       expect(state.asked).toHaveLength(0);
       expect(screenRead).not.toHaveBeenCalled();
+    });
+
+    it("sits beside an article being written, and what it suggests stays out of the writer's words", async () => {
+      keepArticle(state.me, { ...newArticle("one"), title: "Night trams", body: "One.\n\nTwo." });
+      const on: OnScreen = { kind: "article", id: "one", title: "Night trams", begun: true };
+      const show = vi.fn();
+      const Room = () => {
+        useOnScreen(on);
+        const page = useAssistantPage();
+        const [element, setElement] = useState<HTMLElement | null>(null);
+        const room = useMemo(() => ({ element, open: vi.fn(), close: vi.fn(), show }), [element]);
+        useEffect(() => page?.beside(room), [page, room]);
+        return <aside ref={setElement} />;
+      };
+      state.replies = [
+        { text: null, toolCalls: [{ id: "r1", name: "read_article", input: {} }] },
+        { text: null, toolCalls: [{ id: "c1", name: "change_article", input: { from: 2, text: "Too." } }] },
+        says("Shorter."),
+      ];
+      renderWithProviders(
+        <AssistantProvider>
+          <Room />
+        </AssistantProvider>,
+      );
+      const panel = await screen.findByTestId("assistant-beside");
+      expect(screen.queryByTestId("add-by-asking-open")).toBeNull();
+      ["Draft the next section", "Tighten a paragraph", "Other titles"].forEach((label, i) =>
+        expect(offered()[i]).toContain(label),
+      );
+      await userEvent.click(within(panel).getByText("Tighten a paragraph"));
+      await screen.findByText("Shorter.");
+      expect(systemOf(0)).toContain("the article they are writing");
+      const [draft] = articleDrafts(state.me);
+      expect(draft).toMatchObject({ body: "One.\n\nTwo.", changes: [{ was: ["Two."], text: "Too." }] });
+      await userEvent.click(screen.getByRole("button", { name: "See it in your article" }));
+      expect(show).toHaveBeenCalledOnce();
     });
 
     it("opens at its top on a small screen, where what to do is, and not at its end", async () => {

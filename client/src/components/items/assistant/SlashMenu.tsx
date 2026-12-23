@@ -9,6 +9,7 @@ import {
   BarChart3,
   Bell,
   Compass,
+  FileText,
   ListPlus,
   MessageCircle,
   PenLine,
@@ -29,6 +30,7 @@ import { isTouchScreen } from "@/lib/touchScreen";
 /** A picture for those that have one here; a skill added later has the plain one until it's given its own. */
 const ICONS: Record<string, LucideIcon> = {
   post: PenLine,
+  article: FileText,
   reply: Reply,
   answer: Reply,
   comment: MessageCircle,

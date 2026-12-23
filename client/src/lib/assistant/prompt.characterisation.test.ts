@@ -53,6 +53,13 @@ const CONFIGS: [string, Partial<TurnDeps<Listed>>][] = [
         people: async () => [],
         held: () => undefined,
       },
+      articles: {
+        here: null,
+        begun: () => [{ id: "a1", title: "Night trams", subtitle: "", body: "One.", topics: [], at: 1 }],
+        keep: () => true,
+        tidy: async (text) => text,
+        newId: () => "a2",
+      },
       notices: async () => ({ shown: [], more: 0, others: 0 }),
       find: async (ask) => ({ ask, things: [], feeds: [], more: false, href: "/" }),
     },

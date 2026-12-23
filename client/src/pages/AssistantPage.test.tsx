@@ -36,7 +36,7 @@ describe("AssistantPage", () => {
   it("hands the assistant the page to draw on, under the app's header", () => {
     const hold = vi.fn();
     const { unmount } = render(
-      <AssistantPageContext.Provider value={{ hold }}>
+      <AssistantPageContext.Provider value={{ hold, beside: vi.fn() }}>
         <AssistantPage />
       </AssistantPageContext.Provider>,
     );
@@ -64,7 +64,7 @@ describe("AssistantPage", () => {
     // The admin claim rides on the Session's token, so a token being renewed is an assistant unknown.
     const hold = vi.fn();
     const withAssistant = (
-      <AssistantPageContext.Provider value={{ hold }}>
+      <AssistantPageContext.Provider value={{ hold, beside: vi.fn() }}>
         <AssistantPage />
       </AssistantPageContext.Provider>
     );
@@ -87,7 +87,7 @@ describe("AssistantPage", () => {
     vi.useFakeTimers();
     try {
       const { rerender } = render(
-        <AssistantPageContext.Provider value={{ hold: vi.fn() }}>
+        <AssistantPageContext.Provider value={{ hold: vi.fn(), beside: vi.fn() }}>
           <AssistantPage />
         </AssistantPageContext.Provider>,
       );
@@ -120,7 +120,7 @@ describe("AssistantPage", () => {
     try {
       const box = document.createElement("textarea");
       const { container } = render(
-        <AssistantPageContext.Provider value={{ hold: (el) => void el?.appendChild(box) }}>
+        <AssistantPageContext.Provider value={{ hold: (el) => void el?.appendChild(box), beside: vi.fn() }}>
           <AssistantPage />
         </AssistantPageContext.Provider>,
       );
@@ -153,7 +153,7 @@ describe("AssistantPage", () => {
     document.body.appendChild(box);
     try {
       const withAssistant = (
-        <AssistantPageContext.Provider value={{ hold: vi.fn() }}>
+        <AssistantPageContext.Provider value={{ hold: vi.fn(), beside: vi.fn() }}>
           <AssistantPage />
         </AssistantPageContext.Provider>
       );
