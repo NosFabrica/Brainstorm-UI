@@ -68,13 +68,13 @@ export function useNotices(me: string): Notices {
 
   const { follows, ready } = useMyFollows();
   const mutedOf = useMutedPeople(me);
-  // Asked once those events are in, and only of people their follows and mutes don't already place.
+  // Asked as they arrive, each once (services/trustSignals gathers them), and only of people their follows and mutes don't already place.
   const people = useMemo(
     () =>
-      settled && ready
+      ready
         ? [...new Set(events.map((e) => e.pubkey))].filter((pk) => pk !== me && !follows.has(pk) && !mutedOf(pk))
         : [],
-    [settled, ready, events, me, follows, mutedOf],
+    [ready, events, me, follows, mutedOf],
   );
   const scoreOf = useReaderScores(me, people);
 

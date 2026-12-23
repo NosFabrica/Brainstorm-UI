@@ -17,7 +17,7 @@ import { apiClient } from "@/services/api";
 import { runOf } from "@/lib/graperankRun";
 import { accountKey } from "@/lib/accountStorage";
 import { HISTORY_BASE, INFLUENCE_BASE, OVERVIEW_BASE, STATS_BASE } from "@/services/queries/userReads";
-import { READER_SCORES_BASE } from "@/services/readerScores";
+import { refreshReaderScores } from "@/services/readerScores";
 
 export const GRAPERANK_RESULT_KEY = ["/user/graperankResult"] as const;
 
@@ -116,7 +116,8 @@ export function settledAfterTrigger(data: unknown, triggeredAt: number, now: num
  * page had open.
  */
 export function invalidateOwnScoreReads(queryClient: QueryClient, pubkey: string): void {
-  for (const base of [OVERVIEW_BASE, INFLUENCE_BASE, STATS_BASE, HISTORY_BASE, READER_SCORES_BASE, "/networkAlerts"]) {
+  for (const base of [OVERVIEW_BASE, INFLUENCE_BASE, STATS_BASE, HISTORY_BASE, "/networkAlerts"]) {
     void queryClient.invalidateQueries({ queryKey: [base, pubkey] });
   }
+  refreshReaderScores();
 }

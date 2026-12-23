@@ -20,7 +20,10 @@ vi.mock("@/services/socialActions", () => ({
   getFollowedPubkeys: (e: { tags: string[][] } | null) => new Set((e?.tags ?? []).map((t) => t[1])),
   getMutedPubkeys: (e: { tags: string[][] } | null) => new Set((e?.tags ?? []).map((t) => t[1])),
 }));
-vi.mock("@/services/readerScores", () => ({ readerScores: async () => new Map(Object.entries(h.scores)) }));
+vi.mock("@/services/readerScores", async (actual) => ({
+  ...(await actual<typeof import("@/services/readerScores")>()),
+  readerTrustNow: () => ({ lookup: async (pk: string) => ({ influence: h.scores[pk] ?? null, flagged: false }) }),
+}));
 vi.mock("@/lib/noticePrefs", () => ({ readNoticePrefs: () => ({ device: false, seenAt: h.seenAt }) }));
 
 import { readNotices } from "./notices";
