@@ -5,6 +5,7 @@
  */
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type { NostrEvent } from "nostr-tools";
+import { neventEncode } from "nostr-tools/nip19";
 import { act, fireEvent, renderHook, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { renderWithProviders } from "@/test/utils";
@@ -28,6 +29,8 @@ const {
   people,
   feedRead,
   screenRead,
+  waitingRead,
+  postsFound,
   settingNow,
   settingApply,
 } = vi.hoisted(() => ({
@@ -99,6 +102,8 @@ const {
   feedRead: vi.fn(),
   // What is on screen, read (services/assistant/screen).
   screenRead: vi.fn(),
+  waitingRead: vi.fn(async (..._: unknown[]): Promise<unknown> => []),
+  postsFound: vi.fn(async (..._: unknown[]): Promise<unknown> => []),
   // A setting read and a change applied, in the browser (services/assistant/settings).
   settingNow: vi.fn(),
   settingApply: vi.fn(),
@@ -131,6 +136,12 @@ vi.mock("@/services/assistant/posts", async (original) => ({
   findPeople: (name: string) => people(name),
 }));
 vi.mock("@/services/assistant/feed", () => ({ readFeed: (...args: unknown[]) => feedRead(...args) }));
+// What waits for the person, and the posts a search for one finds (services/assistant).
+vi.mock("@/services/assistant/waiting", () => ({ readWaiting: (...args: unknown[]) => waitingRead(...args) }));
+vi.mock("@/services/assistant/pickPost", async (original) => ({
+  ...(await original<typeof import("@/services/assistant/pickPost")>()),
+  postsFor: (...args: unknown[]) => postsFound(...args),
+}));
 vi.mock("@/services/assistant/screen", () => ({ readScreen: (...args: unknown[]) => screenRead(...args) }));
 vi.mock("@/services/assistant/settings", () => ({
   readSetting: (...args: unknown[]) => settingNow(...args),
@@ -744,11 +755,10 @@ describe("the Brainstorm Assistant", () => {
     const user = await open();
     // Brainstorm AI thinks from the start: there is nothing to set up first.
     const welcome = within(screen.getByTestId("assistant-welcome"));
-    expect(welcome.getByRole("heading")).toHaveTextContent("What do you want to make?");
+    expect(welcome.getByRole("heading")).toHaveTextContent("What do you want to do?");
     expect(welcome.getAllByTestId("assistant-make").map((w) => w.getAttribute("data-make"))).toEqual([
       "post",
-      "reply",
-      "quote",
+      "answer",
       "list",
     ]);
     expect(screen.getByTestId("assistant-welcome")).toHaveTextContent("Nothing is published until you press Publish");
@@ -3989,7 +3999,7 @@ describe("the Brainstorm Assistant, besides lists", () => {
     expect(screen.queryByTestId("assistant-make")).toBeNull();
     await user.click(within(chip).getByRole("button", { name: "Take it off" }));
     expect(screen.queryByTestId("assistant-attached")).toBeNull();
-    expect(screen.getByTestId("assistant-welcome")).toHaveTextContent("What do you want to make?");
+    expect(screen.getByTestId("assistant-welcome")).toHaveTextContent("What do you want to do?");
 
     await user.keyboard("{Escape}");
     await user.click(await screen.findByRole("button", { name: "Reply" }));
@@ -4003,6 +4013,118 @@ describe("the Brainstorm Assistant, besides lists", () => {
     expect(told).toContain("Does the 28 run late?");
     expect(screen.getByTestId("assistant-said-on")).toHaveTextContent("Replying to alice");
     expect(screen.getByTestId("answer-on")).toHaveTextContent("Does the 28 run late?");
+  });
+
+  describe("opening on what waits for the person", () => {
+    const ana = { event: { ...trams, content: "Is it the 28?" } as NostrEvent, author: "Ana" };
+    const bo = { event: { ...trams, id: "8".repeat(64), content: "Ferry's back" } as NostrEvent, author: "Bo" };
+    const waiting = () => screen.findByTestId("assistant-opening-waiting");
+    beforeEach(() => {
+      waitingRead.mockReset().mockResolvedValue([]);
+      postsFound.mockReset().mockResolvedValue([]);
+      feedRead.mockReset().mockResolvedValue({ notes: [], follows: 0 });
+    });
+
+    it("leads with who answered them, and a press on Reply has that post in hand, with no model asked", async () => {
+      waitingRead.mockResolvedValue([{ post: ana, what: "reply" }]);
+      anywhere();
+      const user = await open();
+      const card = await waiting();
+      expect(card).toHaveTextContent("Waiting for you");
+      expect(card).toHaveTextContent("Is it the 28?");
+      expect(feedRead).not.toHaveBeenCalled();
+      await user.click(within(card).getByRole("button", { name: "Reply to Ana" }));
+      expect(screen.getByTestId("assistant-attached")).toHaveTextContent("Replying to Ana");
+      expect(screen.getByTestId("add-by-asking-input")).toHaveFocus();
+      expect(state.asked).toEqual([]);
+    });
+
+    it("has the last draft left unfinished with them, a press from where it was left", async () => {
+      keepAnswerDraft(ME, { as: "reply", on: ana, text: "It is, until one", people: [] });
+      anywhere();
+      const user = await open();
+      const card = await waiting();
+      expect(card).toHaveTextContent("Your unfinished reply to Ana");
+      await user.click(within(card).getByRole("button", { name: /It is, until one/ }));
+      expect(screen.queryByTestId("assistant-welcome")).toBeNull();
+      localStorage.clear();
+    });
+
+    it("has a few posts of the people they follow where nothing waits", async () => {
+      feedRead.mockResolvedValue({ notes: [bo], follows: 3 });
+      anywhere();
+      await open();
+      const card = await screen.findByTestId("assistant-opening-feed");
+      expect(card).toHaveTextContent("Ferry's back");
+      expect(screen.queryByTestId("assistant-opening-waiting")).toBeNull();
+    });
+
+    it("says nothing of it where neither can be read, and still offers what there is to make", async () => {
+      waitingRead.mockRejectedValue(new Error("no relay"));
+      feedRead.mockRejectedValue(new Error("no relay"));
+      anywhere();
+      await open();
+      await waitFor(() => expect(screen.queryByTestId("assistant-opening-reading")).toBeNull());
+      expect(screen.getAllByTestId("assistant-make")).not.toHaveLength(0);
+      expect(screen.queryByTestId("add-by-asking-error")).toBeNull();
+    });
+
+    it("reads nothing until it is opened, nor over a page that has its own things to do", async () => {
+      anywhere();
+      await screen.findByTestId("add-by-asking-open");
+      expect(waitingRead).not.toHaveBeenCalled();
+    });
+
+    it("picks a post to reply to or quote from real ones, and asks for no link", async () => {
+      waitingRead.mockResolvedValue([{ post: ana, what: "reply" }]);
+      feedRead.mockResolvedValue({ notes: [bo], follows: 3 });
+      anywhere();
+      const user = await open();
+      await user.click(screen.getByRole("button", { name: /Reply or quote/ }));
+      const picker = await screen.findByTestId("assistant-pick-post");
+      expect(await within(picker).findByText("Ferry's back")).toBeInTheDocument();
+      expect(picker).toHaveTextContent("Answered you");
+      expect(picker).toHaveTextContent("From people you follow");
+      expect(picker).not.toHaveTextContent(/link/i);
+      await user.click(within(picker).getByRole("button", { name: "Quote Bo" }));
+      expect(screen.queryByTestId("assistant-pick-post")).toBeNull();
+      expect(screen.getByTestId("assistant-attached")).toHaveTextContent("Quoting Bo");
+    });
+
+    it("finds another by a name or words", async () => {
+      postsFound.mockResolvedValue([bo]);
+      anywhere();
+      const user = await open();
+      await user.click(screen.getByRole("button", { name: /Reply or quote/ }));
+      await user.type(await screen.findByRole("searchbox", { name: "Find a post" }), "ferry");
+      const picker = screen.getByTestId("assistant-pick-post");
+      await user.click(await within(picker).findByRole("button", { name: "Reply to Bo" }));
+      expect(postsFound).toHaveBeenLastCalledWith("ferry", ME);
+      expect(screen.getByTestId("assistant-attached")).toHaveTextContent("Replying to Bo");
+    });
+
+    it("has the same from the / menu, with what was typed kept", async () => {
+      anywhere();
+      const user = await open();
+      await user.type(screen.getByTestId("add-by-asking-input"), "/quote ");
+      expect(await screen.findByTestId("assistant-pick-post")).toBeInTheDocument();
+      await user.click(screen.getByRole("button", { name: "Back to the chat" }));
+      expect(screen.getByTestId("add-by-asking-input")).toHaveValue("");
+    });
+
+    it("shows the post a pasted link is to, to answer or quote, before anything is sent", async () => {
+      postsFound.mockResolvedValue([ana]);
+      anywhere();
+      const user = await open();
+      await user.click(screen.getByTestId("add-by-asking-input"));
+      await user.paste(`nostr:${neventEncode({ id: trams.id })}`);
+      const linked = await screen.findByTestId("assistant-linked");
+      expect(linked).toHaveTextContent("Is it the 28?");
+      await user.click(within(linked).getByRole("button", { name: "Reply to Ana" }));
+      expect(screen.getByTestId("add-by-asking-input")).toHaveValue("");
+      expect(screen.getByTestId("assistant-attached")).toHaveTextContent("Replying to Ana");
+      expect(state.asked).toEqual([]);
+    });
   });
 
   describe("over a page that says what it shows", () => {
@@ -4119,7 +4241,7 @@ describe("the Brainstorm Assistant, besides lists", () => {
       const user = await open();
       await user.click(within(screen.getByTestId("assistant-screen")).getByRole("button", { name: /Leave .* out/ }));
       expect(screen.queryByTestId("assistant-screen")).toBeNull();
-      expect(screen.getByTestId("assistant-welcome")).toHaveTextContent("What do you want to make?");
+      expect(screen.getByTestId("assistant-welcome")).toHaveTextContent("What do you want to do?");
       await say(user, "hi");
       await screen.findByText("Hello.");
       expect(systemOf(0)).not.toContain("On their screen:");
@@ -4295,11 +4417,9 @@ describe("the Brainstorm Assistant, besides lists", () => {
     anywhere();
     const user = await open();
     const box = screen.getByTestId("add-by-asking-input");
-    await user.click(screen.getByRole("button", { name: /^Reply/ }));
-    expect(box).toHaveValue("Reply to ");
-    expect(box).toHaveFocus();
     await user.click(screen.getByRole("button", { name: /^Post/ }));
     expect(box).toHaveValue("Write a post about ");
+    expect(box).toHaveFocus();
     // Which list, asked only of whoever wants one.
     expect(screen.queryByTestId("assistant-way")).toBeNull();
     await pickList(user);
@@ -4311,8 +4431,8 @@ describe("the Brainstorm Assistant, besides lists", () => {
     anywhere();
     const user = await open();
     await user.click(screen.getByRole("button", { name: "What I can do" }));
-    await user.click(within(screen.getByTestId("assistant-slash")).getByText("Quote"));
-    expect(screen.getByTestId("add-by-asking-input")).toHaveValue("Quote ");
+    await user.click(within(screen.getByTestId("assistant-slash")).getByText("Trending"));
+    expect(screen.getByTestId("add-by-asking-input")).toHaveValue("What's trending on Nostr today?");
     expect(screen.getByTestId("add-by-asking-input")).toHaveFocus();
   });
 
