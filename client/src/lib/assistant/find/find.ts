@@ -1,7 +1,7 @@
 /**
- * The find capability: something to listen to, watch, read, buy, install, cook, go to or join, and
- * someone to follow, found and shown as cards the person acts on (`find_things`): Play, Watch, Read,
- * View and buy, Get the app, See details. Reads only: nothing plays, opens or is bought until they press.
+ * The find capability: something to listen to, watch, read, buy, install, cook, go to, join, work on
+ * or give to, and someone to follow, found and shown as cards the person acts on (`find_things`): Play,
+ * Watch, Read, View and buy, Get the app, See details, Open. Reads only: nothing plays, opens or is bought until they press.
  *
  * What a card shows and which few are shown is decided here, never by the model: `arrange`. The model
  * says what was asked, in the words that name it, and one sentence beside the cards.
@@ -26,6 +26,13 @@ export const FINDS = {
   books: { tab: "books", said: "books, by title, author or subject" },
   people: { tab: "people", said: "people to follow, by name or by what they say they do" },
   communities: { tab: "communities", said: "communities, groups and public chats, to join" },
+  repos: { tab: "repos", said: "code repositories" },
+  issues: { tab: "issues", said: "issues filed on code: with no words, those still open" },
+  prs: { tab: "prs", said: "pull requests and patches" },
+  nips: { tab: "nips", said: "NIPs, the specs of how Nostr works" },
+  fundraisers: { tab: "fundraisers", said: "fundraisers still raising" },
+  reviews: { tab: "reviews", said: "what people thought of a relay, a mint, a book or a product" },
+  lists: { tab: "lists", said: "lists people made: people to follow, articles, links" },
 } as const;
 export type FindWhat = keyof typeof FINDS;
 export const FIND_WHATS = Object.keys(FINDS) as FindWhat[];
@@ -40,6 +47,14 @@ const NAMED: Partial<Record<FindWhat, { singular: string; plural: string }>> = {
   books: { singular: "book", plural: "books" },
   people: { singular: "person", plural: "people" },
   communities: { singular: "community group", plural: "communities groups" },
+  repos: { singular: "repo repository", plural: "repos repositories" },
+  issues: { singular: "open issue about", plural: "issues" },
+  prs: { singular: "open pr patch pull request about", plural: "prs patches requests" },
+  // "nip-57" is one's name: only the word for them all says nothing.
+  nips: { singular: "spec about", plural: "nips specs" },
+  fundraisers: { singular: "fundraiser", plural: "fundraisers" },
+  reviews: { singular: "review about", plural: "reviews" },
+  lists: { singular: "list", plural: "lists" },
 };
 /** Of these any one shown would be a guess at who they are or where they live: they are asked first. */
 const NEEDS_WORDS: Partial<Record<FindWhat, string>> = {
@@ -70,7 +85,7 @@ export type ThingAct =
   /** `to`: the seller's own page of it, where there is one. */
   | { do: "buy"; to?: string }
   | { do: "get"; to: string }
-  /** Its page here, which has what there is to do: RSVP, directions, follow, join. */
+  /** Its page here, which has what there is to do: RSVP, directions, follow, join, give. */
   | { do: "see" };
 
 export interface FoundThing {
@@ -237,7 +252,7 @@ export function findAskOf(input: unknown): FindAsk | { problem: string } {
 
 const tool: ToolSpec = {
   name: FIND_THINGS,
-  description: `Find something for the person to listen to, watch, read, buy, install, cook, go to or join, or someone to follow. Up to ${FOUND_MOST} are shown to them as cards beside your reply, each with its own button (Play, Watch, Read, View and buy, Get the app, See details) and a link to all of them. You can't press the buttons, and finding plays and buys nothing. What there is:\n${FIND_WHATS.map((w) => `- ${w}: ${FINDS[w].said}`).join("\n")}`,
+  description: `Find something for the person to listen to, watch, read, buy, install, cook, go to, join, work on or give to, or someone to follow. Up to ${FOUND_MOST} are shown to them as cards beside your reply, each with its own button (Play, Watch, Read, View and buy, Get the app, See details, Open) and a link to all of them. You can't press the buttons, and finding plays and buys nothing. What there is:\n${FIND_WHATS.map((w) => `- ${w}: ${FINDS[w].said}`).join("\n")}`,
   inputSchema: {
     type: "object",
     properties: {

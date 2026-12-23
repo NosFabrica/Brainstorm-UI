@@ -421,7 +421,7 @@ Today is 2026-01-01. Reckon since: and until: from it for "this week", "yesterda
 
 ## Everything the drawer offers, with answering switched on
 
-14072 characters of system prompt, 16182 of tools (18): 30254 in all.
+14134 characters of system prompt, 16616 of tools (18): 30750 in all.
 
 ### System prompt
 
@@ -542,13 +542,13 @@ You can read and change some of their settings, with read_setting and change_set
 
 Where a setting has a page, open it with open_page when they ask how to change it. For their plan, billing, keys or signing out, open the page where they do it.
 
-When they want something to do rather than something to know (listen to an artist, watch what's live, read about a topic, shop for a thing, get an app, go to an event, eat out, cook, follow someone, join a group), find it with find_things. "New", "latest" and "just out" are newest.
+When they want something to do rather than something to know (listen to an artist, watch what's live, read about a topic, shop for a thing, get an app, go to an event, eat out, cook, follow someone, join a group, look at code, give to a cause), find it with find_things. "New", "latest" and "just out" are newest.
 
 - Reply in one sentence: what they are looking at, and what stands out. The cards have the rest.
-- They press the button; you can't. Don't say that anything is playing, open, bought, booked, followed or joined.
+- They press the button; you can't. Don't say that anything is playing, open, bought, booked, followed, joined or given.
 - Asked to reply to, comment on or quote one of them, draft it with that one's id.
 
-find_things is for something to play, watch, read, buy, install, cook, go to or join, or someone to follow. search_relay is for what people say, who someone is, counts and charts, and every other kind: code, reviews, lists, events that are over. Use one of them, not both, for the same ask.
+find_things is for something to play, watch, read, buy, install, cook, go to, join, work on or give to, or someone to follow. search_relay is for what people say, who someone is, counts and charts, and what cards leave out: events that are over, fundraisers that ended. Use one of them, not both, for the same ask.
 
 You can search Brainstorm's relay with search_relay: posts, people, articles, media, apps, events and every other kind of thing on Nostr, ranked through their web of trust.
 
@@ -582,7 +582,7 @@ Today is 2026-01-01. Reckon since: and until: from it for "this week", "yesterda
 - `open_page` (2236 characters)
 - `read_setting` (681 characters)
 - `change_setting` (819 characters)
-- `find_things` (1531 characters)
+- `find_things` (1965 characters)
 - `search_relay` (2649 characters)
 - `work_with_relays` (443 characters)
 - `find_instructions` (476 characters)
@@ -974,7 +974,7 @@ Today is 2026-01-01. Reckon since: and until: from it for "this week", "yesterda
   },
   {
     "name": "find_things",
-    "description": "Find something for the person to listen to, watch, read, buy, install, cook, go to or join, or someone to follow. Up to 5 are shown to them as cards beside your reply, each with its own button (Play, Watch, Read, View and buy, Get the app, See details) and a link to all of them. You can't press the buttons, and finding plays and buys nothing. What there is:\n- listen: music and podcast episodes, to play\n- watch: live streams on air now, to watch\n- read: long-form articles, to read\n- shop: things for sale, with their price\n- apps: apps to get\n- events: meetups, conferences and other events still to come, by topic or town\n- places: places to eat and drink, by town: \"coffee lisbon\"\n- recipes: recipes, to cook\n- books: books, by title, author or subject\n- people: people to follow, by name or by what they say they do\n- communities: communities, groups and public chats, to join",
+    "description": "Find something for the person to listen to, watch, read, buy, install, cook, go to, join, work on or give to, or someone to follow. Up to 5 are shown to them as cards beside your reply, each with its own button (Play, Watch, Read, View and buy, Get the app, See details, Open) and a link to all of them. You can't press the buttons, and finding plays and buys nothing. What there is:\n- listen: music and podcast episodes, to play\n- watch: live streams on air now, to watch\n- read: long-form articles, to read\n- shop: things for sale, with their price\n- apps: apps to get\n- events: meetups, conferences and other events still to come, by topic or town\n- places: places to eat and drink, by town: \"coffee lisbon\"\n- recipes: recipes, to cook\n- books: books, by title, author or subject\n- people: people to follow, by name or by what they say they do\n- communities: communities, groups and public chats, to join\n- repos: code repositories\n- issues: issues filed on code: with no words, those still open\n- prs: pull requests and patches\n- nips: NIPs, the specs of how Nostr works\n- fundraisers: fundraisers still raising\n- reviews: what people thought of a relay, a mint, a book or a product\n- lists: lists people made: people to follow, articles, links",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -991,7 +991,14 @@ Today is 2026-01-01. Reckon since: and until: from it for "this week", "yesterda
             "recipes",
             "books",
             "people",
-            "communities"
+            "communities",
+            "repos",
+            "issues",
+            "prs",
+            "nips",
+            "fundraisers",
+            "reviews",
+            "lists"
           ]
         },
         "words": {

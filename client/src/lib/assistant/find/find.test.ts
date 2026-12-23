@@ -34,6 +34,12 @@ describe("somewhere to go, something to cook, someone to follow", () => {
     expect(findAskOf({ what: "recipes", words: "recipes" })).toMatchObject({ words: "" });
   });
 
+  it("keeps a NIP's number, and what an issue is about", () => {
+    expect(findAskOf({ what: "nips", words: "nip-57" })).toMatchObject({ words: "nip-57" });
+    expect(findAskOf({ what: "issues", words: "open issues about search" })).toMatchObject({ words: "search" });
+    expect(findAskOf({ what: "lists", words: "lists of artists" })).toMatchObject({ words: "artists" });
+  });
+
   it("takes when, for events alone", () => {
     expect(findAskOf({ what: "events", when: "weekend" })).toMatchObject({ when: "weekend" });
     expect(findAskOf({ what: "events", when: "someday" })).not.toHaveProperty("when");

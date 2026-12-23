@@ -154,6 +154,18 @@ it("is kept with the conversation, less what only a page needs", () => {
   expect(last.read.things[0].event).toEqual(event);
 });
 
+it("opens code, a NIP and a list, and shows a fundraiser's details and a review to read", () => {
+  const labels = (["repos", "issues", "prs", "nips", "lists", "fundraisers", "reviews"] as const).map((what) => {
+    const { unmount } = show(
+      read([thing({ title: "It", act: { do: "see" } })], { ask: { what, words: "", fresh: false } }),
+    );
+    const label = screen.getByRole("link", { name: /^(Open|Read|See details|View) It$/ }).textContent;
+    unmount();
+    return label;
+  });
+  expect(labels).toEqual(["Open", "Open", "Open", "Open", "Open", "See details", "Read"]);
+});
+
 it("opens an event, a person or a place on its page here, and says where the rest are", () => {
   const see = { do: "see" } as const;
   const { rerender } = show(

@@ -18,6 +18,19 @@ import { platformWords } from "@/lib/appPlatforms";
 import { formatTime } from "@/lib/audioPlayer";
 import { eventEndSec, formatEventDate, parseCalendarEvent, shortPlace } from "@/lib/calendarEvent";
 import { dictionaryRelays } from "@/config/dictionary";
+import { gitItemSummaryOf, gitItemTitleOf } from "@/lib/gitPatch";
+import {
+  foldForks,
+  GIT_STATE_LABEL,
+  gitAgentOf,
+  gitLabelsOf,
+  gitRepoNameOf,
+  gitStateOf,
+  isGitItem,
+  type GitState,
+} from "@/lib/gitStatus";
+import { groupPeoplePacks, listsWorthShowing } from "@/lib/listGroups";
+import { listCountLabel, listTitle, readListItems } from "@/lib/listItems";
 import { dedupeEvents } from "@/lib/eventDedupe";
 import { filterEventsByWhen } from "@/lib/eventFilters";
 import { RECIPE_MIRROR_TAGS } from "@/lib/frontPage/desks";
@@ -44,7 +57,7 @@ import {
 import { runAssistantSearch } from "@/services/assistant/search";
 import { loadConceptItems, searchListItems, type DictionaryItem } from "@/services/dictionary";
 import { fetchProfileMap } from "@/services/nostr";
-import type { SearchPov } from "@/services/search";
+import { fetchGitStatuses, type SearchPov } from "@/services/search";
 import { zapStoreUrl } from "@/services/search/sideAsks";
 
 /** Asked for, to show five of: most of what comes back is over, sold, or nothing to play. */
@@ -79,8 +92,19 @@ const oneLine = (text: string | null | undefined) => text?.replace(/\s+/g, " ").
 
 const GATHERING = { moderated: "Community", group: "Group", channel: "Public chat" } as const;
 
+/** An issue, a pull request or a patch: what became of it, and whose code it is about. */
+const gitItem = (event: SearchFound["event"], state?: GitState): Read | null =>
+  isGitItem(event.kind)
+    ? {
+        title: gitItemTitleOf(event),
+        line: [state && GIT_STATE_LABEL[state], gitRepoNameOf(event)].filter(Boolean).join(" · "),
+        act: { do: "see" },
+        text: `${gitRepoNameOf(event) ?? ""} ${gitLabelsOf(event).join(" ")} ${gitItemSummaryOf(event)}`,
+      }
+    : null;
+
 /** What each kind's card says of an event, or null where it is none of it, or can't be played or bought now. */
-const READERS: Record<OnRelay, (event: SearchFound["event"]) => Read | null> = {
+const READERS: Record<OnRelay, (event: SearchFound["event"], state?: GitState) => Read | null> = {
   listen: (event) => {
     const track = isTestTrack(event) ? null : parseTrack(event);
     return (
@@ -198,10 +222,68 @@ const READERS: Record<OnRelay, (event: SearchFound["event"]) => Read | null> = {
       text: it.description ?? "",
     };
   },
+  repos: (event) => {
+    const title = event.kind === 30617 ? (tagOf(event, "name") ?? tagOf(event, "d")) : undefined;
+    const about = oneLine(tagOf(event, "description"));
+    return title ? { title, line: about, act: { do: "see" }, text: `${tagOf(event, "d") ?? ""} ${about ?? ""}` } : null;
+  },
+  issues: gitItem,
+  prs: gitItem,
+  nips: (event) => {
+    const title = articleTitle(event);
+    if (!title) return null;
+    const kinds = event.tags.flatMap((t) => (t[0] === "k" && t[1] ? t[1] : [])).slice(0, 3);
+    return {
+      title,
+      line: [day(event.created_at), kinds.length && `Kind${kinds.length > 1 ? "s" : ""} ${kinds.join(", ")}`]
+        .filter(Boolean)
+        .join(" · "),
+      act: { do: "see" },
+      text: `${tagOf(event, "d") ?? ""} ${kinds.join(" ")} ${event.content}`,
+    };
+  },
+  fundraisers: (event) => {
+    const it = describeThing(event);
+    if (it?.detail.type !== "fundraiser" || it.detail.ended) return null;
+    const { goalSats, deadline, topics } = it.detail;
+    return {
+      title: it.title,
+      picture: it.image ?? undefined,
+      line: [goalSats && `Goal ${goalSats.toLocaleString("en-US")} sats`, deadline && `Ends ${day(deadline)}`]
+        .filter(Boolean)
+        .join(" · "),
+      act: { do: "see" },
+      text: `${it.description ?? ""} ${topics.join(" ")}`,
+    };
+  },
+  reviews: (event) => {
+    const it = describeThing(event);
+    const words = oneLine(it?.description);
+    // One with no words says nothing to choose by.
+    if (it?.detail.type !== "review" || !words) return null;
+    return {
+      title: it.title,
+      line: [it.stars && `${Math.round(it.stars * 10) / 10} of 5`, words].filter(Boolean).join(" · "),
+      act: { do: "see" },
+      text: `${it.detail.subjectLabel} ${words}`,
+    };
+  },
+  lists: (event) => {
+    const it = describeThing(event);
+    const holds = readListItems(event);
+    return {
+      title: listTitle(event),
+      picture: tagOf(event, "image") ?? it?.image ?? undefined,
+      // A badge or a pack of emoji holds none of what is counted.
+      line: holds.total || holds.sealed ? listCountLabel(holds) : oneLine(it?.description),
+      act: { do: "see" },
+      text: tagOf(event, "description") ?? tagOf(event, "summary") ?? "",
+    };
+  },
 };
 
-function thingOf({ event, author }: SearchFound, what: OnRelay): FoundThing | null {
-  const read = READERS[what](event);
+function thingOf({ event, author }: SearchFound, what: OnRelay, state?: GitState): FoundThing | null {
+  const read = READERS[what](event, state);
   if (!read) return null;
   const picture = contentWarningOf(event) ? undefined : safeHref(read.picture);
   return {
@@ -215,7 +297,10 @@ function thingOf({ event, author }: SearchFound, what: OnRelay): FoundThing | nu
     line: read.line?.slice(0, TITLE_MOST) || undefined,
     picture,
     // What a list or a calendar gathers is no less an event for being gathered by a machine.
-    ...(what !== "events" && isFeedAccount({ name: author }) && { feed: true as const }),
+    ...(what !== "events" &&
+      (isFeedAccount({ name: author }) || (isGitItem(event.kind) && gitAgentOf(event, { name: author }))) && {
+        feed: true as const,
+      }),
   };
 }
 
@@ -312,6 +397,18 @@ export async function findThings(
     );
   }
   if (what === "communities") found = oneCardPerChannel(found);
+  // One codebase is one card, and so is one name for a list: the most trusted person's of them.
+  const trusted = (f: SearchFound) => ({ event: f.event, score: f.rank });
+  if (what === "repos") found = foldForks(found, trusted).map((g) => g.primary);
+  if (what === "lists") found = groupPeoplePacks(listsWorthShowing(found), trusted).map((g) => g.primary);
+  const states = new Map<string, GitState>();
+  if ((what === "issues" || what === "prs") && found.length) {
+    const became = await fetchGitStatuses(found.map((f) => f.event)).catch(() => null);
+    if (became) for (const { event: e } of found) states.set(e.id, gitStateOf(became.get(e.id)?.kind, e.kind));
+    const isOpen = (f: SearchFound) => (states.get(f.event.id) ?? "open") === "open";
+    // Browsed, an issue is something to work on.
+    found = [...found.filter(isOpen), ...(what === "issues" && !words ? [] : found.filter((f) => !isOpen(f)))];
+  }
 
   // A stream is its host's, though the service it runs on announced it.
   const hostOf = ({ event }: SearchFound) => (what === "watch" && liveHostOf(event)) || event.pubkey;
@@ -322,7 +419,9 @@ export async function findThings(
 
   const since = Math.floor(Date.now() / 1000) - NEW_HOURS * 3600;
   let things = found
-    .flatMap((f) => thingOf(names.size ? { ...f, author: nameOf(hostOf(f), names) } : f, what) ?? [])
+    .flatMap(
+      (f) => thingOf(names.size ? { ...f, author: nameOf(hostOf(f), names) } : f, what, states.get(f.event.id)) ?? [],
+    )
     .filter((t) => !week || t.at >= since)
     // Browsed, one that says nothing of what it is about is nothing to choose by.
     .filter((t) => what !== "communities" || words || t.line);
