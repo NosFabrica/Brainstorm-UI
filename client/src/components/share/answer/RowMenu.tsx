@@ -1,0 +1,76 @@
+/**
+ * The … on a search result: asking the chat about it, answering it or quoting it from the row, which
+ * has no room for a card's icons. The box opens under the row (`RowPlace`, given the same `at`).
+ * Nothing where there is nothing to choose.
+ */
+import { useMemo } from "react";
+import { MoreHorizontal } from "lucide-react";
+import { AnswerPlace } from "@/components/share/answer/Answer";
+import { AnswerMenuItems } from "@/components/share/answer/AnswerMenuItems";
+import { AskMenuItem } from "@/components/share/eventPage/AskMenuItem";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
+import { useAssistant } from "@/hooks/useAssistant";
+import { useLiveProfiles } from "@/hooks/useLiveProfile";
+import { useOpenAnswer, useSaid } from "@/lib/answerBox";
+import { answerWays, canAsk } from "@/lib/answerWays";
+import { nameIn, shortNpub } from "@/lib/displayName";
+import type { MinimalEvent } from "@/lib/noteRefs";
+import { eventPath } from "@/lib/shareId";
+import { cn } from "@/lib/utils";
+
+/** What to call the author of what a row shows: as the row does, else as their profile says. */
+export function useRowAuthor(event: MinimalEvent | null, said?: string): string {
+  const unnamed = useMemo(() => (event && !said ? [event.pubkey] : []), [event, said]);
+  const found = useLiveProfiles(unnamed).get(event?.pubkey ?? "");
+  return said || nameIn(found) || (event ? shortNpub(event.pubkey) : "");
+}
+
+/** Whether there is anything to choose for it: the row keeps room for its … where there is. */
+export function useRowOffers(event: MinimalEvent | null): boolean {
+  const assistant = useAssistant();
+  return !!event && ((!!assistant && canAsk(event)) || answerWays(event).length > 0);
+}
+
+export function RowMenu({
+  event,
+  author,
+  at,
+  className,
+}: {
+  event: MinimalEvent;
+  author: string;
+  at: string;
+  className?: string;
+}) {
+  if (!useRowOffers(event)) return null;
+  return (
+    // The row opens the post on a click anywhere in it, and hears the menu's own too.
+    <span className={cn("flex shrink-0", className)} data-noopen="" onClick={(e) => e.stopPropagation()}>
+      <DropdownMenu>
+        <DropdownMenuTrigger asChild>
+          <button
+            type="button"
+            aria-label="More actions"
+            className="flex h-9 w-9 items-center justify-center rounded-full text-slate-500 hover:bg-brand-primary/10 hover:text-brand-link focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-primary/40 data-[state=open]:bg-brand-primary/10 dark:text-slate-400"
+            data-testid="row-menu"
+          >
+            <MoreHorizontal className="h-4 w-4" aria-hidden />
+          </button>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="end" className="w-48">
+          {canAsk(event) && <AskMenuItem event={event} author={author} />}
+          {/* Signed in from here, a reader comes back to the post's own page: the results have moved on by then. */}
+          <AnswerMenuItems event={event} at={at} back={eventPath(event)} />
+        </DropdownMenuContent>
+      </DropdownMenu>
+    </span>
+  );
+}
+
+/** Under the row: the box, and what was published from it. Nothing is kept ready there: a page has hundreds of rows. */
+export function RowPlace({ event, author, at }: { event: MinimalEvent; author: string; at: string }) {
+  const open = useOpenAnswer();
+  const said = useSaid();
+  if (open?.on !== event.id && !said.some((s) => s.on === event.id)) return null;
+  return <AnswerPlace event={event} author={author} at={at} onCard />;
+}

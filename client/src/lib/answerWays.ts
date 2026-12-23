@@ -7,7 +7,8 @@ import type { NostrEvent } from "nostr-tools";
 import { FEATURES } from "@/config/featureFlags";
 import { isBlankEvent } from "@/lib/blankEvent";
 import { kindLabel } from "@/lib/kindLabel";
-import { COMMENT_KIND, VOICE_REPLY_KIND, type MinimalEvent } from "@/lib/noteRefs";
+import { DLIST_ITEM_KINDS } from "@/lib/dlistFields";
+import { analyzeNote, COMMENT_KIND, VOICE_REPLY_KIND, type MinimalEvent } from "@/lib/noteRefs";
 import { cantAnswer, type PostOn } from "@/lib/postTemplate";
 
 export type AnswerAs = "reply" | "comment" | "quote";
@@ -21,6 +22,16 @@ export function answerWays(shown: MinimalEvent): AnswerAs[] {
     ...(FEATURES.chatQuotes ? (["quote"] as const) : []),
   ];
 }
+
+/** Whether the chat can be asked about it: what someone said, and not a thing on a list. */
+export const canAsk = (shown: MinimalEvent): boolean =>
+  !cantAnswer(shown as NostrEvent) &&
+  !isBlankEvent(shown) &&
+  !(DLIST_ITEM_KINDS as readonly number[]).includes(shown.kind);
+
+/** What a reader answers in what is shown: a repost is the post in it, or nothing until that is in hand. */
+export const answeredIn = (shown: MinimalEvent): MinimalEvent | null =>
+  shown.kind === 6 || shown.kind === 16 ? (analyzeNote(shown).repostEvent ?? null) : shown;
 
 /** Whether answering it is replying, as a reader would call it: to a post, and to a comment too. */
 export const isReplyTo = (shown: MinimalEvent): boolean =>

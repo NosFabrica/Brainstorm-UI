@@ -36,6 +36,8 @@ const subscribe = (changed: () => void) => {
 
 export function openAnswer(on: string, as: AnswerAs, at?: string): void {
   open = at ? { on, as, at } : { on, as };
+  // What was pressed before this is no longer what they want.
+  forgetWanted();
   tell();
 }
 export function closeAnswer(): void {
@@ -101,6 +103,14 @@ export function wantAnswer(on: string, as: AnswerAs): void {
     sessionStorage.setItem(WANTED, JSON.stringify({ on, as, at: Date.now() }));
   } catch {
     // A browser that keeps nothing: they press it again.
+  }
+}
+
+function forgetWanted(): void {
+  try {
+    sessionStorage.removeItem(WANTED);
+  } catch {
+    // A browser that keeps nothing kept nothing.
   }
 }
 

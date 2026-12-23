@@ -63,6 +63,24 @@ describe("the / menu", () => {
     expect(box).toHaveValue("Search Nostr for ");
   });
 
+  it("has one row picked out, the last the keys or the mouse went to", async () => {
+    const { user, box } = show();
+    const picked = () =>
+      screen
+        .getAllByRole("option")
+        .filter((o) => o.getAttribute("aria-selected") === "true")
+        .map((o) => o.getAttribute("data-slash"));
+    await user.type(box, "/");
+    await user.hover(screen.getByText("Search"));
+    expect(picked()).toEqual(["search"]);
+    // The colour is the picked row's alone: none of its own for the one under the mouse.
+    for (const row of screen.getAllByRole("option")) expect(row.className).not.toMatch(/hover:/);
+    await user.keyboard("{ArrowUp}");
+    expect(picked()).toEqual(["reply"]);
+    await user.keyboard("{Enter}");
+    expect(box).toHaveValue("Reply to ");
+  });
+
   it("takes a whole name and a space as picking it", async () => {
     const { user, box } = show();
     await user.type(box, "/post trams");

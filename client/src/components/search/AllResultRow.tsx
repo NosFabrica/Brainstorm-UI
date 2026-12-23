@@ -9,11 +9,11 @@
  * Kept to a scannable height: a title is two lines at most, the words three
  * under a title and four without one, the quote and the facts one each.
  *
- * Nothing in it is a button: like a Google result, the row itself is the link,
+ * Nothing in it is a button but its …: like a Google result, the row itself is the link,
  * and it opens the kind's own full page. No players, no embeds, no "Read
  * article" — an article's cover is the same small square as everything else's.
  */
-import { memo } from "react";
+import { memo, useId, useMemo } from "react";
 import { nip19 } from "nostr-tools";
 import { Link } from "wouter";
 import type { NostrEvent } from "nostr-tools";
@@ -26,9 +26,11 @@ import { MediaImg } from "@/components/ui/media-img";
 import { useTierRing } from "@/components/score/VerificationCoin";
 import { useConnectionSpeed } from "@/lib/connection";
 import { VideoFirstFrame } from "@/components/share/VideoFirstFrame";
+import { RowMenu, RowPlace, useRowAuthor, useRowOffers } from "@/components/share/answer/RowMenu";
 import { SensitiveTile } from "@/components/share/SensitiveMedia";
 import { Headline } from "@/components/search/SerpRow";
 import { ago } from "@/lib/ago";
+import { answeredIn } from "@/lib/answerWays";
 import { postedAtOf } from "@/lib/eventDate";
 import { kindTone } from "@/lib/kindFamily";
 import { kindLabel } from "@/lib/kindLabel";
@@ -38,6 +40,7 @@ import { summaryOf, type ResultSummary } from "@/lib/resultSummary";
 import { ProfileEmojiText } from "@/components/ui/custom-emoji";
 import { HighlightQuote } from "@/components/share/HighlightQuote";
 import { resultName } from "@/lib/displayName";
+import { cn } from "@/lib/utils";
 
 const THUMB = "h-16 w-16 shrink-0 rounded-lg bg-slate-100 object-cover dark:bg-slate-800";
 const COVER = "h-20 w-[3.375rem] shrink-0 rounded-md bg-slate-100 object-cover shadow-sm dark:bg-slate-800";
@@ -124,121 +127,133 @@ export const AllResultRow = memo(function AllResultRow({
     summary.video && speed === "normal" ? (
       <VideoFirstFrame src={summary.video} className={THUMB} testId="all-row-video-thumb" />
     ) : null;
+  const at = useId();
+  // A repost is the post it shows: the one in it, or the one it names once that is in hand.
+  const answered = useMemo(() => (answeredIn(event) ?? target) as NostrEvent | null, [event, target]);
+  const offers = useRowOffers(answered);
+  const answeredBy = useRowAuthor(answered, answered === event ? authorName : undefined);
   return (
-    <Link
-      href={summary.href}
-      className="group block rounded-2xl focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-accent/40"
-      data-testid={`all-row-${event.id}`}
-    >
-      <Card interactive className="px-4 py-3">
-        <div className="flex min-w-0 items-center gap-1.5">
-          <Avatar
-            className={`h-5 w-5 border border-slate-200/80 dark:border-slate-800/80 ${tierRing(score ?? null) ?? ""}`}
-          >
-            {face ? <AvatarImage src={face} alt="" className="object-cover" /> : null}
-            <AvatarFallback className="overflow-hidden">
-              <DefaultAvatarImg />
-            </AvatarFallback>
-          </Avatar>
-          <span className="min-w-0 truncate text-xs font-medium text-slate-600 dark:text-slate-300">
-            <ProfileEmojiText pubkey={pubkey} text={authorName} />
-          </span>
-          <span className="shrink-0 text-xs text-slate-400 dark:text-slate-500">· {ago(postedAtOf(event))}</span>
-          <span className="flex-1" />
-          <Chip
-            tone={kindTone(event.kind)}
-            size="sm"
-            className="shrink-0"
-            title={`kind ${event.kind}`}
-            data-testid="all-row-kind"
-          >
-            {kindName ?? kindLabel(event)}
-          </Chip>
-        </div>
-        <div className="mt-1.5 flex items-start gap-3.5">
-          <div className="min-w-0 flex-1">
-            {summary.title && (
-              <p
-                className="line-clamp-2 break-words text-base font-semibold leading-snug text-slate-900 transition-colors group-hover:text-brand-primary dark:text-slate-100"
-                data-testid="all-row-title"
+    <>
+      <div className="relative">
+        <Link
+          href={summary.href}
+          className="group block rounded-2xl focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-accent/40"
+          data-testid={`all-row-${event.id}`}
+        >
+          <Card interactive className="px-4 py-3">
+            {/* Room at its end for the …, which can't be inside a link. */}
+            <div className={cn("flex min-w-0 items-center gap-1.5", offers && "pr-9")}>
+              <Avatar
+                className={`h-5 w-5 border border-slate-200/80 dark:border-slate-800/80 ${tierRing(score ?? null) ?? ""}`}
               >
-                <Headline text={summary.title} query={query} tags={event.tags} />
-              </p>
-            )}
-            {words && summary.code ? (
-              <pre
-                className="mt-1 line-clamp-4 whitespace-pre-wrap break-words rounded-md bg-slate-50 px-2 py-1 font-mono text-xs leading-[1.5] text-slate-600 dark:bg-slate-800/60 dark:text-slate-300"
-                data-testid="all-row-code"
+                {face ? <AvatarImage src={face} alt="" className="object-cover" /> : null}
+                <AvatarFallback className="overflow-hidden">
+                  <DefaultAvatarImg />
+                </AvatarFallback>
+              </Avatar>
+              <span className="min-w-0 truncate text-xs font-medium text-slate-600 dark:text-slate-300">
+                <ProfileEmojiText pubkey={pubkey} text={authorName} />
+              </span>
+              <span className="shrink-0 text-xs text-slate-400 dark:text-slate-500">· {ago(postedAtOf(event))}</span>
+              <span className="flex-1" />
+              <Chip
+                tone={kindTone(event.kind)}
+                size="sm"
+                className="shrink-0"
+                title={`kind ${event.kind}`}
+                data-testid="all-row-kind"
               >
-                {words}
-              </pre>
-            ) : words ? (
-              <p
-                className={`${summary.title ? "mt-0.5 line-clamp-3" : "line-clamp-4"} break-words text-sm leading-[1.5] text-slate-600 dark:text-slate-300`}
-                data-testid="all-row-body"
-              >
-                <Headline text={words} query={query} tags={event.tags} />
-              </p>
-            ) : (
-              summary.shape && (
-                <p className="mt-0.5 inline-flex items-center gap-1 text-xs text-slate-400 dark:text-slate-500">
-                  {summary.shape === "encrypted" ? (
-                    <>
-                      <Lock className="h-3 w-3" /> Encrypted — only its owner can read it
-                    </>
-                  ) : (
-                    <>
-                      <Braces className="h-3 w-3" /> Structured data
-                    </>
-                  )}
-                </p>
-              )
-            )}
-            {summary.quote && (
-              <div className={summary.title || words ? "mt-1.5" : ""}>
-                <HighlightQuote lines={words ? 2 : 3} testId="all-row-quote">
-                  <Headline text={summary.quote} query={query} tags={event.tags} />
-                </HighlightQuote>
+                {kindName ?? kindLabel(event)}
+              </Chip>
+            </div>
+            <div className="mt-1.5 flex items-start gap-3.5">
+              <div className="min-w-0 flex-1">
+                {summary.title && (
+                  <p
+                    className="line-clamp-2 break-words text-base font-semibold leading-snug text-slate-900 transition-colors group-hover:text-brand-primary dark:text-slate-100"
+                    data-testid="all-row-title"
+                  >
+                    <Headline text={summary.title} query={query} tags={event.tags} />
+                  </p>
+                )}
+                {words && summary.code ? (
+                  <pre
+                    className="mt-1 line-clamp-4 whitespace-pre-wrap break-words rounded-md bg-slate-50 px-2 py-1 font-mono text-xs leading-[1.5] text-slate-600 dark:bg-slate-800/60 dark:text-slate-300"
+                    data-testid="all-row-code"
+                  >
+                    {words}
+                  </pre>
+                ) : words ? (
+                  <p
+                    className={`${summary.title ? "mt-0.5 line-clamp-3" : "line-clamp-4"} break-words text-sm leading-[1.5] text-slate-600 dark:text-slate-300`}
+                    data-testid="all-row-body"
+                  >
+                    <Headline text={words} query={query} tags={event.tags} />
+                  </p>
+                ) : (
+                  summary.shape && (
+                    <p className="mt-0.5 inline-flex items-center gap-1 text-xs text-slate-400 dark:text-slate-500">
+                      {summary.shape === "encrypted" ? (
+                        <>
+                          <Lock className="h-3 w-3" /> Encrypted — only its owner can read it
+                        </>
+                      ) : (
+                        <>
+                          <Braces className="h-3 w-3" /> Structured data
+                        </>
+                      )}
+                    </p>
+                  )
+                )}
+                {summary.quote && (
+                  <div className={summary.title || words ? "mt-1.5" : ""}>
+                    <HighlightQuote lines={words ? 2 : 3} testId="all-row-quote">
+                      <Headline text={summary.quote} query={query} tags={event.tags} />
+                    </HighlightQuote>
+                  </div>
+                )}
+                {target && summary.quote ? (
+                  <p className="mt-1 truncate text-xs text-slate-500 dark:text-slate-400" data-testid="all-row-source">
+                    <Headline text={sourceLineOf(target)} query="" tags={target.tags} />
+                  </p>
+                ) : target ? (
+                  <p
+                    className="mt-1.5 line-clamp-1 break-all border-l-2 border-slate-200 pl-2 text-xs text-slate-500 dark:border-slate-700 dark:text-slate-400"
+                    data-testid="all-row-ref"
+                  >
+                    <Headline text={quoteOf(target)} query={query} tags={target.tags} />
+                  </p>
+                ) : null}
+                {facts.length > 0 && (
+                  <p className="mt-1 truncate text-xs text-slate-500 dark:text-slate-400" data-testid="all-row-facts">
+                    <Headline text={facts.join(" · ")} query="" />
+                  </p>
+                )}
               </div>
-            )}
-            {target && summary.quote ? (
-              <p className="mt-1 truncate text-xs text-slate-500 dark:text-slate-400" data-testid="all-row-source">
-                <Headline text={sourceLineOf(target)} query="" tags={target.tags} />
-              </p>
-            ) : target ? (
-              <p
-                className="mt-1.5 line-clamp-1 break-all border-l-2 border-slate-200 pl-2 text-xs text-slate-500 dark:border-slate-700 dark:text-slate-400"
-                data-testid="all-row-ref"
-              >
-                <Headline text={quoteOf(target)} query={query} tags={target.tags} />
-              </p>
-            ) : null}
-            {facts.length > 0 && (
-              <p className="mt-1 truncate text-xs text-slate-500 dark:text-slate-400" data-testid="all-row-facts">
-                <Headline text={facts.join(" · ")} query="" />
-              </p>
-            )}
-          </div>
-          {summary.sensitive ? (
-            // A video its creator marked sensitive (or a repost of one): no poster or frame is asked for.
-            <SensitiveTile className={THUMB} />
-          ) : summary.image ? (
-            <MediaImg
-              src={summary.image}
-              preset="media_320"
-              alt=""
-              loading="lazy"
-              // A dead poster (flare's expired thumbnails) gives way to the clip's own first frame.
-              fallback={firstFrame}
-              className={portrait ? COVER : wide ? LEAD : THUMB}
-              data-shape={portrait ? "portrait" : wide ? "wide" : undefined}
-              data-testid="all-row-thumb"
-            />
-          ) : (
-            firstFrame
-          )}
-        </div>
-      </Card>
-    </Link>
+              {summary.sensitive ? (
+                // A video its creator marked sensitive (or a repost of one): no poster or frame is asked for.
+                <SensitiveTile className={THUMB} />
+              ) : summary.image ? (
+                <MediaImg
+                  src={summary.image}
+                  preset="media_320"
+                  alt=""
+                  loading="lazy"
+                  // A dead poster (flare's expired thumbnails) gives way to the clip's own first frame.
+                  fallback={firstFrame}
+                  className={portrait ? COVER : wide ? LEAD : THUMB}
+                  data-shape={portrait ? "portrait" : wide ? "wide" : undefined}
+                  data-testid="all-row-thumb"
+                />
+              ) : (
+                firstFrame
+              )}
+            </div>
+          </Card>
+        </Link>
+        {answered && <RowMenu event={answered} author={answeredBy} at={at} className="absolute right-2 top-1.5" />}
+      </div>
+      {answered && <RowPlace event={answered} author={answeredBy} at={at} />}
+    </>
   );
 });

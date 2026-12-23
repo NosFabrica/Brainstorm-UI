@@ -583,7 +583,7 @@ describe("SearchResults", () => {
 
     // All is every kind the relay answered — nothing is junk there. Each is one row shape,
     // its kind said by a pill, the whole row a link to the kind's own page.
-    it("keeps every kind, each as one row with its kind's pill and no buttons", async () => {
+    it("keeps every kind, each as one row with its kind's pill and no button but its …", async () => {
       setUrlTab("all");
       render(<SearchResults query="cashmere" pov="nosfabrica" />);
       const seller = "9".repeat(64);
@@ -618,10 +618,12 @@ describe("SearchResults", () => {
       const art = screen.getByTestId("all-row-a1");
       expect(within(art).getByTestId("all-row-kind")).toHaveTextContent("Article");
       expect(art).toHaveTextContent("Why goats matter.");
-      // The row is the link — to the article's own page; nothing inside it is a button.
+      // The row is the link — to the article's own page; nothing inside it is a button: its … is beside it.
       expect(art.tagName).toBe("A");
       expect(art.getAttribute("href")).toMatch(/^\/e\/naddr1/);
-      expect(within(results).queryAllByRole("button")).toHaveLength(0);
+      expect(within(art).queryAllByRole("button")).toHaveLength(0);
+      expect(within(results).getAllByRole("button", { name: "More actions" })).toHaveLength(4);
+      expect(within(results).getAllByRole("button")).toHaveLength(4);
     });
 
     // All is the relay's answer, one list: no knowledge panel, so none of its probes

@@ -22,7 +22,9 @@ import { RELEASE_KIND } from "@/lib/release";
 import { GitStatusCard, ReleaseCard, RepoStateCard } from "@/components/search/kindCards";
 import { CALENDAR_EVENT_KINDS, embedShapeOf, PEOPLE_LIST_KINDS } from "@/lib/embedShape";
 import { ITEM_LIST_KINDS } from "@/lib/listItems";
-import { createContext, memo, useCallback, useContext, useMemo, useRef, useState, type ReactNode } from "react";
+import { RowMenu, RowPlace, useRowAuthor } from "@/components/share/answer/RowMenu";
+import { answeredIn } from "@/lib/answerWays";
+import { createContext, memo, useCallback, useContext, useId, useMemo, useRef, useState, type ReactNode } from "react";
 import { sourceAppFor } from "@/lib/sourceApp";
 import { dlistOfEvent, parseDListMusician, parseDListSong } from "@/lib/dlists";
 import { Link, useLocation } from "wouter";
@@ -503,6 +505,7 @@ function AuthorLine({
         )}
         {children}
       </div>
+      {useContext(RowMenuContext)}
     </div>
   );
 }
@@ -537,6 +540,9 @@ type SerpRowProps = {
 /** Whether the row reads content first (SerpRowProps.contentFirst), for every part of it. */
 const ContentFirstContext = createContext(false);
 
+/** The row's …, for whichever line says where the row is from. */
+const RowMenuContext = createContext<ReactNode>(null);
+
 /** The row is a link to the event's page — a div that navigates, so the anchors inside stay legal HTML. */
 function rowPropsFor(event: NostrEvent, open: () => void) {
   return {
@@ -556,9 +562,21 @@ function rowPropsFor(event: NostrEvent, open: () => void) {
 }
 
 export const SerpRow = memo(function SerpRow(props: SerpRowProps) {
+  const { event, author } = props;
+  const at = useId();
+  const answered = useMemo(() => answeredIn(event) as NostrEvent | null, [event]);
+  const name = useRowAuthor(answered, answered === event && author ? getDisplayLabel(author) : undefined);
+  const menu = useMemo(
+    () => answered && <RowMenu event={answered} author={name} at={at} className="-my-1.5 ml-auto" />,
+    [answered, name, at],
+  );
   return (
     <ContentFirstContext.Provider value={!!props.contentFirst}>
-      <SerpRowBody {...props} />
+      <RowMenuContext.Provider value={menu}>
+        <SerpRowBody {...props} />
+      </RowMenuContext.Provider>
+      {/* Beside the row, not in it: a click in the row opens the post. */}
+      {answered && <RowPlace event={answered} author={name} at={at} />}
     </ContentFirstContext.Provider>
   );
 });
@@ -950,6 +968,7 @@ function readsAsSummary(event: NostrEvent): boolean {
 
 function NoteRow({ event, author, score, query, engagement, showType = true }: SerpRowProps) {
   const contentFirst = useContext(ContentFirstContext);
+  const menu = useContext(RowMenuContext);
   const [, setLocation] = useLocation();
   const open = useCallback(() => setLocation(eventPath(event)), [event, setLocation]);
   // Dead news thumbs (expired signed URLs) vanish rather than render broken.
@@ -1141,18 +1160,21 @@ function NoteRow({ event, author, score, query, engagement, showType = true }: S
               feed={feed}
             />
           )}
-          <a
-            {...out}
-            className={`${contentFirst ? "" : "mt-1.5"} flex min-w-0 items-center gap-1.5 text-xs leading-4 text-slate-500 hover:text-brand-primary dark:text-slate-400`}
-            data-testid="news-source"
-          >
-            <Favicon host={news.domain} className="h-4 w-4 shrink-0 rounded-sm object-contain" />
-            <span className="truncate font-medium text-slate-600 dark:text-slate-300">{siteName ?? news.domain}</span>
-            {/* The domain beside the name from `sm:` up; a phone shows the name alone. */}
-            {siteName && (
-              <span className="hidden truncate text-slate-400 dark:text-slate-500 sm:inline">· {news.domain}</span>
-            )}
-          </a>
+          <div className="flex items-center">
+            <a
+              {...out}
+              className={`${contentFirst ? "" : "mt-1.5"} flex min-w-0 items-center gap-1.5 text-xs leading-4 text-slate-500 hover:text-brand-primary dark:text-slate-400`}
+              data-testid="news-source"
+            >
+              <Favicon host={news.domain} className="h-4 w-4 shrink-0 rounded-sm object-contain" />
+              <span className="truncate font-medium text-slate-600 dark:text-slate-300">{siteName ?? news.domain}</span>
+              {/* The domain beside the name from `sm:` up; a phone shows the name alone. */}
+              {siteName && (
+                <span className="hidden truncate text-slate-400 dark:text-slate-500 sm:inline">· {news.domain}</span>
+              )}
+            </a>
+            {contentFirst && menu}
+          </div>
           {text.title && (
             <a
               {...out}
