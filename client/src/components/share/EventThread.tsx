@@ -368,7 +368,7 @@ export function EventThread({
   // What was just published from this page shows under what it answers (AnswerPlace), so not here as well.
   const said = useSaid();
   const listed = useMemo(() => {
-    const here = new Set(said.map((s) => s.event.id));
+    const here = new Set(said.flatMap((s) => (s.thread ?? [s.event]).map((e) => e.id)));
     return here.size ? replies.filter((r) => !here.has(r.id)) : replies;
   }, [replies, said]);
   const filtered = useMemo(() => {

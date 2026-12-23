@@ -6,13 +6,18 @@
 import { useCallback, useSyncExternalStore } from "react";
 import { accountKey } from "@/lib/accountStorage";
 import type { AnswerAs } from "@/lib/answerWays";
-import type { PostOn, PostPerson } from "@/lib/postTemplate";
+import { textsOf, type PostOn, type PostPerson } from "@/lib/postTemplate";
+import type { ThreadSent } from "@/services/notes";
 
 export interface AnswerDraft {
   as: AnswerAs;
   on: PostOn;
   text: string;
   people: PostPerson[];
+  /** The posts after it, where it goes on into a thread. */
+  then?: string[];
+  /** How far that thread has got, where publishing it has begun. */
+  sent?: ThreadSent;
   /** When it was last written, in milliseconds. */
   at: number;
 }
@@ -60,10 +65,16 @@ function write(me: string, drafts: AnswerDraft[]) {
   listeners.forEach((changed) => changed());
 }
 
+/** The first words of one, to know it by. */
+export const firstWords = (d: AnswerDraft): string => textsOf(d).find((text) => text.trim()) ?? "";
+
 /** Keeps what is written so far. Emptied, there is nothing to keep. */
 export function keepAnswerDraft(me: string, draft: Omit<AnswerDraft, "at">): void {
   const others = answerDrafts(me).filter((d) => !same(d, draft.on.event.id, draft.as));
-  write(me, draft.text.trim() ? [{ ...draft, at: Date.now() }, ...others] : others);
+  write(
+    me,
+    draft.sent || textsOf(draft).some((text) => text.trim()) ? [{ ...draft, at: Date.now() }, ...others] : others,
+  );
 }
 
 export function dropAnswerDraft(me: string, on: string, as: AnswerAs): void {
@@ -73,6 +84,20 @@ export function dropAnswerDraft(me: string, on: string, as: AnswerAs): void {
       answerDrafts(me).filter((d) => !same(d, on, as)),
     );
 }
+
+/** Those being published now. A box shut meanwhile doesn't stop one, and one opened meanwhile mustn't send it again. */
+const going = new Set<string>();
+const goingKey = (me: string, on: string, as: AnswerAs) => `${me}:${on}:${as}`;
+export function setGoing(me: string, on: string, as: AnswerAs, is: boolean): void {
+  going[is ? "add" : "delete"](goingKey(me, on, as));
+  listeners.forEach((changed) => changed());
+}
+const hear = (changed: () => void) => {
+  listeners.add(changed);
+  return () => void listeners.delete(changed);
+};
+export const useGoing = (me: string, on: string, as: AnswerAs): boolean =>
+  useSyncExternalStore(hear, () => going.has(goingKey(me, on, as)));
 
 /** The Account's, live: as they are written here, or in another tab. */
 export function useAnswerDrafts(me: string | null | undefined): AnswerDraft[] {
