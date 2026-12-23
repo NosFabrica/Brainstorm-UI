@@ -1765,7 +1765,11 @@ function Conversation({
       const read = await finding({ what, words: "", fresh: !!BROWSE[what].fresh });
       if (stop.signal.aborted) return;
       const any = read.things.length > 0 || read.feeds.length > 0;
-      ended(any ? [{ kind: "found", read }] : [], `${says}\n\n${browsedTold(read, ANSWERING)}`, any ? found : none);
+      ended(
+        any ? [{ kind: "found", read }] : [],
+        `${says}\n\n${browsedTold(read, { answers: ANSWERING, rsvps: FEATURES.rsvps })}`,
+        any ? found : none,
+      );
     } catch {
       if (stop.signal.aborted) return;
       ended([], says, "I couldn't look just now. Try again in a moment.");
