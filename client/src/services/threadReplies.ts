@@ -4,6 +4,7 @@
  */
 import type { Filter } from "applesauce-core/helpers/filter";
 import { replyRefs, type MinimalEvent } from "@/lib/noteRefs";
+import { eventStore } from "@/lib/eventStore";
 import { SEARCH_RELAY } from "@/lib/relays";
 import { missingParent } from "@/lib/threadTree";
 import { fetchEventsByFilter, fetchEventsByIds, fetchFromSearchRelayByFilters } from "@/services/nostr";
@@ -12,6 +13,15 @@ import { fetchCommentsByAddress } from "@/services/search";
 /** What threads by NIP-22 scopes: comments (1111) and voice replies (1244). */
 export const NIP22_KINDS = [1111, 1244];
 export const REPLIES_WINDOW = { minMs: 60_000 };
+/** Which events these are, as a value. */
+export const idsKey = (events: MinimalEvent[]) =>
+  events
+    .map((e) => e.id)
+    .sort()
+    .join(",");
+/** What is under a page's own comments: one ask, shared by the page and the chat open over it. */
+export const belowKey = (pageId: string, onPage: MinimalEvent[]) =>
+  onPage.length ? `thread-under:${pageId}:${idsKey(onPage)}` : null;
 export const repliesKey = (eventId: string, addressCoord?: string) => `thread-replies:${eventId}:${addressCoord ?? ""}`;
 
 /**
@@ -100,6 +110,22 @@ export async function askBelow(pageId: string, onPage: MinimalEvent[], relays: s
       known.set(e.id, e);
       level.push(e);
     }
+    found.push(...level);
+  }
+  return found;
+}
+
+/** The same, of what has already come: for a reader who can't wait for the slowest relay at every level. */
+export function heldBelow(pageId: string, onPage: MinimalEvent[]): MinimalEvent[] {
+  const known = new Set([pageId, ...onPage.map((e) => e.id)]);
+  const found: MinimalEvent[] = [];
+  let level = onPage;
+  while (level.length) {
+    const above = new Set(level.map((e) => e.id));
+    level = (eventStore.getByFilters(underFilters([...above])) as MinimalEvent[]).filter(
+      (e) => !known.has(e.id) && above.has(replyRefs(e).parentId ?? ""),
+    );
+    level.forEach((e) => known.add(e.id));
     found.push(...level);
   }
   return found;

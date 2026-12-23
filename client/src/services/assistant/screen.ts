@@ -10,16 +10,19 @@ import { askAnswer } from "@/lib/askOnce";
 import { coordinateOf } from "@/lib/dlistFields";
 import { nameOf } from "@/lib/displayName";
 import { eventStore } from "@/lib/eventStore";
+import { inTime } from "@/lib/inTime";
 import { replyRefs } from "@/lib/noteRefs";
 import { PROFILE_RELAYS } from "@/lib/relays";
 import { runAssistantSearch } from "@/services/assistant/search";
 import { loadEventForPage } from "@/services/eventPageLoad";
 import { fetchProfileMap } from "@/services/nostr";
-import { askReplies, REPLIES_WINDOW, repliesKey } from "@/services/threadReplies";
+import { askBelow, askReplies, belowKey, heldBelow, REPLIES_WINDOW, repliesKey } from "@/services/threadReplies";
 import { lookupTrustSignals } from "@/services/trustSignals";
 
 /** Replies or results the model reads, at most. */
 const READ_MOST = 40;
+/** How long the replies further down are waited for. */
+const BELOW_MS = 4_000;
 
 type Lens = { me: string; pov: Parameters<typeof runAssistantSearch>[1]["pov"] };
 
@@ -36,6 +39,15 @@ async function worthReading(all: NostrEvent[]): Promise<NostrEvent[]> {
   );
 }
 
+/** The replies to those replies, and to them in turn, as the page nests them. */
+async function readBelow(pageId: string, direct: NostrEvent[]): Promise<NostrEvent[]> {
+  const key = belowKey(pageId, direct);
+  if (!key) return [];
+  const asked = askAnswer(key, REPLIES_WINDOW, () => askBelow(pageId, direct, PROFILE_RELAYS));
+  const held = () => heldBelow(pageId, direct);
+  return ((await inTime(asked, held, BELOW_MS)) ?? held()) as NostrEvent[];
+}
+
 async function readConversation(post: NostrEvent): Promise<ScreenRead> {
   const coord = post.kind >= 30_000 && post.kind < 40_000 ? (coordinateOf(post) ?? undefined) : undefined;
   const { rootId, parentId } = replyRefs(post);
@@ -45,7 +57,8 @@ async function readConversation(post: NostrEvent): Promise<ScreenRead> {
     ...above.map(async (id) => eventStore.getEvent(id) ?? (await loadEventForPage({ id }).catch(() => []))[0]),
   ]);
   if (!replies) throw new Error("the relays didn't answer");
-  const all = [...new Map((replies as NostrEvent[]).map((e) => [e.id, e])).values()].filter((e) => e.id !== post.id);
+  const direct = [...new Map((replies as NostrEvent[]).map((e) => [e.id, e])).values()].filter((e) => e.id !== post.id);
+  const all = [...direct, ...(await readBelow(post.id, direct))];
   const found = await worthReading(all);
   const said = parents.filter((e): e is NostrEvent => !!e);
   const profiles = await fetchProfileMap([...new Set([...said, ...found].map((e) => e.pubkey))], 4000).catch(

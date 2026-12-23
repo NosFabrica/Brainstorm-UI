@@ -6,6 +6,8 @@ import {
   askBelow,
   askReplies,
   askThread,
+  belowKey,
+  idsKey,
   NIP22_KINDS,
   repliesKey,
   replyFilters,
@@ -65,13 +67,8 @@ export function useThreadReplies(
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [ready, eventId, addressCoord, scopeKey, pageQuery.answer, scopeQuery.answer],
   );
-  const belowKey = useMemo(() => idsKey(asked), [asked]);
-  const belowQuery = useStoreEvents(
-    belowKey ? `thread-under:${eventId}:${belowKey}` : null,
-    null,
-    () => askBelow(eventId, asked, relays),
-    REPLIES_WINDOW,
-  );
+  const under = useMemo(() => belowKey(eventId, asked), [eventId, asked]);
+  const belowQuery = useStoreEvents(under, null, () => askBelow(eventId, asked, relays), REPLIES_WINDOW);
 
   // The same, live from the store: a level shows as it lands, and so does a reply published meanwhile.
   // Each one found is looked under in turn. Reads only, so it costs the relays nothing.
@@ -91,14 +88,8 @@ export function useThreadReplies(
   const key = useMemo(() => idsKey(replies), [replies]);
   useEffect(() => setSeen({ on: eventId, ids: key ? key.split(",") : NONE }), [eventId, key]);
 
-  return { replies, loading: pageQuery.loading, settled: ready && (!belowKey || belowQuery.settled) };
+  return { replies, loading: pageQuery.loading, settled: ready && (!under || belowQuery.settled) };
 }
-
-const idsKey = (events: MinimalEvent[]) =>
-  events
-    .map((e) => e.id)
-    .sort()
-    .join(",");
 
 /** All of them once each, less the page itself, oldest first. */
 function merged(pageId: string, ...lists: MinimalEvent[][]): MinimalEvent[] {
