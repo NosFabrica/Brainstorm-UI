@@ -105,6 +105,21 @@ describe("the chat's tools besides lists", () => {
     expect(none.asked[0].tools.map((t) => t.name)).toEqual(["read_feed", "find_instructions", "read_instruction"]);
   });
 
+  it("tells the model a skill the person picked whole, whatever they said with it", async () => {
+    const trending = "Then feature_results for";
+    const search = { run: async () => ({ found: [], more: false }) };
+    const first = async (over: object) => {
+      const model = scripted(says("Hi."));
+      await assistantTurn([], "trams", deps(model, { search, ...over }));
+      return model.asked[0].system.replace(/\s+/g, " ");
+    };
+    expect(await first({})).not.toContain(trending);
+    expect(await first({ skill: "trending" })).toContain(trending);
+    // One whose tools aren't there, or that is none, changes nothing.
+    expect(await first({ skill: "trending", search: undefined })).not.toContain(trending);
+    expect(await first({ skill: "nope" })).toBe(await first({}));
+  });
+
   it("drafts a post and publishes nothing; one put right keeps its key", async () => {
     let n = 0;
     const tail = () => `t${++n}`;

@@ -50,6 +50,10 @@ export function slashMenu(offered: ReadonlySet<string>): SlashItem[] {
     .map((i) => i.menu!);
 }
 
+/** The skill a name in the / menu is of. */
+export const skillNamed = (slash: string): InstructionMeta | undefined =>
+  INSTRUCTIONS.find((i) => i.menu?.slash === slash);
+
 const areas = new Map<string, Promise<Record<string, string>>>();
 
 /** An instruction whole, its body loaded where it hasn't been. Undefined for an id that is none. */

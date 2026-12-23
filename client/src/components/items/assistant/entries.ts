@@ -35,6 +35,8 @@ export type Entry =
       on?: string;
       /** What was on screen as it was said: "Ana's post". */
       about?: string;
+      /** The skill it was said with. */
+      skill?: { slash: string; title: string };
     }
   | { kind: "assistant"; text: string }
   | ResultsEntry

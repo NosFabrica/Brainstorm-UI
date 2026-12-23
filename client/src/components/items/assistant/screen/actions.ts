@@ -35,8 +35,8 @@ export interface ScreenAction {
   does:
     /** Said for the person, in these words, at the press. */
     | { says: string }
-    /** Put in the message box for them to finish. */
-    | { starts: string }
+    /** Put in the message box for them to finish, with the skill it is for (its name in the / menu). */
+    | { starts: string; skill?: string }
     | { answers: PostOn; as: AnswerAs }
     | { adds: true };
 }
@@ -89,7 +89,7 @@ export function screenActions(on: OnScreen, answered: boolean): ScreenAction[] {
           label: "Write a post mentioning them",
           hint: `Naming ${on.name}`,
           icon: AtSign,
-          does: { starts: `Write a post mentioning ${on.name}: ` },
+          does: { skill: "post", starts: `Mention ${on.name}: ` },
         },
       ];
     case "topic":
@@ -104,7 +104,7 @@ export function screenActions(on: OnScreen, answered: boolean): ScreenAction[] {
           label: "Write a post on this topic",
           hint: `Tagged #${on.tag}`,
           icon: PenLine,
-          does: { starts: `Write a post tagged #${on.tag} about ` },
+          does: { skill: "post", starts: `#${on.tag} ` },
         },
       ];
     case "search":
@@ -121,7 +121,7 @@ export function screenActions(on: OnScreen, answered: boolean): ScreenAction[] {
           icon: Filter,
           does: { starts: "Narrow these results to " },
         },
-        { label: "Search something else", hint: "In plain words", icon: Search, does: { starts: "Search Nostr for " } },
+        { label: "Search something else", hint: "In plain words", icon: Search, does: { skill: "search", starts: "" } },
       ];
     case "list":
       return [

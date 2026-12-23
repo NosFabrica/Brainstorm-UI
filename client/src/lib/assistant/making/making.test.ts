@@ -1,5 +1,6 @@
 /** Drafting an event or a poll (`draft_event`, `draft_poll`): what is held of it, and what the model is told. */
 import { describe, expect, it } from "vitest";
+import { choicesIn } from "@/lib/assistant/choices";
 import { assistantTurn, type AgentMessage, type ModelReply, type ModelRequest, type TurnDeps } from "@/lib/assistant";
 import type { MakingBench } from "@/lib/assistant/making/making";
 
@@ -17,7 +18,12 @@ const bench = (over: Partial<MakingBench> = {}): MakingBench => ({
 const meetup = { title: "Tram night", date: "2026-12-25", time: "19:00", place: "Café Tejo", zone: LISBON };
 const lines = { question: "Best line?", answers: ["The 28", "The 15"] };
 
-async function turn(replies: ModelReply[], making: MakingBench | undefined = bench(), history: AgentMessage[] = []) {
+async function turn(
+  replies: ModelReply[],
+  making: MakingBench | undefined = bench(),
+  history: AgentMessage[] = [],
+  said = "go",
+) {
   const asked: ModelRequest[] = [];
   let n = 0;
   const deps: TurnDeps<{ tags: string[][] }> = {
@@ -30,11 +36,91 @@ async function turn(replies: ModelReply[], making: MakingBench | undefined = ben
     making,
     tail: () => `t${++n}`,
   };
-  const done = await assistantTurn(history, "go", deps);
+  const done = await assistantTurn(history, said, deps);
   const told = done.messages.flatMap((m) => (m.role === "tool" ? [m.output as Record<string, unknown>] : []));
   return { ...done, told, asked };
 }
 const tools = (asked: ModelRequest[]) => asked[0].tools.map((t) => t.name);
+
+describe("a next Friday that could be either of two", () => {
+  const plan = "plan a tram night in Lisbon next Friday at 7";
+  const friday = calls("draft_event", meetup);
+  const on = (day: string, said: string, history: AgentMessage[] = [], today = "2026-12-23") =>
+    turn(
+      [calls("draft_event", { ...meetup, date: day }), says("Drafted.")],
+      bench({ now: () => Date.parse(`${today}T12:00:00Z`) / 1000 }),
+      history,
+      said,
+    );
+
+  it("is asked about, as choices, before anything is drafted, with no more said to the model", async () => {
+    // Told to ask, a live model took one or the other without a word.
+    const { made, reply, asked, messages } = await turn([friday], bench(), [], plan);
+    expect(made).toEqual([]);
+    expect(asked).toHaveLength(1);
+    const choices = choicesIn(reply);
+    expect(choices?.asks).toBe("Which Friday do you mean?");
+    expect(choices?.options).toEqual([
+      { label: "Friday, December 25", about: "this week", says: "Friday, December 25" },
+      { label: "Friday, January 1", about: "the week after", says: "Friday, January 1" },
+    ]);
+    // Their answer is what the day is, either way.
+    for (const day of ["2026-12-25", "2027-01-01"])
+      expect((await on(day, "Friday, January 1", messages)).made).toHaveLength(1);
+  });
+
+  it("is asked about whichever of the two was taken, and where it was said before the draft", async () => {
+    expect((await on("2027-01-01", plan)).made).toEqual([]);
+    const history: AgentMessage[] = [
+      { role: "user", text: plan },
+      { role: "assistant", text: "Where in Lisbon?", toolCalls: [] },
+    ];
+    expect((await on("2026-12-25", "Alfama", history)).reply).toContain("Which Friday");
+    // A day said since settles it.
+    expect((await on("2026-12-25", "Alfama, on the 25th", history)).made).toHaveLength(1);
+    // An hour and a place aren't one.
+    expect((await on("2026-12-25", "at 7 market square", history)).made).toEqual([]);
+  });
+
+  it("isn't where there is only one it could be", async () => {
+    for (const [day, said, today] of [
+      ["2026-12-25", "a tram night on Friday", "2026-12-23"],
+      ["2026-12-25", "a tram night next Friday, the 25th", "2026-12-23"],
+      ["2027-01-01", "a tram night Friday next week", "2026-12-23"],
+      // From a Saturday, the next one is the next one; so it is on the day itself.
+      ["2027-01-01", plan, "2026-12-26"],
+      ["2027-01-01", plan, "2026-12-25"],
+      // Another day is what it is for.
+      ["2026-12-30", plan, "2026-12-23"],
+    ])
+      expect((await on(day, said, [], today)).made, `${said} on ${today}`).toHaveLength(1);
+    // Someone else's words, sent along beside theirs.
+    const beside = `make an event of this\n\n[They said this with a post attached: {"text":"party next Friday"}]`;
+    expect((await on("2026-12-25", beside)).made).toHaveLength(1);
+  });
+
+  it("is asked for a poll's last day too, and not when something else is changed", async () => {
+    const poll = await turn(
+      [calls("draft_poll", { ...lines, closes: "2026-12-25T18:00" })],
+      bench(),
+      [],
+      "a poll until next Friday",
+    );
+    expect(poll.made).toEqual([]);
+    expect(poll.reply).toContain("Which Friday");
+    const held = {
+      text: "Tram night",
+      makes: { what: "event" as const, date: "2026-12-25", time: "19:00", zone: LISBON },
+    };
+    const later = await turn(
+      [calls("draft_event", { replaces: "event-old", time: "20:00" })],
+      bench({ held: () => held }),
+      [{ role: "user", text: plan }],
+      "make it an hour later",
+    );
+    expect(later.made).toHaveLength(1);
+  });
+});
 
 describe("an event", () => {
   it("is drafted on the person's own clock, and the model is told the day it fell on", async () => {

@@ -1,8 +1,8 @@
 /**
  * The / menu of the chat's message box: what can be done here, by name, from the skills themselves
  * (brainstorm-assistant-skills, the `slash` line of each). Opened by a / or by the + beside the box,
- * for whoever wouldn't think to type one. Picking puts plain words in the box for the person to
- * finish, so what is sent reads as something said, and no model is taught a /.
+ * for whoever wouldn't think to type one. What is picked goes in the box as a tag (SkillTag), with
+ * the person's own words after it, and no model is taught a /.
  */
 import { useEffect, useId, useRef, useState, type KeyboardEvent, type RefObject } from "react";
 import {
@@ -59,7 +59,7 @@ export interface SlashMenuState {
   found: SlashItem[];
   at: number;
   id: string;
-  /** Its words go in the box, before anything already typed there, with the cursor after them. */
+  /** Hands it on, with anything already typed kept and the cursor in the box. */
   pick: (item: SlashItem) => void;
   /** The mouse moved onto one: it is the one picked out, as if by the keys. */
   over: (i: number) => void;
@@ -78,9 +78,8 @@ export function useSlashMenu(
   items: SlashItem[],
   said: string,
   setSaid: (text: string) => void,
+  onPick: (item: SlashItem) => void,
   box?: RefObject<HTMLTextAreaElement | null>,
-  /** Does what one is for there and then, in place of its words in the box; false for those it leaves. */
-  take?: (item: SlashItem) => boolean,
 ): SlashMenuState {
   const id = useId();
   // What the box held when the + was pressed. Any change to it, typed, picked or sent, is done with the menu.
@@ -98,17 +97,10 @@ export function useSlashMenu(
     setAt(0);
   }
   const pick = (item: SlashItem) => {
-    if (take?.(item)) {
-      if (typed !== undefined) setSaid("");
-      setPressedOn(null);
-      return;
-    }
-    // What another pick put there goes with it; the person's own words stay.
-    const other = items.find((i) => said.startsWith(i.starts));
-    const own = typed !== undefined ? "" : said.slice(other?.starts.length ?? 0).trim();
-    setSaid(own ? `${item.starts.trimEnd()} ${own}` : item.starts);
+    if (typed !== undefined) setSaid("");
     setPressedOn(null);
     box?.current?.focus();
+    onPick(item);
   };
   const close = () => {
     if (typed !== undefined) setSaid("");
@@ -132,8 +124,8 @@ export function useSlashMenu(
     type: (text) => {
       const named = /^\/(\S+)\s$/.exec(text)?.[1].toLowerCase();
       const item = named && items.find((i) => i.slash === named);
-      if (item && take?.(item)) setSaid("");
-      else setSaid(item ? item.starts : text);
+      setSaid(item ? "" : text);
+      if (item) onPick(item);
     },
     key: (e) => {
       if (!open || e.nativeEvent.isComposing) return false;

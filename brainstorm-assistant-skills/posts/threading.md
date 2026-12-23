@@ -7,7 +7,7 @@ order: 15
 slash: thread
 title: Thread
 hint: A few posts in a row
-starts: "Write a thread about "
+prompt: "What is it about?"
 asks:
   - make a thread
   - turn this into a thread

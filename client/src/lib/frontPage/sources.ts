@@ -6,7 +6,7 @@
  * Done once, when a paper is printed: only then is it known who wrote what.
  */
 import type { NostrEvent } from "nostr-tools";
-import type { Corpus } from "./corpus";
+import { highlightAuthor, highlightUrl, type Corpus } from "./corpus";
 import { shortNpub, tagValue } from "./desks";
 import { BRAINSTORM_LINKS } from "./links";
 import { tellsItsPost } from "./mend";
@@ -17,7 +17,31 @@ const SOURCE = /^sources?$/i;
 
 const nameOf = (pubkey: string, corpus: Corpus) => corpus.profiles[pubkey]?.name?.trim() || shortNpub(pubkey);
 
-const authorOf = (a: Element, corpus: Corpus) => anyCitedEvent(a.getAttribute("href") ?? "", corpus)?.pubkey ?? null;
+const citedBy = (a: Element, corpus: Corpus) => anyCitedEvent(a.getAttribute("href") ?? "", corpus) ?? null;
+
+const authorOf = (a: Element, corpus: Corpus) => citedBy(a, corpus)?.pubkey ?? null;
+
+/** The site at `url`, as a reader would say it; null when it is no web address. */
+function siteOf(url: string | null): string | null {
+  try {
+    const { protocol, hostname } = new URL(url ?? "");
+    return /^https?:$/.test(protocol) ? hostname.replace(/^www\./, "") : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Who the words of `event` are from. A highlight's are not its sender's: they are from the
+ * author it names, else from the site it marked them on.
+ */
+function sourceName(event: NostrEvent, corpus: Corpus): string {
+  const sender = nameOf(event.pubkey, corpus);
+  if (event.kind !== 9802) return sender;
+  const from = highlightAuthor(event, corpus.profiles) ?? siteOf(highlightUrl(event));
+  if (from === sender) return sender;
+  return from ? `${from} (marked by ${sender})` : `Marked by ${sender}`;
+}
 
 /** What may stand between two sources that are side by side: no word but "and". */
 const BESIDE = /^[\s,;·+&()[\]]*(?:and)?[\s,;·+&()[\]]*$/;
@@ -261,9 +285,9 @@ export function setSources(doc: Document, corpus: Corpus): void {
   linkPeople(doc, corpus);
   const runs: { a: Element; name: string }[][] = [];
   for (const a of Array.from(doc.body.querySelectorAll("a[href]"))) {
-    const author = SOURCE.test(a.textContent?.trim() ?? "") ? authorOf(a, corpus) : null;
-    if (!author) continue;
-    const source = { a, name: nameOf(author, corpus) };
+    const event = SOURCE.test(a.textContent?.trim() ?? "") ? citedBy(a, corpus) : null;
+    if (!event) continue;
+    const source = { a, name: sourceName(event, corpus) };
     const last = runs.at(-1);
     if (last && between(last.at(-1)!.a, a)) last.push(source);
     else runs.push([source]);

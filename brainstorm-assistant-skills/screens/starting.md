@@ -8,7 +8,7 @@ order: 5
 slash: screen
 title: Screen
 hint: Your own algorithm, digest or view
-starts: "Build me a screen that shows "
+prompt: "What should it show?"
 owner: screens
 ---
 

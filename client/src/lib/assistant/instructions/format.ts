@@ -57,8 +57,10 @@ export interface SlashItem {
   title: string;
   /** What it does, in a few words. */
   hint: string;
-  /** The words it puts in the message box, for the person to finish. */
-  starts: string;
+  /** What the empty message box asks for once it's picked. Without it, there is nothing to add: `says` is it whole. */
+  prompt?: string;
+  /** What picking it says by itself, where the person adds nothing. */
+  says?: string;
 }
 
 export interface Instruction extends InstructionMeta {
@@ -73,8 +75,20 @@ export const SUMMARY_MOST = 160;
  */
 export const BODY_MOST = 4000;
 
-const MENU_FIELDS = ["slash", "title", "hint", "starts"] as const;
-const FIELDS = new Set(["id", "area", "summary", "tools", "asks", "load", "order", "owner", ...MENU_FIELDS]);
+const MENU_FIELDS = ["slash", "title", "hint"] as const;
+const MENU_WORDS = ["prompt", "says"] as const;
+const FIELDS = new Set([
+  "id",
+  "area",
+  "summary",
+  "tools",
+  "asks",
+  "load",
+  "order",
+  "owner",
+  ...MENU_FIELDS,
+  ...MENU_WORDS,
+]);
 
 /** A scalar of the front matter: as it is, or what a pair of quotes holds. */
 function scalar(raw: string): string {
@@ -154,9 +168,16 @@ export function parseInstruction(text: string, folder?: string): { instruction: 
     problems.push(`It is ${body.length} characters: at most ${BODY_MOST}. Split it into one file an action.`);
   if (!body) problems.push("It has no body.");
   const missing = MENU_FIELDS.filter((f) => !one(f));
-  const inMenu = missing.length < MENU_FIELDS.length;
+  const words = MENU_WORDS.filter((f) => one(f));
+  const inMenu = missing.length < MENU_FIELDS.length || words.length > 0;
   if (inMenu && missing.length)
-    problems.push(`It is in the / menu, so it needs slash, title, hint and starts: it has no ${missing.join(", ")}.`);
+    problems.push(
+      `It is in the / menu, so it needs slash, title, hint, and prompt or says: it has no ${missing.join(", ")}.`,
+    );
+  else if (inMenu && words.length !== 1)
+    problems.push(
+      "It is in the / menu, so it needs one of prompt (what to say with it) and says (what it says by itself).",
+    );
   if (one("slash") && !/^[a-z]+$/.test(one("slash")))
     problems.push(`Its slash "${one("slash")}" isn't one word of lowercase letters.`);
   if (problems.length) return { problems };
@@ -171,7 +192,7 @@ export function parseInstruction(text: string, folder?: string): { instruction: 
       order,
       ...(one("owner") && { owner: one("owner") }),
       ...(inMenu && {
-        menu: { slash: one("slash"), title: one("title"), hint: one("hint"), starts: one("starts") },
+        menu: { slash: one("slash"), title: one("title"), hint: one("hint"), [words[0]]: one(words[0]) },
       }),
       body,
     },

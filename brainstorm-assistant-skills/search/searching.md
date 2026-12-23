@@ -8,7 +8,7 @@ order: 10
 slash: search
 title: Search
 hint: Find posts, people, articles and more
-starts: "Search Nostr for "
+prompt: "What for?"
 owner: search
 ---
 

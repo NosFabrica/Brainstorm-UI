@@ -7,7 +7,7 @@ order: 17
 slash: poll
 title: Poll
 hint: A question people vote on
-starts: "Ask people "
+prompt: "What do you want to ask?"
 asks:
   - make a poll
   - create a poll about coffee or tea

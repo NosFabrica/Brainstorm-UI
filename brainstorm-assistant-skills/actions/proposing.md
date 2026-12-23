@@ -8,7 +8,7 @@ order: 18
 slash: follow
 title: Follow people
 hint: You pick who from a list first
-starts: "Follow the people who "
+prompt: "Which people?"
 owner: assistant
 ---
 

@@ -7,7 +7,7 @@ order: 30
 slash: comment
 title: Comment
 hint: On an article, an event or a list item
-starts: "Comment on "
+prompt: "Say what you want to answer"
 asks:
   - comment on this article
   - put a comment on that event
