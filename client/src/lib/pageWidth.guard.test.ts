@@ -91,6 +91,8 @@ describe("which page gets which width", () => {
         "pages/NetworkPage.tsx",
         // Its "not available" notice, the same shape.
         "pages/PricingPage.tsx",
+        // A feed too: what others said, answered in place.
+        "pages/NotificationsPage.tsx",
         "pages/TreasureMapSetupPage.tsx",
         "pages/WelcomePage.tsx",
       ].sort(),

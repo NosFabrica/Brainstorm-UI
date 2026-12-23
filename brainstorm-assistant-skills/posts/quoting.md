@@ -19,4 +19,4 @@ A quote is a draft_post with quotes: the id of the post or article, or the link 
 
 - Their followers read a quote; the post's author reads a reply. When they want to answer its author, it is a reply.
 - Say why it is worth reading, or what they think of it, in their voice. When they didn't say, ask.
-- Sharing with no words of theirs can't be done from here yet: say so, and offer a quote.
+- Sharing with no words of theirs is a repost, which you can't draft: it is theirs to press: the two arrows below the post. Say so, and offer a quote.

@@ -7,10 +7,13 @@ import type { NostrEvent } from "nostr-tools";
 import { FEATURES } from "@/config/featureFlags";
 import { isBlankEvent } from "@/lib/blankEvent";
 import { kindLabel } from "@/lib/kindLabel";
-import { COMMENT_KIND, VOICE_REPLY_KIND, type MinimalEvent } from "@/lib/noteRefs";
+import { DLIST_ITEM_KINDS } from "@/lib/dlistFields";
+import { analyzeNote, COMMENT_KIND, VOICE_REPLY_KIND, type MinimalEvent } from "@/lib/noteRefs";
 import { cantAnswer, type PostOn } from "@/lib/postTemplate";
 
 export type AnswerAs = "reply" | "comment" | "quote";
+/** What can be done under a post: an answer to it, or passing it on as it is. */
+export type UnderAs = AnswerAs | "repost";
 
 export function answerWays(shown: MinimalEvent): AnswerAs[] {
   // As relays served it, its signature with it: MinimalEvent only leaves that out of the type.
@@ -21,6 +24,23 @@ export function answerWays(shown: MinimalEvent): AnswerAs[] {
     ...(FEATURES.chatQuotes ? (["quote"] as const) : []),
   ];
 }
+
+/** Those, and a repost, in the order a menu has them. */
+export function underWays(shown: MinimalEvent): UnderAs[] {
+  const ways = answerWays(shown);
+  if (!FEATURES.reposts || cantAnswer(shown as NostrEvent) || isBlankEvent(shown)) return ways;
+  return [...ways.filter((as) => as !== "quote"), "repost", ...ways.filter((as) => as === "quote")];
+}
+
+/** Whether the chat can be asked about it: what someone said, and not a thing on a list. */
+export const canAsk = (shown: MinimalEvent): boolean =>
+  !cantAnswer(shown as NostrEvent) &&
+  !isBlankEvent(shown) &&
+  !(DLIST_ITEM_KINDS as readonly number[]).includes(shown.kind);
+
+/** What a reader answers in what is shown: a repost is the post in it, or nothing until that is in hand. */
+export const answeredIn = (shown: MinimalEvent): MinimalEvent | null =>
+  shown.kind === 6 || shown.kind === 16 ? (analyzeNote(shown).repostEvent ?? null) : shown;
 
 /** Whether answering it is replying, as a reader would call it: to a post, and to a comment too. */
 export const isReplyTo = (shown: MinimalEvent): boolean =>
@@ -33,9 +53,11 @@ export const commentedOn = ({ event, author }: { event: MinimalEvent; author: st
 };
 
 /** What it is, in words: "Replying to Ana". */
-export const answeringWhat = (as: AnswerAs, on: PostOn): string =>
-  as === "quote"
-    ? `Quoting ${on.author}`
-    : isReplyTo(on.event)
-      ? `Replying to ${on.author}`
-      : `Commenting on ${commentedOn(on)}`;
+export const answeringWhat = (as: UnderAs, on: PostOn): string =>
+  as === "repost"
+    ? `Repost ${on.event.kind === 1 ? `${on.author}'s post` : commentedOn(on)}?`
+    : as === "quote"
+      ? `Quoting ${on.author}`
+      : isReplyTo(on.event)
+        ? `Replying to ${on.author}`
+        : `Commenting on ${commentedOn(on)}`;

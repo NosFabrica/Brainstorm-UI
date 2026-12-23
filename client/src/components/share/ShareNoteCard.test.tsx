@@ -286,10 +286,10 @@ describe("answering from the card", () => {
 
   const post = signed({ kind: 1, content: "hello", tags: [], created_at: 1_700_000_000 });
 
-  it("offers a reply and a quote along the foot of a post", () => {
+  it("offers a reply, and a repost or a quote, along the foot of a post", () => {
     at(post);
     expect(screen.getByTestId("answer-icon-reply")).toBeInTheDocument();
-    expect(screen.getByTestId("answer-icon-quote")).toBeInTheDocument();
+    expect(screen.getByTestId("answer-icon-repost")).toBeInTheDocument();
   });
 
   it("offers neither where the post is its page's own: the page has them", () => {

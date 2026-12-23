@@ -61,6 +61,10 @@ export const FEATURES = {
   chatReplies: onStagingHost(),
   chatComments: onStagingHost(),
   chatQuotes: onStagingHost(),
+  /** Reposting, from under a post and from its menus: waits for the same policy. */
+  reposts: onStagingHost(),
+  /** The bell and the Notifications page: who replied to, commented on, quoted, named or reposted the reader. */
+  notices: onStagingHost(),
 } as const;
 
 export type FeatureFlag = keyof typeof FEATURES;

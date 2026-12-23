@@ -71,6 +71,7 @@ import {
   ownQuestion,
   readBatch,
   withOwnLosses,
+  withoutLossLead,
   withoutPosts,
   type LossBatch,
 } from "@/lib/frontPage/losses";
@@ -1130,7 +1131,8 @@ export async function printFrontPage({
     onCheckpoint?.({ context, corpus, losses, planned });
   }
   let usage: Usage | null = addUsage(losses?.usage ?? null, planned.usage);
-  const plan = planned.plan && withOwnLosses(planned.plan, corpus, losses?.own ?? []);
+  const { ids: lossIds = [], own = [] } = losses ?? {};
+  const plan = planned.plan && withoutLossLead(withOwnLosses(planned.plan, corpus, own), corpus, lossIds, own);
   const full = plan ? fullBlock(corpus, plan.full, clock) : null;
   // Said once, by the run that planned.
   if (!plannedBefore) {
@@ -1146,7 +1148,7 @@ export async function printFrontPage({
     system,
     {
       role: "user",
-      content: `\n\n${writeMessage(plan, full, lossesForPage(corpus, losses?.ids ?? [], losses?.own))}`,
+      content: `\n\n${writeMessage(plan, full, lossesForPage(corpus, lossIds, own, plan?.lead))}`,
       prefix,
     },
   ];
