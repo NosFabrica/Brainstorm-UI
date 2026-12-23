@@ -7,6 +7,8 @@ import type { CapabilityModule } from "@/lib/assistant/types";
 import { lists } from "@/lib/assistant/lists/lists";
 import { actions } from "@/lib/assistant/actions/actions";
 import { posts } from "@/lib/assistant/posts/posts";
+import { making } from "@/lib/assistant/making/making";
+import { articles } from "@/lib/assistant/articles/articles";
 import { feed } from "@/lib/assistant/feed/feed";
 import { find } from "@/lib/assistant/find/find";
 import { notices } from "@/lib/assistant/notices/notices";
@@ -21,6 +23,8 @@ export const CAPABILITIES: readonly CapabilityModule[] = [
   lists,
   posts,
   actions,
+  making,
+  articles,
   feed,
   notices,
   pages,
@@ -41,6 +45,8 @@ export const ENDINGS_FIRST: readonly string[] = [
   "posts",
   "actions",
   "screens",
+  "making",
+  "articles",
   "notices",
   "feed",
   "settings",

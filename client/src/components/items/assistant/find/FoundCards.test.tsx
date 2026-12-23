@@ -153,3 +153,33 @@ it("is kept with the conversation, less what only a page needs", () => {
   expect(long.read.things[0]).not.toHaveProperty("event");
   expect(last.read.things[0].event).toEqual(event);
 });
+
+it("opens code, a NIP and a list, and shows a fundraiser's details and a review to read", () => {
+  const labels = (["repos", "issues", "prs", "nips", "lists", "fundraisers", "reviews"] as const).map((what) => {
+    const { unmount } = show(
+      read([thing({ title: "It", act: { do: "see" } })], { ask: { what, words: "", fresh: false } }),
+    );
+    const label = screen.getByRole("link", { name: /^(Open|Read|See details|View) It$/ }).textContent;
+    unmount();
+    return label;
+  });
+  expect(labels).toEqual(["Open", "Open", "Open", "Open", "Open", "See details", "Read"]);
+});
+
+it("opens an event, a person or a place on its page here, and says where the rest are", () => {
+  const see = { do: "see" } as const;
+  const { rerender } = show(
+    read([thing({ title: "Tram Night", href: "/e/night", act: see })], {
+      ask: { what: "events", words: "", fresh: false },
+    }),
+  );
+  expect(screen.getByRole("link", { name: "See details Tram Night" })).toHaveAttribute("href", "/e/night");
+  expect(screen.getByRole("link", { name: "See all in Events" })).toBeInTheDocument();
+  const person = thing({ title: "Ana Costa", href: "/p/ana", act: see });
+  rerender(
+    <FoundCards read={read([person], { ask: { what: "people", words: "ana", fresh: false } })} onOpen={onOpen} />,
+  );
+  expect(screen.getByRole("link", { name: "View Ana Costa" })).toHaveAttribute("href", "/p/ana");
+  rerender(<FoundCards read={read([person], { ask: { what: "places", words: "x", fresh: false } })} onOpen={onOpen} />);
+  expect(screen.getByRole("link", { name: "See all in Places" })).toBeInTheDocument();
+});

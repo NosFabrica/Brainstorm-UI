@@ -296,6 +296,22 @@ screen size. `scripts/pwa-assets.mjs` draws all the raster art from `favicon.svg
 - **Notifications** go through the worker (`showAppNotification`); a tapped one
   focuses the open app and navigates (`onOpenUrl`). The unread count is also on the
   app icon (`lib/appBadge`).
+- **Writing articles** (`/write`; staging only, `FEATURES.articles`): long-form content (kind 30023)
+  written in place, set as the reader sets it. The editor is ProseMirror and loads with the page
+  (`components/write`); what it holds, keeps and publishes is Markdown (`lib/articles`), and what it
+  can't write (a table, HTML) it gives back letter for letter. Drafts are kept in the browser, per
+  account, and outlast signing out. Each also goes to the writer's own relays, encrypted to their key
+  (kind 31234, NIP-37; `services/articleSync`), for their other devices: by itself with a key held
+  here, and with an outside signer only once they press for it. Written further on two devices, both
+  versions are kept (`lib/articles/sync`). A suggested change is kept beside the draft and drawn over the
+  story: it becomes the words only when the writer keeps it. The chat plans and drafts one
+  (`lib/assistant/articles`) and sits beside it on its page (`useAssistantPage` `beside`); the two
+  meet only in the kept draft, so what is typed meanwhile is never written over.
+  **Photos** are there only where a deployment names a server that checks each one before anyone sees it
+  (`VITE_PHOTO_SERVER` → `FEATURES.photos`), and are sent nowhere else. `services/photos` redraws each
+  first, which turns it upright, sizes it and drops what the camera wrote in it. In the story one is a
+  Markdown image, its title the caption; sizes travel as `imeta` tags (NIP-92), so a page holds each
+  one's place before it loads. A photo is sent as it is added: its address works before the article is published.
 - **Replies and mentions** (`/notifications`, the bell in the header; staging only,
   `FEATURES.notices`): replies, comments, quotes, mentions and reposts that `p`-tag the
   reader, read from their inbox relays (`services/notices`) and sorted by `lib/notices`:

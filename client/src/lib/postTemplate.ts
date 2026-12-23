@@ -44,7 +44,15 @@ export interface PostWords {
   answers?: PostOn;
   quotes?: PostOn;
   people?: PostPerson[];
+  /** The posts after it, where it begins a thread: each its words, in order. */
+  then?: string[];
 }
+
+/** The longest a thread goes, its first post among them. */
+export const THREAD_MOST = 10;
+
+/** The words of a post, and of each after it in its thread. */
+export const textsOf = ({ text, then = [] }: Pick<PostWords, "text" | "then">): string[] => [text, ...then];
 
 export type PostKind = "post" | "reply" | "comment" | "quote";
 
@@ -91,11 +99,11 @@ const eventTag = (name: string, id: string, relay: string | undefined, ...rest: 
 ];
 
 /** A reply to a post (NIP-10): the conversation's root, the post it answers, and who is in it. */
-function replyTags(to: NostrEvent, me: string, hint: Hint): string[][] {
+function replyTags(to: NostrEvent, me: string, hint: Hint, tell: boolean): string[][] {
   const at = hint(to.pubkey);
   const { rootId } = replyRefs(to);
   const rootTag = to.tags.find((t) => t[0] === "e" && t[1] === rootId);
-  const people = [to.pubkey, ...to.tags.filter((t) => t[0] === "p" && t[1]).map((t) => t[1])];
+  const people = !tell ? [] : [to.pubkey, ...to.tags.filter((t) => t[0] === "p" && t[1]).map((t) => t[1])];
   const told = [...new Set(people)].filter((pk) => pk !== me).slice(0, TOLD_MOST);
   return [
     ...(rootId && rootId !== to.id
@@ -147,13 +155,16 @@ export const nameInText = (name: string): RegExp =>
   new RegExp(`(?<![\\p{L}\\p{N}_])@${name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![\\p{L}\\p{N}_])`, "giu");
 
 /** The people a post names that the reader still has to say which: it isn't published until they have. */
-export const unpicked = ({ text, people = [] }: PostWords): PostPerson[] =>
-  people.filter((p) => !p.pubkey && p.choices.length > 0 && nameInText(p.name).test(text));
+export const unpicked = ({ people = [], ...words }: PostWords): PostPerson[] =>
+  people.filter((p) => !p.pubkey && p.choices.length > 0 && textsOf(words).some((t) => nameInText(p.name).test(t)));
 
-/** The event a post becomes. Throws, in words for the reader, for what can't be answered or quoted. */
+/**
+ * The event a post becomes. `goesOn`: it is the next of its writer's own thread, so whoever the one
+ * before it told isn't told again. Throws, in words for the reader, for what can't be answered or quoted.
+ */
 export function postTemplate(
   { text, answers, quotes, people = [] }: PostWords,
-  { me, hint }: { me: string; hint: Hint },
+  { me, hint, goesOn = false }: { me: string; hint: Hint; goesOn?: boolean },
 ): { kind: number; content: string; tags: string[][] } {
   const on = answers ?? quotes;
   const why = on && cantAnswer(on.event);
@@ -166,7 +177,7 @@ export function postTemplate(
   const quote = !answers && quotes ? quoteOf(quotes.event, hint) : null;
   const tags = answers
     ? answers.event.kind === 1
-      ? replyTags(answers.event, me, hint)
+      ? replyTags(answers.event, me, hint, !goesOn)
       : commentTags(answers.event, hint)
     : (quote?.tags ?? []);
   const told = new Set(tags.filter((t) => t[0] === "p").map((t) => t[1]));

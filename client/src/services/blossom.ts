@@ -48,6 +48,21 @@ export function serverScopeTags(servers: string[]): string[][] {
   return domains.map((domain) => ["server", domain]);
 }
 
+/** Leave to upload one file, to `servers` and nowhere else, for ten minutes: a header, signed. */
+export const uploadAuth = (hash: string, description: string, servers: string[]): Promise<string> =>
+  // One signature serves every server we try, and only those: a BUD-11 `server` tag
+  // per domain, so a server that saw the token can't spend it anywhere else.
+  nostrAuthHeader({
+    kind: 24242,
+    tags: [
+      ["t", "upload"],
+      ["x", hash],
+      ...serverScopeTags(servers),
+      ["expiration", String(Math.floor(Date.now() / 1000) + 600)],
+    ],
+    content: description,
+  });
+
 /**
  * Upload a blob; resolves to its URL. `description` is the auth event's human-readable
  * line. Each server in `servers` is tried in turn until one takes it.
@@ -58,18 +73,7 @@ export async function uploadToBlossom(
   servers: string[] = [BLOSSOM_SERVER],
 ): Promise<string> {
   const hash = await sha256Hex(blob);
-  // One signature serves every server we try, and only those: a BUD-11 `server` tag
-  // per domain, so a server that saw the token can't spend it anywhere else.
-  const auth = await nostrAuthHeader({
-    kind: 24242,
-    tags: [
-      ["t", "upload"],
-      ["x", hash],
-      ...serverScopeTags(servers),
-      ["expiration", String(Math.floor(Date.now() / 1000) + 600)],
-    ],
-    content: description,
-  });
+  const auth = await uploadAuth(hash, description, servers);
   for (const server of servers) {
     try {
       const response = await fetch(`${server}/upload`, {

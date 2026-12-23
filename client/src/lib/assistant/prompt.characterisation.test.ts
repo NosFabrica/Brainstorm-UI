@@ -49,9 +49,23 @@ const CONFIGS: [string, Partial<TurnDeps<Listed>>][] = [
       here: BOOKS,
       answering: {
         allows: { reply: true, comment: true, quote: true },
+        threads: true,
         post: async () => null,
         people: async () => [],
         held: () => undefined,
+      },
+      making: {
+        allows: { event: true, poll: true },
+        zone: "Europe/Lisbon",
+        now: () => Date.parse("2026-12-23T12:00:00Z") / 1000,
+        held: () => undefined,
+      },
+      articles: {
+        here: null,
+        begun: () => [{ id: "a1", title: "Night trams", subtitle: "", body: "One.", topics: [], at: 1 }],
+        keep: () => true,
+        tidy: async (text) => text,
+        newId: () => "a2",
       },
       notices: async () => ({ shown: [], more: 0, others: 0 }),
       find: async (ask) => ({ ask, things: [], feeds: [], more: false, href: "/" }),

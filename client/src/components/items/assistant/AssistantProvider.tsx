@@ -4,7 +4,8 @@
  * (TierThreeProvider), so the conversation goes with the reader from page to
  * page. Light on purpose: for anyone it isn't for yet, nothing more loads.
  * On its own page (/assistant) it draws itself there, full size, and is no
- * drawer: the page hands it the element (hooks/useAssistantPage).
+ * drawer: the page hands it the element (hooks/useAssistantPage). A page with room for it beside its
+ * own work (/write) hands it that, and has its own button to it.
  *
  * It adds to every list that's on (readyLists), in the one conversation. A
  * list's own page says it's the one on screen (`useAssistant().setPageList`),
@@ -14,7 +15,7 @@
  * A signed-in admin's, or every signed-in reader's where FEATURES.assistantForAll
  * is on: nothing of it shows to anyone else, signed in or not.
  */
-import { Suspense, useMemo, useState, type ReactNode } from "react";
+import { Suspense, useMemo, useRef, useState, type ReactNode } from "react";
 import { FEATURES } from "@/config/featureFlags";
 import { useActiveAccountDisplay } from "@/hooks/useActiveAccountDisplay";
 import {
@@ -24,7 +25,7 @@ import {
   type AssistantOpening,
   type HelpRequest,
 } from "@/hooks/useAssistant";
-import { AssistantPageContext, type AssistantPage } from "@/hooks/useAssistantPage";
+import { AssistantPageContext, type AssistantPage, type BesidePage } from "@/hooks/useAssistantPage";
 import type { OnScreen } from "@/lib/assistant/screen/screen";
 import type { HeaderEvent } from "@/lib/conceptResolution";
 import { lazyWithReload } from "@/lib/lazyWithReload";
@@ -56,8 +57,15 @@ export function AssistantProvider({ children }: { children: ReactNode }) {
   }
   // Where it draws itself full size, while its own page is the one on screen.
   const [slot, setSlot] = useState<HTMLElement | null>(null);
+  const [room, setRoom] = useState<BesidePage | null>(null);
+  const roomNow = useRef(room);
   const page = useMemo<AssistantPage>(
     () => ({
+      beside: (given) => {
+        roomNow.current = given;
+        setRoom(given);
+        setOpen(false);
+      },
       hold: (element) => {
         setSlot(element);
         // On its page it is the page. Leaving, it is a drawer again, and shut: not sprung open.
@@ -74,7 +82,8 @@ export function AssistantProvider({ children }: { children: ReactNode }) {
         else if (typeof text === "object" && "about" in text) setSay({ text: "", about: text.about });
         else if (typeof text === "object" && "on" in text && text.on?.post)
           setSay({ text: text.text?.trim() ?? "", on: text.on });
-        setOpen(true);
+        if (roomNow.current) roomNow.current.open();
+        else setOpen(true);
       },
       help: (ask, signal) =>
         new Promise((done, failed) => {
@@ -106,7 +115,8 @@ export function AssistantProvider({ children }: { children: ReactNode }) {
             say={say}
             helping={helping}
             me={me?.pubkey ?? null}
-            slot={slot}
+            slot={slot ?? room?.element ?? null}
+            beside={room}
           />
         </Suspense>
       )}

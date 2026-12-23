@@ -26,6 +26,7 @@ const ENV = {
   VITE_MCP_URL: "https://staging.example.test/mcp",
   VITE_FEATURE_OBSERVER_FALLBACK: "true",
   VITE_FEATURE_ASSISTANT_FOR_ALL: "true",
+  VITE_PHOTO_SERVER: "https://photos.example.test",
 };
 
 let dir: string;

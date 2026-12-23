@@ -61,6 +61,11 @@ const NAMESPACES = {
   brainstorm_assistant_chat: "session",
   // Answers and quotes begun where a post is read, not published yet (lib/answerDrafts).
   brainstorm_answer_drafts: "session",
+  // Articles being written (lib/articles/drafts): days of work, so signing out doesn't end them.
+  brainstorm_article_drafts: "device",
+  // What this device last met of their shared copies, and whether an outside signer may sync them
+  // (lib/articles/drafts `SyncRow`).
+  brainstorm_article_sync: "device",
   // Which of the account's saved AI model keys it last used there, and the model picked for each
   // provider (components/items/assistant/modelSource). Never a key.
   brainstorm_assistant_model: "device",

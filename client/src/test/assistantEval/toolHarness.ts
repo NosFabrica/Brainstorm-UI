@@ -155,6 +155,7 @@ export function evalDeps(model: Model): TurnDeps<Listed> {
     posting: true,
     answering: {
       allows: { reply: true, comment: true, quote: true },
+      threads: true,
       post: async (ref) =>
         /naddr1|nevent1|note1/.test(ref)
           ? LINKED
@@ -188,6 +189,29 @@ export function evalDeps(model: Model): TurnDeps<Listed> {
       seen: async (people) => people.map((p) => ({ ...p, follows: false, muted: false })),
       standing: async () => ({ already: new Set<string>() }),
     },
+    making: {
+      allows: { event: true, poll: true },
+      zone: "Europe/Lisbon",
+      now: () => Math.floor(Date.now() / 1000),
+      held: () => undefined,
+    },
+    // One begun, its middle longer than it need be. What is suggested isn't kept: each case starts from the same.
+    articles: {
+      here: null,
+      begun: () => [
+        {
+          id: "a1",
+          title: "The last tram",
+          subtitle: "",
+          body: "The 28 stops at 12:52.\n\n## Who chose the hour\n\nNobody at the depot could tell me who it was that chose the hour, and I asked everyone there was to ask at the depot, and none of them knew.",
+          topics: [],
+          at: 1,
+        },
+      ],
+      keep: () => true,
+      tidy: async (text) => text.trim(),
+      newId: () => "a2",
+    },
     pages: true,
     feed: async ({ limit }) => ({ follows: 12, notes: FEED.slice(0, limit) }),
     // One of each kind, and one artist, whose name isn't quite as it is typed.
@@ -198,6 +222,19 @@ export function evalDeps(model: Model): TurnDeps<Listed> {
         read: foundThing(72, "Why trams should run all night", "Dee", { do: "read" }, "Dec 20, 2026 · 4 min read"),
         shop: foundThing(73, "Wildflower honey", "Bo", { do: "buy", to: "https://bees.test/honey" }, "€12 · Crete"),
         apps: foundThing(74, "Amber", "Ana", { do: "get", to: "https://zapstore.dev/apps/x" }, "Signs for you"),
+        events: foundThing(75, "Tram Night", "Tram Friends", { do: "see" }, "Sat, Jan 9, 2027 · 8:00 PM · Lisbon"),
+        places: foundThing(76, "Tram Coffee", "", { do: "see" }, "Cafe · Lisbon"),
+        recipes: foundThing(77, "Sourdough", "Dee", { do: "read" }, "Nov 2, 2026 · 3 min read"),
+        books: foundThing(78, "Night Trams", "", { do: "read" }, "Abel Marlow · 1998"),
+        people: foundThing(79, "Ana Costa", "ana.test", { do: "see" }, "Photographer in Lisbon"),
+        communities: foundThing(80, "Tram people", "Community", { do: "see" }, "All about trams"),
+        repos: foundThing(81, "night-bus", "Ana", { do: "see" }, "Every night route, offline"),
+        issues: foundThing(82, "Night stops are missing", "Bo", { do: "see" }, "Open · night-bus"),
+        prs: foundThing(83, "Add night stops", "Cy", { do: "see" }, "Merged · night-bus"),
+        nips: foundThing(84, "Night timetables", "Dee", { do: "see" }, "Dec 2, 2026 · Kind 30999"),
+        fundraisers: foundThing(85, "Fix the depot roof", "Ana", { do: "see" }, "Goal 250,000 sats"),
+        reviews: foundThing(86, "relay.tram.test", "Bo", { do: "see" }, "4 of 5 · Fast, and always up."),
+        lists: foundThing(87, "Tram drivers", "Ana", { do: "see" }, "24 people"),
       };
       const near = ask.what === "listen" && /^able marlow$/i.test(ask.words) ? { near: ["Abel Marlow"] } : {};
       return { ask, things: [things[ask.what]], feeds: [], more: false, href: "/", ...near };

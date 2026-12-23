@@ -4,6 +4,7 @@
  */
 import type { NostrEvent } from "nostr-tools";
 import { RelayClosedError } from "applesauce-relay";
+import { isAuthRequiredReason } from "@/lib/relayPool";
 import type { Relay, RelayReqMessage } from "applesauce-relay";
 import { reportSearchFailure } from "@/lib/serverStatus";
 import { searchRelay } from "@/lib/searchRelay";
@@ -50,6 +51,17 @@ const RANKED_PAGE_CEILING = 600;
 const REQ_DEADLINE_MS = 10_000;
 /** What the reader sees when the relay is the reason — the sorry page's line. */
 const SEARCH_BREAK = "Search is running behind.";
+
+/**
+ * What a CLOSED says to the reader. NIP-01's `error:` is the relay's own failure — the index behind it
+ * not answering, say — and what follows it is written for whoever runs the relay.
+ */
+function closedAs(reason: string): Pick<SearchSnapshot, "error" | "down"> {
+  if (/rate-limited/i.test(reason))
+    return { error: "Too many searches are open — give it a moment and try again.", down: false };
+  if (/^\s*error:/i.test(reason) && !isAuthRequiredReason(reason)) return { error: SEARCH_BREAK, down: true };
+  return { error: `Search was refused: ${reason}`, down: false };
+}
 
 /**
  * A relay's copy, through the store: what it keeps is what we show. The store verifies
@@ -319,6 +331,8 @@ export function searchStream(
   let shownHits = false;
   /** The stream's error stands until the relay answers again (an EVENT or EOSE after it). */
   let error: string | null = null;
+  /** Whether it is the servers' own failure (`SearchSnapshot.down`). */
+  let down = false;
   const unschedule = () => {
     if (frame !== undefined) cancelAnimationFrame(frame);
     clearTimeout(fallback);
@@ -330,8 +344,11 @@ export function searchStream(
     unschedule();
     if (cancelled) return;
     if (hits.length) shownHits = true;
-    if (partial.error !== undefined) error = partial.error;
-    onSnapshot({ hits: [...hits], eose, timeMs: null, loadingMore, exhausted, ...partial, error });
+    if (partial.error !== undefined) {
+      error = partial.error;
+      down = !!partial.down;
+    }
+    onSnapshot({ hits: [...hits], eose, timeMs: null, loadingMore, exhausted, ...partial, error, down });
   };
   // A hit or an author arrived: on the next frame, with whatever else arrives before it.
   const emitSoon = () => {
@@ -504,9 +521,9 @@ export function searchStream(
         if (cancelled || answered) return;
         if (!relay.connected) {
           reportSearchFailure();
-          emit({ error: SEARCH_BREAK });
+          emit({ error: SEARCH_BREAK, down: true });
         } else if (Date.now() - relay.lastMessageAt > REQ_DEADLINE_MS) {
-          emit({ error: "Search is not answering right now. Try again in a moment." });
+          emit({ error: "Search is not answering right now. Try again in a moment.", down: true });
         }
       }, REQ_DEADLINE_MS);
       let answered = false;
@@ -550,21 +567,20 @@ export function searchStream(
           // A prefixed CLOSED — rate-limited:, error:, blocked: — errors the
           // observable instead of arriving as a frame. The socket is fine.
           if (err instanceof RelayClosedError) {
-            emit({
-              error: /rate-limited/i.test(err.message)
-                ? "Too many searches are open — give it a moment and try again."
-                : `Search was refused: ${err.message}`,
-            });
+            emit(closedAs(err.message));
             return;
           }
           if (!relay.connected) reportSearchFailure();
-          emit({ error: relay.connected ? "Search ended unexpectedly" : SEARCH_BREAK });
+          emit(relay.connected ? { error: "Search ended unexpectedly" } : { error: SEARCH_BREAK, down: true });
         },
         next: (msg: { type: string; event?: NostrEvent; reason?: string }) => {
           if (cancelled) return;
           answered = true;
           // The relay is answering: a warning that it wasn't no longer stands.
-          if (msg.type === "EVENT" || msg.type === "EOSE") error = null;
+          if (msg.type === "EVENT" || msg.type === "EOSE") {
+            error = null;
+            down = false;
+          }
           if (msg.type === "EVENT" && msg.event) {
             const relayCopy = msg.event;
             received++;
@@ -639,7 +655,7 @@ export function searchStream(
             emit({ timeMs: Date.now() - startedAt });
           } else if (msg.type === "CLOSED") {
             loadingMore = false;
-            emit({ error: msg.reason ?? "Search ended unexpectedly" });
+            emit(msg.reason ? closedAs(msg.reason) : { error: "Search ended unexpectedly" });
           }
         },
       });

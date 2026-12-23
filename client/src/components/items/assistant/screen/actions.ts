@@ -11,6 +11,8 @@ import {
   MessageCircle,
   MessagesSquare,
   PenLine,
+  Scissors,
+  Type,
   Quote,
   Reply,
   ScrollText,
@@ -131,5 +133,36 @@ export function screenActions(on: OnScreen, answered: boolean): ScreenAction[] {
           does: { says: "What's on this list?" },
         },
       ];
+    case "article":
+      return on.begun
+        ? [
+            {
+              label: "Draft the next section",
+              hint: "Shown in the article, to keep or not",
+              icon: PenLine,
+              does: { says: "Draft the next section" },
+            },
+            {
+              label: "Tighten a paragraph",
+              hint: "The one that needs it most",
+              icon: Scissors,
+              does: { says: "Tighten the paragraph that needs it most" },
+            },
+            { label: "Other titles", hint: "Three to pick from", icon: Type, does: { says: "Suggest other titles" } },
+          ]
+        : [
+            {
+              label: "Find an angle",
+              hint: "Say the subject, pick a way in",
+              icon: Lightbulb,
+              does: { starts: "Give me three angles for an article about " },
+            },
+            {
+              label: "Start from a draft",
+              hint: "Say what it should tell",
+              icon: PenLine,
+              does: { starts: "Draft an article that says " },
+            },
+          ];
   }
 }

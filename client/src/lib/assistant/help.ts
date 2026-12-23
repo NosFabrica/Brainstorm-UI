@@ -61,7 +61,7 @@ const toDo = ({ how, as, seen = [] }: HelpAsk) =>
 const titleOf = ({ event }: PostOn) => event.tags.find((t) => (t[0] === "title" || t[0] === "name") && t[1])?.[1];
 
 /** The whole of it in one pair of quote marks is a model's way of handing words over, not the words. */
-function unquoted(text: string): string {
+export function unquoted(text: string): string {
   const inside = /^["“]([^"“”]*)["”]$/.exec(text)?.[1];
   return (inside ?? text).trim();
 }

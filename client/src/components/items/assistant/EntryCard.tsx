@@ -1,7 +1,7 @@
 /**
  * The entries a capability shows and nothing waits on (./entries): a feed read, what was done on
  * relays, a search, its charts and picks, a page opened. Each is its capability's card. Entries
- * with a proposal behind them (an item, a post, a change), and a screen, which is
+ * with a proposal behind them (an item, a post, a change, an article), and a screen, which is
  * run again from its card, are drawn by the drawer, which holds them.
  */
 import type { MouseEvent } from "react";
@@ -14,7 +14,10 @@ import { RelayCard } from "./relays/RelayCard";
 import { FeaturedResults, SearchChartCard, SearchEntryCard } from "./search/SearchCards";
 
 /** The entries drawn here: those of the conversation that hold no proposal and aren't words. */
-export type Shown = Exclude<Entry, { kind: "you" | "assistant" | "results" | "post" | "act" | "setting" | "screen" }>;
+export type Shown = Exclude<
+  Entry,
+  { kind: "you" | "assistant" | "results" | "post" | "act" | "setting" | "screen" | "article" | "plan" }
+>;
 
 export function ShownEntry({
   entry,

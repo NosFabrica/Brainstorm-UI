@@ -1,23 +1,38 @@
 /**
  * What the chat found (lib/assistant/find), each a card with the one thing to do with it. Music plays
  * in the app's own player and goes on when the chat is closed; a stream plays on its card; the rest
- * opens a page: ours for an article, the seller's or the app's own for those. Nothing starts by itself.
+ * opens a page: ours for an article, an event, a place or a person, the seller's or the app's own for
+ * those. Nothing starts by itself.
  */
 import { lazy, Suspense, useState, type MouseEvent, type ReactNode } from "react";
 import { Link } from "wouter";
 import {
   AppWindow,
+  ArrowRight,
+  BookMarked,
   BookOpen,
+  CalendarDays,
+  ChefHat,
+  CircleDot,
   ChevronDown,
   ChevronRight,
   Download,
   ExternalLink,
+  FolderGit2,
+  GitPullRequest,
+  HandHeart,
+  ListChecks,
   Loader2,
+  MapPin,
+  MessagesSquare,
   Music,
   Pause,
   Play,
   Radio,
+  ScrollText,
   ShoppingBag,
+  Star,
+  Users,
   X,
   type LucideIcon,
 } from "lucide-react";
@@ -43,7 +58,36 @@ export const FIND_ICONS: Record<FindWhat, LucideIcon> = {
   read: BookOpen,
   shop: ShoppingBag,
   apps: AppWindow,
+  events: CalendarDays,
+  places: MapPin,
+  recipes: ChefHat,
+  books: BookMarked,
+  people: Users,
+  communities: MessagesSquare,
+  repos: FolderGit2,
+  issues: CircleDot,
+  prs: GitPullRequest,
+  nips: ScrollText,
+  fundraisers: HandHeart,
+  reviews: Star,
+  lists: ListChecks,
 };
+
+/** What the button that opens a thing's own page says: what they do there. "View", for the rest. */
+const SEE: Partial<Record<FindWhat, string>> = {
+  events: "See details",
+  places: "See details",
+  fundraisers: "See details",
+  reviews: "Read",
+  repos: "Open",
+  issues: "Open",
+  prs: "Open",
+  nips: "Open",
+  lists: "Open",
+};
+
+/** Where all of them are: a tab of the Search page's, or a list's own page there. */
+const TABS: Record<string, string> = { ...TAB_LABELS, places: "Places", books: "Books" };
 
 const trackOf = (t: FoundThing) => ({ title: t.title, artist: t.by, cover: t.picture, href: t.href });
 
@@ -142,14 +186,19 @@ function FoundRow({ thing, what, onPlay }: { thing: FoundThing; what: FindWhat; 
         </div>
       )}
       <div className="flex gap-3">
-        <div className="h-20 w-20 shrink-0 overflow-hidden rounded-xl bg-slate-100 dark:bg-slate-800">
+        <div
+          className={cn(
+            "h-20 w-20 shrink-0 overflow-hidden rounded-xl bg-slate-100 dark:bg-slate-800",
+            what === "people" && "rounded-full",
+          )}
+        >
           {thing.picture ? (
             <MediaImg
               src={thing.picture}
               preset="media_320"
               alt=""
               loading="lazy"
-              className="h-full w-full object-cover"
+              className={cn("h-full w-full object-cover", what === "books" && "object-contain")}
               fallback={none}
             />
           ) : (
@@ -163,7 +212,7 @@ function FoundRow({ thing, what, onPlay }: { thing: FoundThing; what: FindWhat; 
           >
             {thing.title}
           </PageLink>
-          <p className="truncate text-xs text-slate-500 dark:text-slate-400">{thing.by}</p>
+          {thing.by && <p className="truncate text-xs text-slate-500 dark:text-slate-400">{thing.by}</p>}
           {thing.line && (
             <p
               className={cn(
@@ -202,6 +251,9 @@ function FoundRow({ thing, what, onPlay }: { thing: FoundThing; what: FindWhat; 
                 says="View and buy"
                 icon={act.to ? ExternalLink : ShoppingBag}
               />
+            )}
+            {act.do === "see" && (
+              <PageButton thing={thing} to={thing.href} says={SEE[what] ?? "View"} icon={ArrowRight} />
             )}
             {act.do === "get" && <PageButton thing={thing} to={act.to} says="Get the app" icon={Download} />}
             {event && (
@@ -281,7 +333,7 @@ export function FoundCards({ read, onOpen }: { read: FindRead; onOpen: (e: Mouse
         href={href}
         className="block border-t border-slate-100 px-3 py-3 text-sm font-semibold text-brand-link hover:underline dark:border-slate-800"
       >
-        See all in {TAB_LABELS[FINDS[ask.what].tab]}
+        See all in {TABS[FINDS[ask.what].tab]}
       </Link>
     </Card>
   );

@@ -890,6 +890,8 @@ export const SearchResults = memo(function SearchResults({
   const extraCount =
     (tab === "music" ? wavlake.songs.length + podcastIndex.songs.length : 0) +
     (tab === "media" ? personMedia.filter((h) => !hits.some((x) => x.event.id === h.event.id)).length : 0);
+  /** With the search servers failing, what is there all the same: rows that came before, or another source's songs. */
+  const stillShows = hits.length + extraCount > 0;
 
   // Recurring events (the "liverpool" monthly-meetup dump) collapse on the
   // event-shaped tabs; a chip expands the rest of each cluster.
@@ -1234,7 +1236,7 @@ export const SearchResults = memo(function SearchResults({
                   </button>
                 ))}
               {/* Until the categories are counted, the row says they are coming — then they land at once. */}
-              {onAll && rowLoading && (
+              {onAll && rowLoading && !snapshot?.down && (
                 <span
                   className="flex shrink-0 items-center gap-2 px-2"
                   aria-label="Finding categories"
@@ -1398,7 +1400,9 @@ export const SearchResults = memo(function SearchResults({
                   query={query}
                   observer={pov === "mywot" && userPubkey ? userPubkey : "house"}
                 />
-              ) : snapshot?.error ? (
+              ) : snapshot?.down && !stillShows ? (
+                <SorryPage scope="search" variant="inline" onRetry={() => retryNow("search")} signedIn={!!userPubkey} />
+              ) : snapshot?.error && !snapshot.down ? (
                 <div
                   className="rounded-xl border border-red-100 bg-red-50/60 p-4 text-sm text-red-700 dark:border-red-500/20 dark:bg-red-500/5 dark:text-red-300"
                   data-testid="search-error"
@@ -1518,6 +1522,18 @@ export const SearchResults = memo(function SearchResults({
                 </div>
               ) : (
                 <>
+                  {snapshot?.down && (
+                    <p className="mb-2 px-1 text-sm text-slate-600 dark:text-slate-300" data-testid="search-behind">
+                      Search is running behind, so this may not be all of it.{" "}
+                      <button
+                        type="button"
+                        onClick={() => retryNow("search")}
+                        className="font-semibold text-brand-link hover:underline"
+                      >
+                        Try again
+                      </button>
+                    </p>
+                  )}
                   <TabFacetRows
                     {...{
                       tab,

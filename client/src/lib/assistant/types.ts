@@ -21,7 +21,10 @@ import type { RelayBench } from "@/lib/assistant/relays/tools";
 import type { SearchBench, SearchChart, SearchFeature, SearchRead } from "@/lib/assistant/search/search";
 import type { ScreensBench, ScreenMade } from "@/lib/assistant/screens/screens";
 import type { Instruction } from "@/lib/assistant/instructions/format";
+import type { ArticleBench, ArticleMade, ArticlePlan } from "@/lib/assistant/articles/articles";
 import type { Answering } from "@/lib/assistant/posts/posts";
+import type { MakingBench } from "@/lib/assistant/making/making";
+import type { MadeWords } from "@/lib/making";
 import type { PostWords } from "@/lib/postTemplate";
 
 export interface ToolCall {
@@ -31,7 +34,8 @@ export interface ToolCall {
 }
 
 export type AgentMessage =
-  | { role: "user"; text: string }
+  /** `photo`: one to look at, as a data: address. */
+  | { role: "user"; text: string; photo?: string }
   | { role: "assistant"; text: string | null; toolCalls: ToolCall[] }
   | { role: "tool"; callId: string; name: string; output: unknown };
 
@@ -77,6 +81,7 @@ export type TurnStep =
   | { at: "notices" }
   | { at: "find"; what: FindWhat; words: string }
   | { at: "post" }
+  | { at: "article" }
   | { at: "screen" }
   | { at: "people"; name: string }
   | { at: "settings" }
@@ -94,6 +99,11 @@ export type TurnStep =
  * (lib/postTemplate). `key` is which draft: one put right keeps its key.
  */
 export interface PostDraft extends PostWords {
+  key: string;
+}
+
+/** An event or a poll drafted for the person to read over and publish (lib/making). `key` is which draft. */
+export interface MadeDraft extends MadeWords {
   key: string;
 }
 
@@ -134,11 +144,15 @@ export interface TurnDeps<T extends { tags: string[][] }> {
    * (lib/assistant/actions). Nothing is done in the turn: a proposal is handed back in its `acts`.
    */
   acting?: Acting;
+  /** Whether it may draft calendar events and polls (`draft_event`, `draft_poll`), and the person's clock. */
+  making?: MakingBench;
+  /** The articles the person is writing, where it may draft one and suggest changes to it (lib/assistant/articles). */
+  articles?: ArticleBench;
   /** Reads the person's feed, where it may (`read_feed`): the latest posts of the people they follow. */
   feed?: (ask: { limit: number }) => Promise<FeedRead>;
   /** Reads what reached the person about their own posts, where it may (`read_notifications`). */
   notices?: ReadNotices;
-  /** Finds things to play, watch, read, buy or install, where it may (`find_things`). */
+  /** Finds things to play, watch, read, buy, install, cook, go to, join, work on or give to, where it may (`find_things`). */
   find?: Find;
   /** Whether it may name a page of Brainstorm to take the person to (`open_page`). */
   pages?: boolean;
@@ -197,6 +211,12 @@ export interface TurnParts<T> {
   posts: PostDraft[];
   /** What the turn proposed doing to people and posts, for the person to press, in the order proposed. */
   acts: Act[];
+  /** The events and polls drafted in the turn, the same way. */
+  made: MadeDraft[];
+  /** The articles the turn drafted or suggested changes to: each once, as it last was. */
+  articles: ArticleMade[];
+  /** What it proposed an article be, for the person to choose from. */
+  plans: ArticlePlan[];
   /** The feed, where the turn read it: as it was last read. */
   feed: FeedRead | null;
   /** The person's notifications, where the turn read them: as they were last read. */

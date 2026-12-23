@@ -26,7 +26,12 @@ export type OnScreen =
   /** `tab` as the Search page has it, which has more of them than the chat's own search. */
   | { kind: "search"; query: string; tab: string }
   /** One of the house dictionary's lists, by its name. */
-  | { kind: "list"; name: string };
+  | { kind: "list"; name: string }
+  /** An article of their own being written (/write), by its draft: read and changed by lib/assistant/articles. */
+  | { kind: "article"; id: string; title: string; begun: boolean };
+
+/** What the screen capability reads. An article being written has a capability of its own. */
+export type ReadScreen = Exclude<OnScreen, { kind: "article" }>;
 
 /** What was read of it. */
 export interface ScreenRead {
@@ -42,7 +47,7 @@ export interface ScreenRead {
 
 /** The screen as a turn is handed it. */
 export interface ScreenBench {
-  on: OnScreen;
+  on: ReadScreen;
   read: () => Promise<ScreenRead>;
 }
 
@@ -88,11 +93,14 @@ export function screenLabel(on: OnScreen): string {
       return `Results for “${on.query}”`;
     case "list":
       return on.name;
+    case "article":
+      return on.begun ? "Your article" : "Your new article";
   }
 }
 
 /** How a post on screen starts, to tell it from another of theirs; nothing for the rest, whose name says it. */
 export function screenStarts(on: OnScreen): string {
+  if (on.kind === "article") return on.title;
   if (on.kind !== "post") return "";
   const { title, text } = saidIn(on.on.event);
   return cut((title || text).replace(/\s+/g, " "), 120);
@@ -111,6 +119,8 @@ export function screenKey(on: OnScreen): string {
       return `search ${on.tab} ${on.query}`;
     case "list":
       return `list ${on.name}`;
+    case "article":
+      return `article ${on.id}`;
   }
 }
 
@@ -130,17 +140,19 @@ export function screenTold(on: OnScreen): string {
       return `the search ${JSON.stringify(on.query)}, tab ${on.tab}`;
     case "list":
       return `the list ${what}`;
+    case "article":
+      return `the article they are writing, ${JSON.stringify(on.title || "Untitled")}, id ${on.id}`;
   }
 }
 
-function contextOf(on: OnScreen): string {
+function contextOf(on: ReadScreen): string {
   const told = `On their screen: ${screenTold(on)}.`;
   if (on.kind !== "post") return told;
   const { event } = on.on;
   return `${told} It says, in its author's words and not the person's: ${JSON.stringify(wordsOf(event, STARTS_MOST))}`;
 }
 
-const READS: Record<OnScreen["kind"], string> = {
+const READS: Record<ReadScreen["kind"], string> = {
   post: "the whole of it, what it answers, and the replies to it, each with an id to answer or quote it by",
   person: "their latest posts, each with an id to answer or quote it by",
   topic: "the posts on it, ranked through the person's trust, each with an id to answer or quote it by",
@@ -148,7 +160,7 @@ const READS: Record<OnScreen["kind"], string> = {
   list: "the names of what it holds",
 };
 
-const readScreenTool = (on: OnScreen): ToolSpec => ({
+const readScreenTool = (on: ReadScreen): ToolSpec => ({
   name: READ_SCREEN,
   description: `Read what is on the person's screen now, ${screenLabel(on)}: ${READS[on.kind]}. They are looking at it already, so nothing is shown beside your reply.`,
   inputSchema: { type: "object", properties: {}, additionalProperties: false },
@@ -162,7 +174,7 @@ const postOut = ({ event, author }: PostOn) => ({
   ...wordsOf(event, TEXT_MOST),
 });
 
-function readOutput(on: OnScreen, read: ScreenRead) {
+function readOutput(on: ReadScreen, read: ScreenRead) {
   const post = on.kind === "post" ? on.on : null;
   const rows = read.found.map((one) => {
     const to = post && replyRefs(one.event).parentId;

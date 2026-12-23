@@ -10,7 +10,8 @@ type EnvKey =
   | "VITE_IMG_PROXY"
   | "VITE_PUBLIC_ORIGIN"
   | "VITE_HOUSE_OBSERVER"
-  | "VITE_MCP_URL";
+  | "VITE_MCP_URL"
+  | "VITE_PHOTO_SERVER";
 
 declare global {
   interface Window {
@@ -48,6 +49,8 @@ export const env = {
   // The Brainstorm MCP this deployment's server serves (brainstorm-k8s: https://<domains.mcp[0]>),
   // named where the app tells people how to connect one. Unset → production's.
   VITE_MCP_URL: read("VITE_MCP_URL") ?? "",
+  // The Blossom server that checks each photo before anyone can see it. Unset → no photos (config/featureFlags).
+  VITE_PHOTO_SERVER: read("VITE_PHOTO_SERVER") ?? "",
 } as const;
 
 export {};

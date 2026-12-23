@@ -4914,6 +4914,29 @@ describe("when the search relay is down", () => {
     expect(screen.getByTestId("sorry-search")).toBeInTheDocument();
   });
 
+  it("a search the server couldn't run is the sorry state too, not the server's own words; what had already come stays", async () => {
+    setUrlTab("notes");
+    render(<SearchResults query="nostr" pov="nosfabrica" />);
+    const stream = allStreams.find((c) => !isPanelProbe(c.query, c.params))!;
+    const down = { eose: false, timeMs: null, error: "Search is running behind.", down: true };
+    act(() => stream.cb({ hits: [], ...down }));
+    expect(screen.getByTestId("sorry-search")).toBeInTheDocument();
+    expect(screen.queryByTestId("search-error")).toBeNull();
+    fireEvent.click(screen.getByTestId("sorry-retry"));
+    expect(retryNowMock).toHaveBeenCalledWith("search");
+
+    retryNowMock.mockClear();
+    const note = ev("kept", 1, "a".repeat(64), "still worth reading", []);
+    act(() => stream.cb({ hits: [{ event: note, author: null, rank: null }], ...down }));
+    expect(await screen.findByText("still worth reading")).toBeInTheDocument();
+    expect(screen.queryByTestId("sorry-search")).toBeNull();
+    expect(screen.getByTestId("search-behind")).toHaveTextContent(
+      "Search is running behind, so this may not be all of it.",
+    );
+    fireEvent.click(within(screen.getByTestId("search-behind")).getByRole("button", { name: "Try again" }));
+    expect(retryNowMock).toHaveBeenCalledWith("search");
+  });
+
   it("a recovery restarts the search", async () => {
     setUrlTab("notes");
     const { rerender } = render(<SearchResults query="nostr" pov="nosfabrica" />);

@@ -8,19 +8,23 @@ import { useEffect, useId, useRef, useState, type KeyboardEvent, type RefObject 
 import {
   BarChart3,
   Bell,
+  CalendarDays,
   Compass,
   LayoutDashboard,
+  FileText,
   ListPlus,
   MessageCircle,
   PenLine,
   Plus,
   Quote,
+  Rows3,
   Reply,
   Rss,
   ScrollText,
   Search,
   Settings,
   Sparkles,
+  Vote,
   type LucideIcon,
 } from "lucide-react";
 import type { SlashItem } from "@/lib/assistant/instructions/format";
@@ -30,10 +34,14 @@ import { isTouchScreen } from "@/lib/touchScreen";
 /** A picture for those that have one here; a skill added later has the plain one until it's given its own. */
 const ICONS: Record<string, LucideIcon> = {
   post: PenLine,
+  article: FileText,
   reply: Reply,
   answer: Reply,
   comment: MessageCircle,
   quote: Quote,
+  thread: Rows3,
+  event: CalendarDays,
+  poll: Vote,
   list: ListPlus,
   find: Compass,
   search: Search,

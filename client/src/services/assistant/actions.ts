@@ -20,7 +20,7 @@ import { PROFILE_RELAYS } from "@/lib/relays";
 import { askAnswer } from "@/lib/askOnce";
 import { readRanks, type searchPovNow } from "@/services/assistant/search";
 import { loadEventForPage } from "@/services/eventPageLoad";
-import { deletePost, publishReaction, publishRepost } from "@/services/notes";
+import { deletePosts, publishReaction, publishRepost } from "@/services/notes";
 import { fetchEventsByAuthors, fetchProfileMap } from "@/services/nostr";
 import {
   fetchContactList,
@@ -275,7 +275,7 @@ export async function undoAct(act: HeldAct, me: string): Promise<ActRan> {
   const byKey = new Map(act.done.map((key, i) => [key, act.made[i]]));
   const ran = await oneByOne(act.done, me, async (key) => {
     const event = byKey.get(key);
-    if (event) await deletePost(event, ENOUGH);
+    if (event) await deletePosts([event], ENOUGH);
     return { outcome: { success: true } };
   });
   return { ...ran, made: ran.left.flatMap((key) => byKey.get(key) ?? []) };

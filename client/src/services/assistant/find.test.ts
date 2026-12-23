@@ -11,9 +11,14 @@ const h = vi.hoisted(() => ({
   artists: vi.fn(),
   by: vi.fn(),
   names: vi.fn(),
+  inList: vi.fn(),
+  list: vi.fn(),
+  statuses: vi.fn(),
 }));
 vi.mock("@/services/assistant/search", () => ({ runAssistantSearch: h.search }));
 vi.mock("@/services/nostr", () => ({ fetchProfileMap: h.names }));
+vi.mock("@/services/search", () => ({ fetchGitStatuses: h.statuses }));
+vi.mock("@/services/dictionary", () => ({ searchListItems: h.inList, loadConceptItems: h.list }));
 vi.mock("@/lib/wavlake", async (original) => ({
   ...(await original<typeof import("@/lib/wavlake")>()),
   searchWavlakeTracks: h.songs,
@@ -22,7 +27,7 @@ vi.mock("@/lib/wavlake", async (original) => ({
   wavlakeArtistTracks: h.by,
 }));
 
-import { findThings } from "./find";
+import { findThings, type Listed } from "./find";
 
 const DAY = 86_400;
 const now = () => Math.floor(Date.now() / 1000);
@@ -37,7 +42,7 @@ const event = (kind: number, tags: string[][], over: Partial<NostrEvent> = {}): 
   sig: "s",
   ...over,
 });
-const came = (...rows: (NostrEvent | [NostrEvent, { author?: string }])[]) =>
+const came = (...rows: (NostrEvent | [NostrEvent, { author?: string; rank?: number }])[]) =>
   h.search.mockResolvedValue({
     more: false,
     found: rows.map((r) => {
@@ -55,14 +60,18 @@ const song = (title: string, artist: string, over: Partial<WavlakeSong> = {}): W
   artistNpub: "",
   ...over,
 });
-const find = (over: Partial<FindAsk>) =>
-  findThings({ what: "read", words: "", fresh: false, ...over }, { pov: "nosfabrica", userPubkey: "f".repeat(64) });
+const find = (over: Partial<FindAsk>, listed?: Listed | null) =>
+  findThings(
+    { what: "read", words: "", fresh: false, ...over },
+    { pov: "nosfabrica", userPubkey: "f".repeat(64), listed: () => listed ?? null },
+  );
 
 beforeEach(() => {
   vi.clearAllMocks();
   came();
   h.names.mockResolvedValue(new Map());
-  for (const f of [h.songs, h.trending, h.artists, h.by]) f.mockResolvedValue([]);
+  h.statuses.mockResolvedValue(new Map());
+  for (const f of [h.songs, h.trending, h.artists, h.by, h.inList, h.list]) f.mockResolvedValue([]);
 });
 
 describe("something to listen to", () => {
@@ -286,4 +295,296 @@ it("links to the Search page with all of it", async () => {
 it("fails where the relay doesn't answer and there is nowhere else to look", async () => {
   h.search.mockRejectedValue(new Error("the search relay didn't answer"));
   await expect(find({ what: "shop", words: "honey" })).rejects.toThrow("didn't answer");
+});
+
+describe("somewhere to go", () => {
+  const start = (days: number) => String(now() + days * DAY);
+  const meetup = (title: string, days: number, over: string[][] = []) =>
+    event(31923, [["title", title], ["start", start(days)], ...over]);
+
+  it("is what is still to come and still on, the soonest first, with when and where", async () => {
+    came(
+      meetup("Later", 9),
+      meetup("Over", -3),
+      meetup("Cancelled: Picnic", 2),
+      meetup("Soon", 1, [["location", "Fábrica Braço de Prata, 1 Rua da Fábrica, Lisbon, Portugal"]]),
+      event(31924, [["title", "A calendar"]]),
+    );
+    const { things } = await find({ what: "events" });
+    expect(things.map((t) => t.title)).toEqual(["Soon", "Later"]);
+    expect(things[0].line).toMatch(/\d{4} · .+ · Fábrica Braço de Prata, Lisbon$/);
+    expect(things[0].act).toEqual({ do: "see" });
+  });
+
+  it("is within the days asked for", async () => {
+    came(meetup("This week", 3), meetup("Next month", 40));
+    expect((await find({ what: "events", when: "week" })).things.map((t) => t.title)).toEqual(["This week"]);
+  });
+
+  it("says the time where it is held, in a town whose clocks differ from the reader's, and the reader's own online", async () => {
+    // 05:00 the next day in Tokyo, 20:00 in Lisbon.
+    const at = Date.parse(`${new Date().getFullYear() + 1}-06-01T19:00:00Z`) / 1000;
+    const inTokyo = new Date(at * 1000).getHours() !== 4;
+    const [zone, said] = inTokyo
+      ? ["Asia/Tokyo", /4:00\sAM in Tokyo · Tram Hall/]
+      : ["Europe/Lisbon", /8:00\sPM in Lisbon · Tram Hall/];
+    const held = (title: string, ...more: string[][]) =>
+      event(31923, [["title", title], ["start", String(at)], ["start_tzid", zone], ...more]);
+    came(held("There", ["location", "Tram Hall"]), held("Online"));
+    const { things } = await find({ what: "events" });
+    const line = (title: string) => things.find((t) => t.title === title)!.line;
+    expect(line("There")).toMatch(said);
+    expect(line("Online")).not.toMatch(/ in /);
+  });
+
+  it("is found by its town, and says who holds one listed for them", async () => {
+    came(
+      event(39999, [
+        ["title", "Tram Night"],
+        ["start", start(4)],
+        ["location", "Lisbon"],
+        ["organizer", "Tram Friends"],
+      ]),
+      meetup("Porto night", 2, [["location", "Porto"]]),
+    );
+    const { things } = await find({ what: "events", words: "lisbon" });
+    expect(things).toMatchObject([{ title: "Tram Night", by: "Tram Friends" }]);
+  });
+});
+
+describe("something on a list", () => {
+  const item = (name: string, about: string) =>
+    event(39999, [
+      ["name", name],
+      ["about", about],
+    ]);
+  const listed: Listed = {
+    headers: ["39998:x:places"],
+    read: (e) => ({ title: e.tags.find((t) => t[0] === "name")![1], line: e.tags.find((t) => t[0] === "about")![1] }),
+  };
+
+  it("is looked for in the whole list, and opens its page", async () => {
+    h.inList.mockResolvedValue([item("Tram Coffee", "Cafe · Lisbon"), item("Old Mill", "Bakery · Porto")]);
+    const read = await find({ what: "places", words: "coffee lisbon" }, listed);
+    expect(h.inList).toHaveBeenCalledWith(["39998:x:places"], ["coffee", "lisbon"]);
+    expect(read.things).toMatchObject([{ title: "Tram Coffee", line: "Cafe · Lisbon", act: { do: "see" } }]);
+    expect(read.href).toBe("/?q=coffee+lisbon&t=places");
+    expect(h.search).not.toHaveBeenCalled();
+  });
+
+  it("is the closest name on the list where nothing is spelled as asked", async () => {
+    h.list.mockResolvedValue([item("Hornblower", "C. S. Forester")]);
+    const read = await find({ what: "books", words: "hornblowr" }, listed);
+    expect(read.near).toEqual(["Hornblower"]);
+    expect(read.things[0].act).toEqual({ do: "read" });
+  });
+
+  it("isn't said to be missing when the list couldn't be read", async () => {
+    await expect(find({ what: "books", words: "dune" }, null)).rejects.toThrow();
+  });
+});
+
+describe("something to cook", () => {
+  it("is a recipe, not a food story nor one taken from a newspaper", async () => {
+    const dish = (title: string, ...topics: string[]) =>
+      event(30023, [["title", title], ...topics.map((t) => ["t", t])], { content: "Bake it." });
+    came(
+      dish("Sourdough", "zapcooking"),
+      dish("Why we bake", "zapcooking", "zapreads"),
+      dish("Paper bread", "nostrcooking", "nytcooking"),
+    );
+    const { things } = await find({ what: "recipes" });
+    expect(things).toMatchObject([{ title: "Sourdough", act: { do: "read" } }]);
+  });
+});
+
+describe("someone, and somewhere to talk", () => {
+  it("is a person by who they say they are, whose page it opens", async () => {
+    const who = event(0, [], {
+      content: JSON.stringify({
+        name: "ana",
+        about: "Photographer\nin Lisbon",
+        picture: "https://a.test/a.jpg",
+        nip05: "_@ana.test",
+      }),
+    });
+    came([who, { author: "Ana Costa" }]);
+    const { things } = await find({ what: "people", words: "photographer" });
+    expect(things).toMatchObject([
+      {
+        title: "Ana Costa",
+        by: "ana.test",
+        line: "Photographer in Lisbon",
+        picture: "https://a.test/a.jpg",
+        act: { do: "see" },
+      },
+    ]);
+    expect(things[0].href).toMatch(/npub1|nprofile1/);
+    // A person isn't replied to or reposted.
+    expect(things[0].event).toBeUndefined();
+  });
+
+  it("is a community, a group or a public chat, and browsed, one that says what it is about", async () => {
+    came(
+      event(34550, [
+        ["name", "Tram people"],
+        ["description", "All about trams"],
+      ]),
+      event(40, [], { content: JSON.stringify({ name: "test" }) }),
+      event(39000, [
+        ["name", "Bakers"],
+        ["about", "Bread, mostly"],
+      ]),
+    );
+    const { things } = await find({ what: "communities" });
+    expect(things).toMatchObject([
+      { title: "Tram people", by: "Community", line: "All about trams", act: { do: "see" } },
+      { title: "Bakers", by: "Group" },
+    ]);
+  });
+});
+
+describe("code to look at or work on", () => {
+  const repo = (name: string, over: string[][] = []) =>
+    event(30617, [["name", name], ["description", `${name}, in one line`], ...over]);
+  const issue = (subject: string, over: string[][] = []) =>
+    event(1621, [["subject", subject], ["a", "30617:x:night-bus"], ...over], { content: "It stops." });
+
+  it("is one codebase once, by its most trusted maintainer, with what it is", async () => {
+    const root = ["r", "abc", "euc"];
+    came([repo("copy", [root]), { author: "Bo", rank: 1 }], [repo("night-bus", [root]), { author: "Ana", rank: 9 }]);
+    const { things } = await find({ what: "repos" });
+    expect(things).toMatchObject([
+      { title: "night-bus", by: "Ana", line: "night-bus, in one line", act: { do: "see" } },
+    ]);
+  });
+
+  it("is an issue with its state and its repo, those still open first", async () => {
+    const [done, open] = [issue("Wrong stop at night"), issue("Night stops are missing")];
+    came(done, open);
+    h.statuses.mockResolvedValue(new Map([[done.id, { kind: 1632, at: 1 }]]));
+    const { things } = await find({ what: "issues", words: "night" });
+    expect(things).toMatchObject([
+      { title: "Night stops are missing", line: "Open · night-bus" },
+      { title: "Wrong stop at night", line: "Closed · night-bus" },
+    ]);
+    // Browsed, it is something to work on.
+    expect((await find({ what: "issues" })).things.map((t) => t.title)).toEqual(["Night stops are missing"]);
+  });
+
+  it("sets what agents file apart from what people do", async () => {
+    came([issue("Job 14"), { author: "build-bot" }], issue("The clock is wrong"));
+    const { things, feeds } = await find({ what: "issues" });
+    expect(things.map((t) => t.title)).toEqual(["The clock is wrong"]);
+    expect(feeds.map((t) => t.title)).toEqual(["Job 14"]);
+  });
+
+  it("is a pull request or a patch, merged where it was", async () => {
+    const pr = event(1618, [
+      ["subject", "Add night stops"],
+      ["a", "30617:x:night-bus"],
+    ]);
+    came(pr);
+    h.statuses.mockResolvedValue(new Map([[pr.id, { kind: 1631, at: 1 }]]));
+    const { things } = await find({ what: "prs", words: "stops" });
+    expect(things).toMatchObject([{ title: "Add night stops", line: "Merged · night-bus" }]);
+  });
+
+  it("is a NIP, with the kinds it defines", async () => {
+    came(
+      event(
+        30817,
+        [
+          ["title", "Night timetables"],
+          ["k", "30999"],
+          ["k", "30998"],
+        ],
+        { content: "# Night timetables" },
+      ),
+    );
+    const { things } = await find({ what: "nips", words: "timetables" });
+    expect(things).toMatchObject([
+      { title: "Night timetables", line: expect.stringMatching(/\d{4} · Kinds 30999, 30998$/), act: { do: "see" } },
+    ]);
+  });
+});
+
+describe("something to give to", () => {
+  it("is what is still raising, with its goal and its last day", async () => {
+    const goal = (title: string, ends: number) =>
+      event(
+        33863,
+        [
+          ["title", title],
+          ["goal", "250000"],
+          ["deadline", String(now() + ends * DAY)],
+        ],
+        { content: "Tracks." },
+      );
+    came(goal("Over", -2), goal("Fix the depot roof", 20));
+    const { things } = await find({ what: "fundraisers" });
+    expect(things).toHaveLength(1);
+    expect(things[0]).toMatchObject({ title: "Fix the depot roof", act: { do: "see" } });
+    expect(things[0].line).toMatch(/^Goal 250,000 sats · Ends .+ \d{4}$/);
+  });
+});
+
+describe("what people thought of something", () => {
+  it("is what was reviewed, out of five, in the reviewer's words", async () => {
+    came(
+      event(31987, [], {
+        tags: [
+          ["d", "wss://relay.tram.test"],
+          ["rating", "0.8"],
+        ],
+        content: "Fast,\nand always up.",
+      }),
+      event(34259, [
+        ["m", "book"],
+        ["rating", "1"],
+      ]),
+    );
+    const { things } = await find({ what: "reviews" });
+    // One with no words says nothing to choose by.
+    expect(things).toMatchObject([{ title: "relay.tram.test", by: "Ana", line: "4 of 5 · Fast, and always up." }]);
+  });
+
+  it("leaves out one that doesn't say what it is of: a rating of some book, or a number on a map", async () => {
+    came(
+      event(34259, [["m", "book"]], { content: "Couldn't put it down." }),
+      event(31987, [], { tags: [["d", "openstreetmap:node/1492173509"]], content: "Cheap, and lots of it." }),
+      event(31987, [], { tags: [["d", "wss://relay.tram.test"]], content: "Fast." }),
+    );
+    const { things } = await find({ what: "reviews" });
+    expect(things.map((t) => t.title)).toEqual(["relay.tram.test"]);
+  });
+});
+
+describe("lists people made", () => {
+  it("is each by its name once, with what it holds, and none that are empty or unnamed", async () => {
+    const pack = (title: string, ...who: string[]) => event(39089, [["title", title], ...who.map((p) => ["p", p])]);
+    came(
+      pack("Tram drivers", "1".repeat(64)),
+      [pack("Tram driver", "1".repeat(64), "2".repeat(64)), { author: "Bo", rank: 9 }],
+      pack("Empty"),
+      event(30003, [
+        ["d", "x"],
+        ["e", "3".repeat(64)],
+      ]),
+    );
+    const { things } = await find({ what: "lists" });
+    expect(things).toMatchObject([{ title: "Tram driver", by: "Bo", line: "2 people", act: { do: "see" } }]);
+  });
+
+  it("doesn't call a pack of emoji empty: it holds no people or links to count", async () => {
+    came(
+      event(30030, [
+        ["title", "Trams"],
+        ["emoji", "tram", "https://a.test/t.png"],
+      ]),
+    );
+    const { things } = await find({ what: "lists" });
+    expect(things).toMatchObject([{ title: "Trams" }]);
+    expect(things[0].line).not.toBe("Empty");
+  });
 });

@@ -4,6 +4,7 @@
  * conversation, and nothing is signed until the admin presses Publish.
  */
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { useEffect, useMemo, useState } from "react";
 import type { NostrEvent } from "nostr-tools";
 import { neventEncode } from "nostr-tools/nip19";
 import { act, fireEvent, renderHook, screen, waitFor, within } from "@testing-library/react";
@@ -25,6 +26,8 @@ const {
   endorse,
   toast,
   postNote,
+  postThread,
+  postMade,
   unpost,
   people,
   feedRead,
@@ -99,6 +102,8 @@ const {
   toast: vi.fn(),
   // A post signed and sent (services/notes), and the feed read from the relays (services/assistant/feed).
   postNote: vi.fn(),
+  postThread: vi.fn(),
+  postMade: vi.fn(),
   // One deleted again (services/notes), and who goes by a name (services/assistant/posts).
   unpost: vi.fn(),
   people: vi.fn(),
@@ -135,7 +140,9 @@ vi.mock("@/hooks/useLinkTemplates", () => {
 vi.mock("@/services/lists", () => ({ publishListEvent: (t: unknown) => publish(t) }));
 vi.mock("@/services/notes", () => ({
   publishNote: (post: unknown) => postNote(post),
-  deletePost: (event: unknown) => unpost(event),
+  publishThread: (...args: unknown[]) => postThread(...args),
+  publishMade: (draft: unknown) => postMade(draft),
+  deletePost: (...events: unknown[]) => unpost(...events),
 }));
 vi.mock("@/services/assistant/posts", async (original) => ({
   ...(await original<typeof import("@/services/assistant/posts")>()),
@@ -365,6 +372,8 @@ import { AssistantProvider, useAssistant } from "./AssistantProvider";
 import { useOnScreen } from "@/hooks/useAssistant";
 import type { OnScreen } from "@/lib/assistant/screen/screen";
 import { closeAnswer, useOpenAnswer } from "@/lib/answerBox";
+import { newArticle } from "@/lib/articles/article";
+import { articleDrafts, keepArticle } from "@/lib/articles/drafts";
 import { keepAnswerDraft } from "@/lib/answerDrafts";
 import { listChats, loadConversation } from "./conversationStore";
 
@@ -774,6 +783,7 @@ describe("the Brainstorm Assistant", () => {
     expect(welcome.getAllByTestId("assistant-make").map((w) => w.getAttribute("data-make"))).toEqual([
       "post",
       "answer",
+      "article",
       "list",
       "screen",
     ]);
@@ -2658,8 +2668,8 @@ describe("the Brainstorm Assistant, adding a place", () => {
     // Which one is a tap, not a sentence to type: each choice says enough to tell it from the others.
     const choices = screen.getAllByTestId("assistant-choice");
     expect(choices.map((c) => c.textContent)).toEqual([
-      "Coque · El Pregón · San Salvador de Jujuy",
-      "Coque · El Pregón · Salta",
+      "1Coque · El Pregón · San Salvador de Jujuy",
+      "2Coque · El Pregón · Salta",
     ]);
     // What is asked comes first, and what it could be under it.
     expect(
@@ -3101,7 +3111,7 @@ describe("the Brainstorm Assistant, adding a book", () => {
     const user = await ask("add dune");
 
     const choices = await screen.findAllByTestId("assistant-choice");
-    expect(choices.map((c) => c.textContent)).toEqual(["Dune · Frank Herbert · 1965", "Dune · Someone Else · 2001"]);
+    expect(choices.map((c) => c.textContent)).toEqual(["1Dune · Frank Herbert · 1965", "2Dune · Someone Else · 2001"]);
     await user.click(choices[1]);
     expect(await screen.findByTestId("book-draft-author")).toHaveTextContent("by Someone Else");
   });
@@ -3923,6 +3933,7 @@ describe("the Brainstorm Assistant, besides lists", () => {
   beforeEach(async () => {
     (await import("@/lib/askOnce")).__resetAsks();
     postNote.mockReset();
+    postThread.mockReset();
     postNote.mockImplementation(async ({ text }: { text: string }) => ({ ...feedNote("e", text), pubkey: ME }));
     unpost.mockReset();
     people.mockReset();
@@ -3955,6 +3966,62 @@ describe("the Brainstorm Assistant, besides lists", () => {
     const posted = await screen.findByTestId("assistant-post-published");
     expect(posted).toHaveTextContent("gm everyone");
     expect(screen.queryByTestId("assistant-post-draft")).toBeNull();
+  });
+
+  it("drafts an event and a poll as cards, tells the model what was changed by hand, and publishes each as it stands", async () => {
+    const day = `${new Date().getFullYear() + 1}-06-12`;
+    postMade.mockImplementation(async ({ text }: { text: string }) => ({
+      ...feedNote("e", ""),
+      pubkey: ME,
+      kind: 31923,
+      tags: [
+        ["d", "event-1"],
+        ["title", text],
+        ["start", String(Date.parse(`${day}T19:00:00Z`) / 1000)],
+        ["location", "Café Tejo"],
+      ],
+    }));
+    state.replies = [
+      {
+        text: null,
+        toolCalls: [
+          {
+            id: "p1",
+            name: "draft_event",
+            input: { title: "Tram night", date: day, time: "19:00", place: "Café Tejo", zone: "Europe/Lisbon" },
+          },
+          { id: "p2", name: "draft_poll", input: { question: "Which line?", answers: ["The 28", "The 15"] } },
+        ],
+      },
+      says("Here are both."),
+      says("Fine as it is."),
+    ];
+    anywhere();
+    const user = await ask("plan a tram night and ask which line");
+    await screen.findByText("Here are both.");
+    expect(screen.getByTestId("assistant-waiting")).toHaveTextContent("2");
+    const [event, poll] = screen.getAllByTestId("assistant-made-draft").map((card) => within(card));
+    expect(poll.getByText("Which line?")).toBeInTheDocument();
+
+    await user.click(event.getByTestId("assistant-made-edit"));
+    await user.type(event.getByLabelText("Title"), "!");
+    await user.type(screen.getByTestId("add-by-asking-input"), "all good?");
+    await user.click(screen.getByTestId("add-by-asking-send"));
+    await screen.findByText("Fine as it is.");
+    const heard = (state.asked.at(-1) as { messages: { text?: string }[] }).messages.at(-1)!.text;
+    expect(heard).toContain("changed these drafts by hand");
+    expect(heard).toContain("Tram night!");
+
+    await user.click(event.getByTestId("assistant-made-publish"));
+    expect(postMade).toHaveBeenCalledWith(
+      expect.objectContaining({ text: "Tram night!", makes: expect.objectContaining({ date: day, time: "19:00" }) }),
+    );
+    expect(postNote).not.toHaveBeenCalled();
+    const out = await screen.findByTestId("assistant-post-published");
+    expect(out).toHaveTextContent("Event, published");
+    expect(out).toHaveTextContent("Tram night!");
+    expect(out).toHaveTextContent("Café Tejo");
+    expect(screen.getAllByTestId("assistant-made-draft")).toHaveLength(1);
   });
 
   it("leaves a post a draft where the signer says no, and says why", async () => {
@@ -4048,6 +4115,160 @@ describe("the Brainstorm Assistant, besides lists", () => {
     expect(await screen.findByTestId("assistant-post-deleted")).toBeInTheDocument();
     expect(unpost).toHaveBeenLastCalledWith(expect.objectContaining({ content: "gm" }));
     expect(listChats(ME).flatMap((c) => loadConversation(ME, c.id).deleted ?? [])).toHaveLength(1);
+  });
+
+  describe("choices", () => {
+    const OFFER =
+      "The search isn't answering.\n\nWhich do you want?\n1. Try again\n2. Draft it with gaps: you fill in the names";
+    const options = () => within(screen.getByRole("group", { name: "Which do you want?" })).getAllByRole("button");
+    const heard = () => (state.asked.at(-1) as { messages: { role: string; text?: string }[] }).messages.at(-1);
+    const offered = async (...then: ModelReply[]) => {
+      state.replies = [says(OFFER), ...then];
+      anywhere();
+      const user = await ask("write about the summits");
+      await screen.findByRole("group", { name: "Which do you want?" });
+      return user;
+    };
+
+    it("are buttons: pressed, one is the next thing said, and can't be pressed again", async () => {
+      const user = await offered(says("On it, with gaps."));
+      expect(options().map((o) => o.textContent)).toEqual([
+        expect.stringMatching(/1.*Try again/),
+        expect.stringMatching(/2.*Draft it with gaps.*you fill in the names/),
+      ]);
+      await user.click(options()[1]);
+      await screen.findByText("On it, with gaps.");
+      expect(heard()).toMatchObject({ role: "user", text: expect.stringMatching(/^Draft it with gaps/) });
+      for (const option of options()) expect(option).toBeDisabled();
+      // Looking back, which one it was can be seen.
+      expect(options()[1]).toHaveAttribute("aria-pressed", "true");
+      expect(options()[0]).toHaveAttribute("aria-pressed", "false");
+    });
+
+    it("are picked by number: typed alone it shows which, and Enter says it", async () => {
+      const user = await offered(says("Trying."));
+      const box = screen.getByTestId("add-by-asking-input");
+      await user.type(box, "1");
+      expect(options()[0]).toHaveAttribute("aria-pressed", "true");
+      expect(state.asked).toHaveLength(1);
+      await user.keyboard("{Enter}");
+      await screen.findByText("Trying.");
+      expect(heard()).toMatchObject({ role: "user", text: expect.stringMatching(/^Try again/) });
+    });
+
+    it("leave the person free to say something else, a number in it or not", async () => {
+      const user = await offered(says("Two more, then."));
+      const box = screen.getByTestId("add-by-asking-input");
+      await user.type(box, "2 more ideas{Enter}");
+      await screen.findByText("Two more, then.");
+      expect(heard()).toMatchObject({ role: "user", text: expect.stringMatching(/^2 more ideas/) });
+      // A number now is a number: those choices were answered.
+      state.replies = [says("One it is.")];
+      await user.type(box, "1{Enter}");
+      await screen.findByText("One it is.");
+      expect(heard()).toMatchObject({ role: "user", text: expect.stringMatching(/^1/) });
+    });
+
+    it("are the ways to write an article too, by number", async () => {
+      state.replies = [
+        {
+          text: null,
+          toolCalls: [
+            {
+              id: "a1",
+              name: "plan_article",
+              input: {
+                angles: [
+                  { name: "The walk home", about: "A city at 1 am" },
+                  { name: "The driver", about: "Her last run" },
+                ],
+              },
+            },
+          ],
+        },
+        says("Which feels like yours?"),
+        says("Good one."),
+      ];
+      anywhere();
+      const user = await ask("write an article about night trams");
+      await screen.findByText("Which feels like yours?");
+      await user.type(screen.getByTestId("add-by-asking-input"), "2{Enter}");
+      await screen.findByText("Good one.");
+      expect(heard()).toMatchObject({ role: "user", text: expect.stringMatching(/^The driver: Her last run/) });
+    });
+  });
+
+  describe("a thread", () => {
+    type Step = (now: { out: object[]; signed?: object }) => void;
+    const [one, two, three] = ["1", "2", "3"].map((n) => ({ ...feedNote(n, `Post ${n}`), pubkey: ME }));
+    const begun = async () => {
+      state.replies = [drafting({ text: "Post 1", then: ["Post 2", "Post 3"] }), says("Drafted.")];
+      const shown = anywhere();
+      const user = await ask("write a thread");
+      await screen.findByText("Drafted.");
+      return { user, shown };
+    };
+    const stopsAfterOne = async (_: unknown, _sent: unknown, step: Step) => {
+      step({ out: [one] });
+      step({ out: [one], signed: two });
+      throw new Error("No relay took the post.");
+    };
+
+    it("goes out at one press, and is deleted whole", async () => {
+      postThread.mockResolvedValue([one, two, three]);
+      const { user } = await begun();
+      await user.click(screen.getByRole("button", { name: "Publish all 3" }));
+      expect(await screen.findByTestId("assistant-post-published")).toHaveTextContent("Thread of 3, published");
+      expect(postNote).not.toHaveBeenCalled();
+      await user.click(screen.getByTestId("assistant-post-delete"));
+      await user.click(screen.getByTestId("assistant-post-delete-sure"));
+      await screen.findByTestId("assistant-post-deleted");
+      expect(unpost).toHaveBeenCalledWith(one, two, three);
+    });
+
+    it("stopped partway, is kept as far as it got, through a reload, and goes on from there", async () => {
+      postThread.mockImplementationOnce(stopsAfterOne);
+      const { user, shown } = await begun();
+      await user.click(screen.getByRole("button", { name: "Publish all 3" }));
+      expect(await screen.findByTestId("add-by-asking-error")).toHaveTextContent("No relay took the post.");
+      expect(screen.getByTestId("assistant-post-draft")).toHaveTextContent("1 of 3 published");
+      const [kept] = listChats(ME).flatMap((c) => loadConversation(ME, c.id).posts ?? []);
+      expect(kept.sent).toEqual({ out: [one], signed: two });
+
+      shown.unmount();
+      anywhere();
+      await user.click(await screen.findByTestId("add-by-asking-open"));
+      postThread.mockResolvedValueOnce([one, two, three]);
+      await user.click(await screen.findByRole("button", { name: "Continue" }));
+      expect(postThread.mock.calls[1][1]).toEqual({ out: [one], signed: two });
+      expect(await screen.findByTestId("assistant-post-published")).toHaveTextContent("Thread of 3, published");
+    });
+
+    it("can be left where it stopped: what is out stays, and nothing waits", async () => {
+      postThread.mockImplementationOnce(stopsAfterOne);
+      const { user } = await begun();
+      await user.click(screen.getByRole("button", { name: "Publish all 3" }));
+      await user.click(await screen.findByRole("button", { name: "Stop here" }));
+      expect(screen.getByTestId("assistant-post-published")).toHaveTextContent("Post 1");
+      expect(listChats(ME)[0].drafts).toBe(0);
+    });
+
+    it("cut short by hand after it began, never sends its first post again", async () => {
+      postThread.mockImplementationOnce(async (_: unknown, _sent: unknown, step: Step) => {
+        step({ out: [one] });
+        throw new Error("The signer said no.");
+      });
+      const { user } = await begun();
+      await user.click(screen.getByRole("button", { name: "Publish all 3" }));
+      await screen.findByRole("button", { name: "Continue" });
+      await user.click(screen.getByTestId("assistant-post-edit"));
+      await user.click(screen.getByRole("button", { name: "Take out post 3" }));
+      await user.click(screen.getByRole("button", { name: "Take out post 2" }));
+      postThread.mockResolvedValueOnce([one]);
+      await user.click(screen.getByRole("button", { name: "Continue" }));
+      expect(await screen.findByTestId("assistant-post-published")).toHaveTextContent("Post 1");
+      expect(postNote).not.toHaveBeenCalled();
+    });
   });
 
   it("opens with a post attached: it is said over the box, told to the model once, and can be taken off", async () => {
@@ -4248,6 +4469,42 @@ describe("the Brainstorm Assistant, besides lists", () => {
       expect(makes).toEqual(["post", "list"]);
       expect(state.asked).toHaveLength(0);
       expect(screenRead).not.toHaveBeenCalled();
+    });
+
+    it("sits beside an article being written, and what it suggests stays out of the writer's words", async () => {
+      keepArticle(state.me, { ...newArticle("one"), title: "Night trams", body: "One.\n\nTwo." });
+      const on: OnScreen = { kind: "article", id: "one", title: "Night trams", begun: true };
+      const show = vi.fn();
+      const Room = () => {
+        useOnScreen(on);
+        const page = useAssistantPage();
+        const [element, setElement] = useState<HTMLElement | null>(null);
+        const room = useMemo(() => ({ element, open: vi.fn(), close: vi.fn(), show }), [element]);
+        useEffect(() => page?.beside(room), [page, room]);
+        return <aside ref={setElement} />;
+      };
+      state.replies = [
+        { text: null, toolCalls: [{ id: "r1", name: "read_article", input: {} }] },
+        { text: null, toolCalls: [{ id: "c1", name: "change_article", input: { from: 2, text: "Too." } }] },
+        says("Shorter."),
+      ];
+      renderWithProviders(
+        <AssistantProvider>
+          <Room />
+        </AssistantProvider>,
+      );
+      const panel = await screen.findByTestId("assistant-beside");
+      expect(screen.queryByTestId("add-by-asking-open")).toBeNull();
+      ["Draft the next section", "Tighten a paragraph", "Other titles"].forEach((label, i) =>
+        expect(offered()[i]).toContain(label),
+      );
+      await userEvent.click(within(panel).getByText("Tighten a paragraph"));
+      await screen.findByText("Shorter.");
+      expect(systemOf(0)).toContain("the article they are writing");
+      const [draft] = articleDrafts(state.me);
+      expect(draft).toMatchObject({ body: "One.\n\nTwo.", changes: [{ was: ["Two."], text: "Too." }] });
+      await userEvent.click(screen.getByRole("button", { name: "See it in your article" }));
+      expect(show).toHaveBeenCalledOnce();
     });
 
     it("opens at its top on a small screen, where what to do is, and not at its end", async () => {
@@ -4587,6 +4844,19 @@ describe("the Brainstorm Assistant, besides lists", () => {
         expect.objectContaining({ userPubkey: ME }),
       );
       expect(screen.getByRole("button", { name: "Play Swamp" })).toBeInTheDocument();
+    });
+
+    it("looks for a book or a place on its list, as the Dictionary defines it", async () => {
+      finds([song]);
+      state.replies = [
+        { text: null, toolCalls: [{ id: "f1", name: "find_things", input: { what: "books", words: "night trams" } }] },
+        says("Here it is."),
+      ];
+      onListPage(booksList);
+      await ask("find me the book night trams");
+      await screen.findByText("Here it is.");
+      const { listed } = thingsFound.mock.calls[0][1] as { listed: (what: string) => { headers: string[] } | null };
+      expect(listed("books")?.headers).toContain(BOOKS);
     });
 
     it("browses from the opening screen without asking a model, which hears of it with the next thing said", async () => {

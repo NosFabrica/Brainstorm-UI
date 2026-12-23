@@ -150,6 +150,14 @@ ends the whole turn: keep throws for what is truly broken.
    - re-record `lib/assistant/prompt.snapshot.md` (`npx vitest run client/src/lib/assistant/prompt.characterisation -u`) and
      read its diff: it is what every model call now carries.
 
+## Something to choose
+
+No tool is needed to ask the person which way to go. A reply that ends on a question with two or more ways to
+answer it is read for them (`lib/assistant/choices.ts`) and drawn as numbered buttons (`ChoiceList`): pressing one,
+or typing its number, says it. The model is told how to write them in
+`brainstorm-assistant-skills/core/choosing.md`, and what a model writes in its own way is read too. A card with
+choices of its own (an article's angles, which book) uses `ChoiceList` as well, and takes the numbers for its turn.
+
 ## Rules for tools
 
 - **Short descriptions.** A tool's description is sent on every call where it is offered. Say what it does,
@@ -162,13 +170,24 @@ ends the whole turn: keep throws for what is truly broken.
 - **The person signs.** A capability drafts, and the person publishes from its card. Anything signed goes
   through `signAs()` (CLAUDE.md), and only the person's own action triggers it.
 - **What a kind of post may do is switched on by itself** (`config/featureFlags.ts` `chatReplies`, `chatComments`,
-  `chatQuotes`): staging first. The drawer hands the switches in (`TurnDeps` `answering`), and off, the tool, its
+  `chatQuotes`, `chatThreads`): staging first. The drawer hands the switches in (`TurnDeps` `answering`), and off, the tool, its
   skills, its line in the `/` menu and its button are all gone. Reply or comment, its kind and every tag, and what
   can't be answered in public are decided in `lib/postTemplate.ts`, never by the model.
+- **A thread is one draft** (`PostWords.then`), ten posts at most, published in order by `publishThread`
+  (`services/notes.ts`). It stops at the first post no relay takes. Each post is kept once signed (`HeldPost.sent`),
+  so going on sends the same signed event again and never a second copy of a post that may already be out.
+- **An event or a poll is a draft like a post** (`HeldPost.makes`), held, listed in Drafts, published and deleted by
+  the same code, and drafted by the `making` capability (`chatEvents`, `chatPolls`). Its days and times are kept as
+  they were said, on the clock of the place they are for. Which instant that is, every tag, and what stands in the
+  way of publishing are decided in `lib/making.ts`, for the card and the model alike. The model is told the weekday
+  a date fell on, so a wrong one is noticed. An event is signed under its draft's key, so sending it again after no
+  relay answered is the same event.
 - **Answering where it's read needs no model** (`components/share/answer/`). The box under a post or a comment
   publishes what the person types, behind the same switches (`lib/answerWays.ts`). "Help me write" asks their
   model once, with no tools (`lib/assistant/help.ts`), through `useAssistant().help`: the drawer has the keys.
   Unfinished ones are kept per account (`lib/answerDrafts.ts`) and listed in the chat's Drafts.
+  A reply or a quote goes on into a thread there too, through the same `publishThread`; how far it got is kept
+  with the draft, and one being published can't be sent again from a box opened meanwhile (`useGoing`).
 - **A count leads to what it counts.** On a card, a bubble with a number unfolds the answers (`CardAnswers`, at most
   three, the most trusted first) and a bare one opens the box. Who answered is one ask for every card on the page
   (`services/replyCounts.ts`).

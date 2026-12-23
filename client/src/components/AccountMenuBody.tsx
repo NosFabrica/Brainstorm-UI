@@ -23,7 +23,9 @@ import {
   Smartphone,
   ListChecks,
   Newspaper,
+  PenLine,
 } from "lucide-react";
+import { FEATURES } from "@/config/featureFlags";
 import { Chip } from "@/components/ui/chip";
 import { PovToggle } from "@/components/score/TrustScorePov";
 import { ShareProfileModal } from "@/components/ShareProfileModal";
@@ -56,7 +58,6 @@ import type { AppKey } from "@/components/AppsLauncher";
 import { Nip05Handle } from "@/components/Nip05Check";
 import { useInstallApp } from "@/components/InstallApp";
 import { hasOwnScores } from "@/lib/ownScores";
-import { FEATURES } from "@/config/featureFlags";
 import { useKeptScreens } from "@/lib/assistant/screens/kept";
 
 /**
@@ -491,6 +492,9 @@ export function AccountMenuBody({
             onClick={() => onNavigate("/screens")}
             testId="dropdown-screens"
           />
+        )}
+        {FEATURES.articles && (
+          <MenuRow icon={PenLine} label="Write" onClick={() => onNavigate("/write")} testId="dropdown-write" />
         )}
         <MenuRow icon={Gauge} label="Insights" onClick={() => onNavigate("/insights")} testId="dropdown-insights" />
         {isFree && billingAvailable !== false && (

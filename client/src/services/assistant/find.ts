@@ -1,7 +1,8 @@
 /**
  * Finds things for the chat (lib/assistant/find): each kind from where it is, read into what its
- * card says and does. Brainstorm's relay for all of them, as the Search page searches it, and
- * Wavlake's catalogue too for music. Which are shown is decided in `arrange`.
+ * card says and does. Brainstorm's relay for all of them, as the Search page searches it, with
+ * Wavlake's catalogue too for music; places and books from their lists in the Dictionary, as the
+ * reader's definitions read them. Which are shown is decided in `arrange`.
  */
 import {
   arrange,
@@ -12,19 +13,38 @@ import {
   type FindWhat,
   type FoundThing,
 } from "@/lib/assistant/find/find";
-import { hrefOf, type SearchFound } from "@/lib/assistant/search/search";
+import { hrefOf, searchHref, type SearchFound } from "@/lib/assistant/search/search";
 import { platformWords } from "@/lib/appPlatforms";
 import { formatTime } from "@/lib/audioPlayer";
+import { eventEndSec, formatEventDate, parseCalendarEvent, shortPlace, timeThere } from "@/lib/calendarEvent";
+import { dictionaryRelays } from "@/config/dictionary";
+import { gitItemSummaryOf, gitItemTitleOf } from "@/lib/gitPatch";
+import {
+  foldForks,
+  GIT_STATE_LABEL,
+  gitAgentOf,
+  gitLabelsOf,
+  gitRepoNameOf,
+  gitStateOf,
+  isGitItem,
+  type GitState,
+} from "@/lib/gitStatus";
+import { groupPeoplePacks, listsWorthShowing } from "@/lib/listGroups";
+import { listCountLabel, listTitle, readListItems } from "@/lib/listItems";
+import { dedupeEvents } from "@/lib/eventDedupe";
+import { filterEventsByWhen } from "@/lib/eventFilters";
+import { RECIPE_MIRROR_TAGS } from "@/lib/frontPage/desks";
 import { isFeedAccount } from "@/lib/feedAccount";
-import { nameOf } from "@/lib/displayName";
+import { nameOf, shortNpub } from "@/lib/displayName";
 import { formatListingPrice, isListed, parseListing } from "@/lib/listing";
 import { liveHostOf, liveStateOf, parseLiveStream } from "@/lib/liveStream";
 import { contentWarningOf } from "@/lib/nip36";
 import { articleTitle } from "@/lib/publication";
 import { latestFloor } from "@/lib/searchSyntax";
 import { safeHref } from "@/lib/safeHref";
-import { eventPath } from "@/lib/shareId";
-import { shopAppFor } from "@/lib/sourceApp";
+import { eventPath, profilePath } from "@/lib/shareId";
+import { publishedOnZapCooking, shopAppFor } from "@/lib/sourceApp";
+import { describeThing, oneCardPerChannel } from "@/lib/thing";
 import { isTestTrack, parseTrack } from "@/lib/trackEvent";
 import {
   fetchWavlakeTrending,
@@ -35,12 +55,15 @@ import {
   type WavlakeSong,
 } from "@/lib/wavlake";
 import { runAssistantSearch } from "@/services/assistant/search";
+import { loadConceptItems, searchListItems, type DictionaryItem } from "@/services/dictionary";
 import { fetchProfileMap } from "@/services/nostr";
-import type { SearchPov } from "@/services/search";
+import { fetchGitStatuses, type SearchPov } from "@/services/search";
 import { zapStoreUrl } from "@/services/search/sideAsks";
 
 /** Asked for, to show five of: most of what comes back is over, sold, or nothing to play. */
 const POOL = 60;
+/** Of events, more: most of those announced are over. */
+const EVENTS_POOL = 200;
 const NEW_HOURS = 7 * 24;
 const SONGS = 12;
 const WORDS_A_MINUTE = 225;
@@ -54,8 +77,34 @@ const day = (at: number) =>
 
 type Read = Pick<FoundThing, "title" | "act"> & Partial<FoundThing>;
 
+/** Of these a list in the Dictionary is what there is. */
+type OnList = "places" | "books";
+type OnRelay = Exclude<FindWhat, OnList>;
+const isOnList = (what: FindWhat): what is OnList => what === "places" || what === "books";
+
+/** A list to find things on: the headers it is filed under, and how one of its items reads. */
+export interface Listed {
+  headers: string[];
+  read: (item: DictionaryItem) => (Pick<FoundThing, "title" | "line" | "picture" | "text"> & { by?: string }) | null;
+}
+
+const oneLine = (text: string | null | undefined) => text?.replace(/\s+/g, " ").trim() || undefined;
+
+const GATHERING = { moderated: "Community", group: "Group", channel: "Public chat" } as const;
+
+/** An issue, a pull request or a patch: what became of it, and whose code it is about. */
+const gitItem = (event: SearchFound["event"], state?: GitState): Read | null =>
+  isGitItem(event.kind)
+    ? {
+        title: gitItemTitleOf(event),
+        line: [state && GIT_STATE_LABEL[state], gitRepoNameOf(event)].filter(Boolean).join(" · "),
+        act: { do: "see" },
+        text: `${gitRepoNameOf(event) ?? ""} ${gitLabelsOf(event).join(" ")} ${gitItemSummaryOf(event)}`,
+      }
+    : null;
+
 /** What each kind's card says of an event, or null where it is none of it, or can't be played or bought now. */
-const READERS: Record<FindWhat, (event: SearchFound["event"]) => Read | null> = {
+const READERS: Record<OnRelay, (event: SearchFound["event"], state?: GitState) => Read | null> = {
   listen: (event) => {
     const track = isTestTrack(event) ? null : parseTrack(event);
     return (
@@ -121,10 +170,125 @@ const READERS: Record<FindWhat, (event: SearchFound["event"]) => Read | null> = 
       text: `${summary ?? ""} ${event.content}`,
     };
   },
+  events: (event) => {
+    if (event.kind === 31924) return null;
+    const on = parseCalendarEvent(event);
+    if (!on.startSec || on.cancelled || eventEndSec(on) * 1000 <= Date.now()) return null;
+    // One to go to goes by the clock where it is held; one online, by the reader's.
+    const inPerson = on.location && !on.isDateOnly && !/^https?:/i.test(on.location);
+    const there = inPerson ? timeThere(on.startSec, tagOf(event, "start_tzid")) : null;
+    return {
+      title: on.title,
+      ...(on.organizer && { by: on.organizer }),
+      picture: on.image,
+      line: [there ?? formatEventDate(on.startSec, on.isDateOnly), shortPlace(on.location)].filter(Boolean).join(" · "),
+      href: eventPath(event, event.kind === 39999 ? dictionaryRelays() : undefined),
+      act: { do: "see" },
+      at: on.startSec,
+      text: `${on.location ?? ""} ${on.summary ?? ""} ${event.tags.flatMap((t) => (t[0] === "t" ? t[1] : [])).join(" ")}`,
+    };
+  },
+  recipes: (event) => {
+    const mirrored = event.tags.some((t) => t[0] === "t" && RECIPE_MIRROR_TAGS.has((t[1] ?? "").toLowerCase()));
+    return publishedOnZapCooking(event) && !mirrored ? READERS.read(event) : null;
+  },
+  people: (event) => {
+    let said: Record<string, unknown>;
+    try {
+      said = JSON.parse(event.content) ?? {};
+    } catch {
+      return null;
+    }
+    const words = (key: string) => (typeof said[key] === "string" ? oneLine(said[key]) : undefined);
+    return {
+      // Who wrote it is who it is: `thingOf` has their name.
+      title: "",
+      by: words("nip05")?.replace(/^_@/, "") ?? shortNpub(event.pubkey),
+      picture: words("picture"),
+      line: words("about"),
+      href: profilePath(event.pubkey),
+      act: { do: "see" },
+      text: `${words("name") ?? ""} ${words("about") ?? ""}`,
+      // A person isn't replied to, quoted or reposted.
+      event: undefined,
+    };
+  },
+  communities: (event) => {
+    const it = describeThing(event);
+    if (it?.detail.type !== "community") return null;
+    return {
+      title: it.title,
+      by: GATHERING[it.detail.variant],
+      picture: it.image ?? undefined,
+      line: oneLine(it.description),
+      act: { do: "see" },
+      text: it.description ?? "",
+    };
+  },
+  repos: (event) => {
+    const title = event.kind === 30617 ? (tagOf(event, "name") ?? tagOf(event, "d")) : undefined;
+    const about = oneLine(tagOf(event, "description"));
+    return title ? { title, line: about, act: { do: "see" }, text: `${tagOf(event, "d") ?? ""} ${about ?? ""}` } : null;
+  },
+  issues: gitItem,
+  prs: gitItem,
+  nips: (event) => {
+    const title = articleTitle(event);
+    if (!title) return null;
+    const kinds = event.tags.flatMap((t) => (t[0] === "k" && t[1] ? t[1] : [])).slice(0, 3);
+    return {
+      title,
+      line: [day(event.created_at), kinds.length && `Kind${kinds.length > 1 ? "s" : ""} ${kinds.join(", ")}`]
+        .filter(Boolean)
+        .join(" · "),
+      act: { do: "see" },
+      text: `${tagOf(event, "d") ?? ""} ${kinds.join(" ")} ${event.content}`,
+    };
+  },
+  fundraisers: (event) => {
+    const it = describeThing(event);
+    if (it?.detail.type !== "fundraiser" || it.detail.ended) return null;
+    const { goalSats, deadline, topics } = it.detail;
+    return {
+      title: it.title,
+      picture: it.image ?? undefined,
+      line: [goalSats && `Goal ${goalSats.toLocaleString("en-US")} sats`, deadline && `Ends ${day(deadline)}`]
+        .filter(Boolean)
+        .join(" · "),
+      act: { do: "see" },
+      text: `${it.description ?? ""} ${topics.join(" ")}`,
+    };
+  },
+  reviews: (event) => {
+    const it = describeThing(event);
+    const words = oneLine(it?.description);
+    // One with no words says nothing to choose by.
+    if (it?.detail.type !== "review" || !words) return null;
+    // Nor does one that can't be said what it is of: "Rating of a book", or a number on a map.
+    if (it.detail.subject === "entity" || /^[a-z]+:\w+\//i.test(it.title)) return null;
+    return {
+      title: it.title,
+      line: [it.stars && `${Math.round(it.stars * 10) / 10} of 5`, words].filter(Boolean).join(" · "),
+      act: { do: "see" },
+      text: `${it.detail.subjectLabel} ${words}`,
+    };
+  },
+  lists: (event) => {
+    const it = describeThing(event);
+    const holds = readListItems(event);
+    return {
+      title: listTitle(event),
+      picture: tagOf(event, "image") ?? it?.image ?? undefined,
+      // A badge or a pack of emoji holds none of what is counted.
+      line: holds.total || holds.sealed ? listCountLabel(holds) : oneLine(it?.description),
+      act: { do: "see" },
+      text: tagOf(event, "description") ?? tagOf(event, "summary") ?? "",
+    };
+  },
 };
 
-function thingOf({ event, author }: SearchFound, what: FindWhat): FoundThing | null {
-  const read = READERS[what](event);
+function thingOf({ event, author }: SearchFound, what: OnRelay, state?: GitState): FoundThing | null {
+  const read = READERS[what](event, state);
   if (!read) return null;
   const picture = contentWarningOf(event) ? undefined : safeHref(read.picture);
   return {
@@ -134,10 +298,14 @@ function thingOf({ event, author }: SearchFound, what: FindWhat): FoundThing | n
     at: event.created_at,
     event,
     ...read,
-    title: read.title.slice(0, TITLE_MOST),
+    title: (read.title || author).slice(0, TITLE_MOST),
     line: read.line?.slice(0, TITLE_MOST) || undefined,
     picture,
-    ...(isFeedAccount({ name: author }) && { feed: true as const }),
+    // What a list or a calendar gathers is no less an event for being gathered by a machine.
+    ...(what !== "events" &&
+      (isFeedAccount({ name: author }) || (isGitItem(event.kind) && gitAgentOf(event, { name: author }))) && {
+        feed: true as const,
+      }),
   };
 }
 
@@ -167,19 +335,54 @@ async function wavlakeFor({ words, fresh }: FindAsk): Promise<WavlakeSong[]> {
   return searchWavlakeTracks(words, SONGS);
 }
 
-export async function findThings(ask: FindAsk, lens: { pov: SearchPov; userPubkey?: string }): Promise<FindRead> {
+/** From a list in the Dictionary: by its words over the whole of it, else by a name close to them. */
+async function findListed(ask: FindAsk, what: OnList, list: Listed | null): Promise<FindRead> {
+  if (!list) throw new Error("the list couldn't be read");
+  const things = (items: DictionaryItem[]) =>
+    items.flatMap((item): FoundThing[] => {
+      const read = list.read(item);
+      if (!read) return [];
+      return [
+        {
+          ...read,
+          id: item.id,
+          by: read.by ?? "",
+          title: read.title.slice(0, TITLE_MOST),
+          line: read.line?.slice(0, TITLE_MOST) || undefined,
+          text: `${read.line ?? ""} ${read.text ?? ""}`,
+          picture: safeHref(read.picture),
+          href: eventPath(item, dictionaryRelays()),
+          act: { do: what === "books" ? "read" : "see" },
+          at: item.created_at,
+        },
+      ];
+    });
+  const words = ask.words.split(" ").filter(Boolean);
+  const named = words.length ? arrange(things(await searchListItems(list.headers, words)), ask) : null;
+  // Nothing by those words: what the list's page reads of it, for a name close to them.
+  const shown = named?.things.length ? named : arrange(things(await loadConceptItems(list.headers)), ask);
+  return { ask, href: searchHref(ask.words, FINDS[what].tab), ...shown };
+}
+
+export async function findThings(
+  ask: FindAsk,
+  lens: { pov: SearchPov; userPubkey?: string; listed?: (what: OnList) => Listed | null },
+): Promise<FindRead> {
   const { what, words, fresh } = ask;
+  if (isOnList(what)) return findListed(ask, what, lens.listed?.(what) ?? null);
   const tab = FINDS[what].tab;
   // What is on air is on air now: its last week is no part of it.
-  const week = fresh && what !== "watch";
+  // An event is found by when it is, not by when it was announced.
+  const week = fresh && what !== "watch" && what !== "events";
+  const latest = week || what === "events";
   const search = {
     // With nobody named, only from people they trust, held to by the relay: the newest of everyone is bots.
-    query: words ? (week ? `${words} sort:recent` : words) : latestFloor("sort:recent"),
+    query: words ? (latest ? `${words} sort:recent` : words) : latestFloor("sort:recent"),
     tab,
-    limit: POOL,
+    limit: what === "events" ? EVENTS_POOL : POOL,
     ...(week && { hours: NEW_HOURS }),
   };
-  const relay = runAssistantSearch(search, lens);
+  const relay = runAssistantSearch(search, { pov: lens.pov, userPubkey: lens.userPubkey });
   let songs: WavlakeSong[] = [];
   let found: SearchFound[];
   let more = false;
@@ -191,6 +394,27 @@ export async function findThings(ask: FindAsk, lens: { pov: SearchPov; userPubke
     ({ found, more } = ours.status === "fulfilled" ? ours.value : { found: [], more: false });
   } else ({ found, more } = await relay);
 
+  if (what === "events") {
+    const once = new Set(dedupeEvents(found.map((f) => f.event)).map((e) => e.id));
+    found = filterEventsByWhen(
+      found.filter((f) => once.has(f.event.id)),
+      ask.when ?? "upcoming",
+    );
+  }
+  if (what === "communities") found = oneCardPerChannel(found);
+  // One codebase is one card, and so is one name for a list: the most trusted person's of them.
+  const trusted = (f: SearchFound) => ({ event: f.event, score: f.rank });
+  if (what === "repos") found = foldForks(found, trusted).map((g) => g.primary);
+  if (what === "lists") found = groupPeoplePacks(listsWorthShowing(found), trusted).map((g) => g.primary);
+  const states = new Map<string, GitState>();
+  if ((what === "issues" || what === "prs") && found.length) {
+    const became = await fetchGitStatuses(found.map((f) => f.event)).catch(() => null);
+    if (became) for (const { event: e } of found) states.set(e.id, gitStateOf(became.get(e.id)?.kind, e.kind));
+    const isOpen = (f: SearchFound) => (states.get(f.event.id) ?? "open") === "open";
+    // Browsed, an issue is something to work on.
+    found = [...found.filter(isOpen), ...(what === "issues" && !words ? [] : found.filter((f) => !isOpen(f)))];
+  }
+
   // A stream is its host's, though the service it runs on announced it.
   const hostOf = ({ event }: SearchFound) => (what === "watch" && liveHostOf(event)) || event.pubkey;
   const names =
@@ -200,8 +424,12 @@ export async function findThings(ask: FindAsk, lens: { pov: SearchPov; userPubke
 
   const since = Math.floor(Date.now() / 1000) - NEW_HOURS * 3600;
   let things = found
-    .flatMap((f) => thingOf(names.size ? { ...f, author: nameOf(hostOf(f), names) } : f, what) ?? [])
-    .filter((t) => !week || t.at >= since);
+    .flatMap(
+      (f) => thingOf(names.size ? { ...f, author: nameOf(hostOf(f), names) } : f, what, states.get(f.event.id)) ?? [],
+    )
+    .filter((t) => !week || t.at >= since)
+    // Browsed, one that says nothing of what it is about is nothing to choose by.
+    .filter((t) => what !== "communities" || words || t.line);
   if (what === "watch" && !words) {
     const watching = (t: FoundThing) => Number(tagOf(t.event!, "current_participants")) || 0;
     things = things.sort((a, b) => watching(b) - watching(a));

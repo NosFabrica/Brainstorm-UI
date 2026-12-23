@@ -14,6 +14,8 @@ import type { ScreenMade } from "@/lib/assistant/screens/screens";
 import type { LabAction } from "@/services/assistant/relayLab";
 import type { Act } from "@/lib/assistant/actions/act";
 import { actEntries, type ActEntry } from "./actions/entries";
+import type { ArticleMade, ArticlePlan } from "@/lib/assistant/articles/articles";
+import { articleEntries, type ArticleEntry, type PlanEntry } from "./articles/entries";
 import { feedEntries, keepFeeds, type FeedEntry } from "./feed/entries";
 import { foundEntries, keepFound, type FoundEntry } from "./find/entries";
 import type { ResultsEntry } from "./lists/entries";
@@ -38,6 +40,8 @@ export type Entry =
   | ResultsEntry
   | PostEntry
   | ActEntry
+  | ArticleEntry
+  | PlanEntry
   | FeedEntry
   | NoticesEntry
   | FoundEntry
@@ -53,6 +57,8 @@ export type Entry =
 export interface TurnMade {
   posts: PostDraft[];
   acts: Act[];
+  articles: ArticleMade[];
+  plans: ArticlePlan[];
   feed: FeedRead | null;
   notices: NoticesRead | null;
   found: FindRead[];
@@ -67,6 +73,8 @@ export interface TurnMade {
 export const turnEntries = ({
   posts,
   acts,
+  articles,
+  plans,
   feed,
   notices,
   found,
@@ -84,6 +92,7 @@ export const turnEntries = ({
   ...screenEntries(screens),
   ...postEntries(posts),
   ...actEntries(acts),
+  ...articleEntries(articles, plans),
   ...settingEntries(changes),
   ...pageEntries(page),
 ];

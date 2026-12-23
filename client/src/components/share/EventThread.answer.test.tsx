@@ -45,7 +45,7 @@ vi.mock("@/config/featureFlags", async (original) => {
 });
 
 import { EventThread } from "./EventThread";
-import { closeAnswer, forgetSaid } from "@/lib/answerBox";
+import { addSaid, closeAnswer, forgetSaid } from "@/lib/answerBox";
 
 // The store takes in only what is really signed: the reader's own is, by a key made here.
 const key = generateSecretKey();
@@ -155,6 +155,20 @@ describe("joining the conversation", () => {
     await screen.findByTestId("answer-said");
     expect(screen.getAllByText("Thanks!")).toHaveLength(1);
     expect(screen.getByText("(2)")).toBeInTheDocument();
+  });
+
+  it("shows a thread just published under what it answers, each post once", async () => {
+    const say = (content: string, at: number, tags: string[][]) =>
+      finalizeEvent({ kind: 1, created_at: 1_700_000_100 + at, content, tags }, key);
+    const one = say("First of mine", 0, onRoot);
+    const two = say("Second of mine", 1, [...onRoot, ["e", one.id, "", "reply"]]);
+    h.found = [post("c", "Until one.", { pubkey: "c".repeat(64), tags: onRoot }), one, two];
+    addSaid({ on: ROOT.id, as: "reply", event: one, thread: [one, two] });
+    show();
+    await screen.findByText("Until one.");
+    expect(screen.getAllByText("First of mine")).toHaveLength(1);
+    expect(screen.getAllByText("Second of mine")).toHaveLength(1);
+    expect(screen.getByTestId("answer-said")).toHaveTextContent("Second of mine");
   });
 
   it("never hides the reader's own words behind their trust filter", async () => {

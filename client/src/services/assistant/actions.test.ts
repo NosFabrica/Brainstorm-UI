@@ -35,7 +35,7 @@ vi.mock("@/services/socialActions", () => ({
   getFollowedPubkeys: (l: NostrEvent | null) => new Set(l?.tags.map((t) => t[1])),
   getMutedPubkeys: (l: NostrEvent | null) => new Set(l?.tags.map((t) => t[1])),
 }));
-vi.mock("@/services/notes", () => ({ publishReaction: h.react, publishRepost: h.repost, deletePost: h.del }));
+vi.mock("@/services/notes", () => ({ publishReaction: h.react, publishRepost: h.repost, deletePosts: h.del }));
 vi.mock("@/services/nostr", () => ({ fetchEventsByAuthors: h.mine, fetchProfileMap: async () => new Map() }));
 vi.mock("@/services/eventPageLoad", () => ({ loadEventForPage: h.load }));
 vi.mock("@/services/assistant/search", () => ({ readRanks: vi.fn() }));
@@ -90,7 +90,7 @@ describe("doing an act", () => {
     expect(h.repost).toHaveBeenCalledWith(post("1"), expect.anything());
     h.del.mockResolvedValue(undefined);
     expect(await undoAct(afterRun(act, ran), ME)).toMatchObject({ done: [post("1").id], left: [], made: [] });
-    expect(h.del).toHaveBeenCalledWith(post("9"), expect.anything());
+    expect(h.del).toHaveBeenCalledWith([post("9")], expect.anything());
   });
 });
 

@@ -4,7 +4,7 @@
  * the Search page finds them. Reads only.
  */
 import { nip19, type NostrEvent } from "nostr-tools";
-import type { OnScreen, ScreenRead } from "@/lib/assistant/screen/screen";
+import type { ReadScreen, ScreenRead } from "@/lib/assistant/screen/screen";
 import { SEARCH_TABS, type SearchTabName } from "@/lib/assistant/search/search";
 import { askAnswer } from "@/lib/askOnce";
 import { coordinateOf } from "@/lib/dlistFields";
@@ -55,7 +55,7 @@ async function readConversation(post: NostrEvent): Promise<ScreenRead> {
   return { above: said.map(named), found: found.map(named), total: all.length };
 }
 
-export async function readScreen(on: Exclude<OnScreen, { kind: "list" }>, { me, pov }: Lens): Promise<ScreenRead> {
+export async function readScreen(on: Exclude<ReadScreen, { kind: "list" }>, { me, pov }: Lens): Promise<ScreenRead> {
   if (on.kind === "post") return readConversation(on.on.event);
   const [query, tab]: [string, SearchTabName] =
     on.kind === "person"

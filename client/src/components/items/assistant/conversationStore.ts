@@ -16,7 +16,9 @@ import type { AgentMessage } from "@/lib/assistant";
 import { settingOf, type SettingChange } from "@/lib/assistant/settings/catalog";
 import { accountKey } from "@/lib/accountStorage";
 import type { ItemValues } from "@/lib/listItem";
+import type { Making } from "@/lib/making";
 import type { PostWords } from "@/lib/postTemplate";
+import type { ThreadSent } from "@/services/notes";
 import { withAnswersShort } from "@/lib/assistant/turn";
 import type { HeldAct } from "@/lib/assistant/actions/act";
 import { isHeldAct, keepActs } from "./actions/entries";
@@ -36,6 +38,10 @@ export type HeldChange = SettingChange & { state: ChangeState; heard: ChangeStat
 /** A post as it is held, until it is published or thrown away: its words, and what they are for. */
 export interface HeldPost extends PostWords {
   key: string;
+  /** What it is instead of a post, where it is an event or a poll (lib/making): `text` is its title or its question. */
+  makes?: Making;
+  /** How far its thread has got, where publishing it stopped partway: what goes on goes on from here. */
+  sent?: ThreadSent;
 }
 
 /** A draft as it is held: what it says, and what its address was made with. The item is written from these. */
@@ -66,6 +72,8 @@ export interface SavedConversation {
   acts?: HeldAct[];
   /** What was published, by the draft it was: an item, or a post. */
   added: Record<string, NostrEvent>;
+  /** Every post of each thread that was published, by the draft it was; its first is in `added` too. */
+  threads?: Record<string, NostrEvent[]>;
   /** The posts published from here that relays were then asked to delete, by the draft each was. */
   deleted?: string[];
   /**
@@ -316,6 +324,7 @@ const conversationOf = (kept: unknown): SavedConversation | null => {
         }),
         ...(Array.isArray(c.acts) && { acts: c.acts.filter(isHeldAct) }),
         added: c.added ?? {},
+        ...(c.threads && typeof c.threads === "object" && { threads: c.threads }),
         ...(Array.isArray(c.deleted) && { deleted: c.deleted.filter((key) => typeof key === "string") }),
         ...(typeof c.unheard?.text === "string" && { unheard: c.unheard }),
       }

@@ -1,14 +1,15 @@
 /**
  * What the Brainstorm Assistant's chat shows of a post it drafted (lib/assistant/posts
- * `draft_post`): a post, a reply, a comment or a quote, as it will look, with what it is for beside
+ * `draft_post`): a post, a thread, a reply, a comment or a quote, as it will look, with what it is for beside
  * it and where it goes under it. It is the person's to read over, change, and publish under their
  * own name; nothing is published until they press Publish.
  */
 import { useId, useState, type MouseEvent } from "react";
 import { Link } from "wouter";
 import type { NostrEvent } from "nostr-tools";
-import { Check, ChevronDown, Globe, Loader2, Trash2 } from "lucide-react";
+import { Check, ChevronDown, Globe, Loader2, Plus, Trash2, X } from "lucide-react";
 import type { HeldPost } from "@/components/items/assistant/conversationStore";
+import { MadeCard, PublishedMade } from "@/components/items/assistant/making/MadeCard";
 import { PostOnCard as On, Said, type Profiles } from "@/components/share/answer/PostOnCard";
 import { DefaultAvatarImg } from "@/components/share/DefaultAvatarImg";
 import { NoteContent } from "@/components/share/NoteContent";
@@ -16,11 +17,16 @@ import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Textarea } from "@/components/ui/textarea";
+import { FEATURES } from "@/config/featureFlags";
 import { useLiveProfiles } from "@/hooks/useLiveProfile";
 import { nameOf } from "@/lib/displayName";
+import { isMade } from "@/lib/making";
+import { POLL_KIND } from "@/lib/polls";
 import {
   nameInText,
   postKindOf,
+  textsOf,
+  THREAD_MOST,
   unpicked,
   type PersonChoice,
   type PostKind,
@@ -30,7 +36,11 @@ import {
 import { eventPath } from "@/lib/shareId";
 import { cn } from "@/lib/utils";
 
+/** Of a thread, how many posts show before the rest are asked for. */
+const SHOWN = 3;
+
 const NAMES: Record<PostKind, string> = { post: "Post", reply: "Reply", comment: "Comment", quote: "Quote" };
+const MADE = { event: "Event", poll: "Poll" };
 /** The words as they were drafted, their names and hashtags marked as they will be. */
 function Words({ text, people = [] }: Pick<PostWords, "text" | "people">) {
   const tied = people.filter((p) => p.pubkey).map((p) => p.name.toLocaleLowerCase());
@@ -136,16 +146,31 @@ function Goes({ post, as }: { post: PostWords; as: PostKind }) {
       </button>
       {more && (
         <p className="pb-1 text-xs text-slate-500 dark:text-slate-400">
-          This {as} goes to the relays you write to, and to those where anyone it answers or names reads. Anyone can
-          read it. You sign it with your own key.
+          This {post.then ? "thread" : as} goes to the relays you write to, and to those where anyone it answers or
+          names reads. Anyone can read it. You sign it with your own key.
+          {post.then && " Its posts go out in order, and your signer may ask you once for each."}
         </p>
       )}
     </div>
   );
 }
 
+/** What is left of a thread, asked for. */
+function More({ count, onShow }: { count: number; onShow: () => void }) {
+  return (
+    <button
+      type="button"
+      onClick={onShow}
+      className="ml-[2.625rem] flex min-h-9 items-center text-sm font-medium text-brand-link hover:underline"
+    >
+      Show {count} more
+    </button>
+  );
+}
+
 function Out({
   event,
+  thread,
   profiles,
   deleted,
   working,
@@ -153,6 +178,8 @@ function Out({
   onOpen,
 }: {
   event: NostrEvent;
+  /** All of it, where it is a thread. */
+  thread: NostrEvent[];
   profiles: Profiles;
   deleted: boolean;
   working: boolean;
@@ -160,18 +187,23 @@ function Out({
   onOpen: (e: MouseEvent) => void;
 }) {
   const [asked, setAsked] = useState(false);
-  const as: PostKind =
-    event.kind === 1111
+  const [all, setAll] = useState(false);
+  const shown = all ? thread : thread.slice(0, SHOWN);
+  const made = event.kind === POLL_KIND ? "poll" : event.kind === 31922 || event.kind === 31923 ? "event" : null;
+  const as: PostKind | "event" | "poll" =
+    made ??
+    (event.kind === 1111
       ? "comment"
       : event.tags.some((t) => t[0] === "q")
         ? "quote"
         : event.tags.some((t) => t[0] === "e")
           ? "reply"
-          : "post";
+          : "post");
   if (deleted)
     return (
       <Card className="p-3 text-sm text-slate-600 dark:text-slate-300" data-testid="assistant-post-deleted">
-        Relays were asked to delete your {as}. Copies may remain on relays that don&apos;t follow the request.
+        Relays were asked to delete your {thread.length > 1 ? "thread" : as}. Copies may remain on relays that
+        don&apos;t follow the request.
       </Card>
     );
   return (
@@ -181,17 +213,28 @@ function Out({
     >
       <p className="flex items-center gap-1.5 px-3.5 pt-3 text-xs font-semibold text-slate-600 dark:text-slate-300">
         <Check className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" aria-hidden />
-        {NAMES[as]}, published
+        {thread.length > 1 ? `Thread of ${thread.length}` : made ? MADE[made] : NAMES[as as PostKind]}, published
       </p>
       <div className="px-3.5 py-3">
-        <Said pubkey={event.pubkey} name={nameOf(event.pubkey, profiles)} profiles={profiles}>
-          <NoteContent content={event.content} compact profiles={profiles} tags={event.tags} />
-        </Said>
+        {made && <PublishedMade event={event} />}
+        {(made ? [] : shown).map((one, i) => (
+          <Said
+            key={one.id}
+            pubkey={one.pubkey}
+            name={nameOf(one.pubkey, profiles)}
+            profiles={profiles}
+            leads={i < shown.length - 1}
+          >
+            <NoteContent content={one.content} compact profiles={profiles} tags={one.tags} />
+          </Said>
+        ))}
+        {thread.length > shown.length && <More count={thread.length - shown.length} onShow={() => setAll(true)} />}
       </div>
       <div className="border-t border-border px-3.5 py-2.5">
         {asked && (
           <p className="pb-2 text-xs text-slate-600 dark:text-slate-300">
-            Delete it? Relays are asked to remove it. Most do, but copies may remain.
+            {thread.length > 1 ? `Delete all ${thread.length} posts?` : "Delete it?"} Relays are asked to remove{" "}
+            {thread.length > 1 ? "them" : "it"}. Most do, but copies may remain.
           </p>
         )}
         <div className="flex items-center gap-2">
@@ -204,10 +247,11 @@ function Out({
                 disabled={working}
                 data-testid="assistant-post-delete-sure"
               >
-                {working ? <Loader2 className="animate-spin" /> : <Trash2 />} Delete it
+                {working ? <Loader2 className="animate-spin" /> : <Trash2 />}{" "}
+                {thread.length > 1 ? "Delete them" : "Delete it"}
               </Button>
               <Button size="sm" variant="ghost" onClick={() => setAsked(false)} disabled={working}>
-                Keep it
+                {thread.length > 1 ? "Keep them" : "Keep it"}
               </Button>
             </>
           ) : (
@@ -234,11 +278,12 @@ function Out({
   );
 }
 
-/** A drafted post: as it will look, changed by hand at Edit, and Publish. Published, what went out, with Delete. */
+/** A drafted post, or a thread of them: as it will look, changed by hand at Edit, and Publish. Published, what went out, with Delete. */
 export function PostCard({
   me,
   post,
   published,
+  thread,
   deleted,
   publishing,
   onPublish,
@@ -252,31 +297,38 @@ export function PostCard({
   post: HeldPost | undefined;
   /** What was published from it, once it was. */
   published: NostrEvent | undefined;
+  /** Every post of it, where it was a thread. */
+  thread?: NostrEvent[];
   /** Relays were asked to delete what was published. */
   deleted: boolean;
   /** What is being signed in the conversation, by its key. */
   publishing: string | null;
   onPublish: () => void;
   onDiscard: () => void;
-  onChange: (change: Partial<PostWords>) => void;
+  onChange: (change: Partial<HeldPost>) => void;
   onDelete: () => void;
   /** The published post's own page was opened. */
   onOpen: (e: MouseEvent) => void;
 }) {
   const [editing, setEditing] = useState(false);
+  const [all, setAll] = useState(false);
   const on = post?.answers ?? post?.quotes;
   const profiles = useLiveProfiles([
     ...new Set([
       me,
       ...(on ? [on.event.pubkey] : []),
       ...(post?.people ?? []).flatMap((p) => p.choices.map((c) => c.pubkey)),
-      ...(published?.tags ?? []).filter((t) => t[0] === "p" && t[1]).map((t) => t[1]),
+      ...(thread ?? (published ? [published] : []))
+        .flatMap((e) => e.tags)
+        .filter((t) => t[0] === "p" && t[1])
+        .map((t) => t[1]),
     ]),
   ]);
   if (published)
     return (
       <Out
         event={published}
+        thread={thread ?? [published]}
         profiles={profiles}
         deleted={deleted}
         working={publishing !== null}
@@ -286,8 +338,24 @@ export function PostCard({
     );
   // Thrown away: nothing is left of it to show.
   if (!post) return null;
+  if (isMade(post))
+    return (
+      <MadeCard draft={post} publishing={publishing} onPublish={onPublish} onDiscard={onDiscard} onChange={onChange} />
+    );
   const as = postKindOf(post);
-  const people = (post.people ?? []).filter((p) => nameInText(p.name).test(post.text));
+  const texts = textsOf(post);
+  const people = (post.people ?? []).filter((p) => texts.some((text) => nameInText(p.name).test(text)));
+  const going = publishing === post.key;
+  const out = post.sent?.out.length ?? 0;
+  const long = texts.length > 1 || out > 0;
+  // What is out, or signed and perhaps out, is past changing.
+  const fixed = out + (post.sent?.signed ? 1 : 0);
+  const say = (now: string[]) => {
+    const [text = "", ...then] = now;
+    onChange({ text, then: then.length ? then : undefined });
+  };
+  const typing = editing && !going;
+  const shown = typing || all ? texts : texts.slice(0, SHOWN);
   const pick = (name: string, who: PersonChoice | null) =>
     onChange({
       people: post.people?.map((p) =>
@@ -300,35 +368,83 @@ export function PostCard({
     });
   // A name that was the reader's to say is said by their pick; the rest are said here.
   const taken = people.filter((p) => !p.choices.length && p.called?.toLocaleLowerCase() !== p.name.toLocaleLowerCase());
-  const mine = (
-    <Said pubkey={me} name={nameOf(me, profiles)} profiles={profiles}>
-      {editing ? (
-        <Textarea
-          value={post.text}
-          onChange={(e) => onChange({ text: e.target.value })}
-          rows={Math.min(12, Math.max(3, post.text.split("\n").length + 1, Math.ceil(post.text.length / 42)))}
-          aria-label={`The ${as}'s text`}
-          className="mt-1"
-          data-testid="assistant-post-text"
-        />
-      ) : (
-        <Words text={post.text} people={post.people} />
-      )}
-      {post.quotes && (
-        <div className="mt-2 rounded-xl border border-border p-2.5">
-          <On on={post.quotes} profiles={profiles} />
+  const quoted = post.quotes && (
+    <div className="mt-2 rounded-xl border border-border p-2.5">
+      <On on={post.quotes} profiles={profiles} />
+    </div>
+  );
+  const mine = shown.map((text, i) => (
+    <Said
+      key={i}
+      pubkey={me}
+      name={nameOf(me, profiles)}
+      profiles={profiles}
+      leads={i < shown.length - 1 || (typing && i < texts.length - 1)}
+    >
+      {typing && i >= fixed ? (
+        <div className="relative mt-1">
+          <Textarea
+            value={text}
+            onChange={(e) => say(texts.map((was, at) => (at === i ? e.target.value : was)))}
+            rows={Math.min(
+              12,
+              Math.max(long ? 2 : 3, text.split("\n").length + 1, Math.ceil(text.length / (long ? 28 : 42))),
+            )}
+            aria-label={long ? `Post ${i + 1}` : `The ${as}'s text`}
+            className={cn("max-h-80 [field-sizing:content]", long && "pr-11")}
+            data-testid="assistant-post-text"
+          />
+          {long && (
+            <button
+              type="button"
+              onClick={() => say(texts.filter((_, at) => at !== i))}
+              aria-label={`Take out post ${i + 1}`}
+              title="Take it out"
+              className="absolute right-0.5 top-0.5 flex h-10 w-10 items-center justify-center rounded-full text-slate-500 hover:text-slate-900 dark:hover:text-slate-100"
+            >
+              <X className="h-4 w-4" aria-hidden />
+            </button>
+          )}
         </div>
+      ) : (
+        <Words text={text} people={post.people} />
+      )}
+      {i === 0 && quoted}
+      {i < fixed && (
+        <p className="mt-1 flex items-center gap-1 text-xs text-slate-500 dark:text-slate-400">
+          {i < out ? (
+            <>
+              <Check className="h-3 w-3 text-emerald-600 dark:text-emerald-400" aria-hidden /> Published
+            </>
+          ) : (
+            !going && "Signed. No relay has confirmed it yet."
+          )}
+        </p>
       )}
     </Said>
-  );
+  ));
   return (
     <Card className="overflow-hidden rounded-2xl" data-draft={post.key} data-testid="assistant-post-draft">
       <p className="px-3.5 pt-3 text-xs font-semibold text-slate-600 dark:text-slate-300">
-        {NAMES[as]}, not published yet
+        {!long
+          ? `${NAMES[as]}, not published yet`
+          : out
+            ? `Thread, ${out} of ${texts.length} published`
+            : `Thread of ${texts.length}, not published yet`}
       </p>
       <div className="px-3.5 py-3">
         {post.answers && <On on={post.answers} profiles={profiles} leads />}
         {mine}
+        {texts.length > shown.length && <More count={texts.length - shown.length} onShow={() => setAll(true)} />}
+        {typing && FEATURES.chatThreads && as !== "comment" && texts.length < THREAD_MOST && (
+          <button
+            type="button"
+            onClick={() => say([...texts, ""])}
+            className="ml-[2.625rem] mt-1 flex min-h-9 items-center gap-1 text-sm font-medium text-brand-link hover:underline"
+          >
+            <Plus className="h-4 w-4" aria-hidden /> Add a post
+          </button>
+        )}
         {taken.length > 0 && (
           <ul
             className="mt-2 space-y-0.5 pl-[2.625rem] text-xs text-slate-500 dark:text-slate-400"
@@ -353,13 +469,18 @@ export function PostCard({
           <Button
             size="sm"
             onClick={onPublish}
-            disabled={!post.text.trim() || publishing !== null || unpicked(post).length > 0}
+            disabled={texts.some((text) => !text.trim()) || publishing !== null || unpicked(post).length > 0}
             data-testid="assistant-post-publish"
           >
-            {publishing === post.key ? (
+            {going ? (
               <>
-                <Loader2 className="animate-spin" /> Publishing…
+                <Loader2 className="animate-spin" /> Publishing
+                {long ? ` ${Math.min(out + 1, texts.length)} of ${texts.length}…` : "…"}
               </>
+            ) : post.sent ? (
+              "Continue"
+            ) : long ? (
+              `Publish all ${texts.length}`
             ) : (
               "Publish"
             )}
@@ -367,8 +488,13 @@ export function PostCard({
           <Button
             size="sm"
             variant="outline"
-            onClick={() => setEditing((was) => !was)}
-            disabled={publishing === post.key}
+            onClick={() => {
+              const said = texts.filter((text) => text.trim());
+              // One left empty is let go of, and not a post to publish.
+              if (editing && said.length && said.length < texts.length) say(said);
+              setEditing(!editing);
+            }}
+            disabled={going}
             data-testid="assistant-post-edit"
           >
             {editing ? "Done" : "Edit"}
@@ -381,7 +507,7 @@ export function PostCard({
             disabled={publishing !== null}
             data-testid="assistant-post-discard"
           >
-            Discard
+            {out ? "Stop here" : "Discard"}
           </Button>
         </div>
       </div>

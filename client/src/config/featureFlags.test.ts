@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { boolEnv, onStagingHost } from "./featureFlags";
+import { boolEnv, FEATURES, onStagingHost, photoServerOf } from "./featureFlags";
 
 /**
  * The assumption that cost a release: `runtimeEnv` coerces every missing key to
@@ -62,4 +62,12 @@ describe("onStagingHost", () => {
     for (const host of ["brainstorm.world", "brainstorm.nosfabrica.com", "", "staging.example.com"])
       expect(onStagingHost(host)).toBe(false);
   });
+});
+
+it("photos are off until a deployment names an https server that checks them", () => {
+  expect(FEATURES.photos).toBe(false);
+  expect(photoServerOf("")).toBeNull();
+  expect(photoServerOf("true")).toBeNull();
+  expect(photoServerOf("http://photos.example.test")).toBeNull();
+  expect(photoServerOf("https://photos.example.test/")).toBe("https://photos.example.test");
 });
