@@ -366,6 +366,30 @@ describe("purplepag.es, the profile index", () => {
   }, 4000);
 });
 
+describe("a read that asks each relay for its own (requestAllByRelay)", () => {
+  const PURPLE = "wss://purplepag.es/";
+  const received = new Map<string, unknown[]>();
+  scripts.set(SEARCH_RELAY, (id, send) => send(["EOSE", id]));
+  class RecordingSocket extends FakeSocket {
+    override send(data: string) {
+      const frame = JSON.parse(data) as unknown[];
+      if (frame[0] === "REQ") received.set(normalizeURL(this.url), frame.slice(2));
+      super.send(data);
+    }
+  }
+
+  it("asks our search relay and the profile index for that, and never for everything they hold", async () => {
+    const pool = createPool({ WebSocket: RecordingSocket as unknown as typeof WebSocket });
+    const theirs = (relay: { url: string }) => ({
+      kinds: [3],
+      authors: [(normalizeURL(relay.url) === PURPLE ? "a" : "b").repeat(64)],
+    });
+    await firstValueFrom(pool.request([SEARCH_RELAY, PURPLE], theirs, { eventStore: null }).pipe(toArray()));
+    expect(received.get(SEARCH_RELAY)).toEqual([{ kinds: [3], authors: ["b".repeat(64)], search: "include:spam" }]);
+    expect(received.get(PURPLE)).toEqual([{ kinds: [3], authors: ["a".repeat(64)] }]);
+  }, 4000);
+});
+
 describe("how long an idle socket stays open", () => {
   it("minutes for the relays the app comes back to, the library's 30s for the rest", () => {
     const pool = createPool({ WebSocket: FakeSocket as unknown as typeof WebSocket });

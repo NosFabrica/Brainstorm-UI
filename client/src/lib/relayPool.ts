@@ -203,6 +203,9 @@ class ReadFirstRelay extends Relay {
    * by [liveReq]'s rules rather than the library's.
    */
   override req(filters: ReqFilters, opts?: ReqOptions): ReqMessages {
+    // Asked with a filter for each relay (lib/relayRequest `requestAllByRelay`): this one's, before
+    // anything below adds to it. Spread as a filter, a function is an empty one, which asks for everything.
+    if (typeof filters === "function") return this.req(filters(this), opts);
     if (normalizeURL(this.url) === PROFILE_INDEX) {
       const answerable = forProfileIndex(filters);
       // Nothing it can answer: done at once, as an EOSE, so a read waiting on
