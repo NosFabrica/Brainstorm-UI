@@ -206,6 +206,7 @@ class Connection {
   authed = false;
   /** The challenge last answered, and how: one the relay refused isn't signed for again. */
   answered: { challenge: string; auth: LabAuth } | null = null;
+  answering: { challenge: string; auth: Promise<LabAuth> } | null = null;
   notices: string[] = [];
   closedWith: string | null = null;
   private socket: LabSocket;
@@ -407,6 +408,8 @@ function safeVerify(event: NostrEvent): boolean {
 export class RelayLab {
   readonly log: LabAction[] = [];
   private connections = new Map<string, Connection>();
+  /** Those still opening: two asks at once share one socket, and both wait for it. */
+  private opening = new Map<string, Promise<Connection>>();
   private relays = new Set<string>();
   private used = { requests: 0, publishes: 0, infos: 0 };
   private own: Promise<string[]> | null = null;
@@ -681,26 +684,32 @@ export class RelayLab {
   private async connect(url: string, as: LabIdentity): Promise<Connection> {
     if (as === "me") await this.mayBeMe(url);
     const key = `${as}|${url}`;
-    let conn = this.connections.get(key);
-    if (!conn || conn.closedWith) {
-      const open = this.env.socket ?? ((u: string) => new WebSocket(u) as unknown as LabSocket);
-      // A connection that fails is tried once more, a moment later: a relay can turn away one of
-      // several sockets opened at once from the same browser.
-      for (let attempt = 0; ; attempt++) {
-        conn = new Connection(url, open);
-        this.connections.set(key, conn);
-        try {
-          await conn.opened;
-          break;
-        } catch (e) {
-          this.connections.delete(key);
-          conn.close();
-          if (attempt >= 1) throw e;
-          await new Promise((r) => setTimeout(r, RETRY_MS));
-        }
+    const pending = this.opening.get(key);
+    if (pending) return pending;
+    const conn = this.connections.get(key);
+    if (conn && !conn.closedWith) return conn;
+    const opening = this.open(url, key).finally(() => this.opening.delete(key));
+    this.opening.set(key, opening);
+    return opening;
+  }
+
+  private async open(url: string, key: string): Promise<Connection> {
+    const open = this.env.socket ?? ((u: string) => new WebSocket(u) as unknown as LabSocket);
+    // A connection that fails is tried once more, a moment later: a relay can turn away one of
+    // several sockets opened at once from the same browser.
+    for (let attempt = 0; ; attempt++) {
+      const conn = new Connection(url, open);
+      this.connections.set(key, conn);
+      try {
+        await conn.opened;
+        return conn;
+      } catch (e) {
+        this.connections.delete(key);
+        conn.close();
+        if (attempt >= 1) throw e;
+        await new Promise((r) => setTimeout(r, RETRY_MS));
       }
     }
-    return conn;
   }
 
   private async mayBeMe(url: string) {
@@ -730,6 +739,18 @@ export class RelayLab {
     // Answered already and refused: signing the same challenge again (as the person, a second
     // prompt on their signer) gets the same answer. A new challenge is answered afresh.
     if (conn.answered?.challenge === challenge) return conn.answered.auth;
+    // Being answered for another ask on this socket: one signature serves both.
+    if (conn.answering?.challenge === challenge) return conn.answering.auth;
+    const auth = this.answer(conn, as, challenge);
+    conn.answering = { challenge, auth };
+    try {
+      return await auth;
+    } finally {
+      conn.answering = null;
+    }
+  }
+
+  private async answer(conn: Connection, as: LabIdentity, challenge: string): Promise<LabAuth> {
     const template = makeAuthEvent(conn.url, challenge);
     let signed: NostrEvent;
     if (as === "me") {

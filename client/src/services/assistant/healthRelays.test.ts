@@ -22,7 +22,7 @@ const REPLY = signed(1, "hello", [["p", ME]], ANA);
 function relay(
   stored: NostrEvent[],
   takes: (e: NostrEvent) => [boolean, string] = () => [true, ""],
-  opts: { auth?: boolean; dead?: boolean } = {},
+  opts: { auth?: boolean; dead?: boolean; slow?: boolean } = {},
 ) {
   const got: NostrEvent[] = [];
   const authed: string[] = [];
@@ -62,7 +62,9 @@ function relay(
         }
       },
     };
-    queueMicrotask(() => {
+    // A real one takes a moment to open, and what is asked meanwhile has to wait.
+    const soon = opts.slow ? (f: () => void) => void setTimeout(f, 20) : queueMicrotask;
+    soon(() => {
       if (opts.dead) return s.onerror?.({});
       s.readyState = 1;
       s.onopen?.({});
@@ -197,6 +199,18 @@ describe("testing what they take", () => {
     expect(rowOf(found, A).detail).toMatch(/only you can read/);
     expect(inbox.stored).toHaveLength(1);
     expect(inbox.stored[0].pubkey).not.toBe(ME);
+  });
+
+  it("reaches a relay that is on both lists, on one socket, and signs in to it once", async () => {
+    const both = relay([], undefined, { auth: true, slow: true });
+    const open = vi.fn(both.open);
+    const looked = await run({ [A]: { open } }, { write: [A], read: [A], inbox: [A], known: [PROFILE] });
+    expect(looked.rows.map((r) => r.detail).join()).not.toMatch(/reached/);
+    expect(open).toHaveBeenCalledTimes(1);
+
+    const signAsMe = vi.fn(async (t: Parameters<typeof finalizeEvent>[0]) => finalizeEvent(t, KEY));
+    await run({ [A]: both }, { write: [A], read: [A], inbox: [A], known: [PROFILE], send: true, signAsMe });
+    expect(signAsMe).toHaveBeenCalledTimes(1);
   });
 
   it("says when an inbox takes a message and won't let its owner in", async () => {
