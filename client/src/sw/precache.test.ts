@@ -63,6 +63,18 @@ describe("precacheLists", () => {
     expect(routes).not.toContain("assets/AdminPage.js");
   });
 
+  // Rollup leaves the module out for a page whose chunk also holds what other pages share: EventPage's was
+  // dropped from the installed app that way, with only a warning in the build.
+  it("knows a screen by its chunk's name where the build doesn't say which module it is", () => {
+    const shared = bundle([
+      chunk("assets/index.js", { isEntry: true }),
+      chunk("assets/EventPage.js", { isDynamicEntry: true, facadeModuleId: null, name: "EventPage" }),
+    ]);
+    const { routes, missing } = precacheLists(shared, ["EventPage"], []);
+    expect(routes).toEqual(["assets/EventPage.js"]);
+    expect(missing).toEqual([]);
+  });
+
   it("names a screen the build has no chunk for, so a rename can't drop it silently", () => {
     expect(precacheLists(BUILD, ["MessagesPage", "GonePage"], ["PrintJobHost", "GoneHost"]).missing).toEqual([
       "GonePage",

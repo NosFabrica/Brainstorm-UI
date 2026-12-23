@@ -1,10 +1,11 @@
+import { Suspense } from "react";
 import { Link } from "wouter";
 import { ArrowRight, ShieldAlert } from "lucide-react";
 import type { CompromisedStatus } from "@/lib/compromised";
 import { eventPath } from "@/lib/shareId";
 import { cn } from "@/lib/utils";
 import { CompromisedActions } from "./CompromisedActions";
-import { SuccessorCard } from "./SuccessorCard";
+import { SuccessorCard } from "@/components/share/lazyProfileCards";
 
 /**
  * The warning a Compromised account's own page leads with.
@@ -54,11 +55,16 @@ export function CompromisedBanner({ status, className }: { status: CompromisedSt
             not be from the person you know. Don't send it money, and don't trust links it sends you.
           </p>
           {status.successorPubkey && (
-            <SuccessorCard
-              pubkey={status.successorPubkey}
-              announcementId={status.successorEventId}
-              className="mt-3.5"
-            />
+            // The warning never waits for the card's code: it stands, with the card's room kept.
+            <Suspense
+              fallback={<div className="mt-3.5 h-32 rounded-xl bg-white/60 dark:bg-slate-900/60" aria-hidden="true" />}
+            >
+              <SuccessorCard
+                pubkey={status.successorPubkey}
+                announcementId={status.successorEventId}
+                className="mt-3.5"
+              />
+            </Suspense>
           )}
           <div className="mt-3 flex flex-wrap items-center gap-2">
             <CompromisedActions pubkey={status.pubkey} />

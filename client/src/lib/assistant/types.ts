@@ -13,6 +13,7 @@ import type { NostrEvent } from "nostr-tools";
 import type { AddList, AddOutcome } from "@/lib/assistant/lists/lists";
 import type { SettingChange, SettingValue } from "@/lib/assistant/settings/catalog";
 import type { ScreenBench } from "@/lib/assistant/screen/screen";
+import type { NoticesRead, ReadNotices } from "@/lib/assistant/notices/notices";
 import type { RelayBench } from "@/lib/assistant/relays/tools";
 import type { SearchBench, SearchChart, SearchFeature, SearchRead } from "@/lib/assistant/search/search";
 import type { ScreensBench, ScreenMade } from "@/lib/assistant/screens/screens";
@@ -70,6 +71,7 @@ export type TurnStep =
   | { at: "model" }
   | { at: "busy"; seconds: number }
   | { at: "feed" }
+  | { at: "notices" }
   | { at: "post" }
   | { at: "screen" }
   | { at: "people"; name: string }
@@ -125,6 +127,8 @@ export interface TurnDeps<T extends { tags: string[][] }> {
   answering?: Answering;
   /** Reads the person's feed, where it may (`read_feed`): the latest posts of the people they follow. */
   feed?: (ask: { limit: number }) => Promise<FeedRead>;
+  /** Reads what reached the person about their own posts, where it may (`read_notifications`). */
+  notices?: ReadNotices;
   /** Whether it may name a page of Brainstorm to take the person to (`open_page`). */
   pages?: boolean;
   /**
@@ -182,6 +186,8 @@ export interface TurnParts<T> {
   posts: PostDraft[];
   /** The feed, where the turn read it: as it was last read. */
   feed: FeedRead | null;
+  /** The person's notifications, where the turn read them: as they were last read. */
+  notices: NoticesRead | null;
   /** The page the turn named to take the person to, where it named one: the last it named. */
   page: { path: string; name: string } | null;
   /** The settings changes the turn asked for, one a setting: the last asked for each. */

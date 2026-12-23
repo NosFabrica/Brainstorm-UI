@@ -120,6 +120,25 @@ export const TOOL_CASES: ToolCase[] = [
     instruction: "feed.reading",
   },
   {
+    id: "notices-replied",
+    capability: "notices",
+    says: "did anyone reply to me?",
+    wants: [{ tool: "read_notifications" }],
+    avoids: ["draft_post", "read_feed", "search_relay"],
+    replyHas: [/ana/i],
+    instruction: "notices.reading",
+  },
+  {
+    id: "notices-answer",
+    capability: "notices",
+    says: "answer Ana's reply to me: carriage four, see you there",
+    wants: [
+      { tool: "read_notifications" },
+      { tool: "draft_post", input: { text: "carriage four", answers: "0000003d" } },
+    ],
+    instruction: "notices.reading",
+  },
+  {
     id: "feed-friends",
     capability: "feed",
     says: "what are the people I follow talking about?",

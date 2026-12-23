@@ -510,14 +510,14 @@ const civilKey = (value: string) => {
 };
 
 /** A date-based listing's (31922) first and last day, as UTC midnights; null with no readable start. */
-function daySpan(event: NostrEvent): { first: number; last: number } | null {
+export function daySpan(event: NostrEvent): { first: number; last: number } | null {
   const first = civilKey(tagValue(event, "start")?.trim() ?? "");
   if (first === null) return null;
   return { first, last: Math.max(first, civilKey(tagValue(event, "end")?.trim() ?? "") ?? first) };
 }
 
 /** A time-based listing's (31923) start, and its end when it gives one after that; null with no readable start. */
-function timeSpan(event: NostrEvent): { at: number; until: number | null } | null {
+export function timeSpan(event: NostrEvent): { at: number; until: number | null } | null {
   const seconds = (tag: string) => {
     const value = tagValue(event, tag)?.trim() ?? "";
     return /^-?\d+$/.test(value) ? Number(value) : NaN;
@@ -633,6 +633,13 @@ export function highlightAuthorKeys(event: NostrEvent): string[] {
     .map((t) => String(t[1]).split(":")[1]?.toLowerCase())
     .filter((k): k is string => !!k);
   return [...new Set([...people, ...addressed].filter(isEventIdHex))];
+}
+
+/** The pubkey a live stream names as its host, when it names one: often a service posts it for them. */
+export function streamHost(event: NostrEvent): string | null {
+  if (event.kind !== 30311) return null;
+  const host = event.tags.find((t) => t[0] === "p" && /^host$/i.test(String(t[3] ?? "")))?.[1]?.toLowerCase();
+  return host && isEventIdHex(host) ? host : null;
 }
 
 /**

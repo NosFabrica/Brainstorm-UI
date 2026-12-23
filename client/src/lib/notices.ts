@@ -113,6 +113,50 @@ export function reaches(pubkey: string, trust: Trust): "you" | "others" | "waiti
   return score !== null && score >= TRUSTED_FROM ? "you" : "others";
 }
 
+/** What those events are, for `noticeOf` to look up. */
+export function heldOf(events: readonly NostrEvent[]): Held {
+  const byId = new Map(events.map((e) => [e.id, e]));
+  const byAddress = new Map(
+    events
+      .filter((e) => e.kind >= 30_000 && e.kind < 40_000)
+      .map((e) => [
+        addrCoord({ kind: e.kind, pubkey: e.pubkey, identifier: e.tags.find((t) => t[0] === "d")?.[1] ?? "" }),
+        e,
+      ]),
+  );
+  return { event: (id) => byId.get(id), address: (ref) => byAddress.get(addrCoord(ref)) };
+}
+
+/** The post of theirs a notice is about, where it is in hand. */
+export const aboutIn = (held: Held, { about }: Pick<Notice, "about">): NostrEvent | undefined =>
+  !about ? undefined : "id" in about ? held.event(about.id) : held.address(about.address);
+
+/** A clock ahead of ours by more than this would keep a post at the top, and new, for good. */
+const AHEAD_S = 10 * 60;
+
+/** Everything that names the reader, sorted: theirs to be told of, the others', and whether some wait for a score. */
+export function sorted(
+  events: readonly NostrEvent[],
+  me: string,
+  held: Held,
+  trust: Trust,
+): { you: NoticeRow[]; others: NoticeRow[]; waiting: boolean } {
+  const latest = Date.now() / 1000 + AHEAD_S;
+  const you: Notice[] = [];
+  const others: Notice[] = [];
+  let waiting = false;
+  for (const event of events) {
+    if (event.created_at > latest) continue;
+    const where = reaches(event.pubkey, trust);
+    if (where === "never") continue;
+    const notice = noticeOf(event, me, held);
+    if (!notice) continue;
+    if (where === "waiting") waiting = true;
+    else (where === "you" ? you : others).push(notice);
+  }
+  return { you: grouped(you), others: grouped(others), waiting };
+}
+
 /** One line of the list. */
 export interface NoticeRow extends Notice {
   key: string;

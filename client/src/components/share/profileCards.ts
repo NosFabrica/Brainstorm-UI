@@ -1,0 +1,6 @@
+/** The cards under a profile, as one chunk (lazyProfileCards). Import it from nowhere else: that would undo the split. */
+export { WavlakeSongCard } from "@/components/search/cards";
+export { SuccessorCard } from "@/components/compromised/SuccessorCard";
+export { EmbeddedArticleCard } from "./EmbeddedArticleCard";
+export { SellingBlock } from "./SellingBlock";
+export { ShareNoteCard } from "./ShareNoteCard";

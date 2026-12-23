@@ -19,6 +19,7 @@ import ShortLinkPage from "@/pages/ShortLinkPage";
 import { SHORT_LINK_ROUTE } from "@/lib/shortLink";
 import Landing from "@/pages/landing";
 import SharePage from "@/pages/SharePage";
+import { ShareNoteCard } from "@/components/share/lazyProfileCards";
 import { ScoringStatusBar } from "@/components/ScoringStatusBar";
 import { AdminProfileRoute, AdminRoute } from "@/pages/AdminRoute";
 import { lazyWithReload } from "@/lib/lazyWithReload";
@@ -336,13 +337,14 @@ function Router() {
 /**
  * The pages most reached from search and the header, warmed once the app is
  * idle (lib/warmRoutes), by who is visiting: the light ones for everyone; the
- * post page (the markdown stack) once a reader starts using the app, or at once
- * when signed in; the dashboard only for someone signed in, whose page it is.
+ * cards under a profile (one chunk, whichever card asks) and the post page (the
+ * markdown stack) once a reader starts using the app, or at once when signed in;
+ * the dashboard only for someone signed in, whose page it is.
  */
 const WARM_PAGES = {
   always: [HashtagPage, LoginPage],
-  signedIn: [EventPage, DashboardPage],
-  onInteraction: [EventPage],
+  signedIn: [ShareNoteCard, EventPage, DashboardPage],
+  onInteraction: [ShareNoteCard, EventPage],
 };
 
 function App() {

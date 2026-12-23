@@ -118,6 +118,7 @@ import { useOptionalTheme } from "@/lib/theme";
 import { applySetting, readSetting, type SettingsEnv } from "@/services/assistant/settings";
 import { askAnswer } from "@/lib/askOnce";
 import { readFeed } from "@/services/assistant/feed";
+import { readNotices } from "@/services/assistant/notices";
 import { runScreen } from "@/services/assistant/screens";
 import { keptScreens } from "@/lib/assistant/screens/kept";
 import { findPeople, findPost, type SeenPost } from "@/services/assistant/posts";
@@ -132,6 +133,7 @@ import { openAnswer } from "@/lib/answerBox";
 import { useAnswerDrafts, type AnswerDraft } from "@/lib/answerDrafts";
 import { FEATURES } from "@/config/featureFlags";
 import { INSTRUCTIONS, slashMenu } from "@/lib/assistant/instructions/registry";
+import { READ_NOTIFICATIONS } from "@/lib/assistant/notices/notices";
 import { READ_POST } from "@/lib/assistant/posts/posts";
 import { kindLabel } from "@/lib/kindLabel";
 import type { PostWords } from "@/lib/postTemplate";
@@ -411,7 +413,11 @@ const ANSWERS = { reply: FEATURES.chatReplies, comment: FEATURES.chatComments, q
 const ANSWERING = Object.values(ANSWERS).some(Boolean);
 /** The / menu: every skill whose tools the chat has, less those switched off. */
 const SLASH = slashMenu(
-  new Set(INSTRUCTIONS.flatMap((i) => i.tools).filter((tool) => ANSWERING || tool !== READ_POST)),
+  new Set(
+    INSTRUCTIONS.flatMap((i) => i.tools).filter(
+      (tool) => (ANSWERING || tool !== READ_POST) && (FEATURES.notices || tool !== READ_NOTIFICATIONS),
+    ),
+  ),
 ).filter((item) => ({ ...ANSWERS, screen: FEATURES.chatScreens })[item.slash] ?? true);
 
 /** Of those, what the opening screen offers to make: each said in full there. */
@@ -1113,7 +1119,9 @@ function Conversation({
               ? entry.events
               : entry.kind === "screen"
                 ? (entry.run?.posts ?? [])
-                : []
+                : entry.kind === "notices"
+                  ? entry.shown.map((s) => s.row.event)
+                  : []
           ).map((event) => ({ event })),
         ),
       ];
@@ -1246,6 +1254,15 @@ function Conversation({
           seen.push(...read.notes);
           return read;
         },
+        ...(FEATURES.notices && {
+          notices: async (ask) => {
+            const key = `assistant-notices:${me}:${ask.limit}:${ask.answersOnly}`;
+            const read = await askAnswer(key, FEED_WINDOW, () => readNotices(me, ask));
+            if (!read) throw new Error("the relays didn't answer");
+            seen.push(...read.shown.map((s) => ({ event: s.row.event, author: s.who[0] })));
+            return read;
+          },
+        }),
         lists: lists.map(({ at, header, list, known, templates, ready }): AddList<DictionaryItem> => ({
           opened: header,
           governing: list,
@@ -2100,6 +2117,8 @@ function Conversation({
                 `${HOUSE_NAME} is busy. Trying again in ${step.seconds} second${step.seconds === 1 ? "" : "s"}…`
               ) : step?.at === "feed" ? (
                 "Reading your feed…"
+              ) : step?.at === "notices" ? (
+                "Reading your notifications…"
               ) : step?.at === "screen" ? (
                 "Reading what's on your screen…"
               ) : step?.at === "post" ? (

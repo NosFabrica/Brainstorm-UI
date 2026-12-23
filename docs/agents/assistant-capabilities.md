@@ -163,6 +163,8 @@ ends the whole turn: keep throws for what is truly broken.
   publishes what the person types, behind the same switches (`lib/answerWays.ts`). "Help me write" asks their
   model once, with no tools (`lib/assistant/help.ts`), through `useAssistant().help`: the drawer has the keys.
   Unfinished ones are kept per account (`lib/answerDrafts.ts`) and listed in the chat's Drafts.
+- **Whose notifications count is decided once** (`lib/notices.ts` `sorted`), for the page, the bell and the chat's
+  `read_notifications`. What the others wrote is not told to the model, only how many they are.
 - **Reads go through the EventStore or `askOnce`** (ADR 0005). The lint rule scans `lib/` and `services/`.
 - **Code the model writes runs only in the screens' sandbox** ([ADR 0016](../adr/0016-screens-run-the-models-code-in-a-sandbox.md)).
   Treat it as hostile: a new read for programs is a security decision, and none may write. What a program can use is told in

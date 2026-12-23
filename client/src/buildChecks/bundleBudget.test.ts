@@ -102,4 +102,14 @@ describe("modules only a lazy page loads", () => {
     );
     expect(bundleReport(bundle, length).problems).toEqual([]);
   });
+
+  it("include the cards under a profile, which come once its top is drawn", () => {
+    for (const name of ["ShareNoteCard", "EmbeddedNoteCard", "EmbeddedArticleCard", "SellingBlock"]) {
+      const id = `/app/client/src/components/share/${name}.tsx`;
+      expect(
+        LAZY_ONLY.some((lazy) => lazy.test(id)),
+        name,
+      ).toBe(true);
+    }
+  });
 });
