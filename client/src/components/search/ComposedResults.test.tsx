@@ -1071,6 +1071,18 @@ describe("ComposedResults", () => {
     expect(await screen.findByTestId("composed-empty")).toHaveTextContent("Nothing indexed for kind 25801");
   });
 
+  it("a search the server couldn't run is said to be that: never nothing found, and nothing left loading", async () => {
+    window.history.replaceState({}, "", "/?q=trams");
+    render(<ComposedResults query="trams" pov="nosfabrica" onTabChange={vi.fn()} />);
+    expect(screen.getByTestId("serp-skeleton-latest")).toBeInTheDocument();
+    for (const c of calls)
+      c.emit({ hits: [], eose: false, timeMs: null, error: "Search is running behind.", down: true });
+    expect(await screen.findByTestId("sorry-search")).toBeInTheDocument();
+    expect(screen.queryByTestId("composed-empty")).toBeNull();
+    expect(screen.queryByTestId("serp-skeleton-latest")).toBeNull();
+    expect(screen.queryByTestId("serp-skeleton-people")).toBeNull();
+  });
+
   it("draws what the app's root offers under a search that found nothing, handed the words, and nothing without it", async () => {
     // As the root supplies it (TierThreeProvider): the search names nothing it draws there.
     const Offer = ({ words }: { words: string }) => <p data-testid="offered">Add {words}</p>;

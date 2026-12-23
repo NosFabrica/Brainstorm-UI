@@ -38,6 +38,8 @@ import {
   pickTopStories,
 } from "@/components/search/RichSections";
 import { collapseHits } from "@/lib/searchCollapse";
+import { SorryPage } from "@/components/sorry/SorryPage";
+import { retryNow } from "@/lib/serverStatus";
 import { ClusterRows, Section, SectionSkeleton, mergeSnapshots, useSectionStream } from "@/components/search/sections";
 import type { PanelSections } from "@/components/search/KnowledgePanel";
 import { takeHeadStart, type HeadStartResult } from "@/lib/headStart";
@@ -193,7 +195,7 @@ function peopleFirst(clusters: HitCluster[]): HitCluster[] {
 
 /** A stream that has not answered yet — no hits and no end-of-stored-events. */
 function stillLoading(snapshot: SearchSnapshot | null): boolean {
-  return !snapshot || (!snapshot.eose && snapshot.hits.length === 0);
+  return !snapshot || (!snapshot.eose && !snapshot.error && snapshot.hits.length === 0);
 }
 
 const TOP: SearchGroup = "search-top";
@@ -681,6 +683,8 @@ function ComposedResultsBody({
   const anyContent =
     sections.some((s) => (s?.hits.length ?? 0) > 0) || listenWavlake.length > 0 || personMedia.length > 0;
   const allSettled = sections.every((s) => s?.eose || s?.error);
+  /** The search servers failed and nothing of theirs came: not the same as nothing found. */
+  const down = sections.some((s) => s?.down) && !sections.some((s) => s?.hits.length);
   // EVERY section collapses near-duplicates — live verification found the
   // Latest section dominated by one author's three near-identical posts
   // within minutes of shipping the Happening-only version.
@@ -952,7 +956,8 @@ function ComposedResultsBody({
   };
   return (
     <div data-testid="composed-results">
-      {!anyContent && allSettled && (
+      {down && <SorryPage scope="search" variant="inline" onRetry={() => retryNow("search")} signedIn={!!userPubkey} />}
+      {!down && !anyContent && allSettled && (
         <div className="space-y-3 py-6">
           <p className="text-sm text-slate-500 dark:text-slate-400" data-testid="composed-empty">
             {unplacedKinds.length > 0

@@ -421,7 +421,7 @@ Today is 2026-01-01. Reckon since: and until: from it for "this week", "yesterda
 
 ## Everything the drawer offers, with answering switched on
 
-14072 characters of system prompt, 16197 of tools (18): 30269 in all.
+14105 characters of system prompt, 18195 of tools (20): 32300 in all.
 
 ### System prompt
 
@@ -564,6 +564,8 @@ Their feed (read_feed) is what the people they follow posted in the last two day
 
 The person has "books" open on their screen. A thing they name without saying where it goes is likelier meant for that list; one that plainly belongs on another goes there.
 
+Today is Wednesday, 2026-12-23.
+
 Today is 2026-01-01. Reckon since: and until: from it for "this week", "yesterday" and the like.
 ````
 
@@ -573,6 +575,8 @@ Today is 2026-01-01. Reckon since: and until: from it for "this week", "yesterda
 - `draft_item` (768 characters)
 - `draft_post` (1304 characters)
 - `read_post` (463 characters)
+- `draft_event` (1178 characters)
+- `draft_poll` (812 characters)
 - `plan_article` (843 characters)
 - `draft_article` (725 characters)
 - `read_article` (338 characters)
@@ -585,7 +589,7 @@ Today is 2026-01-01. Reckon since: and until: from it for "this week", "yesterda
 - `find_things` (1546 characters)
 - `search_relay` (2649 characters)
 - `work_with_relays` (443 characters)
-- `find_instructions` (476 characters)
+- `find_instructions` (484 characters)
 - `read_instruction` (254 characters)
 
 ````json
@@ -701,6 +705,83 @@ Today is 2026-01-01. Reckon since: and until: from it for "this week", "yesterda
       "required": [
         "post"
       ],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "draft_event",
+    "description": "Draft a calendar event for the person to publish under their own name. Reports drafted, with the draft's id and when it is, or what is missing. Drafting publishes nothing: they read it over, can change it, and publish it.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "title": {
+          "type": "string"
+        },
+        "date": {
+          "type": "string",
+          "description": "The day it is, or starts: YYYY-MM-DD."
+        },
+        "time": {
+          "type": "string",
+          "description": "When it starts, 24-hour HH:MM. Leave out only for all day."
+        },
+        "end_date": {
+          "type": "string",
+          "description": "Its last day, when it goes on past the first: YYYY-MM-DD."
+        },
+        "end_time": {
+          "type": "string",
+          "description": "When it ends, HH:MM."
+        },
+        "zone": {
+          "type": "string",
+          "description": "Only when it happens where clocks differ from the person's: that place's IANA time zone, like Europe/Lisbon."
+        },
+        "place": {
+          "type": "string",
+          "description": "Where, as people would read it, or a link to join."
+        },
+        "about": {
+          "type": "string",
+          "description": "What it is and what to know, in a few sentences."
+        },
+        "replaces": {
+          "type": "string",
+          "description": "The id of one drafted earlier that this changes. Give only what changes; the rest stays."
+        }
+      },
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "draft_poll",
+    "description": "Draft a poll for the person to publish under their own name. Reports drafted, with the draft's id and when it closes, or what is missing. Drafting publishes nothing: they read it over, can change it, and publish it.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "question": {
+          "type": "string"
+        },
+        "answers": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Two to 10 short answers, in order."
+        },
+        "many": {
+          "type": "boolean",
+          "description": "True when people may pick more than one."
+        },
+        "closes": {
+          "type": "string",
+          "description": "When voting ends, on the person's clock: YYYY-MM-DDTHH:MM, or never. Left out, in a week."
+        },
+        "replaces": {
+          "type": "string",
+          "description": "The id of one drafted earlier that this changes. Give only what changes; the rest stays."
+        }
+      },
       "additionalProperties": false
     }
   },
@@ -1093,7 +1174,7 @@ Today is 2026-01-01. Reckon since: and until: from it for "this week", "yesterda
   },
   {
     "name": "find_instructions",
-    "description": "Look through Brainstorm's own instructions: how things are done on Brainstorm, what its words mean, and its pages. Reports the best matches, each by id with what it's for. Instructions are kept on: articles, core, find, lists, pages, posts, search, settings.",
+    "description": "Look through Brainstorm's own instructions: how things are done on Brainstorm, what its words mean, and its pages. Reports the best matches, each by id with what it's for. Instructions are kept on: articles, core, find, lists, making, pages, posts, search, settings.",
     "inputSchema": {
       "type": "object",
       "properties": {

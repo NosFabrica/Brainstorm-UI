@@ -159,6 +159,12 @@ export function evalDeps(model: Model): TurnDeps<Listed> {
           : [],
       held: () => undefined,
     },
+    making: {
+      allows: { event: true, poll: true },
+      zone: "Europe/Lisbon",
+      now: () => Math.floor(Date.now() / 1000),
+      held: () => undefined,
+    },
     // One begun, its middle longer than it need be. What is suggested isn't kept: each case starts from the same.
     articles: {
       here: null,

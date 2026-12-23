@@ -9,9 +9,18 @@ vi.mock("@/services/nostr", () => ({ publishToRelays: h.send }));
 vi.mock("@/lib/relayRouting", async (original) => ({
   ...(await original<typeof import("@/lib/relayRouting")>()),
   relayHintFor: () => undefined,
+  outboxRelaysFromDb: () => ["wss://mine.test/", "wss://two.test/"],
 }));
 
-import { deletePost, publishArticle, publishNote, publishRepost, publishThread, type ThreadSent } from "./notes";
+import {
+  deletePost,
+  publishArticle,
+  publishMade,
+  publishNote,
+  publishRepost,
+  publishThread,
+  type ThreadSent,
+} from "./notes";
 
 const theirs = { id: "e".repeat(64), pubkey: "a".repeat(64), kind: 1, created_at: 1, content: "?", tags: [], sig: "s" };
 
@@ -52,6 +61,37 @@ describe("publishing an article", () => {
     expect(h.sign).not.toHaveBeenCalled();
     h.send.mockResolvedValue({ success: false });
     await expect(publishArticle(article)).rejects.toThrow(/No relay/);
+  });
+});
+
+describe("publishing an event or a poll", () => {
+  const soon = new Date(Date.now() + 86_400_000 * 3).toISOString().slice(0, 10);
+  const event = { key: "event-1", text: "Tram night", makes: { what: "event" as const, date: soon, zone: "UTC" } };
+  const poll = { key: "poll-1", text: "Best line?", makes: { what: "poll" as const, options: ["The 28", "The 15"] } };
+  it("signs an event under its draft's own name, so sending it again is the same event", async () => {
+    const sent = await publishMade(event);
+    expect(sent.kind).toBe(31922);
+    expect(sent.tags).toContainEqual(["d", "event-1"]);
+    expect(h.send).toHaveBeenCalledWith(sent);
+  });
+  it("asks for a poll's votes where the person posts", async () => {
+    const sent = await publishMade(poll);
+    expect(sent.kind).toBe(1068);
+    expect(sent.tags.filter((t) => t[0] === "relay").map((t) => t[1])).toEqual(["wss://mine.test/", "wss://two.test/"]);
+  });
+  it("signs nothing that isn't ready, and says so where no relay takes it", async () => {
+    await expect(publishMade({ ...event, text: "" })).rejects.toThrow(/title/);
+    expect(h.sign).not.toHaveBeenCalled();
+    h.send.mockResolvedValue({ success: false });
+    await expect(publishMade(poll)).rejects.toThrow(/No relay/);
+  });
+  it("asks for an event to be deleted by its address too, so no version of it stays", async () => {
+    await deletePost(await publishMade(event));
+    expect(h.sign.mock.calls[1][1].tags).toEqual([
+      ["e", "9".repeat(64)],
+      ["a", `31922:${ME}:event-1`],
+      ["k", "31922"],
+    ]);
   });
 });
 

@@ -24,7 +24,7 @@ import {
 export function mergeSnapshots(a: SearchSnapshot | null, b: SearchSnapshot | null): SearchSnapshot | null {
   if (!a) return b;
   if (!b) return a;
-  return { ...a, hits: [...a.hits, ...b.hits], eose: a.eose && b.eose };
+  return { ...a, hits: [...a.hits, ...b.hits], eose: a.eose && b.eose, down: a.down || b.down };
 }
 
 import { useServerStatus } from "@/lib/serverStatus";
