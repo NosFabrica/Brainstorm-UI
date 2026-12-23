@@ -47,6 +47,25 @@ describe("check_account", () => {
     expect(made.reply).toMatch(/not everything could be checked/);
   });
 
+  it("offers what the app would put on a list with a problem, less what is on it or failed", async () => {
+    const relay = (host: string, level: "ok" | "fix", list: "relays" | "dm-inbox-relays" = "relays") => ({
+      ...READ.checks[0],
+      id: `${list}:${host}`,
+      level,
+      untested: undefined,
+      on: { list, url: `wss://${host}/` },
+    });
+    const { output } = await turn(async () => ({
+      at: 1,
+      checks: [relay("nos.lol", "fix"), relay("relay.damus.io", "ok"), relay("x.test", "fix", "dm-inbox-relays")],
+    }));
+    expect(output.suggested).toEqual({
+      relays: ["wss://relay.primal.net/"],
+      "dm-inbox-relays": ["wss://auth.nostr1.com/"],
+    });
+    expect((await turn(async () => READ)).output).not.toHaveProperty("suggested");
+  });
+
   it("never lets a failed check pass for a healthy account", async () => {
     const { made, output } = await turn(async () => Promise.reject(new Error("offline")));
     expect(output).toMatchObject({ status: "error" });

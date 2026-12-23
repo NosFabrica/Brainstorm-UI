@@ -39,6 +39,12 @@ export const PROFILE_RELAYS = [
 ];
 
 /**
+ * What we offer someone whose own relay fails, or who has none: general, and free to post to. Not all
+ * of PROFILE_RELAYS is: one keeps only profiles, one is paid, and ours is an index.
+ */
+export const SUGGESTED_RELAYS = ["wss://relay.damus.io/", "wss://nos.lol/", "wss://relay.primal.net/"];
+
+/**
  * Relays that actually carry note/article content, dropping purplepag.es, which
  * is profile-only. Used for hashtag / content queries.
  */

@@ -185,6 +185,15 @@ export const TOOL_CASES: ToolCase[] = [
     instruction: "health.checking",
   },
   {
+    id: "health-replace-relay",
+    capability: "health",
+    says: "check my account, and tell me what to replace the broken relay with",
+    wants: [{ tool: "check_account" }],
+    avoids: ["work_with_relays"],
+    replyHas: [/damus|nos\.lol|primal/i],
+    instruction: "health.checking",
+  },
+  {
     id: "health-relays",
     capability: "health",
     says: "are my relays taking my posts?",
