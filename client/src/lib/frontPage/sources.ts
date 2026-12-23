@@ -7,7 +7,7 @@
  */
 import type { NostrEvent } from "nostr-tools";
 import type { Corpus } from "./corpus";
-import { shortNpub } from "./desks";
+import { shortNpub, tagValue } from "./desks";
 import { BRAINSTORM_LINKS } from "./links";
 import { tellsItsPost } from "./mend";
 import { anyCitedEvent, corpusIndex, isQuoted, linksOf, normalize, quoteText } from "./validate";
@@ -120,6 +120,48 @@ export function setQuoteSources(doc: Document, corpus: Corpus): void {
     const own = said.filter((event) => event.pubkey === cited.pubkey);
     const [from] = said.length === 1 ? said : own.length === 1 ? own : [];
     if (from) source.setAttribute("href", linksOf(corpus).citation(from));
+  }
+}
+
+/** The words of `text`, whatever its marks and case. */
+const wordsIn = (text: string): string[] =>
+  normalize(text)
+    .toLowerCase()
+    .match(/[\p{L}\p{N}\p{M}]+/gu) ?? [];
+
+/** Fewer words than this are a word in passing ("the market"), not a title. */
+const TITLE_WORDS = 2;
+
+/** Whether the words of one stand together, in order, in the other. */
+function sameTitle(a: string[], b: string[]): boolean {
+  const [few, many] = a.length <= b.length ? [a, b] : [b, a];
+  return few.length >= TITLE_WORDS && ` ${many.join(" ")} `.includes(` ${few.join(" ")} `);
+}
+
+/** Whether `event` has to do with `words`: at least half of them are its title's, its author's or its own. */
+function tellsOf(event: NostrEvent, words: string[], corpus: Corpus): boolean {
+  const own = new Set(wordsIn([nameOf(event.pubkey, corpus), event.content, ...event.tags.map((t) => t[1])].join(" ")));
+  return words.filter((word) => own.has(word)).length * 2 >= words.length;
+}
+
+/**
+ * Points a link that names a post by its title at that post, where the writer linked another:
+ * the check knows a linked post was read, not that it is the one named. Only when the linked
+ * post has nothing to do with the name and another has it for a title. When several do (a
+ * weekly meetup), nothing says which is meant, and the name stands without a link.
+ */
+export function setNamedLinks(doc: Document, corpus: Corpus): void {
+  const titled = Array.from(corpusIndex(corpus).events.values(), (event) => ({
+    event,
+    title: wordsIn(tagValue(event, "title") ?? tagValue(event, "name") ?? ""),
+  }));
+  for (const a of Array.from(doc.body.querySelectorAll("a[href]"))) {
+    const cited = anyCitedEvent(a.getAttribute("href") ?? "", corpus);
+    const words = wordsIn(a.textContent ?? "");
+    if (!cited || words.length < TITLE_WORDS || tellsOf(cited, words, corpus)) continue;
+    const meant = titled.filter(({ title }) => sameTitle(words, title));
+    if (meant.length === 1) a.setAttribute("href", linksOf(corpus).citation(meant[0].event));
+    else if (meant.length > 1) a.replaceWith(...Array.from(a.childNodes));
   }
 }
 
