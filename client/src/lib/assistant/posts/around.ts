@@ -53,12 +53,15 @@ export function howTheyWrite(posts: NostrEvent[]): string[] {
 /** Who wrote it, as a model is told: the person themselves, or somebody by name. */
 export const saidBy = ({ event, author }: PostOn, me: string) => (event.pubkey === me ? "the person" : author);
 
+/** Where a post that is read says how the person writes. It is of their own posts, and nothing the post says. */
+export const THEIR_WAY = "how_the_person_writes";
+
 /** All of it, for a model. */
 export function aroundTold({ me, above, others, mine }: AnswerAround) {
   const said = (on: PostOn) => ({ by: saidBy(on, me), says: cut(on.event.content.trim(), SAID_MOST) });
   return {
     ...(above.length && { conversation_so_far: above.map(said) }),
     ...(others.length && { others_answered: others.map(said) }),
-    how_the_person_writes: mine.length ? mine : "Unknown: they have posted little. Keep it short and plain.",
+    [THEIR_WAY]: mine.length ? mine : "Unknown: they have posted little. Keep it short and plain.",
   };
 }

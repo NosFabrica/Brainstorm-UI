@@ -24,7 +24,14 @@ const bench = (here: string | null = null): ArticleBench => ({
   newId: () => `new${++tails}`,
 });
 const open = (here: string | null = null) => {
-  const turn = { history: [], said: "", tail: () => `t${++tails}`, doing: () => {}, ended: false };
+  const turn = {
+    history: [],
+    said: "",
+    tail: () => `t${++tails}`,
+    doing: () => {},
+    ended: false,
+    toAsk: () => null,
+  };
   const cap = articles.open({ articles: bench(here) } as never, turn)!;
   const call = (name: string, input: unknown = {}) => cap.run({ id: "c", name, input } as ToolCall, 0) as Promise<any>; // eslint-disable-line @typescript-eslint/no-explicit-any
   return { cap, call, names: () => cap.tools.map((t) => t.name) };

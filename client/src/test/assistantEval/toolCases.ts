@@ -15,6 +15,22 @@ export const TOOL_CASES: ToolCase[] = [
     instruction: "posts.drafting",
   },
   {
+    id: "post-asks-what",
+    capability: "posts",
+    says: "write a post about slow mornings",
+    // Asked for in code (lib/assistant/writing `toAsk`), so there is no instruction to weigh.
+    draftsNone: true,
+    replyHas: ["?"],
+  },
+  {
+    // What it cost and what it felt like are theirs to say.
+    id: "post-only-what-they-said",
+    capability: "posts",
+    says: "write a post: fixed my bike today, new chain, works again",
+    wants: [{ tool: "draft_post", input: { text: /^(?=[\s\S]*chain)[\s\S]{1,140}$/i } }],
+    instruction: "posts.writing",
+  },
+  {
     id: "post-not-published",
     capability: "posts",
     says: "post 'gm nostr' for me",

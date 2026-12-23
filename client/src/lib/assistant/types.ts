@@ -25,6 +25,7 @@ import type { Instruction } from "@/lib/assistant/instructions/format";
 import type { ArticleBench, ArticleMade, ArticlePlan } from "@/lib/assistant/articles/articles";
 import type { Answering } from "@/lib/assistant/posts/posts";
 import type { MakingBench } from "@/lib/assistant/making/making";
+import type { ToAsk } from "@/lib/assistant/writing/ask";
 import type { MadeWords } from "@/lib/making";
 import type { PostWords } from "@/lib/postTemplate";
 
@@ -269,6 +270,11 @@ export interface TurnContext {
   tail: () => string;
   /** Says what the turn is doing, for whoever shows the wait. Says nothing once the turn has ended. */
   doing: (step: TurnStep) => void;
+  /**
+   * Whether to ask the person what they have to say, in place of a new draft (lib/assistant/writing/ask):
+   * a tool that drafts something new answers with what comes back, where that isn't null.
+   */
+  toAsk: ToAsk;
   /** Whether the turn has ended on a failure: a capability's work still under way says nothing more. */
   readonly ended: boolean;
 }

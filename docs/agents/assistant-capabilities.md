@@ -175,6 +175,9 @@ choices of its own (an article's angles, which book) uses `ChoiceList` as well, 
   `chatQuotes`, `chatThreads`): staging first. The drawer hands the switches in (`TurnDeps` `answering`), and off, the tool, its
   skills, its line in the `/` menu and its button are all gone. Reply or comment, its kind and every tag, and what
   can't be answered in public are decided in `lib/postTemplate.ts`, never by the model.
+- **A new draft for the public is held to what the person gave to say** (`lib/assistant/writing/ask.ts`). Before it is
+  kept, a drafting tool calls `turn.toAsk(texts)`: where most of it is the model's own, it returns what to answer
+  instead, and the model asks the person what they have to say. It does so once a turn at most.
 - **A thread is one draft** (`PostWords.then`), ten posts at most, published in order by `publishThread`
   (`services/notes.ts`). It stops at the first post no relay takes. Each post is kept once signed (`HeldPost.sent`),
   so going on sends the same signed event again and never a second copy of a post that may already be out.

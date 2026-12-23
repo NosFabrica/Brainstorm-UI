@@ -20,6 +20,7 @@ import type { Library } from "@/lib/assistant/instructions/find";
 import { correctionOf } from "@/lib/assistant/claims";
 import { DRAFT_POST } from "@/lib/assistant/posts/posts";
 import { postsDrafted, withRoom } from "@/lib/assistant/history";
+import { openAsk } from "@/lib/assistant/writing/ask";
 import type {
   AgentMessage,
   AssistantTurn,
@@ -76,6 +77,10 @@ export async function assistantTurn<T extends { tags: string[][] }>(
   // A turn that ended on a failure says nothing more: whatever its other work was still doing
   // comes back to a turn the person has already been told failed.
   let ended = false;
+  // What a draft is held to: all that was said, what a long conversation let go of too, and what the
+  // screen says.
+  const heardNow = () => [...history, ...messages.slice(kept.length)];
+  const toldNow = () => open.flatMap((c) => c.context ?? []);
   const context: TurnContext = {
     history: kept,
     said,
@@ -83,11 +88,12 @@ export async function assistantTurn<T extends { tags: string[][] }>(
     doing: (step) => {
       if (!ended) deps.doing?.(step);
     },
+    toAsk: openAsk(heardNow, toldNow),
     get ended() {
       return ended;
     },
   };
-  const open = CAPABILITIES.flatMap((m) => m.open(deps, context) ?? []);
+  const open: Capability<T>[] = CAPABILITIES.flatMap((m) => m.open(deps, context) ?? []);
   const parts = (): TurnParts<T> => ({
     outcomes: [],
     posts: [],

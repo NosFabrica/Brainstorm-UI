@@ -394,7 +394,14 @@ describe("an instruction that can't be loaded", () => {
     const library = libraryFor(new Set(["search_relay", "chart_search", "feature_results"]));
     return { ...library, read: () => Promise.reject(new Error("Failed to fetch dynamically imported module")) };
   };
-  const turn = { history: [], said: "what's trending on nostr", tail: () => "t", doing: () => {}, ended: false };
+  const turn = {
+    history: [],
+    said: "what's trending on nostr",
+    tail: () => "t",
+    doing: () => {},
+    ended: false,
+    toAsk: () => null,
+  };
 
   it("is told by its summary before the first call, and the turn goes on", async () => {
     const guide = guideFor(unloadable, turn);

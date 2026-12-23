@@ -144,6 +144,16 @@ describe("a behaviour case", () => {
     });
   });
 
+  it("may want no post drafted, whatever was called on the way", async () => {
+    const none: ToolCase = { id: "n", capability: "posts", says: "write a post about trams", draftsNone: true };
+    const essay =
+      "Trams are where a city shows its patience. The rails hum, strangers share a window, and nobody hurries a thing that cannot be hurried.";
+    const held = scripted(calls(["draft_post", { text: essay }]), says("What do you want to say about them?"));
+    expect(await runToolCase({ model: held, test: none })).toMatchObject({ passed: true, calls: ["draft_post"] });
+    const drafted = scripted(calls(["draft_post", { text: "I like trams." }]), says("Done."));
+    expect(await runToolCase({ model: drafted, test: none })).toMatchObject({ passed: false, why: ["drafted a post"] });
+  });
+
   it("withholds its instruction from what the model is told, under `without`", async () => {
     const body = instructions["search.or-feed"];
     const withIt = scripted(says("ok"));

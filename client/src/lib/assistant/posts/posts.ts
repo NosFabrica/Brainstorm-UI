@@ -213,7 +213,10 @@ export const posts: CapabilityModule = {
       // One put right keeps its key, so its card is the one that changes; any other is a new draft.
       const known = replaces && (draftedBefore.has(replaces) || drafted.some((p) => p.key === replaces));
       const key = known ? replaces : `post-${turn.tail()}`;
-      if (!bench) return put({ key, text }, {});
+      if (!bench) {
+        const toAsk = known ? null : turn.toAsk([text]);
+        return toAsk ? { status: "problems", message: toAsk } : put({ key, text }, {});
+      }
 
       const answers = words(input?.answers);
       const quotes = words(input?.quotes);
@@ -246,6 +249,9 @@ export const posts: CapabilityModule = {
       if (more?.length && as === "comment") return problem("a comment is one post. Say it in one, or draft a thread.");
       const then = more?.length ? { then: more } : {};
       const all = textsOf({ text, ...then });
+      // An answer or a quote has what it is for to go by, and a change what it changes.
+      const toAsk = as === "post" && !known ? turn.toAsk(all) : null;
+      if (toAsk) return { status: "problems", message: toAsk };
       const names = namesIn(all.join("\n\n"), input?.people);
       const who = await Promise.all(
         names.map((name) => {
