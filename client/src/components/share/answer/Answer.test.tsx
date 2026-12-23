@@ -14,7 +14,9 @@ const h = vi.hoisted(() => ({
   remove: vi.fn<(post: unknown) => Promise<void>>(),
   people: [] as { pubkey: string; npub: string; name: string }[],
   assistant: null as null | { open: ReturnType<typeof vi.fn>; help: ReturnType<typeof vi.fn> },
-  features: { chatReplies: true, chatComments: true, chatQuotes: true },
+  features: { chatReplies: true, chatComments: true, chatQuotes: true, reposts: false },
+  repost: vi.fn<(post: unknown) => Promise<unknown>>(),
+  reposted: [] as unknown[],
 }));
 vi.mock("@/hooks/useActiveAccountDisplay", () => ({ useActiveAccountDisplay: () => h.me }));
 vi.mock("@/hooks/use-mobile", () => ({ useIsMobile: () => h.narrow }));
@@ -27,7 +29,8 @@ vi.mock("@/hooks/useLiveProfile", () => ({
     ),
   useLiveProfile: () => undefined,
 }));
-vi.mock("@/services/notes", () => ({ publishNote: h.publish, deletePost: h.remove }));
+vi.mock("@/services/notes", () => ({ publishNote: h.publish, deletePost: h.remove, publishRepost: h.repost }));
+vi.mock("@/hooks/useMyRepost", () => ({ useMyRepost: () => h.reposted[0] ?? null }));
 vi.mock("@/hooks/useAssistant", () => ({ useAssistant: () => h.assistant }));
 vi.mock("@/components/messages/usePeopleSearch", async (original) => ({
   ...(await original<typeof import("@/components/messages/usePeopleSearch")>()),
@@ -84,7 +87,9 @@ beforeEach(() => {
   h.assistant = null;
   h.publish.mockReset().mockImplementation(async (post) => signed((post as PostWords).text));
   h.remove.mockReset().mockResolvedValue(undefined);
-  Object.assign(h.features, { chatReplies: true, chatComments: true, chatQuotes: true });
+  Object.assign(h.features, { chatReplies: true, chatComments: true, chatQuotes: true, reposts: false });
+  h.reposted = [];
+  h.repost.mockReset().mockResolvedValue(signed("", { kind: 6, id: "6".repeat(64) }));
   act(() => {
     closeAnswer();
     forgetSaid();
@@ -475,5 +480,99 @@ describe("what is offered", () => {
   ])("is nothing for what is %s", (_, on) => {
     row(on);
     expect(names()).toEqual([]);
+  });
+});
+
+describe("reposting", () => {
+  beforeEach(() => void (h.features.reposts = true));
+  const icons = (on = event()) => renderWithProviders(<AnswerOnCard event={on} author="Ana" />);
+  const choose = async (name: string) => {
+    await userEvent.click(screen.getByRole("button", { name: /^Repost or quote/ }));
+    await userEvent.click(await screen.findByRole("menuitem", { name }));
+  };
+  const repost = () => userEvent.click(screen.getByRole("button", { name: "Repost" }));
+
+  it("asks once, then says so, with a way to see it", async () => {
+    const post = event();
+    icons(post);
+    await choose("Repost");
+    const asked = await screen.findByRole("region", { name: "Repost Ana's post?" });
+    expect(asked).toHaveTextContent("Public, under your name. Ana is told.");
+    expect(h.repost).not.toHaveBeenCalled();
+    await repost();
+    expect(h.repost).toHaveBeenCalledWith(post);
+    const said = await screen.findByTestId("answer-said");
+    expect(said).toHaveTextContent("Reposted");
+    expect(within(said).getByRole("link", { name: "See it" })).toHaveAttribute("href", expect.stringContaining("/e/"));
+    expect(screen.queryByRole("region", { name: "Repost Ana's post?" })).toBeNull();
+  });
+
+  it("goes nowhere when they think better of it", async () => {
+    icons();
+    await choose("Repost");
+    await userEvent.click(await screen.findByRole("button", { name: "Cancel" }));
+    expect(screen.queryByTestId("answer-place")).toBeNull();
+    expect(h.repost).not.toHaveBeenCalled();
+  });
+
+  it("still quotes, from the same place", async () => {
+    icons();
+    await choose("Quote");
+    expect(await screen.findByText("Quoting Ana")).toBeInTheDocument();
+  });
+
+  it("can be undone", async () => {
+    icons();
+    await choose("Repost");
+    await screen.findByRole("region");
+    await repost();
+    const said = await screen.findByTestId("answer-said");
+    await userEvent.click(within(said).getByRole("button", { name: "Undo" }));
+    await userEvent.click(within(said).getByRole("button", { name: "Undo repost" }));
+    expect(h.remove).toHaveBeenCalledWith(expect.objectContaining({ id: "6".repeat(64) }));
+    expect(await screen.findByTestId("answer-deleted")).toHaveTextContent("Relays were asked to remove your repost.");
+  });
+
+  it("says when they already did, another day, and undoes that one", async () => {
+    h.reposted = [signed("", { kind: 6, id: "7".repeat(64) })];
+    icons();
+    await choose("Repost");
+    const place = await screen.findByTestId("repost-box");
+    expect(place).toHaveTextContent("Reposted");
+    expect(screen.queryByRole("button", { name: "Repost" })).toBeNull();
+    await userEvent.click(within(place).getByRole("button", { name: "Undo" }));
+    await userEvent.click(within(place).getByRole("button", { name: "Undo repost" }));
+    expect(h.remove).toHaveBeenCalledWith(expect.objectContaining({ id: "7".repeat(64) }));
+    expect(await screen.findByTestId("answer-deleted")).toBeInTheDocument();
+    expect(h.repost).not.toHaveBeenCalled();
+  });
+
+  it("says why it didn't go out, and can be tried again", async () => {
+    h.repost.mockRejectedValueOnce(new Error("No relay took it."));
+    icons();
+    await choose("Repost");
+    await screen.findByRole("region");
+    await repost();
+    expect(await screen.findByRole("alert")).toHaveTextContent("It wasn't reposted.");
+    await userEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(await screen.findByTestId("answer-said")).toHaveTextContent("Reposted");
+  });
+
+  it("is on the row under the post a page is about", async () => {
+    row();
+    await choose("Repost");
+    expect(await screen.findByRole("region", { name: "Repost Ana's post?" })).toBeInTheDocument();
+  });
+
+  it("asks a signed-out reader to sign in, and asks them on the way back", async () => {
+    h.me = null;
+    const { unmount } = row();
+    await choose("Repost");
+    await waitFor(() => expect(window.location.pathname).toBe("/login"));
+    unmount();
+    h.me = { pubkey: ME, displayName: "Reader" };
+    row();
+    expect(await screen.findByRole("region", { name: "Repost Ana's post?" })).toBeInTheDocument();
+    expect(h.repost).not.toHaveBeenCalled();
   });
 });

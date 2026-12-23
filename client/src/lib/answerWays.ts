@@ -12,6 +12,8 @@ import { analyzeNote, COMMENT_KIND, VOICE_REPLY_KIND, type MinimalEvent } from "
 import { cantAnswer, type PostOn } from "@/lib/postTemplate";
 
 export type AnswerAs = "reply" | "comment" | "quote";
+/** What can be done under a post: an answer to it, or passing it on as it is. */
+export type UnderAs = AnswerAs | "repost";
 
 export function answerWays(shown: MinimalEvent): AnswerAs[] {
   // As relays served it, its signature with it: MinimalEvent only leaves that out of the type.
@@ -21,6 +23,13 @@ export function answerWays(shown: MinimalEvent): AnswerAs[] {
     ...((answer === "reply" ? FEATURES.chatReplies : FEATURES.chatComments) ? [answer as AnswerAs] : []),
     ...(FEATURES.chatQuotes ? (["quote"] as const) : []),
   ];
+}
+
+/** Those, and a repost, in the order a menu has them. */
+export function underWays(shown: MinimalEvent): UnderAs[] {
+  const ways = answerWays(shown);
+  if (!FEATURES.reposts || cantAnswer(shown as NostrEvent) || isBlankEvent(shown)) return ways;
+  return [...ways.filter((as) => as !== "quote"), "repost", ...ways.filter((as) => as === "quote")];
 }
 
 /** Whether the chat can be asked about it: what someone said, and not a thing on a list. */
@@ -44,9 +53,11 @@ export const commentedOn = ({ event, author }: { event: MinimalEvent; author: st
 };
 
 /** What it is, in words: "Replying to Ana". */
-export const answeringWhat = (as: AnswerAs, on: PostOn): string =>
-  as === "quote"
-    ? `Quoting ${on.author}`
-    : isReplyTo(on.event)
-      ? `Replying to ${on.author}`
-      : `Commenting on ${commentedOn(on)}`;
+export const answeringWhat = (as: UnderAs, on: PostOn): string =>
+  as === "repost"
+    ? `Repost ${on.event.kind === 1 ? `${on.author}'s post` : commentedOn(on)}?`
+    : as === "quote"
+      ? `Quoting ${on.author}`
+      : isReplyTo(on.event)
+        ? `Replying to ${on.author}`
+        : `Commenting on ${commentedOn(on)}`;

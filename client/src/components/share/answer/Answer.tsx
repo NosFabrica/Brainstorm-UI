@@ -1,5 +1,5 @@
 /**
- * Answering a post, or quoting it, where it is read. A page's own post has a row to start from
+ * Answering a post, or quoting or reposting it, where it is read. A page's own post has a row to start from
  * (`AnswerRow`), a comment and a card in a list two small icons (`AnswerIcons`, `AnswerOnCard`), and
  * each has a place under it
  * (`AnswerPlace`) where the box opens and where what was published from it shows. On a phone the
@@ -7,14 +7,13 @@
  *
  * Signed out, it is all there: pressed, it asks for sign-in, and the box is open on the way back.
  */
-import { Suspense, useEffect, useId, useMemo, useState, type ReactNode } from "react";
-import { Link, useLocation } from "wouter";
-import { Check, Loader2, MessageCircle, Quote, Trash2 } from "lucide-react";
+import { Suspense, useEffect, useId, useMemo, type ReactNode } from "react";
+import { useLocation } from "wouter";
+import { MessageCircle, Quote, Repeat2 } from "lucide-react";
 import type { NostrEvent } from "nostr-tools";
-import { signingProblem } from "@/accounts/signing";
-import type { AccountDisplay } from "@/accounts/display";
-import { EmbeddedNoteCard } from "@/components/share/EmbeddedNoteCard";
 import { Face } from "@/components/share/answer/Face";
+import { RepostOrQuote } from "@/components/share/answer/RepostOrQuote";
+import { SaidUnder } from "@/components/share/answer/SaidUnder";
 import { Button } from "@/components/ui/button";
 import { useActiveAccountDisplay } from "@/hooks/useActiveAccountDisplay";
 import { useLiveProfiles } from "@/hooks/useLiveProfile";
@@ -24,17 +23,15 @@ import {
   addSaid,
   closeAnswer,
   openAnswer,
-  saidDeleted,
   takeWanted,
   useAnswerPlace,
   useOpenAnswer,
   useSaid,
   wantAnswer,
-  type SaidHere,
 } from "@/lib/answerBox";
 import { useAnswerDrafts } from "@/lib/answerDrafts";
-import { answerWays, commentedOn, isReplyTo, type AnswerAs } from "@/lib/answerWays";
-import { mentionPubkeysFromContent, type MinimalEvent } from "@/lib/noteRefs";
+import { commentedOn, isReplyTo, underWays, type UnderAs } from "@/lib/answerWays";
+import type { MinimalEvent } from "@/lib/noteRefs";
 import { lazyWithReload } from "@/lib/lazyWithReload";
 import { loginHref } from "@/lib/loginHref";
 import { nameIn, shortNpub } from "@/lib/displayName";
@@ -49,7 +46,7 @@ const reachFor = { onPointerEnter: () => void AnswerOpen.preload(), onFocus: () 
  * Opens the box under a post, at one of its places where that is said; signed out, asks for sign-in
  * first, and comes back to this page, or to `back`.
  */
-export function useStartAnswer(on: string, at?: string, back?: string): (as: AnswerAs) => void {
+export function useStartAnswer(on: string, at?: string, back?: string): (as: UnderAs) => void {
   const me = useActiveAccountDisplay()?.pubkey;
   const [, navigate] = useLocation();
   const here = useLoginHref();
@@ -74,24 +71,29 @@ export function AnswerIcons({
   back?: string;
 }) {
   const start = useStartAnswer(event.id, at, back);
-  const ways = answerWays(event);
-  if (!ways.length) return null;
+  const all = underWays(event);
+  if (!all.length) return null;
+  // Passing it on is one icon, which asks which way.
+  const ways = all.includes("repost") ? all.filter((as) => as !== "quote") : all;
   return (
     <div className="-mb-1.5 -ml-2 mt-1 flex items-center gap-1" data-testid="answer-icons" data-noopen="" {...reachFor}>
       {ways.map((as) => {
-        const Icon = as === "quote" ? Quote : MessageCircle;
-        const word = as === "quote" ? "Quote" : isReplyTo(event) ? "Reply" : "Comment";
-        return (
+        const repost = as === "repost";
+        const Icon = repost ? Repeat2 : as === "quote" ? Quote : MessageCircle;
+        const word = repost ? "Repost or quote" : as === "quote" ? "Quote" : isReplyTo(event) ? "Reply" : "Comment";
+        const button = (
           <button
             key={as}
             type="button"
-            onClick={() => start(as)}
+            onClick={repost ? undefined : () => start(as)}
             aria-label={
-              as === "quote"
-                ? `Quote ${author}`
-                : isReplyTo(event)
-                  ? `Reply to ${author}`
-                  : `Comment on ${commentedOn({ event, author })}`
+              repost
+                ? `Repost or quote ${author}`
+                : as === "quote"
+                  ? `Quote ${author}`
+                  : isReplyTo(event)
+                    ? `Reply to ${author}`
+                    : `Comment on ${commentedOn({ event, author })}`
             }
             title={word}
             className="flex h-9 min-w-9 items-center justify-center rounded-full text-slate-500 hover:bg-brand-primary/10 hover:text-brand-link focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-primary/40 dark:text-slate-400"
@@ -99,6 +101,13 @@ export function AnswerIcons({
           >
             <Icon className="h-4 w-4" aria-hidden />
           </button>
+        );
+        return repost ? (
+          <RepostOrQuote key={as} event={event} at={at} back={back}>
+            {button}
+          </RepostOrQuote>
+        ) : (
+          button
         );
       })}
     </div>
@@ -121,7 +130,7 @@ export function AnswerOnCard({
   beside?: ReactNode;
 }) {
   const at = useId();
-  const offered = answerWays(event).length > 0;
+  const offered = underWays(event).length > 0;
   const unnamed = useMemo(() => (said || !offered ? [] : [event.pubkey]), [said, offered, event.pubkey]);
   const found = useLiveProfiles(unnamed).get(event.pubkey);
   if (!offered) return <>{beside}</>;
@@ -156,9 +165,9 @@ export function AnswerRow({
   const open = useOpenAnswer();
   const narrow = useIsMobile();
   const drafts = useAnswerDrafts(me?.pubkey);
-  const ways = answerWays(event);
+  const ways = underWays(event);
   if (!ways.length) return null;
-  const answer = ways.find((as) => as !== "quote");
+  const answer = ways.find((as) => as !== "quote" && as !== "repost");
   const begun = answer && drafts.find((d) => d.on.event.id === event.id && d.as === answer)?.text;
   const word = isReplyTo(event) ? "reply" : "comment";
   return (
@@ -188,16 +197,30 @@ export function AnswerRow({
               </button>
             </>
           )}
-          {ways.includes("quote") && (
-            <Button
-              type="button"
-              variant="outline"
-              onClick={() => start("quote")}
-              className="h-11 shrink-0 rounded-full"
-              data-testid="answer-quote"
-            >
-              <Quote aria-hidden /> Quote
-            </Button>
+          {ways.includes("repost") ? (
+            <RepostOrQuote event={event}>
+              <Button
+                type="button"
+                variant="outline"
+                aria-label="Repost or quote"
+                className="h-11 min-w-11 rounded-full px-3 sm:px-4"
+                data-testid="answer-repost"
+              >
+                <Repeat2 aria-hidden /> <span className="hidden sm:inline">Repost</span>
+              </Button>
+            </RepostOrQuote>
+          ) : (
+            ways.includes("quote") && (
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => start("quote")}
+                className="h-11 shrink-0 rounded-full"
+                data-testid="answer-quote"
+              >
+                <Quote aria-hidden /> Quote
+              </Button>
+            )
           )}
         </div>
       )}
@@ -230,7 +253,7 @@ export function AnswerPlace({
     const as = signedIn ? takeWanted(event.id) : null;
     if (as) openAnswer(event.id, as);
   }, [signedIn, event.id]);
-  const as = me && open && answerWays(event).includes(open) ? open : null;
+  const as = me && open && underWays(event).includes(open) ? open : null;
   if (!me || (!as && !said.length)) return null;
   return (
     <div className={cn("space-y-2", onCard && "mb-2 mt-2")} data-testid="answer-place">
@@ -251,91 +274,12 @@ export function AnswerPlace({
           />
         </Suspense>
       )}
-      {said.map((s) => (
-        <SaidUnder key={s.event.id} said={s} me={me} brief={onCard} />
-      ))}
-    </div>
-  );
-}
-
-/** What was just published: an answer as it reads in the conversation, a quote by its link; with Delete. */
-function SaidUnder({
-  said: { event, as, deleted },
-  me,
-  brief,
-}: {
-  said: SaidHere;
-  me: AccountDisplay;
-  /** In a line, without what was said. */
-  brief: boolean;
-}) {
-  const [asked, setAsked] = useState(false);
-  const [working, setWorking] = useState(false);
-  const [problem, setProblem] = useState<string | null>(null);
-  const named = useMemo(() => mentionPubkeysFromContent(event.content), [event.content]);
-  const profiles = useLiveProfiles(named);
-  const word = as === "quote" ? "quote" : as;
-  if (deleted)
-    return (
-      <p
-        className="rounded-xl border border-border p-3 text-sm text-slate-600 dark:text-slate-300"
-        data-testid="answer-deleted"
-      >
-        Relays were asked to delete your {word}. Copies may remain on relays that don&apos;t follow the request.
-      </p>
-    );
-  const remove = async () => {
-    setWorking(true);
-    setProblem(null);
-    try {
-      const { deletePost } = await import("@/services/notes");
-      await deletePost(event);
-      saidDeleted(event.id);
-    } catch (e) {
-      setProblem(signingProblem(e, "Relays couldn't be asked just now. Try again."));
-      setWorking(false);
-    }
-  };
-  return (
-    <div data-testid="answer-said" role="status">
-      <div className="flex min-h-9 flex-wrap items-center gap-x-1 text-xs text-slate-600 dark:text-slate-300">
-        <Check className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" aria-hidden />
-        <span className="font-semibold">
-          {as === "quote" ? "Quoted" : brief ? (as === "reply" ? "Replied" : "Commented") : `Your ${word} is published`}
-        </span>
-        <Button size="sm" variant="ghost" className="h-9 px-2 text-xs" asChild>
-          <Link href={eventPath(event)}>See it</Link>
-        </Button>
-        {!asked && (
-          <Button size="sm" variant="ghost" className="h-9 px-2 text-xs" onClick={() => setAsked(true)}>
-            Delete
-          </Button>
-        )}
-      </div>
-      {asked && (
-        <div className="mb-2 flex flex-wrap items-center gap-2 text-xs text-slate-600 dark:text-slate-300">
-          <span>Relays are asked to remove it. Most do, but copies may remain.</span>
-          <Button size="sm" variant="destructive" onClick={() => void remove()} disabled={working}>
-            {working ? <Loader2 className="animate-spin" /> : <Trash2 />} Delete it
-          </Button>
-          <Button size="sm" variant="ghost" onClick={() => setAsked(false)} disabled={working}>
-            Keep it
-          </Button>
-        </div>
-      )}
-      {problem && (
-        <p role="alert" className="mb-2 text-xs text-red-700 dark:text-red-300">
-          {problem}
-        </p>
-      )}
-      {as !== "quote" && !brief && (
-        <EmbeddedNoteCard
-          event={event}
-          author={{ display_name: me.displayName, picture: me.picture, nip05: me.nip05 }}
-          profiles={profiles}
-          href={eventPath(event)}
-        />
-      )}
+      {/* Asked about again, the box itself says it was reposted. */}
+      {said
+        .filter((s) => as !== "repost" || s.as !== "repost")
+        .map((s) => (
+          <SaidUnder key={s.event.id} said={s} me={me} brief={onCard} />
+        ))}
     </div>
   );
 }

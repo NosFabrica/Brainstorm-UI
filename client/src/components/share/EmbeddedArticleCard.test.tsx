@@ -415,10 +415,10 @@ describe("answering from the article's card", () => {
     ],
   });
 
-  it("offers a comment and a quote where the card is the thing listed", () => {
+  it("offers a comment, and a repost or a quote, where the card is the thing listed", () => {
     renderWithProviders(<EmbeddedArticleCard event={article} author={{ name: "Ana" }} answers />);
     expect(screen.getByRole("button", { name: "Comment on Ana's article" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Quote Ana" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Repost or quote Ana" })).toBeInTheDocument();
   });
 
   it("offers neither where it is only shown inside something else", () => {

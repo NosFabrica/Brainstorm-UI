@@ -9,7 +9,9 @@
  */
 import type { NostrEvent } from "nostr-tools";
 import { requireActiveAccount, signAs } from "@/accounts/signing";
-import { postTemplate, unpicked, type PostWords } from "@/lib/postTemplate";
+import { getSeenRelays } from "applesauce-core/helpers/relays";
+import { cantAnswer, postTemplate, unpicked, type PostWords } from "@/lib/postTemplate";
+import { repostTemplate } from "@/lib/repostTemplate";
 import { relayHintFor, tagWithHint } from "@/lib/relayRouting";
 import { publishToRelays } from "@/services/nostr";
 
@@ -23,6 +25,19 @@ export async function publishNote(post: PostWords): Promise<NostrEvent> {
   const signed = (await signAs(account, template)) as NostrEvent;
   const sent = await publishToRelays(signed as never);
   if (!sent.success) throw new Error(sent.error || "No relay took the post.");
+  return signed;
+}
+
+/** Signs and publishes a repost (NIP-18). Throws where it can't be, isn't signed, or no relay takes it. */
+export async function publishRepost(on: NostrEvent): Promise<NostrEvent> {
+  const why = cantAnswer(on);
+  if (why) throw new Error(why);
+  const account = requireActiveAccount();
+  // NIP-18 wants a relay it can be found at: where its author keeps their posts, else where it was seen.
+  const at = relayHintFor(on.pubkey) ?? [...(getSeenRelays(on) ?? [])][0];
+  const signed = (await signAs(account, repostTemplate(on, at))) as NostrEvent;
+  const sent = await publishToRelays(signed as never);
+  if (!sent.success) throw new Error(sent.error || "No relay took the repost.");
   return signed;
 }
 
