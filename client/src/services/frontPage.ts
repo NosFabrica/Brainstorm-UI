@@ -52,6 +52,7 @@ import {
   corpusEvents,
   digest,
   highlightAuthorKeys,
+  streamHost,
   keptInDigest,
   profilesFrom,
   type Corpus,
@@ -425,12 +426,13 @@ export async function pullCorpus({
   // Bylines. Chunked: one REQ carrying every author of a busy day is the largest frame
   // this builds, and going over the cap would drop it in silence. `include:spam`
   // because a profile read names no observer and the relay closes it without one.
-  // A highlight's names include who wrote what it marked.
+  // A highlight's names include who wrote what it marked, and a stream's its host.
   const authors = [
     ...new Set(
       [...Object.values(desks).flat(), ...answered.flatMap((i) => i.events)].flatMap((e) => [
         e.pubkey,
         ...highlightAuthorKeys(e),
+        streamHost(e) ?? e.pubkey,
       ]),
     ),
   ];

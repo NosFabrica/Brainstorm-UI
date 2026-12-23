@@ -1540,6 +1540,15 @@ describe("printFrontPage", () => {
     expect(names?.authors).toEqual(expect.arrayContaining([AUTHOR, BOB]));
   });
 
+  it("reads the name of a stream's host, who may have posted nothing", async () => {
+    const HOST = "dd".repeat(32);
+    const stream = ev({ id: "7".repeat(64), kind: 30311, content: "", tags: [["p", HOST, "", "Host"]] });
+    const { relay, asked } = fakeRelay({ observedNotes: [NOTE, stream] });
+    await pullCorpus({ relay: relay as never, observer: OBSERVER, until: 1_786_900_000 });
+    const names = asked.find((f) => (f.kinds as number[])[0] === 0);
+    expect(names?.authors).toEqual(expect.arrayContaining([AUTHOR, HOST]));
+  });
+
   it("marks the cacheable prefix only for OpenRouter's Anthropic models", async () => {
     const fetch = provider();
     stubWriter(fetch);

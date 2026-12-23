@@ -2,18 +2,18 @@
  * The streams, listings and events of a paper's columns, set by the app from the posts. The
  * writer picks them, by id, and heads the column; asked to copy a price, a start or an address
  * too, it got some wrong, and no check could tell. So, as with a picture (./resolve), it names
- * the post and the app prints what the post says.
+ * the post in an empty line and the app prints what the post says there. Nothing else on the
+ * page is touched: a line with anything in it is the writer's.
  *
  * Its own words for a thing are left out too: asked for two to eight of them, it called a meetup
  * a tea house. A story about one of these posts is the writer's, like any other story.
  */
 import type { NostrEvent } from "nostr-tools";
-import { daySpan, timeSpan, type Corpus } from "./corpus";
 import { tagValue, tagsNamed } from "./desks";
 import type { EditionClock } from "./edition";
-import { HEADINGS, takeOut } from "./ownSections";
-import { PERSONAL_ATTR } from "./readerSettings";
-import { anyCitedEvent, linksOf } from "./validate";
+import { HEADINGS } from "./ownSections";
+import { corpusEvents, daySpan, streamHost, timeSpan, type Corpus } from "./corpus";
+import { linksOf } from "./validate";
 
 const STREAM = 30311;
 const LISTING = 30402;
@@ -24,13 +24,6 @@ const isEvent = (event: NostrEvent) => event.kind === DAYS || event.kind === HOU
 
 /** Where the writer names a post for the app to set: `<div class="wire-item" data-post="its id"></div>`. */
 const POST_ATTR = "data-post";
-
-/** What a column is set in. */
-const COLUMN = ".cell, .box, .agate, .band, .wire-item";
-/** Never one: somebody's words, and the sections written for the reader (a mark on one passage is not a section). */
-const NOT_OURS = `blockquote, figure, header, [${PERSONAL_ATTR}]:not(p, li, dd, td)`;
-/** Nor a story, but for a line in it set as a column's. */
-const NOT_COLUMN = `.story, ${NOT_OURS}`;
 
 const TITLE_CHARS = 120;
 const PLACE_CHARS = 140;
@@ -75,8 +68,10 @@ function whenOf(event: NostrEvent, r: Reading): string | null {
   }
   const time = timeSpan(event);
   if (!time) return null;
-  const zone = r.clock.elsewhere(tagValue(event, "start_tzid"))?.zoneId ?? r.clock.zoneId;
-  const named = zone === r.clock.zoneId ? {} : ({ timeZoneName: "short" } as const);
+  const own = r.clock.elsewhere(tagValue(event, "start_tzid"))?.zoneId;
+  const zone = own ?? r.clock.zoneId;
+  // Named unless it is the reader's own: with none given, theirs would read as the place's.
+  const named = own === r.clock.zoneId ? {} : ({ timeZoneName: "short" } as const);
   return span(time.at, time.until ?? time.at, zone, { weekday: "short", ...TIME, ...named }, r);
 }
 
@@ -126,19 +121,31 @@ function placeOf(event: NostrEvent): string | null {
 
 /** Whose it is, by name: a stream's host where the paper knows them, else who posted it. */
 function whoseOf(event: NostrEvent, { corpus }: Reading): string | null {
-  const host = event.kind === STREAM ? tagsNamed(event, "p").find((t) => /^host$/i.test(t[3] ?? ""))?.[1] : undefined;
+  const host = streamHost(event);
   const name = (host && corpus.profiles[host]?.name) || corpus.profiles[event.pubkey]?.name;
   return tidy(name, 60) || null;
 }
 
 const PAY_WARNING = /\b(?:do not|don['\u2019]?t|never)\b[^.!?]{0,40}\b(?:pay|send|zap|transfer)\b/i;
 
-/** The line in which a seller says how not to pay, whole, as they wrote it. */
-function warningOf(event: NostrEvent): string | null {
+/**
+ * The line in which a seller says how not to pay, as they wrote it, with whether anything was left
+ * out before and after: one too long for a column is cut to the words around the warning.
+ */
+function warningOf(event: NostrEvent): { words: string; before: boolean; after: boolean } | null {
   const line = event.content
     .split(/\n|(?<=[.!?])\s/)
-    .find((text) => PAY_WARNING.test(text) && text.length <= LINE_CHARS);
-  return line?.trim() ?? null;
+    .find((text) => PAY_WARNING.test(text))
+    ?.trim();
+  const found = line && PAY_WARNING.exec(line);
+  if (!found) return null;
+  if (line.length <= LINE_CHARS) return { words: line, before: false, after: false };
+  const lead = Math.max(0, found.index - LINE_CHARS / 4);
+  const from = lead === 0 ? 0 : line.indexOf(" ", lead) + 1;
+  const start = from > found.index ? found.index : from;
+  const end = Math.max(found.index + found[0].length, start + LINE_CHARS);
+  const to = end >= line.length ? line.length : Math.max(found.index + found[0].length, line.lastIndexOf(" ", end));
+  return { words: line.slice(start, to), before: start > 0, after: to < line.length };
 }
 
 /** What is printed after the title. */
@@ -161,130 +168,106 @@ const unusable = (event: NostrEvent, r: Reading) =>
 
 // --- the page ------------------------------------------------------------------
 
-interface Entry {
-  event: NostrEvent;
-  /** The mark on the passage it stood in (./personal), which its line keeps. */
-  personal: string | null;
-}
+/** What a line may be; any other element is filled as a few words in its passage. */
+const BLOCKS = "div, li, dd, td";
 
-/** The line for one post, a list's own item in a list. */
-function lineOf(doc: Document, { event, personal }: Entry, inList: boolean, r: Reading): Element {
-  const item = doc.createElement(inList ? "li" : "div");
-  item.className = "wire-item";
-  if (personal) item.setAttribute(PERSONAL_ATTR, personal);
-  const p = doc.createElement("p");
+/** The line on a post: its title, linked, then its facts and a seller's warning. */
+function lineOf(doc: Document, event: NostrEvent, r: Reading): Node[] {
   const a = doc.createElement("a");
   a.href = linksOf(r.corpus).citation(event);
   a.target = "_blank";
   a.rel = "noopener noreferrer";
   a.textContent = titleOf(event);
-  p.append(a, ...factsOf(event, r).map((fact) => ` \u00b7 ${fact}`));
+  const line: Node[] = [a, ...factsOf(event, r).map((fact) => doc.createTextNode(` \u00b7 ${fact}`))];
   const warning = event.kind === LISTING ? warningOf(event) : null;
   if (warning) {
     const q = doc.createElement("q");
-    q.textContent = warning;
-    p.append(" \u00b7 ", q);
+    q.textContent = warning.words;
+    line.push(doc.createTextNode(warning.before ? " \u00b7 \u2026 " : " \u00b7 "), q);
+    if (warning.after) line.push(doc.createTextNode(" \u2026"));
   }
-  item.append(p);
-  return item;
+  return line;
 }
 
-/** The posts cited in `els`, each once; null when one isn't for a column. */
-function entriesIn(els: Element[], corpus: Corpus): Entry[] | null {
-  const found = new Map<string, Entry>();
-  for (const el of els) {
-    for (const a of [...(el.matches("a[href]") ? [el] : []), ...Array.from(el.querySelectorAll("a[href]"))]) {
-      const event = anyCitedEvent(a.getAttribute("href") ?? "", corpus);
-      if (!event) continue;
-      if (!KINDS.has(event.kind)) return null;
-      const personal = a.closest(`[${PERSONAL_ATTR}]`)?.getAttribute(PERSONAL_ATTR) ?? null;
-      if (!found.has(event.id)) found.set(event.id, { event, personal });
-    }
+/** Fills the empty `el` with the line on `event`; the element it is then set in. */
+function fill(doc: Document, el: Element, event: NostrEvent, r: Reading): Element {
+  let line = el;
+  // A paragraph can't hold the one a line is set in.
+  if (el.localName === "p") {
+    line = doc.createElement("div");
+    for (const { name, value } of Array.from(el.attributes)) line.setAttribute(name, value);
+    el.replaceWith(line);
   }
-  return found.size > 0 ? Array.from(found.values()) : null;
+  if (!line.matches(BLOCKS)) {
+    line.append(...lineOf(doc, event, r));
+    return line;
+  }
+  const p = doc.createElement("p");
+  p.append(...lineOf(doc, event, r));
+  line.append(p);
+  line.classList.add("wire-item");
+  return line;
 }
 
-/** The children of `el`, parted by its headings. */
-function runsOf(el: Element): { head: Element | null; els: Element[] }[] {
-  const runs: { head: Element | null; els: Element[] }[] = [{ head: null, els: [] }];
-  for (const child of Array.from(el.children)) {
-    if (child.matches(HEADINGS)) runs.push({ head: child, els: [] });
-    else runs.at(-1)!.els.push(child);
-  }
-  return runs;
+/** How high a heading stands: a band's over a box's. */
+const rankOf = (heading: Element): number =>
+  heading.matches(".band-head")
+    ? 2
+    : heading.matches(".box-head")
+      ? 4
+      : Number(/^h([1-6])$/.exec(heading.localName)?.[1] ?? 5);
+
+/** Takes `el` out, with a heading and a container it leaves with nothing. */
+function drop(el: Element): void {
+  const { parentElement: parent, previousElementSibling: head, nextElementSibling: next } = el;
+  const wasHeading = el.matches(HEADINGS);
+  el.remove();
+  const bare = !next || (next.matches(HEADINGS) && head !== null && rankOf(next) <= rankOf(head));
+  if (head?.matches(HEADINGS) && (bare || (wasHeading && head.matches(".kicker")))) drop(head);
+  else if (parent && parent.localName !== "body" && parent.childElementCount === 0 && !parent.textContent?.trim())
+    drop(parent);
 }
 
-/** An item of its own that links to nothing: other news, which stays. */
-const isOther = (el: Element) => el.matches(".wire-item") && !el.querySelector("a[href]");
-const holdsOther = (el: Element) => isOther(el) || Array.from(el.querySelectorAll(".wire-item")).some(isOther);
-
-/** Sets `entries` in the place of `els`, events in the order they happen; with none left to print, `head` goes too. */
-function replace(doc: Document, els: Element[], head: Element | null, entries: Entry[], r: Reading): void {
-  const shown = entries.filter(({ event }) => !unusable(event, r));
-  if (shown.every(({ event }) => isEvent(event))) {
-    const at = ({ event }: Entry) => timeSpan(event)?.at ?? daySpan(event)?.first ?? 0;
-    shown.sort((a, b) => at(a) - at(b));
-  }
-  els[0].before(...shown.map((entry) => lineOf(doc, entry, els[0].matches("li"), r)));
-  if (shown.length === 0 && head) els.push(head);
-  els.forEach(takeOut);
-}
-
-/** Gives each post named by its id a link to it; one that names no post for a column goes, unless it says something. */
-function nameLinks(doc: Document, corpus: Corpus): void {
-  const posts = new Map<string, NostrEvent>();
-  for (const event of Object.values(corpus.desks).flat()) if (KINDS.has(event.kind)) posts.set(event.id, event);
-  for (const el of Array.from(doc.body.querySelectorAll(`[${POST_ATTR}]`))) {
-    const event = posts.get((/[0-9a-f]{64}/i.exec(el.getAttribute(POST_ATTR) ?? "")?.[0] ?? "").toLowerCase());
-    el.removeAttribute(POST_ATTR);
-    if (event) {
-      const a = doc.createElement("a");
-      a.href = linksOf(corpus).citation(event);
-      el.replaceChildren(a);
-      el.classList.add("wire-item");
-    } else if (!el.textContent?.trim()) {
-      const [head, next] = [el.previousElementSibling, el.nextElementSibling];
-      takeOut(el);
-      // The last under its heading takes the heading along.
-      if (head?.matches(HEADINGS) && (!next || next.matches(HEADINGS))) takeOut(head);
-    }
+/** Puts events that follow one another in the order they happen; any other line stays where the writer set it. */
+function inOrder(lines: Map<Element, NostrEvent>): void {
+  const at = (el: Element) => {
+    const event = lines.get(el)!;
+    return timeSpan(event)?.at ?? daySpan(event)?.first ?? 0;
+  };
+  for (const first of Array.from(lines.keys())) {
+    if (first.previousElementSibling && lines.has(first.previousElementSibling)) continue;
+    const run = [first];
+    for (let el = first.nextElementSibling; el && lines.has(el); el = el.nextElementSibling) run.push(el);
+    if (!run.every((el) => isEvent(lines.get(el)!))) continue;
+    const place = first.ownerDocument.createComment("");
+    first.before(place);
+    place.after(...run.sort((a, b) => at(a) - at(b)));
+    place.remove();
   }
 }
 
 /**
- * Sets every stream, listing and event in the columns of `doc` from its post. Under a heading
- * that has only these, the whole column is the app's; in a column with other news, the lines
- * that are about nothing else. Before the steps that go by what a passage cites (./sources).
+ * Sets each empty line of `doc` that names a stream, a listing or an event by its id. One that
+ * names any other post goes, as does a second on the same one, and what they leave empty.
  */
 export function setColumns(doc: Document, corpus: Corpus, clock: EditionClock, language: string | null): void {
   const r: Reading = { corpus, clock, language: language ?? "en" };
-  nameLinks(doc, corpus);
-  // Outermost first: a list inside a column is part of that column.
-  for (const el of Array.from(doc.body.querySelectorAll("*"))) {
-    if (!el.isConnected || el.closest(NOT_OURS)) continue;
-    // A line in a story, or in no column: one in a column was set with it.
-    if (el.matches(".wire-item") && (el.closest(".story") || !el.parentElement?.closest(COLUMN))) {
-      const lines = entriesIn([el], corpus);
-      if (lines) replace(doc, [el], null, lines, r);
+  const posts = new Map(corpusEvents(corpus).map((event) => [event.id, event]));
+  const lines = new Map<Element, NostrEvent>();
+  const set = new Set<string>();
+  const gone: Element[] = [];
+  for (const el of Array.from(doc.body.querySelectorAll(`[${POST_ATTR}]`))) {
+    const id = /[0-9a-f]{64}/i.exec(el.getAttribute(POST_ATTR) ?? "")?.[0].toLowerCase() ?? "";
+    el.removeAttribute(POST_ATTR);
+    if (el.childElementCount > 0 || el.textContent?.trim()) continue;
+    const event = posts.get(id);
+    if (!event || !KINDS.has(event.kind) || set.has(id) || unusable(event, r) || el.closest("blockquote, q, figure")) {
+      gone.push(el);
       continue;
     }
-    if (!el.closest(COLUMN) || el.closest(".story")) continue;
-    for (const { head, els } of runsOf(el)) {
-      const own = els.filter(
-        (child) => !child.matches(NOT_COLUMN) && !child.querySelector(`${HEADINGS}, ${NOT_COLUMN}`),
-      );
-      if (own.length === 0) continue;
-      const whole = own.length === els.length && !own.some((child) => Array.from(child.children).some(holdsOther));
-      const all = whole ? entriesIn(own, corpus) : null;
-      if (all) {
-        const ours = own.filter((child) => !isOther(child));
-        replace(doc, ours, ours.length === own.length ? head : null, all, r);
-        continue;
-      }
-      for (const child of own.filter((c) => c.matches(".wire-item, p, li, dd"))) {
-        const some = entriesIn([child], corpus);
-        if (some) replace(doc, [child], null, some, r);
-      }
-    }
+    set.add(id);
+    lines.set(fill(doc, el, event, r), event);
   }
+  gone.forEach(drop);
+  inOrder(lines);
 }

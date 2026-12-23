@@ -625,6 +625,13 @@ export function highlightAuthorKeys(event: NostrEvent): string[] {
   return [...new Set([...people, ...addressed].filter(isEventIdHex))];
 }
 
+/** The pubkey a live stream names as its host, when it names one: often a service posts it for them. */
+export function streamHost(event: NostrEvent): string | null {
+  if (event.kind !== 30311) return null;
+  const host = event.tags.find((t) => t[0] === "p" && /^host$/i.test(String(t[3] ?? "")))?.[1]?.toLowerCase();
+  return host && isEventIdHex(host) ? host : null;
+}
+
 /**
  * The structured lines the brief reads, from the event's own tags: a calendar listing's
  * `WHEN` and `LOCATION` (NIP-52), a classified's `PRICE`, `STATUS` and `CONDITION` (NIP-99),
