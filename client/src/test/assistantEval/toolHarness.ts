@@ -107,6 +107,9 @@ const SETTINGS: Record<string, SettingValue> = {
   "dm-inbox-relays": { kind: "list", values: ["wss://inbox.nostr.wine"] },
 };
 
+/** The post on the person's screen: nobody else's in the fixtures says anything like it. */
+const SCREEN = { event: { ...note(50, "Does the night tram ever come on time?"), sig: "s" }, author: "dee" };
+
 export function evalDeps(model: Model): TurnDeps<Listed> {
   return {
     model,
@@ -117,8 +120,9 @@ export function evalDeps(model: Model): TurnDeps<Listed> {
       post: async (ref) =>
         /naddr1|nevent1|note1/.test(ref)
           ? LINKED
-          : (FEED.map((f) => ({ ...f, event: { ...f.event, sig: "s" } })).find((f) => f.event.id.startsWith(ref)) ??
-            null),
+          : ([...FEED, SCREEN]
+              .map((f) => ({ ...f, event: { ...f.event, sig: "s" } }))
+              .find((f) => f.event.id.startsWith(ref)) ?? null),
       // Two go by Maria, and nobody by any other name.
       people: async (name) =>
         /^maria$/i.test(name)
@@ -150,6 +154,17 @@ export function evalDeps(model: Model): TurnDeps<Listed> {
             pubkey: who.toString(16).padStart(64, "b"),
           })),
         ),
+      }),
+    },
+    // A conversation is on screen, of a post in the feed.
+    screen: {
+      on: { kind: "post", on: SCREEN },
+      read: async () => ({
+        found: [
+          { event: note(51, "It was on time for me."), author: "bo" },
+          { event: note(52, "Twenty minutes late, every Friday."), author: "cy" },
+        ],
+        total: 2,
       }),
     },
     // Asked of in no case: a relay case passes on the tools it calls, not on what relays answer.
@@ -231,7 +246,9 @@ export async function runToolCase({
     ...over,
   });
   try {
-    const turn = await assistantTurn([], test.says, evalDeps(counted));
+    // Something is on screen in the cases about it, and in no other: it is part of what is asked.
+    const { screen, ...elsewhere } = evalDeps(counted);
+    const turn = await assistantTurn([], test.says, { ...elsewhere, ...(test.capability === "screen" && { screen }) });
     const why = [
       ...(test.wants ?? [])
         .filter((want) => !made.some((call) => answers(call, want)))

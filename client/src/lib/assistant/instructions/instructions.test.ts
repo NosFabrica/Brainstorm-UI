@@ -43,6 +43,7 @@ async function everyTool(): Promise<Set<string>> {
     settings: async () => ({ kind: "choice", value: "" }),
     search: { run: async () => ({ found: [], more: false }) },
     relays: { me: "a".repeat(64) } as RelayBench,
+    screen: { on: { kind: "topic", tag: "trams" }, read: async () => ({ found: [], total: 0 }) },
     tail: () => "t",
   };
   // A conversation that has worked with relays already is offered their tools whole.

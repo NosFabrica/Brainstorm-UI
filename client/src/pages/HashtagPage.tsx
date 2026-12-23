@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import { useOnScreen } from "@/hooks/useAssistant";
 import { useParams, useLocation } from "wouter";
 import { useQuery } from "@tanstack/react-query";
 import { Hash, ShieldCheck, Info } from "lucide-react";
@@ -122,6 +123,7 @@ export default function HashtagPage() {
   const [, navigate] = useLocation();
   const tag = (params.tag || "").toLowerCase().replace(/^#/, "").trim();
   useHashtagMeta(tag);
+  useOnScreen(useMemo(() => (tag ? { kind: "topic", tag } : null), [tag]));
 
   // Latest by default (Benjamin's call): landing on a topic should mean
   // landing on what's FRESH — Top stays one tap away for the greatest hits.

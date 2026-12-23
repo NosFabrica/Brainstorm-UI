@@ -1,5 +1,7 @@
 import { EntityMenu } from "@/components/share/EntityMenu";
 import { AnswerMenuItems } from "@/components/share/answer/AnswerMenuItems";
+import { AskMenuItem } from "@/components/share/eventPage/AskMenuItem";
+import { useAssistant } from "@/hooks/useAssistant";
 import { answerWays } from "@/lib/answerWays";
 import { originClientOf } from "@/lib/openInApp";
 import type { MinimalEvent } from "@/lib/noteRefs";
@@ -11,6 +13,7 @@ import type { MinimalEvent } from "@/lib/noteRefs";
  */
 export function EventMenu({
   note,
+  author,
   id,
   nevent,
   naddr,
@@ -20,6 +23,8 @@ export function EventMenu({
   origin,
 }: {
   note: MinimalEvent;
+  /** Its author's name, for the chat it can be asked about in; left out where it isn't to be. */
+  author?: string;
   id: string;
   nevent: string;
   naddr: string | null;
@@ -28,9 +33,18 @@ export function EventMenu({
   mint: () => Promise<string>;
   origin: boolean;
 }) {
+  const assistant = useAssistant();
+  const asks = !!assistant && !!author;
   return (
     <EntityMenu
-      leading={answerWays(note).length > 0 && <AnswerMenuItems event={note} />}
+      leading={
+        (asks || answerWays(note).length > 0) && (
+          <>
+            {asks && <AskMenuItem event={note} author={author} />}
+            <AnswerMenuItems event={note} />
+          </>
+        )
+      }
       entity={{
         kind: "event",
         eventKind: note.kind,

@@ -57,6 +57,14 @@ const CONFIGS: [string, Partial<TurnDeps<Listed>>][] = [
   ],
   ["Everything but lists (the Dictionary holds none)", { ...EVERYTHING, lists: [] }],
   ["Lists alone", { lists: LISTS }],
+  // Over a page that says what it shows (lib/assistant/screen): what every other offer gains by it.
+  [
+    "A topic's page on screen, and posting",
+    {
+      posting: true,
+      screen: { on: { kind: "topic", tag: "trams" }, read: async () => ({ found: [], total: 0 }) },
+    },
+  ],
 ];
 
 function recorded(name: string, request: ModelRequest): string {

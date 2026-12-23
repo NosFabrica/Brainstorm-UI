@@ -1,4 +1,5 @@
 /** A hashtag page's Share pill and Copy link mint a `hashtag` short link. */
+import { AssistantContext, type Assistant } from "@/hooks/useAssistant";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -31,19 +32,23 @@ const ORIGIN = window.location.origin;
 const SHORT = `${ORIGIN}/s/AB3XK9QZ`;
 const LONG = `${ORIGIN}/t/mempoolmadness`;
 
+const setOnScreen = vi.fn();
+const chat = { setOnScreen } as unknown as Assistant;
 function visit(path: string) {
   const { hook } = memoryLocation({ path });
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  render(
-    <QueryClientProvider client={queryClient}>
-      <EventStoreProvider eventStore={eventStore}>
-        <AccountsProvider manager={new AccountManager<AccountMetadata>()}>
-          <Router hook={hook}>
-            <Route path="/t/:tag" component={HashtagPage} />
-          </Router>
-        </AccountsProvider>
-      </EventStoreProvider>
-    </QueryClientProvider>,
+  return render(
+    <AssistantContext.Provider value={chat}>
+      <QueryClientProvider client={queryClient}>
+        <EventStoreProvider eventStore={eventStore}>
+          <AccountsProvider manager={new AccountManager<AccountMetadata>()}>
+            <Router hook={hook}>
+              <Route path="/t/:tag" component={HashtagPage} />
+            </Router>
+          </AccountsProvider>
+        </EventStoreProvider>
+      </QueryClientProvider>
+    </AssistantContext.Provider>,
   );
 }
 
@@ -67,6 +72,15 @@ beforeEach(() => {
 
 afterEach(() => {
   delete (navigator as { share?: unknown }).share;
+});
+
+describe("the chat opened over it", () => {
+  it("is told the topic, and that it is gone once the page is left", () => {
+    const { unmount } = visit("/t/MempoolMadness");
+    expect(setOnScreen).toHaveBeenLastCalledWith({ kind: "topic", tag: "mempoolmadness" });
+    unmount();
+    expect(setOnScreen).toHaveBeenLastCalledWith(null);
+  });
 });
 
 describe("sharing a hashtag page", () => {

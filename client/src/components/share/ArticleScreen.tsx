@@ -1,4 +1,7 @@
+import type { NostrEvent } from "nostr-tools";
 import { CompromisedMark } from "@/components/compromised/CompromisedMark";
+import { useAssistant, useOnScreen } from "@/hooks/useAssistant";
+import { AskMenuItem } from "@/components/share/eventPage/AskMenuItem";
 import { CompromisedWatermark, WATERMARK_HOST } from "@/components/compromised/CompromisedWatermark";
 import { CompromisedAuthorNotice } from "@/components/compromised/CompromisedAuthorNotice";
 import { RetiredAuthorNotice } from "@/components/retired/RetiredAuthorNotice";
@@ -497,6 +500,13 @@ export function ArticleScreen({ ev, naddr, ptr }: { ev: ArticleEvent; naddr: str
   const score01 = typeof trustQuery.data === "number" ? trustQuery.data : null;
   const loggedIn = useHasSession();
   const firstName = authorName.split(" ")[0];
+  const assistant = useAssistant();
+  useOnScreen(
+    useMemo(
+      () => (ev ? { kind: "post", on: { event: ev as NostrEvent, author: authorName } } : null),
+      [ev, authorName],
+    ),
+  );
   const [threadGated, setThreadGated] = useState(false);
 
   // NIP-22 comments on an article reference its addressable coordinate.
@@ -713,7 +723,14 @@ export function ArticleScreen({ ev, naddr, ptr }: { ev: ArticleEvent; naddr: str
               )}
               {ptr && (
                 <EntityMenu
-                  leading={answerWays(ev).length > 0 && <AnswerMenuItems event={ev} />}
+                  leading={
+                    (assistant || answerWays(ev).length > 0) && (
+                      <>
+                        <AskMenuItem event={ev} author={authorName} />
+                        <AnswerMenuItems event={ev} />
+                      </>
+                    )
+                  }
                   entity={{ kind: "article", eventKind: ev.kind, bech32: naddr, uri: `nostr:${naddr}` }}
                   copies={[
                     { id: "link", label: "Copy link", value: publicPageUrl(), mint: mintShortUrl },

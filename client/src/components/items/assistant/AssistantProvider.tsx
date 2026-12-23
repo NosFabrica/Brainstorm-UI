@@ -8,7 +8,8 @@
  *
  * It adds to every list that's on (readyLists), in the one conversation. A
  * list's own page says it's the one on screen (`useAssistant().setPageList`),
- * which the model is told: a thing named there is likelier meant for it.
+ * which the model is told: a thing named there is likelier meant for it. Any other page says what it
+ * shows (`useOnScreen`): the chat opened over it offers what can be done with that.
  *
  * A signed-in admin's, or every signed-in reader's where FEATURES.assistantForAll
  * is on: nothing of it shows to anyone else, signed in or not.
@@ -24,6 +25,7 @@ import {
   type HelpRequest,
 } from "@/hooks/useAssistant";
 import { AssistantPageContext, type AssistantPage } from "@/hooks/useAssistantPage";
+import type { OnScreen } from "@/lib/assistant/screen/screen";
 import type { HeaderEvent } from "@/lib/conceptResolution";
 import { lazyWithReload } from "@/lib/lazyWithReload";
 
@@ -37,6 +39,7 @@ export function AssistantProvider({ children }: { children: ReactNode }) {
   const me = useActiveAccountDisplay();
   const [isOpen, setOpen] = useState(false);
   const [pageList, setPageList] = useState<HeaderEvent | null>(null);
+  const [onScreen, setOnScreen] = useState<OnScreen | null>(null);
   // What it was opened to say. One of these each time it's asked, so the same words asked twice are put again.
   const [say, setSay] = useState<AssistantOpening | null>(null);
   // Help asked for with the words of an answer: the drawer has the model.
@@ -66,7 +69,9 @@ export function AssistantProvider({ children }: { children: ReactNode }) {
       open: (text) => {
         // A button may hand its click here: only words are something to say.
         if (typeof text === "string" && text.trim()) setSay({ text: text.trim() });
-        else if (typeof text === "object" && text?.on?.post) setSay({ text: text.text?.trim() ?? "", on: text.on });
+        else if (typeof text === "object" && "about" in text) setSay({ text: "", about: text.about });
+        else if (typeof text === "object" && "on" in text && text.on?.post)
+          setSay({ text: text.text?.trim() ?? "", on: text.on });
         setOpen(true);
       },
       help: (ask, signal) =>
@@ -77,6 +82,7 @@ export function AssistantProvider({ children }: { children: ReactNode }) {
           setHelping({ ask, signal, done, failed });
         }),
       setPageList,
+      setOnScreen,
     }),
     [],
   );
@@ -91,6 +97,7 @@ export function AssistantProvider({ children }: { children: ReactNode }) {
             isOpen={isOpen}
             onOpenChange={setOpen}
             pageList={pageList}
+            onScreen={onScreen}
             say={say}
             helping={helping}
             me={me?.pubkey ?? null}

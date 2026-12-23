@@ -12,6 +12,7 @@ import type { Claim } from "@/lib/assistant/claims";
 import type { NostrEvent } from "nostr-tools";
 import type { AddList, AddOutcome } from "@/lib/assistant/lists/lists";
 import type { SettingChange, SettingValue } from "@/lib/assistant/settings/catalog";
+import type { ScreenBench } from "@/lib/assistant/screen/screen";
 import type { RelayBench } from "@/lib/assistant/relays/tools";
 import type { SearchBench, SearchChart, SearchFeature, SearchRead } from "@/lib/assistant/search/search";
 import type { Instruction } from "@/lib/assistant/instructions/format";
@@ -69,6 +70,7 @@ export type TurnStep =
   | { at: "busy"; seconds: number }
   | { at: "feed" }
   | { at: "post" }
+  | { at: "screen" }
   | { at: "people"; name: string }
   | { at: "settings" }
   | { at: "relays" }
@@ -138,6 +140,8 @@ export interface TurnDeps<T extends { tags: string[][] }> {
    * what it finds). Reads only.
    */
   search?: SearchBench;
+  /** What the person is looking at, where a page says (lib/assistant/screen), and how the rest of it is read. */
+  screen?: ScreenBench;
   /** The lists the turn can add to. One whose community list can't be found is left out. */
   lists: AddList<T>[];
   /**

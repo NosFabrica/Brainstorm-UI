@@ -1,11 +1,14 @@
 import { memo, useMemo, useState, useRef, useEffect, useCallback } from "react";
+import { EventMenu } from "@/components/share/eventPage/EventMenu";
+import { useAssistant } from "@/hooks/useAssistant";
+import { eventShortLink, useMintShortLink } from "@/hooks/useShortLink";
 import type { Filter } from "applesauce-core/helpers/filter";
 import { useStoreEvents } from "@/hooks/useStoreEvents";
 import { Link } from "wouter";
 import { MessageSquare, ArrowRight, SlidersHorizontal, Loader2 } from "lucide-react";
 import { fetchEventsByFilter, fetchFromSearchRelayByFilters } from "@/services/nostr";
 import { useLiveProfiles } from "@/hooks/useLiveProfile";
-import { fetchCommentsByAddress } from "@/services/search";
+import { askReplies, NIP22_KINDS, repliesKey, replyFilters, REPLIES_WINDOW } from "@/services/threadReplies";
 import { PROFILE_RELAYS } from "@/lib/relays";
 import { triggerScoringAndAnchor } from "@/services/trustAnchor";
 import { useActiveAccountDisplay } from "@/hooks/useActiveAccountDisplay";
@@ -18,7 +21,7 @@ import { EmbeddedNoteCard } from "@/components/share/EmbeddedNoteCard";
 import { useSaid } from "@/lib/answerBox";
 import { answerWays } from "@/lib/answerWays";
 import { nameOf } from "@/lib/displayName";
-import { eventPath } from "@/lib/shareId";
+import { neventFor, nostrUriForEvent, eventPath } from "@/lib/shareId";
 import { DEFAULT_VERIFIED_LINE, TIER_THRESHOLDS, TIER_LABELS } from "@/services/trustThreshold";
 import { useTierGranularity } from "@/hooks/useTierGranularity";
 import { useActivePerspective } from "@/hooks/useActivePerspective";
@@ -38,8 +41,6 @@ import { useHasSession } from "@/hooks/useHasSession";
 type ProfileLite = { name?: string; display_name?: string; picture?: string; nip05?: string };
 
 const TEASER_COUNT = 5;
-/** What threads by NIP-22 scopes: comments (1111) and voice replies (1244). */
-const NIP22_KINDS = [1111, 1244];
 const TRUST_FILTERS = [
   { key: "all", label: "All", min: 0 },
   { key: "trusted", label: `${TIER_LABELS.trusted}+`, min: TIER_THRESHOLDS.medium_high },
@@ -81,6 +82,26 @@ function scopeOf(reply: MinimalEvent, scope: ReadonlyMap<string, string>, own?: 
  * remembered size (`auto`) keeps the scrollbar from jumping once a row has
  * been seen.
  */
+/** A comment's ⋯: there for whoever has a chat to ask about it. The same rows as on the comment's own page. */
+function CommentMenu({ reply, author, href }: { reply: MinimalEvent; author: string; href: string }) {
+  const nevent = neventFor(reply.id, [], reply.pubkey);
+  const mint = useMintShortLink(eventShortLink(reply, { relays: [] }));
+  const { origin } = window.location;
+  return (
+    <EventMenu
+      note={reply}
+      author={author}
+      id={reply.id}
+      nevent={nevent}
+      naddr={null}
+      uri={nostrUriForEvent(reply.id, [], reply.pubkey)}
+      shareUrl={`${origin}${href}`}
+      mint={mint}
+      origin={false}
+    />
+  );
+}
+
 const CommentRow = memo(function CommentRow({
   reply,
   on,
@@ -97,6 +118,7 @@ const CommentRow = memo(function CommentRow({
   score: number | null | undefined;
 }) {
   const name = nameOf(reply.pubkey, profiles);
+  const assistant = !!useAssistant();
   return (
     <>
       <div className="[contain-intrinsic-size:auto_180px] [content-visibility:auto]" data-testid="thread-comment">
@@ -111,7 +133,16 @@ const CommentRow = memo(function CommentRow({
           profiles={profiles}
           href={href}
           trustScore01={score}
-          footer={<AnswerIcons event={reply} author={name} />}
+          footer={
+            assistant ? (
+              <div className="flex items-end justify-between gap-2" data-noopen="">
+                <AnswerIcons event={reply} author={name} />
+                <CommentMenu reply={reply} author={name} href={href} />
+              </div>
+            ) : (
+              <AnswerIcons event={reply} author={name} />
+            )
+          }
         />
       </div>
       {/* Beside the row, not in it: a row is skipped while it's offscreen, and what is being written in it isn't. */}
@@ -183,36 +214,12 @@ export function EventThread({
     ];
   }, [scopeKey]);
 
-  // kind-1 = NIP-10 replies (notes); kind-1111 = NIP-22 comments (pictures,
-  // videos, articles, …); kind-1244 = voice replies (NIP-A0), which thread by
-  // the same NIP-22 tags. NIP-22 tags the parent with lowercase `#e`/`#a` and
-  // the root scope with uppercase `#E`/`#A` — query each so every kind of thread
-  // fills in. Addressable roots (articles) are referenced by their coordinate.
-  const replyFilters = useMemo(() => {
-    const filters: Filter[] = [
-      { "#e": [eventId], kinds: [1, ...NIP22_KINDS], limit: 150 },
-      { "#E": [eventId], kinds: NIP22_KINDS, limit: 150 },
-    ];
-    if (addressCoord) {
-      filters.push({ "#A": [addressCoord], kinds: NIP22_KINDS, limit: 150 });
-      filters.push({ "#a": [addressCoord], kinds: NIP22_KINDS, limit: 150 });
-    }
-    return filters;
-  }, [eventId, addressCoord]);
+  const filters = useMemo(() => replyFilters(eventId, addressCoord), [eventId, addressCoord]);
   const repliesQuery = useStoreEvents(
-    eventId ? `thread-replies:${eventId}:${addressCoord ?? ""}` : null,
-    eventId ? replyFilters : null,
-    // The profile relays AND the search relay: marketplace apps publish
-    // comments to their own relays, which the search relay indexes and the
-    // profile relays never see. One conversation, deduped by id.
-    async () => {
-      const [results, indexed] = await Promise.all([
-        Promise.all(replyFilters.map((f) => fetchEventsByFilter(f as Record<string, unknown>, relays, 7000))),
-        fetchCommentsByAddress(addressCoord ?? null, eventId).catch(() => [] as MinimalEvent[]),
-      ]);
-      return [...results.flat(), ...indexed];
-    },
-    { minMs: 60_000 },
+    eventId ? repliesKey(eventId, addressCoord) : null,
+    eventId ? filters : null,
+    () => askReplies(eventId, addressCoord, relays),
+    REPLIES_WINDOW,
   );
   // A book's chapters' comments, asked on their own once the book knows its
   // chapters: joining the thread's own ask would send it again, and bring its

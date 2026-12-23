@@ -5,7 +5,8 @@
  * way a deleted post is; and a video is dated by when it was published, since a restored
  * Vine's `created_at` is the day it was imported.
  */
-import { describe, expect, it, vi } from "vitest";
+import { AssistantContext, type Assistant } from "@/hooks/useAssistant";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { fireEvent, render, screen } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { AccountManager } from "applesauce-accounts";
@@ -57,16 +58,41 @@ const vine = (tags: string[][] = []): MinimalEvent => ({
   ],
 });
 
+const onScreen = vi.fn();
+const chat = { setOnScreen: onScreen } as unknown as Assistant;
 const open = (event: MinimalEvent) =>
   render(
-    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } })}>
-      <EventStoreProvider eventStore={eventStore}>
-        <AccountsProvider manager={new AccountManager<AccountMetadata>()}>
-          <EventScreen event={event} />
-        </AccountsProvider>
-      </EventStoreProvider>
-    </QueryClientProvider>,
+    <AssistantContext.Provider value={chat}>
+      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } })}>
+        <EventStoreProvider eventStore={eventStore}>
+          <AccountsProvider manager={new AccountManager<AccountMetadata>()}>
+            <EventScreen event={event} />
+          </AccountsProvider>
+        </EventStoreProvider>
+      </QueryClientProvider>
+    </AssistantContext.Provider>,
   );
+
+describe("the chat opened over the event page", () => {
+  beforeEach(() => void onScreen.mockReset());
+  it("is told the post, whoever wrote it", () => {
+    open({ ...vine(), kind: 1, content: "Until one.", tags: [] });
+    expect(onScreen).toHaveBeenLastCalledWith({
+      kind: "post",
+      on: { event: expect.objectContaining({ content: "Until one." }), author: expect.any(String) },
+    });
+  });
+  it("is told an article once, by the page that draws it", () => {
+    open({ ...vine(), kind: 30023, content: "# Trams", tags: [["d", "trams"]] });
+    const told = onScreen.mock.calls.filter(([on]) => on);
+    expect(told).toHaveLength(1);
+    expect(told[0][0]).toMatchObject({ kind: "post", on: { event: { kind: 30023 } } });
+  });
+  it("is told nothing of a reaction, which nobody answers", () => {
+    open({ ...vine(), kind: 7, content: "+", tags: [["e", "2".repeat(64)]] });
+    expect(onScreen).not.toHaveBeenCalled();
+  });
+});
 
 describe("the event page — an expired event", () => {
   it("says the post has expired, in place of the event", () => {
