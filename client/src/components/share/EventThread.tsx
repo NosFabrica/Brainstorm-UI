@@ -17,10 +17,12 @@ import { apiClient } from "@/services/api";
 import { lookupTrustSignals } from "@/services/trustSignals";
 import { collectRefs, type MinimalEvent } from "@/lib/noteRefs";
 import { AnswerIcons, AnswerPlace, AnswerRow } from "@/components/share/answer/Answer";
+import { CommentReplies, FACES } from "@/components/share/CommentReplies";
 import { EmbeddedNoteCard } from "@/components/share/EmbeddedNoteCard";
 import { useSaid } from "@/lib/answerBox";
 import { answerWays } from "@/lib/answerWays";
 import { nameOf } from "@/lib/displayName";
+import { repliesUnder } from "@/lib/repliesUnder";
 import { neventFor, nostrUriForEvent, eventPath } from "@/lib/shareId";
 import { DEFAULT_VERIFIED_LINE, TIER_THRESHOLDS, TIER_LABELS } from "@/services/trustThreshold";
 import { useTierGranularity } from "@/hooks/useTierGranularity";
@@ -41,6 +43,8 @@ import { useHasSession } from "@/hooks/useHasSession";
 type ProfileLite = { name?: string; display_name?: string; picture?: string; nip05?: string };
 
 const TEASER_COUNT = 5;
+/** Comments one filter asks the replies of: relays turn down very long ones. */
+const UNDER_BATCH = 100;
 const TRUST_FILTERS = [
   { key: "all", label: "All", min: 0 },
   { key: "trusted", label: `${TIER_LABELS.trusted}+`, min: TIER_THRESHOLDS.medium_high },
@@ -109,6 +113,8 @@ const CommentRow = memo(function CommentRow({
   profiles,
   href,
   score,
+  replies,
+  repliers,
 }: {
   reply: MinimalEvent;
   on: string | null;
@@ -116,9 +122,23 @@ const CommentRow = memo(function CommentRow({
   profiles: Map<string, ProfileLite>;
   href: string;
   score: number | null | undefined;
+  /** How many replies it has, and who by (pubkeys, comma-joined: a value, for the memo). */
+  replies: number;
+  repliers: string;
 }) {
   const name = nameOf(reply.pubkey, profiles);
   const assistant = !!useAssistant();
+  const icons = (
+    <div className="flex min-w-0 items-end gap-1">
+      <AnswerIcons event={reply} author={name} />
+      {replies > 0 && (
+        // Level with the icons, which sit low in the line to keep the card's foot tight.
+        <div className="-mb-1.5">
+          <CommentReplies count={replies} by={repliers.split(",")} to={name} href={href} profiles={profiles} />
+        </div>
+      )}
+    </div>
+  );
   return (
     <>
       <div className="[contain-intrinsic-size:auto_180px] [content-visibility:auto]" data-testid="thread-comment">
@@ -136,11 +156,11 @@ const CommentRow = memo(function CommentRow({
           footer={
             assistant ? (
               <div className="flex items-end justify-between gap-2" data-noopen="">
-                <AnswerIcons event={reply} author={name} />
+                {icons}
                 <CommentMenu reply={reply} author={name} href={href} />
               </div>
             ) : (
-              <AnswerIcons event={reply} author={name} />
+              icons
             )
           }
         />
@@ -244,10 +264,53 @@ export function EventThread({
     return [...byId.values()].sort((a, b) => a.created_at - b.created_at);
   }, [repliesQuery.events, scopeQuery.events, eventId]);
 
+  // Which of them were answered. A reply that names only the comment it answers never comes with the
+  // post's own thread, so the comments are asked about too: all in one ask, once they are in.
+  const underKey = repliesQuery.loading
+    ? ""
+    : replies
+        .map((r) => r.id)
+        .sort()
+        .join(",");
+  const underFilters = useMemo((): Filter[] => {
+    const ids = underKey ? underKey.split(",") : [];
+    const filters: Filter[] = [];
+    for (let i = 0; i < ids.length; i += UNDER_BATCH)
+      filters.push({ "#e": ids.slice(i, i + UNDER_BATCH), kinds: [1, ...NIP22_KINDS], limit: 300 });
+    return filters;
+  }, [underKey]);
+  const underQuery = useStoreEvents(
+    underKey ? `thread-under:${underKey}` : null,
+    underFilters.length ? underFilters : null,
+    async () => {
+      const [results, indexed] = await Promise.all([
+        Promise.all(underFilters.map((f) => fetchEventsByFilter(f as Record<string, unknown>, relays, 7000))),
+        fetchFromSearchRelayByFilters(underFilters as Record<string, unknown>[], 7000).catch(() => []),
+      ]);
+      return [...results.flat(), ...indexed];
+    },
+    REPLIES_WINDOW,
+  );
+  const under = useMemo(
+    () =>
+      repliesUnder(
+        replies.map((r) => r.id),
+        [...replies, ...(underQuery.events as MinimalEvent[])],
+      ),
+    [replies, underQuery.events],
+  );
+
   const refs = useMemo(() => collectRefs(replies), [replies]);
   const authorPubkeys = useMemo(
-    () => Array.from(new Set([...replies.map((r) => r.pubkey), ...refs.pubkeys])),
-    [replies, refs],
+    () =>
+      Array.from(
+        new Set([
+          ...replies.map((r) => r.pubkey),
+          ...refs.pubkeys,
+          ...[...under.values()].flatMap(({ by }) => by.slice(0, FACES)),
+        ]),
+      ),
+    [replies, refs, under],
   );
   const profiles = useLiveProfiles(authorPubkeys) as Map<string, ProfileLite>;
 
@@ -435,6 +498,8 @@ export function EventThread({
             profiles={profiles}
             href={eventPath(reply, relayHints)}
             score={scoreFor(reply.pubkey)}
+            replies={under.get(reply.id)?.count ?? 0}
+            repliers={under.get(reply.id)?.by.join(",") ?? ""}
           />
         ))}
       </div>
