@@ -17,10 +17,11 @@ export const BLOSSOM_SERVER_LIST_KIND = 10063;
  * Where encrypted attachments go when a person's own servers won't take them, and
  * what we suggest to someone with no list. Most servers accept only media they can
  * recognise and refuse ciphertext (application/octet-stream) with 415 — Primal,
- * nostr.build/blossom.band, nostrcheck and 24242.io all did (2026-10-01). These took
- * it, from a browser, and served the same bytes back.
+ * nostr.build/blossom.band, nostrcheck and 24242.io all did (2026-10-01). This one
+ * takes it, from a browser, and serves the same bytes back (2026-12-23); blossom.yakihonne.com did, and
+ * by then refused it with 415 too.
  */
-export const ENCRYPTED_BLOSSOM_SERVERS = ["https://nostr.download", "https://blossom.yakihonne.com"];
+export const ENCRYPTED_BLOSSOM_SERVERS = ["https://nostr.download"];
 
 function dedupe(urls: Iterable<string>): string[] {
   const out: string[] = [];
