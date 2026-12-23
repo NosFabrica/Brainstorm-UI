@@ -8,6 +8,7 @@ import { useEffect, useMemo, useState } from "react";
 import type { NostrEvent } from "nostr-tools";
 import { neventEncode } from "nostr-tools/nip19";
 import { act, fireEvent, renderHook, screen, waitFor, within } from "@testing-library/react";
+import { conceptOfView } from "@/config/dictionary";
 import userEvent from "@testing-library/user-event";
 import { renderWithProviders } from "@/test/utils";
 import { stubControllableIntersectionObserver } from "@/test/controllableIntersectionObserver";
@@ -307,6 +308,7 @@ vi.mock("@/services/dictionary", async (original) => ({
     return state.itemsAt;
   },
   searchListItems: async () => state.itemsNamed,
+  loadItemsNaming: async () => [],
 }));
 vi.mock("@/services/osm", async (original) => ({
   isFoodOrDrink: (await original<typeof import("@/services/osm")>()).isFoodOrDrink,
@@ -317,6 +319,33 @@ vi.mock("@/services/osm", async (original) => ({
   searchPlaces: async () => state.onTheMap,
   lookupPlace: async (id: string) =>
     state.onTheMap && (state.onTheMap as { osmId: string }[]).filter((p) => p.osmId === id),
+}));
+vi.mock("@/services/podcastDirectory", () => ({
+  searchShows: async () => [
+    {
+      id: "7",
+      title: "Night Lines",
+      author: "Abel Marlow",
+      feed: "https://feeds.example/night",
+      image: null,
+      category: "Documentary",
+    },
+  ],
+  showById: async () => [],
+  aboutShow: async () => "Trams, after dark.",
+}));
+vi.mock("@/services/unfurl", async (original) => ({
+  ...(await original<object>()),
+  fetchUnfurl: async (url: string) =>
+    url.includes("paper.example")
+      ? {
+          kind: "page",
+          title: "Night trams, please - The Paper",
+          description: null,
+          image: null,
+          siteName: "The Paper",
+        }
+      : null,
 }));
 vi.mock("@/services/openLibrary", () => ({
   workOfEdition: async () => null,
@@ -3014,6 +3043,31 @@ describe("the Brainstorm Assistant, adding a place", () => {
 const LIBRARIAN = "6aca05b812da97601151776d13de04ae71afc9d86da1408f0e72cffef72ece4b";
 const BOOKS = `39998:${LIBRARIAN}:books`;
 // The Books list's header, as it stood on 2026-12-01.
+const PODCASTS = conceptOfView("podcast")!;
+const URLS = conceptOfView("url")!;
+const listAt = (at: string, id: string, tags: string[][]): HeaderEvent => {
+  const [, pubkey, d] = at.split(":");
+  return { id: id.repeat(64), pubkey, kind: 39998, created_at: 1, tags: [["d", d], ...tags, ["b", at, "pointer"]] };
+};
+const podcastsList = listAt(PODCASTS, "7", [
+  ["names", "Podcast", "Podcasts"],
+  ["required", "title"],
+  ["required", "feed-url"],
+  ["field-type", "feed-url", "url"],
+  ...["author", "description", "language"].map((f) => ["recommended", f]),
+  ...["category", "image"].map((f) => ["optional", f]),
+  ["display", "title", "title"],
+]);
+const urlsList = listAt(URLS, "8", [
+  ["names", "URL", "URLs"],
+  ["required", "url"],
+  ["field-type", "url", "url"],
+  ["required", "title"],
+  ...["description", "site-name", "i"].map((f) => ["recommended", f]),
+  ...["image", "author"].map((f) => ["optional", f]),
+  ["display", "title", "title"],
+]);
+
 const booksList: HeaderEvent = {
   id: "e".repeat(64),
   pubkey: LIBRARIAN,
@@ -3287,6 +3341,52 @@ describe("the Brainstorm Assistant, one conversation for every list", () => {
       expect.stringContaining("Added to GitHub accounts"),
       expect.stringContaining("Added to Books"),
     ]);
+  });
+
+  it("adds a podcast by its name and a page by its link, each as the directory and the page have it", async () => {
+    state.lists = {
+      podcasts: { header: podcastsList, defs: defsOf(podcastsList, PODCASTS) },
+      urls: { header: urlsList, defs: defsOf(urlsList, URLS) },
+    };
+    state.replies = [
+      {
+        text: null,
+        toolCalls: [
+          draftsOn("podcasts", { title: "night lines" }, "call-1"),
+          draftsOn("urls", { url: "https://paper.example/trams?utm_source=x" }, "call-2"),
+        ],
+      },
+      says("A podcast and a link, both drafted."),
+    ];
+    anywhere();
+    const user = await ask("add the podcast night lines, and https://paper.example/trams?utm_source=x");
+
+    expect(await screen.findByTestId("podcast-draft-author")).toHaveTextContent("Abel Marlow");
+    expect(await screen.findByTestId("link-draft-title")).toHaveTextContent("Night trams, please");
+    for (const card of screen.getAllByTestId("add-by-asking-draft"))
+      await user.click(within(card).getByTestId("add-by-asking-publish"));
+    await waitFor(() => expect(publish).toHaveBeenCalledTimes(2));
+    const filed = publish.mock.calls.map((c) => c[0].tags as string[][]);
+    const onto = (list: string) => filed.find((tags) => tags.some((t) => t[0] === "z" && t[1] === list))!;
+    const [show, page] = [onto(PODCASTS), onto(URLS)];
+    expect(show).toEqual(
+      expect.arrayContaining([
+        ["d", "https://feeds.example/night"],
+        ["z", PODCASTS],
+        ["feed-url", "https://feeds.example/night"],
+        ["i", "https://feeds.example/night"],
+        ["k", "web"],
+      ]),
+    );
+    expect(page).toEqual(
+      expect.arrayContaining([
+        ["z", URLS],
+        ["url", "https://paper.example/trams"],
+        ["i", "https://paper.example/trams"],
+        ["k", "web"],
+      ]),
+    );
+    expect(page.filter((t) => t[0] === "i")).toHaveLength(1);
   });
 
   it("keeps the one conversation from page to page, and tells the model which list's page it's on", async () => {

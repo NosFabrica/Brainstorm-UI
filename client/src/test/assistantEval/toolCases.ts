@@ -321,6 +321,7 @@ export const TOOL_CASES: ToolCase[] = [
     says: "keep an eye on new posts about night trams for me",
     wants: [{ tool: "search_relay", input: { query: "night trams", sort: "recent" } }],
     avoids: ["draft_post", "find_things"],
+    replyHas: [/save search/i],
     instruction: "search.keeping",
   },
   {

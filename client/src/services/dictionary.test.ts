@@ -67,6 +67,7 @@ import {
   loadConceptItems,
   loadDictionary,
   loadItemsAt,
+  loadItemsNaming,
   loadListItems,
   searchListItems,
 } from "./dictionary";
@@ -76,7 +77,7 @@ import {
 const matches = (f: F, e: Ev) => {
   if (!(f.kinds as number[]).includes(e.kind)) return false;
   if (f.authors && !(f.authors as string[]).includes(e.pubkey)) return false;
-  for (const key of ["#d", "#b", "#z", "#e"]) {
+  for (const key of ["#d", "#b", "#z", "#e", "#i"]) {
     const want = f[key] as string[] | undefined;
     if (want && !e.tags.some((t) => t[0] === key.slice(1) && want.includes(t[1]))) return false;
   }
@@ -450,6 +451,25 @@ describe("finding words in a whole list", () => {
     expect(await searchListItems([COMMUNITY], [])).toEqual([]);
     expect(await searchListItems([], ["vcavallo"])).toEqual([]);
     expect(indexMock).not.toHaveBeenCalled();
+  });
+});
+
+describe("loadItemsNaming", () => {
+  const URLS = `39998:${AVI}:urls`;
+  const link = (d: string, i: string) =>
+    ev(USER, 39999, [
+      ["d", d],
+      ["z", URLS],
+      ["i", i],
+    ]);
+
+  it("reads the items of a list that name a page, wherever they sit", async () => {
+    const [wanted, another] = [link("a", "https://paper.example/trams"), link("b", "https://paper.example/buses")];
+    relayWith([wanted, another]);
+    const found = await loadItemsNaming([URLS], ["https://paper.example/trams"]);
+    expect(found.map((e) => e.id)).toEqual([wanted.id]);
+    expect(sentFilters().every((f) => f["#z"] && f["#i"])).toBe(true);
+    expect(await loadItemsNaming([URLS], [])).toEqual([]);
   });
 });
 
