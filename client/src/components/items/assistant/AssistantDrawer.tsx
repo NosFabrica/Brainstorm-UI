@@ -75,6 +75,9 @@ import { PrototypeSwitcher, WhoRuns as TriedWhoRuns, usePrototype } from "@/prot
 import { CHAT_NAME } from "./chatName";
 import { SavedReading } from "./SavedReading";
 import { WhoRuns } from "./WhoRuns";
+import { screenActions, type ScreenAction } from "./screen/actions";
+import { ScreenBar, ScreenCards } from "./screen/ScreenBar";
+import { useAnswered } from "./screen/useAnswered";
 import {
   deleteChat,
   hasConversation,
@@ -107,6 +110,7 @@ import { SettingCard } from "@/components/items/assistant/settings/SettingCards"
 import { turnEntries } from "@/components/items/assistant/entries";
 import { ShownEntry } from "@/components/items/assistant/EntryCard";
 import type { SearchRead } from "@/lib/assistant/search/search";
+import { readScreen } from "@/services/assistant/screen";
 import { readEngagement, runAssistantSearch, searchPovNow } from "@/services/assistant/search";
 import { choiceLabel, settingOf, waitsForConfirm, type SettingChange } from "@/lib/assistant/settings/catalog";
 import { useOptionalTheme } from "@/lib/theme";
@@ -156,6 +160,7 @@ import {
   type AgentMessage,
   type PostDraft,
 } from "@/lib/assistant";
+import { screenKey, screenLabel, screenTold, type OnScreen, type ScreenRead } from "@/lib/assistant/screen/screen";
 import type { HeaderEvent, ResolvedConcept } from "@/lib/conceptResolution";
 import { coordinateOf } from "@/lib/dlistFields";
 import { cn } from "@/lib/utils";
@@ -249,6 +254,7 @@ export function AssistantDrawer({
   isOpen,
   onOpenChange,
   pageList,
+  onScreen = null,
   say = null,
   helping = null,
   me,
@@ -257,6 +263,8 @@ export function AssistantDrawer({
   isOpen: boolean;
   onOpenChange: (open: boolean) => void;
   pageList: HeaderEvent | null;
+  /** What the page on screen shows, where it says (hooks/useAssistant `useOnScreen`). */
+  onScreen?: OnScreen | null;
   /** What it was opened to say (AssistantProvider `open`): offered in the message box, never sent for the person. */
   say?: AssistantOpening | null;
   /** Help asked for with the words of an answer, where it is being written (AssistantProvider `help`). */
@@ -334,6 +342,8 @@ export function AssistantDrawer({
         off={off}
         without={without}
         here={here}
+        // On its own page there is no other behind it to be looking at.
+        page={slot ? null : onScreen}
         say={say}
         source={source}
         me={me ?? "0".repeat(64)}
@@ -399,6 +409,25 @@ const SLASH = slashMenu(
 
 /** Of those, what the opening screen offers to make: each said in full there. */
 const MAKES = ["post", "reply", "quote", "list"].flatMap((name) => SLASH.filter((item) => item.slash === name));
+
+/** What a list on screen holds, by the name each thing is known by there. */
+function namesOn(list: ListInHand, items: DictionaryItem[]): ScreenRead {
+  const names = items.flatMap((item) => {
+    const tag = (name: string | null | undefined): string | undefined =>
+      name ? item.tags.find((t) => t[0] === name)?.[1] : undefined;
+    return tag(list.brief?.identifies) ?? tag(list.brief?.sameBy) ?? tag("name") ?? tag("title") ?? [];
+  });
+  return { found: [], names: [...new Set(names)].slice(0, 150), total: items.length };
+}
+
+/** What a thing said was about, over the first of a run of them: the page, or the post attached to it. */
+function saidOf(entries: Entry[], i: number): string | null {
+  const said = entries[i];
+  if (said.kind !== "you") return null;
+  if (said.on) return said.on;
+  const before = entries.slice(0, i).findLast((e) => e.kind === "you");
+  return said.about && !(before?.kind === "you" && before.about === said.about) ? `On ${said.about}` : null;
+}
 
 const ATTACHED = { reply: "Replying to", comment: "Commenting on", quote: "Quoting" } as const;
 /** What was attached, as it is said over the message box and over what was said of it. */
@@ -494,6 +523,7 @@ function Conversation({
   off,
   without,
   here,
+  page,
   say,
   source,
   me,
@@ -511,6 +541,8 @@ function Conversation({
   without: "reading" | "none" | "unread" | null;
   /** The list whose page is on screen, where it is one of them (its coordinate). */
   here: string | null;
+  /** What the page says it shows. A list's page says it as `here`. */
+  page: OnScreen | null;
   say: AssistantOpening | null;
   source: ModelSource;
   me: string;
@@ -562,6 +594,25 @@ function Conversation({
   // every one attached while the page has been open, for a turn that names it.
   const [attached, setAttached] = useState<AttachedPost | null>(null);
   const wereAttached = useRef<SeenPost[]>([]);
+  // What they are looking at, which goes with what they say: something picked from the page to ask
+  // about, else what the page shows, unless they left it out. A page they move to is another thing.
+  const [askedAbout, setAskedAbout] = useState<OnScreen | null>(null);
+  const [leftOut, setLeftOut] = useState(false);
+  const listHere = here && !page ? byAt.get(here) : undefined;
+  const pageOn = useMemo<OnScreen | null>(
+    () => page ?? (listHere ? { kind: "list", name: listHere.list.plural } : null),
+    [page, listHere],
+  );
+  const pageKey = pageOn && screenKey(pageOn);
+  const [pageWas, setPageWas] = useState(pageKey);
+  if (pageWas !== pageKey) {
+    setPageWas(pageKey);
+    setAskedAbout(null);
+    setLeftOut(false);
+  }
+  // With a post attached, what is said is about that.
+  const lookingAt = attached || leftOut ? null : (askedAbout ?? pageOn);
+  const answered = useAnswered(lookingAt);
   const slash = useSlashMenu(SLASH, said, setSaid, saying);
   // What the opening screen offers to make: a list only where there is one to add to.
   const makes = MAKES.filter((item) => item.slash !== "list" || ways.length > 0);
@@ -573,6 +624,17 @@ function Conversation({
   const [tray, setTray] = useState(false);
   useEffect(() => {
     if (!say) return;
+    if (say.about) {
+      // Asked about, and not attached: what was being typed stays as it is.
+      setAskedAbout(say.about);
+      setLeftOut(false);
+      setAttached(null);
+      setTray(false);
+      setBrowsing(false);
+      cursorToBox.current = true;
+      saying.current?.focus();
+      return;
+    }
     // With a post attached and no words for it, what was being typed is as good as those.
     if (!say.on || say.text) setSaid(say.text);
     setAttached(say.on ?? null);
@@ -697,7 +759,7 @@ function Conversation({
   >(null);
   const [error, setError] = useState<string | null>(null);
   // The turn the model failed at, while its error shows: what was said, to try again without saying it twice.
-  const [failed, setFailed] = useState<{ text: string; aside?: string } | null>(null);
+  const [failed, setFailed] = useState<{ text: string; aside?: string; about?: OnScreen } | null>(null);
   // Something to go by where the answer is typed, after a list was picked as the way in (`begin`).
   const [goBy, setGoBy] = useState<string | null>(null);
 
@@ -708,11 +770,13 @@ function Conversation({
   const following = useRef(true);
   // What was said, by either side: a card that comes while a turn works isn't something said.
   const spoken = entries.filter((entry) => entry.kind === "you" || entry.kind === "assistant").length;
+  // The opening screen is read from its top: there is nothing said yet to be at the end of.
+  const started = entries.length > 0;
   // Not on each step of a turn: someone who scrolled up to read while it works is left there.
   useEffect(() => {
-    following.current = true;
-    if (talk) talk.scrollTop = talk.scrollHeight;
-  }, [talk, isOpen, spoken, busy, error, settingUp]);
+    following.current = started;
+    if (talk) talk.scrollTop = started ? talk.scrollHeight : 0;
+  }, [talk, isOpen, started, spoken, busy, error, settingUp]);
   useEffect(() => {
     if (!talk) return;
     const stick = () => {
@@ -890,7 +954,7 @@ function Conversation({
    * Says something to the assistant: what is in the message box, or `picked`, a thing said by a tap
    * (one of several it could be), with what the model is told beside it.
    */
-  const send = async (picked?: { text: string; aside?: string; again?: boolean }) => {
+  const send = async (picked?: { text: string; aside?: string; again?: boolean; about?: OnScreen }) => {
     const text = (picked?.text ?? said).trim();
     if (!text || !source.connected || !settled || busy) return;
     // The conversation this is said in: where what comes of it belongs, whichever is open by then.
@@ -904,7 +968,18 @@ function Conversation({
       wereAttached.current.push(on.post);
       setAttached(null);
     }
-    const aside = [carried?.aside, picked?.aside, on && attachedToModel(on)].filter(Boolean).join("\n\n");
+    // What is on screen goes with it, for what is said of "this", now and when it is looked back on.
+    // Tried again, it is still said of the page it was said on, which it says already.
+    const about = picked?.again ? picked.about : on ? null : lookingAt;
+    if (about?.kind === "post") wereAttached.current.push(about.on);
+    const aside = [
+      carried?.aside,
+      picked?.aside,
+      on && attachedToModel(on),
+      about && !picked?.again && `[On their screen as they said this: ${screenTold(about)}.]`,
+    ]
+      .filter(Boolean)
+      .join("\n\n");
     // Working until it's done, though the person may be elsewhere: it isn't let go as the oldest
     // meanwhile, and whoever shows it then sees it working.
     const stop = new AbortController();
@@ -919,7 +994,7 @@ function Conversation({
     if (!picked?.again)
       setEntries((e) => [
         ...e.map((entry) => (entry.kind === "results" && entry.choices ? { ...entry, choices: undefined } : entry)),
-        { kind: "you", text, ...(on && { on: attachedAs(on) }) },
+        { kind: "you", text, ...(on && { on: attachedAs(on) }), ...(about && { about: screenLabel(about) }) },
       ]);
     let lab: RelayLab | null = null;
     try {
@@ -1078,6 +1153,30 @@ function Conversation({
           },
         }),
         pages: true,
+        ...(about && {
+          screen: {
+            on: about,
+            // One ask a window for the same thing, as a page's.
+            read: async () => {
+              const pov = searchPovNow();
+              const read = await askAnswer<ScreenRead>(
+                `assistant-screen:${me}:${pov}:${screenKey(about)}`,
+                SEARCH_WINDOW,
+                async () => {
+                  if (about.kind !== "list") return readScreen(about, { me, pov });
+                  if (!listHere) throw new Error("the list isn't in hand");
+                  return namesOn(listHere, await loadConceptItems([listHere.at]));
+                },
+              );
+              if (!read) throw new Error("the relays didn't answer");
+              const posts = [...(read.above ?? []), ...read.found];
+              seen.push(...posts);
+              // A later turn may answer one of them by its id.
+              wereAttached.current.push(...posts);
+              return read;
+            },
+          },
+        }),
         // Read here, in the browser: a device's from this device, a list from the person's relays,
         // newest, as a change to it is weighed against it.
         // eslint-disable-next-line no-restricted-syntax -- relay probe: the list a change is asked against, read before the person signs it
@@ -1249,7 +1348,7 @@ function Conversation({
       const didOnRelays: Entry[] = lab?.log.length ? [{ kind: "relays", actions: [...lab.log] }] : [];
       if (onScreen(asked)) {
         setError(e instanceof Error ? e.message : String(e));
-        setFailed(stands);
+        setFailed({ ...stands, ...(about && { about }) });
         setUnheard(stands);
         if (didOnRelays.length) setEntries((was) => [...was, ...didOnRelays]);
       } else if (hasConversation(me, asked)) {
@@ -1268,6 +1367,21 @@ function Conversation({
   const askFeed = () => {
     slash.close();
     void send({ text: "What's new in my feed?" });
+  };
+  /** What a button for what is on screen does. */
+  const actOn = ({ does }: ScreenAction) => {
+    slash.close();
+    if ("says" in does) return void send({ text: does.says });
+    if ("answers" in does) {
+      // With nothing to think with, the plain box under the post is as good: it is on this page.
+      if (!source.connected) {
+        onOpenChange(false);
+        return openAnswer(does.answers.event.id, does.as);
+      }
+      setAttached({ as: does.as, post: does.answers });
+    } else if ("starts" in does) setSaid(does.starts);
+    else if (listHere) return begin(listHere);
+    saying.current?.focus();
   };
   /** A search is said in the person's words too: the box waits for what to look for. */
   const startSearch = () => {
@@ -1646,8 +1760,28 @@ function Conversation({
       )}
     </>
   );
+  // What needs an AI is offered once there is one: the setup card is beside these until then.
+  const actions = lookingAt
+    ? screenActions(lookingAt, answered).filter((a) => source.connected || "answers" in a.does)
+    : [];
+  const opening = entries.length === 0;
+  // What was picked for its page isn't offered over again as something else to make.
+  const otherMakes = lookingAt?.kind === "post" ? makes.filter((m) => m.slash === "post" || m.slash === "list") : makes;
   const talking = (
     <>
+      {lookingAt && (
+        <ScreenBar
+          on={lookingAt}
+          // As cards on the opening screen; and while a phone's keyboard is up there is no room.
+          actions={(opening && source.connected && !settingUp) || typing ? [] : actions}
+          busy={busy || !settled}
+          onDo={actOn}
+          onDrop={() => {
+            setAskedAbout(null);
+            setLeftOut(true);
+          }}
+        />
+      )}
       {/* Placed, so a label a draft keeps for a screen reader alone lies inside this scroll and not against the page. */}
       <div ref={setTalk} className="relative flex-1 space-y-3 overflow-y-auto px-4 py-4" data-testid="add-by-asking">
         {entries.length === 0 && settingUpHere}
@@ -1665,9 +1799,43 @@ function Conversation({
               className="text-xl font-bold tracking-tight text-slate-900 dark:text-slate-100"
               style={{ fontFamily: "var(--font-display)" }}
             >
-              {attached ? "What do you want to say?" : "What do you want to make?"}
+              {attached
+                ? "What do you want to say?"
+                : lookingAt
+                  ? "What do you want to do?"
+                  : "What do you want to make?"}
             </h2>
-            {!attached && (
+            {lookingAt && <ScreenCards on={lookingAt} actions={actions} busy={busy || !settled} onDo={actOn} />}
+            {lookingAt && (
+              <div
+                className="flex flex-wrap items-center justify-center gap-2"
+                role="group"
+                aria-label="Make something else"
+              >
+                <span className="text-xs text-slate-500 dark:text-slate-400">Make something else:</span>
+                {otherMakes.map((item) => {
+                  const Icon = slashIcon(item.slash);
+                  const lists = item.slash === "list";
+                  return (
+                    <Button
+                      key={item.slash}
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={() => (lists ? setPicking((was) => !was) : slash.pick(item))}
+                      aria-expanded={lists ? picking : undefined}
+                      className="gap-1 rounded-full"
+                      data-make={item.slash}
+                      data-testid="assistant-make"
+                    >
+                      <Icon aria-hidden />
+                      {item.title}
+                    </Button>
+                  );
+                })}
+              </div>
+            )}
+            {!attached && !lookingAt && (
               <div className="grid w-full max-w-md grid-cols-2 gap-2" role="group" aria-label="Make something">
                 {makes.map((item, n) => {
                   const Icon = slashIcon(item.slash);
@@ -1779,12 +1947,12 @@ function Conversation({
         {entries.map((entry, i) =>
           entry.kind === "you" ? (
             <div key={i} className="ml-auto w-fit max-w-[85%]">
-              {entry.on && (
+              {saidOf(entries, i) && (
                 <p
                   className="mb-1 truncate text-right text-xs text-slate-500 dark:text-slate-400"
                   data-testid="assistant-said-on"
                 >
-                  {entry.on}
+                  {saidOf(entries, i)}
                 </p>
               )}
               <p className="ml-auto w-fit whitespace-pre-wrap break-words rounded-2xl rounded-br-md bg-brand-primary px-3 py-2 text-sm text-white">
@@ -1893,6 +2061,8 @@ function Conversation({
                 `${HOUSE_NAME} is busy. Trying again in ${step.seconds} second${step.seconds === 1 ? "" : "s"}…`
               ) : step?.at === "feed" ? (
                 "Reading your feed…"
+              ) : step?.at === "screen" ? (
+                "Reading what's on your screen…"
               ) : step?.at === "post" ? (
                 "Finding the post…"
               ) : step?.at === "people" ? (
@@ -2179,7 +2349,10 @@ function Conversation({
                 </Link>
               </div>
             </div>
-            <SheetDescription className={cn("text-xs", typing && "sr-only")} data-testid="assistant-list">
+            <SheetDescription
+              className={cn("text-xs", (typing || lookingAt) && "sr-only")}
+              data-testid="assistant-list"
+            >
               {addingTo}
             </SheetDescription>
             {whoRunsBelow}

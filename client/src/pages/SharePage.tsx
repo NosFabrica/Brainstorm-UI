@@ -1,4 +1,5 @@
 import { lazy, Suspense, useMemo, useState, useEffect, useRef } from "react";
+import { useOnScreen } from "@/hooks/useAssistant";
 import { CompromisedWatermark, WATERMARK_HOST } from "@/components/compromised/CompromisedWatermark";
 import { useRoute, useLocation, Link, Redirect } from "wouter";
 import { useRecentByKinds } from "@/hooks/useRecentByKinds";
@@ -443,6 +444,7 @@ export default function SharePage() {
 
   const profile = (liveProfile.profile ?? {}) as ProfileContentLike;
   const displayName = nameIn(profile) || (npub ? npub.slice(0, 12) + "…" : "Nostr profile");
+  useOnScreen(useMemo(() => (pubkey ? { kind: "person", pubkey, name: displayName } : null), [pubkey, displayName]));
 
   /**
    * "Last posted <when>" — the newest thing they actually wrote.

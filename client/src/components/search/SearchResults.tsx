@@ -6,6 +6,7 @@
  * back, so stale results structurally cannot flash).
  */
 import { FEATURES } from "@/config/featureFlags";
+import { useOnScreen } from "@/hooks/useAssistant";
 import { useCompromisedAmong } from "@/hooks/useCompromised";
 import { useListKinds } from "@/hooks/useListKinds";
 import { useTabCounts } from "@/hooks/useTabCounts";
@@ -205,6 +206,7 @@ export const SearchResults = memo(function SearchResults({
 }) {
   const [, setLocation] = useLocation();
   const { tab, kindTab, changeTab, openKind } = useSearchUrlState(query);
+  useOnScreen(useMemo(() => (query.trim() ? { kind: "search", query: query.trim(), tab } : null), [query, tab]));
   const kinds = useListKinds();
   const activeKind = kinds.find((k) => k.key === kindTab) ?? null;
   useEffect(() => {

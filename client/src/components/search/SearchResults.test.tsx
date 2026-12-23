@@ -5,6 +5,7 @@
  * and per-kind result rendering. The seam (services/search) is mocked — its
  * own suite covers the wire; these tests cover what a searcher sees.
  */
+import { AssistantContext, type Assistant } from "@/hooks/useAssistant";
 import { nip19 } from "nostr-tools";
 import { setTechnicalView } from "@/lib/technicalView";
 // The technical view is a signed-in reader's — the device row the accounts module keeps says so here.
@@ -422,6 +423,21 @@ const setUrlTab = (t: string | null) => window.history.replaceState({}, "", t ? 
 
 describe("SearchResults", () => {
   // The team: Brainstorm is praised for being clean and the new search is
+  it("tells the chat opened over it the search and its tab, and nothing where there is no search", () => {
+    setUrlTab("people");
+    const setOnScreen = vi.fn();
+    const chat = { setOnScreen } as unknown as Assistant;
+    const over = (query: string) => (
+      <AssistantContext.Provider value={chat}>
+        <SearchResults query={query} pov="nosfabrica" />
+      </AssistantContext.Provider>
+    );
+    const { rerender } = render(over("night trams"));
+    expect(setOnScreen).toHaveBeenLastCalledWith({ kind: "search", query: "night trams", tab: "people" });
+    rerender(over(""));
+    expect(setOnScreen).toHaveBeenLastCalledWith(null);
+  });
+
   // "all very busy" — the blue ring around every profile "is just more
   // information that doesn't need to be there", and Verified badges say
   // nothing "if all of them are verified". So search wears no rings, and

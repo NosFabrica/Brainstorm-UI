@@ -1,4 +1,6 @@
+import type { NostrEvent } from "nostr-tools";
 import { CompromisedWatermark, WATERMARK_HOST } from "@/components/compromised/CompromisedWatermark";
+import { useOnScreen } from "@/hooks/useAssistant";
 import { CompromisedAuthorNotice } from "@/components/compromised/CompromisedAuthorNotice";
 import { RetiredAuthorNotice } from "@/components/retired/RetiredAuthorNotice";
 import { useMemo, useState } from "react";
@@ -254,6 +256,8 @@ function EventView({
     ptr && nevent && note ? (
       <EventMenu
         note={note}
+        // A list's items and headers have a chat of their own to ask: the list's.
+        author={surface && !surface.quietAuthor ? authorName : undefined}
         id={ptr.id}
         nevent={nevent}
         naddr={naddr}
@@ -275,6 +279,15 @@ function EventView({
   // an activity's post, a git status's or a legacy git reply's issue or patch.
   const showAncestors = surface?.threads ?? true;
   const thread = useMemo(() => (note && showAncestors ? replyRefs(note) : {}), [note, showAncestors]);
+
+  // What the chat opened over this page is told "this" is: something someone said, that others answer.
+  const said = !!note && !!surface && !quietAuthor && !activityPage;
+  useOnScreen(
+    useMemo(
+      () => (note && said ? { kind: "post", on: { event: note as NostrEvent, author: authorName } } : null),
+      [note, said, authorName],
+    ),
+  );
 
   // When the thread's anon signup gate is showing, suppress the page's own
   // (now-duplicate) "Who can you trust online?" funnel.

@@ -1,0 +1,135 @@
+/**
+ * What can be done with what is on the person's screen (lib/assistant/screen), as the chat offers it:
+ * something said for them, words started in the message box, a post answered or quoted, or a thing
+ * added to the list whose page it is.
+ */
+import {
+  AtSign,
+  Filter,
+  ListPlus,
+  ListTree,
+  MessageCircle,
+  MessagesSquare,
+  PenLine,
+  Quote,
+  Reply,
+  ScrollText,
+  Search,
+  Lightbulb,
+  UserRound,
+  type LucideIcon,
+} from "lucide-react";
+import { answerWays, isReplyTo, type AnswerAs } from "@/lib/answerWays";
+import type { OnScreen } from "@/lib/assistant/screen/screen";
+import type { PostOn } from "@/lib/postTemplate";
+import { readsAsArticle } from "@/lib/shareId";
+
+export interface ScreenAction {
+  /** What it does, in the button's own words. */
+  label: string;
+  /** Said under it, where there is room to. */
+  hint: string;
+  icon: LucideIcon;
+  does:
+    /** Said for the person, in these words, at the press. */
+    | { says: string }
+    /** Put in the message box for them to finish. */
+    | { starts: string }
+    | { answers: PostOn; as: AnswerAs }
+    | { adds: true };
+}
+
+function onPost(on: PostOn, answered: boolean): ScreenAction[] {
+  const { event } = on;
+  const article = readsAsArticle(event);
+  const answers = answerWays(event).map((as): ScreenAction => {
+    const does = { answers: on, as };
+    if (as === "quote") return { label: "Quote", hint: "Share it with your own words", icon: Quote, does };
+    return isReplyTo(event)
+      ? { label: "Reply", hint: `Answer ${on.author}`, icon: Reply, does }
+      : { label: "Comment", hint: "Say what you think of it", icon: MessageCircle, does };
+  });
+  if (article)
+    return [
+      { label: "Summarize", hint: "The main points", icon: ScrollText, does: { says: "Summarize this article" } },
+      ...answers,
+    ];
+  return [
+    ...(answered
+      ? [
+          {
+            label: "Catch me up",
+            hint: "Who said what in the replies",
+            icon: MessagesSquare,
+            does: { says: "Catch me up on this conversation" },
+          },
+        ]
+      : []),
+    ...answers,
+    { label: "Explain this", hint: "What it means", icon: Lightbulb, does: { says: "Explain this post" } },
+  ];
+}
+
+/** `answered`: whether a post on screen has replies to be caught up on. */
+export function screenActions(on: OnScreen, answered: boolean): ScreenAction[] {
+  switch (on.kind) {
+    case "post":
+      return onPost(on.on, answered);
+    case "person":
+      return [
+        {
+          label: "What do they post about?",
+          hint: "From their latest posts",
+          icon: UserRound,
+          does: { says: "What does this person post about?" },
+        },
+        {
+          label: "Write a post mentioning them",
+          hint: `Naming ${on.name}`,
+          icon: AtSign,
+          does: { starts: `Write a post mentioning ${on.name}: ` },
+        },
+      ];
+    case "topic":
+      return [
+        {
+          label: "What's being said?",
+          hint: `The latest on #${on.tag}`,
+          icon: MessagesSquare,
+          does: { says: "What's being said about this topic?" },
+        },
+        {
+          label: "Write a post on this topic",
+          hint: `Tagged #${on.tag}`,
+          icon: PenLine,
+          does: { starts: `Write a post tagged #${on.tag} about ` },
+        },
+      ];
+    case "search":
+      return [
+        {
+          label: "Sum up these results",
+          hint: "What they say, together",
+          icon: ScrollText,
+          does: { says: "Sum up these results" },
+        },
+        {
+          label: "Narrow it down",
+          hint: "By date, person or kind",
+          icon: Filter,
+          does: { starts: "Narrow these results to " },
+        },
+        { label: "Search something else", hint: "In plain words", icon: Search, does: { starts: "Search Nostr for " } },
+      ];
+    case "list":
+      return [
+        { label: "Add to this list", hint: "Say what to add", icon: ListPlus, does: { adds: true } },
+        {
+          label: "What's on it?",
+          hint: "What it holds so far",
+          icon: ListTree,
+          does: { says: "What's on this list?" },
+        },
+      ];
+  }
+}

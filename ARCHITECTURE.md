@@ -46,7 +46,7 @@ The application uses a React 18 frontend with TypeScript, Vite, Tailwind CSS, an
   perspective and, for the reader's own, per viewer and preset), and `pages/agentsuite/`
   My Panel's cards, its form hook and its model.
 - **The chat in the drawer** is capabilities and instructions (ADR 0015). `lib/assistant/turn.ts` is the
-  one loop; each capability (lists, posts, feed, pages, settings, search, relays) is a module in
+  one loop; each capability (lists, posts, feed, pages, settings, search, relays, screen) is a module in
   `lib/assistant/<capability>/`, listed in `lib/assistant/capabilities.ts`, with its port in
   `services/assistant/` and its entries and cards in `components/items/assistant/<capability>/`. What
   the model is told is markdown under `brainstorm-assistant-skills/<area>/` at the repo's root, checked and indexed at

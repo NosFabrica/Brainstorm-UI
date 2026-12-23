@@ -19,7 +19,13 @@ import { settingEntries, type SettingEntry } from "./settings/entries";
 
 export type Entry =
   /** `on`: what it was said about, where a post was attached: "Replying to Ana". */
-  | { kind: "you"; text: string; on?: string }
+  | {
+      kind: "you";
+      text: string;
+      on?: string;
+      /** What was on screen as it was said: "Ana's post". */
+      about?: string;
+    }
   | { kind: "assistant"; text: string }
   | ResultsEntry
   | PostEntry
