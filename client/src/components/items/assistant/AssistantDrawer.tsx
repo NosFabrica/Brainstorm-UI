@@ -108,6 +108,7 @@ import { PostCard } from "@/components/items/assistant/posts/PostCards";
 import { SettingCard } from "@/components/items/assistant/settings/SettingCards";
 import { turnEntries } from "@/components/items/assistant/entries";
 import { FIND_ICONS } from "./find/FoundCards";
+import { listedOf } from "./find/listed";
 import { ShownEntry } from "@/components/items/assistant/EntryCard";
 import type { SearchRead } from "@/lib/assistant/search/search";
 import { readScreen } from "@/services/assistant/screen";
@@ -145,7 +146,7 @@ import { openAnswer } from "@/lib/answerBox";
 import { firstWords, useAnswerDrafts, type AnswerDraft } from "@/lib/answerDrafts";
 import { FEATURES } from "@/config/featureFlags";
 import { INSTRUCTIONS, slashMenu } from "@/lib/assistant/instructions/registry";
-import { browsedTold, FIND_WHATS, type FindAsk, type FindWhat } from "@/lib/assistant/find/find";
+import { BROWSED, browsedTold, type FindAsk } from "@/lib/assistant/find/find";
 import { READ_NOTIFICATIONS } from "@/lib/assistant/notices/notices";
 import { READ_POST } from "@/lib/assistant/posts/posts";
 import { kindLabel } from "@/lib/kindLabel";
@@ -154,7 +155,7 @@ import { READY_LISTS, readyFor, type ReadyList } from "@/components/items/assist
 import { tierThreeFor } from "@/components/items/itemViews";
 import type { Voice } from "@/components/items/WhoStandsBehindIt";
 import { ItemFieldInputs } from "@/components/lists/ItemFieldInputs";
-import { dictionaryRelays } from "@/config/dictionary";
+import { conceptOfView, dictionaryRelays } from "@/config/dictionary";
 import { activePubkey } from "@/accounts/display";
 import { activeAccount, signAs, signingProblem } from "@/accounts/signing";
 import { RelayLab } from "@/services/assistant/relayLab";
@@ -444,9 +445,10 @@ const MAKES: SlashItem[] = [
   ...SLASH.filter((item) => item.slash === "article" || item.slash === "list"),
 ];
 
+type Browsed = (typeof BROWSED)[number];
 /** Each kind of thing the opening screen has a button to browse: what pressing it says, and is told. */
 const BROWSE: Record<
-  FindWhat,
+  Browsed,
   { title: string; says: string; found: string; none: string; looking: string; fresh?: true }
 > = {
   listen: {
@@ -1574,8 +1576,17 @@ function Conversation({
   /** Finds things of a kind through the perspective the Search page is in: one ask a window for the same. */
   const finding = async (ask: FindAsk) => {
     const pov = searchPovNow();
-    const key = `assistant-find:${me}:${pov}:${ask.what}:${ask.fresh}:${ask.words}`;
-    const read = await askAnswer(key, SEARCH_WINDOW, () => findThings(ask, { pov, userPubkey: me }));
+    const key = `assistant-find:${me}:${pov}:${ask.what}:${ask.fresh}:${ask.when ?? ""}:${ask.words}`;
+    const read = await askAnswer(key, SEARCH_WINDOW, () =>
+      findThings(ask, {
+        pov,
+        userPubkey: me,
+        listed: (what) => {
+          const at = conceptOfView(what === "books" ? "book" : "place");
+          return at ? listedOf(at, byAt.get(at)?.resolved ?? null) : null;
+        },
+      }),
+    );
     if (!read) throw new Error("the search relay didn't answer");
     return read;
   };
@@ -1583,7 +1594,7 @@ function Conversation({
    * What a button to browse does: looked for here, with no model asked, so it takes nobody's credit.
    * The model hears of it with the next thing said, as it would of its own.
    */
-  const browse = async (what: FindWhat) => {
+  const browse = async (what: Browsed) => {
     if (busy) return;
     slash.close();
     const asked = chatId;
@@ -2216,7 +2227,7 @@ function Conversation({
                 aria-label="Find something"
               >
                 <span className="basis-full text-xs text-slate-500 dark:text-slate-400">Or find something:</span>
-                {FIND_WHATS.map((what) => {
+                {BROWSED.map((what) => {
                   const Icon = FIND_ICONS[what];
                   return (
                     <Button
@@ -2428,7 +2439,7 @@ function Conversation({
                 step.words ? (
                   `Looking for ${step.words}…`
                 ) : (
-                  BROWSE[step.what].looking
+                  (BROWSE[step.what as Browsed]?.looking ?? `Looking for ${step.what}…`)
                 )
               ) : step?.at === "article" ? (
                 "Reading your article…"

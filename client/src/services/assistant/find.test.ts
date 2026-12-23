@@ -11,9 +11,12 @@ const h = vi.hoisted(() => ({
   artists: vi.fn(),
   by: vi.fn(),
   names: vi.fn(),
+  inList: vi.fn(),
+  list: vi.fn(),
 }));
 vi.mock("@/services/assistant/search", () => ({ runAssistantSearch: h.search }));
 vi.mock("@/services/nostr", () => ({ fetchProfileMap: h.names }));
+vi.mock("@/services/dictionary", () => ({ searchListItems: h.inList, loadConceptItems: h.list }));
 vi.mock("@/lib/wavlake", async (original) => ({
   ...(await original<typeof import("@/lib/wavlake")>()),
   searchWavlakeTracks: h.songs,
@@ -22,7 +25,7 @@ vi.mock("@/lib/wavlake", async (original) => ({
   wavlakeArtistTracks: h.by,
 }));
 
-import { findThings } from "./find";
+import { findThings, type Listed } from "./find";
 
 const DAY = 86_400;
 const now = () => Math.floor(Date.now() / 1000);
@@ -55,14 +58,17 @@ const song = (title: string, artist: string, over: Partial<WavlakeSong> = {}): W
   artistNpub: "",
   ...over,
 });
-const find = (over: Partial<FindAsk>) =>
-  findThings({ what: "read", words: "", fresh: false, ...over }, { pov: "nosfabrica", userPubkey: "f".repeat(64) });
+const find = (over: Partial<FindAsk>, listed?: Listed | null) =>
+  findThings(
+    { what: "read", words: "", fresh: false, ...over },
+    { pov: "nosfabrica", userPubkey: "f".repeat(64), listed: () => listed ?? null },
+  );
 
 beforeEach(() => {
   vi.clearAllMocks();
   came();
   h.names.mockResolvedValue(new Map());
-  for (const f of [h.songs, h.trending, h.artists, h.by]) f.mockResolvedValue([]);
+  for (const f of [h.songs, h.trending, h.artists, h.by, h.inList, h.list]) f.mockResolvedValue([]);
 });
 
 describe("something to listen to", () => {
@@ -286,4 +292,135 @@ it("links to the Search page with all of it", async () => {
 it("fails where the relay doesn't answer and there is nowhere else to look", async () => {
   h.search.mockRejectedValue(new Error("the search relay didn't answer"));
   await expect(find({ what: "shop", words: "honey" })).rejects.toThrow("didn't answer");
+});
+
+describe("somewhere to go", () => {
+  const start = (days: number) => String(now() + days * DAY);
+  const meetup = (title: string, days: number, over: string[][] = []) =>
+    event(31923, [["title", title], ["start", start(days)], ...over]);
+
+  it("is what is still to come and still on, the soonest first, with when and where", async () => {
+    came(
+      meetup("Later", 9),
+      meetup("Over", -3),
+      meetup("Cancelled: Picnic", 2),
+      meetup("Soon", 1, [["location", "Fábrica Braço de Prata, 1 Rua da Fábrica, Lisbon, Portugal"]]),
+      event(31924, [["title", "A calendar"]]),
+    );
+    const { things } = await find({ what: "events" });
+    expect(things.map((t) => t.title)).toEqual(["Soon", "Later"]);
+    expect(things[0].line).toMatch(/\d{4} · .+ · Fábrica Braço de Prata, Lisbon$/);
+    expect(things[0].act).toEqual({ do: "see" });
+  });
+
+  it("is within the days asked for", async () => {
+    came(meetup("This week", 3), meetup("Next month", 40));
+    expect((await find({ what: "events", when: "week" })).things.map((t) => t.title)).toEqual(["This week"]);
+  });
+
+  it("is found by its town, and says who holds one listed for them", async () => {
+    came(
+      event(39999, [
+        ["title", "Tram Night"],
+        ["start", start(4)],
+        ["location", "Lisbon"],
+        ["organizer", "Tram Friends"],
+      ]),
+      meetup("Porto night", 2, [["location", "Porto"]]),
+    );
+    const { things } = await find({ what: "events", words: "lisbon" });
+    expect(things).toMatchObject([{ title: "Tram Night", by: "Tram Friends" }]);
+  });
+});
+
+describe("something on a list", () => {
+  const item = (name: string, about: string) =>
+    event(39999, [
+      ["name", name],
+      ["about", about],
+    ]);
+  const listed: Listed = {
+    headers: ["39998:x:places"],
+    read: (e) => ({ title: e.tags.find((t) => t[0] === "name")![1], line: e.tags.find((t) => t[0] === "about")![1] }),
+  };
+
+  it("is looked for in the whole list, and opens its page", async () => {
+    h.inList.mockResolvedValue([item("Tram Coffee", "Cafe · Lisbon"), item("Old Mill", "Bakery · Porto")]);
+    const read = await find({ what: "places", words: "coffee lisbon" }, listed);
+    expect(h.inList).toHaveBeenCalledWith(["39998:x:places"], ["coffee", "lisbon"]);
+    expect(read.things).toMatchObject([{ title: "Tram Coffee", line: "Cafe · Lisbon", act: { do: "see" } }]);
+    expect(read.href).toBe("/?q=coffee+lisbon&t=places");
+    expect(h.search).not.toHaveBeenCalled();
+  });
+
+  it("is the closest name on the list where nothing is spelled as asked", async () => {
+    h.list.mockResolvedValue([item("Hornblower", "C. S. Forester")]);
+    const read = await find({ what: "books", words: "hornblowr" }, listed);
+    expect(read.near).toEqual(["Hornblower"]);
+    expect(read.things[0].act).toEqual({ do: "read" });
+  });
+
+  it("isn't said to be missing when the list couldn't be read", async () => {
+    await expect(find({ what: "books", words: "dune" }, null)).rejects.toThrow();
+  });
+});
+
+describe("something to cook", () => {
+  it("is a recipe, not a food story nor one taken from a newspaper", async () => {
+    const dish = (title: string, ...topics: string[]) =>
+      event(30023, [["title", title], ...topics.map((t) => ["t", t])], { content: "Bake it." });
+    came(
+      dish("Sourdough", "zapcooking"),
+      dish("Why we bake", "zapcooking", "zapreads"),
+      dish("Paper bread", "nostrcooking", "nytcooking"),
+    );
+    const { things } = await find({ what: "recipes" });
+    expect(things).toMatchObject([{ title: "Sourdough", act: { do: "read" } }]);
+  });
+});
+
+describe("someone, and somewhere to talk", () => {
+  it("is a person by who they say they are, whose page it opens", async () => {
+    const who = event(0, [], {
+      content: JSON.stringify({
+        name: "ana",
+        about: "Photographer\nin Lisbon",
+        picture: "https://a.test/a.jpg",
+        nip05: "_@ana.test",
+      }),
+    });
+    came([who, { author: "Ana Costa" }]);
+    const { things } = await find({ what: "people", words: "photographer" });
+    expect(things).toMatchObject([
+      {
+        title: "Ana Costa",
+        by: "ana.test",
+        line: "Photographer in Lisbon",
+        picture: "https://a.test/a.jpg",
+        act: { do: "see" },
+      },
+    ]);
+    expect(things[0].href).toMatch(/npub1|nprofile1/);
+    // A person isn't replied to or reposted.
+    expect(things[0].event).toBeUndefined();
+  });
+
+  it("is a community, a group or a public chat, and browsed, one that says what it is about", async () => {
+    came(
+      event(34550, [
+        ["name", "Tram people"],
+        ["description", "All about trams"],
+      ]),
+      event(40, [], { content: JSON.stringify({ name: "test" }) }),
+      event(39000, [
+        ["name", "Bakers"],
+        ["about", "Bread, mostly"],
+      ]),
+    );
+    const { things } = await find({ what: "communities" });
+    expect(things).toMatchObject([
+      { title: "Tram people", by: "Community", line: "All about trams", act: { do: "see" } },
+      { title: "Bakers", by: "Group" },
+    ]);
+  });
 });

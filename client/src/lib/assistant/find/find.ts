@@ -1,7 +1,7 @@
 /**
- * The find capability: something to listen to, watch, read, buy or install, found and shown as cards
- * the person acts on (`find_things`): Play, Watch, Read, View and buy, Get the app. Reads only:
- * nothing plays, opens or is bought until they press.
+ * The find capability: something to listen to, watch, read, buy, install, cook, go to or join, and
+ * someone to follow, found and shown as cards the person acts on (`find_things`): Play, Watch, Read,
+ * View and buy, Get the app, See details. Reads only: nothing plays, opens or is bought until they press.
  *
  * What a card shows and which few are shown is decided here, never by the model: `arrange`. The model
  * says what was asked, in the words that name it, and one sentence beside the cards.
@@ -9,6 +9,7 @@
 import type { NostrEvent } from "nostr-tools";
 import { postRef } from "@/lib/assistant/posts/posts";
 import type { CapabilityModule, ToolSpec } from "@/lib/assistant/types";
+import { wordsToFind } from "@/lib/listSearch";
 
 export const FIND_THINGS = "find_things";
 
@@ -19,9 +20,37 @@ export const FINDS = {
   read: { tab: "articles", said: "long-form articles, to read" },
   shop: { tab: "shop", said: "things for sale, with their price" },
   apps: { tab: "apps", said: "apps to get" },
+  events: { tab: "events", said: "meetups, conferences and other events still to come, by topic or town" },
+  places: { tab: "places", said: 'places to eat and drink, by town, in its own name: "cafe lisboa"' },
+  recipes: { tab: "recipes", said: "recipes, to cook" },
+  books: { tab: "books", said: "books, by title, author or subject" },
+  people: { tab: "people", said: "people to follow, by name or by what they say they do" },
+  communities: { tab: "communities", said: "communities, groups and public chats, to join" },
 } as const;
 export type FindWhat = keyof typeof FINDS;
 export const FIND_WHATS = Object.keys(FINDS) as FindWhat[];
+/** Those the opening screen has a button for. The rest are asked for. */
+export const BROWSED = ["listen", "watch", "read", "shop", "apps"] as const satisfies readonly FindWhat[];
+
+/** The words for a kind of thing itself, which name none of them: "books by Marlow" is Marlow's. */
+const NAMED: Partial<Record<FindWhat, { singular: string; plural: string }>> = {
+  events: { singular: "event", plural: "events" },
+  places: { singular: "place food drink", plural: "places" },
+  recipes: { singular: "recipe", plural: "recipes" },
+  books: { singular: "book", plural: "books" },
+  people: { singular: "person", plural: "people" },
+  communities: { singular: "community group", plural: "communities groups" },
+};
+/** Of these any one shown would be a guess at who they are or where they live: they are asked first. */
+const NEEDS_WORDS: Partial<Record<FindWhat, string>> = {
+  places: "Give the town in words. If they didn't say which, ask them: don't guess where they are.",
+  people: "Give a name, or a word for what they do, in words. If they said neither, ask who they'd like to follow.",
+};
+/** Whose maker isn't what sets one apart from another: any number by the same one may be shown. */
+const ANY_MAKER: ReadonlySet<FindWhat> = new Set(["events", "places", "books", "people", "communities"]);
+
+export const FIND_WHENS = ["today", "weekend", "week", "month"] as const;
+export type FindWhen = (typeof FIND_WHENS)[number];
 
 export interface FindAsk {
   what: FindWhat;
@@ -29,6 +58,8 @@ export interface FindAsk {
   words: string;
   /** Only the last week's, newest first. */
   fresh: boolean;
+  /** Of events, those within these days. */
+  when?: FindWhen;
 }
 
 /** The one thing a card's button does. */
@@ -38,7 +69,9 @@ export type ThingAct =
   | { do: "read" }
   /** `to`: the seller's own page of it, where there is one. */
   | { do: "buy"; to?: string }
-  | { do: "get"; to: string };
+  | { do: "get"; to: string }
+  /** Its page here, which has what there is to do: RSVP, directions, follow, join. */
+  | { do: "see" };
 
 export interface FoundThing {
   id: string;
@@ -50,7 +83,7 @@ export interface FoundThing {
   /** Its page in Brainstorm. */
   href: string;
   act: ThingAct;
-  /** When it was published, in seconds; 0 where its source doesn't say. */
+  /** When it was published, in seconds; 0 where its source doesn't say. An event's is when it starts. */
   at: number;
   /** By an automated account (lib/feedAccount). */
   feed?: true;
@@ -112,22 +145,32 @@ function nearness(typed: string, name: string): number | null {
 }
 export const isNear = (typed: string, name: string): boolean => nearness(typed, name) !== null;
 
+/** One and many of a thing are the same word: "meetups" finds a meetup. */
+const oneOf = (word: string) => (word.length > 3 ? word.replace(/s$/, "") : word);
+
 /** 2: it is called that, or by them. 1: it speaks of it. 0: neither. */
 function fit(thing: FoundThing, asked: string[]): 0 | 1 | 2 {
   const has = (text: string) => {
-    const words = new Set(wordsOf(text));
-    return asked.every((w) => words.has(w));
+    const words = new Set(wordsOf(text).map(oneOf));
+    return asked.every((w) => words.has(oneOf(w)));
   };
   const called = `${thing.title} ${thing.by}`;
   return has(called) ? 2 : has(`${called} ${thing.text ?? ""}`) ? 1 : 0;
 }
 
+/** As `nearness`, to the whole of a title or to as many of its first words as were typed. */
+function titleNearness(typed: string, title: string): number | null {
+  const whole = nearness(typed, title);
+  const begins = nearness(typed, wordsOf(title).slice(0, wordsOf(typed).length).join(" "));
+  return whole === null || begins === null ? (whole ?? begins) : Math.min(whole, begins);
+}
+
 /** Those spelled closest to what was asked, by the name of who made them or of the thing itself. */
 function nearest(things: FoundThing[], words: string): { things: FoundThing[]; near?: string[] } {
   const rows = things.flatMap((thing) => {
-    const [name, off] = [thing.by, thing.title]
-      .map((name) => [name, nearness(words, name)] as const)
-      .reduce((a, b) => ((b[1] ?? 9) < (a[1] ?? 9) ? b : a));
+    const by = nearness(words, thing.by);
+    const titled = titleNearness(words, thing.title);
+    const [name, off] = (titled ?? 9) < (by ?? 9) ? [thing.title, titled] : [thing.by, by];
     return off === null ? [] : [{ thing, name, off }];
   });
   if (!rows.length) return { things: [] };
@@ -140,9 +183,11 @@ function nearest(things: FoundThing[], words: string): { things: FoundThing[]; n
 export function arrange(came: FoundThing[], ask: FindAsk): Arranged {
   const asked = wordsOf(ask.words);
   // A seller lists one product in two apps, an artist one song twice: it is one thing.
+  // Two places of one name are two, by where they are. Of an event held again and again, the next.
   const once = new Set<string>();
-  const each = came.filter((t) => {
-    const key = `${wordsOf(t.title).join(" ")}|${t.by}`;
+  const inTurn = ask.what === "events" ? [...came].sort((a, b) => a.at - b.at) : came;
+  const each = inTurn.filter((t) => {
+    const key = [wordsOf(t.title).join(" "), t.by, ask.what === "places" ? t.line : ""].join("|");
     return !once.has(key) && once.add(key);
   });
   let things = each;
@@ -152,7 +197,8 @@ export function arrange(came: FoundThing[], ask: FindAsk): Arranged {
     things = [...fits.filter((f) => f.fit === 2), ...fits.filter((f) => f.fit === 1)].map((f) => f.thing);
     if (!things.length) ({ things, near } = nearest(each, ask.words));
   }
-  if (ask.fresh) things = [...things].sort((a, b) => b.at - a.at);
+  if (ask.what === "events") things = [...things].sort((a, b) => a.at - b.at);
+  else if (ask.fresh) things = [...things].sort((a, b) => b.at - a.at);
   const feeds = asked.length ? [] : things.filter((t) => t.feed);
   if (!asked.length) {
     const by = new Map<string, number>();
@@ -160,7 +206,7 @@ export function arrange(came: FoundThing[], ask: FindAsk): Arranged {
       if (t.feed) return false;
       const n = (by.get(t.by) ?? 0) + 1;
       by.set(t.by, n);
-      return n <= EACH_MOST;
+      return ANY_MAKER.has(ask.what) || n <= EACH_MOST;
     });
   }
   return {
@@ -172,19 +218,26 @@ export function arrange(came: FoundThing[], ask: FindAsk): Arranged {
 }
 
 export function findAskOf(input: unknown): FindAsk | { problem: string } {
-  const { what, words, newest } = (input ?? {}) as Record<string, unknown>;
+  const { what, words, newest, when } = (input ?? {}) as Record<string, unknown>;
   if (typeof what !== "string" || !FIND_WHATS.includes(what as FindWhat))
     return { problem: `Give what, one of: ${FIND_WHATS.join(", ")}. For anything else, search_relay.` };
+  const kind = what as FindWhat;
+  const given = typeof words === "string" ? words.replace(/\s+/g, " ").trim().slice(0, 100) : "";
+  const named = NAMED[kind];
+  const asked = named ? wordsToFind(given, named).join(" ") : given;
+  const missing = NEEDS_WORDS[kind];
+  if (missing && !asked) return { problem: missing };
   return {
-    what: what as FindWhat,
-    words: typeof words === "string" ? words.replace(/\s+/g, " ").trim().slice(0, 100) : "",
+    what: kind,
+    words: asked,
     fresh: newest === true,
+    ...(kind === "events" && FIND_WHENS.includes(when as FindWhen) && { when: when as FindWhen }),
   };
 }
 
 const tool: ToolSpec = {
   name: FIND_THINGS,
-  description: `Find something for the person to listen to, watch, read, buy or install. Up to ${FOUND_MOST} are shown to them as cards beside your reply, each with its own button (Play, Watch, Read, View and buy, Get the app) and a link to all of them. You can't press the buttons, and finding plays and buys nothing. What there is:\n${FIND_WHATS.map((w) => `- ${w}: ${FINDS[w].said}`).join("\n")}`,
+  description: `Find something for the person to listen to, watch, read, buy, install, cook, go to or join, or someone to follow. Up to ${FOUND_MOST} are shown to them as cards beside your reply, each with its own button (Play, Watch, Read, View and buy, Get the app, See details) and a link to all of them. You can't press the buttons, and finding plays and buys nothing. What there is:\n${FIND_WHATS.map((w) => `- ${w}: ${FINDS[w].said}`).join("\n")}`,
   inputSchema: {
     type: "object",
     properties: {
@@ -195,6 +248,7 @@ const tool: ToolSpec = {
           'Only what names it: an artist, a title, a product, a topic ("honey", not "shop for honey"). Leave out to browse.',
       },
       newest: { type: "boolean", description: "Only the last week's, newest first: for what's new." },
+      when: { type: "string", enum: [...FIND_WHENS], description: "Of events, only those on then." },
     },
     required: ["what"],
     additionalProperties: false,
@@ -220,7 +274,9 @@ function output({ ask, things, feeds, near, more }: FindRead, answers: boolean) 
       status: "none",
       ...also,
       message: ask.words
-        ? "Nothing goes by that, nor by a name close to it. If you know its right spelling, find it once more by that. Otherwise say so, and suggest one other search."
+        ? ask.what === "places"
+          ? "None are listed by that. If you haven't yet, find once more with the town's own name (Lisboa, not Lisbon), then with the town alone. Otherwise say so: the list has few or none there."
+          : "Nothing goes by that, nor by a name close to it. If you know its right spelling, find it once more by that. Otherwise say so, and suggest one other search."
         : "There is nothing just now. Say so.",
     };
   return {

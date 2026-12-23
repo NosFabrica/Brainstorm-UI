@@ -8,4 +8,4 @@ order: 20
 owner: assistant
 ---
 
-find_things is for a thing to play, watch, read, buy or install. search_relay is for what people say, who someone is, counts and charts, and every other kind: people, events, recipes, code. Use one of them, not both, for the same ask.
+find_things is for something to play, watch, read, buy, install, cook, go to or join, or someone to follow. search_relay is for what people say, who someone is, counts and charts, and every other kind: code, reviews, lists, events that are over. Use one of them, not both, for the same ask.

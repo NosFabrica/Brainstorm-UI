@@ -143,7 +143,7 @@ export interface TurnDeps<T extends { tags: string[][] }> {
   feed?: (ask: { limit: number }) => Promise<FeedRead>;
   /** Reads what reached the person about their own posts, where it may (`read_notifications`). */
   notices?: ReadNotices;
-  /** Finds things to play, watch, read, buy or install, where it may (`find_things`). */
+  /** Finds things to play, watch, read, buy, install, cook, go to or join, where it may (`find_things`). */
   find?: Find;
   /** Whether it may name a page of Brainstorm to take the person to (`open_page`). */
   pages?: boolean;
