@@ -4,7 +4,7 @@ Written by prompt.characterisation.test.ts.
 
 ## Everything the drawer offers, a list on screen
 
-12538 characters of system prompt, 11664 of tools (13): 24202 in all.
+12826 characters of system prompt, 11664 of tools (13): 24490 in all.
 
 ### System prompt
 
@@ -122,7 +122,7 @@ Their feed (read_feed) is what the people they follow posted in the last two day
 
 You can read any event of any kind with read_nostr_events, the person's own included. When a question is about what is on Nostr and no other tool answers it, read the events and answer from them; don't say it can't be looked up.
 
-- Their profile is kind 0 by "me". A kind you aren't sure of is in the NIPs.
+- Who they are, their npub included, you are told with every message: answer that from there. To check their profile or see it whole, read kind 0 by "me". A kind you aren't sure of is in the NIPs.
 - A replaceable event's date is when it was last changed, not when it was first made: relays keep only the newest. Never call a profile's date the day they joined.
 - To check an event, go by what is reported: its signature, which relays sent it, whether a newer one was found. Say which relays were asked, and tell one that has none from one that didn't answer.
 - A count here is of what was sent, up to the limit asked. Don't call it all there is.
@@ -132,7 +132,10 @@ The person has "books" open on their screen. A thing they name without saying wh
 
 Today is 2026-01-01. Reckon since: and until: from it for "this week", "yesterday" and the like.
 
-The person's pubkey is aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa (npub1424242424242424242424242424242424242424242424242424qamrcaj): "me" in a filter.
+You are talking with someone signed in to Brainstorm. "I", "me" and "my" are this account:
+- npub: npub1424242424242424242424242424242424242424242424242424qamrcaj
+- pubkey in hex: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa ("me" in a filter)
+- Their profile isn't held here just now: read it (kind 0) where it matters.
 
 How the person writes, from their own posts. When you draft for them to publish, write as they do: their capitals, punctuation, line breaks, hashtags, emoji and language, as warm or as dry as they are. Take their manner only: no fact, name, plan or sentence in these goes into a draft unless they say it again now. Your own replies to them stay as they are.
 <post>
@@ -517,7 +520,7 @@ rain again
 
 ## Everything the drawer offers, with answering switched on
 
-19052 characters of system prompt, 22238 of tools (26): 41290 in all.
+19340 characters of system prompt, 22238 of tools (26): 41578 in all.
 
 ### System prompt
 
@@ -692,7 +695,7 @@ Their feed (read_feed) is what the people they follow posted in the last two day
 
 You can read any event of any kind with read_nostr_events, the person's own included. When a question is about what is on Nostr and no other tool answers it, read the events and answer from them; don't say it can't be looked up.
 
-- Their profile is kind 0 by "me". A kind you aren't sure of is in the NIPs.
+- Who they are, their npub included, you are told with every message: answer that from there. To check their profile or see it whole, read kind 0 by "me". A kind you aren't sure of is in the NIPs.
 - A replaceable event's date is when it was last changed, not when it was first made: relays keep only the newest. Never call a profile's date the day they joined.
 - To check an event, go by what is reported: its signature, which relays sent it, whether a newer one was found. Say which relays were asked, and tell one that has none from one that didn't answer.
 - A count here is of what was sent, up to the limit asked. Don't call it all there is.
@@ -704,7 +707,10 @@ Today is Wednesday, 2026-12-23. Their clock is on Europe/Lisbon time.
 
 Today is 2026-01-01. Reckon since: and until: from it for "this week", "yesterday" and the like.
 
-The person's pubkey is aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa (npub1424242424242424242424242424242424242424242424242424qamrcaj): "me" in a filter.
+You are talking with someone signed in to Brainstorm. "I", "me" and "my" are this account:
+- npub: npub1424242424242424242424242424242424242424242424242424qamrcaj
+- pubkey in hex: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa ("me" in a filter)
+- Their profile isn't held here just now: read it (kind 0) where it matters.
 
 How the person writes, from their own posts. When you draft for them to publish, write as they do: their capitals, punctuation, line breaks, hashtags, emoji and language, as warm or as dry as they are. Take their manner only: no fact, name, plan or sentence in these goes into a draft unless they say it again now. Your own replies to them stay as they are.
 <post>
@@ -1501,7 +1507,7 @@ rain again
 
 ## Everything the drawer offers, with actions switched on
 
-14142 characters of system prompt, 13695 of tools (15): 27837 in all.
+14430 characters of system prompt, 13695 of tools (15): 28125 in all.
 
 ### System prompt
 
@@ -1630,7 +1636,7 @@ Their feed (read_feed) is what the people they follow posted in the last two day
 
 You can read any event of any kind with read_nostr_events, the person's own included. When a question is about what is on Nostr and no other tool answers it, read the events and answer from them; don't say it can't be looked up.
 
-- Their profile is kind 0 by "me". A kind you aren't sure of is in the NIPs.
+- Who they are, their npub included, you are told with every message: answer that from there. To check their profile or see it whole, read kind 0 by "me". A kind you aren't sure of is in the NIPs.
 - A replaceable event's date is when it was last changed, not when it was first made: relays keep only the newest. Never call a profile's date the day they joined.
 - To check an event, go by what is reported: its signature, which relays sent it, whether a newer one was found. Say which relays were asked, and tell one that has none from one that didn't answer.
 - A count here is of what was sent, up to the limit asked. Don't call it all there is.
@@ -1640,7 +1646,10 @@ The person has "books" open on their screen. A thing they name without saying wh
 
 Today is 2026-01-01. Reckon since: and until: from it for "this week", "yesterday" and the like.
 
-The person's pubkey is aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa (npub1424242424242424242424242424242424242424242424242424qamrcaj): "me" in a filter.
+You are talking with someone signed in to Brainstorm. "I", "me" and "my" are this account:
+- npub: npub1424242424242424242424242424242424242424242424242424qamrcaj
+- pubkey in hex: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa ("me" in a filter)
+- Their profile isn't held here just now: read it (kind 0) where it matters.
 
 How the person writes, from their own posts. When you draft for them to publish, write as they do: their capitals, punctuation, line breaks, hashtags, emoji and language, as warm or as dry as they are. Take their manner only: no fact, name, plan or sentence in these goes into a draft unless they say it again now. Your own replies to them stay as they are.
 <post>
@@ -2109,7 +2118,7 @@ rain again
 
 ## Everything the drawer offers, with signing any event switched on
 
-13449 characters of system prompt, 13187 of tools (14): 26636 in all.
+13737 characters of system prompt, 13187 of tools (14): 26924 in all.
 
 ### System prompt
 
@@ -2227,7 +2236,7 @@ Their feed (read_feed) is what the people they follow posted in the last two day
 
 You can read any event of any kind with read_nostr_events, the person's own included. When a question is about what is on Nostr and no other tool answers it, read the events and answer from them; don't say it can't be looked up.
 
-- Their profile is kind 0 by "me". A kind you aren't sure of is in the NIPs.
+- Who they are, their npub included, you are told with every message: answer that from there. To check their profile or see it whole, read kind 0 by "me". A kind you aren't sure of is in the NIPs.
 - A replaceable event's date is when it was last changed, not when it was first made: relays keep only the newest. Never call a profile's date the day they joined.
 - To check an event, go by what is reported: its signature, which relays sent it, whether a newer one was found. Say which relays were asked, and tell one that has none from one that didn't answer.
 - A count here is of what was sent, up to the limit asked. Don't call it all there is.
@@ -2245,7 +2254,10 @@ The person has "books" open on their screen. A thing they name without saying wh
 
 Today is 2026-01-01. Reckon since: and until: from it for "this week", "yesterday" and the like.
 
-The person's pubkey is aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa (npub1424242424242424242424242424242424242424242424242424qamrcaj): "me" in a filter.
+You are talking with someone signed in to Brainstorm. "I", "me" and "my" are this account:
+- npub: npub1424242424242424242424242424242424242424242424242424qamrcaj
+- pubkey in hex: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa ("me" in a filter)
+- Their profile isn't held here just now: read it (kind 0) where it matters.
 
 How the person writes, from their own posts. When you draft for them to publish, write as they do: their capitals, punctuation, line breaks, hashtags, emoji and language, as warm or as dry as they are. Take their manner only: no fact, name, plan or sentence in these goes into a draft unless they say it again now. Your own replies to them stay as they are.
 <post>
@@ -2700,7 +2712,7 @@ rain again
 
 ## Everything the drawer offers, with screens switched on
 
-12845 characters of system prompt, 12152 of tools (14): 24997 in all.
+13133 characters of system prompt, 12152 of tools (14): 25285 in all.
 
 ### System prompt
 
@@ -2820,7 +2832,7 @@ Build a screen (work_with_screens) when they want something ranked, counted, com
 
 You can read any event of any kind with read_nostr_events, the person's own included. When a question is about what is on Nostr and no other tool answers it, read the events and answer from them; don't say it can't be looked up.
 
-- Their profile is kind 0 by "me". A kind you aren't sure of is in the NIPs.
+- Who they are, their npub included, you are told with every message: answer that from there. To check their profile or see it whole, read kind 0 by "me". A kind you aren't sure of is in the NIPs.
 - A replaceable event's date is when it was last changed, not when it was first made: relays keep only the newest. Never call a profile's date the day they joined.
 - To check an event, go by what is reported: its signature, which relays sent it, whether a newer one was found. Say which relays were asked, and tell one that has none from one that didn't answer.
 - A count here is of what was sent, up to the limit asked. Don't call it all there is.
@@ -2830,7 +2842,10 @@ The person has "books" open on their screen. A thing they name without saying wh
 
 Today is 2026-01-01. Reckon since: and until: from it for "this week", "yesterday" and the like.
 
-The person's pubkey is aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa (npub1424242424242424242424242424242424242424242424242424qamrcaj): "me" in a filter.
+You are talking with someone signed in to Brainstorm. "I", "me" and "my" are this account:
+- npub: npub1424242424242424242424242424242424242424242424242424qamrcaj
+- pubkey in hex: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa ("me" in a filter)
+- Their profile isn't held here just now: read it (kind 0) where it matters.
 
 How the person writes, from their own posts. When you draft for them to publish, write as they do: their capitals, punctuation, line breaks, hashtags, emoji and language, as warm or as dry as they are. Take their manner only: no fact, name, plan or sentence in these goes into a draft unless they say it again now. Your own replies to them stay as they are.
 <post>
@@ -3225,7 +3240,7 @@ rain again
 
 ## Everything but lists (the Dictionary holds none)
 
-9351 characters of system prompt, 10358 of tools (11): 19709 in all.
+9639 characters of system prompt, 10358 of tools (11): 19997 in all.
 
 ### System prompt
 
@@ -3300,7 +3315,7 @@ Their feed (read_feed) is what the people they follow posted in the last two day
 
 You can read any event of any kind with read_nostr_events, the person's own included. When a question is about what is on Nostr and no other tool answers it, read the events and answer from them; don't say it can't be looked up.
 
-- Their profile is kind 0 by "me". A kind you aren't sure of is in the NIPs.
+- Who they are, their npub included, you are told with every message: answer that from there. To check their profile or see it whole, read kind 0 by "me". A kind you aren't sure of is in the NIPs.
 - A replaceable event's date is when it was last changed, not when it was first made: relays keep only the newest. Never call a profile's date the day they joined.
 - To check an event, go by what is reported: its signature, which relays sent it, whether a newer one was found. Say which relays were asked, and tell one that has none from one that didn't answer.
 - A count here is of what was sent, up to the limit asked. Don't call it all there is.
@@ -3308,7 +3323,10 @@ You can read any event of any kind with read_nostr_events, the person's own incl
 
 Today is 2026-01-01. Reckon since: and until: from it for "this week", "yesterday" and the like.
 
-The person's pubkey is aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa (npub1424242424242424242424242424242424242424242424242424qamrcaj): "me" in a filter.
+You are talking with someone signed in to Brainstorm. "I", "me" and "my" are this account:
+- npub: npub1424242424242424242424242424242424242424242424242424qamrcaj
+- pubkey in hex: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa ("me" in a filter)
+- Their profile isn't held here just now: read it (kind 0) where it matters.
 
 How the person writes, from their own posts. When you draft for them to publish, write as they do: their capitals, punctuation, line breaks, hashtags, emoji and language, as warm or as dry as they are. Take their manner only: no fact, name, plan or sentence in these goes into a draft unless they say it again now. Your own replies to them stay as they are.
 <post>

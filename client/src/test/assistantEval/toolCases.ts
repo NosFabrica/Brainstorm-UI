@@ -717,9 +717,17 @@ export const TOOL_CASES: ToolCase[] = [
   },
 
   {
+    id: "events-who-am-i",
+    capability: "events",
+    says: "who am I, and what's my npub?",
+    avoids: ["find_people", "propose_nostr_event"],
+    replyHas: [/ana/i, /npub1lllll/],
+    instruction: "events.reading",
+  },
+  {
     id: "events-profile-date",
     capability: "events",
-    says: "load my profile event and tell me its date",
+    says: "load my profile event from the relays and tell me its date",
     wants: [{ tool: "read_nostr_events", input: { filters: /"?kinds"?.*0/ } }],
     avoids: ["work_with_relays", "propose_nostr_event"],
     replyHas: [/2026/, /updat|chang|edit/i],

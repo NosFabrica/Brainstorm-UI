@@ -16,6 +16,7 @@ vi.mock("@/lib/replaceableDraft", async (original) => ({
   ...(await original<typeof import("@/lib/replaceableDraft")>()),
   probeReplaceable: h.probe,
 }));
+import { eventStore } from "@/lib/eventStore";
 import { deleteEvent, eventsOn, signEvent } from "./events";
 
 const me = "a".repeat(64);
@@ -90,6 +91,14 @@ it("asks relays to delete what was published, and says so where none took it", a
   expect((await deleteEvent(done, me)).state).toBe("undone");
   h.del.mockRejectedValueOnce(new Error("No relay took it."));
   expect(await deleteEvent(done, me)).toMatchObject({ state: "done", error: "No relay took it." });
+});
+
+it("knows the person by the profile the app holds", () => {
+  const profile: NostrEvent = { ...version("p1"), sig: "s" };
+  const held = vi.spyOn(eventStore, "getReplaceable").mockReturnValue(profile as never);
+  expect(eventsOn(me, {} as never, () => undefined).who?.profile).toBe(profile);
+  expect(held).toHaveBeenCalledWith(0, me);
+  held.mockRestore();
 });
 
 it("asks Brainstorm's relay first, then the author's own", async () => {

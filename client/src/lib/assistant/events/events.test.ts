@@ -8,6 +8,7 @@ import type { EventBench } from "./events";
 import { cantSign } from "./kinds";
 import { fieldsChanged, heldEvent, keepEvents, withEvents } from "./propose";
 import { filtersOf, readShort } from "./read";
+import { whoTold } from "./who";
 
 const key = generateSecretKey();
 const me = getPublicKey(key);
@@ -74,8 +75,7 @@ describe("reading events", () => {
       [A]: eose(A, [now]),
       [B]: eose(B, [old]),
     });
-    const { out, asked } = await read({ filters: [{ kinds: [0], authors: ["me"] }] }, events);
-    expect(asked[0].system).toContain(`${me} (${nip19.npubEncode(me)})`);
+    const { out } = await read({ filters: [{ kinds: [0], authors: ["me"] }] }, events);
     expect(from).toHaveBeenCalledWith([me]);
     expect(out.status).toBe("read");
     expect(out.events).toMatchObject([
@@ -141,6 +141,36 @@ describe("reading events", () => {
     const e = { id: "1", kind: 0, author: "me", date: "d", on: ["a"], content: "long", tags: [] };
     expect(readShort({ status: "read", events: [e] })).toMatchObject({ events: [{ id: "1", kind: 0, author: "me", date: "d", on: ["a"] }] }); // prettier-ignore
     expect(JSON.stringify(readShort({ status: "read", events: [e] }))).not.toContain("long");
+  });
+});
+
+describe("who the person is", () => {
+  it("is told with the first call: their npub, name and profile, with no relay asked", async () => {
+    const { events, request } = bench();
+    const about = `Trams.\n\n${"x".repeat(900)}`;
+    const profile = signed(0, { content: JSON.stringify({ name: "ana", display_name: "Ana T", about, nip05: "ana@x.y" }) }); // prettier-ignore
+    let system = "";
+    const model: Model = async (r) => ((system = r.system), { text: "You are Ana.", toolCalls: [] });
+    await assistantTurn([], "who am I?", { model, lists: [], tail: () => "t", events: { ...events, who: { profile } } }); // prettier-ignore
+    for (const said of [
+      nip19.npubEncode(me),
+      me,
+      '"Ana T"',
+      '"ana"',
+      "ana@x.y",
+      '"Trams. x',
+      "2023-11-14T22:13:20.000Z",
+    ])
+      expect(system).toContain(said);
+    expect(system).not.toContain("x".repeat(400));
+    expect(request).not.toHaveBeenCalled();
+  });
+
+  it("is still told by npub and the name the app shows where no profile is held, or it can't be read", () => {
+    expect(whoTold(me, { name: "Ana" })).toMatch(/"Ana"[\s\S]*npub1[\s\S]*isn't held/);
+    expect(whoTold(me)).toContain(nip19.npubEncode(me));
+    expect(whoTold(me, { profile: signed(0, { content: "not json" }) })).toContain(nip19.npubEncode(me));
+    expect(whoTold(me, { profile: signed(0, { content: '{"name":5,"about":{"a":1}}' }) })).toContain("npub1");
   });
 });
 

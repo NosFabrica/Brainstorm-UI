@@ -7,11 +7,14 @@
  * card (components/items/assistant/events/EventCard): nothing a model says reaches them (docs/adr/0018).
  */
 import type { NostrEvent } from "nostr-tools";
+import { activeDisplay } from "@/accounts/display";
 import { activeAccount, signAs, signingFailure } from "@/accounts/signing";
 import { FEATURES } from "@/config/featureFlags";
 import type { EventBench } from "@/lib/assistant/events/events";
 import { cantSign, dOf, isAddressable, isReplaced } from "@/lib/assistant/events/kinds";
 import type { HeldEvent } from "@/lib/assistant/events/propose";
+import type { Who } from "@/lib/assistant/events/who";
+import { eventStore } from "@/lib/eventStore";
 import { CONTENT_RELAYS, SEARCH_RELAY } from "@/lib/relays";
 import { outboxRelays } from "@/lib/relayRouting";
 import { createdAtPast, probeReplaceable } from "@/lib/replaceableDraft";
@@ -43,8 +46,18 @@ async function newestOf(me: string, kind: number, d?: string): Promise<NostrEven
   return event ?? null;
 }
 
+/** The person as the app already holds them: asked of no relay, so no turn waits for it. */
+function whoIs(me: string): Who {
+  const shown = activeDisplay();
+  return {
+    profile: eventStore.getReplaceable(0, me) as NostrEvent | undefined,
+    ...(shown?.pubkey === me && { name: shown.displayName }),
+  };
+}
+
 export const eventsOn = (me: string, lab: RelayLab, held: (id: string) => HeldEvent | undefined): EventBench => ({
   me,
+  who: whoIs(me),
   read: { request: (...asked) => lab.request(...asked), from: readFrom },
   ...(FEATURES.chatSigning && {
     write: { newest: (kind, d) => newestOf(me, kind, d), relay: labRelayUrl, held },

@@ -233,6 +233,7 @@ function evalEvents(): EventBench {
   ];
   return {
     me,
+    who: { profile: all[0] },
     read: {
       from: async () => ["wss://search.brainstorm.world/", "wss://relay.damus.io/"],
       request: async (relay, filters) => ({

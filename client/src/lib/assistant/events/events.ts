@@ -6,10 +6,11 @@
  *
  * Nothing here signs or publishes (docs/adr/0018). What may never be signed is in ./kinds.
  */
-import { nip19, type NostrEvent } from "nostr-tools";
+import type { NostrEvent } from "nostr-tools";
 import type { CapabilityModule, ToolSpec } from "@/lib/assistant/types";
 import { aimOf, calledOf, eventFrom, sameAsBefore, type EventProposal, type Given, type HeldEvent } from "./propose";
 import { isReplaced } from "./kinds";
+import { whoTold, type Who } from "./who";
 import { Problem, READ_EVENTS, readEvents, readShort, readTool, type EventReading } from "./read";
 
 export const PROPOSE_EVENT = "propose_nostr_event";
@@ -17,6 +18,8 @@ export const PROPOSE_EVENT = "propose_nostr_event";
 export interface EventBench {
   /** The person's pubkey. */
   me: string;
+  /** Their profile, as the app holds it: who the model is told it talks with. */
+  who?: Who;
   read: EventReading;
   /** Where the person may be asked to sign one. */
   write?: {
@@ -143,7 +146,7 @@ export const events: CapabilityModule = {
       id: "events",
       tools: write ? [readTool, proposeTool] : [readTool],
       rules: [],
-      context: [`The person's pubkey is ${bench.me} (${nip19.npubEncode(bench.me)}): "me" in a filter.`],
+      context: [whoTold(bench.me, bench.who)],
       // Checking something takes a read or two more than most turns do.
       steps: 3,
       // A proposal put right in the same reply is the one made before it.

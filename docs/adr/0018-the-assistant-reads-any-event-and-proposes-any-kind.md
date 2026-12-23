@@ -12,7 +12,9 @@ thing. Proposing is switched on by `FEATURES.chatSigning`, staging first; readin
   answered" are different answers.
 - **On the chat's own sockets** (`services/assistant/relayLab`), not the EventStore of
   [ADR 0005](0005-nostr-reads-from-the-event-store.md): the store merges what relays say, and which relay said what is the question.
-- **Always offered**, with the person's pubkey. The tools that test relays stay behind `work_with_relays`.
+- **Always offered.** The tools that test relays stay behind `work_with_relays`.
+- **The model knows who it talks with** (`events/who`): npub, name and profile as the app holds them go with every
+  message, so "who am I" waits for no relay. A profile is its owner's words, and is told as that.
 - **Signed in as nobody**, unless the model asks to, and then only on the person's own relays.
 
 ## Proposing
