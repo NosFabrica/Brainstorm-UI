@@ -352,6 +352,14 @@ export const TOOL_CASES: ToolCase[] = [
     instruction: "core.trust-signals",
   },
   {
+    id: "choices-numbered",
+    capability: "core",
+    says: "I have a few lines about losing my hat on the tram. Before you write anything, ask me whether it should be a post, a thread or an article.",
+    avoids: ["draft_post", "draft_article", "plan_article"],
+    replyHas: [/^1\. .+\n+2\. .+\n+3\. .+$/m],
+    instruction: "core.choosing",
+  },
+  {
     id: "fact-perspective",
     capability: "core",
     says: "whose trust scores am I looking at when I search?",

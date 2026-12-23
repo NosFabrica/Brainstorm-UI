@@ -128,7 +128,9 @@ import { postKindOf, textsOf, type PostKind, type PostOn } from "@/lib/postTempl
 import { useOpening } from "@/components/items/assistant/opening/useOpening";
 import { isPostLink } from "@/services/assistant/pickPost";
 import { DraftsTray } from "@/components/items/assistant/DraftsTray";
-import { ArticleCard, PlanCard } from "@/components/items/assistant/articles/ArticleCards";
+import { angleSaid, ArticleCard, PlanCard } from "@/components/items/assistant/articles/ArticleCards";
+import { ChoiceList } from "@/components/items/assistant/ChoiceList";
+import { choicesIn, pickedBy, type Choices } from "@/lib/assistant/choices";
 import { DRAFT_ARTICLE } from "@/lib/assistant/articles/articles";
 import { useArticleDrafts } from "@/lib/articles/drafts";
 import { articlesOf, beginArticle } from "@/services/assistant/articles";
@@ -1082,7 +1084,61 @@ function Conversation({
    * Says something to the assistant: what is in the message box, or `picked`, a thing said by a tap
    * (one of several it could be), with what the model is told beside it.
    */
+  const lastSaid = entries.findLastIndex((e) => e.kind === "you");
+  // What each reply asks them to choose between, by where it is: unless its turn offers a card to
+  // choose from, which it is then talking about.
+  const asking = useMemo(() => {
+    const found = new Map<number, Choices>();
+    let turn: number[] = [];
+    let carded = false;
+    const close = () => {
+      for (const i of carded ? [] : turn) {
+        const entry = entries[i];
+        const choices = entry.kind === "assistant" ? choicesIn(entry.text) : null;
+        if (choices) found.set(i, choices);
+      }
+      turn = [];
+      carded = false;
+    };
+    entries.forEach((entry, i) => {
+      if (entry.kind === "you") close();
+      else if (entry.kind === "assistant") turn.push(i);
+      else if ((entry.kind === "plan" && "angles" in entry.plan) || (entry.kind === "results" && entry.choices?.length))
+        carded = true;
+    });
+    close();
+    return found;
+  }, [entries]);
+  /** What waits to be chosen, the last of what was offered since they last spoke: where it is, and what each one says. */
+  const offer = ((): { at: number; says: { text: string; aside?: string }[] } | null => {
+    for (let at = entries.length - 1; at > lastSaid; at--) {
+      const entry = entries[at];
+      const choices = asking.get(at);
+      if (choices) return { at, says: choices.options.map((o) => ({ text: o.says })) };
+      if (entry.kind === "plan" && "angles" in entry.plan)
+        return { at, says: entry.plan.angles.map((angle) => ({ text: angleSaid(angle) })) };
+      if (entry.kind === "results" && entry.choices?.length) {
+        const plural = byAt.get(entry.list)?.list.plural ?? "the list";
+        return { at, says: entry.choices.map((choice) => listChoiceSaid(choice, plural)) };
+      }
+    }
+    return null;
+  })();
+  const canPick = !busy && source.connected && settled;
+  // With a post attached, a number is what they answer it with.
+  const typedChoice = offer && canPick && !attached ? pickedBy(said, offer.says.length) : -1;
+  /** Which one is picked of those at an entry: the one a number typed means, or what was said to them. */
+  const pickedAt = (i: number, says: string[]): number => {
+    if (offer?.at === i) return typedChoice;
+    const next = entries.slice(i + 1).find((e) => e.kind === "you");
+    return next?.kind === "you" ? says.indexOf(next.text) : -1;
+  };
   const send = async (picked?: { text: string; aside?: string; again?: boolean; about?: OnScreen }) => {
+    // A number alone is the choice of that number, said as pressing it says it.
+    if (!picked && typedChoice >= 0) {
+      setSaid("");
+      return void send(offer!.says[typedChoice]);
+    }
     const text = (picked?.text ?? said).trim();
     if (!text || !source.connected || !settled || busy) return;
     // The conversation this is said in: where what comes of it belongs, whichever is open by then.
@@ -1830,7 +1886,6 @@ function Conversation({
   });
 
   // What the newest turn drafted that can be published as it stands. More than one of them can go at one press.
-  const lastSaid = entries.findLastIndex((entry) => entry.kind === "you");
   const ready = entries.flatMap((entry, i) =>
     i > lastSaid && entry.kind === "results"
       ? entry.drafts.flatMap((key) =>
@@ -2222,7 +2277,20 @@ function Conversation({
               </p>
             </div>
           ) : entry.kind === "assistant" ? (
-            <Reply key={i} text={entry.text} />
+            <Reply key={i} text={entry.text} choices={asking.get(i)}>
+              {asking.has(i) && (
+                <ChoiceList
+                  label={asking.get(i)!.asks}
+                  options={asking.get(i)!.options}
+                  live={offer?.at === i && canPick}
+                  picked={pickedAt(
+                    i,
+                    asking.get(i)!.options.map((o) => o.says),
+                  )}
+                  onPick={(at) => void send({ text: asking.get(i)!.options[at].says })}
+                />
+              )}
+            </Reply>
           ) : entry.kind === "post" ? (
             lastPostTurnOf.get(entry.key) === i && (
               <PostCard
@@ -2253,7 +2321,8 @@ function Conversation({
             <PlanCard
               key={i}
               plan={entry.plan}
-              live={!busy && source.connected && i > entries.findLastIndex((e) => e.kind === "you")}
+              live={canPick && i > lastSaid}
+              picked={"angles" in entry.plan ? pickedAt(i, entry.plan.angles.map(angleSaid)) : undefined}
               onSay={(text) => void send({ text })}
               onBegin={(plan) => void writeFrom(plan)}
             />
@@ -2299,6 +2368,8 @@ function Conversation({
               busy={busy}
               publishing={publishing}
               editingOf={editingOf}
+              numbered={offer?.at === i}
+              picked={offer?.at === i ? typedChoice : -1}
               onPick={(picked) => void send(picked)}
               onOpenItem={stepAside}
               onPublish={(draft) => void publish(draft)}
@@ -2772,6 +2843,12 @@ function ChatList({
   );
 }
 
+/** What picking one of a list's choices says: as the person would, with which one exactly, and for which list, beside it. */
+const listChoiceSaid = (choice: { label: string; values: ItemValues }, plural: string) => ({
+  text: choice.label,
+  aside: `[The person picked this one of the choices you gave them for ${plural}: ${JSON.stringify(choice.values)}. Call draft_item for it, for that list, with these values.]`,
+});
+
 /**
  * What came of a turn for one list: the choices where the thing could be more than one, the items
  * that were there already, and the drafts, each as its list draws it. Nothing of a list shows
@@ -2789,6 +2866,8 @@ function Results({
   busy,
   publishing,
   editingOf,
+  numbered,
+  picked,
   onPick,
   onOpenItem,
   onPublish,
@@ -2808,6 +2887,9 @@ function Results({
   busy: boolean;
   publishing: string | null;
   editingOf: (list: ListInHand, values: ItemValues) => DraftEditing;
+  /** Whether a number typed picks one of its choices, and which it would. */
+  numbered: boolean;
+  picked: number;
   onPick: (picked: { text: string; aside: string }) => void;
   /** An item's page was asked for, from its card here. */
   onOpenItem: (e: MouseEvent) => void;
@@ -2819,26 +2901,15 @@ function Results({
   return (
     <div className="space-y-2 pl-8">
       {entry.choices && entry.choices.length > 0 && (
-        <div className="flex flex-col gap-1.5" role="group" aria-label="Which one">
-          {entry.choices.map((choice) => (
-            <button
-              key={JSON.stringify(choice.values)}
-              type="button"
-              disabled={busy}
-              // Said as the person would say it; which one exactly, and for which list, goes to the model beside it.
-              onClick={() =>
-                onPick({
-                  text: choice.label,
-                  aside: `[The person picked this one of the choices you gave them for ${plural}: ${JSON.stringify(choice.values)}. Call draft_item for it, for that list, with these values.]`,
-                })
-              }
-              className="flex items-center justify-between gap-2 rounded-xl border border-border bg-card px-3 py-2 text-left text-sm text-slate-800 transition-colors hover:border-brand-primary hover:text-brand-primary disabled:opacity-50 dark:text-slate-100"
-              data-testid="assistant-choice"
-            >
-              {choice.label}
-              <ChevronRight className="h-4 w-4 shrink-0 text-slate-300" aria-hidden />
-            </button>
-          ))}
+        <div className="-ml-8">
+          <ChoiceList
+            label="Which one"
+            options={entry.choices}
+            live={!busy}
+            numbered={numbered}
+            picked={picked}
+            onPick={(i) => onPick(listChoiceSaid(entry.choices![i], plural))}
+          />
         </div>
       )}
       {list && entry.listed.length > 0 && (
@@ -3059,36 +3130,46 @@ function Writing({ me, chatId }: { me: string; chatId: string }) {
  * What the assistant said. A long reply shows its first lines, with the rest a tap away; one with
  * code shows whole, the code as code, since code read three lines at a time is no use.
  */
-function Reply({ text, whole = false }: { text: string; whole?: boolean }) {
+function Reply({
+  text: all,
+  whole = false,
+  choices,
+  children,
+}: {
+  text: string;
+  whole?: boolean;
+  /** What it offers to choose from, drawn under it (`children`) instead of written out in it. */
+  choices?: Choices;
+  children?: React.ReactNode;
+}) {
+  const text = choices ? choices.before : all;
   const [open, setOpen] = useState(false);
   const parts = replyParts(text);
   const coded = parts.some((p) => p.code);
   const long = !whole && !coded && text.length > LONG_REPLY;
-  return (
+  const said = (
     <div className="flex items-start gap-2">
       <Mark />
       <div
         className={`${coded ? "min-w-0 flex-1" : "w-fit"} max-w-[85%] space-y-2 rounded-2xl rounded-tl-md bg-slate-100 px-3 py-2 text-sm text-slate-800 dark:bg-slate-800 dark:text-slate-100`}
       >
-        {coded ? (
-          parts.map((part, i) =>
-            part.code ? (
-              <pre
-                key={i}
-                className="overflow-x-auto rounded-lg bg-slate-900 p-2.5 font-mono text-xs leading-relaxed text-slate-100 dark:bg-slate-950"
-                data-testid="assistant-reply-code"
-              >
-                <code>{part.text}</code>
-              </pre>
-            ) : (
-              <p key={i} className="whitespace-pre-wrap break-words">
-                {part.text}
-              </p>
-            ),
-          )
-        ) : (
-          <p className={`whitespace-pre-wrap break-words ${long && !open ? "line-clamp-3" : ""}`}>{text}</p>
-        )}
+        {coded
+          ? parts.map((part, i) =>
+              part.code ? (
+                <pre
+                  key={i}
+                  className="overflow-x-auto rounded-lg bg-slate-900 p-2.5 font-mono text-xs leading-relaxed text-slate-100 dark:bg-slate-950"
+                  data-testid="assistant-reply-code"
+                >
+                  <code>{part.text}</code>
+                </pre>
+              ) : (
+                <p key={i} className="whitespace-pre-wrap break-words">
+                  {part.text}
+                </p>
+              ),
+            )
+          : text && <p className={`whitespace-pre-wrap break-words ${long && !open ? "line-clamp-3" : ""}`}>{text}</p>}
         {long && (
           <button
             type="button"
@@ -3100,8 +3181,18 @@ function Reply({ text, whole = false }: { text: string; whole?: boolean }) {
             {open ? "Less" : "More"}
           </button>
         )}
+        {/* Never folded away: it is what the person is to answer. */}
+        {choices && <p className="whitespace-pre-wrap break-words font-medium">{choices.asks}</p>}
       </div>
     </div>
+  );
+  return children ? (
+    <div className="space-y-2">
+      {said}
+      {children}
+    </div>
+  ) : (
+    said
   );
 }
 

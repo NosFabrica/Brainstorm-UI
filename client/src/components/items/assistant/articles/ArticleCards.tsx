@@ -5,6 +5,7 @@
 import type { MouseEvent } from "react";
 import { FileText, PenLine } from "lucide-react";
 import { Link } from "wouter";
+import { ChoiceList } from "@/components/items/assistant/ChoiceList";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { minutesToRead, wordCount } from "@/lib/articles/article";
@@ -12,33 +13,34 @@ import { useArticleDrafts } from "@/lib/articles/drafts";
 import type { ArticlePlan } from "@/lib/assistant/articles/articles";
 import type { ArticleEntry } from "./entries";
 
+/** What picking an angle says. */
+export const angleSaid = ({ name, about }: { name: string; about: string }) => `${name}: ${about}`;
+
 export function PlanCard({
   plan,
   live,
+  picked,
   onSay,
   onBegin,
 }: {
   plan: ArticlePlan;
   /** Whether it is still to be chosen from: not once something was said after it. */
   live: boolean;
+  /** Of angles, the one picked, or the one a number typed means; -1 for none. */
+  picked?: number;
   onSay: (text: string) => void;
   onBegin: (plan: { title: string; outline: string[] }) => void;
 }) {
   if ("angles" in plan)
     return (
-      <div className="space-y-2 pl-8" role="group" aria-label="Ways to write it" data-testid="assistant-plan">
-        {plan.angles.map((angle) => (
-          <button
-            key={angle.name}
-            type="button"
-            disabled={!live}
-            onClick={() => onSay(`${angle.name}: ${angle.about}`)}
-            className="block min-h-11 w-full rounded-xl border border-border bg-card px-3 py-2 text-left enabled:hover:border-brand-primary/50 enabled:hover:bg-muted disabled:opacity-60"
-          >
-            <span className="block text-sm font-semibold text-slate-900 dark:text-slate-100">{angle.name}</span>
-            <span className="block text-sm text-slate-600 dark:text-slate-300">{angle.about}</span>
-          </button>
-        ))}
+      <div data-testid="assistant-plan">
+        <ChoiceList
+          label="Ways to write it"
+          options={plan.angles.map(({ name, about }) => ({ label: name, about }))}
+          live={live}
+          picked={picked}
+          onPick={(i) => onSay(angleSaid(plan.angles[i]))}
+        />
       </div>
     );
   return (

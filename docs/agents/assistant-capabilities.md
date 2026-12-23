@@ -150,6 +150,14 @@ ends the whole turn: keep throws for what is truly broken.
    - re-record `lib/assistant/prompt.snapshot.md` (`npx vitest run client/src/lib/assistant/prompt.characterisation -u`) and
      read its diff: it is what every model call now carries.
 
+## Something to choose
+
+No tool is needed to ask the person which way to go. A reply that ends on a question with two or more ways to
+answer it is read for them (`lib/assistant/choices.ts`) and drawn as numbered buttons (`ChoiceList`): pressing one,
+or typing its number, says it. The model is told how to write them in
+`brainstorm-assistant-skills/core/choosing.md`, and what a model writes in its own way is read too. A card with
+choices of its own (an article's angles, which book) uses `ChoiceList` as well, and takes the numbers for its turn.
+
 ## Rules for tools
 
 - **Short descriptions.** A tool's description is sent on every call where it is offered. Say what it does,
