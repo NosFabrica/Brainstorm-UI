@@ -28,6 +28,7 @@ import { AssistantPageContext, type AssistantPage } from "@/hooks/useAssistantPa
 import type { OnScreen } from "@/lib/assistant/screen/screen";
 import type { HeaderEvent } from "@/lib/conceptResolution";
 import { lazyWithReload } from "@/lib/lazyWithReload";
+import { forgetOpenedPosts, sawPost } from "@/lib/openedPosts";
 
 const AssistantDrawer = lazyWithReload(() =>
   import("@/components/items/assistant/AssistantDrawer").then((m) => ({ default: m.AssistantDrawer })),
@@ -51,6 +52,7 @@ export function AssistantProvider({ children }: { children: ReactNode }) {
     setSaidTo(whose);
     setSay(null);
     setHelping(null);
+    forgetOpenedPosts();
   }
   // Where it draws itself full size, while its own page is the one on screen.
   const [slot, setSlot] = useState<HTMLElement | null>(null);
@@ -82,7 +84,10 @@ export function AssistantProvider({ children }: { children: ReactNode }) {
           setHelping({ ask, signal, done, failed });
         }),
       setPageList,
-      setOnScreen,
+      setOnScreen: (on) => {
+        if (on?.kind === "post") sawPost(on.on);
+        setOnScreen(on);
+      },
     }),
     [],
   );
