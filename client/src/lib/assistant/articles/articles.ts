@@ -16,11 +16,13 @@ import {
   type ArticleChange,
   type ArticleDraft,
   type StoryChange,
+  withoutTitle,
 } from "@/lib/articles/article";
 import { withoutNewPhotos } from "@/lib/articles/photos";
 import { topicOf } from "@/lib/articles/template";
 import { DRAFTED } from "@/lib/assistant/claims";
-import type { CapabilityModule, ToolSpec } from "@/lib/assistant/types";
+import type { CapabilityModule, ToolSpec, TurnContext } from "@/lib/assistant/types";
+import { lengthOf, wordsIn } from "@/lib/assistant/writing/words";
 
 export const PLAN_ARTICLE = "plan_article";
 export const DRAFT_ARTICLE = "draft_article";
@@ -45,7 +47,7 @@ export interface ArticleMade {
   id: string;
   title: string;
   did: "drafted" | "suggested";
-  /** Drafted with posts of the person's own to write it by, as a post is (lib/assistant `PostDraft`). */
+  /** Drafted with articles or posts of the person's own to write it by, as a post is (lib/assistant `PostDraft`). */
   voiced?: boolean;
 }
 
@@ -131,11 +133,20 @@ const words = (value: unknown) => (typeof value === "string" ? value.trim() : ""
 const lines = (value: unknown) => (Array.isArray(value) ? value.map(words).filter(Boolean) : []);
 const problem = (message: string) => ({ status: "problems", message });
 
-/** The story without its title over again, as models like to begin. */
-const withoutTitle = (story: string, title: string) => {
-  const [first, ...rest] = blocksOf(story);
-  const same = (s: string) => s.replace(/[^\p{L}\p{N}]+/gu, "").toLowerCase();
-  return first && /^#{1,2}\s/.test(first) && same(first) === same(title) ? rest.join("\n\n") : story;
+/** Fewer words than this, in the last few things they said, are a subject and a choice, and no notes. */
+const NOTES_LEAST = 40;
+const LAST_SAID = 3;
+/**
+ * Told with an outline only where they gave no notes, and not in the skill: told to all, it had
+ * things added to the articles of people who did.
+ */
+const FROM_THE_OUTLINE =
+  " If all they gave is a subject, the outline is what to write from once they say so: for a reader, from what is generally known, in full sentences, with no gaps left to fill, and not as a story of something they did.";
+
+/** Whether they have given a subject and little else. */
+const saidLittle = ({ history, said }: TurnContext) => {
+  const texts = [...history.flatMap((m) => (m.role === "user" ? [m.text] : [])), said].slice(-LAST_SAID);
+  return lengthOf(wordsIn(texts.join("\n"))) < NOTES_LEAST;
 };
 
 /** Whether a new suggestion is a second thought on the same words. */
@@ -166,7 +177,8 @@ export const articles: CapabilityModule = {
       const before = made.findIndex((m) => m.id === id);
       const [was] = before < 0 ? [] : made.splice(before, 1);
       const all = was?.did === "drafted" ? "drafted" : how;
-      made.push({ id, title, did: all, ...(all === "drafted" && turn.mine.length > 0 && { voiced: true }) });
+      const voiced = turn.mine.articles.length + turn.mine.posts.length > 0;
+      made.push({ id, title, did: all, ...(all === "drafted" && voiced && { voiced: true }) });
     };
 
     const plan = (input: Record<string, unknown>) => {
@@ -178,7 +190,8 @@ export const articles: CapabilityModule = {
       if (outline.length) plans.push({ title: words(input.title), outline });
       else if (angles.length > 1) plans.push({ angles });
       else return problem("Nothing was shown: give two to four angles, or an outline.");
-      return { status: "shown", message: "They can see it with its buttons. Don't write it out again." };
+      const next = outline.length && saidLittle(turn) ? FROM_THE_OUTLINE : "";
+      return { status: "shown", message: `They can see it with its buttons. Don't write it out again.${next}` };
     };
 
     const draft = async (input: Record<string, unknown>) => {
@@ -196,6 +209,7 @@ export const articles: CapabilityModule = {
       const looked = turn.desk.look({
         id,
         texts: [title, words(input.subtitle), body],
+        article: true,
         put: ([nextTitle, subtitle, story]) => {
           // Its writer may have been at it meanwhile: then it is theirs.
           const now = find(id);

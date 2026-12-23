@@ -37,7 +37,7 @@ const EVERYTHING: Partial<TurnDeps<Listed>> = {
   settings: async () => ({ kind: "choice", value: "" }),
   search: { run: async () => ({ found: [], more: false }) },
   relays: { me: "a".repeat(64) } as RelayBench,
-  voice: async () => ["gm, coffee first", "rain again"],
+  voice: { posts: async () => ["gm, coffee first", "rain again"] },
 };
 
 const CONFIGS: [string, Partial<TurnDeps<Listed>>][] = [
@@ -61,6 +61,7 @@ const CONFIGS: [string, Partial<TurnDeps<Listed>>][] = [
         now: () => Date.parse("2026-12-23T12:00:00Z") / 1000,
         held: () => undefined,
       },
+      voice: { ...EVERYTHING.voice!, articles: async () => ["# Night trams\n\nI asked at the depot."] },
       articles: {
         here: null,
         begun: () => [{ id: "a1", title: "Night trams", subtitle: "", body: "One.", topics: [], at: 1 }],
