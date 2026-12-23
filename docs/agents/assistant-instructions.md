@@ -97,7 +97,7 @@ by id, for what the search before the call missed.
 - **Write for the model, briefly.** Say what to do, in what order, and with which tool and inputs. Skip why
   it matters unless the model needs the reason to handle a case the instruction doesn't cover.
 - **For what the person publishes, say what to draft and leave how it reads to the rest.** What holds for every draft
-  is in `posts/writing.md`; how the person writes, and when to ask first, is code
+  is in `posts/writing.md`; how the person writes, and what is looked for in a draft, is code
   ([assistant-capabilities.md](assistant-capabilities.md), "Rules for tools"). A long list of what not
   to write was tried in the prompt, and readers found the drafts no better for it.
 - **Nothing about this person or this screen.** A pubkey, the list on screen, today's date go in a capability's

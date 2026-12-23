@@ -3,6 +3,7 @@
  * build checks of each file (./plugin), and what only the app can say: that the tools they name are
  * real, that each area is a capability's, and that a body names no tool it isn't sent with.
  */
+import { openDesk } from "@/lib/assistant/writing/writing";
 import fs from "fs";
 import path from "path";
 import { describe, expect, it } from "vitest";
@@ -402,6 +403,11 @@ describe("an instruction that can't be loaded", () => {
     ended: false,
     mine: [],
     toAsk: () => null,
+    desk: openDesk(
+      () => [],
+      () => [],
+      () => [],
+    ),
   };
 
   it("is told by its summary before the first call, and the turn goes on", async () => {

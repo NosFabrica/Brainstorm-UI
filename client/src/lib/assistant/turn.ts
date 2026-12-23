@@ -22,6 +22,7 @@ import { DRAFT_POST } from "@/lib/assistant/posts/posts";
 import { postsDrafted, withRoom } from "@/lib/assistant/history";
 import { openAsk } from "@/lib/assistant/writing/ask";
 import { voice } from "@/lib/assistant/writing/voice";
+import { openDesk } from "@/lib/assistant/writing/writing";
 import { inTime } from "@/lib/inTime";
 import type {
   AgentMessage,
@@ -93,6 +94,7 @@ export async function assistantTurn<T extends { tags: string[][] }>(
     doing: (step) => {
       if (!ended) deps.doing?.(step);
     },
+    desk: openDesk(heardNow, toldNow, () => mine),
     toAsk: openAsk(heardNow, toldNow),
     get mine() {
       return mine;

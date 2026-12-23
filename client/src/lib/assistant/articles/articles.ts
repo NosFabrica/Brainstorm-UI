@@ -193,7 +193,19 @@ export const articles: CapabilityModule = {
       if (!bench.keep({ ...newArticle(id), title, subtitle: words(input.subtitle), body, topics }))
         return problem("Nothing was drafted: this browser is out of room to keep it. Say so.");
       did(id, title, "drafted");
-      return { status: "drafted", id, words: wordCount(body), published: false };
+      const looked = turn.desk.look({
+        id,
+        texts: [title, words(input.subtitle), body],
+        put: ([nextTitle, subtitle, story]) => {
+          // Its writer may have been at it meanwhile: then it is theirs.
+          const now = find(id);
+          if (!now || now.body !== body || now.title !== title || now.subtitle !== words(input.subtitle)) return false;
+          if (!bench.keep({ ...now, title: nextTitle, subtitle, body: story })) return false;
+          did(id, nextTitle, "drafted");
+          return true;
+        },
+      });
+      return { status: "drafted", id, words: wordCount(body), published: false, ...looked };
     };
 
     /** The article a call is about, or what to tell the model where that isn't plain. */

@@ -275,14 +275,29 @@ export const posts: CapabilityModule = {
           ...(as !== "post" && { to: (on.answers ?? on.quotes)!.author }),
           ...(who.length && { people: Object.fromEntries(who.map((w) => [`@${w.person.name}`, w.told])) }),
         },
+        before && textsOf(before),
       );
     };
 
-    const put = (post: PostDraft, said: Record<string, unknown>) => {
+    const put = (post: PostDraft, said: Record<string, unknown>, before?: string[]) => {
       const at = drafted.findIndex((p) => p.key === post.key);
       if (at >= 0) drafted.splice(at, 1);
       drafted.push({ ...post, ...(turn.mine.length > 0 && { voiced: true }) });
-      return { status: "drafted", id: post.key, ...said, published: false };
+      const on = post.answers ?? post.quotes;
+      const looked = turn.desk.look({
+        id: post.key,
+        texts: textsOf(post),
+        said: before,
+        read: on && [on.event.content],
+        names: post.people?.map((person) => person.name),
+        put: ([text, ...then]) => {
+          const now = drafted.findIndex((p) => p.key === post.key);
+          if (now < 0) return false;
+          drafted[now] = { ...drafted[now], text, ...(then.length && { then }) };
+          return true;
+        },
+      });
+      return { status: "drafted", id: post.key, ...said, published: false, ...looked };
     };
 
     return {
