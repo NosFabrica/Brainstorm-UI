@@ -234,6 +234,28 @@ describe("the events they said they're going to", () => {
     expect(it.parts!()).toMatchObject({ found: [{ things: [{ title: "Tram Night" }] }] });
   });
 
+  it("are told apart from those listed for hosts who aren't here, whose cards have no answer to press", async () => {
+    const events = [
+      thing("Tram Night", "Ana", { act: { do: "go" } }),
+      thing("Tarot", "A hall", { act: { do: "see" } }),
+      thing("Honey", "Bo", { act: { do: "see" }, what: "shop" }),
+    ];
+    const run = async (deps: object) => {
+      const read = { ...going(events), ask: ask({ what: "events" }) };
+      const out = await open({ find: async () => read, ...deps }).run(
+        { id: "1", name: FIND_THINGS, input: { what: "events" } } as never,
+        0,
+      );
+      return (out as { found: { rsvp?: string }[] }).found.map((f) => f.rsvp);
+    };
+    expect(await run({ going: vi.fn() })).toEqual([
+      expect.stringMatching(/on its card/),
+      expect.stringMatching(/^not here.*See details/),
+      undefined,
+    ]);
+    expect(await run({})).toEqual([undefined, undefined, undefined]);
+  });
+
   it("says there are none, and never that of those it couldn't find", async () => {
     expect(await open({ going: async () => going([]) }).run(call({}), 0)).toMatchObject({
       status: "none",

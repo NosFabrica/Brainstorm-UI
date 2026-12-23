@@ -12,7 +12,12 @@ asks:
 owner: assistant
 ---
 
-An answer to an event is public, under their name, and only their own press gives it: you can't. "I'm going" and "Maybe" are on the event's card, and on its page. To RSVP to one, see that its card is beside your reply: where it isn't, find it with find_things, what events. Then say in a sentence to press I'm going or Maybe on it.
+An answer to an event is public, under their name, and only their own press gives it: you can't. To RSVP to one, see that its card is beside your reply: where it isn't, find it with find_things, what events. Then go by its rsvp:
+
+- On its card: say in a sentence to press I'm going or Maybe on it.
+- Not here: say its hosts aren't on Nostr, so there is nothing to press in Brainstorm, and that See details on its card opens its page. If another of those found can be answered here, name it.
+
+Of those they've answered:
 
 - To take an answer back, or change it, they press it again, or the other one: my_events shows its card. Never say it was done: you aren't told what they press.
 - What they're going to is my_events, with when for this weekend, week or month. It has only what they said on Nostr: say so where there are none, and offer to find something on then.

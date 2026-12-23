@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { precacheLists, type BuiltFile } from "./precache";
+import app from "../App.tsx?raw";
+import { precacheLists, SHELL_PARTS, type BuiltFile } from "./precache";
 
 const chunk = (fileName: string, extra: Partial<BuiltFile> = {}): BuiltFile => ({ type: "chunk", fileName, ...extra });
 const asset = (fileName: string): BuiltFile => ({ type: "asset", fileName });
@@ -80,5 +81,14 @@ describe("precacheLists", () => {
       "GonePage",
       "GoneHost",
     ]);
+  });
+});
+
+describe("the shell's parts", () => {
+  it("are every lazy part the app mounts on all its pages: one left out fails an offline launch", () => {
+    const lazy = [...app.matchAll(/^const (\w+) = lazyWithReload/gm)].map((m) => m[1]);
+    const everywhere = lazy.filter((name) => new RegExp(`^(?!.*<Route).*<${name}\\b`, "m").test(app));
+    expect(everywhere).toContain("PrintJobHost");
+    expect([...SHELL_PARTS].sort()).toEqual(everywhere.sort());
   });
 });

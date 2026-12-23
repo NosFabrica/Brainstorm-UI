@@ -41,7 +41,7 @@ export const APP_SCREENS = [
  * App-wide parts the entry loads lazily (App.tsx mounts them on every page):
  * without them in the shell, an offline launch fails on their import.
  */
-export const SHELL_PARTS = ["PrintJobHost", "RoutstrPurchaseHost"];
+export const SHELL_PARTS = ["PrintJobHost", "NoticesHost", "RoutstrPurchaseHost", "DemoScoreDisplaySwitcher"];
 
 /**
  * A lazy chunk's module name: `/…/pages/MessagesPage.tsx` → `MessagesPage`. Rollup names no module for
