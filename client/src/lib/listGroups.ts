@@ -48,7 +48,7 @@ const isPeoplePack = (e: EventLike) =>
 
 /**
  * Lists must earn their place: untitled or empty ones are app
- * machine-state, not content (Benjamin's "forced and off" browse).
+ * machine-state, not content.
  * People-packs — the lists a searcher actually wants — lead.
  */
 export function listsWorthShowing<H extends { event: EventLike & { content: string } }>(hits: H[]): H[] {
