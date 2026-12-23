@@ -222,7 +222,7 @@ export function evalDeps(model: Model): TurnDeps<Listed> {
         read: foundThing(72, "Why trams should run all night", "Dee", { do: "read" }, "Dec 20, 2026 · 4 min read"),
         shop: foundThing(73, "Wildflower honey", "Bo", { do: "buy", to: "https://bees.test/honey" }, "€12 · Crete"),
         apps: foundThing(74, "Amber", "Ana", { do: "get", to: "https://zapstore.dev/apps/x" }, "Signs for you"),
-        events: foundThing(75, "Tram Night", "Tram Friends", { do: "see" }, "Sat, Jan 9, 2027 · 8:00 PM · Lisbon"),
+        events: foundThing(75, "Tram Night", "Tram Friends", { do: "go" }, "Sat, Jan 9, 2027 · 8:00 PM · Lisbon"),
         places: foundThing(76, "Tram Coffee", "", { do: "see" }, "Cafe · Lisbon"),
         recipes: foundThing(77, "Sourdough", "Dee", { do: "read" }, "Nov 2, 2026 · 3 min read"),
         books: foundThing(78, "Night Trams", "", { do: "read" }, "Abel Marlow · 1998"),
@@ -239,6 +239,18 @@ export function evalDeps(model: Model): TurnDeps<Listed> {
       const near = ask.what === "listen" && /^able marlow$/i.test(ask.words) ? { near: ["Abel Marlow"] } : {};
       return { ask, things: [things[ask.what]], feeds: [], more: false, href: "/", ...near };
     },
+    going: async (when) => ({
+      ask: { what: "events", words: "", fresh: false, mine: true, ...(when && { when }) },
+      things: [
+        {
+          ...foundThing(88, "Depot open day", "Tram Friends", { do: "go" }, "Sun, Jan 10, 2027 · 2:00 PM · Lisbon"),
+          said: "going",
+        },
+      ],
+      feeds: [],
+      more: false,
+      href: "/",
+    }),
     // Ana answered a post of theirs, and Bo reposted it; two strangers wrote as well.
     notices: async ({ answersOnly }) => ({
       shown: REACHED.filter((s) => !answersOnly || s.row.what === "reply"),

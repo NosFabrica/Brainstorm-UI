@@ -421,7 +421,7 @@ Today is 2026-01-01. Reckon since: and until: from it for "this week", "yesterda
 
 ## Everything the drawer offers, with answering switched on
 
-15348 characters of system prompt, 19048 of tools (21): 34396 in all.
+15348 characters of system prompt, 19502 of tools (22): 34850 in all.
 
 ### System prompt
 
@@ -597,6 +597,7 @@ Today is 2026-01-01. Reckon since: and until: from it for "this week", "yesterda
 - `read_setting` (681 characters)
 - `change_setting` (819 characters)
 - `find_things` (1980 characters)
+- `my_events` (454 characters)
 - `search_relay` (2649 characters)
 - `work_with_relays` (443 characters)
 - `find_instructions` (484 characters)
@@ -1123,6 +1124,26 @@ Today is 2026-01-01. Reckon since: and until: from it for "this week", "yesterda
       "required": [
         "what"
       ],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "my_events",
+    "description": "The events still to come that the person said they're going to, or might, shown to them as cards beside your reply. Each card has its own buttons to change that or take it back: you can't press them, and only their press answers an event.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "when": {
+          "type": "string",
+          "enum": [
+            "today",
+            "weekend",
+            "week",
+            "month"
+          ],
+          "description": "Only those on then."
+        }
+      },
       "additionalProperties": false
     }
   },

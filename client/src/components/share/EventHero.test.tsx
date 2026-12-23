@@ -52,7 +52,8 @@ const calendarsMock = vi.hoisted(() => vi.fn(async (_filters: unknown[]) => [] a
 
 const openLightboxMock = vi.fn();
 vi.mock("@/components/share/Lightbox", () => ({ useLightbox: () => openLightboxMock }));
-import { EventHero, icsRecordOf } from "./EventHero";
+import { icsRecordOf } from "@/lib/eventCalendar";
+import { EventHero } from "./EventHero";
 
 const NOW = Math.floor(Date.now() / 1000);
 const v4v = {

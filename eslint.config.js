@@ -217,7 +217,6 @@ export const DEFERRED_STORE_READS = {
     "components/share/DesignationHero.tsx",
     "components/share/EventHero.tsx",
     "components/share/ListingRelated.tsx",
-    "components/share/RsvpButton.tsx",
     "components/share/TrustReviews.tsx",
     "hooks/useAppEndorsements.ts",
     "hooks/useArtistCatalogue.ts",
@@ -228,6 +227,7 @@ export const DEFERRED_STORE_READS = {
     "hooks/usePersonContent.ts",
     "hooks/usePersonEndorsements.ts",
     "hooks/usePodcastIndexMusic.ts",
+    "hooks/useRsvp.ts",
     "hooks/useSpecsForKind.ts",
   ],
 };

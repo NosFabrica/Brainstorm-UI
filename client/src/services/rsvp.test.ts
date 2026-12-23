@@ -45,7 +45,7 @@ const searchReqMock = vi.fn((_filter: unknown) => {
 });
 vi.mock("@/lib/searchRelay", () => ({ searchRelay: () => ({ req: (f: unknown) => searchReqMock(f) }) }));
 
-import { __resetRsvpCache, fetchMyRsvp, publishRsvp, withdrawRsvp } from "./rsvp";
+import { __resetRsvpCache, fetchMyRsvp, fetchMyRsvps, publishRsvp, rememberMyRsvp, withdrawRsvp } from "./rsvp";
 import { eventStore } from "@/lib/eventStore";
 
 /** What the store answers an add with: the event, kept, unless a case says otherwise. */
@@ -86,7 +86,16 @@ describe("publishRsvp", () => {
     expect(tag("p")).toEqual(["p", HOST]);
     expect(tag("d")?.[1]).toMatch(/^[\w-]{8,}$/);
     expect(publishMock).toHaveBeenCalledTimes(1);
-    expect(res.event).toMatchObject({ id: "signed-id", kind: 31925 });
+    expect(res.mine).toMatchObject({ id: "signed-id", status: "accepted" });
+  });
+
+  it("changes the answer given rather than give a second one, and is newer than it", async () => {
+    const at = Math.floor(Date.now() / 1000) + 5;
+    await publishRsvp(meetup, "tentative", { id: "r1", d: "first", status: "accepted", at });
+    const template = signAsMock.mock.calls[0][1] as { tags: string[][]; created_at: number };
+    expect(template.tags).toContainEqual(["d", "first"]);
+    expect(template.tags).toContainEqual(["status", "tentative"]);
+    expect(template.created_at).toBe(at + 1);
   });
 
   it("refuses a signed-out reader and the event's own host, without touching the signer", async () => {
@@ -146,7 +155,37 @@ describe("fetchMyRsvp", () => {
     searchSubject!.next({ type: "EVENT", event: rsvpOf("forged", "declined", 300) });
     searchSubject!.next({ type: "EVENT", event: rsvpOf("theirs", "declined", 400, HOST) });
     searchSubject!.next({ type: "EOSE" });
-    expect(await p).toEqual({ id: "mine", d: "mine", status: "tentative" });
+    expect(await p).toEqual({ id: "mine", d: "mine", status: "tentative", at: 100 });
+  });
+
+  it("knows an answer given here before the relay has it", async () => {
+    rememberMyRsvp(meetup, ME, { id: "r2", d: "d2", status: "accepted", at: 5 });
+    expect(await fetchMyRsvp(meetup, ME)).toMatchObject({ id: "r2" });
+    expect(searchReqMock).not.toHaveBeenCalled();
+  });
+
+  it("reads every event I answered, by my newest answer to each", async () => {
+    const other = (id: string, status: string, at: number) => {
+      const e = rsvpOf(id, status, at);
+      return { ...e, tags: [["a", `31922:${HOST}:fair`], ...e.tags.slice(1)] };
+    };
+    const p = fetchMyRsvps(ME);
+    await vi.waitFor(() => expect(searchReqMock).toHaveBeenCalledTimes(1));
+    for (const event of [
+      rsvpOf("old", "accepted", 100),
+      rsvpOf("new", "declined", 200),
+      other("fair", "tentative", 50),
+      rsvpOf("theirs", "accepted", 300, HOST),
+    ])
+      searchSubject!.next({ type: "EVENT", event });
+    searchSubject!.next({ type: "EOSE" });
+    expect(await p).toEqual({
+      answered: true,
+      byAddress: new Map([
+        [`31923:${HOST}:north-chicago-sep`, "declined"],
+        [`31922:${HOST}:fair`, "tentative"],
+      ]),
+    });
   });
 
   // A timeout is not "never answered": it must not be remembered for the session.
@@ -189,7 +228,7 @@ describe("fetchMyRsvp", () => {
     searchSubject!.next({ type: "EVENT", event: rsvp("old", "tentative", 100, "d1") });
     searchSubject!.next({ type: "EVENT", event: rsvp("new", "accepted", 200, "d2") });
     searchSubject!.next({ type: "EOSE" });
-    expect(await p).toEqual({ id: "new", d: "d2", status: "accepted" });
+    expect(await p).toEqual({ id: "new", d: "d2", status: "accepted", at: 200 });
   });
 
   it("is null when I never answered", async () => {

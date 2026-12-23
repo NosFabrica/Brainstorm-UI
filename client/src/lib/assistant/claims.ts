@@ -48,6 +48,14 @@ export const ACTED: Claim = {
   instead: "Nothing was done. Ask me again, saying who or which post you mean.",
 };
 
+/** No tool makes it true: an RSVP is the person's own press. */
+export const ANSWERED: Claim = {
+  said: new RegExp(`${I_HAVE}(?:RSVP(?:['’]?e?d)\\b|marked you (?:as|down)\\b|(?:put|signed) you (?:down|up)\\b)`, "i"),
+  by: /^(?!)/,
+  not: "nobody was told they're going: only the person's own press on the event's card says it",
+  instead: "I can't RSVP for you. Press I'm going or Maybe on the event's card, or on its page.",
+};
+
 export const BUILT: Claim = {
   said: new RegExp(`${I_HAVE}(?:built|made|put together|updated)\\b[^.\\n]{0,60}\\bscreen\\b`, "i"),
   by: /^run_screen$/,

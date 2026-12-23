@@ -41,12 +41,14 @@ import { steppingAside } from "@/components/items/assistant/stepAside";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { MediaImg } from "@/components/ui/media-img";
+import { useActiveAccountDisplay } from "@/hooks/useActiveAccountDisplay";
 import { FINDS, type FindRead, type FindWhat, type FoundThing } from "@/lib/assistant/find/find";
 import { setPlaylist, toggleTrack, useTrackPlayer } from "@/lib/audioPlayer";
 import { publicOrigin } from "@/lib/publicOrigin";
 import { eventPath } from "@/lib/shareId";
 import { TAB_LABELS } from "@/services/search/tabs";
 import { cn } from "@/lib/utils";
+import { GoingRow, goingTo } from "./GoingRow";
 
 const LiveVideoPlayer = lazy(() =>
   import("@/components/share/LiveVideoPlayer").then((m) => ({ default: m.LiveVideoPlayer })),
@@ -161,6 +163,16 @@ function FoundRow({ thing, what, onPlay }: { thing: FoundThing; what: FindWhat; 
   const [watching, setWatching] = useState(false);
   const [broken, setBroken] = useState(false);
   const { act, event } = thing;
+  const going = goingTo(thing, useActiveAccountDisplay()?.pubkey);
+  const menu = event && (
+    <RowMenu
+      event={event}
+      author={thing.by}
+      at={`found-${thing.id}`}
+      link={publicOrigin() + eventPath(event)}
+      className="ml-auto"
+    />
+  );
   const Kind = FIND_ICONS[what];
   const none = (
     <span className="flex h-full w-full items-center justify-center">
@@ -225,47 +237,43 @@ function FoundRow({ thing, what, onPlay }: { thing: FoundThing; what: FindWhat; 
               {thing.line}
             </p>
           )}
-          <div className="mt-2 flex items-center gap-1">
-            {act.do === "play" && <PlayButton thing={thing} src={act.src} onPlay={onPlay} />}
-            {act.do === "watch" && (
-              <Button
-                type="button"
-                size="sm"
-                variant={watching ? "outline" : "primary"}
-                className={PILL}
-                aria-label={`${watching ? "Close" : "Watch"} ${thing.title}`}
-                onClick={() => {
-                  setBroken(false);
-                  setWatching((was) => !was);
-                }}
-              >
-                {watching ? <X aria-hidden /> : <Play aria-hidden />}
-                {watching ? "Close" : "Watch"}
-              </Button>
-            )}
-            {act.do === "read" && <PageButton thing={thing} to={thing.href} says="Read" icon={BookOpen} />}
-            {act.do === "buy" && (
-              <PageButton
-                thing={thing}
-                to={act.to ?? thing.href}
-                says="View and buy"
-                icon={act.to ? ExternalLink : ShoppingBag}
-              />
-            )}
-            {act.do === "see" && (
-              <PageButton thing={thing} to={thing.href} says={SEE[what] ?? "View"} icon={ArrowRight} />
-            )}
-            {act.do === "get" && <PageButton thing={thing} to={act.to} says="Get the app" icon={Download} />}
-            {event && (
-              <RowMenu
-                event={event}
-                author={thing.by}
-                at={`found-${thing.id}`}
-                link={publicOrigin() + eventPath(event)}
-                className="ml-auto"
-              />
-            )}
-          </div>
+          {going ? (
+            <GoingRow event={going} title={thing.title} menu={menu} />
+          ) : (
+            <div className="mt-2 flex items-center gap-1">
+              {act.do === "play" && <PlayButton thing={thing} src={act.src} onPlay={onPlay} />}
+              {act.do === "watch" && (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant={watching ? "outline" : "primary"}
+                  className={PILL}
+                  aria-label={`${watching ? "Close" : "Watch"} ${thing.title}`}
+                  onClick={() => {
+                    setBroken(false);
+                    setWatching((was) => !was);
+                  }}
+                >
+                  {watching ? <X aria-hidden /> : <Play aria-hidden />}
+                  {watching ? "Close" : "Watch"}
+                </Button>
+              )}
+              {act.do === "read" && <PageButton thing={thing} to={thing.href} says="Read" icon={BookOpen} />}
+              {act.do === "buy" && (
+                <PageButton
+                  thing={thing}
+                  to={act.to ?? thing.href}
+                  says="View and buy"
+                  icon={act.to ? ExternalLink : ShoppingBag}
+                />
+              )}
+              {(act.do === "see" || act.do === "go") && (
+                <PageButton thing={thing} to={thing.href} says={SEE[what] ?? "View"} icon={ArrowRight} />
+              )}
+              {act.do === "get" && <PageButton thing={thing} to={act.to} says="Get the app" icon={Download} />}
+              {menu}
+            </div>
+          )}
           {broken && (
             <p role="alert" className="mt-1.5 text-xs text-slate-500 dark:text-slate-400">
               This stream won&apos;t play here. Its page may have another way to watch it.
@@ -286,6 +294,7 @@ const nearSaid = (near: string[]) =>
 
 export function FoundCards({ read, onOpen }: { read: FindRead; onOpen: (e: MouseEvent) => void }) {
   const { ask, things, feeds, near, href } = read;
+  const me = useActiveAccountDisplay()?.pubkey;
   const [open, setOpen] = useState(false);
   const songs = things.flatMap((t) => (t.act.do === "play" ? [{ id: t.id, src: t.act.src, ...trackOf(t) }] : []));
   return (
@@ -300,6 +309,11 @@ export function FoundCards({ read, onOpen }: { read: FindRead; onOpen: (e: Mouse
           <FoundRow key={thing.id} thing={thing} what={ask.what} onPlay={() => setPlaylist(songs)} />
         ))}
       </ul>
+      {things.some((t) => goingTo(t, me)) && (
+        <p className="border-t border-slate-100 px-3 py-2 text-xs text-slate-500 dark:border-slate-800 dark:text-slate-400">
+          Your answer is public, under your name. Press it again to take it back.
+        </p>
+      )}
       {feeds.length > 0 && (
         <div className="border-t border-slate-100 px-3 py-1 dark:border-slate-800">
           <button
@@ -329,12 +343,15 @@ export function FoundCards({ read, onOpen }: { read: FindRead; onOpen: (e: Mouse
           )}
         </div>
       )}
-      <Link
-        href={href}
-        className="block border-t border-slate-100 px-3 py-3 text-sm font-semibold text-brand-link hover:underline dark:border-slate-800"
-      >
-        See all in {TABS[FINDS[ask.what].tab]}
-      </Link>
+      {/* Their own events have no page of them all: these are all of them. */}
+      {!ask.mine && (
+        <Link
+          href={href}
+          className="block border-t border-slate-100 px-3 py-3 text-sm font-semibold text-brand-link hover:underline dark:border-slate-800"
+        >
+          See all in {TABS[FINDS[ask.what].tab]}
+        </Link>
+      )}
     </Card>
   );
 }

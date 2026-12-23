@@ -14,7 +14,11 @@ const h = vi.hoisted(() => ({
   inList: vi.fn(),
   list: vi.fn(),
   statuses: vi.fn(),
+  rsvps: vi.fn(),
+  once: vi.fn(),
 }));
+vi.mock("@/services/rsvp", () => ({ fetchMyRsvps: h.rsvps }));
+vi.mock("@/lib/searchOnce", () => ({ searchOnce: h.once }));
 vi.mock("@/services/assistant/search", () => ({ runAssistantSearch: h.search }));
 vi.mock("@/services/nostr", () => ({ fetchProfileMap: h.names }));
 vi.mock("@/services/search", () => ({ fetchGitStatuses: h.statuses }));
@@ -27,7 +31,7 @@ vi.mock("@/lib/wavlake", async (original) => ({
   wavlakeArtistTracks: h.by,
 }));
 
-import { findThings, type Listed } from "./find";
+import { findGoing, findThings, type Listed } from "./find";
 
 const DAY = 86_400;
 const now = () => Math.floor(Date.now() / 1000);
@@ -313,7 +317,7 @@ describe("somewhere to go", () => {
     const { things } = await find({ what: "events" });
     expect(things.map((t) => t.title)).toEqual(["Soon", "Later"]);
     expect(things[0].line).toMatch(/\d{4} · .+ · Fábrica Braço de Prata, Lisbon$/);
-    expect(things[0].act).toEqual({ do: "see" });
+    expect(things[0].act).toEqual({ do: "go" });
   });
 
   it("is within the days asked for", async () => {
@@ -586,5 +590,58 @@ describe("lists people made", () => {
     const { things } = await find({ what: "lists" });
     expect(things).toMatchObject([{ title: "Trams" }]);
     expect(things[0].line).not.toBe("Empty");
+  });
+});
+
+describe("the events they said they're going to", () => {
+  const held = (d: string, days: number) => ({
+    ...event(31923, [
+      ["title", d],
+      ["start", String(now() + days * DAY)],
+    ]),
+    tags: [
+      ["d", d],
+      ["title", d],
+      ["start", String(now() + days * DAY)],
+    ],
+  });
+  const at = (d: string) => `31923:${"a".repeat(64)}:${d}`;
+  const answered = (byAddress: Record<string, string>, finished = true) =>
+    h.rsvps.mockResolvedValue({ answered: finished, byAddress: new Map(Object.entries(byAddress)) });
+  beforeEach(() => h.names.mockResolvedValue(new Map()));
+
+  it("are those still to come they said yes or maybe to, the soonest first", async () => {
+    answered({
+      [at("fair")]: "tentative",
+      [at("night")]: "accepted",
+      [at("no")]: "declined",
+      [at("over")]: "accepted",
+    });
+    h.once.mockResolvedValue({ answered: true, events: [held("fair", 9), held("night", 2), held("over", -4)] });
+    const read = await findGoing("me");
+    expect(read.things.map((t) => [t.title, t.said])).toEqual([
+      ["night", "going"],
+      ["fair", "maybe"],
+    ]);
+    expect(read).not.toHaveProperty("lost");
+    expect(JSON.stringify(h.once.mock.calls[0][0])).not.toContain('"no"');
+  });
+
+  it("counts those whose event isn't found", async () => {
+    answered({ [at("night")]: "accepted", [at("gone")]: "accepted" });
+    h.once.mockResolvedValue({ answered: true, events: [held("night", 2)] });
+    expect(await findGoing("me")).toMatchObject({ lost: 1 });
+  });
+
+  it("fails where the relay didn't say, rather than have there be none", async () => {
+    answered({}, false);
+    await expect(findGoing("me")).rejects.toThrow("didn't answer");
+  });
+
+  it("asks for no events where they answered none", async () => {
+    h.once.mockClear();
+    answered({});
+    expect((await findGoing("me")).things).toEqual([]);
+    expect(h.once).not.toHaveBeenCalled();
   });
 });
