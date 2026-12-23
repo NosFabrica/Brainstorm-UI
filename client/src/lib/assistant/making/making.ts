@@ -7,6 +7,7 @@
  * lib/making's to work out. What it is told back names the weekday, so a wrong one is noticed.
  */
 import { DRAFTED } from "@/lib/assistant/claims";
+import { whichDay } from "@/lib/assistant/making/whichDay";
 import type { CapabilityModule, MadeDraft, ToolSpec } from "@/lib/assistant/types";
 import {
   ANSWERS_MOST,
@@ -111,6 +112,12 @@ export const making: CapabilityModule = {
     if (!bench) return null;
     const { allows, zone, now } = bench;
     const drafted: MadeDraft[] = [];
+    /** Which of two days they mean, where that is to be asked before anything is drafted. */
+    let asks: string | null = null;
+    const askWhich = (day: string | undefined) => {
+      asks ??= day && isDay(day) ? whichDay(day, dayAt(now(), zone), turn.said, turn.history) : null;
+      return asks && problem("they were asked which day they mean. Draft it with the one they say.");
+    };
 
     /** The draft being changed, where it is one of this kind. */
     const beforeOf = <W extends Making["what"]>(key: string | undefined, what: W) => {
@@ -146,6 +153,8 @@ export const making: CapabilityModule = {
       if (!makes.date) return problem("say which day it is. Ask them, if they haven't said.");
       for (const day of [makes.date, makes.endDate])
         if (day && !isDay(day)) return problem(`${day} isn't a day. Give it as YYYY-MM-DD.`);
+      const which = askWhich(given(input.date));
+      if (which) return which;
       for (const time of [makes.time, makes.endTime])
         if (time && !isTime(time)) return problem(`${time} isn't a 24-hour time. Give it as HH:MM, like 19:00.`);
       // Held somewhere, whose clock it is on is asked for, not taken to be the person's: a model that
@@ -185,6 +194,8 @@ export const making: CapabilityModule = {
       const before = beforeOf(given(input.replaces), "poll");
       const closes = closing(given(input.closes), before?.makes);
       if (closes === null) return problem("give closes as YYYY-MM-DDTHH:MM, or never.");
+      const which = askWhich(given(input.closes) ? closes?.date : undefined);
+      if (which) return which;
       const answers = Array.isArray(input.answers) ? input.answers.map((a) => given(a) ?? "").filter(Boolean) : null;
       const makes = trimmed<PollPlan>({
         what: "poll",
@@ -216,6 +227,7 @@ export const making: CapabilityModule = {
         const input = (call.input ?? {}) as Record<string, unknown>;
         return call.name === DRAFT_EVENT ? event(input) : poll(input);
       },
+      asks: () => asks,
       ending: () =>
         !drafted.length
           ? null

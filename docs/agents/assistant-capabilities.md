@@ -98,6 +98,8 @@ What a `Capability` can say, all optional but `id`, `tools`, `rules` and `run` (
 - `queue`: calls under one key run in order. Use it when one call's answer depends on the one before.
 - `reply`, `settled`: told before a reply's calls run, and once they all have.
 - `ending`: what the person reads when the model ends without a word. `ENDINGS_FIRST` orders them.
+- `asks`: a question only the person can answer, put to them in the app's own words, ending the turn without another
+  call to the model. For what a model told to ask doesn't: which of two days "next Friday" is (`making/whichDay`).
 - `parts`: its part of the turn's result (`TurnParts`).
 
 `run` returns what the model is told. Answer a call's failure in words the model can act on

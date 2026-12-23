@@ -258,6 +258,8 @@ export async function assistantTurn<T extends { tags: string[][] }>(
     );
     // Here and not as the next step begins: this may be the last.
     if (signal?.aborted) return stopped("");
+    const asks = open.map((c) => c.asks?.()).find((words) => !!words);
+    if (asks) return done(asks);
   }
   // Out of steps, not finished: what the person is told is kept in the conversation here too.
   return done(inPlainWords());
