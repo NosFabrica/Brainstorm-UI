@@ -11,7 +11,7 @@ vi.mock("@/lib/relayRouting", async (original) => ({
   relayHintFor: () => undefined,
 }));
 
-import { deletePost, publishArticle, publishNote, publishRepost } from "./notes";
+import { deletePost, publishArticle, publishNote, publishRepost, publishThread, type ThreadSent } from "./notes";
 
 const theirs = { id: "e".repeat(64), pubkey: "a".repeat(64), kind: 1, created_at: 1, content: "?", tags: [], sig: "s" };
 
@@ -90,4 +90,110 @@ describe("deleting one", () => {
     h.send.mockResolvedValue({ success: false });
     await expect(deletePost(mine)).rejects.toThrow(/No relay/);
   });
+});
+
+describe("publishing a thread", () => {
+  const thread = { text: "One.", then: ["Two.", "Three."] };
+  // Each signed event its own id, as real ones have.
+  const signing = () => {
+    let n = 0;
+    h.sign.mockImplementation(async (_: unknown, t: object) => ({
+      ...t,
+      id: String(++n).repeat(64),
+      pubkey: ME,
+      sig: "s",
+    }));
+  };
+  const sentTexts = () => h.send.mock.calls.map(([e]) => (e as NostrEvent).content);
+
+  it("sends them in order, each answering the one before, all under the first", async () => {
+    signing();
+    const steps: ThreadSent[] = [];
+    const out = await publishThread(thread, undefined, (now) => steps.push(now));
+    expect(sentTexts()).toEqual(["One.", "Two.", "Three."]);
+    const [one, two, three] = out;
+    expect(one.tags).toEqual([]);
+    expect(two.tags).toEqual([["e", one.id, "", "root", ME]]);
+    expect(three.tags).toEqual([
+      ["e", one.id, "", "root"],
+      ["e", two.id, "", "reply", ME],
+    ]);
+    // Later than the one before, or readers put them out of order.
+    expect(two.created_at).toBeGreaterThan(one.created_at);
+    expect(three.created_at).toBeGreaterThan(two.created_at);
+    expect(steps.map((s) => [s.out.length, !!s.signed])).toEqual([
+      [0, true],
+      [1, false],
+      [1, true],
+      [2, false],
+      [2, true],
+      [3, false],
+    ]);
+  });
+
+  it("stops where one doesn't go out, and goes on from there with the very same one", async () => {
+    signing();
+    let sent: ThreadSent | undefined;
+    const keep = (now: ThreadSent) => (sent = now);
+    h.send.mockResolvedValueOnce({ success: true }).mockResolvedValueOnce({ success: false });
+    await expect(publishThread(thread, undefined, keep)).rejects.toThrow(/No relay/);
+    expect(sent!.out).toHaveLength(1);
+    const waiting = sent!.signed!;
+    expect(waiting.content).toBe("Two.");
+    const out = await publishThread(thread, sent, keep);
+    expect(out[1]).toEqual(waiting);
+    expect(sentTexts()).toEqual(["One.", "Two.", "Two.", "Three."]);
+    // Signed once each: sent twice, it is one post.
+    expect(h.sign).toHaveBeenCalledTimes(3);
+  });
+
+  it("stops where the person says no to signing one, and leaves it theirs to change", async () => {
+    signing();
+    let sent: ThreadSent | undefined;
+    h.sign.mockImplementationOnce(async (_: unknown, t: object) => ({
+      ...t,
+      id: "1".repeat(64),
+      pubkey: ME,
+      sig: "s",
+    }));
+    h.sign.mockRejectedValueOnce(new Error("no"));
+    await expect(publishThread(thread, undefined, (now) => (sent = now))).rejects.toThrow("no");
+    expect(sent).toEqual({ out: [expect.objectContaining({ content: "One." })] });
+  });
+
+  it("signs none of it while a name in any of it could be several people, or one of them is empty", async () => {
+    const people = [{ name: "Maria", pubkey: null, choices: [{ pubkey: ME, name: "Maria L." }] }];
+    await expect(publishThread({ text: "One.", then: ["@Maria"], people }, undefined, () => {})).rejects.toThrow(
+      /Maria/,
+    );
+    await expect(publishThread({ text: "One.", then: [" "] }, undefined, () => {})).rejects.toThrow(/nothing/);
+    expect(h.sign).not.toHaveBeenCalled();
+  });
+
+  it("starting as a reply, stays in that conversation, and tells its author once", async () => {
+    signing();
+    const out = await publishThread({ ...thread, answers: { event: theirs, author: "Ana" } }, undefined, () => {});
+    expect(out[0].tags).toContainEqual(["p", theirs.pubkey]);
+    expect(out[1].tags).toEqual([
+      ["e", theirs.id, "", "root"],
+      ["e", out[0].id, "", "reply", ME],
+    ]);
+  });
+
+  it("won't go on under another account", async () => {
+    signing();
+    const other = { ...theirs, pubkey: "2".repeat(64) } as NostrEvent;
+    await expect(publishThread(thread, { out: [other] }, () => {})).rejects.toThrow(/account/);
+    expect(h.sign).not.toHaveBeenCalled();
+  });
+});
+
+it("asks for all of a thread to be deleted at once", async () => {
+  const mine = (id: string, tags: string[][] = []) =>
+    ({ ...theirs, id: id.repeat(64), pubkey: ME, tags }) as NostrEvent;
+  await deletePost(mine("1", [["p", "a".repeat(64)]]), mine("2", [["p", "a".repeat(64)]]));
+  const { tags } = h.sign.mock.calls[0][1] as NostrEvent;
+  expect(tags.filter((t) => t[0] === "e").map((t) => t[1])).toEqual(["1".repeat(64), "2".repeat(64)]);
+  expect(tags.filter((t) => t[0] === "k")).toEqual([["k", "1"]]);
+  expect(tags.filter((t) => t[0] === "p")).toHaveLength(1);
 });

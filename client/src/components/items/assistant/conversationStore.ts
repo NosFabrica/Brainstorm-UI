@@ -17,6 +17,7 @@ import { settingOf, type SettingChange } from "@/lib/assistant/settings/catalog"
 import { accountKey } from "@/lib/accountStorage";
 import type { ItemValues } from "@/lib/listItem";
 import type { PostWords } from "@/lib/postTemplate";
+import type { ThreadSent } from "@/services/notes";
 import { withAnswersShort } from "@/lib/assistant/turn";
 import { keptEntries, type Entry } from "./entries";
 
@@ -34,6 +35,8 @@ export type HeldChange = SettingChange & { state: ChangeState; heard: ChangeStat
 /** A post as it is held, until it is published or thrown away: its words, and what they are for. */
 export interface HeldPost extends PostWords {
   key: string;
+  /** How far its thread has got, where publishing it stopped partway: what goes on goes on from here. */
+  sent?: ThreadSent;
 }
 
 /** A draft as it is held: what it says, and what its address was made with. The item is written from these. */
@@ -59,6 +62,8 @@ export interface SavedConversation {
   changes?: HeldChange[];
   /** What was published, by the draft it was: an item, or a post. */
   added: Record<string, NostrEvent>;
+  /** Every post of each thread that was published, by the draft it was; its first is in `added` too. */
+  threads?: Record<string, NostrEvent[]>;
   /** The posts published from here that relays were then asked to delete, by the draft each was. */
   deleted?: string[];
   /**
@@ -308,6 +313,7 @@ const conversationOf = (kept: unknown): SavedConversation | null => {
           changes: c.changes.filter((h) => typeof h?.id === "string" && !!settingOf(h.setting)),
         }),
         added: c.added ?? {},
+        ...(c.threads && typeof c.threads === "object" && { threads: c.threads }),
         ...(Array.isArray(c.deleted) && { deleted: c.deleted.filter((key) => typeof key === "string") }),
         ...(typeof c.unheard?.text === "string" && { unheard: c.unheard }),
       }

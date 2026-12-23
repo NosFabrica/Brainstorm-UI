@@ -120,11 +120,11 @@ import { readFeed } from "@/services/assistant/feed";
 import { findThings } from "@/services/assistant/find";
 import { readNotices } from "@/services/assistant/notices";
 import { findPeople, findPost, type SeenPost } from "@/services/assistant/posts";
-import { deletePost, publishNote } from "@/services/notes";
+import { deletePost, publishNote, publishThread } from "@/services/notes";
 import { Opening, type LeftDraft } from "@/components/items/assistant/opening/Opening";
 import { LinkedPost, PostPicker } from "@/components/items/assistant/opening/PostPicker";
 import type { SlashItem } from "@/lib/assistant/instructions/format";
-import { postKindOf, type PostKind, type PostOn } from "@/lib/postTemplate";
+import { postKindOf, textsOf, type PostKind, type PostOn } from "@/lib/postTemplate";
 import { useOpening } from "@/components/items/assistant/opening/useOpening";
 import { isPostLink } from "@/services/assistant/pickPost";
 import { DraftsTray } from "@/components/items/assistant/DraftsTray";
@@ -435,7 +435,7 @@ const SLASH = slashMenu(
         (FEATURES.articles || tool !== DRAFT_ARTICLE),
     ),
   ),
-).filter((item) => ANSWERS[item.slash as keyof typeof ANSWERS] ?? true);
+).filter((item) => ({ ...ANSWERS, thread: FEATURES.chatThreads })[item.slash] ?? true);
 
 /** Of those, what the opening screen offers to make: each said in full there. */
 const MAKES: SlashItem[] = [
@@ -531,7 +531,8 @@ const attachedToModel = ({ as, post: { event, author } }: AttachedPost) =>
 
 /** The posts held, with those a turn drafted: one put right takes its draft's place, where it stood. */
 const withPosts = (fresh: PostDraft[]) => (was: HeldPost[]) => {
-  const next = was.map((p) => fresh.find((f) => f.key === p.key) ?? p);
+  // One whose thread went partly out meanwhile stays as it went out.
+  const next = was.map((p) => (p.sent ? p : (fresh.find((f) => f.key === p.key) ?? p)));
   return [...next, ...fresh.filter((f) => !was.some((p) => p.key === f.key))];
 };
 /**
@@ -797,6 +798,8 @@ function Conversation({
   const [added, setAdded] = useState<Record<string, NostrEvent>>(kept.added);
   // Which of those relays were then asked to delete.
   const [deleted, setDeleted] = useState<string[]>(kept.deleted ?? []);
+  // Every post of each thread that was, by the draft it was.
+  const [threads, setThreads] = useState<Record<string, NostrEvent[]>>(kept.threads ?? {});
   // What was said to a turn the model failed at, and not tried again: it stands in the conversation,
   // so the model is told it with the next thing said, or what the person reads and what the model
   // heard part ways. Kept with the conversation: it is as unheard after a reload.
@@ -810,9 +813,10 @@ function Conversation({
       changes,
       added,
       ...(deleted.length && { deleted }),
+      ...(Object.keys(threads).length && { threads }),
       ...(unheard && { unheard }),
     });
-  }, [me, chatId, entries, messages, held, posts, changes, added, deleted, unheard]);
+  }, [me, chatId, entries, messages, held, posts, changes, added, deleted, threads, unheard]);
   // A turn sent from an earlier showing of this conversation finishes into what is kept of it
   // (`send`): this showing reads it from there.
   useEffect(
@@ -826,6 +830,7 @@ function Conversation({
         setChanges(now.changes ?? []);
         setAdded(now.added);
         setDeleted(now.deleted ?? []);
+        setThreads(now.threads ?? {});
         setUnheard(now.unheard ?? null);
       }),
     [me, chatId],
@@ -1016,6 +1021,7 @@ function Conversation({
     setChanges(now.changes ?? []);
     setAdded(now.added);
     setDeleted(now.deleted ?? []);
+    setThreads(now.threads ?? {});
     setUnheard(now.unheard ?? null);
     // One gone back to still shows its turn working, and takes nothing more until it's done: two
     // turns at once would each put the other's out of the record.
@@ -1263,6 +1269,7 @@ function Conversation({
         ...(ANSWERING && {
           answering: {
             allows: ANSWERS,
+            threads: FEATURES.chatThreads,
             post: (ref) => findPost(ref, seen),
             around: (on) => readAround(on, me),
             // Through the perspective their Search page uses; one ask a window for the same name.
@@ -1647,7 +1654,42 @@ function Conversation({
     forget(draft.key);
   };
 
-  /** Publishes a post as the person, from their browser: a signer that says no leaves it a draft. */
+  /** A post changed in the conversation it was drafted in, whichever is open. */
+  const putPost = (asked: string, key: string, change: Partial<HeldPost>) => {
+    const put = (was: HeldPost[]) => was.map((p) => (p.key === key ? { ...p, ...change } : p));
+    if (onScreen(asked)) setPosts(put);
+    else if (hasConversation(me, asked)) {
+      const left = loadConversation(me, asked);
+      saveConversation(me, asked, { ...left, posts: put(left.posts ?? []) }, true);
+    }
+  };
+  /** And one that is out, no longer a draft there: a post, or every post of a thread. */
+  const postIsOut = (asked: string, key: string, out: NostrEvent[]) => {
+    const thread = out.length > 1 && { [key]: out };
+    if (onScreen(asked)) {
+      setAdded((a) => ({ ...a, [key]: out[0] }));
+      if (thread) setThreads((was) => ({ ...was, ...thread }));
+      setPosts((was) => was.filter((p) => p.key !== key));
+      forget(key);
+    } else if (hasConversation(me, asked)) {
+      const left = loadConversation(me, asked);
+      saveConversation(
+        me,
+        asked,
+        {
+          ...left,
+          added: { ...left.added, [key]: out[0] },
+          ...(thread && { threads: { ...left.threads, ...thread } }),
+          posts: (left.posts ?? []).filter((p) => p.key !== key),
+        },
+        true,
+      );
+    }
+  };
+  /**
+   * Publishes a post as the person, from their browser: a signer that says no leaves it a draft. A
+   * thread that stops partway is kept as far as it got, and pressed again goes on from there.
+   */
   const publishPost = async (post: HeldPost) => {
     const asked = chatId;
     const done = holdSigning(me, asked, post.key);
@@ -1655,36 +1697,31 @@ function Conversation({
     setError(null);
     setFailed(null);
     try {
-      const event = await publishNote(post);
-      if (onScreen(asked)) {
-        setAdded((a) => ({ ...a, [post.key]: event }));
-        setPosts((was) => was.filter((p) => p.key !== post.key));
-        forget(post.key);
-      } else if (hasConversation(me, asked)) {
-        const left = loadConversation(me, asked);
-        saveConversation(
-          me,
-          asked,
-          {
-            ...left,
-            added: { ...left.added, [post.key]: event },
-            posts: (left.posts ?? []).filter((p) => p.key !== post.key),
-          },
-          true,
-        );
-      }
+      // One begun as a thread is never sent as a post of its own: its first is out already.
+      const out =
+        post.then || post.sent
+          ? await publishThread(post, post.sent, (sent) => putPost(asked, post.key, { sent }))
+          : [await publishNote(post)];
+      postIsOut(asked, post.key, out);
     } catch (e) {
       const why = e instanceof Error ? e.message : String(e);
       if (onScreen(asked)) setError(why);
       else if (hasConversation(me, asked) && activePubkey() === me) {
         const description = signingProblem(e, why);
-        if (description) toast({ title: "Couldn't publish your post", description, variant: "destructive" });
+        if (description)
+          toast({
+            title: `Couldn't publish ${post.then ? "all of your thread" : "your post"}`,
+            description,
+            variant: "destructive",
+          });
       }
     } finally {
       done();
     }
   };
   const discardPost = (post: HeldPost) => {
+    // What is out stays out: the thread ends there.
+    if (post.sent?.out.length) return postIsOut(chatId, post.key, post.sent.out);
     setPosts((was) => was.filter((p) => p.key !== post.key));
     forget(post.key);
   };
@@ -1692,18 +1729,20 @@ function Conversation({
   // over them. Who a name is stays with the draft (lib/assistant/posts `held`).
   const changePost = (post: HeldPost, change: Partial<PostWords>) => {
     setPosts((was) => was.map((p) => (p.key === post.key ? { ...p, ...change } : p)));
-    const { text } = change;
-    if (text !== undefined) setEdits((e) => ({ ...e, [post.key]: { post: post.key, text } }));
+    if (change.text === undefined) return;
+    const [text, ...then] = textsOf({ ...post, ...change });
+    const rest = Object.fromEntries(then.map((words, i) => [`post ${i + 2}`, words]));
+    setEdits((e) => ({ ...e, [post.key]: { post: post.key, text, ...rest } }));
   };
-  /** Asks relays to delete a post published from here, as the person: they sign that too. */
-  const unpublish = async (key: string, event: NostrEvent) => {
+  /** Asks relays to delete a post published from here, or all of a thread, as the person: they sign that too. */
+  const unpublish = async (key: string, events: NostrEvent[]) => {
     const asked = chatId;
     const done = holdSigning(me, asked, key);
     if (!done) return;
     setError(null);
     setFailed(null);
     try {
-      await deletePost(event);
+      await deletePost(...events);
       if (onScreen(asked)) setDeleted((was) => [...was, key]);
       else if (hasConversation(me, asked)) {
         const left = loadConversation(me, asked);
@@ -1896,7 +1935,7 @@ function Conversation({
       const { post } = inChat;
       const on = post.answers ?? post.quotes;
       const open = () => openDraft(chat.id, post.key);
-      return { what: whatDraft(postKindOf(post), on), words: post.text, open };
+      return { what: post.then ? "thread" : whatDraft(postKindOf(post), on), words: post.text, open };
     }
     const { item } = inChat;
     return {
@@ -2189,6 +2228,7 @@ function Conversation({
                 me={me}
                 post={posts.find((p) => p.key === entry.key)}
                 published={added[entry.key]}
+                thread={threads[entry.key]}
                 deleted={deleted.includes(entry.key)}
                 publishing={publishing}
                 onPublish={() => {
@@ -2203,7 +2243,7 @@ function Conversation({
                   const post = posts.find((p) => p.key === entry.key);
                   if (post) changePost(post, change);
                 }}
-                onDelete={() => void unpublish(entry.key, added[entry.key])}
+                onDelete={() => void unpublish(entry.key, threads[entry.key] ?? [added[entry.key]])}
                 onOpen={stepAside}
               />
             )

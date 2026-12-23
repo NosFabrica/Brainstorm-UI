@@ -61,6 +61,8 @@ export const FEATURES = {
   chatReplies: onStagingHost(),
   chatComments: onStagingHost(),
   chatQuotes: onStagingHost(),
+  /** Threads: several posts drafted and published as one. */
+  chatThreads: onStagingHost(),
   /** Reposting, from under a post and from its menus: waits for the same policy. */
   reposts: onStagingHost(),
   /** Writing articles: the page at /write and the chat's drafts of them. Waits for the same policy. */

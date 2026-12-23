@@ -12,7 +12,7 @@ import { requireActiveAccount, signAs } from "@/accounts/signing";
 import { getSeenRelays } from "applesauce-core/helpers/relays";
 import type { ArticleDraft } from "@/lib/articles/article";
 import { articleTemplate } from "@/lib/articles/template";
-import { cantAnswer, postTemplate, unpicked, type PostWords } from "@/lib/postTemplate";
+import { cantAnswer, postTemplate, textsOf, unpicked, type PostWords } from "@/lib/postTemplate";
 import { repostTemplate } from "@/lib/repostTemplate";
 import { relayHintFor, tagWithHint } from "@/lib/relayRouting";
 import { publishToRelays } from "@/services/nostr";
@@ -28,6 +28,57 @@ export async function publishNote(post: PostWords): Promise<NostrEvent> {
   const sent = await publishToRelays(signed as never);
   if (!sent.success) throw new Error(sent.error || "No relay took the post.");
   return signed;
+}
+
+/** How far a thread has got: the posts that are out, and one signed that no relay is known to have taken. */
+export interface ThreadSent {
+  out: NostrEvent[];
+  signed?: NostrEvent;
+}
+
+/** Each post waits on the one before it, so on the first relays to take it and not on the slowest. */
+const EACH_GOES_TO = { need: 2, timeoutMs: 10_000 };
+
+/**
+ * Signs and publishes a thread, one post after another, each answering the one before (NIP-10).
+ * Throws at the first that isn't signed or that no relay takes, and goes on from `sent`: what is out
+ * stays out, and one already signed is sent again as it is, so a relay that did take it has one post
+ * and not two. `onStep` is told of every step, to be kept before the next.
+ */
+export async function publishThread(
+  post: PostWords,
+  sent: ThreadSent = { out: [] },
+  onStep: (now: ThreadSent) => void,
+): Promise<NostrEvent[]> {
+  const texts = textsOf(post);
+  if (texts.some((text) => !text.trim())) throw new Error("There's nothing in one of these posts to publish.");
+  const who = unpicked(post)[0];
+  if (who) throw new Error(`Pick which ${who.name} you mean first.`);
+  const account = requireActiveAccount();
+  if ([...sent.out, ...(sent.signed ? [sent.signed] : [])].some((e) => e.pubkey !== account.pubkey))
+    throw new Error("Another account began this thread. Switch to it to go on.");
+  const out = [...sent.out];
+  let { signed } = sent;
+  while (out.length < texts.length) {
+    const before = out.at(-1);
+    if (!signed) {
+      const words = before
+        ? { text: texts[out.length], people: post.people, answers: { event: before, author: "" } }
+        : { ...post, then: undefined };
+      signed = (await signAs(account, {
+        ...postTemplate(words, { me: account.pubkey, hint: relayHintFor, goesOn: !!before }),
+        // Always later than the one before: readers order them by the second.
+        created_at: Math.max(Math.floor(Date.now() / 1000), (before?.created_at ?? 0) + 1),
+      })) as NostrEvent;
+      onStep({ out: [...out], signed });
+    }
+    const went = await publishToRelays(signed as never, [], EACH_GOES_TO);
+    if (!went.success) throw new Error(went.error || "No relay took the post.");
+    out.push(signed);
+    signed = undefined;
+    onStep({ out: [...out] });
+  }
+  return out;
 }
 
 /** Signs and publishes an article (NIP-23). Throws where it isn't ready or isn't signed, or no relay takes it. */
@@ -53,20 +104,21 @@ export async function publishRepost(on: NostrEvent): Promise<NostrEvent> {
 }
 
 /**
- * Asks relays to delete a post of the reader's own (NIP-09), and everyone it told. A request: a
+ * Asks relays to delete posts of the reader's own (NIP-09), and everyone they told. A request: a
  * relay may not follow it, and copies may be kept elsewhere. Throws where it isn't signed, or no
  * relay takes it.
  */
-export async function deletePost(post: NostrEvent): Promise<void> {
+export async function deletePost(...posts: NostrEvent[]): Promise<void> {
   const account = requireActiveAccount();
-  if (post.pubkey !== account.pubkey) throw new Error("Only the account that published it can delete it.");
+  if (posts.some((post) => post.pubkey !== account.pubkey))
+    throw new Error("Only the account that published it can delete it.");
   const signed = await signAs(account, {
     kind: 5,
     content: "",
     tags: [
-      tagWithHint("e", post.id, relayHintFor(account.pubkey)),
-      ["k", String(post.kind)],
-      ...post.tags.filter((t) => t[0] === "p"),
+      ...posts.map((post) => tagWithHint("e", post.id, relayHintFor(account.pubkey))),
+      ...[...new Set(posts.map((post) => String(post.kind)))].map((kind) => ["k", kind]),
+      ...new Map(posts.flatMap((post) => post.tags.filter((t) => t[0] === "p").map((t) => [t[1], t]))).values(),
     ],
   });
   const sent = await publishToRelays(signed as never);

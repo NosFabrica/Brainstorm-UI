@@ -99,7 +99,13 @@ export function DraftsTray({
           return (
             <Row
               key={`${chat.id}:${held.key}`}
-              what={"post" in draft ? NAMES[postKindOf(draft.post)] : (listName(draft.item.list) ?? "List item")}
+              what={
+                "post" in draft
+                  ? draft.post.then
+                    ? "Thread"
+                    : NAMES[postKindOf(draft.post)]
+                  : (listName(draft.item.list) ?? "List item")
+              }
               on={"post" in draft ? (draft.post.answers ?? draft.post.quotes)?.author : undefined}
               at={chat.at}
               words={"post" in draft ? draft.post.text : Object.values(draft.item.values).find((v) => v?.trim())}

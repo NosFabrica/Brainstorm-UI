@@ -49,6 +49,7 @@ const CONFIGS: [string, Partial<TurnDeps<Listed>>][] = [
       here: BOOKS,
       answering: {
         allows: { reply: true, comment: true, quote: true },
+        threads: true,
         post: async () => null,
         people: async () => [],
         held: () => undefined,
