@@ -19,6 +19,8 @@ import { Footer } from "@/components/Footer";
 import { BillingCard } from "@/components/billing/BillingCard";
 import { AiUsageCard } from "@/components/billing/AiUsageCard";
 import { BrainstormAssistantCard } from "@/components/BrainstormAssistantCard";
+import { FEATURES } from "@/config/featureFlags";
+import { NoticesSettingsCard } from "@/components/settings/NoticesSettingsCard";
 import { MessagesSettingsCard } from "@/components/settings/MessagesSettingsCard";
 import {
   assistantViewsFor,
@@ -114,6 +116,7 @@ export default function SettingsPage() {
   //   ?focus=backup      → Account > Back up
   //   ?focus=connected-apps → Account > Connected apps (the /connect page's revoke hint)
   //   ?tab=trust&focus=tag-relays → Trust > Advanced > Where tags come from
+  //   ?tab=messages&focus=notifications → Messages > Replies and mentions
   //   ?tab=messages&focus=file-servers → Messages > File servers
   const focusParam = new URLSearchParams(search).get("focus");
   const [highlighted, setHighlighted] = useState<string | null>(null);
@@ -129,11 +132,13 @@ export default function SettingsPage() {
           ? "tag-relays-section"
           : focusParam === "messages"
             ? "messages-section"
-            : focusParam === "file-servers"
-              ? "file-servers-section"
-              : focusParam === "connected-apps"
-                ? CONNECTED_APPS_ID
-                : null;
+            : focusParam === "notifications"
+              ? "notifications-section"
+              : focusParam === "file-servers"
+                ? "file-servers-section"
+                : focusParam === "connected-apps"
+                  ? CONNECTED_APPS_ID
+                  : null;
     if (!target) return;
     const t = setTimeout(() => {
       document.getElementById(target)?.scrollIntoView({ behavior: "smooth", block: "center" });
@@ -403,6 +408,7 @@ export default function SettingsPage() {
 
           {activeTab === "messages" && (
             <div className="space-y-6" data-testid="tab-content-messages">
+              {FEATURES.notices && <NoticesSettingsCard />}
               <MessagesSettingsCard />
             </div>
           )}

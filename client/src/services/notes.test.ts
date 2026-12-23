@@ -11,7 +11,7 @@ vi.mock("@/lib/relayRouting", async (original) => ({
   relayHintFor: () => undefined,
 }));
 
-import { deletePost, publishNote } from "./notes";
+import { deletePost, publishNote, publishRepost } from "./notes";
 
 const theirs = { id: "e".repeat(64), pubkey: "a".repeat(64), kind: 1, created_at: 1, content: "?", tags: [], sig: "s" };
 
@@ -36,6 +36,21 @@ describe("publishing a post", () => {
     await expect(publishNote({ text: "  " })).rejects.toThrow(/nothing/);
     h.send.mockResolvedValue({ success: false });
     await expect(publishNote({ text: "gm" })).rejects.toThrow(/No relay/);
+  });
+});
+
+describe("reposting", () => {
+  it("signs a repost of that post, and sends it where a post goes", async () => {
+    const sent = await publishRepost(theirs as NostrEvent);
+    expect(sent.kind).toBe(6);
+    expect(JSON.parse(sent.content)).toEqual(theirs);
+    expect(h.send).toHaveBeenCalledWith(sent);
+  });
+  it("signs nothing for what can't be, and says so where no relay takes it", async () => {
+    await expect(publishRepost({ ...theirs, kind: 4 } as NostrEvent)).rejects.toThrow(/private/);
+    expect(h.sign).not.toHaveBeenCalled();
+    h.send.mockResolvedValue({ success: false });
+    await expect(publishRepost(theirs as NostrEvent)).rejects.toThrow(/No relay/);
   });
 });
 

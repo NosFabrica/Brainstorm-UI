@@ -203,6 +203,20 @@ describe("reading one post", () => {
     const { told } = await turn([calls("read_post", { post: "eeeeeeee" }), says("It asks about a tram.")], answering());
     expect(told[0]).toMatchObject({ status: "read", id: "eeeeeeee", author: "Ana", text: "Is the tram worth it?" });
   });
+  it("read, comes with the conversation it is in and how the person writes, their own posts named theirs", async () => {
+    const ME = "d".repeat(64);
+    const above = [{ event: event({ id: "1".repeat(64), pubkey: ME, content: "See you Tuesday." }), author: "Reader" }];
+    const { told } = await turn(
+      [calls("read_post", { post: "eeeeeeee" }), says("Ok.")],
+      answering({ around: async () => ({ me: ME, above, others: [], mine: ["ha, true"] }) }),
+    );
+    expect(told[0]).toMatchObject({
+      author: "Ana",
+      conversation_so_far: [{ by: "the person", says: "See you Tuesday." }],
+      how_the_person_writes: ["ha, true"],
+    });
+  });
+
   it("says it couldn't be found", async () => {
     const { told } = await turn([calls("read_post", { post: "zzz" }), says("I couldn't.")], answering());
     expect(told[0]).toMatchObject({ status: "none" });

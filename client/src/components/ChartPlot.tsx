@@ -6,6 +6,12 @@
 import { useState } from "react";
 import { cn } from "@/lib/utils";
 
+/** A value as it is read: whole numbers as they are, the rest to two places, or two digits below 1. */
+const shown = (value: number): string =>
+  Number.isInteger(value)
+    ? String(value)
+    : String(Number(Math.abs(value) < 1 ? value.toPrecision(2) : value.toFixed(2)));
+
 export function ChartPlot({
   title,
   points,
@@ -22,10 +28,11 @@ export function ChartPlot({
   counts?: string;
 }) {
   const [hover, setHover] = useState<number | null>(null);
-  const max = Math.max(1, ...points.map((p) => p.value));
+  // Nothing to scale by where all are 0: then 1, so no bar is drawn.
+  const max = Math.max(0, ...points.map((p) => p.value)) || 1;
   // Others is the rest folded together: it would set the scale and flatten every bar that is
   // someone. It is drawn against the named bars, at most the row's width, its count beside it.
-  const named = Math.max(1, ...points.filter((p) => p.label !== "Others").map((p) => p.value));
+  const named = Math.max(0, ...points.filter((p) => p.label !== "Others").map((p) => p.value)) || 1;
   const total = points.reduce((n, p) => n + p.value, 0);
   const at = hover !== null ? points[hover] : null;
   // The axis names the first, the middle and the last column: every one would collide.
@@ -42,13 +49,13 @@ export function ChartPlot({
         {points.map((p, i) => (
           <tr key={i} className="border-t border-slate-100 dark:border-slate-800">
             <td className="py-1 pr-2 text-slate-700 dark:text-slate-200">{p.label}</td>
-            <td className="py-1 text-right tabular-nums text-slate-700 dark:text-slate-200">{p.value}</td>
+            <td className="py-1 text-right tabular-nums text-slate-700 dark:text-slate-200">{shown(p.value)}</td>
           </tr>
         ))}
         {counts && (
           <tr className="border-t border-slate-200 font-medium dark:border-slate-700">
             <td className="py-1 pr-2 text-slate-900 dark:text-slate-100">Total</td>
-            <td className="py-1 text-right tabular-nums text-slate-900 dark:text-slate-100">{total}</td>
+            <td className="py-1 text-right tabular-nums text-slate-900 dark:text-slate-100">{shown(total)}</td>
           </tr>
         )}
       </tbody>
@@ -57,13 +64,13 @@ export function ChartPlot({
     <div>
       {/* The hovered column's value, read out over the plot rather than over the bar. */}
       <p className="h-4 text-[11px] tabular-nums text-slate-600 dark:text-slate-300" aria-live="polite">
-        {at ? `${at.label}: ${at.value}` : `Most: ${max}`}
+        {at ? `${at.label}: ${shown(at.value)}` : `Most: ${shown(max)}`}
       </p>
       <div
         className="flex h-28 items-end gap-[2px] border-b border-slate-200 dark:border-slate-700"
         onMouseLeave={() => setHover(null)}
         role="img"
-        aria-label={`${title}: ${points.map((p) => `${p.label} ${p.value}`).join(", ")}`}
+        aria-label={`${title}: ${points.map((p) => `${p.label} ${shown(p.value)}`).join(", ")}`}
       >
         {points.map((p, i) => (
           // The hit target is the whole column, not only its bar.
@@ -71,7 +78,7 @@ export function ChartPlot({
             key={i}
             className="flex h-full min-w-0 flex-1 items-end"
             onMouseEnter={() => setHover(i)}
-            title={`${p.label}: ${p.value}`}
+            title={`${p.label}: ${shown(p.value)}`}
             data-testid="assistant-chart-column"
           >
             <div
@@ -120,7 +127,7 @@ export function ChartPlot({
               style={{ width: `max(2px, ${Math.min(100, (p.value / named) * 100)}%)` }}
             />
           </span>
-          <span className="tabular-nums text-slate-600 dark:text-slate-300">{p.value}</span>
+          <span className="tabular-nums text-slate-600 dark:text-slate-300">{shown(p.value)}</span>
         </li>
       ))}
     </ul>

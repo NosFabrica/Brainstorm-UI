@@ -4,7 +4,7 @@ import type { NostrEvent } from "nostr-tools";
 import type { Corpus } from "./corpus";
 import { shortNpub } from "./desks";
 import { BRAINSTORM_LINKS } from "./links";
-import { setQuoteSources, setSources } from "./sources";
+import { setNamedLinks, setQuoteSources, setSources } from "./sources";
 import { parsePage } from "./validate";
 
 const post = (id: string, author: string, content = "") =>
@@ -223,5 +223,61 @@ describe("the source right after a quote", () => {
     ["a source beside it has the words", `<q>Nobody sails today.</q> ${source(sails)}, ${source(fog)}`, [sails, fog]],
   ])("is left as it is when %s", (_, body, posts) => {
     expect(leads(set(`<p>${body}.</p>`))).toEqual(posts.map((e) => BRAINSTORM_LINKS.citation(e)));
+  });
+});
+
+describe("a link opens what it names", () => {
+  const item = (id: string, kind: number, title: string, content = "", author = "e") => ({
+    ...post(id, author, content),
+    kind,
+    tags: [
+      ["d", `item-${id}`],
+      ["title", title],
+    ],
+  });
+  const record = item("1", 30402, "Gil Scott-Heron - I'm New Here (XLLP471)", "Black vinyl LP, near mint.");
+  const phone = item("2", 30402, "iPhone 18 pro max 1tb colore silver", "Sigillato in scatola.");
+  const market = item("3", 31923, "The Monthly Bullish Market");
+  const sports = item("4", 31923, "Global Sports Central!", "Every Sunday on Corny Chat");
+  const watch = item("5", 30402, "Orologio al quarzo senza marca", "Usato, in ottimo stato.");
+  const poker = [item("6", 31923, "Bitcoin Poker Therapy"), item("7", 31923, "Bitcoin Poker Therapy")];
+  const release = item("8", 30023, "Two security patches anchor a Monday", "Routine updates.", "f");
+  const essay = item("9", 30023, "The base layer of Freedom Tech", "An essay.");
+  const reading = post("a", "a", "Day 12: finished Shoe Dog, on to the next.");
+  const book = item("b", 30402, "Shoe Dog: a memoir", "Paperback.");
+  const items = {
+    desks: { all: [record, phone, market, sports, watch, ...poker, release, essay, reading, book] },
+    profiles: { [release.pubkey]: { name: "Freedom.Tech", nip05: null } },
+    art: [],
+  } as unknown as Corpus;
+
+  const named = (text: string, event: NostrEvent) => {
+    const doc = parsePage(`<p><a href="${BRAINSTORM_LINKS.citation(event)}">${text}</a>, for $32.</p>`);
+    setNamedLinks(doc, items);
+    return doc.querySelector("p")!;
+  };
+  const opens = (text: string, event: NostrEvent) => named(text, event).querySelector("a")?.getAttribute("href");
+
+  it("points a title at its own post when the writer linked another", () => {
+    expect(opens("Gil Scott-Heron, I\u2019m New Here", phone)).toBe(BRAINSTORM_LINKS.citation(record));
+    expect(opens("The Monthly Bullish Market", sports)).toBe(BRAINSTORM_LINKS.citation(market));
+  });
+
+  it("takes off a link that is wrong when the title is on several posts", () => {
+    const line = named("Bitcoin Poker Therapy", sports);
+    expect(line.querySelector("a")).toBeNull();
+    expect(line.textContent).toBe("Bitcoin Poker Therapy, for $32.");
+  });
+
+  it.each([
+    ["the right post", "Gil Scott-Heron, I'm New Here", record],
+    ["one of several posts with its title", "Bitcoin Poker Therapy", poker[1]],
+    ["a title in the paper's language", "A quartz watch with no brand", watch],
+    ["its author's name", "Freedom.Tech", release],
+    ["something its post talks about", "Shoe Dog", reading],
+    ["one word", "Market", sports],
+    ["nothing but a source", "Source", sports],
+  ])("leaves alone a link to %s", (_, text, event) => {
+    expect(opens(text, event)).toBe(BRAINSTORM_LINKS.citation(event));
   });
 });

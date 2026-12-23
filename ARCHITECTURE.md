@@ -46,7 +46,7 @@ The application uses a React 18 frontend with TypeScript, Vite, Tailwind CSS, an
   perspective and, for the reader's own, per viewer and preset), and `pages/agentsuite/`
   My Panel's cards, its form hook and its model.
 - **The chat in the drawer** is capabilities and instructions (ADR 0015). `lib/assistant/turn.ts` is the
-  one loop; each capability (lists, posts, feed, pages, settings, search, relays, screens) is a module in
+  one loop; each capability (lists, posts, feed, pages, settings, search, screens, relays, screen) is a module in
   `lib/assistant/<capability>/`, listed in `lib/assistant/capabilities.ts`, with its port in
   `services/assistant/` and its entries and cards in `components/items/assistant/<capability>/`. What
   the model is told is markdown under `brainstorm-assistant-skills/<area>/` at the repo's root, checked and indexed at
@@ -293,6 +293,13 @@ screen size. `scripts/pwa-assets.mjs` draws all the raster art from `favicon.svg
 - **Notifications** go through the worker (`showAppNotification`); a tapped one
   focuses the open app and navigates (`onOpenUrl`). The unread count is also on the
   app icon (`lib/appBadge`).
+- **Replies and mentions** (`/notifications`, the bell in the header; staging only,
+  `FEATURES.notices`): replies, comments, quotes, mentions and reposts that `p`-tag the
+  reader, read from their inbox relays (`services/notices`) and sorted by `lib/notices`:
+  people they follow or verified count, everyone else waits under "Others". The work is
+  in a chunk fetched after the page (`components/notices/NoticesHost`), which looks each
+  minute while the app is open; a closed app hears nothing. When they last looked and the
+  device switch are kept on the device (`lib/noticePrefs`).
 - **Coming back** (`lib/appResume` → `services/appResume`): relays skip their
   reconnect backoff (`wakeRelays`; the DM live subscription's retry is woken too),
   a newer build is looked for, and after 10 minutes away the API queries are

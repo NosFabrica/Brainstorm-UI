@@ -379,7 +379,7 @@ export function digest(corpus: Corpus, budget = DEFAULT_DIGEST_BUDGET, clock: Ed
       for (const event of events) {
         const title = tagValue(event, "title");
         const author = corpus.profiles[event.pubkey]?.name || shortNpub(event.pubkey);
-        p(`- [${event.id}] kind ${event.kind} · ${author} · ${clock.stamp(event.created_at)}`);
+        p(`- [${event.id}] kind ${event.kind} · ${author} · ${madeAt(event, clock)}`);
         if (title) p(`  title: ${title}`);
         const text = body(event, INTEREST_LEDE);
         if (text) p(`  ${text}`);
@@ -403,7 +403,7 @@ export function digest(corpus: Corpus, budget = DEFAULT_DIGEST_BUDGET, clock: Ed
     for (const event of events) {
       const title = tagValue(event, "title") ?? tagValue(event, "name") ?? tagValue(event, "d");
       const author = corpus.profiles[event.pubkey]?.name || shortNpub(event.pubkey);
-      p(`- [${event.id}] kind ${event.kind} · ${author} · ${clock.stamp(event.created_at)}`);
+      p(`- [${event.id}] kind ${event.kind} · ${author} · ${madeAt(event, clock)}`);
       if (title) p(`  title: ${title}`);
       for (const fact of tagFacts(desk.key, event, corpus.profiles, excerptOf(desk.key), clock)) p(`  ${fact}`);
       if (desk.key === "kitchen") {
@@ -545,6 +545,16 @@ function calendarOver(event: NostrEvent, close: number): boolean {
   }
   const time = timeSpan(event);
   return time !== null && (time.until ?? time.at) <= close;
+}
+
+/**
+ * When a post was made, as the writer reads it. A live stream (30311) is sent again while it runs, so
+ * its own time is only its last update: it is given the `starts` it names instead, or none.
+ */
+export function madeAt(event: NostrEvent, clock: EditionClock = EditionClock.UTC): string {
+  if (event.kind !== 30311) return clock.stamp(event.created_at);
+  const starts = Number(tagValue(event, "starts") || NaN);
+  return starts > 0 && starts <= event.created_at ? `started ${clock.stamp(starts)}` : "start not given";
 }
 
 /**

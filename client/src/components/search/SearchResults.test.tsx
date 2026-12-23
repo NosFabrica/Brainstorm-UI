@@ -5,6 +5,7 @@
  * and per-kind result rendering. The seam (services/search) is mocked — its
  * own suite covers the wire; these tests cover what a searcher sees.
  */
+import { AssistantContext, type Assistant } from "@/hooks/useAssistant";
 import { nip19 } from "nostr-tools";
 import { setTechnicalView } from "@/lib/technicalView";
 // The technical view is a signed-in reader's — the device row the accounts module keeps says so here.
@@ -422,6 +423,21 @@ const setUrlTab = (t: string | null) => window.history.replaceState({}, "", t ? 
 
 describe("SearchResults", () => {
   // The team: Brainstorm is praised for being clean and the new search is
+  it("tells the chat opened over it the search and its tab, and nothing where there is no search", () => {
+    setUrlTab("people");
+    const setOnScreen = vi.fn();
+    const chat = { setOnScreen } as unknown as Assistant;
+    const over = (query: string) => (
+      <AssistantContext.Provider value={chat}>
+        <SearchResults query={query} pov="nosfabrica" />
+      </AssistantContext.Provider>
+    );
+    const { rerender } = render(over("night trams"));
+    expect(setOnScreen).toHaveBeenLastCalledWith({ kind: "search", query: "night trams", tab: "people" });
+    rerender(over(""));
+    expect(setOnScreen).toHaveBeenLastCalledWith(null);
+  });
+
   // "all very busy" — the blue ring around every profile "is just more
   // information that doesn't need to be there", and Verified badges say
   // nothing "if all of them are verified". So search wears no rings, and
@@ -567,7 +583,7 @@ describe("SearchResults", () => {
 
     // All is every kind the relay answered — nothing is junk there. Each is one row shape,
     // its kind said by a pill, the whole row a link to the kind's own page.
-    it("keeps every kind, each as one row with its kind's pill and no buttons", async () => {
+    it("keeps every kind, each as one row with its kind's pill and no button but its …", async () => {
       setUrlTab("all");
       render(<SearchResults query="cashmere" pov="nosfabrica" />);
       const seller = "9".repeat(64);
@@ -602,10 +618,12 @@ describe("SearchResults", () => {
       const art = screen.getByTestId("all-row-a1");
       expect(within(art).getByTestId("all-row-kind")).toHaveTextContent("Article");
       expect(art).toHaveTextContent("Why goats matter.");
-      // The row is the link — to the article's own page; nothing inside it is a button.
+      // The row is the link — to the article's own page; nothing inside it is a button: its … is beside it.
       expect(art.tagName).toBe("A");
       expect(art.getAttribute("href")).toMatch(/^\/e\/naddr1/);
-      expect(within(results).queryAllByRole("button")).toHaveLength(0);
+      expect(within(art).queryAllByRole("button")).toHaveLength(0);
+      expect(within(results).getAllByRole("button", { name: "More actions" })).toHaveLength(4);
+      expect(within(results).getAllByRole("button")).toHaveLength(4);
     });
 
     // All is the relay's answer, one list: no knowledge panel, so none of its probes

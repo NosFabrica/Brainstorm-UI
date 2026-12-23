@@ -15,7 +15,7 @@ import { Slider } from "@/components/ui/slider";
 import { Switch } from "@/components/ui/switch";
 import { keepScreen, useKeptScreens } from "@/lib/assistant/screens/kept";
 import type { ControlValue, ControlValues } from "@/lib/assistant/screens/program";
-import type { ScreenSource } from "@/lib/assistant/screens/screens";
+import { ProgramFailed, type ScreenSource } from "@/lib/assistant/screens/screens";
 import { valuesOf, type Control, type ScreenRun } from "@/lib/assistant/screens/view";
 import { runScreen } from "@/services/assistant/screens";
 
@@ -100,8 +100,11 @@ export function ScreenPane({
   const [running, setRunning] = useState<AbortController | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [code, setCode] = useState(false);
+  /** The controls of a program that failed before it ever showed any: a value may be why, and has to be changeable. */
+  const [failed, setFailed] = useState<Control[]>([]);
   const kept = useKeptScreens(me).find((s) => s.id === screen.id);
   const values = { ...screen.values, ...set };
+  const controls = run?.controls.length ? run.controls : failed;
   const isKept = !!kept && kept.code === screen.code && same(kept.values, screen.values);
 
   // Off screen, a run is stopped: nobody is waiting on it.
@@ -114,14 +117,19 @@ export function ScreenPane({
     live.current = stop;
     setRunning(stop);
     setError(null);
+    const ranWith = set;
     try {
       // eslint-disable-next-line no-restricted-syntax -- relay probe: a press of Run; its reads are asked once (services/assistant/screens)
       const ran = await runScreen({ code: screen.code, values }, me, stop.signal);
       if (stop.signal.aborted) return;
-      setSet({});
+      setFailed([]);
+      // What was changed while it ran is still to be run.
+      setSet((now) => Object.fromEntries(Object.entries(now).filter(([name, value]) => value !== ranWith[name])));
       onRan(ran, valuesOf(ran.controls));
     } catch (e) {
-      if (!stop.signal.aborted) setError(e instanceof Error ? e.message : String(e));
+      if (stop.signal.aborted) return;
+      setError(e instanceof Error ? e.message : String(e));
+      if (e instanceof ProgramFailed) setFailed(e.controls);
     } finally {
       if (live.current === stop) setRunning(null);
     }
@@ -141,9 +149,9 @@ export function ScreenPane({
 
   return (
     <div className="space-y-4" data-testid="screen-pane">
-      {!!run?.controls.length && (
+      {!!controls.length && (
         <div className="space-y-3 rounded-xl bg-slate-50 p-3 dark:bg-slate-800/50" data-testid="screen-controls">
-          {run.controls.map((c) => (
+          {controls.map((c) => (
             <ControlField
               key={c.name}
               control={c}

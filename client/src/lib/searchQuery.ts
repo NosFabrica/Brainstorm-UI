@@ -786,6 +786,8 @@ export interface BuildOptions {
   base?: Filter;
   /** A `since` the caller imposes over the query's own (a paging boundary). */
   since?: number;
+  /** And an `until`, likewise. */
+  until?: number;
 }
 
 /**
@@ -798,7 +800,7 @@ export interface BuildOptions {
  * that returns one set of events there and another here is the bug neither side can see.
  */
 export function buildFilters(text: string, opts: BuildOptions): Filter[] {
-  const { kinds = null, limit, searchString = (t: string) => t, base: extra = {}, since } = opts;
+  const { kinds = null, limit, searchString = (t: string) => t, base: extra = {}, since, until } = opts;
   const q = parseQuery(text);
   const base: Filter = { ...extra };
   const search = searchString(q.terms);
@@ -811,7 +813,8 @@ export function buildFilters(text: string, opts: BuildOptions): Filter[] {
   // On `base`, so the window rides every filter of a union.
   const from = since !== undefined ? since : q.since;
   if (from != null) base.since = from;
-  if (q.until != null) base.until = q.until;
+  const to = until !== undefined ? until : q.until;
+  if (to != null) base.until = to;
   const scoped = scopeAsks(q.scopes);
   if (!q.hashtags.length && !scoped.length && !q.groups.length && !q.labels.length) {
     return [{ ...base, limit }];

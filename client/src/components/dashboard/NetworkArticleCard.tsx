@@ -24,7 +24,12 @@ export function NetworkArticleCard({ article, profile }: { article: NetworkArtic
   return (
     <div className="flex h-full flex-col gap-1" data-testid="network-article">
       <div className="flex-1 [&>*]:!mt-0 [&>*]:h-full">
-        <EmbeddedArticleCard event={event as MinimalEvent} author={profile} trustScore01={scoreOf(event.pubkey)} />
+        <EmbeddedArticleCard
+          event={event as MinimalEvent}
+          author={profile}
+          trustScore01={scoreOf(event.pubkey)}
+          answers
+        />
       </div>
       {/* Why you're seeing this, worded once (lib/articleAttribution). */}
       <p className="mt-auto px-1 text-[11px] text-slate-500 dark:text-slate-400">

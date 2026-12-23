@@ -7449,7 +7449,7 @@ const scopeAsks = (scopes) => [
 ];
 const sideLimit = (limit) => Math.max(4, Math.round(limit / 4));
 function buildFilters(text, opts) {
-  const { kinds = null, limit, searchString = (t) => t, base: extra = {}, since } = opts;
+  const { kinds = null, limit, searchString = (t) => t, base: extra = {}, since, until } = opts;
   const q = parseQuery(text);
   const base = { ...extra };
   const search = searchString(q.terms);
@@ -7461,7 +7461,8 @@ function buildFilters(text, opts) {
   if (q.addrs.length) base["#a"] = q.addrs;
   const from = since !== void 0 ? since : q.since;
   if (from != null) base.since = from;
-  if (q.until != null) base.until = q.until;
+  const to = until !== void 0 ? until : q.until;
+  if (to != null) base.until = to;
   const scoped = scopeAsks(q.scopes);
   if (!q.hashtags.length && !scoped.length && !q.groups.length && !q.labels.length) {
     return [{ ...base, limit }];

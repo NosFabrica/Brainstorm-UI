@@ -7,12 +7,15 @@ type Said = Record<string, unknown> & { type: string };
 
 /** Runs a program as the worker does, its reads answered by `answer`, until it says how it ended. */
 function ran(code: string, answer: (name: string, args: unknown[]) => unknown = () => [], values: ControlValues = {}) {
-  return new Promise<{ end: Said; logs: string[] }>((resolve) => {
+  return new Promise<{ end: Said; logs: string[]; controls: Said[] }>((resolve) => {
     const logs: string[] = [];
+    const controls: Said[] = [];
     const self: Record<string, unknown> & { onmessage?: (e: { data: unknown }) => void } = {};
     self.self = self;
-    self.postMessage = (said: Said) => {
-      if (said.type === "log") logs.push(String(said.text));
+    self.postMessage = (text: string) => {
+      const said = JSON.parse(text) as Said;
+      if (said.type === "control") controls.push(said.control as Said);
+      else if (said.type === "log") logs.push(String(said.text));
       else if (said.type === "call") {
         let data: unknown;
         try {
@@ -21,7 +24,7 @@ function ran(code: string, answer: (name: string, args: unknown[]) => unknown = 
           data = { id: said.id, error: (e as Error).message };
         }
         void Promise.resolve().then(() => self.onmessage?.({ data }));
-      } else resolve({ end: structuredClone(said), logs });
+      } else resolve({ end: said, logs, controls });
     };
     vm.runInNewContext(sourceOf(code, { me: "me", values }), self);
   });
@@ -80,6 +83,42 @@ describe("a screen's program", () => {
     expect((await ran(code, undefined, { hours: 6, by: "b", on: true })).logs).toEqual(["6 b true"]);
     expect((await ran(code, undefined, { hours: "6", on: "true" })).logs).toEqual(["6 a true"]);
     expect((await ran(code, undefined, { hours: 600, by: "z", on: "yes" })).logs).toEqual(["24 a false"]);
+  });
+
+  it("runs with the values its controls show", async () => {
+    const days = `const days = control.choice("days", { options: [1, 7], start: 7 }); log(days + 1);`;
+    expect((await ran(days)).logs).toEqual(["8"]);
+    expect((await ran(days, undefined, { days: "1" })).logs).toEqual(["2"]);
+    // A start outside the range widens it, and one that is no option is the first.
+    const { logs, controls } = await ran(
+      `log(control.number("min", { start: 500 }), control.choice("by", { options: ["a", "b"], start: "z" }));`,
+    );
+    expect(logs).toEqual(["500 a"]);
+    expect(controls).toMatchObject([
+      { name: "min", start: 500, value: 500, max: 500 },
+      { name: "by", start: "a", value: "a" },
+    ]);
+  });
+
+  it("has told of its controls by the time it fails", async () => {
+    const { end, controls } = await ran(`control.text("topic", { start: "cats" }); boom();`);
+    expect(end.type).toBe("failed");
+    expect(controls).toMatchObject([{ name: "topic", value: "cats" }]);
+  });
+
+  it("can't hand the app more than it can take", async () => {
+    expect((await ran(`show.text("x".repeat(5e6))`)).end).toMatchObject({
+      type: "failed",
+      message: expect.stringContaining("far too much"),
+    });
+    expect((await ran(`log("x".repeat(5e6))`)).logs[0]).toHaveLength(500);
+    expect((await ran(`self.postMessage({})`)).end.message).toContain("not a function");
+  });
+
+  it("asks of talk by the posts' ids alone", async () => {
+    const asked: unknown[] = [];
+    await ran(`await nostr.talk([{ id: "1", content: "long" }, "2"])`, (_, args) => (asked.push(args), {}));
+    expect(asked).toEqual([[["1", "2"]]]);
   });
 
   it("hears why a read failed, and can go on without it", async () => {

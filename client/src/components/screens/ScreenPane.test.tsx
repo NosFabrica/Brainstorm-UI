@@ -5,7 +5,8 @@ const { runScreen } = vi.hoisted(() => ({ runScreen: vi.fn() }));
 vi.mock("@/services/assistant/screens", () => ({ runScreen }));
 
 import { keptScreens } from "@/lib/assistant/screens/kept";
-import type { ScreenRun } from "@/lib/assistant/screens/view";
+import type { Control, ScreenRun } from "@/lib/assistant/screens/view";
+import { ProgramFailed } from "@/lib/assistant/screens/screens";
 import { ScreenPane } from "./ScreenPane";
 
 const ME = "e".repeat(64);
@@ -44,7 +45,7 @@ describe("a screen", () => {
   });
 
   it("runs again with its controls as they were set, asking no model", async () => {
-    runScreen.mockResolvedValue({ ...run, controls: [{ ...run.controls[0], value: true }] });
+    runScreen.mockResolvedValue({ ...run, controls: [{ ...run.controls[0], value: true } as Control] });
     const onRan = vi.fn();
     render(<ScreenPane me={ME} screen={source} run={run} onRan={onRan} />);
     fireEvent.click(screen.getByRole("switch", { name: "With replies" }));
@@ -57,6 +58,26 @@ describe("a screen", () => {
     runScreen.mockRejectedValue(new Error("no relay answered"));
     render(<ScreenPane me={ME} screen={source} run={null} onRan={() => {}} autoRun />);
     expect(await screen.findByTestId("screen-error")).toHaveTextContent("no relay answered");
+  });
+
+  it("keeps what was changed while it ran", async () => {
+    let done = (_: ScreenRun) => {};
+    runScreen.mockReturnValue(new Promise<ScreenRun>((r) => (done = r)));
+    const onRan = vi.fn();
+    render(<ScreenPane me={ME} screen={source} run={run} onRan={onRan} />);
+    fireEvent.click(screen.getByTestId("screen-run"));
+    fireEvent.click(screen.getByRole("switch", { name: "With replies" }));
+    done(run);
+    await waitFor(() => expect(onRan).toHaveBeenCalled());
+    expect(screen.getByRole("switch", { name: "With replies" })).toBeChecked();
+  });
+
+  it("has its controls where it failed before it showed anything, to put right the value that did it", async () => {
+    runScreen.mockRejectedValue(new ProgramFailed("boom", 1, [], [{ ...run.controls[0], value: true } as Control]));
+    render(<ScreenPane me={ME} screen={source} run={null} onRan={() => {}} autoRun />);
+    fireEvent.click(await screen.findByRole("switch", { name: "With replies" }));
+    fireEvent.click(screen.getByTestId("screen-run"));
+    expect(runScreen.mock.calls[1][0].values).toEqual({ replies: true });
   });
 
   it("is kept for the account, and stopped once it is off screen", async () => {

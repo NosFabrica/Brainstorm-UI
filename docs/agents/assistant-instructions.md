@@ -28,7 +28,7 @@ The withheld eval decides, not a reviewer's guess. An instruction whose cases pa
 ## Where and in what form
 
 One markdown file each, under `brainstorm-assistant-skills/<area>/`, at the top of the repo. The area is the
-folder's name: a capability's id (`lists`, `posts`, `feed`, `pages`, `settings`, `search`, `relays`, `screens`) or `core`.
+folder's name: a capability's id (`lists`, `posts`, `feed`, `pages`, `settings`, `search`, `screens`, `relays`, `screen`) or `core`.
 
 ```markdown
 ---
@@ -149,6 +149,11 @@ ASSISTANT_EVAL_URL=https://brainstormserver-staging.nosfabrica.com/user/ai/v1 AS
 
 `ASSISTANT_EVAL_WITH=only` leaves the withheld arm out, for before and after a change. Each run ends with what
 it cost: calls, tokens in (and how many of them were cached), tokens out, and seconds a call.
+
+`ASSISTANT_EVAL_SUITE=answers` measures the help with a reply, a comment or a quote (`answers.ts`): twelve made-up
+conversations, each asked for ideas with what is around the post and without. It checks what can be told without a
+judge (read the conversation, about as long as they write, nothing made up, nothing repeated) and prints every idea
+to be read. Two calls a case. It is what to run before and after changing `posts/answering.md`.
 
 `ASSISTANT_EVAL_SUITE=lists` runs the list-adding comparison instead (`gated`, `upfront`, `withheld`
 definitions); left out, both run. `ASSISTANT_EVAL_URL` points it at an OpenAI-style address other than

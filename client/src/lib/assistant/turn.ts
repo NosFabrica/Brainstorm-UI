@@ -44,7 +44,9 @@ const SHORTER = new Map(CAPABILITIES.flatMap((m) => Object.entries(m.short ?? {}
 
 /** The conversation with each earlier tool answer cut down to what the model still needs of it. */
 export function withAnswersShort(history: AgentMessage[]): AgentMessage[] {
-  return history.map((m) => {
+  // Before the answers are cut: what is taken out of a call can turn on how it was answered.
+  const shorter = CAPABILITIES.reduce((h, m) => m.shorten?.(h) ?? h, history);
+  return shorter.map((m) => {
     const short = m.role === "tool" ? SHORTER.get(m.name) : undefined;
     return short && m.role === "tool" ? { ...m, output: short(m.output) } : m;
   });

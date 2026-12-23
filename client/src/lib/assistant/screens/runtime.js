@@ -6,9 +6,26 @@
  * keeps the program in, and the app checks every message it gets (./view, services/assistant/screens).
  */
 (() => {
-  const post = self.postMessage.bind(self);
+  const tell = self.postMessage.bind(self);
+  const { stringify } = JSON;
+  const MESSAGE_MOST = 4e6;
+  /** What is said to the app: as text, and only so long, as it is the app that has to read it. */
+  const post = (message) => {
+    const said = stringify(message);
+    if (typeof said !== "string" || said.length > MESSAGE_MOST) throw new Error("that is far too much at once.");
+    tell(said);
+  };
   // The frame's policy refuses these already; without them a program fails with a plain word.
-  for (const name of ["fetch", "XMLHttpRequest", "WebSocket", "EventSource", "WebTransport", "importScripts", "Worker"])
+  for (const name of [
+    "fetch",
+    "XMLHttpRequest",
+    "WebSocket",
+    "EventSource",
+    "WebTransport",
+    "importScripts",
+    "Worker",
+    "postMessage",
+  ])
     try {
       Object.defineProperty(self, name, { value: undefined, configurable: false, writable: false });
     } catch {
@@ -33,7 +50,14 @@
         const { stack } = new Error();
         waiting.set(id, { resolve, reject: (error) => reject(Object.assign(error, { stack })) });
         try {
-          post({ type: "call", id, name, args });
+          // Posts are known by their ids: the app has the rest.
+          const [first, ...rest] = args;
+          post({
+            type: "call",
+            id,
+            name,
+            args: name === "talk" && Array.isArray(first) ? [first.map(idOf), ...rest] : args,
+          });
         } catch (e) {
           waiting.delete(id);
           reject(new Error(`nostr.${name}: ${e.message}`));
@@ -94,7 +118,10 @@
     },
   };
 
-  const controls = [];
+  /** As many controls as a screen has room for, and options as a choice has (./view). */
+  const CONTROLS_MOST = 12;
+  const OPTIONS_MOST = 20;
+  const controls = new Set();
   /** A value written as words, as a model may ("24", "true"), as the control holds it. */
   const asType = {
     number: (said) => (said.trim() ? Number(said) : said),
@@ -102,39 +129,62 @@
     choice: (said) => said,
     text: (said) => said,
   };
-  /** The value the person set, where it is one this control could have; else the one it starts at. */
+  /**
+   * The value the person set, where it is one this control could have; else the one it starts at. The
+   * app hears of each control as it is made, so it has them of a program that fails after.
+   */
   const held = (control, fits) => {
-    if (!controls.some((c) => c.name === control.name)) controls.push(control);
     const said = Object.hasOwn(values, control.name) ? values[control.name] : undefined;
     const set = typeof said === "string" ? asType[control.type](said) : said;
     control.value = fits(set) ? set : control.start;
+    if (!controls.has(control.name)) {
+      controls.add(control.name);
+      if (controls.size <= CONTROLS_MOST) post({ type: "control", control });
+    }
     return control.value;
   };
+  const finite = (value, or) => (value !== "" && value != null && Number.isFinite(Number(value)) ? Number(value) : or);
+  /** An option as the app shows it (./view `controlsOf`), so what comes back from there is known again. */
+  const asOption = (option) => (text(option).length > 60 ? `${text(option).slice(0, 59)}…` : text(option));
   const control = {
-    number: (name, { label, start = 0, min = 0, max = 100, step = 1 } = {}) =>
+    number: (name, { label, start, min, max, step = 1 } = {}) => {
+      const from = finite(start, finite(min, 0));
+      // A start outside its range widens it: the person has to see the value the program runs with.
+      const least = Math.min(finite(min, 0), from);
+      const most = Math.max(finite(max, 100), from);
+      return held(
+        { type: "number", name: text(name), label: text(label ?? name), start: from, min: least, max: most, step },
+        (v) => typeof v === "number" && v >= least && v <= most,
+      );
+    },
+    choice: (name, { label, options = [], start } = {}) => {
+      const some = list(options, "control.choice").slice(0, OPTIONS_MOST);
+      const shown = some.map(asOption);
+      const first = shown.includes(asOption(start)) ? asOption(start) : shown[0];
+      const picked = held(
+        { type: "choice", name: text(name), label: text(label ?? name), options: shown, start: first },
+        (v) => shown.includes(asOption(v)),
+      );
+      // The program's own option, a number where it gave numbers.
+      return some[shown.indexOf(asOption(picked))];
+    },
+    toggle: (name, { label, start } = {}) =>
       held(
-        { type: "number", name: text(name), label: text(label ?? name), start, min, max, step },
-        (v) => typeof v === "number" && v >= min && v <= max,
+        { type: "toggle", name: text(name), label: text(label ?? name), start: Boolean(start) },
+        (v) => typeof v === "boolean",
       ),
-    choice: (name, { label, options = [], start = options[0] } = {}) =>
-      held(
-        {
-          type: "choice",
-          name: text(name),
-          label: text(label ?? name),
-          options: options.map(text),
-          start: text(start),
-        },
-        (v) => options.map(text).includes(v),
-      ),
-    toggle: (name, { label, start = false } = {}) =>
-      held({ type: "toggle", name: text(name), label: text(label ?? name), start }, (v) => typeof v === "boolean"),
     text: (name, { label, start = "" } = {}) =>
       held({ type: "text", name: text(name), label: text(label ?? name), start }, (v) => typeof v === "string"),
   };
 
   const log = (...said) =>
-    post({ type: "log", text: said.map((s) => (typeof s === "string" ? s : JSON.stringify(s))).join(" ") });
+    post({
+      type: "log",
+      text: said
+        .map((s) => (typeof s === "string" ? s : stringify(s)))
+        .join(" ")
+        .slice(0, 500),
+    });
 
   /** The lines of the whole source an error came through, innermost first, where the browser says. */
   const linesOf = (e) => [...(e?.stack ?? "").matchAll(/blob:[^\s)]*?:(\d+):\d+/g)].map((at) => Number(at[1]));
@@ -152,7 +202,7 @@
     __run: async (program) => {
       try {
         await program();
-        post({ type: "done", blocks, controls });
+        post({ type: "done", blocks });
       } catch (e) {
         post({ type: "failed", message: e?.message ? `${e.name}: ${e.message}` : String(e), at: linesOf(e) });
       }

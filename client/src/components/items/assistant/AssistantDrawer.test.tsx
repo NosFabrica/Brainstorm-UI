@@ -27,6 +27,7 @@ const {
   unpost,
   people,
   feedRead,
+  screenRead,
   settingNow,
   settingApply,
 } = vi.hoisted(() => ({
@@ -96,6 +97,8 @@ const {
   unpost: vi.fn(),
   people: vi.fn(),
   feedRead: vi.fn(),
+  // What is on screen, read (services/assistant/screen).
+  screenRead: vi.fn(),
   // A setting read and a change applied, in the browser (services/assistant/settings).
   settingNow: vi.fn(),
   settingApply: vi.fn(),
@@ -128,6 +131,7 @@ vi.mock("@/services/assistant/posts", async (original) => ({
   findPeople: (name: string) => people(name),
 }));
 vi.mock("@/services/assistant/feed", () => ({ readFeed: (...args: unknown[]) => feedRead(...args) }));
+vi.mock("@/services/assistant/screen", () => ({ readScreen: (...args: unknown[]) => screenRead(...args) }));
 vi.mock("@/services/assistant/settings", () => ({
   readSetting: (...args: unknown[]) => settingNow(...args),
   applySetting: (...args: unknown[]) => settingApply(...args),
@@ -332,6 +336,8 @@ import { AddByAsking } from "@/components/items/AddByAsking";
 import { CornerDock } from "@/components/CornerDock";
 import { useAssistantPage } from "@/hooks/useAssistantPage";
 import { AssistantProvider, useAssistant } from "./AssistantProvider";
+import { useOnScreen } from "@/hooks/useAssistant";
+import type { OnScreen } from "@/lib/assistant/screen/screen";
 import { closeAnswer, useOpenAnswer } from "@/lib/answerBox";
 import { keepAnswerDraft } from "@/lib/answerDrafts";
 import { listChats, loadConversation } from "./conversationStore";
@@ -2770,7 +2776,8 @@ describe("the Brainstorm Assistant, adding a place", () => {
       await say(user, "thanks");
       await screen.findByText("Noted.");
       const last = (state.asked.at(-1) as { messages: { role: string; text?: string }[] }).messages.at(-1)!;
-      expect(last.text).toBe("thanks");
+      // No word of the change, only what they said and the list they said it over.
+      expect(last.text).toMatch(/^thanks\n\n\[On their screen as they said this: [^\n]*\]$/);
     });
 
     it("asks for what it needs to draft one: its street address and town, and a kind of place the list is for", async () => {
@@ -3997,6 +4004,210 @@ describe("the Brainstorm Assistant, besides lists", () => {
     expect(told).toContain("Does the 28 run late?");
     expect(screen.getByTestId("assistant-said-on")).toHaveTextContent("Replying to alice");
     expect(screen.getByTestId("answer-on")).toHaveTextContent("Does the 28 run late?");
+  });
+
+  describe("over a page that says what it shows", () => {
+    const POST: OnScreen = { kind: "post", on: { event: trams, author: "alice" } };
+    const PERSON: OnScreen = { kind: "person", pubkey: "b".repeat(64), name: "alice" };
+    const other = { ...trams, id: "9".repeat(64), content: "Night buses instead?" };
+    function Page({ on }: { on: OnScreen | null }) {
+      useOnScreen(on);
+      const assistant = useAssistant();
+      return (
+        <>
+          <button
+            onClick={() => assistant?.open({ about: { kind: "post", on: { event: other as never, author: "bo" } } })}
+          >
+            Ask about bo&apos;s
+          </button>
+          <Where />
+        </>
+      );
+    }
+    function Where() {
+      const answering = useOpenAnswer();
+      return <output data-testid="answering">{answering ? `${answering.as} ${answering.on}` : ""}</output>;
+    }
+    const tree = (on: OnScreen | null) => (
+      <AssistantProvider>
+        <Page on={on} />
+      </AssistantProvider>
+    );
+    const over = (on: OnScreen | null) => renderWithProviders(tree(on));
+    const offered = () => screen.getAllByTestId("assistant-screen-action").map((b) => b.textContent);
+    const systemOf = (n: number) => (state.asked[n] as { system: string }).system;
+    beforeEach(() => {
+      closeAnswer();
+      screenRead.mockReset().mockResolvedValue({ found: [], total: 0 });
+    });
+
+    it("says what that is, and offers what can be done with it before anything else to make", async () => {
+      over(POST);
+      await open();
+      expect(screen.getByTestId("assistant-screen")).toHaveTextContent("alice's post");
+      expect(screen.getByTestId("assistant-screen")).toHaveTextContent("Does the 28 run late?");
+      expect(offered()).toEqual(["Reply", "Quote", "Explain this"]);
+      expect(screen.getByTestId("assistant-welcome")).toHaveTextContent("What do you want to do?");
+      // What it is to make otherwise is still there, less what the page's own buttons do.
+      const makes = screen.getAllByTestId("assistant-make").map((m) => m.getAttribute("data-make"));
+      expect(makes).toEqual(["post", "list"]);
+      expect(state.asked).toHaveLength(0);
+      expect(screenRead).not.toHaveBeenCalled();
+    });
+
+    it("opens at its top on a small screen, where what to do is, and not at its end", async () => {
+      const tall = vi.spyOn(HTMLElement.prototype, "scrollHeight", "get").mockReturnValue(900);
+      over(POST);
+      await open();
+      expect(screen.getByTestId("add-by-asking").scrollTop).toBe(0);
+      tall.mockRestore();
+    });
+
+    it("offers to catch them up once the post has replies", async () => {
+      over(POST);
+      await open();
+      const reply = { ...trams, id: "8".repeat(64), content: "Always.", tags: [["e", trams.id, "", "root"]] };
+      act(() => void eventStore.add(reply as NostrEvent));
+      await waitFor(() => expect(offered()).toEqual(["Catch me up", "Reply", "Quote", "Explain this"]));
+      act(() => void eventStore.remove(reply as NostrEvent));
+    });
+
+    it("has its own for a person, a topic and a search", async () => {
+      const { rerender } = over(PERSON);
+      await open();
+      expect(offered()).toEqual(["What do they post about?", "Write a post mentioning them"]);
+      rerender(tree({ kind: "topic", tag: "trams" }));
+      await waitFor(() => expect(offered()).toEqual(["What's being said?", "Write a post on this topic"]));
+      rerender(tree({ kind: "search", query: "night trams", tab: "notes" }));
+      await waitFor(() =>
+        expect(offered()).toEqual(["Sum up these results", "Narrow it down", "Search something else"]),
+      );
+      await userEvent.click(screen.getByRole("button", { name: "Narrow it down" }));
+      expect(screen.getByTestId("add-by-asking-input")).toHaveValue("Narrow these results to ");
+      expect(state.asked).toHaveLength(0);
+    });
+
+    it("tells the model what it is only once something is said, and reads the rest when it is asked", async () => {
+      state.replies = [
+        { text: null, toolCalls: [{ id: "c1", name: "read_screen", input: {} }] } as ModelReply,
+        drafting({ text: "Bo has it.", answers: other.id.slice(0, 8) }),
+        says("Drafted."),
+      ];
+      screenRead.mockResolvedValue({ found: [{ event: other, author: "bo" }], total: 1 });
+      over(POST);
+      const user = await open();
+      await user.click(screen.getByRole("button", { name: "Explain this" }));
+      await screen.findByText("Drafted.");
+      expect(systemOf(0)).toContain("On their screen: alice's post");
+      expect(screenRead).toHaveBeenCalledTimes(1);
+      expect(JSON.stringify((state.asked[1] as { messages: unknown }).messages)).toContain("Night buses instead?");
+      // What was read there can be answered by its id.
+      expect(screen.getByTestId("answer-on")).toHaveTextContent("Night buses instead?");
+    });
+
+    it("attaches the post to reply to it, and is not said twice over", async () => {
+      over(POST);
+      const user = await open();
+      await user.click(screen.getByRole("button", { name: "Reply" }));
+      expect(screen.getByTestId("assistant-attached")).toHaveTextContent("Replying to alice");
+      expect(screen.queryByTestId("assistant-screen")).toBeNull();
+      expect(screen.getByTestId("add-by-asking-input")).toHaveFocus();
+    });
+
+    it("is dropped with its ✕ until the page is another, and then nothing of it is told", async () => {
+      state.replies = [says("Hello."), says("Hello again.")];
+      const { rerender } = over(POST);
+      const user = await open();
+      await user.click(within(screen.getByTestId("assistant-screen")).getByRole("button", { name: /Leave .* out/ }));
+      expect(screen.queryByTestId("assistant-screen")).toBeNull();
+      expect(screen.getByTestId("assistant-welcome")).toHaveTextContent("What do you want to make?");
+      await say(user, "hi");
+      await screen.findByText("Hello.");
+      expect(systemOf(0)).not.toContain("On their screen:");
+      rerender(tree(PERSON));
+      expect(await screen.findByTestId("assistant-screen")).toHaveTextContent("alice's profile");
+    });
+
+    it("follows them from page to page, and what was said keeps the page it was said of", async () => {
+      state.replies = [says("About trams."), says("Still trams."), says("A driver.")];
+      const { rerender } = over(POST);
+      const user = await open();
+      await say(user, "what is this?");
+      await screen.findByText("About trams.");
+      await say(user, "and?");
+      await screen.findByText("Still trams.");
+      // Going on, the page's buttons are small ones under its line.
+      expect(offered()).toContain("Explain this");
+      rerender(tree(PERSON));
+      await screen.findByText("alice's profile");
+      await say(user, "who is this?");
+      await screen.findByText("A driver.");
+      // Said over the first of each run, not over every one.
+      expect(screen.getAllByTestId("assistant-said-on").map((p) => p.textContent)).toEqual([
+        "On alice's post",
+        "On alice's profile",
+      ]);
+      const told = JSON.stringify((state.asked[2] as { messages: unknown }).messages);
+      expect(told).toMatch(/what is this\?.*alice's post.*who is this\?.*alice's profile/);
+      expect(systemOf(2)).toContain("On their screen: alice's profile");
+    });
+
+    it("tried again after a failure, asks of the page it was said on, and says so once", async () => {
+      state.replies = [
+        () => {
+          throw new Error("down");
+        },
+        says("About trams."),
+      ];
+      const { rerender } = over(POST);
+      const user = await open();
+      await say(user, "what is this?");
+      const again = await screen.findByRole("button", { name: /Try again/ });
+      rerender(tree(PERSON));
+      await screen.findByText("alice's profile");
+      await user.click(again);
+      await screen.findByText("About trams.");
+      const request = state.asked.at(-1) as { system: string; messages: { text?: string }[] };
+      expect(request.system).toContain("On their screen: alice's post");
+      expect(request.messages.at(-1)!.text!.match(/On their screen as they said this/g)).toHaveLength(1);
+      expect(request.messages.at(-1)!.text).toContain("alice's post");
+    });
+
+    it("takes a reply picked on the page in place of the page, and lets go of it when the page changes", async () => {
+      const { rerender } = over(POST);
+      const user = userEvent.setup();
+      await screen.findByTestId("add-by-asking-open");
+      await user.click(screen.getByRole("button", { name: "Ask about bo's" }));
+      expect(await screen.findByTestId("assistant-screen")).toHaveTextContent("bo's post");
+      rerender(tree(PERSON));
+      await waitFor(() => expect(screen.getByTestId("assistant-screen")).toHaveTextContent("alice's profile"));
+    });
+
+    it("with no AI set up still answers, in the box under the post, over the way to set one up", async () => {
+      state.house = { status: "off" };
+      over(POST);
+      const user = await open();
+      expect(offered()).toEqual(["Reply", "Quote"]);
+      expect(screen.getByTestId("assistant-own-model")).toBeInTheDocument();
+      await user.click(screen.getByRole("button", { name: "Reply" }));
+      expect(screen.getByTestId("answering")).toHaveTextContent(`reply ${trams.id}`);
+      await waitFor(() => expect(screen.queryByTestId("assistant")).toBeNull());
+    });
+
+    it("on a list's page offers to add to it, and to say what it holds", async () => {
+      onListPage();
+      const user = await open();
+      expect(screen.getByTestId("assistant-screen")).toHaveTextContent("GitHub accounts");
+      expect(offered()).toEqual(["Add to this list", "What's on it?"]);
+      state.items = [listedItem("fiatjaf")] as never;
+      state.replies = [
+        { text: null, toolCalls: [{ id: "c1", name: "read_screen", input: {} }] } as ModelReply,
+        says("One account."),
+      ];
+      await user.click(screen.getByRole("button", { name: "What's on it?" }));
+      await screen.findByText("One account.");
+      expect(JSON.stringify((state.asked[1] as { messages: unknown }).messages)).toContain('"holds":["fiatjaf"]');
+    });
   });
 
   describe("for an answer being written where its post is read", () => {

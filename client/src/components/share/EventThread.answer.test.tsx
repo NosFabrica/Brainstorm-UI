@@ -1,5 +1,5 @@
 /** The conversation under a post, joined where it is read: the first word invited, and any comment answered. */
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -9,6 +9,7 @@ const h = vi.hoisted(() => ({
   session: true,
   me: "",
   found: [] as unknown[],
+  assistant: null as { open: (say: unknown) => void } | null,
   publish: vi.fn<(post: { text: string }) => Promise<unknown>>(),
 }));
 vi.mock("@/hooks/useHasSession", () => ({ useHasSession: () => h.session }));
@@ -37,7 +38,7 @@ vi.mock("@/services/search", async (original) => ({
   fetchCommentsByAddress: async () => h.found,
 }));
 vi.mock("@/services/notes", () => ({ publishNote: h.publish, deletePost: vi.fn() }));
-vi.mock("@/hooks/useAssistant", () => ({ useAssistant: () => null }));
+vi.mock("@/hooks/useAssistant", () => ({ useAssistant: () => h.assistant }));
 vi.mock("@/config/featureFlags", async (original) => {
   const real = await original<typeof import("@/config/featureFlags")>();
   return { ...real, FEATURES: { ...real.FEATURES, chatReplies: true, chatComments: true, chatQuotes: true } };
@@ -78,6 +79,7 @@ beforeEach(() => {
   localStorage.clear();
   h.session = true;
   h.found = [];
+  h.assistant = null;
   h.publish.mockReset();
   act(() => {
     closeAnswer();
@@ -85,7 +87,32 @@ beforeEach(() => {
   });
 });
 
+// The box is fetched when it is wanted, which on a busy machine can take longer than a test waits.
+beforeAll(async () => void (await import("@/components/share/answer/AnswerOpen")));
+
 describe("joining the conversation", () => {
+  it("asks the chat about any comment, from its ⋯, once the menu has gone", async () => {
+    const open = vi.fn();
+    h.assistant = { open };
+    h.found = [post("c", "Until one.", { pubkey: "c".repeat(64), tags: onRoot })];
+    show();
+    const comment = await screen.findByTestId("thread-comment");
+    await userEvent.click(within(comment).getByRole("button", { name: "More actions" }));
+    await userEvent.click(await screen.findByRole("menuitem", { name: "Ask Brainstorm" }));
+    await vi.waitFor(() => expect(open).toHaveBeenCalledTimes(1));
+    expect(screen.queryByRole("menu")).toBeNull();
+    expect(open.mock.calls[0][0]).toMatchObject({
+      about: { kind: "post", on: { event: { id: "c".repeat(64) }, author: expect.any(String) } },
+    });
+  });
+
+  it("gives a comment no ⋯ where the reader has no chat to ask", async () => {
+    h.found = [post("c", "Until one.", { pubkey: "c".repeat(64), tags: onRoot })];
+    show();
+    const comment = await screen.findByTestId("thread-comment");
+    expect(within(comment).queryByRole("button", { name: "More actions" })).toBeNull();
+  });
+
   it("invites the first reply where there are none", async () => {
     show();
     expect(await screen.findByRole("button", { name: "Be the first to reply" })).toBeInTheDocument();
@@ -118,7 +145,7 @@ describe("joining the conversation", () => {
     show();
     const row = await screen.findByTestId("thread-comment");
     await userEvent.click(within(row).getByRole("button", { name: /^Reply to/ }));
-    await userEvent.type(screen.getByRole("textbox"), "Thanks!");
+    await userEvent.type(await screen.findByRole("textbox"), "Thanks!");
     await userEvent.click(screen.getByRole("button", { name: "Publish" }));
     expect(h.publish).toHaveBeenCalledWith(
       expect.objectContaining({

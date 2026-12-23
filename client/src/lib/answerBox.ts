@@ -6,18 +6,20 @@
  */
 import { useEffect, useSyncExternalStore } from "react";
 import type { NostrEvent } from "nostr-tools";
-import type { AnswerAs } from "@/lib/answerWays";
+import type { UnderAs } from "@/lib/answerWays";
 
 export interface OpenAnswer {
   /** What it is under, by its event id. */
   on: string;
-  as: AnswerAs;
+  as: UnderAs;
+  /** Which of its places on the page, where one was pressed: a post can be in a feed twice. */
+  at?: string;
 }
 
 /** What was published here, and under what. */
 export interface SaidHere {
   on: string;
-  as: AnswerAs;
+  as: UnderAs;
   event: NostrEvent;
   /** Relays were asked to delete it. */
   deleted?: boolean;
@@ -32,8 +34,10 @@ const subscribe = (changed: () => void) => {
   return () => void listeners.delete(changed);
 };
 
-export function openAnswer(on: string, as: AnswerAs): void {
-  open = { on, as };
+export function openAnswer(on: string, as: UnderAs, at?: string): void {
+  open = at ? { on, as, at } : { on, as };
+  // What was pressed before this is no longer what they want.
+  forgetWanted();
   tell();
 }
 export function closeAnswer(): void {
@@ -56,23 +60,37 @@ export function forgetSaid(): void {
 }
 export const useSaid = (): readonly SaidHere[] => useSyncExternalStore(subscribe, () => said);
 
-/** The posts on the page there is a place for a box under, and how many places each has. */
-const places = new Map<string, number>();
+/** The posts on the page there is a place for a box under, and each one's places, first drawn first. */
+const places = new Map<string, readonly string[]>();
+const move = (on: string, to: readonly string[]) => {
+  if (to.length) places.set(on, to);
+  else places.delete(on);
+  if (open?.on === on) tell();
+};
 
-/** Holds a place for the box under a post. The page left, its box is shut: coming back doesn't spring it open. */
-export function useAnswerPlace(on: string): void {
+/**
+ * Holds a place for the box under a post, and says which way it is open there: at the place that
+ * was pressed, or at the first of them where none was (a draft opened from the chat). The page
+ * left, its box is shut: coming back doesn't spring it open.
+ */
+export function useAnswerPlace(on: string, at: string): UnderAs | null {
   useEffect(() => {
-    places.set(on, (places.get(on) ?? 0) + 1);
+    move(on, [...(places.get(on) ?? []), at]);
     return () => {
-      const left = (places.get(on) ?? 1) - 1;
-      if (left > 0) places.set(on, left);
-      else places.delete(on);
+      move(
+        on,
+        (places.get(on) ?? []).filter((place) => place !== at),
+      );
       // Drawn again at once (a list reordered, a strict render) is not left.
       queueMicrotask(() => {
-        if (!places.has(on) && open?.on === on) closeAnswer();
+        const left = places.get(on) ?? [];
+        if (open?.on === on && !(open.at ? left.includes(open.at) : left.length)) closeAnswer();
       });
     };
-  }, [on]);
+  }, [on, at]);
+  return useSyncExternalStore(subscribe, () =>
+    open?.on === on && (open.at ?? places.get(on)?.[0]) === at ? open.as : null,
+  );
 }
 
 const WANTED = "brainstorm_answer_wanted";
@@ -80,7 +98,7 @@ const WANTED = "brainstorm_answer_wanted";
 const WANTED_FOR_MS = 60 * 60_000;
 
 /** Says which box a signed-out reader pressed. It names a public post, and is this tab's only. */
-export function wantAnswer(on: string, as: AnswerAs): void {
+export function wantAnswer(on: string, as: UnderAs): void {
   try {
     sessionStorage.setItem(WANTED, JSON.stringify({ on, as, at: Date.now() }));
   } catch {
@@ -88,13 +106,23 @@ export function wantAnswer(on: string, as: AnswerAs): void {
   }
 }
 
+function forgetWanted(): void {
+  try {
+    sessionStorage.removeItem(WANTED);
+  } catch {
+    // A browser that keeps nothing kept nothing.
+  }
+}
+
 /** The box that was pressed on this post before signing in, once. */
-export function takeWanted(on: string): AnswerAs | null {
+export function takeWanted(on: string): UnderAs | null {
   try {
     const kept = JSON.parse(sessionStorage.getItem(WANTED) ?? "null") as (OpenAnswer & { at: number }) | null;
     if (kept?.on !== on) return null;
     sessionStorage.removeItem(WANTED);
-    return Date.now() - kept.at < WANTED_FOR_MS && ["reply", "comment", "quote"].includes(kept.as) ? kept.as : null;
+    return Date.now() - kept.at < WANTED_FOR_MS && ["reply", "comment", "quote", "repost"].includes(kept.as)
+      ? kept.as
+      : null;
   } catch {
     return null;
   }

@@ -5,6 +5,7 @@
  * `answer` runs or refuses. The frame, and the worker with it, is gone once the run ends.
  */
 import { ProgramFailed } from "@/lib/assistant/screens/screens";
+import { CONTROLS_MOST, controlsOf } from "@/lib/assistant/screens/view";
 
 export const FRAME_PATH = "/screen-frame.html";
 /** How long a program may work without waiting on a read, before it is taken for stuck; and a run in all. */
@@ -19,6 +20,17 @@ export interface FrameDone {
   blocks: unknown;
   controls: unknown;
   logs: string[];
+}
+
+/** What the frame passed on: text, of an object. Null for anything else. */
+function saidIn(data: unknown): Record<string, unknown> | null {
+  if (typeof data !== "string") return null;
+  try {
+    const said: unknown = JSON.parse(data);
+    return said && typeof said === "object" ? (said as Record<string, unknown>) : null;
+  } catch {
+    return null;
+  }
 }
 
 export function runInFrame(
@@ -38,6 +50,7 @@ export function runInFrame(
     const frame = document.createElement("iframe");
     const { port1: port, port2: theirs } = new MessageChannel();
     const logs: string[] = [];
+    const controls: unknown[] = [];
     let out = 0;
     let over = false;
     let idle: ReturnType<typeof setTimeout> | undefined;
@@ -53,7 +66,8 @@ export function runInFrame(
       frame.remove();
       settle();
     };
-    const fail = (message: string, line?: number) => end(() => reject(new ProgramFailed(message, line, logs)));
+    const fail = (message: string, line?: number) =>
+      end(() => reject(new ProgramFailed(message, line, logs, controlsOf(controls))));
     const stopped = () => fail("It was stopped.");
     const whole = setTimeout(() => fail("It took longer than two minutes. Read less, or in fewer calls."), RUN_MS);
     /** The clock runs while the program itself works, not while it waits on a read. */
@@ -68,8 +82,9 @@ export function runInFrame(
     };
 
     port.onmessage = ({ data }: MessageEvent) => {
-      if (over || !data || typeof data !== "object") return;
-      const { type, id, name, args, text, message, at, blocks, controls } = data as Record<string, unknown>;
+      const said = over ? null : saidIn(data);
+      if (!said) return;
+      const { type, id, name, args, text, message, at, blocks, control } = said;
       if (type === "call") {
         out++;
         clearTimeout(idle);
@@ -88,6 +103,8 @@ export function runInFrame(
           });
       } else if (type === "log") {
         if (logs.length < LOGS_MOST) logs.push(String(text).slice(0, LOG_MOST));
+      } else if (type === "control") {
+        if (controls.length < CONTROLS_MOST) controls.push(control);
       } else if (type === "failed") fail(String(message).slice(0, LOG_MOST), lineIn(at));
       else if (type === "done") end(() => resolve({ blocks, controls, logs }));
     };

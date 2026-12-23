@@ -33,8 +33,8 @@ export function lineIn(code: string, at: unknown): number | undefined {
 export const PROGRAM_API = `The program is the body of an async JavaScript function, run in a sandbox: no network, page, storage or imports. It reads Nostr with nostr.*, works out what it likes, and lays the screen out with show.*, top to bottom. It returns nothing.
 
 Reads (all async; at most 40 a run, so ask for many things in one call, never one call an item):
-- nostr.search(words, { tab, sort, hours, limit }) -> events. Brainstorm's search, only from people in their web of trust: where a ranking's posts come from. words may be "". tab as in search_relay ("notes" if left out); sort "recent" or "rank" (by the author's trust, the default); hours back; limit up to 500 (100).
-- nostr.events(filter) -> events, newest first. A NIP-01 filter: kinds, authors, ids, "#t", "#e", since, until, limit (up to 1000; 300). Spam included, so without authors or ids the newest are mostly bots: give authors, or use nostr.search. No private kinds.
+- nostr.search(words, { tab, sort, hours, limit }) -> events. Brainstorm's search, only from people in their web of trust: where a ranking's posts come from. words may be "". tab as in search_relay ("notes" if left out); sort "rank" (the most trusted authors' first, the default: small accounts are left out), "spread" (from across all the hours, whoever wrote them: for what is rising, or small accounts) or "recent" (the newest: 500 is about half an hour); hours back; limit up to 500 (100).
+- nostr.events(filter) -> events, newest first. A NIP-01 filter: kinds, authors, ids, "#t", "#e", since, until, limit (up to 1000; 300). Up to 10000 authors, so nostr.follows() goes in whole. Spam included, so without authors or ids the newest are mostly bots: give authors, or use nostr.search. No private kinds.
 - nostr.follows() -> pubkeys they follow, less those they mute. May be none: then use nostr.search.
 - nostr.ranks(pubkeys) -> { pubkey: 0..100 }, how much each is trusted, through their perspective. 2 or more is in their web of trust; missing is unranked.
 - nostr.talk(posts) -> { id: { replies, reposts, reactions, zaps, sats, score } }, counted once a person and only from their web of trust; at most 500 posts. For who took part, read events with "#e".
@@ -43,12 +43,12 @@ An event is { id, pubkey, created_at (seconds), kind, tags, content, isReply, to
 
 Layout:
 - show.heading(text), show.text(text): plain text, line breaks kept.
-- show.posts(events, { note: (event, i) => "why it's here" }): real posts, drawn as cards. Only events this run read.
+- show.posts(events, { note: (event, i) => "why it's here" }): real posts, drawn as cards. Only events this run read; 100 a list and 200 a screen at most.
 - show.people(pubkeys, { note }), show.stats({ label: value }), show.table(columns, rows)
 - show.chart(title, { label: number } or [{ label, value }], { as: "rows" | "columns" }): columns only for time, as it names few of them.
 - show.tab(title): everything after it is in that tab, until the next. To compare algorithms, give each a tab, the first too.
 
 What the person can change, and run again without you:
-- control.number(name, { label, start, min, max, step }), control.choice(name, { label, options, start }), control.toggle(name, { label, start }), control.text(name, { label, start }). Each returns its value now.
+- control.number(name, { label, start, min, max, step }), control.choice(name, { label, options, start }), control.toggle(name, { label, start }), control.text(name, { label, start }). Each returns its value now, a choice the option as you gave it.
 
 Also there: me (their pubkey), now (seconds), log(...) (told to you, not shown).`;

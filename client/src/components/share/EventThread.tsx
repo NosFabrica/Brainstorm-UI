@@ -1,11 +1,14 @@
 import { memo, useMemo, useState, useRef, useEffect, useCallback } from "react";
+import { EventMenu } from "@/components/share/eventPage/EventMenu";
+import { useAssistant } from "@/hooks/useAssistant";
+import { eventShortLink, useMintShortLink } from "@/hooks/useShortLink";
 import type { Filter } from "applesauce-core/helpers/filter";
 import { useStoreEvents } from "@/hooks/useStoreEvents";
 import { Link } from "wouter";
 import { MessageSquare, ArrowRight, SlidersHorizontal, Loader2 } from "lucide-react";
 import { fetchEventsByFilter, fetchFromSearchRelayByFilters } from "@/services/nostr";
 import { useLiveProfiles } from "@/hooks/useLiveProfile";
-import { fetchCommentsByAddress } from "@/services/search";
+import { askReplies, NIP22_KINDS, repliesKey, replyFilters, REPLIES_WINDOW } from "@/services/threadReplies";
 import { PROFILE_RELAYS } from "@/lib/relays";
 import { triggerScoringAndAnchor } from "@/services/trustAnchor";
 import { useActiveAccountDisplay } from "@/hooks/useActiveAccountDisplay";
@@ -14,11 +17,13 @@ import { apiClient } from "@/services/api";
 import { lookupTrustSignals } from "@/services/trustSignals";
 import { collectRefs, type MinimalEvent } from "@/lib/noteRefs";
 import { AnswerIcons, AnswerPlace, AnswerRow } from "@/components/share/answer/Answer";
+import { CommentReplies, FACES } from "@/components/share/CommentReplies";
 import { EmbeddedNoteCard } from "@/components/share/EmbeddedNoteCard";
 import { useSaid } from "@/lib/answerBox";
 import { answerWays } from "@/lib/answerWays";
 import { nameOf } from "@/lib/displayName";
-import { eventPath } from "@/lib/shareId";
+import { repliesUnder } from "@/lib/repliesUnder";
+import { neventFor, nostrUriForEvent, eventPath } from "@/lib/shareId";
 import { DEFAULT_VERIFIED_LINE, TIER_THRESHOLDS, TIER_LABELS } from "@/services/trustThreshold";
 import { useTierGranularity } from "@/hooks/useTierGranularity";
 import { useActivePerspective } from "@/hooks/useActivePerspective";
@@ -38,8 +43,8 @@ import { useHasSession } from "@/hooks/useHasSession";
 type ProfileLite = { name?: string; display_name?: string; picture?: string; nip05?: string };
 
 const TEASER_COUNT = 5;
-/** What threads by NIP-22 scopes: comments (1111) and voice replies (1244). */
-const NIP22_KINDS = [1111, 1244];
+/** Comments one filter asks the replies of: relays turn down very long ones. */
+const UNDER_BATCH = 100;
 const TRUST_FILTERS = [
   { key: "all", label: "All", min: 0 },
   { key: "trusted", label: `${TIER_LABELS.trusted}+`, min: TIER_THRESHOLDS.medium_high },
@@ -81,6 +86,26 @@ function scopeOf(reply: MinimalEvent, scope: ReadonlyMap<string, string>, own?: 
  * remembered size (`auto`) keeps the scrollbar from jumping once a row has
  * been seen.
  */
+/** A comment's ⋯: there for whoever has a chat to ask about it. The same rows as on the comment's own page. */
+function CommentMenu({ reply, author, href }: { reply: MinimalEvent; author: string; href: string }) {
+  const nevent = neventFor(reply.id, [], reply.pubkey);
+  const mint = useMintShortLink(eventShortLink(reply, { relays: [] }));
+  const { origin } = window.location;
+  return (
+    <EventMenu
+      note={reply}
+      author={author}
+      id={reply.id}
+      nevent={nevent}
+      naddr={null}
+      uri={nostrUriForEvent(reply.id, [], reply.pubkey)}
+      shareUrl={`${origin}${href}`}
+      mint={mint}
+      origin={false}
+    />
+  );
+}
+
 const CommentRow = memo(function CommentRow({
   reply,
   on,
@@ -88,6 +113,8 @@ const CommentRow = memo(function CommentRow({
   profiles,
   href,
   score,
+  replies,
+  repliers,
 }: {
   reply: MinimalEvent;
   on: string | null;
@@ -95,8 +122,23 @@ const CommentRow = memo(function CommentRow({
   profiles: Map<string, ProfileLite>;
   href: string;
   score: number | null | undefined;
+  /** How many replies it has, and who by (pubkeys, comma-joined: a value, for the memo). */
+  replies: number;
+  repliers: string;
 }) {
   const name = nameOf(reply.pubkey, profiles);
+  const assistant = !!useAssistant();
+  const icons = (
+    <div className="flex min-w-0 items-end gap-1">
+      <AnswerIcons event={reply} author={name} />
+      {replies > 0 && (
+        // Level with the icons, which sit low in the line to keep the card's foot tight.
+        <div className="-mb-1.5">
+          <CommentReplies count={replies} by={repliers.split(",")} to={name} href={href} profiles={profiles} />
+        </div>
+      )}
+    </div>
+  );
   return (
     <>
       <div className="[contain-intrinsic-size:auto_180px] [content-visibility:auto]" data-testid="thread-comment">
@@ -111,7 +153,16 @@ const CommentRow = memo(function CommentRow({
           profiles={profiles}
           href={href}
           trustScore01={score}
-          footer={<AnswerIcons event={reply} author={name} />}
+          footer={
+            assistant ? (
+              <div className="flex items-end justify-between gap-2" data-noopen="">
+                {icons}
+                <CommentMenu reply={reply} author={name} href={href} />
+              </div>
+            ) : (
+              icons
+            )
+          }
         />
       </div>
       {/* Beside the row, not in it: a row is skipped while it's offscreen, and what is being written in it isn't. */}
@@ -183,36 +234,12 @@ export function EventThread({
     ];
   }, [scopeKey]);
 
-  // kind-1 = NIP-10 replies (notes); kind-1111 = NIP-22 comments (pictures,
-  // videos, articles, …); kind-1244 = voice replies (NIP-A0), which thread by
-  // the same NIP-22 tags. NIP-22 tags the parent with lowercase `#e`/`#a` and
-  // the root scope with uppercase `#E`/`#A` — query each so every kind of thread
-  // fills in. Addressable roots (articles) are referenced by their coordinate.
-  const replyFilters = useMemo(() => {
-    const filters: Filter[] = [
-      { "#e": [eventId], kinds: [1, ...NIP22_KINDS], limit: 150 },
-      { "#E": [eventId], kinds: NIP22_KINDS, limit: 150 },
-    ];
-    if (addressCoord) {
-      filters.push({ "#A": [addressCoord], kinds: NIP22_KINDS, limit: 150 });
-      filters.push({ "#a": [addressCoord], kinds: NIP22_KINDS, limit: 150 });
-    }
-    return filters;
-  }, [eventId, addressCoord]);
+  const filters = useMemo(() => replyFilters(eventId, addressCoord), [eventId, addressCoord]);
   const repliesQuery = useStoreEvents(
-    eventId ? `thread-replies:${eventId}:${addressCoord ?? ""}` : null,
-    eventId ? replyFilters : null,
-    // The profile relays AND the search relay: marketplace apps publish
-    // comments to their own relays, which the search relay indexes and the
-    // profile relays never see. One conversation, deduped by id.
-    async () => {
-      const [results, indexed] = await Promise.all([
-        Promise.all(replyFilters.map((f) => fetchEventsByFilter(f as Record<string, unknown>, relays, 7000))),
-        fetchCommentsByAddress(addressCoord ?? null, eventId).catch(() => [] as MinimalEvent[]),
-      ]);
-      return [...results.flat(), ...indexed];
-    },
-    { minMs: 60_000 },
+    eventId ? repliesKey(eventId, addressCoord) : null,
+    eventId ? filters : null,
+    () => askReplies(eventId, addressCoord, relays),
+    REPLIES_WINDOW,
   );
   // A book's chapters' comments, asked on their own once the book knows its
   // chapters: joining the thread's own ask would send it again, and bring its
@@ -237,10 +264,53 @@ export function EventThread({
     return [...byId.values()].sort((a, b) => a.created_at - b.created_at);
   }, [repliesQuery.events, scopeQuery.events, eventId]);
 
+  // Which of them were answered. A reply that names only the comment it answers never comes with the
+  // post's own thread, so the comments are asked about too: all in one ask, once they are in.
+  const underKey = repliesQuery.loading
+    ? ""
+    : replies
+        .map((r) => r.id)
+        .sort()
+        .join(",");
+  const underFilters = useMemo((): Filter[] => {
+    const ids = underKey ? underKey.split(",") : [];
+    const filters: Filter[] = [];
+    for (let i = 0; i < ids.length; i += UNDER_BATCH)
+      filters.push({ "#e": ids.slice(i, i + UNDER_BATCH), kinds: [1, ...NIP22_KINDS], limit: 300 });
+    return filters;
+  }, [underKey]);
+  const underQuery = useStoreEvents(
+    underKey ? `thread-under:${underKey}` : null,
+    underFilters.length ? underFilters : null,
+    async () => {
+      const [results, indexed] = await Promise.all([
+        Promise.all(underFilters.map((f) => fetchEventsByFilter(f as Record<string, unknown>, relays, 7000))),
+        fetchFromSearchRelayByFilters(underFilters as Record<string, unknown>[], 7000).catch(() => []),
+      ]);
+      return [...results.flat(), ...indexed];
+    },
+    REPLIES_WINDOW,
+  );
+  const under = useMemo(
+    () =>
+      repliesUnder(
+        replies.map((r) => r.id),
+        [...replies, ...(underQuery.events as MinimalEvent[])],
+      ),
+    [replies, underQuery.events],
+  );
+
   const refs = useMemo(() => collectRefs(replies), [replies]);
   const authorPubkeys = useMemo(
-    () => Array.from(new Set([...replies.map((r) => r.pubkey), ...refs.pubkeys])),
-    [replies, refs],
+    () =>
+      Array.from(
+        new Set([
+          ...replies.map((r) => r.pubkey),
+          ...refs.pubkeys,
+          ...[...under.values()].flatMap(({ by }) => by.slice(0, FACES)),
+        ]),
+      ),
+    [replies, refs, under],
   );
   const profiles = useLiveProfiles(authorPubkeys) as Map<string, ProfileLite>;
 
@@ -428,6 +498,8 @@ export function EventThread({
             profiles={profiles}
             href={eventPath(reply, relayHints)}
             score={scoreFor(reply.pubkey)}
+            replies={under.get(reply.id)?.count ?? 0}
+            repliers={under.get(reply.id)?.by.join(",") ?? ""}
           />
         ))}
       </div>

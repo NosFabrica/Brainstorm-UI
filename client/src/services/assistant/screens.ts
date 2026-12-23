@@ -11,7 +11,7 @@
  *   store), by id: it can't show words of its own as someone's post.
  */
 import type { Filter, NostrEvent } from "nostr-tools";
-import { SEARCH_TABS, type SearchTabName } from "@/lib/assistant/search/search";
+import { SEARCH_TABS, type SearchAsk, type SearchTabName } from "@/lib/assistant/search/search";
 import { engagementOf, talkOf } from "@/lib/assistant/search/trending";
 import { lineIn, sourceOf, type ControlValues } from "@/lib/assistant/screens/program";
 import { blocksOf, controlsOf, peopleOf, postIdsOf, type ScreenRun } from "@/lib/assistant/screens/view";
@@ -33,8 +33,10 @@ const EVENTS_DEFAULT = 300;
 const SEARCH_MOST = 500;
 const SEARCH_DEFAULT = 100;
 const HOURS_MOST = 24 * 90;
-const PEOPLE_MOST = 2000;
+const PEOPLE_MOST = 10_000;
 const VALUES_MOST = 1000;
+/** Authors in one ask of a relay: whom a person follows can be more, and is asked in parts. */
+const AUTHORS_CHUNK = 1000;
 const POSTS_MOST = 500;
 const EVENTS_TIMEOUT_MS = 10_000;
 /** The same read again within this is the same answer: a program put right and run again asks no relay twice. */
@@ -75,12 +77,13 @@ export function filterOf(input: unknown): Filter {
     // One where a list goes is a list of one.
     if (typeof value === "string" || typeof value === "number") value = [value];
     if (!Array.isArray(value)) throw new Error(`${name} is a list.`);
-    if (value.length > VALUES_MOST) throw new Error(`${name} takes ${VALUES_MOST} at most.`);
+    const most = name === "authors" ? PEOPLE_MOST : VALUES_MOST;
+    if (value.length > most) throw new Error(`${name} takes ${most} at most.`);
     if (name === "kinds") {
       if (!value.every((k) => Number.isInteger(k) && k >= 0)) throw new Error("kinds are whole numbers.");
       if (value.some((k) => PRIVATE_KINDS.has(k as number))) throw new Error("Private messages can't be read here.");
       filter.kinds = value;
-    } else if (name === "ids" || name === "authors") filter[name] = keysIn(value, VALUES_MOST, name);
+    } else if (name === "ids" || name === "authors") filter[name] = keysIn(value, most, name);
     else filter[name] = value.filter((v) => typeof v === "string");
   }
   const narrows = (value: unknown) => Array.isArray(value) && value.length > 0;
@@ -102,6 +105,34 @@ const given = ({ id, pubkey, created_at, kind, tags, content }: NostrEvent) => (
   isReply: kind === 1111 || (kind === 1 && analyzeNote({ id, pubkey, created_at, kind, tags, content }).isReply),
   topics: [...new Set(tags.filter((t) => t[0] === "t" && t[1]).map((t) => t[1].toLowerCase()))],
 });
+
+/** How many parts of its time a spread search is taken from, and its hours where none are given. */
+const SPREAD_PARTS = 6;
+const SPREAD_HOURS = 24;
+/**
+ * A search in parts, each the newest of its own stretch of the hours asked for. The most trusted
+ * authors' posts fill a page by trust, and the last half hour's fill one by time (500 of each, probed
+ * 2026-12-23): a ranking of what is rising needs neither, but some of every hour, whoever wrote it.
+ */
+function spreadOver(ask: SearchAsk): SearchAsk[] {
+  const each = (ask.hours ?? SPREAD_HOURS) / SPREAD_PARTS;
+  return Array.from({ length: SPREAD_PARTS }, (_, i) => ({
+    ...ask,
+    limit: Math.ceil(ask.limit / SPREAD_PARTS),
+    hours: each * (i + 1),
+    endHours: each * i,
+  }));
+}
+
+/** The filter in parts, where it names more authors than go in one: each with the whole limit, so its newest are in it. */
+function byAuthors(filter: Filter): Filter[] {
+  const authors = filter.authors ?? [];
+  if (authors.length <= AUTHORS_CHUNK) return [filter];
+  const parts: Filter[] = [];
+  for (let i = 0; i < authors.length; i += AUTHORS_CHUNK)
+    parts.push({ ...filter, authors: authors.slice(i, i + AUTHORS_CHUNK) });
+  return parts;
+}
 
 /** The reads one run may make, by the name a program calls each by. `held` keeps the events it was given. */
 export function readsFor(me: string, held: Map<string, NostrEvent>) {
@@ -125,24 +156,40 @@ export function readsFor(me: string, held: Map<string, NostrEvent>) {
       if (!Object.hasOwn(SEARCH_TABS, on))
         throw new Error(`There is no tab "${on}". They are: ${Object.keys(SEARCH_TABS).join(", ")}.`);
       const said = typeof words === "string" ? words.replace(/\s+/g, " ").trim().slice(0, 300) : "";
-      const order = /(^|\s)sort:/i.test(said) ? "" : sort === "recent" ? "sort:recent" : "sort:rank";
-      const ask = {
+      const order = /(^|\s)sort:/i.test(said)
+        ? ""
+        : sort === "recent" || sort === "spread"
+          ? "sort:recent"
+          : "sort:rank";
+      const ask: SearchAsk = {
         query: [said, order].filter(Boolean).join(" "),
         tab: on,
         limit: whole(limit, SEARCH_DEFAULT, SEARCH_MOST),
         ...(hours !== undefined && { hours: whole(hours, 24, HOURS_MOST) }),
       };
-      const { found } = await once("search", ask, () => runAssistantSearch(ask, lens));
-      return keep(found.map((f) => f.event));
+      const found = await once("search", { ...ask, spread: sort === "spread" }, async () => {
+        const parts = sort === "spread" ? spreadOver(ask) : [ask];
+        const reads = await Promise.all(parts.map((part) => runAssistantSearch(part, lens)));
+        return [...new Map(reads.flatMap((r) => r.found).map((f) => [f.event.id, f.event])).values()];
+      });
+      return keep(found);
     },
     events: async (input: unknown) => {
       const filter = filterOf(input);
       if (!filter.limit) return [];
-      const { events, reach } = await once("events", filter, () =>
-        requestAllWithReach(CONTENT_RELAYS, filter, EVENTS_TIMEOUT_MS),
-      );
-      if (!events.length && !reach.answered.length) throw new Error("nostr.events: no relay answered. Try again.");
-      return keep([...events].sort((a, b) => b.created_at - a.created_at).slice(0, filter.limit));
+      const events = await once("events", filter, async () => {
+        const reads = await Promise.all(
+          byAuthors(filter).map((part) => requestAllWithReach(CONTENT_RELAYS, part, EVENTS_TIMEOUT_MS)),
+        );
+        // Inside the read, so that silence is asked again and not kept as an answer.
+        if (reads.some((r) => !r.events.length && !r.reach.answered.length))
+          throw new Error("nostr.events: no relay answered. Try again.");
+        return reads
+          .flatMap((r) => r.events)
+          .sort((a, b) => b.created_at - a.created_at)
+          .slice(0, filter.limit);
+      });
+      return keep(events);
     },
     follows: () => once("follows", null, async () => (await followsOf(me)).follows),
     ranks: async (pubkeys: unknown) => {
@@ -203,6 +250,7 @@ export async function runScreen(
   const reads = readsFor(me, held);
   const turn = inTurn(AT_ONCE);
   let made = 0;
+  let over = false;
   const { blocks, controls, logs } = await runInFrame(sourceOf(code, { me, values }), {
     signal,
     lineIn: (at) => lineIn(code, at),
@@ -211,10 +259,14 @@ export async function runScreen(
       if (++made > READS_MOST)
         throw new Error(`A run may read ${READS_MOST} times at most: ask for many things in one call.`);
       const read = reads[name as keyof typeof reads] as (...args: unknown[]) => Promise<unknown>;
-      return turn(() => read(...args));
+      return turn(async () => {
+        // Stopped, failed or out of time while this waited: nobody is left to read it for.
+        if (over) throw new Error("The run is over.");
+        return read(...args);
+      });
     },
-  });
-  const laid = blocksOf(blocks, (id) => held.has(id));
+  }).finally(() => (over = true));
+  const laid = blocksOf(blocks, (id) => held.get(id));
   const posts = postIdsOf(laid).map((id) => held.get(id)!);
   const people = [...new Set([...posts.map((p) => p.pubkey), ...peopleOf(laid)])];
   const profiles = await fetchProfileMap(people, 4000, { warm: false }).catch(() => new Map());

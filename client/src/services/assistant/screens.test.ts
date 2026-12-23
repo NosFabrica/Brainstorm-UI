@@ -3,10 +3,14 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { NostrEvent } from "nostr-tools";
 
 const relays = vi.hoisted(() => ({ requestAllWithReach: vi.fn() }));
+const frame = vi.hoisted(() => ({ runInFrame: vi.fn() }));
+const search = vi.hoisted(() => ({ runAssistantSearch: vi.fn() }));
+vi.mock("./search", async (original) => ({ ...(await original<object>()), ...search }));
+vi.mock("./screenFrame", () => frame);
 vi.mock("@/lib/relayRequest", async (original) => ({ ...(await original<object>()), ...relays }));
 
 import { forgetSettled } from "@/lib/askOnce";
-import { filterOf, readsFor } from "./screens";
+import { filterOf, readsFor, runScreen } from "./screens";
 
 const ME = "e".repeat(64);
 const event = (over: Partial<NostrEvent> = {}): NostrEvent => ({
@@ -82,6 +86,70 @@ describe("a program's reads", () => {
 
   it("don't pass silence off as nothing found", async () => {
     relays.requestAllWithReach.mockResolvedValue({ events: [], reach: { asked: ["x"], answered: [] } });
-    await expect(readsFor(ME, new Map()).events({ kinds: [1] })).rejects.toThrow("no relay answered");
+    const reads = readsFor(ME, new Map());
+    await expect(reads.events({ kinds: [1] })).rejects.toThrow("no relay answered");
+    // Nor keep it as the answer: asked again, the relays are.
+    relays.requestAllWithReach.mockResolvedValue({ events: [event()], reach: { asked: ["x"], answered: ["x"] } });
+    expect(await reads.events({ kinds: [1] })).toHaveLength(1);
+  });
+
+  it("ask for more authors than go in one filter in parts, and give the newest of them all", async () => {
+    const authors = Array.from({ length: 2300 }, (_, i) => i.toString(16).padStart(64, "0"));
+    let n = 0;
+    relays.requestAllWithReach.mockImplementation(async () => ({
+      events: [1, 2].map((at) => event({ id: `${++n}`.padStart(64, "0"), created_at: at * 10 + n })),
+      reach: { asked: ["x"], answered: ["x"] },
+    }));
+    const read = await readsFor(ME, new Map()).events({ kinds: [1], authors, limit: 3 });
+    expect(relays.requestAllWithReach.mock.calls.map(([, f]) => [f.authors.length, f.limit])).toEqual([
+      [1000, 3],
+      [1000, 3],
+      [300, 3],
+    ]);
+    expect(read.map((e) => e.created_at)).toEqual([26, 24, 22]);
+  });
+});
+
+describe("a program's search", () => {
+  it("spread, is some of every part of its hours, each once", async () => {
+    forgetSettled();
+    search.runAssistantSearch.mockResolvedValue({ found: [{ event: event() }], more: true });
+    expect(await readsFor(ME, new Map()).search("cats", { sort: "spread", hours: 12, limit: 300 })).toHaveLength(1);
+    const asks = search.runAssistantSearch.mock.calls.map(([ask]) => ask);
+    expect(asks.map((a) => [a.endHours, a.hours])).toEqual([
+      [0, 2],
+      [2, 4],
+      [4, 6],
+      [6, 8],
+      [8, 10],
+      [10, 12],
+    ]);
+    expect(asks[0]).toMatchObject({ query: "cats sort:recent", limit: 50 });
+  });
+});
+
+describe("a run that has ended", () => {
+  it("sends none of the reads still waiting their turn", async () => {
+    let release = () => {};
+    relays.requestAllWithReach.mockReset();
+    relays.requestAllWithReach.mockImplementation(
+      () =>
+        new Promise((done) => {
+          const was = release;
+          release = () => (was(), done({ events: [], reach: { asked: ["x"], answered: ["x"] } }));
+        }),
+    );
+    frame.runInFrame.mockImplementation(
+      async (_: string, { answer }: { answer: (n: string, a: unknown[]) => Promise<unknown> }) => {
+        for (let i = 1; i <= 10; i++) answer("events", [{ kinds: [1], since: i }]).catch(() => {});
+        await new Promise((r) => setTimeout(r));
+        throw new Error("boom");
+      },
+    );
+    await expect(runScreen({ code: "", values: {} }, ME)).rejects.toThrow("boom");
+    expect(relays.requestAllWithReach).toHaveBeenCalledTimes(4);
+    release();
+    await new Promise((r) => setTimeout(r, 5));
+    expect(relays.requestAllWithReach).toHaveBeenCalledTimes(4);
   });
 });

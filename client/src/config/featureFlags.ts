@@ -63,6 +63,10 @@ export const FEATURES = {
   chatQuotes: onStagingHost(),
   /** The screens the chat builds by writing a program (docs/adr/0016), and the page of those kept. */
   chatScreens: onStagingHost(),
+  /** Reposting, from under a post and from its menus: waits for the same policy. */
+  reposts: onStagingHost(),
+  /** The bell and the Notifications page: who replied to, commented on, quoted, named or reposted the reader. */
+  notices: onStagingHost(),
 } as const;
 
 export type FeatureFlag = keyof typeof FEATURES;

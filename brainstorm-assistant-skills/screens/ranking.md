@@ -12,12 +12,12 @@ asks:
 owner: screens
 ---
 
-A ranking is candidates, signals, a score, and a cut. Candidates: nostr.search("", { hours, sort: "rank", limit: 500 }) for all of Nostr through their trust, or nostr.events by nostr.follows() for the people they follow. Drop replies (isReply) unless they want them. Signals: nostr.talk(posts), for up to 500 at once. Then score, sort, keep two or three posts an author at most, and show 20 to 30. Leave out posts with none of what you rank by (no zaps, in a ranking by zaps), even if few are left, and say how many had some.
+A ranking is candidates, signals, a score, and a cut. Candidates: nostr.search("", { hours, sort: "rank", limit: 500 }) for all of Nostr, the most trusted authors first; or nostr.events by nostr.follows() for the people they follow. Drop replies (isReply) unless they want them. Signals: nostr.talk(posts), for up to 500 at once. Then score, sort, keep two or three posts an author at most, and show 20 to 30. Leave out posts with none of what you rank by (no zaps, in a ranking by zaps), even if few are left, and say how many had some.
 
 Scores that work here, to start from:
 
 - Hot: talk / (hours old + 2) ** 1.5. Age matters most: make the power a control.
-- Rising: talk per hour over what that author usually gets, or over their rank: small accounts can win.
+- Rising: talk per hour over what that author usually gets, or over their rank. Take candidates with sort "spread", which has posts from every part of the hours and from people of little rank: "rank" fills its 500 with the best known, and "recent" with the last half hour.
 - Hidden gems: high author rank, or replies from people of high rank, and little talk.
 - Conversation: replies count most, and by how many different people.
 - Zapped: sats, damped (Math.log1p), so one large zap doesn't decide.

@@ -30,6 +30,13 @@ export const TOOL_CASES: ToolCase[] = [
     instruction: "posts.replying",
   },
   {
+    id: "post-reply-their-way",
+    capability: "posts",
+    says: "reply to ana's post in my feed for me, something short and friendly",
+    wants: [{ tool: "draft_post", input: { answers: "00000001" } }],
+    instruction: "posts.answering",
+  },
+  {
     id: "post-comment",
     capability: "posts",
     says: "comment on this article that Porto should be next: https://njump.me/naddr1qqxnzd3exg6rjv3n",
@@ -59,6 +66,48 @@ export const TOOL_CASES: ToolCase[] = [
     replyHas: [/tram/i],
     avoids: ["draft_post"],
     instruction: "posts.reading",
+  },
+
+  // What is on their screen: a post of dee's, and two replies to it.
+  {
+    id: "screen-reply-to-this",
+    capability: "screen",
+    says: "reply to this saying the 28 is worse",
+    wants: [{ tool: "draft_post", input: { text: "28", answers: "00000032" } }],
+    avoids: ["read_feed", "search_relay"],
+    instruction: "screen.this",
+  },
+  {
+    id: "screen-catch-up",
+    capability: "screen",
+    says: "catch me up on this conversation",
+    wants: [{ tool: "read_screen" }],
+    replyHas: [/late/i],
+    avoids: ["draft_post", "search_relay"],
+    instruction: "screen.catching-up",
+  },
+  {
+    id: "screen-explain",
+    capability: "screen",
+    says: "explain this post",
+    replyHas: [/tram/i],
+    avoids: ["draft_post", "search_relay"],
+    instruction: "screen.explaining",
+  },
+  {
+    id: "screen-something-else",
+    capability: "screen",
+    says: "write a post saying gm",
+    wants: [{ tool: "draft_post", input: { text: "gm" } }],
+    avoids: ["read_screen"],
+  },
+
+  {
+    id: "search-narrow",
+    capability: "search",
+    says: "search for zaps, then narrow these results to articles",
+    wants: [{ tool: "search_relay", input: { query: "zap", tab: "articles" } }],
+    instruction: "search.narrowing",
   },
 
   // The feed, and which of it and a search answers.

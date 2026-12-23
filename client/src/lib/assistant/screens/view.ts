@@ -45,9 +45,24 @@ const PEOPLE_MOST = 100;
 const POINTS_MOST = 60;
 const ROWS_MOST = 200;
 const COLUMNS_MOST = 8;
-const CONTROLS_MOST = 12;
+export const CONTROLS_MOST = 12;
 const LINE_MOST = 200;
 const TEXT_MOST = 6000;
+/**
+ * And over the whole screen, whatever it is split into: posts, the size of them, a table's cells and
+ * words. A screen is saved with its conversation, and the browser has room for 5 MB of everything.
+ */
+const POSTS_ALL = 200;
+const POSTS_SIZE_ALL = 400_000;
+const CELLS_ALL = 2000;
+const TEXT_ALL = 40_000;
+interface Room {
+  posts: Set<string>;
+  size: number;
+  cells: number;
+  text: number;
+}
+const sizeOf = (event: NostrEvent) => event.content.length + event.tags.flat().join().length;
 
 type Raw = Record<string, unknown>;
 const rawOf = (value: unknown): Raw => (value && typeof value === "object" ? (value as Raw) : {});
@@ -55,13 +70,25 @@ const listOf = (value: unknown, most: number): unknown[] => (Array.isArray(value
 const words = (value: unknown, most = LINE_MOST): string => {
   const text =
     typeof value === "string" ? value : typeof value === "number" || typeof value === "boolean" ? String(value) : "";
-  return text.length > most ? `${text.slice(0, most - 1)}…` : text;
+  return text.length > most ? (most > 0 ? `${text.slice(0, most - 1)}…` : "") : text;
 };
 const numberOf = (value: unknown, or: number): number =>
   typeof value === "number" && Number.isFinite(value) ? value : or;
 const HEX64 = /^[0-9a-f]{64}$/;
 
-function leafOf(value: unknown, read: (id: string) => boolean): LeafBlock | null {
+/** Whether there is room for this post too. One shown already takes none. */
+function fits(event: NostrEvent, room: Room): boolean {
+  if (room.posts.has(event.id)) return true;
+  if (room.posts.size >= POSTS_ALL) return false;
+  const size = sizeOf(event);
+  // A first one is shown however long: a screen of one article is a screen.
+  if (room.posts.size && room.size + size > POSTS_SIZE_ALL) return false;
+  room.posts.add(event.id);
+  room.size += size;
+  return true;
+}
+
+function leafOf(value: unknown, read: (id: string) => NostrEvent | undefined, room: Room): LeafBlock | null {
   const raw = rawOf(value);
   const items = (most: number) => listOf(raw.items, most).map(rawOf);
   switch (raw.type) {
@@ -70,7 +97,8 @@ function leafOf(value: unknown, read: (id: string) => boolean): LeafBlock | null
       return text ? { type: "heading", text } : null;
     }
     case "text": {
-      const text = words(raw.text, TEXT_MOST).trim();
+      const text = words(raw.text, Math.min(TEXT_MOST, TEXT_ALL - room.text)).trim();
+      room.text += text.length;
       return text ? { type: "text", text } : null;
     }
     case "stats": {
@@ -80,7 +108,8 @@ function leafOf(value: unknown, read: (id: string) => boolean): LeafBlock | null
     case "posts": {
       const seen = new Set<string>();
       const posts = items(POSTS_MOST).flatMap((p) => {
-        if (typeof p.id !== "string" || !read(p.id) || seen.has(p.id)) return [];
+        const event = typeof p.id === "string" ? read(p.id) : undefined;
+        if (!event || typeof p.id !== "string" || seen.has(p.id) || !fits(event, room)) return [];
         seen.add(p.id);
         return [{ id: p.id, note: words(p.note) }];
       });
@@ -102,10 +131,12 @@ function leafOf(value: unknown, read: (id: string) => boolean): LeafBlock | null
     }
     case "table": {
       const columns = listOf(raw.columns, COLUMNS_MOST).map((c) => words(c, 80));
-      const rows = listOf(raw.rows, ROWS_MOST).map((row) => {
+      const most = Math.min(ROWS_MOST, Math.floor((CELLS_ALL - room.cells) / Math.max(1, columns.length)));
+      const rows = listOf(raw.rows, most).map((row) => {
         const cells = listOf(row, columns.length);
         return columns.map((_, i) => words(cells[i]));
       });
+      room.cells += rows.length * columns.length;
       return columns.length ? { type: "table", columns, rows } : null;
     }
     default:
@@ -113,9 +144,10 @@ function leafOf(value: unknown, read: (id: string) => boolean): LeafBlock | null
   }
 }
 
-/** The blocks a program handed back, as they may be drawn. `read` says whether the run read a post. */
-export function blocksOf(value: unknown, read: (id: string) => boolean): Block[] {
-  const leaves = (list: unknown) => listOf(list, BLOCKS_MOST).flatMap((b) => leafOf(b, read) ?? []);
+/** The blocks a program handed back, as they may be drawn. `read` is the post of an id, where the run read it. */
+export function blocksOf(value: unknown, read: (id: string) => NostrEvent | undefined): Block[] {
+  const room: Room = { posts: new Set(), size: 0, cells: 0, text: 0 };
+  const leaves = (list: unknown) => listOf(list, BLOCKS_MOST).flatMap((b) => leafOf(b, read, room) ?? []);
   return listOf(value, BLOCKS_MOST).flatMap((block): Block[] => {
     const raw = rawOf(block);
     if (raw.type !== "tabs") return leaves([block]);

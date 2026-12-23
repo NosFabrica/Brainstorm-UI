@@ -25,7 +25,7 @@ vi.mock("@/services/trustSource", () => ({ resolveTrustSource: h.source, resolve
 vi.mock("@/services/nostr", () => ({ fetchProfileMap: async () => new Map() }));
 vi.mock("@/services/search", () => ({ searchStream: vi.fn() }));
 
-import { readEngagement } from "./search";
+import { readEngagement, readRanks } from "./search";
 import { SEARCH_RELAY } from "@/lib/relays";
 
 const ME = "a".repeat(64);
@@ -111,9 +111,8 @@ describe("reading the talk about a trending search's posts", () => {
     h.source.mockImplementation(async (pk: string) => (pk === ME ? SCORER : null));
     const read = await readEngagement(posts.slice(0, 1), { pov: "mywot", userPubkey: ME });
     expect(h.source).toHaveBeenCalledWith(ME);
-    const asked = h.read.mock.calls.find(([, f]) => f.kinds.includes(30382));
-    expect(asked?.[0]).toEqual([SCORER.relay]);
-    expect(asked?.[1]).toMatchObject({ authors: [TA] });
+    const asked = h.read.mock.calls.filter(([, f]) => f.kinds.includes(30382));
+    for (const [, f] of asked) expect(f).toMatchObject({ authors: [TA] });
     expect(read.counts(trusted)).toBe(true);
     expect(read.counts(stranger)).toBe(false);
     // Their own talk counts, ranked or not.
@@ -140,5 +139,42 @@ describe("reading the talk about a trending search's posts", () => {
     await expect(readEngagement(posts.slice(0, 1), { pov: "nosfabrica" })).rejects.toThrow(/trust/);
     h.house.mockResolvedValue(null);
     await expect(readEngagement(posts.slice(0, 1), { pov: "nosfabrica" })).rejects.toThrow(/trust/);
+  });
+});
+
+describe("reading people's ranks", () => {
+  const people = Array.from({ length: 250 }, (_, i) => i.toString(16).padStart(64, "0"));
+
+  const last = people[249];
+  /** What each relay was asked of people's ranks: how many people, and how many answers at most. */
+  const askedOf = (relay: string) =>
+    h.read.mock.calls.filter(([asked, f]) => asked[0] === relay && f["#d"]).map(([, f]) => [f["#d"]!.length, f.limit]);
+
+  it("come from Brainstorm's relay where it holds the scorer's, and whom it hasn't is unranked", async () => {
+    relays((_asked, f) => ({ events: f["#d"] && !f["#d"].includes(last) ? [] : [rank(last, 40)], answered: true }));
+    const ranks = await readRanks(people, { pov: "nosfabrica" });
+    expect([...ranks]).toEqual([[last, 40]]);
+    expect(askedOf(SEARCH_RELAY)).toEqual([[250, 250]]);
+    expect(askedOf(SCORER.relay)).toEqual([]);
+  });
+
+  it("come from the scorer's own relay where Brainstorm's holds none of its, or isn't heard", async () => {
+    for (const answered of [true, false]) {
+      vi.clearAllMocks();
+      relays((asked) =>
+        asked[0] === SEARCH_RELAY ? { events: [], answered } : { events: [rank(last, 40)], answered: true },
+      );
+      expect((await readRanks(people, { pov: "nosfabrica" })).get(last)).toBe(40);
+      expect(askedOf(SCORER.relay)).toEqual([
+        [100, 100],
+        [100, 100],
+        [50, 50],
+      ]);
+    }
+  });
+
+  it("are never passed off as unranked where some went unheard", async () => {
+    relays((asked, f) => ({ events: [], answered: asked[0] !== SEARCH_RELAY && !f["#d"]!.includes(last) }));
+    await expect(readRanks(people, { pov: "nosfabrica" })).rejects.toThrow(/trust/);
   });
 });

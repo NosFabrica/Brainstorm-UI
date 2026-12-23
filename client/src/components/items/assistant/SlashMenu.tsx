@@ -48,6 +48,8 @@ export interface SlashMenuState {
   id: string;
   /** Its words go in the box, before anything already typed there, with the cursor after them. */
   pick: (item: SlashItem) => void;
+  /** The mouse moved onto one: it is the one picked out, as if by the keys. */
+  over: (i: number) => void;
   /** The + pressed: opened with the box as it is, and put away at a second press. */
   toggle: () => void;
   /** What was typed in the box: a whole name and a space picks it. */
@@ -99,6 +101,7 @@ export function useSlashMenu(
     id,
     pick,
     close,
+    over: setAt,
     toggle: () => {
       if (open) return close();
       setAt(0);
@@ -129,10 +132,12 @@ export function useSlashMenu(
 }
 
 export function SlashMenu({ menu }: { menu: SlashMenuState }) {
-  const { open, found, at, id, pick } = menu;
+  const { open, found, at, id, pick, over } = menu;
   const list = useRef<HTMLDivElement>(null);
   useEffect(() => {
-    list.current?.querySelector('[aria-selected="true"]')?.scrollIntoView({ block: "nearest" });
+    const row = list.current?.querySelector('[aria-selected="true"]');
+    // One under the mouse is in sight: moved, the next would come under it.
+    if (!row?.matches(":hover")) row?.scrollIntoView({ block: "nearest" });
   }, [at, found.length]);
   if (!open) return null;
   return (
@@ -157,9 +162,11 @@ export function SlashMenu({ menu }: { menu: SlashMenuState }) {
                 data-slash={item.slash}
                 // The box keeps the cursor: what is picked is there to be finished.
                 onMouseDown={(e) => e.preventDefault()}
+                // As it moves, not as it lies there: a list scrolled by the keys passes under a still mouse.
+                onPointerMove={(e) => e.pointerType !== "touch" && i !== at && over(i)}
                 onClick={() => pick(item)}
                 className={cn(
-                  "flex min-h-11 cursor-pointer items-center gap-2.5 rounded-xl px-2 hover:bg-slate-100 dark:hover:bg-slate-800",
+                  "flex min-h-11 cursor-pointer items-center gap-2.5 rounded-xl px-2",
                   i === at && "bg-slate-100 dark:bg-slate-800",
                 )}
               >

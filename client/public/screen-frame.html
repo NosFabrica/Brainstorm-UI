@@ -15,13 +15,14 @@
     -->
     <meta
       http-equiv="Content-Security-Policy"
-      content="default-src 'none'; script-src 'sha256-k6apjSdFVL9cxXKlU7Dyo+ALAaerjSg4cCXgCOYbwgU=' blob:; worker-src blob:; base-uri 'none'; form-action 'none'"
+      content="default-src 'none'; script-src 'sha256-ChAH11sHW8PPZjPn0kjrB3lZUMT2zNdvFIqF4DfFZtU=' blob:; worker-src blob:; base-uri 'none'; form-action 'none'"
     />
   </head>
   <body>
     <script>
       (() => {
         const MOST_MESSAGES = 2000;
+        const MOST_SAID = 40e6;
         addEventListener(
           "message",
           (event) => {
@@ -29,18 +30,26 @@
             if (event.source !== parent || !port) return;
             const url = URL.createObjectURL(new Blob([event.data], { type: "text/javascript" }));
             const worker = new Worker(url);
+            const failed = (message, at) => port.postMessage(JSON.stringify({ type: "failed", message, at }));
             let heard = 0;
+            let said = 0;
+            let over = false;
+            // Text alone, and only so much of it: the app has to take in whatever is passed on.
             worker.onmessage = ({ data }) => {
-              if (++heard > MOST_MESSAGES) {
+              if (over) return;
+              const text = typeof data === "string";
+              if (text) said += data.length;
+              if (!text || ++heard > MOST_MESSAGES || said > MOST_SAID) {
+                over = true;
                 worker.terminate();
-                if (heard === MOST_MESSAGES + 1) port.postMessage({ type: "failed", message: "It said too much." });
+                failed("It said too much.");
                 return;
               }
               port.postMessage(data);
             };
             worker.onerror = (error) => {
               error.preventDefault();
-              port.postMessage({ type: "failed", message: error.message || "It couldn't start.", at: error.lineno });
+              failed(error.message || "It couldn't start.", error.lineno);
             };
             port.onmessage = ({ data }) => worker.postMessage(data);
           },

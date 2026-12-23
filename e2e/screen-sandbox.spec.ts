@@ -35,7 +35,7 @@ const HOSTILE = `(async () => {
   tried.origin = self.origin;
   tried.storage = typeof localStorage;
   tried.page = typeof document;
-  postMessage(tried);
+  postMessage(JSON.stringify(tried));
 })();`;
 
 test("a screen's program reaches nothing outside its sandbox", async ({ page, context }) => {
@@ -53,7 +53,7 @@ test("a screen's program reaches nothing outside its sandbox", async ({ page, co
       new Promise<Record<string, string>>((resolve, reject) => {
         const frame = document.createElement("iframe");
         const { port1, port2 } = new MessageChannel();
-        port1.onmessage = (e) => resolve(e.data);
+        port1.onmessage = (e) => resolve(JSON.parse(e.data));
         addEventListener("message", (e) => {
           if (e.source === frame.contentWindow) frame.contentWindow!.postMessage(source, "*", [port2]);
         });
@@ -80,4 +80,25 @@ test("a screen's program reaches nothing outside its sandbox", async ({ page, co
     page: "undefined",
   });
   expect(gotOut).toEqual([]);
+});
+
+test("a program can't hand the app anything but text", async ({ page }) => {
+  await page.goto("/");
+  const said = await page.evaluate(
+    () =>
+      new Promise<{ type: string; message: string }>((resolve, reject) => {
+        const frame = document.createElement("iframe");
+        const { port1, port2 } = new MessageChannel();
+        port1.onmessage = (e) => resolve(JSON.parse(e.data));
+        addEventListener("message", (e) => {
+          if (e.source === frame.contentWindow)
+            frame.contentWindow!.postMessage("postMessage({ blocks: Array(1000).fill({}) })", "*", [port2]);
+        });
+        frame.setAttribute("sandbox", "allow-scripts");
+        frame.src = "/screen-frame.html";
+        document.body.append(frame);
+        setTimeout(() => reject(new Error("the sandbox never answered")), 20_000);
+      }),
+  );
+  expect(said).toMatchObject({ type: "failed", message: "It said too much." });
 });

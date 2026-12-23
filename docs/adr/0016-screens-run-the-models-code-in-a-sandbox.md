@@ -24,13 +24,16 @@ what it was told.
   run makes. There is no call that publishes, signs, changes a setting or opens a page.
 - **It describes a screen; the app draws it** (`lib/assistant/screens/view.ts`). Never HTML. A post is named by its id,
   and only one the run really read is shown, so a program can't put words in someone's mouth. Everything it describes is
-  checked and cut to size.
+  checked and cut to size, each block and the screen as a whole, since a screen is saved with its conversation.
 - **It can't hang the app.** A program that stops answering is ended after 15 seconds, any run after two minutes, and so
-  is one that floods the app with messages. Ending it removes the frame, and the worker with it.
+  is one that floods the app with messages. What it says goes out as text, and the frame ends one that says anything
+  else or too much, so the app never has to copy a huge object. Ending it removes the frame, and the worker with it.
 - **The model sees what the person sees.** A run answers with what the screen shows, or with the error and its line, so
   the model can put its own program right before saying it is done.
 - **The person keeps a screen, not the model.** Keep stores its program on this device, for this account.
   `/screens/:id` runs it again without a model. The program is always there to read.
+- **A conversation keeps its screens, not every version of their programs.** Later turns are told each screen's id and
+  title, and read a program back (`read_screen_program`) rather than carry it.
 - **What a program can use is told once a conversation needs it.** One short tool, `work_with_screens`, stands for the
   rest until then, as with relays.
 

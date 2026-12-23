@@ -7,7 +7,7 @@ import { useTierGranularity } from "@/hooks/useTierGranularity";
 import { TierTile } from "@/components/score/TierTile";
 import { useAuthorScores } from "@/hooks/useAuthorScores";
 import { useLocation, Link } from "wouter";
-import { Repeat2, MessageSquare } from "lucide-react";
+import { Heart, Repeat2, MessageSquare } from "lucide-react";
 import { Avatar, AvatarImage, AvatarFallback } from "@/components/ui/avatar";
 import { HoverCard, HoverCardTrigger, HoverCardContent } from "@/components/ui/hover-card";
 import { shareTierFor } from "@/components/share/TrustScoreBadge";
@@ -16,6 +16,7 @@ import { NoteContent } from "@/components/share/NoteContent";
 import { contentWarningOf } from "@/lib/nip36";
 import { TranslateLine } from "@/components/share/TranslateLine";
 import { parseNoteContent } from "@/lib/noteContent";
+import { AnswerOnCard } from "@/components/share/answer/Answer";
 import { EmbeddedNoteCard } from "@/components/share/EmbeddedNoteCard";
 import { NoteTagRow } from "@/components/share/NoteTagChips";
 import type { NoteTag } from "@/services/tags";
@@ -95,6 +96,33 @@ function ReplyTarget({ pubkey, profiles }: { pubkey: string; profiles: Map<strin
   );
 }
 
+export interface NoteCounts {
+  replies: number;
+  reposts: number;
+  reactions: number;
+}
+
+function NoteCountsLine({ counts }: { counts: NoteCounts }) {
+  const said = [
+    { Icon: MessageSquare, n: counts.replies, of: "replies" },
+    { Icon: Repeat2, n: counts.reposts, of: "reposts" },
+    { Icon: Heart, n: counts.reactions, of: "reactions" },
+  ].filter(({ n }) => n > 0);
+  return (
+    <div
+      className="flex items-center gap-3 px-1 text-[11px] text-slate-500 dark:text-slate-400"
+      data-testid="note-counts"
+    >
+      {said.map(({ Icon, n, of }) => (
+        <span key={of} className="inline-flex items-center gap-1" title={`${n} ${of}`}>
+          <Icon className="h-3 w-3" aria-hidden />
+          {n}
+        </span>
+      ))}
+    </div>
+  );
+}
+
 /**
  * A single note on the share page, Primal-style: reposts show the original,
  * replies show the people answered (with avatars, excluding the author),
@@ -117,6 +145,7 @@ export const ShareNoteCard = memo(function ShareNoteCard({
   showAuthor = false,
   authorScore,
   tags,
+  counts,
   relayHints,
 }: {
   event: MinimalEvent;
@@ -139,6 +168,8 @@ export const ShareNoteCard = memo(function ShareNoteCard({
    *  fetched here: a page rendering several notes must read them in ONE batched
    *  query, not one per card — see ACCEPTANCE C2 and `useEventTagsBatch`. */
   tags?: NoteTag[];
+  /** How it is doing, where the page counted: said at its foot, silent at zero. */
+  counts?: NoteCounts;
   /** Where the event was found: a poll asks for its answers there too. */
   relayHints?: string[];
 }) {
@@ -256,6 +287,8 @@ export const ShareNoteCard = memo(function ShareNoteCard({
           </p>
         )}
         <p className="mt-1.5 text-xs text-slate-400 dark:text-slate-500">{ago(event.created_at)}</p>
+        {/* Answering a repost is answering the post. */}
+        {inner && <AnswerOnCard event={inner} author={nameIn(profiles.get(inner.pubkey))} />}
       </div>
     );
   }
@@ -464,6 +497,14 @@ export const ShareNoteCard = memo(function ShareNoteCard({
           page, where there's room for a picker and the reader has the whole
           post in view — a picker per card in a six-note list is clutter. */}
       {tags && tags.length > 0 && <NoteTagRow tags={tags} />}
+      {/* The post's own page has its row for this, at the head of the comments. */}
+      {!reading && (
+        <AnswerOnCard
+          event={event}
+          author={nameIn(authorProfile)}
+          beside={counts && <NoteCountsLine counts={counts} />}
+        />
+      )}
     </div>
   );
 });

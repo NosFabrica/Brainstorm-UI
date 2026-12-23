@@ -46,6 +46,15 @@ Shared, generic, and not to grow per capability:
 Lists are a capability like the others. Their adapters (`readyLists`, `bookLookup`, `placeLookup`) stay in
 `components/items/assistant/lists/`, because only `components/items/` may import `items/` (ADR 0007).
 
+## What is on screen
+
+A page says what it shows with one hook, `useOnScreen` (`hooks/useAssistant`): a post, a person, a topic or a
+search. The chat opened over it then says so at its top, offers what can be done with that
+(`components/items/assistant/screen/actions.ts`), and tells the model which thing "this" is. The rest of it is read
+only when the model asks (`read_screen`). A new page with something to ask about: call the hook, and give a new kind
+of thing its case in `OnScreen` (`lib/assistant/screen/screen.ts`), its reader (`services/assistant/screen.ts`) and its
+buttons. Nothing is asked of a relay or a model by opening the chat.
+
 ## The module
 
 ```ts

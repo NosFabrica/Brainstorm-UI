@@ -1,7 +1,7 @@
 /** The screens capability in a turn, with a scripted model: written, put right, changed, and told what it shows. */
 import { describe, expect, it } from "vitest";
 import { assistantTurn, type AgentMessage, type ModelReply, type ModelRequest } from "@/lib/assistant";
-import { ProgramFailed, screenOutputShort, type ScreenBench, type ScreenSource } from "./screens";
+import { ProgramFailed, screenOutputShort, withoutOldPrograms, type ScreensBench, type ScreenSource } from "./screens";
 import type { ScreenRun } from "./view";
 
 const ID = "1".repeat(64);
@@ -17,7 +17,7 @@ const run = (over: Partial<ScreenRun> = {}): ScreenRun => ({
 });
 const call = (name: string, input: unknown): ModelReply => ({ text: null, toolCalls: [{ id: name, name, input }] });
 
-async function turn(replies: ModelReply[], over: Partial<ScreenBench> = {}, history: AgentMessage[] = []) {
+async function turn(replies: ModelReply[], over: Partial<ScreensBench> = {}, history: AgentMessage[] = []) {
   const asked: ModelRequest[] = [];
   const ran: Pick<ScreenSource, "code" | "values">[] = [];
   let n = 0;
@@ -30,6 +30,7 @@ async function turn(replies: ModelReply[], over: Partial<ScreenBench> = {}, hist
     tail: () => `t${++n}`,
     screens: {
       recall: () => undefined,
+      here: () => [],
       kept: () => [{ id: "screen-old", title: "Old" }],
       ...over,
       run: async (source) => {
@@ -47,7 +48,7 @@ describe("the chat's screens", () => {
     const { asked, told } = await turn([call("work_with_screens", {})]);
     const names = (r: ModelRequest) => r.tools.map((t) => t.name).filter((t) => t.includes("screen"));
     expect(names(asked[0])).toEqual(["work_with_screens"]);
-    expect(names(asked[1])).toEqual(["run_screen", "read_screen"]);
+    expect(names(asked[1])).toEqual(["run_screen", "read_screen_program"]);
     expect(told[0]).toMatchObject({ kept: [{ id: "screen-old", title: "Old" }] });
     expect(told[0].program).toContain("nostr.search");
     // A later turn has it in its prompt, once, and not in the old answer.
@@ -117,6 +118,52 @@ describe("the chat's screens", () => {
   it("aren't said to be built when none was run", async () => {
     const { asked } = await turn([{ text: "I've built your screen.", toolCalls: [] }]);
     expect(JSON.stringify(asked[1].messages)).toContain("no screen was run");
+  });
+
+  it("are named once their turns are let go, while they are on their cards", async () => {
+    const { asked } = await turn([], { here: () => [{ id: "screen-here", title: "Hot" }] });
+    expect(asked[0].tools.map((t) => t.name)).toContain("run_screen");
+    expect(asked[0].system).toContain('{"screen-here":"Hot"}');
+    expect(asked[0].system).toContain('{"screen-old":"Old"}');
+  });
+
+  it("tell the model only so much of a very large one", async () => {
+    const text = { type: "text" as const, text: "x".repeat(6000) };
+    const { told } = await turn([call("run_screen", { code: "x()" })], {
+      run: async () => run({ blocks: Array(40).fill(text) }),
+    });
+    expect(JSON.stringify(told[0]).length).toBeLessThan(22_000);
+    expect(JSON.stringify(told[0])).toContain("left out here for room");
+  });
+
+  it("carry a program into later turns only where nothing else holds it", () => {
+    const asks = (id: string, input: unknown): AgentMessage => ({
+      role: "assistant",
+      text: null,
+      toolCalls: [{ id, name: "run_screen", input }],
+    });
+    const answers = (callId: string, status: string, screen: string): AgentMessage => ({
+      role: "tool",
+      callId,
+      name: "run_screen",
+      output: { status, screen },
+    });
+    // Ids a provider starts again each turn: an answer is its own call's all the same.
+    const history: AgentMessage[] = [
+      asks("c0", { title: "A", code: "first" }),
+      answers("c0", "failed", "a"),
+      asks("c0", { screen: "a", code: "second" }),
+      answers("c0", "shown", "a"),
+      asks("c0", { title: "B", code: "tried" }),
+      answers("c0", "failed", "b"),
+      asks("c0", { screen: "b", code: "tried again" }),
+      answers("c0", "failed", "b"),
+    ];
+    const inputs = withoutOldPrograms(history).flatMap((m) =>
+      m.role === "assistant" ? m.toolCalls.map((c) => c.input) : [],
+    );
+    expect(inputs).toEqual([{ title: "A" }, { screen: "a" }, { title: "B" }, { screen: "b", code: "tried again" }]);
+    expect(JSON.stringify(history)).toContain("first");
   });
 
   it("are carried short in later turns", () => {

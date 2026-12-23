@@ -12,9 +12,10 @@ import type { Claim } from "@/lib/assistant/claims";
 import type { NostrEvent } from "nostr-tools";
 import type { AddList, AddOutcome } from "@/lib/assistant/lists/lists";
 import type { SettingChange, SettingValue } from "@/lib/assistant/settings/catalog";
+import type { ScreenBench } from "@/lib/assistant/screen/screen";
 import type { RelayBench } from "@/lib/assistant/relays/tools";
 import type { SearchBench, SearchChart, SearchFeature, SearchRead } from "@/lib/assistant/search/search";
-import type { ScreenBench, ScreenMade } from "@/lib/assistant/screens/screens";
+import type { ScreensBench, ScreenMade } from "@/lib/assistant/screens/screens";
 import type { Instruction } from "@/lib/assistant/instructions/format";
 import type { Answering } from "@/lib/assistant/posts/posts";
 import type { PostWords } from "@/lib/postTemplate";
@@ -70,11 +71,12 @@ export type TurnStep =
   | { at: "busy"; seconds: number }
   | { at: "feed" }
   | { at: "post" }
+  | { at: "screen" }
   | { at: "people"; name: string }
   | { at: "settings" }
   | { at: "relays" }
   | { at: "search"; query: string }
-  | { at: "screen"; title: string }
+  | { at: "building"; title: string }
   | { at: "nip"; nip: string }
   | { at: "instructions" }
   | { at: "dictionary"; list: string }
@@ -144,7 +146,9 @@ export interface TurnDeps<T extends { tags: string[][] }> {
    * Runs the programs it writes for the person's screens, where it may (`run_screen`): in a sandbox,
    * with reads only (lib/assistant/screens).
    */
-  screens?: ScreenBench;
+  screens?: ScreensBench;
+  /** What the person is looking at, where a page says (lib/assistant/screen), and how the rest of it is read. */
+  screen?: ScreenBench;
   /** The lists the turn can add to. One whose community list can't be found is left out. */
   lists: AddList<T>[];
   /**
@@ -273,6 +277,8 @@ export interface CapabilityModule {
    * what the model still needs. Applied whether or not this turn offers the tool.
    */
   short?: Record<string, (output: unknown) => unknown>;
+  /** The conversation as later turns carry it, with what is no longer needed of its own calls taken out. */
+  shorten?: (history: AgentMessage[]) => AgentMessage[];
   /** Opened for one turn, where the caller offers it; null where it doesn't. */
   open: <T extends { tags: string[][] }>(deps: TurnDeps<T>, turn: TurnContext) => Capability<T> | null;
 }

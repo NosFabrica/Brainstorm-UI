@@ -1,5 +1,5 @@
 /** Answering or quoting a post where it is read (AnswerRow, AnswerIcons, AnswerPlace): written, published and taken back there. */
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { nip19, type NostrEvent } from "nostr-tools";
@@ -14,7 +14,9 @@ const h = vi.hoisted(() => ({
   remove: vi.fn<(post: unknown) => Promise<void>>(),
   people: [] as { pubkey: string; npub: string; name: string }[],
   assistant: null as null | { open: ReturnType<typeof vi.fn>; help: ReturnType<typeof vi.fn> },
-  features: { chatReplies: true, chatComments: true, chatQuotes: true },
+  features: { chatReplies: true, chatComments: true, chatQuotes: true, reposts: false },
+  repost: vi.fn<(post: unknown) => Promise<unknown>>(),
+  reposted: [] as unknown[],
 }));
 vi.mock("@/hooks/useActiveAccountDisplay", () => ({ useActiveAccountDisplay: () => h.me }));
 vi.mock("@/hooks/use-mobile", () => ({ useIsMobile: () => h.narrow }));
@@ -27,7 +29,8 @@ vi.mock("@/hooks/useLiveProfile", () => ({
     ),
   useLiveProfile: () => undefined,
 }));
-vi.mock("@/services/notes", () => ({ publishNote: h.publish, deletePost: h.remove }));
+vi.mock("@/services/notes", () => ({ publishNote: h.publish, deletePost: h.remove, publishRepost: h.repost }));
+vi.mock("@/hooks/useMyRepost", () => ({ useMyRepost: () => h.reposted[0] ?? null }));
 vi.mock("@/hooks/useAssistant", () => ({ useAssistant: () => h.assistant }));
 vi.mock("@/components/messages/usePeopleSearch", async (original) => ({
   ...(await original<typeof import("@/components/messages/usePeopleSearch")>()),
@@ -48,8 +51,9 @@ vi.mock("@/config/featureFlags", async (original) => ({
   FEATURES: h.features,
 }));
 
-import { AnswerIcons, AnswerPlace, AnswerRow } from "./Answer";
-import { closeAnswer, forgetSaid } from "@/lib/answerBox";
+import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet";
+import { AnswerIcons, AnswerOnCard, AnswerPlace, AnswerRow } from "./Answer";
+import { closeAnswer, forgetSaid, openAnswer } from "@/lib/answerBox";
 import { answerDrafts } from "@/lib/answerDrafts";
 
 const event = (kind = 1, more: Partial<NostrEvent> = {}): NostrEvent => ({
@@ -66,6 +70,11 @@ const signed = (content: string, more: Partial<NostrEvent> = {}) =>
   event(1, { id: "f".repeat(64), pubkey: ME, content, ...more });
 const box = () => screen.getByRole("textbox");
 const row = (on = event(), none = false) => renderWithProviders(<AnswerRow event={on} author="Ana" none={none} />);
+/** Presses what opens the box, which is fetched the first time it is wanted. */
+const start = async (button: HTMLElement) => {
+  await userEvent.click(button);
+  await screen.findByRole("textbox");
+};
 const publish = () => userEvent.click(screen.getByRole("button", { name: "Publish" }));
 
 beforeEach(() => {
@@ -78,18 +87,23 @@ beforeEach(() => {
   h.assistant = null;
   h.publish.mockReset().mockImplementation(async (post) => signed((post as PostWords).text));
   h.remove.mockReset().mockResolvedValue(undefined);
-  Object.assign(h.features, { chatReplies: true, chatComments: true, chatQuotes: true });
+  Object.assign(h.features, { chatReplies: true, chatComments: true, chatQuotes: true, reposts: false });
+  h.reposted = [];
+  h.repost.mockReset().mockResolvedValue(signed("", { kind: 6, id: "6".repeat(64) }));
   act(() => {
     closeAnswer();
     forgetSaid();
   });
 });
 
+// The box is fetched when it is wanted, which on a busy machine can take longer than a test waits.
+beforeAll(async () => void (await import("@/components/share/answer/AnswerOpen")));
+
 describe("answering where it is read", () => {
   it("publishes what is typed as an answer to the post, and shows it there", async () => {
     const post = event();
     row(post);
-    await userEvent.click(screen.getByRole("button", { name: "Write a reply…" }));
+    await start(screen.getByRole("button", { name: "Write a reply…" }));
     expect(box()).toHaveFocus();
     await userEvent.type(box(), "Well said");
     await publish();
@@ -104,7 +118,7 @@ describe("answering where it is read", () => {
     h.people = [{ pubkey, name: "Maria" }] as typeof h.people;
     h.publish.mockResolvedValue(signed(`Ask nostr:${nip19.npubEncode(pubkey)}`));
     row();
-    await userEvent.click(screen.getByRole("button", { name: "Write a reply…" }));
+    await start(screen.getByRole("button", { name: "Write a reply…" }));
     await userEvent.type(box(), "Ask her");
     await publish();
     expect(await screen.findByTestId("answer-said")).toHaveTextContent("names Maria");
@@ -121,7 +135,7 @@ describe("answering where it is read", () => {
   it("quotes it, with the quoted post under the words, and links to the new post", async () => {
     const post = event();
     row(post);
-    await userEvent.click(screen.getByRole("button", { name: "Quote" }));
+    await start(screen.getByRole("button", { name: "Quote" }));
     expect(screen.getByTestId("answer-on")).toHaveTextContent("gm");
     await userEvent.type(box(), "Read this");
     await publish();
@@ -133,7 +147,7 @@ describe("answering where it is read", () => {
 
   it("publishes on Cmd or Ctrl and Enter, and Enter alone is a new line", async () => {
     row();
-    await userEvent.click(screen.getByRole("button", { name: "Write a reply…" }));
+    await start(screen.getByRole("button", { name: "Write a reply…" }));
     await userEvent.type(box(), "one{Enter}two");
     expect(h.publish).not.toHaveBeenCalled();
     await userEvent.keyboard("{Control>}{Enter}{/Control}");
@@ -142,7 +156,7 @@ describe("answering where it is read", () => {
 
   it("won't publish nothing", async () => {
     row();
-    await userEvent.click(screen.getByRole("button", { name: "Write a reply…" }));
+    await start(screen.getByRole("button", { name: "Write a reply…" }));
     await userEvent.type(box(), "   ");
     expect(screen.getByRole("button", { name: "Publish" })).toBeDisabled();
   });
@@ -150,7 +164,7 @@ describe("answering where it is read", () => {
   it("keeps the words where publishing fails, to try again", async () => {
     h.publish.mockRejectedValueOnce(new Error("No relay took the post."));
     row();
-    await userEvent.click(screen.getByRole("button", { name: "Write a reply…" }));
+    await start(screen.getByRole("button", { name: "Write a reply…" }));
     await userEvent.type(box(), "Well said");
     await publish();
     expect(await screen.findByRole("alert")).toHaveTextContent("Your words are kept");
@@ -162,7 +176,7 @@ describe("answering where it is read", () => {
 
   it("closed, keeps the words, and says so where it opens", async () => {
     const { unmount } = row();
-    await userEvent.click(screen.getByRole("button", { name: "Write a reply…" }));
+    await start(screen.getByRole("button", { name: "Write a reply…" }));
     await userEvent.type(box(), "Half a thought");
     await userEvent.click(screen.getByRole("button", { name: "Close" }));
     expect(screen.queryByRole("textbox")).toBeNull();
@@ -177,7 +191,7 @@ describe("answering where it is read", () => {
 
   it("asks before deleting what was published", async () => {
     row();
-    await userEvent.click(screen.getByRole("button", { name: "Write a reply…" }));
+    await start(screen.getByRole("button", { name: "Write a reply…" }));
     await userEvent.type(box(), "Oops");
     await publish();
     await userEvent.click(await screen.findByRole("button", { name: "Delete" }));
@@ -197,7 +211,7 @@ describe("answering where it is read", () => {
         <AnswerPlace event={other} author="Rui" />
       </>,
     );
-    await userEvent.click(screen.getByRole("button", { name: "Reply to Ana" }));
+    await start(screen.getByRole("button", { name: "Reply to Ana" }));
     expect(screen.getByText("Replying to Ana")).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Reply to Rui" }));
     expect(screen.getAllByRole("textbox")).toHaveLength(1);
@@ -207,7 +221,7 @@ describe("answering where it is read", () => {
   it("on a phone, comes up from the bottom with the post above it", async () => {
     h.narrow = true;
     row();
-    await userEvent.click(screen.getByRole("button", { name: "Write a reply…" }));
+    await start(screen.getByRole("button", { name: "Write a reply…" }));
     const sheet = await screen.findByRole("dialog");
     expect(within(sheet).getByTestId("answer-on")).toHaveTextContent("gm");
     expect(within(sheet).getByRole("textbox")).toBeInTheDocument();
@@ -216,7 +230,7 @@ describe("answering where it is read", () => {
   it("tags someone picked by typing @", async () => {
     h.people = [{ pubkey: "c".repeat(64), npub: "npub1c", name: "Maria Lopes" }];
     row();
-    await userEvent.click(screen.getByRole("button", { name: "Write a reply…" }));
+    await start(screen.getByRole("button", { name: "Write a reply…" }));
     await userEvent.type(box(), "ask @mar");
     await userEvent.click(await screen.findByRole("option", { name: /Maria Lopes/ }));
     expect(box()).toHaveValue("ask @Maria Lopes ");
@@ -235,7 +249,7 @@ describe("answering where it is read", () => {
       { pubkey: "d".repeat(64), npub: "npub1d", name: "Marta" },
     ];
     row();
-    await userEvent.click(screen.getByRole("button", { name: "Write a reply…" }));
+    await start(screen.getByRole("button", { name: "Write a reply…" }));
     await userEvent.type(box(), "@mar{ArrowDown}{Enter}");
     expect(box()).toHaveValue("@Marta ");
   });
@@ -244,7 +258,7 @@ describe("answering where it is read", () => {
 describe("help with the words", () => {
   const open = async () => {
     row();
-    await userEvent.click(screen.getByRole("button", { name: "Write a reply…" }));
+    await start(screen.getByRole("button", { name: "Write a reply…" }));
   };
   const help = async (what: string) => {
     await userEvent.click(screen.getByRole("button", { name: "Help me write" }));
@@ -272,13 +286,140 @@ describe("help with the words", () => {
     expect(box()).toHaveValue("good");
   });
 
-  it("offers only a draft while there are no words to change", async () => {
+  it("says so where there was nothing to change, with nothing to undo, until they write on", async () => {
+    h.assistant!.help.mockResolvedValue({ same: true });
     await open();
+    await userEvent.type(box(), "good");
+    await help("Make it clearer");
+    expect(await screen.findByRole("status")).toHaveTextContent("already reads clearly");
+    expect(box()).toHaveValue("good");
+    expect(screen.queryByRole("button", { name: "Undo" })).toBeNull();
+    await userEvent.type(box(), "!");
+    expect(screen.queryByText(/already reads clearly/)).toBeNull();
+  });
+
+  it("offers changes to words there are, and none to write from nothing", async () => {
+    await open();
+    await userEvent.type(box(), "good");
     await userEvent.click(screen.getByRole("button", { name: "Help me write" }));
     expect((await screen.findAllByRole("menuitem")).map((i) => i.textContent)).toEqual([
-      "Write a draft",
+      "Other ideas",
+      "Write it from my notes",
+      "More like me",
+      "Make it shorter",
+      "Make it clearer",
+      "Fix spelling",
       "Continue in chat",
     ]);
+  });
+
+  describe("before a word is written", () => {
+    const press = (name: string) => userEvent.click(screen.getByRole("button", { name }));
+    const IDEAS = ["Ha, good to hear!", "See you Tuesday?", "Bring a friend"];
+    beforeEach(() => void h.assistant!.help.mockResolvedValue({ ideas: IDEAS, voiced: true }));
+
+    it("gives a few to pick from; one picked is in the box to change, and nothing is published", async () => {
+      await open();
+      await press("Help me write");
+      const ideas = await screen.findByRole("group", { name: "Ideas for your reply" });
+      expect(
+        within(ideas)
+          .getAllByTestId("answer-idea")
+          .map((i) => i.textContent),
+      ).toEqual(IDEAS);
+      expect(ideas).toHaveTextContent("how you write");
+      await press("See you Tuesday?");
+      expect(box()).toHaveValue("See you Tuesday?");
+      expect(box()).toHaveFocus();
+      expect(screen.queryByTestId("answer-idea")).toBeNull();
+      expect(h.publish).not.toHaveBeenCalled();
+      expect(answerDrafts(ME)[0].text).toBe("See you Tuesday?");
+    });
+
+    it("undone, one picked gives way to the ideas again", async () => {
+      await open();
+      await press("Help me write");
+      await userEvent.click(await screen.findByRole("button", { name: IDEAS[0] }));
+      await press("Undo");
+      expect(box()).toHaveValue("");
+      expect(screen.getAllByTestId("answer-idea")).toHaveLength(3);
+    });
+
+    it("asked for more, says which were seen", async () => {
+      await open();
+      await press("Help me write");
+      await screen.findAllByTestId("answer-idea");
+      h.assistant!.help.mockResolvedValue({ ideas: ["Same time?"], voiced: true });
+      await press("More ideas");
+      expect(await screen.findByRole("button", { name: "Same time?" })).toBeInTheDocument();
+      expect(h.assistant!.help).toHaveBeenLastCalledWith(
+        expect.objectContaining({ how: "ideas", seen: IDEAS }),
+        expect.any(AbortSignal),
+      );
+      expect(screen.queryByRole("button", { name: IDEAS[0] })).toBeNull();
+    });
+
+    it("steps aside for what they type themselves", async () => {
+      await open();
+      await press("Help me write");
+      await screen.findAllByTestId("answer-idea");
+      await userEvent.type(box(), "Mine");
+      expect(screen.queryByTestId("answer-idea")).toBeNull();
+    });
+
+    it("doesn't claim to know how they write where it doesn't", async () => {
+      h.assistant!.help.mockResolvedValue({ ideas: IDEAS, voiced: false });
+      await open();
+      await press("Help me write");
+      expect(await screen.findByRole("group", { name: "Ideas for your reply" })).not.toHaveTextContent("how you write");
+    });
+
+    it("goes on in the chat from there", async () => {
+      await open();
+      await press("Help me write");
+      await userEvent.click(await screen.findByRole("button", { name: "Continue in chat" }));
+      await waitFor(() => expect(h.assistant!.open).toHaveBeenCalled());
+      expect(screen.queryByRole("textbox")).toBeNull();
+    });
+  });
+
+  describe("other ideas than the words there are", () => {
+    const IDEAS = ["Ha, good to hear!", "See you Tuesday?"];
+    const press = (name: string) => userEvent.click(screen.getByRole("button", { name }));
+    const askedOver = async (words: string) => {
+      h.assistant!.help.mockResolvedValue({ ideas: IDEAS, voiced: true });
+      await open();
+      await userEvent.type(box(), words);
+      await help("Other ideas");
+      await screen.findByRole("group", { name: "Ideas for your reply" });
+    };
+
+    it("are shown with the words still there; one picked takes their place, and Undo brings them back", async () => {
+      await askedOver("What convinced you?");
+      expect(h.assistant!.help).toHaveBeenCalledWith(
+        expect.objectContaining({ how: "ideas", text: "What convinced you?" }),
+        expect.any(AbortSignal),
+      );
+      expect(box()).toHaveValue("What convinced you?");
+      await press("See you Tuesday?");
+      expect(box()).toHaveValue("See you Tuesday?");
+      expect(screen.queryByTestId("answer-idea")).toBeNull();
+      await press("Undo");
+      expect(box()).toHaveValue("What convinced you?");
+      expect(screen.getAllByTestId("answer-idea")).toHaveLength(2);
+      expect(h.publish).not.toHaveBeenCalled();
+    });
+
+    it("can be asked for again, or turned down for the words there are", async () => {
+      await askedOver("What convinced you?");
+      h.assistant!.help.mockResolvedValue({ ideas: ["Same time?"], voiced: true });
+      await press("More ideas");
+      expect(await screen.findByRole("button", { name: "Same time?" })).toBeInTheDocument();
+      await press("Keep mine");
+      expect(screen.queryByTestId("answer-idea")).toBeNull();
+      expect(box()).toHaveValue("What convinced you?");
+      expect(screen.getByRole("button", { name: "Help me write" })).toBeInTheDocument();
+    });
   });
 
   it("can be stopped, and the words stay as they were", async () => {
@@ -342,6 +483,96 @@ describe("signed out", () => {
   });
 });
 
+describe("on a card in a feed", () => {
+  const opened = vi.fn();
+  const cards = (...posts: NostrEvent[]) =>
+    renderWithProviders(
+      <>
+        {posts.map((post, i) => (
+          <div key={i} data-testid="card" onClick={opened}>
+            <p>{post.content}</p>
+            <AnswerOnCard event={post} author="Ana" />
+          </div>
+        ))}
+      </>,
+    );
+  const reply = (i = 0) => within(screen.getAllByTestId("card")[i]).getByRole("button", { name: "Reply to Ana" });
+  beforeEach(() => void opened.mockReset());
+
+  it("opens the box in the card, says it is replied to, and never opens the card's page", async () => {
+    cards(event());
+    await start(reply());
+    await userEvent.type(box(), "Well said");
+    await userEvent.click(box());
+    await publish();
+    const said = await screen.findByTestId("answer-said");
+    expect(said).toHaveTextContent("Replied");
+    // The card is the post's: what was said to it is a press away, not drawn in it.
+    expect(said).not.toHaveTextContent("Well said");
+    expect(within(said).getByRole("link", { name: "See it" })).toHaveAttribute("href", expect.stringContaining("/e/"));
+    await userEvent.click(within(said).getByRole("button", { name: "Delete" }));
+    await userEvent.click(within(said).getByRole("button", { name: "Delete it" }));
+    expect(await screen.findByTestId("answer-deleted")).toBeInTheDocument();
+    expect(opened).not.toHaveBeenCalled();
+  });
+
+  it("on a phone, closing what came up from the bottom doesn't open the card's page", async () => {
+    // jsdom has no pointer capture, which the sheet's drag asks for.
+    HTMLElement.prototype.setPointerCapture ??= () => {};
+    h.narrow = true;
+    cards(event());
+    await start(reply());
+    await userEvent.click(await screen.findByRole("button", { name: "Close" }));
+    expect(opened).not.toHaveBeenCalled();
+  });
+
+  it("on a phone, takes the cursor from the chat it was opened in", async () => {
+    h.narrow = true;
+    renderWithProviders(
+      <Sheet open>
+        <SheetContent aria-describedby={undefined}>
+          <SheetTitle>Chat</SheetTitle>
+          <AnswerOnCard event={event()} author="Ana" />
+        </SheetContent>
+      </Sheet>,
+    );
+    await start(screen.getByRole("button", { name: "Reply to Ana" }));
+    await waitFor(() => expect(box()).toHaveFocus());
+    await userEvent.keyboard("From the chat");
+    expect(box()).toHaveValue("From the chat");
+  });
+
+  it("opens under the card pressed, where the same post is on the page twice", async () => {
+    cards(event(), event());
+    await start(reply(1));
+    expect(screen.getAllByRole("textbox")).toHaveLength(1);
+    expect(within(screen.getAllByTestId("card")[1]).getByRole("textbox")).toBeInTheDocument();
+  });
+
+  it("opens under the first of them where no card was pressed: a draft from the tray", async () => {
+    cards(event(), event());
+    act(() => openAnswer("e".repeat(64), "reply"));
+    expect(await within(screen.getAllByTestId("card")[0]).findByRole("textbox")).toBeInTheDocument();
+    expect(screen.getAllByRole("textbox")).toHaveLength(1);
+  });
+
+  it("finds the author's name itself where the page didn't say it", async () => {
+    h.people = [{ pubkey: "a".repeat(64), name: "Rui" }] as typeof h.people;
+    renderWithProviders(<AnswerOnCard event={event()} />);
+    await start(screen.getByRole("button", { name: "Reply to Rui" }));
+    expect(screen.getByText("Replying to Rui")).toBeInTheDocument();
+  });
+
+  it("signed out, comes back to the post's own page: the feed will have moved on", async () => {
+    h.me = null;
+    window.history.replaceState(null, "", "/t/trams");
+    cards(event());
+    await userEvent.click(reply());
+    expect(window.location.pathname).toBe("/login");
+    expect(new URLSearchParams(window.location.search).get("next")).toMatch(/^\/e\/nevent1/);
+  });
+});
+
 describe("what is offered", () => {
   const names = () => screen.queryAllByRole("button").map((b) => b.getAttribute("aria-label") ?? b.textContent?.trim());
 
@@ -376,5 +607,99 @@ describe("what is offered", () => {
   ])("is nothing for what is %s", (_, on) => {
     row(on);
     expect(names()).toEqual([]);
+  });
+});
+
+describe("reposting", () => {
+  beforeEach(() => void (h.features.reposts = true));
+  const icons = (on = event()) => renderWithProviders(<AnswerOnCard event={on} author="Ana" />);
+  const choose = async (name: string) => {
+    await userEvent.click(screen.getByRole("button", { name: /^Repost or quote/ }));
+    await userEvent.click(await screen.findByRole("menuitem", { name }));
+  };
+  const repost = () => userEvent.click(screen.getByRole("button", { name: "Repost" }));
+
+  it("asks once, then says so, with a way to see it", async () => {
+    const post = event();
+    icons(post);
+    await choose("Repost");
+    const asked = await screen.findByRole("region", { name: "Repost Ana's post?" });
+    expect(asked).toHaveTextContent("Public, under your name. Ana is told.");
+    expect(h.repost).not.toHaveBeenCalled();
+    await repost();
+    expect(h.repost).toHaveBeenCalledWith(post);
+    const said = await screen.findByTestId("answer-said");
+    expect(said).toHaveTextContent("Reposted");
+    expect(within(said).getByRole("link", { name: "See it" })).toHaveAttribute("href", expect.stringContaining("/e/"));
+    expect(screen.queryByRole("region", { name: "Repost Ana's post?" })).toBeNull();
+  });
+
+  it("goes nowhere when they think better of it", async () => {
+    icons();
+    await choose("Repost");
+    await userEvent.click(await screen.findByRole("button", { name: "Cancel" }));
+    expect(screen.queryByTestId("answer-place")).toBeNull();
+    expect(h.repost).not.toHaveBeenCalled();
+  });
+
+  it("still quotes, from the same place", async () => {
+    icons();
+    await choose("Quote");
+    expect(await screen.findByText("Quoting Ana")).toBeInTheDocument();
+  });
+
+  it("can be undone", async () => {
+    icons();
+    await choose("Repost");
+    await screen.findByRole("region");
+    await repost();
+    const said = await screen.findByTestId("answer-said");
+    await userEvent.click(within(said).getByRole("button", { name: "Undo" }));
+    await userEvent.click(within(said).getByRole("button", { name: "Undo repost" }));
+    expect(h.remove).toHaveBeenCalledWith(expect.objectContaining({ id: "6".repeat(64) }));
+    expect(await screen.findByTestId("answer-deleted")).toHaveTextContent("Relays were asked to remove your repost.");
+  });
+
+  it("says when they already did, another day, and undoes that one", async () => {
+    h.reposted = [signed("", { kind: 6, id: "7".repeat(64) })];
+    icons();
+    await choose("Repost");
+    const place = await screen.findByTestId("repost-box");
+    expect(place).toHaveTextContent("Reposted");
+    expect(screen.queryByRole("button", { name: "Repost" })).toBeNull();
+    await userEvent.click(within(place).getByRole("button", { name: "Undo" }));
+    await userEvent.click(within(place).getByRole("button", { name: "Undo repost" }));
+    expect(h.remove).toHaveBeenCalledWith(expect.objectContaining({ id: "7".repeat(64) }));
+    expect(await screen.findByTestId("answer-deleted")).toBeInTheDocument();
+    expect(h.repost).not.toHaveBeenCalled();
+  });
+
+  it("says why it didn't go out, and can be tried again", async () => {
+    h.repost.mockRejectedValueOnce(new Error("No relay took it."));
+    icons();
+    await choose("Repost");
+    await screen.findByRole("region");
+    await repost();
+    expect(await screen.findByRole("alert")).toHaveTextContent("It wasn't reposted.");
+    await userEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(await screen.findByTestId("answer-said")).toHaveTextContent("Reposted");
+  });
+
+  it("is on the row under the post a page is about", async () => {
+    row();
+    await choose("Repost");
+    expect(await screen.findByRole("region", { name: "Repost Ana's post?" })).toBeInTheDocument();
+  });
+
+  it("asks a signed-out reader to sign in, and asks them on the way back", async () => {
+    h.me = null;
+    const { unmount } = row();
+    await choose("Repost");
+    await waitFor(() => expect(window.location.pathname).toBe("/login"));
+    unmount();
+    h.me = { pubkey: ME, displayName: "Reader" };
+    row();
+    expect(await screen.findByRole("region", { name: "Repost Ana's post?" })).toBeInTheDocument();
+    expect(h.repost).not.toHaveBeenCalled();
   });
 });

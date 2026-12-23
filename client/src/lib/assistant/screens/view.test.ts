@@ -1,10 +1,20 @@
 /** What a program hands back is from outside: kept to its shape and size, and its posts to those the run read. */
 import { describe, expect, it } from "vitest";
+import type { NostrEvent } from "nostr-tools";
 import { blocksOf, controlsOf, postIdsOf, valuesOf } from "./view";
 
 const A = "a".repeat(64);
 const B = "b".repeat(64);
-const read = (id: string) => id === A;
+const event = (id: string, content = "hi"): NostrEvent => ({
+  id,
+  pubkey: B,
+  created_at: 1,
+  kind: 1,
+  tags: [],
+  content,
+  sig: "s",
+});
+const read = (id: string) => (id === A ? event(A) : undefined);
 
 describe("the blocks of a screen", () => {
   it("show only posts the run read, each once in a block", () => {
@@ -28,6 +38,36 @@ describe("the blocks of a screen", () => {
     expect(text).toMatchObject({ type: "text" });
     expect((text as { text: string }).text).toHaveLength(6000);
     expect(blocksOf(Array(500).fill({ type: "heading", text: "h" }), read)).toHaveLength(40);
+  });
+
+  it("keep to a size as a whole, however it is split", () => {
+    const id = (n: number) => n.toString(16).padStart(64, "0");
+    const tabs = (block: (tab: number) => unknown) => [
+      { type: "tabs", tabs: Array.from({ length: 8 }, (_, t) => ({ title: `${t}`, blocks: [block(t), block(t)] })) },
+    ];
+    const posts = tabs((t) => ({
+      type: "posts",
+      items: Array.from({ length: 100 }, (_, i) => ({ id: id(t * 100 + i) })),
+    }));
+    expect(postIdsOf(blocksOf(posts, (at) => event(at)))).toHaveLength(200);
+    expect(postIdsOf(blocksOf(posts, (at) => event(at, "x".repeat(10_000)))).length).toBeLessThan(41);
+    // One long one alone is still shown.
+    expect(postIdsOf(blocksOf([{ type: "posts", items: [{ id: A }] }], () => event(A, "x".repeat(1e6))))).toEqual([A]);
+    const said = JSON.stringify(
+      blocksOf(
+        tabs(() => ({ type: "text", text: "x".repeat(6000) })),
+        read,
+      ),
+    );
+    expect(said.length).toBeLessThan(42_000);
+    const rows = Array(200).fill(Array(8).fill("y"));
+    const cells = JSON.stringify(
+      blocksOf(
+        tabs(() => ({ type: "table", columns: Array(8).fill("c"), rows })),
+        read,
+      ),
+    );
+    expect(cells.match(/"y"/g)!.length).toBeLessThanOrEqual(2000);
   });
 
   it("draw a chart of numbers, and a table as wide as its columns", () => {
@@ -79,7 +119,7 @@ describe("the blocks of a screen", () => {
 describe("a tab on its own", () => {
   it("is a heading and what is under it: there is nothing to switch to", () => {
     const tabs = [{ title: "By zaps", blocks: [{ type: "text", text: "a" }] }];
-    expect(blocksOf([{ type: "tabs", tabs }], () => true)).toEqual([
+    expect(blocksOf([{ type: "tabs", tabs }], () => undefined)).toEqual([
       { type: "heading", text: "By zaps" },
       { type: "text", text: "a" },
     ]);

@@ -11,9 +11,20 @@ import { pages } from "@/lib/assistant/pages/pages";
 import { settings } from "@/lib/assistant/settings/settings";
 import { search } from "@/lib/assistant/search/search";
 import { screens } from "@/lib/assistant/screens/screens";
+import { screen } from "@/lib/assistant/screen/screen";
 import { relays } from "@/lib/assistant/relays/relays";
 
-export const CAPABILITIES: readonly CapabilityModule[] = [lists, posts, feed, pages, settings, search, screens, relays];
+export const CAPABILITIES: readonly CapabilityModule[] = [
+  lists,
+  posts,
+  feed,
+  pages,
+  settings,
+  search,
+  screens,
+  relays,
+  screen,
+];
 
 /**
  * Whose words close a turn the model ends without any of its own, first to last: of what was done,
