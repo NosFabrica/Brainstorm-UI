@@ -12,11 +12,13 @@
  *   Brainstorm AI is one: `<API>/user/ai/v1`, asked as the app asks it (streamed, with its limit, a
  *   busy answer waited out), with `ASSISTANT_EVAL_KEY` a session token of a throwaway account's. The
  *   gateway takes 30 calls a minute from one reader, so a run waits on it.
- * - `ASSISTANT_EVAL_SUITE`: `lists` or `tools`, where not both.
+ * - `ASSISTANT_EVAL_SUITE`: `lists`, `tools` or `answers`, where not all.
  *   - `lists` (harness.ts): adding to lists, `gated` against `upfront` against `withheld` definitions.
  *   - `tools` (toolHarness.ts): a case or more a capability (toolCases.ts), each with its instruction
  *     file and, where a case names one, without it: an instruction the models do as well without is
  *     one to cut (docs/agents/assistant-instructions.md).
+ *   - `answers` (answers.ts): the help with a reply, a comment or a quote, with what is around the post and
+ *     without. Two calls a case.
  * - `ASSISTANT_EVAL_WITH=only`: the `tools` suite without its withheld arm, for before and after a change.
  * - `ASSISTANT_EVAL_ARMS`: some of `gated,upfront,withheld`, where not all three (`lists` only).
  *
@@ -27,6 +29,7 @@ import { readInstructions } from "@/lib/assistant/instructions/plugin";
 import { chatCompletionsModel, houseModel } from "@/services/assistant/model";
 import { CASES, LISTS } from "./fixtures";
 import { ARMS, runEval, tableOf, type Arm, type EvalModel } from "./harness";
+import { ANSWER_CASES, answerTableOf, runAnswerCase, type AnswerResult } from "./answers";
 import { TOOL_CASES } from "./toolCases";
 import { runToolEval, toolTableOf, withheldTableOf } from "./toolHarness";
 
@@ -47,7 +50,7 @@ const unknown = asked.filter((a) => !ARMS.includes(a as Arm));
 if (MEANT && unknown.length)
   throw new Error(`ASSISTANT_EVAL_ARMS names no such arm: ${unknown.join(", ")}. There are ${ARMS.join(", ")}.`);
 const arms = asked.length ? ARMS.filter((a) => asked.includes(a)) : ARMS;
-const SUITES = ["lists", "tools"] as const;
+const SUITES = ["lists", "tools", "answers"] as const;
 const suite = env("ASSISTANT_EVAL_SUITE");
 if (MEANT && suite && !SUITES.includes(suite as (typeof SUITES)[number]))
   throw new Error(`ASSISTANT_EVAL_SUITE names no such suite: ${suite}. There are ${SUITES.join(", ")}.`);
@@ -178,6 +181,26 @@ describe.skipIf(!runs("tools"))("the assistant's capabilities and instructions, 
       console.log(`\n${toolTableOf(rows)}\n\n${withheldTableOf(rows)}\n\n${billTable()}\n`);
       const answered = rows.flatMap((r) => r.results).filter((r) => !r.error);
       expect(answered.length, rows.flatMap((r) => r.results).find((r) => r.error)?.error).toBeGreaterThan(0);
+    },
+    30 * 60_000,
+  );
+});
+
+describe.skipIf(!runs("answers"))("the help with an answer, against real models", () => {
+  it(
+    "asks each model for ideas for each conversation, with what is around it and without",
+    async () => {
+      const all: AnswerResult[] = [];
+      for (const reach of MODELS.map(reached)) {
+        const { model } = reach.make();
+        const results: AnswerResult[] = [];
+        for (const test of ANSWER_CASES)
+          for (const arm of ["around", "alone"] as const) results.push(await runAnswerCase(model, test, arm));
+        console.log(`\n${answerTableOf(reach.name, results)}\n`);
+        all.push(...results);
+      }
+      console.log(`${billTable()}\n`);
+      expect(all.filter((r) => !r.error).length, all.find((r) => r.error)?.error).toBeGreaterThan(0);
     },
     30 * 60_000,
   );
