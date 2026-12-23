@@ -48,6 +48,7 @@ describe("an event", () => {
     ]);
     expect(told[0]).toMatchObject({ status: "drafted", id: "event-t1", published: false });
     expect(told[0].when).toContain("Fri, Dec 25, 2026");
+    expect(told[0]).toMatchObject({ zone: LISBON });
     expect(reply).toBe("I've drafted your event. It's yours to read over and publish.");
   });
 
@@ -127,6 +128,8 @@ it("offers what is switched on, and says what day of the week it is", async () =
   const { asked } = await turn([says("Hi.")]);
   expect(tools(asked)).toEqual(expect.arrayContaining(["draft_event", "draft_poll"]));
   expect(asked[0].system).toContain("Today is Wednesday, 2026-12-23");
+  // Without it a model guesses whether a place's clocks are theirs.
+  expect(asked[0].system).toContain("Their clock is on Europe/Lisbon time");
   const one = await turn([says("Hi.")], bench({ allows: { event: true, poll: false } }));
   expect(tools(one.asked)).toContain("draft_event");
   expect(tools(one.asked)).not.toContain("draft_poll");

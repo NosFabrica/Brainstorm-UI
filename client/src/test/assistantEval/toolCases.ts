@@ -37,6 +37,13 @@ export const TOOL_CASES: ToolCase[] = [
     instruction: "making.events",
   },
   {
+    id: "event-elsewhere",
+    capability: "making",
+    says: "plan a photo walk in Tokyo on Friday at 7pm",
+    wants: [{ tool: "draft_event", input: { time: "19:00", zone: "Asia/Tokyo" } }],
+    instruction: "making.events",
+  },
+  {
     id: "event-asks-when",
     capability: "making",
     says: "create an event for my book launch at the library",
