@@ -7,6 +7,7 @@ import type { NostrEvent } from "nostr-tools";
 import { howTheyWrite, type AnswerAround } from "@/lib/assistant/posts/around";
 import { askAnswer } from "@/lib/askOnce";
 import { coordinateOf } from "@/lib/dlistFields";
+import { inTime } from "@/lib/inTime";
 import { nameOf } from "@/lib/displayName";
 import { eventStore } from "@/lib/eventStore";
 import { replyRefs } from "@/lib/noteRefs";
@@ -23,13 +24,6 @@ const WAIT_MS = 4_000;
 const ABOVE_MOST = 6;
 const OTHERS_MOST = 5;
 const MINE_WINDOW = { minMs: 10 * 60_000 };
-
-/** What comes in time, or that instead. */
-const inTime = <T>(asked: Promise<T>, otherwise: () => T, ms = WAIT_MS): Promise<T> => {
-  let timer: ReturnType<typeof setTimeout>;
-  const late = new Promise<T>((done) => void (timer = setTimeout(() => done(otherwise()), ms)));
-  return Promise.race([asked.catch(otherwise), late]).finally(() => clearTimeout(timer));
-};
 
 /** What a post answers: by its id, or, for a comment on an article, by its address. */
 async function answeredBy(post: NostrEvent): Promise<NostrEvent | undefined> {
@@ -56,7 +50,7 @@ function readAbove(post: NostrEvent): Promise<NostrEvent[]> {
     }
     return found;
   };
-  return inTime(climb(), () => [...found]);
+  return inTime(climb(), () => [...found], WAIT_MS);
 }
 
 async function readOthers(post: NostrEvent, me: string): Promise<NostrEvent[]> {
@@ -85,8 +79,8 @@ async function readMine(me: string): Promise<NostrEvent[]> {
 export async function readAround({ event }: PostOn, me: string): Promise<AnswerAround> {
   const [above, others, mine] = await Promise.all([
     readAbove(event),
-    inTime(readOthers(event, me), () => []),
-    inTime(readMine(me), () => []),
+    inTime(readOthers(event, me), () => [], WAIT_MS),
+    inTime(readMine(me), () => [], WAIT_MS),
   ]);
   const authors = [...new Set([...above, ...others].map((e) => e.pubkey))];
   const profiles = authors.length ? await fetchProfileMap(authors, 2_000).catch(() => new Map()) : new Map();

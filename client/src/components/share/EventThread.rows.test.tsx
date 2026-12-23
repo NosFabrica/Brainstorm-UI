@@ -17,7 +17,9 @@ vi.mock("@/hooks/useActivePerspective", () => ({ useActivePerspective: () => ["h
 vi.mock("@/hooks/useLiveProfile", () => ({ useLiveProfiles: () => PROFILES }));
 vi.mock("@/hooks/useStoreEvents", () => ({
   useStoreEvents: (key: string | null) =>
-    key?.startsWith("thread-replies") ? { events: thread.events, loading: false } : { events: [], loading: false },
+    key?.startsWith("thread-replies")
+      ? { events: thread.events, loading: false, settled: true }
+      : { events: [], loading: false },
 }));
 vi.mock("@/services/trustAnchor", () => ({ triggerScoringAndAnchor: vi.fn() }));
 vi.mock("@/services/trustSignals", async (original) => ({
