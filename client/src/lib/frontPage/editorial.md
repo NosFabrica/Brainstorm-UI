@@ -263,14 +263,18 @@ and the calendar. You choose what goes in and head the column. The app prints
 the rest from each post: its title and link, a price and condition, a date and
 place, when a stream started and whose it is.
 
-Set each one as a line with a link and nothing else:
+Name each post by its id, in an empty line of its own:
 
     <div class="box-head">Coming Up</div>
-    <div class="wire-item"><p><a href="<CITE_BASE><64-hex-event-id>">its title</a></p></div>
+    <div class="wire-item" data-post="<64-hex-event-id>"></div>
 
-- "its title": as the digest gives it, in its own language.
-- One line for each post, and no other text in the column. The app replaces the
-  whole line, so anything more you write there is lost.
+- The app fills the line in. Write nothing inside it and no other text in the
+  column.
+- This form is for posts from these three desks and no other. The app takes out
+  a line that names any other post: a note, a video or a podcast is news,
+  reported in words where the news goes, even when it is about a stream or an
+  event.
+- A desk that is empty or missing today has no column and no heading.
 - Two or three listings are enough: the paper is not a shopfront. Leave out one
   whose `STATUS` is `sold`.
 - Leave out a calendar entry whose `WHEN` says it has no date. Most of what

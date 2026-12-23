@@ -55,11 +55,12 @@ const fair = post(31922, "Winter Fair", [
   ["start", "2027-01-21"],
   ["location", "Elmhurst"],
 ]);
+const locker = post(30402, "Lightning Locker", [["price", "550"]]);
 const undated = post(31923, "Some day", []);
 const note = { ...post(1, ""), tags: [], content: "Frost on the hill." };
 
 const corpus = {
-  desks: { all: [radio, tv, party, record, watch, sold, phone, vignola, fair, undated, note] },
+  desks: { all: [radio, tv, party, record, watch, sold, phone, vignola, fair, undated, locker, note] },
   profiles: { [radio.pubkey]: { name: "zap.stream", nip05: null }, [record.pubkey]: { name: "Logues", nip05: null } },
   art: [],
   until: Date.parse("2026-12-23T00:41:00Z") / 1000,
@@ -105,6 +106,10 @@ describe("the columns the app sets", () => {
       "Orologio al quarzo senza marca · 21,000 sats · Logues",
     ]);
     expect(doc.querySelector(".box-head")!.textContent).toBe("For Sale");
+  });
+
+  it("leaves out a price that names no currency", () => {
+    expect(set(cell("For Sale", cite(locker))).lines).toEqual(["Lightning Locker · Logues"]);
   });
 
   it("prints a seller's own warning about paying, word for word", () => {
@@ -179,6 +184,24 @@ describe("the columns the app sets", () => {
     );
     expect(lines[0]).toBe("Cyberspace TV · since Nov 30, 1:14 p.m. · zap.stream");
     expect(doc.querySelector("ul > li.wire-item")!.textContent).toContain("Very good plus");
+  });
+
+  it("sets a post named by its id alone, wherever it stands", () => {
+    const named = (id: string) => `<div class="wire-item" data-post="${id}"></div>`;
+    const { doc, lines } = set(
+      `<div class="cell"><div class="box-head">Coming Up</div>${named(fair.id)}${named(vignola.id)}</div>` +
+        `<section>${named(tv.id)}</section>`,
+    );
+    expect(lines.map((line) => line.split(" · ")[0])).toEqual(["Meetup Vignola", "Winter Fair", "Cyberspace TV"]);
+    expect(doc.querySelector(".wire-item .wire-item, [data-post]")).toBeNull();
+  });
+
+  it("takes out an id of any other post, and a column with nothing else", () => {
+    const { doc } = set(
+      `<div class="agate"><div class="cell"><div class="box-head">On Air</div><div class="wire-item" data-post="${note.id}"></div></div>` +
+        `<div class="cell"><div class="box-head">Shop</div><div class="wire-item" data-post="${sold.id}"></div></div></div><p>End.</p>`,
+    );
+    expect(doc.body.textContent!.trim()).toBe("End.");
   });
 
   it("keeps the mark on a passage found for the reader, on its own line alone", () => {

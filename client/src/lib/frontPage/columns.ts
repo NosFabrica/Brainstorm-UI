@@ -22,6 +22,9 @@ const HOURS = 31923;
 const KINDS = new Set([STREAM, LISTING, DAYS, HOURS]);
 const isEvent = (event: NostrEvent) => event.kind === DAYS || event.kind === HOURS;
 
+/** Where the writer names a post for the app to set: `<div class="wire-item" data-post="its id"></div>`. */
+const POST_ATTR = "data-post";
+
 /** What a column is set in. */
 const COLUMN = ".cell, .box, .agate, .band, .wire-item";
 /** Never one: somebody's words, and the sections written for the reader (a mark on one passage is not a section). */
@@ -92,13 +95,13 @@ function startOf(event: NostrEvent, r: Reading): string | null {
   return (/^en\b/i.test(r.language) ? `since ${text}` : text).replace(/\s+/g, " ");
 }
 
-/** A listing's price as the seller wrote it, in figures the paper's language uses; null for none, or nothing. */
+/** A listing's price as the seller wrote it, in figures the paper's language uses; null for none, for nothing, or for a number of no currency. */
 function priceOf(event: NostrEvent, r: Reading): string | null {
   const [, raw = "", currency = "", per = ""] = tagsNamed(event, "price")[0] ?? [];
   const written = tidy(raw, 30);
   const amount = Number(written);
-  if (!written || amount === 0) return null;
   const unit = tidy(currency, 12);
+  if (!written || amount === 0 || (!unit && !Number.isNaN(amount))) return null;
   let text = `${written} ${unit}`.trim();
   if (Number.isFinite(amount)) {
     const digits = { minimumFractionDigits: Number.isInteger(amount) ? 0 : 2, maximumFractionDigits: 8 };
@@ -227,6 +230,27 @@ function replace(doc: Document, els: Element[], head: Element | null, entries: E
   els.forEach(takeOut);
 }
 
+/** Gives each post named by its id a link to it; one that names no post for a column goes, unless it says something. */
+function nameLinks(doc: Document, corpus: Corpus): void {
+  const posts = new Map<string, NostrEvent>();
+  for (const event of Object.values(corpus.desks).flat()) if (KINDS.has(event.kind)) posts.set(event.id, event);
+  for (const el of Array.from(doc.body.querySelectorAll(`[${POST_ATTR}]`))) {
+    const event = posts.get((/[0-9a-f]{64}/i.exec(el.getAttribute(POST_ATTR) ?? "")?.[0] ?? "").toLowerCase());
+    el.removeAttribute(POST_ATTR);
+    if (event) {
+      const a = doc.createElement("a");
+      a.href = linksOf(corpus).citation(event);
+      el.replaceChildren(a);
+      el.classList.add("wire-item");
+    } else if (!el.textContent?.trim()) {
+      const [head, next] = [el.previousElementSibling, el.nextElementSibling];
+      takeOut(el);
+      // The last under its heading takes the heading along.
+      if (head?.matches(HEADINGS) && (!next || next.matches(HEADINGS))) takeOut(head);
+    }
+  }
+}
+
 /**
  * Sets every stream, listing and event in the columns of `doc` from its post. Under a heading
  * that has only these, the whole column is the app's; in a column with other news, the lines
@@ -234,10 +258,12 @@ function replace(doc: Document, els: Element[], head: Element | null, entries: E
  */
 export function setColumns(doc: Document, corpus: Corpus, clock: EditionClock, language: string | null): void {
   const r: Reading = { corpus, clock, language: language ?? "en" };
+  nameLinks(doc, corpus);
   // Outermost first: a list inside a column is part of that column.
   for (const el of Array.from(doc.body.querySelectorAll("*"))) {
     if (!el.isConnected || el.closest(NOT_OURS)) continue;
-    if (el.matches(".wire-item") && el.closest(".story")) {
+    // A line in a story, or in no column: one in a column was set with it.
+    if (el.matches(".wire-item") && (el.closest(".story") || !el.parentElement?.closest(COLUMN))) {
       const lines = entriesIn([el], corpus);
       if (lines) replace(doc, [el], null, lines, r);
       continue;
