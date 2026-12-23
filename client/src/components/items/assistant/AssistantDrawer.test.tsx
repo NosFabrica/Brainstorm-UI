@@ -2594,8 +2594,8 @@ describe("the Brainstorm Assistant, adding a place", () => {
     // Which one is a tap, not a sentence to type: each choice says enough to tell it from the others.
     const choices = screen.getAllByTestId("assistant-choice");
     expect(choices.map((c) => c.textContent)).toEqual([
-      "Coque · El Pregón · San Salvador de Jujuy",
-      "Coque · El Pregón · Salta",
+      "1Coque · El Pregón · San Salvador de Jujuy",
+      "2Coque · El Pregón · Salta",
     ]);
     // What is asked comes first, and what it could be under it.
     expect(
@@ -3037,7 +3037,7 @@ describe("the Brainstorm Assistant, adding a book", () => {
     const user = await ask("add dune");
 
     const choices = await screen.findAllByTestId("assistant-choice");
-    expect(choices.map((c) => c.textContent)).toEqual(["Dune · Frank Herbert · 1965", "Dune · Someone Else · 2001"]);
+    expect(choices.map((c) => c.textContent)).toEqual(["1Dune · Frank Herbert · 1965", "2Dune · Someone Else · 2001"]);
     await user.click(choices[1]);
     expect(await screen.findByTestId("book-draft-author")).toHaveTextContent("by Someone Else");
   });
@@ -3985,6 +3985,87 @@ describe("the Brainstorm Assistant, besides lists", () => {
     expect(await screen.findByTestId("assistant-post-deleted")).toBeInTheDocument();
     expect(unpost).toHaveBeenLastCalledWith(expect.objectContaining({ content: "gm" }));
     expect(listChats(ME).flatMap((c) => loadConversation(ME, c.id).deleted ?? [])).toHaveLength(1);
+  });
+
+  describe("choices", () => {
+    const OFFER =
+      "The search isn't answering.\n\nWhich do you want?\n1. Try again\n2. Draft it with gaps: you fill in the names";
+    const options = () => within(screen.getByRole("group", { name: "Which do you want?" })).getAllByRole("button");
+    const heard = () => (state.asked.at(-1) as { messages: { role: string; text?: string }[] }).messages.at(-1);
+    const offered = async (...then: ModelReply[]) => {
+      state.replies = [says(OFFER), ...then];
+      anywhere();
+      const user = await ask("write about the summits");
+      await screen.findByRole("group", { name: "Which do you want?" });
+      return user;
+    };
+
+    it("are buttons: pressed, one is the next thing said, and can't be pressed again", async () => {
+      const user = await offered(says("On it, with gaps."));
+      expect(options().map((o) => o.textContent)).toEqual([
+        expect.stringMatching(/1.*Try again/),
+        expect.stringMatching(/2.*Draft it with gaps.*you fill in the names/),
+      ]);
+      await user.click(options()[1]);
+      await screen.findByText("On it, with gaps.");
+      expect(heard()).toMatchObject({ role: "user", text: expect.stringMatching(/^Draft it with gaps/) });
+      for (const option of options()) expect(option).toBeDisabled();
+      // Looking back, which one it was can be seen.
+      expect(options()[1]).toHaveAttribute("aria-pressed", "true");
+      expect(options()[0]).toHaveAttribute("aria-pressed", "false");
+    });
+
+    it("are picked by number: typed alone it shows which, and Enter says it", async () => {
+      const user = await offered(says("Trying."));
+      const box = screen.getByTestId("add-by-asking-input");
+      await user.type(box, "1");
+      expect(options()[0]).toHaveAttribute("aria-pressed", "true");
+      expect(state.asked).toHaveLength(1);
+      await user.keyboard("{Enter}");
+      await screen.findByText("Trying.");
+      expect(heard()).toMatchObject({ role: "user", text: expect.stringMatching(/^Try again/) });
+    });
+
+    it("leave the person free to say something else, a number in it or not", async () => {
+      const user = await offered(says("Two more, then."));
+      const box = screen.getByTestId("add-by-asking-input");
+      await user.type(box, "2 more ideas{Enter}");
+      await screen.findByText("Two more, then.");
+      expect(heard()).toMatchObject({ role: "user", text: expect.stringMatching(/^2 more ideas/) });
+      // A number now is a number: those choices were answered.
+      state.replies = [says("One it is.")];
+      await user.type(box, "1{Enter}");
+      await screen.findByText("One it is.");
+      expect(heard()).toMatchObject({ role: "user", text: expect.stringMatching(/^1/) });
+    });
+
+    it("are the ways to write an article too, by number", async () => {
+      state.replies = [
+        {
+          text: null,
+          toolCalls: [
+            {
+              id: "a1",
+              name: "plan_article",
+              input: {
+                angles: [
+                  { name: "The walk home", about: "A city at 1 am" },
+                  { name: "The driver", about: "Her last run" },
+                ],
+              },
+            },
+          ],
+        },
+        says("Which feels like yours?"),
+        says("Good one."),
+      ];
+      anywhere();
+      const user = await ask("write an article about night trams");
+      await screen.findByText("Which feels like yours?");
+      await user.type(screen.getByTestId("add-by-asking-input"), "2{Enter}");
+      await screen.findByText("Good one.");
+      expect(heard()).toMatchObject({ role: "user", text: expect.stringMatching(/^The driver: Her last run/) });
+    });
   });
 
   describe("a thread", () => {
