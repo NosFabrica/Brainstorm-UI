@@ -26,16 +26,10 @@ import { DefaultAvatarImg } from "@/components/share/DefaultAvatarImg";
 import { useTierRing } from "@/components/score/VerificationCoin";
 import { useAuthorScores } from "@/hooks/useAuthorScores";
 import { fetchEventRsvps, type EventRsvps } from "@/services/search";
-import { buildIcs, downloadIcs, icsFileName, type IcsInput } from "@/lib/ics";
-import {
-  CALENDAR_LABEL,
-  detectCalendarPlatform,
-  googleCalendarUrl,
-  outlookCalendarUrl,
-  preferredCalendar,
-} from "@/lib/calendarLinks";
+import { calendarOf, type CalendarOf } from "@/lib/eventCalendar";
 import { eventPath } from "@/lib/shareId";
-import { publicOrigin } from "@/lib/publicOrigin";
+import { FEATURES } from "@/config/featureFlags";
+import { CALENDAR_LABEL, detectCalendarPlatform, preferredCalendar } from "@/lib/calendarLinks";
 import eventDefault from "@/assets/event-default.webp";
 import type { MinimalEvent } from "@/lib/noteRefs";
 import { ReadingText } from "@/components/share/ReadingText";
@@ -43,31 +37,6 @@ import { EmojiText } from "@/components/ui/custom-emoji";
 import { nameIn } from "@/lib/displayName";
 
 type Profile = { name?: string; display_name?: string; picture?: string };
-
-/** Where Event Index serves each event's iCalendar record (issue #243). */
-export const EVENT_INDEX_API_HOST = "api.eventindex.space";
-
-/**
- * The event's own iCalendar record, when one of its `r` links (NIP-52: links to
- * web pages, documents…) is a `.ics` on Event Index's API, which links each
- * event's record so. It carries the organizer's time zone, description and UID,
- * so a reader who follows the calendar elsewhere doesn't get the event twice.
- * Only that host: Add to calendar opens the file in a new tab, and an `r` is
- * whatever the event's author wrote, so any other `.ics` is not taken for the
- * event's record (the file built on the device stands instead).
- */
-export function icsRecordOf(event: { tags: string[][] }): string | null {
-  for (const t of event.tags) {
-    if (t[0] !== "r" || !t[1]) continue;
-    try {
-      const u = new URL(t[1].trim());
-      if (u.protocol === "https:" && u.host === EVENT_INDEX_API_HOST && /\.ics$/i.test(u.pathname)) return u.toString();
-    } catch {
-      /* not a link */
-    }
-  }
-  return null;
-}
 
 /** A poster drawn from the event itself when it has no picture: its date and its title. */
 function DrawnPoster({ startSec, title }: { startSec: number; title: string }) {
@@ -151,7 +120,6 @@ export function EventHero({ event }: { event: MinimalEvent }) {
     : e.location
       ? `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(e.location)}`
       : null;
-  const icsRecord = useMemo(() => icsRecordOf(event), [event]);
   const calendars = useEventCalendars(d ? address : null);
 
   // The host and the guests' faces.
@@ -210,24 +178,7 @@ export function EventHero({ event }: { event: MinimalEvent }) {
     const end = !e.isDateOnly && e.endSec > e.startSec ? ` – ${formatEventTime(e.endSec, false)}` : "";
     return `${start}${end}`;
   }, [e.startSec, e.endSec, e.isDateOnly]);
-  const icsInput = useMemo(
-    () => ({
-      uid: `${address}@brainstorm`,
-      title: e.title,
-      startSec: e.startSec,
-      endSec: e.endSec,
-      isDateOnly: e.isDateOnly,
-      location: e.location,
-      description: e.summary,
-      url: typeof window !== "undefined" ? `${publicOrigin()}${eventPath(event)}` : undefined,
-    }),
-    [address, e.title, e.startSec, e.endSec, e.isDateOnly, e.location, e.summary, event],
-  );
-  // The event's own record when it links one; else a file built here.
-  const addToCalendar = () => {
-    if (icsRecord) window.open(icsRecord, "_blank", "noopener");
-    else downloadIcs(icsFileName(e.title), buildIcs(icsInput));
-  };
+  const calendar = useMemo(() => calendarOf(event), [event]);
 
   return (
     <div data-testid="event-hero">
@@ -412,9 +363,9 @@ export function EventHero({ event }: { event: MinimalEvent }) {
             data-testid="event-hero-actions"
           >
             {upcoming && e.startSec > 0 && (
-              <RsvpButton event={event} size="md" className="w-full justify-center sm:w-auto" />
+              <RsvpButton event={event} size="md" maybe={FEATURES.rsvps} className="w-full justify-center sm:w-auto" />
             )}
-            {upcoming && e.startSec > 0 && <AddToCalendar input={icsInput} onIcs={addToCalendar} />}
+            {upcoming && e.startSec > 0 && <AddToCalendar to={calendar} />}
             {!upcoming && e.recordingUrl && (
               <a
                 href={e.recordingUrl}
@@ -463,11 +414,9 @@ export function EventHero({ event }: { event: MinimalEvent }) {
  * the device prefers rather than force one system; no browser reveals the
  * calendar app, but the operating system is the next best thing.
  */
-function AddToCalendar({ input, onIcs }: { input: IcsInput; onIcs: () => void }) {
+function AddToCalendar({ to: { google, outlook, save: onIcs } }: { to: CalendarOf }) {
   const [open, setOpen] = useState(false);
   const preferred = useMemo(() => preferredCalendar(detectCalendarPlatform()), []);
-  const google = googleCalendarUrl(input);
-  const outlook = outlookCalendarUrl(input);
   const btn =
     "inline-flex items-center gap-1.5 border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3.5 py-2 text-sm font-semibold text-slate-700 dark:text-slate-200 hover:border-brand-accent/40 transition-colors";
   const primaryLabel = `Add to ${CALENDAR_LABEL[preferred]}`;
@@ -476,7 +425,11 @@ function AddToCalendar({ input, onIcs }: { input: IcsInput; onIcs: () => void })
   const item =
     "flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-sm text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800";
   return (
-    <div className="relative inline-flex w-full sm:w-auto" data-testid="event-hero-add-to-calendar">
+    <div
+      // Under two answers, a row of its own on a phone.
+      className={`relative inline-flex w-full sm:w-auto ${FEATURES.rsvps ? "col-span-2" : ""}`}
+      data-testid="event-hero-add-to-calendar"
+    >
       {preferred === "apple" ? (
         <button
           type="button"

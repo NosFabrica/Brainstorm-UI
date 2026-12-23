@@ -122,7 +122,7 @@ import { askAnswer } from "@/lib/askOnce";
 import { inTurn } from "@/lib/inTurn";
 import { fetchContactList } from "@/services/socialActions";
 import { readFeed } from "@/services/assistant/feed";
-import { findThings } from "@/services/assistant/find";
+import { findGoing, findThings } from "@/services/assistant/find";
 import { readNotices } from "@/services/assistant/notices";
 import { runScreen } from "@/services/assistant/screens";
 import { keptScreens } from "@/lib/assistant/screens/kept";
@@ -1529,6 +1529,14 @@ function Conversation({
           seen.push(...read.things.flatMap((t) => (t.event ? [{ event: t.event, author: t.by }] : [])));
           return read;
         },
+        ...(FEATURES.rsvps && {
+          going: async (when) => {
+            // eslint-disable-next-line no-restricted-syntax -- relay probe: what they said may have changed on a card a moment ago
+            const read = await findGoing(me, when);
+            seen.push(...read.things.flatMap((t) => (t.event ? [{ event: t.event, author: t.by }] : [])));
+            return read;
+          },
+        }),
         ...(FEATURES.notices && {
           notices: async (ask) => {
             const key = `assistant-notices:${me}:${ask.limit}:${ask.answersOnly}`;

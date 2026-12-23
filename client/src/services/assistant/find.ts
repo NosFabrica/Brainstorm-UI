@@ -11,6 +11,7 @@ import {
   type FindAsk,
   type FindRead,
   type FindWhat,
+  type FindWhen,
   type FoundThing,
 } from "@/lib/assistant/find/find";
 import { hrefOf, searchHref, type SearchFound } from "@/lib/assistant/search/search";
@@ -42,6 +43,7 @@ import { contentWarningOf } from "@/lib/nip36";
 import { articleTitle } from "@/lib/publication";
 import { latestFloor } from "@/lib/searchSyntax";
 import { safeHref } from "@/lib/safeHref";
+import { searchOnce } from "@/lib/searchOnce";
 import { eventPath, profilePath } from "@/lib/shareId";
 import { publishedOnZapCooking, shopAppFor } from "@/lib/sourceApp";
 import { describeThing, oneCardPerChannel } from "@/lib/thing";
@@ -57,6 +59,7 @@ import {
 import { runAssistantSearch } from "@/services/assistant/search";
 import { loadConceptItems, searchListItems, type DictionaryItem } from "@/services/dictionary";
 import { fetchProfileMap } from "@/services/nostr";
+import { fetchMyRsvps } from "@/services/rsvp";
 import { fetchGitStatuses, type SearchPov } from "@/services/search";
 import { zapStoreUrl } from "@/services/search/sideAsks";
 
@@ -183,7 +186,8 @@ const READERS: Record<OnRelay, (event: SearchFound["event"], state?: GitState) =
       picture: on.image,
       line: [there ?? formatEventDate(on.startSec, on.isDateOnly), shortPlace(on.location)].filter(Boolean).join(" · "),
       href: eventPath(event, event.kind === 39999 ? dictionaryRelays() : undefined),
-      act: { do: "see" },
+      // One listed for its hosts is gone to on its own page.
+      act: { do: event.kind === 39999 ? "see" : "go" },
       at: on.startSec,
       text: `${on.location ?? ""} ${on.summary ?? ""} ${event.tags.flatMap((t) => (t[0] === "t" ? t[1] : [])).join(" ")}`,
     };
@@ -447,4 +451,49 @@ export async function findThings(
   let shown = arrange(withSongs(songs), ask);
   if (what === "listen" && words && !shown.things.length) shown = arrange(withSongs(await songsNear(words)), ask);
   return { ask, href, ...shown, more: shown.more || (more && shown.things.length > 0) };
+}
+
+const EVENTS_WAIT = 5000;
+
+/** The events still to come that `me` said they're going to, or might, the soonest first. */
+export async function findGoing(me: string, when?: FindWhen): Promise<FindRead> {
+  const ask: FindAsk = { what: "events", words: "", fresh: false, mine: true, ...(when && { when }) };
+  const answers = await fetchMyRsvps(me);
+  const said = new Map(
+    [...answers.byAddress].filter(([at, s]) => /^3192[23]:[0-9a-f]{64}:/.test(at) && s !== "declined"),
+  );
+  if (!answers.answered && !said.size) throw new Error("the search relay didn't answer");
+  const addressOf = (e: SearchFound["event"]) => `${e.kind}:${e.pubkey}:${tagOf(e, "d") ?? ""}`;
+  const parts = [...said.keys()].map((at) => at.split(":"));
+  const { events, answered } = said.size
+    ? await searchOnce(
+        {
+          kinds: [31922, 31923],
+          authors: [...new Set(parts.map(([, author]) => author))],
+          "#d": [...new Set(parts.map(([, , ...d]) => d.join(":")))],
+          search: "include:spam",
+          limit: EVENTS_POOL,
+        },
+        { timeoutMs: EVENTS_WAIT },
+      )
+    : { events: [], answered: true };
+  if (!answered && !events.length) throw new Error("the search relay didn't answer");
+  const held = new Map(
+    events.map((e) => [addressOf(e), e]).filter(([at]) => said.has(at as string)) as [string, SearchFound["event"]][],
+  );
+  const coming = filterEventsByWhen(
+    [...held.values()].map((event) => ({ event })),
+    when ?? "upcoming",
+  );
+  const names = coming.length
+    ? await fetchProfileMap([...new Set(coming.map((f) => f.event.pubkey))], 3000, { warm: false }).catch(
+        () => new Map(),
+      )
+    : new Map();
+  const things = coming.flatMap(({ event }) => {
+    const thing = thingOf({ event, author: nameOf(event.pubkey, names), rank: null } as SearchFound, "events");
+    return thing ? [{ ...thing, said: said.get(addressOf(event)) === "accepted" ? "going" : "maybe" } as const] : [];
+  });
+  const lost = said.size - held.size;
+  return { ask, href: searchHref("", FINDS.events.tab), ...arrange(things, ask), ...(lost && { lost }) };
 }

@@ -12,4 +12,4 @@ asks:
 owner: assistant
 ---
 
-Find with what events: only those still to come, the soonest first. Give the topic and the town as words, and when for this weekend, week or month. For "near me", ask which town: you don't know where they are. Where there are none, say so, and offer the same without the date or the topic. Its page has the RSVP or the link to one: they press that themselves.
+Find with what events: only those still to come, the soonest first. Give the topic and the town as words, and when for this weekend, week or month. For "near me", ask which town: you don't know where they are. Where there are none, say so, and offer the same without the date or the topic. Its card or its page has the RSVP, or the link to one: they press that themselves.

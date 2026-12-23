@@ -1,6 +1,6 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { CapabilityModule } from "../types";
-import { arrange, find, findAskOf, isNear, type FindAsk, type FoundThing } from "./find";
+import { arrange, find, FIND_THINGS, findAskOf, isNear, MY_EVENTS, type FindAsk, type FoundThing } from "./find";
 
 const ask = (over: Partial<FindAsk> = {}): FindAsk => ({ what: "listen", words: "", fresh: false, ...over });
 let n = 0;
@@ -187,5 +187,65 @@ describe("nothing found", () => {
     expect(await toldOf({ what: "books", words: "zzz" })).toMatchObject({
       message: expect.not.stringMatching(/town/),
     });
+  });
+});
+
+describe("the events they said they're going to", () => {
+  const going = (things: FoundThing[], lost = 0) => ({
+    ask: { ...ask({ what: "events" }), mine: true as const },
+    things,
+    feeds: [],
+    more: false,
+    href: "/",
+    ...(lost && { lost }),
+  });
+  const open = (deps: Record<string, unknown>) =>
+    find.open(
+      { find: vi.fn(), ...deps } as unknown as Parameters<CapabilityModule["open"]>[0],
+      {
+        doing: () => {},
+      } as unknown as Parameters<CapabilityModule["open"]>[1],
+    )!;
+  const call = (input: unknown) => ({ id: "1", name: MY_EVENTS, input }) as never;
+
+  it("can be asked for only where they can be answered", () => {
+    expect(open({}).tools.map((t) => t.name)).toEqual([FIND_THINGS]);
+    expect(open({ going: vi.fn() }).tools.map((t) => t.name)).toEqual([FIND_THINGS, MY_EVENTS]);
+  });
+
+  it("are shown as cards, each with what they said", async () => {
+    const asked = vi.fn(async () => going([thing("Tram Night", "Ana", { said: "maybe" })]));
+    const it = open({ going: asked });
+    expect(await it.run(call({ when: "week" }), 0)).toMatchObject({
+      status: "found",
+      found: [{ title: "Tram Night", they_said: "maybe" }],
+    });
+    expect(asked).toHaveBeenCalledWith("week");
+    expect(it.parts!()).toMatchObject({ found: [{ things: [{ title: "Tram Night" }] }] });
+  });
+
+  it("says there are none, and never that of those it couldn't find", async () => {
+    expect(await open({ going: async () => going([]) }).run(call({}), 0)).toMatchObject({
+      status: "none",
+      message: expect.stringMatching(/haven't said/),
+    });
+    expect(await open({ going: async () => going([], 2) }).run(call({}), 0)).toMatchObject({
+      status: "none",
+      not_found: 2,
+      message: expect.stringMatching(/2 .*couldn't be found/),
+    });
+  });
+
+  it("are never answered by the model, whatever it says", () => {
+    const [claim] = open({ going: vi.fn() }).claims!;
+    for (const said of ["I've RSVP'd you.", "I have marked you as going.", "I RSVPed for you", "I’ve signed you up!"])
+      expect(said).toMatch(claim.said);
+    for (const said of ["You've RSVP'd to one.", "Press I'm going to RSVP."]) expect(said).not.toMatch(claim.said);
+    expect([FIND_THINGS, MY_EVENTS].some((name) => claim.by.test(name))).toBe(false);
+  });
+
+  it("are all shown, two on different days of one name too", () => {
+    const many = Array.from({ length: 7 }, (_, i) => thing("Tram Night", "Ana", { at: 100 + i }));
+    expect(arrange(many, { ...ask({ what: "events" }), mine: true }).things).toHaveLength(7);
   });
 });
