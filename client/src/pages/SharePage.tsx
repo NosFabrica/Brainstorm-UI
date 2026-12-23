@@ -33,7 +33,6 @@ import { mergeArtistAudio } from "@/lib/wavlake";
 import { profileLiveStreams, profileTracks } from "@/lib/profileShelves";
 import { useArtistCatalogue } from "@/hooks/useArtistCatalogue";
 import { wavlakeSongHref } from "@/lib/upNext";
-import { WavlakeSongCard } from "@/components/search/cards";
 import { useCopied } from "@/hooks/useCopied";
 import { useActiveAccount } from "applesauce-react/hooks";
 import {
@@ -55,8 +54,7 @@ import { PanelIdentityChip } from "@/components/search/EndorsementLine";
 import { usePersonEndorsements } from "@/hooks/usePersonEndorsements";
 import { mentionPubkeysFromContent, type MinimalEvent } from "@/lib/noteRefs";
 import { useNoteRefs } from "@/hooks/useNoteRefs";
-import { ShareNoteCard } from "@/components/share/ShareNoteCard";
-import { EmbeddedArticleCard } from "@/components/share/EmbeddedArticleCard";
+import { EmbeddedArticleCard, SellingBlock, ShareNoteCard, WavlakeSongCard } from "@/components/share/lazyProfileCards";
 import { EmbeddedTrackCard } from "@/components/share/EmbeddedTrackCard";
 import { setPlaylist } from "@/lib/audioPlayer";
 import { ShareNavProvider } from "@/components/share/ShareNavContext";
@@ -116,7 +114,6 @@ import { RetiredMark } from "@/components/retired/RetiredMark";
 import { useRetired } from "@/hooks/useRetired";
 import { inviteThrough } from "@/services/retired";
 import { CurrentAccountNote } from "@/components/retired/CurrentAccountNote";
-import { SellingBlock } from "@/components/share/SellingBlock";
 import { ContentTeaserBlock } from "@/components/share/ContentTeaserBlock";
 import type { ShareProfileModal } from "@/components/ShareProfileModal";
 import { MediaImg } from "@/components/ui/media-img";
@@ -1348,92 +1345,25 @@ export default function SharePage() {
 
         {/* Content teasers */}
         <div className="mt-5 flex flex-col gap-5">
-          {hasContent && (
-            <p className="px-1 text-xs text-slate-400 dark:text-slate-500" data-testid="share-teaser-caption">
-              A few highlights — open the full profile in an app to see everything.
-            </p>
-          )}
-          {/* Featured — the person's pinned post/article, up top. */}
-          {featured && !isHidden("featured") && (
-            <ContentTeaserBlock
-              icon={<PinIcon className="h-4 w-4" />}
-              title="Featured"
-              testId="share-block-featured"
-              className={orderClass("featured")}
-            >
-              {READER_KINDS.has(featured.kind) ? (
-                <EmbeddedArticleCard
-                  answers
-                  event={featured}
-                  author={{
-                    name: profile.name,
-                    display_name: profile.display_name,
-                    picture: profile.picture,
-                    nip05: profile.nip05,
-                  }}
-                />
-              ) : (
-                <ShareNoteCard
-                  event={featured}
-                  profiles={noteProfiles}
-                  eventsById={eventsById}
-                  addrByCoord={addrByCoord}
-                  href={eventPath(featured, relayHints)}
-                  forceExpanded
-                  tags={noteTags?.get(featured.id)?.tags}
-                />
-              )}
-            </ContentTeaserBlock>
-          )}
-          {/* Events — upcoming leads; a small, muted "Past events" group below. */}
-          {(calendarEvents.upcoming.length > 0 || calendarEvents.past.length > 0) && !isHidden("events") && (
-            <ContentTeaserBlock
-              icon={<CalendarDays className="h-4 w-4" />}
-              title={calendarEvents.upcoming.length > 0 ? "Upcoming events" : "Past events"}
-              onViewAll={() => viewAllIn("events")}
-              testId="share-block-events"
-              className={orderClass("events")}
-            >
-              <div className="space-y-2">
-                {calendarEvents.upcoming.map((ev) => (
-                  <EventRow key={ev.id} event={ev} href={eventPath({ id: ev.id, pubkey }, relayHints)} />
-                ))}
-                {calendarEvents.upcoming.length > 0 && calendarEvents.past.length > 0 && (
-                  <p
-                    className="px-1 pt-2 text-[11px] font-semibold uppercase tracking-wide text-slate-400 dark:text-slate-500"
-                    data-testid="share-events-past-label"
-                  >
-                    Past events
-                  </p>
-                )}
-                {calendarEvents.past.map((ev) => (
-                  <EventRow key={ev.id} event={ev} past href={eventPath({ id: ev.id, pubkey }, relayHints)} />
-                ))}
-              </div>
-            </ContentTeaserBlock>
-          )}
-          <SellingBlock
-            pubkey={pubkey}
-            relayHints={relayHints}
-            hidden={isHidden("selling")}
-            className={orderClass("selling")}
-            onCount={setSellingCount}
-          />
-
-          {articles.length > 0 && !isHidden("articles") && (
-            <ContentTeaserBlock
-              icon={<FileText className="h-4 w-4" />}
-              title="Articles"
-              onViewAll={() => viewAllIn("articles")}
-              testId="share-block-articles"
-              className={orderClass("articles")}
-            >
-              <div className="space-y-3">
-                {articleEvents.map((ev) => (
+          {/* Waits for the cards' code as it waits for the posts: with nothing in their place. */}
+          <Suspense fallback={null}>
+            {hasContent && (
+              <p className="px-1 text-xs text-slate-400 dark:text-slate-500" data-testid="share-teaser-caption">
+                A few highlights — open the full profile in an app to see everything.
+              </p>
+            )}
+            {/* Featured — the person's pinned post/article, up top. */}
+            {featured && !isHidden("featured") && (
+              <ContentTeaserBlock
+                icon={<PinIcon className="h-4 w-4" />}
+                title="Featured"
+                testId="share-block-featured"
+                className={orderClass("featured")}
+              >
+                {READER_KINDS.has(featured.kind) ? (
                   <EmbeddedArticleCard
                     answers
-                    key={ev.id}
-                    event={ev as MinimalEvent}
+                    event={featured}
                     author={{
                       name: profile.name,
                       display_name: profile.display_name,
@@ -1441,185 +1371,257 @@ export default function SharePage() {
                       nip05: profile.nip05,
                     }}
                   />
-                ))}
-              </div>
-            </ContentTeaserBlock>
-          )}
-
-          {noteEvents.length > 0 && !isHidden("notes") && (
-            <ContentTeaserBlock
-              icon={<MessageSquare className="h-4 w-4" />}
-              title="Latest notes"
-              onViewAll={() => viewAllIn("notes")}
-              testId="share-block-notes"
-              className={orderClass("notes")}
-            >
-              <div className="space-y-4">
-                {noteEvents.map((ev) => (
-                  <div
-                    key={ev.id}
-                    className="border-b border-slate-100 pb-4 last:border-0 last:pb-0 dark:border-slate-800/60"
-                  >
-                    <ShareNoteCard
-                      event={ev}
-                      profiles={noteProfiles}
-                      eventsById={eventsById}
-                      addrByCoord={addrByCoord}
-                      href={eventPath(ev, relayHints)}
-                      tags={noteTags?.get(ev.id)?.tags}
-                    />
-                  </div>
-                ))}
-              </div>
-            </ContentTeaserBlock>
-          )}
-
-          {gridPhotos.length > 0 && !isHidden("photos") && (
-            <ContentTeaserBlock
-              icon={<ImageIcon className="h-4 w-4" />}
-              title="Photos"
-              onViewAll={() => viewAllIn("media")}
-              testId="share-block-photos"
-              className={orderClass("photos")}
-            >
-              <div className="grid grid-cols-3 gap-2">
-                {gridPhotos.map((photo) => (
-                  <Link
-                    key={photo.url}
-                    href={eventPath({ id: photo.id, pubkey: photo.pubkey }, relayHints)}
-                    className="group relative block aspect-square overflow-hidden rounded-xl border border-slate-200 dark:border-slate-800"
-                    data-testid="share-photo-tile"
-                  >
-                    <MediaImg
-                      src={photo.url}
-                      preset="media_320"
-                      alt=""
-                      loading="lazy"
-                      decoding="async"
-                      // A thumbnail that fails gets one try at the original (MediaImg);
-                      // only the original failing makes the photo broken.
-                      onError={(e) => {
-                        if (e.currentTarget.src.includes("/media_320/")) return;
-                        setBrokenPhotos((prev) => (prev.has(photo.url) ? prev : new Set(prev).add(photo.url)));
-                      }}
-                      className="h-full w-full object-cover transition-transform duration-200 group-hover:scale-[1.03]"
-                    />
-                  </Link>
-                ))}
-              </div>
-            </ContentTeaserBlock>
-          )}
-
-          <VideosBlock
-            pubkey={pubkey}
-            videos={videos}
-            author={{ name: displayName, npub, picture: profile.picture ?? null }}
-            relayHints={relayHints}
-            hidden={isHidden("videos")}
-            className={orderClass("videos")}
-          />
-
-          {audio.native.length + audio.songs.length > 0 && !isHidden("audio") && (
-            <ContentTeaserBlock
-              icon={<Headphones className="h-4 w-4" />}
-              title="Audio"
-              onViewAll={() => viewAllIn("music")}
-              testId="share-block-music"
-              className={orderClass("audio")}
-            >
-              <div className="space-y-2">
-                {audio.native.map((t) => (
-                  <EmbeddedTrackCard
-                    key={t.id}
-                    id={t.id}
-                    title={t.title}
-                    artist={t.artist}
-                    cover={t.cover}
-                    audio={t.audio}
-                    genre={t.genre}
-                    href={eventPath({ id: t.id, pubkey }, relayHints)}
-                    onZap={profile.lud16 ? () => setZapOpen(true) : undefined}
+                ) : (
+                  <ShareNoteCard
+                    event={featured}
+                    profiles={noteProfiles}
+                    eventsById={eventsById}
+                    addrByCoord={addrByCoord}
+                    href={eventPath(featured, relayHints)}
+                    forceExpanded
+                    tags={noteTags?.get(featured.id)?.tags}
                   />
-                ))}
-                {audio.songs.map((song) => (
-                  <WavlakeSongCard key={song.id} song={song} />
-                ))}
-              </div>
-            </ContentTeaserBlock>
-          )}
+                )}
+              </ContentTeaserBlock>
+            )}
+            {/* Events — upcoming leads; a small, muted "Past events" group below. */}
+            {(calendarEvents.upcoming.length > 0 || calendarEvents.past.length > 0) && !isHidden("events") && (
+              <ContentTeaserBlock
+                icon={<CalendarDays className="h-4 w-4" />}
+                title={calendarEvents.upcoming.length > 0 ? "Upcoming events" : "Past events"}
+                onViewAll={() => viewAllIn("events")}
+                testId="share-block-events"
+                className={orderClass("events")}
+              >
+                <div className="space-y-2">
+                  {calendarEvents.upcoming.map((ev) => (
+                    <EventRow key={ev.id} event={ev} href={eventPath({ id: ev.id, pubkey }, relayHints)} />
+                  ))}
+                  {calendarEvents.upcoming.length > 0 && calendarEvents.past.length > 0 && (
+                    <p
+                      className="px-1 pt-2 text-[11px] font-semibold uppercase tracking-wide text-slate-400 dark:text-slate-500"
+                      data-testid="share-events-past-label"
+                    >
+                      Past events
+                    </p>
+                  )}
+                  {calendarEvents.past.map((ev) => (
+                    <EventRow key={ev.id} event={ev} past href={eventPath({ id: ev.id, pubkey }, relayHints)} />
+                  ))}
+                </div>
+              </ContentTeaserBlock>
+            )}
+            <SellingBlock
+              pubkey={pubkey}
+              relayHints={relayHints}
+              hidden={isHidden("selling")}
+              className={orderClass("selling")}
+              onCount={setSellingCount}
+            />
 
-          {/* Live — live now + upcoming streams (NIP-53). Click opens the viewer. */}
-          {liveStreams.has && !isHidden("live") && (
-            <ContentTeaserBlock
-              icon={<Radio className="h-4 w-4" />}
-              title={liveStreams.liveNow.length > 0 ? "Live now" : "Upcoming live"}
-              onViewAll={() => viewAllIn("live")}
-              testId="share-block-live"
-              className={orderClass("live")}
-            >
-              <div className="space-y-2">
-                {[...liveStreams.liveNow, ...liveStreams.upcoming].map((s) => {
-                  const isLive = s.live;
-                  const body = (
-                    <>
+            {articles.length > 0 && !isHidden("articles") && (
+              <ContentTeaserBlock
+                icon={<FileText className="h-4 w-4" />}
+                title="Articles"
+                onViewAll={() => viewAllIn("articles")}
+                testId="share-block-articles"
+                className={orderClass("articles")}
+              >
+                <div className="space-y-3">
+                  {articleEvents.map((ev) => (
+                    <EmbeddedArticleCard
+                      answers
+                      key={ev.id}
+                      event={ev as MinimalEvent}
+                      author={{
+                        name: profile.name,
+                        display_name: profile.display_name,
+                        picture: profile.picture,
+                        nip05: profile.nip05,
+                      }}
+                    />
+                  ))}
+                </div>
+              </ContentTeaserBlock>
+            )}
+
+            {noteEvents.length > 0 && !isHidden("notes") && (
+              <ContentTeaserBlock
+                icon={<MessageSquare className="h-4 w-4" />}
+                title="Latest notes"
+                onViewAll={() => viewAllIn("notes")}
+                testId="share-block-notes"
+                className={orderClass("notes")}
+              >
+                <div className="space-y-4">
+                  {noteEvents.map((ev) => (
+                    <div
+                      key={ev.id}
+                      className="border-b border-slate-100 pb-4 last:border-0 last:pb-0 dark:border-slate-800/60"
+                    >
+                      <ShareNoteCard
+                        event={ev}
+                        profiles={noteProfiles}
+                        eventsById={eventsById}
+                        addrByCoord={addrByCoord}
+                        href={eventPath(ev, relayHints)}
+                        tags={noteTags?.get(ev.id)?.tags}
+                      />
+                    </div>
+                  ))}
+                </div>
+              </ContentTeaserBlock>
+            )}
+
+            {gridPhotos.length > 0 && !isHidden("photos") && (
+              <ContentTeaserBlock
+                icon={<ImageIcon className="h-4 w-4" />}
+                title="Photos"
+                onViewAll={() => viewAllIn("media")}
+                testId="share-block-photos"
+                className={orderClass("photos")}
+              >
+                <div className="grid grid-cols-3 gap-2">
+                  {gridPhotos.map((photo) => (
+                    <Link
+                      key={photo.url}
+                      href={eventPath({ id: photo.id, pubkey: photo.pubkey }, relayHints)}
+                      className="group relative block aspect-square overflow-hidden rounded-xl border border-slate-200 dark:border-slate-800"
+                      data-testid="share-photo-tile"
+                    >
                       <MediaImg
-                        src={s.image || liveDefault}
+                        src={photo.url}
                         preset="media_320"
                         alt=""
                         loading="lazy"
                         decoding="async"
-                        // Out of tries (thumbnail, then the original): the default stands in.
-                        fallback={
-                          <img
-                            src={liveDefault}
-                            alt=""
-                            className="h-14 w-14 shrink-0 rounded-lg bg-slate-100 object-cover dark:bg-slate-800"
-                          />
-                        }
-                        className="h-14 w-14 shrink-0 rounded-lg bg-slate-100 object-cover dark:bg-slate-800"
+                        // A thumbnail that fails gets one try at the original (MediaImg);
+                        // only the original failing makes the photo broken.
+                        onError={(e) => {
+                          if (e.currentTarget.src.includes("/media_320/")) return;
+                          setBrokenPhotos((prev) => (prev.has(photo.url) ? prev : new Set(prev).add(photo.url)));
+                        }}
+                        className="h-full w-full object-cover transition-transform duration-200 group-hover:scale-[1.03]"
                       />
-                      <div className="min-w-0 flex-1">
-                        <div className="flex items-center gap-2">
-                          {isLive && (
-                            <span className="inline-flex items-center gap-1 rounded-full border border-red-200 bg-red-50 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-red-600">
-                              <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-red-500" /> Live
-                            </span>
-                          )}
-                          <p className="truncate text-sm font-semibold text-slate-900 dark:text-slate-100">{s.title}</p>
-                        </div>
-                        <p
-                          className={`mt-0.5 truncate text-xs ${isLive ? "font-semibold text-red-600" : "text-slate-500 dark:text-slate-400"}`}
-                        >
-                          {isLive ? "Watch live →" : s.timing}
-                        </p>
-                      </div>
-                    </>
-                  );
-                  return (
-                    <Link
-                      key={s.id}
-                      href={eventPath({ id: s.id, pubkey: s.pubkey }, [
-                        "wss://relay.zap.stream",
-                        "wss://relay.nostr.band",
-                      ])}
-                      className={`flex items-center gap-3 rounded-xl border bg-white p-3 transition-colors hover:border-slate-300 dark:bg-slate-900 dark:hover:border-slate-700 ${isLive ? "border-red-200" : "border-slate-200 dark:border-slate-800"}`}
-                      data-testid="share-live-row"
-                    >
-                      {body}
                     </Link>
-                  );
-                })}
-              </div>
-            </ContentTeaserBlock>
-          )}
+                  ))}
+                </div>
+              </ContentTeaserBlock>
+            )}
 
-          {!profileLoading && !hasContent && (
-            <EmptyState
-              icon={FileQuestion}
-              title="Nothing public yet"
-              description="This profile hasn't shared any public posts, media, or details we can show here."
+            <VideosBlock
+              pubkey={pubkey}
+              videos={videos}
+              author={{ name: displayName, npub, picture: profile.picture ?? null }}
+              relayHints={relayHints}
+              hidden={isHidden("videos")}
+              className={orderClass("videos")}
             />
-          )}
+
+            {audio.native.length + audio.songs.length > 0 && !isHidden("audio") && (
+              <ContentTeaserBlock
+                icon={<Headphones className="h-4 w-4" />}
+                title="Audio"
+                onViewAll={() => viewAllIn("music")}
+                testId="share-block-music"
+                className={orderClass("audio")}
+              >
+                <div className="space-y-2">
+                  {audio.native.map((t) => (
+                    <EmbeddedTrackCard
+                      key={t.id}
+                      id={t.id}
+                      title={t.title}
+                      artist={t.artist}
+                      cover={t.cover}
+                      audio={t.audio}
+                      genre={t.genre}
+                      href={eventPath({ id: t.id, pubkey }, relayHints)}
+                      onZap={profile.lud16 ? () => setZapOpen(true) : undefined}
+                    />
+                  ))}
+                  {audio.songs.map((song) => (
+                    <WavlakeSongCard key={song.id} song={song} />
+                  ))}
+                </div>
+              </ContentTeaserBlock>
+            )}
+
+            {/* Live — live now + upcoming streams (NIP-53). Click opens the viewer. */}
+            {liveStreams.has && !isHidden("live") && (
+              <ContentTeaserBlock
+                icon={<Radio className="h-4 w-4" />}
+                title={liveStreams.liveNow.length > 0 ? "Live now" : "Upcoming live"}
+                onViewAll={() => viewAllIn("live")}
+                testId="share-block-live"
+                className={orderClass("live")}
+              >
+                <div className="space-y-2">
+                  {[...liveStreams.liveNow, ...liveStreams.upcoming].map((s) => {
+                    const isLive = s.live;
+                    const body = (
+                      <>
+                        <MediaImg
+                          src={s.image || liveDefault}
+                          preset="media_320"
+                          alt=""
+                          loading="lazy"
+                          decoding="async"
+                          // Out of tries (thumbnail, then the original): the default stands in.
+                          fallback={
+                            <img
+                              src={liveDefault}
+                              alt=""
+                              className="h-14 w-14 shrink-0 rounded-lg bg-slate-100 object-cover dark:bg-slate-800"
+                            />
+                          }
+                          className="h-14 w-14 shrink-0 rounded-lg bg-slate-100 object-cover dark:bg-slate-800"
+                        />
+                        <div className="min-w-0 flex-1">
+                          <div className="flex items-center gap-2">
+                            {isLive && (
+                              <span className="inline-flex items-center gap-1 rounded-full border border-red-200 bg-red-50 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-red-600">
+                                <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-red-500" /> Live
+                              </span>
+                            )}
+                            <p className="truncate text-sm font-semibold text-slate-900 dark:text-slate-100">
+                              {s.title}
+                            </p>
+                          </div>
+                          <p
+                            className={`mt-0.5 truncate text-xs ${isLive ? "font-semibold text-red-600" : "text-slate-500 dark:text-slate-400"}`}
+                          >
+                            {isLive ? "Watch live →" : s.timing}
+                          </p>
+                        </div>
+                      </>
+                    );
+                    return (
+                      <Link
+                        key={s.id}
+                        href={eventPath({ id: s.id, pubkey: s.pubkey }, [
+                          "wss://relay.zap.stream",
+                          "wss://relay.nostr.band",
+                        ])}
+                        className={`flex items-center gap-3 rounded-xl border bg-white p-3 transition-colors hover:border-slate-300 dark:bg-slate-900 dark:hover:border-slate-700 ${isLive ? "border-red-200" : "border-slate-200 dark:border-slate-800"}`}
+                        data-testid="share-live-row"
+                      >
+                        {body}
+                      </Link>
+                    );
+                  })}
+                </div>
+              </ContentTeaserBlock>
+            )}
+
+            {!profileLoading && !hasContent && (
+              <EmptyState
+                icon={FileQuestion}
+                title="Nothing public yet"
+                description="This profile hasn't shared any public posts, media, or details we can show here."
+              />
+            )}
+          </Suspense>
         </div>
 
         {/* Footer */}

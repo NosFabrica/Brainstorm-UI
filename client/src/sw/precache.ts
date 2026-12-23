@@ -33,6 +33,8 @@ export const APP_SCREENS = [
   "ReadingPage",
   "LoginPage",
   "ConnectionListPage",
+  // Not a screen: the cards under a profile (components/share/lazyProfileCards).
+  "profileCards",
 ];
 
 /**
