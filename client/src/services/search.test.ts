@@ -973,6 +973,39 @@ describe("searchStream — when the relay fails", () => {
     expect(reportSearchFailureMock).not.toHaveBeenCalled();
   });
 
+  it("a search the server behind the relay couldn't run says so in plain words, never with the server's own", async () => {
+    const { RelayClosedError } = await import("applesauce-relay");
+    const broken = 'error: vespa search 503: {"root":{"errors":[{"code":10,"summary":"Backend communication error"}]}}';
+    relayState.connected = true;
+    for (const fails of [
+      (s: Subject<unknown>) => s.error(new RelayClosedError(broken)),
+      (s: Subject<unknown>) => s.next({ type: "CLOSED", from: "wss://x", id: "s", reason: broken }),
+    ]) {
+      const { subject } = controllable();
+      const snaps: SearchSnapshot[] = [];
+      searchStream("bitcoin", { tab: "notes", pov: "nosfabrica" }, (s) => snaps.push(s));
+      await tick();
+      fails(subject as unknown as Subject<unknown>);
+      await tick();
+      expect(snaps.at(-1)).toMatchObject({ error: "Search is running behind.", down: true });
+    }
+    // The socket is fine, and other things are read through it.
+    expect(reportSearchFailureMock).not.toHaveBeenCalled();
+  });
+
+  it("a refusal that isn't the server's failure isn't called one", async () => {
+    const { RelayClosedError } = await import("applesauce-relay");
+    const { subject } = controllable();
+    const snaps: SearchSnapshot[] = [];
+    relayState.connected = true;
+    searchStream("bitcoin", { tab: "notes", pov: "nosfabrica" }, (s) => snaps.push(s));
+    await tick();
+    subject.error(new RelayClosedError("blocked: not here"));
+    await tick();
+    expect(snaps.at(-1)!.error).toContain("blocked: not here");
+    expect(snaps.at(-1)!.down).toBeFalsy();
+  });
+
   it("a request nothing answers for ten seconds while the socket is down tells the store", async () => {
     vi.useFakeTimers();
     try {

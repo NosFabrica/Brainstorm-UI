@@ -185,6 +185,13 @@ describe("trying again", () => {
     expect(getServerStatus().nextProbeAt).toBeNull();
   });
 
+  it("Try again on search counts as a recovery with the relay connected too: a search can fail behind a socket that is fine", () => {
+    retryNow("search");
+    expect(getServerStatus()).toMatchObject({ search: "ok", recovery: 1 });
+    retryNow("search");
+    expect(getServerStatus().recovery).toBe(2);
+  });
+
   it("Try again on search restarts the search optimistically: ok now, counted as a recovery, and the watcher may say down again", () => {
     const relay = {
       connected$: new BehaviorSubject(false),
