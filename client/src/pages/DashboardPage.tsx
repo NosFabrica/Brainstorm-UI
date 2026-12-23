@@ -11,6 +11,7 @@ import { queryClient } from "@/lib/queryClient";
 import { FollowToCalculateCard } from "@/components/FollowToCalculateCard";
 import { AlertsBanner } from "@/components/dashboard/AlertsBanner";
 import { SetupProgressCard } from "@/components/dashboard/SetupProgressCard";
+import { SavedSearches } from "@/components/dashboard/SavedSearches";
 import { TaggedYouModule } from "@/components/dashboard/TaggedYouModule";
 import { ClientShelf } from "@/components/dashboard/ClientShelf";
 import { DashboardFeed } from "@/components/dashboard/DashboardFeed";
@@ -65,6 +66,7 @@ import { needsActivationPrompt } from "@/components/ActivateBrainstormPanel";
 import { dashboardPrompt } from "@/lib/dashboardPrompt";
 
 import { identityHas } from "@/accounts/display";
+import { FEATURES } from "@/config/featureFlags";
 import { accountKey } from "@/lib/accountStorage";
 import { hasOwnScores, markOwnScores } from "@/lib/ownScores";
 import { pageWidth } from "@/lib/pageWidth";
@@ -991,6 +993,9 @@ export default function DashboardPage() {
           {/* Someone put a public label on you. Nothing else in the app would
               ever tell you — self-hides when there's nothing new. */}
           <TaggedYouModule />
+
+          {/* What the reader asked to keep an eye on, over what everyone they follow is saying. */}
+          {FEATURES.savedSearches && <SavedSearches />}
 
           {/* The circle the reader already chose (1 hop), with discovery beside
               it, not ahead of it: long-form from accounts two-plus hops out that

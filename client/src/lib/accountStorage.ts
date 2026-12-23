@@ -75,6 +75,9 @@ const NAMESPACES = {
   // Marks of what the account saved (lib/saves `markOf`), to show it as saved without asking their signer.
   // They say nothing by themselves, but go at sign-out all the same: what was saved is private.
   brainstorm_saved: "session",
+  // The searches on the account's dashboard and when each was last looked at here (services/savedSearches):
+  // what someone looks for is private, so it goes at sign-out, and comes back from their own locked copy.
+  brainstorm_saved_searches: "session",
   // The screens the account kept from the chat: their programs (lib/assistant/screens/kept).
   brainstorm_screens: "device",
   // When they last looked at their notifications here, and whether this device shows them (lib/noticePrefs).

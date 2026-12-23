@@ -422,7 +422,7 @@ Today is 2026-01-01. Reckon since: and until: from it for "this week", "yesterda
 
 ## Everything the drawer offers, with answering switched on
 
-14315 characters of system prompt, 19730 of tools (22): 34045 in all.
+14315 characters of system prompt, 20143 of tools (23): 34458 in all.
 
 ### System prompt
 
@@ -592,6 +592,7 @@ Today is 2026-01-01. Reckon since: and until: from it for "this week", "yesterda
 - `my_events` (454 characters)
 - `my_saves` (595 characters)
 - `search_relay` (2649 characters)
+- `my_searches` (413 characters)
 - `work_with_relays` (443 characters)
 - `find_instructions` (484 characters)
 - `read_instruction` (254 characters)
@@ -1228,6 +1229,15 @@ Today is 2026-01-01. Reckon since: and until: from it for "this week", "yesterda
       "required": [
         "query"
       ],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "my_searches",
+    "description": "The searches the person keeps on their dashboard, the last saved first: what each looks for, how many it has found since they last looked there, and how its newest start. The person isn't shown this; they see each as a card on their dashboard. Only their own press saves a search or takes one off.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {},
       "additionalProperties": false
     }
   },

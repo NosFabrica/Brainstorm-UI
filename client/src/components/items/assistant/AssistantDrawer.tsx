@@ -114,6 +114,7 @@ import { ShownEntry } from "@/components/items/assistant/EntryCard";
 import { ScreenCard } from "@/components/items/assistant/screens/ScreenCard";
 import type { SearchRead } from "@/lib/assistant/search/search";
 import { readScreen } from "@/services/assistant/screen";
+import { readKept } from "@/services/assistant/keptSearches";
 import { readEngagement, runAssistantSearch, searchPovNow } from "@/services/assistant/search";
 import { choiceLabel, settingOf, waitsForConfirm, type SettingChange } from "@/lib/assistant/settings/catalog";
 import { useOptionalTheme } from "@/lib/theme";
@@ -1497,6 +1498,8 @@ function Conversation({
             return talk;
           },
           recall: (id) => searched.current.get(id),
+          // eslint-disable-next-line no-restricted-syntax -- relay probe: what is new in them, counted as their dashboard counts it
+          ...(FEATURES.savedSearches && { kept: () => readKept(me, searchPovNow()) }),
         },
         // Its programs run in a sandbox of this page's, with reads only.
         ...(FEATURES.chatScreens && {
@@ -2664,6 +2667,8 @@ function Conversation({
                 `Looking for ${step.name}…`
               ) : step?.at === "search" ? (
                 "Searching Brainstorm…"
+              ) : step?.at === "searches" ? (
+                "Looking through your saved searches…"
               ) : step?.at === "building" ? (
                 `Running “${step.title}”…`
               ) : step?.at === "relays" ? (

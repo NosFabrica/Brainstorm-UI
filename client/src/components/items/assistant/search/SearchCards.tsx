@@ -15,6 +15,7 @@ import type { NostrEvent } from "nostr-tools";
 import { ChevronDown, ChevronRight, Search } from "lucide-react";
 import { Card } from "@/components/ui/card";
 import { AllResultRow } from "@/components/search/AllResultRow";
+import { SaveSearch } from "@/components/search/SaveSearch";
 import { ChartPlot } from "@/components/ChartPlot";
 import { useLiveProfiles } from "@/hooks/useLiveProfile";
 import { nameIn } from "@/lib/displayName";
@@ -119,6 +120,8 @@ export function SearchEntryCard({
         >
           Open in Search
         </Link>
+        {/* A card is the newest it finds, which what's trending isn't. */}
+        {!trending && <SaveSearch query={query} tab={tab} />}
       </div>
       {open && <ResultRows events={events} query={query} onOpen={onOpen} />}
     </div>
