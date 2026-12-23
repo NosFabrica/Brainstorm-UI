@@ -90,8 +90,8 @@ export function PresetsCard({ choice: presetChoice }: { choice: TrustPresetChoic
             {/* Label + description come from trustThreshold, the shared preset
                 vocabulary — the topic-page filter reads the same helpers, so the
                 two surfaces can't drift into calling one setting by two names. */}
-            {BUILTIN_PRESETS.map((key) => ({ key, label: presetDisplayLabel(key), desc: presetDescription(key) }))
-              .map((preset) => {
+            {BUILTIN_PRESETS.map((key) => ({ key, label: presetDisplayLabel(key), desc: presetDescription(key) })).map(
+              (preset) => {
                 const isActive = activePreset === preset.key;
                 const isPendingThis = setPresetMutation.isPending && setPresetMutation.variables === preset.key;
                 return (
@@ -119,7 +119,8 @@ export function PresetsCard({ choice: presetChoice }: { choice: TrustPresetChoic
                     <span className="mt-0.5 block text-[10px] text-slate-500 dark:text-slate-400">{preset.desc}</span>
                   </button>
                 );
-              })}
+              },
+            )}
           </div>
         )}
 

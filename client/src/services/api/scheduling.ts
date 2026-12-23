@@ -41,6 +41,8 @@ export interface SchedulingItem {
   is_public?: boolean;
   /** Users on this policy may file support tickets. Optional: older servers don't send it. */
   support_included?: boolean;
+  /** Users on this policy may choose their score algorithm and edit their weights. Optional, as above. */
+  score_tuning_included?: boolean;
   manual_quota_limit: number;
   manual_quota_window_seconds: number;
   /**
@@ -62,6 +64,8 @@ export interface CreateSchedulingBody {
   is_public?: boolean;
   /** Users on this policy may file support tickets. */
   support_included?: boolean;
+  /** Users on this policy may choose their score algorithm and edit their weights. */
+  score_tuning_included?: boolean;
   manual_quota_limit?: number;
   manual_quota_window_seconds?: number;
   /** null is no limit, 0 is no AI. On an update, an explicit null lifts the limit; left out keeps it. */
