@@ -13,6 +13,7 @@ import {
   assemble,
   corpusEvents,
   digest,
+  madeAt,
   editionCode,
   fit,
   parseImeta,
@@ -283,6 +284,49 @@ describe("the digest", () => {
     expect(text).toContain("Window: 2026-11-12 7:47 a.m. to 2026-11-13 7:47 a.m. (24 hours, fixed)");
     expect(text).toContain(" · 2026-11-13 3:53 a.m.");
     expect(text).toContain("WHEN: Saturday, December 5, 2026, 6:00 p.m. to 8:00 p.m. (Europe/Lisbon, UTC+00:00)");
+  });
+});
+
+describe("when a post was made", () => {
+  const clock = EditionClock.fixed("America/New_York", -5 * 3600);
+  const at = Date.UTC(2026, 11, 22, 23, 34) / 1000;
+  const stream = (...tags: string[][]) => ev({ kind: 30311, created_at: at, tags: [["status", "live"], ...tags] });
+
+  it("a note has its own time", () => {
+    expect(madeAt(ev({ created_at: at }), clock)).toBe(clock.stamp(at));
+  });
+
+  it("a stream has the start it names, never its last update", () => {
+    expect(madeAt(stream(["starts", String(at - 86_400 * 2)]), clock)).toBe(`started ${clock.stamp(at - 86_400 * 2)}`);
+  });
+
+  it("a stream that names no start, or one that can't be, says so", () => {
+    for (const tags of [
+      [],
+      [["starts", ""]],
+      [["starts", "soon"]],
+      [["starts", String(at + 3600)]],
+      [["starts", String(at * 1000)]],
+    ]) {
+      expect(madeAt(stream(...tags), clock)).toBe("start not given");
+    }
+  });
+
+  it("the digest carries it", async () => {
+    const live = [{ ...stream(["title", "Glass Radio"], ["starts", String(at - 7200)]), id: "e".repeat(64) }];
+    const corpus = await assemble({
+      observer: OBSERVER,
+      relay: "wss://search.example/",
+      floor: 20,
+      since: at - 86_400,
+      until: at + 60,
+      desks: { live },
+      control: [],
+      profiles: {},
+    });
+    const text = digest(corpus, undefined, clock);
+    expect(text).toContain(`started ${clock.stamp(at - 7200)}`);
+    expect(text).not.toContain(clock.stamp(at));
   });
 });
 
