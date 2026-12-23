@@ -82,6 +82,10 @@ export function CoverPhoto({
           <ImagePlus className="mr-2 h-4 w-4" aria-hidden /> Add a cover photo
         </Button>
       )}
+      {/* Of the story's photos too: they are added with one press, with nowhere on the way to say it. */}
+      <p className={cn("text-xs text-slate-500 dark:text-slate-400", cover && "mt-1 text-center")}>
+        Photos are public as soon as you add them, even before you publish.
+      </p>
       {wrong && (
         <p role="alert" className="mt-1 text-sm text-red-600 dark:text-red-400">
           {wrong}

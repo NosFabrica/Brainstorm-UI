@@ -294,7 +294,7 @@ export function LineMenu({
         {item(DIVIDER)}
         <DropdownMenuItem disabled={!onPhoto} className="gap-2.5" onSelect={onPhoto}>
           <ImageIcon className="h-4 w-4" aria-hidden />
-          Photo {!onPhoto && <span className="ml-auto text-xs">Soon</span>}
+          Photo <span className="ml-auto text-xs">{onPhoto ? "Public once added" : "Soon"}</span>
         </DropdownMenuItem>
         {onAsk && (
           <>
