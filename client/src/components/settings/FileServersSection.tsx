@@ -104,7 +104,7 @@ export function FileServersSection({ pubkey }: { pubkey: string }) {
           onChange={(e) => setAdding(e.target.value)}
           placeholder="https://"
           aria-label="File server address"
-          className="font-mono text-xs"
+          className="h-auto min-h-9 font-mono md:text-base lg:text-xs"
         />
         <Button type="submit" variant="outline" disabled={!adding.trim() || !list.canEdit}>
           <Plus className="mr-1 h-4 w-4" /> Add
@@ -116,7 +116,7 @@ export function FileServersSection({ pubkey }: { pubkey: string }) {
         <button
           type="button"
           onClick={() => list.edit(ENCRYPTED_BLOSSOM_SERVERS)}
-          className="self-start text-xs font-semibold text-brand-link hover:underline"
+          className="inline-flex min-h-9 items-center self-start text-xs font-semibold text-brand-link hover:underline"
           data-testid="button-suggest-file-servers"
         >
           Use suggested servers

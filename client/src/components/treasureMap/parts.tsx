@@ -87,7 +87,7 @@ export function RawMapViewer({
         type="button"
         aria-expanded={open}
         onClick={() => setOpen(!open)}
-        className="flex items-center gap-2 text-sm font-medium text-brand-deep hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-accent/40"
+        className="flex min-h-9 items-center gap-2 text-sm font-medium text-brand-deep hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-accent/40"
       >
         <Code2 className="h-4 w-4" aria-hidden />
         {open ? hide : show}
@@ -143,7 +143,7 @@ export function TreasureMapFaq() {
         type="button"
         aria-expanded={open}
         onClick={() => setOpen(!open)}
-        className="inline-flex items-center gap-1 text-sm font-medium text-brand-deep hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-accent/40"
+        className="inline-flex min-h-9 items-center gap-1 text-sm font-medium text-brand-deep hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-accent/40"
         data-testid="button-treasure-map-faq"
       >
         Frequently asked questions

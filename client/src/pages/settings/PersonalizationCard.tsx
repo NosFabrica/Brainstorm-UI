@@ -58,7 +58,7 @@ export function PersonalizationCard({ npub }: { npub: string | undefined }) {
           every client. Tags are separate: add those from your profile, and anyone can add one to you.
         </p>
         <div
-          className="flex items-center justify-between gap-4 border-t border-slate-100 pt-4 dark:border-slate-800/60"
+          className="mt-4 flex flex-wrap items-center justify-between gap-x-4 gap-y-3 border-t border-slate-100 pt-4 dark:border-slate-800/60"
           data-testid="row-appearance"
         >
           <div>

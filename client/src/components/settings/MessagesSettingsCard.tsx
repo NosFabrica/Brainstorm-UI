@@ -167,7 +167,7 @@ export function MessagesSettingsCard() {
 
   return (
     <Card className="overflow-hidden" data-testid="card-messages-settings" id="messages-section">
-      <div className="flex items-start gap-3 border-b border-border bg-slate-50 px-5 py-4 dark:bg-slate-900">
+      <div className="flex items-start gap-3 border-b border-border px-5 py-4">
         <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-slate-100 bg-white shadow-sm ring-1 ring-slate-100 dark:border-slate-800/60 dark:bg-slate-900 dark:ring-slate-800/60">
           <MessageCircle className="h-4 w-4 text-brand-deep" />
         </div>
@@ -255,7 +255,7 @@ export function MessagesSettingsCard() {
               onChange={(e) => setAdding(e.target.value)}
               placeholder="wss://"
               aria-label="Relay address"
-              className="font-mono text-xs"
+              className="h-auto min-h-9 font-mono md:text-base lg:text-xs"
             />
             <Button type="submit" variant="outline" disabled={!adding.trim() || !list.canEdit}>
               <Plus className="mr-1 h-4 w-4" /> Add
@@ -294,7 +294,7 @@ export function MessagesSettingsCard() {
             <button
               type="button"
               onClick={() => list.edit(SUGGESTED_INBOX_RELAYS)}
-              className="self-start text-xs font-semibold text-brand-link hover:underline"
+              className="inline-flex min-h-9 items-center self-start text-xs font-semibold text-brand-link hover:underline"
             >
               Use suggested relays
             </button>
