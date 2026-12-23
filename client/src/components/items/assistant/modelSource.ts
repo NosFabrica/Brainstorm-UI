@@ -17,10 +17,11 @@
  */
 import { useEffect, useState } from "react";
 import type { AgentKeysState } from "@/hooks/useAgentKeys";
+import { FEATURES } from "@/config/featureFlags";
 import { useHouseChoice } from "@/hooks/useHouseChoice";
 import { accountKey } from "@/lib/accountStorage";
 import { apiRoot, keyEnding, presetForUrl, type AgentKey } from "@/lib/agentKeys";
-import { houseRoot, type HouseModel } from "@/lib/houseModel";
+import { houseModelFor, houseRoot, type HouseModel, type ModelJob } from "@/lib/houseModel";
 import type { ModelKey } from "@/services/assistant/model";
 import { listModels, type ListedModel, type ModelList } from "@/services/modelCatalog";
 
@@ -110,9 +111,13 @@ export function useModelSource(
   // Named as their model (lib/houseChoice), it answers over their saved keys too, and whatever waits to be unlocked.
   const [houseNamed, nameHouse] = useHouseChoice(owner);
   const houseReady = house.status === "ready";
+  // Asked to think longer: kept while the page is open and no longer, as it can use a plan up faster.
+  const [thinkingFor, setThinkingFor] = useState<{ owner: string | null } | null>(null);
+  const offersThinking = FEATURES.chatReasoning && house.status === "ready" && !!house.reasoning;
+  const chatJob: ModelJob = offersThinking && thinkingFor?.owner === owner ? "reasoning" : "chat";
   const using: { from: "saved"; key: AgentKey } | { from: "house"; model: string } | { from: "none" } =
     houseReady && (houseNamed || (!savedKey && nothingSaved))
-      ? { from: "house", model: house.model }
+      ? { from: "house", model: houseModelFor(house, chatJob) }
       : savedKey
         ? { from: "saved", key: savedKey }
         : { from: "none" };
@@ -128,7 +133,7 @@ export function useModelSource(
     : "";
   const connected = using.from === "house" || (using.from === "saved" && !!savedModel.trim());
   return {
-    /** The model that will be asked: Brainstorm AI's, or the one picked for the saved key that answers. */
+    /** The model the chat will ask: Brainstorm AI's, or the one picked for the saved key that answers. */
     model: using.from === "house" ? using.model : using.from === "saved" ? savedModel : "",
     /** Whether Brainstorm AI is offered here, being asked about, couldn't be asked just now, or not. */
     house: house.status,
@@ -138,6 +143,14 @@ export function useModelSource(
     houseNamed,
     /** What answers: Brainstorm AI, a key saved in the person's AI model settings, or nothing yet. */
     using,
+    /**
+     * Whether the chat was asked to think longer, and the way to ask, where Brainstorm AI answers and has a model
+     * for it; null elsewhere. It changes the chat's model only, never the one that helps with words or photos.
+     */
+    thinking:
+      using.from === "house" && offersThinking
+        ? { on: chatJob === "reasoning", set: (on: boolean) => setThinkingFor(on ? { owner } : null) }
+        : null,
     /** Brainstorm AI, asked for by name, from now on on this device, over the saved keys too. */
     pickHouse: () => nameHouse(true),
     /**
@@ -173,9 +186,15 @@ export function useModelSource(
       setPickedKey({ owner, key: next });
       keepSavedChoices(owner, { ...savedChoices(owner), key: markOf(next) });
     },
-    /** What services/assistant/model needs to reach the model, the saved key's model remembered for next time. */
-    connection: (): ModelKey => {
-      if (using.from === "house") return { url: houseRoot(), key: "", model: using.model };
+    /**
+     * What services/assistant/model needs to reach the model, the saved key's model remembered for
+     * next time. Brainstorm AI has a model for each job; a saved key's one does them all.
+     */
+    connection: (job: ModelJob = "chat"): ModelKey => {
+      if (using.from === "house" && house.status === "ready") {
+        const model = houseModelFor(house, job === "chat" ? chatJob : job);
+        return { url: houseRoot(), key: "", model, ...(model !== house.model && { instead: house.model }) };
+      }
       // Asked for only once `connected`: a turn is never started with nothing to think with.
       if (using.from !== "saved") throw new Error("No AI model is connected.");
       const kept = savedChoices(owner);

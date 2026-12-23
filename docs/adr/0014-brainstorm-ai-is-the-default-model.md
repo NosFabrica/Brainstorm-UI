@@ -1,7 +1,7 @@
 # Brainstorm AI is the model a reader uses until they bring their own
 
-**Status:** accepted, 2026-12-15; amended 2026-12-16 (chosen by name, and the schedule's reserved `key`) and
-2026-12-18 (the chat takes no key of its own).
+**Status:** accepted, 2026-12-15; amended 2026-12-16 (chosen by name, and the schedule's reserved `key`),
+2026-12-18 (the chat takes no key of its own) and 2026-12-23 (a model for each job).
 Replaces the "no house model" line of
 [the Assistant spec](../assistant/BRAINSTORM-ASSISTANT-SPEC.md) (team, 2026-12-01).
 
@@ -40,6 +40,20 @@ needs no key of their own for either: Brainstorm AI thinks for them, and they do
   is off, and the reader is where they were before, with a key to bring (`lib/houseModel.ts` `readHouseModel`).
   It is asked once per session and account and held 10 minutes; the front page prints with the model it
   answered, and doesn't ask for the list again.
+- **It has a model for each job** (2026-12-23). GetSoundAI makes one for Observer pages and others for chats. The
+  server lists the pages' first, then, where it holds the chat key, the chat models, each with its `use`
+  (brainstorm_server ADR ai-gateway/0003). The chat, which works by tools, asks `agent`'s; help with the words of a
+  reply or quote asks `chat`'s; the front page asks the first (`lib/houseModel.ts` `houseModelFor`). A job whose
+  model isn't listed is done by the first, so an older server works as before; one
+  the server has since stopped offering (a 422, the list read before) is asked of the first too. Photos stay with the first until
+  GetSoundAI says which chat models see images. The names are the
+  server's: none is written here.
+- **"Think longer" is `reasoning`'s model** (2026-12-23), a button in the message box, there where Brainstorm AI
+  answers and the server lists that model. It is for the chat only, and lasts until the page is reloaded, since a
+  reasoning answer is expected to take longer and count for more. Staging only (`FEATURES.chatReasoning`):
+  GetSoundAI names it for "chat with reasoning" and names tools only for `agent`'s, and the chat reads and drafts by
+  tools. Before the host check goes, see on staging that it calls them, that its thinking isn't in its answer's text,
+  and what it costs a plan beside `agent`'s (`ai_usage`, by model).
 - **It is spoken of as a key with no key.** Its address is an `AgentKey` `{url: <API>/user/ai/v1, key: ""}`, told
   apart by `isHouse(url)`, so the code that asks a model for a draft or a page is the same code. What differs:
   - **How it is reached:** with the reader's session (`houseFetch`, `services/api/core`'s `authenticatedFetch`),

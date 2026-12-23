@@ -80,6 +80,11 @@ export const FEATURES = {
    * from a screen it built (docs/adr/0017). Reposts also need `reposts`.
    */
   chatActions: onStagingHost(),
+  /**
+   * "Think longer" in the chat: Brainstorm AI's reasoning model in place of its one for tools, where the server lists
+   * it. Staging only until that model is seen to use the chat's tools (docs/adr/0014).
+   */
+  chatReasoning: onStagingHost(),
   /** Threads: several posts drafted and published as one. */
   chatThreads: onStagingHost(),
   /** Drafting calendar events and polls in the chat: each waits for the same policy. */
