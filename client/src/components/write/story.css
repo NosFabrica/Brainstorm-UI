@@ -1,0 +1,61 @@
+/* The story as it is written: the reader's own typography, and what is drawn over it. */
+.story {
+  min-height: 14rem;
+  padding-bottom: 4rem;
+  outline: none;
+}
+.story-empty::before {
+  content: attr(data-invite);
+  float: left;
+  height: 0;
+  pointer-events: none;
+  color: rgb(100 116 139);
+}
+.story-old {
+  text-decoration: line-through;
+  opacity: 0.55;
+}
+.story-new {
+  margin: 0.75rem -0.75rem 1.25rem;
+  padding: 0.25rem 0.75rem 0.75rem;
+  border-radius: 0.75rem;
+  background: rgb(16 185 129 / 0.12);
+}
+.story-choice {
+  display: flex;
+  gap: 0.5rem;
+}
+.story-choice button {
+  height: 2.25rem;
+  padding: 0 1rem;
+  border: 1px solid hsl(var(--border));
+  border-radius: 999px;
+  background: hsl(var(--card));
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+.story-choice button[data-main] {
+  border-color: #047857;
+  background: #047857;
+  color: #fff;
+}
+.story-choice button:focus-visible {
+  outline: 2px solid #047857;
+  outline-offset: 2px;
+}
+/* A list's items stand together, as they are published. */
+.story li > p,
+.story-new li > p {
+  margin: 0;
+}
+.story-kept {
+  white-space: pre-wrap;
+}
+.story-kept::before {
+  content: "Kept as it is: this part can't be changed here";
+  display: block;
+  margin-bottom: 0.5rem;
+  font-family: ui-sans-serif, system-ui, sans-serif;
+  font-size: 0.75rem;
+  opacity: 0.75;
+}

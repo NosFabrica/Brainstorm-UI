@@ -52,6 +52,8 @@ import { EntityMenu } from "@/components/share/EntityMenu";
 import { AnswerMenuItems } from "@/components/share/answer/AnswerMenuItems";
 import { answerWays } from "@/lib/answerWays";
 import { TechnicalStrip } from "@/components/share/TechnicalStrip";
+import { EditArticle } from "@/components/write/EditArticle";
+import { writtenHere } from "@/lib/articles/template";
 import { ShareButton } from "@/components/share/ShareButton";
 import { MoreFromAuthor } from "@/components/share/MoreFromAuthor";
 import { ShareNavProvider } from "@/components/share/ShareNavContext";
@@ -721,6 +723,7 @@ export function ArticleScreen({ ev, naddr, ptr }: { ev: ArticleEvent; naddr: str
                   <ExternalLink className="h-3 w-3 text-slate-400" />
                 </a>
               )}
+              <EditArticle event={ev} plain={!fromHtml && !isMarkdown(source)} />
               {ptr && (
                 <EntityMenu
                   leading={
@@ -756,7 +759,12 @@ export function ArticleScreen({ ev, naddr, ptr }: { ev: ArticleEvent; naddr: str
             <BookshelfContents shelf={ev} relays={ptr?.relays} />
           ) : (
             <div className={`${ARTICLE_PROSE_CLASS} mt-6`} data-testid="article-body">
-              <ArticleBody body={prepared.body} fromHtml={fromHtml} tags={ev.tags} markdown={isSection} />
+              <ArticleBody
+                body={prepared.body}
+                fromHtml={fromHtml}
+                tags={ev.tags}
+                markdown={isSection || writtenHere(ev)}
+              />
             </div>
           )}
           {/* A chapter's or a part's neighbours, in the book's order. */}

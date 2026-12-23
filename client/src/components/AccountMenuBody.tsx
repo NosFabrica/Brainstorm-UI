@@ -22,7 +22,9 @@ import {
   Smartphone,
   ListChecks,
   Newspaper,
+  PenLine,
 } from "lucide-react";
+import { FEATURES } from "@/config/featureFlags";
 import { Chip } from "@/components/ui/chip";
 import { PovToggle } from "@/components/score/TrustScorePov";
 import { ShareProfileModal } from "@/components/ShareProfileModal";
@@ -479,6 +481,9 @@ export function AccountMenuBody({
           onClick={() => onNavigate("/front-page")}
           testId="dropdown-front-page"
         />
+        {FEATURES.articles && (
+          <MenuRow icon={PenLine} label="Write" onClick={() => onNavigate("/write")} testId="dropdown-write" />
+        )}
         <MenuRow icon={Gauge} label="Insights" onClick={() => onNavigate("/insights")} testId="dropdown-insights" />
         {isFree && billingAvailable !== false && (
           // NOT a lightning bolt. On a Nostr client ⚡ means zaps and Lightning,

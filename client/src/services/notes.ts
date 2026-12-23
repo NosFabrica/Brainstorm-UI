@@ -10,6 +10,8 @@
 import type { NostrEvent } from "nostr-tools";
 import { requireActiveAccount, signAs } from "@/accounts/signing";
 import { getSeenRelays } from "applesauce-core/helpers/relays";
+import type { ArticleDraft } from "@/lib/articles/article";
+import { articleTemplate } from "@/lib/articles/template";
 import { cantAnswer, postTemplate, unpicked, type PostWords } from "@/lib/postTemplate";
 import { repostTemplate } from "@/lib/repostTemplate";
 import { relayHintFor, tagWithHint } from "@/lib/relayRouting";
@@ -25,6 +27,15 @@ export async function publishNote(post: PostWords): Promise<NostrEvent> {
   const signed = (await signAs(account, template)) as NostrEvent;
   const sent = await publishToRelays(signed as never);
   if (!sent.success) throw new Error(sent.error || "No relay took the post.");
+  return signed;
+}
+
+/** Signs and publishes an article (NIP-23). Throws where it isn't ready or isn't signed, or no relay takes it. */
+export async function publishArticle(draft: ArticleDraft): Promise<NostrEvent> {
+  const template = articleTemplate(draft, { now: Math.floor(Date.now() / 1000), hint: relayHintFor });
+  const signed = (await signAs(requireActiveAccount(), template)) as NostrEvent;
+  const sent = await publishToRelays(signed as never);
+  if (!sent.success) throw new Error(sent.error || "No relay took the article.");
   return signed;
 }
 
