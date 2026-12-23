@@ -59,6 +59,13 @@ async function everyTool(): Promise<Set<string>> {
     feed: async () => ({ notes: [], follows: 0 }),
     notices: async () => ({ shown: [], more: 0, others: 0 }),
     find: async (ask) => ({ ask, things: [], feeds: [], more: false, href: "/" }),
+    going: async () => ({
+      ask: { what: "events", words: "", fresh: false, mine: true },
+      things: [],
+      feeds: [],
+      more: false,
+      href: "/",
+    }),
     settings: async () => ({ kind: "choice", value: "" }),
     search: { run: async () => ({ found: [], more: false }) },
     screens: {

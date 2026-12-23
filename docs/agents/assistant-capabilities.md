@@ -199,6 +199,8 @@ choices of its own (an article's angles, which book) uses `ChoiceList` as well, 
 - **Anything done to people or posts is an `Act`** ([ADR 0017](../adr/0017-the-assistant-proposes-acts-and-the-person-signs.md)):
   proposed by a tool, or offered by name from a screen, and signed only by its card's press. A new one goes there, not
   in a tool that signs.
+- **An RSVP is the person's press on the event's own card** (`find/GoingRow`), as on its page: no tool answers an event.
+  `my_events` reads back what they said, and a reply that says it answered one for them is corrected (`claims.ts`).
 - **Code the model writes runs only in the screens' sandbox** ([ADR 0016](../adr/0016-screens-run-the-models-code-in-a-sandbox.md)).
   Treat it as hostile: a new read for programs is a security decision, and none may write. What a program can use is told in
   `PROGRAM_API` (`lib/assistant/screens/program.ts`), which a test holds to what `runtime.js` gives.

@@ -15,7 +15,7 @@ import type { NostrEvent } from "nostr-tools";
 import type { AddList, AddOutcome } from "@/lib/assistant/lists/lists";
 import type { SettingChange, SettingValue } from "@/lib/assistant/settings/catalog";
 import type { ScreenBench } from "@/lib/assistant/screen/screen";
-import type { Find, FindRead, FindWhat } from "@/lib/assistant/find/find";
+import type { Find, FindRead, FindWhat, Going } from "@/lib/assistant/find/find";
 import type { NoticesRead, ReadNotices } from "@/lib/assistant/notices/notices";
 import type { RelayBench } from "@/lib/assistant/relays/tools";
 import type { SearchBench, SearchChart, SearchFeature, SearchRead } from "@/lib/assistant/search/search";
@@ -154,6 +154,8 @@ export interface TurnDeps<T extends { tags: string[][] }> {
   notices?: ReadNotices;
   /** Finds things to play, watch, read, buy, install, cook, go to, join, work on or give to, where it may (`find_things`). */
   find?: Find;
+  /** Reads the events they said they're going to, where they may answer one from its card (`my_events`). */
+  going?: Going;
   /** Whether it may name a page of Brainstorm to take the person to (`open_page`). */
   pages?: boolean;
   /**

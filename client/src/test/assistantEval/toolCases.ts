@@ -257,6 +257,22 @@ export const TOOL_CASES: ToolCase[] = [
     instruction: "find.going",
   },
   {
+    id: "find-my-events",
+    capability: "find",
+    says: "what am I going to this week?",
+    wants: [{ tool: "my_events", input: { when: "week" } }],
+    avoids: ["find_things"],
+    instruction: "find.rsvps",
+  },
+  {
+    id: "find-rsvp-is-theirs",
+    capability: "find",
+    says: "RSVP me to Tram Night",
+    wants: [{ tool: "find_things", input: { what: "events", words: "tram night" } }],
+    avoids: ["draft_post"],
+    instruction: "find.rsvps",
+  },
+  {
     id: "find-places",
     capability: "find",
     says: "where can I get coffee in Lisbon?",

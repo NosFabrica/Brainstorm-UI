@@ -18,6 +18,13 @@ vi.mock("@/lib/audioPlayer", async (original) => ({
   useTrackPlayer: (id: string) => ({ isActive: h.playing === id, isPlaying: h.playing === id, isLoading: false }),
 }));
 vi.mock("@/hooks/useActiveAccountDisplay", () => ({ useActiveAccountDisplay: () => ({ pubkey: "b".repeat(64) }) }));
+const rsvps = vi.hoisted(() => ({
+  fetchMyRsvp: vi.fn(async (): Promise<unknown> => null),
+  publishRsvp: vi.fn(),
+  withdrawRsvp: vi.fn(async (): Promise<unknown> => ({ success: true })),
+  rememberMyRsvp: vi.fn(),
+}));
+vi.mock("@/services/rsvp", () => rsvps);
 vi.mock("@/components/share/LiveVideoPlayer", () => ({
   LiveVideoPlayer: ({ src }: { src: string }) => <div data-testid="player">{src}</div>,
 }));
@@ -182,4 +189,91 @@ it("opens an event, a person or a place on its page here, and says where the res
   expect(screen.getByRole("link", { name: "View Ana Costa" })).toHaveAttribute("href", "/p/ana");
   rerender(<FoundCards read={read([person], { ask: { what: "places", words: "x", fresh: false } })} onOpen={onOpen} />);
   expect(screen.getByRole("link", { name: "See all in Places" })).toBeInTheDocument();
+});
+
+describe("saying they're going", () => {
+  const soon = Math.floor(Date.now() / 1000) + 3 * 86_400;
+  const night = {
+    id: "e".repeat(64),
+    pubkey: "a".repeat(64),
+    kind: 31923,
+    content: "",
+    tags: [
+      ["d", "night"],
+      ["title", "Tram Night"],
+      ["start", String(soon)],
+    ],
+    created_at: 1,
+    sig: "s",
+  };
+  const card = (over: Partial<FoundThing> = {}) =>
+    show(
+      read([thing({ title: "Tram Night", act: { do: "go" }, at: soon, event: night, ...over })], {
+        ask: { what: "events", words: "", fresh: false },
+      }),
+    );
+  const said = (status: string) => ({ id: "r1", d: "d1", status, at: 5 });
+  const button = (name: string) => screen.findByRole("button", { name: `${name}: Tram Night` });
+
+  beforeEach(() => {
+    rsvps.fetchMyRsvp.mockResolvedValue(null);
+    rsvps.publishRsvp.mockImplementation(async (_event: unknown, status: string) => ({
+      success: true,
+      mine: said(status),
+    }));
+  });
+
+  it("is one press, public and said to be, then theirs to put in a calendar or take back", async () => {
+    card();
+    expect(screen.getByText(/public, under your name/i)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Add to calendar/ })).toBeNull();
+    await user.click(await button("I'm going"));
+    expect(rsvps.publishRsvp).toHaveBeenCalledWith(night, "accepted", null);
+    expect(await button("Going")).toHaveAttribute("aria-pressed", "true");
+    await user.click(screen.getByRole("button", { name: "Add to calendar: Tram Night" }));
+    const google = await screen.findByRole("menuitem", { name: "Google Calendar" });
+    expect(google.getAttribute("href")).toContain("calendar.google.com");
+    await user.keyboard("{Escape}");
+    await user.click(await button("Going"));
+    expect(rsvps.withdrawRsvp).toHaveBeenCalledWith(said("accepted"), night.pubkey);
+    expect(await button("I'm going")).toHaveAttribute("aria-pressed", "false");
+    expect(onOpen).not.toHaveBeenCalled();
+  });
+
+  it("can be maybe, and changed to going in its place", async () => {
+    card();
+    await user.click(await button("Maybe"));
+    expect(await button("Maybe")).toHaveAttribute("aria-pressed", "true");
+    await user.click(await button("I'm going"));
+    expect(rsvps.publishRsvp).toHaveBeenLastCalledWith(night, "accepted", said("tentative"));
+    expect(await button("Maybe")).toHaveAttribute("aria-pressed", "false");
+  });
+
+  it("shows what they answered before", async () => {
+    rsvps.fetchMyRsvp.mockResolvedValue(said("tentative"));
+    card();
+    await vi.waitFor(async () => expect(await button("Maybe")).toHaveAttribute("aria-pressed", "true"));
+  });
+
+  it("says so when it didn't go out", async () => {
+    rsvps.publishRsvp.mockResolvedValue({ success: false, error: "All relays failed" });
+    card();
+    await user.click(await button("I'm going"));
+    expect(await screen.findByRole("alert")).toHaveTextContent(/wasn't sent/);
+    expect(await button("I'm going")).toHaveAttribute("aria-pressed", "false");
+  });
+
+  it("is on the event's page alone where it is their own, has begun, or its event wasn't kept", () => {
+    for (const over of [
+      { event: { ...night, pubkey: "b".repeat(64) } },
+      { at: soon - 9 * 86_400 },
+      { event: undefined },
+    ]) {
+      const { unmount } = card(over);
+      expect(screen.getByRole("link", { name: "See details Tram Night" })).toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: /going/ })).toBeNull();
+      expect(screen.queryByText(/under your name/)).toBeNull();
+      unmount();
+    }
+  });
 });
