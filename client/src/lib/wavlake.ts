@@ -220,6 +220,11 @@ async function albumSongs(albumId: string): Promise<WavlakeSong[]> {
     }));
 }
 
+/** The artists the catalogue answers a word with: for a name nobody has as it was typed. */
+export async function wavlakeArtistsFor(word: string): Promise<{ id: string; name: string }[]> {
+  return (await catalogueSearch(word)).filter((i) => i.type === "artist").map(({ id, name }) => ({ id, name }));
+}
+
 /** An artist's songs, newest release first, capped. */
 export async function wavlakeArtistTracks(artistId: string, limit = 6): Promise<WavlakeSong[]> {
   const artist = await getJson<ArtistBody>(`${WAVLAKE_API}/content/artist/${encodeURIComponent(artistId)}`);

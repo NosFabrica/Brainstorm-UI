@@ -28,7 +28,7 @@ The withheld eval decides, not a reviewer's guess. An instruction whose cases pa
 ## Where and in what form
 
 One markdown file each, under `brainstorm-assistant-skills/<area>/`, at the top of the repo. The area is the
-folder's name: a capability's id (`lists`, `posts`, `actions`, `feed`, `pages`, `settings`, `search`, `screens`, `relays`, `screen`) or `core`.
+folder's name: a capability's id (`lists`, `posts`, `actions`, `feed`, `pages`, `settings`, `search`, `find`, `screens`, `relays`, `screen`) or `core`.
 
 ```markdown
 ---

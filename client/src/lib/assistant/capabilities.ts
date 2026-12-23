@@ -8,6 +8,7 @@ import { lists } from "@/lib/assistant/lists/lists";
 import { actions } from "@/lib/assistant/actions/actions";
 import { posts } from "@/lib/assistant/posts/posts";
 import { feed } from "@/lib/assistant/feed/feed";
+import { find } from "@/lib/assistant/find/find";
 import { notices } from "@/lib/assistant/notices/notices";
 import { pages } from "@/lib/assistant/pages/pages";
 import { settings } from "@/lib/assistant/settings/settings";
@@ -24,6 +25,7 @@ export const CAPABILITIES: readonly CapabilityModule[] = [
   notices,
   pages,
   settings,
+  find,
   search,
   screens,
   relays,
@@ -42,6 +44,7 @@ export const ENDINGS_FIRST: readonly string[] = [
   "notices",
   "feed",
   "settings",
+  "find",
   "search",
   "pages",
 ];

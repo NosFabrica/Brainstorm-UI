@@ -7,6 +7,7 @@
  * key: the entry says where its card stands, and the drawer holds the proposal's state.
  */
 import type { FeedRead, PostDraft, SearchShown } from "@/lib/assistant";
+import type { FindRead } from "@/lib/assistant/find/find";
 import type { NoticesRead } from "@/lib/assistant/notices/notices";
 import type { SettingChange } from "@/lib/assistant/settings/catalog";
 import type { ScreenMade } from "@/lib/assistant/screens/screens";
@@ -14,6 +15,7 @@ import type { LabAction } from "@/services/assistant/relayLab";
 import type { Act } from "@/lib/assistant/actions/act";
 import { actEntries, type ActEntry } from "./actions/entries";
 import { feedEntries, keepFeeds, type FeedEntry } from "./feed/entries";
+import { foundEntries, keepFound, type FoundEntry } from "./find/entries";
 import type { ResultsEntry } from "./lists/entries";
 import { keepNotices, noticesEntries, type NoticesEntry } from "./notices/entries";
 import { pageEntries, type PageEntry } from "./pages/entries";
@@ -38,6 +40,7 @@ export type Entry =
   | ActEntry
   | FeedEntry
   | NoticesEntry
+  | FoundEntry
   | PageEntry
   | SettingEntry
   | RelaysEntry
@@ -52,6 +55,7 @@ export interface TurnMade {
   acts: Act[];
   feed: FeedRead | null;
   notices: NoticesRead | null;
+  found: FindRead[];
   page: { path: string; name: string } | null;
   changes: SettingChange[];
   /** What the turn did on relays (services/assistant/relayLab `log`). */
@@ -65,6 +69,7 @@ export const turnEntries = ({
   acts,
   feed,
   notices,
+  found,
   page,
   changes,
   relays,
@@ -74,6 +79,7 @@ export const turnEntries = ({
   ...relayEntries(relays),
   ...feedEntries(feed),
   ...noticesEntries(notices),
+  ...foundEntries(found),
   ...searchEntries(shown),
   ...screenEntries(screens),
   ...postEntries(posts),
@@ -83,4 +89,5 @@ export const turnEntries = ({
 ];
 
 /** The entries as they are kept: what each capability keeps of its own. */
-export const keptEntries = (entries: Entry[]): Entry[] => keepScreens(keepSearches(keepNotices(keepFeeds(entries))));
+export const keptEntries = (entries: Entry[]): Entry[] =>
+  keepScreens(keepSearches(keepFound(keepNotices(keepFeeds(entries)))));

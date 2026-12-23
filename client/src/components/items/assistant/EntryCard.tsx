@@ -7,6 +7,7 @@
 import type { MouseEvent } from "react";
 import type { Entry } from "./entries";
 import { FeedEntryCard } from "./feed/FeedCards";
+import { FoundCards } from "./find/FoundCards";
 import { NoticesCard } from "./notices/NoticesCard";
 import { PageEntryLine } from "./pages/PageEntry";
 import { RelayCard } from "./relays/RelayCard";
@@ -30,6 +31,8 @@ export function ShownEntry({
       return <FeedEntryCard entry={entry} onOpen={onOpen} />;
     case "notices":
       return <NoticesCard entry={entry} onOpen={onOpen} />;
+    case "found":
+      return <FoundCards read={entry.read} onOpen={onOpen} />;
     case "relays":
       return <RelayCard actions={entry.actions} />;
     case "search":

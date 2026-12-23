@@ -39,10 +39,9 @@ import {
   Loader2,
   Maximize2,
   MessageSquarePlus,
+  MoreHorizontal,
   Newspaper,
   Plus,
-  Rss,
-  Search,
   Square,
   FilePen,
   ThumbsUp,
@@ -108,6 +107,7 @@ import {
 import { PostCard } from "@/components/items/assistant/posts/PostCards";
 import { SettingCard } from "@/components/items/assistant/settings/SettingCards";
 import { turnEntries } from "@/components/items/assistant/entries";
+import { FIND_ICONS } from "./find/FoundCards";
 import { ShownEntry } from "@/components/items/assistant/EntryCard";
 import { ScreenCard } from "@/components/items/assistant/screens/ScreenCard";
 import type { SearchRead } from "@/lib/assistant/search/search";
@@ -118,6 +118,7 @@ import { useOptionalTheme } from "@/lib/theme";
 import { applySetting, readSetting, type SettingsEnv } from "@/services/assistant/settings";
 import { askAnswer } from "@/lib/askOnce";
 import { readFeed } from "@/services/assistant/feed";
+import { findThings } from "@/services/assistant/find";
 import { readNotices } from "@/services/assistant/notices";
 import { runScreen } from "@/services/assistant/screens";
 import { keptScreens } from "@/lib/assistant/screens/kept";
@@ -146,6 +147,7 @@ import { openAnswer } from "@/lib/answerBox";
 import { useAnswerDrafts, type AnswerDraft } from "@/lib/answerDrafts";
 import { FEATURES } from "@/config/featureFlags";
 import { INSTRUCTIONS, slashMenu } from "@/lib/assistant/instructions/registry";
+import { browsedTold, FIND_WHATS, type FindAsk, type FindWhat } from "@/lib/assistant/find/find";
 import { READ_NOTIFICATIONS } from "@/lib/assistant/notices/notices";
 import { READ_POST } from "@/lib/assistant/posts/posts";
 import { kindLabel } from "@/lib/kindLabel";
@@ -443,6 +445,50 @@ const MAKES: SlashItem[] = [
   ...(ANSWERING ? [{ slash: "answer", title: "Reply or quote", hint: "Pick a post", starts: "" }] : []),
   ...SLASH.filter((item) => item.slash === "list" || item.slash === "screen"),
 ];
+
+/** Each kind of thing the opening screen has a button to browse: what pressing it says, and is told. */
+const BROWSE: Record<
+  FindWhat,
+  { title: string; says: string; found: string; none: string; looking: string; fresh?: true }
+> = {
+  listen: {
+    title: "Listen",
+    says: "Something to listen to",
+    found: "Here's some music to play.",
+    none: "There's no music to show just now.",
+    looking: "Looking for music…",
+  },
+  watch: {
+    title: "Watch",
+    says: "What's live now?",
+    found: "These are live now.",
+    none: "Nobody is live just now.",
+    looking: "Looking for live streams…",
+  },
+  read: {
+    title: "Read",
+    says: "Something to read",
+    fresh: true,
+    found: "Here are this week's articles from people you trust.",
+    none: "There are no new articles this week.",
+    looking: "Looking for articles…",
+  },
+  shop: {
+    title: "Shop",
+    says: "What's for sale?",
+    found: "Here's what's newly for sale.",
+    none: "There's nothing new for sale just now.",
+    looking: "Looking in the shops…",
+  },
+  apps: {
+    title: "Apps",
+    says: "What apps are out?",
+    fresh: true,
+    found: "Here are this week's apps.",
+    none: "There are no new apps this week.",
+    looking: "Looking for apps…",
+  },
+};
 
 /** A draft as the opening screen names it: "reply to Ana". */
 const whatDraft = (as: PostKind, on?: PostOn) =>
@@ -1190,7 +1236,9 @@ function Conversation({
                 ? (entry.run?.posts ?? [])
                 : entry.kind === "notices"
                   ? entry.shown.map((s) => s.row.event)
-                  : []
+                  : entry.kind === "found"
+                    ? entry.read.things.flatMap((t) => t.event ?? [])
+                    : []
           ).map((event) => ({ event })),
         ),
       ];
@@ -1347,6 +1395,11 @@ function Conversation({
           const read = await askAnswer(`assistant-feed:${me}:${limit}`, FEED_WINDOW, () => readFeed(me, { limit }));
           if (!read) throw new Error("the relays didn't answer");
           seen.push(...read.notes);
+          return read;
+        },
+        find: async (ask) => {
+          const read = await finding(ask);
+          seen.push(...read.things.flatMap((t) => (t.event ? [{ event: t.event, author: t.by }] : [])));
           return read;
         },
         ...(FEATURES.notices && {
@@ -1508,9 +1561,57 @@ function Conversation({
     }
   };
 
-  const askFeed = () => {
+  /** Finds things of a kind through the perspective the Search page is in: one ask a window for the same. */
+  const finding = async (ask: FindAsk) => {
+    const pov = searchPovNow();
+    const key = `assistant-find:${me}:${pov}:${ask.what}:${ask.fresh}:${ask.words}`;
+    const read = await askAnswer(key, SEARCH_WINDOW, () => findThings(ask, { pov, userPubkey: me }));
+    if (!read) throw new Error("the search relay didn't answer");
+    return read;
+  };
+  /**
+   * What a button to browse does: looked for here, with no model asked, so it takes nobody's credit.
+   * The model hears of it with the next thing said, as it would of its own.
+   */
+  const browse = async (what: FindWhat) => {
+    if (busy) return;
     slash.close();
-    void send({ text: "What's new in my feed?" });
+    const asked = chatId;
+    const stop = new AbortController();
+    const done = holdConversation(me, asked, () => stop.abort());
+    setBusy(true);
+    setStep({ at: "find", what, words: "" });
+    setError(null);
+    setFailed(null);
+    setGoBy(null);
+    const { says, found, none } = BROWSE[what];
+    const ended = (part: Entry[], heard: string, reply: string) => {
+      const said: Entry[] = [{ kind: "you", text: says }, ...part, { kind: "assistant", text: reply }];
+      const told: AgentMessage[] = [
+        { role: "user", text: heard },
+        { role: "assistant", text: reply, toolCalls: [] },
+      ];
+      if (onScreen(asked)) {
+        setEntries((was) => [...was, ...said]);
+        setMessages((was) => [...was, ...told]);
+      } else if (hasConversation(me, asked)) {
+        const left = loadConversation(me, asked);
+        const entries = [...left.entries, ...said];
+        saveConversation(me, asked, { ...left, entries, messages: [...left.messages, ...told] }, true);
+      }
+    };
+    try {
+      const read = await finding({ what, words: "", fresh: !!BROWSE[what].fresh });
+      if (stop.signal.aborted) return;
+      const any = read.things.length > 0 || read.feeds.length > 0;
+      ended(any ? [{ kind: "found", read }] : [], `${says}\n\n${browsedTold(read, ANSWERING)}`, any ? found : none);
+    } catch {
+      if (stop.signal.aborted) return;
+      ended([], says, "I couldn't look just now. Try again in a moment.");
+    } finally {
+      done();
+      if (onScreen(asked)) setStep(null);
+    }
   };
   /** What a button for what is on screen does. */
   const actOn = ({ does }: ScreenAction) => {
@@ -1527,12 +1628,6 @@ function Conversation({
     else if (listHere) return begin(listHere);
     saying.current?.focus();
   };
-  /** A search is said in the person's words too: the box waits for what to look for. */
-  const startSearch = () => {
-    setSaid("Search Nostr for ");
-    saying.current?.focus();
-  };
-
   /** A draft that is one no longer has no change left to tell the model of. */
   const forget = (key: string) => setEdits(({ [key]: _gone, ...rest }) => rest);
   // Nor has one a turn put another in the place of: what was changed on it went with it.
@@ -2066,29 +2161,36 @@ function Conversation({
                 role="group"
                 aria-label="Find something"
               >
-                <span className="text-xs text-slate-500 dark:text-slate-400">Or find something:</span>
+                <span className="basis-full text-xs text-slate-500 dark:text-slate-400">Or find something:</span>
+                {FIND_WHATS.map((what) => {
+                  const Icon = FIND_ICONS[what];
+                  return (
+                    <Button
+                      key={what}
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={() => void browse(what)}
+                      disabled={busy}
+                      className="gap-1 rounded-full"
+                      data-testid={`assistant-browse-${what}`}
+                    >
+                      <Icon aria-hidden />
+                      {BROWSE[what].title}
+                    </Button>
+                  );
+                })}
                 <Button
                   type="button"
                   variant="outline"
                   size="sm"
-                  onClick={startSearch}
+                  onClick={slash.toggle}
+                  aria-expanded={slash.open}
                   className="gap-1 rounded-full"
-                  data-testid="assistant-way-search"
+                  data-testid="assistant-browse-more"
                 >
-                  <Search aria-hidden />
-                  Search
-                </Button>
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  onClick={askFeed}
-                  disabled={busy || !settled}
-                  className="gap-1 rounded-full"
-                  data-testid="assistant-way-feed"
-                >
-                  <Rss aria-hidden />
-                  My feed
+                  <MoreHorizontal aria-hidden />
+                  More
                 </Button>
               </div>
             )}
@@ -2258,6 +2360,12 @@ function Conversation({
                 "Reading your feed…"
               ) : step?.at === "notices" ? (
                 "Reading your notifications…"
+              ) : step?.at === "find" ? (
+                step.words ? (
+                  `Looking for ${step.words}…`
+                ) : (
+                  BROWSE[step.what].looking
+                )
               ) : step?.at === "screen" ? (
                 "Reading what's on your screen…"
               ) : step?.at === "post" ? (

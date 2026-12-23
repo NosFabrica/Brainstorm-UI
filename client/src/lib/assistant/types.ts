@@ -3,7 +3,7 @@
  * a capability is to the turn that offers it (docs/adr/0015).
  *
  * A capability is the tools of one thing the chat can do (add to lists, draft posts, read the feed,
- * open pages, read and change settings, search, work with relays) and the code that runs them: what
+ * open pages, read and change settings, search, find things to play or buy, work with relays) and the code that runs them: what
  * must hold is held there, never only in what the model is told. The turn (lib/assistant/turn) is
  * the same for all of them: it offers each one's tools, sends a call to the capability its tool
  * belongs to, and gathers what each made of the turn.
@@ -15,6 +15,7 @@ import type { NostrEvent } from "nostr-tools";
 import type { AddList, AddOutcome } from "@/lib/assistant/lists/lists";
 import type { SettingChange, SettingValue } from "@/lib/assistant/settings/catalog";
 import type { ScreenBench } from "@/lib/assistant/screen/screen";
+import type { Find, FindRead, FindWhat } from "@/lib/assistant/find/find";
 import type { NoticesRead, ReadNotices } from "@/lib/assistant/notices/notices";
 import type { RelayBench } from "@/lib/assistant/relays/tools";
 import type { SearchBench, SearchChart, SearchFeature, SearchRead } from "@/lib/assistant/search/search";
@@ -74,6 +75,7 @@ export type TurnStep =
   | { at: "busy"; seconds: number }
   | { at: "feed" }
   | { at: "notices" }
+  | { at: "find"; what: FindWhat; words: string }
   | { at: "post" }
   | { at: "screen" }
   | { at: "people"; name: string }
@@ -136,6 +138,8 @@ export interface TurnDeps<T extends { tags: string[][] }> {
   feed?: (ask: { limit: number }) => Promise<FeedRead>;
   /** Reads what reached the person about their own posts, where it may (`read_notifications`). */
   notices?: ReadNotices;
+  /** Finds things to play, watch, read, buy or install, where it may (`find_things`). */
+  find?: Find;
   /** Whether it may name a page of Brainstorm to take the person to (`open_page`). */
   pages?: boolean;
   /**
@@ -197,6 +201,8 @@ export interface TurnParts<T> {
   feed: FeedRead | null;
   /** The person's notifications, where the turn read them: as they were last read. */
   notices: NoticesRead | null;
+  /** What the turn found for the person, a kind at a time, in the order found. */
+  found: FindRead[];
   /** The page the turn named to take the person to, where it named one: the last it named. */
   page: { path: string; name: string } | null;
   /** The settings changes the turn asked for, one a setting: the last asked for each. */
