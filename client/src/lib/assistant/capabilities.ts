@@ -7,16 +7,27 @@ import type { CapabilityModule } from "@/lib/assistant/types";
 import { lists } from "@/lib/assistant/lists/lists";
 import { posts } from "@/lib/assistant/posts/posts";
 import { feed } from "@/lib/assistant/feed/feed";
+import { notices } from "@/lib/assistant/notices/notices";
 import { pages } from "@/lib/assistant/pages/pages";
 import { settings } from "@/lib/assistant/settings/settings";
 import { search } from "@/lib/assistant/search/search";
 import { screen } from "@/lib/assistant/screen/screen";
 import { relays } from "@/lib/assistant/relays/relays";
 
-export const CAPABILITIES: readonly CapabilityModule[] = [lists, posts, feed, pages, settings, search, relays, screen];
+export const CAPABILITIES: readonly CapabilityModule[] = [
+  lists,
+  posts,
+  feed,
+  notices,
+  pages,
+  settings,
+  search,
+  relays,
+  screen,
+];
 
 /**
  * Whose words close a turn the model ends without any of its own, first to last: of what was done,
  * the most particular. A draft says more than a page opened beside it.
  */
-export const ENDINGS_FIRST: readonly string[] = ["lists", "posts", "feed", "settings", "search", "pages"];
+export const ENDINGS_FIRST: readonly string[] = ["lists", "posts", "notices", "feed", "settings", "search", "pages"];
