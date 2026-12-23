@@ -261,6 +261,8 @@ const READERS: Record<OnRelay, (event: SearchFound["event"], state?: GitState) =
     const words = oneLine(it?.description);
     // One with no words says nothing to choose by.
     if (it?.detail.type !== "review" || !words) return null;
+    // Nor does one that can't be said what it is of: "Rating of a book", or a number on a map.
+    if (it.detail.subject === "entity" || /^[a-z]+:\w+\//i.test(it.title)) return null;
     return {
       title: it.title,
       line: [it.stars && `${Math.round(it.stars * 10) / 10} of 5`, words].filter(Boolean).join(" · "),

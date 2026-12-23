@@ -532,6 +532,16 @@ describe("what people thought of something", () => {
     // One with no words says nothing to choose by.
     expect(things).toMatchObject([{ title: "relay.tram.test", by: "Ana", line: "4 of 5 · Fast, and always up." }]);
   });
+
+  it("leaves out one that doesn't say what it is of: a rating of some book, or a number on a map", async () => {
+    came(
+      event(34259, [["m", "book"]], { content: "Couldn't put it down." }),
+      event(31987, [], { tags: [["d", "openstreetmap:node/1492173509"]], content: "Cheap, and lots of it." }),
+      event(31987, [], { tags: [["d", "wss://relay.tram.test"]], content: "Fast." }),
+    );
+    const { things } = await find({ what: "reviews" });
+    expect(things.map((t) => t.title)).toEqual(["relay.tram.test"]);
+  });
 });
 
 describe("lists people made", () => {
