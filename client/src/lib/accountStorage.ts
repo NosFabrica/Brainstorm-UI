@@ -72,6 +72,9 @@ const NAMESPACES = {
   // Whether the account named Brainstorm AI as its model, over any key it saved (lib/houseChoice):
   // the chat, the paper and the AI model settings read the same answer.
   brainstorm_house_chosen: "device",
+  // Marks of what the account saved (lib/saves `markOf`), to show it as saved without asking their signer.
+  // They say nothing by themselves, but go at sign-out all the same: what was saved is private.
+  brainstorm_saved: "session",
   // The screens the account kept from the chat: their programs (lib/assistant/screens/kept).
   brainstorm_screens: "device",
   // When they last looked at their notifications here, and whether this device shows them (lib/noticePrefs).

@@ -25,6 +25,10 @@ const h = vi.hoisted(() => ({
   fetch: vi.fn<(me: string, window?: { since?: number; until?: number }) => Promise<unknown[]>>(),
   shown: [] as { title: string; options: Record<string, unknown> }[],
 }));
+vi.mock("@/services/saves", async (original) => ({
+  ...(await original<typeof import("@/services/saves")>()),
+  lookAtSaves: async () => {},
+}));
 vi.mock("@/hooks/useActiveAccountDisplay", () => ({
   useActiveAccountDisplay: () => ({ pubkey: h.me, npub: "", displayName: "Reader" }),
 }));

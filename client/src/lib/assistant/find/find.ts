@@ -6,16 +6,18 @@
  * What a card shows and which few are shown is decided here, never by the model: `arrange`. The model
  * says what was asked, in the words that name it, and one sentence beside the cards.
  *
- * `my_events` is those they said they're going to, read back. Saying so is their press on a card.
+ * `my_events` is those they said they're going to, read back, and `my_saves` what they saved for later.
+ * Saying so, and saving, are their presses on a card.
  */
 import type { NostrEvent } from "nostr-tools";
 import { postRef } from "@/lib/assistant/posts/posts";
-import { ANSWERED } from "@/lib/assistant/claims";
+import { ANSWERED, SAVED } from "@/lib/assistant/claims";
 import type { CapabilityModule, ToolSpec } from "@/lib/assistant/types";
 import { wordsToFind } from "@/lib/listSearch";
 
 export const FIND_THINGS = "find_things";
 export const MY_EVENTS = "my_events";
+export const MY_SAVES = "my_saves";
 
 /** What can be found, and the Search page's tab with all of it. */
 export const FINDS = {
@@ -81,6 +83,14 @@ export interface FindAsk {
   when?: FindWhen;
   /** Of events, those they said they're going to, or might. */
   mine?: true;
+  /** Of what they saved, whatever kind of thing it is. */
+  saved?: true;
+}
+
+/** What to look for among what they saved: by its words, and one kind of thing or posts alone. */
+export interface SavesAsk {
+  words: string;
+  what?: FindWhat | "posts";
 }
 
 /** The one thing a card's button does. */
@@ -101,6 +111,8 @@ export interface FoundThing {
   title: string;
   by: string;
   picture?: string;
+  /** What kind of thing it is, where those found together are of several. */
+  what?: FindWhat;
   /** What a person weighs it by: a price, how many are watching, when it was written. */
   line?: string;
   /** Its page in Brainstorm. */
@@ -116,6 +128,8 @@ export interface FoundThing {
   text?: string;
   /** Where it is on Nostr, to be answered, passed on or quoted. */
   event?: NostrEvent;
+  /** What is saved of it, where it isn't to be answered from here: an item of a list. */
+  keep?: NostrEvent;
 }
 
 export interface Arranged {
@@ -130,18 +144,22 @@ export interface FindRead extends Arranged {
   ask: FindAsk;
   /** The Search page with all of them. */
   href: string;
-  /** Of the events they said they're going to, how many weren't found. */
+  /** Of the events they said they're going to, or what they saved, how many weren't found. */
   lost?: number;
 }
 
 export type Find = (ask: FindAsk) => Promise<FindRead>;
 /** The events still to come they said they're going to, or might. */
 export type Going = (when?: FindWhen) => Promise<FindRead>;
+/** What they saved, the last saved first. */
+export type Saves = (ask: SavesAsk) => Promise<FindRead>;
 
 export const FOUND_MOST = 5;
 const FEEDS_MOST = 5;
 /** Of their own events, all there could sensibly be: there is no page of the rest. */
 const MINE_MOST = 20;
+/** Of what they saved: the rest are on their Saved page. */
+const SAVED_MOST = 10;
 /** Of the five, one person's at most, where nobody was named. */
 const EACH_MOST = 2;
 
@@ -228,10 +246,11 @@ export function arrange(came: FoundThing[], ask: FindAsk): Arranged {
     things = [...fits.filter((f) => f.fit === 2), ...fits.filter((f) => f.fit === 1)].map((f) => f.thing);
     if (!things.length) ({ things, near } = nearest(each, ask.words));
   }
-  if (ask.what === "events") things = [...things].sort((a, b) => a.at - b.at);
+  if (ask.saved) things = each.filter((t) => things.includes(t));
+  else if (ask.what === "events") things = [...things].sort((a, b) => a.at - b.at);
   else if (ask.fresh) things = [...things].sort((a, b) => b.at - a.at);
-  const feeds = asked.length ? [] : things.filter((t) => t.feed);
-  if (!asked.length) {
+  const feeds = asked.length || ask.saved ? [] : things.filter((t) => t.feed);
+  if (!asked.length && !ask.saved) {
     const by = new Map<string, number>();
     things = things.filter((t) => {
       if (t.feed) return false;
@@ -240,7 +259,7 @@ export function arrange(came: FoundThing[], ask: FindAsk): Arranged {
       return ANY_MAKER.has(ask.what) || n <= EACH_MOST;
     });
   }
-  const most = ask.mine ? MINE_MOST : FOUND_MOST;
+  const most = ask.mine ? MINE_MOST : ask.saved ? SAVED_MOST : FOUND_MOST;
   return {
     things: things.slice(0, most),
     feeds: feeds.slice(0, FEEDS_MOST),
@@ -271,6 +290,15 @@ const myAskOf = (input: unknown): FindAsk => ({
   ...(findAskOf({ ...(input ?? {}), what: "events", words: "" }) as FindAsk),
   mine: true,
 });
+
+export function savesAskOf(input: unknown): SavesAsk {
+  const { what, words } = (input ?? {}) as Record<string, unknown>;
+  const kind = what === "posts" || FIND_WHATS.includes(what as FindWhat) ? (what as SavesAsk["what"]) : undefined;
+  return {
+    words: typeof words === "string" ? words.replace(/\s+/g, " ").trim().slice(0, 100) : "",
+    ...(kind && { what: kind }),
+  };
+}
 
 const tool: ToolSpec = {
   name: FIND_THINGS,
@@ -303,6 +331,20 @@ const myEvents: ToolSpec = {
   },
 };
 
+const mySaves: ToolSpec = {
+  name: MY_SAVES,
+  description:
+    "What the person saved for later with the bookmark, the last saved first, shown to them as cards beside your reply. Only their own press on a bookmark saves a thing or takes it off: you can't.",
+  inputSchema: {
+    type: "object",
+    properties: {
+      words: { type: "string", description: 'Only what names it ("honey"). Leave out for the latest.' },
+      what: { type: "string", enum: ["posts", ...FIND_WHATS.filter((w) => w !== "people")] },
+    },
+    additionalProperties: false,
+  },
+};
+
 /** What the model is told of one: enough to speak of it, and its id where a post may answer or quote it. */
 const told = (answers: boolean) => (t: FoundThing) => ({
   ...(answers && t.event && { id: postRef(t.event) }),
@@ -325,6 +367,16 @@ function output({ ask, things, feeds, near, more, lost }: FindRead, answers: boo
       message: lost
         ? `They said they're going to ${lost} more whose events couldn't be found just now: some may be over. Say so.`
         : "They haven't said they're going to anything still to come. Say so, and offer to find something.",
+    };
+  if (!things.length && ask.saved)
+    return {
+      status: "none",
+      ...also,
+      message: lost
+        ? `${lost} of what they saved couldn't be found just now: some may have been deleted. Say so.`
+        : ask.words
+          ? "Nothing they saved goes by that. Say so, and offer to find something new."
+          : "They have none of that saved. Say so, and that the bookmark under a post or on a card saves it.",
     };
   if (!things.length)
     return {
@@ -360,27 +412,42 @@ function short(out: unknown): unknown {
   return { status: "found", earlier: "Found earlier, and shown to the person then.", found: was.found };
 }
 
+/** Which of the three a call is, and how it is read. */
+function askedFor(
+  { name, input }: { name: string; input: unknown },
+  { going, saves }: { going?: Going; saves?: Saves },
+  finding: Find,
+): { problem: string } | { what: FindWhat | "saved"; words: string; read: () => Promise<FindRead> } {
+  if (name === MY_SAVES && saves) {
+    const ask = savesAskOf(input);
+    return { what: "saved", words: ask.words, read: () => saves(ask) };
+  }
+  const ask = name === MY_EVENTS ? myAskOf(input) : findAskOf(input);
+  if ("problem" in ask) return ask;
+  return { ...ask, read: () => (ask.mine && going ? going(ask.when) : finding(ask)) };
+}
+
 export const find: CapabilityModule = {
   id: "find",
-  short: { [FIND_THINGS]: short, [MY_EVENTS]: short },
+  short: { [FIND_THINGS]: short, [MY_EVENTS]: short, [MY_SAVES]: short },
   open: (deps, turn) => {
     const finding = deps.find;
     if (!finding) return null;
     const found: FindRead[] = [];
     return {
       id: "find",
-      tools: deps.going ? [tool, myEvents] : [tool],
+      tools: [tool, ...(deps.going ? [myEvents] : []), ...(deps.saves ? [mySaves] : [])],
       rules: [],
-      claims: [ANSWERED],
+      claims: [ANSWERED, SAVED],
       queue: () => "find",
       run: async (call) => {
-        const ask = call.name === MY_EVENTS ? myAskOf(call.input) : findAskOf(call.input);
-        if ("problem" in ask) return { status: "invalid", message: ask.problem };
-        turn.doing({ at: "find", what: ask.what, words: ask.words });
+        const asked = askedFor(call, deps, finding);
+        if ("problem" in asked) return { status: "invalid", message: asked.problem };
+        turn.doing({ at: "find", what: asked.what, words: asked.words });
         try {
-          const read = await (ask.mine && deps.going ? deps.going(ask.when) : finding(ask));
+          const read = await asked.read();
           // Found again by its right spelling, or better: what is shown is the last of each kind.
-          const before = found.findIndex((f) => f.ask.what === ask.what && !f.things.length);
+          const before = found.findIndex((f) => f.ask.what === read.ask.what && !f.things.length);
           if (before >= 0) found.splice(before, 1);
           found.push(read);
           return output(read, !!deps.answering);

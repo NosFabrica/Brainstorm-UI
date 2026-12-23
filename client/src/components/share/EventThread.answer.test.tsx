@@ -13,6 +13,10 @@ const h = vi.hoisted(() => ({
   publish: vi.fn<(post: { text: string }) => Promise<unknown>>(),
 }));
 vi.mock("@/hooks/useHasSession", () => ({ useHasSession: () => h.session }));
+vi.mock("@/services/saves", async (original) => ({
+  ...(await original<typeof import("@/services/saves")>()),
+  lookAtSaves: async () => {},
+}));
 vi.mock("@/hooks/useActiveAccountDisplay", () => ({
   useActiveAccountDisplay: () => (h.session ? { pubkey: h.me, displayName: "Reader" } : null),
 }));

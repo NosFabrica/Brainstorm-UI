@@ -9,6 +9,7 @@ import { AnswerPlace } from "@/components/share/answer/Answer";
 import { AnswerMenuItems } from "@/components/share/answer/AnswerMenuItems";
 import { CopyMenuItem } from "@/components/share/EntityMenu";
 import { AskMenuItem } from "@/components/share/eventPage/AskMenuItem";
+import { SaveMenuItem } from "@/components/share/SaveButton";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { useAnswerCount } from "@/hooks/useAnswers";
 import { useAssistant } from "@/hooks/useAssistant";
@@ -87,6 +88,7 @@ export function RowMenu({
           {canAsk(event) && <AskMenuItem event={event} author={author} />}
           {/* Signed in from here, a reader comes back to the post's own page: the results have moved on by then. */}
           <AnswerMenuItems event={event} at={at} back={eventPath(event)} />
+          <SaveMenuItem event={event} />
           {link && <CopyMenuItem item={{ id: "link", label: "Copy link", value: link }} />}
         </DropdownMenuContent>
       </DropdownMenu>

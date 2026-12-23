@@ -1,6 +1,6 @@
 /**
  * Answering a post, or quoting or reposting it, where it is read. A page's own post has a row to start from
- * (`AnswerRow`), a comment and a card in a list two small icons (`AnswerIcons`, `AnswerOnCard`), and
+ * (`AnswerRow`), a comment and a card in a list small icons (`AnswerIcons`, `AnswerOnCard`), saving it among them, and
  * each has a place under it
  * (`AnswerPlace`) where the box opens and where what was published from it shows. A card whose post was
  * answered says how many did, and unfolds a few of them under it (`CardAnswers`). On a phone the
@@ -15,6 +15,7 @@ import type { NostrEvent } from "nostr-tools";
 import { Face } from "@/components/share/answer/Face";
 import { RepostOrQuote } from "@/components/share/answer/RepostOrQuote";
 import { SaidUnder } from "@/components/share/answer/SaidUnder";
+import { SaveButton } from "@/components/share/SaveButton";
 import { Button } from "@/components/ui/button";
 import { useAnswers } from "@/hooks/useAnswers";
 import { useActiveAccountDisplay } from "@/hooks/useActiveAccountDisplay";
@@ -128,6 +129,7 @@ export function AnswerIcons({
           button
         );
       })}
+      <SaveButton event={event} of={isReplyTo(event) ? `${author}'s post` : commentedOn({ event, author })} />
     </div>
   );
 }
@@ -269,6 +271,7 @@ export function AnswerRow({
               </Button>
             )
           )}
+          <SaveButton event={event} of={isReplyTo(event) ? `${author}'s post` : commentedOn({ event, author })} large />
         </div>
       )}
       <AnswerPlace event={event} author={author} />

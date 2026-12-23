@@ -75,6 +75,7 @@ const ConnectPage = lazyWithReload(() => import("@/pages/ConnectPage"));
 const ConnectionListPage = lazyWithReload(() => import("@/pages/ConnectionListPage"));
 const DashboardPage = lazyWithReload(() => import("@/pages/DashboardPage"));
 const MessagesPage = lazyWithReload(() => import("@/pages/MessagesPage"));
+const SavedPage = lazyWithReload(() => import("@/pages/SavedPage"));
 const ScreensPage = lazyWithReload(() => import("@/pages/ScreensPage"));
 const AssistantPage = lazyWithReload(() => import("@/pages/AssistantPage"));
 const DeveloperMcpPage = lazyWithReload(() => import("@/pages/DeveloperMcpPage"));
@@ -261,6 +262,7 @@ function Router() {
             <Route path="/messages">{() => <RequireAuth component={MessagesPage} />}</Route>
             <Route path="/messages/:slug">{() => <RequireAuth component={MessagesPage} />}</Route>
             <Route path="/assistant">{() => <RequireAuth component={AssistantPage} />}</Route>
+            {FEATURES.saves && <Route path="/saved">{() => <RequireAuth component={SavedPage} />}</Route>}
             {FEATURES.chatScreens && <Route path="/screens">{() => <RequireAuth component={ScreensPage} />}</Route>}
             {FEATURES.chatScreens && <Route path="/screens/:id">{() => <RequireAuth component={ScreensPage} />}</Route>}
             <Route path="/search" component={SearchRedirect} />

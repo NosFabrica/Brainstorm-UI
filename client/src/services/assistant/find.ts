@@ -13,6 +13,8 @@ import {
   type FindWhat,
   type FindWhen,
   type FoundThing,
+  type SavesAsk,
+  FIND_WHATS,
 } from "@/lib/assistant/find/find";
 import { hrefOf, searchHref, type SearchFound } from "@/lib/assistant/search/search";
 import { platformWords } from "@/lib/appPlatforms";
@@ -32,6 +34,8 @@ import {
 } from "@/lib/gitStatus";
 import { groupPeoplePacks, listsWorthShowing } from "@/lib/listGroups";
 import { listCountLabel, listTitle, readListItems } from "@/lib/listItems";
+import { dlistCoordinateOf } from "@/lib/dlists";
+import { isDListItem } from "@/lib/dlistFields";
 import { dedupeEvents } from "@/lib/eventDedupe";
 import { filterEventsByWhen } from "@/lib/eventFilters";
 import { RECIPE_MIRROR_TAGS } from "@/lib/frontPage/desks";
@@ -46,6 +50,7 @@ import { safeHref } from "@/lib/safeHref";
 import { searchOnce } from "@/lib/searchOnce";
 import { eventPath, profilePath } from "@/lib/shareId";
 import { publishedOnZapCooking, shopAppFor } from "@/lib/sourceApp";
+import { taggableDetail, taggableImage, taggableTitle, taggableType } from "@/lib/taggable";
 import { describeThing, oneCardPerChannel } from "@/lib/thing";
 import { isTestTrack, parseTrack } from "@/lib/trackEvent";
 import {
@@ -59,7 +64,9 @@ import {
 import { runAssistantSearch } from "@/services/assistant/search";
 import { loadConceptItems, searchListItems, type DictionaryItem } from "@/services/dictionary";
 import { fetchProfileMap } from "@/services/nostr";
+import { fetchRefBatched } from "@/services/refBatch";
 import { fetchMyRsvps } from "@/services/rsvp";
+import { openSaves } from "@/services/saves";
 import { fetchGitStatuses, type SearchPov } from "@/services/search";
 import { zapStoreUrl } from "@/services/search/sideAsks";
 
@@ -339,28 +346,29 @@ async function wavlakeFor({ words, fresh }: FindAsk): Promise<WavlakeSong[]> {
   return searchWavlakeTracks(words, SONGS);
 }
 
+function listedThing(item: DictionaryItem, what: OnList, list: Listed): FoundThing | null {
+  const read = list.read(item);
+  if (!read) return null;
+  return {
+    ...read,
+    id: item.id,
+    by: read.by ?? "",
+    title: read.title.slice(0, TITLE_MOST),
+    line: read.line?.slice(0, TITLE_MOST) || undefined,
+    text: `${read.line ?? ""} ${read.text ?? ""}`,
+    picture: safeHref(read.picture),
+    href: eventPath(item, dictionaryRelays()),
+    act: { do: what === "books" ? "read" : "see" },
+    at: item.created_at,
+    // As a relay served it, its signature with it.
+    keep: item as SearchFound["event"],
+  };
+}
+
 /** From a list in the Dictionary: by its words over the whole of it, else by a name close to them. */
 async function findListed(ask: FindAsk, what: OnList, list: Listed | null): Promise<FindRead> {
   if (!list) throw new Error("the list couldn't be read");
-  const things = (items: DictionaryItem[]) =>
-    items.flatMap((item): FoundThing[] => {
-      const read = list.read(item);
-      if (!read) return [];
-      return [
-        {
-          ...read,
-          id: item.id,
-          by: read.by ?? "",
-          title: read.title.slice(0, TITLE_MOST),
-          line: read.line?.slice(0, TITLE_MOST) || undefined,
-          text: `${read.line ?? ""} ${read.text ?? ""}`,
-          picture: safeHref(read.picture),
-          href: eventPath(item, dictionaryRelays()),
-          act: { do: what === "books" ? "read" : "see" },
-          at: item.created_at,
-        },
-      ];
-    });
+  const things = (items: DictionaryItem[]) => items.flatMap((item) => listedThing(item, what, list) ?? []);
   const words = ask.words.split(" ").filter(Boolean);
   const named = words.length ? arrange(things(await searchListItems(list.headers, words)), ask) : null;
   // Nothing by those words: what the list's page reads of it, for a name close to them.
@@ -496,4 +504,69 @@ export async function findGoing(me: string, when?: FindWhen): Promise<FindRead> 
   });
   const lost = said.size - held.size;
   return { ask, href: searchHref("", FINDS.events.tab), ...arrange(things, ask), ...(lost && { lost }) };
+}
+
+/** What they saved is read this far back: past it a relay turns the question away. */
+const SAVES_POOL = 300;
+
+/** What kind of thing it is, by the search filter it is found under. None for a post, or for what no find is of. */
+const whatOf = (event: SearchFound["event"]): FindWhat | undefined => {
+  const { key } = taggableType(event);
+  return FIND_WHATS.find((w) => key === `filter:${FINDS[w].tab}`);
+};
+
+/** What `me` saved, the last saved first: by its words, or one kind of thing. */
+export async function findSaved(
+  me: string,
+  { words, what }: SavesAsk,
+  listed: (what: OnList) => Listed | null = () => null,
+): Promise<FindRead> {
+  const opened = await openSaves(me);
+  if (!opened.success)
+    throw new Error(opened.why === "declined" ? "their saved list is locked" : "their saved list couldn't be read");
+  const targets = opened.saved.slice(0, SAVES_POOL).map((s) => s.target);
+  const events = (
+    await Promise.all(targets.map((t) => fetchRefBatched(t.includes(":") ? { addr: t } : { id: t })))
+  ).flat();
+  const names = events.length
+    ? await fetchProfileMap([...new Set(events.map((e) => e.pubkey))], 3000, { warm: false }).catch(() => new Map())
+    : new Map();
+
+  const things = events.flatMap((event): FoundThing[] => {
+    if (isDListItem(event)) {
+      const at = dlistCoordinateOf(event);
+      for (const on of ["places", "books"] as const) {
+        const list = listed(on);
+        const thing = list && at && list.headers.includes(at) ? listedThing(event, on, list) : null;
+        if (thing) return [{ ...thing, what: on }];
+      }
+    }
+    const kind = whatOf(event);
+    const author = nameOf(event.pubkey, names);
+    const read = kind && !isOnList(kind) ? thingOf({ event, author, rank: null } as SearchFound, kind) : null;
+    if (read) return [{ ...read, what: kind }];
+    // Over, sold, or a post: still what they saved, to be opened.
+    const label = taggableType(event).label;
+    const picture = contentWarningOf(event) ? undefined : safeHref(taggableImage(event) ?? undefined);
+    return [
+      {
+        id: event.id,
+        title: (taggableTitle(event) ?? label).slice(0, TITLE_MOST),
+        by: author,
+        ...(picture && { picture }),
+        line: taggableDetail(event) ?? label,
+        href: eventPath(event, isDListItem(event) ? dictionaryRelays() : undefined),
+        act: { do: "see" },
+        at: event.created_at,
+        text: event.content.slice(0, 2000),
+        ...(isDListItem(event) ? { keep: event } : { event }),
+        ...(kind && { what: kind }),
+      },
+    ];
+  });
+  const asked = what ? things.filter((t) => t.what === (what === "posts" ? undefined : what)) : things;
+  // Of several kinds, or of posts: what each is, it says itself.
+  const ask: FindAsk = { what: what && what !== "posts" ? what : "read", words, fresh: false, saved: true };
+  const lost = targets.length - events.length;
+  return { ask, href: "/saved", ...arrange(asked, ask), ...(lost && { lost }) };
 }

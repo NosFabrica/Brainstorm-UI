@@ -122,7 +122,7 @@ import { askAnswer } from "@/lib/askOnce";
 import { inTurn } from "@/lib/inTurn";
 import { fetchContactList } from "@/services/socialActions";
 import { readFeed } from "@/services/assistant/feed";
-import { findGoing, findThings } from "@/services/assistant/find";
+import { findGoing, findSaved, findThings } from "@/services/assistant/find";
 import { readNotices } from "@/services/assistant/notices";
 import { runScreen } from "@/services/assistant/screens";
 import { keptScreens } from "@/lib/assistant/screens/kept";
@@ -1537,6 +1537,14 @@ function Conversation({
             return read;
           },
         }),
+        ...(FEATURES.saves && {
+          saves: async (ask) => {
+            // eslint-disable-next-line no-restricted-syntax -- relay probe: what is saved may have changed on a card a moment ago
+            const read = await findSaved(me, ask, listedAs);
+            seen.push(...read.things.flatMap((t) => (t.event ? [{ event: t.event, author: t.by }] : [])));
+            return read;
+          },
+        }),
         ...(FEATURES.notices && {
           notices: async (ask) => {
             const key = `assistant-notices:${me}:${ask.limit}:${ask.answersOnly}`;
@@ -1704,6 +1712,10 @@ function Conversation({
     }
   };
 
+  const listedAs = (what: "places" | "books") => {
+    const at = conceptOfView(what === "books" ? "book" : "place");
+    return at ? listedOf(at, byAt.get(at)?.resolved ?? null) : null;
+  };
   /** Finds things of a kind through the perspective the Search page is in: one ask a window for the same. */
   const finding = async (ask: FindAsk) => {
     const pov = searchPovNow();
@@ -1712,10 +1724,7 @@ function Conversation({
       findThings(ask, {
         pov,
         userPubkey: me,
-        listed: (what) => {
-          const at = conceptOfView(what === "books" ? "book" : "place");
-          return at ? listedOf(at, byAt.get(at)?.resolved ?? null) : null;
-        },
+        listed: listedAs,
       }),
     );
     if (!read) throw new Error("the search relay didn't answer");
@@ -2634,7 +2643,9 @@ function Conversation({
               ) : step?.at === "notices" ? (
                 "Reading your notifications…"
               ) : step?.at === "find" ? (
-                step.words ? (
+                step.what === "saved" ? (
+                  "Looking through what you saved…"
+                ) : step.words ? (
                   `Looking for ${step.words}…`
                 ) : (
                   (BROWSE[step.what as Browsed]?.looking ?? `Looking for ${step.what}…`)

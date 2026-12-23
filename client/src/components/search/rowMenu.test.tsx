@@ -11,6 +11,10 @@ const h = vi.hoisted(() => ({
   me: null as null | { pubkey: string },
   assistant: null as null | { open: ReturnType<typeof vi.fn> },
 }));
+vi.mock("@/services/saves", async (original) => ({
+  ...(await original<typeof import("@/services/saves")>()),
+  lookAtSaves: async () => {},
+}));
 vi.mock("@/hooks/useActiveAccountDisplay", () => ({ useActiveAccountDisplay: () => h.me }));
 vi.mock("@/hooks/useAssistant", () => ({ useAssistant: () => h.assistant }));
 vi.mock("@/components/messages/usePeopleSearch", () => ({ usePeopleSearch: () => ({ people: [], searching: false }) }));
@@ -65,7 +69,7 @@ beforeEach(() => {
 describe.each(Object.entries(ROWS))("the … on %s", (_, row) => {
   it("offers what can be done with the post, and stays on the results", async () => {
     renderWithProviders(row(event()));
-    expect(await choices()).toEqual(["Ask Brainstorm", "Reply", "Repost", "Quote"]);
+    expect(await choices()).toEqual(["Ask Brainstorm", "Reply", "Repost", "Quote", "Save"]);
     expect(window.location.pathname).toBe("/");
   });
 
@@ -121,7 +125,7 @@ describe.each(Object.entries(ROWS))("the … on %s", (_, row) => {
         }),
       ),
     );
-    expect(await choices()).toEqual(["Comment", "Repost", "Quote"]);
+    expect(await choices()).toEqual(["Comment", "Repost", "Quote", "Save"]);
   });
 
   it("asks a signed-out reader to sign in, and to come back to the post", async () => {
@@ -145,5 +149,5 @@ it("is on a shared page's row too, where Top names no author", async () => {
   );
   const row = screen.getByTestId(`serp-row-${"e".repeat(64)}`);
   expect(within(row).getByTestId("news-source")).toBeInTheDocument();
-  expect(await choices()).toEqual(["Ask Brainstorm", "Reply", "Repost", "Quote"]);
+  expect(await choices()).toEqual(["Ask Brainstorm", "Reply", "Repost", "Quote", "Save"]);
 });

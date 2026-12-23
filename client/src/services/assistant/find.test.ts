@@ -20,8 +20,8 @@ const h = vi.hoisted(() => ({
 vi.mock("@/services/rsvp", () => ({ fetchMyRsvps: h.rsvps }));
 vi.mock("@/lib/searchOnce", () => ({ searchOnce: h.once }));
 vi.mock("@/services/assistant/search", () => ({ runAssistantSearch: h.search }));
-vi.mock("@/services/nostr", () => ({ fetchProfileMap: h.names }));
-vi.mock("@/services/search", () => ({ fetchGitStatuses: h.statuses }));
+vi.mock("@/services/nostr", async (original) => ({ ...(await original<object>()), fetchProfileMap: h.names }));
+vi.mock("@/services/search", async (original) => ({ ...(await original<object>()), fetchGitStatuses: h.statuses }));
 vi.mock("@/services/dictionary", () => ({ searchListItems: h.inList, loadConceptItems: h.list }));
 vi.mock("@/lib/wavlake", async (original) => ({
   ...(await original<typeof import("@/lib/wavlake")>()),
@@ -31,7 +31,11 @@ vi.mock("@/lib/wavlake", async (original) => ({
   wavlakeArtistTracks: h.by,
 }));
 
-import { findGoing, findThings, type Listed } from "./find";
+const kept = vi.hoisted(() => ({ open: vi.fn(), refs: vi.fn() }));
+vi.mock("@/services/saves", () => ({ openSaves: kept.open }));
+vi.mock("@/services/refBatch", () => ({ fetchRefBatched: kept.refs }));
+
+import { findGoing, findSaved, findThings, type Listed } from "./find";
 
 const DAY = 86_400;
 const now = () => Math.floor(Date.now() / 1000);
@@ -643,5 +647,79 @@ describe("the events they said they're going to", () => {
     answered({});
     expect((await findGoing("me")).things).toEqual([]);
     expect(h.once).not.toHaveBeenCalled();
+  });
+});
+
+describe("what they saved", () => {
+  const held = new Map<string, NostrEvent>();
+  const saved = (...events: NostrEvent[]) => {
+    held.clear();
+    const all = events.map((e) => {
+      const target = e.kind < 30000 ? e.id : `${e.kind}:${e.pubkey}:${e.tags.find((t) => t[0] === "d")![1]}`;
+      held.set(target, e);
+      return { target, open: false };
+    });
+    kept.open.mockResolvedValue({ success: true, saved: all });
+    kept.refs.mockImplementation(async (r: { id?: string; addr?: string }) => {
+      const found = held.get(r.id ?? r.addr ?? "");
+      return found ? [found] : [];
+    });
+    return all;
+  };
+  const past = String(now() - 9 * DAY);
+
+  it("is found by its words, each as what it is, in the order it was saved", async () => {
+    saved(
+      event(1, [], { content: "Honey keeps for years.\nMore below." }),
+      event(30402, [
+        ["title", "Raw honey"],
+        ["price", "12", "EUR"],
+      ]),
+      event(30023, [["title", "Trams"]]),
+    );
+    const read = await findSaved("me", { words: "honey" });
+    expect(read.things.map((t) => [t.title, t.what, t.act.do])).toEqual([
+      ["Honey keeps for years.", undefined, "see"],
+      ["Raw honey", "shop", "buy"],
+    ]);
+    expect(read.href).toBe("/saved");
+  });
+
+  it("is still theirs once it is over, sold or gone from the shop", async () => {
+    saved(
+      event(31923, [
+        ["title", "Last week's meetup"],
+        ["start", past],
+      ]),
+    );
+    expect((await findSaved("me", { words: "" })).things).toMatchObject([
+      { title: "Last week's meetup", what: "events", act: { do: "see" } },
+    ]);
+  });
+
+  it("is one kind of thing where that is asked, posts among them", async () => {
+    saved(event(1, [], { content: "A post" }), event(30023, [["title", "An article"]]));
+    expect((await findSaved("me", { words: "", what: "read" })).things.map((t) => t.title)).toEqual(["An article"]);
+    expect((await findSaved("me", { words: "", what: "posts" })).things.map((t) => t.title)).toEqual(["A post"]);
+  });
+
+  it("reads a place as its list does, and can be saved from its card but not answered there", async () => {
+    const place = event(39999, [
+      ["z", "39998:cur:places"],
+      ["name", "Tram Stop"],
+    ]);
+    saved(place);
+    const listed = { headers: ["39998:cur:places"], read: () => ({ title: "Tram Stop", line: "Cafe · Lisbon" }) };
+    const [thing] = (await findSaved("me", { words: "" }, (what) => (what === "places" ? listed : null))).things;
+    expect(thing).toMatchObject({ title: "Tram Stop", what: "places", line: "Cafe · Lisbon", keep: place });
+    expect(thing.event).toBeUndefined();
+  });
+
+  it("counts what isn't found, and fails where the list didn't open rather than say it is empty", async () => {
+    saved(event(30023, [["title", "One"]]));
+    kept.open.mockResolvedValue({ success: true, saved: [{ target: "9".repeat(64), open: false }] });
+    expect(await findSaved("me", { words: "" })).toMatchObject({ things: [], lost: 1 });
+    kept.open.mockResolvedValue({ success: false, why: "unread" });
+    await expect(findSaved("me", { words: "" })).rejects.toThrow(/saved list/);
   });
 });
