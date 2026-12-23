@@ -1,21 +1,21 @@
 /**
  * Answering a post, or quoting it, where it is read. A page's own post has a row to start from
- * (`AnswerRow`), a comment two small icons (`AnswerIcons`), and either has a place under it
+ * (`AnswerRow`), a comment and a card in a list two small icons (`AnswerIcons`, `AnswerOnCard`), and
+ * each has a place under it
  * (`AnswerPlace`) where the box opens and where what was published from it shows. On a phone the
  * box comes up from the bottom, with the post in it. One is open at a time (lib/answerBox).
  *
  * Signed out, it is all there: pressed, it asks for sign-in, and the box is open on the way back.
  */
-import { useEffect, useMemo, useState } from "react";
+import { Suspense, useEffect, useId, useMemo, useState, type ReactNode } from "react";
 import { Link, useLocation } from "wouter";
 import { Check, Loader2, MessageCircle, Quote, Trash2 } from "lucide-react";
 import type { NostrEvent } from "nostr-tools";
 import { signingProblem } from "@/accounts/signing";
 import type { AccountDisplay } from "@/accounts/display";
 import { EmbeddedNoteCard } from "@/components/share/EmbeddedNoteCard";
-import { AnswerBox, answeringWhat, commentedOn, Face } from "@/components/share/answer/AnswerBox";
+import { Face } from "@/components/share/answer/Face";
 import { Button } from "@/components/ui/button";
-import { Drawer, DrawerContent, DrawerTitle } from "@/components/ui/drawer";
 import { useActiveAccountDisplay } from "@/hooks/useActiveAccountDisplay";
 import { useLiveProfiles } from "@/hooks/useLiveProfile";
 import { useIsMobile } from "@/hooks/use-mobile";
@@ -33,30 +33,51 @@ import {
   type SaidHere,
 } from "@/lib/answerBox";
 import { useAnswerDrafts } from "@/lib/answerDrafts";
-import { answerWays, isReplyTo, type AnswerAs } from "@/lib/answerWays";
+import { answerWays, commentedOn, isReplyTo, type AnswerAs } from "@/lib/answerWays";
 import { mentionPubkeysFromContent, type MinimalEvent } from "@/lib/noteRefs";
+import { lazyWithReload } from "@/lib/lazyWithReload";
+import { loginHref } from "@/lib/loginHref";
+import { nameIn, shortNpub } from "@/lib/displayName";
 import { eventPath } from "@/lib/shareId";
-import { deletePost } from "@/services/notes";
+import { cn } from "@/lib/utils";
 
-/** Opens the box under a post; signed out, asks for sign-in first. */
-export function useStartAnswer(on: string): (as: AnswerAs) => void {
+// Fetched when a reader reaches for it: a feed is mostly read, and is on the first page people open.
+const AnswerOpen = lazyWithReload(() => import("@/components/share/answer/AnswerOpen"));
+const reachFor = { onPointerEnter: () => void AnswerOpen.preload(), onFocus: () => void AnswerOpen.preload() };
+
+/**
+ * Opens the box under a post, at one of its places where that is said; signed out, asks for sign-in
+ * first, and comes back to this page, or to `back`.
+ */
+export function useStartAnswer(on: string, at?: string, back?: string): (as: AnswerAs) => void {
   const me = useActiveAccountDisplay()?.pubkey;
   const [, navigate] = useLocation();
-  const login = useLoginHref();
+  const here = useLoginHref();
   return (as) => {
-    if (me) return openAnswer(on, as);
+    if (me) return openAnswer(on, as, at);
     wantAnswer(on, as);
-    navigate(login);
+    navigate(back ? loginHref(back, "") : here);
   };
 }
 
 /** Under a comment: two small icons, always there to see. */
-export function AnswerIcons({ event, author }: { event: MinimalEvent; author: string }) {
-  const start = useStartAnswer(event.id);
+export function AnswerIcons({
+  event,
+  author,
+  at,
+  back,
+}: {
+  event: MinimalEvent;
+  author: string;
+  /** The place under it that they open, and where a reader who has to sign in comes back to. */
+  at?: string;
+  back?: string;
+}) {
+  const start = useStartAnswer(event.id, at, back);
   const ways = answerWays(event);
   if (!ways.length) return null;
   return (
-    <div className="-mb-1.5 -ml-2 mt-1 flex items-center gap-1" data-testid="answer-icons" data-noopen="">
+    <div className="-mb-1.5 -ml-2 mt-1 flex items-center gap-1" data-testid="answer-icons" data-noopen="" {...reachFor}>
       {ways.map((as) => {
         const Icon = as === "quote" ? Quote : MessageCircle;
         const word = as === "quote" ? "Quote" : isReplyTo(event) ? "Reply" : "Comment";
@@ -80,6 +101,41 @@ export function AnswerIcons({ event, author }: { event: MinimalEvent; author: st
           </button>
         );
       })}
+    </div>
+  );
+}
+
+/**
+ * Along the foot of a post's or an article's card in a list: the two icons, and the box under them,
+ * in the card. What was published from it is said in a line: the card stays the post's.
+ */
+export function AnswerOnCard({
+  event,
+  author: said,
+  beside,
+}: {
+  event: MinimalEvent;
+  /** Its author's name, where the page has it; else it is looked up. */
+  author?: string;
+  /** Said on the icons' line, across from them; there whether or not it can be answered. */
+  beside?: ReactNode;
+}) {
+  const at = useId();
+  const offered = answerWays(event).length > 0;
+  const unnamed = useMemo(() => (said || !offered ? [] : [event.pubkey]), [said, offered, event.pubkey]);
+  const found = useLiveProfiles(unnamed).get(event.pubkey);
+  if (!offered) return <>{beside}</>;
+  const author = said || nameIn(found) || shortNpub(event.pubkey);
+  return (
+    // The card opens the post's page on a click anywhere in it, and hears the ones in the sheet too.
+    <div onClick={(e) => e.stopPropagation()}>
+      {/* Signed in from here, a reader comes back to the post's own page: a feed has moved on by then. */}
+      <div className="flex items-center justify-between gap-2" data-testid="answer-foot">
+        <AnswerIcons event={event} author={author} at={at} back={eventPath(event)} />
+        {/* Level with the icons, which sit low in the line to keep the card's foot tight. */}
+        {beside && <div className="translate-y-1">{beside}</div>}
+      </div>
+      <AnswerPlace event={event} author={author} at={at} onCard />
     </div>
   );
 }
@@ -108,7 +164,7 @@ export function AnswerRow({
   return (
     <div className="space-y-2">
       {(narrow || open?.on !== event.id) && (
-        <div className="flex items-center gap-2" data-testid="answer-row">
+        <div className="flex items-center gap-2" data-testid="answer-row" {...reachFor}>
           {answer && (
             <>
               <Face picture={me?.picture} />
@@ -151,61 +207,68 @@ export function AnswerRow({
 }
 
 /** Where the box for a post opens, and what was published from it shows. */
-export function AnswerPlace({ event, author }: { event: MinimalEvent; author: string }) {
+export function AnswerPlace({
+  event,
+  author,
+  at,
+  onCard = false,
+}: {
+  event: MinimalEvent;
+  author: string;
+  /** Which place this is, where the post may have several on the page. */
+  at?: string;
+  onCard?: boolean;
+}) {
   const me = useActiveAccountDisplay();
   const narrow = useIsMobile();
-  const open = useOpenAnswer();
+  const own = useId();
+  const open = useAnswerPlace(event.id, at ?? own);
   const said = useSaid().filter((s) => s.on === event.id && s.event.pubkey === me?.pubkey);
-  useAnswerPlace(event.id);
   const signedIn = !!me;
   // Pressed before signing in, and back: the box is open.
   useEffect(() => {
     const as = signedIn ? takeWanted(event.id) : null;
     if (as) openAnswer(event.id, as);
   }, [signedIn, event.id]);
-  const as = me && open?.on === event.id && answerWays(event).includes(open.as) ? open.as : null;
+  const as = me && open && answerWays(event).includes(open) ? open : null;
   if (!me || (!as && !said.length)) return null;
-  const on = { event: event as NostrEvent, author };
-  const box = as && (
-    <AnswerBox
-      key={`${me.pubkey}:${as}`}
-      me={me}
-      on={on}
-      as={as}
-      sheet={narrow}
-      onClose={closeAnswer}
-      onPublished={(published) => {
-        addSaid({ on: event.id, as, event: published });
-        closeAnswer();
-      }}
-    />
-  );
   return (
-    <div className="space-y-2" data-testid="answer-place">
-      {narrow && as ? (
-        <Drawer open onOpenChange={(next) => !next && closeAnswer()} shouldScaleBackground={false}>
-          <DrawerContent
-            aria-describedby={undefined}
-            // The box takes the cursor itself.
-            onOpenAutoFocus={(e) => e.preventDefault()}
-            className="bg-card pb-[env(safe-area-inset-bottom)] outline-none"
-          >
-            <DrawerTitle className="sr-only">{answeringWhat(as, on)}</DrawerTitle>
-            <div className="max-h-[80dvh] overflow-y-auto p-4">{box}</div>
-          </DrawerContent>
-        </Drawer>
-      ) : (
-        box
+    <div className={cn("space-y-2", onCard && "mb-2 mt-2")} data-testid="answer-place">
+      {as && (
+        // Nothing to see for the moment the box takes to arrive.
+        <Suspense fallback={null}>
+          <AnswerOpen
+            key={`${me.pubkey}:${as}`}
+            me={me}
+            on={{ event: event as NostrEvent, author }}
+            as={as}
+            sheet={narrow}
+            onClose={closeAnswer}
+            onPublished={(published) => {
+              addSaid({ on: event.id, as, event: published });
+              closeAnswer();
+            }}
+          />
+        </Suspense>
       )}
       {said.map((s) => (
-        <SaidUnder key={s.event.id} said={s} me={me} />
+        <SaidUnder key={s.event.id} said={s} me={me} brief={onCard} />
       ))}
     </div>
   );
 }
 
 /** What was just published: an answer as it reads in the conversation, a quote by its link; with Delete. */
-function SaidUnder({ said: { event, as, deleted }, me }: { said: SaidHere; me: AccountDisplay }) {
+function SaidUnder({
+  said: { event, as, deleted },
+  me,
+  brief,
+}: {
+  said: SaidHere;
+  me: AccountDisplay;
+  /** In a line, without what was said. */
+  brief: boolean;
+}) {
   const [asked, setAsked] = useState(false);
   const [working, setWorking] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
@@ -225,6 +288,7 @@ function SaidUnder({ said: { event, as, deleted }, me }: { said: SaidHere; me: A
     setWorking(true);
     setProblem(null);
     try {
+      const { deletePost } = await import("@/services/notes");
       await deletePost(event);
       saidDeleted(event.id);
     } catch (e) {
@@ -236,7 +300,9 @@ function SaidUnder({ said: { event, as, deleted }, me }: { said: SaidHere; me: A
     <div data-testid="answer-said" role="status">
       <div className="flex min-h-9 flex-wrap items-center gap-x-1 text-xs text-slate-600 dark:text-slate-300">
         <Check className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" aria-hidden />
-        <span className="font-semibold">{as === "quote" ? "Quoted" : `Your ${word} is published`}</span>
+        <span className="font-semibold">
+          {as === "quote" ? "Quoted" : brief ? (as === "reply" ? "Replied" : "Commented") : `Your ${word} is published`}
+        </span>
         <Button size="sm" variant="ghost" className="h-9 px-2 text-xs" asChild>
           <Link href={eventPath(event)}>See it</Link>
         </Button>
@@ -262,7 +328,7 @@ function SaidUnder({ said: { event, as, deleted }, me }: { said: SaidHere; me: A
           {problem}
         </p>
       )}
-      {as !== "quote" && (
+      {as !== "quote" && !brief && (
         <EmbeddedNoteCard
           event={event}
           author={{ display_name: me.displayName, picture: me.picture, nip05: me.nip05 }}

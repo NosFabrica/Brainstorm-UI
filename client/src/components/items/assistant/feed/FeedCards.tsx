@@ -23,7 +23,11 @@ export function FeedCards({ notes, onOpen }: { notes: NostrEvent[]; onOpen: (e: 
       // A card opens its post's page (ShareNoteCard `openOnCardClick`), and stops the click there:
       // heard on its way down, so the drawer steps aside for the page. Not for what opens nothing.
       onClickCapture={(e) => {
-        if (!(e.target as HTMLElement).closest("button, video, [data-noopen]")) onOpen(e);
+        // What a card opens over the chat (a sheet to answer it in) is heard here too, and isn't in it.
+        const on = e.target as HTMLElement;
+        if (!e.currentTarget.contains(on)) return;
+        const pressed = on.closest('a[href^="/"], button, video, [data-noopen]');
+        if (!pressed || pressed.matches("a:not([data-noopen])")) onOpen(e);
       }}
       data-testid="assistant-feed"
     >
