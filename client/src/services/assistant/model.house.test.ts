@@ -150,6 +150,26 @@ describe("Brainstorm AI, busy, cut off or stopped", () => {
     expect(told).toEqual([4, null, 8, null, 30, null, 10, null]);
   });
 
+  it("asks the first model where the server has stopped taking the one listed before, and keeps to it", async () => {
+    const gone = () => Response.json({ detail: "model must be one of: brainstorm-observer" }, { status: 422 });
+    const chat = { url: HOUSE, model: "brainstorm-chat-agent", instead: "brainstorm-observer" };
+    const asked = (f: { sent: unknown[] }) => (f.sent as { model: string }[]).map((b) => b.model);
+    const fetcher = answers(gone, says("Hi."), says("Again."));
+    const model = houseModel(chat, fetcher, noWait);
+    expect((await model(request)).text).toBe("Hi.");
+    expect((await model(request)).text).toBe("Again.");
+    expect(asked(fetcher)).toEqual(["brainstorm-chat-agent", "brainstorm-observer", "brainstorm-observer"]);
+
+    // Another 422 is about the call, not the model: said, and not asked again.
+    const other = answers(() => Response.json({ detail: "messages must be a non-empty list" }, { status: 422 }));
+    await expect(houseModel(chat, other, noWait)(request)).rejects.toThrow("messages must be");
+    expect(other.sent).toHaveLength(1);
+    // Refused as well, it is said once, not asked for ever.
+    const both = answers(gone, gone);
+    await expect(houseModel(chat, both, noWait)(request)).rejects.toThrow("model must be one of");
+    expect(both.sent).toHaveLength(2);
+  });
+
   it("says it's busy after two waits, and never waits out a used-up plan", async () => {
     const still = answers(...Array.from({ length: 6 }, () => busy()));
     await expect(houseModel(at, still, noWait)(request)).rejects.toThrow("Brainstorm AI is busy.");

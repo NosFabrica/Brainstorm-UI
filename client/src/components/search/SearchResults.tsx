@@ -126,6 +126,7 @@ import { mediaFacetOf, mediaNarrowingOf, withMediaFacet, type MediaFacet } from 
 import { KnowledgePanel, type PanelSections } from "@/components/search/KnowledgePanel";
 import { SearchPriorityContext, useSearchPriorityState } from "@/hooks/useSearchPriority";
 import { ComposedResults } from "@/components/search/ComposedResults";
+import { SaveSearch } from "@/components/search/SaveSearch";
 import { SearchSyntaxSheet, useSyntaxSheetShortcut } from "@/components/search/SearchSyntaxSheet";
 import { useRecentByKinds } from "@/hooks/useRecentByKinds";
 import { recallComposed, recallSearch, rememberComposed, rememberKey, rememberSearch } from "@/lib/searchMemory";
@@ -1288,6 +1289,8 @@ export const SearchResults = memo(function SearchResults({
               >
                 <HelpCircle className="h-3.5 w-3.5" />
               </button>
+              {/* The search as its words and tab say it: a category or a kind narrows it past what those hold. */}
+              {!categoryAsked && !activeKind && <SaveSearch query={query} tab={tab} bare />}
               {onQueryRewrite && (
                 <button
                   type="button"

@@ -33,6 +33,8 @@ export interface ModelKey {
   url: string;
   key: string;
   model: string;
+  /** Brainstorm AI's first model, asked where the server no longer takes `model` (a list read before it changed). */
+  instead?: string;
 }
 
 type Fetcher = (url: string, init: RequestInit) => Promise<Response>;
@@ -40,7 +42,7 @@ type Fetcher = (url: string, init: RequestInit) => Promise<Response>;
 /** Anthropic requires a limit on what one reply may run to; a draft and a sentence fit well inside it. */
 const ANTHROPIC_MAX_TOKENS = 4096;
 /**
- * Brainstorm AI's: all the gateway allows. Only what is written is counted against the plan, and an answer
+ * Brainstorm AI's: all the gateway allows. Only what is written, a model's thinking with it, is counted against the plan, and an answer
  * in code can't be cut and gone on with safely: the model loses the indent (seen 2026-12-22).
  */
 const HOUSE_REPLY_TOKENS = HOUSE_MAX_TOKENS;
@@ -205,10 +207,11 @@ async function whole(
  * Busy is waited for: a turn may be several calls in, and what it has done would go with it.
  */
 export function houseModel(
-  { url, model }: { url: string; model: string },
+  { url, model, instead }: { url: string; model: string; instead?: string },
   fetcher: Fetcher = houseFetch,
   wait: typeof pause = pause,
 ): Model {
+  let using = model;
   return (request, live) =>
     whole(request.messages, HOUSE_REPLY_TOKENS, async (messages, limit, before) => {
       const { signal, saying, waiting } = live ?? {};
@@ -219,7 +222,7 @@ export function houseModel(
             method: "POST",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({
-              ...requestBody(model, request, messages),
+              ...requestBody(using, request, messages),
               max_tokens: limit,
               ...(saying && { stream: true, stream_options: { include_usage: true } }),
             }),
@@ -227,23 +230,32 @@ export function houseModel(
           },
           fetcher,
         );
-      let response = await call();
-      for (let soon = 0, waited = 0; ;) {
-        const asked = houseBusyFor(response);
-        if (asked === null) break;
-        const early = houseBusyWithACall(response) ? SOON_SECONDS[soon] : undefined;
-        if (early === undefined && waited++ === WAITS_MOST) break;
-        const seconds = Math.min(asked, early ?? asked);
-        const said = early === undefined || soon++ > 0;
-        void response.body?.cancel().catch(() => {});
-        if (said) waiting?.(seconds);
-        await wait(seconds * 1000, signal);
-        signal?.throwIfAborted();
-        if (said) waiting?.(null);
-        response = await call();
+      const patiently = async () => {
+        let response = await call();
+        for (let soon = 0, waited = 0; ;) {
+          const asked = houseBusyFor(response);
+          if (asked === null) break;
+          const early = houseBusyWithACall(response) ? SOON_SECONDS[soon] : undefined;
+          if (early === undefined && waited++ === WAITS_MOST) break;
+          const seconds = Math.min(asked, early ?? asked);
+          const said = early === undefined || soon++ > 0;
+          void response.body?.cancel().catch(() => {});
+          if (said) waiting?.(seconds);
+          await wait(seconds * 1000, signal);
+          signal?.throwIfAborted();
+          if (said) waiting?.(null);
+          response = await call();
+        }
+        return response;
+      };
+      let response = await patiently();
+      let failed = response.ok ? null : await houseFailure(response);
+      if (failed && response.status === 422 && instead && using !== instead && NOT_THAT_MODEL.test(failed.said ?? "")) {
+        using = instead;
+        response = await patiently();
+        failed = response.ok ? null : await houseFailure(response);
       }
-      if (!response.ok) {
-        const failed = await houseFailure(response);
+      if (failed) {
         if (failed.said && NOT_AS_ASKED.includes(response.status) && NO_TOOLS.test(failed.said))
           throw new Error(
             `Brainstorm AI can't use tools here, and adding to a list needs them. It said: ${failed.said}`,
@@ -261,6 +273,9 @@ export function houseModel(
       }
     });
 }
+
+/** The gateway's refusal of a model it doesn't offer (brainstorm_server `ai_gateway/router.py`). */
+const NOT_THAT_MODEL = /^model must be one of:/;
 
 /** What of a provider's own words is passed on: enough to say what is wrong, not a page of it. */
 const SAID_AT_MOST = 200;
@@ -301,8 +316,8 @@ const NO_TOOLS = new RegExp(
 /** The answers a provider gives a request it can't run as asked. A 403 is about the account, not the model. */
 const NOT_AS_ASKED = [400, 404, 422];
 
-export function chatCompletionsModel({ url, key, model }: ModelKey, fetcher?: Fetcher): Model {
-  if (isHouse(url)) return houseModel({ url, model }, fetcher);
+export function chatCompletionsModel({ url, key, model, instead }: ModelKey, fetcher?: Fetcher): Model {
+  if (isHouse(url)) return houseModel({ url, model, ...(instead && { instead }) }, fetcher);
   const send: Fetcher = fetcher ?? ((u, init) => fetch(u, init));
   return async (request: ModelRequest, live) => {
     const root = hostOf(url);

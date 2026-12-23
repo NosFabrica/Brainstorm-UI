@@ -49,7 +49,7 @@ vi.mock("@/config/featureFlags", async (original) => {
 });
 
 import { EventThread } from "./EventThread";
-import { addSaid, closeAnswer, forgetSaid } from "@/lib/answerBox";
+import { addSaid, closeAnswer, forgetSaid, openAnswer, wantAnswer } from "@/lib/answerBox";
 
 // The store takes in only what is really signed: the reader's own is, by a key made here.
 const key = generateSecretKey();
@@ -185,5 +185,47 @@ describe("joining the conversation", () => {
     await userEvent.click(screen.getByTestId(/thread-filter-high|thread-filter-verified/));
     await vi.waitFor(() => expect(screen.queryByText("Until one.")).toBeNull());
     expect(screen.getByText("Mine from before")).toBeInTheDocument();
+  });
+
+  it("keeps what the reader just wrote, and what it answers, when they filter", async () => {
+    const comment = post("c", "Until one.", { pubkey: "c".repeat(64), tags: onRoot });
+    h.found = [comment, post("d", "Another", { pubkey: "d".repeat(64), tags: onRoot })];
+    const tags = [...onRoot, ["e", comment.id, "", "reply"]];
+    const mine = finalizeEvent({ kind: 1, created_at: 1_700_000_200, content: "Just said", tags }, key);
+    addSaid({ on: comment.id, as: "reply", event: mine });
+    show();
+    await screen.findByText("Just said");
+    await userEvent.click(screen.getByTestId(/thread-filter-high|thread-filter-verified/));
+    await vi.waitFor(() => expect(screen.queryByText("Another")).toBeNull());
+    expect(screen.getByText("Just said")).toBeInTheDocument();
+    expect(screen.getByText("Until one.")).toBeInTheDocument();
+  });
+
+  const answers = (n: number) =>
+    Array.from({ length: n }, (_, i) =>
+      post(String(i + 1), `Answer ${i + 1}`, {
+        created_at: 1_700_000_001 + i,
+        tags: [...onRoot, ["e", "c".repeat(64), "", "reply"]],
+      }),
+    );
+
+  it("leaves the box open under a comment that more replies would fold away", async () => {
+    h.found = [post("c", "Until one.", { tags: onRoot }), ...answers(4)];
+    show();
+    await screen.findByText("Answer 4");
+    act(() => openAnswer("4".repeat(64), "reply"));
+    await screen.findByRole("textbox");
+    const { eventStore } = await import("@/lib/eventStore");
+    const tags = [...onRoot, ["e", "c".repeat(64), "", "reply"]];
+    act(() => void eventStore.add(finalizeEvent({ kind: 1, created_at: 1_700_000_300, content: "Late", tags }, key)));
+    await screen.findByText("(6)");
+    expect(screen.getByRole("textbox")).toBeInTheDocument();
+  });
+
+  it("opens the box pressed before signing in, though its comment would be folded away", async () => {
+    h.found = [post("c", "Until one.", { tags: onRoot }), ...answers(6)];
+    wantAnswer("4".repeat(64), "reply");
+    show();
+    expect(await screen.findByRole("textbox")).toBeInTheDocument();
   });
 });

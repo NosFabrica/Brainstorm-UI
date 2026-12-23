@@ -89,6 +89,7 @@ export type TurnStep =
   | { at: "settings" }
   | { at: "relays" }
   | { at: "search"; query: string }
+  | { at: "searches" }
   | { at: "building"; title: string }
   | { at: "nip"; nip: string }
   | { at: "instructions" }

@@ -88,7 +88,7 @@ const {
     // Whether Brainstorm AI is offered (hooks/useHouseModel): it is, and thinks, unless a test says.
     house: { status: "ready", model: "brainstorm-observer" } as
       | { status: "off" | "checking" }
-      | { status: "ready"; model: string }
+      | { status: "ready"; model: string; agent?: string; quick?: string; reasoning?: string }
       | { status: "unreachable"; retry?: () => void },
     // The person's saved AI model keys as hooks/useAgentKeys has them, and how often they were read.
     saved: { status: "none" } as {
@@ -4722,6 +4722,49 @@ describe("the Brainstorm Assistant, besides lists", () => {
         </AssistantProvider>,
       );
     beforeEach(() => void helped.mockReset());
+
+    it("asks Brainstorm AI's quick model for the words, and its model with tools for the chat", async () => {
+      state.house = {
+        status: "ready",
+        model: "brainstorm-observer",
+        agent: "brainstorm-chat-agent",
+        quick: "brainstorm-chat",
+      };
+      page();
+      await screen.findByTestId("add-by-asking-open");
+      state.replies = [says("Until one."), says("They stop at one.")];
+      await userEvent.click(screen.getByRole("button", { name: "Help" }));
+      await waitFor(() => expect(helped).toHaveBeenCalledWith({ text: "Until one." }));
+      expect(state.keys.at(-1)).toMatchObject({ model: "brainstorm-chat" });
+      const user = await open();
+      await say(user, "when do trams stop?");
+      await screen.findByText("They stop at one.");
+      expect(state.keys.at(-1)).toMatchObject({ model: "brainstorm-chat-agent" });
+    });
+
+    it("thinks longer when asked to, in the chat alone, until it's asked not to", async () => {
+      state.house = {
+        status: "ready",
+        model: "brainstorm-observer",
+        agent: "brainstorm-chat-agent",
+        quick: "brainstorm-chat",
+        reasoning: "brainstorm-chat-reasoning",
+      };
+      page();
+      const user = await open();
+      state.replies = [says("One."), says("Two."), says("Three.")];
+      const toggle = screen.getByRole("button", { name: "Think longer" });
+      expect(toggle).toHaveAttribute("aria-pressed", "false");
+      await user.click(toggle);
+      expect(toggle).toHaveAttribute("aria-pressed", "true");
+      await say(user, "why do trams stop?");
+      await screen.findByText("One.");
+      expect(state.keys.at(-1)).toMatchObject({ model: "brainstorm-chat-reasoning", instead: "brainstorm-observer" });
+      await user.click(screen.getByRole("button", { name: "Think longer" }));
+      await say(user, "and when?");
+      await screen.findByText("Two.");
+      expect(state.keys.at(-1)).toMatchObject({ model: "brainstorm-chat-agent" });
+    });
 
     it("helps with the words from the person's own model, with the chat left shut", async () => {
       page();

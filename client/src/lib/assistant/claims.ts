@@ -59,7 +59,7 @@ export const ANSWERED: Claim = {
 /** Nor of this: the bookmark is theirs to press. A draft is kept as it is written, so "saved" of one is left be. */
 export const SAVED: Claim = {
   said: new RegExp(
-    `${I_HAVE}(?:bookmarked\\b|saved (?:it|that|this|them|the (?:article|event|post|recipe|place|book|app))\\b(?! as))`,
+    `${I_HAVE}(?:bookmarked\\b|saved (?:it|that|this|them|the (?:article|event|post|recipe|place|book|app|search))\\b(?! as))`,
     "i",
   ),
   by: /^(?:draft_|change_)/,

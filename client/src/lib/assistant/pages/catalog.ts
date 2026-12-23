@@ -133,7 +133,7 @@ export const ASSISTANT_PAGES: readonly AssistantPage[] = [
   {
     key: "dashboard",
     name: "Dashboard",
-    holds: "Their home: their network's latest posts and their trust at a glance.",
+    holds: `Their home: their network's latest posts and their trust at a glance${FEATURES.savedSearches ? ", and the searches they keep an eye on" : ""}.`,
     path: "/dashboard",
   },
   {

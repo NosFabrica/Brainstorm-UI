@@ -121,7 +121,7 @@ ends the whole turn: keep throws for what is truly broken.
   `Retry-After`, twice at most, and the drawer says so. Before those, one busy with a call is asked
   again after 2, 4 and 8 seconds: most calls are over by then, though one just stopped can hold on some ten. A used-up plan is told at once.
 - **An answer cut off by its limit is never taken for whole** (`services/assistant/answer.ts`). Brainstorm AI
-  is given all the room the gateway allows (32,000 tokens; only what is written is counted). Past a limit, words
+  is given all the room the gateway allows (32,000 tokens; only what is written, thinking included, is counted). Past a limit, words
   are gone on with from the last whole line or sentence; a tool call is asked for again with more room. GetSoundAI's server doesn't say a tool call was cut:
   it ends it as a call with `{}` for arguments, so one that came to every token allowed is read as cut.
 - **A long conversation lets its oldest turns go** (`lib/assistant/history.ts`), past some 12,000 tokens, with
@@ -209,6 +209,9 @@ choices of its own (an article's angles, which book) uses `ChoiceList` as well, 
 - **Saving is the person's press on a bookmark** (`share/SaveButton`), on a card, under a post or in a `…`. It goes in the
   locked part of their own kind 10003 list (`services/saves`), and **a list that couldn't be read is never written over**.
   `my_saves` looks through it: the model is told only of what it shows.
+- **Keeping a search is their press too** (`search/SaveSearch`), on the Search page or beside a search the chat ran. The
+  list is one locked kind 30078 event (`services/savedSearches`), read before it is changed as their saves are
+  (`services/lockedList`). `my_searches` counts what is new as the dashboard's cards do, and doesn't count as a look.
 - **Code the model writes runs only in the screens' sandbox** ([ADR 0016](../adr/0016-screens-run-the-models-code-in-a-sandbox.md)).
   Treat it as hostile: a new read for programs is a security decision, and none may write. What a program can use is told in
   `PROGRAM_API` (`lib/assistant/screens/program.ts`), which a test holds to what `runtime.js` gives.

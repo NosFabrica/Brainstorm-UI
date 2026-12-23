@@ -3,6 +3,10 @@ import { fireEvent, render, screen } from "@testing-library/react";
 import { SearchChartCard, SearchEntryCard } from "./SearchCards";
 import type { SearchChart } from "@/lib/assistant/search/search";
 
+vi.mock("@/hooks/useSavedSearches", () => ({
+  useSaveSearch: () => ({ saved: false, busy: false, toggle: () => {} }),
+}));
+
 const chart = (over: Partial<SearchChart> = {}): SearchChart => ({
   title: "Coffee posts by day",
   by: "time",
@@ -35,6 +39,7 @@ describe("the chat's search cards", () => {
     expect(screen.getByTestId("assistant-search-open")).toHaveAttribute("href", "/?q=coffee&t=notes&f=sort%3Arecent");
     // Nothing kept to show: no toggle that would open onto nothing.
     expect(screen.queryByTestId("assistant-search-toggle")).toBeNull();
+    expect(screen.getByRole("button", { name: "Save this search to your dashboard" })).toBeTruthy();
   });
 
   it("says a trending search is trending, its span in words, and what its chart was weighed by", () => {
@@ -55,6 +60,8 @@ describe("the chat's search cards", () => {
     expect(screen.getByTestId("assistant-search")).toHaveTextContent(
       "Trending in Notes in the last 6 hours · 500+ results",
     );
+    // What's trending isn't the newest it finds, which is all a dashboard's card shows.
+    expect(screen.queryByTestId("save-search")).toBeNull();
     render(
       <SearchEntryCard
         query={`bitcoin sort:rank since:${year}-12-17`}

@@ -305,6 +305,13 @@ export function evalDeps(model: Model): TurnDeps<Listed> {
     }),
     settings: async (key) => SETTINGS[key] ?? { kind: "choice", value: "" },
     search: {
+      kept: async () => ({
+        locked: false,
+        searches: [
+          { query: "honey", tab: "shop", fresh: 2, newest: [{ event: note(91, "Raw honey, 500 g"), author: "Ana" }] },
+          { query: "night trams", tab: "all", fresh: 0, newest: [] },
+        ],
+      }),
       run: async (ask) => ({
         found: Array.from({ length: Math.min(ask.limit, 12) }, (_, i) => ({
           event: note(10 + i, `${ask.query} — post ${i + 1}`, [["t", i % 2 ? "bitcoin" : "nostr"]]),

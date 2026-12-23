@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 // The server this build names is read from the page (test/setup.ts gives it http://test.invalid).
 import { describe, expect, it } from "vitest";
-import { backIn, houseKey, houseRefusal, houseRoot, isHouse, readHouseModel } from "./houseModel";
+import { backIn, houseKey, houseRefusal, houseRoot, houseModelFor, isHouse, readHouseModel } from "./houseModel";
 
 const ROOT = "http://test.invalid/user/ai/v1";
 
@@ -37,6 +37,35 @@ describe("readHouseModel", () => {
     const fetcher = answering(200, { object: "list", data: [{ id: "brainstorm-observer" }, { id: "other" }] });
     expect(await readHouseModel(fetcher)).toEqual({ status: "ready", model: "brainstorm-observer" });
     expect(fetcher.asked).toEqual([`${ROOT}/models`]);
+  });
+
+  it("knows the chat models a server lists by what each is for", async () => {
+    const listed = [
+      { id: "brainstorm-observer" },
+      { id: "brainstorm-chat-reasoning", use: "reasoning" },
+      { id: "brainstorm-chat-agent", use: "agent" },
+      { id: "brainstorm-chat", use: "chat" },
+    ];
+    const ready = {
+      status: "ready" as const,
+      model: "brainstorm-observer",
+      agent: "brainstorm-chat-agent",
+      quick: "brainstorm-chat",
+      reasoning: "brainstorm-chat-reasoning",
+    };
+    expect(await readHouseModel(answering(200, { data: listed }))).toEqual(ready);
+    // The paper's is the one with no use, wherever it is listed.
+    expect(await readHouseModel(answering(200, { data: [...listed].reverse() }))).toEqual(ready);
+    expect(houseModelFor(ready, "chat")).toBe("brainstorm-chat-agent");
+    expect(houseModelFor(ready, "reasoning")).toBe("brainstorm-chat-reasoning");
+    expect(houseModelFor(ready, "words")).toBe("brainstorm-chat");
+    expect(houseModelFor(ready, "photo")).toBe("brainstorm-observer");
+  });
+
+  it("does every job with its one model where the server lists no others", () => {
+    const ready = { status: "ready" as const, model: "brainstorm-observer" };
+    for (const job of ["chat", "reasoning", "words", "photo"] as const)
+      expect(houseModelFor(ready, job)).toBe(ready.model);
   });
 
   it("is off where the server doesn't offer it, isn't open to the account, or lists nothing to use", async () => {

@@ -1,14 +1,10 @@
-import { memo, useMemo, useState, useRef, useEffect, useCallback } from "react";
-import { EventMenu } from "@/components/share/eventPage/EventMenu";
-import { useAssistant } from "@/hooks/useAssistant";
-import { eventShortLink, useMintShortLink } from "@/hooks/useShortLink";
-import type { Filter } from "applesauce-core/helpers/filter";
-import { useStoreEvents } from "@/hooks/useStoreEvents";
+import { useMemo, useState, useRef, useEffect, useCallback } from "react";
 import { Link } from "wouter";
 import { MessageSquare, ArrowRight, SlidersHorizontal, Loader2 } from "lucide-react";
-import { fetchEventsByFilter, fetchFromSearchRelayByFilters } from "@/services/nostr";
 import { useLiveProfiles } from "@/hooks/useLiveProfile";
-import { askReplies, NIP22_KINDS, repliesKey, replyFilters, REPLIES_WINDOW } from "@/services/threadReplies";
+import { useIsMobile } from "@/hooks/use-mobile";
+import { useThreadReplies } from "@/hooks/useThreadReplies";
+import { ThreadBranch } from "@/components/share/ThreadBranch";
 import { PROFILE_RELAYS } from "@/lib/relays";
 import { triggerScoringAndAnchor } from "@/services/trustAnchor";
 import { useActiveAccountDisplay } from "@/hooks/useActiveAccountDisplay";
@@ -16,14 +12,10 @@ import { useVerifiedNoFollows } from "@/hooks/useVerifiedNoFollows";
 import { apiClient } from "@/services/api";
 import { lookupTrustSignals } from "@/services/trustSignals";
 import { collectRefs, type MinimalEvent } from "@/lib/noteRefs";
-import { AnswerIcons, AnswerPlace, AnswerRow } from "@/components/share/answer/Answer";
-import { CommentReplies, FACES } from "@/components/share/CommentReplies";
-import { EmbeddedNoteCard } from "@/components/share/EmbeddedNoteCard";
-import { useSaid } from "@/lib/answerBox";
+import { AnswerRow } from "@/components/share/answer/Answer";
+import { useOpenAnswer, useSaid, wantedOn } from "@/lib/answerBox";
 import { answerWays } from "@/lib/answerWays";
-import { nameOf } from "@/lib/displayName";
-import { repliesUnder } from "@/lib/repliesUnder";
-import { neventFor, nostrUriForEvent, eventPath } from "@/lib/shareId";
+import { eventsIn, firstOf, sieve, threadTree, without } from "@/lib/threadTree";
 import { DEFAULT_VERIFIED_LINE, TIER_THRESHOLDS, TIER_LABELS } from "@/services/trustThreshold";
 import { useTierGranularity } from "@/hooks/useTierGranularity";
 import { useActivePerspective } from "@/hooks/useActivePerspective";
@@ -43,8 +35,6 @@ import { useHasSession } from "@/hooks/useHasSession";
 type ProfileLite = { name?: string; display_name?: string; picture?: string; nip05?: string };
 
 const TEASER_COUNT = 5;
-/** Comments one filter asks the replies of: relays turn down very long ones. */
-const UNDER_BATCH = 100;
 const TRUST_FILTERS = [
   { key: "all", label: "All", min: 0 },
   { key: "trusted", label: `${TIER_LABELS.trusted}+`, min: TIER_THRESHOLDS.medium_high },
@@ -56,13 +46,6 @@ const SIMPLE_TRUST_FILTERS = [
   { key: "verified", label: "Verified", min: DEFAULT_VERIFIED_LINE },
 ] as const;
 
-/**
- * The reply thread for an event. Anonymous viewers see a teaser (top few) then a
- * signup gate; logged-in viewers get the full thread plus a CLIENT-CONTROLLED
- * trust filter — hide comments from people below their Web-of-Trust bar (the
- * game-changer: a decentralized, user-owned discussion filter). House scores
- * come from one batched lookup; personal scores are still per-pubkey.
- */
 /** The name of the scoped coordinate a comment is on — its parent's (`a`) before its root's (`A`) — unless it is on the page's own. */
 function scopeOf(reply: MinimalEvent, scope: ReadonlyMap<string, string>, own?: string): string | null {
   for (const name of ["a", "A"]) {
@@ -77,100 +60,12 @@ function scopeOf(reply: MinimalEvent, scope: ReadonlyMap<string, string>, own?: 
 }
 
 /**
- * One comment. Memoised, and handed its own score as a value: each batch of
- * scores (setScoreVersion) re-renders the thread, and only the rows whose
- * commenter was just scored draw again.
- *
- * Skipped while offscreen (`content-visibility: auto`), a thread can hold a
- * few hundred: nothing in a row measures its layout or the scroll, and the
- * remembered size (`auto`) keeps the scrollbar from jumping once a row has
- * been seen.
+ * The reply thread for an event. Anonymous viewers see a teaser (top few) then a
+ * signup gate; logged-in viewers get the full thread plus a CLIENT-CONTROLLED
+ * trust filter — hide comments from people below their Web-of-Trust bar (the
+ * game-changer: a decentralized, user-owned discussion filter). House scores
+ * come from one batched lookup; personal scores are still per-pubkey.
  */
-/** A comment's ⋯: there for whoever has a chat to ask about it. The same rows as on the comment's own page. */
-function CommentMenu({ reply, author, href }: { reply: MinimalEvent; author: string; href: string }) {
-  const nevent = neventFor(reply.id, [], reply.pubkey);
-  const mint = useMintShortLink(eventShortLink(reply, { relays: [] }));
-  const { origin } = window.location;
-  return (
-    <EventMenu
-      note={reply}
-      author={author}
-      id={reply.id}
-      nevent={nevent}
-      naddr={null}
-      uri={nostrUriForEvent(reply.id, [], reply.pubkey)}
-      shareUrl={`${origin}${href}`}
-      mint={mint}
-      origin={false}
-    />
-  );
-}
-
-const CommentRow = memo(function CommentRow({
-  reply,
-  on,
-  author,
-  profiles,
-  href,
-  score,
-  replies,
-  repliers,
-}: {
-  reply: MinimalEvent;
-  on: string | null;
-  author: ProfileLite | undefined;
-  profiles: Map<string, ProfileLite>;
-  href: string;
-  score: number | null | undefined;
-  /** How many replies it has, and who by (pubkeys, comma-joined: a value, for the memo). */
-  replies: number;
-  repliers: string;
-}) {
-  const name = nameOf(reply.pubkey, profiles);
-  const assistant = !!useAssistant();
-  const icons = (
-    <div className="flex min-w-0 items-end gap-1">
-      <AnswerIcons event={reply} author={name} />
-      {replies > 0 && (
-        // Level with the icons, which sit low in the line to keep the card's foot tight.
-        <div className="-mb-1.5">
-          <CommentReplies count={replies} by={repliers.split(",")} to={name} href={href} profiles={profiles} />
-        </div>
-      )}
-    </div>
-  );
-  return (
-    <>
-      <div className="[contain-intrinsic-size:auto_180px] [content-visibility:auto]" data-testid="thread-comment">
-        {on && (
-          <p className="mb-1 text-xs text-slate-500 dark:text-slate-400" data-testid="thread-comment-on">
-            on <span className="font-semibold text-slate-700 dark:text-slate-200">{on}</span>
-          </p>
-        )}
-        <EmbeddedNoteCard
-          event={reply}
-          author={author}
-          profiles={profiles}
-          href={href}
-          trustScore01={score}
-          footer={
-            assistant ? (
-              <div className="flex items-end justify-between gap-2" data-noopen="">
-                {icons}
-                <CommentMenu reply={reply} author={name} href={href} />
-              </div>
-            ) : (
-              icons
-            )
-          }
-        />
-      </div>
-      {/* Beside the row, not in it: a row is skipped while it's offscreen, and what is being written in it isn't. */}
-      <AnswerPlace event={reply} author={name} />
-    </>
-  );
-});
-
 export function EventThread({
   eventId,
   addressCoord,
@@ -225,92 +120,12 @@ export function EventThread({
   const relays = useMemo(() => Array.from(new Set([...relayHints, ...PROFILE_RELAYS])), [relayHints]);
   // The scope as a value: a new Map with the same coordinates is the same ask.
   const scopeKey = scope ? [...scope.keys()].sort().join("\n") : "";
-  const scopeFilters = useMemo((): Filter[] => {
-    if (!scopeKey) return [];
-    const coords = scopeKey.split("\n");
-    return [
-      { "#A": coords, kinds: NIP22_KINDS, limit: 150 },
-      { "#a": coords, kinds: NIP22_KINDS, limit: 150 },
-    ];
-  }, [scopeKey]);
-
-  const filters = useMemo(() => replyFilters(eventId, addressCoord), [eventId, addressCoord]);
-  const repliesQuery = useStoreEvents(
-    eventId ? repliesKey(eventId, addressCoord) : null,
-    eventId ? filters : null,
-    () => askReplies(eventId, addressCoord, relays),
-    REPLIES_WINDOW,
-  );
-  // A book's chapters' comments, asked on their own once the book knows its
-  // chapters: joining the thread's own ask would send it again, and bring its
-  // spinner back, when the scope arrives. The search relay holds most of them.
-  const scopeQuery = useStoreEvents(
-    eventId && scopeKey ? `thread-scope:${eventId}:${scopeKey}` : null,
-    scopeFilters.length ? scopeFilters : null,
-    async () => {
-      const [results, indexed] = await Promise.all([
-        Promise.all(scopeFilters.map((f) => fetchEventsByFilter(f as Record<string, unknown>, relays, 7000))),
-        fetchFromSearchRelayByFilters(scopeFilters as Record<string, unknown>[], 7000).catch(() => []),
-      ]);
-      return [...results.flat(), ...indexed];
-    },
-    { minMs: 60_000 },
-  );
-
-  const replies = useMemo(() => {
-    const byId = new Map<string, MinimalEvent>();
-    for (const e of [...repliesQuery.events, ...scopeQuery.events] as MinimalEvent[])
-      if (e.id !== eventId) byId.set(e.id, e);
-    return [...byId.values()].sort((a, b) => a.created_at - b.created_at);
-  }, [repliesQuery.events, scopeQuery.events, eventId]);
-
-  // Which of them were answered. A reply that names only the comment it answers never comes with the
-  // post's own thread, so the comments are asked about too: all in one ask, once they are in.
-  const underKey = repliesQuery.loading
-    ? ""
-    : replies
-        .map((r) => r.id)
-        .sort()
-        .join(",");
-  const underFilters = useMemo((): Filter[] => {
-    const ids = underKey ? underKey.split(",") : [];
-    const filters: Filter[] = [];
-    for (let i = 0; i < ids.length; i += UNDER_BATCH)
-      filters.push({ "#e": ids.slice(i, i + UNDER_BATCH), kinds: [1, ...NIP22_KINDS], limit: 300 });
-    return filters;
-  }, [underKey]);
-  const underQuery = useStoreEvents(
-    underKey ? `thread-under:${underKey}` : null,
-    underFilters.length ? underFilters : null,
-    async () => {
-      const [results, indexed] = await Promise.all([
-        Promise.all(underFilters.map((f) => fetchEventsByFilter(f as Record<string, unknown>, relays, 7000))),
-        fetchFromSearchRelayByFilters(underFilters as Record<string, unknown>[], 7000).catch(() => []),
-      ]);
-      return [...results.flat(), ...indexed];
-    },
-    REPLIES_WINDOW,
-  );
-  const under = useMemo(
-    () =>
-      repliesUnder(
-        replies.map((r) => r.id),
-        [...replies, ...(underQuery.events as MinimalEvent[])],
-      ),
-    [replies, underQuery.events],
-  );
+  const { replies, loading, settled } = useThreadReplies(eventId, addressCoord, scopeKey, relays);
 
   const refs = useMemo(() => collectRefs(replies), [replies]);
   const authorPubkeys = useMemo(
-    () =>
-      Array.from(
-        new Set([
-          ...replies.map((r) => r.pubkey),
-          ...refs.pubkeys,
-          ...[...under.values()].flatMap(({ by }) => by.slice(0, FACES)),
-        ]),
-      ),
-    [replies, refs, under],
+    () => Array.from(new Set([...replies.map((r) => r.pubkey), ...refs.pubkeys])),
+    [replies, refs],
   );
   const profiles = useLiveProfiles(authorPubkeys) as Map<string, ProfileLite>;
 
@@ -318,37 +133,38 @@ export function EventThread({
   const [minTrust, setMinTrust] = useState(0);
   const [granularity] = useTierGranularity();
   const scoreCache = useRef(new Map<string, number | null>());
+  // Comments arrive a few at a time: a score on its way isn't asked for again.
+  const scoresAsked = useRef(new Set<string>());
   const [scoreVersion, setScoreVersion] = useState(0);
   const [scoring, setScoring] = useState(false);
 
   const fetchScores = useCallback(
     async (pubkeys: string[]) => {
       const key = (pk: string) => `${povTag}:${pk}`;
-      const todo = pubkeys.filter((pk) => !scoreCache.current.has(key(pk)));
+      const asked = scoresAsked.current;
+      const todo = pubkeys.filter((pk) => !scoreCache.current.has(key(pk)) && !asked.has(key(pk)));
       if (!todo.length) return;
+      todo.forEach((pk) => asked.add(key(pk)));
       setScoring(true);
-      if (!usePersonal) {
-        const res = await Promise.all(todo.map(async (pk) => ({ pk, s: (await lookupTrustSignals(pk)).influence })));
-        res.forEach((r) => scoreCache.current.set(key(r.pk), r.s));
-        setScoreVersion((v) => v + 1);
-        setScoring(false);
-        return;
-      }
-      for (let i = 0; i < todo.length; i += 8) {
-        const batch = todo.slice(i, i + 8);
-        const res = await Promise.allSettled(
-          batch.map(async (pk) => {
-            const ov = (await apiClient.getUserOverview(pk)) as { data?: { influence?: unknown } };
-            const s = ov?.data?.influence;
-            return { pk, s: typeof s === "number" && Number.isFinite(s) ? s : null };
-          }),
-        );
-        res.forEach((r) => {
-          if (r.status === "fulfilled") scoreCache.current.set(key(r.value.pk), r.value.s);
+      const personal = async (pk: string) => {
+        const ov = (await apiClient.getUserOverview(pk)) as { data?: { influence?: unknown } };
+        const s = ov?.data?.influence;
+        return typeof s === "number" && Number.isFinite(s) ? s : null;
+      };
+      // The house's come in one batched lookup; personal ones are asked one by one, eight at a time.
+      const scoreOf = usePersonal ? personal : async (pk: string) => (await lookupTrustSignals(pk)).influence;
+      const size = usePersonal ? 8 : todo.length;
+      for (let i = 0; i < todo.length; i += size) {
+        const batch = todo.slice(i, i + size);
+        const res = await Promise.allSettled(batch.map(scoreOf));
+        res.forEach((r, n) => {
+          // One that failed is free to be asked again.
+          asked.delete(key(batch[n]));
+          if (r.status === "fulfilled") scoreCache.current.set(key(batch[n]), r.value);
         });
         setScoreVersion((v) => v + 1);
       }
-      setScoring(false);
+      if (!asked.size) setScoring(false);
     },
     [povTag, usePersonal],
   );
@@ -365,25 +181,35 @@ export function EventThread({
 
   const scoreFor = (pk: string) => scoreCache.current.get(`${povTag}:${pk}`);
 
+  const tree = useMemo(() => threadTree(eventId, replies), [eventId, replies]);
   // What was just published from this page shows under what it answers (AnswerPlace), so not here as well.
   const said = useSaid();
-  const listed = useMemo(() => {
-    const here = new Set(said.flatMap((s) => (s.thread ?? [s.event]).map((e) => e.id)));
-    return here.size ? replies.filter((r) => !here.has(r.id)) : replies;
-  }, [replies, said]);
+  const listed = useMemo(
+    () => without(tree, new Set(said.flatMap((s) => (s.thread ?? [s.event]).map((e) => e.id)))),
+    [tree, said],
+  );
+  // Comments being answered here, or just answered: the box and the answer show under them, so they stay in sight.
+  const writingOn = useOpenAnswer()?.on;
+  const [wanted] = useState(wantedOn);
+  const kept = useMemo(
+    () => new Set([writingOn, wanted, ...said.map((s) => s.on)].filter((id): id is string => !!id)),
+    [writingOn, wanted, said],
+  );
   const filtered = useMemo(() => {
     if (minTrust <= 0) return listed;
-    return listed.filter((r) => {
+    return sieve(listed, (r) => {
       // The reader's own is never theirs to be kept from.
-      if (r.pubkey === myPubkey) return true;
+      if (r.pubkey === myPubkey || kept.has(r.id)) return true;
       const s = scoreFor(r.pubkey);
       return s == null ? true : s >= minTrust; // not-yet-scored stays visible
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [listed, minTrust, scoreVersion, povTag, myPubkey]);
+  }, [listed, minTrust, scoreVersion, povTag, myPubkey, kept]);
 
-  const hiddenCount = listed.length - filtered.length;
-  const shown = loggedIn ? filtered : replies.slice(0, TEASER_COUNT);
+  const hiddenCount = eventsIn(listed).length - eventsIn(filtered).length;
+  const shown = loggedIn ? filtered : firstOf(tree, TEASER_COUNT);
+  const deepest = useIsMobile() ? 2 : 3;
+  const look = { profiles, scoreOf: scoreFor, relayHints, deepest, kept };
   const gatedCount = replies.length - TEASER_COUNT;
   const isAnonGated = !loggedIn && gatedCount > 0;
 
@@ -394,9 +220,9 @@ export function EventThread({
   }, [isAnonGated, onGateChange]);
 
   const start = answer && answerWays(answer.event).length > 0 && (
-    <AnswerRow event={answer.event} author={answer.author} none={!repliesQuery.loading && replies.length === 0} />
+    <AnswerRow event={answer.event} author={answer.author} none={!loading && replies.length === 0} />
   );
-  if (repliesQuery.loading) {
+  if (loading) {
     return (
       <div className="mt-6">
         {start}
@@ -488,18 +314,14 @@ export function EventThread({
 
       {start && <div className="mb-3">{start}</div>}
       <div className="space-y-2">
-        {shown.map((reply) => (
-          <CommentRow
-            key={reply.id}
-            reply={reply}
+        {shown.map((node) => (
+          <ThreadBranch
+            key={node.event.id}
+            // Not said to be missing while it is still being looked for.
+            node={settled ? node : { ...node, lost: false }}
+            look={look}
             // A comment left on one of the scope's parts says which.
-            on={scope ? scopeOf(reply, scope, addressCoord) : null}
-            author={profiles.get(reply.pubkey)}
-            profiles={profiles}
-            href={eventPath(reply, relayHints)}
-            score={scoreFor(reply.pubkey)}
-            replies={under.get(reply.id)?.count ?? 0}
-            repliers={under.get(reply.id)?.by.join(",") ?? ""}
+            on={scope ? scopeOf(node.event, scope, addressCoord) : null}
           />
         ))}
       </div>

@@ -12,19 +12,14 @@
  * saves, or opens what they saved.
  */
 import type { NostrEvent } from "nostr-tools";
-import { activeAccount, canSignUnasked, hasExternalSigner, signAs, signerFailure } from "@/accounts/signing";
-import { identityHas } from "@/accounts/display";
+import { activeAccount, canSignUnasked, signAs } from "@/accounts/signing";
 import type { BrainstormAccount } from "@/accounts/metadata";
 import { accountKey } from "@/lib/accountStorage";
-import { eventStore } from "@/lib/eventStore";
 import type { MinimalEvent } from "@/lib/noteRefs";
-import { createdAtPast, newestVersion } from "@/lib/replaceableDraft";
-import { requestNewestWithReach } from "@/lib/relayRequest";
-import { outboxRelays, relayHintFor, relayListFromDb } from "@/lib/relayRouting";
-import { PROFILE_RELAYS } from "@/lib/relays";
+import { createdAtPast } from "@/lib/replaceableDraft";
+import { relayHintFor } from "@/lib/relayRouting";
 import {
   holds,
-  isOldLock,
   markOf,
   savedOf,
   SAVES_KIND,
@@ -35,36 +30,23 @@ import {
   type Saved,
   type Tags,
 } from "@/lib/saves";
-import { searchOnce } from "@/lib/searchOnce";
-import { publishToRelays } from "@/services/nostr";
+import {
+  lockAs,
+  newestOwn,
+  sendList,
+  Stopped,
+  turns,
+  unlockWith,
+  whyNot,
+  type Failed,
+  type KeepOutcome,
+  type NotKept,
+} from "@/services/lockedList";
 
-export type NotSaved =
-  /** Too few relays answered to know what is on it. */
-  | "unread"
-  /** Its locked part didn't open, or holds no list. */
-  | "sealed"
-  /** No relay took it. */
-  | "unsent"
-  /** More than one list can hold. */
-  | "full"
-  /** They said no to their signer, or closed the unlock. */
-  | "declined"
-  /** The signer didn't answer, or answered as someone else. */
-  | "signer";
-type Failed = { success: false; why: NotSaved };
-export type SaveOutcome = { success: true } | Failed;
+export type NotSaved = NotKept;
+export type SaveOutcome = KeepOutcome;
 
-const READ_MS = 6000;
-const INDEX_MS = 3000;
-/** The most NIP-44 locks at once, in bytes. */
-const MOST_BYTES = 65_535;
-const ENOUGH = { need: 2, timeoutMs: 8000 };
-
-class Stopped extends Error {
-  constructor(readonly why: NotSaved) {
-    super(why);
-  }
-}
+const LIST = { kind: SAVES_KIND };
 
 /** The list as it was last read or written here. `locked` is null until it has been opened. */
 interface Held {
@@ -128,66 +110,15 @@ export function isSavedAt(me: string, target: string): boolean {
 /** Whether they have saved anything on this device before. */
 export const hasSavedHere = (me: string): boolean => marksOf(me).size > 0;
 
-/** The newest copy anywhere, and whether enough answered to say it is that, or that there is none. */
-async function newest(me: string): Promise<{ event: NostrEvent | null; sure: boolean }> {
-  const filter = { kinds: [SAVES_KIND], authors: [me], limit: 5 };
-  const relays = await outboxRelays(me, PROFILE_RELAYS);
-  const [own, index] = await Promise.all([
-    requestNewestWithReach(relays, filter, READ_MS, { enough: Math.floor(relays.length / 2) + 1 }),
-    searchOnce({ ...filter, search: "include:spam" }, { timeoutMs: INDEX_MS }),
-  ]);
-  const event = newestVersion(
-    [own.newest, ...index.events, lists.get(me)?.event, eventStore.getReplaceable(SAVES_KIND, me) as NostrEvent],
-    SAVES_KIND,
-    me,
-  );
-  const most = own.reach.answered.length * 2 > own.reach.asked.length;
-  // None on the relays we asked is none at all only where those are known to be theirs, or the index has none either.
-  const ours = !!event || !!relayListFromDb(me) || index.answered || identityHas(me, "createdInApp");
-  return { event, sure: most && ours };
-}
-
 async function open(account: BrainstormAccount, event: NostrEvent | null): Promise<Tags> {
   if (!event?.content) return [];
   const held = lists.get(account.pubkey);
   if (held?.locked && held.event?.id === event.id) return held.locked;
-  const cipher = isOldLock(event.content) ? account.nip04 : account.nip44;
-  if (!cipher) throw new Stopped("sealed");
-  const tags = tagsIn(await cipher.decrypt(account.pubkey, event.content));
-  if (!tags) throw new Stopped("sealed");
-  return tags;
+  return unlockWith(account, event.content, tagsIn);
 }
 
-async function lock(account: BrainstormAccount, locked: Tags, was: string): Promise<string> {
-  if (!locked.length) return "";
-  const plain = JSON.stringify(locked);
-  if (new TextEncoder().encode(plain).length > MOST_BYTES) throw new Stopped("full");
-  // As it was locked before: the app that wrote it may open no other.
-  const cipher = isOldLock(was) ? account.nip04 : account.nip44;
-  const content = await cipher?.encrypt(account.pubkey, plain);
-  if (!content) throw new Stopped("sealed");
-  return content;
-}
-
-function whyNot(error: unknown, account: BrainstormAccount): Failed {
-  if (error instanceof Stopped) return { success: false, why: error.why };
-  const failure = signerFailure(error, { heldHere: !hasExternalSigner(account) });
-  const why =
-    failure === "cancelled" || failure === "refused"
-      ? "declined"
-      : failure === "broken" || failure === "failed"
-        ? "sealed"
-        : "signer";
-  return { success: false, why };
-}
-
-/** Edits and openings, one at a time: each starts from the list the one before it left. */
-let queue: Promise<unknown> = Promise.resolve();
-function inTurn<T>(task: () => Promise<T>): Promise<T> {
-  const run = queue.then(task);
-  queue = run.catch(() => {});
-  return run;
-}
+const newest = (me: string) => newestOwn(me, LIST, lists.get(me)?.event);
+const inTurn = turns();
 
 /** Saves it, or takes it back. Shown at once, and undone where it fails. */
 export async function setSaved(event: MinimalEvent, on: boolean): Promise<SaveOutcome> {
@@ -212,10 +143,10 @@ export async function setSaved(event: MinimalEvent, on: boolean): Promise<SaveOu
       const signed = (await signAs(account, {
         kind: SAVES_KIND,
         tags: on ? tags : without(tags, target),
-        content: await lock(account, next, base?.content ?? ""),
+        content: next.length ? await lockAs(account, JSON.stringify(next), base?.content ?? "") : "",
         created_at: createdAtPast(base),
       })) as NostrEvent;
-      if (!(await publishToRelays(signed, [], ENOUGH)).success) throw new Stopped("unsent");
+      await sendList(signed);
       hold(me, { event: signed, locked: next });
       return { success: true };
     });

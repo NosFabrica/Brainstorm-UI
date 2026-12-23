@@ -21,6 +21,7 @@ import { summarizeResult } from "@/lib/resultSummary";
 import { splitFilters } from "@/lib/searchSyntax";
 import type { CapabilityModule, SearchShown, ToolCall } from "@/lib/assistant/types";
 import { postRef } from "@/lib/assistant/posts/posts";
+import { keptOutput, MY_SEARCHES, mySearchesTool, type KeptRead } from "@/lib/assistant/search/kept";
 import { byTalk, engagementOf, talkOf, type Engagement } from "@/lib/assistant/search/trending";
 
 export const SEARCH_RELAY = "search_relay";
@@ -109,6 +110,8 @@ export interface SearchBench {
   engagement?: (posts: NostrEvent[]) => Promise<{ events: NostrEvent[]; counts: (pubkey: string) => boolean }>;
   /** A search run in an earlier turn, while it is still in hand. */
   recall?: (id: string) => SearchRead | undefined;
+  /** Reads the searches on the person's dashboard, where they can keep them (./kept `my_searches`). */
+  kept?: () => Promise<KeptRead>;
 }
 
 /** What a chart counts by. */
@@ -695,7 +698,8 @@ export const search: CapabilityModule = {
     if (!bench) return null;
     const searches: SearchRead[] = [];
     const shown: SearchShown[] = [];
-    const all = [searchRelayTool(), chartSearchTool(), featureResultsTool()];
+    const kept = bench.kept ? [mySearchesTool] : [];
+    const all = [searchRelayTool(), chartSearchTool(), featureResultsTool(), ...kept];
     const searchedBefore = turn.history.some((m) => m.role === "tool" && m.name === SEARCH_RELAY);
     /** A search by its id: one of this turn's, or one an earlier turn ran, while it is in hand. */
     const searchOf = (id: unknown) => {
@@ -741,6 +745,17 @@ export const search: CapabilityModule = {
           };
         }
       }
+      if (call.name === MY_SEARCHES && bench.kept) {
+        turn.doing({ at: "searches" });
+        try {
+          return keptOutput(await bench.kept());
+        } catch {
+          return {
+            status: "error",
+            message: "Their saved searches couldn't be read just now. Say so, and that they can ask again.",
+          };
+        }
+      }
       const input = call.input as { search?: unknown } | null;
       const read = searchOf(input?.search);
       if (!read)
@@ -762,9 +777,9 @@ export const search: CapabilityModule = {
       id: "search",
       // A chart or a pick is of a search: until the conversation has one, neither is sent.
       get tools() {
-        return searches.length || searchedBefore ? all : [all[0]];
+        return searches.length || searchedBefore ? all : [all[0], ...kept];
       },
-      accepts: [...SEARCH_TOOLS],
+      accepts: [...SEARCH_TOOLS, ...kept.map((t) => t.name)],
       get later() {
         return searches.length || searchedBefore ? [] : [CHART_SEARCH, FEATURE_RESULTS];
       },

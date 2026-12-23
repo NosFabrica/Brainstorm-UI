@@ -37,6 +37,7 @@ import {
   ChevronDown,
   ChevronRight,
   History,
+  Lightbulb,
   Loader2,
   Maximize2,
   MessageSquarePlus,
@@ -115,6 +116,7 @@ import { HealthCard } from "@/components/items/assistant/health/HealthCard";
 import { ScreenCard } from "@/components/items/assistant/screens/ScreenCard";
 import type { SearchRead } from "@/lib/assistant/search/search";
 import { readScreen } from "@/services/assistant/screen";
+import { readKept } from "@/services/assistant/keptSearches";
 import { readEngagement, runAssistantSearch, searchPovNow } from "@/services/assistant/search";
 import { choiceLabel, settingOf, waitsForConfirm, type SettingChange } from "@/lib/assistant/settings/catalog";
 import { useOptionalTheme } from "@/lib/theme";
@@ -403,10 +405,10 @@ function useHelping(asked: HelpRequest | null, source: ModelSource, me: string |
     if (!source.connected) return asked.done({ setup: true });
     const { ask, signal } = asked;
     const write = async () => {
-      if ("photo" in ask) return describePhoto(chatCompletionsModel(source.connection()), ask, signal);
+      if ("photo" in ask) return describePhoto(chatCompletionsModel(source.connection("photo")), ask, signal);
       const around = me && needsAround(ask.how) ? await readAround(ask.on, me) : undefined;
       signal.throwIfAborted();
-      return helpWrite(chatCompletionsModel(source.connection()), ask, signal, around);
+      return helpWrite(chatCompletionsModel(source.connection("words")), ask, signal, around);
     };
     void write().then(asked.done, asked.failed);
   }, [asked, unknown, source, me]);
@@ -1501,6 +1503,8 @@ function Conversation({
             return talk;
           },
           recall: (id) => searched.current.get(id),
+          // eslint-disable-next-line no-restricted-syntax -- relay probe: what is new in them, counted as their dashboard counts it
+          ...(FEATURES.savedSearches && { kept: () => readKept(me, searchPovNow()) }),
         },
         // Its programs run in a sandbox of this page's, with reads only.
         ...(FEATURES.chatScreens && {
@@ -1772,7 +1776,11 @@ function Conversation({
       const read = await finding({ what, words: "", fresh: !!BROWSE[what].fresh });
       if (stop.signal.aborted) return;
       const any = read.things.length > 0 || read.feeds.length > 0;
-      ended(any ? [{ kind: "found", read }] : [], `${says}\n\n${browsedTold(read, ANSWERING)}`, any ? found : none);
+      ended(
+        any ? [{ kind: "found", read }] : [],
+        `${says}\n\n${browsedTold(read, { answers: ANSWERING, rsvps: FEATURES.rsvps })}`,
+        any ? found : none,
+      );
     } catch {
       if (stop.signal.aborted) return;
       ended([], says, "I couldn't look just now. Try again in a moment.");
@@ -2677,6 +2685,8 @@ function Conversation({
                 `Looking for ${step.name}…`
               ) : step?.at === "search" ? (
                 "Searching Brainstorm…"
+              ) : step?.at === "searches" ? (
+                "Looking through your saved searches…"
               ) : step?.at === "building" ? (
                 `Running “${step.title}”…`
               ) : step?.at === "relays" ? (
@@ -2826,6 +2836,25 @@ function Conversation({
               data-testid="add-by-asking-input"
             />
           </SkillBox>
+          {source.thinking && (
+            <button
+              type="button"
+              aria-pressed={source.thinking.on}
+              onClick={() => source.thinking?.set(!source.thinking.on)}
+              disabled={settingUp}
+              aria-label="Think longer"
+              title="Think longer: slower answers, and may use more of your plan"
+              className={cn(
+                "flex h-8 w-8 shrink-0 items-center justify-center rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-primary/40 disabled:opacity-50",
+                source.thinking.on
+                  ? "bg-brand-primary/10 text-brand-deep dark:bg-brand-primary/25 dark:text-brand-link"
+                  : "text-slate-600 hover:bg-slate-100 hover:text-slate-900 dark:text-slate-300 dark:hover:bg-slate-800 dark:hover:text-slate-100",
+              )}
+              data-testid="assistant-think-longer"
+            >
+              <Lightbulb className="h-[18px] w-[18px]" aria-hidden />
+            </button>
+          )}
           <Button
             type="submit"
             size="icon"

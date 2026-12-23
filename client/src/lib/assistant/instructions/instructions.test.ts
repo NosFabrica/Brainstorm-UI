@@ -75,7 +75,10 @@ async function everyTool(): Promise<Set<string>> {
       href: "/",
     }),
     settings: async () => ({ kind: "choice", value: "" }),
-    search: { run: async () => ({ found: [], more: false }) },
+    search: {
+      run: async () => ({ found: [], more: false }),
+      kept: async () => ({ locked: false, searches: [] }),
+    },
     screens: {
       run: async () => Promise.reject(new Error("not here")),
       recall: () => undefined,

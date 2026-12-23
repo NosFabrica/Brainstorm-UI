@@ -316,6 +316,22 @@ export const TOOL_CASES: ToolCase[] = [
     instruction: "find.saved",
   },
   {
+    id: "search-keep-one",
+    capability: "search",
+    says: "keep an eye on new posts about night trams for me",
+    wants: [{ tool: "search_relay", input: { query: "night trams", sort: "recent" } }],
+    avoids: ["draft_post", "find_things"],
+    instruction: "search.keeping",
+  },
+  {
+    id: "search-my-kept",
+    capability: "search",
+    says: "anything new in my saved searches?",
+    wants: [{ tool: "my_searches" }],
+    avoids: ["my_saves"],
+    instruction: "search.keeping",
+  },
+  {
     id: "find-places",
     capability: "find",
     says: "where can I get coffee in Lisbon?",
