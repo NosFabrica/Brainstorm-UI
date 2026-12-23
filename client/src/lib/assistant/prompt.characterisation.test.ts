@@ -37,6 +37,10 @@ const EVERYTHING: Partial<TurnDeps<Listed>> = {
   settings: async () => ({ kind: "choice", value: "" }),
   search: { run: async () => ({ found: [], more: false }) },
   relays: { me: "a".repeat(64) } as RelayBench,
+  events: {
+    me: "a".repeat(64),
+    read: { request: async () => Promise.reject(new Error("not here")), from: async () => [] },
+  },
   voice: { posts: async () => ["gm, coffee first", "rain again"] },
 };
 
@@ -103,6 +107,18 @@ const CONFIGS: [string, Partial<TurnDeps<Listed>>][] = [
         inThread: async () => [],
         seen: async () => [],
         standing: async () => ({ already: new Set<string>() }),
+      },
+    },
+  ],
+  // Where proposing any event is on (config/featureFlags): staging, and not yet the public site.
+  [
+    "Everything the drawer offers, with signing any event switched on",
+    {
+      ...EVERYTHING,
+      here: BOOKS,
+      events: {
+        ...EVERYTHING.events!,
+        write: { newest: async () => null, relay: (url) => url, held: () => undefined },
       },
     },
   ],

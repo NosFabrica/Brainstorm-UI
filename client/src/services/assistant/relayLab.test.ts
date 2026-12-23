@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import { finalizeEvent, generateSecretKey, getPublicKey, verifyEvent } from "nostr-tools/pure";
 import { createRumor, createSeal, createWrap } from "nostr-tools/nip59";
 import { inboxRelay } from "@/test/fakeInboxRelay";
-import { LabRefusal, RelayLab, labRelayUrl } from "./relayLab";
+import { LAB_LIMITS, LabRefusal, RelayLab, labRelayUrl, type LabSocket } from "./relayLab";
 
 const RELAY = "wss://inbox.example.com/";
 
@@ -136,10 +136,41 @@ describe("RelayLab on a DM inbox relay", () => {
 
   it("talks to so many relays a turn, and no more", async () => {
     const { lab } = labWith(inboxRelay(RELAY), { socket: () => inboxRelay(RELAY).open() });
-    for (let i = 0; i < 8; i++) await lab.request(`wss://r${i}.example.com`, [{ kinds: [1] }]);
-    await expect(lab.request("wss://r9.example.com", [{ kinds: [1] }])).rejects.toThrow(/8 relays this turn/);
+    for (let i = 0; i < LAB_LIMITS.relays; i++) await lab.request(`wss://r${i}.example.com`, [{ kinds: [1] }]);
+    await expect(lab.request("wss://one-more.example.com", [{ kinds: [1] }])).rejects.toThrow(/16 relays this turn/);
     // One already talked to is still fine.
     await expect(lab.request("wss://r0.example.com/", [{ kinds: [1] }])).resolves.toBeTruthy();
+  });
+
+  it("still refuses an altered copy of an event another relay sent whole", async () => {
+    const real = finalizeEvent({ kind: 1, content: "yes", tags: [], created_at: 1 }, generateSecretKey());
+    const copy = (over: object) => JSON.stringify({ ...JSON.parse(JSON.stringify(real)), ...over });
+    const sends: Record<string, string> = { a: copy({}), b: copy({}), c: copy({ content: "no" }) };
+    const { lab } = labWith(undefined, {
+      socket: (url) => {
+        const socket: LabSocket = {
+          readyState: 1,
+          close: () => {},
+          onopen: null,
+          onmessage: null,
+          onerror: null,
+          onclose: null,
+          send: (data) => {
+            const [verb, id] = JSON.parse(data) as string[];
+            if (verb !== "REQ") return;
+            const say = (text: string) => queueMicrotask(() => socket.onmessage?.({ data: text }));
+            say(`["EVENT",${JSON.stringify(id)},${sends[new URL(url).hostname[0]]}]`);
+            say(JSON.stringify(["EOSE", id]));
+          },
+        };
+        queueMicrotask(() => socket.onopen?.({}));
+        return socket;
+      },
+    });
+    const ask = (host: string) => lab.request(`wss://${host}.example.com`, [{ kinds: [1] }]);
+    expect(await ask("a")).toMatchObject({ invalid: 0, events: [{ id: real.id }] });
+    expect(await ask("b")).toMatchObject({ invalid: 0, events: [{ id: real.id }] });
+    expect(await ask("c")).toMatchObject({ invalid: 1, events: [] });
   });
 
   it("logs each thing done, AUTH as the person included", async () => {

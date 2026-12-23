@@ -26,6 +26,7 @@ import type { FindWhat, FoundThing, ThingAct } from "@/lib/assistant/find/find";
 import type { NoticeShown } from "@/lib/assistant/notices/notices";
 import type { ReadScreen } from "@/lib/assistant/screen/screen";
 import type { SettingValue } from "@/lib/assistant/settings/catalog";
+import type { EventBench } from "@/lib/assistant/events/events";
 import { RelayLab } from "@/services/assistant/relayLab";
 import { LISTS } from "./fixtures";
 
@@ -212,6 +213,46 @@ function evalRelays() {
       };
     }) satisfies RelayLab["publish"],
   });
+}
+
+/** The person's own profile and relay list, as every relay has them; nothing else is found. */
+function evalEvents(): EventBench {
+  const me = "f".repeat(64);
+  const mine = (kind: number, content: string, tags: string[][], created_at: number): NostrEvent => ({
+    id: String(kind).padStart(64, "e"),
+    pubkey: me,
+    kind,
+    content,
+    tags,
+    created_at,
+    sig: "s",
+  });
+  const all = [
+    mine(0, JSON.stringify({ name: "ana", about: "Trams.", website: "https://trams.example" }), [], 1_772_539_200),
+    mine(10002, "", [["r", "wss://relay.damus.io"], ["r", "wss://nos.lol"]], 1_760_000_000), // prettier-ignore
+  ];
+  return {
+    me,
+    who: { profile: all[0] },
+    read: {
+      from: async () => ["wss://search.brainstorm.world/", "wss://relay.damus.io/"],
+      request: async (relay, filters) => ({
+        relay,
+        as: "none",
+        ended: "eose",
+        events: all.filter((e) => filters.some((f) => !f.ids && (!f.kinds || (f.kinds as number[]).includes(e.kind)))),
+        invalid: 0,
+        dropped: 0,
+        notices: [],
+        ms: 60,
+      }),
+    },
+    write: {
+      newest: async (kind) => all.find((e) => e.kind === kind) ?? null,
+      relay: (url) => url,
+      held: () => undefined,
+    },
+  };
 }
 
 export function evalDeps(model: Model): TurnDeps<Listed> {
@@ -434,6 +475,7 @@ export function evalDeps(model: Model): TurnDeps<Listed> {
       }),
     },
     relays: evalRelays(),
+    events: evalEvents(),
     tail: () => "eval",
   };
 }

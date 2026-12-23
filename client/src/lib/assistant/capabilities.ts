@@ -9,6 +9,7 @@ import { actions } from "@/lib/assistant/actions/actions";
 import { posts } from "@/lib/assistant/posts/posts";
 import { making } from "@/lib/assistant/making/making";
 import { articles } from "@/lib/assistant/articles/articles";
+import { events } from "@/lib/assistant/events/events";
 import { feed } from "@/lib/assistant/feed/feed";
 import { find } from "@/lib/assistant/find/find";
 import { health } from "@/lib/assistant/health/health";
@@ -37,6 +38,7 @@ export const CAPABILITIES: readonly CapabilityModule[] = [
   find,
   search,
   screens,
+  events,
   relays,
   screen,
   // Last: what is said last in the prompt weighs most on how a draft is written.
@@ -51,6 +53,7 @@ export const ENDINGS_FIRST: readonly string[] = [
   "lists",
   "posts",
   "actions",
+  "events",
   "screens",
   "making",
   "articles",

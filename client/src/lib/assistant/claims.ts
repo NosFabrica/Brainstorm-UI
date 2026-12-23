@@ -21,7 +21,7 @@ const I_HAVE = "\\bI(?:['’]ve| have)?(?: just| now| also)? ";
 export const DRAFTED: Claim = {
   said: /\bdrafted\b/i,
   // The next part of an article is drafted as a change to it.
-  by: /^(?:draft_|change_article$)/,
+  by: /^(?:draft_|change_article$|propose_nostr_event$)/,
   not: "nothing was drafted, and there is no card for them to read",
   instead: "I couldn't get that drafted. Try saying what to add another way.",
 };

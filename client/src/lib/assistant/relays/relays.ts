@@ -8,6 +8,9 @@
  * one does, one short tool stands for them (`work_with_relays`). Called, it offers them from the
  * next step on, and in every later turn of the conversation. A model that calls one of them
  * directly is answered all the same.
+ *
+ * Reading a NIP is offered beside it where events can be read and proposed (lib/assistant/events):
+ * what a kind holds is looked up there, and doing so starts no check.
  */
 import type { AgentMessage, CapabilityModule, ToolSpec } from "@/lib/assistant/types";
 import { READ_NIP, RELAY_TOOLS, relayOutputShort, relayTools, runRelayTool } from "./tools";
@@ -21,18 +24,17 @@ const LAST_STEP =
 const RELAYS_STOPPED =
   "I ran out of steps before I could finish. The relay checks I ran are listed above: ask me to carry on and I'll pick up from there.";
 
-function gateTool(): ToolSpec {
+function gateTool(readsElsewhere: boolean): ToolSpec {
   return {
     name: WORK_WITH_RELAYS,
-    description:
-      "Work with Nostr relays directly, as a client does: read the NIPs, read a relay's NIP-11 document, make test keys, ask relays for events and send them events, to check how relays behave (the person's DM inbox relays, their relay list, a relay they name). Call this first: the relay tools are offered from your next step on.",
+    description: `Work with Nostr relays directly, as a client does: read the NIPs, read a relay's NIP-11 document, make test keys, ask relays for events and send them events, to check how relays behave (the person's DM inbox relays, their relay list, a relay they name). Call this first: the relay tools are offered from your next step on.${readsElsewhere ? " Not needed to read events or a NIP." : ""}`,
     inputSchema: { type: "object", properties: {}, additionalProperties: false },
   };
 }
 
 /** Whether the conversation has worked with relays already: then their tools are offered from the start. */
-const workedWithRelays = (history: AgentMessage[]) =>
-  history.some((m) => m.role === "tool" && (m.name === WORK_WITH_RELAYS || RELAY_TOOLS.includes(m.name)));
+const workedWithRelays = (history: AgentMessage[], opens: (name: string) => boolean) =>
+  history.some((m) => m.role === "tool" && opens(m.name));
 
 export const relays: CapabilityModule = {
   id: "relays",
@@ -40,24 +42,29 @@ export const relays: CapabilityModule = {
   open: (deps, turn) => {
     const bench = deps.relays;
     if (!bench) return null;
-    let opened = workedWithRelays(turn.history);
+    // Where NIPs are read for events too, reading one is no start on a check of relays.
+    const nips = !!deps.events;
+    const opens = (name: string) =>
+      name === WORK_WITH_RELAYS || (RELAY_TOOLS.includes(name) && !(nips && name === READ_NIP));
+    let opened = workedWithRelays(turn.history, opens);
     const all = relayTools();
+    const atFirst = [gateTool(nips), ...(nips ? all.filter((t) => t.name === READ_NIP) : [])];
     return {
       id: "relays",
       get tools() {
-        return opened ? all : [gateTool()];
+        return opened ? all : atFirst;
       },
       accepts: [WORK_WITH_RELAYS, ...RELAY_TOOLS],
       rules: [],
       // Said last: it is the person's own, and what comes before it is the same for everyone.
       get context() {
-        return opened ? [`The person's pubkey is ${bench.me}: "me" to the relay tools.`] : [];
+        return opened && !deps.events ? [`The person's pubkey is ${bench.me}: "me" to the relay tools.`] : [];
       },
       long: { steps: RELAY_STEPS, lastStep: LAST_STEP, stopped: RELAYS_STOPPED },
       // In the order asked: a case that reads what the call before it sent finds it sent.
       queue: () => "relays",
       run: async (call) => {
-        opened = true;
+        if (opens(call.name)) opened = true;
         if (call.name === WORK_WITH_RELAYS)
           return {
             status: "ready",

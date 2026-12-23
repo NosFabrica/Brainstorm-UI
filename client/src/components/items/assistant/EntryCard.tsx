@@ -16,7 +16,10 @@ import { FeaturedResults, SearchChartCard, SearchEntryCard } from "./search/Sear
 /** The entries drawn here: those of the conversation that hold no proposal and aren't words. */
 export type Shown = Exclude<
   Entry,
-  { kind: "you" | "assistant" | "results" | "post" | "act" | "setting" | "screen" | "health" | "article" | "plan" }
+  {
+    kind:
+      "you" | "assistant" | "results" | "post" | "act" | "event" | "setting" | "screen" | "health" | "article" | "plan";
+  }
 >;
 
 export function ShownEntry({
