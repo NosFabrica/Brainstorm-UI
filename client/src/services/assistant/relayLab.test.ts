@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import { finalizeEvent, generateSecretKey, getPublicKey, verifyEvent } from "nostr-tools/pure";
 import { createRumor, createSeal, createWrap } from "nostr-tools/nip59";
 import { inboxRelay } from "@/test/fakeInboxRelay";
-import { LabRefusal, RelayLab, labRelayUrl } from "./relayLab";
+import { LAB_LIMITS, LabRefusal, RelayLab, labRelayUrl } from "./relayLab";
 
 const RELAY = "wss://inbox.example.com/";
 
@@ -136,8 +136,8 @@ describe("RelayLab on a DM inbox relay", () => {
 
   it("talks to so many relays a turn, and no more", async () => {
     const { lab } = labWith(inboxRelay(RELAY), { socket: () => inboxRelay(RELAY).open() });
-    for (let i = 0; i < 8; i++) await lab.request(`wss://r${i}.example.com`, [{ kinds: [1] }]);
-    await expect(lab.request("wss://r9.example.com", [{ kinds: [1] }])).rejects.toThrow(/8 relays this turn/);
+    for (let i = 0; i < LAB_LIMITS.relays; i++) await lab.request(`wss://r${i}.example.com`, [{ kinds: [1] }]);
+    await expect(lab.request("wss://one-more.example.com", [{ kinds: [1] }])).rejects.toThrow(/16 relays this turn/);
     // One already talked to is still fine.
     await expect(lab.request("wss://r0.example.com/", [{ kinds: [1] }])).resolves.toBeTruthy();
   });

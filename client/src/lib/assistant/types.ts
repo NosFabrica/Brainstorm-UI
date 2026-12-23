@@ -18,6 +18,8 @@ import type { ScreenBench } from "@/lib/assistant/screen/screen";
 import type { Find, FindRead, FindWhat, Going, Saves } from "@/lib/assistant/find/find";
 import type { HealthRead } from "@/lib/accountHealth";
 import type { NoticesRead, ReadNotices } from "@/lib/assistant/notices/notices";
+import type { EventBench } from "@/lib/assistant/events/events";
+import type { EventProposal } from "@/lib/assistant/events/propose";
 import type { RelayBench } from "@/lib/assistant/relays/tools";
 import type { SearchBench, SearchChart, SearchFeature, SearchRead } from "@/lib/assistant/search/search";
 import type { ScreensBench, ScreenMade } from "@/lib/assistant/screens/screens";
@@ -187,6 +189,11 @@ export interface TurnDeps<T extends { tags: string[][] }> {
    */
   relays?: RelayBench;
   /**
+   * Reads any event from relays, and proposes one of any kind for the person to sign (lib/assistant/events).
+   * Nothing is signed in the turn: a proposal is handed back in its `proposals`.
+   */
+  events?: EventBench;
+  /**
    * Searches Brainstorm's relay, where it may (`search_relay`, and the charts and picks made of
    * what it finds). Reads only.
    */
@@ -236,6 +243,8 @@ export interface TurnParts<T> {
   posts: PostDraft[];
   /** What the turn proposed doing to people and posts, for the person to press, in the order proposed. */
   acts: Act[];
+  /** The Nostr events the turn proposed, of any kind, for the person to sign, in the order proposed. */
+  proposals: EventProposal[];
   /** The events and polls drafted in the turn, the same way. */
   made: MadeDraft[];
   /** The articles the turn drafted or suggested changes to: each once, as it last was. */

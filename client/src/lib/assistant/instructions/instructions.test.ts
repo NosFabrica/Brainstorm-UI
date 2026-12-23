@@ -88,6 +88,11 @@ async function everyTool(): Promise<Set<string>> {
       kept: () => [],
     },
     relays: { me: "a".repeat(64) } as RelayBench,
+    events: {
+      me: "a".repeat(64),
+      read: { request: async () => Promise.reject(new Error("not here")), from: async () => [] },
+      write: { newest: async () => null, relay: (url) => url, held: () => undefined },
+    },
     screen: { on: { kind: "topic", tag: "trams" }, read: async () => ({ found: [], total: 0 }) },
     tail: () => "t",
   };

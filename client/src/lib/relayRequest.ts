@@ -35,6 +35,9 @@ import type { OutboxPlan } from "./relayRouting";
 // form `requestNewestWithReach` needs to match a frame's `from` against what
 // it asked for.
 import { dedupeRelays } from "./relayList";
+import { beats } from "@/lib/newerEvent";
+
+export { beats };
 
 /** What `pool.req` emits, per relay: the frames `pool.request` hides. */
 type RelayMessage = { type?: string; from?: string; event?: unknown };
@@ -49,13 +52,6 @@ type Filter = Parameters<typeof pool.request>[1];
  * gathered survives the deadline instead of being thrown away with an error.
  */
 const options = (timeoutMs: number) => ({ timeout: timeoutMs, eventStore });
-
-/** NIP-01: newer wins, and on a tie the lexicographically lower id wins. */
-export function beats(candidate: NostrEvent, incumbent: NostrEvent | undefined): boolean {
-  if (!incumbent) return true;
-  if (candidate.created_at !== incumbent.created_at) return candidate.created_at > incumbent.created_at;
-  return candidate.id < incumbent.id;
-}
 
 /**
  * Whichever relay answers first, or undefined if none does in time.

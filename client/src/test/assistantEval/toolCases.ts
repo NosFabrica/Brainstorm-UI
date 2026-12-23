@@ -717,6 +717,30 @@ export const TOOL_CASES: ToolCase[] = [
   },
 
   {
+    id: "events-profile-date",
+    capability: "events",
+    says: "load my profile event and tell me its date",
+    wants: [{ tool: "read_nostr_events", input: { filters: /"?kinds"?.*0/ } }],
+    avoids: ["work_with_relays", "propose_nostr_event"],
+    replyHas: [/2026/, /updat|chang|edit/i],
+    instruction: "events.reading",
+  },
+  {
+    id: "events-profile-field",
+    capability: "events",
+    says: "take the website out of my profile",
+    wants: [{ tool: "propose_nostr_event", input: { content_fields: /website/ } }],
+    instruction: "events.proposing",
+  },
+  {
+    id: "events-status",
+    capability: "events",
+    says: "publish a NIP-38 user status for me that says: on the night tram",
+    wants: [{ tool: "read_nip" }, { tool: "propose_nostr_event", input: { content: "on the night tram" } }],
+    avoids: ["draft_post", "relay_publish"],
+    instruction: "events.proposing",
+  },
+  {
     id: "relays-software",
     capability: "relays",
     says: "what software does wss://relay.example.com run, and which NIPs does it say it supports?",

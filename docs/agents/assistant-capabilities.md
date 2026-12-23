@@ -87,7 +87,7 @@ export const notes: CapabilityModule = {
 What a `Capability` can say, all optional but `id`, `tools`, `rules` and `run` (`types.ts` has each field's doc):
 
 - `tools`: a getter is fine. It is read before every model call, so a capability can offer more once it has
-  started. Relays offer one `work_with_relays` gate, then the relay tools; screens do the same.
+  started. Relays offer one `work_with_relays` gate (and `read_nip`), then the relay tools; screens do the same.
 - `accepts`: tool names it runs though they aren't offered just now.
 - `later`: of those, the ones offered once there is something to use them on (`chart_search`, once a search
   has been run). Instructions that name them are told and found meanwhile.
@@ -215,6 +215,10 @@ choices of its own (an article's angles, which book) uses `ChoiceList` as well, 
   servers take what is sent is tested by the card's "Test sending" alone (`services/assistant/healthRelays.ts`,
   `healthFiles.ts`), which writes nothing new in the person's name. Staging first (`chatHealth`).
 - **Reads go through the EventStore or `askOnce`** (ADR 0005). The lint rule scans `lib/` and `services/`.
+- **Any event can be read, and any kind proposed** ([ADR 0018](../adr/0018-the-assistant-reads-any-event-and-proposes-any-kind.md),
+  `lib/assistant/events/`). Before adding a tool that only reads one kind, check that `read_nostr_events` doesn't answer it
+  already. `propose_nostr_event` signs nothing; a kind that must never be signed from the chat is a line in `cantSign`
+  (`events/kinds.ts`). Staging first (`chatSigning`).
 - **Anything done to people or posts is an `Act`** ([ADR 0017](../adr/0017-the-assistant-proposes-acts-and-the-person-signs.md)):
   proposed by a tool, or offered by name from a screen, and signed only by its card's press. A new one goes there, not
   in a tool that signs.

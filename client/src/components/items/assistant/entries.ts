@@ -13,10 +13,12 @@ import type { NoticesRead } from "@/lib/assistant/notices/notices";
 import type { SettingChange } from "@/lib/assistant/settings/catalog";
 import type { ScreenMade } from "@/lib/assistant/screens/screens";
 import type { LabAction } from "@/services/assistant/relayLab";
+import type { EventProposal } from "@/lib/assistant/events/propose";
 import type { Act } from "@/lib/assistant/actions/act";
 import { actEntries, type ActEntry } from "./actions/entries";
 import type { ArticleMade, ArticlePlan } from "@/lib/assistant/articles/articles";
 import { articleEntries, type ArticleEntry, type PlanEntry } from "./articles/entries";
+import { eventEntries, type EventEntry } from "./events/entries";
 import { feedEntries, keepFeeds, type FeedEntry } from "./feed/entries";
 import { foundEntries, keepFound, type FoundEntry } from "./find/entries";
 import { healthEntries, type HealthEntry } from "./health/entries";
@@ -44,6 +46,7 @@ export type Entry =
   | ResultsEntry
   | PostEntry
   | ActEntry
+  | EventEntry
   | ArticleEntry
   | PlanEntry
   | FeedEntry
@@ -62,6 +65,7 @@ export type Entry =
 export interface TurnMade {
   posts: PostDraft[];
   acts: Act[];
+  proposals: EventProposal[];
   articles: ArticleMade[];
   plans: ArticlePlan[];
   feed: FeedRead | null;
@@ -79,6 +83,7 @@ export interface TurnMade {
 export const turnEntries = ({
   posts,
   acts,
+  proposals,
   articles,
   plans,
   feed,
@@ -100,6 +105,7 @@ export const turnEntries = ({
   ...screenEntries(screens),
   ...postEntries(posts),
   ...actEntries(acts),
+  ...eventEntries(proposals),
   ...articleEntries(articles, plans),
   ...settingEntries(changes),
   ...pageEntries(page),

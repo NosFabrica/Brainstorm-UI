@@ -21,6 +21,7 @@ import type { PostWords } from "@/lib/postTemplate";
 import type { ThreadSent } from "@/services/notes";
 import { withAnswersShort } from "@/lib/assistant/turn";
 import type { HeldAct } from "@/lib/assistant/actions/act";
+import { isHeldEvent, keepEvents, type HeldEvent } from "@/lib/assistant/events/propose";
 import { isHeldAct, keepActs } from "./actions/entries";
 import { keptEntries, type Entry } from "./entries";
 
@@ -72,6 +73,8 @@ export interface SavedConversation {
    * none, where it has none.
    */
   acts?: HeldAct[];
+  /** The Nostr events proposed in it for the person to sign: none, where it has none. */
+  events?: HeldEvent[];
   /** What was published, by the draft it was: an item, or a post. */
   added: Record<string, NostrEvent>;
   /** Every post of each thread that was published, by the draft it was; its first is in `added` too. */
@@ -325,6 +328,7 @@ const conversationOf = (kept: unknown): SavedConversation | null => {
           changes: c.changes.filter((h) => typeof h?.id === "string" && !!settingOf(h.setting)),
         }),
         ...(Array.isArray(c.acts) && { acts: c.acts.filter(isHeldAct) }),
+        ...(Array.isArray(c.events) && { events: c.events.filter(isHeldEvent) }),
         added: c.added ?? {},
         ...(c.threads && typeof c.threads === "object" && { threads: c.threads }),
         ...(Array.isArray(c.deleted) && { deleted: c.deleted.filter((key) => typeof key === "string") }),
@@ -348,7 +352,8 @@ const summaryOf = (id: string, conversation: SavedConversation): ChatSummary => 
     conversation.drafts.length +
     (conversation.posts?.length ?? 0) +
     (conversation.changes?.filter((c) => c.state === "waiting").length ?? 0) +
-    (conversation.acts?.filter((a) => a.state === "waiting").length ?? 0),
+    (conversation.acts?.filter((a) => a.state === "waiting").length ?? 0) +
+    (conversation.events?.filter((e) => e.state === "waiting").length ?? 0),
 });
 
 function listed(pubkey: string): ChatSummary[] {
@@ -464,7 +469,8 @@ export function saveConversation(
       !conversation.drafts.length &&
       !conversation.posts?.length &&
       !conversation.changes?.length &&
-      !conversation.acts?.length
+      !conversation.acts?.length &&
+      !conversation.events?.length
     ) {
       // Nothing in it is nothing to go back to.
       if (localStorage.getItem(row) !== null || listed(pubkey).some((chat) => chat.id === id)) {
@@ -479,6 +485,7 @@ export function saveConversation(
       const kept: SavedConversation = {
         ...conversation,
         ...(conversation.acts?.length && { acts: keepActs(conversation.acts) }),
+        ...(conversation.events?.length && { events: keepEvents(conversation.events) }),
         entries: keptEntries(conversation.entries.slice(-MAX_ENTRIES)),
         // The model's own record can't be cut mid-exchange, so past the limit it starts again. Each
         // tool's earlier answers are kept as the next turn would send them (lib/assistant `short`).

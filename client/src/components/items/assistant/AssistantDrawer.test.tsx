@@ -42,6 +42,7 @@ const {
   settingNow,
   settingApply,
   actRun,
+  eventSign,
   actUndo,
 } = vi.hoisted(() => ({
   CURATOR: "b83a28b7e4e5d20bd960c5faeb6625f95529166b8bdb045d42634a2f35919450",
@@ -121,6 +122,7 @@ const {
   settingNow: vi.fn(),
   settingApply: vi.fn(),
   actRun: vi.fn(),
+  eventSign: vi.fn(),
   actUndo: vi.fn(),
 }));
 
@@ -173,6 +175,15 @@ vi.mock("@/services/assistant/actions", () => ({
   standingOf: async () => ({ already: new Set() }),
   runAct: (...args: unknown[]) => actRun(...args),
   undoAct: (...args: unknown[]) => actUndo(...args),
+}));
+vi.mock("@/services/assistant/events", () => ({
+  eventsOn: (me: string) => ({
+    me,
+    read: { request: async () => Promise.reject(new Error("not here")), from: async () => [] },
+    write: { newest: async () => null, relay: (url: string) => url, held: () => undefined },
+  }),
+  signEvent: (...args: unknown[]) => eventSign(...args),
+  deleteEvent: async (event: object) => ({ ...event, state: "undone" }),
 }));
 vi.mock("@/services/assistant/settings", () => ({
   readSetting: (...args: unknown[]) => settingNow(...args),
@@ -948,6 +959,34 @@ describe("the Brainstorm Assistant", () => {
     });
     expect(await screen.findByTestId("add-by-asking-added")).toBeInTheDocument();
     expect(screen.queryByTestId("add-by-asking-publish")).toBeNull();
+  });
+
+  it("shows an event it proposes, kept with its conversation, and signs it at the press alone", async () => {
+    const input = { kind: 30315, d: "general", content: "on the night tram" };
+    state.replies = [
+      { text: null, toolCalls: [{ id: "e", name: "propose_nostr_event", input }] },
+      says("Look it over."),
+      says("Good."),
+    ];
+    eventSign.mockImplementation(async (event: object) => ({ ...event, state: "done", signed: { id: "f".repeat(64), kind: 30315, pubkey: state.me, tags: [["d", "general"]], content: "", created_at: 1, sig: "s" } })); // prettier-ignore
+    const { unmount } = anywhere();
+    await ask("set my status");
+    expect(await screen.findByTestId("event-content")).toHaveTextContent("on the night tram");
+    unmount();
+    anywhere();
+    const user = await open();
+    const card = await screen.findByTestId("event-card");
+    expect(eventSign).not.toHaveBeenCalled();
+    await user.click(screen.getByTestId("event-sign"));
+    await waitFor(() => expect(card).toHaveAttribute("data-state", "done"));
+    expect(eventSign.mock.calls).toEqual([
+      [expect.objectContaining({ kind: 30315, content: input.content }), state.me],
+    ]);
+    await say(user, "thanks");
+    await screen.findByText("Good.");
+    expect(JSON.stringify((state.asked.at(-1) as { messages: unknown[] }).messages)).toContain(
+      "signed by the person and published",
+    );
   });
 
   describe("doing things to people", () => {

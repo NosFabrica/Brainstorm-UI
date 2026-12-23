@@ -138,6 +138,9 @@ import { ActCard } from "@/components/acts/ActCard";
 import { PROPOSE_ACTION } from "@/lib/assistant/actions/actions";
 import { ACTS_ON } from "@/lib/assistant/actions/allowed";
 import { actsNote, held as heldAct, withSettled, type HeldAct } from "@/lib/assistant/actions/act";
+import { eventsNote, heldEvent, withEventSettled, withEvents, type HeldEvent } from "@/lib/assistant/events/propose";
+import { EventCard } from "@/components/items/assistant/events/EventCard";
+import { deleteEvent, eventsOn, signEvent } from "@/services/assistant/events";
 import { withActs } from "@/components/items/assistant/actions/entries";
 import { findPeople, findPost, type Contacts, type SeenPost } from "@/services/assistant/posts";
 import { deletePost, publishMade, publishNote, publishThread } from "@/services/notes";
@@ -843,6 +846,8 @@ function Conversation({
   const [changes, setChanges] = useState<HeldChange[]>(kept.changes ?? []);
   // What it proposed doing to people and posts, and what was done from its screens' buttons.
   const [acts, setActs] = useState<HeldAct[]>(kept.acts ?? []);
+  // The Nostr events it proposed for the person to sign, and how each went.
+  const [events, setEvents] = useState<HeldEvent[]>(kept.events ?? []);
   // What was published, by the draft it was.
   const [added, setAdded] = useState<Record<string, NostrEvent>>(kept.added);
   // Which of those relays were then asked to delete.
@@ -861,12 +866,13 @@ function Conversation({
       posts,
       changes,
       ...(acts.length && { acts }),
+      ...(events.length && { events }),
       added,
       ...(deleted.length && { deleted }),
       ...(Object.keys(threads).length && { threads }),
       ...(unheard && { unheard }),
     });
-  }, [me, chatId, entries, messages, held, posts, changes, acts, added, deleted, threads, unheard]);
+  }, [me, chatId, entries, messages, held, posts, changes, acts, events, added, deleted, threads, unheard]);
   // A turn sent from an earlier showing of this conversation finishes into what is kept of it
   // (`send`): this showing reads it from there.
   useEffect(
@@ -879,6 +885,7 @@ function Conversation({
         setPosts(now.posts ?? []);
         setChanges(now.changes ?? []);
         setActs(now.acts ?? []);
+        setEvents(now.events ?? []);
         setAdded(now.added);
         setDeleted(now.deleted ?? []);
         setThreads(now.threads ?? {});
@@ -1071,6 +1078,7 @@ function Conversation({
     setPosts(now.posts ?? []);
     setChanges(now.changes ?? []);
     setActs(now.acts ?? []);
+    setEvents(now.events ?? []);
     setAdded(now.added);
     setDeleted(now.deleted ?? []);
     setThreads(now.threads ?? {});
@@ -1087,7 +1095,11 @@ function Conversation({
   };
   // A new one, unless this one is: nothing has been said in it.
   const newChat = () =>
-    openChat(entries.length || held.length || posts.length || changes.length || acts.length ? newChatId() : chatId);
+    openChat(
+      entries.length || held.length || posts.length || changes.length || acts.length || events.length
+        ? newChatId()
+        : chatId,
+    );
   /** An account check tested from its card, put in the conversation it stands in, whichever is open by then. */
   const testedIn = (chat: string, was: HealthEntry, now: HealthEntry) => {
     const put = (all: Entry[]) => all.map((e) => (e.kind === "health" && e.read.at === was.read.at ? now : e));
@@ -1263,6 +1275,10 @@ function Conversation({
       const actsHeard = new Map(actsNews.map((a) => [a.id, a.state]));
       const actsTold = (was: HeldAct[]) =>
         was.map((a) => (actsHeard.has(a.id) ? { ...a, heard: actsHeard.get(a.id)! } : a));
+      // And of the events they signed, or didn't.
+      const eventsNews = events.filter((e) => e.state !== e.heard);
+      const eventsHeard = new Map(eventsNews.map((e) => [e.id, e.state]));
+      const eventsTold = (was: HeldEvent[]) => was.map((e) => ({ ...e, heard: eventsHeard.get(e.id) ?? e.heard }));
       const heard = [
         toModel,
         ...(aside ? [aside] : []),
@@ -1272,6 +1288,7 @@ function Conversation({
             ]
           : []),
         ...(actsNews.length ? [actsNote(actsNews)] : []),
+        ...(eventsNews.length ? [eventsNote(eventsNews)] : []),
         ...(changed.length
           ? [
               `[Since your last message the person changed these drafts by hand: ${JSON.stringify(changed)}. Keep their changes unless they ask for others.]`,
@@ -1495,6 +1512,8 @@ function Conversation({
         // eslint-disable-next-line no-restricted-syntax -- relay probe: the list a change is asked against, read before the person signs it
         settings: (key) => readSetting(settingOf(key)!, settingsEnv()),
         relays: lab,
+        // eslint-disable-next-line no-restricted-syntax -- relay probe: what each relay holds is what is asked, and the version a proposal is made over
+        events: eventsOn(me, lab, (id) => events.find((e) => e.id === id)),
         // Searched here, in the browser, as their Search page searches: through the perspective it uses.
         search: {
           // One ask a window for the same search: asked again at once, it is the same answer.
@@ -1672,6 +1691,7 @@ function Conversation({
               turn.acts.map((a) => heldAct(a, "waiting")),
               signingIn(me, asked),
             )(actsTold(left.acts ?? [])),
+            events: withEvents(turn.proposals.map(heldEvent), signingIn(me, asked))(eventsTold(left.events ?? [])),
             entries: withTurn(left.entries, [
               ...results,
               ...turnEntries({ ...turn, posts: keptPosts, relays: lab.log }),
@@ -1699,6 +1719,7 @@ function Conversation({
           signingIn(me, asked),
         )(actsTold(was)),
       );
+      setEvents((was) => withEvents(turn.proposals.map(heldEvent), signingIn(me, asked))(eventsTold(was)));
       // Those made at once are made now, as the reply is shown; one that fails is told with the next thing said.
       const madeChanges = await Promise.all(
         turn.changes.map(async (c) => {
@@ -2068,6 +2089,27 @@ function Conversation({
     if (!done) return;
     try {
       settleAct(asked, await press());
+    } finally {
+      done();
+    }
+  };
+
+  /** An event put the way it now stands, in the conversation it is of, whichever is open. */
+  const settleEvent = (asked: string, event: HeldEvent) => {
+    const put = withEventSettled(event);
+    if (onScreen(asked)) setEvents(put);
+    else if (hasConversation(me, asked)) {
+      const left = loadConversation(me, asked);
+      saveConversation(me, asked, { ...left, events: put(left.events ?? []) }, true);
+    }
+  };
+  /** Signs an event the person pressed, or asks relays to delete it, as them. */
+  const pressEvent = async (event: HeldEvent, press: typeof signEvent) => {
+    const asked = chatId;
+    const done = holdSigning(me, asked, event.id);
+    if (!done) return;
+    try {
+      settleEvent(asked, await press(event, me));
     } finally {
       done();
     }
@@ -2566,6 +2608,24 @@ function Conversation({
                 )
               );
             })()
+          ) : entry.kind === "event" ? (
+            (() => {
+              const event = events.find((e) => e.id === entry.id);
+              return (
+                event && (
+                  <EventCard
+                    key={event.id}
+                    event={event}
+                    working={publishing === event.id}
+                    held={publishing !== null}
+                    onSign={() => void pressEvent(event, signEvent)}
+                    onDecline={() => settleEvent(chatId, { ...event, state: "declined" })}
+                    onDelete={() => void pressEvent(event, deleteEvent)}
+                    onOpen={stepAside}
+                  />
+                )
+              );
+            })()
           ) : entry.kind === "plan" ? (
             <PlanCard
               key={i}
@@ -3020,7 +3080,8 @@ function Conversation({
           posts.length +
           answers.length +
           changes.filter((c) => c.state === "waiting").length +
-          acts.filter((a) => a.state === "waiting").length
+          acts.filter((a) => a.state === "waiting").length +
+          events.filter((e) => e.state === "waiting").length
         }
       />
       <Sheet open={isOpen} onOpenChange={onOpenChange}>

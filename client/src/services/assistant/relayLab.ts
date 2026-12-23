@@ -35,7 +35,7 @@ import { readNip, type NipPart } from "@/services/nipText";
 /** How much one turn may do: a check across a few relays, a handful of cases on each. */
 export const LAB_LIMITS = {
   /** Different relays a turn talks to. */
-  relays: 8,
+  relays: 16,
   /** REQ and COUNT, each relay counted. */
   requests: 40,
   /** EVENT, each relay counted. */
