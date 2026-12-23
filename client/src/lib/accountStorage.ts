@@ -59,6 +59,8 @@ const NAMESPACES = {
   brainstorm_assistant: "device",
   // What was said to the Brainstorm Assistant, and the drafts it holds (components/items/assistant).
   brainstorm_assistant_chat: "session",
+  // Answers and quotes begun where a post is read, not published yet (lib/answerDrafts).
+  brainstorm_answer_drafts: "session",
   // Which of the account's saved AI model keys it last used there, and the model picked for each
   // provider (components/items/assistant/modelSource). Never a key.
   brainstorm_assistant_model: "device",

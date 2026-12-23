@@ -46,7 +46,8 @@ import { NoteTagChips } from "@/components/share/NoteTagChips";
 import { tagAddressOf } from "@/lib/tagTarget";
 import { useActiveAccountDisplay } from "@/hooks/useActiveAccountDisplay";
 import { EntityMenu } from "@/components/share/EntityMenu";
-import { AnswerPost, useAnswerWays } from "@/components/share/eventPage/AnswerPost";
+import { AnswerMenuItems } from "@/components/share/answer/AnswerMenuItems";
+import { answerWays } from "@/lib/answerWays";
 import { TechnicalStrip } from "@/components/share/TechnicalStrip";
 import { ShareButton } from "@/components/share/ShareButton";
 import { MoreFromAuthor } from "@/components/share/MoreFromAuthor";
@@ -409,7 +410,6 @@ export function ArticleScreen({ ev, naddr, ptr }: { ev: ArticleEvent; naddr: str
   const tag = (k: string) => ev?.tags.find((t) => t[0] === k)?.[1];
   // NKBIP-01: an index reads as a book, a section as one of its chapters (PublicationReader).
   const isIndex = ev.kind === PUBLICATION_INDEX_KIND;
-  const answers = useAnswerWays(ev);
   const isSection = ev.kind === PUBLICATION_SECTION_KIND;
   // A shelf of books: covers, not text (BookshelfReader).
   const isShelf = ev.kind === BOOKSHELF_KIND;
@@ -713,7 +713,7 @@ export function ArticleScreen({ ev, naddr, ptr }: { ev: ArticleEvent; naddr: str
               )}
               {ptr && (
                 <EntityMenu
-                  leading={answers.length > 0 && <AnswerPost event={ev} author={authorName} as="menu" />}
+                  leading={answerWays(ev).length > 0 && <AnswerMenuItems event={ev} />}
                   entity={{ kind: "article", eventKind: ev.kind, bech32: naddr, uri: `nostr:${naddr}` }}
                   copies={[
                     { id: "link", label: "Copy link", value: publicPageUrl(), mint: mintShortUrl },
@@ -745,9 +745,6 @@ export function ArticleScreen({ ev, naddr, ptr }: { ev: ArticleEvent; naddr: str
           {/* A chapter's or a part's neighbours, in the book's order. */}
           {(isIndex || isSection) && <PublicationPager ev={ev} relays={ptr?.relays} />}
 
-          {/* Answering it, where a reader has just finished it. */}
-          <AnswerPost event={ev} author={authorName} as="buttons" />
-
           {/* What the network says this article is about, and the way to say so: the row a
               post has, under the thing a reader has just finished. Tagged by its address, so
               a tag survives the article's next edit (#334), and named as what it is: an
@@ -768,6 +765,7 @@ export function ArticleScreen({ ev, naddr, ptr }: { ev: ArticleEvent; naddr: str
               authorNpub={authorNpub}
               relayHints={ptr?.relays ?? []}
               onGateChange={setThreadGated}
+              answer={{ event: ev, author: authorName }}
               scope={bookScope}
             />
           )}

@@ -59,12 +59,12 @@ describe("a drafted post's card", () => {
     expect(within(card).getByTestId("assistant-post-goes")).toHaveTextContent(/Public/);
   });
 
-  it("shows the post a reply answers over the words, and says its author is told", () => {
+  it("shows the post a reply answers over the words, and says its author is tagged", () => {
     show({ post: { key: "p", text: "Yes.", answers: { event: theirs(1, "Does the 28 run late?"), author: "Ana" } } });
     const card = screen.getByTestId("assistant-post-draft");
     expect(card).toHaveTextContent("Reply, not published yet");
-    expect(within(card).getByTestId("assistant-post-on")).toHaveTextContent(/^Ana.*Does the 28 run late\?/);
-    expect(within(card).getByTestId("assistant-post-goes")).toHaveTextContent("Ana");
+    expect(within(card).getByTestId("answer-on")).toHaveTextContent(/^Ana.*Does the 28 run late\?/);
+    expect(within(card).getByTestId("assistant-post-goes")).toHaveTextContent("Ana is tagged");
   });
 
   it("names what a comment is on by its title", () => {
@@ -76,7 +76,7 @@ describe("a drafted post's card", () => {
       },
     });
     expect(screen.getByTestId("assistant-post-draft")).toHaveTextContent("Comment, not published yet");
-    expect(screen.getByTestId("assistant-post-on")).toHaveTextContent("Trams");
+    expect(screen.getByTestId("answer-on")).toHaveTextContent("Trams");
   });
 
   it("shows a quoted post under the words", () => {

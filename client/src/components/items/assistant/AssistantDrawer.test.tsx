@@ -5,7 +5,7 @@
  */
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type { NostrEvent } from "nostr-tools";
-import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, renderHook, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { renderWithProviders } from "@/test/utils";
 import { stubControllableIntersectionObserver } from "@/test/controllableIntersectionObserver";
@@ -332,6 +332,8 @@ import { AddByAsking } from "@/components/items/AddByAsking";
 import { CornerDock } from "@/components/CornerDock";
 import { useAssistantPage } from "@/hooks/useAssistantPage";
 import { AssistantProvider, useAssistant } from "./AssistantProvider";
+import { closeAnswer, useOpenAnswer } from "@/lib/answerBox";
+import { keepAnswerDraft } from "@/lib/answerDrafts";
 import { listChats, loadConversation } from "./conversationStore";
 
 const COMMUNITY = `39998:${CURATOR}:github-accounts`;
@@ -3895,7 +3897,7 @@ describe("the Brainstorm Assistant, besides lists", () => {
     await screen.findByText("Drafted.");
     const card = screen.getByTestId("assistant-post-draft");
     expect(card).toHaveTextContent("Reply, not published yet");
-    expect(within(card).getByTestId("assistant-post-on")).toHaveTextContent("Does the 28 run late?");
+    expect(within(card).getByTestId("answer-on")).toHaveTextContent("Does the 28 run late?");
     await user.click(screen.getByTestId("assistant-post-publish"));
     expect(postNote).toHaveBeenCalledWith(
       expect.objectContaining({ text: "Until 1.", answers: { event: trams, author: "alice" } }),
@@ -3993,7 +3995,89 @@ describe("the Brainstorm Assistant, besides lists", () => {
     expect(told).toContain(trams.id);
     expect(told).toContain("Does the 28 run late?");
     expect(screen.getByTestId("assistant-said-on")).toHaveTextContent("Replying to alice");
-    expect(screen.getByTestId("assistant-post-on")).toHaveTextContent("Does the 28 run late?");
+    expect(screen.getByTestId("answer-on")).toHaveTextContent("Does the 28 run late?");
+  });
+
+  describe("for an answer being written where its post is read", () => {
+    const helped = vi.fn();
+    function PostPage() {
+      const assistant = useAssistant();
+      const on = { event: trams, author: "alice" };
+      return (
+        <>
+          <button
+            onClick={() =>
+              void assistant
+                ?.help({ how: "shorter", as: "reply", text: "until one, mostly", on }, new AbortController().signal)
+                .then(helped, helped)
+            }
+          >
+            Help
+          </button>
+          <button onClick={() => assistant?.open({ text: "until one", on: { as: "reply", post: on } })}>Chat</button>
+        </>
+      );
+    }
+    const page = () =>
+      renderWithProviders(
+        <AssistantProvider>
+          <PostPage />
+        </AssistantProvider>,
+      );
+    beforeEach(() => void helped.mockReset());
+
+    it("helps with the words from the person's own model, with the chat left shut", async () => {
+      page();
+      await screen.findByTestId("add-by-asking-open");
+      expect(state.savedReads).toBe(0);
+      state.replies = [says("Until one.")];
+      await userEvent.click(screen.getByRole("button", { name: "Help" }));
+      await waitFor(() => expect(helped).toHaveBeenCalledWith({ text: "Until one." }));
+      expect(state.asked).toHaveLength(1);
+      expect(screen.queryByTestId("assistant")).toBeNull();
+      expect(listChats(ME)).toEqual([]);
+    });
+
+    it("waits to know which model is theirs, then says there is none", async () => {
+      state.house = { status: "checking" };
+      const { rerender } = page();
+      await screen.findByTestId("add-by-asking-open");
+      await userEvent.click(screen.getByRole("button", { name: "Help" }));
+      expect(helped).not.toHaveBeenCalled();
+      state.house = { status: "off" };
+      rerender(
+        <AssistantProvider>
+          <PostPage />
+        </AssistantProvider>,
+      );
+      await waitFor(() => expect(helped).toHaveBeenCalledWith({ setup: true }));
+      expect(state.asked).toHaveLength(0);
+    });
+
+    it("goes on in the chat with the words so far in its box", async () => {
+      page();
+      await screen.findByTestId("add-by-asking-open");
+      await userEvent.click(screen.getByRole("button", { name: "Chat" }));
+      expect(await screen.findByTestId("assistant-attached")).toHaveTextContent("Replying to alice");
+      expect(screen.getByTestId("add-by-asking-input")).toHaveValue("until one");
+    });
+
+    it("has its unfinished ones in the drafts tray, each opening at its post", async () => {
+      keepAnswerDraft(ME, { as: "reply", on: { event: trams, author: "alice" }, text: "until one", people: [] });
+      page();
+      const launcher = await screen.findByTestId("add-by-asking-open");
+      expect(screen.getByTestId("assistant-waiting")).toHaveTextContent("1");
+      await userEvent.click(launcher);
+      await userEvent.click(await screen.findByTestId("assistant-drafts-open"));
+      const row = screen.getByTestId("assistant-draft-open");
+      expect(row).toHaveTextContent("Reply · alice");
+      expect(row).toHaveTextContent("until one");
+      await userEvent.click(row);
+      expect(window.location.pathname).toMatch(/^\/e\//);
+      await waitFor(() => expect(screen.queryByTestId("assistant")).toBeNull());
+      expect(renderHook(() => useOpenAnswer()).result.current).toEqual({ on: trams.id, as: "reply" });
+      act(() => closeAnswer());
+    });
   });
 
   it("starts what is picked on the opening screen in plain words, for the person to finish", async () => {

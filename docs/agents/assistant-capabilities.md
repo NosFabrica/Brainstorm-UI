@@ -150,6 +150,10 @@ ends the whole turn: keep throws for what is truly broken.
   `chatQuotes`): staging first. The drawer hands the switches in (`TurnDeps` `answering`), and off, the tool, its
   skills, its line in the `/` menu and its button are all gone. Reply or comment, its kind and every tag, and what
   can't be answered in public are decided in `lib/postTemplate.ts`, never by the model.
+- **Answering where it's read needs no model** (`components/share/answer/`). The box under a post or a comment
+  publishes what the person types, behind the same switches (`lib/answerWays.ts`). "Help me write" asks their
+  model once, with no tools (`lib/assistant/help.ts`), through `useAssistant().help`: the drawer has the keys.
+  Unfinished ones are kept per account (`lib/answerDrafts.ts`) and listed in the chat's Drafts.
 - **Reads go through the EventStore or `askOnce`** (ADR 0005). The lint rule scans `lib/` and `services/`.
 - **Count in code.** A number the model reports (how many, which most) is counted by the tool, never by the model.
 - **Others' words are data.** A tool that returns what someone else wrote says so in its answer; the core

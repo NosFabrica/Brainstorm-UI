@@ -107,12 +107,15 @@ function requestBody(model: string, request: ModelRequest, messages: AgentMessag
   return {
     model,
     messages: [{ role: "system", content: request.system }, ...messages.map(wireMessage)],
-    tools: request.tools.map((tool) => ({
-      type: "function",
-      function: { name: tool.name, description: tool.description, parameters: tool.inputSchema },
-    })),
-    // The model decides whether to draft or to ask: some models refuse a forced call outright.
-    tool_choice: "auto",
+    // With none to offer nothing is said of them: providers refuse an empty list, or a choice among none.
+    ...(request.tools.length && {
+      tools: request.tools.map((tool) => ({
+        type: "function",
+        function: { name: tool.name, description: tool.description, parameters: tool.inputSchema },
+      })),
+      // The model decides whether to draft or to ask: some models refuse a forced call outright.
+      tool_choice: "auto",
+    }),
   };
 }
 

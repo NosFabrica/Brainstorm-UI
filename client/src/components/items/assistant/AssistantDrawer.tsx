@@ -117,7 +117,11 @@ import { findPeople, findPost, type SeenPost } from "@/services/assistant/posts"
 import { deletePost, publishNote } from "@/services/notes";
 import { DraftsTray } from "@/components/items/assistant/DraftsTray";
 import { SlashButton, slashIcon, SlashMenu, useSlashMenu } from "@/components/items/assistant/SlashMenu";
-import type { AssistantOpening, AttachedPost } from "@/hooks/useAssistant";
+import type { AssistantOpening, AttachedPost, HelpRequest } from "@/hooks/useAssistant";
+import { helpWrite } from "@/lib/assistant/help";
+import { answerWays } from "@/lib/answerWays";
+import { openAnswer } from "@/lib/answerBox";
+import { useAnswerDrafts, type AnswerDraft } from "@/lib/answerDrafts";
 import { FEATURES } from "@/config/featureFlags";
 import { INSTRUCTIONS, slashMenu } from "@/lib/assistant/instructions/registry";
 import { READ_POST } from "@/lib/assistant/posts/posts";
@@ -246,6 +250,7 @@ export function AssistantDrawer({
   onOpenChange,
   pageList,
   say = null,
+  helping = null,
   me,
   slot = null,
 }: {
@@ -254,6 +259,8 @@ export function AssistantDrawer({
   pageList: HeaderEvent | null;
   /** What it was opened to say (AssistantProvider `open`): offered in the message box, never sent for the person. */
   say?: AssistantOpening | null;
+  /** Help asked for with the words of an answer, where it is being written (AssistantProvider `help`). */
+  helping?: HelpRequest | null;
   me: string | null;
   /**
    * Where it draws itself full size, on its own page (hooks/useAssistantPage): with one, it is the
@@ -261,11 +268,12 @@ export function AssistantDrawer({
    */
   slot?: HTMLElement | null;
 }) {
-  // The person's saved AI model keys are read once they have opened this, never before: a page that
+  // The person's saved AI model keys are read once they have opened this, or asked it for help with
+  // an answer they are writing, never before: a page that
   // only carries the button asks no relay and no signer for them. Opened by one account is not
   // opened by the next, whose keys wait for their own opening.
   const [openedBy, setOpenedBy] = useState<string | null | undefined>(undefined);
-  if ((isOpen || !!slot) && openedBy !== me) setOpenedBy(me);
+  if ((isOpen || !!slot || !!helping) && openedBy !== me) setOpenedBy(me);
   const opened = openedBy === me;
   const [read, setRead] = useState<{ whose: string | null; keys: SavedKeys } | null>(null);
   const onRead = useCallback((whose: string | null, keys: SavedKeys) => setRead({ whose, keys }), []);
@@ -275,6 +283,7 @@ export function AssistantDrawer({
   const house = useHouseModel(opened ? me : null);
   // The model is the assistant's: one key, whatever is added to whichever list.
   const source = useModelSource(me, saved, house);
+  useHelping(helping, source);
   const [inHand, setInHand] = useState<Record<string, ListInHand>>({});
   const report = useCallback<Report>(
     (at, list) =>
@@ -334,6 +343,24 @@ export function AssistantDrawer({
       />
     </>
   );
+}
+
+/** Answers help asked for with an answer's words, once it is known which model there is to ask. */
+function useHelping(asked: HelpRequest | null, source: ModelSource) {
+  const taken = useRef<HelpRequest | null>(null);
+  // Which model is theirs isn't known until their saved keys are read, and Brainstorm AI is asked about.
+  const unknown =
+    (source.house === "checking" && (source.houseNamed || !source.connected)) ||
+    (!source.connected && source.saved.status === "loading");
+  useEffect(() => {
+    if (!asked || unknown || taken.current === asked || asked.signal.aborted) return;
+    taken.current = asked;
+    if (!source.connected) return asked.done({ setup: true });
+    void helpWrite(chatCompletionsModel(source.connection()), asked.ask, asked.signal).then(
+      (text) => asked.done({ text }),
+      asked.failed,
+    );
+  }, [asked, unknown, source]);
 }
 
 const SAVED_UNREAD: SavedKeys = { status: "loading", reveal: () => {} };
@@ -546,8 +573,8 @@ function Conversation({
   const [tray, setTray] = useState(false);
   useEffect(() => {
     if (!say) return;
-    // With a post attached, what was being typed is as good as the words for it.
-    if (!say.on) setSaid(say.text);
+    // With a post attached and no words for it, what was being typed is as good as those.
+    if (!say.on || say.text) setSaid(say.text);
     setAttached(say.on ?? null);
     setTray(false);
     // The message box is the conversation's: it is that which shows, wherever the drawer was left.
@@ -1490,11 +1517,15 @@ function Conversation({
   // Told again each time a conversation is written, this one among them.
   // eslint-disable-next-line react-hooks/exhaustive-deps -- `chats` is how it hears that one was
   const waiting = useMemo(() => waitingDrafts(me), [me, chats]);
+  // And the answers begun under a post, not published yet: those of a kind that can be written here.
+  const allAnswers = useAnswerDrafts(me);
+  const answers = useMemo(() => allAnswers.filter((d) => answerWays(d.on.event).includes(d.as)), [allAnswers]);
+  const unpublished = waiting.length + answers.length;
   const startNew = (
     <button type="button" onClick={newChat} className={quiet} data-testid="assistant-new-chat">
       <MessageSquarePlus className="h-3.5 w-3.5" aria-hidden />
       {/* A phone's row holds two of the three in words; with drafts waiting, this one is its icon. */}
-      <span className={cn((waiting.length > 0 || tray) && "sr-only sm:not-sr-only")}>New chat</span>
+      <span className={cn((unpublished > 0 || tray) && "sr-only sm:not-sr-only")}>New chat</span>
     </button>
   );
   /** The Account's other conversations, in place of this one: on the page they have a column of their own. */
@@ -1513,7 +1544,7 @@ function Conversation({
     </button>
   );
   /** The drafts that wait, in every conversation: there while there are any. */
-  const seeDrafts = (waiting.length > 0 || tray) && (
+  const seeDrafts = (unpublished > 0 || tray) && (
     <button
       type="button"
       onClick={() => {
@@ -1521,19 +1552,32 @@ function Conversation({
         setTray((was) => !was);
       }}
       aria-pressed={tray}
-      aria-label={`Drafts: ${waiting.length} waiting`}
+      aria-label={`Drafts: ${unpublished} waiting`}
       className={quiet}
       data-testid="assistant-drafts-open"
     >
-      <FilePen className="h-3.5 w-3.5" aria-hidden /> Drafts {waiting.length}
+      <FilePen className="h-3.5 w-3.5" aria-hidden /> Drafts {unpublished}
     </button>
   );
   const openDraft = (chat: string, key: string) => {
     openChat(chat);
     setToDraft(key);
   };
+  /** Under its post, on the post's page, with the chat out of the way. */
+  const openAnswerDraft = ({ on, as }: AnswerDraft) => {
+    onOpenChange(false);
+    setTray(false);
+    navigate(eventPath(on.event));
+    openAnswer(on.event.id, as);
+  };
   const drafted = tray && (
-    <DraftsTray waiting={waiting} listName={(at) => byAt.get(at)?.list.singular} onOpen={openDraft} />
+    <DraftsTray
+      waiting={waiting}
+      answers={answers}
+      listName={(at) => byAt.get(at)?.list.singular}
+      onOpen={openDraft}
+      onOpenAnswer={openAnswerDraft}
+    />
   );
   const history = <ChatList chats={chats} open={chatId} onOpen={openChat} onLetGo={letGo} />;
   // Asked for where the conversation has got to: at its start when nothing is said yet, and after
@@ -2085,6 +2129,7 @@ function Conversation({
         waiting={
           held.filter((h) => !off.has(h.list)).length +
           posts.length +
+          answers.length +
           changes.filter((c) => c.state === "waiting").length
         }
       />
