@@ -17,6 +17,7 @@ import {
   type ArticleDraft,
   type StoryChange,
 } from "@/lib/articles/article";
+import { withoutNewPhotos } from "@/lib/articles/photos";
 import { topicOf } from "@/lib/articles/template";
 import { DRAFTED } from "@/lib/assistant/claims";
 import type { CapabilityModule, ToolSpec } from "@/lib/assistant/types";
@@ -181,7 +182,7 @@ export const articles: CapabilityModule = {
       const title = words(input.title);
       const story = withoutTitle(words(input.story).slice(0, STORY_MOST), title);
       if (!title || !story.trim()) return problem("Nothing was drafted: give both a title and a story.");
-      const body = await bench.tidy(story);
+      const body = await bench.tidy(withoutNewPhotos(story, ""));
       const open = bench.here ? find(bench.here) : undefined;
       // Only into what is empty: anything written stays its writer's.
       const id = bench.here && !(open && hasWords(open)) ? bench.here : bench.newId();
@@ -232,7 +233,9 @@ export const articles: CapabilityModule = {
       const [from, after] = [at(input.from), at(input.after)];
       const to = at(input.to) ?? from;
       const id = `change-${turn.tail()}`;
-      const said = await bench.tidy(words(input.text));
+      // It has no photos to give: an address it made up, or read somewhere, isn't one.
+      const said = await bench.tidy(withoutNewPhotos(words(input.text), one.body));
+      if (!said && words(input.text)) return "you can't add a photo. Say where one would help, and they add it.";
       if (from !== null && to !== null) {
         if (from < 1 || to < from || to > blocks.length) return `it has blocks 1 to ${blocks.length}.`;
         return { id, part: "story", was: blocks.slice(from - 1, to), after: blocks[from - 2] ?? null, text: said };

@@ -30,8 +30,10 @@ import { Button } from "@/components/ui/button";
 import { BrainLogo } from "@/components/BrainLogo";
 import { Card } from "@/components/ui/card";
 import { EmptyState } from "@/components/ui/empty-state";
+import { CoverPhoto } from "@/components/write/CoverPhoto";
 import { PublishArticle } from "@/components/write/PublishArticle";
 import { SyncBar, SyncMark } from "@/components/write/SyncMark";
+import { FEATURES } from "@/config/featureFlags";
 import { useActiveAccountDisplay } from "@/hooks/useActiveAccountDisplay";
 import { useAssistant, useOnScreen } from "@/hooks/useAssistant";
 import { useAssistantPage } from "@/hooks/useAssistantPage";
@@ -55,12 +57,14 @@ import {
   syncRow,
   useArticleDrafts,
 } from "@/lib/articles/drafts";
+import { sizesOf } from "@/lib/articles/photos";
 import { lazyWithReload } from "@/lib/lazyWithReload";
 import { pageWidth } from "@/lib/pageWidth";
 import { eventPath } from "@/lib/shareId";
 import { cn } from "@/lib/utils";
 import { beforeMeeting, sendOnLeaving, useArticleSync, type ArticleSync } from "@/services/articleSync";
 import { publishArticle } from "@/services/notes";
+import { makePhoto, sendPhoto } from "@/services/photos";
 
 const StoryEditor = lazyWithReload(() => import("@/components/write/StoryEditor"));
 
@@ -324,6 +328,26 @@ function Writing({ me, author, start, sync }: { me: string; author: string; star
     };
   }, [keep, me]);
 
+  // Photos: sent as they are added, their sizes kept beside the story.
+  const [sending, setSending] = useState(0);
+  const sizes = useMemo(() => sizesOf(draft.photos), [draft.photos]);
+  const photos = useMemo(
+    () =>
+      FEATURES.photos
+        ? {
+            title: draft.title.trim(),
+            onSending: setSending,
+            sizeOf: (url: string) => sizesOf(latest.current.photos).get(url),
+            send: async (file: File) => {
+              const { url, tag } = await sendPhoto(await makePhoto(file));
+              write({ photos: [...(latest.current.photos ?? []), tag] });
+              return url;
+            },
+          }
+        : undefined,
+    [draft.title, write],
+  );
+
   const words = wordCount(draft.body);
   const ready = canPublish(draft);
   const story = () => page.current?.querySelector<HTMLElement>('[aria-label="Your story"]')?.focus();
@@ -354,7 +378,8 @@ function Writing({ me, author, start, sync }: { me: string; author: string; star
     const same = (keys: (keyof ArticleDraft)[]) =>
       keys.every((key) => JSON.stringify(stored[key] ?? null) === JSON.stringify(now[key] ?? null));
     const typing = !!waiting.current && hasWords(now);
-    if (typing ? same(["changes"]) : same(["title", "subtitle", "body", "topics", "changes"])) return;
+    if (typing ? same(["changes"]) : same(["title", "subtitle", "body", "topics", "changes", "cover", "photos"]))
+      return;
     const next = typing ? { ...now, changes: stored.changes } : stored;
     latest.current = next;
     if (waiting.current) waiting.current.draft = next;
@@ -416,7 +441,13 @@ function Writing({ me, author, start, sync }: { me: string; author: string; star
           </Link>
         </Button>
         <p role="status" className="min-w-0 truncate text-sm text-slate-500 dark:text-slate-400">
-          {kept === "not" ? (
+          {sending > 0 ? (
+            sending === 1 ? (
+              "Adding your photo…"
+            ) : (
+              `Adding ${sending} photos…`
+            )
+          ) : kept === "not" ? (
             <span className="text-red-600 dark:text-red-400">Not saved: this browser is out of room</span>
           ) : kept === "empty" ? (
             "New article"
@@ -446,7 +477,7 @@ function Writing({ me, author, start, sync }: { me: string; author: string; star
             Help
           </Button>
         )}
-        <Button size="sm" disabled={!ready} onClick={() => (keep(), setPublishing(true))}>
+        <Button size="sm" disabled={!ready || sending > 0} onClick={() => (keep(), setPublishing(true))}>
           Publish
         </Button>
       </header>
@@ -463,6 +494,16 @@ function Writing({ me, author, start, sync }: { me: string; author: string; star
           <main className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
             <div className="mx-auto w-full max-w-[46rem] px-4 pb-24 pt-8 md:px-14 md:pt-12">
               <h1 className="sr-only">Write an article</h1>
+              {FEATURES.photos && (
+                <CoverPhoto
+                  cover={draft.cover}
+                  size={draft.cover && sizes.get(draft.cover.url)}
+                  title={draft.title.trim()}
+                  onChange={(cover, sent) =>
+                    write({ cover, ...(sent && { photos: [...(latest.current.photos ?? []), sent.tag] }) })
+                  }
+                />
+              )}
               <Line
                 label="Title"
                 value={draft.title}
@@ -491,6 +532,7 @@ function Writing({ me, author, start, sync }: { me: string; author: string; star
                   onKeep={(change) => settle(change, true)}
                   onDrop={(change) => settle(change, false)}
                   onAsk={assistant ? () => assistant.open() : undefined}
+                  photos={photos}
                 />
               </Suspense>
             </div>

@@ -2,6 +2,7 @@
 import type { NostrEvent } from "nostr-tools";
 import { CLIENT_TAG } from "@/accounts/signing";
 import { newArticle, type ArticleDraft } from "@/lib/articles/article";
+import { photosOf, photoTags } from "@/lib/articles/photos";
 import { mentionPubkeysFromContent } from "@/lib/noteRefs";
 import { tagWithHint } from "@/lib/relayRouting";
 
@@ -43,7 +44,9 @@ export function articleTemplate(
       ["title", title],
       ...(summary ? [["summary", summary]] : []),
       ["published_at", String(before?.at ?? now)],
-      ...(before?.tags ?? []),
+      ...photoTags({ ...draft, body }),
+      // One begun before covers were its own part has it among these.
+      ...(before?.tags ?? []).filter((t) => !(draft.cover && t[0] === "image")),
       ...topics.map((t) => ["t", t]),
       ...[...new Set(mentionPubkeysFromContent(body))].map((pk) => tagWithHint("p", pk, hint(pk))),
     ],
@@ -51,10 +54,10 @@ export function articleTemplate(
 }
 
 /** The tags written from the draft's own parts, and the client's, which signing stamps. */
-const WRITTEN = new Set(["d", "title", "summary", "published_at", "t", "p", "client"]);
+const WRITTEN = new Set(["d", "title", "summary", "published_at", "image", "imeta", "t", "p", "client"]);
 
 /**
- * A published article as one to change. What it has that isn't written here (its cover, who shares its
+ * A published article as one to change. What it has that isn't written here (who shares its
  * zaps) goes with it as it was. `plain`: it was written as plain text, whose line breaks Markdown would lose.
  */
 export function draftOf(
@@ -68,6 +71,7 @@ export function draftOf(
     title: first("title"),
     subtitle: first("summary"),
     body: plain ? event.content.replace(/([^\n])\n(?!\n)/g, "$1\\\n") : event.content,
+    ...photosOf(event.tags, event.content),
     topics: event.tags.filter((t) => t[0] === "t" && t[1]).map((t) => t[1]),
     published: {
       d: first("d"),

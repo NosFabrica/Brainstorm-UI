@@ -6,7 +6,7 @@ import { CompromisedWatermark, WATERMARK_HOST } from "@/components/compromised/C
 import { CompromisedAuthorNotice } from "@/components/compromised/CompromisedAuthorNotice";
 import { RetiredAuthorNotice } from "@/components/retired/RetiredAuthorNotice";
 import { useCompromisedRing } from "@/hooks/useCompromised";
-import { memo, useMemo, useState, type ReactNode } from "react";
+import { createContext, memo, useContext, useMemo, useState, type ReactNode } from "react";
 import type { NoteToken } from "@/lib/noteContent";
 import { Link, useLocation } from "wouter";
 import { useQuery } from "@tanstack/react-query";
@@ -80,6 +80,8 @@ import {
 import { BookshelfContents, BookshelfHeader } from "@/components/share/BookshelfReader";
 import { useBookScope } from "@/hooks/usePublication";
 import { ARTICLE_PROSE_CLASS } from "@/lib/articleProse";
+import { coverOf, holdPlace, sizesOf, type Size } from "@/lib/articles/photos";
+import { MediaImg } from "@/components/ui/media-img";
 import { pageWidth } from "@/lib/pageWidth";
 import { cn } from "@/lib/utils";
 import { nameIn } from "@/lib/displayName";
@@ -182,15 +184,86 @@ function paragraphIsEmbed(
   return !!href && text === href && (href.startsWith("nostr:") || !!extractBech32FromUrl(href) || !!clientRef(href));
 }
 
+/** The size of each photo in the article being drawn, from its tags. */
+const PhotoSizes = createContext<Map<string, Size>>(new Map());
+
+function ArticlePhoto({ src, alt, title }: { src: string; alt: string; title?: string }) {
+  const size = useContext(PhotoSizes).get(src);
+  return (
+    <MediaImg
+      src={src}
+      preset="media_1280"
+      alt={alt}
+      title={title}
+      loading="lazy"
+      width={size?.w}
+      height={size?.h}
+      style={size && holdPlace(size)}
+      className="mx-auto block max-h-[80vh] max-w-full rounded-xl"
+    />
+  );
+}
+
+interface PhotoNode {
+  type: string;
+  tagName?: string;
+  value?: string;
+  properties?: { src?: unknown; alt?: unknown; title?: unknown };
+  children?: PhotoNode[];
+}
+const said = (value: unknown) => (typeof value === "string" ? value : "");
+/** The photos of a paragraph with nothing else in it. */
+function photosAlone(node: PhotoNode | undefined): PhotoNode[] {
+  const kids = (node?.children ?? []).filter(
+    (c) => !(c.type === "text" && !(c.value ?? "").trim()) && c.tagName !== "br",
+  );
+  return kids.every((c) => c.tagName === "img" && said(c.properties?.src)) ? kids : [];
+}
+
+/** An article's cover: whole where its writer cut it to a cover's shape, else a band of it. */
+export function ArticleCover({ tags }: { tags: string[][] }) {
+  const cover = coverOf(tags);
+  if (!cover) return null;
+  const size = sizesOf(tags).get(cover.url);
+  const cut = size && size.w / size.h > 1.6;
+  return (
+    <MediaImg
+      src={cover.url}
+      preset="media_1280"
+      alt={cover.alt}
+      width={cut ? size.w : undefined}
+      height={cut ? size.h : undefined}
+      className={cn(
+        "w-full rounded-2xl border border-slate-200 dark:border-slate-800",
+        cut ? "h-auto" : "max-h-80 object-cover",
+      )}
+    />
+  );
+}
+
 const mdComponents: Components = {
   // A paragraph that is only a card is not a paragraph: no <p> around a <div>.
+  // Nor is one that is only photos: each is a figure, with its caption.
   p({ node, children }) {
+    const photos = photosAlone(node as PhotoNode | undefined);
+    if (photos.length)
+      return photos.map(({ properties }, i) => (
+        <figure key={i} className="not-prose my-7">
+          <ArticlePhoto src={said(properties?.src)} alt={said(properties?.alt)} />
+          {said(properties?.title) && (
+            <figcaption className="mt-2 text-center text-sm text-slate-500 dark:text-slate-400">
+              {said(properties?.title)}
+            </figcaption>
+          )}
+        </figure>
+      ));
     return paragraphIsEmbed(node as Parameters<typeof paragraphIsEmbed>[0]) ? (
       <div className="not-prose my-3">{children}</div>
     ) : (
       <p>{children}</p>
     );
   },
+  img: ({ src, alt, title }) => (said(src) ? <ArticlePhoto src={said(src)} alt={alt ?? ""} title={title} /> : null),
   a({ href, children }) {
     const url = typeof href === "string" ? href : "";
     // A link into Brainstorm itself (a wiki topic's articles search) stays here.
@@ -274,17 +347,20 @@ export const ArticleBody = memo(function ArticleBody({
 }) {
   // An article without emoji tags keeps the module-level plugins and components.
   const { remarkPlugins, components, tags: emoji } = useMarkdownEmoji(tags, REMARK_PLUGINS, mdComponents);
+  const sizes = useMemo(() => sizesOf(tags), [tags]);
   return markdown || (!fromHtml && isMarkdown(body)) ? (
     // `nostr:` references stay links (the sanitizer would strip the scheme), and
     // bare ones in the text are linked first — feat/client-links-native.
-    <ReactMarkdown
-      remarkPlugins={remarkPlugins}
-      rehypePlugins={REHYPE_PLUGINS}
-      urlTransform={keepNostrUrls}
-      components={components}
-    >
-      {linkNostrUris(body)}
-    </ReactMarkdown>
+    <PhotoSizes.Provider value={sizes}>
+      <ReactMarkdown
+        remarkPlugins={remarkPlugins}
+        rehypePlugins={REHYPE_PLUGINS}
+        urlTransform={keepNostrUrls}
+        components={components}
+      >
+        {linkNostrUris(body)}
+      </ReactMarkdown>
+    </PhotoSizes.Provider>
   ) : (
     // Plain text: markdown would fold its single line breaks into
     // one paragraph; the reading renderer keeps them.
@@ -554,13 +630,7 @@ export function ArticleScreen({ ev, naddr, ptr }: { ev: ArticleEvent; naddr: str
             <BookshelfHeader ev={ev} />
           ) : (
             <>
-              {image && (
-                <img
-                  src={image}
-                  alt=""
-                  className="max-h-80 w-full rounded-2xl border border-slate-200 object-cover dark:border-slate-800"
-                />
-              )}
+              <ArticleCover tags={ev.tags} />
               {/* A spec says so before its title (Benjamin, 2026-09-24: only a spec —
                 an essay, a wiki page or a recipe looks like what it is). */}
               <KindPill event={ev} mixed={ev.kind === 30817} className="mt-5" />

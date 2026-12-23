@@ -4,10 +4,10 @@
  * it, so what is kept and published is the writer's words until they say otherwise.
  */
 import { baseKeymap, setBlockType, toggleMark, wrapIn } from "prosemirror-commands";
-import { history, redo, undo } from "prosemirror-history";
+import { closeHistory, history, redo, undo } from "prosemirror-history";
 import { inputRules, textblockTypeInputRule, undoInputRule, wrappingInputRule } from "prosemirror-inputrules";
 import { keymap } from "prosemirror-keymap";
-import { Slice, type Node, type NodeType } from "prosemirror-model";
+import { Fragment, Slice, type Node, type NodeType } from "prosemirror-model";
 import { liftListItem, sinkListItem, splitListItem, wrapInList } from "prosemirror-schema-list";
 import { EditorState, Plugin, PluginKey, TextSelection, type Command, type Transaction } from "prosemirror-state";
 import { Decoration, DecorationSet } from "prosemirror-view";
@@ -193,6 +193,76 @@ const suggestions = (draw: DrawChange) =>
 export const showChanges = (state: EditorState, changes: StoryChange[]): Transaction =>
   state.tr.setMeta(suggested, changes).setMeta("addToHistory", false);
 
+const arriving = new PluginKey<DecorationSet>("arriving");
+/** Photos being sent: each drawn where it will stand, and no part of the document until it is there. */
+const arrivals = new Plugin<DecorationSet>({
+  key: arriving,
+  state: {
+    init: () => DecorationSet.empty,
+    apply: (tr, was) => {
+      const said = tr.getMeta(arriving) as { add?: Decoration; drop?: string } | undefined;
+      const now = was.map(tr.mapping, tr.doc);
+      if (said?.add) return now.add(tr.doc, [said.add]);
+      return said?.drop ? now.remove(now.find(undefined, undefined, (spec) => spec.key === said.drop)) : now;
+    },
+  },
+  props: { decorations: (state) => arriving.getState(state) },
+});
+
+/** Holds a photo's place, drawn as `box`: under the block `at` is in, or the cursor. */
+export function photoComing(state: EditorState, id: string, box: HTMLElement, at?: number): Transaction {
+  const spot = at === undefined ? state.selection.$to : state.doc.resolve(at);
+  const pos = spot.depth ? spot.after(1) : spot.pos;
+  const add = Decoration.widget(pos, () => box, { key: id, side: 1, stopEvent: () => true });
+  return state.tr.setMeta(arriving, { add }).setMeta("addToHistory", false);
+}
+
+export const photoGone = (state: EditorState, id: string): Transaction =>
+  state.tr.setMeta(arriving, { drop: id }).setMeta("addToHistory", false);
+
+/** Puts the photo in the place held for it, over an empty line there; null where that place is gone. */
+export function photoArrived(
+  state: EditorState,
+  id: string,
+  photo: { src: string; alt: string; title: string | null },
+): Transaction | null {
+  const [held] = arriving.getState(state)?.find(undefined, undefined, (spec) => spec.key === id) ?? [];
+  if (!held) return null;
+  const spot = state.doc.resolve(held.from);
+  if (spot.depth) return null;
+  const before = spot.nodeBefore;
+  const blank = before?.type === nodes.paragraph && !before.content.size;
+  const block = nodes.paragraph.create(null, nodes.image.create(photo));
+  // Somewhere to go on writing under it.
+  const next = spot.nodeAfter?.isTextblock ? [] : [nodes.paragraph.create()];
+  return closeHistory(
+    state.tr
+      .replaceWith(held.from - (blank ? before.nodeSize : 0), held.from, [block, ...next])
+      .setMeta(arriving, { drop: id }),
+  );
+}
+
+/** Takes out the photo at `pos`, and its line where it is alone on it. Undone on its own, however soon after. */
+export function photoOut(state: EditorState, pos: number): Transaction {
+  const spot = state.doc.resolve(pos);
+  const alone = spot.depth === 1 && spot.parent.childCount === 1 && state.doc.childCount > 1;
+  const [from, to] = alone ? [spot.before(), spot.after()] : [pos, pos + (spot.nodeAfter?.nodeSize ?? 0)];
+  return closeHistory(state.tr.delete(from, to));
+}
+
+/** What is pasted, without pictures that are only in the clipboard or on this computer: nobody else could load them. */
+export function onTheWeb(slice: Slice): Slice {
+  const keep = (content: Fragment): Fragment => {
+    const kept: Node[] = [];
+    content.forEach((node) => {
+      if (node.type === nodes.image && !/^https?:\/\//i.test(node.attrs.src as string)) return;
+      kept.push(node.isText || node.isLeaf ? node : node.copy(keep(node.content)));
+    });
+    return Fragment.from(kept);
+  };
+  return new Slice(keep(slice.content), slice.openStart, slice.openEnd);
+}
+
 const invitation = (words: string) =>
   new Plugin({
     props: {
@@ -207,7 +277,7 @@ const invitation = (words: string) =>
 
 /** Words pasted without a format may be Markdown: read as it, as that is what they are kept as. */
 const pastedText = new Plugin({
-  props: { clipboardTextParser: (text) => Slice.maxOpen(toDoc(text).content) },
+  props: { clipboardTextParser: (text) => Slice.maxOpen(toDoc(text).content), transformPasted: onTheWeb },
 });
 
 export function startState(
@@ -242,6 +312,7 @@ export function startState(
       history(),
       suggestions(draw),
       invitation(invite),
+      arrivals,
       pastedText,
     ],
   });

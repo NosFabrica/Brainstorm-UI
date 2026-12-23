@@ -127,6 +127,17 @@ describe("reading and changing one", () => {
     await call("change_article", { from: 1, to: 2, text: "B." });
     expect(kept[0].changes!.map((c) => c.text)).toEqual(["B."]);
   });
+  it("can't bring a photo in, and leaves those there", async () => {
+    const tram = "![A tram](https://photos.test/a.jpg)";
+    kept = [mine({ body: `One.\n\n${tram}` })];
+    const { call } = open("a1");
+    await call("read_article");
+    const made = "![x](https://made.up/x.jpg)";
+    expect((await call("change_article", { after: 1, text: made })).message).toContain("you can't add a photo");
+    expect((await call("change_article", { from: 1, text: made })).status).toBe("problems");
+    await call("change_article", { from: 1, to: 2, text: `Uno.\n\n${made}\n\n${tram}` });
+    expect(kept[0].changes?.[0].text).toBe(`Uno.\n\n${tram}`);
+  });
   it("offers other titles, each to be picked", async () => {
     await open("a1").call("change_article", { titles: ["Last tram", "One o'clock", "Night trams"] });
     expect(kept[0].changes).toMatchObject([
