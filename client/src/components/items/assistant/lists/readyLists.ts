@@ -23,6 +23,14 @@ import {
   sameBook,
 } from "@/components/items/assistant/lists/bookLookup";
 import {
+  LINK_DRAWN,
+  findLink,
+  linkEditing,
+  linkMarks,
+  resolveLink,
+  sameLink,
+} from "@/components/items/assistant/lists/linkLookup";
+import {
   OSM_ID,
   findPlace,
   placeAddress,
@@ -35,9 +43,22 @@ import {
   resolvePlace,
   samePlace,
 } from "@/components/items/assistant/lists/placeLookup";
+import {
+  FEED,
+  SHOW_DRAWN,
+  findShow,
+  resolveShow,
+  sameShow,
+  showAddress,
+  showChoice,
+  showEditing,
+  showMarks,
+} from "@/components/items/assistant/lists/podcastLookup";
 import { BYLINE_FIELD, HANDLE_FIELD, githubHandleOf } from "@/components/items/githubAccount";
 import type { Voice } from "@/components/items/WhoStandsBehindIt";
 import { placeOf } from "@/components/items/place";
+import { podcastOf } from "@/components/items/podcast";
+import { urlItemOf } from "@/components/items/urlItem";
 import { conceptOfView, conceptViewOf, type ConceptViewKey } from "@/config/dictionary";
 import type { AddList } from "@/lib/assistant";
 import { bookOf } from "@/lib/books";
@@ -161,6 +182,49 @@ const READY: Partial<Record<ConceptViewKey, ReadyList>> = {
     Face: lazy(() => import("@/components/items/BookDraft")),
     faces: (event, resolved) => bookOf(event, resolved.governing) !== null,
     drawn: BOOK_DRAWN,
+  },
+  podcast: {
+    label: "Podcasts",
+    asks: "the podcast directory",
+    voice: "recommend",
+    way: {
+      chip: "Podcasts",
+      says: "Add a podcast",
+      asks: "Which podcast? Its name is enough, or paste a link to it.",
+      eg: "99% Invisible",
+    },
+    tidy: (values) => values,
+    resolve: resolveShow,
+    sameBy: FEED,
+    find: findShow,
+    also: showMarks,
+    address: showAddress,
+    same: sameShow,
+    editing: showEditing,
+    choice: showChoice,
+    Face: lazy(() => import("@/components/items/PodcastDraft")),
+    faces: (event, resolved) => podcastOf(event, resolved.governing) !== null,
+    drawn: SHOW_DRAWN,
+  },
+  url: {
+    label: "URLs",
+    asks: "the page",
+    voice: "vouch",
+    way: {
+      chip: "Links",
+      says: "Add a link",
+      asks: "Which page? Paste its link and I'll read what it is. Several at once is fine.",
+      eg: "https://…",
+    },
+    tidy: (values) => values,
+    resolve: resolveLink,
+    find: findLink,
+    also: linkMarks,
+    same: sameLink,
+    editing: linkEditing,
+    Face: lazy(() => import("@/components/items/LinkDraft")),
+    faces: (event, resolved) => urlItemOf(event, resolved.governing) !== null,
+    drawn: LINK_DRAWN,
   },
 };
 

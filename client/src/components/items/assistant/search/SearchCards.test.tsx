@@ -42,6 +42,21 @@ describe("the chat's search cards", () => {
     expect(screen.getByRole("button", { name: "Save this search to your dashboard" })).toBeTruthy();
   });
 
+  it("quotes an exact phrase once", () => {
+    render(
+      <SearchEntryCard
+        query={'"night tram" sort:recent'}
+        tab="notes"
+        href="/?q=x"
+        count={3}
+        more={false}
+        events={[]}
+        onOpen={() => {}}
+      />,
+    );
+    expect(screen.getByTestId("assistant-search")).toHaveTextContent("Searched for “night tram” in Notes · 3 results");
+  });
+
   it("says a trending search is trending, its span in words, and what its chart was weighed by", () => {
     const year = new Date().getFullYear();
     render(

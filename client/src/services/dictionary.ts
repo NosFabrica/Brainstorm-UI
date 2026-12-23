@@ -236,6 +236,21 @@ export async function loadItemsAt(
   return filedItems(events, headers);
 }
 
+/**
+ * The items filed under these headers that name one of these things on the web (NIP-73, `i`),
+ * whoever filed them and wherever they sit: a list whose items have no address of their own.
+ */
+export async function loadItemsNaming(
+  headers: string[],
+  urls: readonly string[],
+  hubRelays: string[] = dictionaryRelays(),
+): Promise<DictionaryItem[]> {
+  if (!headers.length || !urls.length) return [];
+  const filters = itemFilters(headers).map((filter) => ({ ...filter, "#i": [...urls] }));
+  const events = (await readListEvents(filters, TIMEOUT_MS, hubRelays)) as DictionaryItem[];
+  return filedItems(events, headers);
+}
+
 /** How many items a word search of one list asks the search relay for. */
 const MATCH_LIMIT = 200;
 

@@ -23,6 +23,8 @@ const header = (id: string, d: string, tags: string[][]): HeaderEvent => ({
 export const GITHUB = at("github-accounts");
 export const PLACES = at("food-and-drink-places");
 export const BOOKS = at("books");
+export const PODCASTS = at("podcasts");
+export const URLS = at("urls");
 export const BENCHES = at("workshop-benches");
 
 const HEADERS = [
@@ -53,6 +55,24 @@ const HEADERS = [
     ["optional", "lang"],
     ["optional", "subject"],
   ]),
+  header("e", "podcasts", [
+    ["names", "Podcast", "Podcasts"],
+    ["description", "Podcast shows, by their feed. One item per show."],
+    ["required", "title", "Show title"],
+    ["required", "feed-url", "Feed address"],
+    ["field-type", "feed-url", "url"],
+    ["recommended", "author", "Host or publisher"],
+    ["optional", "category"],
+  ]),
+  header("f", "urls", [
+    ["names", "URL", "URLs"],
+    ["description", "Things on the open web (articles, documents, videos, feeds), submitted by people."],
+    ["required", "url", "Original"],
+    ["field-type", "url", "url"],
+    ["required", "title", "The resource's own title, e.g. a page's headline"],
+    ["recommended", "description"],
+    ["optional", "author", "The byline"],
+  ]),
   header("d", "workshop-benches", [
     ["names", "Workshop bench", "Workshop benches"],
     ["description", "Benches in the shared workshop that members can book."],
@@ -68,6 +88,8 @@ const LOOKS_UP: Record<string, string> = {
   "github-accounts": "GitHub",
   "food-and-drink-places": "OpenStreetMap",
   books: "Open Library",
+  podcasts: "the podcast directory",
+  urls: "the page",
 };
 
 /** Each list with nothing on it yet, and nothing asked of anyone: what is said is taken at its word. */
@@ -114,6 +136,21 @@ export const CASES: EvalCase[] = [
       { list: GITHUB, values: { "github-username": "monalisa" } },
       { list: BOOKS, values: { title: "Neuromancer", author: "William Gibson" } },
     ],
+  },
+  {
+    id: "podcast",
+    says: "add the podcast 99% Invisible",
+    wants: [{ list: PODCASTS, values: { title: "99% Invisible" } }],
+  },
+  {
+    id: "link",
+    says: "add https://paper.example/night-trams to the links",
+    wants: [{ list: URLS, values: { url: "https://paper.example/night-trams" } }],
+  },
+  {
+    id: "link-to-an-account",
+    says: "add https://github.com/octocat",
+    wants: [{ list: GITHUB, values: { "github-username": "octocat" } }],
   },
   {
     id: "no-list",

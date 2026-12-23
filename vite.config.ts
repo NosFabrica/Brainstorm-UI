@@ -308,6 +308,14 @@ export default defineConfig({
         rewrite: (path) => path.replace(/^\/osm/, ""),
         headers: { "User-Agent": "Brainstorm-UI-dev" },
       },
+      // Apple's podcast directory, the same way (services/podcastDirectory): the assistant
+      // asks our origin for the show someone named.
+      "/applepodcasts": {
+        target: "https://itunes.apple.com",
+        changeOrigin: true,
+        rewrite: (path) => `${path.replace(/^\/applepodcasts/, "")}&media=podcast&entity=podcast&limit=10`,
+        headers: { "User-Agent": "Brainstorm-UI-dev" },
+      },
       "/link-preview": {
         target: `http://${process.env.OG_UPSTREAM ?? "127.0.0.1:8080"}`,
         // One hop, so a local service wanting real per-client keys needs
