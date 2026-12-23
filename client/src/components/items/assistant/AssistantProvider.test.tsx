@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { render, screen } from "@testing-library/react";
+import { act, render, screen } from "@testing-library/react";
+import type { Assistant, HelpRequest } from "@/hooks/useAssistant";
 import { AssistantProvider, useAssistant } from "./AssistantProvider";
 
 const me = vi.hoisted(() => ({ value: null as { pubkey: string; isAdmin?: boolean } | null }));
@@ -10,8 +11,12 @@ vi.mock("@/config/featureFlags", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/config/featureFlags")>()),
   FEATURES: features,
 }));
+const drawer = vi.hoisted(() => ({ helping: null as HelpRequest | null }));
 vi.mock("@/components/items/assistant/AssistantDrawer", () => ({
-  AssistantDrawer: () => <div data-testid="assistant-drawer" />,
+  AssistantDrawer: ({ helping }: { helping: HelpRequest | null }) => {
+    drawer.helping = helping;
+    return <div data-testid="assistant-drawer" />;
+  },
 }));
 
 function Probe() {
@@ -60,5 +65,39 @@ describe("who has the Assistant", () => {
     show();
     expect(screen.getByTestId("has-assistant")).toHaveTextContent("no");
     expect(screen.queryByTestId("assistant-drawer")).toBeNull();
+  });
+});
+
+describe("help with the words of an answer", () => {
+  const ask = { how: "shorter", as: "reply", text: "gm all", on: { event: {} as never, author: "Ana" } } as const;
+  let assistant: Assistant | null = null;
+  function Hold() {
+    assistant = useAssistant();
+    return null;
+  }
+  beforeEach(async () => {
+    me.value = { pubkey: READER, isAdmin: true };
+    render(
+      <AssistantProvider>
+        <Hold />
+      </AssistantProvider>,
+    );
+    await screen.findByTestId("assistant-drawer");
+  });
+
+  it("goes to whoever has the model, and its answer back to whoever asked", async () => {
+    let help!: ReturnType<Assistant["help"]>;
+    act(() => void (help = assistant!.help(ask, new AbortController().signal)));
+    expect(drawer.helping?.ask).toEqual(ask);
+    drawer.helping!.done({ text: "gm" });
+    await expect(help).resolves.toEqual({ text: "gm" });
+  });
+
+  it("ends when it's stopped, answered or not", async () => {
+    const stop = new AbortController();
+    let help!: ReturnType<Assistant["help"]>;
+    act(() => void (help = assistant!.help(ask, stop.signal)));
+    stop.abort();
+    await expect(help).rejects.toThrow("Stopped");
   });
 });

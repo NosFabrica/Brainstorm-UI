@@ -20,7 +20,8 @@ vi.mock("@/hooks/useStoreEvents", () => ({
     key?.startsWith("thread-replies") ? { events: thread.events, loading: false } : { events: [], loading: false },
 }));
 vi.mock("@/services/trustAnchor", () => ({ triggerScoringAndAnchor: vi.fn() }));
-vi.mock("@/services/trustSignals", () => ({
+vi.mock("@/services/trustSignals", async (original) => ({
+  ...(await original<typeof import("@/services/trustSignals")>()),
   lookupTrustSignals: async (pk: string) => ({ influence: pk.startsWith("a") ? 0.9 : 0.4 }),
 }));
 vi.mock("@/components/share/EmbeddedNoteCard", () => ({

@@ -13,7 +13,11 @@ import { useVerifiedNoFollows } from "@/hooks/useVerifiedNoFollows";
 import { apiClient } from "@/services/api";
 import { lookupTrustSignals } from "@/services/trustSignals";
 import { collectRefs, type MinimalEvent } from "@/lib/noteRefs";
+import { AnswerIcons, AnswerPlace, AnswerRow } from "@/components/share/answer/Answer";
 import { EmbeddedNoteCard } from "@/components/share/EmbeddedNoteCard";
+import { useSaid } from "@/lib/answerBox";
+import { answerWays } from "@/lib/answerWays";
+import { nameOf } from "@/lib/displayName";
 import { eventPath } from "@/lib/shareId";
 import { DEFAULT_VERIFIED_LINE, TIER_THRESHOLDS, TIER_LABELS } from "@/services/trustThreshold";
 import { useTierGranularity } from "@/hooks/useTierGranularity";
@@ -92,15 +96,27 @@ const CommentRow = memo(function CommentRow({
   href: string;
   score: number | null | undefined;
 }) {
+  const name = nameOf(reply.pubkey, profiles);
   return (
-    <div className="[contain-intrinsic-size:auto_180px] [content-visibility:auto]" data-testid="thread-comment">
-      {on && (
-        <p className="mb-1 text-xs text-slate-500 dark:text-slate-400" data-testid="thread-comment-on">
-          on <span className="font-semibold text-slate-700 dark:text-slate-200">{on}</span>
-        </p>
-      )}
-      <EmbeddedNoteCard event={reply} author={author} profiles={profiles} href={href} trustScore01={score} />
-    </div>
+    <>
+      <div className="[contain-intrinsic-size:auto_180px] [content-visibility:auto]" data-testid="thread-comment">
+        {on && (
+          <p className="mb-1 text-xs text-slate-500 dark:text-slate-400" data-testid="thread-comment-on">
+            on <span className="font-semibold text-slate-700 dark:text-slate-200">{on}</span>
+          </p>
+        )}
+        <EmbeddedNoteCard
+          event={reply}
+          author={author}
+          profiles={profiles}
+          href={href}
+          trustScore01={score}
+          footer={<AnswerIcons event={reply} author={name} />}
+        />
+      </div>
+      {/* Beside the row, not in it: a row is skipped while it's offscreen, and what is being written in it isn't. */}
+      <AnswerPlace event={reply} author={name} />
+    </>
   );
 });
 
@@ -111,6 +127,7 @@ export function EventThread({
   relayHints,
   onGateChange,
   scope,
+  answer,
 }: {
   eventId: string;
   /** For addressable roots (e.g. NIP-23 articles): the `kind:pubkey:dtag`
@@ -124,6 +141,8 @@ export function EventThread({
   /** Reports whether the anon signup gate is showing, so the page can hide its
       own (now-redundant) funnel. */
   onGateChange?: (gated: boolean) => void;
+  /** What the conversation is on, to be answered or quoted from its head; left out where it isn't to be. */
+  answer?: { event: MinimalEvent; author: string };
 }) {
   const loggedIn = useHasSession();
   const [pov] = useActivePerspective();
@@ -276,16 +295,24 @@ export function EventThread({
 
   const scoreFor = (pk: string) => scoreCache.current.get(`${povTag}:${pk}`);
 
+  // What was just published from this page shows under what it answers (AnswerPlace), so not here as well.
+  const said = useSaid();
+  const listed = useMemo(() => {
+    const here = new Set(said.map((s) => s.event.id));
+    return here.size ? replies.filter((r) => !here.has(r.id)) : replies;
+  }, [replies, said]);
   const filtered = useMemo(() => {
-    if (minTrust <= 0) return replies;
-    return replies.filter((r) => {
+    if (minTrust <= 0) return listed;
+    return listed.filter((r) => {
+      // The reader's own is never theirs to be kept from.
+      if (r.pubkey === myPubkey) return true;
       const s = scoreFor(r.pubkey);
       return s == null ? true : s >= minTrust; // not-yet-scored stays visible
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [replies, minTrust, scoreVersion, povTag]);
+  }, [listed, minTrust, scoreVersion, povTag, myPubkey]);
 
-  const hiddenCount = replies.length - filtered.length;
+  const hiddenCount = listed.length - filtered.length;
   const shown = loggedIn ? filtered : replies.slice(0, TEASER_COUNT);
   const gatedCount = replies.length - TEASER_COUNT;
   const isAnonGated = !loggedIn && gatedCount > 0;
@@ -296,17 +323,23 @@ export function EventThread({
     return () => onGateChange?.(false);
   }, [isAnonGated, onGateChange]);
 
+  const start = answer && answerWays(answer.event).length > 0 && (
+    <AnswerRow event={answer.event} author={answer.author} none={!repliesQuery.loading && replies.length === 0} />
+  );
   if (repliesQuery.loading) {
     return (
-      <div
-        className="mt-6 flex items-center gap-2 text-sm text-slate-400 dark:text-slate-500"
-        data-testid="thread-loading"
-      >
-        <Loader2 className="h-4 w-4 animate-spin" /> Loading comments…
+      <div className="mt-6">
+        {start}
+        <div
+          className="mt-6 flex items-center gap-2 text-sm text-slate-400 dark:text-slate-500"
+          data-testid="thread-loading"
+        >
+          <Loader2 className="h-4 w-4 animate-spin" /> Loading comments…
+        </div>
       </div>
     );
   }
-  if (replies.length === 0) return null;
+  if (replies.length === 0) return start ? <section className="mt-6">{start}</section> : null;
 
   return (
     <section className="mt-6" data-testid="event-thread">
@@ -338,7 +371,7 @@ export function EventThread({
       </div>
 
       {loggedIn && !usePersonal && (
-        <p className="mb-2 text-xs text-slate-500 dark:text-slate-400" data-testid="thread-filter-unlock">
+        <p className="mb-3 text-xs text-slate-500 dark:text-slate-400" data-testid="thread-filter-unlock">
           {calcTriggered ? (
             <span className="inline-flex items-center gap-1 text-brand-deep">
               <Loader2 className="h-3 w-3 animate-spin" /> Calculating your network — the filter switches to your
@@ -383,6 +416,7 @@ export function EventThread({
         </p>
       )}
 
+      {start && <div className="mb-3">{start}</div>}
       <div className="space-y-2">
         {shown.map((reply) => (
           <CommentRow

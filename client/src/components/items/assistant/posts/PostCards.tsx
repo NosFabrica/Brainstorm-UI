@@ -4,11 +4,12 @@
  * it and where it goes under it. It is the person's to read over, change, and publish under their
  * own name; nothing is published until they press Publish.
  */
-import { useId, useState, type MouseEvent, type ReactNode } from "react";
+import { useId, useState, type MouseEvent } from "react";
 import { Link } from "wouter";
 import type { NostrEvent } from "nostr-tools";
 import { Check, ChevronDown, Globe, Loader2, Trash2 } from "lucide-react";
 import type { HeldPost } from "@/components/items/assistant/conversationStore";
+import { PostOnCard as On, Said, type Profiles } from "@/components/share/answer/PostOnCard";
 import { DefaultAvatarImg } from "@/components/share/DefaultAvatarImg";
 import { NoteContent } from "@/components/share/NoteContent";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
@@ -17,89 +18,19 @@ import { Card } from "@/components/ui/card";
 import { Textarea } from "@/components/ui/textarea";
 import { useLiveProfiles } from "@/hooks/useLiveProfile";
 import { nameOf } from "@/lib/displayName";
-import { kindLabel } from "@/lib/kindLabel";
 import {
   nameInText,
   postKindOf,
   unpicked,
   type PersonChoice,
   type PostKind,
-  type PostOn,
   type PostPerson,
   type PostWords,
 } from "@/lib/postTemplate";
 import { eventPath } from "@/lib/shareId";
-import { relativeTime } from "@/lib/relativeTime";
 import { cn } from "@/lib/utils";
 
 const NAMES: Record<PostKind, string> = { post: "Post", reply: "Reply", comment: "Comment", quote: "Quote" };
-type Profiles = ReturnType<typeof useLiveProfiles>;
-
-function Said({
-  pubkey,
-  name,
-  profiles,
-  at,
-  leads,
-  children,
-}: {
-  pubkey: string;
-  name: string;
-  profiles: Profiles;
-  at?: number;
-  /** A line runs from it to what answers it. */
-  leads?: boolean;
-  children: ReactNode;
-}) {
-  const picture = profiles.get(pubkey)?.picture;
-  return (
-    <div className="flex gap-2.5">
-      <div className="flex flex-col items-center">
-        <Avatar className="h-8 w-8 rounded-full ring-1 ring-slate-200 dark:ring-slate-800">
-          {picture ? <AvatarImage src={picture} alt="" className="object-cover" /> : null}
-          <AvatarFallback className="overflow-hidden rounded-full">
-            <DefaultAvatarImg />
-          </AvatarFallback>
-        </Avatar>
-        {leads && <span aria-hidden className="mt-1 w-px flex-1 bg-slate-200 dark:bg-slate-700" />}
-      </div>
-      <div className={cn("min-w-0 flex-1", leads && "pb-3")}>
-        <p className="flex items-baseline gap-1.5 text-sm">
-          <span className="truncate font-semibold text-slate-900 dark:text-slate-100">{name}</span>
-          {at !== undefined && (
-            <span className="shrink-0 text-xs text-slate-500 dark:text-slate-400">{relativeTime(at)}</span>
-          )}
-        </p>
-        {children}
-      </div>
-    </div>
-  );
-}
-
-/** What it answers or quotes, as much of it as says which: its words, or its title where it has one. */
-function On({ on, profiles, leads }: { on: PostOn; profiles: Profiles; leads?: boolean }) {
-  const { event, author } = on;
-  const title = event.tags.find((t) => (t[0] === "title" || t[0] === "name") && t[1]?.trim())?.[1];
-  const worded = event.kind === 1 || event.kind === 1111;
-  return (
-    <div data-testid="assistant-post-on">
-      <Said pubkey={event.pubkey} name={author} profiles={profiles} at={event.created_at} leads={leads}>
-        {worded ? (
-          <div className="line-clamp-4 text-sm text-slate-600 dark:text-slate-300">
-            <NoteContent content={event.content} compact profiles={profiles} tags={event.tags} />
-          </div>
-        ) : (
-          <p className="text-sm text-slate-600 dark:text-slate-300">
-            {title ? <span className="font-medium text-slate-800 dark:text-slate-100">{title}</span> : null}
-            {title && " · "}
-            {kindLabel(event)}
-          </p>
-        )}
-      </Said>
-    </div>
-  );
-}
-
 /** The words as they were drafted, their names and hashtags marked as they will be. */
 function Words({ text, people = [] }: Pick<PostWords, "text" | "people">) {
   const tied = people.filter((p) => p.pubkey).map((p) => p.name.toLocaleLowerCase());
@@ -190,7 +121,7 @@ function WhichPerson({
 /** Where it goes, in a line; the rest of it at a press. */
 function Goes({ post, as }: { post: PostWords; as: PostKind }) {
   const [more, setMore] = useState(false);
-  const told = (post.answers ?? post.quotes)?.author;
+  const tagged = (post.answers ?? post.quotes)?.author;
   return (
     <div data-testid="assistant-post-goes">
       <button
@@ -200,7 +131,7 @@ function Goes({ post, as }: { post: PostWords; as: PostKind }) {
         className="flex min-h-8 w-full items-center gap-1.5 text-left text-xs text-slate-600 dark:text-slate-300"
       >
         <Globe className="h-3.5 w-3.5 shrink-0" aria-hidden />
-        <span className="min-w-0 flex-1">Public, under your name{told ? `. ${told} is told.` : ""}</span>
+        <span className="min-w-0 flex-1">Public, under your name{tagged ? `. ${tagged} is tagged.` : ""}</span>
         <ChevronDown className={cn("h-3.5 w-3.5 shrink-0 transition-transform", more && "rotate-180")} aria-hidden />
       </button>
       {more && (

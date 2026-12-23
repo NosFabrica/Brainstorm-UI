@@ -1,0 +1,380 @@
+/** Answering or quoting a post where it is read (AnswerRow, AnswerIcons, AnswerPlace): written, published and taken back there. */
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { act, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { nip19, type NostrEvent } from "nostr-tools";
+import { renderWithProviders } from "@/test/utils";
+import type { PostWords } from "@/lib/postTemplate";
+
+const ME = "b".repeat(64);
+const h = vi.hoisted(() => ({
+  me: null as null | { pubkey: string; displayName: string },
+  narrow: false,
+  publish: vi.fn<(post: unknown) => Promise<unknown>>(),
+  remove: vi.fn<(post: unknown) => Promise<void>>(),
+  people: [] as { pubkey: string; npub: string; name: string }[],
+  assistant: null as null | { open: ReturnType<typeof vi.fn>; help: ReturnType<typeof vi.fn> },
+  features: { chatReplies: true, chatComments: true, chatQuotes: true },
+}));
+vi.mock("@/hooks/useActiveAccountDisplay", () => ({ useActiveAccountDisplay: () => h.me }));
+vi.mock("@/hooks/use-mobile", () => ({ useIsMobile: () => h.narrow }));
+vi.mock("@/hooks/useLiveProfile", () => ({
+  useLiveProfiles: (pubkeys: string[]) =>
+    new Map(
+      pubkeys.flatMap((pk) =>
+        h.people.some((p) => p.pubkey === pk) ? [[pk, h.people.find((p) => p.pubkey === pk)!]] : [],
+      ),
+    ),
+  useLiveProfile: () => undefined,
+}));
+vi.mock("@/services/notes", () => ({ publishNote: h.publish, deletePost: h.remove }));
+vi.mock("@/hooks/useAssistant", () => ({ useAssistant: () => h.assistant }));
+vi.mock("@/components/messages/usePeopleSearch", async (original) => ({
+  ...(await original<typeof import("@/components/messages/usePeopleSearch")>()),
+  usePeopleSearch: (query: string) => ({
+    people: query ? h.people.filter((p) => p.name.toLowerCase().startsWith(query.toLowerCase())) : [],
+    searching: false,
+  }),
+}));
+vi.mock("@/components/share/EmbeddedNoteCard", () => ({
+  EmbeddedNoteCard: (card: { event: { content: string }; profiles?: Map<string, { name?: string }> }) => (
+    <div>
+      {card.event.content} {[...(card.profiles?.values() ?? [])].map((p) => `names ${p.name}`)}
+    </div>
+  ),
+}));
+vi.mock("@/config/featureFlags", async (original) => ({
+  ...(await original<typeof import("@/config/featureFlags")>()),
+  FEATURES: h.features,
+}));
+
+import { AnswerIcons, AnswerPlace, AnswerRow } from "./Answer";
+import { closeAnswer, forgetSaid } from "@/lib/answerBox";
+import { answerDrafts } from "@/lib/answerDrafts";
+
+const event = (kind = 1, more: Partial<NostrEvent> = {}): NostrEvent => ({
+  id: "e".repeat(64),
+  pubkey: "a".repeat(64),
+  kind,
+  created_at: 1,
+  content: "gm",
+  tags: [],
+  sig: "s",
+  ...more,
+});
+const signed = (content: string, more: Partial<NostrEvent> = {}) =>
+  event(1, { id: "f".repeat(64), pubkey: ME, content, ...more });
+const box = () => screen.getByRole("textbox");
+const row = (on = event(), none = false) => renderWithProviders(<AnswerRow event={on} author="Ana" none={none} />);
+const publish = () => userEvent.click(screen.getByRole("button", { name: "Publish" }));
+
+beforeEach(() => {
+  localStorage.clear();
+  sessionStorage.clear();
+  window.history.replaceState(null, "", "/e/note1x");
+  h.me = { pubkey: ME, displayName: "Reader" };
+  h.narrow = false;
+  h.people = [];
+  h.assistant = null;
+  h.publish.mockReset().mockImplementation(async (post) => signed((post as PostWords).text));
+  h.remove.mockReset().mockResolvedValue(undefined);
+  Object.assign(h.features, { chatReplies: true, chatComments: true, chatQuotes: true });
+  act(() => {
+    closeAnswer();
+    forgetSaid();
+  });
+});
+
+describe("answering where it is read", () => {
+  it("publishes what is typed as an answer to the post, and shows it there", async () => {
+    const post = event();
+    row(post);
+    await userEvent.click(screen.getByRole("button", { name: "Write a reply…" }));
+    expect(box()).toHaveFocus();
+    await userEvent.type(box(), "Well said");
+    await publish();
+    expect(h.publish).toHaveBeenCalledWith({ text: "Well said", answers: { event: post, author: "Ana" }, people: [] });
+    expect(await screen.findByTestId("answer-said")).toHaveTextContent("Well said");
+    expect(screen.queryByRole("textbox")).toBeNull();
+    expect(answerDrafts(ME)).toEqual([]);
+  });
+
+  it("shows who it names by name, as soon as it is published", async () => {
+    const pubkey = "c".repeat(64);
+    h.people = [{ pubkey, name: "Maria" }] as typeof h.people;
+    h.publish.mockResolvedValue(signed(`Ask nostr:${nip19.npubEncode(pubkey)}`));
+    row();
+    await userEvent.click(screen.getByRole("button", { name: "Write a reply…" }));
+    await userEvent.type(box(), "Ask her");
+    await publish();
+    expect(await screen.findByTestId("answer-said")).toHaveTextContent("names Maria");
+  });
+
+  it("invites the first answer, named for what it answers", () => {
+    const { unmount } = row(event(), true);
+    expect(screen.getByRole("button", { name: "Be the first to reply" })).toBeInTheDocument();
+    unmount();
+    row(event(30023, { tags: [["d", "x"]] }), true);
+    expect(screen.getByRole("button", { name: "Be the first to comment" })).toBeInTheDocument();
+  });
+
+  it("quotes it, with the quoted post under the words, and links to the new post", async () => {
+    const post = event();
+    row(post);
+    await userEvent.click(screen.getByRole("button", { name: "Quote" }));
+    expect(screen.getByTestId("answer-on")).toHaveTextContent("gm");
+    await userEvent.type(box(), "Read this");
+    await publish();
+    expect(h.publish).toHaveBeenCalledWith({ text: "Read this", quotes: { event: post, author: "Ana" }, people: [] });
+    const said = await screen.findByTestId("answer-said");
+    expect(said).toHaveTextContent("Quoted");
+    expect(within(said).getByRole("link", { name: "See it" })).toHaveAttribute("href", expect.stringContaining("/e/"));
+  });
+
+  it("publishes on Cmd or Ctrl and Enter, and Enter alone is a new line", async () => {
+    row();
+    await userEvent.click(screen.getByRole("button", { name: "Write a reply…" }));
+    await userEvent.type(box(), "one{Enter}two");
+    expect(h.publish).not.toHaveBeenCalled();
+    await userEvent.keyboard("{Control>}{Enter}{/Control}");
+    expect(h.publish).toHaveBeenCalledWith(expect.objectContaining({ text: "one\ntwo" }));
+  });
+
+  it("won't publish nothing", async () => {
+    row();
+    await userEvent.click(screen.getByRole("button", { name: "Write a reply…" }));
+    await userEvent.type(box(), "   ");
+    expect(screen.getByRole("button", { name: "Publish" })).toBeDisabled();
+  });
+
+  it("keeps the words where publishing fails, to try again", async () => {
+    h.publish.mockRejectedValueOnce(new Error("No relay took the post."));
+    row();
+    await userEvent.click(screen.getByRole("button", { name: "Write a reply…" }));
+    await userEvent.type(box(), "Well said");
+    await publish();
+    expect(await screen.findByRole("alert")).toHaveTextContent("Your words are kept");
+    expect(box()).toHaveValue("Well said");
+    await userEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(await screen.findByTestId("answer-said")).toBeInTheDocument();
+    expect(h.publish).toHaveBeenCalledTimes(2);
+  });
+
+  it("closed, keeps the words, and says so where it opens", async () => {
+    const { unmount } = row();
+    await userEvent.click(screen.getByRole("button", { name: "Write a reply…" }));
+    await userEvent.type(box(), "Half a thought");
+    await userEvent.click(screen.getByRole("button", { name: "Close" }));
+    expect(screen.queryByRole("textbox")).toBeNull();
+    unmount();
+    row();
+    await userEvent.click(screen.getByRole("button", { name: /Half a thought/ }));
+    expect(box()).toHaveValue("Half a thought");
+    await userEvent.click(screen.getByRole("button", { name: "Discard" }));
+    expect(screen.getByRole("button", { name: "Write a reply…" })).toBeInTheDocument();
+    expect(answerDrafts(ME)).toEqual([]);
+  });
+
+  it("asks before deleting what was published", async () => {
+    row();
+    await userEvent.click(screen.getByRole("button", { name: "Write a reply…" }));
+    await userEvent.type(box(), "Oops");
+    await publish();
+    await userEvent.click(await screen.findByRole("button", { name: "Delete" }));
+    expect(h.remove).not.toHaveBeenCalled();
+    await userEvent.click(screen.getByRole("button", { name: "Delete it" }));
+    expect(h.remove).toHaveBeenCalledWith(expect.objectContaining({ content: "Oops" }));
+    expect(await screen.findByText(/Relays were asked to delete/)).toBeInTheDocument();
+  });
+
+  it("opens one box at a time", async () => {
+    const other = event(1, { id: "d".repeat(64), content: "other" });
+    renderWithProviders(
+      <>
+        <AnswerIcons event={event()} author="Ana" />
+        <AnswerPlace event={event()} author="Ana" />
+        <AnswerIcons event={other} author="Rui" />
+        <AnswerPlace event={other} author="Rui" />
+      </>,
+    );
+    await userEvent.click(screen.getByRole("button", { name: "Reply to Ana" }));
+    expect(screen.getByText("Replying to Ana")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Reply to Rui" }));
+    expect(screen.getAllByRole("textbox")).toHaveLength(1);
+    expect(screen.getByText("Replying to Rui")).toBeInTheDocument();
+  });
+
+  it("on a phone, comes up from the bottom with the post above it", async () => {
+    h.narrow = true;
+    row();
+    await userEvent.click(screen.getByRole("button", { name: "Write a reply…" }));
+    const sheet = await screen.findByRole("dialog");
+    expect(within(sheet).getByTestId("answer-on")).toHaveTextContent("gm");
+    expect(within(sheet).getByRole("textbox")).toBeInTheDocument();
+  });
+
+  it("tags someone picked by typing @", async () => {
+    h.people = [{ pubkey: "c".repeat(64), npub: "npub1c", name: "Maria Lopes" }];
+    row();
+    await userEvent.click(screen.getByRole("button", { name: "Write a reply…" }));
+    await userEvent.type(box(), "ask @mar");
+    await userEvent.click(await screen.findByRole("option", { name: /Maria Lopes/ }));
+    expect(box()).toHaveValue("ask @Maria Lopes ");
+    await publish();
+    expect(h.publish).toHaveBeenCalledWith(
+      expect.objectContaining({
+        text: "ask @Maria Lopes",
+        people: [{ name: "Maria Lopes", pubkey: "c".repeat(64), called: "Maria Lopes", choices: [] }],
+      }),
+    );
+  });
+
+  it("picks from the names by keyboard without publishing or a new line", async () => {
+    h.people = [
+      { pubkey: "c".repeat(64), npub: "npub1c", name: "Maria Lopes" },
+      { pubkey: "d".repeat(64), npub: "npub1d", name: "Marta" },
+    ];
+    row();
+    await userEvent.click(screen.getByRole("button", { name: "Write a reply…" }));
+    await userEvent.type(box(), "@mar{ArrowDown}{Enter}");
+    expect(box()).toHaveValue("@Marta ");
+  });
+});
+
+describe("help with the words", () => {
+  const open = async () => {
+    row();
+    await userEvent.click(screen.getByRole("button", { name: "Write a reply…" }));
+  };
+  const help = async (what: string) => {
+    await userEvent.click(screen.getByRole("button", { name: "Help me write" }));
+    await userEvent.click(await screen.findByRole("menuitem", { name: what }));
+  };
+  beforeEach(() => void (h.assistant = { open: vi.fn(), help: vi.fn(async () => ({ text: "Well said, Ana." })) }));
+
+  it("isn't offered to a reader with no assistant", async () => {
+    h.assistant = null;
+    await open();
+    expect(screen.queryByRole("button", { name: "Help me write" })).toBeNull();
+  });
+
+  it("writes in the box, publishes nothing, and can be undone", async () => {
+    await open();
+    await userEvent.type(box(), "good");
+    await help("Make it clearer");
+    expect(h.assistant!.help).toHaveBeenCalledWith(
+      { how: "clearer", as: "reply", text: "good", on: { event: event(), author: "Ana" } },
+      expect.any(AbortSignal),
+    );
+    await waitFor(() => expect(box()).toHaveValue("Well said, Ana."));
+    expect(h.publish).not.toHaveBeenCalled();
+    await userEvent.click(screen.getByRole("button", { name: "Undo" }));
+    expect(box()).toHaveValue("good");
+  });
+
+  it("offers only a draft while there are no words to change", async () => {
+    await open();
+    await userEvent.click(screen.getByRole("button", { name: "Help me write" }));
+    expect((await screen.findAllByRole("menuitem")).map((i) => i.textContent)).toEqual([
+      "Write a draft",
+      "Continue in chat",
+    ]);
+  });
+
+  it("can be stopped, and the words stay as they were", async () => {
+    let signal: AbortSignal | undefined;
+    h.assistant!.help.mockImplementation((_: unknown, s: AbortSignal) => {
+      signal = s;
+      return new Promise((_, no) => s.addEventListener("abort", () => no(new DOMException("", "AbortError"))));
+    });
+    await open();
+    await userEvent.type(box(), "good");
+    await help("Fix spelling");
+    expect(screen.getByRole("button", { name: "Publish" })).toBeDisabled();
+    await userEvent.click(screen.getByRole("button", { name: "Stop" }));
+    expect(signal?.aborted).toBe(true);
+    await waitFor(() => expect(box()).toBeEnabled());
+    expect(box()).toHaveValue("good");
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("with no AI model set up, says where to choose one; writing goes on without", async () => {
+    h.assistant!.help.mockResolvedValue({ setup: true });
+    await open();
+    await userEvent.type(box(), "good");
+    await help("Make it shorter");
+    await userEvent.click(await screen.findByRole("button", { name: "Choose an AI model" }));
+    expect(h.assistant!.open).toHaveBeenCalled();
+    expect(answerDrafts(ME)[0].text).toBe("good");
+  });
+
+  it("goes on in the chat, with the post and the words so far", async () => {
+    await open();
+    await userEvent.type(box(), "good");
+    await help("Continue in chat");
+    await waitFor(() =>
+      expect(h.assistant!.open).toHaveBeenCalledWith({
+        text: "good",
+        on: { as: "reply", post: { event: event(), author: "Ana" } },
+      }),
+    );
+    expect(screen.queryByRole("textbox")).toBeNull();
+  });
+});
+
+describe("signed out", () => {
+  beforeEach(() => void (h.me = null));
+
+  it("asks for sign-in, and opens the same box on the way back", async () => {
+    const { unmount } = row();
+    await userEvent.click(screen.getByRole("button", { name: "Quote" }));
+    expect(window.location.pathname).toBe("/login");
+    expect(new URLSearchParams(window.location.search).get("next")).toBe("/e/note1x");
+    unmount();
+    h.me = { pubkey: ME, displayName: "Reader" };
+    window.history.replaceState(null, "", "/e/note1x");
+    const { unmount: leave } = row();
+    expect(await screen.findByText("Quoting Ana")).toBeInTheDocument();
+    leave();
+    await act(async () => {});
+    row();
+    await waitFor(() => expect(screen.queryByRole("textbox")).toBeNull());
+  });
+});
+
+describe("what is offered", () => {
+  const names = () => screen.queryAllByRole("button").map((b) => b.getAttribute("aria-label") ?? b.textContent?.trim());
+
+  it("is a reply to a post or a comment, and a comment on anything else", () => {
+    renderWithProviders(
+      <>
+        <AnswerIcons event={event(1)} author="Ana" />
+        <AnswerIcons event={event(1111)} author="Ana" />
+        <AnswerIcons event={event(30023, { tags: [["d", "x"]] })} author="Ana" />
+      </>,
+    );
+    expect(names()).toEqual([
+      "Reply to Ana",
+      "Quote Ana",
+      "Reply to Ana",
+      "Quote Ana",
+      "Comment on Ana's article",
+      "Quote Ana",
+    ]);
+  });
+
+  it("is only what is switched on", () => {
+    h.features.chatReplies = false;
+    row();
+    expect(names()).toEqual(["Quote"]);
+  });
+
+  it.each([
+    ["a reaction", event(7)],
+    ["said in a channel", event(9)],
+    ["private", event(14, { sig: "" })],
+  ])("is nothing for what is %s", (_, on) => {
+    row(on);
+    expect(names()).toEqual([]);
+  });
+});
