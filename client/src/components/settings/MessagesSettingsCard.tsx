@@ -189,8 +189,9 @@ export function MessagesSettingsCard() {
               Message servers <span className="font-normal text-slate-400">· inbox relays</span>
             </h3>
             <p className="mt-1 text-xs leading-relaxed text-slate-500 dark:text-slate-400">
-              Everyone who messages you sends to these, and only these. Pick one to {MAX_INBOX_RELAYS} that ask you to
-              log in before handing out messages. Published as your kind 10050 list.
+              Everyone who messages you sends to these, and only these. Pick one to {MAX_INBOX_RELAYS}. On those that
+              don't ask you to log in, anyone can see that you get messages, but not what they say. Published as your
+              kind 10050 list.
             </p>
           </div>
           {list.status !== "ready" ? (

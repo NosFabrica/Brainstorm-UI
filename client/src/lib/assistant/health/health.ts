@@ -7,6 +7,7 @@
  */
 import { VERDICT_SAID, verdictOf, type CheckedList, type HealthCheck, type HealthRead } from "@/lib/accountHealth";
 import { ENCRYPTED_BLOSSOM_SERVERS } from "@/lib/blossomServers";
+import { SUGGESTED_INBOX_RELAYS } from "@/lib/dm/inboxRelays";
 import { hostOf } from "@/lib/relayHealth";
 import { SUGGESTED_RELAYS } from "@/lib/relays";
 import type { CapabilityModule, ToolSpec } from "@/lib/assistant/types";
@@ -20,12 +21,9 @@ const tool: ToolSpec = {
   inputSchema: { type: "object", properties: {}, additionalProperties: false },
 };
 
-/** Not what Settings and setup turn messages on with (lib/dm/inboxRelays SUGGESTED_INBOX_RELAYS): chosen for here. */
-const INBOX_RELAYS = ["wss://relay.ditto.pub/", "wss://nos.lol/"];
-
 const SUGGESTED: Record<CheckedList, readonly string[]> = {
   relays: SUGGESTED_RELAYS,
-  "dm-inbox-relays": INBOX_RELAYS,
+  "dm-inbox-relays": SUGGESTED_INBOX_RELAYS,
   "file-servers": ENCRYPTED_BLOSSOM_SERVERS,
 };
 
