@@ -16,6 +16,8 @@ export interface ServersAsked {
   servers: string[];
   send: boolean;
   account?: BrainstormAccount;
+  /** One signature at a time, among all that are asking (services/assistant/health). */
+  signing?: <T>(sign: () => Promise<T>) => Promise<T>;
   /** Test seams. */
   fetch?: typeof fetch;
   picture?: () => Promise<Blob>;
@@ -58,15 +60,32 @@ interface TestFile {
   delete: string;
 }
 
-/** Where it says it put the file, if that is somewhere a page may fetch; else where the spec has it. */
-function whereIs(server: string, hash: string, said: unknown): string {
+/** Where it says it put the file, if that is somewhere a page may fetch, and where the spec has it. */
+function whereIs(server: string, hash: string, said: unknown): string[] {
+  const spec = `${server}/${hash}`;
   try {
     const url = new URL(String((said as { url?: unknown } | null)?.url ?? ""));
-    if (url.protocol === "https:") return url.toString();
+    if (url.protocol === "https:") return [...new Set([url.toString(), spec])];
   } catch {
     // It said nothing usable.
   }
-  return `${server}/${hash}`;
+  return [spec];
+}
+
+/** The file fetched back. A read that fails without an answer is the browser's or the network's, not a lost file. */
+async function readBack(urls: string[], hash: string, get: typeof fetch): Promise<FileTook> {
+  let took: FileTook = { is: "lost" };
+  for (const url of urls) {
+    try {
+      const back = await get(url, { cache: "no-store", signal: AbortSignal.timeout(WAIT_MS) });
+      if (!back.ok) continue;
+      if ((await sha256Hex(await back.blob())) === hash) return { is: "yes" };
+      took = { is: "changed" };
+    } catch {
+      if (took.is === "lost") took = { is: "unread" };
+    }
+  }
+  return took;
 }
 
 async function tryFile(server: string, file: TestFile, get: typeof fetch): Promise<{ took: FileTook; left: boolean }> {
@@ -97,35 +116,31 @@ async function tryFile(server: string, file: TestFile, get: typeof fetch): Promi
     return { took: { is: "no", why }, left: false };
   }
   const said: unknown = await response.json().catch(() => null);
-  let took: FileTook = { is: "lost" };
-  const back = await get(whereIs(server, file.hash, said), {
-    cache: "no-store",
-    signal: AbortSignal.timeout(WAIT_MS),
-  }).catch(() => null);
-  if (back?.ok) {
-    const same = await back.blob().then(sha256Hex, () => null);
-    took = same === file.hash ? { is: "yes" } : { is: "changed" };
-  }
+  const took = await readBack(whereIs(server, file.hash, said), file.hash, get);
   return { took, left: !(await drop()) };
 }
 
 /** Each file, and leave to put it there and take it away again: all signed before anything is sent. */
-async function testFiles(ask: ServersAsked): Promise<{ picture: TestFile; sealed: TestFile } | null> {
+async function testFiles(
+  ask: ServersAsked,
+): Promise<{ picture: TestFile; sealed: TestFile } | "unsigned" | "no-picture"> {
+  const signing = ask.signing ?? ((sign) => sign());
   const signed = async (blob: Blob): Promise<TestFile> => {
     const hash = await sha256Hex(blob);
     return {
       blob,
       hash,
-      upload: await blossomAuth("upload", hash, "Test this file server", ask.servers, ask.account),
-      delete: await blossomAuth("delete", hash, "Delete the test file", ask.servers, ask.account),
+      upload: await signing(() => blossomAuth("upload", hash, "Test this file server", ask.servers, ask.account)),
+      delete: await signing(() => blossomAuth("delete", hash, "Delete the test file", ask.servers, ask.account)),
     };
   };
-  const blob = await (ask.picture ?? drawPicture)();
+  const blob = await (ask.picture ?? drawPicture)().catch(() => null);
+  if (!blob) return "no-picture";
   try {
     // One after the other: a signer shows one question at a time.
     return { picture: await signed(blob), sealed: await signed(sealedFile()) };
   } catch {
-    return null;
+    return "unsigned";
   }
 }
 
@@ -138,8 +153,8 @@ export async function checkServers(ask: ServersAsked): Promise<{ rows: HealthChe
   const rows = await Promise.all(
     ask.servers.map((server, i) =>
       turn(async () => {
-        if (!ask.send || !up[i]) return serverRow(server, up[i]);
-        if (!files) return serverRow(server, true, { picture: null, sealed: null, left: false });
+        if (!files || !up[i]) return serverRow(server, up[i]);
+        if (typeof files === "string") return serverRow(server, true, files);
         const picture = await tryFile(server, files.picture, get);
         const sealed = await tryFile(server, files.sealed, get);
         const sent: FilesSent = { picture: picture.took, sealed: sealed.took, left: picture.left || sealed.left };

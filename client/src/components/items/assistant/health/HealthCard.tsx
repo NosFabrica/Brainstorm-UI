@@ -91,13 +91,15 @@ export function HealthCard({
   const { icon: Icon, tone: toned } = LOOK[VERDICT_LEVEL[verdict]];
   const rest = checks.filter((c) => c.level !== "ok");
   const fine = checks.filter((c) => c.level === "ok");
-  const lists = new Set(checks.flatMap((c) => (c.untested && c.on ? [c.on.list] : [])));
+  // Said of every list the test sends to, not only of those still to be tested.
+  const lists = new Set(checks.flatMap((c) => (c.on ? [c.on.list] : [])));
+  const testable = lists.size > 0 && (!!testedAt || checks.some((c) => c.untested));
 
   const test = async () => {
     setTesting(true);
     setFailed(false);
     try {
-      onEntry({ ...entry, read: await testSending(me) });
+      onEntry({ ...entry, read: await testSending(me, [...lists]) });
     } catch {
       setFailed(true);
     } finally {
@@ -133,7 +135,7 @@ export function HealthCard({
           </ul>
         </details>
       )}
-      {(lists.size > 0 || testing) && (
+      {(testable || testing) && (
         <div className="space-y-2 border-t border-slate-100 pt-3 dark:border-slate-800">
           <p className="text-xs text-slate-500 dark:text-slate-400">
             Only sending something shows whether they take what you send.
@@ -149,7 +151,7 @@ export function HealthCard({
                 <Loader2 className="mr-1 h-4 w-4 animate-spin" aria-hidden /> Testing…
               </>
             ) : (
-              "Test sending"
+              <>{testedAt ? "Test again" : "Test sending"}</>
             )}
           </Button>
         </div>

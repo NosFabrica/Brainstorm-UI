@@ -17,7 +17,7 @@ import type { NostrEvent } from "nostr-tools";
 import { finalizeEvent, generateSecretKey, getPublicKey } from "nostr-tools/pure";
 import * as nip44 from "nostr-tools/nip44";
 import { GIFT_WRAP_KIND, makeRumor, wrapRumor } from "@/lib/dm/giftWrap";
-import { markDeadLists, type HealthCheck } from "@/lib/accountHealth";
+import type { HealthCheck } from "@/lib/accountHealth";
 import { inTurn } from "@/lib/inTurn";
 import { relayLimits, type RelayLimits } from "@/lib/relayLimits";
 import {
@@ -27,7 +27,6 @@ import {
   newestOwn,
   relayRow,
   tooBigFor,
-  unlessOffline,
   type Answer,
   type InboxSent,
   type OwnEvents,
@@ -36,7 +35,7 @@ import {
   type Took,
   type WriteReading,
 } from "@/lib/relayHealth";
-import { LabRefusal, labRelayUrl, RelayLab, sameRelay, type LabEnv, type LabIdentity } from "./relayLab";
+import { LabRefusal, labRelayUrl, RelayLab, sameRelay, type LabEnv, type LabIdentity, type LabRead } from "./relayLab";
 
 /** Asked at once: a browser opens only so many sockets, and a phone fewer. */
 const AT_ONCE = 6;
@@ -56,12 +55,18 @@ export interface RelaysAsked {
   /** Versions of the person's own already read elsewhere: the newest may be on none of these relays. */
   known: NostrEvent[];
   follows: ReadonlySet<string>;
+  /** Whether to send to their relay list, and to their inbox: where not said, as to the list. */
   send: boolean;
-  signAsMe?: LabEnv["signAsMe"];
+  sendInbox?: boolean;
+  /** `declined`: asked again as its turn comes, where others were waiting to sign before it. */
+  signAsMe?: (
+    template: Parameters<NonNullable<LabEnv["signAsMe"]>>[0],
+    declined: () => boolean,
+  ) => ReturnType<NonNullable<LabEnv["signAsMe"]>>;
   /** Public replies to the person from elsewhere, for when their relays hold none. */
   replies?: () => Promise<NostrEvent[]>;
-  /** Whether its author has deleted it since. */
-  deleted?: (event: NostrEvent) => Promise<boolean>;
+  /** Whether its author has deleted it since; undefined where that can't be told, and then it isn't sent. */
+  deleted?: (event: NostrEvent) => Promise<boolean | undefined>;
   /** Test seams. */
   socket?: LabEnv["socket"];
   limitsOf?: (relays: string[]) => Promise<RelayLimits[]>;
@@ -78,9 +83,12 @@ const reachable = (url: string) => {
   }
 };
 
+/** What a sign-in the person's signer didn't give fails with. */
+const NOT_SIGNED = "not signed";
+
 class Bench {
   /** The person's signer said no, or didn't answer: it isn't asked again, relay after relay. */
-  unsigned = false;
+  private declined = false;
   readonly lab: RelayLab;
 
   constructor(private ask: RelaysAsked) {
@@ -92,30 +100,33 @@ class Bench {
       limits: LIMITS,
       ownRelays: async () => [...ask.write, ...ask.read, ...ask.inbox],
       signAsMe: async (template) => {
-        if (this.unsigned || !signAsMe) {
-          this.unsigned = true;
-          throw new Error("not signed");
-        }
         try {
-          return await signAsMe(template);
-        } catch (e) {
-          this.unsigned = true;
-          throw e;
+          if (this.declined || !signAsMe) throw new Error(NOT_SIGNED);
+          return await signAsMe(template, () => this.declined);
+        } catch {
+          this.declined = true;
+          throw new Error(NOT_SIGNED);
         }
       },
     });
   }
 
-  /** Asked as nobody, once more where nothing came; and as the person only when they pressed for the test. */
+  /** A question to one relay, once more where nothing came of it: no answer, or a connection that dropped. */
+  async question(relay: string, filters: Record<string, unknown>[], as: LabIdentity): Promise<LabRead> {
+    const once = () => this.lab.request(relay, filters, { as, waitMs: WAIT_MS });
+    const got = await once();
+    const nothing = !got.events.length && (got.ended === "timeout" || (got.ended === "error" && got.opened));
+    return nothing ? once() : got;
+  }
+
+  /** Asked as nobody; and as the person only when they pressed for the test. */
   async read(relay: string, filters: Record<string, unknown>[]): Promise<{ answer: Answer; events: NostrEvent[] }> {
     if (!reachable(relay)) return { answer: { is: "elsewhere" }, events: [] };
-    const once = (as: LabIdentity) => this.lab.request(relay, filters, { as, waitMs: WAIT_MS });
-    let got = await once("none");
-    if (got.ended === "timeout") got = await once("none");
+    let got = await this.question(relay, filters, "none");
     if (got.ended === "closed" && wantsAuth(got.message)) {
-      if (!this.ask.send || this.unsigned) return { answer: { is: "auth" }, events: got.events };
-      got = await once("me");
-      if (this.unsigned) return { answer: { is: "auth" }, events: [] };
+      if (!this.ask.send) return { answer: { is: "auth" }, events: got.events };
+      got = await this.question(relay, filters, "me");
+      if (unsigned(got)) return { answer: { is: "auth" }, events: [] };
     }
     const { ended, events, message = "" } = got;
     if (ended === "eose") return { answer: { is: "answered" }, events };
@@ -130,9 +141,9 @@ class Bench {
     let got = await once("none");
     if (!got.replied) got = await once("none");
     if (got.replied && !got.accepted && wantsAuth(got.message)) {
-      if (as === "me" && this.unsigned) return { is: "unsigned" };
+      // Tried though the signer said no to another relay: this one may have been signed in to already.
       got = await once(as);
-      if (as === "me" && this.unsigned) return { is: "unsigned" };
+      if (!got.replied && got.message === NOT_SIGNED) return { is: "unsigned" };
     }
     if (got.accepted || /^duplicate:/.test(got.message)) return { is: "yes" };
     if (!got.replied) return { is: "silent" };
@@ -140,6 +151,7 @@ class Bench {
   }
 }
 
+const unsigned = (got: LabRead) => got.ended === "error" && got.message === NOT_SIGNED;
 const wantsAuth = (message = "") => /^(auth-required|restricted):/.test(message);
 
 /** What of the person's a relay they post to should hold. */
@@ -150,19 +162,29 @@ const ownFilters = (me: string) => [
 ];
 const repliesFilter = (me: string) => [{ kinds: REPLY_KINDS, "#p": [me], limit: 20 }];
 
-async function sendMissing(bench: Bench, url: string, own: OwnEvents, missing: OwnWhat[]) {
+async function sendMissing(
+  bench: Bench,
+  url: string,
+  own: OwnEvents,
+  missing: OwnWhat[],
+  unsure: ReadonlySet<OwnWhat>,
+) {
   const sent: Partial<Record<OwnWhat, Took>> = {};
   // One at a time: several at once is what a relay slows people down for.
   for (const what of missing) {
-    sent[what] = await bench.send(url, own[what]!, "me");
-    // Refused for want of a sign-in: so would the rest be.
-    if (sent[what]!.is === "unsigned") {
-      for (const rest of missing) sent[rest] ??= { is: "unsigned" };
+    const took = unsure.has(what) ? ({ is: "unsure" } as const) : await bench.send(url, own[what]!, "me");
+    sent[what] = took;
+    // No sign-in, no answer, or asked to wait: so it would be with the rest.
+    if (took.is === "unsigned" || took.is === "silent" || took.is === "later") {
+      for (const rest of missing) sent[rest] ??= took;
       break;
     }
   }
   return sent;
 }
+
+/** Not known to stand is not sent: whoever wrote it may have taken it back. */
+const isDeleted = async (ask: RelaysAsked, e: NostrEvent) => ask.deleted?.(e).catch(() => undefined);
 
 /** A public reply to them by someone they follow, still up: what to send to a relay they are answered on. */
 async function replyToSend(ask: RelaysAsked, held: NostrEvent[]): Promise<NostrEvent | null> {
@@ -172,9 +194,7 @@ async function replyToSend(ask: RelaysAsked, held: NostrEvent[]): Promise<NostrE
   if (!found.length) found = ((await ask.replies?.().catch(() => [])) ?? []).filter(fits);
   const newest = [...new Map(found.map((e) => [e.id, e])).values()].sort((a, b) => b.created_at - a.created_at);
   for (const e of newest.slice(0, 3)) {
-    // Not known to stand is not sent: someone may have taken it back.
-    const gone = (await ask.deleted?.(e).catch(() => true)) ?? false;
-    if (!gone) return e;
+    if ((await isDeleted(ask, e)) === false) return e;
   }
   return null;
 }
@@ -184,18 +204,31 @@ async function relayList(ask: RelaysAsked, bench: Bench): Promise<{ rows: Health
   for (const url of [...ask.write, ...ask.read]) if (!urls.some((u) => sameRelay(u, url))) urls.push(url);
   const on = (list: string[], url: string) => list.some((u) => sameRelay(u, url));
   const turn = inTurn(AT_ONCE);
-  const read = await Promise.all(
-    urls.map((url) =>
-      turn(async () => ({
-        url,
-        mine: on(ask.write, url) ? await bench.read(url, ownFilters(ask.me)) : null,
-        theirs: on(ask.read, url) ? await bench.read(url, repliesFilter(ask.me)) : null,
-      })),
+  // What a relay says it takes matters only where nothing is sent to find out.
+  const [limits, read] = await Promise.all([
+    ask.send ? null : (ask.limitsOf ?? relayLimits)(urls),
+    Promise.all(
+      urls.map((url) =>
+        turn(async () => {
+          const [mine, theirs] = await Promise.all([
+            on(ask.write, url) ? bench.read(url, ownFilters(ask.me)) : null,
+            on(ask.read, url) ? bench.read(url, repliesFilter(ask.me)) : null,
+          ]);
+          return { url, mine, theirs };
+        }),
+      ),
     ),
-  );
+  ]);
   const own = newestOwn([...ask.known, ...read.flatMap((r) => r.mine?.events ?? [])], ask.me);
-  const missing = read.map((r) => (r.mine ? missingFrom(own, r.mine.events) : []));
-  const limits = await (ask.limitsOf ?? relayLimits)(urls);
+  const lacking = () => read.map((r) => (r.mine ? missingFrom(own, r.mine.events) : []));
+  // Their latest post may be deleted where it wasn't seen here: on a relay that didn't answer just now.
+  const unsure = new Set<OwnWhat>();
+  if (ask.send && lacking().some((m) => m.includes("post"))) {
+    const gone = await isDeleted(ask, own.post!);
+    if (gone) delete own.post;
+    else if (gone === undefined) unsure.add("post");
+  }
+  const missing = lacking();
   const ups = (a: Answer | undefined) => a?.is === "answered" || a?.is === "auth";
   const reply =
     ask.send && read.some((r) => ups(r.theirs?.answer) && !holdsReplies(r.theirs!.events, ask.me))
@@ -210,13 +243,13 @@ async function relayList(ask: RelaysAsked, bench: Bench): Promise<{ rows: Health
       turn(async () => {
         const parts: { write?: WriteReading; read?: ReadReading } = {};
         if (mine) {
-          const testable = ask.send && ups(mine.answer);
+          const sent =
+            ask.send && ups(mine.answer) ? await sendMissing(bench, url, own, missing[i], unsure) : undefined;
           parts.write = {
             answer: mine.answer,
             missing: missing[i],
-            // Only of what it lacks: what it holds, it took, whatever it says of itself.
-            tooBig: testable ? null : tooBigFor(pick(own, missing[i]), limits[i]),
-            ...(testable && { sent: await sendMissing(bench, url, own, missing[i]) }),
+            tooBig: limits && tooBigFor(pick(own, missing[i]), limits[i]),
+            ...(sent && { sent }),
           };
         }
         if (theirs) {
@@ -229,7 +262,7 @@ async function relayList(ask: RelaysAsked, bench: Bench): Promise<{ rows: Health
               ups(theirs.answer) && { sent: reply ? await bench.send(url, reply, "me") : "none" }),
           };
         }
-        return relayRow(url, parts);
+        return relayRow(url, parts, ask.send ? Object.values(own).map((e) => e.id) : missing[i].map((w) => own[w]!.id));
       }),
     ),
   );
@@ -270,11 +303,10 @@ async function sendToInbox(bench: Bench, url: string, me: string, wrap: NostrEve
   const has = (events: NostrEvent[]) => events.some((e) => e.id === wrap.id);
   const open = await bench.lab.request(url, filters, { as: "none", waitMs: WAIT_MS });
   if (has(open.events)) return { took, read: "anyone" };
-  if (bench.unsigned) return { took, read: "unsigned" };
   for (let attempt = 0; ; attempt++) {
     const mine = await bench.lab.request(url, filters, { as: "me", waitMs: WAIT_MS });
     if (has(mine.events)) return { took, read: "you" };
-    if (bench.unsigned) return { took, read: "unsigned" };
+    if (unsigned(mine)) return { took, read: "unsigned" };
     if (mine.ended === "closed" || mine.auth?.accepted === false) return { took, read: "refused" };
     // Taken a moment ago: some write it down a little later.
     if (attempt >= 1) return { took, read: "missing" };
@@ -283,7 +315,7 @@ async function sendToInbox(bench: Bench, url: string, me: string, wrap: NostrEve
 }
 
 async function inboxList(ask: RelaysAsked, bench: Bench): Promise<{ rows: HealthCheck[]; reached: boolean }> {
-  const wrap = ask.send && ask.inbox.length ? await testWrap(ask.me) : null;
+  const wrap = (ask.sendInbox ?? ask.send) && ask.inbox.length ? await testWrap(ask.me) : null;
   const turn = inTurn(AT_ONCE);
   const read = await Promise.all(
     ask.inbox.map((url) =>
@@ -291,8 +323,7 @@ async function inboxList(ask: RelaysAsked, bench: Bench): Promise<{ rows: Health
         if (!reachable(url)) return { answer: { is: "elsewhere" } as Answer, row: inboxRow(url, { is: "elsewhere" }) };
         // Always as nobody: whether it asks who is asking is part of the answer.
         const filters = [{ kinds: [GIFT_WRAP_KIND], "#p": [ask.me], limit: 1 }];
-        let got = await bench.lab.request(url, filters, { as: "none", waitMs: WAIT_MS });
-        if (got.ended === "timeout") got = await bench.lab.request(url, filters, { as: "none", waitMs: WAIT_MS });
+        const got = await bench.question(url, filters, "none");
         const answer: Answer =
           got.ended === "eose" || got.events.length
             ? { is: "answered" }
@@ -312,14 +343,15 @@ async function inboxList(ask: RelaysAsked, bench: Bench): Promise<{ rows: Health
   return { rows: read.map((r) => r.row), reached: read.some((r) => reached(r.answer)) };
 }
 
-/** A row for each relay of their relay list and their inbox. */
+/**
+ * A row for each relay of their relay list and their inbox. `reached`: whether any of them answered.
+ * Whether the rest are down, or this device is offline, is for who asked others too.
+ */
 export async function checkRelays(ask: RelaysAsked): Promise<{ rows: HealthCheck[]; reached: boolean }> {
   const bench = new Bench(ask);
   try {
     const [lists, inbox] = await Promise.all([relayList(ask, bench), inboxList(ask, bench)]);
-    const up = lists.reached || inbox.reached;
-    const rows = [...lists.rows, ...inbox.rows];
-    return { rows: up ? markDeadLists(rows) : unlessOffline(rows, false), reached: up };
+    return { rows: [...lists.rows, ...inbox.rows], reached: lists.reached || inbox.reached };
   } finally {
     bench.lab.close();
   }

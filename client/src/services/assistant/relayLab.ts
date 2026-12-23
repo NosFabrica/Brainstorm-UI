@@ -118,6 +118,8 @@ export interface LabRead {
   count?: number;
   /** The CLOSED message, or what broke. */
   message?: string;
+  /** The connection opened: an `error` is one that dropped, not one that never was. */
+  opened?: boolean;
   notices: string[];
   auth?: LabAuth;
   ms: number;
@@ -563,6 +565,7 @@ export class RelayLab {
       const read: LabRead = {
         relay: url,
         as,
+        opened: true,
         ...end,
         notices: [...conn.notices],
         ...(auth && { auth }),

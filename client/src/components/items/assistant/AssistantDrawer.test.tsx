@@ -4178,7 +4178,17 @@ describe("the Brainstorm Assistant, besides lists", () => {
     expect(accountHealth.testSending).not.toHaveBeenCalled();
     await user.click(screen.getByTestId("assistant-health-test"));
     expect(await screen.findByText(/It refused your profile/)).toBeInTheDocument();
-    expect(screen.queryByTestId("assistant-health-test")).toBeNull();
+    expect(screen.getByTestId("assistant-health-test")).toHaveTextContent("Test again");
+
+    // Left while it runs, what it found still goes on the card it was pressed on.
+    let found = (_: unknown) => {};
+    accountHealth.testSending.mockReturnValue(new Promise((yes) => (found = yes)));
+    await user.click(screen.getByTestId("assistant-health-test"));
+    await user.click(screen.getByTestId("assistant-new-chat"));
+    expect(screen.queryByTestId("assistant-health")).toBeNull();
+    await act(async () => found({ at: 3, testedAt: 3, checks: [{ ...relay, level: "fix", detail: "It was full." }] }));
+    expect(screen.queryByText("It was full.")).toBeNull();
+    expect(JSON.stringify({ ...localStorage })).toContain("It was full.");
   });
 
   it("drafts a reply to a post of the feed, shown over the words, and publishes it as one", async () => {

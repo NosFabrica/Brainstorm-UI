@@ -29,6 +29,8 @@ export interface HealthCheck {
   urgent?: boolean;
   /** Only sending something would tell (`Test sending`). */
   untested?: boolean;
+  /** The person's events this is about, by id: all there were for a test, what is missing for a look. */
+  about?: string[];
 }
 
 export interface HealthRead {
@@ -65,7 +67,11 @@ export const VERDICT_SAID: Record<HealthVerdict, string> = {
  * What it can tell, it says itself: a relay that is down now is down, however well it took things then.
  */
 export const withTested = (checks: readonly HealthCheck[], tested: readonly HealthCheck[]): HealthCheck[] =>
-  checks.map((c) => (c.untested && tested.find((t) => t.id === c.id && !t.untested)) || c);
+  checks.map((c) => (c.untested && tested.find((t) => t.id === c.id && stands(t, c))) || c);
+
+/** A test's row that found something out, about the same events: one changed since is one it never saw. */
+const stands = (tested: HealthCheck, now: HealthCheck) =>
+  (!tested.untested || tested.level === "fix") && (now.about ?? []).every((id) => tested.about?.includes(id));
 
 /** A list none of whose relays or servers works is urgent; one bad one of several is not. */
 export function markDeadLists(checks: readonly HealthCheck[]): HealthCheck[] {

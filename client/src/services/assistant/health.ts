@@ -12,9 +12,11 @@ import type { BrainstormAccount } from "@/accounts/metadata";
 import { activeAccount, signAs } from "@/accounts/signing";
 import {
   accountChecks,
+  markDeadLists,
   withTested,
   worstFirst,
   type AccountReadings,
+  type CheckedList,
   type HealthCheck,
   type HealthRead,
 } from "@/lib/accountHealth";
@@ -26,14 +28,16 @@ import { activationOf, missingSignals, trustProviderStatusOf } from "@/lib/nip85
 import { profileContentOf } from "@/lib/profileContent";
 import { unlessOffline } from "@/lib/relayHealth";
 import { parseRelayList, RELAY_LIST_KIND } from "@/lib/relayList";
+import { inTurn } from "@/lib/inTurn";
+import { requestAllWithReach } from "@/lib/relayRequest";
+import { dedupeRelays, loadRelayLists } from "@/lib/relayRouting";
 import { probeReplaceable } from "@/lib/replaceableDraft";
 import { apiClient } from "@/services/api";
 import { askCompromised } from "@/services/compromised";
-import { fetchEventsByAuthors, getNip85RelayUrl } from "@/services/nostr";
+import { getNip85RelayUrl } from "@/services/nostr";
 import { fetchNotices } from "@/services/notices";
 import { serverMs } from "@/services/queries/graperank";
 import { getFollowedPubkeys } from "@/services/socialActions";
-import { hasSettledTrustSignals, lookupTrustSignals } from "@/services/trustSignals";
 import { checkServers } from "./healthFiles";
 import { checkRelays } from "./healthRelays";
 
@@ -61,10 +65,22 @@ async function orUnknown<T>(ask: Promise<T>, ms = READ_MS): Promise<T | undefine
 const ownEvent = (kind: number, me: string): Promise<NostrEvent | null | undefined> =>
   orUnknown(probeReplaceable(kind, me)).then((p) => p?.event ?? (p?.provenAbsent ? null : undefined));
 
+/** Asked now, not of services/trustSignals: that remembers an answer for as long as the page is open. */
 async function flagged(me: string): Promise<boolean | undefined> {
-  const signals = await orUnknown(lookupTrustSignals(me, { now: true }));
-  // A failed request answers "not flagged" too, and remembers nothing.
-  return signals && hasSettledTrustSignals(me) ? signals.flagged : undefined;
+  const found = await orUnknown(apiClient.getTrustSignals([me]));
+  return found ? (found.get(me)?.flagged ?? false) : undefined;
+}
+
+/**
+ * Whether its author deleted it. "No" only where every relay they post to said so: one that didn't
+ * answer may be the one that holds the deletion.
+ */
+async function deleted(event: NostrEvent): Promise<boolean | undefined> {
+  const theirs = dedupeRelays((await loadRelayLists([event.pubkey])).get(event.pubkey)?.write ?? []);
+  const filter = { kinds: [5], authors: [event.pubkey], "#e": [event.id], limit: 1 };
+  const { events, reach } = await requestAllWithReach(theirs, filter, 5_000);
+  if (events.length) return true;
+  return theirs.length && reach.answered.length === theirs.length ? false : undefined;
 }
 
 async function latestRun(): Promise<AccountReadings["run"]> {
@@ -106,80 +122,106 @@ const lastTested = new Map<string, HealthRead>();
 /** For tests. */
 export const forgetTested = () => lastTested.clear();
 
-async function look(me: string, send: boolean): Promise<HealthRead> {
+async function look(me: string, send: ReadonlySet<CheckedList>): Promise<HealthRead> {
   const account: BrainstormAccount | undefined = activeAccount();
   if (!account || account.pubkey !== me) throw new Error("this account isn't the one signed in");
-  const [profile, contacts, relays, inbox, files, compromised, isFlagged, run, scores] = await Promise.all([
-    ownEvent(PROFILE_KIND, me),
-    ownEvent(FOLLOWS_KIND, me),
-    ownEvent(RELAY_LIST_KIND, me),
-    ownEvent(DM_RELAY_LIST_KIND, me),
-    ownEvent(BLOSSOM_SERVER_LIST_KIND, me),
-    orUnknown(askCompromised(me)),
-    flagged(me),
-    latestRun(),
-    whoScores(me),
-  ]);
-  const { read, write } = relays ? parseRelayList(relays) : { read: [], write: [] };
-  const inboxes = parseDmRelays(inbox);
-  const servers = parseBlossomServers(files);
-  const follows = contacts ? getFollowedPubkeys(contacts as never) : new Set<string>();
-  const count = (event: NostrEvent | null | undefined, n: number) => (event === undefined ? undefined : n);
+  // A signer shows one question at a time, whichever relay or server it is for.
+  const signing = inTurn(1);
+  const own = [PROFILE_KIND, FOLLOWS_KIND, RELAY_LIST_KIND, DM_RELAY_LIST_KIND, BLOSSOM_SERVER_LIST_KIND];
+  const [profile, contacts, relays, inbox, files] = own.map((kind) => ownEvent(kind, me));
 
-  const [ofRelays, ofServers, theProfile] = await Promise.all([
-    checkRelays({
+  // Each starts once what it needs is in: a slow answer about scores holds no relay up.
+  const askRelays = async () => {
+    const [theProfile, theContacts, list, inboxes] = await Promise.all([profile, contacts, relays, inbox]);
+    const { read, write } = list ? parseRelayList(list) : { read: [], write: [] };
+    return checkRelays({
       me,
       read,
       write,
-      inbox: inboxes,
-      known: [profile, contacts, relays].filter((e): e is NostrEvent => !!e),
-      follows,
-      send,
-      signAsMe: (template) => {
-        if (activeAccount()?.pubkey !== me) throw new Error("this account isn't the one signed in");
-        return signAs(account, template);
-      },
+      inbox: parseDmRelays(inboxes),
+      known: [theProfile, theContacts, list].filter((e): e is NostrEvent => !!e),
+      follows: followsOf(theContacts),
+      send: send.has("relays"),
+      sendInbox: send.has("dm-inbox-relays"),
+      signAsMe: (template, declined) =>
+        signing(async () => {
+          if (declined()) throw new Error("declined");
+          if (activeAccount()?.pubkey !== me) throw new Error("this account isn't the one signed in");
+          return signAs(account, template);
+        }),
       replies: () => fetchNotices(me) as Promise<NostrEvent[]>,
-      deleted: async (e) =>
-        ((await fetchEventsByAuthors([e.pubkey], { kinds: [5], "#e": [e.id], limit: 1 })) as NostrEvent[]).length > 0,
-    }),
-    checkServers({ servers, send, account }),
-    profileOf(profile, me),
-  ]);
-  // Relays that answered show the connection is there, and so a server that didn't is down.
-  const online = ofRelays.reached || ofServers.reached;
+      deleted,
+    });
+  };
+  const askServers = async () =>
+    checkServers({ servers: parseBlossomServers(await files), send: send.has("file-servers"), account, signing });
+
+  const [ofRelays, ofServers, theProfile, theContacts, list, inboxes, servers, compromised, isFlagged, run, scores] =
+    await Promise.all([
+      askRelays(),
+      askServers(),
+      profile.then((event) => profileOf(event, me)),
+      contacts,
+      relays,
+      inbox,
+      files,
+      orUnknown(askCompromised(me)),
+      flagged(me),
+      latestRun(),
+      whoScores(me),
+    ]);
+  const count = (event: NostrEvent | null | undefined, n: number) => (event === undefined ? undefined : n);
+  const { read, write } = list ? parseRelayList(list) : { read: [], write: [] };
+  // Any answer shows the connection is there, and so whatever didn't answer is down.
+  const online =
+    ofRelays.reached || ofServers.reached || [compromised, isFlagged, run].some((answer) => answer !== undefined);
   const checks: HealthCheck[] = [
     ...accountChecks({
       compromised,
       flagged: isFlagged,
       backup: canBackUp(account) ? (backupNeed(account) ?? "done") : "elsewhere",
       profile: theProfile,
-      follows: count(contacts, follows.size),
+      follows: count(theContacts, followsOf(theContacts).size),
       run,
       scores,
       lists: {
-        relays: count(relays, read.length + write.length),
-        "dm-inbox-relays": count(inbox, inboxes.length),
-        "file-servers": count(files, servers.length),
+        relays: count(list, read.length + write.length),
+        "dm-inbox-relays": count(inboxes, parseDmRelays(inboxes).length),
+        "file-servers": count(servers, parseBlossomServers(servers).length),
       },
     }),
-    ...ofRelays.rows,
-    ...unlessOffline(ofServers.rows, online),
+    ...unlessOffline([...ofRelays.rows, ...ofServers.rows], online),
   ];
-  return { checks: worstFirst(checks), at: Date.now(), ...(send && { testedAt: Date.now() }) };
+  return { checks: worstFirst(markDeadLists(checks)), at: Date.now(), ...(send.size && { testedAt: Date.now() }) };
 }
+
+const followsOf = (contacts: NostrEvent | null | undefined) =>
+  contacts ? getFollowedPubkeys(contacts as never) : new Set<string>();
 
 /** Looks, and sends nothing. What a test found lately still stands where looking can't tell. */
 export async function checkAccount(me: string): Promise<HealthRead> {
-  const found = await look(me, false);
+  const found = await look(me, new Set());
   const tested = lastTested.get(me);
   if (!tested?.testedAt || Date.now() - tested.testedAt > TESTED_FOR_MS) return found;
-  return { ...found, checks: worstFirst(withTested(found.checks, tested.checks)), testedAt: tested.testedAt };
+  const checks = worstFirst(markDeadLists(withTested(found.checks, tested.checks)));
+  return { ...found, checks, testedAt: tested.testedAt };
 }
 
-/** The same look, and sends to each relay and server: only ever on the person's press. */
-export async function testSending(me: string): Promise<HealthRead> {
-  const found = await look(me, true);
-  lastTested.set(me, found);
-  return found;
+const testing = new Map<string, Promise<HealthRead>>();
+
+/**
+ * The same look, and sends to each relay and server of `lists`, those the person was told of: only
+ * ever on their press. Pressed again while it runs, it is the same test.
+ */
+export function testSending(me: string, lists: readonly CheckedList[]): Promise<HealthRead> {
+  const running = testing.get(me);
+  if (running) return running;
+  const test = look(me, new Set(lists))
+    .then((found) => {
+      lastTested.set(me, found);
+      return found;
+    })
+    .finally(() => testing.delete(me));
+  testing.set(me, test);
+  return test;
 }

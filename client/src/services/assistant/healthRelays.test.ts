@@ -22,10 +22,11 @@ const REPLY = signed(1, "hello", [["p", ME]], ANA);
 function relay(
   stored: NostrEvent[],
   takes: (e: NostrEvent) => [boolean, string] = () => [true, ""],
-  opts: { auth?: boolean; dead?: boolean; slow?: boolean } = {},
+  opts: { auth?: boolean; dead?: boolean; slow?: boolean; drops?: number } = {},
 ) {
   const got: NostrEvent[] = [];
   const authed: string[] = [];
+  let drops = opts.drops ?? 0;
   const open = (): LabSocket => {
     let as: string | null = null;
     const say = (msg: unknown[]) => queueMicrotask(() => s.onmessage?.({ data: JSON.stringify(msg) }));
@@ -47,6 +48,7 @@ function relay(
           const [ok, why] = opts.auth && !as ? [false, "auth-required: who are you"] : takes(id);
           say(["OK", id.id, ok, why]);
         } else if (type === "REQ") {
+          if (drops-- > 0) return queueMicrotask(() => s.onclose?.({}));
           if (opts.auth && !as) return say(["CLOSED", id, "auth-required: who are you"]);
           for (const e of stored)
             if (
@@ -89,6 +91,7 @@ const run = (relays: Record<string, { open: () => LabSocket }>, over: Partial<Re
     socket: (url) => relays[url].open(),
     limitsOf: async (urls) => urls.map(() => ({ maxMessageLength: null, maxEventTags: null })),
     signAsMe: async (t) => finalizeEvent(t, KEY),
+    deleted: async () => false,
     ...over,
   });
 const rowOf = (found: Awaited<ReturnType<typeof run>>, url: string) => found.rows.find((r) => r.on!.url === url)!;
@@ -113,14 +116,30 @@ describe("looking at the person's relays", () => {
     expect(rowOf(found, B).detail).toBe("It doesn't have your follow list and latest post.");
   });
 
-  it("calls one that is down so, but not when nothing could be reached", async () => {
+  it("calls one that is down so, and says whether any could be reached", async () => {
     const dead = relay([], undefined, { dead: true });
     const found = await run({ [A]: dead, [B]: relay([PROFILE]) }, { write: [A, B] });
     expect(rowOf(found, A).level).toBe("fix");
     const offline = await run({ [A]: dead }, { write: [A] });
-    expect(rowOf(offline, A)).toMatchObject({ level: "unknown" });
-    expect(rowOf(offline, A).urgent).toBeUndefined();
+    expect(offline.reached).toBe(false);
   }, 15_000);
+
+  it("asks again where the connection dropped while it was answering", async () => {
+    const found = await run({ [A]: relay([PROFILE], undefined, { drops: 1 }) }, { write: [A] });
+    expect(rowOf(found, A)).toMatchObject({ level: "ok" });
+  });
+
+  it("says nothing of a list's size to a relay that couldn't be read", async () => {
+    const found = await run(
+      { [A]: relay([PROFILE], undefined, { auth: true }) },
+      {
+        write: [A],
+        known: [PROFILE, FOLLOWS],
+        limitsOf: async (u) => u.map(() => ({ maxMessageLength: 50, maxEventTags: null })),
+      },
+    );
+    expect(rowOf(found, A)).toMatchObject({ level: "unknown", untested: true, about: [PROFILE.id, FOLLOWS.id] });
+  });
 
   it("says of a follow list bigger than a relay takes", async () => {
     const found = await run(
@@ -178,6 +197,37 @@ describe("testing what they take", () => {
     expect(signAsMe.mock.calls.length).toBeLessThanOrEqual(2);
   });
 
+  it("keeps what one relay took where the person's signer said no to another", async () => {
+    const [a, b] = [relay([], undefined, { auth: true }), relay([], undefined, { auth: true })];
+    const signAsMe = vi.fn(async (t: Parameters<typeof finalizeEvent>[0]) => {
+      if (t.tags.some((tag) => tag[1]?.includes("b.test"))) throw new Error("no");
+      return finalizeEvent(t, KEY);
+    });
+    const known = [PROFILE, FOLLOWS];
+    const found = await run({ [A]: a, [B]: b }, { write: [A, B], known, send: true, signAsMe });
+    expect(rowOf(found, A)).toMatchObject({ level: "ok" });
+    expect(rowOf(found, B)).toMatchObject({ level: "unknown", untested: true });
+  });
+
+  it("sends no post whose deletion couldn't be looked up, and none that was deleted", async () => {
+    for (const gone of [undefined, true]) {
+      const b = relay([PROFILE]);
+      const found = await run(
+        { [A]: relay([PROFILE, POST]), [B]: b },
+        { write: [A, B], send: true, deleted: async () => gone },
+      );
+      expect(b.got).toEqual([]);
+      expect(rowOf(found, B).level).toBe(gone ? "ok" : "unknown");
+    }
+  });
+
+  it("sends nothing more to a relay that asked to be sent less", async () => {
+    const a = relay([], (e) => (e.kind === 0 ? [false, "rate-limited: slow down"] : [true, ""]));
+    const found = await run({ [A]: a }, { write: [A], known: [PROFILE, FOLLOWS], send: true });
+    expect(a.got.map((e) => e.id)).toEqual([PROFILE.id]);
+    expect(rowOf(found, A)).toMatchObject({ level: "unknown", untested: true });
+  });
+
   it("tries a reading relay with a reply from someone they follow, still up, and nothing else", async () => {
     const stranger = signed(1, "spam", [["p", ME]], generateSecretKey());
     const b = relay([]);
@@ -216,7 +266,7 @@ describe("testing what they take", () => {
   it("says when an inbox takes a message and won't let its owner in", async () => {
     const inbox = inboxRelay(A, { refuseAuth: true });
     const found = await run({ [A]: inbox }, { inbox: [A], send: true });
-    expect(rowOf(found, A)).toMatchObject({ level: "fix", urgent: true });
+    expect(rowOf(found, A)).toMatchObject({ level: "fix" });
     expect(rowOf(found, A).detail).toMatch(/wouldn't let you in/);
   });
 });

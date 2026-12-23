@@ -94,4 +94,11 @@ describe("the relays of a list", () => {
     const now = withTested([row("a", "unknown", { untested: true }), row("b", "fix")], tested);
     expect(now.map((c) => c.level)).toEqual(["ok", "fix"]);
   });
+
+  it("drop what a test found of a list changed since, or never found out", () => {
+    const look = [row("a", "unknown", { untested: true, about: ["new"] })];
+    expect(withTested(look, [row("a", "fix", { about: ["old"] })])).toEqual(look);
+    expect(withTested(look, [row("a", "fix", { about: ["old", "new"] })])[0].level).toBe("fix");
+    expect(withTested(look, [row("a", "unknown", { untested: true, about: ["new"], detail: "Later." })])).toEqual(look);
+  });
 });

@@ -113,6 +113,7 @@ import { FIND_ICONS } from "./find/FoundCards";
 import { listedOf } from "./find/listed";
 import { ShownEntry } from "@/components/items/assistant/EntryCard";
 import { HealthCard } from "@/components/items/assistant/health/HealthCard";
+import type { HealthEntry } from "@/components/items/assistant/health/entries";
 import { ScreenCard } from "@/components/items/assistant/screens/ScreenCard";
 import type { SearchRead } from "@/lib/assistant/search/search";
 import { readScreen } from "@/services/assistant/screen";
@@ -1081,6 +1082,14 @@ function Conversation({
   // A new one, unless this one is: nothing has been said in it.
   const newChat = () =>
     openChat(entries.length || held.length || posts.length || changes.length || acts.length ? newChatId() : chatId);
+  /** An account check tested from its card, put in the conversation it stands in, whichever is open by then. */
+  const testedIn = (chat: string, was: HealthEntry, now: HealthEntry) => {
+    const put = (all: Entry[]) => all.map((e) => (e.kind === "health" && e.read.at === was.read.at ? now : e));
+    if (onScreen(chat)) return setEntries(put);
+    if (!hasConversation(me, chat)) return;
+    const left = loadConversation(me, chat);
+    saveConversation(me, chat, { ...left, entries: put(left.entries) }, true);
+  };
   /** Lets a conversation go, with what waits in it. The one that's open gives way to a new one. */
   const letGo = (id: string) => {
     deleteChat(me, id);
@@ -2620,10 +2629,10 @@ function Conversation({
             />
           ) : entry.kind === "health" ? (
             <HealthCard
-              key={i}
+              key={`${chatId}-${i}`}
               me={me}
               entry={entry}
-              onEntry={(now) => setEntries((was) => was.map((e) => (e === entry ? now : e)))}
+              onEntry={(now) => testedIn(chatId, entry, now)}
               onOpen={stepAside}
             />
           ) : (

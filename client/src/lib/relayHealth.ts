@@ -19,7 +19,14 @@ export type Answer =
   | { is: "elsewhere" };
 
 /** How a relay took an event. `later`: it asked for a slower pace. `unsigned`: the person's signer didn't sign in. */
-export type Took = { is: "yes" } | { is: "no"; why: string } | { is: "later" } | { is: "silent" } | { is: "unsigned" };
+export type Took =
+  | { is: "yes" }
+  | { is: "no"; why: string }
+  | { is: "later" }
+  | { is: "silent" }
+  | { is: "unsigned" }
+  /** Not sent: nobody could say whether its author has deleted it. */
+  | { is: "unsure" };
 
 /** What of the person's a relay is looked over for. */
 export const OWN = { profile: "profile", follows: "follow list", relays: "relay list", post: "latest post" } as const;
@@ -114,9 +121,14 @@ function tookPart(took: Took, what: string): Part | null {
     case "silent":
       return { level: "fix", detail: `It didn't say whether it took ${what}, tried twice.` };
     case "later":
-      return { level: "unknown", detail: "It asked to be sent less for now. Try again later." };
+      return { level: "unknown", detail: "It asked to be sent less for now. Try again later.", untested: true };
     case "unsigned":
-      return { level: "unknown", detail: "It asks you to sign in, and your signer didn't." };
+      return { level: "unknown", detail: "It asks you to sign in, and your signer didn't.", untested: true };
+    case "unsure":
+      return {
+        level: "unknown",
+        detail: `It wasn't sent ${what}: your relays couldn't all say whether you deleted it.`,
+      };
   }
 }
 
@@ -129,7 +141,8 @@ export interface WriteReading {
 }
 
 export function writePart(r: WriteReading): Part {
-  if (r.tooBig) return { level: "fix", detail: r.tooBig };
+  // Only of one that was read: what another holds, it took, whatever it says of itself.
+  if (r.tooBig && r.answer.is === "answered") return { level: "fix", detail: r.tooBig };
   if (r.sent) {
     const bad = r.missing.flatMap((w) => tookPart(r.sent![w] ?? { is: "silent" }, `your ${OWN[w]}`) ?? []);
     if (bad.length) return bad.find((p) => p.level === "fix") ?? bad[0];
@@ -165,12 +178,19 @@ export function readPart(r: ReadReading): Part {
   if (stood) return stood;
   if (r.holds) return { level: "ok", detail: "It has replies to you." };
   return r.sent === "none"
-    ? { level: "unknown", detail: "It answers, but there is no reply from someone you follow to test it with." }
+    ? {
+        level: "unknown",
+        detail: "It answers, but there was no reply from someone you follow that could be sent to test it.",
+      }
     : { level: "unknown", detail: "It answers, but has no replies to you.", untested: true };
 }
 
-/** A relay of their relay list, for whichever of the two it is on it for. */
-export function relayRow(url: string, parts: { write?: WriteReading; read?: ReadReading }): HealthCheck {
+/** A relay of their relay list, for whichever of the two it is on it for. `about`: which of their events, by id. */
+export function relayRow(
+  url: string,
+  parts: { write?: WriteReading; read?: ReadReading },
+  about: string[] = [],
+): HealthCheck {
   const both = [parts.write && writePart(parts.write), parts.read && readPart(parts.read)].filter(
     (p): p is Part => !!p,
   );
@@ -185,6 +205,7 @@ export function relayRow(url: string, parts: { write?: WriteReading; read?: Read
     detail: said.join(" "),
     on: { list: "relays", url },
     ...(both.some((p) => p.untested) && { untested: true }),
+    ...(about.length && { about }),
   };
 }
 
@@ -217,6 +238,7 @@ export function inboxRow(url: string, answer: Answer, sent?: InboxSent): HealthC
         return {
           level: "unknown",
           detail: "It took a test message. Your signer didn't sign in, so reading it back isn't tested.",
+          untested: true,
         };
       case "missing":
       case undefined:
@@ -228,17 +250,22 @@ export function inboxRow(url: string, answer: Answer, sent?: InboxSent): HealthC
 
 /** How a file server took one file. `changed`: what came back wasn't what was sent. */
 export type FileTook =
-  { is: "yes" } | { is: "no"; why: string } | { is: "silent" } | { is: "changed" } | { is: "lost" };
+  | { is: "yes" }
+  | { is: "no"; why: string }
+  | { is: "silent" }
+  | { is: "changed" }
+  | { is: "lost" }
+  /** It took it, and this page wasn't let read it back. */
+  | { is: "unread" };
 
 export interface FilesSent {
-  /** Null: the person's signer didn't sign for the upload. */
-  picture: FileTook | null;
-  sealed: FileTook | null;
+  picture: FileTook;
+  sealed: FileTook;
   /** A test file it wouldn't delete. */
   left: boolean;
 }
 
-export function serverRow(url: string, up: boolean, sent?: FilesSent): HealthCheck {
+export function serverRow(url: string, up: boolean, sent?: FilesSent | "unsigned" | "no-picture"): HealthCheck {
   const why = (t: FileTook) =>
     t.is === "no"
       ? `refused it${because(t.why)}`
@@ -256,11 +283,16 @@ export function serverRow(url: string, up: boolean, sent?: FilesSent): HealthChe
             detail: "It answers. Not tested with a file yet.",
             untested: true,
           };
+    if (sent === "unsigned")
+      return { level: "unknown", detail: "Your signer didn't sign, so sending a file isn't tested.", untested: true };
+    if (sent === "no-picture")
+      return { level: "unknown", detail: "This browser couldn't make a picture to test it with." };
     const { picture, sealed, left } = sent;
     const rest = left ? " A tiny test file was left there: it wouldn't delete it." : "";
-    if (!picture || !sealed)
-      return { level: "unknown", detail: `Your signer didn't sign, so sending a file isn't tested.${rest}` };
-    if (picture.is !== "yes") return { level: "fix", detail: `Sent a picture, it ${why(picture)}${rest}` };
+    if (picture.is !== "yes" && picture.is !== "unread")
+      return { level: "fix", detail: `Sent a picture, it ${why(picture)}${rest}` };
+    if (picture.is === "unread" || sealed.is === "unread")
+      return { level: "unknown", detail: `It took a file, but this page wasn't let read it back.${rest}` };
     // Message attachments go on to a server that takes them (lib/blossomServers `encryptedUploadServers`).
     if (sealed.is !== "yes")
       return {

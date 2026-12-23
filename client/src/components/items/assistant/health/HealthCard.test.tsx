@@ -51,6 +51,15 @@ describe("HealthCard", () => {
     expect(screen.queryByText(/two tiny files/)).toBeNull();
     fireEvent.click(screen.getByTestId("assistant-health-test"));
     await waitFor(() => expect(onEntry).toHaveBeenCalledWith({ kind: "health", read }));
+    expect(testSending).toHaveBeenCalledWith("m", ["relays"]);
+  });
+
+  it("names every list it sends to, also those tested before, and can test again", () => {
+    const files = relay("ok", { id: "file", on: { list: "file-servers", url: "https://f.test" } });
+    const read = { checks: [relay("unknown", { untested: true }), files], at: 2, testedAt: 1 };
+    render(<HealthCard me="m" entry={{ kind: "health", read }} onEntry={vi.fn()} onOpen={vi.fn()} />);
+    expect(screen.getByText(/two tiny files/)).toBeTruthy();
+    expect(screen.getByTestId("assistant-health-test").textContent).toBe("Test again");
   });
 
   it("says so when the test couldn't be run", async () => {

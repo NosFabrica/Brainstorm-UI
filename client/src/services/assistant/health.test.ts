@@ -18,7 +18,6 @@ vi.mock("@/services/api", () => ({ apiClient: api }));
 vi.mock("@/services/compromised", () => ({ askCompromised: compromised }));
 vi.mock("./healthRelays", () => ({ checkRelays: relays }));
 vi.mock("./healthFiles", () => ({ checkServers: servers }));
-import { __resetTrustSignals } from "@/services/trustSignals";
 import { checkAccount, forgetTested, testSending } from "./health";
 
 const row = (level: HealthCheck["level"], over: Partial<HealthCheck> = {}): HealthCheck => ({
@@ -34,7 +33,6 @@ const row = (level: HealthCheck["level"], over: Partial<HealthCheck> = {}): Heal
 describe("reading the account", () => {
   beforeEach(() => {
     forgetTested();
-    __resetTrustSignals();
     relays.mockResolvedValue({ rows: [], reached: true });
     servers.mockResolvedValue({ rows: [], reached: false });
     probe.mockResolvedValue({ event: undefined, provenAbsent: false });
@@ -66,14 +64,56 @@ describe("reading the account", () => {
     expect(relays).toHaveBeenLastCalledWith(expect.objectContaining({ send: false }));
     expect(servers).toHaveBeenLastCalledWith(expect.objectContaining({ send: false }));
     relays.mockResolvedValueOnce({ rows: [row("fix")], reached: true });
-    await testSending(ME);
-    expect(relays).toHaveBeenLastCalledWith(expect.objectContaining({ send: true }));
+    await testSending(ME, ["relays"]);
+    expect(relays).toHaveBeenLastCalledWith(expect.objectContaining({ send: true, sendInbox: false }));
+    expect(servers).toHaveBeenLastCalledWith(expect.objectContaining({ send: false }));
     const after = await checkAccount(ME);
     expect(after.testedAt).toBeDefined();
     expect(after.checks.find((c) => c.id === "relay:a")).toMatchObject({ level: "fix" });
   });
 
+  it("blames relays that are all down, and not the connection, where anything else answered", async () => {
+    relays.mockResolvedValue({ rows: [row("fix")], reached: false });
+    const relayRow = async () => (await checkAccount(ME)).checks.find((c) => c.id === "relay:a");
+    expect(await relayRow()).toMatchObject({ level: "unknown" });
+    compromised.mockResolvedValue(false);
+    expect(await relayRow()).toMatchObject({ level: "fix", urgent: true });
+  });
+
+  it("weighs anew how urgent a tested relay is, with how the others are now", async () => {
+    const two = (b: HealthCheck["level"]) => [
+      row("unknown", { untested: true }),
+      row(b, { id: "relay:b", on: { list: "relays", url: "b" } }),
+    ];
+    relays.mockResolvedValueOnce({ rows: [row("fix"), two("fix")[1]], reached: true });
+    expect((await testSending(ME, ["relays"])).checks.filter((c) => c.urgent)).toHaveLength(2);
+    relays.mockResolvedValueOnce({ rows: two("ok"), reached: true });
+    expect((await checkAccount(ME)).checks.filter((c) => c.urgent)).toEqual([]);
+  });
+
+  it("asks anew whether they're flagged", async () => {
+    const flag = (flagged: boolean) =>
+      api.getTrustSignals.mockResolvedValue(new Map([[ME, { influence: 0.1, flagged }]]));
+    const level = async () => (await checkAccount(ME)).checks.find((c) => c.id === "flagged")?.level;
+    flag(true);
+    expect(await level()).toBe("fix");
+    flag(false);
+    expect(await level()).toBe("ok");
+  });
+
+  it("starts on the relays without waiting for the scores, and runs one test at a time", async () => {
+    let answer = (_: Error) => {};
+    api.getUserHistory.mockReturnValue(new Promise((_, no) => (answer = no)));
+    relays.mockClear();
+    const first = testSending(ME, ["relays"]);
+    await vi.waitFor(() => expect(relays).toHaveBeenCalledTimes(1));
+    expect(testSending(ME, ["relays"])).toBe(first);
+    answer(new Error("down"));
+    await first;
+    expect(relays).toHaveBeenCalledTimes(1);
+  });
+
   it("is only of whoever is signed in", async () => {
-    await expect(testSending("b".repeat(64))).rejects.toThrow();
+    await expect(testSending("b".repeat(64), ["relays"])).rejects.toThrow();
   });
 });
