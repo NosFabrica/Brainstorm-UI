@@ -25,8 +25,11 @@ import { tagRelays } from "@/config/tagging";
 /** A job a concept does for the app beyond being shown: URL Templates' items are what links are built from. */
 export type ConceptRole = "url-templates";
 
-/** A community concept the app draws with a page of its own (ADR 0007): a tier-three view. */
-export type ConceptViewKey = "github-account" | "place" | "book" | "url";
+/**
+ * A community concept the app knows by name: it draws it with a page of its own (ADR 0007, a tier-three
+ * view), or the chat adds to it (items/assistant/lists/readyLists), or both.
+ */
+export type ConceptViewKey = "github-account" | "place" | "book" | "url" | "podcast";
 
 /** A list the Observer offers a reader's choices from: the teams they can pick, the outlets they can follow. */
 export type ObserverList = "teams" | "outlets";

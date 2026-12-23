@@ -26,11 +26,13 @@ import { TAB_LABELS, type SearchTab } from "@/services/search/tabs";
 const said = (query: string) => querySaid(query).words;
 /** "in the last 6 hours", or the span the search's own since: and until: give. */
 const spanOf = (query: string, hours?: number) => (hours ? `in the last ${hours} hours` : querySaid(query).span);
+/** The words in quote marks; an exact phrase brings its own. */
+const quoted = (words: string) => `“${words.replace(/^"([^"]+)"$/, "$1")}”`;
 /** " for “coffee” since Dec 17", or as much of it as the search has. */
 const forSaid = (query: string, hours?: number) => {
   const words = said(query);
   const span = spanOf(query, hours);
-  return `${words ? ` for “${words}”` : ""}${span ? ` ${span}` : ""}`;
+  return `${words ? ` for ${quoted(words)}` : ""}${span ? ` ${span}` : ""}`;
 };
 const tabWord = (tab: string) => (tab in SEARCH_TABS ? TAB_LABELS[tab as SearchTab] : tab);
 
@@ -97,7 +99,7 @@ export function SearchEntryCard({
         <Search className="h-3.5 w-3.5 shrink-0" aria-hidden />
         <span className="min-w-0">
           {trending ? "Trending" : "Searched"}
-          {words ? <> for “{words}”</> : null} in {tabWord(tab)}
+          {words ? <> for {quoted(words)}</> : null} in {tabWord(tab)}
           {span ? ` ${span}` : null} · {found}
         </span>
         {events.length > 0 && (

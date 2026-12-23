@@ -149,6 +149,35 @@ describe("nginx /openlibrary/search.json", () => {
   });
 });
 
+describe("nginx /applepodcasts/", () => {
+  const body = () => locationBody("^~ /applepodcasts/");
+
+  it("proxies a search and a lookup by id to Apple's podcast directory, and nothing else", () => {
+    expect(body()).toContain('if ($uri !~ "^/applepodcasts/(?:search|lookup)$") { return 404; }');
+    expect(body()).toContain("set $podcasts_upstream itunes.apple.com;");
+    expect(body()).toContain("proxy_pass https://$podcasts_upstream;");
+    expect(body().indexOf("set $podcasts_upstream")).toBeLessThan(body().indexOf("rewrite "));
+    expect(body()).toContain("limit_except GET { deny all; }");
+    expect(body()).toContain('proxy_set_header Cookie "";');
+  });
+
+  it("passes on the question and nothing else of the query: no callback, no other shape of answer", () => {
+    expect(body()).toContain(
+      "rewrite ^/applepodcasts/search$ /search?term=$arg_term&media=podcast&entity=podcast&limit=10? break;",
+    );
+    expect(body()).toContain("rewrite ^/applepodcasts/lookup$ /lookup?id=$arg_id&entity=podcast? break;");
+    expect(body()).toContain('proxy_cache_key "applepodcasts$uri$is_args$args";');
+    expect(body()).not.toContain("$request_uri");
+  });
+
+  it("holds the whole app to what Apple allows one address, and keeps an answer for a day", () => {
+    expect(nginxConf).toMatch(/limit_req_zone \$server_name zone=podcasts:\S+ rate=20r\/m;/);
+    expect(body()).toMatch(/limit_req zone=podcasts burst=\d+;/);
+    expect(body()).toContain("proxy_cache lookups;");
+    expect(body()).toMatch(/proxy_cache_valid 200 1d;/);
+  });
+});
+
 describe("nginx /osm/", () => {
   const body = () => locationBody("^~ /osm/");
 

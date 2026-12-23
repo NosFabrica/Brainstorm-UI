@@ -3424,7 +3424,11 @@ function Reply({
                 </p>
               ),
             )
-          : text && <p className={`whitespace-pre-wrap break-words ${long && !open ? "line-clamp-3" : ""}`}>{text}</p>}
+          : text && (
+              <p className={`whitespace-pre-wrap break-words ${long && !open ? "line-clamp-3" : ""}`}>
+                {parts[0]?.text}
+              </p>
+            )}
         {long && (
           <button
             type="button"
