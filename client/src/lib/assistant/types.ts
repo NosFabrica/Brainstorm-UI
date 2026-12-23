@@ -16,6 +16,7 @@ import type { AddList, AddOutcome } from "@/lib/assistant/lists/lists";
 import type { SettingChange, SettingValue } from "@/lib/assistant/settings/catalog";
 import type { ScreenBench } from "@/lib/assistant/screen/screen";
 import type { Find, FindRead, FindWhat, Going, Saves } from "@/lib/assistant/find/find";
+import type { HealthRead } from "@/lib/accountHealth";
 import type { NoticesRead, ReadNotices } from "@/lib/assistant/notices/notices";
 import type { RelayBench } from "@/lib/assistant/relays/tools";
 import type { SearchBench, SearchChart, SearchFeature, SearchRead } from "@/lib/assistant/search/search";
@@ -79,6 +80,7 @@ export type TurnStep =
   | { at: "busy"; seconds: number }
   | { at: "feed" }
   | { at: "notices" }
+  | { at: "health" }
   | { at: "find"; what: FindWhat | "saved"; words: string }
   | { at: "post" }
   | { at: "article" }
@@ -153,6 +155,8 @@ export interface TurnDeps<T extends { tags: string[][] }> {
   feed?: (ask: { limit: number }) => Promise<FeedRead>;
   /** Reads what reached the person about their own posts, where it may (`read_notifications`). */
   notices?: ReadNotices;
+  /** Checks the person's own account, where it may (`check_account`). Reads only: it sends nothing. */
+  health?: () => Promise<HealthRead>;
   /** Finds things to play, watch, read, buy, install, cook, go to, join, work on or give to, where it may (`find_things`). */
   find?: Find;
   /** Reads the events they said they're going to, where they may answer one from its card (`my_events`). */
@@ -231,6 +235,8 @@ export interface TurnParts<T> {
   feed: FeedRead | null;
   /** The person's notifications, where the turn read them: as they were last read. */
   notices: NoticesRead | null;
+  /** What was found of the person's account, where the turn checked it. */
+  health: HealthRead | null;
   /** What the turn found for the person, a kind at a time, in the order found. */
   found: FindRead[];
   /** The page the turn named to take the person to, where it named one: the last it named. */

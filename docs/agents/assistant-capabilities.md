@@ -195,6 +195,11 @@ choices of its own (an article's angles, which book) uses `ChoiceList` as well, 
   (`services/replyCounts.ts`).
 - **Whose notifications count is decided once** (`lib/notices.ts` `sorted`), for the page, the bell and the chat's
   `read_notifications`. What the others wrote is not told to the model, only how many they are.
+- **Whether an account is healthy is decided in code** (`lib/accountHealth.ts`, `lib/relayHealth.ts`), never by the
+  model. A read that failed is `unknown`, so read with what tells "no" from "no answer" (`probeReplaceable`,
+  `askCompromised`), not with what settles a failure as "fine". `check_account` sends nothing: whether relays and file
+  servers take what is sent is tested by the card's "Test sending" alone (`services/assistant/healthRelays.ts`,
+  `healthFiles.ts`), which writes nothing new in the person's name. Staging first (`chatHealth`).
 - **Reads go through the EventStore or `askOnce`** (ADR 0005). The lint rule scans `lib/` and `services/`.
 - **Anything done to people or posts is an `Act`** ([ADR 0017](../adr/0017-the-assistant-proposes-acts-and-the-person-signs.md)):
   proposed by a tool, or offered by name from a screen, and signed only by its card's press. A new one goes there, not

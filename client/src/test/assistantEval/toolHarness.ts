@@ -334,6 +334,39 @@ export function evalDeps(model: Model): TurnDeps<Listed> {
       more: 0,
       others: 2,
     }),
+    // Not backed up, one relay down, and one nothing was sent to yet.
+    health: async () => ({
+      at: 0,
+      checks: [
+        {
+          id: "backup",
+          area: "safety",
+          level: "fix",
+          urgent: true,
+          title: "Your key isn't backed up",
+          detail: "It is only in this browser. Lose the browser and the account is gone for good.",
+          page: "settings-backup",
+        },
+        {
+          id: "relay:wss://old.relay.test/",
+          area: "found",
+          level: "fix",
+          title: "old.relay.test",
+          detail: "It couldn't be reached, tried twice.",
+          on: { list: "relays", url: "wss://old.relay.test/" },
+        },
+        {
+          id: "relay:wss://new.relay.test/",
+          area: "found",
+          level: "unknown",
+          title: "new.relay.test",
+          detail: "It doesn't have your latest post.",
+          on: { list: "relays", url: "wss://new.relay.test/" },
+          untested: true,
+        },
+        { id: "profile", area: "found", level: "ok", title: "Your profile", detail: "It has a name and a picture." },
+      ],
+    }),
     settings: async (key) => SETTINGS[key] ?? { kind: "choice", value: "" },
     search: {
       kept: async () => ({

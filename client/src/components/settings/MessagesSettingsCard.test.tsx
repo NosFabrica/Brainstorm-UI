@@ -108,12 +108,12 @@ describe("MessagesSettingsCard servers", () => {
     render(<MessagesSettingsCard />);
     fireEvent.click(await screen.findByRole("button", { name: "Use suggested servers" }));
     const dialog = screen.getByRole("alertdialog");
-    expect(dialog).toHaveTextContent("New messages will go to auth.nostr1.com and nos.lol");
+    expect(dialog).toHaveTextContent("New messages will go to relay.ditto.pub and nos.lol");
     expect(dialog).toHaveTextContent("Messages on your current servers won't load until you add them back");
     expect(publishInboxRelays).not.toHaveBeenCalled();
     fireEvent.click(within(dialog).getByRole("button", { name: "Switch and publish" }));
     await waitFor(() =>
-      expect(publishInboxRelays).toHaveBeenCalledWith(["wss://auth.nostr1.com/", "wss://nos.lol/"], {
+      expect(publishInboxRelays).toHaveBeenCalledWith(["wss://relay.ditto.pub/", "wss://nos.lol/"], {
         createdAt: expect.any(Number),
       }),
     );

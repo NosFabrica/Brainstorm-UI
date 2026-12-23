@@ -59,6 +59,7 @@ async function everyTool(): Promise<Set<string>> {
     },
     feed: async () => ({ notes: [], follows: 0 }),
     notices: async () => ({ shown: [], more: 0, others: 0 }),
+    health: async () => ({ checks: [], at: 0 }),
     find: async (ask) => ({ ask, things: [], feeds: [], more: false, href: "/" }),
     saves: async () => ({
       ask: { what: "read", words: "", fresh: false, saved: true },
@@ -356,6 +357,7 @@ describe("an instruction in the / menu", () => {
       "feed",
       "summarize",
       "replies",
+      "health",
       "setting",
       "screen",
       "follow",

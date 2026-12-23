@@ -42,6 +42,23 @@ export function trustProviderStatusOf(
 }
 
 /**
+ * Where a Treasure Map leaves the reader's scores, for Account Setup (hooks/useFinishSetup) and the
+ * chat's account check (services/assistant/health) alike:
+ * - `elsewhere`: another Assistant has the rank duty. Their choice, so nothing is left to do.
+ * - `incomplete`: Brainstorm's has it, but not every signal it publishes (#313).
+ */
+export function activationOf(
+  status: "none" | "brainstorm" | "other" | "unknown" | undefined,
+  missing: readonly string[],
+  /** This browser recorded that Brainstorm's has it: enough while the relays haven't said. */
+  locally = false,
+): "brainstorm" | "incomplete" | "elsewhere" | "none" | undefined {
+  if (status === "other") return "elsewhere";
+  if (locally || status === "brainstorm") return missing.length ? "incomplete" : "brainstorm";
+  return status === "none" ? "none" : undefined;
+}
+
+/**
  * Who publishes the reader's scores today: the Assistant their Map gives the
  * rank duty to, and the relay it names. Null when no rank duty is given — no
  * Map, or a deactivation. The Activate page names this Assistant, so "another

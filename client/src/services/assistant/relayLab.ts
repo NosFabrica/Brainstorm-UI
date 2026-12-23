@@ -83,6 +83,8 @@ export interface LabEnv {
   /** NIP-11 is read with this. */
   fetch?: typeof fetch;
   now?: () => number;
+  /** How much it may do, where that isn't a turn's: the account check asks every relay a person has. */
+  limits?: { relays: number; requests: number; publishes: number };
 }
 
 /** One thing the bench did, as the drawer lists it. */
@@ -116,6 +118,8 @@ export interface LabRead {
   count?: number;
   /** The CLOSED message, or what broke. */
   message?: string;
+  /** The connection opened: an `error` is one that dropped, not one that never was. */
+  opened?: boolean;
   notices: string[];
   auth?: LabAuth;
   ms: number;
@@ -126,6 +130,8 @@ export interface LabWrite {
   relay: string;
   as: LabIdentity;
   accepted: boolean;
+  /** Whether the relay said so itself: without it, no OK came. */
+  replied?: boolean;
   /** The OK message, or what broke. */
   message: string;
   notices: string[];
@@ -202,6 +208,7 @@ class Connection {
   authed = false;
   /** The challenge last answered, and how: one the relay refused isn't signed for again. */
   answered: { challenge: string; auth: LabAuth } | null = null;
+  answering: { challenge: string; auth: Promise<LabAuth> } | null = null;
   notices: string[] = [];
   closedWith: string | null = null;
   private socket: LabSocket;
@@ -403,11 +410,16 @@ function safeVerify(event: NostrEvent): boolean {
 export class RelayLab {
   readonly log: LabAction[] = [];
   private connections = new Map<string, Connection>();
+  /** Those still opening: two asks at once share one socket, and both wait for it. */
+  private opening = new Map<string, Promise<Connection>>();
   private relays = new Set<string>();
   private used = { requests: 0, publishes: 0, infos: 0 };
   private own: Promise<string[]> | null = null;
+  private limits: { relays: number; requests: number; publishes: number };
 
-  constructor(private env: LabEnv) {}
+  constructor(private env: LabEnv) {
+    this.limits = env.limits ?? LAB_LIMITS;
+  }
 
   /** The person's pubkey. */
   get me(): string {
@@ -535,8 +547,8 @@ export class RelayLab {
   ): Promise<LabRead> {
     const as = opts.as ?? "none";
     const url = this.admit(relay);
-    if (this.used.requests >= LAB_LIMITS.requests)
-      throw new LabRefusal(`That's ${LAB_LIMITS.requests} requests this turn, as many as one turn makes.`);
+    if (this.used.requests >= this.limits.requests)
+      throw new LabRefusal(`That's ${this.limits.requests} requests this turn, as many as one turn makes.`);
     this.used.requests++;
     const verb = opts.count ? "COUNT" : "REQ";
     const started = this.now(true);
@@ -553,6 +565,7 @@ export class RelayLab {
       const read: LabRead = {
         relay: url,
         as,
+        opened: true,
         ...end,
         notices: [...conn.notices],
         ...(auth && { auth }),
@@ -587,8 +600,8 @@ export class RelayLab {
   async publish(relay: string, event: NostrEvent, opts: { as?: LabIdentity; waitMs?: number } = {}): Promise<LabWrite> {
     const as = opts.as ?? "none";
     const url = this.admit(relay);
-    if (this.used.publishes >= LAB_LIMITS.publishes)
-      throw new LabRefusal(`That's ${LAB_LIMITS.publishes} events sent this turn, as many as one turn sends.`);
+    if (this.used.publishes >= this.limits.publishes)
+      throw new LabRefusal(`That's ${this.limits.publishes} events sent this turn, as many as one turn sends.`);
     this.used.publishes++;
     const started = this.now(true);
     const waitMs = this.waitOf(opts.waitMs);
@@ -660,8 +673,8 @@ export class RelayLab {
     const url = labRelayUrl(relay);
     const known = [...this.relays].find((r) => sameRelay(r, url));
     if (known) return known;
-    if (this.relays.size >= LAB_LIMITS.relays)
-      throw new LabRefusal(`That's ${LAB_LIMITS.relays} relays this turn, as many as one turn talks to.`);
+    if (this.relays.size >= this.limits.relays)
+      throw new LabRefusal(`That's ${this.limits.relays} relays this turn, as many as one turn talks to.`);
     this.relays.add(url);
     return url;
   }
@@ -674,26 +687,32 @@ export class RelayLab {
   private async connect(url: string, as: LabIdentity): Promise<Connection> {
     if (as === "me") await this.mayBeMe(url);
     const key = `${as}|${url}`;
-    let conn = this.connections.get(key);
-    if (!conn || conn.closedWith) {
-      const open = this.env.socket ?? ((u: string) => new WebSocket(u) as unknown as LabSocket);
-      // A connection that fails is tried once more, a moment later: a relay can turn away one of
-      // several sockets opened at once from the same browser.
-      for (let attempt = 0; ; attempt++) {
-        conn = new Connection(url, open);
-        this.connections.set(key, conn);
-        try {
-          await conn.opened;
-          break;
-        } catch (e) {
-          this.connections.delete(key);
-          conn.close();
-          if (attempt >= 1) throw e;
-          await new Promise((r) => setTimeout(r, RETRY_MS));
-        }
+    const pending = this.opening.get(key);
+    if (pending) return pending;
+    const conn = this.connections.get(key);
+    if (conn && !conn.closedWith) return conn;
+    const opening = this.open(url, key).finally(() => this.opening.delete(key));
+    this.opening.set(key, opening);
+    return opening;
+  }
+
+  private async open(url: string, key: string): Promise<Connection> {
+    const open = this.env.socket ?? ((u: string) => new WebSocket(u) as unknown as LabSocket);
+    // A connection that fails is tried once more, a moment later: a relay can turn away one of
+    // several sockets opened at once from the same browser.
+    for (let attempt = 0; ; attempt++) {
+      const conn = new Connection(url, open);
+      this.connections.set(key, conn);
+      try {
+        await conn.opened;
+        return conn;
+      } catch (e) {
+        this.connections.delete(key);
+        conn.close();
+        if (attempt >= 1) throw e;
+        await new Promise((r) => setTimeout(r, RETRY_MS));
       }
     }
-    return conn;
   }
 
   private async mayBeMe(url: string) {
@@ -723,6 +742,18 @@ export class RelayLab {
     // Answered already and refused: signing the same challenge again (as the person, a second
     // prompt on their signer) gets the same answer. A new challenge is answered afresh.
     if (conn.answered?.challenge === challenge) return conn.answered.auth;
+    // Being answered for another ask on this socket: one signature serves both.
+    if (conn.answering?.challenge === challenge) return conn.answering.auth;
+    const auth = this.answer(conn, as, challenge);
+    conn.answering = { challenge, auth };
+    try {
+      return await auth;
+    } finally {
+      conn.answering = null;
+    }
+  }
+
+  private async answer(conn: Connection, as: LabIdentity, challenge: string): Promise<LabAuth> {
     const template = makeAuthEvent(conn.url, challenge);
     let signed: NostrEvent;
     if (as === "me") {
