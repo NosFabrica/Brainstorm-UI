@@ -321,6 +321,22 @@ describe("somewhere to go", () => {
     expect((await find({ what: "events", when: "week" })).things.map((t) => t.title)).toEqual(["This week"]);
   });
 
+  it("says the time where it is held, in a town whose clocks differ from the reader's, and the reader's own online", async () => {
+    // 05:00 the next day in Tokyo, 20:00 in Lisbon.
+    const at = Date.parse(`${new Date().getFullYear() + 1}-06-01T19:00:00Z`) / 1000;
+    const inTokyo = new Date(at * 1000).getHours() !== 4;
+    const [zone, said] = inTokyo
+      ? ["Asia/Tokyo", /4:00\sAM in Tokyo · Tram Hall/]
+      : ["Europe/Lisbon", /8:00\sPM in Lisbon · Tram Hall/];
+    const held = (title: string, ...more: string[][]) =>
+      event(31923, [["title", title], ["start", String(at)], ["start_tzid", zone], ...more]);
+    came(held("There", ["location", "Tram Hall"]), held("Online"));
+    const { things } = await find({ what: "events" });
+    const line = (title: string) => things.find((t) => t.title === title)!.line;
+    expect(line("There")).toMatch(said);
+    expect(line("Online")).not.toMatch(/ in /);
+  });
+
   it("is found by its town, and says who holds one listed for them", async () => {
     came(
       event(39999, [
