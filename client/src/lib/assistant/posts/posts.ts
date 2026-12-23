@@ -282,7 +282,7 @@ export const posts: CapabilityModule = {
     const put = (post: PostDraft, said: Record<string, unknown>, before?: string[]) => {
       const at = drafted.findIndex((p) => p.key === post.key);
       if (at >= 0) drafted.splice(at, 1);
-      drafted.push({ ...post, ...(turn.mine.length > 0 && { voiced: true }) });
+      drafted.push({ ...post, ...(turn.mine.posts.length > 0 && { voiced: true }) });
       const on = post.answers ?? post.quotes;
       const looked = turn.desk.look({
         id: post.key,

@@ -16,6 +16,11 @@ vi.mock("@/services/eventPageLoad", () => ({
   loadAddressForPage: async (a: { pubkey: string; identifier: string }) =>
     matching((e) => e.pubkey === a.pubkey && e.tags.some((t) => t[0] === "d" && t[1] === a.identifier)),
 }));
+type Asked = { authors?: string[]; kinds?: number[] };
+const read = (f: Asked) => {
+  relay.asked.push(...(f.authors ?? []));
+  return matching((e) => !!f.authors?.includes(e.pubkey) && !!f.kinds?.includes(e.kind));
+};
 vi.mock("@/services/threadReplies", async (original) => ({
   ...(await original<typeof import("@/services/threadReplies")>()),
   askReplies: async (id: string) => matching((e) => e.tags.some((t) => t[0] === "e" && t[1] === id)),
@@ -23,10 +28,12 @@ vi.mock("@/services/threadReplies", async (original) => ({
 vi.mock("@/services/nostr", async () => ({
   ...(await import("@/test/fakeNostr")).nostrReadDefaults,
   fetchProfileMap: async (pks: string[]) => new Map(pks.map((pk) => [pk, { name: `name-${pk[0]}` }])),
-  fetchEventsByFilter: async (f: { authors?: string[] }) => {
-    relay.asked.push(...(f.authors ?? []));
-    return matching((e) => !!f.authors?.includes(e.pubkey));
-  },
+  // As the real one does, it says nothing of an event that was blanked.
+  fetchEventsByFilter: async (f: Asked) => read(f).filter((e) => !isBlankEvent(e)),
+}));
+vi.mock("@/lib/relayRequest", async (original) => ({
+  ...(await original<typeof import("@/lib/relayRequest")>()),
+  requestAll: async (_relays: string[], f: Asked) => read(f),
 }));
 vi.mock("@/lib/relayRouting", async (original) => ({
   ...(await original<typeof import("@/lib/relayRouting")>()),
@@ -38,8 +45,9 @@ vi.mock("@/services/socialActions", () => ({
 }));
 
 import { __resetAsks } from "@/lib/askOnce";
+import { isBlankEvent } from "@/lib/blankEvent";
 import { setOwnVoice } from "@/lib/ownVoice";
-import { readAround, readOwnPosts } from "./answering";
+import { readAround, readOwnArticles, readOwnPosts } from "./answering";
 
 const ME = "f".repeat(64);
 let made = 0;
@@ -162,5 +170,46 @@ describe("how the person writes, for something new", () => {
     expect(relay.asked).toEqual([]);
     setOwnVoice(true);
     expect(await readOwnPosts(ME)).toHaveLength(5);
+  });
+
+  it("reads no article they took back, though a relay still has it", async () => {
+    const piece = "I went down to the depot and asked who chose the hour of the last tram. ".repeat(8);
+    const old = says(piece, "f", [["d", "x"]], 30023);
+    const back = {
+      ...says(
+        "",
+        "f",
+        [
+          ["d", "x"],
+          ["deleted", "true"],
+        ],
+        30023,
+      ),
+      created_at: old.created_at + 1,
+    };
+    holds(old, back);
+    expect(await readOwnArticles(ME)).toEqual([]);
+  });
+
+  it("has their articles read apart from their posts, and not where they turned it off", async () => {
+    const piece = "I went down to the depot and asked who chose the hour of the last tram. ".repeat(8).trim();
+    holds(
+      says(
+        piece,
+        "f",
+        [
+          ["d", "x"],
+          ["title", "Trams"],
+        ],
+        30023,
+      ),
+      ...["one", "two", "three", "four"].map((t) => says(t, "f")),
+    );
+    expect(await readOwnArticles(ME)).toEqual([`# Trams\n\n${piece}`]);
+    expect(await readOwnPosts(ME)).toHaveLength(4);
+    setOwnVoice(false);
+    relay.asked = [];
+    expect(await readOwnArticles(ME)).toEqual([]);
+    expect(relay.asked).toEqual([]);
   });
 });

@@ -160,7 +160,7 @@ import { SlashButton, slashIcon, SlashMenu, useSlashMenu } from "@/components/it
 import type { AssistantOpening, AttachedPost, HelpRequest } from "@/hooks/useAssistant";
 import { describePhoto } from "@/lib/assistant/articles/describing";
 import { helpWrite, needsAround } from "@/lib/assistant/help";
-import { readAround, readOwnPosts } from "@/services/assistant/answering";
+import { readAround, readOwnArticles, readOwnPosts } from "@/services/assistant/answering";
 import { answerWays } from "@/lib/answerWays";
 import { openAnswer } from "@/lib/answerBox";
 import { firstWords, useAnswerDrafts, type AnswerDraft } from "@/lib/answerDrafts";
@@ -807,8 +807,11 @@ function Conversation({
   // How they write is read as the chat opens: a turn waits only a moment for it.
   const mayDraft = (isOpen || !!slot) && source.connected;
   useEffect(() => {
+    if (!mayDraft) return;
     // eslint-disable-next-line no-restricted-syntax -- relay probe: read ahead for the turn; asked once a window
-    if (mayDraft) void readOwnPosts(me).catch(() => {});
+    void readOwnPosts(me).catch(() => {});
+    // eslint-disable-next-line no-restricted-syntax -- relay probe: read ahead for the turn; asked once a window
+    if (FEATURES.articles) void readOwnArticles(me).catch(() => {});
   }, [mayDraft, me]);
   // Shut, it opens again on the conversation: the list of them is somewhere to go, not to be left.
   useEffect(() => {
@@ -1429,8 +1432,12 @@ function Conversation({
         saying: (text) => writeSoFar(me, asked, text),
         posting: true,
         // Of whose conversation this is, however the accounts are switched while it runs.
-        // eslint-disable-next-line no-restricted-syntax -- relay probe: their own posts, for the turn alone; asked once a window
-        voice: () => readOwnPosts(me),
+        voice: {
+          // eslint-disable-next-line no-restricted-syntax -- relay probe: their own posts, for the turn alone; asked once a window
+          posts: () => readOwnPosts(me),
+          // eslint-disable-next-line no-restricted-syntax -- relay probe: their own articles, the same
+          ...(FEATURES.articles && { articles: () => readOwnArticles(me) }),
+        },
         ...(using && { skill: using }),
         ...(ANSWERING && {
           answering: {

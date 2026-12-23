@@ -95,6 +95,13 @@ export function blocksOf(markdown: string): string[] {
   return blocks;
 }
 
+/** The story without its title over again. */
+export const withoutTitle = (story: string, title: string) => {
+  const [first, ...rest] = blocksOf(story);
+  const same = (s: string) => s.replace(/[^\p{L}\p{N}]+/gu, "").toLowerCase();
+  return first && /^#{1,2}\s/.test(first) && same(first) === same(title) ? rest.join("\n\n") : story;
+};
+
 const runAt = (blocks: string[], run: string[]) =>
   blocks.findIndex((_, i) => run.every((block, n) => blocks[i + n] === block));
 

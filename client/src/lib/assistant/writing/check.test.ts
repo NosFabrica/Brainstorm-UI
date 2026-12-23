@@ -127,6 +127,27 @@ describe("numbers in any writing", () => {
   });
 });
 
+describe("older articles, beside the posts", () => {
+  const OLD = "The depot keeps no record of who chose the hour of the last tram.";
+
+  it("names what is from one, a post that told of it notwithstanding", () => {
+    expect(flagged(OLD, { articles: [OLD] })).toHaveLength(1);
+    expect(flagged(OLD, { articles: [OLD], mine: [`New: ${OLD}`] })).toHaveLength(1);
+    expect(flagged(OLD, { articles: [OLD, `Again. ${OLD}`] })).toEqual([]);
+  });
+
+  it("holds a post to the dashes of their posts, and an article to those of their articles", () => {
+    const draft = "Rain again — and no tram.";
+    const [mine, articles] = [["rain again"], ["The depot — closed."]];
+    expect(flagged(draft, { mine, articles })).toHaveLength(1);
+    expect(flagged(draft, { mine, articles, article: true })).toEqual([]);
+    expect(flagged(draft, { mine: articles, articles: mine, article: true })).toHaveLength(1);
+    // With none of its kind, by what there is.
+    expect(flagged(draft, { articles })).toEqual([]);
+    expect(flagged(draft, { mine: articles, article: true })).toEqual([]);
+  });
+});
+
 describe("older posts, however they came", () => {
   const OLD = "Tram 28 was full again so I walked up the hill to the market";
   it("counts one read twice, cut or laid out another way, as one", () => {

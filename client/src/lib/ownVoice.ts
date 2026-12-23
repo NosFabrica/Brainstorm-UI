@@ -1,7 +1,7 @@
 /**
- * "Write the way I write": whether the Assistant may read the person's own posts, to draft as they
- * write (lib/assistant/writing/voice, lib/assistant/posts/around). On by default, kept on this
- * device. Their posts are public, but they go to whichever AI model the person uses, so it is
+ * "Write the way I write": whether the Assistant may read the person's own posts and articles, to draft
+ * as they write (lib/assistant/writing/voice, lib/assistant/posts/around). On by default, kept on this
+ * device. Both are public, but they go to whichever AI model the person uses, so it is
  * theirs to turn off: then none are read for it, in the chat or in the box an answer is written in.
  */
 import { useSyncExternalStore } from "react";

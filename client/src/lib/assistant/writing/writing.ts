@@ -10,7 +10,7 @@
  */
 import { heardIn } from "@/lib/assistant/writing/heard";
 import { openMend, type Asked, type Mend } from "@/lib/assistant/writing/mend";
-import type { AgentMessage, CapabilityModule, ToolSpec } from "@/lib/assistant/types";
+import type { AgentMessage, CapabilityModule, OwnWords, ToolSpec } from "@/lib/assistant/types";
 
 export const MEND_DRAFT = "mend_draft";
 
@@ -23,6 +23,8 @@ export interface Draft {
   said?: string[];
   /** People it tags, by the names it says them by. */
   names?: string[];
+  /** It is an article: held to how they write one. */
+  article?: boolean;
   /** What else was read for it: the post it answers. */
   read?: string[];
   /** Puts the texts back, changed. False where they can't be: the person has been at them since. */
@@ -68,8 +70,8 @@ export interface Desk {
   readonly flagged: boolean;
 }
 
-/** `heard`: the conversation; `told`: what the screen and the day say; `mine`: their older posts, as the model has them. */
-export function openDesk(heard: () => AgentMessage[], told: () => string[], mine: () => readonly string[]): Desk {
+/** `heard`: the conversation; `told`: what the screen and the day say; `mine`: what they published before, as the model has it. */
+export function openDesk(heard: () => AgentMessage[], told: () => string[], mine: () => OwnWords): Desk {
   const looked = new Set<string>();
   const open = new Map<string, { mend: Mend; put: Draft["put"] }>();
   let flagged = false;
@@ -77,18 +79,21 @@ export function openDesk(heard: () => AgentMessage[], told: () => string[], mine
     get flagged() {
       return flagged;
     },
-    look({ id, texts, said = [], read = [], names, put }) {
+    look({ id, texts, said = [], read = [], names, article, put }) {
       // Drafted again: what was seen in it before is of words that are gone.
       open.delete(id);
       if (looked.has(id)) return {};
       looked.add(id);
       const all = heardIn(heard());
+      const { posts, articles } = mine();
       const mend = openMend(
         texts,
         {
           said: [all.said, ...said].join("\n"),
           read: [all.read, ...told(), ...read].join("\n"),
-          mine: [...mine(), ...all.mine],
+          mine: [...posts, ...all.mine],
+          articles,
+          article,
         },
         names,
       );

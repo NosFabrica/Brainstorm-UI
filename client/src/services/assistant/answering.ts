@@ -1,11 +1,13 @@
 /**
  * Reads what an answer is written from (lib/assistant/posts/around): the posts above the one being
  * answered, a few of the others' answers, and the person's own recent words, which the chat's other
- * drafts are written from too (`readOwnPosts`). Reads only, and keeps nothing. The person is waiting
+ * drafts are written from too (`readOwnPosts`, `readOwnArticles`). Reads only, and keeps nothing. The person is waiting
  * on it, so what hasn't come in a few seconds is gone on without.
  */
 import type { NostrEvent } from "nostr-tools";
+import { ARTICLE_KIND } from "@/lib/articles/template";
 import { howTheyWrite, ownPosts, type AnswerAround } from "@/lib/assistant/posts/around";
+import { ownArticles } from "@/lib/assistant/writing/ownArticles";
 import { askAnswer } from "@/lib/askOnce";
 import { coordinateOf } from "@/lib/dlistFields";
 import { inTime } from "@/lib/inTime";
@@ -14,6 +16,7 @@ import { eventStore } from "@/lib/eventStore";
 import { replyRefs } from "@/lib/noteRefs";
 import { ownVoiceOn } from "@/lib/ownVoice";
 import type { PostOn } from "@/lib/postTemplate";
+import { requestAll } from "@/lib/relayRequest";
 import { outboxRelays } from "@/lib/relayRouting";
 import { PROFILE_RELAYS } from "@/lib/relays";
 import { loadAddressForPage, loadEventForPage } from "@/services/eventPageLoad";
@@ -82,6 +85,16 @@ async function readMine(me: string): Promise<NostrEvent[]> {
 
 /** How the person writes, for something new of theirs. */
 export const readOwnPosts = async (me: string): Promise<string[]> => ownPosts(await readMine(me));
+
+/** The same for an article, from theirs. Some are recipes, stubs or older versions, so more are asked for than are shown. */
+export async function readOwnArticles(me: string): Promise<string[]> {
+  if (!ownVoiceOn()) return [];
+  const mine = await askAnswer(`own-articles:${me}`, MINE_WINDOW, async () =>
+    // With those they blanked, which `fetchEventsByFilter` leaves out: a relay may still have one as it was.
+    requestAll(await outboxRelays(me), { kinds: [ARTICLE_KIND], authors: [me], limit: 12 }, WAIT_MS),
+  );
+  return ownArticles((mine ?? []) as NostrEvent[]);
+}
 
 export async function readAround({ event }: PostOn, me: string): Promise<AnswerAround> {
   const [above, others, mine] = await Promise.all([

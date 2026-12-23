@@ -1,4 +1,4 @@
-/** Settings › Assistants: whether the Assistant reads the person's own posts to draft as they write (lib/ownVoice). */
+/** Settings › Assistants: whether the Assistant reads the person's own posts and articles to draft as they write (lib/ownVoice). */
 import { PenLine } from "lucide-react";
 import { ToggleRow } from "@/components/settings/deviceNotifications";
 import { Card } from "@/components/ui/card";
@@ -25,7 +25,7 @@ export function OwnVoiceCard() {
         <ToggleRow
           id="own-voice"
           label="Write the way I write"
-          hint="The Assistant reads some of your recent public posts to match how you write. They are sent to the AI model you use, along with what you ask. Your choice is kept on this device."
+          hint="The Assistant reads some of your recent public posts and articles to match how you write. They are sent to the AI model you use, along with what you ask. Your choice is kept on this device."
           checked={on}
           onChange={setOwnVoice}
         />
