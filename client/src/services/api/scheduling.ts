@@ -119,6 +119,13 @@ export const schedulingApi = {
     return adminJson(`/admin/users/${pubkey}/relay-audit`, "Failed to audit the relay", {}, 150_000);
   },
 
+  /** Puts an account back on the Default preset and removes its custom weights; its algorithm stays. */
+  async resetScoreSettings(
+    pubkey: string,
+  ): Promise<{ pubkey: string; preset_before: string; had_custom_weights: boolean; preset: string }> {
+    return adminJson(`/admin/users/${pubkey}/score-settings/reset`, "Failed to reset the weights", { method: "POST" });
+  },
+
   async resyncObserver(pubkey: string) {
     return adminJson(`/admin/users/${pubkey}/resync`, "Failed to resync observer", { method: "POST" });
   },

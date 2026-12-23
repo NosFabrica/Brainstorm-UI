@@ -1,5 +1,16 @@
 import { useState } from "react";
-import { BookOpen, Eye, ListChecks, Loader2, LogOut, MoreHorizontal, Play, RefreshCw, SearchCheck } from "lucide-react";
+import {
+  BookOpen,
+  Eye,
+  ListChecks,
+  Loader2,
+  LogOut,
+  MoreHorizontal,
+  Play,
+  RefreshCw,
+  SearchCheck,
+  SlidersHorizontal,
+} from "lucide-react";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -9,6 +20,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { RelayAuditControl } from "./RelayAuditControl";
+import { ResetWeightsControl } from "./ResetWeightsControl";
 import { ResyncControl } from "./ResyncControl";
 import { RevokeSessionsControl } from "./RevokeSessionsControl";
 import { DictionaryConceptsDialog } from "./dictionary/DictionaryConceptsDialog";
@@ -52,6 +64,7 @@ export function UserActionsMenu({
   const [resyncOpen, setResyncOpen] = useState(false);
   const [auditOpen, setAuditOpen] = useState(false);
   const [revokeOpen, setRevokeOpen] = useState(false);
+  const [resetWeightsOpen, setResetWeightsOpen] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const [dictionaryOpen, setDictionaryOpen] = useState(false);
   const held = useUserDictionary(pubkey, dictionary?.taPubkey ?? null, !!dictionary && menuOpen);
@@ -111,6 +124,9 @@ export function UserActionsMenu({
           <DropdownMenuItem onSelect={() => setResyncOpen(true)} data-testid="user-action-resync">
             <RefreshCw className="mr-2 h-3.5 w-3.5" /> Resync published state…
           </DropdownMenuItem>
+          <DropdownMenuItem onSelect={() => setResetWeightsOpen(true)} data-testid="user-action-reset-weights">
+            <SlidersHorizontal className="mr-2 h-3.5 w-3.5" /> Reset weights…
+          </DropdownMenuItem>
           <DropdownMenuSeparator />
           <DropdownMenuItem onSelect={() => setRevokeOpen(true)} data-testid="user-action-revoke-sessions">
             <LogOut className="mr-2 h-3.5 w-3.5" /> Revoke sessions…
@@ -121,6 +137,7 @@ export function UserActionsMenu({
       <RelayAuditControl pubkey={pubkey} open={auditOpen} onOpenChange={setAuditOpen} />
       <ResyncControl pubkey={pubkey} showTrigger={false} open={resyncOpen} onOpenChange={setResyncOpen} />
       <RevokeSessionsControl pubkey={pubkey} open={revokeOpen} onOpenChange={setRevokeOpen} />
+      <ResetWeightsControl pubkey={pubkey} open={resetWeightsOpen} onOpenChange={setResetWeightsOpen} />
       {dictionary && (
         <DictionaryConceptsDialog
           pubkey={pubkey}
