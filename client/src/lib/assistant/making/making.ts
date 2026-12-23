@@ -153,7 +153,7 @@ export const making: CapabilityModule = {
       return put(
         before?.key ?? `event-${turn.tail()}`,
         { text: given(input.title) ?? before?.text ?? "", makes },
-        { when, ...(yours && { for_them: yours }), ...(makes.place && { place: makes.place }) },
+        { when, zone: makes.zone, ...(yours && { for_them: yours }), ...(makes.place && { place: makes.place }) },
       );
     };
 
@@ -202,7 +202,7 @@ export const making: CapabilityModule = {
       claims: [DRAFTED],
       tools: [...(allows.event ? [eventTool] : []), ...(allows.poll ? [pollTool] : [])],
       rules: [],
-      context: allows.event || allows.poll ? [`Today is ${today()}.`] : [],
+      context: allows.event || allows.poll ? [`Today is ${today()}. Their clock is on ${zone} time.`] : [],
       // One after another: a draft put right in the same reply is the one drafted before it.
       queue: () => "draft",
       run: (call) => {

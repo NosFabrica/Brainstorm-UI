@@ -421,7 +421,7 @@ Today is 2026-01-01. Reckon since: and until: from it for "this week", "yesterda
 
 ## Everything the drawer offers, with answering switched on
 
-14167 characters of system prompt, 18629 of tools (20): 32796 in all.
+14205 characters of system prompt, 18629 of tools (20): 32834 in all.
 
 ### System prompt
 
@@ -564,7 +564,7 @@ Their feed (read_feed) is what the people they follow posted in the last two day
 
 The person has "books" open on their screen. A thing they name without saying where it goes is likelier meant for that list; one that plainly belongs on another goes there.
 
-Today is Wednesday, 2026-12-23.
+Today is Wednesday, 2026-12-23. Their clock is on Europe/Lisbon time.
 
 Today is 2026-01-01. Reckon since: and until: from it for "this week", "yesterday" and the like.
 ````
