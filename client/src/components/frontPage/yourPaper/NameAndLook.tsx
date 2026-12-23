@@ -61,7 +61,7 @@ const VOICE_LINE: Record<Exclude<VoiceId, "plain">, string> = {
   sunday: "stories use short sentences and easy words",
 };
 
-/** What the look does to the wording, and the switch that keeps it as it was; nothing for a look that leaves it alone. */
+/** What the look does to the writing, and the switch for it, on until the reader turns it off; nothing for a look that leaves it alone. */
 function VoiceRow({
   look,
   plain,
@@ -80,13 +80,19 @@ function VoiceRow({
     <div className="flex items-start justify-between gap-3">
       <div className="text-sm">
         <label htmlFor={id} className="font-medium text-foreground">
-          Keep the usual wording
+          Writing style matches the look
         </label>
         <p id={`${id}-line`} className="text-muted-foreground" data-testid="front-page-voice-line">
-          On: {LOOK_NAMES[look]} changes only how your paper looks. Off: from your next paper, {VOICE_LINE[voice]}.
+          On: from your next paper, {VOICE_LINE[voice]}. Off: {LOOK_NAMES[look]} changes only how your paper looks.
         </p>
       </div>
-      <Switch id={id} aria-describedby={`${id}-line`} checked={plain} onCheckedChange={onChange} disabled={disabled} />
+      <Switch
+        id={id}
+        aria-describedby={`${id}-line`}
+        checked={!plain}
+        onCheckedChange={(on) => onChange(!on)}
+        disabled={disabled}
+      />
     </div>
   );
 }
@@ -133,7 +139,7 @@ export function NameScreen({
       {byAssistant && (
         <Notice>
           Your Assistant's morning papers don't use your name and tagline yet, and only wear your look here in the app.
-          Their stories keep the usual wording. Papers you print yourself use everything you set here.
+          Their stories keep the usual writing style. Papers you print yourself use everything you set here.
         </Notice>
       )}
       <Nameplate name={next.name} motto={next.motto} />
@@ -176,7 +182,7 @@ export function NameScreen({
         <p>
           Your papers wear the look here in the app straight away, and on your public page from the next one you print.
         </p>
-        <p>The wording that comes with a look starts with the next paper you print.</p>
+        <p>The writing style that comes with a look starts with the next paper you print.</p>
       </HowThisWorks>
     </SettingScreen>
   );
