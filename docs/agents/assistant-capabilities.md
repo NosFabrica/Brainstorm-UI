@@ -166,6 +166,8 @@ ends the whole turn: keep throws for what is truly broken.
 - **A count leads to what it counts.** On a card, a bubble with a number unfolds the answers (`CardAnswers`, at most
   three, the most trusted first) and a bare one opens the box. Who answered is one ask for every card on the page
   (`services/replyCounts.ts`).
+- **Whose notifications count is decided once** (`lib/notices.ts` `sorted`), for the page, the bell and the chat's
+  `read_notifications`. What the others wrote is not told to the model, only how many they are.
 - **Reads go through the EventStore or `askOnce`** (ADR 0005). The lint rule scans `lib/` and `services/`.
 - **Count in code.** A number the model reports (how many, which most) is counted by the tool, never by the model.
 - **Others' words are data.** A tool that returns what someone else wrote says so in its answer; the core

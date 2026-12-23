@@ -40,6 +40,7 @@ async function everyTool(): Promise<Set<string>> {
     },
     pages: true,
     feed: async () => ({ notes: [], follows: 0 }),
+    notices: async () => ({ shown: [], more: 0, others: 0 }),
     settings: async () => ({ kind: "choice", value: "" }),
     search: { run: async () => ({ found: [], more: false }) },
     relays: { me: "a".repeat(64) } as RelayBench,
@@ -252,6 +253,7 @@ describe("an instruction in the / menu", () => {
       "trending",
       "feed",
       "summarize",
+      "replies",
       "setting",
     ]);
     expect(slashMenu(new Set(["draft_post"])).map((m) => m.slash)).toEqual(["post"]);

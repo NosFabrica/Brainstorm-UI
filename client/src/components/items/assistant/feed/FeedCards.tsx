@@ -6,6 +6,7 @@ import { useMemo, type MouseEvent } from "react";
 import type { NostrEvent } from "nostr-tools";
 import { Card } from "@/components/ui/card";
 import { ShareNoteCard } from "@/components/share/ShareNoteCard";
+import { steppingAside } from "@/components/items/assistant/stepAside";
 import { useLiveProfiles } from "@/hooks/useLiveProfile";
 import { eventPath } from "@/lib/shareId";
 import type { FeedEntry } from "./entries";
@@ -18,19 +19,7 @@ export function FeedCards({ notes, onOpen }: { notes: NostrEvent[]; onOpen: (e: 
   const profiles = useLiveProfiles(authors);
   if (!notes.length) return null;
   return (
-    <div
-      className="space-y-2"
-      // A card opens its post's page (ShareNoteCard `openOnCardClick`), and stops the click there:
-      // heard on its way down, so the drawer steps aside for the page. Not for what opens nothing.
-      onClickCapture={(e) => {
-        // What a card opens over the chat (a sheet to answer it in) is heard here too, and isn't in it.
-        const on = e.target as HTMLElement;
-        if (!e.currentTarget.contains(on)) return;
-        const pressed = on.closest('a[href^="/"], button, video, [data-noopen]');
-        if (!pressed || pressed.matches("a:not([data-noopen])")) onOpen(e);
-      }}
-      data-testid="assistant-feed"
-    >
+    <div className="space-y-2" onClickCapture={steppingAside(onOpen)} data-testid="assistant-feed">
       {notes.map((note) => (
         <Card key={note.id} className="p-2" data-testid="assistant-feed-note">
           <ShareNoteCard event={note} profiles={profiles} eventsById={NO_EVENTS} href={eventPath(note)} showAuthor />

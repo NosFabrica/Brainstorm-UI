@@ -7,6 +7,7 @@
 import { useEffect, useId, useRef, useState, type KeyboardEvent, type RefObject } from "react";
 import {
   BarChart3,
+  Bell,
   ListPlus,
   MessageCircle,
   PenLine,
@@ -34,6 +35,7 @@ const ICONS: Record<string, LucideIcon> = {
   search: Search,
   trending: BarChart3,
   feed: Rss,
+  replies: Bell,
   summarize: ScrollText,
   setting: Settings,
 };
