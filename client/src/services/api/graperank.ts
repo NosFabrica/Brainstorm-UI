@@ -140,7 +140,7 @@ export const grapeRankApi = {
   },
 
   async setGrapeRankPreset(
-    preset: "DEFAULT" | "PERMISSIVE" | "RESTRICTIVE",
+    preset: "DEFAULT" | "PERMISSIVE" | "RESTRICTIVE" | "CUSTOM",
   ): Promise<{ code?: number; message?: string; data?: { preset?: string } }> {
     const response = await authenticatedFetch(`${getBrainstormApi()}/user/graperank/preset`, {
       method: "PUT",

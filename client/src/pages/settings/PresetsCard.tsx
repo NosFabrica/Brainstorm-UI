@@ -8,7 +8,7 @@ import { Loader2 } from "lucide-react";
 import { useScoreDisplayMode, type ScoreDisplayMode } from "@/hooks/useScoreDisplayMode";
 import { useTierGranularity } from "@/hooks/useTierGranularity";
 import type { Granularity } from "@/lib/trustLadder";
-import { presetDescription, presetDisplayLabel } from "@/services/trustThreshold";
+import { BUILTIN_PRESETS, presetDescription, presetDisplayLabel } from "@/services/trustThreshold";
 import type { TrustPresetChoice } from "./useTrustPresetChoice";
 
 // The three renderings of the one tier ladder (docs/score-display/DECISIONS.md).
@@ -90,8 +90,7 @@ export function PresetsCard({ choice: presetChoice }: { choice: TrustPresetChoic
             {/* Label + description come from trustThreshold, the shared preset
                 vocabulary — the topic-page filter reads the same helpers, so the
                 two surfaces can't drift into calling one setting by two names. */}
-            {(["relax", "default", "strict"] as const)
-              .map((key) => ({ key, label: presetDisplayLabel(key), desc: presetDescription(key) }))
+            {BUILTIN_PRESETS.map((key) => ({ key, label: presetDisplayLabel(key), desc: presetDescription(key) }))
               .map((preset) => {
                 const isActive = activePreset === preset.key;
                 const isPendingThis = setPresetMutation.isPending && setPresetMutation.variables === preset.key;
@@ -122,6 +121,13 @@ export function PresetsCard({ choice: presetChoice }: { choice: TrustPresetChoic
                 );
               })}
           </div>
+        )}
+
+        {activePreset === "custom" && (
+          <p className="text-xs text-slate-500 dark:text-slate-400" data-testid="text-preset-custom-active">
+            You&rsquo;re on <span className="font-semibold text-slate-700 dark:text-slate-200">Custom</span>:{" "}
+            {presetDescription("custom").toLowerCase()}. Picking a preset above switches away from it.
+          </p>
         )}
 
         {/* How people's verification is SHOWN — sibling of the preset above:
