@@ -335,8 +335,11 @@ vi.mock("@/services/osm", async (original) => ({
     return state.spot;
   },
   searchPlaces: async () => state.onTheMap,
-  lookupPlace: async (id: string) =>
-    state.onTheMap && (state.onTheMap as { osmId: string }[]).filter((p) => p.osmId === id),
+  lookupPlace: async (id: string) => {
+    // As long as a frame, as asking the map takes longer than none: what the wait says is drawn.
+    await new Promise((asked) => setTimeout(asked, 20));
+    return state.onTheMap && (state.onTheMap as { osmId: string }[]).filter((p) => p.osmId === id);
+  },
 }));
 vi.mock("@/services/podcastDirectory", () => ({
   searchShows: async () => [
@@ -2540,7 +2543,7 @@ describe("the Brainstorm Assistant, adding a place", () => {
     const user = await ask("add https://www.openstreetmap.org/node/13730112185#map=19/-24.17/-65.37");
 
     // While it's looked up, the wait doesn't read the link out.
-    expect(seen.some((line) => line === "Asking OpenStreetMap about it…")).toBe(true);
+    await waitFor(() => expect(seen).toContain("Asking OpenStreetMap about it…"));
     expect(seen.some((line) => line.includes("openstreetmap.org"))).toBe(false);
     // The one the link names, with no asking which of the two called Coque.
     expect(await screen.findByTestId("place-draft-name")).toHaveTextContent("Coque");

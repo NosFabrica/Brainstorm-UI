@@ -1,6 +1,6 @@
 /**
- * Talking to the Brainstorm Assistant: a button in the corner of every page
- * and the drawer it opens. The reader says what to add; a model they bring
+ * Talking to the Brainstorm Assistant: the drawer the button in the corner of
+ * every page opens (Launcher, which AssistantProvider draws; this loads once it is wanted). The reader says what to add; a model they bring
  * works out which list it is for and drafts it (lib/assistant); what came of
  * each request sits in the turn that made it, as a small card that says which
  * list it is for; and the reader publishes what they want, signed by them as
@@ -13,8 +13,8 @@
  * model happens here, in the conversation, and where its key comes from is
  * modelSource's to know.
  *
- * The conversation lives in this component, which stays mounted while the
- * drawer is shut: closing it, or going to another page, loses nothing.
+ * The conversation lives in this component, which stays mounted once opened,
+ * while the drawer is shut: closing it, or going to another page, loses nothing.
  */
 import {
   Suspense,
@@ -189,7 +189,6 @@ import { toast } from "@/hooks/use-toast";
 import { useDictionaryConcepts } from "@/hooks/useDictionaryConcepts";
 import { useEditingText } from "@/hooks/useEditingText";
 import { useKeyboardViewport } from "@/hooks/useKeyboardViewport";
-import { cornerDock, registerCornerChrome, watchCornerDock } from "@/lib/bottomChrome";
 import { isTouchScreen } from "@/lib/touchScreen";
 import { useEndorseItem, useItemEngagement } from "@/hooks/useItemEngagement";
 import { isReady, useResolvedItemView } from "@/hooks/useItemView";
@@ -297,6 +296,7 @@ export function AssistantDrawer({
   me,
   slot = null,
   beside = null,
+  onWaiting,
 }: {
   isOpen: boolean;
   onOpenChange: (open: boolean) => void;
@@ -315,6 +315,8 @@ export function AssistantDrawer({
   slot?: HTMLElement | null;
   /** Where the page has room for it beside its own work: `slot` is in it while it is open there, and it has no button of its own. */
   beside?: BesidePage | null;
+  /** Told how much waits in it for the person, for the button that opens it; null as it goes. */
+  onWaiting?: (waiting: number | null) => void;
 }) {
   // The person's saved AI model keys are read once they have opened this, or asked it for help with
   // an answer they are writing, never before: a page that
@@ -391,6 +393,7 @@ export function AssistantDrawer({
         beside={beside}
         isOpen={isOpen}
         onOpenChange={onOpenChange}
+        onWaiting={onWaiting}
       />
     </>
   );
@@ -596,47 +599,6 @@ function changeNews(c: HeldChange) {
 }
 /** A path of this site's own: a page entry is drawn only for one (a kept conversation is read back from the browser). */
 
-function Launcher({ onOpen, waiting }: { onOpen: () => void; waiting: number }) {
-  // A page that is all reading offers it a place in its own bar (components/CornerDock): there
-  // it is one of the bar's buttons, and the corner is nobody's.
-  const dock = useSyncExternalStore(watchCornerDock, cornerDock, () => null);
-  // Floating, it is on every page, in the corner other floating buttons use (back to top, a
-  // page's own): it says how much of the corner it takes, its height and a gap, and they stand over it.
-  useEffect(() => (dock ? undefined : registerCornerChrome("3.5rem")), [dock]);
-  const button = (
-    <button
-      type="button"
-      onClick={onOpen}
-      title={CHAT_NAME}
-      className={cn(
-        "flex items-center justify-center rounded-full bg-brand-primary text-white",
-        dock
-          ? "relative h-9 w-9 shrink-0 shadow-sm"
-          : // Over whatever stands at the foot of the window (lib/bottomChrome): a phone's tab bar, a player.
-            "fixed bottom-[calc(1.25rem+var(--bs-bottom-chrome,0px))] right-5 z-40 h-12 w-12 shadow-xl",
-      )}
-      data-testid="add-by-asking-open"
-      data-docked={dock ? "" : undefined}
-    >
-      {/* Brainstorm's mark alone, in the button's own colour: the name is there to be read out, not read. */}
-      <span aria-hidden className="flex">
-        <BrainLogo size={dock ? 18 : 24} mono />
-      </span>
-      <span className="sr-only">{CHAT_NAME}</span>
-      {waiting > 0 && (
-        <span
-          className="absolute -right-1 -top-1 min-w-5 rounded-full bg-white px-1.5 text-center text-xs font-semibold text-brand-primary shadow ring-1 ring-brand-primary/20"
-          aria-label={`${waiting} ${waiting === 1 ? "draft" : "drafts"} ready to publish`}
-          data-testid="assistant-waiting"
-        >
-          {waiting}
-        </span>
-      )}
-    </button>
-  );
-  return dock ? createPortal(button, dock) : button;
-}
-
 function Conversation({
   lists,
   known,
@@ -651,6 +613,7 @@ function Conversation({
   beside,
   isOpen,
   onOpenChange,
+  onWaiting,
 }: {
   /** The lists it adds to, as far as they are in hand: none yet while the first is read. */
   lists: ListInHand[];
@@ -671,6 +634,7 @@ function Conversation({
   beside: BesidePage | null;
   isOpen: boolean;
   onOpenChange: (open: boolean) => void;
+  onWaiting?: (waiting: number | null) => void;
 }) {
   const byAt = useMemo(() => new Map(known.map((l) => [l.at, l])), [known]);
   // A draft is judged by its list's definitions, so nothing is sent until every list's are in hand.
@@ -2984,6 +2948,17 @@ function Conversation({
     </>
   );
 
+  // On its button, which the page carries whether or not this is here (AssistantProvider, Launcher).
+  const unanswered =
+    held.filter((h) => !off.has(h.list)).length +
+    posts.length +
+    answers.length +
+    changes.filter((c) => c.state === "waiting").length +
+    acts.filter((a) => a.state === "waiting").length +
+    events.filter((e) => e.state === "waiting").length;
+  useEffect(() => onWaiting?.(unanswered), [onWaiting, unanswered]);
+  useEffect(() => () => onWaiting?.(null), [onWaiting]);
+
   // Beside a page's own work, whose button to it is the page's: as narrow as the drawer, and shut from here.
   if (beside)
     return (
@@ -3080,17 +3055,6 @@ function Conversation({
 
   return (
     <>
-      <Launcher
-        onOpen={() => onOpenChange(true)}
-        waiting={
-          held.filter((h) => !off.has(h.list)).length +
-          posts.length +
-          answers.length +
-          changes.filter((c) => c.state === "waiting").length +
-          acts.filter((a) => a.state === "waiting").length +
-          events.filter((e) => e.state === "waiting").length
-        }
-      />
       <Sheet open={isOpen} onOpenChange={onOpenChange}>
         <SheetContent
           ref={drawer}
