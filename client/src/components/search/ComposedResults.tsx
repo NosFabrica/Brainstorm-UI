@@ -43,7 +43,7 @@ import { retryNow } from "@/lib/serverStatus";
 import { ClusterRows, Section, SectionSkeleton, mergeSnapshots, useSectionStream } from "@/components/search/sections";
 import type { PanelSections } from "@/components/search/KnowledgePanel";
 import { rememberKey } from "@/lib/searchMemory";
-import { takeHeadStart, type HeadStartResult } from "@/lib/headStart";
+import { type FirstPage, takeHeadStart, type HeadStartResult } from "@/lib/headStart";
 import { EventRow } from "@/components/search/EventRow";
 import { ListItemResults } from "@/components/search/ListItemResults";
 import { useEventRsvps } from "@/hooks/useEventRsvps";
@@ -227,6 +227,8 @@ export const TOP_SECTIONS = {
 
 /** A section's head start, plus whether the relay finished giving it. */
 interface Seeds {
+  /** It is still answering: what its sections follow. */
+  follow?: HeadStartResult["follow"];
   people: SearchHit[];
   notes: SearchHit[];
   articles: SearchHit[];
@@ -241,7 +243,7 @@ interface Seeds {
   peopleComplete?: boolean;
 }
 
-type SeedTab = Exclude<keyof Seeds, "complete" | "peopleComplete">;
+type SeedTab = Exclude<keyof Seeds, "complete" | "peopleComplete" | "follow">;
 
 const EMPTY_SEEDS: Seeds = {
   people: [],
@@ -318,6 +320,8 @@ function ComposedResultsBody({
   const headRef = useRef<{ query: string; head: HeadStartResult } | null>(null);
   if (headRef.current?.query !== query) headRef.current = { query, head: takeHeadStart(query) };
   const head = headRef.current.head;
+  // Left before its sections followed it, or with nobody left on it: its socket goes.
+  useEffect(() => () => head.follow?.release(), [head]);
 
   // What the head start collected before the bundle arrived (lib/headStart),
   // dealt out to the sections by kind — the same routing the shared REQ uses.
@@ -335,6 +339,7 @@ function ComposedResultsBody({
         .map((event) => ({ event, author: event.kind === 0 ? kind0ToSearchResult(event) : null, rank: null }));
     };
     return {
+      follow: head.follow,
       complete: head.complete,
       peopleComplete: head.peopleComplete,
       people: forTab("people"),
@@ -353,10 +358,13 @@ function ComposedResultsBody({
    * What a section starts from. Where the relay has already answered it in full (the head start
    * finished, or memory is under a minute old), a section read newest first asks only for what has
    * happened since; a best-match one stands as it is, for newer is not better there. Cut short, or
-   * recalled later than that, it asks in full.
+   * recalled later than that, it asks in full; a head start still answering is followed instead.
    */
-  const startFrom = (tab: SeedTab): { seed: SearchHit[] | undefined; since?: number; seedIsAnswer?: boolean } => {
+  const startFrom = (
+    tab: SeedTab,
+  ): { seed: SearchHit[] | undefined; since?: number; seedIsAnswer?: boolean; firstPage?: FirstPage } => {
     const seed = seeds[tab];
+    if (seeds.follow) return { seed, firstPage: seeds.follow(bandKindsForTab(tab) ?? []) };
     if (!seed?.length || !(seeds.complete || (tab === "people" && seeds.peopleComplete))) return { seed };
     const newestFirst = TOP_SECTIONS[tab].recent || (tab === "articles" && !queryWords(query));
     if (!newestFirst) return { seed, seedIsAnswer: true };

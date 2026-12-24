@@ -4,8 +4,9 @@ import { eventStore } from "@/lib/eventStore";
 /**
  * What index.html's inline script asked the relay while the bundle was still
  * downloading (see the comment there). Top's is taken once, on the first
- * results render, and its socket is done. All's is followed: the app carries on
- * with the request already out instead of asking the same question again.
+ * results render: finished, its socket is done; still answering, its sections
+ * follow it. All's is followed too: the app carries on with the request already
+ * out instead of asking the same question again.
  */
 interface HeadStart {
   query: string;
@@ -17,9 +18,11 @@ interface HeadStart {
   complete?: boolean;
   /** Top's people finished: their REQ is their own, and first. */
   peopleComplete?: boolean;
+  /** And every other section did. */
+  restComplete?: boolean;
   /** It ended without an answer (refused, no Perspective, the socket gone). */
   failed?: boolean;
-  /** Told every frame of the head start's own REQ as it arrives. */
+  /** Told every frame of the head start's own REQs as it arrives; a CLOSED naming none is all of them. */
   listeners?: ((frame: unknown[]) => void)[];
   socket: { close: () => void } | null;
 }
@@ -30,7 +33,12 @@ export interface HeadStartResult {
   complete: boolean;
   /** The people did, whatever the rest is still doing. */
   peopleComplete: boolean;
+  /** Still answering: a section's first page is what comes of its kinds (`followSections`). */
+  follow?: ((kinds: readonly number[]) => FirstPage) & { release: () => void };
 }
+
+/** How long a section follows a head start that doesn't finish before it asks the relay itself. */
+export const HEAD_PATIENCE_MS = 8000;
 
 /** A relay subscription's messages, as `searchStream` reads them from `relay.req`. */
 export type PageMessage = { type: string; event?: NostrEvent };
@@ -71,9 +79,11 @@ export function takeHeadStart(query: string, tab: "top" | "all" = "top"): HeadSt
   const head = parked();
   if (!head || taken) return NOTHING;
   taken = true;
-  // Whether or not the answer is wanted, nobody else is coming for it.
-  release(head);
-  if (head.query !== query || (head.tab ?? "top") !== tab) return NOTHING;
+  const wanted = head.query === query && (head.tab ?? "top") === tab;
+  const follow = wanted && tab === "top" && !head.eose && !head.failed && head.listeners ? followSections(head) : null;
+  // Finished or unwanted, nobody else is coming for it.
+  if (!follow) release(head);
+  if (!wanted) return NOTHING;
   // The store verifies signatures and refuses a bad one; the head start is
   // unverified wire data, so one bad event must not take the page with it.
   const good: NostrEvent[] = [];
@@ -85,7 +95,75 @@ export function takeHeadStart(query: string, tab: "top" | "all" = "top"): HeadSt
       /* not a real event — drop it */
     }
   }
-  return { events: good, complete: !!head.complete, peopleComplete: !!(head.complete || head.peopleComplete) };
+  return {
+    events: good,
+    complete: !!head.complete,
+    peopleComplete: !!(head.complete || head.peopleComplete),
+    ...(follow ? { follow } : {}),
+  };
+}
+
+/**
+ * Top's head start still answering, dealt to its sections as All's is to its one: each gets what
+ * came of its kinds, what comes, and the end of the REQ that asks for them. The socket stays open
+ * for what is new, as a section's own request does, and closes when the last section leaves. One
+ * that fails, or isn't done in HEAD_PATIENCE_MS, errors, and the section asks the relay itself.
+ */
+function followSections(head: HeadStart): NonNullable<HeadStartResult["follow"]> {
+  delete (window as unknown as { __headStart?: HeadStart }).__headStart;
+  const followers = new Set<(frame: unknown[]) => void>();
+  let closed = false;
+  const close = () => {
+    if (closed) return;
+    closed = true;
+    head.listeners!.length = 0;
+    try {
+      head.socket?.close();
+    } catch {
+      /* already gone */
+    }
+  };
+  const section = (kinds: readonly number[]) =>
+    ((observer: PageObserver) => {
+      const people = kinds.includes(0);
+      let ended = false;
+      const leave = () => {
+        clearTimeout(patience);
+        if (followers.delete(deliver) && !followers.size) close();
+      };
+      const fail = (why: string) => {
+        if (ended) return;
+        ended = true;
+        leave();
+        observer.error(new Error(why));
+      };
+      const patience = setTimeout(() => fail("head start too slow"), HEAD_PATIENCE_MS);
+      function deliver([type, req, body]: unknown[]) {
+        if (type === "EVENT") {
+          if (kinds.includes((body as NostrEvent).kind)) observer.next({ type: "EVENT", event: body as NostrEvent });
+          return;
+        }
+        if (req != null && (req === "head") !== people) return;
+        if (type === "CLOSED") return fail(String(body ?? "head start closed"));
+        if (type !== "EOSE" || ended) return;
+        ended = true;
+        clearTimeout(patience);
+        observer.next({ type: "EOSE" });
+      }
+      if (closed || head.failed) {
+        fail("head start over");
+        return { unsubscribe: () => {} };
+      }
+      if (!followers.size) head.listeners!.push((frame) => [...followers].forEach((tell) => tell(frame)));
+      followers.add(deliver);
+      // Synchronously, so nothing is missed or told twice.
+      for (const event of head.events) deliver(["EVENT", null, event]);
+      if (people ? head.peopleComplete : head.restComplete) deliver(["EOSE", null]);
+      return { unsubscribe: leave };
+    }) as FirstPage;
+  return Object.assign((kinds: readonly number[]) => Object.assign(section(kinds), { release: () => {} }), {
+    release: close,
+  });
 }
 
 /**

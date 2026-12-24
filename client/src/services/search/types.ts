@@ -111,7 +111,7 @@ export interface SearchParams {
    */
   members?: Members;
   /**
-   * The first page's answer already on its way — All's head start (lib/headStart),
+   * The first page's answer already on its way — the head start (lib/headStart),
    * asked while the bundle loaded. Followed in place of asking; should it fail,
    * the relay is asked after all. Further pages ask as usual.
    */

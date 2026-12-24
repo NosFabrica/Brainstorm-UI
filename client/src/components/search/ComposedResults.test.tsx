@@ -251,6 +251,25 @@ describe("ComposedResults — media-rich sections", () => {
     expect(calls.find((c) => c.params.tab === "notes")?.params.since).toBeUndefined();
   });
 
+  it("follows a head start still answering rather than asking its question again", () => {
+    const close = vi.fn();
+    (window as unknown as { __headStart?: unknown }).__headStart = {
+      query: "liverpool",
+      events: [ev("early", 1, "e".repeat(64))],
+      eose: false,
+      complete: false,
+      listeners: [],
+      socket: { close },
+    };
+    __resetHeadStart();
+    const page = render(<ComposedResults query="liverpool" pov="nosfabrica" onTabChange={vi.fn()} />);
+    for (const tab of ["people", "notes", "shop"]) expect(sectionCall(tab).params.firstPage).toBeTypeOf("function");
+    expect(sectionCall("notes").params.seed?.map((h) => h.event.id)).toEqual(["early"]);
+    expect(close).not.toHaveBeenCalled();
+    page.unmount();
+    expect(close).toHaveBeenCalled();
+  });
+
   it("lets a finished best-match section stand, and asks since only of a newest-first one", () => {
     const held = (id: string, kind: number) => [hitOf(ev(id, kind, "9".repeat(64), "still here"), "sam")];
     const seeds = { people: held("p", 0), notes: held("n", 1), articles: held("a", 30023), shop: held("s", 30402) };
