@@ -1,4 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
+import { useEntryState } from "@/hooks/useEntryState";
 import { useCallback, useState } from "react";
 import { ALL_USERS_DAYS } from "@/components/admin/useAdminHeaderMetrics";
 import { apiClient } from "@/services/api";
@@ -35,12 +36,12 @@ export function useUsersDirectory({
   onUsersTab: boolean;
   isBoostActive: boolean;
 }) {
-  const [userSearch, setUserSearch] = useState("");
-  const [userSort, setUserSort] = useState<SortState>({ key: "last_triggered", dir: "desc" });
-  const [userPage, setUserPage] = useState(0);
-  const [pageSize, setPageSize] = useState<PageSizeOption>(25);
-  const [kpiFilter, setKpiFilter] = useState<KpiFilter | null>(null);
-  const [clients, setClients] = useState<ClientFilter>({});
+  const [userSearch, setUserSearch] = useEntryState("adminUsers.search", "");
+  const [userSort, setUserSort] = useEntryState<SortState>("adminUsers.sort", { key: "last_triggered", dir: "desc" });
+  const [userPage, setUserPage] = useEntryState("adminUsers.page", 0);
+  const [pageSize, setPageSize] = useEntryState<PageSizeOption>("adminUsers.pageSize", 25);
+  const [kpiFilter, setKpiFilter] = useEntryState<KpiFilter | null>("adminUsers.kpi", null);
+  const [clients, setClients] = useEntryState<ClientFilter>("adminUsers.clients", {});
   const [expandedRows, setExpandedRows] = useState<Set<string>>(() => {
     const params = new URLSearchParams(window.location.search);
     const hl = params.get("highlight");
@@ -78,17 +79,23 @@ export function useUsersDirectory({
   });
   const adminUsersData = adminUsersQuery.data;
 
-  const handleSort = useCallback((key: AdminSortKey) => {
-    setUserSort((prev) =>
-      prev.key === key ? { key, dir: prev.dir === "asc" ? "desc" : "asc" } : { key, dir: "desc" },
-    );
-    setUserPage(0);
-  }, []);
+  const handleSort = useCallback(
+    (key: AdminSortKey) => {
+      setUserSort((prev) =>
+        prev.key === key ? { key, dir: prev.dir === "asc" ? "desc" : "asc" } : { key, dir: "desc" },
+      );
+      setUserPage(0);
+    },
+    [setUserSort, setUserPage],
+  );
 
-  const handlePageSizeChange = useCallback((val: string) => {
-    setPageSize(parseInt(val, 10) as PageSizeOption);
-    setUserPage(0);
-  }, []);
+  const handlePageSizeChange = useCallback(
+    (val: string) => {
+      setPageSize(parseInt(val, 10) as PageSizeOption);
+      setUserPage(0);
+    },
+    [setPageSize, setUserPage],
+  );
 
   /** Searched to one person, their row open and lit for a moment: a link from another tab. */
   const focusUser = (pubkey: string) => {

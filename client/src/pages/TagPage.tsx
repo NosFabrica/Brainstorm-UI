@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo } from "react";
+import { useEntryState } from "@/hooks/useEntryState";
 import { useRoute, useLocation, Redirect, Link } from "wouter";
 import { useLiveProfiles } from "@/hooks/useLiveProfile";
 import { useGoBack } from "@/hooks/useGoBack";
@@ -93,10 +94,10 @@ export default function TagPage() {
   const [, params] = useRoute("/tags/:author/:slug");
   useLocation();
   const goBack = useGoBack();
-  const [sort, setSort] = useState<CarrierSort>("vouched");
-  const [hideSelfDeclared, setHideSelfDeclared] = useState(false);
-  const [hideContested, setHideContested] = useState(false);
-  const [showDisputed, setShowDisputed] = useState(false);
+  const [sort, setSort] = useEntryState<CarrierSort>("tag.sort", "vouched");
+  const [hideSelfDeclared, setHideSelfDeclared] = useEntryState("tag.hideSelfDeclared", false);
+  const [hideContested, setHideContested] = useEntryState("tag.hideContested", false);
+  const [showDisputed, setShowDisputed] = useEntryState("tag.showDisputed", false);
   const rawAuthor = params?.author;
   const slug = params?.slug;
   const { pov: scorePov } = useScorePov();

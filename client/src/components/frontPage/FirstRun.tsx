@@ -1,4 +1,5 @@
 import { useEffect, useId, useMemo, useRef, useState } from "react";
+import { useBackSteps } from "@/hooks/useBackToClose";
 import { Link } from "wouter";
 import { Bot, Check, KeyRound, Loader2, Info, MonitorSmartphone, Printer } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -167,6 +168,7 @@ export function FirstRun({
     setError(null);
     setStep(to);
   };
+  useBackSteps(step, () => go(step - 1));
   const found = async () => {
     if (saving) return;
     setSaving(true);

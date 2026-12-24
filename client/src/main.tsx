@@ -28,6 +28,7 @@ import "@fontsource/ibm-plex-mono/400.css";
 import "@fontsource/ibm-plex-mono/500.css";
 import "@fontsource/ibm-plex-mono/600.css";
 import "@fontsource/ibm-plex-mono/700.css";
+import { installHistory } from "@/lib/historyState";
 import "./index.css";
 
 // From the first moment: support-ticket diagnostics can carry what the
@@ -46,8 +47,10 @@ startStoreHydration();
 watchActiveAccount(accountManager.active$);
 if (typeof indexedDB !== "undefined") startQueryPersistence(queryClient, accountManager);
 
-if (typeof window !== "undefined" && "scrollRestoration" in window.history) {
-  window.history.scrollRestoration = "manual";
+// Scroll is put back by the app, once a page has its content again (lib/scrollMemory).
+if (typeof window !== "undefined") {
+  if ("scrollRestoration" in window.history) window.history.scrollRestoration = "manual";
+  installHistory();
 }
 
 // The relay refuses a lens-less read, so every search waits on the house observer.

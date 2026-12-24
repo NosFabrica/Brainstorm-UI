@@ -10,7 +10,7 @@ import { QueryClientProvider } from "@tanstack/react-query";
 import { Toaster } from "@/components/ui/toaster";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { LightboxProvider } from "@/components/share/Lightbox";
-import { trackHistoryEntry } from "@/lib/historyState";
+import { isRestoringScroll } from "@/lib/scrollMemory";
 import { AutoActivateBrainstorm } from "@/components/AutoActivateBrainstorm";
 import { AutoAssistantSetup } from "@/components/AutoAssistantSetup";
 import { FirstRunGate } from "@/components/FirstRunGate";
@@ -136,16 +136,10 @@ const WhatIsWotPage = lazyWithReload(() => import("@/pages/WhatIsWotPage"));
  *     and the old offset is back. A post-paint rAF pass catches that.
  *  3. Depending on the surface, the scroller is `window`, `documentElement` or
  *     `body` (notably in an iOS standalone PWA), so reset all three.
+ *
+ * Back and Forward are the exception: lib/scrollMemory puts the reader back where they
+ * were, so the late pass stands aside for it.
  */
-/** Stamps every history entry with its in-app depth, for `useGoBack`. */
-function TrackHistoryDepth() {
-  const [location] = useLocation();
-  useEffect(() => {
-    trackHistoryEntry();
-  }, [location]);
-  return null;
-}
-
 function ScrollToTop() {
   const [location] = useLocation();
 
@@ -169,7 +163,9 @@ function ScrollToTop() {
     };
     toTop();
     // Again after paint, so late-arriving content can't restore the old offset.
-    const raf = requestAnimationFrame(toTop);
+    const raf = requestAnimationFrame(() => {
+      if (!isRestoringScroll()) toTop();
+    });
     return () => cancelAnimationFrame(raf);
   }, [location]);
 
@@ -238,7 +234,6 @@ function Router() {
   const [location] = useLocation();
   return (
     <>
-      <TrackHistoryDepth />
       <ScrollToTop />
       <StopMediaOnNavigate />
       <SoloPlayback />

@@ -1,4 +1,6 @@
 import { useState, useEffect, useRef, useCallback, useMemo } from "react";
+import { useUrlParam } from "@/hooks/useUrlParam";
+import { useEntryState } from "@/hooks/useEntryState";
 import { copyToClipboard } from "@/lib/clipboard";
 import { AppHeader } from "@/components/AppHeader";
 import { CalculatingNotice } from "@/components/CalculatingNotice";
@@ -39,10 +41,10 @@ import { useRowScores } from "./network/useRowScores";
 import { useRowSocialActions } from "./network/useRowSocialActions";
 import {
   connectionTier,
-  groupFromSearch,
+  LINKABLE_GROUPS,
   pageWindow,
   trustFilterChoicesFor,
-  trustFilterFromSearch,
+  LINKABLE_TIERS,
   type TrustTier,
 } from "./network/networkFilters";
 import { NetworkHeader } from "./network/NetworkHeader";
@@ -54,19 +56,13 @@ export default function NetworkPage() {
   const [, navigate] = useLocation();
   const user = useActiveAccountDisplay();
 
-  const [activeGroup, setActiveGroup] = useState<GroupKey>(() => groupFromSearch(window.location.search));
+  const [activeGroup, setActiveGroup] = useUrlParam<GroupKey>("group", LINKABLE_GROUPS, "followed_by");
   // Mirror activeGroup into a ref so cards can read it lazily inside their
   // "view full profile" navigate handler without re-rendering on every change.
   const activeGroupRef = useRef(activeGroup);
   activeGroupRef.current = activeGroup;
-  const [searchFilter, setSearchFilter] = useState("");
-  const [trustFilter, setTrustFilter] = useState<TrustTier>(() => trustFilterFromSearch(window.location.search));
-  useEffect(() => {
-    const params = new URLSearchParams(window.location.search);
-    if (params.get("trust")) {
-      window.history.replaceState({}, "", window.location.pathname);
-    }
-  }, []);
+  const [searchFilter, setSearchFilter] = useEntryState("network.search", "");
+  const [trustFilter, setTrustFilter] = useUrlParam<TrustTier>("trust", LINKABLE_TIERS, "all");
   const [loadedCount, setLoadedCount] = useState(0);
   // Profiles arrive one by one, often dozens a frame, and `loadedCount` busts
   // three memos (the text filter among them): counted as they come, flushed
@@ -91,14 +87,14 @@ export default function NetworkPage() {
   );
   const { toast } = useToast();
   const [copiedPubkey, setCopiedPubkey] = useState<string | null>(null);
-  const [viewMode, setViewMode] = useState<"grid" | "list">(() => {
+  const [viewMode, setViewMode] = useEntryState<"grid" | "list">("network.view", () => {
     const params = new URLSearchParams(window.location.search);
     return params.get("view") === "grid" ? "grid" : "list";
   });
-  const [currentPage, setCurrentPage] = useState(1);
-  const [verifiedOnly, setVerifiedOnly] = useState(true);
+  const [currentPage, setCurrentPage] = useEntryState("network.page", 1);
+  const [verifiedOnly, setVerifiedOnly] = useEntryState("network.verifiedOnly", true);
   const [granularity] = useTierGranularity();
-  const [sortDirection, setSortDirection] = useState<"desc" | "asc">("desc");
+  const [sortDirection, setSortDirection] = useEntryState<"desc" | "asc">("network.order", "desc");
   const [expandedPubkey, setExpandedPubkey] = useState<string | null>(null);
   const [searchLoading, setSearchLoading] = useState(false);
   const searchAbortRef = useRef(0);

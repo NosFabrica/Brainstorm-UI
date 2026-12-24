@@ -1,24 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { ladderFor } from "@/lib/trustLadder";
-import {
-  connectionTier,
-  groupFromSearch,
-  pageWindow,
-  trustFilterChoicesFor,
-  trustFilterFromSearch,
-} from "./networkFilters";
-
-describe("links into the page", () => {
-  it("open on the group and trust filter they name, if the page has it", () => {
-    expect(groupFromSearch("?group=muted_by")).toBe("muted_by");
-    expect(groupFromSearch("?group=flagged")).toBe("flagged");
-    expect(groupFromSearch("?group=nope")).toBe("followed_by");
-    expect(groupFromSearch("")).toBe("followed_by");
-    expect(trustFilterFromSearch("?trust=verified")).toBe("verified");
-    expect(trustFilterFromSearch("?trust=all")).toBe("all");
-    expect(trustFilterFromSearch("?trust=bogus")).toBe("all");
-  });
-});
+import { connectionTier, pageWindow, trustFilterChoicesFor } from "./networkFilters";
 
 describe("trustFilterChoicesFor", () => {
   it("offers All, Verified, Unknown and Flagged under Simple, in the ladder's words", () => {

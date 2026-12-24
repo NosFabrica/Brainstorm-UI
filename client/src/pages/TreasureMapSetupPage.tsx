@@ -1,4 +1,5 @@
 import { useState, type ReactNode } from "react";
+import { useGoUp } from "@/hooks/useGoBack";
 import { Link, useLocation } from "wouter";
 import { ArrowLeft, Check, Loader2, X } from "lucide-react";
 import { AppHeader } from "@/components/AppHeader";
@@ -190,6 +191,7 @@ function PanelHead({ title, explainer, children }: { title: string; explainer?: 
 
 export default function TreasureMapSetupPage() {
   const [, navigate] = useLocation();
+  const goUp = useGoUp();
   const user = useActiveAccountDisplay();
   const map = useAssistantTreasureMap(user?.pubkey);
   const [pressing, setPressing] = useState<"on" | "update" | "off" | null>(null);
@@ -240,7 +242,7 @@ export default function TreasureMapSetupPage() {
       <main className={cn(pageWidth("reading"), "space-y-5 pb-28 pt-8 sm:pt-10")}>
         <button
           type="button"
-          onClick={() => navigate("/setup")}
+          onClick={() => goUp("/setup")}
           className="inline-flex items-center gap-1.5 text-sm font-medium text-brand-link hover:underline"
           data-testid="treasure-map-back"
         >

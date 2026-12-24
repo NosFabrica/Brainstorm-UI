@@ -1,4 +1,5 @@
 import { useMemo, useState } from "react";
+import { useEntryState } from "@/hooks/useEntryState";
 import { MessageButton } from "@/components/messages/MessageButton";
 import { useStoreEvents } from "@/hooks/useStoreEvents";
 import { useLiveProfiles } from "@/hooks/useLiveProfile";
@@ -96,19 +97,22 @@ export default function ConnectionListPage() {
   // Filter & sort panel (toggled by the icon next to the title). Both map 1:1 to
   // server params — tier filters, order sorts by trust score — so pagination
   // stays honest (no client-side reshuffling of partial pages).
-  const [filtersOpen, setFiltersOpen] = useState(false);
-  const [tierFilter, setTierFilter] = useState<"all" | "high" | "medium_high" | "medium" | "medium_low">("all");
+  const [filtersOpen, setFiltersOpen] = useEntryState("connections.filtersOpen", false);
+  const [tierFilter, setTierFilter] = useEntryState<"all" | "high" | "medium_high" | "medium" | "medium_low">(
+    "connections.tier",
+    "all",
+  );
   // Decision 7, with a constraint: the backend's `tier` filter is one bucket at a
   // time and can't express "Verified = every tier above the line", so under
   // Simple the five-shade chips are hidden rather than mislabelled. The rows'
   // coins already show the bucket.
   const [granularity] = useTierGranularity();
-  const [sortOrder, setSortOrder] = useState<"desc" | "asc">("desc");
+  const [sortOrder, setSortOrder] = useEntryState<"desc" | "asc">("connections.order", "desc");
   // Keyword search through the list (issue #310): the backend has no search
   // for these, so the rows loaded here are matched in the browser by name,
   // handle or key — the way to find someone followed minutes ago who scores
   // too low for the site's search to surface yet.
-  const [query, setQuery] = useState("");
+  const [query, setQuery] = useEntryState("connections.query", "");
   const searching = query.trim().length > 0;
 
   // Subject profile — reuse SharePage's cache key so a click from /p/:id is warm.

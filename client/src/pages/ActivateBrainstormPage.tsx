@@ -1,4 +1,5 @@
 import { useRef, useState } from "react";
+import { useGoUp } from "@/hooks/useGoBack";
 import { useLocation } from "wouter";
 import { AlertCircle, Bot, Check, Loader2, Lock } from "lucide-react";
 import { AppHeader } from "@/components/AppHeader";
@@ -37,6 +38,7 @@ const SHOWCASE_CLIENTS = SUPPORTED_CLIENTS.filter((c) => c.name === "Nostria" ||
 
 export default function ActivateBrainstormPage() {
   const [, navigate] = useLocation();
+  const goUp = useGoUp();
   const user = useActiveAccountDisplay();
   const { followDone, activateDone, listsPending } = useFinishSetup();
 
@@ -134,7 +136,7 @@ export default function ActivateBrainstormPage() {
               <div className="mt-6 flex flex-wrap justify-center gap-2.5">
                 <button
                   type="button"
-                  onClick={() => navigate("/setup")}
+                  onClick={() => goUp("/setup")}
                   className="h-11 rounded-xl bg-brand-primary px-5 text-[13px] font-bold text-white shadow-lg shadow-brand-primary/20 transition-colors hover:bg-brand-primary-hover"
                   data-testid="button-activate-back-to-setup"
                 >
@@ -286,7 +288,7 @@ export default function ActivateBrainstormPage() {
               <div className="mt-3.5 text-center">
                 <button
                   type="button"
-                  onClick={() => navigate("/setup")}
+                  onClick={() => goUp("/setup")}
                   className="text-xs text-slate-400 transition-colors hover:text-slate-600 dark:text-slate-500 dark:hover:text-slate-300"
                   data-testid="button-activate-page-later"
                 >

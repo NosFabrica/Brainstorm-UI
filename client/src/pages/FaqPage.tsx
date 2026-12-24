@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { useUrlParam } from "@/hooks/useUrlParam";
 import { AboutCard, ContactCard } from "@/components/settings/AboutCards";
 import { useLocation } from "wouter";
 import { HelpCircle, ChevronDown, ArrowRight } from "lucide-react";
@@ -90,20 +91,11 @@ export default function FaqPage() {
   const [, navigate] = useLocation();
   const [expandedFaq, setExpandedFaq] = useState<number | null>(null);
 
-  const searchParams = new URLSearchParams(window.location.search);
-  const initialTab = searchParams.get("tab") === "developers" ? "developers" : "users";
-  const [activeTab, setActiveTab] = useState<"users" | "developers">(initialTab);
+  const [activeTab, setActiveTab] = useUrlParam("tab", ["users", "developers"], "users");
 
   const handleTabChange = (tab: "users" | "developers") => {
     setActiveTab(tab);
     setExpandedFaq(null);
-    const url = new URL(window.location.href);
-    if (tab === "developers") {
-      url.searchParams.set("tab", "developers");
-    } else {
-      url.searchParams.delete("tab");
-    }
-    window.history.replaceState({}, "", url.toString());
   };
 
   const faqs = activeTab === "users" ? userFaqs : devFaqs;

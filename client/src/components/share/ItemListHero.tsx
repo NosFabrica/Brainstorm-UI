@@ -12,6 +12,7 @@
  * same reading, a few items deep.
  */
 import { useMemo, useState } from "react";
+import { useEntryState } from "@/hooks/useEntryState";
 import { Link } from "wouter";
 import { nip19 } from "nostr-tools";
 import { Bookmark, Braces, ExternalLink, List, ListChecks, Lock } from "lucide-react";
@@ -185,12 +186,15 @@ export function ListNotes({
   notes,
   noun = "note",
   scoreOf,
+  entry = "itemList.notes",
 }: {
   notes: ListNote[];
   noun?: ListNoteNoun;
   scoreOf?: ScoreOf;
+  /** What Back remembers the rows shown under: its own, where a page has several lists. */
+  entry?: string;
 }) {
-  const [pages, setPages] = useState(1);
+  const [pages, setPages] = useEntryState(entry, 1);
   const left = notes.length - pages * NOTES_FOLD;
   // A curation set of videos or pictures holds videos or pictures (NIP-51), not notes.
   const word = noun.charAt(0).toUpperCase() + noun.slice(1);
@@ -269,8 +273,16 @@ function AddressesPage({ addresses, scoreOf }: { addresses: AddressRef[]; scoreO
   );
 }
 
-export function ListAddresses({ addresses, scoreOf }: { addresses: AddressRef[]; scoreOf?: ScoreOf }) {
-  const [pages, setPages] = useState(1);
+export function ListAddresses({
+  addresses,
+  scoreOf,
+  entry = "itemList.addresses",
+}: {
+  addresses: AddressRef[];
+  scoreOf?: ScoreOf;
+  entry?: string;
+}) {
+  const [pages, setPages] = useEntryState(entry, 1);
   const left = addresses.length - pages * ADDRESSES_FOLD;
   // Named for what they are when they are all one thing: "Articles", "Videos".
   const kinds = new Set(addresses.map((a) => a.kind));

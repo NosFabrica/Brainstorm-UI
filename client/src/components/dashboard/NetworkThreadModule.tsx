@@ -1,4 +1,5 @@
 import { useMemo, useState, type ReactNode } from "react";
+import { useEntryState } from "@/hooks/useEntryState";
 import { useStoreReplaceable } from "@/hooks/useStoreReplaceable";
 import { useStoreEvents } from "@/hooks/useStoreEvents";
 import { useLiveProfiles } from "@/hooks/useLiveProfile";
@@ -70,7 +71,7 @@ export function NetworkThreadModule({
   empty?: ReactNode;
 }) {
   const [, navigate] = useLocation();
-  const [mode, setMode] = useState<Mode>("trending");
+  const [mode, setMode] = useEntryState<Mode>("dashboard.feedMode", "trending");
 
   // The user's ACTUAL follow list (kind 3) — not a moderation endpoint.
   const follows = useStoreReplaceable(3, enabled && observer ? observer : null, () => fetchContactList(observer));
@@ -85,17 +86,19 @@ export function NetworkThreadModule({
   const now = useMemo(() => Math.floor(Date.now() / 1000), [authorsKey]); // eslint-disable-line react-hooks/exhaustive-deps
   // How many weeks back the feed reaches, how many rows it shows, and how many
   // pages scrolling alone has turned.
-  const [windows, setWindows] = useState(1);
-  const [shown, setShown] = useState(PAGE);
+  const [windows, setWindows] = useEntryState("dashboard.feedWeeks", 1);
+  const [shown, setShown] = useEntryState("dashboard.feedShown", PAGE);
   const [turns, setTurns] = useState(0);
+  // Come back to on a reload, the store holds none of the weeks before: the first ask is for all of them.
+  const [opened] = useState(windows);
   const since = now - windows * WINDOW_DAYS * DAY;
   // The timeline spans every week loaded; the ask is for the newest week not yet
   // asked for (the first week has no `until`, so notes posted since mount stream in).
   const spanFilter = useMemo(() => ({ kinds: [1], authors, since }), [authorsKey, since]); // eslint-disable-line react-hooks/exhaustive-deps
   const askFilter = useMemo(
     () =>
-      windows === 1
-        ? { kinds: [1], authors, since, limit: 400 }
+      windows === opened
+        ? { kinds: [1], authors, since, limit: 400 * windows }
         : { kinds: [1], authors, since, until: since + WINDOW_DAYS * DAY, limit: 400 },
     [authorsKey, since, windows], // eslint-disable-line react-hooks/exhaustive-deps
   );

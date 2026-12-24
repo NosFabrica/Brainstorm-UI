@@ -1759,6 +1759,7 @@ describe("FrontPagePage", () => {
     renderWithProviders(<FrontPagePage />);
     await pickPaper("2026-11-10");
     expect(await screen.findByTestId("front-page-past-view")).toBeInTheDocument();
+    // eslint-disable-next-line no-restricted-syntax -- the reader's Back
     act(() => window.history.back());
     await waitFor(() => expect(screen.getByTestId("front-page-today")).toBeInTheDocument());
     expect(window.location.search).toBe("");
@@ -1847,6 +1848,7 @@ describe("FrontPagePage", () => {
     await pickPaper("2026-11-09");
     await waitFor(() => expect(screen.getByTestId("front-page-frame").getAttribute("srcdoc")).toContain("edition 1"));
     expect(window.location.search).toBe("?day=2026-11-09");
+    // eslint-disable-next-line no-restricted-syntax -- the reader's Back
     act(() => window.history.back());
     await waitFor(() => expect(screen.getByTestId("front-page-frame").getAttribute("srcdoc")).toContain("edition 2"));
     expect(window.location.search).toBe("");

@@ -1,4 +1,5 @@
-import { useMemo, useState } from "react";
+import { useMemo } from "react";
+import { useEntryState } from "@/hooks/useEntryState";
 import { useLocation } from "wouter";
 import { useLiveProfiles } from "@/hooks/useLiveProfile";
 import { useGoBack } from "@/hooks/useGoBack";
@@ -27,7 +28,7 @@ export default function ReadingPage() {
   const goBack = useGoBack();
   const user = useActiveAccountDisplay();
   const observer = user?.pubkey ?? "";
-  const [sort, setSort] = useState<ArticleSort>("trending");
+  const [sort, setSort] = useEntryState<ArticleSort>("reading.sort", "trending");
 
   const { articles, isLoading, hasAuthors } = useNetworkArticles(observer, { enabled: !!observer, sort });
 
