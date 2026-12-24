@@ -13,7 +13,15 @@ vi.mock("./loaders", () => ({ loadReplaceable: async () => undefined }));
 
 import { __resetEventCache, __useCacheStore, clearEventCache, device, hydrateEventStore } from "./eventCache";
 import { eventStore } from "./eventStore";
-import { keepOpened, onlyOffDevice, OPENED_MAX_AGE_MS, showOpened } from "./openedCache";
+import {
+  keepOpened,
+  keepShownNotes,
+  NOTE_MAX_AGE_MS,
+  onlyOffDevice,
+  OPENED_MAX_AGE_MS,
+  showOpened,
+  showRecentNotes,
+} from "./openedCache";
 
 const ME = getPublicKey(generateSecretKey());
 let key: Uint8Array;
@@ -104,6 +112,78 @@ describe("what the reader opened", () => {
     vi.setSystemTime(Date.now() + OPENED_MAX_AGE_MS + 1);
     await showOpened([at(30023)]);
     expect(inStore(30023)).toBeUndefined();
+  });
+});
+
+describe("notes", () => {
+  const note = (created_at = 1000, content = "hello") => signed(1, content, created_at, []);
+  const heldRow = async (event: NostrEvent) => (await device()!.get([`e:${event.id}`]))[0]?.event;
+  async function read(events: NostrEvent[]) {
+    keepOpened(events);
+    await vi.advanceTimersByTimeAsync(2500);
+    for (const e of events) await vi.waitFor(async () => expect(await heldRow(e)).toBeDefined());
+  }
+
+  it("are kept one by one, not one per author, and shown by id", async () => {
+    const [a, b] = [note(1000), note(2000)];
+    await read([a, b]);
+    await showOpened([`e:${a.id}`]);
+    expect(eventStore.getEvent(a.id)?.content).toBe("hello");
+    expect(eventStore.getEvent(b.id)).toBeUndefined();
+  });
+
+  it("open a feed: only its own authors', only since when it asks for", async () => {
+    const [old, recent] = [note(1000), note(5000)];
+    const stranger = signed(1, "", 5000, [], generateSecretKey());
+    await read([old, recent, stranger]);
+    await showRecentNotes(new Set([author]), 4000);
+    expect(eventStore.getEvent(recent.id)).toBeDefined();
+    expect(eventStore.getEvent(old.id)).toBeUndefined();
+    expect(eventStore.getEvent(stranger.id)).toBeUndefined();
+  });
+
+  it("go when their author deletes them, found by asking for it", async () => {
+    const event = note();
+    await read([event]);
+    ask.mockImplementationOnce(async () => {
+      eventStore.add(signed(5, "", 2000, [["e", event.id]]));
+      return [];
+    });
+    await showOpened([`e:${event.id}`]);
+    await vi.advanceTimersByTimeAsync(400);
+    expect(ask.mock.calls[0][1]).toEqual({ kinds: [5], authors: [author], "#e": [event.id] });
+    expect(eventStore.getEvent(event.id)).toBeUndefined();
+    await vi.waitFor(async () => expect(await heldRow(event)).toBeUndefined());
+    // …and the copy doesn't come back with a later read of the device.
+    await showOpened([`e:${event.id}`]);
+    expect(eventStore.getEvent(event.id)).toBeUndefined();
+  });
+
+  it("are shown for a week, and the feed's own showing doesn't renew that", async () => {
+    const event = note();
+    await read([event]);
+    vi.setSystemTime(Date.now() + NOTE_MAX_AGE_MS - 60_000);
+    await showOpened([`e:${event.id}`]);
+    keepShownNotes([eventStore.getEvent(event.id)!]);
+    await vi.advanceTimersByTimeAsync(3000);
+    eventStore.remove(event.id);
+    vi.setSystemTime(Date.now() + 120_000);
+    await showOpened([`e:${event.id}`]);
+    expect(eventStore.getEvent(event.id)).toBeUndefined();
+  });
+
+  it("never hold a private message, and are wiped at sign-out", async () => {
+    const event = note();
+    await read([event]);
+    const dm = signed(4, "ciphertext", 1000, [["p", ME]]);
+    const wrap = signed(1059, "ciphertext", 1000, [["p", ME]]);
+    keepOpened([dm, wrap]);
+    await vi.advanceTimersByTimeAsync(2500);
+    expect(await heldRow(dm)).toBeUndefined();
+    expect(await heldRow(wrap)).toBeUndefined();
+    await clearEventCache();
+    expect(await heldRow(event)).toBeUndefined();
+    expect(await device()!.newest(1, 10)).toEqual([]);
   });
 });
 

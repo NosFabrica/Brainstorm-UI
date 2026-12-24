@@ -43,6 +43,7 @@ const device = (rows: CachedRow[]): CacheStore => ({
   touch: async () => {},
   count: async () => rows.length,
   oldest: async () => [],
+  newest: async () => [],
   remove: async () => {},
   clear: async () => {},
 });

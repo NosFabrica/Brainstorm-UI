@@ -1,6 +1,6 @@
 /**
  * What the reader opened, kept for the next visit: articles and publications,
- * list headers, public list sets. Beside the profiles and routing of
+ * list headers, public list sets, and recent notes. Beside the profiles and routing of
  * lib/eventCache, in its database, under its quotas.
  *
  * Shown, never answered with. `showOpened` puts the device's copies in the
@@ -18,10 +18,11 @@ import { getSeenRelays } from "applesauce-core/helpers/relays";
 
 import {
   cacheAccount,
-  coordinate,
+  NOTE_KINDS,
   device,
   holdEvents,
   noteUsed,
+  rowAddress as addrOf,
   whenCacheCleared,
   type CachedRow,
   type StoredRow,
@@ -37,7 +38,7 @@ const PUBLICATION = 30040;
 const LIST_HEADER = 39998;
 /** NIP-51 sets. Their content is the owner's private part, encrypted to them. */
 const LIST_SETS = new Set([30000, 30003, 30004]);
-const OPENED = new Set([ARTICLE, PUBLICATION, LIST_HEADER, ...LIST_SETS]);
+const OPENED = new Set([ARTICLE, PUBLICATION, LIST_HEADER, ...LIST_SETS, ...NOTE_KINDS]);
 
 /** One long read is not worth forty others. */
 const MAX_CONTENT = 100_000;
@@ -45,6 +46,9 @@ const MAX_TAGS = 2000;
 
 /** A copy no relay has sent for this long isn't shown: nothing says it still stands. */
 export const OPENED_MAX_AGE_MS = 30 * 24 * 60 * 60 * 1000;
+/** A note's: they are the closest record of what was read, and are soon read no more. */
+export const NOTE_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000;
+const maxAge = (kind: number) => (NOTE_KINDS.has(kind) ? NOTE_MAX_AGE_MS : OPENED_MAX_AGE_MS);
 
 const KEEP_BATCH_MS = 2000;
 
@@ -56,8 +60,6 @@ function worthKeeping(event: NostrEvent): boolean {
   if (event.tags.some((tag) => tag[0] === "-" && tag.length === 1)) return false;
   return event.content.length <= MAX_CONTENT && event.tags.length <= MAX_TAGS;
 }
-
-const addrOf = coordinate;
 
 const keeping = new Map<string, NostrEvent>();
 let keepTimer: ReturnType<typeof setTimeout> | undefined;
@@ -103,7 +105,7 @@ function showable(row: CachedRow): boolean {
     !!event &&
     addrOf(event) === addr &&
     worthKeeping(event) &&
-    age < OPENED_MAX_AGE_MS &&
+    age < maxAge(event.kind) &&
     !isExpired(event, Math.floor(Date.now() / 1000))
   );
 }
@@ -114,12 +116,39 @@ function showable(row: CachedRow): boolean {
  */
 export async function showOpened(addrs: string[]): Promise<void> {
   const s = device();
-  const asked = addrs.filter((addr) => OPENED.has(Number(addr.slice(0, addr.indexOf(":")))));
+  const asked = addrs.filter((addr) => {
+    const kind = addr.slice(0, addr.indexOf(":"));
+    return kind === "e" || OPENED.has(Number(kind));
+  });
+  if (s && asked.length) await show(() => s.get(asked));
+}
+
+/** How many held notes a feed opens on, and how many rows are looked through for them. */
+const FEED_NOTES = 40;
+const FEED_LOOK = 300;
+
+/** Put the notes last seen here by these authors in the store, for a feed to open on while it asks. */
+export async function showRecentNotes(authors: ReadonlySet<string>, since: number): Promise<void> {
+  const s = device();
+  if (!s || !authors.size) return;
+  await show(async () =>
+    (await s.newest(1, FEED_LOOK))
+      .filter((row) => authors.has(row.pubkey) && row.event?.created_at >= since)
+      .slice(0, FEED_NOTES),
+  );
+}
+
+/** Notes a feed put on screen: kept, where a relay sent them (one off the device is there already). */
+export function keepShownNotes(events: NostrEvent[]): void {
+  keepOpened(events.filter((event) => getSeenRelays(event)?.size));
+}
+
+async function show(read: () => Promise<CachedRow[]>): Promise<void> {
   const me = cacheAccount();
-  if (!s || !me || !asked.length) return;
+  if (!me) return;
   forgetDeleted();
   try {
-    const rows = (await s.get(asked)).filter(showable);
+    const rows = (await read()).filter(showable);
     // Signed out, or another account in, while the device was read.
     if (cacheAccount() !== me) return;
     const shown: CachedRow[] = [];
@@ -159,15 +188,22 @@ function flushAskDeleted(): void {
   deletedTimer = undefined;
   const batch = [...askingDeleted];
   askingDeleted.clear();
-  void requestAll(
-    PROFILE_RELAYS.filter((url) => url !== SEARCH_RELAY),
-    {
-      kinds: [5],
-      authors: [...new Set(batch.map(([, event]) => event.pubkey))],
-      "#a": batch.map(([addr]) => addr),
-    },
-    6000,
-  ).catch(() => undefined);
+  const relays = PROFILE_RELAYS.filter((url) => url !== SEARCH_RELAY);
+  const ask = (tag: "#a" | "#e", of: [value: string, event: NostrEvent][]) => {
+    if (!of.length) return;
+    const authors = [...new Set(of.map(([, event]) => event.pubkey))];
+    const values = of.map(([value]) => value);
+    const named = tag === "#a" ? { "#a": values } : { "#e": values };
+    void requestAll(relays, { kinds: [5], authors, ...named }, 6000).catch(() => undefined);
+  };
+  ask(
+    "#a",
+    batch.filter(([, event]) => !NOTE_KINDS.has(event.kind)),
+  );
+  ask(
+    "#e",
+    batch.filter(([, event]) => NOTE_KINDS.has(event.kind)).map(([, event]) => [event.id, event]),
+  );
 }
 
 let listening = false;
@@ -176,7 +212,8 @@ function forgetDeleted(): void {
   if (listening) return;
   listening = true;
   deletions$.subscribe(({ pointer }) => {
-    if (cacheAccount() && "identifier" in pointer) forget([`${pointer.kind}:${pointer.pubkey}:${pointer.identifier}`]);
+    if (cacheAccount())
+      forget(["identifier" in pointer ? `${pointer.kind}:${pointer.pubkey}:${pointer.identifier}` : `e:${pointer.id}`]);
   });
 }
 

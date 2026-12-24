@@ -39,7 +39,7 @@
  *   dropped on sign-out with the rest, and an edit still reads the relays
  *   before it builds on a copy (services/observerSchedule).
  *
- * - **What the reader opened** (articles, list headers, public list sets), only
+ * - **What the reader opened** (articles, list headers, public list sets, recent notes), only
  *   while signed in: lib/openedCache, in the same database under the same quotas.
  *
  * What may NOT be kept: kind 30078. It is per-account data encrypted to self
@@ -142,7 +142,11 @@ const QUOTA: Record<number, number> = {
   30000: 100,
   30003: 100,
   30004: 100,
+  1: 700,
+  1111: 300,
 };
+/** Notes and comments: kept by id, having no coordinate. */
+export const NOTE_KINDS: ReadonlySet<number> = new Set([1, 1111]);
 /** The account's own kinds: one row per account that signed in here. */
 const OWN_QUOTA = 50;
 export const quotaOf = (kind: number): number => QUOTA[kind] ?? OWN_QUOTA;
@@ -270,6 +274,10 @@ export function coordinate(event: NostrEvent): string {
   return `${event.kind}:${event.pubkey}:${d}`;
 }
 
+/** The row an event is kept under: its coordinate, or `e:<id>` for a note. */
+export const rowAddress = (event: NostrEvent): string =>
+  NOTE_KINDS.has(event.kind) ? `e:${event.id}` : coordinate(event);
+
 /** What this module needs of the device's storage. */
 export interface CacheStore {
   get: (addrs: string[]) => Promise<CachedRow[]>;
@@ -278,6 +286,8 @@ export interface CacheStore {
   count: (kind: number) => Promise<number>;
   /** The `n` least recently used of one kind. */
   oldest: (kind: number, n: number) => Promise<string[]>;
+  /** The `n` most recently used of one kind. */
+  newest: (kind: number, n: number) => Promise<CachedRow[]>;
   remove: (addrs: string[]) => Promise<void>;
   clear: () => Promise<void>;
 }
@@ -422,6 +432,19 @@ function indexedDbStore(): CacheStore | null {
           const c = cursor.result;
           if (!c || keys.length >= n) return;
           keys.push(String(c.primaryKey));
+          c.continue();
+        };
+      })) ?? [],
+
+    newest: async (kind, n) =>
+      (await run<CachedRow[]>("readonly", (s, keep) => {
+        const rows: CachedRow[] = [];
+        keep(rows);
+        const cursor = s.index(BY_KIND).openCursor(ofKind(kind), "prev");
+        cursor.onsuccess = () => {
+          const c = cursor.result;
+          if (!c || rows.length >= n) return;
+          rows.push(c.value as CachedRow);
           c.continue();
         };
       })) ?? [],
@@ -666,7 +689,7 @@ export async function holdEvents(worth: NostrEvent[], confirmed: ReadonlySet<str
   if (!s || worth.length === 0) return;
   const era = clears;
   try {
-    const addrs = worth.map(coordinate);
+    const addrs = worth.map(rowAddress);
     const held = new Map((await s.get(addrs)).map((row) => [row.addr, row.event]));
     const at = Date.now();
     // Only a copy that BEATS the held one is written (NIP-01: newer, or on a
@@ -677,13 +700,13 @@ export async function holdEvents(worth: NostrEvent[], confirmed: ReadonlySet<str
     const beats = (event: NostrEvent, row: NostrEvent | undefined) =>
       !row || event.created_at > row.created_at || (event.created_at === row.created_at && event.id < row.id);
     const rows = worth
-      .filter((event) => beats(event, held.get(coordinate(event))))
-      .map((event) => ({ addr: coordinate(event), pubkey: event.pubkey, kind: event.kind, event, at, learned: at }));
-    const renewed = worth.filter((event) => confirmed.has(event.id) && held.get(coordinate(event))?.id === event.id);
+      .filter((event) => beats(event, held.get(rowAddress(event))))
+      .map((event) => ({ addr: rowAddress(event), pubkey: event.pubkey, kind: event.kind, event, at, learned: at }));
+    const renewed = worth.filter((event) => confirmed.has(event.id) && held.get(rowAddress(event))?.id === event.id);
     // Signed out while the device was being read: nothing of that session goes back.
     if (era !== clears) return;
     if (renewed.length)
-      await s.touch(renewed.map((event) => ({ addr: coordinate(event), id: event.id, used: at, learned: at })));
+      await s.touch(renewed.map((event) => ({ addr: rowAddress(event), id: event.id, used: at, learned: at })));
     if (rows.length === 0 || era !== clears) return;
     await s.put(rows);
     const added = new Map<number, Set<string>>();

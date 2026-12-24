@@ -1,4 +1,4 @@
-import { useMemo, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { useStoreReplaceable } from "@/hooks/useStoreReplaceable";
 import { useStoreEvents } from "@/hooks/useStoreEvents";
 import { useLiveProfiles } from "@/hooks/useLiveProfile";
@@ -13,7 +13,9 @@ import { fetchEventsByFilter, fetchEventsByIds } from "@/services/nostr";
 import { fetchContactList, getFollowedPubkeys } from "@/services/socialActions";
 import { eventPath } from "@/lib/shareId";
 import type { MinimalEvent } from "@/lib/noteRefs";
+import { keepShownNotes, showRecentNotes } from "@/lib/openedCache";
 import { cn } from "@/lib/utils";
+import type { NostrEvent } from "nostr-tools";
 
 /**
  * "From your network" — recent posts and replies from the people you actually
@@ -110,6 +112,11 @@ export function NetworkThreadModule({
     { minMs: 2 * 60_000 },
   );
 
+  // Opens on the notes last seen here while the week is asked for (lib/openedCache).
+  useEffect(() => {
+    if (enabled && authors.length) void showRecentNotes(new Set(authors), now - WINDOW_DAYS * DAY);
+  }, [enabled, authorsKey]); // eslint-disable-line react-hooks/exhaustive-deps
+
   const candidates = useMemo<MinimalEvent[]>(() => {
     const all = (notesQuery.events ?? []) as MinimalEvent[];
     return all.filter((e) => (e.content ?? "").trim().length > 0);
@@ -174,6 +181,9 @@ export function NetworkThreadModule({
     return out;
   }, [candidates, scores, mode, windows]);
   const visible = useMemo(() => notes.slice(0, shown), [notes, shown]);
+  useEffect(() => {
+    if (notesQuery.settled) keepShownNotes(visible as unknown as NostrEvent[]);
+  }, [visible, notesQuery.settled]);
   // Everything loaded is on screen and there is a week left to ask for.
   const canReachBack = shown >= notes.length && windows < MAX_WINDOWS;
   const turnPage = () => {

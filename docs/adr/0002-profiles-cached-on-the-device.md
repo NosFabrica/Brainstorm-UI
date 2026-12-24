@@ -85,6 +85,26 @@ the bar above, on terms of their own:
 Scores are not kept. They are answers of our API, not signed events: nothing on
 the device could tell a forged or outdated one from a real one.
 
+**Amended (2026-12-24), recent notes.** Notes (kind 1) and comments (1111) the
+reader was shown are kept for a week: the Dashboard feed's rows on screen, the
+notes a page read by id (a thread's parents, quoted notes) and a note's own
+page. At most 700 and 300. The feed opens on up to 40 of them while the week is
+asked for, and a reload shows a thread's notes at once.
+
+This widens the rule above, which said _replaceable_. That word kept two costs
+out, and each is met another way. A note has no newer version, so nothing would
+ever correct a held one: the only change it can have is its deletion, which is
+asked for each time one is shown. And notes have no bound: the quota and the
+week are one, counted from when a relay last sent the note, which showing it
+does not renew.
+
+**The privacy cost is real.** A profile on the device says whose name appeared
+somewhere; a note says what was read, and in which week. Until now that was only
+in memory. It is public text, on terms no looser than the rest (signed in only,
+wiped at sign-out, never a private message or anything encrypted), but someone
+with the unlocked device and no sign-out can now read a week of it. Taking it
+back is a commit of its own to revert: every other kind stands without it.
+
 ## Considered options
 
 **`EventStore`'s own `database` option** is the obvious door, and it is shut:

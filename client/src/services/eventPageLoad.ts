@@ -15,7 +15,7 @@
 import type { NostrEvent } from "nostr-tools";
 import { filter, from } from "rxjs";
 import { requestAll } from "@/lib/relayRequest";
-import { keepOpened } from "@/lib/openedCache";
+import { keepOpened, showOpened } from "@/lib/openedCache";
 import { dedupeRelays } from "@/lib/relayList";
 import { addressOf, newestPerAddress } from "@/lib/newestPerAddress";
 import { MAX_REF_HINTS, PROFILE_RELAYS, SEARCH_RELAY } from "@/lib/relays";
@@ -59,6 +59,7 @@ function firstFound(legs: Promise<NostrEvent[]>[]): Promise<NostrEvent[]> {
 /** A `note`/`nevent`: one exact event, by id. */
 export function loadEventForPage(ptr: { id: string; relays?: string[] }, timeoutMs = 6000): Promise<NostrEvent[]> {
   const id = ptr.id;
+  void showOpened([`e:${id}`]);
   const fromSearch = querySearchRelay([{ ids: [id], limit: 1 }], Math.min(timeoutMs, SEARCH_TIMEOUT_MS));
   const searchFound = fromSearch.then((s) => s.events.filter((e) => e.id === id));
   // An id names one event: the first copy from any relay is the answer, and
@@ -82,7 +83,9 @@ export function loadEventForPage(ptr: { id: string; relays?: string[] }, timeout
     })
     .catch(() => {});
 
-  return firstFound([searchFound, fromRelays]);
+  const found = firstFound([searchFound, fromRelays]);
+  void found.then(keepOpened);
+  return found;
 }
 
 /**

@@ -52,6 +52,11 @@ vi.mock("@/services/nostr", () => ({
   fetchEventsByFilter: vi.fn(async () => []),
   fetchEventsByIds: vi.fn(async () => []),
 }));
+const cache = vi.hoisted(() => ({
+  showRecentNotes: vi.fn<(authors: ReadonlySet<string>, since: number) => Promise<void>>(async () => {}),
+  keepShownNotes: vi.fn<(events: { content: string }[]) => void>(),
+}));
+vi.mock("@/lib/openedCache", () => cache);
 vi.mock("@/lib/connection", () => ({ useConnectionSpeed: () => "normal" }));
 vi.mock("@/components/share/ShareNoteCard", () => ({
   ShareNoteCard: ({ event }: { event: { content: string } }) => <div>{event.content}</div>,
@@ -130,6 +135,16 @@ describe("NetworkThreadModule on return", () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+});
+
+describe("NetworkThreadModule and the device", () => {
+  it("opens on the notes held of the people followed, this week's; keeps only the rows on screen", () => {
+    show();
+    const [authors, since] = cache.showRecentNotes.mock.calls[0];
+    expect([...authors]).toEqual(AUTHORS);
+    expect(since).toBe(lastAskedSince());
+    expect(cache.keepShownNotes.mock.lastCall![0]).toHaveLength(20);
   });
 });
 

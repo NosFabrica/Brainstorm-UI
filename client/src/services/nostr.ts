@@ -961,6 +961,9 @@ async function askEventsByIds(
   }
   let missing = unique.filter((id) => !found.has(id));
   if (!missing.length) return [...found.values()];
+  // The device's copy, for the page to show while these are asked for (lib/openedCache).
+  void showOpened(missing.map((id) => `e:${id.toLowerCase()}`));
+  const sent: NostrEvent[] = [];
 
   const targetRelays = relays.length ? relays : PROFILE_RELAYS;
   // The SEARCH relay's corpus is wider than the content relays' — an id found
@@ -1009,8 +1012,10 @@ async function askEventsByIds(
         })
       : Promise.resolve([] as NostrEvent[]),
   ]);
-  for (const event of fetched) found.set(event.id, event);
-  for (const [id, event] of searched) found.set(id, event);
+  for (const event of [...fetched, ...searched.values()]) {
+    found.set(event.id, event);
+    sent.push(event);
+  }
   missing = missing.filter((id) => !found.has(id));
 
   if (missing.length && !searchBeside) {
@@ -1018,8 +1023,10 @@ async function askEventsByIds(
     const last = new Map<string, NostrEvent>();
     fromSearch(await fetchFromSearchRelay(missing, Math.min(timeoutMs, 5000)), last);
     for (const [id, event] of last) found.set(id, event);
+    sent.push(...last.values());
   }
 
+  keepOpened(sent);
   return [...found.values()];
 }
 
