@@ -22,6 +22,10 @@ const relay = vi.hoisted(() => ({ reads: [] as string[][] }));
 const account = vi.hoisted(() => ({ current: null as { pubkey: string } | null }));
 const store = vi.hoisted(() => ({ held: new Map<string, unknown>() }));
 
+// Reads that must be answered go through the same fake relay (services/tags/answered).
+vi.mock("@/services/tags/answered", async () => ({
+  fetchAnswered: (await import("@/services/nostr")).fetchEventsByFilter,
+}));
 vi.mock("@/services/nostr", () => ({
   fetchEventsByFilter: async (_filter: unknown, relays: string[]) => {
     relay.reads.push(relays);

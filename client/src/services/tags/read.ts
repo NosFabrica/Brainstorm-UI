@@ -4,6 +4,7 @@ import { dedupeRelays, readRelaysFor } from "@/lib/relayRouting";
 import { eventStore } from "@/lib/eventStore";
 import { tagRelays } from "@/config/tagging";
 import { activeAccount } from "@/accounts/signing";
+import { fetchAnswered } from "./answered";
 import type { NostrEvent } from "./shared";
 
 /**
@@ -45,8 +46,6 @@ function withLocal(relay: NostrEvent[], filter: Record<string, unknown>): NostrE
   return Array.from(byId.values());
 }
 
-const READ_TIMEOUT_MS = 6000;
-
 /** `hubMustAnswer`: reject when nothing came and no tag relay answered, so "none" is never a dead relay's silence. */
 export async function fetchTagEvents(
   filter: Record<string, unknown>,
@@ -54,7 +53,7 @@ export async function fetchTagEvents(
 ): Promise<NostrEvent[]> {
   const relays = await tagReadRelays();
   const found = (await (hubMustAnswer
-    ? fetchEventsByFilter(filter, relays, READ_TIMEOUT_MS, { mustAnswer: tagRelays() })
+    ? fetchAnswered(filter, relays, tagRelays())
     : fetchEventsByFilter(filter, relays))) as NostrEvent[];
   return withLocal(found, filter);
 }
@@ -101,10 +100,7 @@ export async function walkTagEvents(
     let until: number | undefined;
     const had = new Set<string>();
     // Relay-only: local events would skew `oldest` and the stop conditions.
-    const page = () =>
-      fetchEventsByFilter({ ...filter, limit: pageSize, ...(until ? { until } : {}) }, [relay], READ_TIMEOUT_MS, {
-        mustAnswer: [relay],
-      }) as Promise<NostrEvent[]>;
+    const page = () => fetchAnswered({ ...filter, limit: pageSize, ...(until ? { until } : {}) }, [relay], [relay]);
     for (let round = 0; round < maxRounds; round++) {
       let batch: NostrEvent[];
       try {

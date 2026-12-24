@@ -24,6 +24,10 @@ const h = vi.hoisted(() => ({
   silentAt: {} as Record<string, (n: number) => boolean>,
 }));
 
+// Reads that must be answered go through the same fake relay (services/tags/answered).
+vi.mock("@/services/tags/answered", async () => ({
+  fetchAnswered: (await import("@/services/nostr")).fetchEventsByFilter,
+}));
 vi.mock("@/services/nostr", () => ({
   // One relay, answering as strfry does: newest first, `until` included, `limit` at most.
   fetchEventsByFilter: async (f: { until?: number; limit: number }, [relay]: string[]) => {

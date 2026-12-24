@@ -20,6 +20,10 @@ const h = vi.hoisted(() => ({
   most: 0,
 }));
 
+// Reads that must be answered go through the same fake relay (services/tags/answered).
+vi.mock("@/services/tags/answered", async () => ({
+  fetchAnswered: (await import("@/services/nostr")).fetchEventsByFilter,
+}));
 vi.mock("@/services/nostr", () => ({
   fetchEventsByFilter: async (f: Record<string, string[]> & { until?: number }) => {
     h.reads.push(f);

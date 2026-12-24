@@ -29,6 +29,10 @@ const NOTE_ID = "9".repeat(64);
 const isTagging = (e: NostrEvent) =>
   e.tags.some((t) => (t[0] === "e" && t[1] === NOTE_ID) || (t[0] === "p" && t[1] === SUBJECT));
 
+// Reads that must be answered go through the same fake relay (services/tags/answered).
+vi.mock("@/services/tags/answered", async () => ({
+  fetchAnswered: (await import("@/services/nostr")).fetchEventsByFilter,
+}));
 vi.mock("./nostr", () => ({
   pool: {
     publish: async (relays: string[], event: NostrEvent) => {

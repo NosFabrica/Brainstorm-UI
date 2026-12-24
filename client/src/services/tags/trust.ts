@@ -1,8 +1,8 @@
 /** Whose taggings count: one trust source per observer, built from the relay their own kind 10040 names. */
-import { fetchEventsByFilter } from "@/services/nostr";
 import { resolveHouseObserver, resolveTrustSource } from "@/services/trustSource";
 import { createHouseTrustSource, trustEveryone, type TrustPredicate } from "@/lib/tagging-sdk/trust.js";
 import { TRUST_SETTINGS } from "@/config/tagging";
+import { fetchAnswered } from "./answered";
 import { chunksOf, eachLimit, tagValue, type NostrEvent } from "./shared";
 
 /**
@@ -33,7 +33,7 @@ interface HeldTrust {
  * finds nothing, and every asserter fails the predicate, so every tag on the
  * site disappears. Silent and total, which is why `trustEventsSeen` exists.
  *
- * A read the relay never answered rejects (`mustAnswer`): the SDK then leaves
+ * A read the relay never answered rejects (`fetchAnswered`): the SDK then leaves
  * those people unasked, where an empty answer would file them as unscored for
  * the session.
  */
@@ -42,7 +42,7 @@ function holdTrust(taPubkey: string, relay: string): HeldTrust {
   const scored = new Set<string>();
   const source = createHouseTrustSource({
     fetchEvents: async (filter: Record<string, unknown>): Promise<NostrEvent[]> => {
-      const events = (await fetchEventsByFilter(filter, [relay], 6000, { mustAnswer: [relay] })) as NostrEvent[];
+      const events = await fetchAnswered(filter, [relay], [relay]);
       trustEventsSeen += events.length;
       for (const pk of filter["#d"] as string[]) answered.add(pk);
       for (const ev of events) {

@@ -20,12 +20,16 @@ const h = vi.hoisted(() => ({
   hold: false,
 }));
 
+// Reads that must be answered go through the same fake relay (services/tags/answered).
+vi.mock("@/services/tags/answered", async () => ({
+  fetchAnswered: (await import("@/services/nostr")).fetchEventsByFilter,
+}));
 vi.mock("@/services/nostr", () => ({
-  fetchEventsByFilter: async (f: Filter, _r: string[], _t: number, opts?: { mustAnswer?: string[] }) => {
+  fetchEventsByFilter: async (f: Filter, _r: string[], mustAnswer?: unknown) => {
     h.asked.push(f);
     if (h.hold) await new Promise<void>((go) => h.waiting.push({ f, go }));
     // As the pool does: a dead relay reads as an empty one, unless the caller asks to know.
-    if (!h.hubAnswers && opts?.mustAnswer) throw new Error("No relay answered");
+    if (!h.hubAnswers && Array.isArray(mustAnswer)) throw new Error("No relay answered");
     return h.hubAnswers ? h.answers(f) : [];
   },
 }));
