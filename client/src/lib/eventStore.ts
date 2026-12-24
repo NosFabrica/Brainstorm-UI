@@ -81,8 +81,14 @@ eventStore.verifyEvent = (event: NostrEvent) => isHeldCopy(event) || verifySigna
  */
 const deletes = (eventStore as unknown as { deletes: IDeleteManager }).deletes;
 
-/** Whether its author has deleted `event` (NIP-09), by a deletion this store has seen. */
-export const isDeleted = (event: NostrEvent): boolean => deletes.check(event);
+/**
+ * Whether its author has deleted `event` (NIP-09), by a deletion this store has seen.
+ * The manager's own check looks an addressable or replaceable event up by its address
+ * alone, and a deletion may name one version of it by id: asked as a plain kind's, it
+ * looks by id.
+ */
+export const isDeleted = (event: NostrEvent): boolean =>
+  deletes.check(event) || deletes.check({ id: event.id, pubkey: event.pubkey, kind: 1 } as NostrEvent);
 
 /** Fires for each pointer a deletion lands on. */
 export const deletions$ = deletes.deleted$;
@@ -164,7 +170,7 @@ eventStore.add = (event: NostrEvent, fromRelay?: string) => {
     const added = libraryAdd(event, fromRelay);
     for (const held of named) if (!eventStore.hasEvent(held.id)) setAside(held);
     return added;
-  } else if (deletes.check(event)) {
+  } else if (isDeleted(event)) {
     if (keptKinds.has(event.kind) && (!eventStore.verifyEvent || eventStore.verifyEvent(event))) setAside(event);
     return null;
   }
