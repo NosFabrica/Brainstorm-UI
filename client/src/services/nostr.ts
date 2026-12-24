@@ -25,7 +25,7 @@ import { PUBLICATION_INDEX_KIND } from "@/lib/publication";
 import { isNewerVersion, newestPerAddress } from "@/lib/newestPerAddress";
 import { withObserver } from "@/lib/searchSyntax";
 import { resolveHouseObserver } from "@/services/trustSource";
-import { publishUntilEnough, refusesForGood } from "@/lib/publishQuorum";
+import { publishUntilEnough, refusesForGood, TIMED_OUT } from "@/lib/publishQuorum";
 import { loadProfileElsewhere, loadReplaceable } from "@/lib/loaders";
 import { profileContentOf } from "@/lib/profileContent";
 import {
@@ -1574,7 +1574,7 @@ export async function publishToRelays(
   /**
    * Answers once `need` relays accept (2 by default), giving each at most `timeoutMs` (8 s):
    * one that is down or silent must not hold the button (lib/publishQuorum). The rest are still
-   * sent it, in the background. A caller that counts every answer asks for them all (`need: Infinity`).
+   * sent it, in the background, for as long as the relay library waits (30 s). A caller that counts every answer asks for them all (`need: Infinity`).
    */
   { need = 2, timeoutMs = 8000 }: { need?: number; timeoutMs?: number } = {},
 ): Promise<{
@@ -1594,7 +1594,7 @@ export async function publishToRelays(
     (url) =>
       pool
         .relay(url)
-        .publish(signedEvent, { timeout: timeoutMs })
+        .publish(signedEvent)
         .then((r) => {
           if (!r.ok) refused.add(url);
           return { ok: r.ok, from: url, message: r.message };
@@ -1606,7 +1606,14 @@ export async function publishToRelays(
     return { success: true, relay: accepted[0], accepted: accepted.length, total };
   }
   const unanswered = failed.some((f) => !refused.has(f.from) && !refusesForGood(f));
-  return { success: false, error: failed[0]?.message || "All relays failed", accepted: 0, total, unanswered };
+  // A relay that said why speaks first; silence alone is not a no, and the send is still going.
+  const said = failed.find((f) => f.message && f.message !== TIMED_OUT);
+  const error =
+    said?.message ??
+    (unanswered
+      ? "The relays haven't answered yet. It may still go through, so check before you try again."
+      : "All relays failed");
+  return { success: false, error, accepted: 0, total, unanswered };
 }
 
 // ─── Native account creation + first-run auto-setup ──────────────────────────

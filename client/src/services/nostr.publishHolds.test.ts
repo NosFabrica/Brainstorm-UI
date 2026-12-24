@@ -7,12 +7,18 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { NostrEvent } from "nostr-tools";
 
 type Ok = { ok: boolean; from: string; message: string };
-const relayPublish = vi.fn(async (url: string): Promise<Ok> => ({ ok: true, from: url, message: "" }));
+const relayPublish = vi.fn(async (url: string, _opts?: { timeout?: number }): Promise<Ok> => ({
+  ok: true,
+  from: url,
+  message: "",
+}));
 const add = vi.fn((e: unknown) => e);
 
 vi.mock("@/lib/relayPool", () => ({
   pool: {
-    relay: (url: string) => ({ publish: () => relayPublish(url) }),
+    relay: (url: string) => ({
+      publish: (_e: unknown, opts?: { timeout?: number }) => (opts ? relayPublish(url, opts) : relayPublish(url)),
+    }),
   },
 }));
 vi.mock("@/lib/eventStore", () => ({
@@ -103,6 +109,15 @@ describe("publishToRelays holds what it published", () => {
     expect(sent).toMatchObject({ success: true, accepted: 2, total: 3 });
     expect(add).toHaveBeenCalledWith(signed);
     expect(relayPublish).toHaveBeenCalledWith("wss://silent.example/"); // still sent it
+  });
+
+  // Passed the wait as the library's own timeout, a relay still connecting at 8 s was never sent it.
+  it("stops waiting without cutting the send short, and says it may still go through", async () => {
+    silentBut();
+    const sent = await publishToRelays(signed, [], { timeoutMs: 20 });
+    expect(sent).toMatchObject({ success: false, unanswered: true });
+    expect(sent.error).toMatch(/may still go through/);
+    for (const [, opts] of relayPublish.mock.calls) expect(opts?.timeout).toBeUndefined();
   });
 
   it("gives silent relays eight seconds where fewer than two took it", async () => {
