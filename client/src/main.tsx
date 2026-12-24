@@ -15,6 +15,7 @@ import { canSignSilently, canSignUnasked, signAs } from "./accounts/signing";
 import { signerSaidNo } from "./accounts/signer-errors";
 import { registerServiceWorker } from "./lib/serviceWorker";
 import { startAppResume } from "./services/appResume";
+import { warmConnections } from "./services/warmConnections";
 import { keepStorageForInstalledApp } from "./lib/persistentStorage";
 import { startInstallPrompt } from "./lib/installPrompt";
 import { watchActiveAccount } from "./lib/accountScoped";
@@ -57,8 +58,9 @@ void resolveHouseObserver();
 
 // A page opened on a search (`?q=`) opens the search socket now, not when the results
 // mount: its handshake (and, signed in, its NIP-42 login below) overlaps the app's own
-// start instead of standing in front of the first REQ. Other routes open it when a
-// search box is focused (SearchBox), as before. The results' own code (a chunk of its own,
+// start instead of standing in front of the first REQ. Other routes open it after the
+// first render (warmConnections, below), or, on a slow connection, when a search box is
+// focused (SearchBox). The results' own code (a chunk of its own,
 // components/search/lazySearchResults) starts downloading here too, beside the app's, and for
 // the home's browse links (`/?t=notes`), which show results without any words.
 const opening = new URLSearchParams(window.location.search);
@@ -107,3 +109,6 @@ createRoot(document.getElementById("root")!).render(
     <App />
   </ThemeProvider>,
 );
+
+// After the render, which these must not hold up: the sockets the first reads will want.
+warmConnections();

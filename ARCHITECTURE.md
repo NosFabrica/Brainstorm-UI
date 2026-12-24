@@ -198,6 +198,9 @@ four relays of the cached list, and asks kinds 3/10000 under the hooks' own
 (`lib/storePruning`); replaceable kinds and the signed-in accounts' own events
 are never dropped. Sockets stay open for minutes only for the search, profile
 and inbox relays; the rest close after the library's 30 s.
+After the first render the search relay's and the first two profile relays'
+sockets are opened ahead of any read (`services/warmConnections`), except on a
+slow connection or with data-saver on.
 
 ## Where tags are read from
 
