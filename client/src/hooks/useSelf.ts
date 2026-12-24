@@ -5,8 +5,8 @@ import { flaggedCountOptions, historyOptions, overviewOptions, statsOptions } fr
 
 type ConnectionKind = "followed_by" | "following" | "muted_by" | "muting" | "reported_by" | "reporting" | "flagged";
 
-const FIRST_PAGE_LIMIT = 200;
-const NEXT_PAGE_LIMIT = 100;
+/** The most the server gives at once: a reader back on a far page is caught up in the fewest asks. */
+const PAGE_LIMIT = 200;
 
 /**
  * `house`: Brainstorm's perspective (an unauthenticated read) rather than the reader's own.
@@ -65,7 +65,7 @@ export function useSelfConnections(
     queryKey: ["/user/connections", pubkey, kind, order, tier ?? null, verifiedOnly, withTotal, house],
     queryFn: ({ pageParam }) =>
       apiClient.getUserConnections(pubkey!, kind, {
-        limit: pageParam ? NEXT_PAGE_LIMIT : FIRST_PAGE_LIMIT,
+        limit: PAGE_LIMIT,
         cursor: pageParam as string | undefined,
         order,
         tier,

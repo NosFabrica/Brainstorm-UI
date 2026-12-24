@@ -73,7 +73,7 @@ vi.mock("@/components/score/TrustScorePov", async (orig) => ({
 const connectionsAsked = vi.fn();
 // The rows a section answers with; by default none. Each perspective scores them its own way.
 const PEER = "e".repeat(64);
-const rows = vi.hoisted(() => ({ on: false }));
+const rows = vi.hoisted(() => ({ on: false, more: false, failed: false }));
 const overview = vi.hoisted(() => ({ loading: false }));
 // What each row was drawn with.
 const cardTrust = vi.hoisted(() => new Map<string, unknown>());
@@ -96,10 +96,13 @@ vi.mock("@/hooks/useSelf", async (orig) => ({
     const items =
       rows.on && kind === "followed_by" && opts?.enabled ? [{ pubkey: PEER, influence: opts.house ? 0.1 : 0.9 }] : [];
     return {
-      data: { pages: [{ data: { items, total: items.length } }] },
+      data: { pages: [{ data: { items, total: rows.more ? 500 : items.length } }] },
       isFetching: false,
       isLoading: false,
-      hasNextPage: false,
+      isFetchingNextPage: false,
+      isFetchNextPageError: rows.failed,
+      fetchNextPage: () => {},
+      hasNextPage: rows.more,
     };
   },
 }));
@@ -119,7 +122,7 @@ function show() {
 
 beforeEach(() => {
   perspective = "mywot";
-  rows.on = false;
+  Object.assign(rows, { on: false, more: false, failed: false });
   overview.loading = false;
   window.history.replaceState(null, "", "/network");
   cardTrust.clear();
@@ -224,6 +227,18 @@ describe("NetworkPage opening", () => {
     show();
     expect(await screen.findByTestId(`card-${PEER.slice(0, 8)}`)).toBeInTheDocument();
   });
+
+  it.each([false, true])(
+    "comes back to a page whose rows are still to load as loading, not blank (failed: %s)",
+    async (failed) => {
+      Object.assign(rows, { on: true, more: true, failed });
+      window.history.replaceState({ bsPage: { page: 4 } }, "", "/network");
+      show();
+      await screen.findByTestId("card-network-filters");
+      // One that couldn't be loaded isn't waited for.
+      expect(screen.queryAllByTestId("grid-network-skeleton")).toHaveLength(failed ? 0 : 1);
+    },
+  );
 
   it("comes back to the group it was left on, and opens a new visit on the first", async () => {
     const first = show();

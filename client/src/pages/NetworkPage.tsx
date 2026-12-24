@@ -629,6 +629,12 @@ export default function NetworkPage() {
     activeConn?.data?.pages,
   ]);
 
+  // This page's rows aren't here, and the effect above is getting to them: a reader back on a far page
+  // waits for every load before it.
+  const rowsToCome =
+    visiblePubkeyPage.items.length === 0 &&
+    (rowsPending || (!!activeConn?.hasNextPage && !activeConn.isFetchNextPageError));
+
   useEffect(() => {
     const pageItems = visiblePubkeyPage.items;
     if (pageItems.length > 0) {
@@ -773,31 +779,35 @@ export default function NetworkPage() {
             setViewMode={setViewMode}
           />
 
-          {rowsPending && visiblePubkeys.length === 0 ? (
+          {rowsToCome && visiblePubkeys.length === 0 ? (
             <NetworkSkeleton />
           ) : visiblePubkeys.length === 0 ? (
             <NetworkEmpty filtered={!!searchFilter || trustFilter !== "all"} />
           ) : (
             <>
-              <NetworkGrid
-                cardActions={cardActions}
-                cardView={cardView}
-                viewMode={viewMode}
-                fetching={!!activeConn?.isFetching}
-                visiblePubkeyPage={visiblePubkeyPage}
-                profileCache={profileCache}
-                trustCache={trustCache}
-                graphDataCache={graphDataCache}
-                profileAttempted={profileAttempted}
-                expandedPubkey={expandedPubkey}
-                expandedDetailGraph={expandedDetailGraph}
-                expandedStats={expandedStats}
-                expandedIsLoading={expandedIsLoading}
-                copiedPubkey={copiedPubkey}
-                selfPubkey={user?.pubkey}
-                social={social}
-                groupPubkeySets={groupPubkeySets}
-              />
+              {rowsToCome ? (
+                <NetworkSkeleton />
+              ) : (
+                <NetworkGrid
+                  cardActions={cardActions}
+                  cardView={cardView}
+                  viewMode={viewMode}
+                  fetching={!!activeConn?.isFetching}
+                  visiblePubkeyPage={visiblePubkeyPage}
+                  profileCache={profileCache}
+                  trustCache={trustCache}
+                  graphDataCache={graphDataCache}
+                  profileAttempted={profileAttempted}
+                  expandedPubkey={expandedPubkey}
+                  expandedDetailGraph={expandedDetailGraph}
+                  expandedStats={expandedStats}
+                  expandedIsLoading={expandedIsLoading}
+                  copiedPubkey={copiedPubkey}
+                  selfPubkey={user?.pubkey}
+                  social={social}
+                  groupPubkeySets={groupPubkeySets}
+                />
+              )}
               <NetworkPager visiblePubkeyPage={visiblePubkeyPage} setCurrentPage={setCurrentPage} />
             </>
           )}
