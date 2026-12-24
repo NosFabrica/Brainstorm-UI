@@ -27,9 +27,11 @@ import { Footer } from "@/components/Footer";
 import { useSocialActions } from "@/hooks/useSocialActions";
 import { type GroupKey } from "@/components/network/networkGroups";
 import { type NetworkCardActions, type NetworkCardView } from "@/components/network/cardContext";
+import { useEntryState } from "@/hooks/useEntryState";
 import { useTierGranularity } from "@/hooks/useTierGranularity";
 import { useHasSession } from "@/hooks/useHasSession";
 import { useScorePov } from "@/components/score/TrustScorePov";
+import { writeEntry } from "@/lib/historyState";
 import { networkPerspective } from "@/lib/networkPerspective";
 import { hasOwnScores, markOwnScores } from "@/lib/ownScores";
 import { pageWidth } from "@/lib/pageWidth";
@@ -54,17 +56,21 @@ export default function NetworkPage() {
   const [, navigate] = useLocation();
   const user = useActiveAccountDisplay();
 
-  const [activeGroup, setActiveGroup] = useState<GroupKey>(() => groupFromSearch(window.location.search));
+  // How the list is being looked at stays on the history entry: Back from a person finds it as it was.
+  const [activeGroup, setActiveGroup] = useEntryState<GroupKey>("group", () => groupFromSearch(window.location.search));
   // Mirror activeGroup into a ref so cards can read it lazily inside their
   // "view full profile" navigate handler without re-rendering on every change.
   const activeGroupRef = useRef(activeGroup);
   activeGroupRef.current = activeGroup;
-  const [searchFilter, setSearchFilter] = useState("");
-  const [trustFilter, setTrustFilter] = useState<TrustTier>(() => trustFilterFromSearch(window.location.search));
+  const [searchFilter, setSearchFilter] = useEntryState("find", () => "");
+  const [trustFilter, setTrustFilter] = useEntryState<TrustTier>("trust", () =>
+    trustFilterFromSearch(window.location.search),
+  );
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
     if (params.get("trust")) {
-      window.history.replaceState({}, "", window.location.pathname);
+      writeEntry("trust", trustFilterFromSearch(window.location.search));
+      window.history.replaceState(window.history.state, "", window.location.pathname);
     }
   }, []);
   const [loadedCount, setLoadedCount] = useState(0);
@@ -91,14 +97,14 @@ export default function NetworkPage() {
   );
   const { toast } = useToast();
   const [copiedPubkey, setCopiedPubkey] = useState<string | null>(null);
-  const [viewMode, setViewMode] = useState<"grid" | "list">(() => {
+  const [viewMode, setViewMode] = useEntryState<"grid" | "list">("view", () => {
     const params = new URLSearchParams(window.location.search);
     return params.get("view") === "grid" ? "grid" : "list";
   });
-  const [currentPage, setCurrentPage] = useState(1);
-  const [verifiedOnly, setVerifiedOnly] = useState(true);
+  const [currentPage, setCurrentPage] = useEntryState("page", () => 1);
+  const [verifiedOnly, setVerifiedOnly] = useEntryState("verified", () => true);
   const [granularity] = useTierGranularity();
-  const [sortDirection, setSortDirection] = useState<"desc" | "asc">("desc");
+  const [sortDirection, setSortDirection] = useEntryState<"desc" | "asc">("order", () => "desc");
   const [expandedPubkey, setExpandedPubkey] = useState<string | null>(null);
   const [searchLoading, setSearchLoading] = useState(false);
   const searchAbortRef = useRef(0);
@@ -278,10 +284,11 @@ export default function NetworkPage() {
     setLoadedKinds((prev) => (prev.has(activeGroup) ? prev : new Set([...prev, activeGroup])));
   }, [activeGroup]);
 
-  // Overall load gate: loading only while overview is in-flight. Connection
-  // queries are per-section and lazy; their loading state is surfaced by the
-  // per-section UI, not by this top-level flag.
+  // The filters' counts wait for the overview; the rows below wait for their own
+  // section's query alone, which often answers first.
   const isLoading = overviewQuery.isLoading;
+  // A section not asked for yet (the first render of it) is on its way too.
+  const rowsPending = !!activeConn && (activeConn.isFetching || !loadedKinds.has(activeGroup));
 
   const { trustCache, graphDataCache, trustLoadedCount, fetchTrustScores } = useRowScores(
     { house, viewer: user?.pubkey, preset: trustPreset },
@@ -765,7 +772,7 @@ export default function NetworkPage() {
             setViewMode={setViewMode}
           />
 
-          {isLoading || (activeConn?.isFetching && visiblePubkeys.length === 0) ? (
+          {rowsPending && visiblePubkeys.length === 0 ? (
             <NetworkSkeleton />
           ) : visiblePubkeys.length === 0 ? (
             <NetworkEmpty filtered={!!searchFilter || trustFilter !== "all"} />
