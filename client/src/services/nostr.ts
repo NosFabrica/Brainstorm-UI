@@ -18,7 +18,14 @@ import { searchOnce } from "@/lib/searchOnce";
 import type { Filter as NostrFilter } from "applesauce-core/helpers/filter";
 import { wantProfile } from "@/services/authorProfileQueue";
 import { CONTENT_RELAYS, PROFILE_RELAYS, SEARCH_RELAY } from "@/lib/relays";
-import { requestAll, requestAllByRelay, requestNewest, requestNewestWithReach, requestOne } from "@/lib/relayRequest";
+import {
+  requestAll,
+  requestAllByRelay,
+  requestAllWithReach,
+  requestNewest,
+  requestNewestWithReach,
+  requestOne,
+} from "@/lib/relayRequest";
 import { isBlankEvent } from "@/lib/blankEvent";
 import { PUBLICATION_INDEX_KIND } from "@/lib/publication";
 import { isNewerVersion, newestPerAddress } from "@/lib/newestPerAddress";
@@ -1140,8 +1147,19 @@ export async function fetchEventsByFilter(
   filter: Record<string, unknown>,
   relays: string[] = PROFILE_RELAYS,
   timeoutMs = 6000,
+  /**
+   * Relays one of which has to have answered (EOSE) for an empty result to mean "none": when
+   * nothing came and none did, this rejects. Without it, a dead relay reads as an empty one.
+   */
+  { mustAnswer }: { mustAnswer?: string[] } = {},
 ): Promise<NostrEvent[]> {
   const targetRelays = relays.length ? relays : PROFILE_RELAYS;
+  if (mustAnswer) {
+    const { events, reach } = await requestAllWithReach(targetRelays, filter as NostrFilter, timeoutMs);
+    if (!events.length && !dedupeRelays(mustAnswer).some((url) => reach.answered.includes(url)))
+      throw new Error("No relay answered");
+    return events.filter((e) => !isBlankEvent(e));
+  }
   const events = await requestAll(targetRelays, filter as Parameters<typeof pool.request>[1], timeoutMs);
   return events.filter((e) => !isBlankEvent(e));
 }
