@@ -5,7 +5,7 @@
  * card for "liverpool" the way jack gets his.
  */
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { fireEvent, render, screen, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { nip19, type NostrEvent } from "nostr-tools";
 import type { fetchPersonSets, SearchHit, SearchSnapshot, SearchParams } from "@/services/search";
 import { __resetConnectionSpeed } from "@/lib/connection";
@@ -339,6 +339,32 @@ describe("the topic panel", () => {
     expect(within(panel).queryByText("Voices on it")).toBeNull();
     expect(within(panel).queryByText("Related topics")).toBeNull();
     expect(within(panel).queryByText("Upcoming events")).toBeNull();
+  });
+
+  it("asks who a query names once, though nobody was: not again as tabs change, on Top or off it", async () => {
+    const nobody = { pubkey: "7".repeat(64), npub: "npub17", name: "someone else", wotRank: 0.5, wotFollowers: 3 };
+    suggestMock.mockResolvedValueOnce([nobody]);
+    const people = {
+      hits: [{ event: { id: "k0" } as never, author: nobody, rank: null }],
+      eose: true,
+      timeMs: 1,
+      error: null,
+    };
+    const off = <KnowledgePanel query="bitcoin" pov="nosfabrica" />;
+    const onTop = <KnowledgePanel query="bitcoin" pov="nosfabrica" sections={{ people, events: null }} />;
+    const view = render(off);
+    await vi.waitFor(() => expect(suggestMock).toHaveBeenCalledTimes(1));
+    await act(async () => {});
+    view.rerender(onTop);
+    view.rerender(off);
+    await act(async () => {});
+    expect(suggestMock).toHaveBeenCalledTimes(1);
+    view.unmount();
+
+    const fromTop = render(onTop);
+    fromTop.rerender(off);
+    await act(async () => {});
+    expect(suggestMock).toHaveBeenCalledTimes(1);
   });
 
   // The reset and the lookup run in one commit: the lookup used to read the last query's

@@ -99,6 +99,8 @@ function PersonChip({
   tag,
   pointedBy,
   onOpen,
+  onPrefetchEnter,
+  onPrefetchLeave,
 }: {
   person: SearchResult;
   score: number | null;
@@ -108,6 +110,8 @@ function PersonChip({
   /** The tag the words matched, if this person carries it. */
   tag?: TagChip;
   onOpen: (p: SearchResult) => void;
+  onPrefetchEnter?: (p: SearchResult) => void;
+  onPrefetchLeave?: (p: SearchResult) => void;
 }) {
   const tierRing = useTierRing();
   const compromisedRing = useCompromisedRing(person.pubkey);
@@ -120,6 +124,8 @@ function PersonChip({
     <button
       type="button"
       onClick={() => onOpen(person)}
+      onMouseEnter={() => onPrefetchEnter?.(person)}
+      onMouseLeave={() => onPrefetchLeave?.(person)}
       title={outside ? `${getDisplayLabel(person)} · ${UNKNOWN_EXPLAINER}` : getDisplayLabel(person)}
       className="flex w-28 shrink-0 flex-col items-center gap-1.5 rounded-xl border border-slate-100 bg-white/70 p-3 transition-all hover:border-slate-200 hover:shadow-sm focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-accent/40 dark:border-slate-800/60 dark:bg-slate-900/70 dark:hover:border-slate-800"
       data-testid={`serp-person-${pk8}`}
@@ -274,6 +280,9 @@ function ComposedResultsBody({
   seeds: remembered,
   peopleSeedIsGuess,
   onOpenKind,
+  answeredAt,
+  onPrefetchEnter,
+  onPrefetchLeave,
 }: {
   query: string;
   pov: SearchPov;
@@ -286,14 +295,19 @@ function ComposedResultsBody({
   /** The sections the knowledge panel would otherwise ask the relay for itself. */
   onSections?: (sections: PanelSections) => void;
   /** What every section is showing, so a reader coming back sees it at once. */
-  onSectionHits?: (hits: Record<string, SearchHit[]>) => void;
+  onSectionHits?: (hits: Record<string, SearchHit[]>, answeredAt?: number) => void;
   /** What they were showing when the reader left. */
   seeds?: Record<string, SearchHit[]>;
+  /** When those were the relay's whole answer, if that is recent enough to ask only for what came since. */
+  answeredAt?: number;
   /** The People seed is the typeahead's guess, to be replaced by the answer. */
   peopleSeedIsGuess?: boolean;
   /** Opens a kind's own page (hooks/useListKinds): a preview's "See all". */
   onOpenKind?: (key: string) => void;
   onOpenProfile?: (person: SearchResult) => void;
+  /** A person pointed at: their profile starts loading (hooks/useOpenProfile). */
+  onPrefetchEnter?: (person: SearchResult) => void;
+  onPrefetchLeave?: (person: SearchResult) => void;
 }) {
   // Taking the head start is a one-shot with a side effect — it hands the
   // events over and closes the socket — so it happens once per query in a ref,
@@ -311,7 +325,7 @@ function ComposedResultsBody({
     // one it asked through. A signed-in reader's can settle a beat after the first
     // render (on a first visit, useCanSearchMywot waits on two lookups), and
     // house-ranked cards must not paint for someone reading through their own.
-    if (remembered) return { ...EMPTY_SEEDS, ...remembered };
+    if (remembered) return { ...EMPTY_SEEDS, ...remembered, complete: answeredAt !== undefined };
     if (userPubkey || pov !== "nosfabrica") return EMPTY_SEEDS;
     const forTab = (tab: Exclude<SearchTab, "top" | "all">): SearchHit[] => {
       const kinds = new Set(bandKindsForTab(tab));
@@ -332,14 +346,14 @@ function ComposedResultsBody({
       shop: forTab("shop"),
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [query, pov, userPubkey, remembered, head]);
+  }, [query, pov, userPubkey, remembered, answeredAt, head]);
 
   /**
    * What a section still has to ask for. Where the head start finished, the
    * relay has already answered that filter in full, so the section's own
    * subscription asks only for what has happened since — it stays open for
    * live events without replaying the page. A head start that was cut short,
-   * or seeds recalled from memory (which may be ten minutes old), ask in full.
+   * or seeds recalled from memory more than a minute after they were answered, ask in full.
    */
   const sinceFor = (tab: SeedTab): number | undefined => {
     if (!seeds.complete && !(tab === "people" && seeds.peopleComplete)) return undefined;
@@ -463,7 +477,20 @@ function ComposedResultsBody({
   );
   const showingRef = useRef(showing);
   showingRef.current = showing;
-  useEffect(() => () => onSectionHits?.(showingRef.current), [onSectionHits]);
+  // When every section had its whole answer, for whoever comes back within the minute (lib/searchMemory).
+  const settledRef = useRef<{ query: string; at?: number }>({ query, at: answeredAt });
+  if (settledRef.current.query !== query) settledRef.current = { query, at: answeredAt };
+  const allAnswered = [people, latest, articles, happeningEvents, happeningLive, media, music, shop].every(
+    (s) => s?.eose && !s.error,
+  );
+  const answersFor = useRef("");
+  useEffect(() => {
+    // As the words change, the sections still hold the last words' answers for this one commit.
+    const lastWords = answersFor.current !== query;
+    answersFor.current = query;
+    if (allAnswered && !lastWords) settledRef.current.at ??= Date.now();
+  }, [allAnswered, query]);
+  useEffect(() => () => onSectionHits?.(showingRef.current, settledRef.current.at), [onSectionHits]);
 
   // Words that name a tag find the people on it (the team, 2026-09-29): they
   // lead the strip wearing the tag; the relay's matches follow.
@@ -799,6 +826,8 @@ function ComposedResultsBody({
                     tag={matchedTagChip(tagsCarriedBy(h.event.pubkey, carrierSets, tagMatches))}
                     pointedBy={pointers.namesOf.get(h.event.pubkey)}
                     onOpen={(p) => onOpenProfile?.(p)}
+                    onPrefetchEnter={onPrefetchEnter}
+                    onPrefetchLeave={onPrefetchLeave}
                   />
                 ))}
               </div>

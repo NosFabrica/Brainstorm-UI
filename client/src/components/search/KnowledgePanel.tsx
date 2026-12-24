@@ -288,6 +288,7 @@ function KnowledgePanelBody({
   // Settled the way a section counts it: answered, or failed (sections.tsx).
   const eventsSettled = !!sections?.events && (sections.events.eose || !!sections.events.error);
   const hasSections = !!sections;
+  const peopleSettled = !!sections?.people?.eose;
   // The topic, apps, events and NIP probes are three more searches across seven
   // relays; where the panel folds to a strip anyway — phones, which is where a
   // poor connection lives — they wait for the tap. Latched, so a width change
@@ -390,7 +391,7 @@ function KnowledgePanelBody({
     const scoped = scope?.pubkey;
     if (scope && scoped) {
       let scopedAlive = true;
-      void suggestProfiles(scope.token, { pov, userPubkey }, { limit: 1 }).then((people) => {
+      void suggestProfiles(scope.token, { pov, userPubkey }, { limit: 1, beside: true }).then((people) => {
         if (!scopedAlive) return;
         const who = people.find((p) => p.pubkey === scoped);
         if (who) foundPerson(who);
@@ -409,13 +410,18 @@ function KnowledgePanelBody({
     // panel reads its answer instead of asking again.
     if (hasSections) {
       if (sectionPerson && isStrongMatch(query, sectionPerson)) foundPerson(sectionPerson);
+      // People came and the first isn't who the words name: a tab opened next needn't ask again.
+      else if (sectionPerson && peopleSettled) personAnswered.current = askedKey;
       return;
     }
     let alive = true;
+    // On the side socket: a tab's own search goes out in this same commit, after this.
     // Otherwise the person lookup always runs — it is one search, and it is what
     // puts the strip on screen; without it a folded panel has nothing to tap open.
-    void suggestProfiles(query, { pov, userPubkey }, { limit: 3 }).then((people) => {
+    void suggestProfiles(query, { pov, userPubkey }, { limit: 3, beside: true }).then((people) => {
       if (!alive) return;
+      // Nobody at all may be a relay that didn't answer: only people settle it.
+      if (people.length) personAnswered.current = askedKey;
       const top = people[0];
       if (top && isStrongMatch(query, top)) foundPerson(top);
     });
@@ -423,7 +429,7 @@ function KnowledgePanelBody({
       alive = false;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [query, pov, userPubkey, hasSections, sectionPersonKey, active]);
+  }, [query, pov, userPubkey, hasSections, sectionPersonKey, peopleSettled, active]);
 
   // The rest of the panel: topic, apps, upcoming events, or a NIP page. Its own
   // effect, so turning the probes on never re-runs the person lookup above or
