@@ -29,6 +29,10 @@ const NOTE_ID = "9".repeat(64);
 const isTagging = (e: NostrEvent) =>
   e.tags.some((t) => (t[0] === "e" && t[1] === NOTE_ID) || (t[0] === "p" && t[1] === SUBJECT));
 
+// Reads that must be answered go through the same fake relay (services/tags/answered).
+vi.mock("@/services/tags/answered", async () => ({
+  fetchAnswered: (await import("@/services/nostr")).fetchEventsByFilter,
+}));
 vi.mock("./nostr", () => ({
   pool: {
     publish: async (relays: string[], event: NostrEvent) => {
@@ -81,14 +85,14 @@ describe("a tagging is read back after it is published", () => {
     const { applyTagToEvent } = await import("./tags");
     const result = await applyTagToEvent({ tag: { name: "Bitcoin" }, target: { id: NOTE_ID } });
     expect(result.failedAt).toBeFalsy();
-    expect(result.confirmed).toBe(true);
+    expect(await result.confirmed).toBe(true);
   });
 
   it("is confirmed when the relays hold it: a tag on a person", async () => {
     const { applyTagToProfile } = await import("./tags");
     const result = await applyTagToProfile({ tag: { name: "Bitcoin" }, targetPubkey: SUBJECT });
     expect(result.failedAt).toBeFalsy();
-    expect(result.confirmed).toBe(true);
+    expect(await result.confirmed).toBe(true);
   });
 
   it("is not confirmed when a relay said OK and did not keep it", async () => {
@@ -97,13 +101,25 @@ describe("a tagging is read back after it is published", () => {
     const result = await applyTagToEvent({ tag: { name: "Bitcoin" }, target: { id: NOTE_ID } });
     // The publish itself did not fail: every relay answered OK.
     expect(result.failedAt).toBeFalsy();
-    expect(result.confirmed).toBe(false);
+    expect(await result.confirmed).toBe(false);
+  });
+
+  it("answers once it is published, without waiting for the read-back", async () => {
+    h.slowBy = Infinity;
+    const tags = await import("./tags");
+    tags.__confirmWait.ms = 60_000;
+    let known = false;
+    const result = await tags.applyTagToEvent({ tag: { name: "Bitcoin" }, target: { id: NOTE_ID } });
+    void result.confirmed.then(() => (known = true));
+    await new Promise((r) => setTimeout(r, 5));
+    expect(result.published.length).toBeGreaterThan(0);
+    expect(known).toBe(false);
   });
 
   it("asks again before giving up: a relay can take a moment to serve what it just took", async () => {
     h.slowBy = 1;
     const { applyTagToEvent } = await import("./tags");
     const result = await applyTagToEvent({ tag: { name: "Bitcoin" }, target: { id: NOTE_ID } });
-    expect(result.confirmed).toBe(true);
+    expect(await result.confirmed).toBe(true);
   });
 });

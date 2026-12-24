@@ -26,7 +26,9 @@ vi.mock("@/services/api", () => ({
 const byFilterMock = vi.fn<(f: Record<string, unknown>) => Promise<NostrEvent[]>>(async () => []);
 vi.mock("@/services/nostr", async () => ({
   ...(await import("@/test/fakeNostr")).nostrReadDefaults,
-  fetchEventsByFilter: (f: Record<string, unknown>) => byFilterMock(f),
+  // Filters sent in one REQ are answered one by one, as a relay does.
+  fetchEventsByFilter: async (f: Record<string, unknown> | Record<string, unknown>[]) =>
+    (await Promise.all([f].flat().map((one) => byFilterMock(one)))).flat(),
   fetchFromSearchRelayByFilters: (fs: Record<string, unknown>[]) => searchMock(fs),
   fetchProfileMap: async () => new Map(),
 }));

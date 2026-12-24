@@ -1,11 +1,13 @@
 import { useCallback, useMemo } from "react";
 import type { TagTarget } from "@/lib/tagTarget";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { queryOptions, useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
+import { keptCatalogue } from "@/lib/keptCatalogue";
 import {
   fetchProfileTags,
   fetchTagDetail,
   fetchTagIndex,
   fetchPickerTags,
+  isWholeCatalogue,
   fetchTagComments,
   fetchEventTags,
   fetchEventTagsBatch,
@@ -93,6 +95,49 @@ export function useProfileTags(pubkey: string | undefined) {
 
 export const tagIndexKey = ["tag-index"] as const;
 
+const CATALOGUE_STALE_MS = 30 * 60_000;
+
+/**
+ * A catalogue, read afresh, with the copy this device kept shown until it lands
+ * (lib/keptCatalogue). The copy enters the query as old as it is, so nothing
+ * takes it for a fresh answer. It stays if the fresh read came back short of
+ * whole (a relay out, a page lost) with fewer tags than it has; only a whole
+ * one replaces it on the device.
+ */
+async function readCatalogue<T extends TagSummary>(
+  queryClient: QueryClient,
+  key: readonly unknown[],
+  read: () => Promise<T[]>,
+): Promise<T[]> {
+  const kept = keptCatalogue<T[]>(key);
+  let landed = false;
+  const shown = kept.held().then((copy) => {
+    if (copy && !landed && !queryClient.getQueryData(key))
+      queryClient.setQueryData<T[]>(key, copy.data, { updatedAt: copy.savedAt });
+  });
+  const fresh = await read();
+  landed = true;
+  if (isWholeCatalogue(fresh)) {
+    void kept.keep(fresh);
+    return fresh;
+  }
+  await shown;
+  const before = queryClient.getQueryData<T[]>(key);
+  return before && before.length > fresh.length ? before : fresh;
+}
+
+/** The viewer is in the key because their OWN tags are never hidden: two accounts can see different catalogues. */
+function tagIndexQuery(queryClient: QueryClient, viewerPubkey: string | undefined, observer: TrustObserver) {
+  // eslint-disable-next-line @tanstack/query/exhaustive-deps -- queryClient is the provider's cache, not an input
+  return queryOptions<TagSummary[]>({
+    queryKey: [...tagIndexKey, viewerPubkey ?? "anon", observer],
+    queryFn: ({ queryKey }) => readCatalogue(queryClient, queryKey, () => fetchTagIndex(viewerPubkey, observer)),
+    staleTime: CATALOGUE_STALE_MS,
+    gcTime: 60 * 60_000,
+    retry: 1,
+  });
+}
+
 /**
  * The whole tag catalogue, most-used first. Backs the `/tags` browse page and
  * the tag matches in search.
@@ -102,32 +147,35 @@ export const tagIndexKey = ["tag-index"] as const;
  * filters this in memory rather than hitting relays per keystroke.
  */
 export function useTagIndex(enabled = true) {
-  // The viewer is in the key because their OWN tags are never hidden from the
-  // discovery gate — so two accounts can legitimately see different catalogues.
+  const queryClient = useQueryClient();
   const viewerPubkey = useActiveAccountDisplay()?.pubkey;
   const observer = useTagObserver();
-  return useQuery<TagSummary[]>({
-    queryKey: [...tagIndexKey, viewerPubkey ?? "anon", observer],
-    queryFn: () => fetchTagIndex(viewerPubkey, observer),
-    enabled,
-    staleTime: 30 * 60_000,
-    gcTime: 60 * 60_000,
-    retry: 1,
-  });
+  return useQuery({ ...tagIndexQuery(queryClient, viewerPubkey, observer), enabled });
 }
 
 /**
  * Everything the "tag a person" picker can offer, banded by applicability:
  * tags that describe people lead, tags the split says are for notes follow.
+ * Banded from the same catalogue `useTagIndex` reads, so the two walk once.
+ *
+ * `isFetching` over a list already shown means it may be missing a tag made
+ * since: offer nothing as new until it is done.
  */
 export function usePickerTags(enabled = true) {
+  const queryClient = useQueryClient();
   const viewerPubkey = useActiveAccountDisplay()?.pubkey;
   const observer = useTagObserver();
+  // eslint-disable-next-line @tanstack/query/exhaustive-deps -- queryClient is the provider's cache, not an input
   return useQuery<PickerTag[]>({
     queryKey: ["tag-picker-options", viewerPubkey ?? "anon", observer],
-    queryFn: () => fetchPickerTags(viewerPubkey, observer),
+    queryFn: ({ queryKey }) =>
+      readCatalogue(queryClient, queryKey, () =>
+        fetchPickerTags(viewerPubkey, observer, () =>
+          queryClient.fetchQuery(tagIndexQuery(queryClient, viewerPubkey, observer)),
+        ),
+      ),
     enabled,
-    staleTime: 30 * 60_000,
+    staleTime: CATALOGUE_STALE_MS,
     gcTime: 60 * 60_000,
     retry: 1,
   });

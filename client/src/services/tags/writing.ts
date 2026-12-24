@@ -148,7 +148,7 @@ export async function applyTagToProfile({
   tag,
   targetPubkey,
   polarity = 1,
-}: ApplyTagArgs): Promise<ApplyProfileTaggingResult & { confirmed: boolean }> {
+}: ApplyTagArgs): Promise<ApplyProfileTaggingResult & { confirmed: Promise<boolean> }> {
   const user = activeAccount();
   if (!user?.pubkey) throw new Error("Sign in to tag.");
 
@@ -165,7 +165,7 @@ export async function applyTagToProfile({
       buildTagElement,
     },
   });
-  // Read back from the relays: whether it is there, not only whether one said OK.
+  // Read back from the relays, behind the answer: whether it is there, not only whether one said OK.
   return readBack(result);
 }
 

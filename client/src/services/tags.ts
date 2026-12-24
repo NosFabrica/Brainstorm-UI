@@ -21,6 +21,7 @@ export { fetchProfileTags, fetchProfileTagsBatch, type ProfileTag, type ProfileT
 export { fetchTagDetail, type TagCarrier, type TagDetailStatus, type TagDetail } from "./tags/tagDetail";
 export {
   fetchTagIndex,
+  isWholeCatalogue,
   fetchApplicability,
   tagCoordinate,
   fetchPickerTags,

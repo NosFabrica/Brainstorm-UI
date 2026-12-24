@@ -5,8 +5,8 @@ import { fetchApplicabilityLists } from "@/lib/tagging-sdk/trust.js";
 import { applicabilityHintFilter, deriveApplicabilityMembers } from "@/lib/tagging-sdk/event-tagging/index.js";
 import { countNameCollisions, normalizeTagName, type CountedTag } from "@/lib/tagMerge";
 import { LOCAL_TA_PUBKEY, TRUST_RELAYS, Z_HANDLE_PUBKEYS } from "@/config/tagging";
-import { fetchAllTagEvents, fetchTagEvents } from "./read";
-import { fetchScoredPubkeys, resolveTrust, type TrustObserver } from "./trust";
+import { fetchTagEvents, walkTagEvents } from "./read";
+import { fetchScoredPubkeys, resolveTrust, warmTrust, type ResolvedTrust, type TrustObserver } from "./trust";
 import { cacheElementMeta, elementMetaByCoord, resolveTagNames } from "./elements";
 import { normalizeAssertions } from "./assertions";
 import { netPositive, TAG_ELEMENT_KIND, tagValue, type NostrEvent, type TagIdentity } from "./shared";
@@ -80,15 +80,15 @@ export interface TagSummary extends TagIdentity {
  * Anonymous-safe like every read here.
  */
 export async function fetchTagIndex(viewerPubkey?: string, observer: TrustObserver = "house"): Promise<TagSummary[]> {
-  const candidates = await fetchAllTagEvents({
+  warmTrust(observer);
+  const { events: candidates, whole } = await walkTagEvents({
     kinds: [TAG_ELEMENT_KIND],
     "#z": Z_HANDLE_PUBKEYS.map(conceptNostrUserTag),
   });
   if (!candidates.length) return [];
 
   const assertions = await normalizeAssertions(candidates);
-  const trust = await resolveTrust(Array.from(new Set(assertions.map((a) => a.asserter))), observer);
-  const scoredCreators = await fetchScoredPubkeys(Array.from(new Set(assertions.map((a) => a.tagAuthor))));
+  const [trust, scoredCreators] = await scoresFor(assertions, observer);
 
   // Reuse the profile read's grouping so the catalogue can't drift from what a
   // profile shows: same trust filter, same latest-wins, same apply/dispute rule.
@@ -148,7 +148,7 @@ export async function fetchTagIndex(viewerPubkey?: string, observer: TrustObserv
 
   const sharesName = countNameCollisions(counted, names);
 
-  return Array.from(counted.entries())
+  const catalogue = Array.from(counted.entries())
     .map(([key, group]) => ({
       key,
       authorPubkey: group.authorPubkey,
@@ -163,6 +163,32 @@ export async function fetchTagIndex(viewerPubkey?: string, observer: TrustObserv
     }))
     .filter((t) => t.people > 0)
     .sort((a, b) => b.people - a.people || b.vouches - a.vouches || a.name.localeCompare(b.name));
+  if (!whole || !trust.whole) partial.add(catalogue);
+  return catalogue;
+}
+
+/** Catalogues built from less than all of it: a page or a score batch no relay answered. */
+const partial = new WeakSet<object>();
+
+/** Whether a catalogue (or a picker's list) is worth keeping on the device: it has tags, and every read behind it was answered. */
+export const isWholeCatalogue = (tags: TagSummary[]): boolean => tags.length > 0 && !partial.has(tags);
+
+/**
+ * Who counts, from the observer's view, and which creators have a score.
+ *
+ * The two may have different sources: counting reads the observer's scorer,
+ * and creators are held to the house's, whoever is looking. In the house's own
+ * view that is one scorer, so everyone is asked about once, together.
+ */
+async function scoresFor(
+  assertions: Array<{ asserter: string; tagAuthor: string }>,
+  observer: TrustObserver,
+): Promise<[ResolvedTrust, Set<string>]> {
+  const asserters = assertions.map((a) => a.asserter);
+  const creators = Array.from(new Set(assertions.map((a) => a.tagAuthor)));
+  if (observer !== "house") return Promise.all([resolveTrust(asserters, observer), fetchScoredPubkeys(creators)]);
+  const trust = await resolveTrust([...asserters, ...creators], observer);
+  return [trust, await fetchScoredPubkeys(creators)];
 }
 
 /** Which contexts a tag is for, as sets of a-coordinates. */
@@ -280,8 +306,13 @@ export interface PickerTag extends TagSummary {
  * suggestion list before you type and a query after — so the list/query split
  * has to be made there, not here. `TagPersonButton` and `NoteTagChips` do it.
  */
-export async function fetchPickerTags(viewerPubkey?: string, observer: TrustObserver = "house"): Promise<PickerTag[]> {
-  const [catalogue, forEvents] = await Promise.all([fetchTagIndex(viewerPubkey, observer), fetchEventHintedTags()]);
+export async function fetchPickerTags(
+  viewerPubkey?: string,
+  observer: TrustObserver = "house",
+  /** The catalogue this list is banded from; a caller that holds one passes it, since building it is the slow part. */
+  index: () => Promise<TagSummary[]> = () => fetchTagIndex(viewerPubkey, observer),
+): Promise<PickerTag[]> {
+  const [catalogue, forEvents] = await Promise.all([index(), fetchEventHintedTags()]);
   const applicability = await fetchApplicability(catalogue);
 
   // Content-only means the split says "notes" AND doesn't say "people".
@@ -316,6 +347,7 @@ export async function fetchPickerTags(viewerPubkey?: string, observer: TrustObse
   for (const t of banded) perName.set(normalizeTagName(t.name), (perName.get(normalizeTagName(t.name)) ?? 0) + 1);
   for (const t of banded) t.sharesName = perName.get(normalizeTagName(t.name)) ?? 1;
 
+  if (!isWholeCatalogue(catalogue)) partial.add(banded);
   return banded.sort(
     (a, b) =>
       (a.band === b.band ? 0 : a.band === "profile" ? -1 : 1) || b.people - a.people || a.name.localeCompare(b.name),

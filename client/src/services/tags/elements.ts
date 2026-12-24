@@ -1,6 +1,6 @@
 /** Tag-elements and their names, cached for the session (positive only). */
 import { fetchTagEvents } from "./read";
-import { TAG_ELEMENT_KIND, tagValue, type NostrEvent } from "./shared";
+import { chunksOf, eachLimit, TAG_ELEMENT_KIND, tagValue, type NostrEvent } from "./shared";
 
 /**
  * Tag-elements, cached for the session. ACCEPTANCE C1 asks that "repeat reads
@@ -70,16 +70,16 @@ export async function resolveTagNames(
   // on the page.
   const slugs = Array.from(new Set(unresolved.map((r) => r.slug)));
   const authors = Array.from(new Set(unresolved.map((r) => r.authorPubkey)));
-  for (let i = 0; i < slugs.length; i += 200) {
+  await eachLimit(chunksOf(slugs, 200), 3, async (chunk) => {
     let events: NostrEvent[] = [];
     try {
       events = await fetchTagEvents({
         kinds: [TAG_ELEMENT_KIND],
         authors,
-        "#d": slugs.slice(i, i + 200),
+        "#d": chunk,
       });
     } catch {
-      continue; // names are cosmetic; slugs carry the meaning
+      return; // names are cosmetic; slugs carry the meaning
     }
     for (const ev of events) {
       const d = tagValue(ev, "d");
@@ -89,6 +89,14 @@ export async function resolveTagNames(
       const meta = elementMetaByCoord.get(key);
       if (meta) out.set(key, meta);
     }
-  }
+  });
   return out;
+}
+
+/** Bank a tag-element event we hold: its coordinate under its id, and its name under its coordinate. */
+export function holdElement(ev: NostrEvent): void {
+  const d = tagValue(ev, "d");
+  if (!d) return;
+  elementsById.set(ev.id, { tagAuthor: ev.pubkey, slug: d });
+  cacheElementMeta(ev.pubkey, d, ev.content);
 }

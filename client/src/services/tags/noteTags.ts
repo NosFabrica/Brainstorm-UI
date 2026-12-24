@@ -14,10 +14,18 @@ import { Z_HANDLE_PUBKEYS } from "@/config/tagging";
 import { activeAccount, requireActiveAccount, signAs } from "@/accounts/signing";
 import { fetchAllTagEvents, fetchTagEvents } from "./read";
 import { publishTagEvent, readBack } from "./publish";
-import { resolveTrust, type TrustObserver } from "./trust";
+import { resolveTrust, warmTrust, type TrustObserver } from "./trust";
 import { resolveTagNames } from "./elements";
 import { headerCoordOf, holdHeader, resolveTaggingHeaders } from "./headers";
-import { netPositive, TAG_ELEMENT_KIND, tagValue, type NostrEvent, type TagIdentity } from "./shared";
+import {
+  chunksOf,
+  eachLimit,
+  netPositive,
+  TAG_ELEMENT_KIND,
+  tagValue,
+  type NostrEvent,
+  type TagIdentity,
+} from "./shared";
 
 /**
  * Note tagging is shaped differently from profile tagging, and the difference is
@@ -181,35 +189,24 @@ export async function fetchEventTagsBatch(
 
   // One REQ per chunk, never per note. 200 keeps the filter under the size
   // most relays accept while still collapsing any realistic page to one query.
-  const candidates: NostrEvent[] = [];
-  const chunks: Array<{ target: { id: string } | { address: string }; key: "#e" | "#a"; values: string[] }> = [];
+  // Three at a time; by id and by coordinate depend on nothing of each other's.
+  warmTrust(observer);
   const byId = ids.filter((t) => !isCoordinate(t));
-  const byAddress = ids.filter(isCoordinate);
-  for (let i = 0; i < byId.length; i += 200)
-    chunks.push({ target: { id: byId[i] }, key: "#e", values: byId.slice(i, i + 200) });
-  for (let i = 0; i < byAddress.length; i += 200)
-    chunks.push({ target: { address: byAddress[i] }, key: "#a", values: byAddress.slice(i, i + 200) });
-  for (const chunk of chunks) {
-    // The SDK owns the filter's shape; we only widen `#e` (or `#a`) from one
-    // target to the chunk, which is exactly the batching the checklist asks for.
-    const filter = filterTagsAppliedToEvent({ target: chunk.target }) as Record<string, unknown>;
-    try {
-      candidates.push(...(await fetchTagEvents({ ...filter, [chunk.key]: chunk.values })));
-    } catch {
-      // Partial results beat none; the notes we couldn't ask about just show
-      // no chips, which is what an untagged note looks like anyway.
-    }
-  }
-  const coords = Array.from(idByAddress.keys());
-  for (let i = 0; i < coords.length; i += 200) {
-    const chunk = coords.slice(i, i + 200);
-    const filter = filterTagsAppliedToEvent({ target: { address: chunk[0] } }) as Record<string, unknown>;
-    try {
-      candidates.push(...(await fetchTagEvents({ ...filter, "#a": chunk })));
-    } catch {
-      // As above: an item we couldn't ask about by coordinate keeps what its id found.
-    }
-  }
+  const byAddress = Array.from(new Set([...ids.filter(isCoordinate), ...idByAddress.keys()]));
+  const asks = [
+    ...chunksOf(byId, 200).map((values) => ({ target: { id: values[0] }, key: "#e", values })),
+    ...chunksOf(byAddress, 200).map((values) => ({ target: { address: values[0] }, key: "#a", values })),
+  ];
+  const candidates = (
+    await eachLimit(asks, 3, ({ target, key, values }) => {
+      // The SDK owns the filter's shape; we only widen `#e` (or `#a`) from one
+      // target to the chunk, which is exactly the batching the checklist asks for.
+      const filter = filterTagsAppliedToEvent({ target }) as Record<string, unknown>;
+      // Partial results beat none: a note we couldn't ask about by one of its
+      // names shows what the other found, or no chips, as an untagged one does.
+      return fetchTagEvents({ ...filter, [key]: values }).catch(() => [] as NostrEvent[]);
+    })
+  ).flat();
   if (!candidates.length) return out;
 
   const deduped = latestByReplaceableKey(candidates);
@@ -217,8 +214,10 @@ export async function fetchEventTagsBatch(
   // Headers, trust and names all resolve ONCE across every note — the whole
   // point of batching. Notes on a profile tend to share tags, so this is where
   // most of the saving actually lands.
-  const headers = await resolveTaggingHeaders(deduped.map(descriptorOf).filter((c): c is string => !!c));
-  const trust = await resolveTrust(Array.from(new Set(deduped.map((ev) => ev.pubkey))), observer);
+  const [headers, trust] = await Promise.all([
+    resolveTaggingHeaders(deduped.map(descriptorOf).filter((c): c is string => !!c)),
+    resolveTrust(Array.from(new Set(deduped.map((ev) => ev.pubkey))), observer),
+  ]);
 
   const byTarget = new Map<string, NostrEvent[]>();
   for (const ev of deduped) {
@@ -383,6 +382,7 @@ export async function fetchTagNotes(
   viewerPubkey?: string,
   observer: TrustObserver = "house",
 ): Promise<TaggedNote[]> {
+  warmTrust(observer);
   let headers: NostrEvent[] = [];
   try {
     const perAuthority = await Promise.all(
@@ -551,7 +551,7 @@ export async function applyTagToEvent({
       hash8,
     },
   });
-  // Read back from the relays: whether it is there, not only whether one said OK.
+  // Read back from the relays, behind the answer: whether it is there, not only whether one said OK.
   return readBack(result);
 }
 
