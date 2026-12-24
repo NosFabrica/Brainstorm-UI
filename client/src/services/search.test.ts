@@ -58,6 +58,10 @@ const leaseMock = vi.fn(() => ({
   relay: {
     count: (...args: unknown[]) => countMock(...args),
     req: (...args: unknown[]) => reqMock(...args),
+    connected: true,
+    get lastMessageAt() {
+      return relayState.lastMessageAt;
+    },
   },
   release: () => leaseReleaseMock(),
 }));
@@ -514,6 +518,22 @@ describe("searchStream — a provisional seed", () => {
     ).toEqual(["fromRelay", "guessed"]);
   });
 
+  // Seeded from Top, a tab's best matches would otherwise sit under everything the relay sent after them.
+  it("puts a confirmed guess where the search put it, not under what came after it", async () => {
+    const { subject } = controllable();
+    const snaps: SearchSnapshot[] = [];
+    searchStream(
+      "vitor",
+      { tab: "people", pov: "nosfabrica", seed: [person("b"), person("a")], provisionalSeed: true },
+      (s) => snaps.push(s),
+    );
+    await tick();
+    for (const id of ["a", "b", "c"]) subject.next(frame(person(id).event));
+    subject.next(EOSE);
+    await tick();
+    expect(snaps.at(-1)!.hits.map((h) => h.event.id)).toEqual(["a", "b", "c"]);
+  });
+
   it("leaves an ordinary seed alone — a remembered page is an answer, not a guess", async () => {
     const { subject } = controllable();
     const snaps: SearchSnapshot[] = [];
@@ -528,6 +548,45 @@ describe("searchStream — a provisional seed", () => {
         .hits.map((h) => h.event.id)
         .sort(),
     ).toEqual(["fresh", "remembered"]);
+  });
+});
+
+describe("searchStream — a seed that is still the answer", () => {
+  const post = (id: string, created_at: number): SearchHit => ({
+    event: { id, kind: 1, pubkey: "a".repeat(64), tags: [], content: id, created_at, sig: "s" } as NostrEvent,
+    author: null,
+    rank: null,
+  });
+
+  it("shows it as answered, asks only for what is newer, puts that on top, and still turns the page", async () => {
+    const { subject } = controllable();
+    const snaps: SearchSnapshot[] = [];
+    const handle = searchStream(
+      "bitcoin sort:recent",
+      { tab: "notes", pov: "nosfabrica", limit: 2, seed: [post("n2", 20), post("n1", 10)], seedIsAnswer: true },
+      (s) => snaps.push(s),
+    );
+    expect(snaps[0]).toMatchObject({ eose: true });
+    await tick();
+    expect(asked()).toMatchObject({ since: 20 });
+    subject.next(frame(post("n3", 30).event));
+    subject.next(EOSE);
+    await tick();
+    expect(snaps.at(-1)).toMatchObject({ eose: true, exhausted: false });
+    expect(snaps.at(-1)!.hits.map((h) => h.event.id)).toEqual(["n3", "n2", "n1"]);
+    handle.more();
+    await tick();
+    expect(asked(1)).toMatchObject({ until: 10 });
+    expect(asked(1).since).toBeUndefined();
+  });
+
+  it("with nothing remembered asks in full", async () => {
+    controllable();
+    const snaps: SearchSnapshot[] = [];
+    searchStream("bitcoin", { tab: "notes", pov: "nosfabrica", seed: [], seedIsAnswer: true }, (s) => snaps.push(s));
+    await tick();
+    expect(asked().since).toBeUndefined();
+    expect(snaps.at(-1)?.eose ?? false).toBe(false);
   });
 });
 
@@ -662,6 +721,35 @@ describe("searchStream — grouped", () => {
     const alone = reqMock.mock.calls[1][0] as { kinds?: number[] }[];
     expect(alone).toHaveLength(1);
     expect(alone[0].kinds).toEqual(TAB_KINDS.notes);
+  });
+
+  // The page's people are alone on the search's own socket, so nothing is in front of them.
+  it("asks a group on the side socket, a lone stream on the search's own, and gives the lease back", async () => {
+    controllable();
+    const beside = vi.fn(() => new Observable<ReqFrame>());
+    leaseMock.mockImplementationOnce(() => ({
+      relay: { count: countMock, req: beside, connected: true, lastMessageAt: Date.now() },
+      release: () => leaseReleaseMock(),
+    }));
+    searchStream("bitcoin", { tab: "people", pov: "nosfabrica" }, () => {});
+    const stop = searchStream("bitcoin", { tab: "notes", pov: "nosfabrica", group: "search-top" }, () => {});
+    await settle();
+    expect(reqMock).toHaveBeenCalledTimes(1);
+    expect(asked().kinds).toEqual([0]);
+    expect(beside).toHaveBeenCalledTimes(1);
+    stop();
+    expect(leaseReleaseMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("sends a stream that yields after what the same turn asked, and not at all once cancelled", async () => {
+    controllable();
+    searchStream("#bitcoin", { tab: "notes", pov: "nosfabrica", yields: true }, () => {});
+    searchStream("#nostr", { tab: "notes", pov: "nosfabrica", yields: true }, () => {})();
+    searchStream("bitcoin", { tab: "people", pov: "nosfabrica" }, () => {});
+    await settle();
+    expect(reqMock).toHaveBeenCalledTimes(2);
+    expect(asked(0).kinds).toEqual([0]);
+    expect(asked(1)["#t"]).toContain("bitcoin");
   });
 
   it("leaves a kindless stream out of the group — it would swallow every event", async () => {
@@ -1594,6 +1682,43 @@ describe("suggestProfiles", () => {
     subject.next(EOSE);
     const results = await pending;
     expect(results.map((r) => r.name)).toEqual(["jack", "jane"]);
+  });
+
+  // Backspace over a letter, or the same name typed again: already answered.
+  it("answers the same words from memory for the same reader, and asks for another's", async () => {
+    const one = async (user?: string) => {
+      const { subject } = controllable();
+      const pending = suggestProfiles("memo", { pov: "mywot", userPubkey: user }, { limit: 2 });
+      await tick();
+      subject.next(frame(ev("p1", 0, "a".repeat(64), JSON.stringify({ name: "memo" }))));
+      subject.next(EOSE);
+      return pending;
+    };
+    const [me, other] = ["1".repeat(64), "2".repeat(64)];
+    await one(me);
+    expect(reqMock).toHaveBeenCalledTimes(1);
+    expect((await one(me)).map((r) => r.name)).toEqual(["memo"]);
+    expect(reqMock).toHaveBeenCalledTimes(1);
+    await one(other);
+    expect(reqMock).toHaveBeenCalledTimes(2);
+  });
+
+  it("remembers nothing of an answer that was cut short or found nobody", async () => {
+    const { subject } = controllable();
+    const controller = new AbortController();
+    const cut = suggestProfiles("cutshort", { pov: "nosfabrica" }, { signal: controller.signal });
+    await tick();
+    subject.next(frame(ev("p1", 0, "a".repeat(64), JSON.stringify({ name: "cutshort" }))));
+    controller.abort();
+    await cut;
+    const empty = suggestProfiles("cutshort", { pov: "nosfabrica" });
+    await tick();
+    expect(reqMock).toHaveBeenCalledTimes(2);
+    subject.next(EOSE);
+    expect(await empty).toEqual([]);
+    void suggestProfiles("cutshort", { pov: "nosfabrica" }, { timeoutMs: 10 });
+    await tick();
+    expect(reqMock).toHaveBeenCalledTimes(3);
   });
 
   it("closes its relay subscription as soon as the caller aborts", async () => {
@@ -2739,7 +2864,7 @@ describe("fetchNoteEngagement", () => {
   it("asks on the shared side socket, not the search's own, and gives it back once answered", async () => {
     const sideCount = vi.fn(() => of({ count: 2 }));
     leaseMock.mockReturnValueOnce({
-      relay: { count: sideCount, req: (...args: unknown[]) => reqMock(...args) },
+      relay: { count: sideCount, req: (...args: unknown[]) => reqMock(...args), connected: true, lastMessageAt: 0 },
       release: () => leaseReleaseMock(),
     });
     await expect(fetchNoteEngagement("e".repeat(64))).resolves.toEqual({ zaps: 2, replies: 2 });

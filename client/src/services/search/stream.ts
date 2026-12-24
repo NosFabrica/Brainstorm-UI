@@ -5,7 +5,7 @@
 import type { NostrEvent } from "nostr-tools";
 import { RelayClosedError } from "applesauce-relay";
 import { isAuthRequiredReason } from "@/lib/relayPool";
-import type { Relay, RelayReqMessage } from "applesauce-relay";
+import type { RelayReqMessage } from "applesauce-relay";
 import { reportSearchFailure } from "@/lib/serverStatus";
 import { searchRelay } from "@/lib/searchRelay";
 import { EVENT_LISTS } from "@/config/events";
@@ -20,6 +20,7 @@ import { isExpired } from "@/lib/nip40";
 import { readProfileRows } from "@/lib/eventCache";
 import { addressOf, beats } from "@/lib/newestPerAddress";
 import { askMintReviewsOnly, bandKindsForTab, kindsForTab, tagsForTab } from "./tabs";
+import { besideSearch, type SearchSocket } from "./sideSocket";
 import type { SearchGroup, SearchHandle, SearchHit, SearchParams, SearchSnapshot } from "./types";
 import {
   isMember,
@@ -102,7 +103,7 @@ const pendingGroups = new Map<SearchGroup, PendingGroup>();
  * for; EOSE, CLOSED and errors reach every member of its REQ.
  */
 function joinGroupReq(
-  relay: Pick<Relay, "req">,
+  relay: Pick<SearchSocket, "req">,
   key: SearchGroup,
   filter: import("nostr-tools").Filter,
   handlers: { next: GroupMember["next"]; error: GroupMember["error"] },
@@ -301,7 +302,8 @@ export function searchStream(
   // Paging state — the page's end, whether another is on its way, and
   // whether the relay has anything left to give. Hits are deduped by id
   // across pages (and against the seed); `oldest` is the recent-sort cursor.
-  let eose = false;
+  const seedIsAnswer = !!params.seedIsAnswer && !!params.seed?.length;
+  let eose = seedIsAnswer;
   let loadingMore = false;
   let exhausted = false;
   // Keyed by address (lib/newestPerAddress): a regular event's is its id, a replaceable's or
@@ -361,8 +363,8 @@ export function searchStream(
   };
 
   void (async () => {
-    const relay = searchRelay();
-    if (!relay) {
+    const main = searchRelay();
+    if (!main) {
       emit({ error: "Search is not configured" });
       return;
     }
@@ -379,6 +381,11 @@ export function searchStream(
     if (filters.length === 0) {
       emit({ hits: [], eose: true, timeMs: 0, exhausted: true });
       return;
+    }
+    const relay: SearchSocket = params.group || params.beside ? besideSearch(main) : main;
+    if (params.yields) {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      if (cancelled) return;
     }
     // What the deadline, the sort probe and the paging cursor read: every filter of a union
     // carries the same words, window and lens.
@@ -604,6 +611,15 @@ export function searchStream(
             if (owner >= 0) filterOldest[owner] = Math.min(filterOldest[owner], relayCopy.created_at);
             oldest = Math.min(oldest, relayCopy.created_at);
             const address = addressOf(event);
+            // A guess the search confirms takes the place the search gives it.
+            if (params.provisionalSeed && !closeAtEose && !eose && seeded.delete(event.id)) {
+              const at = hits.findIndex((h) => h.event.id === event.id);
+              if (at >= 0) {
+                hits.splice(insertAt++, 0, ...hits.splice(at, 1));
+                emitSoon();
+              }
+              return;
+            }
             if (seen.has(address)) {
               // A newer version of an address already on screen takes its row.
               const at = hits.findIndex((h) => addressOf(h.event) === address);
@@ -645,7 +661,10 @@ export function searchStream(
             // page with nothing new is the end too, and for a union it is the ONLY end: the
             // filters are short independently, so their total says nothing.
             // Walking back, each filter is short on its own and the list ends when all are.
-            if (walksBack) {
+            // One that only asked what is new says nothing about what is older.
+            if (seedIsAnswer && !closeAtEose) {
+              // nothing learned
+            } else if (walksBack) {
               members.forEach((m, j) => {
                 if ((receivedBy.get(m) ?? 0) < (page[j].limit ?? pageLimit)) filterDone[m] = true;
               });
@@ -704,8 +723,9 @@ export function searchStream(
       openPage(next, true, members);
     };
 
+    const newest = seedIsAnswer ? Math.max(...seed.map((h) => h.event.created_at)) : 0;
     openPage(
-      filters,
+      seedIsAnswer ? filters.map((f) => ({ ...f, since: Math.max(f.since ?? 0, newest) })) : filters,
       false,
       filters.map((_, i) => i),
     );

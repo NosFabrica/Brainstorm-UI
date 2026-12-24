@@ -14,7 +14,7 @@ import type { MapCategory } from "@/lib/treasureMapCards";
 import { pool } from "@/lib/relayPool";
 import { eventStore } from "@/lib/eventStore";
 import { searchRelay } from "@/lib/searchRelay";
-import { searchOnce } from "@/lib/searchOnce";
+import { searchOnce, type SearchOnceOptions } from "@/lib/searchOnce";
 import type { Filter as NostrFilter } from "applesauce-core/helpers/filter";
 import { wantProfile } from "@/services/authorProfileQueue";
 import { CONTENT_RELAYS, PROFILE_RELAYS, SEARCH_RELAY } from "@/lib/relays";
@@ -1110,8 +1110,20 @@ export async function fetchIndexesListing(
 export function fetchFromSearchRelayByFilters(
   filters: Record<string, unknown>[],
   timeoutMs: number,
+  {
+    relay,
+    onAnswered,
+  }: {
+    /** The socket to ask on, when not the search's own (lib/searchOnce). */
+    relay?: SearchOnceOptions["relay"];
+    /** Called when the relay finished its answer (EOSE), before this resolves. */
+    onAnswered?: () => void;
+  } = {},
 ): Promise<NostrEvent[]> {
-  return querySearchRelay(filters, timeoutMs).then((r) => r.events);
+  return querySearchRelay(filters, timeoutMs, { relay }).then((r) => {
+    if (r.answered) onAnswered?.();
+    return r.events;
+  });
 }
 
 /**
@@ -1127,11 +1139,14 @@ export function querySearchRelay(
   {
     stop,
     onEvent,
+    relay,
   }: {
     /** Ends the ask early, keeping what arrived: for an answer found elsewhere first. */
     stop?: Observable<unknown>;
     /** Each event as it arrives (and is stored), before the ask ends. */
     onEvent?: (event: NostrEvent) => void;
+    /** The socket to ask on, when not the search's own. */
+    relay?: SearchOnceOptions["relay"];
   } = {},
 ): Promise<{ events: NostrEvent[]; answered: boolean }> {
   // One filter goes on the wire as one filter: only a batch needs the array.
@@ -1141,7 +1156,7 @@ export function querySearchRelay(
     search: typeof f.search === "string" && f.search.trim() ? `${f.search.trim()} include:spam` : "include:spam",
   })) as NostrFilter[];
   // Each event through the store; what comes back is the store's kept copy (lib/searchOnce).
-  return searchOnce(asked.length === 1 ? asked[0] : asked, { timeoutMs, stop, onEvent });
+  return searchOnce(asked.length === 1 ? asked[0] : asked, { timeoutMs, stop, onEvent, relay });
 }
 
 /** Events by id from the search relay, as the store kept them (lib/searchOnce). */

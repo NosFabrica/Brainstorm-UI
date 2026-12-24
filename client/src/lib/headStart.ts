@@ -13,8 +13,10 @@ interface HeadStart {
   tab?: "top" | "all";
   events: NostrEvent[];
   eose: boolean;
-  /** The relay said EOSE — one REQ, one EOSE, so every filter finished. */
+  /** The relay said EOSE to every REQ, so every filter finished. */
   complete?: boolean;
+  /** Top's people finished: their REQ is their own, and first. */
+  peopleComplete?: boolean;
   /** It ended without an answer (refused, no Perspective, the socket gone). */
   failed?: boolean;
   /** Told every frame of the head start's own REQ as it arrives. */
@@ -26,6 +28,8 @@ interface HeadStart {
 export interface HeadStartResult {
   events: NostrEvent[];
   complete: boolean;
+  /** The people did, whatever the rest is still doing. */
+  peopleComplete: boolean;
 }
 
 /** A relay subscription's messages, as `searchStream` reads them from `relay.req`. */
@@ -36,6 +40,8 @@ export type PageObserver = { next: (msg: PageMessage) => void; error: (err: unkn
  * `release` lets it go unfollowed — a search cancelled before its first page opened.
  */
 export type FirstPage = ((observer: PageObserver) => { unsubscribe: () => void }) & { release: () => void };
+
+const NOTHING: HeadStartResult = { events: [], complete: false, peopleComplete: false };
 
 let taken = false;
 
@@ -63,23 +69,23 @@ function release(head: HeadStart): void {
  */
 export function takeHeadStart(query: string, tab: "top" | "all" = "top"): HeadStartResult {
   const head = parked();
-  if (!head || taken) return { events: [], complete: false };
+  if (!head || taken) return NOTHING;
   taken = true;
   // Whether or not the answer is wanted, nobody else is coming for it.
   release(head);
-  if (head.query !== query || (head.tab ?? "top") !== tab) return { events: [], complete: false };
-  // The store verifies signatures and throws on a bad one; the head start is
+  if (head.query !== query || (head.tab ?? "top") !== tab) return NOTHING;
+  // The store verifies signatures and refuses a bad one; the head start is
   // unverified wire data, so one bad event must not take the page with it.
   const good: NostrEvent[] = [];
   for (const event of head.events) {
     try {
-      eventStore.add(event);
-      good.push(event);
+      const kept = eventStore.add(event);
+      if (kept) good.push(kept);
     } catch {
       /* not a real event — drop it */
     }
   }
-  return { events: good, complete: !!head.complete };
+  return { events: good, complete: !!head.complete, peopleComplete: !!(head.complete || head.peopleComplete) };
 }
 
 /**

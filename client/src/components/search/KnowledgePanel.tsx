@@ -219,6 +219,7 @@ function KnowledgePanelBody({
   onPerson?: (person: SearchResult | null) => void;
   /** The results page's tab switch: a content chip in the panel changes the tab in place. */
   onTab?: (tab: string) => void;
+  /** Opens a person's profile, navigating there itself. Without it the panel's links do. */
   onOpen?: (person: SearchResult) => void;
   /** A kind's own page (its card's See all): Places, for a town's places at the head of the panel. */
   onOpenKind?: (key: string) => void;
@@ -287,6 +288,7 @@ function KnowledgePanelBody({
   // Settled the way a section counts it: answered, or failed (sections.tsx).
   const eventsSettled = !!sections?.events && (sections.events.eose || !!sections.events.error);
   const hasSections = !!sections;
+  const peopleSettled = !!sections?.people?.eose;
   // The topic, apps, events and NIP probes are three more searches across seven
   // relays; where the panel folds to a strip anyway — phones, which is where a
   // poor connection lives — they wait for the tap. Latched, so a width change
@@ -389,7 +391,7 @@ function KnowledgePanelBody({
     const scoped = scope?.pubkey;
     if (scope && scoped) {
       let scopedAlive = true;
-      void suggestProfiles(scope.token, { pov, userPubkey }, { limit: 1 }).then((people) => {
+      void suggestProfiles(scope.token, { pov, userPubkey }, { limit: 1, beside: true }).then((people) => {
         if (!scopedAlive) return;
         const who = people.find((p) => p.pubkey === scoped);
         if (who) foundPerson(who);
@@ -408,13 +410,18 @@ function KnowledgePanelBody({
     // panel reads its answer instead of asking again.
     if (hasSections) {
       if (sectionPerson && isStrongMatch(query, sectionPerson)) foundPerson(sectionPerson);
+      // People came and the first isn't who the words name: a tab opened next needn't ask again.
+      else if (sectionPerson && peopleSettled) personAnswered.current = askedKey;
       return;
     }
     let alive = true;
+    // On the side socket: a tab's own search goes out in this same commit, after this.
     // Otherwise the person lookup always runs — it is one search, and it is what
     // puts the strip on screen; without it a folded panel has nothing to tap open.
-    void suggestProfiles(query, { pov, userPubkey }, { limit: 3 }).then((people) => {
+    void suggestProfiles(query, { pov, userPubkey }, { limit: 3, beside: true }).then((people) => {
       if (!alive) return;
+      // Nobody at all may be a relay that didn't answer: only people settle it.
+      if (people.length) personAnswered.current = askedKey;
       const top = people[0];
       if (top && isStrongMatch(query, top)) foundPerson(top);
     });
@@ -422,7 +429,7 @@ function KnowledgePanelBody({
       alive = false;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [query, pov, userPubkey, hasSections, sectionPersonKey, active]);
+  }, [query, pov, userPubkey, hasSections, sectionPersonKey, peopleSettled, active]);
 
   // The rest of the panel: topic, apps, upcoming events, or a NIP page. Its own
   // effect, so turning the probes on never re-runs the person lookup above or
@@ -448,7 +455,7 @@ function KnowledgePanelBody({
     const tag = tagCandidate(query);
     const cancelTopic =
       tag && topicAnswered.current !== askedKey
-        ? searchStream(`#${tag}`, { tab: "notes", pov, userPubkey, limit: 24 }, (snapshot) => {
+        ? searchStream(`#${tag}`, { tab: "notes", pov, userPubkey, limit: 24, yields: true }, (snapshot) => {
             if (!alive || !snapshot.eose) return;
             topicAnswered.current = askedKey;
             const fresh = snapshot.hits.some((h) => h.event.created_at >= Date.now() / 1000 - TOPIC_FRESH_SECONDS);
@@ -490,7 +497,7 @@ function KnowledgePanelBody({
     let alive = true;
     const cancel = searchStream(
       `${query} sort:recent`,
-      { tab: "events", pov, userPubkey, limit: 60, band: true },
+      { tab: "events", pov, userPubkey, limit: 60, band: true, beside: true },
       (snapshot) => {
         if (!alive || !snapshot.eose) return;
         eventsAnswered.current = askedKey;
@@ -579,7 +586,6 @@ function KnowledgePanelBody({
                 </span>
                 <Link
                   href={`/p/${person.npub}/selling`}
-                  onClick={() => onOpen?.(person)}
                   className="text-[11px] font-medium text-brand-deep hover:underline dark:text-brand-link"
                   data-testid="person-selling-more"
                 >
@@ -638,7 +644,7 @@ function KnowledgePanelBody({
                 {personTracks.length > 0 ? (
                   <Link
                     href={`/p/${person.npub}`}
-                    onClick={() => onOpen?.(person)}
+                    onClick={openFromLink}
                     className="text-[11px] font-medium text-brand-deep hover:underline dark:text-brand-link"
                     data-testid="person-music-more"
                   >
@@ -702,8 +708,15 @@ function KnowledgePanelBody({
     if (!person) return;
     const target = ev.target as HTMLElement | null;
     if (target?.closest("a, button")) return;
-    onOpen?.(person);
-    navigate(`/p/${person.npub}`);
+    if (onOpen) onOpen(person);
+    else navigate(`/p/${person.npub}`);
+  };
+  // `onOpen` goes to the profile itself, so the link must not go there as well: two history
+  // entries, and the first Back does nothing. A modified click never gets here (wouter's Link).
+  const openFromLink = (ev: React.MouseEvent) => {
+    if (!person || !onOpen) return;
+    ev.preventDefault();
+    onOpen(person);
   };
   // Topic voices wear the same rings as every avatar in the app.
   const voiceScoreOf = useAuthorScores(topicHits ? [...new Set(topicHits.map((h) => h.event.pubkey))].slice(0, 8) : []);
@@ -1060,7 +1073,7 @@ function KnowledgePanelBody({
         )}
         <Link
           href={`/p/${person.npub}`}
-          onClick={() => onOpen?.(person)}
+          onClick={openFromLink}
           className="mt-3.5 inline-flex items-center gap-1.5 rounded-full bg-brand-primary px-4 py-1.5 text-xs font-semibold text-white transition-opacity hover:opacity-90 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-accent/50"
           data-testid="knowledge-panel-profile"
         >

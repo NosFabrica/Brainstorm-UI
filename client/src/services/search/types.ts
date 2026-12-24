@@ -66,13 +66,26 @@ export interface SearchParams {
    */
   provisionalSeed?: boolean;
   /**
+   * The seed is the relay's own answer, a moment old (lib/searchMemory): shown as answered, and the
+   * first page asks only for what is newer than its newest, staying open for what comes. Its next
+   * page turns as ever.
+   */
+  seedIsAnswer?: boolean;
+  /**
    * Streams naming the same group share ONE REQ — one filter each, events
    * routed back by kind. The relay works a socket's REQs as a queue, so the
    * Top page's eight sections were eight turns in it (probed
    * 2026-09-16: 5,145ms vs 2,514ms for the same 75 events). Only the first
-   * page joins; a "more" page opens its own REQ as before.
+   * page joins; a "more" page opens its own REQ as before. The group is asked
+   * on the side socket (services/search/sideSocket): the relay answers a shared
+   * REQ only when nearly all of it is ready, and on the search's own socket the
+   * page's people waited behind it (1,087ms against 157ms, probed 2026-12-24).
    */
   group?: SearchGroup;
+  /** Asked on the side socket (services/search/sideSocket), so it never queues in front of the search itself. */
+  beside?: boolean;
+  /** Goes out after whatever else is asked in the same turn: a probe the page can wait for. */
+  yields?: boolean;
   /**
    * Exactly these kinds, in place of the tab's — Top's section for a
    * typed kind that none of its sections carry. Not intersected with the

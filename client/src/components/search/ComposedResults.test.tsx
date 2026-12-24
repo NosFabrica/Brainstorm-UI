@@ -317,10 +317,82 @@ describe("ComposedResults — media-rich sections", () => {
     expect(calls.find((c) => c.params.tab === "notes")?.params.seed?.map((h) => h.event.id)).toEqual(["kept"]);
   });
 
-  it("asks for every section on one shared subscription", () => {
+  it("coming back within the minute asks only for what is new, and says when the page was answered", () => {
+    const note = hitOf(ev("kept", 1, "9".repeat(64), "still here"), "sam");
+    const page = (answeredAt?: number, onSectionHits = vi.fn()) =>
+      render(
+        <ComposedResults
+          query="liverpool"
+          pov="nosfabrica"
+          onTabChange={vi.fn()}
+          seeds={{ notes: [note] }}
+          answeredAt={answeredAt}
+          onSectionHits={onSectionHits}
+        />,
+      );
+    const at = Date.now() - 5000;
+    const kept = vi.fn();
+    const fresh = page(at, kept);
+    expect(sectionCall("notes").params.since).toBe(note.event.created_at);
+    // Nothing was held for Music, so it is asked in full.
+    expect(sectionCall("music").params.since).toBeUndefined();
+    fresh.unmount();
+    expect(kept).toHaveBeenCalledWith(expect.anything(), at);
+
+    calls = [];
+    const later = vi.fn();
+    const old = page(undefined, later);
+    expect(sectionCall("notes").params.since).toBeUndefined();
+    old.unmount();
+    // Left before every section had answered: not an answer to stand on.
+    expect(later).toHaveBeenCalledWith(expect.anything(), undefined);
+  });
+
+  it("doesn't take the last words' answers for the new words'", () => {
+    const kept = vi.fn();
+    const page = (query: string) => (
+      <ComposedResults query={query} pov="nosfabrica" onTabChange={vi.fn()} onSectionHits={kept} />
+    );
+    const view = render(page("liverpool"));
+    act(() => calls.forEach((c) => c.emit({ hits: [], eose: true, timeMs: 5 })));
+    view.rerender(page("everton"));
+    view.unmount();
+    expect(kept).toHaveBeenLastCalledWith(expect.anything(), undefined);
+
+    calls = [];
+    const whole = render(page("chelsea"));
+    act(() => calls.forEach((c) => c.emit({ hits: [], eose: true, timeMs: 5 })));
+    whole.unmount();
+    expect(kept).toHaveBeenLastCalledWith(expect.anything(), expect.any(Number));
+  });
+
+  it("starts loading a person's profile while the pointer is on their face", async () => {
+    const [enter, leave] = [vi.fn(), vi.fn()];
+    render(
+      <ComposedResults
+        query="kop"
+        pov="nosfabrica"
+        onTabChange={vi.fn()}
+        onPrefetchEnter={enter}
+        onPrefetchLeave={leave}
+      />,
+    );
+    const pk = "a".repeat(64);
+    sectionCall("people").emit({ hits: [hitOf(ev("p1", 0, pk, "{}"), "kop")], eose: true, timeMs: 5 });
+    const face = await screen.findByTestId(`serp-person-${pk.slice(0, 8)}`);
+    fireEvent.mouseEnter(face);
+    expect(enter).toHaveBeenCalledWith(expect.objectContaining({ pubkey: pk }));
+    fireEvent.mouseLeave(face);
+    expect(leave).toHaveBeenCalledTimes(1);
+  });
+
+  // A shared REQ answers only when nearly all of it is ready, so the people go on their own.
+  it("asks for the people on their own, first, and every other section on one shared subscription", () => {
     render(<ComposedResults query="liverpool" pov="nosfabrica" onTabChange={vi.fn()} />);
     expect(calls.length).toBeGreaterThan(1);
-    expect(calls.every((c) => c.params.group === "search-top")).toBe(true);
+    expect(calls[0].params).toMatchObject({ tab: "people" });
+    expect(calls[0].params.group).toBeUndefined();
+    expect(calls.slice(1).every((c) => c.params.group === "search-top")).toBe(true);
   });
 
   it("says it is loading once, through the skeletons", () => {

@@ -42,6 +42,7 @@ import { useSearchPriority } from "@/hooks/useSearchPriority";
 import { useDictionary } from "@/hooks/useDictionary";
 import type { ListKindSearch, PreviewSlot } from "@/hooks/useListKinds";
 import { KIND_INFO, kindOf, useWhenIdle, type KindParts } from "@/components/items/listKinds";
+import type { ResolvedConcept } from "@/lib/conceptResolution";
 import { presentItem, type ItemPresentation } from "@/lib/itemPresentation";
 import { coversTitle, matchListItems, wordsToFind } from "@/lib/listSearch";
 import { orderByTrust } from "@/lib/itemEngagement";
@@ -69,6 +70,26 @@ import { fetchAreaEvents, fetchTownEvents } from "@/services/townEvents";
 import { cellsCovering } from "@/lib/geohash";
 
 type Item = { id: string; kind: number; pubkey: string; tags: string[][] };
+
+const readings = new WeakMap<ResolvedConcept, (item: { tags: string[][] }) => ItemPresentation>();
+
+/** How this list's cards read an item, each item read once: every keystroke matches the whole list again. */
+function readerOf(resolved: ResolvedConcept): (item: { tags: string[][] }) => ItemPresentation {
+  let read = readings.get(resolved);
+  if (!read) {
+    const shown = new WeakMap<object, ItemPresentation>();
+    read = (item) => {
+      let card = shown.get(item);
+      if (!card) {
+        card = tierThreePresentation(item, resolved, presentItem(item, resolved.governing));
+        shown.set(item, card);
+      }
+      return card;
+    };
+    readings.set(resolved, read);
+  }
+  return read;
+}
 
 /** One item as search shows it: how its card reads it, where it opens, and for a place, the place. */
 export interface KindHit {
@@ -119,7 +140,7 @@ function useKindHits(
   const hits = useMemo(() => {
     if (!resolved || !items.data || (!browse && words.length === 0)) return [];
     const definition = resolved.governing;
-    const read = (item: { tags: string[][] }) => tierThreePresentation(item, resolved, presentItem(item, definition));
+    const read = readerOf(resolved);
     // The relay's matches first, then what the page read and they don't repeat (by address).
     const loaded = items.data as Item[];
     const extra = (matches.data ?? []) as Item[];

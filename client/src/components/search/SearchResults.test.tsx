@@ -4889,6 +4889,59 @@ describe("coming back to a search", () => {
     jump.mockRestore();
     Object.defineProperty(window, "scrollY", { value: 0, configurable: true });
   });
+
+  const row = (id: string) => ({
+    event: ev(id, 1, "a".repeat(64), `text ${id}`),
+    author: author("a".repeat(64), "alice"),
+    rank: null,
+  });
+  const streamOf = (tab: string) =>
+    allStreams
+      .filter((c) => !isPanelProbe(c.query, c.params))
+      .filter((c) => c.params.tab === tab)
+      .at(-1)! as (typeof allStreams)[number] & { params: Record<string, unknown> };
+
+  it("asks only for what is new when the relay had finished under a minute ago, and in full when it hadn't", async () => {
+    setUrlTab("notes");
+    const first = render(<SearchResults query="whole" pov="nosfabrica" />);
+    emit({ hits: [row("w1")], eose: true });
+    await screen.findByText("text w1");
+    first.unmount();
+    const second = render(<SearchResults query="whole" pov="nosfabrica" />);
+    expect(streamOf("notes").params.seedIsAnswer).toBe(true);
+    second.unmount();
+
+    const cut = render(<SearchResults query="cut" pov="nosfabrica" />);
+    emit({ hits: [row("c1")], eose: false });
+    await screen.findByText("text c1");
+    cut.unmount();
+    render(<SearchResults query="cut" pov="nosfabrica" />);
+    expect(streamOf("notes").params.seedIsAnswer).toBeUndefined();
+    expect(streamOf("notes").params.seed).toHaveLength(1);
+  });
+
+  it("opens a tab from Top on what Top's section showed, as a guess the tab's own answer settles", async () => {
+    render(<SearchResults query="fromtop" pov="nosfabrica" />);
+    act(() => streamOf("notes").cb({ hits: [row("t1")], eose: true, timeMs: 1, error: null }));
+    await screen.findByText("text t1");
+    fireEvent.click(screen.getByTestId("search-tab-notes"));
+    expect(await screen.findByText("text t1")).toBeInTheDocument();
+    expect(streamOf("notes").params).toMatchObject({ provisionalSeed: true });
+    expect(streamOf("notes").params.seed).toHaveLength(1);
+  });
+
+  it("starts a tab's search when it is pressed, and opens the tab on it without asking again", async () => {
+    render(<SearchResults query="pressed" pov="nosfabrica" />);
+    const button = screen.getByTestId("search-tab-notes");
+    fireEvent.pointerDown(button);
+    const started = streamOf("notes");
+    expect(started.params.beside).toBe(true);
+    const asked = allStreams.length;
+    fireEvent.click(button);
+    expect(allStreams.slice(asked).filter((c) => c.params.tab === "notes")).toHaveLength(0);
+    act(() => started.cb({ hits: [row("p1")], eose: true, timeMs: 1, error: null }));
+    expect(await screen.findByText("text p1")).toBeInTheDocument();
+  });
 });
 
 // The search relay is down: the results area says so — the box, the tabs

@@ -17,7 +17,14 @@ vi.mock("@/lib/eventStore", () => ({
   // lib/eventStore's verified-deletion seam (useStoreEvents reads it): nothing deleted here.
   isDeleted: () => false,
   deletions$: { subscribe: () => ({ unsubscribe: () => {} }) },
-  eventStore: { add: (e: NostrEvent) => added.push(e) },
+  eventStore: {
+    // As the store answers: the event it keeps, or null for one it refuses.
+    add: (e: NostrEvent) => {
+      if (e.sig === "forged") return null;
+      added.push(e);
+      return e;
+    },
+  },
 }));
 
 const ev = (id: string, kind: number): NostrEvent =>
@@ -67,8 +74,19 @@ describe("takeHeadStart", () => {
     expect(takeHeadStart("bitcoin").complete).toBe(false);
   });
 
+  it("leaves out an event the store refuses: a bad signature is no result", () => {
+    park("bitcoin", [ev("a", 1), { ...ev("b", 1), sig: "forged" }]);
+    expect(takeHeadStart("bitcoin").events.map((e) => e.id)).toEqual(["a"]);
+  });
+
+  it("says when the people finished, though the rest had not", () => {
+    park("bitcoin", [ev("a", 0)], false);
+    (window as unknown as { __headStart: { peopleComplete: boolean } }).__headStart.peopleComplete = true;
+    expect(takeHeadStart("bitcoin")).toMatchObject({ complete: false, peopleComplete: true });
+  });
+
   it("is quiet when there was no head start at all", () => {
-    expect(takeHeadStart("bitcoin")).toEqual({ events: [], complete: false });
+    expect(takeHeadStart("bitcoin")).toEqual({ events: [], complete: false, peopleComplete: false });
   });
 });
 
@@ -183,6 +201,49 @@ describe("the inline script in index.html", () => {
         limit: TOP_SECTIONS[tab].limit,
       })),
     );
+  });
+
+  // The relay sends a REQ of several filters only when nearly all of it is ready.
+  it("asks for the people on their own, first, and is complete once both answers are", async () => {
+    const script = html.match(/<script>\s*(\(function \(\) \{[\s\S]*?\}\)\(\);)\s*<\/script>/g)!.at(-1)!;
+    const sent: unknown[][] = [];
+    let socket!: { onopen: () => void; onmessage: (e: { data: string }) => void; readyState: number };
+    vi.stubGlobal(
+      "WebSocket",
+      class {
+        readyState = 1;
+        constructor() {
+          socket = this as unknown as typeof socket;
+        }
+        send(frame: string) {
+          sent.push(JSON.parse(frame));
+        }
+        close() {}
+      },
+    );
+    const w = window as unknown as { __ENV__?: unknown; __headStart?: Record<string, unknown> };
+    w.__ENV__ = { VITE_SEARCH_RELAY_URL: "wss://search.example", VITE_HOUSE_OBSERVER: "a".repeat(64) };
+    window.history.replaceState({}, "", "/?q=bitcoin");
+    try {
+      new Function(script.replace(/<\/?script>/g, ""))();
+      socket.onopen();
+      await new Promise((r) => setTimeout(r, 0));
+      expect(sent.map((f) => f[1])).toEqual(["head", "rest"]);
+      expect(sent[0].slice(2)).toEqual([{ kinds: [0], search: `bitcoin observer:${"a".repeat(64)}`, limit: 8 }]);
+      expect(sent[1]).toHaveLength(2 + 7);
+      const say = (...frame: unknown[]) => socket.onmessage({ data: JSON.stringify(frame) });
+      say("EVENT", "head", ev("p", 0));
+      say("EOSE", "head");
+      expect(w.__headStart).toMatchObject({ peopleComplete: true, complete: false, eose: false });
+      say("EVENT", "rest", ev("n", 1));
+      say("EOSE", "rest");
+      expect(w.__headStart).toMatchObject({ complete: true, eose: true });
+      expect((w.__headStart!.events as NostrEvent[]).map((e) => e.id)).toEqual(["p", "n"]);
+    } finally {
+      vi.unstubAllGlobals();
+      delete w.__ENV__;
+      window.history.replaceState({}, "", "/");
+    }
   });
 
   it("asks Latest at the same trust floor the app does", () => {

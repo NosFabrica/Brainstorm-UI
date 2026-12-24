@@ -79,3 +79,8 @@ browser) behaves exactly as the app did before.
 The freshness window is the knob that matters: shorter means more relay asks,
 longer means a changed name lingers. An hour is a guess informed by how rarely
 profiles change, not a measurement.
+
+**Amended (2026-12-24).** The Dictionary's lists (Books, Places: public list items, 1–2 MB a list) are kept
+too, in a database of their own (`lib/listCache.ts`), so five hundred items never push out the profiles
+and relay lists. A kept list is shown at once, then refreshed with what was added, deleted or overwritten
+since a week before it was last read whole, and read whole again after a day (`services/listReads.ts`).

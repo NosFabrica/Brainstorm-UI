@@ -605,7 +605,7 @@ describe("typing in the home search", () => {
     for (let i = 1; i <= word.length; i++) {
       typeInBox(word.slice(0, i));
       act(() => {
-        vi.advanceTimersByTime(200);
+        vi.advanceTimersByTime(100);
       });
     }
   };
