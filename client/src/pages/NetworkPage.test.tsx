@@ -6,7 +6,7 @@
  * and the toggle on it changes which perspective the connections are asked for.
  */
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
 import { Router } from "wouter";
 import { memoryLocation } from "wouter/memory-location";
 import { TooltipProvider } from "@/components/ui/tooltip";
@@ -109,6 +109,7 @@ vi.mock("@/hooks/useSelf", async (orig) => ({
 }));
 
 import NetworkPage from "./NetworkPage";
+import { installHistory, writeView } from "@/lib/historyState";
 import { accountKey } from "@/lib/accountStorage";
 
 function show() {
@@ -234,11 +235,16 @@ describe("NetworkPage opening", () => {
     "comes back to a page whose rows are still to load as loading, not blank (failed: %s)",
     async (failed) => {
       Object.assign(rows, { on: true, more: true, failed });
-      window.history.replaceState({ bsPage: { page: 4 } }, "", "/network");
-      show();
-      await screen.findByTestId("card-network-filters");
-      // One that couldn't be loaded isn't waited for.
-      expect(screen.queryAllByTestId("grid-network-skeleton")).toHaveLength(failed ? 0 : 1);
+      const uninstall = installHistory();
+      try {
+        writeView("network.page", 4);
+        show();
+        await screen.findByTestId("card-network-filters");
+        // One that couldn't be loaded isn't waited for.
+        expect(screen.queryAllByTestId("grid-network-skeleton")).toHaveLength(failed ? 0 : 1);
+      } finally {
+        uninstall();
+      }
     },
   );
 
@@ -258,22 +264,16 @@ describe("NetworkPage opening", () => {
     expect(nextPageAsked).toHaveBeenCalledTimes(1);
   });
 
-  it("comes back to the group it was left on, and opens a new visit on the first", async () => {
-    const first = show();
-    fireEvent.click(await screen.findByTestId("button-filter-muted_by"));
-    await waitFor(() => expect(window.history.state?.bsPage?.group).toBe("muted_by"));
-    first.unmount();
-
-    connectionsAsked.mockClear();
-    const again = show();
+  it("opens on the group its address names, and asks for no other", async () => {
+    const { hook } = memoryLocation({ path: "/network" });
+    renderWithProviders(
+      <TooltipProvider>
+        <Router hook={hook} searchHook={() => "group=muted_by"}>
+          <NetworkPage />
+        </Router>
+      </TooltipProvider>,
+    );
     await waitFor(() => expect(connectionsAsked).toHaveBeenCalledWith("muted_by", false));
     expect(connectionsAsked).not.toHaveBeenCalledWith("followed_by", false);
-    again.unmount();
-
-    connectionsAsked.mockClear();
-    window.history.pushState(null, "", "/network");
-    show();
-    await waitFor(() => expect(connectionsAsked).toHaveBeenCalledWith("followed_by", false));
-    expect(connectionsAsked).not.toHaveBeenCalledWith("muted_by", false);
   });
 });

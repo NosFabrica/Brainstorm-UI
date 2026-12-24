@@ -3,6 +3,7 @@
  * and one at /screens/:id, run as it is opened. No model is asked for either.
  */
 import { useState } from "react";
+import { UpLink } from "@/components/UpLink";
 import { Link, Redirect, useLocation, useParams } from "wouter";
 import { ArrowLeft, LayoutDashboard, Trash2 } from "lucide-react";
 import { logout } from "@/accounts/login-flow";
@@ -29,12 +30,12 @@ function OneScreen({ me, kept }: { me: string; kept: KeptScreen }) {
   const { acts, dialog } = usePageActs(me, kept.id);
   return (
     <>
-      <Link
+      <UpLink
         href="/screens"
         className="mb-6 inline-flex items-center gap-2 rounded text-sm text-slate-500 hover:text-brand-deep dark:text-slate-400 dark:hover:text-white"
       >
         <ArrowLeft className="h-4 w-4" aria-hidden /> Your screens
-      </Link>
+      </UpLink>
       <h1 className={cn(TITLE, "mb-4")}>{kept.title}</h1>
       <ScreenPane
         me={me}

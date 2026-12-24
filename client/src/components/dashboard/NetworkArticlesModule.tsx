@@ -1,4 +1,5 @@
-import { useMemo, useState } from "react";
+import { useMemo } from "react";
+import { useEntryState } from "@/hooks/useEntryState";
 import { useLiveProfiles } from "@/hooks/useLiveProfile";
 import { useLocation } from "wouter";
 import { BookOpen, Loader2, ArrowRight } from "lucide-react";
@@ -23,7 +24,7 @@ export function NetworkArticlesModule({ observer, enabled }: { observer: string;
   const { articles, isLoading, hasAuthors } = useNetworkArticles(observer, { enabled });
   // Four to start, four more in place each time the reader asks: depth without
   // leaving the dashboard. The full list is one click further.
-  const [shown, setShown] = useState(PAGE);
+  const [shown, setShown] = useEntryState("dashboard.articles", PAGE);
   const top = useMemo(() => articles.slice(0, shown), [articles, shown]);
   const left = articles.length - top.length;
   // Only advertise the full list when there's actually more behind the link.

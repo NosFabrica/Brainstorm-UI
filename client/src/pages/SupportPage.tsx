@@ -1,4 +1,6 @@
 import { useEffect, useState } from "react";
+import { UpLink } from "@/components/UpLink";
+import { useEntryState } from "@/hooks/useEntryState";
 import { Link } from "wouter";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowLeft, ArrowUpDown, CheckCircle2, LifeBuoy, Loader2, Plus, Send } from "lucide-react";
@@ -68,9 +70,7 @@ export default function SupportPage() {
   const qc = useQueryClient();
   const { toast } = useToast();
   const user = useActiveAccountDisplay();
-  const [selectedId, selectTicket] = useTicketParam((id) =>
-    id ? `/support?ticket=${encodeURIComponent(id)}` : "/support",
-  );
+  const [selectedId, selectTicket] = useTicketParam();
   const [composerOpen, setComposerOpen] = useState(false);
 
   const supportQuery = useQuery({
@@ -86,12 +86,12 @@ export default function SupportPage() {
     <div className="min-h-page bg-[#F8FAFC] text-slate-900 dark:bg-slate-950 dark:text-slate-100">
       {user && <AppHeader user={user} onLogout={() => logout()} />}
       <main className={cn(pageWidth("standard"), "py-6 sm:py-10")} data-testid="page-support">
-        <Link
+        <UpLink
           href="/dashboard"
           className="inline-flex items-center gap-1.5 text-sm text-slate-500 hover:text-slate-700 dark:text-slate-400 dark:hover:text-slate-200"
         >
           <ArrowLeft className="h-4 w-4" /> Back
-        </Link>
+        </UpLink>
 
         <div className="mt-3 flex items-start justify-between gap-3">
           <div>
@@ -183,8 +183,8 @@ function TicketList({
   onOpen: (id: string) => void;
   onNew: () => void;
 }) {
-  const [statusFilter, setStatusFilter] = useState<string>("all");
-  const [oldestFirst, setOldestFirst] = useState(false);
+  const [statusFilter, setStatusFilter] = useEntryState<string>("support.status", "all");
+  const [oldestFirst, setOldestFirst] = useEntryState("support.oldestFirst", false);
   const filtered = statusFilter === "all" ? tickets : tickets.filter((t) => t.status === statusFilter);
   const visible = [...filtered].sort((a, b) =>
     oldestFirst ? a.createdAt.localeCompare(b.createdAt) : b.createdAt.localeCompare(a.createdAt),

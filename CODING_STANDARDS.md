@@ -19,6 +19,14 @@ rules live in `eslint.config.js`.
   data. Tags are the one exception, in `hooks/useTags.ts` and `lib/catalogueReads.ts`,
   until they move (ADR 0005).
 
+## Back (docs/agents/back-navigation.md)
+
+- **Every change of view has an answer to "and then Back?"** A tab is a step in the
+  address (`useUrlParam`), a sort or filter stays on the entry (`useEntryState`), what
+  covers the page closes (`useBackToClose`, or a shared dialog). A plain `useState` for
+  any of these is a finding; so is one that copies the address.
+- **An effect that navigates replaces.** Pushed, it is a page Back can't get past.
+
 ## Kinds and links
 
 - **A kind's look is a row, not a branch.** Which surface draws a kind, and how a

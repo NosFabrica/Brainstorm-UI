@@ -1,5 +1,5 @@
 import { startTransition, useCallback, useEffect, useState } from "react";
-import { readEntry, writeEntry } from "@/lib/historyState";
+import { readView, writeView } from "@/lib/historyState";
 import { whenIdle } from "@/lib/idle";
 
 /** About two screens of cards: what a page draws before it lets the reader have it. */
@@ -15,7 +15,7 @@ const STEP = 12;
  */
 export function useGrowingCount(key: string, total: number, step = STEP) {
   const had = () => {
-    const kept = readEntry(`drawn:${key}`);
+    const kept = readView(`drawn:${key}`);
     return typeof kept === "number" ? Math.max(kept, step) : step;
   };
   const [drawn, setDrawn] = useState(() => ({ key, count: had() }));
@@ -27,7 +27,7 @@ export function useGrowingCount(key: string, total: number, step = STEP) {
   );
 
   useEffect(() => {
-    if (count > step) writeEntry(`drawn:${key}`, count);
+    if (count > step) writeView(`drawn:${key}`, count);
   }, [key, count, step]);
   useEffect(() => (more ? whenIdle(grow) : undefined), [more, grow]);
 

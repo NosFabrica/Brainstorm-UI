@@ -4,6 +4,7 @@ import { scoreAge } from "@/lib/scoreAge";
 import { useEffect, useState, useRef, useMemo } from "react";
 import { AppHeader } from "@/components/AppHeader";
 import { PageHeader } from "@/components/PageHeader";
+import { useBackToClose } from "@/hooks/useBackToClose";
 import { useTrustPresetSync } from "@/hooks/useTrustPresetSync";
 import { useLocation } from "wouter";
 import { useQuery, useMutation } from "@tanstack/react-query";
@@ -118,6 +119,7 @@ export default function DashboardPage() {
   const user = useActiveAccountDisplay();
   const [recalcConfirmOpen, setRecalcConfirmOpen] = useState(false);
   const [showShortcuts, setShowShortcuts] = useState(false);
+  useBackToClose(showShortcuts, () => setShowShortcuts(false));
   // The page is a feed, so it has no search box of its own: the header's is the
   // one, where it sits on every other page, in reach however deep the feed goes.
   // "/" puts the cursor in it (nothing does on arrival: a cursor in a box would

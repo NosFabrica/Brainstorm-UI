@@ -289,6 +289,19 @@ const HAND_WRITTEN_NAMES = [
 ];
 
 /**
+ * `lib/historyState` is the only one to step through history (docs/adr/0019):
+ * it knows what is open over the page, and which steps are its own.
+ */
+const STEPS_THROUGH_HISTORY = [
+  {
+    selector: ["callee.object.name", "callee.object.property.name"]
+      .map((object) => `CallExpression[${object}="history"][callee.property.name=/^(back|go|forward)$/]`)
+      .join(", "),
+    message: "Step back through stepBack (lib/historyState) or useGoBack. See docs/agents/back-navigation.md.",
+  },
+];
+
+/**
  * Tier two never imports tier three (docs/adr/0007): nothing outside
  * components/items/ reaches into it, and only it asks which concept has a
  * view of its own. Tier three plugs in from above, in three places: the app's
@@ -339,6 +352,7 @@ export default tseslint.config(
         relayReadInQuery("callee.property.name"),
         ...RAW_TAG_LINKS,
         ...HAND_WRITTEN_NAMES,
+        ...STEPS_THROUGH_HISTORY,
       ],
       "@typescript-eslint/no-unused-vars": [
         "error",
@@ -383,8 +397,13 @@ export default tseslint.config(
         relayReadOutsideStore("callee.property.name"),
         ...RAW_TAG_LINKS,
         ...HAND_WRITTEN_NAMES,
+        ...STEPS_THROUGH_HISTORY,
       ],
     },
+  },
+  {
+    files: ["client/src/lib/historyState.ts"],
+    rules: { "no-restricted-syntax": "off" },
   },
   // Tags (deferred): docs/adr/0005 keeps hooks/useTags' relay reads in react-query for now.
   { files: ["client/src/hooks/useTags.ts"], rules: { "no-restricted-syntax": "off" } },

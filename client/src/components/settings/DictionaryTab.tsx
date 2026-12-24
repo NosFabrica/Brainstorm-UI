@@ -30,6 +30,7 @@
  * pages and search resolve a concept as they always have.
  */
 import { useMemo, useRef, useState } from "react";
+import { UpLink } from "@/components/UpLink";
 import { Link, useLocation, useSearch } from "wouter";
 import { ArrowLeft, BookOpen, ChevronDown, ChevronRight, Loader2 } from "lucide-react";
 import { Card } from "@/components/ui/card";
@@ -355,13 +356,13 @@ function DictionaryEntryView({
   // This concept's items: the only list this page reads (services/dictionary loadConceptItems).
   const items = useConceptItems(entry);
   const back = (
-    <Link
+    <UpLink
       href={backHref}
       className="inline-flex items-center gap-1.5 text-sm font-medium text-brand-link hover:underline"
       data-testid="link-dictionary-back"
     >
       <ArrowLeft className="h-4 w-4" /> Dictionary
-    </Link>
+    </UpLink>
   );
   if (loading)
     return (

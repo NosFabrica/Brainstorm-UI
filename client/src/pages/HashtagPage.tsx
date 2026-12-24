@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import { useEntryState } from "@/hooks/useEntryState";
 import { useOnScreen } from "@/hooks/useAssistant";
 import { useParams, useLocation } from "wouter";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
@@ -25,7 +26,6 @@ import { eventPath } from "@/lib/shareId";
 import { hashtagShortLink, useMintShortLink } from "@/hooks/useShortLink";
 import type { MinimalEvent } from "@/lib/noteRefs";
 import { useNoteRefs } from "@/hooks/useNoteRefs";
-import { useEntryState } from "@/hooks/useEntryState";
 import { useGrowingCount } from "@/hooks/useGrowingCount";
 import { PUBLICATION_INDEX_KIND } from "@/lib/publication";
 import { pageWidth } from "@/lib/pageWidth";
@@ -137,8 +137,8 @@ export default function HashtagPage() {
 
   // Latest by default (Benjamin's call): landing on a topic should mean
   // landing on what's FRESH — Top stays one tap away for the greatest hits.
-  const [sort, setSort] = useEntryState<SortMode>("sort", () => "latest");
-  const [preset, setPreset] = useEntryState<BuiltinPreset>("strictness", () => getActivePreset());
+  const [sort, setSort] = useEntryState<SortMode>("hashtag.sort", "latest");
+  const [preset, setPreset] = useEntryState<BuiltinPreset>("hashtag.preset", () => getActivePreset());
 
   const hashtagFilter = useMemo(() => ({ kinds: [1, 30023, PUBLICATION_INDEX_KIND], "#t": [tag], limit: 100 }), [tag]);
   const notes = useStoreEvents(

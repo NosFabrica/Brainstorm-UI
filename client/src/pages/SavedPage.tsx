@@ -5,6 +5,7 @@
  * open is set apart: anyone can see it, and nothing saved here is there.
  */
 import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from "react";
+import { useEntryState } from "@/hooks/useEntryState";
 import { Bookmark, Loader2, Lock } from "lucide-react";
 import type { NostrEvent } from "nostr-tools";
 import { logout } from "@/accounts/login-flow";
@@ -101,7 +102,7 @@ function SavedThings({ me, all }: { me: string; all: Saved[] }) {
   );
   const targets = useMemo(() => all.slice(0, MOST).map((s) => s.target), [all]);
   const { eventOf, listOf, loading } = useTaggedItems(targets);
-  const [only, setOnly] = useState<string | null>(null);
+  const [only, setOnly] = useEntryState<string | null>("saved.only", null);
 
   const things = useMemo(
     () =>

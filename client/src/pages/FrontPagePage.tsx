@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { stepBack } from "@/lib/historyState";
 import { Link, useLocation, useSearch } from "wouter";
 import {
   AlarmClock,
@@ -401,7 +402,7 @@ function FrontPageBody({ user }: { user: ReturnType<typeof useActiveAccountDispl
   const backToToday = () => {
     if (pushedPast.current) {
       pushedPast.current = false;
-      window.history.back();
+      stepBack();
     } else navigate(FRONT_PAGE, { replace: true });
   };
   useEditionHtml(today?.from === "site" ? today.entry : undefined, sites, fetched, setFetched, missed, setMissed);

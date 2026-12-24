@@ -18,7 +18,6 @@ import { startAppResume } from "./services/appResume";
 import { warmConnections } from "./services/warmConnections";
 import { keepStorageForInstalledApp } from "./lib/persistentStorage";
 import { startInstallPrompt } from "./lib/installPrompt";
-import { trackScroll } from "./lib/scrollRestore";
 import { watchActiveAccount } from "./lib/accountScoped";
 import { queryClient } from "./lib/queryClient";
 import { startQueryPersistence } from "./lib/queryPersist";
@@ -30,6 +29,7 @@ import "@fontsource/ibm-plex-mono/400.css";
 import "@fontsource/ibm-plex-mono/500.css";
 import "@fontsource/ibm-plex-mono/600.css";
 import "@fontsource/ibm-plex-mono/700.css";
+import { installHistory } from "@/lib/historyState";
 import "./index.css";
 
 // From the first moment: support-ticket diagnostics can carry what the
@@ -48,11 +48,11 @@ startStoreHydration();
 watchActiveAccount(accountManager.active$);
 if (typeof indexedDB !== "undefined") startQueryPersistence(queryClient, accountManager);
 
-if (typeof window !== "undefined" && "scrollRestoration" in window.history) {
-  window.history.scrollRestoration = "manual";
+// Scroll is put back by the app, once a page has its content again (lib/scrollMemory).
+if (typeof window !== "undefined") {
+  if ("scrollRestoration" in window.history) window.history.scrollRestoration = "manual";
+  installHistory();
 }
-// Ours instead (App's PlaceScroll). Before the first render: on Back, the offset is read ahead of the router drawing.
-trackScroll();
 
 // The relay refuses a lens-less read, so every search waits on the house observer.
 // Configured (VITE_HOUSE_OBSERVER) it is already in hand; discovered, asking now

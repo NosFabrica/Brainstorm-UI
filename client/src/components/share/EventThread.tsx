@@ -1,4 +1,5 @@
 import { useMemo, useState, useRef, useEffect, useSyncExternalStore } from "react";
+import { useEntryState } from "@/hooks/useEntryState";
 import { Link } from "wouter";
 import { MessageSquare, ArrowRight, SlidersHorizontal, Loader2 } from "lucide-react";
 import { useLiveProfiles } from "@/hooks/useLiveProfile";
@@ -128,7 +129,7 @@ export function EventThread({
   const profiles = useLiveProfiles(authorPubkeys) as Map<string, ProfileLite>;
 
   // --- Trust filter (logged-in) -------------------------------------------
-  const [minTrust, setMinTrust] = useState(0);
+  const [minTrust, setMinTrust] = useEntryState("thread.minTrust", 0);
   const [granularity] = useTierGranularity();
   // Score every commenter as soon as the thread loads — the per-comment trust
   // ring/pill is always-on, not gated behind the filter. Anonymous viewers get

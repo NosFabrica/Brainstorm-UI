@@ -1,7 +1,8 @@
 /**
  * The search page's state in its address: the tab (`t`, or a kind's own page), the list
  * narrowing All (`list`) and the tag narrowing it (`tagged`). Read on mount and on Back or
- * Forward, written with replaceState as the reader moves (components/search/SearchResults).
+ * Forward. Each one the reader chooses is a step in history, as a tab is at Google, so Back
+ * returns to the one before (components/search/SearchResults).
  */
 import { useCallback, useEffect, useState } from "react";
 import { isClassicVinesTopic } from "@/lib/mediaFacet";
@@ -54,6 +55,12 @@ export function urlKind(): string | null {
   }
 }
 
+/** The step in history a choice makes. Choosing what is already chosen makes none. */
+function pushSearch(url: URL) {
+  const to = url.pathname + url.search;
+  if (to !== window.location.pathname + window.location.search) window.history.pushState({}, "", to);
+}
+
 /** The list narrowing All (`list`), by its coordinate: kept in the link so Back comes back to it. */
 export function urlList(): string | null {
   try {
@@ -68,7 +75,7 @@ export function writeListToUrl(coordinate: string | null) {
     const url = new URL(window.location.href);
     if (coordinate) url.searchParams.set("list", coordinate);
     else url.searchParams.delete("list");
-    window.history.replaceState({}, "", url.pathname + url.search);
+    pushSearch(url);
   } catch {
     /* URL sync is a convenience, never a blocker */
   }
@@ -88,7 +95,7 @@ export function writeTaggedToUrl(key: string | null) {
     const url = new URL(window.location.href);
     if (key) url.searchParams.set("tagged", key);
     else url.searchParams.delete("tagged");
-    window.history.replaceState({}, "", url.pathname + url.search);
+    pushSearch(url);
   } catch {
     /* URL sync is a convenience, never a blocker */
   }
@@ -102,13 +109,14 @@ export function writeKindToUrl(key: string) {
     url.searchParams.delete("area");
     url.searchParams.delete("list");
     url.searchParams.delete("tagged");
-    window.history.replaceState({}, "", url.pathname + url.search);
+    pushSearch(url);
   } catch {
     /* URL sync is a convenience, never a blocker */
   }
 }
 
-export function writeTabToUrl(tab: SearchTab) {
+/** `replace` for a tab the page chose by itself: nothing the reader did, so nothing to go back over. */
+export function writeTabToUrl(tab: SearchTab, { replace = false } = {}) {
   try {
     const url = new URL(window.location.href);
     if (tab === "top") url.searchParams.delete("t");
@@ -116,7 +124,8 @@ export function writeTabToUrl(tab: SearchTab) {
     url.searchParams.delete("area");
     url.searchParams.delete("list");
     url.searchParams.delete("tagged");
-    window.history.replaceState({}, "", url.pathname + url.search);
+    if (replace) window.history.replaceState({}, "", url.pathname + url.search);
+    else pushSearch(url);
   } catch {
     /* URL sync is a convenience, never a blocker */
   }
@@ -147,10 +156,9 @@ export function useSearchUrlState(query: string): {
   const landsOnMedia = tab === "media" && opensOnMedia(query);
   useEffect(() => {
     // The tab was chosen here, not by a click: the address has to say so for a reload or a link.
-    if (landsOnMedia) writeTabToUrl("media");
+    if (landsOnMedia) writeTabToUrl("media", { replace: true });
   }, [landsOnMedia]);
-  // Back and Forward say where to be: the page the address names, a kind's or a tab. (A step in
-  // history of its own is pushed by the Places page's area search; tabs replace theirs.)
+  // Back and Forward say where to be: the page the address names, a kind's or a tab.
   useEffect(() => {
     const follow = () => {
       setKindTab(urlKind());

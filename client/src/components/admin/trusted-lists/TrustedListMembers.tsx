@@ -88,9 +88,14 @@ export function TrustedListMembers({
             </Button>
           </div>
           {list.data.kind === 30393 ? (
-            <ListNotes notes={list.data.members.map((m) => ({ id: m.value }))} scoreOf={(id) => scoreOf.get(id)} />
+            <ListNotes
+              notes={list.data.members.map((m) => ({ id: m.value }))}
+              scoreOf={(id) => scoreOf.get(id)}
+              entry={`trustedList.${list.data.naddr}`}
+            />
           ) : list.data.kind === 30394 ? (
             <ListAddresses
+              entry={`trustedList.${list.data.naddr}`}
               addresses={list.data.members.flatMap((m) => parseATag(m.value) ?? [])}
               scoreOf={(c) => list.data!.members.find((m) => m.value.toLowerCase() === c.toLowerCase())?.score}
             />

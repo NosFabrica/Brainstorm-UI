@@ -434,6 +434,17 @@ export const SearchResults = memo(function SearchResults({
     },
     [effectiveQuery],
   );
+  // Back and Forward among a search's categories and tags: the words are the same, the link isn't.
+  useEffect(() => {
+    const follow = () => {
+      const list = urlList();
+      const tag = urlTagged();
+      setCategoryPressed(list ? { query: effectiveQuery, key: list } : null);
+      setTagPressed((was) => (!tag ? null : was?.key === tag ? was : { query: effectiveQuery, key: tag }));
+    };
+    window.addEventListener("popstate", follow);
+    return () => window.removeEventListener("popstate", follow);
+  }, [effectiveQuery]);
   // A Dictionary list's tab, open. Its tag filters come from the house's lists of its items — every
   // item, whichever are loaded — so they show in production too; All's own filters, found among the
   // rows loaded so far, and tags' tabs are staging's alone (FEATURES.searchTagFilters).

@@ -5,7 +5,7 @@ import { BrainLogo } from "@/components/BrainLogo";
 import { HeaderSearchBox } from "@/components/HeaderSearchBox";
 import { openMobileSearch } from "@/components/MobileSearchOverlay";
 import { useIsMobile } from "@/hooks/use-mobile";
-import { historyDepth, trackHistoryEntry } from "@/lib/historyState";
+import { historyDepth, stepBack } from "@/lib/historyState";
 import { isInstalledPhoneApp } from "@/lib/installedApp";
 
 /**
@@ -27,12 +27,9 @@ function useInstalledAppBack(): (() => void) | null {
   const [installed] = useState(isInstalledPhoneApp);
   useEffect(() => {
     if (!installed) return;
-    // Stamp the entry first (idempotent; App does the same a moment later), so a
-    // screen just navigated to counts what sits behind it.
-    trackHistoryEntry();
     setCanGoBack(!isRoot(location) && historyDepth() > 0);
   }, [installed, location]);
-  return canGoBack ? () => window.history.back() : null;
+  return canGoBack ? stepBack : null;
 }
 
 /** Tailwind's `sm` — below it the box is the magnifier, and the sheet does the searching. */

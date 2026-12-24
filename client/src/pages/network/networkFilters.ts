@@ -20,7 +20,8 @@ export type TrustTier =
   | "unverified"
   | "flagged";
 
-const LINKABLE_GROUPS: GroupKey[] = [
+/** What `?group=` may name; Followers when it names none. */
+export const LINKABLE_GROUPS: GroupKey[] = [
   "followed_by",
   "following",
   "muted_by",
@@ -29,20 +30,8 @@ const LINKABLE_GROUPS: GroupKey[] = [
   "reporting",
   "flagged",
 ];
-const LINKABLE_TIERS: TrustTier[] = ["verified", "high", "medium", "neutral", "low", "unverified", "flagged"];
-
-/** The group a `?group=` link opens on; Followers otherwise. */
-export function groupFromSearch(search: string): GroupKey {
-  const group = new URLSearchParams(search).get("group");
-  return group && LINKABLE_GROUPS.includes(group as GroupKey) ? (group as GroupKey) : "followed_by";
-}
-
-/** The trust filter a `?trust=` link opens on; All otherwise. */
-export function trustFilterFromSearch(search: string): TrustTier {
-  const t = new URLSearchParams(search).get("trust");
-  if (t && LINKABLE_TIERS.includes(t as TrustTier)) return t as TrustTier;
-  return "all";
-}
+/** What `?trust=` may name; All when it names none. */
+export const LINKABLE_TIERS: TrustTier[] = ["verified", "high", "medium", "neutral", "low", "unverified", "flagged"];
 
 export interface TrustFilterChoice {
   key: TrustTier;

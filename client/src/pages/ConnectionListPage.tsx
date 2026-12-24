@@ -91,21 +91,21 @@ export default function ConnectionListPage() {
   // Filter & sort panel (toggled by the icon next to the title). Both map 1:1 to
   // server params — tier filters, order sorts by trust score — so pagination
   // stays honest (no client-side reshuffling of partial pages).
-  const [filtersOpen, setFiltersOpen] = useState(false);
   // They stay on the history entry, with the search and how far the list was paged: Back
   // from a person finds it as it was left.
-  const [tierFilter, setTierFilter] = useEntryState<ConnectionTierFilter>("tier", () => "all");
+  const [filtersOpen, setFiltersOpen] = useEntryState("connections.filtersOpen", false);
+  const [tierFilter, setTierFilter] = useEntryState<ConnectionTierFilter>("connections.tier", "all");
   // Decision 7, with a constraint: the backend's `tier` filter is one bucket at a
   // time and can't express "Verified = every tier above the line", so under
   // Simple the five-shade chips are hidden rather than mislabelled. The rows'
   // coins already show the bucket.
   const [granularity] = useTierGranularity();
-  const [sortOrder, setSortOrder] = useEntryState<"desc" | "asc">("order", () => "desc");
+  const [sortOrder, setSortOrder] = useEntryState<"desc" | "asc">("connections.order", "desc");
   // Keyword search through the list (issue #310): the backend has no search
   // for these, so the rows loaded here are matched in the browser by name,
   // handle or key — the way to find someone followed minutes ago who scores
   // too low for the site's search to surface yet.
-  const [query, setQuery] = useEntryState("find", () => "");
+  const [query, setQuery] = useEntryState("connections.query", "");
   const searching = query.trim().length > 0;
 
   // Subject profile — reuse SharePage's cache key so a click from /p/:id is warm.
@@ -123,7 +123,7 @@ export default function ConnectionListPage() {
 
   // One page is fetched ahead of what is shown, so "Show more" has it already. Not on a
   // connection that can't spare it, where the button asks.
-  const [pagesShown, setPagesShown] = useEntryState("pages", () => 1);
+  const [pagesShown, setPagesShown] = useEntryState("connections.pages", 1);
   const pagesHeld = connQuery.data?.pages.length ?? 0;
   const ahead = useConnectionSpeed() === "normal" ? 1 : 0;
   const { hasNextPage, isFetching, isFetchNextPageError, fetchNextPage } = connQuery;

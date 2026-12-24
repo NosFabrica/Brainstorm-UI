@@ -12,6 +12,8 @@
  * search API returns list items with their definitions (ADR 0004).
  */
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useBackToClose } from "@/hooks/useBackToClose";
+import { useEntryState } from "@/hooks/useEntryState";
 import { cn } from "@/lib/utils";
 import { Card } from "@/components/ui/card";
 import { ToggleChip } from "@/components/ui/toggle-chip";
@@ -1142,7 +1144,7 @@ function PlacesPage({ query, onTabChange }: { query: string; onTabChange?: (tab:
   // the area searched, said as "near you"; a refusal is said once. The explainer is a tap away.
   const [nearYou, setNearYou] = useState(false);
   // The events under the places: folded to a count until tapped, or until a diamond is.
-  const [eventsOpen, setEventsOpen] = useState(false);
+  const [eventsOpen, setEventsOpen] = useEntryState("places.eventsOpen", false);
   const [you, setYou] = useState<Position | null>(null);
   const [nearNotice, setNearNotice] = useState<string | null>(null);
   const [explain, setExplain] = useState(false);
@@ -1202,13 +1204,14 @@ function PlacesPage({ query, onTabChange }: { query: string; onTabChange?: (tab:
   });
   const found = area ? areaFound : townFound;
   const { rated: hits, lineOf, ratingLine, starsOf } = useRatedPlaces(found, area ? areaSettled : townSettled);
-  const [filter, setFilter] = useState<PlaceFilter>({ category: null, openNow: false });
-  const [sort, setSort] = useState<PlaceSort>("best");
+  const [filter, setFilter] = useEntryState<PlaceFilter>("places.filter", { category: null, openNow: false });
+  const [sort, setSort] = useEntryState<PlaceSort>("places.sort", "best");
   // A filter or a sort frames its places afresh: the area the reader had moved to is gone.
   useEffect(() => setMoved(null), [filter.category, filter.openNow, sort]);
   // On a phone the list comes first and the map opens over it, full screen.
   const narrow = useIsMobile(1024);
   const [mapOpen, setMapOpen] = useState(false);
+  useBackToClose(mapOpen && narrow, () => setMapOpen(false));
   // Closed, the map hands focus back to the button that opened it.
   const mapButton = useRef<HTMLButtonElement>(null);
   const mapWasOpen = useRef(false);

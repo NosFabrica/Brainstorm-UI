@@ -1,4 +1,5 @@
-import { useMemo, useState } from "react";
+import { useMemo } from "react";
+import { useEntryState } from "@/hooks/useEntryState";
 import { Link } from "wouter";
 import { Search, Tag as TagIcon, User as UserIcon, Users } from "lucide-react";
 import { TagsPageShell } from "@/components/tags/TagsPageShell";
@@ -27,8 +28,8 @@ type Sort = "used" | "az";
 export default function TagIndexPage() {
   const { data, isLoading } = useTagIndex();
   const signedIn = !!useActiveAccountDisplay()?.pubkey;
-  const [sort, setSort] = useState<Sort>("used");
-  const [filter, setFilter] = useState("");
+  const [sort, setSort] = useEntryState<Sort>("tagIndex.sort", "used");
+  const [filter, setFilter] = useEntryState("tagIndex.filter", "");
 
   const q = filter.trim().toLowerCase();
 

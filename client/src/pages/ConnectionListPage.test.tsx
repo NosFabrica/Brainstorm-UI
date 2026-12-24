@@ -11,6 +11,7 @@ import { fireEvent, screen, waitFor } from "@testing-library/react";
 import { useQueryClient } from "@tanstack/react-query";
 import { renderWithProviders } from "@/test/utils";
 import { topFollowersKey } from "@/services/queries/userReads";
+import { installHistory, readView } from "@/lib/historyState";
 import ConnectionListPage from "./ConnectionListPage";
 
 const SUBJECT = "f".repeat(64);
@@ -192,13 +193,18 @@ describe("ConnectionListPage — opening and paging", () => {
   });
 
   it("comes back to as many pages as it was left with", async () => {
-    const first = renderWithProviders(<ConnectionListPage />);
-    await waitFor(() => expect(pages.calls).toHaveLength(2));
-    fireEvent.click(await screen.findByTestId("conn-load-more"));
-    await waitFor(() => expect(window.history.state?.bsPage?.pages).toBe(2));
-    first.unmount();
-    renderWithProviders(<ConnectionListPage />);
-    expect(await screen.findByTestId(row(MOSS))).toBeInTheDocument();
+    const uninstall = installHistory();
+    try {
+      const first = renderWithProviders(<ConnectionListPage />);
+      await waitFor(() => expect(pages.calls).toHaveLength(2));
+      fireEvent.click(await screen.findByTestId("conn-load-more"));
+      await waitFor(() => expect(readView("connections.pages")).toBe(2));
+      first.unmount();
+      renderWithProviders(<ConnectionListPage />);
+      expect(await screen.findByTestId(row(MOSS))).toBeInTheDocument();
+    } finally {
+      uninstall();
+    }
   });
 
   /** The profile's "Followed by" row is the top of this very list, so it can stand in for it. */

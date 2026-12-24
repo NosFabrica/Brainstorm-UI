@@ -281,13 +281,6 @@ idle, or all at once when Messages opens.
   `ItemPage`'s Suspense; a list kind's search parts are stand-ins that load
   `ListKindSearch`'s chunk the first time one is drawn. A new view or kind keeps
   its UI out of `itemViews`/`listKinds`, which are in the entry.
-- **Back finds the page as it was left.** `lib/scrollRestore` keeps each history
-  entry's offset in memory and returns there on Back and Forward, for up to a
-  second while the page grows back and only until the reader scrolls; a new
-  navigation opens at the top. The search results restore themselves. How a list
-  was being looked at (Network, connection lists, topics: tab, sort, filter, page)
-  is on the entry too, in `history.state` (`hooks/useEntryState`), not in the
-  address, whose parameters are other pages' links in.
 - **Pages are fetched ahead.** Code: the likely next pages while the browser is
   idle, one at a time, by who is visiting (`WARM_PAGES` in `App.tsx`,
   `lib/warmRoutes`). Code and data: a link the reader reaches for (150 ms under a
@@ -298,6 +291,18 @@ idle, or all at once when Messages opens.
   conversation). A button that navigates says where with `data-to`, and brings its
   page's code at once. Nothing on Data Saver or a slow connection, and never because a
   link came into view. A new page goes in `PAGE_CODE`.
+
+## Browser history
+
+`lib/historyState` owns `window.history` ([ADR 0019](docs/adr/0019-one-owner-of-browser-history.md)):
+installed in `main.tsx` before the first render, it stamps every entry the app makes. Built on it:
+
+- `lib/scrollMemory` puts an entry's scroll position back, on Back, Forward and reload.
+- `hooks/useUrlParam` (a tab, in the address), `hooks/useEntryState` (a sort or filter, on the entry),
+  `hooks/useBackToClose` (anything over the page; the shared dialogs, sheets and drawers have it built in).
+- `hooks/useGoBack` and `components/UpLink`, for the buttons in the page.
+
+Which to use when: [docs/agents/back-navigation.md](docs/agents/back-navigation.md).
 
 ## Installed app (PWA)
 

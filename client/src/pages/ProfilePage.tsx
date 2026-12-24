@@ -1,4 +1,5 @@
 import { useState, useEffect, useRef, useMemo, useCallback, startTransition } from "react";
+import { useEntryState } from "@/hooks/useEntryState";
 import { useMyReport, useTheyFollowMe } from "@/hooks/useRelationship";
 import { AppHeader } from "@/components/AppHeader";
 import { GlossBackground } from "@/components/GlossBackground";
@@ -79,8 +80,8 @@ export default function ProfilePage() {
   const [zapOpen, setZapOpen] = useState(false);
   const [aboutExpanded, setAboutExpanded] = useState(false);
 
-  const [expandedSections, setExpandedSections] = useState<Record<string, boolean>>({});
-  const [sectionVisibleCount, setSectionVisibleCount] = useState<Record<string, number>>({});
+  const [expandedSections, setExpandedSections] = useEntryState<Record<string, boolean>>("adminProfile.expanded", {});
+  const [sectionVisibleCount, setSectionVisibleCount] = useEntryState<Record<string, number>>("adminProfile.shown", {});
   const [forceRender, setForceRender] = useState(0);
   const hasExpandedRef = useRef(false);
   const rafBumpRef = useRef<number | null>(null);
@@ -92,11 +93,14 @@ export default function ProfilePage() {
     });
   }, []);
 
-  const [sectionSort, setSectionSort] = useState<Record<string, SortMode>>({});
-  const [sectionFilter, setSectionFilter] = useState<Record<string, FilterMode>>({});
-  const [sectionSearch, setSectionSearch] = useState<Record<string, string>>({});
+  const [sectionSort, setSectionSort] = useEntryState<Record<string, SortMode>>("adminProfile.sort", {});
+  const [sectionFilter, setSectionFilter] = useEntryState<Record<string, FilterMode>>("adminProfile.filter", {});
+  const [sectionSearch, setSectionSearch] = useEntryState<Record<string, string>>("adminProfile.search", {});
   const [filterDropdownOpen, setFilterDropdownOpen] = useState<Record<string, boolean>>({});
-  const [reportTypeFilterState, setReportTypeFilterState] = useState<Record<string, ReportTypeFilter>>({});
+  const [reportTypeFilterState, setReportTypeFilterState] = useEntryState<Record<string, ReportTypeFilter>>(
+    "adminProfile.reportType",
+    {},
+  );
   const [reportTypeDropdownOpen, setReportTypeDropdownOpen] = useState<Record<string, boolean>>({});
 
   const [fromAdmin, setFromAdmin] = useState<string | null>(null);
@@ -395,11 +399,19 @@ export default function ProfilePage() {
   } = useSectionRows(hexPubkey, profileResult, bumpRerender);
 
   useEffect(() => {
-    setExpandedSections({});
-    setSectionVisibleCount({});
     hasExpandedRef.current = false;
     resetSectionRows();
   }, [hexPubkey, resetSectionRows]);
+
+  // Sections Back or a reload found open: toggleSection asks for a section's reports and mutes
+  // when it is pressed, and nobody pressed these.
+  const askedOpenRef = useRef("");
+  useEffect(() => {
+    if (!profileResult || !hexPubkey || askedOpenRef.current === hexPubkey) return;
+    askedOpenRef.current = hexPubkey;
+    for (const key of ["reported_by", "reporting", "muted_by", "muting"])
+      if (expandedSections[key]) void fetchSectionMetadata(key);
+  }, [hexPubkey, profileResult, expandedSections, fetchSectionMetadata]);
 
   const handleLogout = () => {
     logout();
@@ -691,21 +703,36 @@ export default function ProfilePage() {
     [navigate, fromAdmin],
   );
 
-  const handleSetSort = useCallback((k: string, v: SortMode) => {
-    setSectionSort((prev) => ({ ...prev, [k]: v }));
-  }, []);
-  const handleSetFilter = useCallback((k: string, v: FilterMode) => {
-    setSectionFilter((prev) => ({ ...prev, [k]: v }));
-  }, []);
-  const handleSetSearch = useCallback((k: string, v: string) => {
-    setSectionSearch((prev) => ({ ...prev, [k]: v }));
-  }, []);
-  const handleSetReportTypeFilter = useCallback((k: string, v: ReportTypeFilter) => {
-    setReportTypeFilterState((prev) => ({ ...prev, [k]: v }));
-  }, []);
-  const handleSetVisibleCount = useCallback((k: string, n: number) => {
-    setSectionVisibleCount((prev) => ({ ...prev, [k]: n }));
-  }, []);
+  const handleSetSort = useCallback(
+    (k: string, v: SortMode) => {
+      setSectionSort((prev) => ({ ...prev, [k]: v }));
+    },
+    [setSectionSort],
+  );
+  const handleSetFilter = useCallback(
+    (k: string, v: FilterMode) => {
+      setSectionFilter((prev) => ({ ...prev, [k]: v }));
+    },
+    [setSectionFilter],
+  );
+  const handleSetSearch = useCallback(
+    (k: string, v: string) => {
+      setSectionSearch((prev) => ({ ...prev, [k]: v }));
+    },
+    [setSectionSearch],
+  );
+  const handleSetReportTypeFilter = useCallback(
+    (k: string, v: ReportTypeFilter) => {
+      setReportTypeFilterState((prev) => ({ ...prev, [k]: v }));
+    },
+    [setReportTypeFilterState],
+  );
+  const handleSetVisibleCount = useCallback(
+    (k: string, n: number) => {
+      setSectionVisibleCount((prev) => ({ ...prev, [k]: n }));
+    },
+    [setSectionVisibleCount],
+  );
   const handleToggleFilterDropdown = useCallback((k: string, open: boolean) => {
     setFilterDropdownOpen((prev) => ({ ...prev, [k]: open }));
   }, []);
@@ -755,7 +782,7 @@ export default function ProfilePage() {
         }
       }
     },
-    [fetchSectionProfiles, fetchSectionMetadata, sectionQueries],
+    [fetchSectionProfiles, fetchSectionMetadata, sectionQueries, setSectionVisibleCount],
   );
 
   const renderExpandedPanel = (key: string, pubkeys: string[]) => {

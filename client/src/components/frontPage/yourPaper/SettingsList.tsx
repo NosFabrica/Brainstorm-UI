@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useId, useImperativeHandle, useRef, useState } from "react";
+import { useBackToClose } from "@/hooks/useBackToClose";
 import { AlertTriangle, ArrowLeft, ChevronRight, Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import type { Saved } from "@/hooks/useScheduleEdits";
@@ -67,6 +68,7 @@ export function SettingsList<K extends string>({
     setOpen(id);
   }, []);
   const onBack = useCallback(() => setOpen(null), []);
+  useBackToClose(shown !== null, () => (asked.current ? asked.current(onBack) : onBack()));
   useImperativeHandle(
     handle,
     () => ({

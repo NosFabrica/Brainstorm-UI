@@ -1,44 +1,51 @@
-import { useEffect, useRef, useState, type Dispatch, type SetStateAction } from "react";
-import { readEntry, writeEntry } from "@/lib/historyState";
-
-const SETTLE_MS = 150;
+import { useCallback, useEffect, useState, type SetStateAction } from "react";
+import { readView, writeView } from "@/lib/historyState";
 
 /**
- * `useState` for how a list is being looked at (its tab, sort, filter, page),
- * kept on the history entry: Back from a row finds the list as it was left,
- * and so does a reload, while a new visit starts at `initial`. On the entry
- * and not in the address, so links into the page keep meaning what they say.
- * `key` names it within the page; the value is a plain string, number or boolean.
+ * `useState` that Back brings back: a sort, a filter, how many rows are shown.
+ *
+ * Kept by history entry, so returning to the page finds it as it was left, while a fresh
+ * visit starts from `initial`. It adds no step to history and nothing to the address: for what
+ * should have either — a tab, a view people link to — use `useUrlParam`.
+ *
+ * `name` is unique in the app ("tagIndex.sort"); the value has to survive JSON.
  */
-export function useEntryState<T>(key: string, initial: () => T): [T, Dispatch<SetStateAction<T>>] {
-  const [opened] = useState(initial);
-  const kept = () => {
-    const held = readEntry(key);
-    return typeof held === typeof opened ? (held as T) : opened;
-  };
-  const [value, setValue] = useState<T>(kept);
-  // A page that stays mounted from one address to the next (a tag to another tag) is on another
-  // entry: a new one takes the list as it is looked at now, one gone back to is as it was left.
-  const [moves, setMoves] = useState(0);
-  const back = useRef(kept);
-  back.current = kept;
+export function useEntryState<T>(name: string, initial: T | (() => T)): [T, (next: SetStateAction<T>) => void] {
+  const [first] = useState(initial);
+  const [value, setValue] = useState<{ now: T; written: boolean }>(() => {
+    const kept = readView(name);
+    return { now: kept === undefined ? first : (kept as T), written: false };
+  });
+
   useEffect(() => {
-    const onPush = () => setMoves((n) => n + 1);
-    const onPop = () => setValue(() => back.current());
-    window.addEventListener("pushState", onPush);
-    window.addEventListener("popstate", onPop);
-    return () => {
-      window.removeEventListener("pushState", onPush);
-      window.removeEventListener("popstate", onPop);
+    if (value.written) writeView(name, value.now);
+  }, [name, value]);
+
+  // Back or Forward within the page: this entry's value, or `initial`. The same
+  // when the page moves to another address without being drawn anew (one profile to the next):
+  // that is a new visit. A tab of the same address carries the value along.
+  useEffect(() => {
+    let path = window.location.pathname;
+    const follow = (e: Event) => {
+      const moved = window.location.pathname !== path;
+      path = window.location.pathname;
+      if (e.type !== "popstate" && !moved) return;
+      const kept = readView(name);
+      setValue({ now: kept === undefined ? first : (kept as T), written: false });
     };
+    // The last two are wouter's, sent as the address changes.
+    const events = ["popstate", "pushState", "replaceState"];
+    for (const event of events) window.addEventListener(event, follow);
+    return () => {
+      for (const event of events) window.removeEventListener(event, follow);
+    };
+  }, [name, first]);
+
+  const set = useCallback((next: SetStateAction<T>) => {
+    setValue((was) => ({
+      now: typeof next === "function" ? (next as (prev: T) => T)(was.now) : next,
+      written: true,
+    }));
   }, []);
-  useEffect(() => {
-    // An entry nobody changed anything on is left as it is. Written once it has settled: Safari
-    // refuses history past a hundred changes in half a minute, and a search box types that many.
-    const there = readEntry(key);
-    if (there === undefined ? value === opened : there === value) return;
-    const timer = setTimeout(() => writeEntry(key, value), SETTLE_MS);
-    return () => clearTimeout(timer);
-  }, [key, value, opened, moves]);
-  return [value, setValue];
+  return [value.now, set];
 }

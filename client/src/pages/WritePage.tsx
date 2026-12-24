@@ -21,6 +21,7 @@ import {
   useState,
   type KeyboardEvent,
 } from "react";
+import { UpLink } from "@/components/UpLink";
 import { ArrowLeft, FileText, PenLine, Plus, Trash2 } from "lucide-react";
 import { Link, useLocation } from "wouter";
 import { logout } from "@/accounts/login-flow";
@@ -430,7 +431,7 @@ function Writing({ me, author, start, sync }: { me: string; author: string; star
     >
       <header className="flex h-14 shrink-0 items-center gap-2 border-b border-border px-2 sm:px-4">
         <Button variant="ghost" size="icon" asChild>
-          <Link
+          <UpLink
             // With nothing begun, the drafts are only this page again.
             href={hasWords(draft) || articleDrafts(me).length ? "/write" : "/dashboard"}
             onClick={keep}
@@ -438,7 +439,7 @@ function Writing({ me, author, start, sync }: { me: string; author: string; star
             title="Back"
           >
             <ArrowLeft className="h-5 w-5" aria-hidden />
-          </Link>
+          </UpLink>
         </Button>
         <p role="status" className="min-w-0 truncate text-sm text-slate-500 dark:text-slate-400">
           {sending > 0 ? (

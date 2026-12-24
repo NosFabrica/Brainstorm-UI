@@ -1,4 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
+import { useUrlParam } from "@/hooks/useUrlParam";
+import { useEntryState } from "@/hooks/useEntryState";
 import { Bell, Loader2, Settings } from "lucide-react";
 import { Link } from "wouter";
 import { logout } from "@/accounts/login-flow";
@@ -42,8 +44,8 @@ export default function NotificationsPage() {
 
 function NoticeList({ me }: { me: string }) {
   const { you, others, deciding, loading, aboutOf, oldest } = useNotices(me);
-  const [tab, setTab] = useState<"you" | "others">("you");
-  const [rows, setRows] = useState(ROWS);
+  const [tab, setTab] = useUrlParam("tab", ["you", "others"], "you");
+  const [rows, setRows] = useEntryState("notifications.rows", ROWS);
   // What was new when they came in stays marked while they are here.
   const [seenAt] = useState(() => readNoticePrefs(me).seenAt ?? Infinity);
   const newest = you[0]?.at ?? 0;
