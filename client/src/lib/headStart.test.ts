@@ -232,6 +232,29 @@ describe("takeHeadStart, still answering", () => {
     expect(notes.got).toEqual(["n1", "n2", "n3", "EOSE", "new"]);
   });
 
+  // The section then asks the relay for what is new (services/search/stream).
+  it("tells a section whose answer is in that its socket has gone, once", () => {
+    const { say } = parkTop([ev("n1", 1)]);
+    const notes = section(takeHeadStart("bitcoin"), [1]);
+    say("EOSE", "rest");
+    say("CLOSED", null, "socket closed");
+    say("CLOSED", null, "socket closed");
+    expect(notes.got).toEqual(["n1", "EOSE", "error"]);
+  });
+
+  it("tells one that starts to follow after it went", () => {
+    parkTop([ev("n1", 1)], { restComplete: true });
+    const take = takeHeadStart("bitcoin");
+    const [people, notes] = [[0], [1]];
+    const first = section(take, notes);
+    expect(first.got).toEqual(["n1", "EOSE"]);
+    __resetHeadStart();
+    parkTop([ev("n1", 1)], { restComplete: true, over: true });
+    const gone = takeHeadStart("bitcoin");
+    expect(section(gone, notes).got).toEqual(["n1", "EOSE", "error"]);
+    expect(section(gone, people).got).toEqual(["error"]);
+  });
+
   it("sends its sections to the relay when it fails, is too slow, or is over", () => {
     vi.useFakeTimers();
     try {
@@ -284,7 +307,12 @@ describe("the inline script in index.html", () => {
   it("asks for the people on their own, first, and is complete once both answers are", async () => {
     const script = html.match(/<script>\s*(\(function \(\) \{[\s\S]*?\}\)\(\);)\s*<\/script>/g)!.at(-1)!;
     const sent: unknown[][] = [];
-    let socket!: { onopen: () => void; onmessage: (e: { data: string }) => void; readyState: number };
+    let socket!: {
+      onopen: () => void;
+      onclose: () => void;
+      onmessage: (e: { data: string }) => void;
+      readyState: number;
+    };
     vi.stubGlobal(
       "WebSocket",
       class {
@@ -320,6 +348,11 @@ describe("the inline script in index.html", () => {
       // Each REQ's end is told, for the sections following it.
       expect(told).toEqual(["EVENT head", "EOSE head", "EVENT rest", "EOSE rest"]);
       expect((w.__headStart!.events as NostrEvent[]).map((e) => e.id)).toEqual(["p", "n"]);
+      // Its socket gone since is told too, once, and is no failure.
+      socket.onclose();
+      socket.onclose();
+      expect(told.slice(4)).toEqual(["CLOSED null"]);
+      expect(w.__headStart).toMatchObject({ over: true, complete: true, failed: false });
     } finally {
       vi.unstubAllGlobals();
       delete w.__ENV__;

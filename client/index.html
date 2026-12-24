@@ -310,6 +310,7 @@
           // finished; `peopleComplete`, that Top's people did, and `restComplete`, that
           // everything else there did. A CLOSED is an ending, not a completion.
           // `failed`: it ended without an answer — the app asks for itself.
+          // `over`: its socket is gone, answered or not.
           // `listeners`: the app following the answer as it arrives.
           var head = {
             query: q,
@@ -320,6 +321,7 @@
             peopleComplete: false,
             restComplete: false,
             failed: false,
+            over: false,
             listeners: [],
             socket: null,
           };
@@ -388,9 +390,10 @@
             }
           };
           socket.onerror = socket.onclose = function () {
-            if (head.complete) return;
-            head.eose = true;
-            head.failed = true;
+            // Answered whole, it has still stopped: nothing new comes here any more.
+            if (head.over) return;
+            head.over = true;
+            if (!head.complete) head.eose = head.failed = true;
             tell(["CLOSED", null, "socket closed"]);
           };
           Promise.all([open, observer]).then(function (both) {

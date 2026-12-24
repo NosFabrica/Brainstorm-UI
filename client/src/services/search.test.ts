@@ -3836,6 +3836,40 @@ describe("a first page already on its way", () => {
     expect(filter.search).toMatch(/^bitcoin observer:/);
     expect(filter.kinds).toBeUndefined();
   });
+
+  it.each([true, false])("asks for what is new when it goes after its end (newest first: %s)", async (recent) => {
+    const calls = multiReq();
+    const snaps: SearchSnapshot[] = [];
+    let observer: { next: (m: { type: string; event?: NostrEvent }) => void; error: (e: unknown) => void } | null =
+      null;
+    searchStream(
+      recent ? "bitcoin sort:recent" : "bitcoin",
+      {
+        tab: "notes",
+        pov: "nosfabrica",
+        limit: 2,
+        firstPage: Object.assign(
+          (o: Parameters<NonNullable<SearchParams["firstPage"]>>[0]) => ((observer = o), { unsubscribe: () => {} }),
+          { release: () => {} },
+        ),
+      },
+      (s) => snaps.push(s),
+    );
+    await tick();
+    const mine = () => calls.filter((c) => !(c.filter.kinds as number[] | undefined)?.includes(0));
+    observer!.next({ type: "EVENT", event: { ...ev("h1", 1), created_at: 500 } });
+    observer!.next({ type: "EOSE" });
+    observer!.error(new Error("socket closed"));
+    observer!.error(new Error("socket closed"));
+    await tick();
+    expect(mine()).toHaveLength(recent ? 1 : 0);
+    if (!recent) return;
+    expect([mine()[0].filter].flat()[0]).toMatchObject({ since: 500 });
+    mine()[0].subject.next(frame({ ...ev("h2", 1), created_at: 600 }));
+    mine()[0].subject.next(EOSE);
+    await vi.waitFor(() => expect(snaps.at(-1)!.hits.map((h) => h.event.id)).toEqual(["h2", "h1"]));
+    expect(snaps.at(-1)!).toMatchObject({ eose: true, error: null });
+  });
 });
 
 // The relay's batch waits for the page's end; the device's own copies do not.

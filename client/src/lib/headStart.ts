@@ -22,6 +22,8 @@ interface HeadStart {
   restComplete?: boolean;
   /** It ended without an answer (refused, no Perspective, the socket gone). */
   failed?: boolean;
+  /** Its socket is gone, answered or not: nothing new comes of it. */
+  over?: boolean;
   /** Told every frame of the head start's own REQs as it arrives; a CLOSED naming none is all of them. */
   listeners?: ((frame: unknown[]) => void)[];
   socket: { close: () => void } | null;
@@ -127,7 +129,8 @@ export function headStartMounted(): void {
  * Top's head start still answering, dealt to its sections as All's is to its one: each gets what
  * came of its kinds, what comes, and the end of the REQ that asks for them. The socket stays open
  * for what is new, as a section's own request does, and closes when the last section leaves. One
- * that fails, or isn't done in HEAD_PATIENCE_MS, errors, and the section asks the relay itself.
+ * that fails, or isn't done in HEAD_PATIENCE_MS, errors, and the section asks the relay itself;
+ * so does one whose socket closes after its end, and the section asks for what is new.
  */
 function followSections(head: HeadStart): NonNullable<HeadStartResult["follow"]> {
   delete (window as unknown as { __headStart?: HeadStart }).__headStart;
@@ -147,19 +150,21 @@ function followSections(head: HeadStart): NonNullable<HeadStartResult["follow"]>
     ((observer: PageObserver) => {
       const people = kinds.includes(0);
       let ended = false;
+      let gone = false;
       let came = 0;
       const leave = () => {
         clearTimeout(patience);
         if (followers.delete(deliver) && !followers.size) close();
       };
       const fail = (why: string) => {
-        if (ended) return;
-        ended = true;
+        if (gone) return;
+        gone = true;
         leave();
         observer.error(new Error(why));
       };
       const patience = setTimeout(() => fail("head start too slow"), HEAD_PATIENCE_MS);
       function deliver([type, req, body]: unknown[]) {
+        if (gone) return;
         if (type === "EVENT") {
           if (!kinds.includes((body as NostrEvent).kind)) return;
           // The relay answers a REQ's first filter past its limit, with older matches at the end
@@ -183,6 +188,7 @@ function followSections(head: HeadStart): NonNullable<HeadStartResult["follow"]>
       // Synchronously, so nothing is missed or told twice.
       for (const event of head.events) deliver(["EVENT", null, event]);
       if (people ? head.peopleComplete : head.restComplete) deliver(["EOSE", null]);
+      if (head.over) deliver(["CLOSED", null, "head start over"]);
       return { unsubscribe: leave };
     }) as FirstPage;
   return Object.assign(

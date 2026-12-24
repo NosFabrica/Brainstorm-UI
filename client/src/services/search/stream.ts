@@ -546,7 +546,8 @@ export function searchStream(
         error: (err: unknown) => void;
         next: (msg: { type: string; event?: NostrEvent; reason?: string }) => void;
       }) => {
-        const ask = () => (canGroup ? joinGroupReq(relay, params.group!, page[0], o) : relay.req(page).subscribe(o));
+        const ask = (of = page, to = o) =>
+          canGroup ? joinGroupReq(relay, params.group!, of[0], to) : relay.req(of).subscribe(to);
         // The first page only, once: a head start already asked it.
         const follow = headStart;
         headStart = undefined;
@@ -554,9 +555,20 @@ export function searchStream(
         let asked: { unsubscribe: () => void } | null = null;
         const followed = follow({
           next: (msg) => o.next(msg),
-          // It ended without an answer: ask the relay after all.
+          // It ended without an answer: ask the relay after all. Or its answer is in and its
+          // socket has gone: a newest-first list asks for what is new, and the page stays as it is.
           error: () => {
-            asked ??= cancelled ? null : ask();
+            if (asked || cancelled) return;
+            if (!eose) asked = ask();
+            else if (recent) {
+              const newest = Math.max(0, ...hits.map((h) => h.event.created_at));
+              const began = Math.floor(startedAt / 1000);
+              const since = newest ? Math.min(newest, began) : began;
+              asked = ask(
+                page.map((f) => ({ ...f, since: Math.max(f.since ?? 0, since) })),
+                { error: o.error, next: (msg) => msg.type === "EOSE" || o.next(msg) },
+              );
+            }
           },
         });
         return {
