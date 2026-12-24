@@ -2,7 +2,7 @@
  * The Brainstorm Assistant's place in the app: a button on every page (Launcher)
  * that opens a drawer to talk to it (AssistantDrawer). The drawer's code, and all it
  * reads, wait until the Assistant is first wanted: opened, on its page, or asked for
- * help, or a hand on its button. A long quiet fetches the code ahead. Mounted once at the root
+ * help, or a hand on its button. For someone who has used it, a long quiet fetches the code ahead. Mounted once at the root
  * (TierThreeProvider), so the conversation goes with the reader from page to
  * page. Light on purpose: for anyone it isn't for yet, nothing more loads.
  * On its own page (/assistant) it draws itself there, full size, and is no
@@ -144,10 +144,16 @@ export function AssistantProvider({ children }: { children: ReactNode }) {
   // Signed in, and an admin, or anyone signed in where it's open to all: no setting of a browser's says otherwise.
   const mine = !!me?.pubkey && (me.isAdmin === true || FEATURES.assistantForAll);
   useEffect(() => {
-    if (!mine) return;
-    setWarmAssistant(AssistantDrawer);
+    if (!mine || !whose) return;
+    // For someone who has talked to it. Everyone else gets it on their way to its button.
+    setWarmAssistant({
+      preload: async () => {
+        const used = await import("./KeptWaiting").then((m) => m.hasKeptChat(whose)).catch(() => false);
+        if (used) await AssistantDrawer.preload();
+      },
+    });
     return () => setWarmAssistant(null);
-  }, [mine]);
+  }, [mine, whose]);
   return (
     <AssistantContext.Provider value={mine ? api : null}>
       <AssistantPageContext.Provider value={mine ? page : null}>{children}</AssistantPageContext.Provider>

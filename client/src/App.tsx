@@ -27,7 +27,7 @@ import { ScoringStatusBar } from "@/components/ScoringStatusBar";
 import { AdminProfileRoute, AdminRoute } from "@/pages/AdminRoute";
 import { lazyWithReload } from "@/lib/lazyWithReload";
 import { RouteFallback } from "@/components/RouteFallback";
-import { WarmAssistant, warmAppRoutes, type PageMap } from "@/lib/warmRoutes";
+import { onWideScreens, WarmAssistant, warmAppRoutes, type PageMap } from "@/lib/warmRoutes";
 import { LazySearchResults } from "@/components/search/lazySearchResults";
 import { FEATURES } from "@/config/featureFlags";
 import { PovAutoDefault } from "@/components/PovBadge";
@@ -315,8 +315,8 @@ function Router() {
  * is visiting. A visitor searches first, and signs in second; the cards under
  * a profile (one chunk, whichever card asks), the post page (the markdown
  * stack) and a topic wait until they start using the app. A signed-in reader
- * gets the tabs in the order they are used, then what those lead to, and the
- * Assistant's chat last.
+ * gets the tabs in the order they are used, then what those lead to, and last,
+ * on a wide window, Settings and the Assistant's chat: 116 KB and 212 KB gzipped.
  */
 const WARM_PAGES = {
   anonymous: [LazySearchResults, LoginPage],
@@ -329,8 +329,8 @@ const WARM_PAGES = {
     EventPage,
     ShareNoteCard,
     WarmAccountSheet,
-    SettingsRoute,
-    WarmAssistant,
+    onWideScreens(SettingsRoute),
+    onWideScreens(WarmAssistant),
   ],
 };
 

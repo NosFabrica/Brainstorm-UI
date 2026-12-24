@@ -3,9 +3,10 @@
  * another, so moving to them later shows the page, not a loading screen. Not
  * on Data Saver or a slow connection: the reader's data is theirs.
  */
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { BehaviorSubject } from "rxjs";
-import { pageFor, setWarmAssistant, warmAppRoutes, WarmAssistant, warmRoutes } from "./warmRoutes";
+import app from "../App.tsx?raw";
+import { onWideScreens, pageFor, setWarmAssistant, warmAppRoutes, WarmAssistant, warmRoutes } from "./warmRoutes";
 
 const page = (log: string[], name: string) => ({
   preload: vi.fn(async () => {
@@ -142,6 +143,28 @@ describe("the Assistant's chat", () => {
     setWarmAssistant(null);
     await WarmAssistant.preload();
     expect(log).toEqual(["chat"]);
+  });
+});
+
+describe("on a phone", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("a page for wide windows is left until it is reached for", async () => {
+    const log: string[] = [];
+    vi.stubGlobal("window", { innerWidth: 390 });
+    await onWideScreens(page(log, "settings")).preload();
+    expect(log).toEqual([]);
+    vi.stubGlobal("window", { innerWidth: 1280 });
+    await onWideScreens(page(log, "settings")).preload();
+    expect(log).toEqual(["settings"]);
+  });
+
+  it("that is Settings and the Assistant's chat, the heaviest of the warm-up", () => {
+    const signedIn = /signedIn: \[([^\]]*)\]/.exec(app)![1];
+    expect([...signedIn.matchAll(/onWideScreens\((\w+)\)/g)].map((m) => m[1])).toEqual([
+      "SettingsRoute",
+      "WarmAssistant",
+    ]);
   });
 });
 

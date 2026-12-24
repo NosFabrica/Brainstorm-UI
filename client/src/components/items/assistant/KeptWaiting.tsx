@@ -13,13 +13,21 @@ import { answerWays } from "@/lib/answerWays";
 /** Where an Account's conversations are listed, the last one written first. */
 export const chatListRow = (pubkey: string) => `${accountKey("brainstorm_assistant_chat", pubkey)}:chats`;
 
-function draftsInLastChat(pubkey: string): number {
+function lastChat(pubkey: string): { drafts?: unknown } | undefined {
   try {
     const [last] = JSON.parse(localStorage.getItem(chatListRow(pubkey)) ?? "[]") as { drafts?: unknown }[];
-    return typeof last?.drafts === "number" ? last.drafts : 0;
+    return last;
   } catch {
-    return 0;
+    return undefined;
   }
+}
+
+/** Whether a conversation is kept on this device: someone who has used the chat may again. */
+export const hasKeptChat = (pubkey: string): boolean => !!lastChat(pubkey);
+
+function draftsInLastChat(pubkey: string): number {
+  const drafts = lastChat(pubkey)?.drafts;
+  return typeof drafts === "number" ? drafts : 0;
 }
 
 export function KeptWaiting({ me, onWaiting }: { me: string; onWaiting: (count: number) => void }) {

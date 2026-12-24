@@ -6,6 +6,7 @@
  * (lib/connection): the reader's data is theirs.
  */
 import type { Observable } from "rxjs";
+import { isPhoneWidth } from "@/hooks/use-mobile";
 import { connectionSpeed, type ConnectionSpeed } from "@/lib/connection";
 
 export interface Warmable {
@@ -18,7 +19,15 @@ export const pageFor = (pages: PageMap, path: string): Warmable | undefined =>
   pages.find(([opens]) => opens.test(path))?.[1];
 
 /**
- * The Assistant's chat, where this reader has one (AssistantProvider says so):
+ * Warmed on a wide window alone: on a phone it is code to run on the reader's battery and data
+ * for a page few open there. A finger on the way to it still fetches it (lib/linkIntent).
+ */
+export const onWideScreens = (page: Warmable): Warmable => ({
+  preload: async () => (isPhoneWidth() ? undefined : page.preload()),
+});
+
+/**
+ * The Assistant's chat, for a reader who has used it (AssistantProvider says so):
  * the heaviest of the warm-up, so the last of it.
  */
 let assistant: Warmable | null = null;
