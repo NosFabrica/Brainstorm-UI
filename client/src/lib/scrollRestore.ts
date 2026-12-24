@@ -21,6 +21,8 @@ const TAKES_OVER = ["wheel", "touchstart", "pointerdown", "keydown"] as const;
 const offsets = new Map<string, number>();
 let here: { id: string; path: string } | null = null;
 let cameBack = false;
+/** Where the page is being put back to, and for how long that is tried; null once it is there. */
+let pending: { target: number; until: number } | null = null;
 
 /** The scroller is the window, or `documentElement` or `body` in an iOS standalone app: whichever moved. */
 const scrolledTo = () =>
@@ -43,7 +45,11 @@ const furthest = () =>
 function leave(): void {
   if (!here) return;
   offsets.delete(here.id);
-  offsets.set(here.id, scrolledTo());
+  const at = scrolledTo();
+  // Left at its top before it had grown back: that is no place the reader chose. Not told by whether
+  // they took over, since the tap or key that leaves is one of those too.
+  offsets.set(here.id, at === 0 && pending && Date.now() < pending.until ? pending.target : at);
+  pending = null;
   if (offsets.size > MAX_ENTRIES) offsets.delete(offsets.keys().next().value!);
 }
 
@@ -92,6 +98,7 @@ export function placeScroll(): () => void {
 
   const until = Date.now() + GIVE_UP_MS;
   let raf = 0;
+  pending = { target, until };
   const stop = () => {
     cancelAnimationFrame(raf);
     for (const type of TAKES_OVER) window.removeEventListener(type, stop, true);
@@ -101,6 +108,7 @@ export function placeScroll(): () => void {
     // Out of time, a page all but as tall as it was is near enough; a short one stays at its top.
     if (room >= target || (Date.now() >= until && room >= target - window.innerHeight)) {
       scrollTo(Math.min(target, room));
+      pending = null;
       return stop();
     }
     if (Date.now() >= until) return stop();
@@ -117,4 +125,5 @@ export function __resetScrollRestore(): void {
   offsets.clear();
   here = null;
   cameBack = false;
+  pending = null;
 }

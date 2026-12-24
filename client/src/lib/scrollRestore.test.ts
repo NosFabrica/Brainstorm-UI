@@ -111,3 +111,34 @@ it("leaves the search results to place themselves", () => {
   back(results, "/?q=trams");
   expect(y).toBe(0);
 });
+
+it.each([null, "pointerdown", "keydown"])(
+  "remembers where a page was left before it had grown back (left by %s)",
+  (by) => {
+    y = 1200;
+    const list = window.history.state;
+    go("/p/npub1");
+    const person = window.history.state;
+    height = 900;
+    back(list, "/network");
+    frames(200);
+    if (by) window.dispatchEvent(new Event(by));
+    back(person, "/p/npub1");
+    height = 5000;
+    back(list, "/network");
+    expect(y).toBe(1200);
+  },
+);
+
+it("but not once the reader has settled at its top", () => {
+  y = 1200;
+  const list = window.history.state;
+  go("/p/npub1");
+  height = 900;
+  back(list, "/network");
+  frames(5000);
+  go("/p/npub2");
+  height = 5000;
+  back(list, "/network");
+  expect(y).toBe(0);
+});
