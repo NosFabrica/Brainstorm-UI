@@ -9,12 +9,12 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { NostrEvent } from "nostr-tools";
 
-const publish = vi.fn(async (relays: string[]) => relays.map((from) => ({ ok: true, from, message: "" })));
+const publish = vi.fn(async (from: string) => ({ ok: true, from, message: "" }));
 const held = new Map<string, NostrEvent>();
 const events = new Map<string, NostrEvent>();
 const loadReplaceableMock = vi.fn(async () => undefined as NostrEvent | undefined);
 
-vi.mock("@/lib/relayPool", () => ({ pool: { publish: (...a: unknown[]) => publish(...(a as [string[]])) } }));
+vi.mock("@/lib/relayPool", () => ({ pool: { relay: (url: string) => ({ publish: () => publish(url) }) } }));
 vi.mock("@/lib/eventStore", () => ({
   // lib/eventStore's verified-deletion seam (useStoreEvents reads it): nothing deleted here.
   isDeleted: () => false,
@@ -223,7 +223,7 @@ describe("routing a publish", () => {
   it("unions the caller's extra relays instead of ignoring them", async () => {
     await publishToRelays(event(1), ["wss://hub.example"]);
 
-    expect(publish.mock.calls[0][0]).toContain("wss://hub.example/");
+    expect(publish.mock.calls.map(([url]) => url)).toEqual(["wss://default.one/", "wss://hub.example/"]);
   });
 
   it("does not open two sockets for two spellings of one relay", async () => {
@@ -240,10 +240,9 @@ describe("routing a publish", () => {
 
   it("reports how broadly it landed, not just that one relay said ok", async () => {
     seed(relayList(ME, [["r", "wss://mine.example"]]));
-    publish.mockResolvedValueOnce([
-      { ok: true, from: "wss://mine.example/", message: "" },
-      { ok: false, from: "wss://default.one/", message: "rate-limited" },
-    ]);
+    publish.mockImplementation(async (from) =>
+      from === "wss://mine.example/" ? { ok: true, from, message: "" } : { ok: false, from, message: "rate-limited" },
+    );
 
     expect(await publishToRelays(event(1))).toMatchObject({ success: true, accepted: 1, total: 2 });
   });

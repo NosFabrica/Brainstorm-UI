@@ -1510,60 +1510,41 @@ export async function publishToRelays(
   signedEvent: NostrEvent,
   extraRelays: string[] = [],
   /**
-   * Opt-in: answer once `need` relays accept, giving each at most `timeoutMs`
-   * (lib/publishQuorum) instead of waiting on every relay for the library's
-   * 30 seconds. The slow ones keep going in the background.
+   * Answers once `need` relays accept (2 by default), giving each at most `timeoutMs` (8 s):
+   * one that is down or silent must not hold the button (lib/publishQuorum). The rest are still
+   * sent it, in the background. A caller that counts every answer asks for them all (`need: Infinity`).
    */
-  opts?: { need?: number; timeoutMs?: number },
+  { need = 2, timeoutMs = 8000 }: { need?: number; timeoutMs?: number } = {},
 ): Promise<{
   success: boolean;
   relay?: string;
   error?: string;
   accepted?: number;
   total?: number;
-  /** With `need`: none accepted it, and one that was sent it never answered. It may be out all the same. */
+  /** None accepted it, and one that was sent it never answered. It may be out all the same. */
   unanswered?: boolean;
 }> {
   const writeRelays = await publishRelaysFor(signedEvent, extraRelays);
 
-  if (opts?.need) {
-    const timeoutMs = opts.timeoutMs ?? 8000;
-    const refused = new Set<string>();
-    const { accepted, failed, total } = await publishUntilEnough(
-      writeRelays,
-      (url) =>
-        pool
-          .relay(url)
-          .publish(signedEvent, { timeout: timeoutMs })
-          .then((r) => {
-            if (!r.ok) refused.add(url);
-            return { ok: r.ok, from: url, message: r.message };
-          }),
-      { need: opts.need, timeoutMs },
-    );
-    if (accepted.length) {
-      eventStore.add(signedEvent);
-      return { success: true, relay: accepted[0], accepted: accepted.length, total };
-    }
-    const unanswered = failed.some((f) => !refused.has(f.from) && !refusesForGood(f));
-    return { success: false, error: failed[0]?.message || "All relays failed", accepted: 0, total, unanswered };
+  const refused = new Set<string>();
+  const { accepted, failed, total } = await publishUntilEnough(
+    writeRelays,
+    (url) =>
+      pool
+        .relay(url)
+        .publish(signedEvent, { timeout: timeoutMs })
+        .then((r) => {
+          if (!r.ok) refused.add(url);
+          return { ok: r.ok, from: url, message: r.message };
+        }),
+    { need, timeoutMs },
+  );
+  if (accepted.length) {
+    eventStore.add(signedEvent);
+    return { success: true, relay: accepted[0], accepted: accepted.length, total };
   }
-
-  try {
-    const responses = await pool.publish(writeRelays, signedEvent);
-    // `accepted` lets callers judge how broadly the event propagated, rather than
-    // treating a single relay's "ok" as fully published.
-    const accepted = responses.filter((r) => r.ok).length;
-    const total = responses.length || writeRelays.length;
-    const succeeded = responses.find((r) => r.ok);
-    if (succeeded) {
-      eventStore.add(signedEvent);
-      return { success: true, relay: succeeded.from, accepted, total };
-    }
-    return { success: false, error: responses[0]?.message || "All relays failed", accepted: 0, total };
-  } catch {
-    return { success: false, error: "All relays failed", accepted: 0, total: writeRelays.length };
-  }
+  const unanswered = failed.some((f) => !refused.has(f.from) && !refusesForGood(f));
+  return { success: false, error: failed[0]?.message || "All relays failed", accepted: 0, total, unanswered };
 }
 
 // ─── Native account creation + first-run auto-setup ──────────────────────────

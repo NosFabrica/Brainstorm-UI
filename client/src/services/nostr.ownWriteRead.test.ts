@@ -18,7 +18,8 @@ const activeAccount = vi.fn();
 
 vi.mock("@/lib/relayPool", () => ({
   pool: {
-    publish: (...args: unknown[]) => publish(...args),
+    // One relay at a time, as publishToRelays sends it; what `publish` answers is that relay's answer.
+    relay: (url: string) => ({ publish: async (event: unknown) => (await publish([url], event))[0] }),
     request: (...args: unknown[]) => request(...(args as [])),
   },
 }));

@@ -7,15 +7,11 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { NostrEvent } from "nostr-tools";
 
 type Ok = { ok: boolean; from: string; message: string };
-const publish = vi.fn(async (relays: string[]): Promise<Ok[]> =>
-  relays.map((from) => ({ ok: true, from, message: "" })),
-);
 const relayPublish = vi.fn(async (url: string): Promise<Ok> => ({ ok: true, from: url, message: "" }));
 const add = vi.fn((e: unknown) => e);
 
 vi.mock("@/lib/relayPool", () => ({
   pool: {
-    publish: (...a: unknown[]) => publish(...(a as [string[]])),
     relay: (url: string) => ({ publish: () => relayPublish(url) }),
   },
 }));
@@ -57,6 +53,8 @@ const fail = (from: string): Ok => ({ ok: false, from, message: "blocked" });
 
 beforeEach(() => {
   vi.clearAllMocks();
+  relayPublish.mockReset();
+  relayPublish.mockImplementation(async (from) => ({ ok: true, from, message: "" }));
   resetRelayRoutingCache();
 });
 
@@ -67,30 +65,23 @@ describe("publishToRelays holds what it published", () => {
   });
 
   it("adds nothing when every relay refuses", async () => {
-    publish.mockImplementationOnce(async (relays) => relays.map(fail));
+    relayPublish.mockImplementation(async (url) => fail(url));
     expect((await publishToRelays(signed)).success).toBe(false);
     expect(add).not.toHaveBeenCalled();
   });
 
-  it("adds nothing when the pool throws", async () => {
-    publish.mockRejectedValueOnce(new Error("down"));
+  it("adds nothing when every send throws", async () => {
+    relayPublish.mockRejectedValue(new Error("down"));
     expect((await publishToRelays(signed)).success).toBe(false);
     expect(add).not.toHaveBeenCalled();
   });
 
-  it("adds the event on the quorum path too", async () => {
+  it("adds the event with a caller's own count too", async () => {
     expect((await publishToRelays(signed, [], { need: 1, timeoutMs: 50 })).success).toBe(true);
     expect(add).toHaveBeenCalledWith(signed);
   });
 
-  it("adds nothing when the quorum path gets no acceptance", async () => {
-    relayPublish.mockImplementation(async (url) => fail(url));
-    expect((await publishToRelays(signed, [], { need: 1, timeoutMs: 50 })).success).toBe(false);
-    expect(add).not.toHaveBeenCalled();
-    relayPublish.mockReset();
-  });
-
-  it("tells a no from no answer, on the quorum path", async () => {
+  it("tells a no from no answer", async () => {
     relayPublish.mockImplementation(async (url) => fail(url));
     expect((await publishToRelays(signed, [], { need: 1, timeoutMs: 50 })).unanswered).toBe(false);
     relayPublish.mockImplementation(() => new Promise(() => {}));
@@ -98,6 +89,34 @@ describe("publishToRelays holds what it published", () => {
       success: false,
       unanswered: true,
     });
-    relayPublish.mockReset();
+  });
+
+  /** One relay that takes it, and others that never say a word. */
+  const silentBut = (...taking: string[]) =>
+    relayPublish.mockImplementation((from) =>
+      taking.includes(from) ? Promise.resolve({ ok: true, from, message: "" }) : new Promise(() => {}),
+    );
+
+  it("answers, and holds it, once two relays took it, whatever the slowest does", async () => {
+    silentBut("wss://one.example/", "wss://two.example/");
+    const sent = await publishToRelays(signed, ["wss://silent.example/"]);
+    expect(sent).toMatchObject({ success: true, accepted: 2, total: 3 });
+    expect(add).toHaveBeenCalledWith(signed);
+    expect(relayPublish).toHaveBeenCalledWith("wss://silent.example/"); // still sent it
+  });
+
+  it("gives silent relays eight seconds where fewer than two took it", async () => {
+    vi.useFakeTimers();
+    try {
+      silentBut("wss://one.example/");
+      const settled = vi.fn();
+      const sending = publishToRelays(signed).then((r) => (settled(), r));
+      await vi.advanceTimersByTimeAsync(7900);
+      expect(settled).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(200);
+      expect(await sending).toMatchObject({ success: true, accepted: 1, total: 2 });
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
