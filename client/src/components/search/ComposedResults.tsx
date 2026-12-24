@@ -43,7 +43,7 @@ import { retryNow } from "@/lib/serverStatus";
 import { ClusterRows, Section, SectionSkeleton, mergeSnapshots, useSectionStream } from "@/components/search/sections";
 import type { PanelSections } from "@/components/search/KnowledgePanel";
 import { rememberKey } from "@/lib/searchMemory";
-import { type FirstPage, takeHeadStart, type HeadStartResult } from "@/lib/headStart";
+import { type FirstPage, headStartMounted, type HeadStartResult, offerHeadStart } from "@/lib/headStart";
 import { EventRow } from "@/components/search/EventRow";
 import { ListItemResults } from "@/components/search/ListItemResults";
 import { useEventRsvps } from "@/hooks/useEventRsvps";
@@ -313,15 +313,18 @@ function ComposedResultsBody({
   onPrefetchLeave?: (person: SearchResult) => void;
 }) {
   // Taking the head start is a one-shot with a side effect — it hands the
-  // events over and closes the socket — so it happens once per query in a ref,
-  // never inside a memo React is free to re-run or throw away.
+  // events over and closes the socket — so it happens once per query in a ref, never
+  // inside a memo React is free to re-run, and stands until a render mounts (lib/headStart).
   // What the app's root offers under a search that found nothing (TierThreeProvider), where it offers anything.
   const EmptyAddOn = useSearchEmptyAddOn();
   const headRef = useRef<{ query: string; head: HeadStartResult } | null>(null);
-  if (headRef.current?.query !== query) headRef.current = { query, head: takeHeadStart(query) };
+  if (headRef.current?.query !== query) headRef.current = { query, head: offerHeadStart(query) };
   const head = headRef.current.head;
   // Left before its sections followed it, or with nobody left on it: its socket goes.
-  useEffect(() => () => head.follow?.release(), [head]);
+  useEffect(() => {
+    headStartMounted();
+    return () => head.follow?.release();
+  }, [head]);
 
   // What the head start collected before the bundle arrived (lib/headStart),
   // dealt out to the sections by kind — the same routing the shared REQ uses.
@@ -332,11 +335,15 @@ function ComposedResultsBody({
     // house-ranked cards must not paint for someone reading through their own.
     if (remembered) return { ...EMPTY_SEEDS, ...remembered, complete: answeredAt !== undefined };
     if (userPubkey || pov !== "nosfabrica") return EMPTY_SEEDS;
-    const forTab = (tab: Exclude<SearchTab, "top" | "all">): SearchHit[] => {
+    const forTab = (tab: SeedTab): SearchHit[] => {
       const kinds = new Set(bandKindsForTab(tab));
-      return head.events
-        .filter((event) => kinds.has(event.kind))
-        .map((event) => ({ event, author: event.kind === 0 ? kind0ToSearchResult(event) : null, rank: null }));
+      return (
+        head.events
+          .filter((event) => kinds.has(event.kind))
+          // As deep as the section asks: the relay can send more than that (lib/headStart).
+          .slice(0, TOP_SECTIONS[tab].limit)
+          .map((event) => ({ event, author: event.kind === 0 ? kind0ToSearchResult(event) : null, rank: null }))
+      );
     };
     return {
       follow: head.follow,
@@ -364,7 +371,7 @@ function ComposedResultsBody({
     tab: SeedTab,
   ): { seed: SearchHit[] | undefined; since?: number; seedIsAnswer?: boolean; firstPage?: FirstPage } => {
     const seed = seeds[tab];
-    if (seeds.follow) return { seed, firstPage: seeds.follow(bandKindsForTab(tab) ?? []) };
+    if (seeds.follow) return { seed, firstPage: seeds.follow(bandKindsForTab(tab) ?? [], TOP_SECTIONS[tab].limit) };
     if (!seed?.length || !(seeds.complete || (tab === "people" && seeds.peopleComplete))) return { seed };
     const newestFirst = TOP_SECTIONS[tab].recent || (tab === "articles" && !queryWords(query));
     if (!newestFirst) return { seed, seedIsAnswer: true };

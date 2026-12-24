@@ -8,6 +8,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { setTechnicalView } from "@/lib/technicalView";
 // The technical view is a signed-in reader's — the device row the accounts module keeps says so here.
 beforeEach(() => localStorage.setItem("brainstorm_active_account", "acct-1"));
+import { Suspense } from "react";
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { SearchEmptyAddOnContext } from "@/hooks/useSearchEmptyAddOn";
 import type { NostrEvent } from "nostr-tools";
@@ -249,6 +250,34 @@ describe("ComposedResults — media-rich sections", () => {
     park(false);
     render(<ComposedResults query="liverpool" pov="nosfabrica" onTabChange={vi.fn()} />);
     expect(calls.find((c) => c.params.tab === "notes")?.params.since).toBeUndefined();
+  });
+
+  // The page suspends as it first mounts: React throws that render away, its refs with it.
+  it("keeps the head start when its first render is thrown away", async () => {
+    (window as unknown as { __headStart?: unknown }).__headStart = {
+      query: "liverpool",
+      // More than Latest asks for, as the relay sends it.
+      events: ["kept", ...Array.from({ length: 14 }, (_, i) => `n${i}`)].map((id) => ev(id, 1, "e".repeat(64))),
+      eose: true,
+      complete: true,
+      socket: { close: () => {} },
+    };
+    __resetHeadStart();
+    let ready = false;
+    const loading = Promise.resolve().then(() => void (ready = true));
+    const Late = () => {
+      if (!ready) throw loading;
+      return null;
+    };
+    render(
+      <Suspense>
+        <ComposedResults query="liverpool" pov="nosfabrica" onTabChange={vi.fn()} />
+        <Late />
+      </Suspense>,
+    );
+    await vi.waitFor(() => expect(calls.length).toBeGreaterThan(0));
+    expect(sectionCall("notes").params.seed?.[0].event.id).toBe("kept");
+    expect(sectionCall("notes").params.seed).toHaveLength(sectionCall("notes").params.limit!);
   });
 
   it("follows a head start still answering rather than asking its question again", () => {

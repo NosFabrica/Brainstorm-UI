@@ -190,7 +190,10 @@ describe("takeHeadStart, still answering", () => {
   }
   const section = (take: ReturnType<typeof takeHeadStart>, kinds: number[]) => {
     const got: string[] = [];
-    const sub = take.follow!(kinds)({
+    const sub = take.follow!(
+      kinds,
+      3,
+    )({
       next: (m) => got.push(m.event?.id ?? m.type),
       error: () => got.push("error"),
     });
@@ -216,6 +219,17 @@ describe("takeHeadStart, still answering", () => {
     expect(socket.close).not.toHaveBeenCalled();
     notes.sub.unsubscribe();
     expect(socket.close).toHaveBeenCalledTimes(1);
+  });
+
+  // Its first filter comes back past its limit, older matches last.
+  it("gives a section no more than it asks for, until what is new", () => {
+    const { say } = parkTop([ev("n1", 1), ev("n2", 1)]);
+    const notes = section(takeHeadStart("bitcoin"), [1]);
+    say("EVENT", "rest", ev("n3", 1));
+    say("EVENT", "rest", ev("old", 1));
+    say("EOSE", "rest");
+    say("EVENT", "rest", ev("new", 1));
+    expect(notes.got).toEqual(["n1", "n2", "n3", "EOSE", "new"]);
   });
 
   it("sends its sections to the relay when it fails, is too slow, or is over", () => {

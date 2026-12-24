@@ -33,8 +33,8 @@ export interface HeadStartResult {
   complete: boolean;
   /** The people did, whatever the rest is still doing. */
   peopleComplete: boolean;
-  /** Still answering: a section's first page is what comes of its kinds (`followSections`). */
-  follow?: ((kinds: readonly number[]) => FirstPage) & { release: () => void };
+  /** Still answering: a section's first page is what comes of its kinds, `limit` deep (`followSections`). */
+  follow?: ((kinds: readonly number[], limit: number) => FirstPage) & { release: () => void };
 }
 
 /** How long a section follows a head start that doesn't finish before it asks the relay itself. */
@@ -103,6 +103,26 @@ export function takeHeadStart(query: string, tab: "top" | "all" = "top"): HeadSt
   };
 }
 
+let offered: { query: string; result: HeadStartResult; at: number } | null = null;
+/** An offer nobody mounted for goes stale as any other answer does (lib/searchMemory). */
+const OFFER_MS = 60_000;
+
+/**
+ * `takeHeadStart` for a component's render, which React may run and throw away (the page suspends
+ * as it first mounts, measured 2026-12-24): the same handover to every render until one mounts and
+ * says so with `headStartMounted`.
+ */
+export function offerHeadStart(query: string): HeadStartResult {
+  if (offered?.query === query && Date.now() - offered.at < OFFER_MS) return offered.result;
+  const here = !!parked();
+  const result = takeHeadStart(query);
+  offered = here ? { query, result, at: Date.now() } : null;
+  return result;
+}
+export function headStartMounted(): void {
+  offered = null;
+}
+
 /**
  * Top's head start still answering, dealt to its sections as All's is to its one: each gets what
  * came of its kinds, what comes, and the end of the REQ that asks for them. The socket stays open
@@ -123,10 +143,11 @@ function followSections(head: HeadStart): NonNullable<HeadStartResult["follow"]>
       /* already gone */
     }
   };
-  const section = (kinds: readonly number[]) =>
+  const section = (kinds: readonly number[], limit: number) =>
     ((observer: PageObserver) => {
       const people = kinds.includes(0);
       let ended = false;
+      let came = 0;
       const leave = () => {
         clearTimeout(patience);
         if (followers.delete(deliver) && !followers.size) close();
@@ -140,7 +161,10 @@ function followSections(head: HeadStart): NonNullable<HeadStartResult["follow"]>
       const patience = setTimeout(() => fail("head start too slow"), HEAD_PATIENCE_MS);
       function deliver([type, req, body]: unknown[]) {
         if (type === "EVENT") {
-          if (kinds.includes((body as NostrEvent).kind)) observer.next({ type: "EVENT", event: body as NostrEvent });
+          if (!kinds.includes((body as NostrEvent).kind)) return;
+          // The relay answers a REQ's first filter past its limit, with older matches at the end
+          // (probed 2026-12-24: 21 and 26 notes for 10).
+          if (ended || ++came <= limit) observer.next({ type: "EVENT", event: body as NostrEvent });
           return;
         }
         if (req != null && (req === "head") !== people) return;
@@ -161,9 +185,10 @@ function followSections(head: HeadStart): NonNullable<HeadStartResult["follow"]>
       if (people ? head.peopleComplete : head.restComplete) deliver(["EOSE", null]);
       return { unsubscribe: leave };
     }) as FirstPage;
-  return Object.assign((kinds: readonly number[]) => Object.assign(section(kinds), { release: () => {} }), {
-    release: close,
-  });
+  return Object.assign(
+    (kinds: readonly number[], limit: number) => Object.assign(section(kinds, limit), { release: () => {} }),
+    { release: close },
+  );
 }
 
 /**
@@ -233,5 +258,6 @@ export function followHeadStart(query: string, tab: "top" | "all" = "all"): Firs
 
 /** Test seam. */
 export function __resetHeadStart(): void {
+  offered = null;
   taken = false;
 }
