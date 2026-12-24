@@ -515,8 +515,10 @@ export function searchStream(
       // nothing about whether `#t` has more.
       const single = page.length === 1;
       const pageLimit_ = page[0]?.limit ?? pageLimit;
-      let received = 0;
-      const receivedBy = new Map<number, number>();
+      // By id: one asked again, its first socket gone, repeats what had come.
+      const received = new Set<string>();
+      const receivedBy = new Map<number, Set<string>>();
+      const receivedOf = (owner: number) => receivedBy.get(owner)?.size ?? 0;
       let fresh = 0;
       // The first page of a seeded stream is a refresh: what it brings is
       // newer than the seed and goes in front of it, in arrival order.
@@ -602,14 +604,17 @@ export function searchStream(
           }
           if (msg.type === "EVENT" && msg.event) {
             const relayCopy = msg.event;
-            received++;
+            received.add(relayCopy.id);
             const owner = walksBack ? ownerOf(relayCopy) : -1;
-            if (owner >= 0) receivedBy.set(owner, (receivedBy.get(owner) ?? 0) + 1);
+            if (owner >= 0) receivedBy.set(owner, (receivedBy.get(owner) ?? new Set()).add(relayCopy.id));
             // The relay can answer a newest-first filter past its limit, with matches months older
             // (probed 2026-12-24: 101 for 100, the last from May). Taken in, the next page would
             // start from there and skip everything between.
             const asked = page[members.indexOf(owner)]?.limit ?? pageLimit;
-            if (recent && (closeAtEose || !eose) && (receivedBy.get(owner) ?? 0) > asked) return;
+            if (recent && (closeAtEose || !eose) && receivedOf(owner) > asked) return;
+            // Nor one older than the page it comes after, asked again whole on another socket.
+            const after = recent && !closeAtEose && eose && owner >= 0 && !filterDone[owner];
+            if (after && relayCopy.created_at < filterOldest[owner]) return;
             if (!hostedByThem(relayCopy)) return;
             // A husk deleted by overwriting is not a result (lib/blankEvent).
             // Nor is one past its NIP-40 expiration: "clients SHOULD ignore events that have expired".
@@ -688,10 +693,10 @@ export function searchStream(
               // nothing learned
             } else if (walksBack) {
               members.forEach((m, j) => {
-                if ((receivedBy.get(m) ?? 0) < (page[j].limit ?? pageLimit)) filterDone[m] = true;
+                if (receivedOf(m) < (page[j].limit ?? pageLimit)) filterDone[m] = true;
               });
               if (nothingLeft || filterDone.every(Boolean)) exhausted = true;
-            } else if (nothingLeft || (single && received < pageLimit_)) exhausted = true;
+            } else if (nothingLeft || (single && received.size < pageLimit_)) exhausted = true;
             if (closeAtEose) sub.unsubscribe();
             emit({ timeMs: Date.now() - startedAt });
           } else if (msg.type === "CLOSED") {

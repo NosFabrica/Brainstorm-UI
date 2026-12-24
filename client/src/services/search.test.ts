@@ -562,6 +562,28 @@ describe("searchStream — a provisional seed", () => {
     expect(asked(1)).toMatchObject({ until: 8000 });
   });
 
+  // The first page's own socket gone, it is asked again whole on the search's (sideSocket).
+  it("turns the page from the last it asked for, whatever older match a second asking brings", async () => {
+    const { subject } = controllable();
+    const note = (id: string, created_at: number) =>
+      ({ id, kind: 1, pubkey: "a".repeat(64), tags: [], content: id, created_at, sig: "s" }) as NostrEvent;
+    const snaps: SearchSnapshot[] = [];
+    const handle = searchStream("shoes sort:recent", { tab: "notes", pov: "nosfabrica", limit: 3 }, (s) =>
+      snaps.push(s),
+    );
+    await tick();
+    const [a, b, c] = [note("a", 9000), note("b", 8000), note("c", 7000)];
+    // Two of them came twice: asked again before the end. They count once.
+    for (const event of [a, b, a, b, c]) subject.next(frame(event));
+    subject.next(EOSE);
+    for (const event of [note("new", 9500), a, b, c, note("months-older", 100)]) subject.next(frame(event));
+    subject.next(EOSE);
+    await vi.waitFor(() => expect(snaps.at(-1)!.hits.map((h) => h.event.id)).toEqual(["new", "a", "b", "c"]));
+    handle.more();
+    await tick();
+    expect(asked(1)).toMatchObject({ until: 7000 });
+  });
+
   it("leaves out what the relay sends past the limit, and turns the page from the last it asked for", async () => {
     const { subject } = controllable();
     const note = (id: string, created_at: number) =>

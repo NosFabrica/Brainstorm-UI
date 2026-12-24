@@ -563,8 +563,13 @@ export const SearchResults = memo(function SearchResults({
       if (snap.eose && !snap.error) answeredAt ??= Date.now();
       setSnapshot(snap);
     };
+    // One started ahead knows nothing of Top's rows: they stand until it has as many, or its end.
+    const takeStarted = (snap: SearchSnapshot) => {
+      if (fromTop && !snap.eose && !snap.error && snap.hits.length < fromTop.length) return;
+      take(snap);
+    };
     // Started while its button was pointed at, or asked now.
-    const started = !remembered && plain ? takeAhead(key, take) : null;
+    const started = !remembered && plain ? takeAhead(key, takeStarted) : null;
     if (!started) dropAhead();
     const handle =
       started ??

@@ -58,6 +58,19 @@ let allStreams: { query: string; params: { tab?: string; limit?: number }; cb: (
 const mainStreamCalls = () =>
   streamMock.mock.calls.filter(([q, p]) => !isPanelProbe(String(q), p as { tab?: string; limit?: number }));
 
+// A tab's search started ahead: handed over by the test when it has one.
+const ahead = vi.hoisted(() => ({ take: null as null | ((cb: (s: never) => void) => void) }));
+vi.mock("@/services/search/ahead", async (orig) => {
+  const actual = await orig<typeof import("@/services/search/ahead")>();
+  return {
+    ...actual,
+    takeAhead: (key: string, cb: (s: never) => void) => {
+      if (!ahead.take) return actual.takeAhead(key, cb as never);
+      ahead.take(cb);
+      return Object.assign(() => {}, { more: () => {} });
+    },
+  };
+});
 vi.mock("@/services/search", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/services/search")>();
   return {
@@ -4933,6 +4946,27 @@ describe("coming back to a search", () => {
   const answer = (tab: string, hits: SearchHit[], eose = true) =>
     act(() => streamOf(tab).cb({ hits, eose, timeMs: 1, error: null }));
   const TOP = ["people", "notes", "articles", "events", "live", "media", "music", "shop"];
+
+  it("keeps Top's rows while a search started ahead has fewer, and takes it at its end", async () => {
+    render(<SearchResults query="hovered" pov="nosfabrica" />);
+    answer("notes", [row("k1"), row("k2")]);
+    await screen.findByText("text k1");
+    let say!: (s: never) => void;
+    ahead.take = (cb) => (say = cb);
+    try {
+      fireEvent.click(screen.getByTestId("search-tab-notes"));
+      const came = (hits: SearchHit[], eose: boolean) =>
+        act(() => say({ hits, eose, timeMs: 1, error: null } as never));
+      came([row("k3")], false);
+      expect(screen.getByText("text k1")).toBeInTheDocument();
+      expect(screen.queryByText("text k3")).toBeNull();
+      came([row("k3")], true);
+      expect(await screen.findByText("text k3")).toBeInTheDocument();
+      expect(screen.queryByText("text k1")).toBeNull();
+    } finally {
+      ahead.take = null;
+    }
+  });
 
   it("does not remember Top's rows as a tab's own results when the tab never answered", async () => {
     render(<SearchResults query="leftearly" pov="nosfabrica" />);
