@@ -4,6 +4,7 @@
  * too: a tab closed in those seconds would never ask for it. So it is written down here first,
  * and the next visit on this device picks it up (components/AutoResumeScoring).
  */
+import { activeAccount } from "@/accounts/signing";
 import { accountKey } from "@/lib/accountStorage";
 import { loadKnownFollowList } from "@/lib/followStore";
 import { runOf } from "@/lib/graperankRun";
@@ -18,9 +19,9 @@ const KEEP_MS = 7 * 24 * 60 * 60_000;
 
 const rowOf = (pubkey: string) => accountKey("brainstorm_scoring_due", pubkey);
 
-function writeDue(pubkey: string): void {
+function writeDue(pubkey: string, at = Date.now()): void {
   try {
-    localStorage.setItem(rowOf(pubkey), String(Date.now()));
+    localStorage.setItem(rowOf(pubkey), String(at));
   } catch {
     /* private browsing */
   }
@@ -58,13 +59,18 @@ async function startOnceHeld(
   pubkey: string,
   followList: Promise<FollowListDelivery> | undefined,
   opts?: { nip85Consent?: boolean },
+  /** When an earlier start still owed was written down. */
+  owed: number | null = null,
 ): Promise<ScoringStart> {
   underWay.add(pubkey);
   try {
     const delivery = await followList;
     if (delivery !== "ingested") {
-      // Nothing new was published ("unchanged"): there is nothing to come back for.
-      if (delivery !== "notIngested") forgetDue(pubkey);
+      // Nothing new was published ("unchanged"): only what was owed before is left to come back for.
+      if (delivery !== "notIngested") {
+        if (owed === null) forgetDue(pubkey);
+        else writeDue(pubkey, owed);
+      }
       return { status: "followsNotReady" };
     }
     const start = await triggerScoringAndAnchor(pubkey, opts);
@@ -81,8 +87,9 @@ export function scoreOnceHeld(
   followList: Promise<FollowListDelivery> | undefined,
   opts?: { nip85Consent?: boolean },
 ): Promise<ScoringStart> {
+  const owed = scoringDueSince(pubkey);
   writeDue(pubkey);
-  return startOnceHeld(pubkey, followList, opts);
+  return startOnceHeld(pubkey, followList, opts, owed);
 }
 
 /** Pick up a start an earlier visit left behind. Null when there is none, or a run has begun since. */
@@ -96,6 +103,12 @@ export async function resumeScoring(pubkey: string): Promise<ScoringStart | null
   }
   underWay.add(pubkey);
   const latest = await queryClient.fetchQuery(grapeRankResultOptions()).catch(() => undefined);
+  // The answer, and what is sent next, are whoever's is signed in now.
+  const active = activeAccount()?.pubkey;
+  if (active && active !== pubkey) {
+    underWay.delete(pubkey);
+    return null;
+  }
   const began = serverMs(runOf<{ status?: unknown; created_at?: unknown }>(latest)?.created_at);
   if (began !== null && began >= since) {
     underWay.delete(pubkey);
