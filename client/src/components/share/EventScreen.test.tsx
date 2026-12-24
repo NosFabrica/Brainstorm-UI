@@ -18,6 +18,16 @@ import type { MinimalEvent } from "@/lib/noteRefs";
 vi.mock("@/services/nostr", async () => ({ ...(await import("@/test/fakeNostr")).nostrReadDefaults }));
 // Author scores are batched on a timer (services/trustSignals): answered here, so a late
 // flush after a test has ended finds an API to ask.
+const early = vi.hoisted(() => vi.fn());
+vi.mock("@/services/threadReplies", async (original) => ({
+  ...(await original<typeof import("@/services/threadReplies")>()),
+  askRepliesEarly: early,
+}));
+// An event named by its id never arrives here: what the page does meanwhile is what's tested.
+vi.mock("@/services/eventPageLoad", () => ({
+  loadEventForPage: () => new Promise(() => {}),
+  seedSearchWithHeld: async () => {},
+}));
 vi.mock("@/services/api", () => ({
   apiClient: { getHouseInfluence: async () => null, getTrustSignals: async () => new Map() },
 }));
@@ -60,13 +70,14 @@ const vine = (tags: string[][] = []): MinimalEvent => ({
 
 const onScreen = vi.fn();
 const chat = { setOnScreen: onScreen } as unknown as Assistant;
-const open = (event: MinimalEvent) =>
+const open = (event: MinimalEvent) => show({ event });
+const show = (page: Parameters<typeof EventScreen>[0]) =>
   render(
     <AssistantContext.Provider value={chat}>
       <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } })}>
         <EventStoreProvider eventStore={eventStore}>
           <AccountsProvider manager={new AccountManager<AccountMetadata>()}>
-            <EventScreen event={event} />
+            <EventScreen {...page} />
           </AccountsProvider>
         </EventStoreProvider>
       </QueryClientProvider>
@@ -91,6 +102,20 @@ describe("the chat opened over the event page", () => {
   it("is told nothing of a reaction, which nobody answers", () => {
     open({ ...vine(), kind: 7, content: "+", tags: [["e", "2".repeat(64)]] });
     expect(onScreen).not.toHaveBeenCalled();
+  });
+});
+
+describe("an event named by its id", () => {
+  it("has its replies asked for while it is still on its way", () => {
+    early.mockClear();
+    show({ ptr: { id: "4".repeat(64), relays: ["wss://hint.example"] } });
+    expect(early).toHaveBeenCalledExactlyOnceWith("4".repeat(64), ["wss://hint.example"]);
+  });
+
+  it("asks nothing ahead for one already here: its thread does, by every name it has", () => {
+    early.mockClear();
+    open(vine());
+    expect(early).not.toHaveBeenCalled();
   });
 });
 

@@ -10,6 +10,7 @@ import { naddrForEvent } from "@/lib/articleLinks";
 import { isBlankEvent } from "@/lib/blankEvent";
 import { useEventDeleted } from "@/components/share/eventDeletion";
 import { eventStore } from "@/lib/eventStore";
+import { askRepliesEarly } from "@/services/threadReplies";
 import { loadEventForPage, seedSearchWithHeld } from "@/services/eventPageLoad";
 import { NoteTagChips } from "@/components/share/NoteTagChips";
 import { tagAddressOf } from "@/lib/tagTarget";
@@ -93,7 +94,11 @@ export function EventScreen({ ptr: given, event }: { ptr?: EventPointer | null; 
     ptr?.id && !event ? [{ ids: [ptr.id] }] : null,
     () => {
       const held = eventStore.getEvent(ptr!.id);
-      if (!held) return loadEventForPage({ id: ptr!.id, relays: relayHints });
+      if (!held) {
+        // What answers it is under its id: asked for now, not once the event is in.
+        askRepliesEarly(ptr!.id, relayHints);
+        return loadEventForPage({ id: ptr!.id, relays: relayHints });
+      }
       void seedSearchWithHeld(held).catch(() => {});
       return Promise.resolve([held]);
     },

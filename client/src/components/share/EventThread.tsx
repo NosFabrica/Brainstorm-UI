@@ -4,8 +4,8 @@ import { MessageSquare, ArrowRight, SlidersHorizontal, Loader2 } from "lucide-re
 import { useLiveProfiles } from "@/hooks/useLiveProfile";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { useThreadReplies } from "@/hooks/useThreadReplies";
+import { threadRelays } from "@/services/threadReplies";
 import { ThreadBranch } from "@/components/share/ThreadBranch";
-import { PROFILE_RELAYS } from "@/lib/relays";
 import { triggerScoringAndAnchor } from "@/services/trustAnchor";
 import { useActiveAccountDisplay } from "@/hooks/useActiveAccountDisplay";
 import { useVerifiedNoFollows } from "@/hooks/useVerifiedNoFollows";
@@ -117,7 +117,7 @@ export function EventThread({
   // fire triggerScoringAndAnchor on the first tap with no confirmation.
   const [confirmCalc, setConfirmCalc] = useState(false);
 
-  const relays = useMemo(() => Array.from(new Set([...relayHints, ...PROFILE_RELAYS])), [relayHints]);
+  const relays = useMemo(() => threadRelays(relayHints), [relayHints]);
   // The scope as a value: a new Map with the same coordinates is the same ask.
   const scopeKey = scope ? [...scope.keys()].sort().join("\n") : "";
   const { replies, loading, settled } = useThreadReplies(eventId, addressCoord, scopeKey, relays);

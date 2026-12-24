@@ -1,20 +1,29 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { MinimalEvent } from "@/lib/noteRefs";
 
-const relay = vi.hoisted(() => ({ held: [] as unknown[], asked: [] as string[][], of: [] as string[][] }));
+const relay = vi.hoisted(() => ({
+  held: [] as unknown[],
+  asked: [] as string[][],
+  of: [] as string[][],
+  sent: [] as unknown[][],
+}));
 vi.mock("@/services/nostr", async () => ({
   ...(await import("@/test/fakeNostr")).nostrReadDefaults,
-  fetchEventsByFilter: async (f: { "#e": string[] }, relays: string[]) => {
+  fetchEventsByFilter: async (filters: Array<{ "#e": string[] }>, relays: string[]) => {
     relay.of.push(relays);
+    relay.sent.push(filters);
+    const f = { "#e": filters.flatMap((one) => one["#e"] ?? []) };
     relay.asked.push(f["#e"]);
     return (relay.held as MinimalEvent[]).filter((e) => e.tags.some((t) => t[0] === "e" && f["#e"].includes(t[1])));
   },
   fetchEventsByIds: async (ids: string[]) => (relay.held as MinimalEvent[]).filter((e) => ids.includes(e.id)),
   fetchFromSearchRelayByFilters: async () => [],
 }));
+vi.mock("@/services/search", () => ({ fetchCommentsByAddress: async () => [] }));
 
 import { PROFILE_RELAYS, SEARCH_RELAY } from "@/lib/relays";
-import { askBelow } from "./threadReplies";
+import { __resetAsks, askAnswer } from "@/lib/askOnce";
+import { askBelow, askReplies, askRepliesEarly, REPLIES_WINDOW, repliesKey } from "./threadReplies";
 
 const hex = (c: string) => c.repeat(64);
 const PAGE = hex("e");
@@ -33,6 +42,7 @@ beforeEach(() => {
   relay.held = [];
   relay.asked = [];
   relay.of = [];
+  relay.sent = [];
 });
 
 describe("askBelow", () => {
@@ -57,5 +67,31 @@ describe("askBelow", () => {
     await askBelow(PAGE, [comment("1", PAGE)], PROFILE_RELAYS);
     expect(PROFILE_RELAYS).toContain(SEARCH_RELAY);
     expect(relay.of).toEqual([PROFILE_RELAYS.filter((url) => url !== SEARCH_RELAY)]);
+  });
+});
+
+describe("a page's own replies", () => {
+  const COORD = `30023:${hex("b")}:post`;
+
+  it("are one REQ, each way of naming the page a filter with its own limit", async () => {
+    await askReplies(PAGE, COORD, ["wss://one.example"]);
+    expect(relay.sent).toHaveLength(1);
+    expect(relay.sent[0]).toEqual([
+      { "#e": [PAGE], kinds: [1, 1111, 1244], limit: 150 },
+      { "#E": [PAGE], kinds: [1111, 1244], limit: 150 },
+      { "#A": [COORD], kinds: [1111, 1244], limit: 150 },
+      { "#a": [COORD], kinds: [1111, 1244], limit: 150 },
+    ]);
+  });
+
+  it("asked for early are the ask the thread joins", async () => {
+    __resetAsks();
+    relay.held = [comment("1", PAGE)];
+    askRepliesEarly(PAGE, ["wss://hint.example"]);
+    const thread = vi.fn(async () => []);
+    const answer = await askAnswer(repliesKey(PAGE), REPLIES_WINDOW, thread);
+    expect(answer).toHaveLength(1);
+    expect(thread).not.toHaveBeenCalled();
+    expect(relay.of[0]).toContain("wss://hint.example");
   });
 });
