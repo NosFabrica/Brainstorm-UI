@@ -593,6 +593,11 @@ export function searchStream(
             received++;
             const owner = walksBack ? ownerOf(relayCopy) : -1;
             if (owner >= 0) receivedBy.set(owner, (receivedBy.get(owner) ?? 0) + 1);
+            // The relay can answer a newest-first filter past its limit, with matches months older
+            // (probed 2026-12-24: 101 for 100, the last from May). Taken in, the next page would
+            // start from there and skip everything between.
+            const asked = page[members.indexOf(owner)]?.limit ?? pageLimit;
+            if (recent && (closeAtEose || !eose) && (receivedBy.get(owner) ?? 0) > asked) return;
             if (!hostedByThem(relayCopy)) return;
             // A husk deleted by overwriting is not a result (lib/blankEvent).
             // Nor is one past its NIP-40 expiration: "clients SHOULD ignore events that have expired".

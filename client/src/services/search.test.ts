@@ -562,6 +562,24 @@ describe("searchStream — a provisional seed", () => {
     expect(asked(1)).toMatchObject({ until: 8000 });
   });
 
+  it("leaves out what the relay sends past the limit, and turns the page from the last it asked for", async () => {
+    const { subject } = controllable();
+    const note = (id: string, created_at: number) =>
+      ({ id, kind: 1, pubkey: "a".repeat(64), tags: [], content: id, created_at, sig: "s" }) as NostrEvent;
+    const snaps: SearchSnapshot[] = [];
+    const handle = searchStream("shoes sort:recent", { tab: "notes", pov: "nosfabrica", limit: 2 }, (s) =>
+      snaps.push(s),
+    );
+    await tick();
+    for (const event of [note("a", 9000), note("b", 8000), note("months-older", 100)]) subject.next(frame(event));
+    subject.next(EOSE);
+    await tick();
+    expect(snaps.at(-1)!.hits.map((h) => h.event.id)).toEqual(["a", "b"]);
+    handle.more();
+    await tick();
+    expect(asked(1)).toMatchObject({ until: 8000 });
+  });
+
   it("a page made up of its guesses is not the end", async () => {
     const { subject } = controllable();
     const snaps: SearchSnapshot[] = [];
