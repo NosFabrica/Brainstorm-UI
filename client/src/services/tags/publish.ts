@@ -60,7 +60,7 @@ async function publishTo(
   const first = dedupeRelays(readers);
   const own = (await outboxRelays(signed.pubkey as string, [])).filter((url) => !first.includes(url));
   const send = async (relay: string) => {
-    const [answer] = await pool.publish([relay], signed as never);
+    const [answer] = await pool.publish([relay], signed as never, { timeout: LAST_WAIT_MS });
     return answer ?? { ok: false, from: relay };
   };
   const {

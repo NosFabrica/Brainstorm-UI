@@ -34,6 +34,9 @@ import { PROFILE_RELAYS, SEARCH_RELAY } from "./relays";
 type Script = (id: string, send: (frame: unknown[]) => void, socket: FakeSocket, filters: unknown[]) => void;
 const scripts = new Map<string, Script>();
 
+/** Later than the relay library's own 10 s. */
+const SLOW_OK_MS = 12_000;
+
 class FakeSocket {
   static CONNECTING = 0;
   static OPEN = 1;
@@ -73,6 +76,10 @@ class FakeSocket {
       const auth = frame[1] as { id: string };
       this.authed = true;
       setTimeout(() => reply(["OK", auth.id, true, ""]), 0);
+      return;
+    }
+    if (frame[0] === "EVENT") {
+      setTimeout(() => reply(["OK", (frame[1] as { id: string }).id, true, ""]), SLOW_OK_MS);
       return;
     }
     if (frame[0] !== "REQ") return;
@@ -523,5 +530,23 @@ describe("the app coming back", () => {
     relayWake$.next();
     expect(fired).toBe(true);
     sub.unsubscribe();
+  });
+});
+
+describe("publishing", () => {
+  it("waits for a slow OK as long as the caller asked, and no longer for one who didn't", async () => {
+    vi.useFakeTimers();
+    try {
+      const pool = createPool({ WebSocket: FakeSocket as unknown as typeof WebSocket });
+      const relay = pool.relay("wss://slow.example");
+      const event = { id: "1".repeat(64), kind: 1 } as never;
+      const patient = relay.publish(event, { timeout: 30_000 });
+      const usual = relay.publish(event);
+      await vi.advanceTimersByTimeAsync(13_000);
+      expect(await patient).toMatchObject({ ok: true });
+      expect(await usual).toMatchObject({ ok: false, message: "Timeout" });
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

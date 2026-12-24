@@ -201,6 +201,21 @@ function resubscribeCount(resubscribe: ReqOptions["resubscribe"]): number {
 
 class ReadFirstRelay extends Relay {
   /**
+   * A publish given a `timeout` waits that long for the relay's OK. The library has a
+   * second clock of its own, 10 s (`eventTimeout`), that answered "Timeout" however long
+   * the caller had asked for; it is read as the send is built.
+   */
+  override publish(...[event, opts]: Parameters<Relay["publish"]>): ReturnType<Relay["publish"]> {
+    const usual = this.eventTimeout;
+    if (typeof opts?.timeout === "number") this.eventTimeout = Math.max(usual, opts.timeout);
+    try {
+      return super.publish(event, opts);
+    } finally {
+      this.eventTimeout = usual;
+    }
+  }
+
+  /**
    * Every read — `request` and `subscription` included — comes through here.
    * One-shot reads never wait for a login; live ones do, and are asked again
    * by [liveReq]'s rules rather than the library's.

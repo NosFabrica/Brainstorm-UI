@@ -108,7 +108,7 @@ describe("publishToRelays holds what it published", () => {
     const sent = await publishToRelays(signed, ["wss://silent.example/"]);
     expect(sent).toMatchObject({ success: true, accepted: 2, total: 3 });
     expect(add).toHaveBeenCalledWith(signed);
-    expect(relayPublish).toHaveBeenCalledWith("wss://silent.example/"); // still sent it
+    expect(relayPublish).toHaveBeenCalledWith("wss://silent.example/", { timeout: 30_000 }); // still sent it
   });
 
   // Passed the wait as the library's own timeout, a relay still connecting at 8 s was never sent it.
@@ -117,7 +117,7 @@ describe("publishToRelays holds what it published", () => {
     const sent = await publishToRelays(signed, [], { timeoutMs: 20 });
     expect(sent).toMatchObject({ success: false, unanswered: true });
     expect(sent.error).toMatch(/may still go through/);
-    for (const [, opts] of relayPublish.mock.calls) expect(opts?.timeout).toBeUndefined();
+    for (const [, opts] of relayPublish.mock.calls) expect(opts?.timeout).toBe(30_000);
   });
 
   it("gives silent relays eight seconds where fewer than two took it", async () => {

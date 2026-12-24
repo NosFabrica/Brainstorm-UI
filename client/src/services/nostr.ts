@@ -1602,7 +1602,7 @@ export async function publishToRelays(
     (url) =>
       pool
         .relay(url)
-        .publish(signedEvent)
+        .publish(signedEvent, { timeout: LAST_WAIT_MS })
         .then((r) => {
           if (!r.ok && !saidNothing({ ...r, from: url })) refused.add(url);
           return { ok: r.ok, from: url, message: r.message };

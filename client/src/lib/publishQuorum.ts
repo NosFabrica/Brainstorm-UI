@@ -8,7 +8,7 @@ export interface PublishOutcome {
 /** The message of a relay that said nothing in time: it may take the event yet. */
 export const TIMED_OUT = "timed out";
 
-/** How long the relay library itself waits for a relay (applesauce-relay's `publishTimeout`). */
+/** The longest a relay is waited for: what a send is given as its `timeout` (lib/relayPool). */
 export const LAST_WAIT_MS = 30_000;
 
 /** Whether an answer is the relay library's own "it said nothing in time", not the relay's word. */
