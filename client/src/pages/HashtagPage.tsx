@@ -167,20 +167,25 @@ export default function HashtagPage() {
   });
   const scores = useMemo(() => scoresQuery.data ?? new Map<string, number>(), [scoresQuery.data]);
 
+  // Nothing to show is only an answer once the notes are in and their authors scored: a note that
+  // has arrived without its score is filtered out, and read as "No trusted posts".
+  const waiting = (!!tag && !notes.settled) || (scoredAuthors.length > 0 && scoresQuery.isFetching);
+
   // Page-local filter + sort: strictness (threshold) and Top/Latest re-apply instantly.
   // Auto-widen: a near-empty page is a worse first impression than a slightly
   // looser one, so if the selected strictness returns too few we fall to the
   // next-wider preset until we clear a small floor (or hit the widest). Results
-  // widen; the selected chip stays put, and a note explains what happened.
+  // widen; the selected chip stays put, and a note explains what happened. Only once the
+  // notes are in and scored: until then a short page is one still loading, not a quiet topic.
   const { events, widened } = useMemo(() => {
     let p = preset;
     let evs = rankHashtagEvents(candidates, scores, STRICTNESS_FLOOR[p], sort);
-    while (evs.length < MIN_RESULTS && WIDER[p]) {
+    while (!waiting && evs.length < MIN_RESULTS && WIDER[p]) {
       p = WIDER[p]!;
       evs = rankHashtagEvents(candidates, scores, STRICTNESS_FLOOR[p], sort);
     }
     return { events: evs, widened: p !== preset };
-  }, [candidates, scores, preset, sort]);
+  }, [candidates, scores, preset, sort, waiting]);
   const voiceCount = useMemo(() => new Set(events.map((e) => e.pubkey)).size, [events]);
 
   // Related topics: hashtags co-occurring in the trusted results.
@@ -211,9 +216,6 @@ export default function HashtagPage() {
     ready: notes.settled,
   });
 
-  // Nothing to show is only an answer once the notes are in and their authors scored: a note that
-  // has arrived without its score is filtered out, and read as "No trusted posts".
-  const waiting = (!!tag && !notes.settled) || (scoredAuthors.length > 0 && scoresQuery.isFetching);
   const loading = events.length === 0 && waiting;
   const feed = useGrowingCount(tag, events.length);
   const { canonicalUrl: shareUrl, ...shortLink } = hashtagShortLink(tag);
@@ -319,7 +321,7 @@ export default function HashtagPage() {
               </div>
             ) : (
               <>
-                {widened && !waiting && (
+                {widened && (
                   <div
                     className="mb-3 flex items-start gap-2 rounded-xl border border-brand-accent/25 bg-brand-accent/[0.06] px-3 py-2 text-xs text-slate-600 dark:text-slate-300"
                     data-testid="hashtag-widened"

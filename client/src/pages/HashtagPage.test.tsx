@@ -125,6 +125,22 @@ describe("what it shows while the topic loads", () => {
     expect(await screen.findByTestId("note")).toHaveTextContent("n1");
   });
 
+  it("shows loosely trusted notes only with the notice that says so, once the topic is in", async () => {
+    score.mockImplementation(async (authors: string[]) => new Map(authors.map((x) => [x, 0.05])));
+    notes.value = { events: [note(1)], loading: false, settled: false };
+    visit("/t/trams");
+    fireEvent.click(screen.getByTestId("hashtag-strictness-strict"));
+    await waitFor(() => expect(score).toHaveBeenCalled());
+    await new Promise((r) => setTimeout(r, 20));
+    expect(screen.queryByTestId("note")).toBeNull();
+    expect(screen.getAllByTestId("hashtag-skeleton").length).toBeGreaterThan(0);
+
+    notes.value = { events: [note(1)], loading: false, settled: true };
+    fireEvent.click(screen.getByTestId("hashtag-sort-top"));
+    expect(await screen.findByTestId("note")).toHaveTextContent("n1");
+    expect(screen.getByTestId("hashtag-widened")).toBeInTheDocument();
+  });
+
   it("says there is nothing trusted once the notes are in and nobody scored", async () => {
     notes.value = { events: [note(1)], loading: false, settled: true };
     visit("/t/trams");
