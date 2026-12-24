@@ -55,6 +55,8 @@ const NAMESPACES = {
   brainstorm_invite_cta_dismissed: "device",
   brainstorm_activate_seen: "device",
   brainstorm_nip85_dismissed_at: "device",
+  // Follows are published and their scores not started yet (services/scoringDue): the next visit starts them.
+  brainstorm_scoring_due: "device",
   brainstorm_nip85_consent: "device",
   brainstorm_assistant: "device",
   // What was said to the Brainstorm Assistant, and the drafts it holds (components/items/assistant).

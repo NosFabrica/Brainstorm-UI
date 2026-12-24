@@ -15,6 +15,7 @@ import { trackHistoryEntry } from "@/lib/historyState";
 import { whenIdle } from "@/lib/idle";
 import { placeScroll } from "@/lib/scrollRestore";
 import { AutoActivateBrainstorm } from "@/components/AutoActivateBrainstorm";
+import { AutoResumeScoring } from "@/components/AutoResumeScoring";
 import { AutoAssistantSetup } from "@/components/AutoAssistantSetup";
 import { FirstRunGate } from "@/components/FirstRunGate";
 import NotFound from "@/pages/not-found";
@@ -438,6 +439,7 @@ function App() {
                 <MobileSearchOverlay />
                 <ScoringStatusBar />
                 <AutoActivateBrainstorm />
+                <AutoResumeScoring />
                 <AutoAssistantSetup />
                 <FirstRunGate />
                 <LightboxProvider>

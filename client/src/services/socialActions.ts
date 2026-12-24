@@ -20,7 +20,7 @@ import { activeHasSession } from "@/accounts/session";
 import { toast } from "@/hooks/use-toast";
 
 /** POSTs the signed kind-3 so scoring sees it; true once the server has it. 429 is never retried. */
-async function ingestFollowList(signed: Record<string, unknown>): Promise<boolean> {
+export async function ingestFollowList(signed: Record<string, unknown>): Promise<boolean> {
   if (!activeHasSession()) return false;
   const backoffMs = [600, 1500, 3000];
   for (let attempt = 0; attempt <= backoffMs.length; attempt++) {

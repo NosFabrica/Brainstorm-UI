@@ -4,8 +4,8 @@ import { Check, Info, Loader2 } from "lucide-react";
 import { ConfirmNewFollowListDialog } from "@/components/ConfirmNewFollowListDialog";
 import { FollowPicker } from "@/components/FollowPicker";
 import { OnboardingHeader } from "@/components/OnboardingHeader";
-import { triggerScoringAndAnchor } from "@/services/trustAnchor";
-import { scoringNotice, scoringToast } from "@/lib/scoringStart";
+import { scoreOnceHeld } from "@/services/scoringDue";
+import { scoringToast } from "@/lib/scoringStart";
 import { useActiveAccountDisplay } from "@/hooks/useActiveAccountDisplay";
 import { useVerifiedNoFollows } from "@/hooks/useVerifiedNoFollows";
 import {
@@ -93,11 +93,8 @@ export default function WelcomePage() {
     const pubkey = user.pubkey;
     void (async () => {
       // Behind the page they land on: scoring starts only once the server holds these follows.
-      if ((await followList) !== "ingested") {
-        toast(scoringNotice({ status: "followsNotReady" }));
-        return;
-      }
-      const start = await triggerScoringAndAnchor(pubkey);
+      // A tab closed before that leaves it to the next visit (services/scoringDue).
+      const start = await scoreOnceHeld(pubkey, followList);
       if (alreadyCommitted && start.status === "queued") return;
       toast(scoringToast(start, "Follow list published"));
     })();
