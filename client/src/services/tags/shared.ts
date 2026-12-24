@@ -61,3 +61,9 @@ export async function eachLimit<T, R>(items: T[], limit: number, work: (item: T)
   await Promise.all(Array.from({ length: Math.min(limit, items.length) }, lane));
   return out;
 }
+
+/** What a `toTheEnd` read (fetchAnswered) had received when it was cut short: nothing, for any other failure. */
+export const cameBeforeCut = (err: unknown): NostrEvent[] => (err as { came?: NostrEvent[] } | null)?.came ?? [];
+
+/** A read of tag events: `fetchTagEvents`, or a reader that also hears whether every one was whole (read.ts `tagReader`). */
+export type TagRead = (filter: Record<string, unknown>) => Promise<NostrEvent[]>;

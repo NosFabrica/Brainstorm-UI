@@ -5,7 +5,7 @@ import type { CountedTag } from "@/lib/tagMerge";
 import { Z_HANDLE_PUBKEYS } from "@/config/tagging";
 import { fetchTagEvents } from "./read";
 import { elementsById, holdElement, type TagRefResolved } from "./elements";
-import { chunksOf, eachLimit, tagValue, type NostrEvent } from "./shared";
+import { chunksOf, eachLimit, tagValue, type NostrEvent, type TagRead } from "./shared";
 
 /** >= 0.5 applies, <= -0.5 disputes, anything between is neither. */
 function bucketize(ev: NostrEvent): "apply" | "dispute" | "neutral" {
@@ -58,7 +58,7 @@ export interface NormalizedAssertion {
  * Batched fetches for all the `e`-only ids, five at a time, not one per assertion. The
  * elements are immutable in practice, so this is cache-friendly.
  */
-async function resolveAssertionTags(candidates: NostrEvent[]): Promise<Map<string, TagRefResolved>> {
+async function resolveAssertionTags(candidates: NostrEvent[], read: TagRead): Promise<Map<string, TagRefResolved>> {
   const byEventId = new Map<string, TagRefResolved>();
   const needElement = new Set<string>();
 
@@ -82,7 +82,7 @@ async function resolveAssertionTags(candidates: NostrEvent[]): Promise<Map<strin
     // catalogue was 34 entries, a query over hundreds of slugs now.
     await eachLimit(chunksOf(Array.from(needElement), 200), 5, async (ids) => {
       try {
-        for (const el of await fetchTagEvents({ ids })) holdElement(el);
+        for (const el of await read({ ids })) holdElement(el);
       } catch {
         // Partial resolution beats none — the assertions we couldn't resolve
         // just don't count, exactly as if their tag had been deleted.
@@ -98,9 +98,12 @@ async function resolveAssertionTags(candidates: NostrEvent[]): Promise<Map<strin
   return byEventId;
 }
 
-export async function normalizeAssertions(candidates: NostrEvent[]): Promise<NormalizedAssertion[]> {
+export async function normalizeAssertions(
+  candidates: NostrEvent[],
+  read: TagRead = fetchTagEvents,
+): Promise<NormalizedAssertion[]> {
   const honored = new Set(Z_HANDLE_PUBKEYS.map(conceptNostrUserTag));
-  const tagOf = await resolveAssertionTags(candidates);
+  const tagOf = await resolveAssertionTags(candidates, read);
 
   // Latest-wins per (tag, target, asserter). The d-tag is deterministic for
   // that triple, so a re-tag replaces rather than stacks — but relays can hand

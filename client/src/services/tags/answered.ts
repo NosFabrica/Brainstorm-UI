@@ -10,15 +10,21 @@ import type { NostrEvent } from "./shared";
  * `mustAnswer` got as far as its EOSE. The plain read answers `[]` for a dead
  * relay and an empty one alike, which would file a person nobody was asked
  * about as unscored, and a real tag as one that doesn't exist.
+ *
+ * `toTheEnd`: also when something came but none of `mustAnswer` finished, for a
+ * caller that reads something into what is missing. What came rides on the error
+ * (`cameBeforeCut`).
  */
 export async function fetchAnswered(
   filter: Record<string, unknown>,
   relays: string[],
   mustAnswer: string[],
-  timeoutMs = 6000,
+  { timeoutMs = 6000, toTheEnd = false }: { timeoutMs?: number; toTheEnd?: boolean } = {},
 ): Promise<NostrEvent[]> {
   const { events, reach } = await requestAllWithReach(relays, filter as Filter, timeoutMs);
-  if (!events.length && !dedupeRelays(mustAnswer).some((url) => reach.answered.includes(url)))
-    throw new Error("No relay answered");
-  return events.filter((e) => !isBlankEvent(e)) as NostrEvent[];
+  const answered = dedupeRelays(mustAnswer).some((url) => reach.answered.includes(url));
+  if (!answered && !events.length) throw new Error("No relay answered");
+  const came = events.filter((e) => !isBlankEvent(e)) as NostrEvent[];
+  if (!answered && toTheEnd) throw Object.assign(new Error("Cut short"), { came });
+  return came;
 }

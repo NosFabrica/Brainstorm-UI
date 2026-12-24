@@ -16,9 +16,17 @@ const h = vi.hoisted(() => ({
   scores: {} as Record<string, Record<string, number>>,
   reads: [] as Array<Record<string, string[]>>,
   fails: (_f: Record<string, string[]>): boolean => false,
+  /** Reads that end without an EOSE, by how many events had come. */
+  cuts: (_f: Record<string, string[]>): number | undefined => undefined,
   out: 0,
   most: 0,
 }));
+
+/** As `fetchAnswered` ends a read to the end that stopped after `count` events. */
+function cutShort<T>(count: number | undefined, events: T[]): T[] {
+  if (count !== undefined) throw Object.assign(new Error("Cut short"), { came: events.slice(0, count) });
+  return events;
+}
 
 // Reads that must be answered go through the same fake relay (services/tags/answered).
 vi.mock("@/services/tags/answered", async () => ({
@@ -32,10 +40,14 @@ vi.mock("@/services/nostr", () => ({
     h.out--;
     if (h.fails(f)) throw new Error("No relay answered");
     if ((f.kinds as unknown as number[])?.includes(30382))
-      return f["#d"]
-        .filter((d) => h.scores[f.authors[0]]?.[d] !== undefined)
-        .map((d) => ({ id: `${d}s`, kind: 30382, pubkey: f.authors[0], created_at: 1, content: "", tags: [["d", d], ["rank", String(h.scores[f.authors[0]][d])]] })); // prettier-ignore
-    if (f.ids) return h.events.filter((e) => f.ids.includes(e.id));
+      return cutShort(
+        h.cuts(f),
+        f["#d"]
+          .filter((d) => h.scores[f.authors[0]]?.[d] !== undefined)
+          .map((d) => ({ id: `${d}s`, kind: 30382, pubkey: f.authors[0], created_at: 1, content: "", tags: [["d", d], ["rank", String(h.scores[f.authors[0]][d])]] })), // prettier-ignore
+      );
+    if (f.ids) return cutShort(h.cuts(f), h.events.filter((e) => f.ids.includes(e.id))); // prettier-ignore
+    if (h.cuts(f) !== undefined) return cutShort(h.cuts(f), []);
     if (f["#z"] && !f.until) return h.events.filter((e) => (e as unknown as { tagging?: boolean }).tagging);
     return [];
   },
@@ -60,6 +72,7 @@ beforeEach(() => {
   h.reads = [];
   h.scores = { [HOUSE_TA]: {}, [READER_TA]: {} };
   h.fails = () => false;
+  h.cuts = () => undefined;
   h.out = h.most = 0;
 });
 
@@ -94,6 +107,41 @@ describe("the catalogue's batches", () => {
     h.reads = [];
     expect(await fetchTagIndex()).toHaveLength(450);
     expect(scoreReads().flatMap((f) => f["#d"])).toHaveLength(100);
+  });
+
+  it("counts those a cut read named, and asks again about the rest rather than calling them unscored", async () => {
+    corpus(2);
+    h.scores[HOUSE_TA] = { [hex(40_000)]: 50, [hex(40_001)]: 50 };
+    h.cuts = (f) => (f["#d"] ? 1 : undefined);
+    const { fetchTagIndex, isWholeCatalogue } = await import("./tags");
+    const partly = await fetchTagIndex();
+    expect(partly.map((t) => t.name)).toEqual(["Tag 0"]);
+    expect(isWholeCatalogue(partly)).toBe(false);
+
+    h.cuts = () => undefined;
+    h.reads = [];
+    const after = await fetchTagIndex();
+    expect(after.map((t) => t.name)).toEqual(["Tag 0", "Tag 1"]);
+    expect(isWholeCatalogue(after)).toBe(true);
+    expect(scoreReads().flatMap((f) => f["#d"])).not.toContain(hex(40_000));
+  });
+
+  it("isn't whole when a tag's own definition, or its creator's standing, couldn't be read", async () => {
+    corpus(2);
+    h.scores[HOUSE_TA] = { [hex(40_000)]: 50, [hex(40_001)]: 50 };
+    h.scores[READER_TA] = { [hex(40_000)]: 50, [hex(40_001)]: 50 };
+    const catalogue = async (observer: string) => {
+      vi.resetModules();
+      const { fetchTagIndex, isWholeCatalogue } = await import("./tags");
+      return isWholeCatalogue(await fetchTagIndex(READER, observer));
+    };
+    expect(await catalogue(READER)).toBe(true);
+    // One of the two tags' definitions never comes.
+    h.cuts = (f) => (f.ids ? 1 : undefined);
+    expect(await catalogue("house")).toBe(false);
+    h.cuts = () => undefined;
+    h.fails = (f) => f.authors?.[0] === HOUSE_TA;
+    expect(await catalogue(READER)).toBe(false);
   });
 
   it("counts by the reader's own scorer and vets creators by the house's", async () => {
