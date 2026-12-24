@@ -59,7 +59,7 @@ function firstFound(legs: Promise<NostrEvent[]>[]): Promise<NostrEvent[]> {
 /** A `note`/`nevent`: one exact event, by id. */
 export function loadEventForPage(ptr: { id: string; relays?: string[] }, timeoutMs = 6000): Promise<NostrEvent[]> {
   const id = ptr.id;
-  void showOpened([`e:${id}`]);
+  void showOpened([`e:${id}`], relaysFor(ptr.relays));
   const fromSearch = querySearchRelay([{ ids: [id], limit: 1 }], Math.min(timeoutMs, SEARCH_TIMEOUT_MS));
   const searchFound = fromSearch.then((s) => s.events.filter((e) => e.id === id));
   // An id names one event: the first copy from any relay is the answer, and

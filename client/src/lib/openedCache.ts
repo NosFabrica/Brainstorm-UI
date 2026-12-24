@@ -29,7 +29,8 @@ import {
   type StoredRow,
 } from "./eventCache";
 import { deletions$, eventStore, isDeleted } from "./eventStore";
-import { requestAll } from "./relayRequest";
+import { requestAll, requestAllByRelay } from "./relayRequest";
+import { dedupeRelays } from "./relayList";
 import { PROFILE_RELAYS, SEARCH_RELAY } from "./relays";
 import { capMap } from "./boundedMap";
 import { whenIdle } from "./idle";
@@ -114,15 +115,16 @@ function showable(row: CachedRow): boolean {
 
 /**
  * Put the device's copies of these in the store. Not awaited by a read: it is
- * something to look at while the read runs.
+ * something to look at while the read runs. `relays` are the ones that read asks
+ * (its pointers' hints): the deletion may be on no other.
  */
-export async function showOpened(addrs: string[]): Promise<void> {
+export async function showOpened(addrs: string[], relays: string[] = []): Promise<void> {
   const s = device();
   const asked = addrs.filter((addr) => {
     const kind = addr.slice(0, addr.indexOf(":"));
     return kind === "e" || OPENED.has(Number(kind));
   });
-  if (s && asked.length) await show(() => s.get(asked));
+  if (s && asked.length) await show(() => s.get(asked), relays);
 }
 
 /** How many held notes a feed opens on, and how many rows are looked through for them. */
@@ -154,7 +156,7 @@ export function keepShownNotes(events: NostrEvent[]): void {
   keepOpened(news);
 }
 
-async function show(read: () => Promise<CachedRow[]>): Promise<void> {
+async function show(read: () => Promise<CachedRow[]>, relays: string[] = []): Promise<void> {
   const me = cacheAccount();
   if (!me) return;
   forgetDeleted();
@@ -179,7 +181,7 @@ async function show(read: () => Promise<CachedRow[]>): Promise<void> {
     capMap(offDevice, MAX_OFF_DEVICE);
     capMap(rowOf, MAX_ROWS_KNOWN);
     noteUsed(shown);
-    for (const { addr, event } of shown) askDeleted(addr, event);
+    for (const { addr, event } of shown) askDeleted(addr, event, relays);
   } catch {
     /* the device has nothing to say: the relays are being asked */
   }
@@ -187,30 +189,48 @@ async function show(read: () => Promise<CachedRow[]>): Promise<void> {
 
 /** Shown copies whose deletion is yet to be asked for, and those asked this session. */
 const askingDeleted = new Map<string, NostrEvent>();
+const askingAt = new Set<string>();
 const askedDeleted = new Map<string, true>();
 let deletedTimer: ReturnType<typeof setTimeout> | undefined;
 const DELETED_BATCH_MS = 300;
 
-function askDeleted(addr: string, event: NostrEvent): void {
+function askDeleted(addr: string, event: NostrEvent, relays: string[]): void {
   if (askedDeleted.has(addr)) return;
   askedDeleted.set(addr, true);
   capMap(askedDeleted, MAX_OFF_DEVICE);
   askingDeleted.set(addr, event);
+  for (const url of relays) askingAt.add(url);
   deletedTimer ??= setTimeout(flushAskDeleted, DELETED_BATCH_MS);
 }
 
-/** One ask for the lot. What comes back is the store's to act on, which takes the event off the page. */
+/**
+ * One ask for the lot, where a read of them would look: the default relays, the ones named
+ * with the read, and the authors' own, where a deletion may be and nowhere else. What comes back is the store's to act on, which takes the event off the page.
+ */
 function flushAskDeleted(): void {
   deletedTimer = undefined;
   const batch = [...askingDeleted];
   askingDeleted.clear();
-  const relays = PROFILE_RELAYS.filter((url) => url !== SEARCH_RELAY);
+  const relays = dedupeRelays([...PROFILE_RELAYS, ...askingAt]).filter((url) => url !== SEARCH_RELAY);
+  askingAt.clear();
+  // Loaded late, as lib/eventCache does: it stands on the loaders, and they on the cache.
+  const routing = import("./relayRouting");
   const ask = (tag: "#a" | "#e", of: [value: string, event: NostrEvent][]) => {
     if (!of.length) return;
     const authors = [...new Set(of.map(([, event]) => event.pubkey))];
     const values = of.map(([value]) => value);
     const named = tag === "#a" ? { "#a": values } : { "#e": values };
     void requestAll(relays, { kinds: [5], authors, ...named }, 6000).catch(() => undefined);
+    void routing
+      .then(({ planOutboxReads }) => planOutboxReads(authors, []))
+      .then(({ relays: own, outboxes }) =>
+        requestAllByRelay(
+          { relays: own.filter((url) => url !== SEARCH_RELAY && !relays.includes(url)), outboxes },
+          { kinds: [5], ...named },
+          6000,
+        ),
+      )
+      .catch(() => undefined);
   };
   ask(
     "#a",

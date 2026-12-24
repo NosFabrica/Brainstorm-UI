@@ -55,6 +55,7 @@ vi.mock("@/lib/loaders", () => ({
   loadReplaceable: async () => undefined,
 }));
 
+import { dedupeRelays } from "@/lib/relayList";
 import { fetchAddressableEvents, fetchFromSearchRelayByFilters, querySearchRelay } from "./nostr";
 import { PROFILE_RELAYS, SEARCH_RELAY } from "@/lib/relays";
 
@@ -270,14 +271,14 @@ describe("fetchAddressableEvents for an event page", () => {
   it("shows the device's copy of what the store lacks, and keeps only what a relay sent", async () => {
     requestAllMock.mockResolvedValue([isis()]);
     await fetchAddressableEvents([ptr], ptr.relays, 1000, { askSearch: false });
-    expect(opened.showOpened).toHaveBeenLastCalledWith([`30818:${GITCITADEL}:isis`]);
+    expect(opened.showOpened).toHaveBeenLastCalledWith([`30818:${GITCITADEL}:isis`], dedupeRelays(ptr.relays));
     expect(opened.keepOpened).toHaveBeenLastCalledWith([isis()]);
 
     requestAllMock.mockResolvedValue([]);
     heldMock.mockImplementation((kind) => (kind === 30818 ? isis() : undefined));
     const map = await fetchAddressableEvents([ptr], ptr.relays, 1000, { askSearch: false });
     expect(map.size).toBe(1);
-    expect(opened.showOpened).toHaveBeenLastCalledWith([]);
+    expect(opened.showOpened).toHaveBeenLastCalledWith([], dedupeRelays(ptr.relays));
     expect(opened.keepOpened).toHaveBeenLastCalledWith([]);
   });
 

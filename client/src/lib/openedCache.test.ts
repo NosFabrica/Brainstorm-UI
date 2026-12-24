@@ -8,7 +8,14 @@ import type { NostrEvent } from "nostr-tools";
 import { addSeenRelay } from "applesauce-core/helpers/relays";
 
 const ask = vi.hoisted(() => vi.fn(async (..._a: unknown[]): Promise<unknown[]> => []));
-vi.mock("./relayRequest", () => ({ requestAll: ask, requestNewest: async () => undefined }));
+const askOwn = vi.hoisted(() => vi.fn(async (..._a: unknown[]): Promise<unknown[]> => []));
+const plan = vi.hoisted(() => vi.fn(async (..._a: unknown[]) => ({ relays: [] as string[], outboxes: {} })));
+vi.mock("./relayRequest", () => ({
+  requestAll: ask,
+  requestAllByRelay: askOwn,
+  requestNewest: async () => undefined,
+}));
+vi.mock("./relayRouting", () => ({ planOutboxReads: plan, outboxRelays: async () => [] }));
 vi.mock("./loaders", () => ({ loadReplaceable: async () => undefined }));
 
 import {
@@ -122,6 +129,27 @@ describe("what the reader opened", () => {
     keepOpened([event]);
     await vi.advanceTimersByTimeAsync(2500);
     expect(await onDevice(30023)).toBeUndefined();
+  });
+
+  it("asks where the read looks too: the relays named with it, and the author's own", async () => {
+    const own = { relays: ["wss://own.example/", "wss://named.example/"], outboxes: {} };
+    plan.mockResolvedValue(own);
+    const event = signed(30023);
+    await visited(event);
+    const deletion = signed(5, "", 2000, [["a", at(30023)]]);
+    askOwn.mockImplementation(async () => [eventStore.add(deletion)]);
+    await showOpened([at(30023)], ["wss://named.example"]);
+    await vi.waitFor(() => expect(inStore(30023)).toBeUndefined());
+    expect(ask.mock.calls[0][0]).toContain("wss://named.example/");
+    expect(plan).toHaveBeenCalledWith([author], []);
+    // The relay named with the read has been asked already.
+    expect(askOwn.mock.calls[0]).toEqual([
+      { ...own, relays: ["wss://own.example/"] },
+      { kinds: [5], "#a": [at(30023)] },
+      6000,
+    ]);
+    askOwn.mockImplementation(async () => []);
+    plan.mockResolvedValue({ relays: [], outboxes: {} });
   });
 
   it("isn't dropped for a deletion by someone else", async () => {

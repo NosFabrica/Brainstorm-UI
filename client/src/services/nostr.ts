@@ -962,7 +962,10 @@ async function askEventsByIds(
   let missing = unique.filter((id) => !found.has(id));
   if (!missing.length) return [...found.values()];
   // The device's copy, for the page to show while these are asked for (lib/openedCache).
-  void showOpened(missing.map((id) => `e:${id.toLowerCase()}`));
+  void showOpened(
+    missing.map((id) => `e:${id.toLowerCase()}`),
+    relays,
+  );
   const sent: NostrEvent[] = [];
 
   const targetRelays = relays.length ? relays : PROFILE_RELAYS;
@@ -1294,9 +1297,6 @@ export async function fetchAddressableEvents(
     const held = eventStore.getReplaceable(c.kind, c.pubkey, c.identifier);
     if (held) keep(held);
   }
-  // …and the device's copy goes to the store for the page to show meanwhile. It is never
-  // this read's answer: that is the relays'.
-  void showOpened([...wanted].filter((key) => !result.has(key)));
 
   const kinds = Array.from(new Set(valid.map((c) => c.kind)));
   const authors = Array.from(new Set(valid.map((c) => c.pubkey)));
@@ -1313,6 +1313,12 @@ export async function fetchAddressableEvents(
   // authors at four relays each is eighty sockets opened at once for one render.
   const direct = dedupeRelays([...relays, ...valid.flatMap((c) => c.relays ?? [])]);
   const asked = direct.length ? direct : PROFILE_RELAYS;
+  // The device's copy goes to the store for the page to show meanwhile. It is never this
+  // read's answer: that is the relays'.
+  void showOpened(
+    [...wanted].filter((key) => !result.has(key)),
+    direct,
+  );
   // Done the moment every wanted address has a copy — the page does not wait
   // for the remaining relays to say "nothing else" (an article took 5.5s
   // behind an author's dead relay, 2026-09-24). A newer version on a slower
