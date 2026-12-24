@@ -19,8 +19,15 @@ vi.mock("@/lib/clipboard", () => ({
   copyToClipboard: (text: string) => copyMock(text),
   copyPromisedText: (text: Promise<string>, fallback: string) => copyPromisedMock(text, fallback),
 }));
-vi.mock("@/hooks/useStoreEvents", () => ({
-  useStoreEvents: () => ({ events: [], loading: false, settled: true }),
+const notes = vi.hoisted(() => ({ value: { events: [] as unknown[], loading: false, settled: true } }));
+vi.mock("@/hooks/useStoreEvents", () => ({ useStoreEvents: () => notes.value }));
+const score = vi.hoisted(() => vi.fn(async (_authors: string[]) => new Map<string, number>()));
+vi.mock("@/lib/contentSearch", async (original) => ({
+  ...(await original<typeof import("@/lib/contentSearch")>()),
+  scoreHashtagAuthors: score,
+}));
+vi.mock("@/components/share/ShareNoteCard", () => ({
+  ShareNoteCard: ({ event }: { event: { id: string } }) => <div data-testid="note">{event.id}</div>,
 }));
 vi.mock("@/hooks/useNoteRefs", () => ({
   useNoteRefs: () => ({ profiles: new Map(), eventsById: new Map(), addrByCoord: new Map() }),
@@ -80,6 +87,58 @@ describe("the chat opened over it", () => {
     expect(setOnScreen).toHaveBeenLastCalledWith({ kind: "topic", tag: "mempoolmadness" });
     unmount();
     expect(setOnScreen).toHaveBeenLastCalledWith(null);
+  });
+});
+
+describe("what it shows while the topic loads", () => {
+  const note = (i: number) => ({
+    id: `n${i}`,
+    pubkey: "a".repeat(64),
+    kind: 1,
+    created_at: 1000 - i,
+    tags: [["t", "trams"]],
+    content: `gm ${i}`,
+    sig: "",
+  });
+  const trusted = async (authors: string[]) => new Map(authors.map((a) => [a, 0.9]));
+  afterEach(() => {
+    notes.value = { events: [], loading: false, settled: true };
+    score.mockReset();
+    score.mockResolvedValue(new Map());
+  });
+
+  // The first note in the store ends the ask's own `loading`, and nobody is scored until it settles.
+  it("is still loading once a note has arrived whose author isn't scored yet", () => {
+    notes.value = { events: [], loading: true, settled: false };
+    visit("/t/trams");
+    notes.value = { events: [note(1)], loading: false, settled: false };
+    fireEvent.click(screen.getByTestId("hashtag-sort-top"));
+    expect(screen.queryByTestId("hashtag-empty")).toBeNull();
+    expect(screen.getAllByTestId("hashtag-skeleton").length).toBeGreaterThan(0);
+  });
+
+  it("shows a topic's held notes while the relays are asked again", async () => {
+    score.mockImplementation(trusted);
+    notes.value = { events: [note(1)], loading: false, settled: false };
+    visit("/t/trams");
+    expect(screen.queryByTestId("hashtag-empty")).toBeNull();
+    expect(await screen.findByTestId("note")).toHaveTextContent("n1");
+  });
+
+  it("says there is nothing trusted once the notes are in and nobody scored", async () => {
+    notes.value = { events: [note(1)], loading: false, settled: true };
+    visit("/t/trams");
+    expect(await screen.findByTestId("hashtag-empty")).toBeInTheDocument();
+  });
+
+  it("draws the first screens of a long topic, then the rest while idle", async () => {
+    score.mockImplementation(trusted);
+    notes.value = { events: Array.from({ length: 30 }, (_, i) => note(i)), loading: false, settled: true };
+    visit("/t/trams");
+    expect(await screen.findAllByTestId("note")).toHaveLength(12);
+    expect(screen.getByTestId("hashtag-count")).toHaveTextContent("30 trusted posts");
+    await waitFor(() => expect(screen.getAllByTestId("note")).toHaveLength(30), { timeout: 3000 });
+    expect(screen.queryByTestId("hashtag-more")).toBeNull();
   });
 });
 

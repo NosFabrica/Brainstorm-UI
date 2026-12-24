@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { useOnScreen } from "@/hooks/useAssistant";
 import { useParams, useLocation } from "wouter";
-import { useQuery } from "@tanstack/react-query";
+import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { Hash, ShieldCheck, Info } from "lucide-react";
 import { PublicPageHeader } from "@/components/PublicPageHeader";
 import { PageHeader } from "@/components/PageHeader";
@@ -25,6 +25,7 @@ import { eventPath } from "@/lib/shareId";
 import { hashtagShortLink, useMintShortLink } from "@/hooks/useShortLink";
 import type { MinimalEvent } from "@/lib/noteRefs";
 import { useNoteRefs } from "@/hooks/useNoteRefs";
+import { useGrowingCount } from "@/hooks/useGrowingCount";
 import { PUBLICATION_INDEX_KIND } from "@/lib/publication";
 import { pageWidth } from "@/lib/pageWidth";
 import { cn } from "@/lib/utils";
@@ -148,13 +149,20 @@ export default function HashtagPage() {
     },
   );
   const candidates = useMemo(() => notes.events.filter((e) => !isBlankEvent(e)), [notes.events]);
-  // Scored once the notes are in, so the trust lookups aren't re-keyed per arriving note.
-  const scoredAuthors = useMemo(() => (notes.settled ? hashtagAuthors(candidates) : []), [notes.settled, candidates]);
+  // Scored once the notes are in, so the trust lookups aren't re-keyed per arriving note. Until then the
+  // notes already held when the page opened are scored: a topic opened again shows them while it asks.
+  const held = useMemo(() => candidates, [tag]); // eslint-disable-line react-hooks/exhaustive-deps
+  const scoredAuthors = useMemo(
+    () => hashtagAuthors(notes.settled ? candidates : held),
+    [notes.settled, candidates, held],
+  );
   const scoresQuery = useQuery({
     queryKey: ["hashtag-scores", scoredAuthors],
     queryFn: () => scoreHashtagAuthors(scoredAuthors),
     enabled: scoredAuthors.length > 0,
     staleTime: 60_000,
+    // The house's scores, the same for every reader: the held notes' stand in while the fresh ones' come.
+    placeholderData: keepPreviousData,
   });
   const scores = useMemo(() => scoresQuery.data ?? new Map<string, number>(), [scoresQuery.data]);
 
@@ -202,7 +210,11 @@ export default function HashtagPage() {
     ready: notes.settled,
   });
 
-  const loading = notes.loading || (scoredAuthors.length > 0 && scoresQuery.isLoading);
+  // Nothing to show is only an answer once the notes are in and their authors scored: a note that
+  // has arrived without its score is filtered out, and read as "No trusted posts".
+  const waiting = (!!tag && !notes.settled) || (scoredAuthors.length > 0 && scoresQuery.isFetching);
+  const loading = events.length === 0 && waiting;
+  const feed = useGrowingCount(tag, events.length);
   const { canonicalUrl: shareUrl, ...shortLink } = hashtagShortLink(tag);
   const mintShortUrl = useMintShortLink(shortLink);
 
@@ -306,7 +318,7 @@ export default function HashtagPage() {
               </div>
             ) : (
               <>
-                {widened && (
+                {widened && !waiting && (
                   <div
                     className="mb-3 flex items-start gap-2 rounded-xl border border-brand-accent/25 bg-brand-accent/[0.06] px-3 py-2 text-xs text-slate-600 dark:text-slate-300"
                     data-testid="hashtag-widened"
@@ -318,7 +330,7 @@ export default function HashtagPage() {
                     </span>
                   </div>
                 )}
-                {events.map((ev) =>
+                {events.slice(0, feed.count).map((ev) =>
                   ev.kind === 30023 || ev.kind === PUBLICATION_INDEX_KIND ? (
                     <EmbeddedArticleCard
                       key={ev.id}
@@ -343,6 +355,7 @@ export default function HashtagPage() {
                     </div>
                   ),
                 )}
+                {feed.more && <div ref={feed.endRef} aria-hidden data-testid="hashtag-more" />}
               </>
             )}
           </div>
