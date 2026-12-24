@@ -73,6 +73,7 @@ import {
 } from "./people";
 import type { RelayProgress } from "@/lib/dm/pager";
 import { askRelayAuthAgain } from "@/services/relayAuth";
+import { useDmRelaysMany } from "@/hooks/useDmRelays";
 import { useRelayAuthProblems } from "@/hooks/useRelayAuthProblems";
 import { authProblemLabel, refusedAmong } from "./RelayMarker";
 import type { CustomEmoji } from "@/lib/customEmoji";
@@ -292,6 +293,9 @@ export function ChatView({
   );
   const onResend = useCallback((m: DmMessage) => void engine?.resend(m.id), [engine]);
   const onDiscard = useCallback((m: DmMessage) => engine?.discard(m.id), [engine]);
+
+  // Where they read their messages, before the first one is sent: a send waits for it.
+  useDmRelaysMany(others);
 
   // Reading the chat marks it read.
   useEffect(() => {
