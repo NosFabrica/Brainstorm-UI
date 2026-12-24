@@ -22,10 +22,12 @@ vi.mock("@/hooks/useStoreEvents", () => ({
       : { events: [], loading: false },
 }));
 vi.mock("@/services/trustAnchor", () => ({ triggerScoringAndAnchor: vi.fn() }));
-vi.mock("@/services/trustSignals", async (original) => ({
-  ...(await original<typeof import("@/services/trustSignals")>()),
-  lookupTrustSignals: async (pk: string) => ({ influence: pk.startsWith("a") ? 0.9 : 0.4 }),
-}));
+vi.mock("@/services/api", async (original) => {
+  const api = await original<typeof import("@/services/api")>();
+  const getTrustSignals = async (people: string[]) =>
+    new Map(people.map((pk) => [pk, { influence: pk.startsWith("a") ? 0.9 : 0.4, flagged: false }]));
+  return { ...api, apiClient: { ...api.apiClient, getTrustSignals } };
+});
 vi.mock("@/components/share/EmbeddedNoteCard", () => ({
   EmbeddedNoteCard: ({ event, trustScore01 }: { event: { id: string }; trustScore01?: number | null }) => {
     thread.renders.set(event.id, (thread.renders.get(event.id) ?? 0) + 1);

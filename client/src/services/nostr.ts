@@ -13,6 +13,7 @@ import {
 import type { MapCategory } from "@/lib/treasureMapCards";
 import { pool } from "@/lib/relayPool";
 import { eventStore } from "@/lib/eventStore";
+import { keepOpened, showOpened } from "@/lib/openedCache";
 import { searchRelay } from "@/lib/searchRelay";
 import { searchOnce, type SearchOnceOptions } from "@/lib/searchOnce";
 import type { Filter as NostrFilter } from "applesauce-core/helpers/filter";
@@ -1286,6 +1287,9 @@ export async function fetchAddressableEvents(
     const held = eventStore.getReplaceable(c.kind, c.pubkey, c.identifier);
     if (held) keep(held);
   }
+  // …and the device's copy goes to the store for the page to show meanwhile. It is never
+  // this read's answer: that is the relays'.
+  void showOpened([...wanted].filter((key) => !result.has(key)));
 
   const kinds = Array.from(new Set(valid.map((c) => c.kind)));
   const authors = Array.from(new Set(valid.map((c) => c.pubkey)));
@@ -1352,7 +1356,8 @@ export async function fetchAddressableEvents(
         }).then((r) => r.events)
       : Promise.resolve([] as NostrEvent[]),
   ]);
-  for (const event of [...events, ...routed, ...searched]) keep(event);
+  const sent = [...events, ...routed, ...searched];
+  for (const event of sent) keep(event);
 
   // The last resort, when the caller named relays without the search relay.
   const missing = askSearch && !searchBeside ? valid.filter((c) => !result.has(coordKey(c))) : [];
@@ -1368,7 +1373,10 @@ export async function fetchAddressableEvents(
       Math.min(timeoutMs, 5000),
     );
     for (const event of found) keep(event);
+    sent.push(...found);
   }
+  const fromRelays = new Set(sent.map((event) => event.id));
+  keepOpened([...result.values()].filter((event) => fromRelays.has(event.id)));
   return result;
 }
 

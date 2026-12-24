@@ -9,14 +9,21 @@ export function openDb(
   name: string,
   /** Omit to adopt whatever version exists, rather than demanding a number. */
   version: number | undefined,
-  upgrade: (db: IDBDatabase) => void,
+  /** Handed the upgrade's own transaction: an index on an existing store needs it. */
+  upgrade: (db: IDBDatabase, transaction: IDBTransaction | null) => void,
 ): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
     const req = indexedDB.open(name, version);
-    req.onupgradeneeded = () => upgrade(req.result);
-    req.onsuccess = () => resolve(req.result);
+    let blocked = false;
+    req.onupgradeneeded = () => upgrade(req.result, req.transaction);
+    // One that was blocked still opens once the other tab lets go: nobody holds
+    // it by then, and left open it would block the next upgrade in turn.
+    req.onsuccess = () => (blocked ? req.result.close() : resolve(req.result));
     req.onerror = () => reject(req.error);
-    req.onblocked = () => reject(new Error("indexeddb blocked"));
+    req.onblocked = () => {
+      blocked = true;
+      reject(new Error("indexeddb blocked"));
+    };
   });
 }
 

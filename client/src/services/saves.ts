@@ -174,6 +174,18 @@ export function lookAtSaves(me: string): Promise<void> {
   return look;
 }
 
+/**
+ * What they saved, as this visit last opened it, to show while `openSaves` reads the relays again.
+ * Null where it hasn't been opened, or was opened with nothing in it: "nothing saved" is only ever
+ * said after a fresh read. To show, never to edit from: an edit reads the list again (`setSaved`).
+ */
+export function heldSaves(me: string): Saved[] | null {
+  const held = lists.get(me);
+  if (!held?.locked || activeAccount()?.pubkey !== me) return null;
+  const saved = savedOf(held.event?.tags ?? [], held.locked);
+  return saved.length ? saved : null;
+}
+
 /** All they saved, the newest first. The person asked for it: their signer may ask them to open it. */
 export async function openSaves(me: string): Promise<{ success: true; saved: Saved[] } | Failed> {
   const account = activeAccount();

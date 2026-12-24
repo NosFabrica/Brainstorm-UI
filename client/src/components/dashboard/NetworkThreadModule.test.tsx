@@ -115,6 +115,24 @@ describe("NetworkThreadModule as an endless feed", () => {
   });
 });
 
+describe("NetworkThreadModule on return", () => {
+  it("asks under the same key, so the ask's window holds and the notes aren't downloaded again", () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      vi.setSystemTime(new Date("2026-12-24T10:15:10Z"));
+      const first = show();
+      const key = asked.mock.calls.find(([k]) => String(k).startsWith("thread-notes:"))![0];
+      first.unmount();
+      asked.mockClear();
+      vi.setSystemTime(new Date("2026-12-24T10:16:40Z"));
+      show();
+      expect(asked.mock.calls.find(([k]) => String(k).startsWith("thread-notes:"))![0]).toBe(key);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
+
 describe("NetworkThreadModule in a quiet week", () => {
   it("is nothing at all on its own: no empty card on the page", () => {
     held = [];

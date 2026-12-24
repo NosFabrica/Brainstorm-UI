@@ -1,4 +1,4 @@
-import { useMemo, useState, useRef, useEffect, useCallback } from "react";
+import { useMemo, useState, useRef, useEffect, useSyncExternalStore } from "react";
 import { Link } from "wouter";
 import { MessageSquare, ArrowRight, SlidersHorizontal, Loader2 } from "lucide-react";
 import { useLiveProfiles } from "@/hooks/useLiveProfile";
@@ -9,8 +9,7 @@ import { PROFILE_RELAYS } from "@/lib/relays";
 import { triggerScoringAndAnchor } from "@/services/trustAnchor";
 import { useActiveAccountDisplay } from "@/hooks/useActiveAccountDisplay";
 import { useVerifiedNoFollows } from "@/hooks/useVerifiedNoFollows";
-import { apiClient } from "@/services/api";
-import { lookupTrustSignals } from "@/services/trustSignals";
+import { onReaderScores, readerScoresVersion, readerTrustFor } from "@/services/readerScores";
 import { collectRefs, type MinimalEvent } from "@/lib/noteRefs";
 import { AnswerRow } from "@/components/share/answer/Answer";
 import { useOpenAnswer, useSaid, wantedOn } from "@/lib/answerBox";
@@ -63,8 +62,8 @@ function scopeOf(reply: MinimalEvent, scope: ReadonlyMap<string, string>, own?: 
  * The reply thread for an event. Anonymous viewers see a teaser (top few) then a
  * signup gate; logged-in viewers get the full thread plus a CLIENT-CONTROLLED
  * trust filter — hide comments from people below their Web-of-Trust bar (the
- * game-changer: a decentralized, user-owned discussion filter). House scores
- * come from one batched lookup; personal scores are still per-pubkey.
+ * game-changer: a decentralized, user-owned discussion filter). Scores, the
+ * house's or the reader's own, come in one batched lookup.
  */
 export function EventThread({
   eventId,
@@ -94,7 +93,6 @@ export function EventThread({
   const [pov] = useActivePerspective();
   const { canUseMywot } = useCanSearchMywot();
   const usePersonal = loggedIn && canUseMywot && pov === "mywot";
-  const povTag = usePersonal ? "mywot" : "house";
 
   // Return-here-after-auth: the current /e URL, so signup/onboarding brings them
   // straight back to this thread.
@@ -132,54 +130,38 @@ export function EventThread({
   // --- Trust filter (logged-in) -------------------------------------------
   const [minTrust, setMinTrust] = useState(0);
   const [granularity] = useTierGranularity();
-  const scoreCache = useRef(new Map<string, number | null>());
-  // Comments arrive a few at a time: a score on its way isn't asked for again.
-  const scoresAsked = useRef(new Set<string>());
-  const [scoreVersion, setScoreVersion] = useState(0);
-  const [scoring, setScoring] = useState(false);
-
-  const fetchScores = useCallback(
-    async (pubkeys: string[]) => {
-      const key = (pk: string) => `${povTag}:${pk}`;
-      const asked = scoresAsked.current;
-      const todo = pubkeys.filter((pk) => !scoreCache.current.has(key(pk)) && !asked.has(key(pk)));
-      if (!todo.length) return;
-      todo.forEach((pk) => asked.add(key(pk)));
-      setScoring(true);
-      const personal = async (pk: string) => {
-        const ov = (await apiClient.getUserOverview(pk)) as { data?: { influence?: unknown } };
-        const s = ov?.data?.influence;
-        return typeof s === "number" && Number.isFinite(s) ? s : null;
-      };
-      // The house's come in one batched lookup; personal ones are asked one by one, eight at a time.
-      const scoreOf = usePersonal ? personal : async (pk: string) => (await lookupTrustSignals(pk)).influence;
-      const size = usePersonal ? 8 : todo.length;
-      for (let i = 0; i < todo.length; i += size) {
-        const batch = todo.slice(i, i + size);
-        const res = await Promise.allSettled(batch.map(scoreOf));
-        res.forEach((r, n) => {
-          // One that failed is free to be asked again.
-          asked.delete(key(batch[n]));
-          if (r.status === "fulfilled") scoreCache.current.set(key(batch[n]), r.value);
-        });
-        setScoreVersion((v) => v + 1);
-      }
-      if (!asked.size) setScoring(false);
-    },
-    [povTag, usePersonal],
-  );
-
   // Score every commenter as soon as the thread loads — the per-comment trust
   // ring/pill is always-on, not gated behind the filter. Anonymous viewers get
   // house scores (the batched lookup is unauthenticated), so their comment
-  // avatars wear rings too.
+  // avatars wear rings too. Read off the memo their notifications (or every
+  // ring, for the house's) use: a thread returned to asks nothing again, and a
+  // comment arriving late is the only one asked about.
+  const trust = readerTrustFor(usePersonal, loggedIn);
+  const rescored = useSyncExternalStore(onReaderScores, readerScoresVersion);
+  const [landed, setLanded] = useState(0);
+  const mounted = useRef(true);
   useEffect(() => {
-    if (replies.length) {
-      void fetchScores(Array.from(new Set(replies.map((r) => r.pubkey))));
-    }
-  }, [replies, fetchScores]);
+    mounted.current = true;
+    return () => void (mounted.current = false);
+  }, []);
+  const [scoring, setScoring] = useState(false);
+  const commenters = useMemo(() => [...new Set(replies.map((r) => r.pubkey))].sort().join(","), [replies]);
+  useEffect(() => {
+    const todo = commenters ? commenters.split(",").filter((pk) => !trust.hasSettled(pk)) : [];
+    setScoring(todo.length > 0);
+    if (!todo.length) return;
+    let latest = true;
+    void Promise.all(todo.map((pk) => trust.lookup(pk))).then(() => {
+      if (!mounted.current) return;
+      setLanded((n) => n + 1);
+      if (latest) setScoring(false);
+    });
+    return () => {
+      latest = false;
+    };
+  }, [commenters, trust, rescored]);
 
-  const scoreFor = (pk: string) => scoreCache.current.get(`${povTag}:${pk}`);
+  const scoreFor = (pk: string) => trust.settled(pk)?.influence;
 
   const tree = useMemo(() => threadTree(eventId, replies), [eventId, replies]);
   // What was just published from this page shows under what it answers (AnswerPlace), so not here as well.
@@ -204,7 +186,7 @@ export function EventThread({
       return s == null ? true : s >= minTrust; // not-yet-scored stays visible
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [listed, minTrust, scoreVersion, povTag, myPubkey, kept]);
+  }, [listed, minTrust, landed, rescored, trust, myPubkey, kept]);
 
   const hiddenCount = eventsIn(listed).length - eventsIn(filtered).length;
   const shown = loggedIn ? filtered : firstOf(tree, TEASER_COUNT);

@@ -5,9 +5,15 @@ import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { NostrEvent } from "nostr-tools";
 
-const h = vi.hoisted(() => ({ open: vi.fn(), gone: new Set<string>(), things: new Map<string, unknown>() }));
+const h = vi.hoisted(() => ({
+  open: vi.fn(),
+  held: vi.fn(),
+  gone: new Set<string>(),
+  things: new Map<string, unknown>(),
+}));
 vi.mock("@/services/saves", () => ({
   openSaves: h.open,
+  heldSaves: h.held,
   isSavedAt: (_: string, target: string) => !h.gone.has(target),
   watchSaves: () => () => {},
   savesVersion: () => 0,
@@ -54,6 +60,7 @@ const rows = () => screen.queryAllByRole("listitem").map((r) => r.textContent);
 const user = userEvent.setup();
 
 beforeEach(() => {
+  h.held.mockReset().mockReturnValue(null);
   h.gone.clear();
   h.things.clear();
   const saved = [
@@ -94,6 +101,27 @@ describe("the Saved page", () => {
     h.open.mockResolvedValue({ success: true, saved: [] });
     render(<SavedPage />);
     expect(await screen.findByText("Nothing saved yet")).toBeInTheDocument();
+  });
+
+  it("shows the list opened earlier at once, then what the relays have now", async () => {
+    h.held.mockReturnValue([{ target: "1".repeat(64), open: false }]);
+    thing("1", 1, "Saved before");
+    let answer!: (r: unknown) => void;
+    h.open.mockReturnValue(new Promise((resolve) => (answer = resolve)));
+    render(<SavedPage />);
+    expect(rows()).toEqual(["Saved before"]);
+    answer({ success: true, saved: [{ target: thing("4", 1, "Saved on the phone"), open: false }] });
+    expect(await screen.findByText("Saved on the phone")).toBeInTheDocument();
+    expect(rows()).toEqual(["Saved on the phone"]);
+  });
+
+  it("keeps the list opened earlier on screen when it can't be read again", async () => {
+    h.held.mockReturnValue([{ target: thing("1", 1, "Saved before"), open: false }]);
+    h.open.mockResolvedValue({ success: false, why: "unread" });
+    render(<SavedPage />);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(rows()).toEqual(["Saved before"]);
+    expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
   });
 
   it("never says there is nothing where the list couldn't be read, and tries again", async () => {

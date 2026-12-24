@@ -55,7 +55,13 @@ export function useScoringStatus(): {
   /** The first answer from `/user/graperankResult` is still out: `status` is only a default. */
   isLoading: boolean;
   isCalculating: boolean;
+  /** Published too: what the search relay ranks and a client reads is theirs. */
   isReady: boolean;
+  /**
+   * Their scores are written on our server (`internal_publication_status`): what our own API
+   * answers is theirs. Comes before `isReady`, and holds when publishing them failed.
+   */
+  hasScores: boolean;
   elapsedMs: number | null;
   triggeredAt: number;
   pubkey?: string;
@@ -76,15 +82,17 @@ export function useScoringStatus(): {
   const publishDone = calcDone && isDone(d?.ta_status);
   const failed = isFail(d?.status);
 
-  // Persist "scores are ready" from THIS app-wide poll (mounted globally via
+  // Persist "their own scores exist" from THIS app-wide poll (mounted globally via
   // ScoringStatusBar). The flag gates degree chips / the hops page everywhere;
   // previously only the dashboard set it, so after a fresh login the chips
   // stayed hidden until the user happened to visit /dashboard. Now they light
-  // up within the first poll (~seconds) on whatever page the user is on.
+  // up within the first poll (~seconds) on whatever page the user is on. What the
+  // flag gates reads our API, which has the scores once they are written: it doesn't
+  // wait for the publication to the relays, as the pages' own marking never did.
   useEffect(() => {
-    if (!publishDone) return;
+    if (!calcDone) return;
     markOwnScores(user?.pubkey);
-  }, [publishDone, user?.pubkey]);
+  }, [calcDone, user?.pubkey]);
 
   // A calculation finishing changes the reader's own numbers, so their reads
   // refetch — once, on the real transition. The first answer is not one: a run
@@ -133,6 +141,7 @@ export function useScoringStatus(): {
     isLoading: enabled && q.isPending,
     isCalculating: status === "calculating" || status === "publishing",
     isReady: status === "ready",
+    hasScores: enabled && calcDone,
     elapsedMs,
     triggeredAt,
     pubkey: user?.pubkey,

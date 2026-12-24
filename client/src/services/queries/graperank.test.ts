@@ -14,6 +14,7 @@ vi.mock("@/accounts/signing", () => ({ activeAccount: () => undefined }));
 import {
   AWAITING_RUN_POLL_MS,
   IN_FLIGHT_POLL_MS,
+  LATE_STAGE_POLL_MS,
   TRIGGER_WINDOW_MS,
   GRAPERANK_RESULT_KEY,
   grapeRankPollMs,
@@ -44,7 +45,7 @@ describe("grapeRankPollMs", () => {
     expect(grapeRankPollMs(envelope(finished("2026-11-23T11:00:00")), 0, NOW)).toBe(false);
   });
 
-  it("asks every 15 s while a run is in flight, calculated but not yet published included", () => {
+  it("asks every 15 s while a run is in flight, with no word of when it last moved included", () => {
     expect(grapeRankPollMs(envelope({ status: "ongoing", internal_publication_status: "waiting" }), 0, NOW)).toBe(
       IN_FLIGHT_POLL_MS,
     );
@@ -55,6 +56,20 @@ describe("grapeRankPollMs", () => {
         NOW,
       ),
     ).toBe(IN_FLIGHT_POLL_MS);
+  });
+
+  it("asks every 3 s once calculated, while the scores are written and published", () => {
+    const at = "2026-11-23T11:59:30";
+    const late = { status: "success", created_at: at, updated_at: at };
+    for (const stage of [
+      { internal_publication_status: "waiting", ta_status: "waiting" },
+      { internal_publication_status: "ongoing", ta_status: "success" },
+      { internal_publication_status: "success", ta_status: "ongoing" },
+    ])
+      expect(grapeRankPollMs(envelope({ ...late, ...stage }), 0, NOW)).toBe(LATE_STAGE_POLL_MS);
+    // A stage stuck for long is not asked about twenty times a minute.
+    const stuck = { ...late, internal_publication_status: "waiting", updated_at: "2026-11-23T11:30:00" };
+    expect(grapeRankPollMs(envelope(stuck), 0, NOW)).toBe(IN_FLIGHT_POLL_MS);
   });
 
   it("stops at a failure, at either step", () => {

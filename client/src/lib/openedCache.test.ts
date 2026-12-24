@@ -1,0 +1,150 @@
+// @vitest-environment jsdom
+/** What the reader opened, against a real IndexedDB (fake-indexeddb) and the real EventStore. */
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import "fake-indexeddb/auto";
+import { IDBFactory } from "fake-indexeddb";
+import { finalizeEvent, generateSecretKey, getPublicKey } from "nostr-tools";
+import type { NostrEvent } from "nostr-tools";
+import { addSeenRelay } from "applesauce-core/helpers/relays";
+
+const ask = vi.hoisted(() => vi.fn(async (..._a: unknown[]): Promise<unknown[]> => []));
+vi.mock("./relayRequest", () => ({ requestAll: ask, requestNewest: async () => undefined }));
+vi.mock("./loaders", () => ({ loadReplaceable: async () => undefined }));
+
+import { __resetEventCache, __useCacheStore, clearEventCache, device, hydrateEventStore } from "./eventCache";
+import { eventStore } from "./eventStore";
+import { keepOpened, onlyOffDevice, OPENED_MAX_AGE_MS, showOpened } from "./openedCache";
+
+const ME = getPublicKey(generateSecretKey());
+let key: Uint8Array;
+let author: string;
+
+/** As it comes off a socket: no marks from having been signed here. */
+const signed = (kind: number, content = "", created_at = 1000, tags = [["d", "x"]], secret = key): NostrEvent =>
+  JSON.parse(JSON.stringify(finalizeEvent({ kind, created_at, tags, content }, secret)));
+const at = (kind: number) => `${kind}:${author}:x`;
+const inStore = (kind: number) => eventStore.getReplaceable(kind, author, "x");
+const onDevice = async (kind: number) => (await device()!.get([at(kind)]))[0]?.event;
+
+/** Kept by an earlier visit: the store of this one knows nothing of it. */
+async function visited(event: NostrEvent) {
+  keepOpened([event]);
+  await vi.advanceTimersByTimeAsync(2500);
+  await vi.waitFor(async () => expect((await onDevice(event.kind))?.id).toBe(event.id));
+}
+
+beforeEach(async () => {
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"], shouldAdvanceTime: true });
+  globalThis.indexedDB = new IDBFactory();
+  __useCacheStore(undefined);
+  __resetEventCache();
+  ask.mockClear();
+  // A new author each time: the store is one for the file.
+  key = generateSecretKey();
+  author = getPublicKey(key);
+  await hydrateEventStore(ME);
+});
+afterEach(() => vi.useRealTimers());
+
+describe("what the reader opened", () => {
+  it.each([30023, 30040, 39998, 30000])("shows kind %i from the device on the next visit", async (kind) => {
+    const event = signed(kind);
+    await visited(event);
+    await showOpened([at(kind)]);
+    expect(inStore(kind)?.id).toBe(event.id);
+    expect(onlyOffDevice(event)).toBe(true);
+  });
+
+  it("gives way to the version a relay sends, and keeps that one", async () => {
+    await visited(signed(30023, "old", 1000));
+    await showOpened([at(30023)]);
+    const newer = signed(30023, "new", 2000);
+    addSeenRelay(newer, "wss://a.example");
+    eventStore.add(newer);
+    expect(inStore(30023)?.content).toBe("new");
+    expect(onlyOffDevice(newer)).toBe(false);
+    await visited(newer);
+  });
+
+  it("never replaces a newer copy the store already has", async () => {
+    await visited(signed(30023, "old", 1000));
+    eventStore.add(signed(30023, "new", 2000));
+    await showOpened([at(30023)]);
+    expect(inStore(30023)?.content).toBe("new");
+  });
+
+  it("asks whether what it showed was deleted; a deletion takes it off the page and the device", async () => {
+    const event = signed(30023);
+    await visited(event);
+    ask.mockImplementationOnce(async () => {
+      eventStore.add(signed(5, "", 2000, [["a", at(30023)]]));
+      return [];
+    });
+    await showOpened([at(30023)]);
+    expect(inStore(30023)?.id).toBe(event.id);
+    await vi.advanceTimersByTimeAsync(400);
+    expect(ask.mock.calls[0][1]).toEqual({ kinds: [5], authors: [author], "#a": [at(30023)] });
+    expect(inStore(30023)).toBeUndefined();
+    await vi.waitFor(async () => expect(await onDevice(30023)).toBeUndefined());
+  });
+
+  it("refuses a row whose signature doesn't check out, or that sits under another address", async () => {
+    const forged = { ...signed(30023), content: "changed" };
+    const row = { addr: at(30023), pubkey: author, kind: 30023, event: forged, at: Date.now() };
+    await device()!.put([row]);
+    await showOpened([at(30023)]);
+    expect(inStore(30023)).toBeUndefined();
+    await device()!.put([{ ...row, addr: at(30040), event: signed(30023) }]);
+    await showOpened([at(30040)]);
+    expect(inStore(30023)).toBeUndefined();
+  });
+
+  it("doesn't show a copy no relay has sent for a month", async () => {
+    await visited(signed(30023));
+    vi.setSystemTime(Date.now() + OPENED_MAX_AGE_MS + 1);
+    await showOpened([at(30023)]);
+    expect(inStore(30023)).toBeUndefined();
+  });
+});
+
+describe("what is never kept", () => {
+  const settle = () => vi.advanceTimersByTimeAsync(2500);
+
+  it("a list with a private part, and the public copy held of one made private since", async () => {
+    await visited(signed(30000, "", 1000));
+    keepOpened([signed(30000, "ciphertext", 2000)]);
+    await settle();
+    await vi.waitFor(async () => expect(await onDevice(30000)).toBeUndefined());
+  });
+
+  it("the account's own events, kinds not opened as pages, and app data", async () => {
+    await signInAs(author);
+    keepOpened([signed(30023), signed(30078, "ciphertext"), signed(30402)]);
+    await settle();
+    for (const kind of [30023, 30078, 30402]) expect(await onDevice(kind)).toBeUndefined();
+  });
+
+  it("the account's own events held from another account's visit are not shown to it", async () => {
+    await visited(signed(30023));
+    await signInAs(author);
+    await showOpened([at(30023)]);
+    expect(inStore(30023)).toBeUndefined();
+  });
+
+  it("anything while signed out, or gathered before sign-out", async () => {
+    keepOpened([signed(30023)]);
+    await clearEventCache();
+    keepOpened([signed(30040)]);
+    await settle();
+    expect(await onDevice(30023)).toBeUndefined();
+    expect(await onDevice(30040)).toBeUndefined();
+  });
+
+  it("anything on a device with no storage: the page just waits for its relays", async () => {
+    __useCacheStore(null);
+    keepOpened([signed(30023)]);
+    await expect(showOpened([at(30023)])).resolves.toBeUndefined();
+  });
+});
+
+const signInAs = (pubkey: string) => hydrateEventStore(pubkey);

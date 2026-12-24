@@ -15,6 +15,7 @@
 import type { NostrEvent } from "nostr-tools";
 import { filter, from } from "rxjs";
 import { requestAll } from "@/lib/relayRequest";
+import { keepOpened } from "@/lib/openedCache";
 import { dedupeRelays } from "@/lib/relayList";
 import { addressOf, newestPerAddress } from "@/lib/newestPerAddress";
 import { MAX_REF_HINTS, PROFILE_RELAYS, SEARCH_RELAY } from "@/lib/relays";
@@ -133,6 +134,7 @@ export function loadAddressForPage(
   return firstFound([
     fromSearch.then((s) => {
       const found = newestAt(s.events);
+      if (found) keepOpened([found]);
       return found ? [found] : [];
     }),
     fromRelays,

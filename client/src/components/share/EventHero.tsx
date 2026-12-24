@@ -1,9 +1,11 @@
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import { useLiveProfiles } from "@/hooks/useLiveProfile";
 import { nip19 } from "nostr-tools";
 import { Calendar, CalendarPlus, CalendarX, MapPin, ExternalLink, PlayCircle, ChevronDown } from "lucide-react";
 import { Link } from "wouter";
 import { decodeGeohash, osmEmbedUrl, osmPageUrl } from "@/lib/geohash";
+import { useAskedAnswer } from "@/hooks/useAskedAnswer";
+import { rsvpAskKey } from "@/hooks/useEventRsvps";
 import { useEventCalendars } from "@/hooks/useEventCalendars";
 import { useWotItems } from "@/hooks/useWotItems";
 import {
@@ -25,7 +27,7 @@ import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { DefaultAvatarImg } from "@/components/share/DefaultAvatarImg";
 import { useTierRing } from "@/components/score/VerificationCoin";
 import { useAuthorScores } from "@/hooks/useAuthorScores";
-import { fetchEventRsvps, type EventRsvps } from "@/services/search";
+import { fetchEventRsvps } from "@/services/search";
 import { calendarOf, type CalendarOf } from "@/lib/eventCalendar";
 import { eventPath } from "@/lib/shareId";
 import { FEATURES } from "@/config/featureFlags";
@@ -123,16 +125,7 @@ export function EventHero({ event }: { event: MinimalEvent }) {
   const calendars = useEventCalendars(d ? address : null);
 
   // The host and the guests' faces.
-  const [rsvps, setRsvps] = useState<EventRsvps | null>(null);
-  useEffect(() => {
-    let alive = true;
-    void fetchEventRsvps([address]).then((m) => {
-      if (alive) setRsvps(m.get(address) ?? null);
-    });
-    return () => {
-      alive = false;
-    };
-  }, [address]);
+  const rsvps = useAskedAnswer(rsvpAskKey(address), () => fetchEventRsvps([address]))?.get(address);
   // "K you trust": who is going, through the reader's lens — the rule list items use (useWotItems).
   const going = useMemo(() => rsvps?.people ?? rsvps?.faces ?? [], [rsvps]);
   const goingPeople = useMemo(() => going.map((pubkey) => ({ pubkey })), [going]);

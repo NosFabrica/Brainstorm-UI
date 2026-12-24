@@ -22,8 +22,9 @@ vi.mock("./eventStore", () => ({
   eventStore: {
     add: (e: NostrEvent) => storeAdd(e),
     getReplaceable: (...a: unknown[]) => storeReplaceable(...a),
-    insert$: { subscribe: () => ({ unsubscribe() {} }) },
+    insert$: { subscribe: () => ({ unsubscribe() {}, add() {} }) },
   },
+  relayConfirmed$: { subscribe: () => ({ unsubscribe() {} }) },
 }));
 vi.mock("./loaders", () => ({
   loadReplaceable: (...a: unknown[]) => loadReplaceableMock(...(a as [])),
@@ -448,16 +449,16 @@ describe("what goes to disk", () => {
   });
 
   /** Unbounded growth is the failure mode a cache nobody prunes always has. */
-  it("stays under its cap", async () => {
+  it("stays under its quota", async () => {
     const one = signed(10040);
-    const many = Array.from({ length: cache.MAX_CACHED + 20 }, (_, i) => ({
+    const many = Array.from({ length: cache.quotaOf(10040) + 20 }, (_, i) => ({
       ...one,
       pubkey: i.toString(16).padStart(64, "0"),
     })) as NostrEvent[];
 
     await cache.writeEvents(many);
 
-    expect((await readAll()).length).toBeLessThanOrEqual(cache.MAX_CACHED);
+    expect((await readAll()).length).toBeLessThanOrEqual(cache.quotaOf(10040));
   });
 
   /**

@@ -48,6 +48,9 @@ const MAX_WINDOWS = 8;
 /** Pages turned by scrolling alone before the button takes over. */
 const AUTO_TURNS = 5;
 
+/** The start of the hour, in Nostr's seconds: nothing anyone could see on a seven-day window. */
+const hourOf = (ms: number) => Math.floor(ms / 3_600_000) * 3600;
+
 type Mode = "trending" | "latest";
 
 /** Engagement weights: a reply is worth more than a repost, worth more than a like. */
@@ -81,8 +84,9 @@ export function NetworkThreadModule({
   );
 
   const authorsKey = authors.join(",");
-  // Fixed per author set: a window recomputed every render would be a new filter, and a new REQ, each time.
-  const now = useMemo(() => Math.floor(Date.now() / 1000), [authorsKey]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Fixed per author set, and per hour across mounts: the ask's key holds it, and one taken to the
+  // second was a new ask, all 400 notes again, each time the reader came back to the page.
+  const now = useMemo(() => hourOf(Date.now()), [authorsKey]); // eslint-disable-line react-hooks/exhaustive-deps
   // How many weeks back the feed reaches, how many rows it shows, and how many
   // pages scrolling alone has turned.
   const [windows, setWindows] = useState(1);
