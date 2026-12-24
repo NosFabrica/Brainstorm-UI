@@ -17,10 +17,13 @@ import { kinds } from "applesauce-core/helpers/event";
 import { matchFilters, type Filter } from "applesauce-core/helpers/filter";
 import { getEventHash } from "nostr-tools/pure";
 import type { NostrEvent } from "nostr-tools";
+import { keepTagIndex } from "./storeTagIndex";
 import { loadFastVerifierWhenBusy, verifySignature } from "./verifier";
 import { connectionSpeed } from "./connection";
 
 export const eventStore = new EventStore();
+// A tag filter reads an index kept as events arrive, not one built by walking the store per value.
+keepTagIndex(eventStore.memory);
 
 /**
  * Verified once per event, not once per relay that sends it.
