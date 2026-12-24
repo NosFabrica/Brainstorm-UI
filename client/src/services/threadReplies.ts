@@ -4,7 +4,7 @@
  */
 import type { Filter } from "applesauce-core/helpers/filter";
 import { replyRefs, type MinimalEvent } from "@/lib/noteRefs";
-import { askAnswer } from "@/lib/askOnce";
+import { askAnswer, isDue } from "@/lib/askOnce";
 import { eventStore } from "@/lib/eventStore";
 import { PROFILE_RELAYS, SEARCH_RELAY } from "@/lib/relays";
 import { missingParent } from "@/lib/threadTree";
@@ -36,12 +36,14 @@ export function replyFilters(eventId: string, addressCoord?: string): Filter[] {
     { "#e": [eventId], kinds: [1, ...NIP22_KINDS], limit: 150 },
     { "#E": [eventId], kinds: NIP22_KINDS, limit: 150 },
   ];
-  if (addressCoord) {
-    filters.push({ "#A": [addressCoord], kinds: NIP22_KINDS, limit: 150 });
-    filters.push({ "#a": [addressCoord], kinds: NIP22_KINDS, limit: 150 });
-  }
+  if (addressCoord) filters.push(...addressFilters(addressCoord));
   return filters;
 }
+
+const addressFilters = (coord: string): Filter[] => [
+  { "#A": [coord], kinds: NIP22_KINDS, limit: 150 },
+  { "#a": [coord], kinds: NIP22_KINDS, limit: 150 },
+];
 
 /** The search relay is among most lists of relays, and here is always asked on its own: not twice. */
 const besideSearch = (relays: string[]) => relays.filter((url) => url !== SEARCH_RELAY);
@@ -71,8 +73,20 @@ export function askRepliesEarly(eventId: string, hints: string[]): void {
 /**
  * Asks these relays AND the search relay: marketplace apps publish comments to their own relays,
  * which the search relay indexes and the profile relays never see. One conversation, deduped by id.
+ * Where the event was already asked about by its id (`askRepliesEarly`), only its address is asked now.
  */
-export async function askReplies(eventId: string, addressCoord: string | undefined, relays: string[]) {
+export async function askReplies(
+  eventId: string,
+  addressCoord: string | undefined,
+  relays: string[],
+): Promise<MinimalEvent[]> {
+  if (addressCoord && !isDue(repliesKey(eventId))) {
+    const [byId, byAddress] = await Promise.all([
+      askAnswer(repliesKey(eventId), REPLIES_WINDOW, () => askReplies(eventId, undefined, relays)),
+      askThread(addressFilters(addressCoord), relays),
+    ]);
+    return [...(byId ?? []), ...byAddress];
+  }
   const others = besideSearch(relays);
   const [results, indexed] = await Promise.all([
     askTogether(replyFilters(eventId, addressCoord), others),

@@ -6,6 +6,7 @@ vi.mock("@/lib/relayRequest", () => ({
 }));
 
 import { fetchAnswered } from "./tags/answered";
+import { cameBeforeCut } from "./tags/shared";
 
 const HUB = "wss://hub.example";
 const MINE = "wss://mine.example/";
@@ -26,6 +27,16 @@ describe("fetchAnswered", () => {
     await expect(read()).rejects.toThrow("No relay answered");
     h.answered = [MINE];
     await expect(read()).rejects.toThrow("No relay answered");
+  });
+
+  it("to the end: what came of a read cut short is on the error, and nothing less than an EOSE will do", async () => {
+    const toTheEnd = () => fetchAnswered({ kinds: [39999] }, [HUB, MINE], [HUB], { toTheEnd: true });
+    h.events = [{ id: "1", kind: 39999, tags: [], content: "x" }];
+    h.answered = [MINE];
+    const err = await toTheEnd().catch((e: unknown) => e);
+    expect(cameBeforeCut(err)).toHaveLength(1);
+    h.answered = [HUB + "/"];
+    expect(await toTheEnd()).toHaveLength(1);
   });
 
   it("gives what came, whoever stayed silent", async () => {

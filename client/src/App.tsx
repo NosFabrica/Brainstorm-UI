@@ -22,12 +22,12 @@ import ShortLinkPage from "@/pages/ShortLinkPage";
 import { SHORT_LINK_ROUTE } from "@/lib/shortLink";
 import Landing from "@/pages/landing";
 import SharePage from "@/pages/SharePage";
-import { ShareNoteCard } from "@/components/share/lazyProfileCards";
+import { ProfileCode } from "@/components/share/lazyProfileTags";
 import { ScoringStatusBar } from "@/components/ScoringStatusBar";
 import { AdminProfileRoute, AdminRoute } from "@/pages/AdminRoute";
 import { lazyWithReload } from "@/lib/lazyWithReload";
 import { RouteFallback } from "@/components/RouteFallback";
-import { WarmAssistant, warmAppRoutes, type PageMap } from "@/lib/warmRoutes";
+import { onWideScreens, WarmAssistant, warmAppRoutes, type PageMap } from "@/lib/warmRoutes";
 import { LazySearchResults } from "@/components/search/lazySearchResults";
 import { FEATURES } from "@/config/featureFlags";
 import { PovAutoDefault } from "@/components/PovBadge";
@@ -48,6 +48,7 @@ import { SignerApprovalModal } from "@/components/SignerApprovalModal";
 import { SinceSignIn } from "@/components/SinceSignIn";
 import { RequireAuth } from "@/components/RequireAuth";
 import { ErrorBoundary } from "@/components/ErrorBoundary";
+import { QuietBoundary } from "@/components/QuietBoundary";
 import { TierThreeProvider } from "@/components/items/TierThreeProvider";
 
 // Every route but the search home, a shared profile, the 404 and the admin
@@ -311,25 +312,25 @@ function Router() {
 
 /**
  * The pages most reached, warmed once the app is idle (lib/warmRoutes), by who
- * is visiting. A visitor searches first, and signs in second; the cards under
- * a profile (one chunk, whichever card asks), the post page (the markdown
- * stack) and a topic wait until they start using the app. A signed-in reader
- * gets the tabs in the order they are used, then what those lead to, and the
- * Assistant's chat last.
+ * is visiting. A visitor searches first, and signs in second; what a profile
+ * holds beyond its header, the post page (the markdown stack) and a topic
+ * wait until they start using the app. A signed-in reader
+ * gets the tabs in the order they are used, then what those lead to, and last,
+ * on a wide window, Settings and the Assistant's chat: 116 KB and 212 KB gzipped.
  */
 const WARM_PAGES = {
   anonymous: [LazySearchResults, LoginPage],
-  onInteraction: [ShareNoteCard, EventPage, HashtagPage],
+  onInteraction: [ProfileCode, EventPage, HashtagPage],
   signedIn: [
     DashboardPage,
     LazySearchResults,
     MessagesPage,
     NetworkPage,
     EventPage,
-    ShareNoteCard,
+    ProfileCode,
     WarmAccountSheet,
-    SettingsRoute,
-    WarmAssistant,
+    onWideScreens(SettingsRoute),
+    onWideScreens(WarmAssistant),
   ],
 };
 
@@ -356,7 +357,7 @@ function watchLinks(pages: PageMap): () => void {
 const PAGE_CODE: PageMap = [
   [/^\/$/, LazySearchResults],
   [/^\/(e|a)\//, EventPage],
-  [/^\/p\/[^/]+\/?$/, ShareNoteCard],
+  [/^\/p\/[^/]+\/?$/, ProfileCode],
   [/^\/p\/[^/]+\/hops$/, HopsPathPage],
   [/^\/p\/[^/]+\/selling$/, SellingPage],
   [/^\/p\/[^/]+\/[^/]+$/, ConnectionListPage],
@@ -405,16 +406,32 @@ function App() {
                 <CrossTabIdentity />
                 <PovAutoDefault />
                 <MobileTabBar />
-                <NowPlaying />
-                <CommandPalette />
+                <QuietBoundary>
+                  <NowPlaying />
+                </QuietBoundary>
+                <QuietBoundary>
+                  <CommandPalette />
+                </QuietBoundary>
                 <DmNotifications />
                 <Suspense fallback={null}>
                   <SinceSignIn>
-                    <PrintJobHost />
-                    {FEATURES.notices && <NoticesHost />}
-                    <RoutstrPurchaseHost />
+                    <QuietBoundary>
+                      <PrintJobHost />
+                    </QuietBoundary>
+                    {FEATURES.notices && (
+                      <QuietBoundary>
+                        <NoticesHost />
+                      </QuietBoundary>
+                    )}
+                    <QuietBoundary>
+                      <RoutstrPurchaseHost />
+                    </QuietBoundary>
                   </SinceSignIn>
-                  {demoDisplay && <DemoScoreDisplaySwitcher />}
+                  {demoDisplay && (
+                    <QuietBoundary>
+                      <DemoScoreDisplaySwitcher />
+                    </QuietBoundary>
+                  )}
                 </Suspense>
                 <AppUpdatePrompt />
                 <InstallAppDialog />

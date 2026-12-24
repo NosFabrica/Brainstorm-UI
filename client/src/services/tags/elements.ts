@@ -1,6 +1,6 @@
 /** Tag-elements and their names, cached for the session (positive only). */
 import { fetchTagEvents } from "./read";
-import { chunksOf, eachLimit, TAG_ELEMENT_KIND, tagValue, type NostrEvent } from "./shared";
+import { chunksOf, eachLimit, TAG_ELEMENT_KIND, tagValue, type NostrEvent, type TagRead } from "./shared";
 
 /**
  * Tag-elements, cached for the session. ACCEPTANCE C1 asks that "repeat reads
@@ -49,6 +49,7 @@ export function cacheElementMeta(authorPubkey: string, slug: string, content: st
 
 export async function resolveTagNames(
   refs: Array<{ authorPubkey: string; slug: string }>,
+  read: TagRead = fetchTagEvents,
 ): Promise<Map<string, { name: string; description?: string }>> {
   const out = new Map<string, { name: string; description?: string }>();
   if (!refs.length) return out;
@@ -73,7 +74,7 @@ export async function resolveTagNames(
   await eachLimit(chunksOf(slugs, 200), 3, async (chunk) => {
     let events: NostrEvent[] = [];
     try {
-      events = await fetchTagEvents({
+      events = await read({
         kinds: [TAG_ELEMENT_KIND],
         authors,
         "#d": chunk,

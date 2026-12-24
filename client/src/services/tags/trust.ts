@@ -3,7 +3,7 @@ import { resolveHouseObserver, resolveTrustSource } from "@/services/trustSource
 import { createHouseTrustSource, trustEveryone, type TrustPredicate } from "@/lib/tagging-sdk/trust.js";
 import { TRUST_SETTINGS } from "@/config/tagging";
 import { fetchAnswered } from "./answered";
-import { chunksOf, eachLimit, tagValue, type NostrEvent } from "./shared";
+import { cameBeforeCut, chunksOf, eachLimit, tagValue, type NostrEvent } from "./shared";
 
 /**
  * How many trust assertions have come back so far. Read as a delta around an
@@ -25,6 +25,8 @@ interface HeldTrust {
   answered: Set<string>;
   /** Those with a published score. */
   scored: Set<string>;
+  /** Ask about these, a filter's worth. */
+  ask: (pubkeys: string[]) => Promise<void>;
 }
 
 /**
@@ -33,30 +35,45 @@ interface HeldTrust {
  * finds nothing, and every asserter fails the predicate, so every tag on the
  * site disappears. Silent and total, which is why `trustEventsSeen` exists.
  *
- * A read the relay never answered rejects (`fetchAnswered`): the SDK then leaves
- * those people unasked, where an empty answer would file them as unscored for
- * the session.
+ * Only a read the relay finished says who has no score. One it never answered, or
+ * cut short, leaves everyone it didn't name unasked, for a later read to ask
+ * again: the SDK would file them as unscored for the session.
  */
 function holdTrust(taPubkey: string, relay: string): HeldTrust {
   const answered = new Set<string>();
   const scored = new Set<string>();
+  // Read by `ask`, handed to the SDK for the people the relay spoke about.
+  const read = new Map<string, NostrEvent[]>();
   const source = createHouseTrustSource({
-    fetchEvents: async (filter: Record<string, unknown>): Promise<NostrEvent[]> => {
-      const events = await fetchAnswered(filter, [relay], [relay]);
-      trustEventsSeen += events.length;
-      for (const pk of filter["#d"] as string[]) answered.add(pk);
-      for (const ev of events) {
-        const d = tagValue(ev, "d");
-        if (d) scored.add(d);
-      }
-      return events;
-    },
+    fetchEvents: async (filter: Record<string, unknown>) =>
+      (filter["#d"] as string[]).flatMap((pk) => read.get(pk) ?? []),
     assertionAuthorPubkeys: [taPubkey],
     minRank: TRUST_SETTINGS.minRank,
     maxHops: TRUST_SETTINGS.maxHops,
     unknownPolicy: TRUST_SETTINGS.unknownPolicy,
   });
-  return { source, answered, scored };
+  const ask = async (pubkeys: string[]) => {
+    const filter = { kinds: [30382], authors: [taPubkey], "#d": pubkeys };
+    let finished = true;
+    const events = await fetchAnswered(filter, [relay], [relay], { toTheEnd: true }).catch((err) => {
+      finished = false;
+      return cameBeforeCut(err);
+    });
+    trustEventsSeen += events.length;
+    for (const ev of events) {
+      const d = tagValue(ev, "d");
+      if (!d) continue;
+      scored.add(d);
+      read.set(d, [...(read.get(d) ?? []), ev]);
+    }
+    const told = finished ? pubkeys : pubkeys.filter((pk) => read.has(pk));
+    await source.ensure(told);
+    for (const pk of told) {
+      answered.add(pk);
+      read.delete(pk);
+    }
+  };
+  return { source, answered, scored, ask };
 }
 
 /**
@@ -93,15 +110,17 @@ const SCORE_BATCH = 100;
 const SCORE_BATCHES_AT_ONCE = 5;
 
 /**
- * Ask the scorer about everyone in `pubkeys` it hasn't answered for. The SDK
- * asks its chunks one after another, so each chunk is handed to it on its own.
- * One that fails leaves its people unasked, for a later read to ask again, and
- * takes nothing from the others.
+ * Ask the scorer about everyone in `pubkeys` it hasn't answered for, several
+ * filters at once. One that fails leaves its people unasked, for a later read to
+ * ask again, and takes nothing from the others.
  */
 async function askScores(held: HeldTrust, pubkeys: string[]): Promise<void> {
   const missing = Array.from(new Set(pubkeys)).filter((pk) => HEX64.test(pk) && !held.answered.has(pk));
-  await eachLimit(chunksOf(missing, SCORE_BATCH), SCORE_BATCHES_AT_ONCE, (chunk) => held.source.ensure(chunk));
+  await eachLimit(chunksOf(missing, SCORE_BATCH), SCORE_BATCHES_AT_ONCE, held.ask);
 }
+
+/** Whether there is nothing left to learn about `pubkey`. */
+const answeredFor = (held: HeldTrust, pubkey: string): boolean => held.answered.has(pubkey) || !HEX64.test(pubkey);
 
 /**
  * Which observer's perspective a read runs from.
@@ -172,6 +191,8 @@ export async function resolveTrust(asserters: string[], observer: TrustObserver 
   // "couldn't check" instead of rendering an empty list as a fact.
   if (!held) return { predicate: () => false, unverified: true, whole: false };
 
+  // Read through the house's scores for want of the observer's own: they have none, or theirs couldn't be read.
+  const borrowed = observer !== "house" && held !== trustSources.get(observer);
   await askScores(held, asserters);
   // The predicate alone can't distinguish "checked, and none of them qualify"
   // from "never got an answer" — both are just `false`. What it can't hide is
@@ -181,7 +202,7 @@ export async function resolveTrust(asserters: string[], observer: TrustObserver 
   return {
     predicate: held.source.predicate,
     unverified: asserters.length > 0 && trustEventsSeen === 0,
-    whole: asserters.every((pk) => held.answered.has(pk) || !HEX64.test(pk)),
+    whole: !borrowed && asserters.every((pk) => answeredFor(held, pk)),
   };
 }
 
@@ -203,17 +224,25 @@ export async function resolveTrust(asserters: string[], observer: TrustObserver 
  * be labelled "unknown creator" while that creator's assertions were counting.
  */
 export async function fetchScoredPubkeys(pubkeys: string[], observer: TrustObserver = "house"): Promise<Set<string>> {
+  return (await readScored(pubkeys, observer)).scored;
+}
+
+/** `fetchScoredPubkeys`, saying whether the scorer answered about all of them. */
+export async function readScored(
+  pubkeys: string[],
+  observer: TrustObserver = "house",
+): Promise<{ scored: Set<string>; whole: boolean }> {
   const unique = Array.from(new Set(pubkeys.filter(Boolean)));
-  if (!unique.length) return new Set();
+  if (!unique.length) return { scored: new Set(), whole: true };
 
   const held = await heldTrust(await observerPubkeyFor(observer));
   // No resolvable source → nobody is "known". Browse falls back to labelling
   // creators as unverified, which is the honest read when we can't check.
-  if (!held) return new Set();
+  if (!held) return { scored: new Set(), whole: false };
 
   await askScores(held, unique);
   // Can't tell → don't hide anyone. A trust relay outage must not empty the
   // catalogue; the failure mode is a noisier page, not a blank one.
-  if (unique.some((pk) => HEX64.test(pk) && !held.answered.has(pk))) return new Set(unique);
-  return new Set(unique.filter((pk) => held.scored.has(pk)));
+  if (!unique.every((pk) => answeredFor(held, pk))) return { scored: new Set(unique), whole: false };
+  return { scored: new Set(unique.filter((pk) => held.scored.has(pk))), whole: true };
 }

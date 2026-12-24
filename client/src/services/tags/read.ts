@@ -5,7 +5,7 @@ import { eventStore } from "@/lib/eventStore";
 import { tagRelays } from "@/config/tagging";
 import { activeAccount } from "@/accounts/signing";
 import { fetchAnswered } from "./answered";
-import type { NostrEvent } from "./shared";
+import { cameBeforeCut, type NostrEvent, type TagRead } from "./shared";
 
 /**
  * Tag reads: the hub ∪ the viewer's read relays. Kept separate from the trust
@@ -61,6 +61,56 @@ export async function fetchTagEvents(
 /** How long the reader's own relays get once the hub's history is in, as any read's stragglers do (lib/relayPool). */
 const OWN_RELAYS_GRACE_MS = 1200;
 
+/** The tag relays, and the reader's own beside them. */
+async function relaysApart(): Promise<{ hub: string[]; own: string[] }> {
+  const hub = dedupeRelays(tagRelays());
+  return { hub, own: dedupeRelays(await tagReadRelays()).filter((url) => !hub.includes(url)) };
+}
+
+/** `read` on every relay at once: the hub's answers waited for, the reader's own given a moment past them. */
+async function hubFirst<T>(read: (relay: string) => Promise<T>): Promise<T[]> {
+  const { hub, own } = await relaysApart();
+  const ownReads = Promise.all(own.map(read));
+  const answers = await Promise.all(hub.map(read));
+  if (own.length) await Promise.race([ownReads, new Promise((r) => setTimeout(r, OWN_RELAYS_GRACE_MS))]);
+  return answers;
+}
+
+/** `fetchTagEvents`, saying whether every tag relay finished: with one that didn't, more may be missing. */
+export async function readTagEvents(
+  filter: Record<string, unknown>,
+): Promise<{ events: NostrEvent[]; whole: boolean }> {
+  const found: NostrEvent[] = [];
+  const finished = await hubFirst(async (relay) => {
+    try {
+      found.push(...(await fetchAnswered(filter, [relay], [relay], { toTheEnd: true })));
+      return true;
+    } catch (err) {
+      found.push(...cameBeforeCut(err));
+      return false;
+    }
+  });
+  return { events: withLocal(found, filter), whole: finished.every(Boolean) };
+}
+
+/** How a list built from several reads learns that all of them were whole: it reads through one of these. */
+export function tagReader(): { whole: boolean; read: TagRead } {
+  const reader = {
+    whole: true,
+    read: async (filter: Record<string, unknown>) => {
+      const { events, whole } = await readTagEvents(filter);
+      reader.whole &&= whole;
+      return events;
+    },
+  };
+  return reader;
+}
+
+/** Taggings a page asks for. */
+const PAGE = 5000;
+/** The most a page asks for where a relay wouldn't, or couldn't in time, answer a larger one. */
+const CAUTIOUS_PAGE = 500;
+
 /**
  * Walk the whole assertion history, not just the newest page.
  *
@@ -75,11 +125,15 @@ const OWN_RELAYS_GRACE_MS = 1200;
  * next page starts. Asked together, one relay holding a few old taggings (the
  * viewer's own, say) moved `until` back past everything the hub had between.
  *
- * Bounded on both ends: a walk stops on an empty page, on one that brings
- * nothing new, on a timestamp that doesn't advance, or at `maxRounds` — a relay that keeps replaying the same
- * window must not spin here. The corpus was 7,403 taggings on 2026-12-24, 8
- * pages; `maxRounds` is there to stop a loop, not to size the corpus, so
- * reaching it is logged: past it the oldest taggings are missing.
+ * Bounded on both ends: a walk stops on an empty page, on a short one that
+ * brings nothing new, or at `maxRounds` — a relay that keeps replaying the same
+ * window must not spin here. The corpus was 7,403 taggings on 2026-12-24;
+ * `maxRounds` is there to stop a loop, not to size the corpus, so reaching it
+ * is logged: past it the oldest taggings are missing.
+ *
+ * A relay may give fewer than `pageSize` at a time and still have more (the
+ * hub's own cap is 10,000), so a page counts as short only beside the longest
+ * that relay has given.
  */
 export async function fetchAllTagEvents(
   filter: Record<string, unknown>,
@@ -91,24 +145,30 @@ export async function fetchAllTagEvents(
 /** `fetchAllTagEvents`, saying whether every tag relay gave its whole history. */
 export async function walkTagEvents(
   filter: Record<string, unknown>,
-  { pageSize = 1000, maxRounds = 60 } = {},
+  { pageSize = PAGE, maxRounds = 60 } = {},
 ): Promise<{ events: NostrEvent[]; whole: boolean }> {
   const seen = new Map<string, NostrEvent>();
 
-  /** One relay's history, newest first. False when it was cut short: a page that failed twice, or the cap. */
+  /** One relay's history, newest first. False when it was cut short: pages that failed twice, or the cap. */
   const walk = async (relay: string): Promise<boolean> => {
     let until: number | undefined;
+    let size = pageSize;
+    let longest = 0;
+    let failed = false;
     const had = new Set<string>();
-    // Relay-only: local events would skew `oldest` and the stop conditions.
-    const page = () => fetchAnswered({ ...filter, limit: pageSize, ...(until ? { until } : {}) }, [relay], [relay]);
     for (let round = 0; round < maxRounds; round++) {
       let batch: NostrEvent[];
+      let finished = true;
       try {
-        batch = await page().catch(page);
-      } catch {
-        return false; // keep whatever we already have rather than losing the page
+        // Relay-only: local events would skew `oldest` and the stop conditions.
+        batch = await fetchAnswered({ ...filter, limit: size, ...(until ? { until } : {}) }, [relay], [relay], {
+          toTheEnd: true,
+        });
+      } catch (err) {
+        batch = cameBeforeCut(err);
+        finished = false;
       }
-      if (!batch.length) return true;
+      if (finished && !batch.length) return true;
 
       let oldest = Infinity;
       let anyNew = false;
@@ -118,24 +178,26 @@ export async function walkTagEvents(
         seen.set(ev.id, ev);
         if (ev.created_at < oldest) oldest = ev.created_at;
       }
-      if (!Number.isFinite(oldest)) return true;
+      if (!finished) {
+        // What came is the newest of the page: the walk goes on from there, if anything did.
+        if (!anyNew && failed) return false;
+        failed = !anyNew;
+        size = Math.min(size, CAUTIOUS_PAGE);
+        longest = 0;
+        if (anyNew) until = oldest;
+        continue;
+      }
+      failed = false;
+      longest = Math.max(longest, batch.length);
       // The oldest second is asked again, since a page can end in the middle of one: the last
       // page is then the one that brings nothing new. A page filled by a single second steps past it.
-      if (!anyNew && batch.length < pageSize) return true;
-      const next = anyNew ? oldest : oldest - 1;
-      if (next === until && !anyNew) return true; // relay isn't advancing; stop rather than loop
-      until = next;
+      if (!anyNew && batch.length < longest) return true;
+      until = anyNew ? oldest : oldest - 1;
     }
-    console.warn(`[tags] ${relay}: stopped after ${maxRounds} pages of ${pageSize}; older taggings are missing`);
+    console.warn(`[tags] ${relay}: stopped after ${maxRounds} pages of ${size}; older taggings are missing`);
     return false;
   };
 
-  const hub = dedupeRelays(tagRelays());
-  const own = dedupeRelays(await tagReadRelays()).filter((url) => !hub.includes(url));
-  const ownWalks = Promise.all(own.map(walk));
-  const whole = (await Promise.all(hub.map(walk))).every(Boolean);
-  if (own.length) {
-    await Promise.race([ownWalks, new Promise((resolve) => setTimeout(resolve, OWN_RELAYS_GRACE_MS))]);
-  }
+  const whole = (await hubFirst(walk)).every(Boolean);
   return { events: withLocal(Array.from(seen.values()), filter), whole };
 }
