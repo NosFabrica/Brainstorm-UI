@@ -11,7 +11,7 @@ const [ME, ANA, RUI, SPAM] = ["0", "a", "b", "c"].map((c) => c.repeat(64));
 const h = vi.hoisted(() => ({
   mine: vi.fn(),
   house: vi.fn(),
-  status: { isReady: false, isLoading: false },
+  status: { hasScores: false, isLoading: false },
   session: true,
 }));
 vi.mock("@/hooks/useHasSession", () => ({ useHasSession: () => h.session }));
@@ -25,7 +25,7 @@ beforeEach(() => {
   localStorage.clear();
   __resetReaderScores();
   h.session = true;
-  h.status = { isReady: false, isLoading: false };
+  h.status = { hasScores: false, isLoading: false };
   h.mine.mockReset().mockResolvedValue(new Map([[ANA, { influence: 0.3, flagged: false }]]));
   h.house.mockReset().mockResolvedValue(new Map([[ANA, { influence: 0.9, flagged: false }]]));
 });
@@ -47,11 +47,11 @@ describe("useReaderScores", () => {
   });
 
   it("asks nobody before it is known which", async () => {
-    h.status = { isReady: false, isLoading: true };
+    h.status = { hasScores: false, isLoading: true };
     const { result, rerender } = scores([ANA]);
     expect(result.current(ANA)).toBeUndefined();
     expect(h.house).not.toHaveBeenCalled();
-    h.status = { isReady: true, isLoading: false };
+    h.status = { hasScores: true, isLoading: false };
     rerender({ who: [ANA] });
     await waitFor(() => expect(result.current(ANA)).toBe(0.3));
     expect(h.house).not.toHaveBeenCalled();

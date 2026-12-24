@@ -26,6 +26,7 @@ vi.mock("@/services/api", () => ({
 import { __resetScoringTransitions, useScoringStatus } from "./useScoringStatus";
 import { grapeRankQueued } from "@/services/queries/graperank";
 import { accountKey } from "@/lib/accountStorage";
+import { hasOwnScores } from "@/lib/ownScores";
 
 const envelope = (internal: string, ta = "waiting") => ({
   code: 200,
@@ -117,5 +118,27 @@ describe("useScoringStatus", () => {
     run.mockResolvedValue({ code: 200, data: null });
     renderHook(() => useScoringStatus(), { wrapper });
     await waitFor(() => expect(overview).toHaveBeenCalledWith(ME, { house: false }));
+  });
+
+  it("their scores are theirs once written: 'ready' still waits for the publication", async () => {
+    run.mockResolvedValue(envelope("ongoing", "ongoing"));
+    const { result } = renderHook(() => useScoringStatus(), { wrapper });
+    await waitFor(() => expect(result.current.status).toBe("calculating"));
+    expect(result.current.hasScores).toBe(false);
+    expect(hasOwnScores(ME)).toBe(false);
+
+    run.mockResolvedValue(envelope("success", "ongoing"));
+    act(() => grapeRankQueued(qc, ME));
+    await waitFor(() => expect(result.current.hasScores).toBe(true));
+    expect(hasOwnScores(ME)).toBe(true);
+    expect(result.current).toMatchObject({ status: "publishing", isCalculating: true, isReady: false });
+  });
+
+  it("scores still being written, or a failed calculation, are not theirs yet", async () => {
+    run.mockResolvedValue({ code: 200, data: { status: "failure", internal_publication_status: "failure" } });
+    const { result } = renderHook(() => useScoringStatus(), { wrapper });
+    await waitFor(() => expect(result.current.status).toBe("failed"));
+    expect(result.current.hasScores).toBe(false);
+    expect(hasOwnScores(ME)).toBe(false);
   });
 });
