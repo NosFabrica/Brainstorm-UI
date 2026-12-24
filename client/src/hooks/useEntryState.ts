@@ -1,4 +1,4 @@
-import { useEffect, useState, type Dispatch, type SetStateAction } from "react";
+import { useEffect, useRef, useState, type Dispatch, type SetStateAction } from "react";
 import { readEntry, writeEntry } from "@/lib/historyState";
 
 const SETTLE_MS = 150;
@@ -11,19 +11,34 @@ const SETTLE_MS = 150;
  * `key` names it within the page; the value is a plain string, number or boolean.
  */
 export function useEntryState<T>(key: string, initial: () => T): [T, Dispatch<SetStateAction<T>>] {
-  const [value, setValue] = useState<T>(() => {
-    const first = initial();
-    const kept = readEntry(key);
-    return typeof kept === typeof first ? (kept as T) : first;
-  });
-  const [first] = useState(value);
+  const [opened] = useState(initial);
+  const kept = () => {
+    const held = readEntry(key);
+    return typeof held === typeof opened ? (held as T) : opened;
+  };
+  const [value, setValue] = useState<T>(kept);
+  // A page that stays mounted from one address to the next (a tag to another tag) is on another
+  // entry: a new one takes the list as it is looked at now, one gone back to is as it was left.
+  const [moves, setMoves] = useState(0);
+  const back = useRef(kept);
+  back.current = kept;
+  useEffect(() => {
+    const onPush = () => setMoves((n) => n + 1);
+    const onPop = () => setValue(() => back.current());
+    window.addEventListener("pushState", onPush);
+    window.addEventListener("popstate", onPop);
+    return () => {
+      window.removeEventListener("pushState", onPush);
+      window.removeEventListener("popstate", onPop);
+    };
+  }, []);
   useEffect(() => {
     // An entry nobody changed anything on is left as it is. Written once it has settled: Safari
     // refuses history past a hundred changes in half a minute, and a search box types that many.
-    const kept = readEntry(key);
-    if (kept === undefined ? value === first : kept === value) return;
+    const there = readEntry(key);
+    if (there === undefined ? value === opened : there === value) return;
     const timer = setTimeout(() => writeEntry(key, value), SETTLE_MS);
     return () => clearTimeout(timer);
-  }, [key, value, first]);
+  }, [key, value, opened, moves]);
   return [value, setValue];
 }

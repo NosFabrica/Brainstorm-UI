@@ -2,6 +2,7 @@
 /** How a list is looked at belongs to the history entry it is looked at on. */
 import { act, renderHook } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { __resetScrollRestore, trackScroll } from "@/lib/scrollRestore";
 import { trackHistoryEntry, historyDepth } from "@/lib/historyState";
 import { useEntryState } from "./useEntryState";
 
@@ -55,4 +56,41 @@ it("writes once for a burst of changes, and nothing for a page left as it opened
 it("opens as new where the entry holds something else under its name", () => {
   window.history.replaceState({ bsPage: { order: 7 } }, "", "/network");
   expect(open().result.current[0]).toBe("desc");
+});
+
+it("follows a page that stays mounted from one address to the next, and back", () => {
+  const stop = trackScroll();
+  const move = (how: "pushState" | "popstate", state: unknown, path: string) => {
+    if (how === "pushState") window.history.pushState(state, "", path);
+    else window.history.replaceState(state, "", path);
+    window.dispatchEvent(new Event(how));
+  };
+  const one = open();
+  const plain = window.history.state;
+  move("pushState", null, "/t/a");
+  one.rerender();
+  act(() => one.result.current[1]("asc"));
+  settle();
+  const a = window.history.state;
+
+  // The next one opens as the reader has it, and says so to whoever comes back to it.
+  move("pushState", null, "/t/b");
+  one.rerender();
+  expect(one.result.current[0]).toBe("asc");
+  settle();
+  const other = open();
+  expect(other.result.current[0]).toBe("asc");
+  other.unmount();
+  act(() => one.result.current[1]("desc"));
+  settle();
+
+  move("popstate", a, "/t/a");
+  one.rerender();
+  expect(one.result.current[0]).toBe("asc");
+  // One left as it opened comes back so.
+  move("popstate", plain, "/network");
+  one.rerender();
+  expect(one.result.current[0]).toBe("desc");
+  stop();
+  __resetScrollRestore();
 });
