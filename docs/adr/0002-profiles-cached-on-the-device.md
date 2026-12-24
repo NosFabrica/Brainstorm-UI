@@ -30,6 +30,12 @@ The module is `lib/eventCache.ts` rather than `lib/profileCache.ts` because it
 no longer holds only profiles. One database, one writer, one eviction policy —
 two ages, applied per kind.
 
+**Amended (2026-12-24).** That is `lib/eventCache` and what writes through it
+(`lib/openedCache`). Two databases stand beside it, each with one writer and bounds
+of its own: `brainstorm-lists` (`lib/listCache`: twelve lists, the oldest kept goes
+first) and `brainstorm-tags` (`lib/keptCatalogue`: the tag catalogue, a week at
+most). Signing out wipes all three.
+
 Two ages, not one, for PROFILES. A copy under an hour old answers alone. An
 older one is still shown at once, and the relay is asked as well, so the reader
 sees a name immediately and the right one replaces it when it lands.
@@ -73,7 +79,9 @@ the bar above, on terms of their own:
   relays are asked exactly as before; it shortens no ask and is not that ask's
   answer.
 - **A deletion is asked for** whenever one is shown, by address and by id (it may
-  name either), since a relay that dropped an event says nothing about it.
+  name either), since a relay that dropped an event says nothing about it. It is asked
+  for where the read looks: the default relays, those named with the read, and the
+  author's own.
 - **For 30 days** since a relay last sent it. An older copy isn't shown, and
   leaves the device: every opened kind is looked through once the browser is idle
   after the app is opened signed in, and daily in a tab left open
@@ -86,7 +94,11 @@ the bar above, on terms of their own:
   sign-out: which pages someone opened is a browsing trail.
 
 Scores are not kept. They are answers of our API, not signed events: nothing on
-the device could tell a forged or outdated one from a real one.
+the device could tell a forged or outdated one from a real one. **One exception
+(2026-12-24):** the tag catalogue is derived and unsigned too, counted by whom we trust, and is
+kept (`lib/keptCatalogue`), because building it takes ten seconds and more. It is only a
+list to pick from, shown while it is built again once half an hour old; ADR 0005 has its
+terms.
 
 **Amended (2026-12-24), recent notes.** Notes (kind 1) and comments (1111) the
 reader was shown are kept for a week: the Dashboard feed's rows on screen, the

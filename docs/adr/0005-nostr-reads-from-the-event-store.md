@@ -41,7 +41,8 @@ invalidates, rollbacks).
   `useIsSearchObserver` (is My-WoT search ready on the search relay?) is the same
   kind of probe but cached: it gates every search. A "yes" holds for the session
   (re-asked when the Account's 10040 changes), a "no" is re-asked every minute.
-- **Tags (deferred).** `hooks/useTags.ts` still wraps relay reads in react-query
+- **Tags (deferred).** `hooks/useTags.ts`, with the catalogue read it hands to
+  `lib/catalogueReads.ts` (2026-12-24), still wraps relay reads in react-query
   (its `no-restricted-syntax` is off in `eslint.config.js`). Its reads already
   merge store-held events (`services/tags/read.ts` `withLocal`), so our own tags
   show; what remains is optimistic patching with rollback (vote, apply, comment,
@@ -69,7 +70,8 @@ invalidates, rollbacks).
 pinned by `lib/relayReadLint.test.ts`:
 
 - **No relay fetcher called in a react-query `queryFn`**, anywhere under
-  `client/src` but `hooks/useTags.ts`. It sees a fetcher the `queryFn` names;
+  `client/src` but `hooks/useTags.ts` (and `lib/catalogueReads.ts`, whose walk is
+  handed to it, so the rule sees nothing there). It sees a fetcher the `queryFn` names;
   a wrapper written in the same file is not one it knows.
 - **In `components/` and `hooks/`, a relay fetcher is called only as a store
   read's ask**: inside the callback handed to `useStoreEvents`,
