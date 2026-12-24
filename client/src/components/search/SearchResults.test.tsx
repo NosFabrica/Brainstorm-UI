@@ -14,7 +14,7 @@ import { scopedSearchHref } from "@/lib/searchSyntax";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import type { NostrEvent } from "nostr-tools";
-import type { RepoCounts, SearchSnapshot } from "@/services/search";
+import type { RepoCounts, SearchHit, SearchSnapshot } from "@/services/search";
 import type { ServerStatus } from "@/lib/serverStatus";
 import type { RibbonList } from "@/hooks/useListRibbon";
 
@@ -4928,6 +4928,81 @@ describe("coming back to a search", () => {
     expect(await screen.findByText("text t1")).toBeInTheDocument();
     expect(streamOf("notes").params).toMatchObject({ provisionalSeed: true });
     expect(streamOf("notes").params.seed).toHaveLength(1);
+  });
+
+  const answer = (tab: string, hits: SearchHit[], eose = true) =>
+    act(() => streamOf(tab).cb({ hits, eose, timeMs: 1, error: null }));
+  const TOP = ["people", "notes", "articles", "events", "live", "media", "music", "shop"];
+
+  it("does not remember Top's rows as a tab's own results when the tab never answered", async () => {
+    render(<SearchResults query="leftearly" pov="nosfabrica" />);
+    answer("notes", [row("g1")]);
+    fireEvent.click(await screen.findByTestId("search-tab-notes"));
+    expect(streamOf("notes").params.provisionalSeed).toBe(true);
+    cleanup();
+    render(<SearchResults query="leftearly" pov="nosfabrica" />);
+    expect(streamOf("notes").params.seed ?? []).toHaveLength(streamOf("notes").params.provisionalSeed ? 1 : 0);
+  });
+
+  it("does not restart Top's sections when a minute passes on the page", async () => {
+    const now = vi.spyOn(Date, "now");
+    try {
+      const start = 1_800_000_000_000;
+      now.mockReturnValue(start);
+      const first = render(<SearchResults query="minute" pov="nosfabrica" />);
+      for (const tab of TOP) answer(tab, tab === "notes" ? [row("m1")] : []);
+      first.unmount();
+      now.mockReturnValue(start + 30_000);
+      const back = render(<SearchResults query="minute" pov="nosfabrica" />);
+      expect(streamOf("notes").params.since).toBeDefined();
+      const asked = allStreams.length;
+      now.mockReturnValue(start + 61_000);
+      back.rerender(<SearchResults query="minute" pov="nosfabrica" onQueryRewrite={() => {}} />);
+      expect(allStreams.slice(asked).filter((c) => c.params.tab === "notes")).toHaveLength(0);
+    } finally {
+      now.mockRestore();
+    }
+  });
+
+  it("does not take one perspective's finished answer for another's", async () => {
+    const me = "c".repeat(64);
+    const page = render(<SearchResults query="twoviews" pov="nosfabrica" />);
+    for (const tab of TOP) answer(tab, tab === "notes" ? [row("v1")] : []);
+    page.rerender(<SearchResults query="twoviews" pov="mywot" userPubkey={me} />);
+    answer("notes", [row("v2")], false);
+    page.unmount();
+    render(<SearchResults query="twoviews" pov="mywot" userPubkey={me} />);
+    expect(streamOf("notes").params.seed).toHaveLength(1);
+    expect(streamOf("notes").params.since).toBeUndefined();
+  });
+
+  it("names each search's own person as the words and the perspective change", async () => {
+    const me = "c".repeat(64);
+    const found = (name: string, key: string) =>
+      answer("people", [
+        { event: person(`${name}-ev`, key.repeat(64), name), author: author(key.repeat(64), name), rank: null },
+      ]);
+    const shows = async (name: string) =>
+      vi.waitFor(() => expect(screen.getByTestId("search-knowledge-panel")).toHaveTextContent(name));
+    const page = render(<SearchResults query="jack" pov="nosfabrica" />);
+    found("jack", "1");
+    await shows("jack");
+    const steps = [
+      ["vitor pamplona", "2", "nosfabrica"],
+      ["fiatjaf", "3", "nosfabrica"],
+      ["fiatjaf", "3", "mywot"],
+      ["fiatjaf", "3", "nosfabrica"],
+    ] as const;
+    for (const [name, key, pov] of steps) {
+      page.rerender(<SearchResults query={name} pov={pov} userPubkey={pov === "mywot" ? me : undefined} />);
+      found(name, key);
+      await shows(name);
+    }
+    // Other words, and straight back before they were answered.
+    page.rerender(<SearchResults query="jack" pov="nosfabrica" />);
+    page.rerender(<SearchResults query="fiatjaf" pov="nosfabrica" />);
+    found("fiatjaf", "3");
+    await shows("fiatjaf");
   });
 
   it("starts a tab's search when it is pressed, and opens the tab on it without asking again", async () => {

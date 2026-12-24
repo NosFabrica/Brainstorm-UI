@@ -40,6 +40,7 @@ export function useSectionStream(
     group,
     seed,
     provisionalSeed,
+    seedIsAnswer,
     kinds,
     enabled = true,
   }: {
@@ -47,6 +48,7 @@ export function useSectionStream(
     group?: SearchGroup;
     seed?: SearchHit[];
     provisionalSeed?: boolean;
+    seedIsAnswer?: boolean;
     kinds?: number[];
     enabled?: boolean;
   } = {},
@@ -62,13 +64,13 @@ export function useSectionStream(
     // Every section stream is a band: it asks what it can show (bandKindsForTab).
     return searchStream(
       query,
-      { tab, pov, userPubkey, limit, since, group, seed, provisionalSeed, kinds, band: true },
+      { tab, pov, userPubkey, limit, since, group, seed, provisionalSeed, seedIsAnswer, kinds, band: true },
       setSnapshot,
     );
     // `seed` is taken once per query (lib/headStart) — re-running on its
     // identity would restart the section with nothing; `kinds` goes by value.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [query, tab, pov, userPubkey, limit, since, group, provisionalSeed, recovery, kindsKey, enabled]);
+  }, [query, tab, pov, userPubkey, limit, since, group, provisionalSeed, seedIsAnswer, recovery, kindsKey, enabled]);
   return snapshot;
 }
 

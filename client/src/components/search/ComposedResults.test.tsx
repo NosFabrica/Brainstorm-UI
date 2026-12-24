@@ -251,6 +251,26 @@ describe("ComposedResults — media-rich sections", () => {
     expect(calls.find((c) => c.params.tab === "notes")?.params.since).toBeUndefined();
   });
 
+  it("lets a finished best-match section stand, and asks since only of a newest-first one", () => {
+    const held = (id: string, kind: number) => [hitOf(ev(id, kind, "9".repeat(64), "still here"), "sam")];
+    const seeds = { people: held("p", 0), notes: held("n", 1), articles: held("a", 30023), shop: held("s", 30402) };
+    const page = (query: string) =>
+      render(
+        <ComposedResults query={query} pov="nosfabrica" onTabChange={vi.fn()} seeds={seeds} answeredAt={Date.now()} />,
+      );
+    page("liverpool").unmount();
+    for (const tab of ["people", "articles", "shop"]) {
+      expect(sectionCall(tab).params).toMatchObject({ seedIsAnswer: true });
+      expect(sectionCall(tab).params.since).toBeUndefined();
+    }
+    expect(sectionCall("notes").params.since).toBe(seeds.notes[0].event.created_at);
+
+    // Without words Articles are read newest first.
+    calls = [];
+    page("");
+    expect(sectionCall("articles").params.since).toBe(seeds.articles[0].event.created_at);
+  });
+
   it("seeds its sections from the head start, but only through the house Perspective", () => {
     const note = {
       id: "h1",
