@@ -55,18 +55,17 @@ import { mentionPubkeysFromContent, type MinimalEvent } from "@/lib/noteRefs";
 import { useNoteRefs } from "@/hooks/useNoteRefs";
 import {
   EmbeddedArticleCard,
+  EmbeddedTrackCard,
   SellingBlock,
   ShareNoteCard,
   TrustReviews,
   WavlakeSongCard,
 } from "@/components/share/lazyProfileCards";
-import { EmbeddedTrackCard } from "@/components/share/EmbeddedTrackCard";
 import { setPlaylist } from "@/lib/audioPlayer";
 import { ShareNavProvider } from "@/components/share/ShareNavContext";
 import { TopicChips } from "@/components/share/TopicChips";
-import { ProfileTagChips } from "@/components/share/ProfileTagChips";
-import { useEventTagsBatch } from "@/hooks/useTags";
-import { LegacyRolePrompt } from "@/components/share/LegacyRolePrompt";
+import { LegacyRolePrompt, NoteTagsRead, ProfileTagChips } from "@/components/share/lazyProfileTags";
+import type { NoteTagsResult } from "@/services/tags";
 import { ProfileBio } from "@/components/share/ProfileBio";
 import liveDefault from "@/assets/live-default.webp";
 import { PinIcon } from "@/components/PinIcon";
@@ -131,6 +130,7 @@ import { DefaultAvatarImg } from "@/components/share/DefaultAvatarImg";
 import { useHasSession } from "@/hooks/useHasSession";
 import { useHopsOrigin } from "@/hooks/useHopsOrigin";
 import { HandleOwnerWarning, Nip05Handle } from "@/components/Nip05Check";
+import { QuietBoundary } from "@/components/QuietBoundary";
 import { PersonMarks } from "@/components/PersonMarks";
 import { useStoreReplaceable } from "@/hooks/useStoreReplaceable";
 import { articleTitle, isBookIndex, PUBLICATION_INDEX_KIND } from "@/lib/publication";
@@ -735,7 +735,7 @@ export default function SharePage() {
     () => (notesQuery.settled ? [featured?.id, ...noteEvents.map((n) => n.id)] : []).filter((id) => id !== undefined),
     [featured, noteEvents, notesQuery.settled],
   );
-  const { data: noteTags } = useEventTagsBatch(taggableNoteIds);
+  const [noteTags, setNoteTags] = useState<ReadonlyMap<string, NoteTagsResult>>();
 
   // Roles this person set under the retired "What you do" editor. No longer
   // rendered — offered back to them in the tag picker so the signal isn't just
@@ -1159,14 +1159,19 @@ export default function SharePage() {
               to sit below (the placeholder this slot's old TODO referred to).
               The `roles` field stays in ProfilePrefs so nobody's stored data is
               erased — it just no longer renders. */}
-                <ProfileTagChips pubkey={pubkey} canTag={canTag} isOwner={isOwner} legacyRoles={legacyRoleLabels} />
-
-                {/* The prompt half of Q2's "one-time, owner-prompted conversion".
-              Only the owner sees it, only when they have roles that aren't
-              tags yet, and only until they answer it once. */}
-                {isOwner && canTag && pubkey && legacyRoleLabels.length > 0 && (
-                  <LegacyRolePrompt pubkey={pubkey} legacyRoles={legacyRoleLabels} />
-                )}
+                {/* A row's room for whoever will at least get the button. */}
+                <QuietBoundary>
+                  <Suspense fallback={canTag ? <div className="mt-2 h-[22px]" /> : null}>
+                    <ProfileTagChips pubkey={pubkey} canTag={canTag} isOwner={isOwner} legacyRoles={legacyRoleLabels} />
+                    <NoteTagsRead ids={taggableNoteIds} onTags={setNoteTags} />
+                    {/* The prompt half of Q2's "one-time, owner-prompted conversion".
+                    Only the owner sees it, only when they have roles that aren't
+                    tags yet, and only until they answer it once. */}
+                    {isOwner && canTag && pubkey && legacyRoleLabels.length > 0 && (
+                      <LegacyRolePrompt pubkey={pubkey} legacyRoles={legacyRoleLabels} />
+                    )}
+                  </Suspense>
+                </QuietBoundary>
 
                 {/* "Posts about": their top hashtags, as plain hashtag text so they
               don't read as tags. */}
@@ -1538,22 +1543,24 @@ export default function SharePage() {
                 className={orderClass("audio")}
               >
                 <div className="space-y-2">
-                  {audio.native.map((t) => (
-                    <EmbeddedTrackCard
-                      key={t.id}
-                      id={t.id}
-                      title={t.title}
-                      artist={t.artist}
-                      cover={t.cover}
-                      audio={t.audio}
-                      genre={t.genre}
-                      href={eventPath({ id: t.id, pubkey }, relayHints)}
-                      onZap={profile.lud16 ? () => setZapOpen(true) : undefined}
-                    />
-                  ))}
-                  {audio.songs.map((song) => (
-                    <WavlakeSongCard key={song.id} song={song} />
-                  ))}
+                  <Suspense fallback={null}>
+                    {audio.native.map((t) => (
+                      <EmbeddedTrackCard
+                        key={t.id}
+                        id={t.id}
+                        title={t.title}
+                        artist={t.artist}
+                        cover={t.cover}
+                        audio={t.audio}
+                        genre={t.genre}
+                        href={eventPath({ id: t.id, pubkey }, relayHints)}
+                        onZap={profile.lud16 ? () => setZapOpen(true) : undefined}
+                      />
+                    ))}
+                    {audio.songs.map((song) => (
+                      <WavlakeSongCard key={song.id} song={song} />
+                    ))}
+                  </Suspense>
                 </div>
               </ContentTeaserBlock>
             )}

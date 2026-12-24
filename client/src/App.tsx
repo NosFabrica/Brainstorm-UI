@@ -22,7 +22,7 @@ import ShortLinkPage from "@/pages/ShortLinkPage";
 import { SHORT_LINK_ROUTE } from "@/lib/shortLink";
 import Landing from "@/pages/landing";
 import SharePage from "@/pages/SharePage";
-import { ShareNoteCard } from "@/components/share/lazyProfileCards";
+import { ProfileCode } from "@/components/share/lazyProfileTags";
 import { ScoringStatusBar } from "@/components/ScoringStatusBar";
 import { AdminProfileRoute, AdminRoute } from "@/pages/AdminRoute";
 import { lazyWithReload } from "@/lib/lazyWithReload";
@@ -312,22 +312,22 @@ function Router() {
 
 /**
  * The pages most reached, warmed once the app is idle (lib/warmRoutes), by who
- * is visiting. A visitor searches first, and signs in second; the cards under
- * a profile (one chunk, whichever card asks), the post page (the markdown
- * stack) and a topic wait until they start using the app. A signed-in reader
+ * is visiting. A visitor searches first, and signs in second; what a profile
+ * holds beyond its header, the post page (the markdown stack) and a topic
+ * wait until they start using the app. A signed-in reader
  * gets the tabs in the order they are used, then what those lead to, and last,
  * on a wide window, Settings and the Assistant's chat: 116 KB and 212 KB gzipped.
  */
 const WARM_PAGES = {
   anonymous: [LazySearchResults, LoginPage],
-  onInteraction: [ShareNoteCard, EventPage, HashtagPage],
+  onInteraction: [ProfileCode, EventPage, HashtagPage],
   signedIn: [
     DashboardPage,
     LazySearchResults,
     MessagesPage,
     NetworkPage,
     EventPage,
-    ShareNoteCard,
+    ProfileCode,
     WarmAccountSheet,
     onWideScreens(SettingsRoute),
     onWideScreens(WarmAssistant),
@@ -357,7 +357,7 @@ function watchLinks(pages: PageMap): () => void {
 const PAGE_CODE: PageMap = [
   [/^\/$/, LazySearchResults],
   [/^\/(e|a)\//, EventPage],
-  [/^\/p\/[^/]+\/?$/, ShareNoteCard],
+  [/^\/p\/[^/]+\/?$/, ProfileCode],
   [/^\/p\/[^/]+\/hops$/, HopsPathPage],
   [/^\/p\/[^/]+\/selling$/, SellingPage],
   [/^\/p\/[^/]+\/[^/]+$/, ConnectionListPage],

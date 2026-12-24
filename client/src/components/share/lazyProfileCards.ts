@@ -10,6 +10,7 @@ const load = () => import("./profileCards");
 
 export const ShareNoteCard = lazyWithReload(() => load().then((m) => ({ default: m.ShareNoteCard })));
 export const EmbeddedArticleCard = lazyWithReload(() => load().then((m) => ({ default: m.EmbeddedArticleCard })));
+export const EmbeddedTrackCard = lazyWithReload(() => load().then((m) => ({ default: m.EmbeddedTrackCard })));
 export const SellingBlock = lazyWithReload(() => load().then((m) => ({ default: m.SellingBlock })));
 export const WavlakeSongCard = lazyWithReload(() => load().then((m) => ({ default: m.WavlakeSongCard })));
 export const SuccessorCard = lazyWithReload(() => load().then((m) => ({ default: m.SuccessorCard })));

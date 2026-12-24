@@ -36,6 +36,8 @@ export const APP_SCREENS = [
   "ConnectionListPage",
   // Not a screen: the cards under a profile (components/share/lazyProfileCards).
   "profileCards",
+  // The tags on it and on its posts (components/share/lazyProfileTags).
+  "profileTags",
 ];
 
 /**
