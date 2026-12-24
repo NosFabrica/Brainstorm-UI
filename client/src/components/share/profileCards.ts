@@ -4,3 +4,4 @@ export { SuccessorCard } from "@/components/compromised/SuccessorCard";
 export { EmbeddedArticleCard } from "./EmbeddedArticleCard";
 export { SellingBlock } from "./SellingBlock";
 export { ShareNoteCard } from "./ShareNoteCard";
+export { TrustReviews } from "@/components/share/TrustReviews";

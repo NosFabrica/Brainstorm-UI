@@ -13,3 +13,5 @@ export const EmbeddedArticleCard = lazyWithReload(() => load().then((m) => ({ de
 export const SellingBlock = lazyWithReload(() => load().then((m) => ({ default: m.SellingBlock })));
 export const WavlakeSongCard = lazyWithReload(() => load().then((m) => ({ default: m.WavlakeSongCard })));
 export const SuccessorCard = lazyWithReload(() => load().then((m) => ({ default: m.SuccessorCard })));
+/** Under the header, not a card: it too shows nothing until its own answer is in. */
+export const TrustReviews = lazyWithReload(() => load().then((m) => ({ default: m.TrustReviews })));

@@ -49,12 +49,17 @@ import { dedupeRelays, parseRelayList } from "@/lib/relayRouting";
 import { parseIdentities } from "@/lib/externalIdentity";
 import { ProfileDetails } from "@/components/share/ProfileDetails";
 import { FollowedByRow } from "@/components/share/FollowedByRow";
-import { TrustReviews } from "@/components/share/TrustReviews";
 import { PanelIdentityChip } from "@/components/search/EndorsementLine";
 import { usePersonEndorsements } from "@/hooks/usePersonEndorsements";
 import { mentionPubkeysFromContent, type MinimalEvent } from "@/lib/noteRefs";
 import { useNoteRefs } from "@/hooks/useNoteRefs";
-import { EmbeddedArticleCard, SellingBlock, ShareNoteCard, WavlakeSongCard } from "@/components/share/lazyProfileCards";
+import {
+  EmbeddedArticleCard,
+  SellingBlock,
+  ShareNoteCard,
+  TrustReviews,
+  WavlakeSongCard,
+} from "@/components/share/lazyProfileCards";
 import { EmbeddedTrackCard } from "@/components/share/EmbeddedTrackCard";
 import { setPlaylist } from "@/lib/audioPlayer";
 import { ShareNavProvider } from "@/components/share/ShareNavContext";
@@ -781,7 +786,8 @@ export default function SharePage() {
   // Zap gives sats; the pen gives a vouch — signed-in viewers on someone else's
   // page only. Read here, above the guards, because it is a hook.
   const canReview = loggedIn && !isOwner && !!pubkey;
-  const myEndorsements = usePersonEndorsements(canReview ? pubkey : null, myPov);
+  // For everyone, not only who can review: TrustReviews reads this same answer, and its code may still be on its way.
+  const myEndorsements = usePersonEndorsements(pubkey || null, myPov);
 
   // Guards start here. `decoded` is fixed for the life of the mount, but adding
   // a hook below any of these returns changes the hook count between renders
@@ -1264,7 +1270,11 @@ export default function SharePage() {
                 {/* Trust reviews — what people who know them said, as a one-line
               summary under Followed-by that unfolds on tap. Silent for a
               signed-out reader when nobody has vouched. */}
-                {pubkey && <TrustReviews pubkey={pubkey} personal={myPov} composeRequest={composeRequest} />}
+                {pubkey && (
+                  <Suspense fallback={null}>
+                    <TrustReviews pubkey={pubkey} personal={myPov} composeRequest={composeRequest} />
+                  </Suspense>
+                )}
 
                 {/* Tenure / presence — Google-knowledge-panel "at a glance" line. */}
                 {!isHidden("tenure") && (lastPostedAt > 0 || relayCount > 0) && (
