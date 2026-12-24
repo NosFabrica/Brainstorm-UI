@@ -14,6 +14,7 @@ import type { AccountDisplay } from "@/accounts/display";
 import { useAccountSheetOpen, openAccountSheet } from "@/lib/accountSheetStore";
 import { cn } from "@/lib/utils";
 import { OverlaySpinner } from "@/components/OverlaySpinner";
+import { QuietBoundary } from "@/components/QuietBoundary";
 
 const MobileAccountSheetBody = lazyWithReload(() =>
   import("@/components/MobileAccountSheetBody").then((m) => ({ default: m.MobileAccountSheetBody })),
@@ -265,8 +266,10 @@ function MobileAccountSheet({ user, onLogout }: { user: AccountDisplay; onLogout
   }, [open]);
   if (!asked) return null;
   return (
-    <Suspense fallback={open ? <OverlaySpinner /> : null}>
-      <MobileAccountSheetBody user={user} onLogout={onLogout} />
-    </Suspense>
+    <QuietBoundary>
+      <Suspense fallback={open ? <OverlaySpinner /> : null}>
+        <MobileAccountSheetBody user={user} onLogout={onLogout} />
+      </Suspense>
+    </QuietBoundary>
   );
 }

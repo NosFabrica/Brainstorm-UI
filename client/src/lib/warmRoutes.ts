@@ -9,7 +9,7 @@ import type { Observable } from "rxjs";
 import { connectionSpeed, type ConnectionSpeed } from "@/lib/connection";
 
 export interface Warmable {
-  preload: () => Promise<void>;
+  preload: () => Promise<unknown>;
 }
 
 /** Which page a path opens, the first that matches: the app's one list of it for fetching code ahead (App.tsx). */

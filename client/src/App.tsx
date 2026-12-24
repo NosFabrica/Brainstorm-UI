@@ -48,6 +48,7 @@ import { SignerApprovalModal } from "@/components/SignerApprovalModal";
 import { SinceSignIn } from "@/components/SinceSignIn";
 import { RequireAuth } from "@/components/RequireAuth";
 import { ErrorBoundary } from "@/components/ErrorBoundary";
+import { QuietBoundary } from "@/components/QuietBoundary";
 import { TierThreeProvider } from "@/components/items/TierThreeProvider";
 
 // Every route but the search home, a shared profile, the 404 and the admin
@@ -405,16 +406,32 @@ function App() {
                 <CrossTabIdentity />
                 <PovAutoDefault />
                 <MobileTabBar />
-                <NowPlaying />
-                <CommandPalette />
+                <QuietBoundary>
+                  <NowPlaying />
+                </QuietBoundary>
+                <QuietBoundary>
+                  <CommandPalette />
+                </QuietBoundary>
                 <DmNotifications />
                 <Suspense fallback={null}>
                   <SinceSignIn>
-                    <PrintJobHost />
-                    {FEATURES.notices && <NoticesHost />}
-                    <RoutstrPurchaseHost />
+                    <QuietBoundary>
+                      <PrintJobHost />
+                    </QuietBoundary>
+                    {FEATURES.notices && (
+                      <QuietBoundary>
+                        <NoticesHost />
+                      </QuietBoundary>
+                    )}
+                    <QuietBoundary>
+                      <RoutstrPurchaseHost />
+                    </QuietBoundary>
                   </SinceSignIn>
-                  {demoDisplay && <DemoScoreDisplaySwitcher />}
+                  {demoDisplay && (
+                    <QuietBoundary>
+                      <DemoScoreDisplaySwitcher />
+                    </QuietBoundary>
+                  )}
                 </Suspense>
                 <AppUpdatePrompt />
                 <InstallAppDialog />
