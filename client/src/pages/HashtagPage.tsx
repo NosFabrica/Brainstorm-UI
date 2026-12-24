@@ -1,4 +1,4 @@
-import { useEffect, useMemo } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useOnScreen } from "@/hooks/useAssistant";
 import { useParams, useLocation } from "wouter";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
@@ -165,11 +165,25 @@ export default function HashtagPage() {
     // The house's scores, the same for every reader: the held notes' stand in while the fresh ones' come.
     placeholderData: keepPreviousData,
   });
-  const scores = useMemo(() => scoresQuery.data ?? new Map<string, number>(), [scoresQuery.data]);
+  // The topic's last good scores: they stand when a later ask fails. `whole` once they are of the
+  // notes as they came in, from when the page has its answer, whatever is asked again behind it.
+  const [scored, setScored] = useState<{ tag: string; scores: Map<string, number>; whole: boolean } | null>(null);
+  const kept = scored?.tag === tag ? scored : null;
+  const fresh = scoresQuery.isPlaceholderData ? undefined : scoresQuery.data;
+  useEffect(() => {
+    if (fresh) setScored((was) => ({ tag, scores: fresh, whole: notes.settled || (was?.tag === tag && was.whole) }));
+  }, [fresh, tag, notes.settled]);
+  const scores = useMemo(
+    () => scoresQuery.data ?? kept?.scores ?? new Map<string, number>(),
+    [scoresQuery.data, kept?.scores],
+  );
 
   // Nothing to show is only an answer once the notes are in and their authors scored: a note that
   // has arrived without its score is filtered out, and read as "No trusted posts".
-  const waiting = (!!tag && !notes.settled) || (scoredAuthors.length > 0 && scoresQuery.isFetching);
+  const waiting =
+    !kept?.whole &&
+    ((!!tag && !notes.settled) ||
+      (scoredAuthors.length > 0 && (scoresQuery.isPending || scoresQuery.isPlaceholderData)));
 
   // Page-local filter + sort: strictness (threshold) and Top/Latest re-apply instantly.
   // Auto-widen: a near-empty page is a worse first impression than a slightly

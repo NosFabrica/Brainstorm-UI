@@ -584,15 +584,21 @@ export default function NetworkPage() {
   // Pull the next backend page (cursor-paginated /connections) when the user
   // navigates near the end of the loaded window for the active section.
   // Prefetches one display page ahead so the next-page click feels instant.
+  // One that failed is asked for again only once the reader has moved, or it would be asked
+  // again the moment each try fails.
+  const pageAskedFrom = useRef("");
   useEffect(() => {
     if (!activeConn) return;
     if (!activeConn.hasNextPage || activeConn.isFetchingNextPage) return;
     const loaded = visiblePubkeys.length;
     const consumed = currentPage * PAGE_SIZE;
     if (consumed + PAGE_SIZE >= loaded) {
+      const from = `${activeGroup}:${currentPage}`;
+      if (activeConn.isFetchNextPageError && pageAskedFrom.current === from) return;
+      pageAskedFrom.current = from;
       void activeConn.fetchNextPage();
     }
-  }, [activeConn, visiblePubkeys.length, currentPage, PAGE_SIZE]);
+  }, [activeConn, activeGroup, visiblePubkeys.length, currentPage, PAGE_SIZE]);
 
   const visiblePubkeyPage = useMemo(() => {
     // Use server-side counts as the source of truth for totalPages so the

@@ -141,6 +141,27 @@ describe("what it shows while the topic loads", () => {
     expect(screen.getByTestId("hashtag-widened")).toBeInTheDocument();
   });
 
+  it("keeps the widened notes on screen while a note that came since is scored, and if that fails", async () => {
+    score.mockImplementation(async (authors: string[]) => new Map(authors.map((x) => [x, 0.05])));
+    notes.value = { events: [note(1)], loading: false, settled: true };
+    visit("/t/trams");
+    fireEvent.click(screen.getByTestId("hashtag-strictness-strict"));
+    expect(await screen.findByTestId("note")).toHaveTextContent("n1");
+
+    let refuse!: (e: Error) => void;
+    score.mockImplementation(() => new Promise((_, reject) => (refuse = reject)));
+    notes.value = { events: [note(1), { ...note(2), pubkey: "b".repeat(64) }], loading: false, settled: true };
+    fireEvent.click(screen.getByTestId("hashtag-sort-top"));
+    await waitFor(() => expect(score).toHaveBeenCalledTimes(2));
+    expect(screen.getByTestId("note")).toHaveTextContent("n1");
+    expect(screen.queryByTestId("hashtag-skeleton")).toBeNull();
+
+    refuse(new Error("down"));
+    await new Promise((r) => setTimeout(r, 30));
+    expect(screen.getByTestId("note")).toHaveTextContent("n1");
+    expect(screen.queryByTestId("hashtag-empty")).toBeNull();
+  });
+
   it("says there is nothing trusted once the notes are in and nobody scored", async () => {
     notes.value = { events: [note(1)], loading: false, settled: true };
     visit("/t/trams");

@@ -74,6 +74,7 @@ const connectionsAsked = vi.fn();
 // The rows a section answers with; by default none. Each perspective scores them its own way.
 const PEER = "e".repeat(64);
 const rows = vi.hoisted(() => ({ on: false, more: false, failed: false }));
+const nextPageAsked = vi.fn();
 const overview = vi.hoisted(() => ({ loading: false }));
 // What each row was drawn with.
 const cardTrust = vi.hoisted(() => new Map<string, unknown>());
@@ -101,7 +102,7 @@ vi.mock("@/hooks/useSelf", async (orig) => ({
       isLoading: false,
       isFetchingNextPage: false,
       isFetchNextPageError: rows.failed,
-      fetchNextPage: () => {},
+      fetchNextPage: () => nextPageAsked(),
       hasNextPage: rows.more,
     };
   },
@@ -127,6 +128,7 @@ beforeEach(() => {
   window.history.replaceState(null, "", "/network");
   cardTrust.clear();
   connectionsAsked.mockClear();
+  nextPageAsked.mockClear();
   localStorage.setItem(accountKey("brainstorm_calc_completed", ME), "true");
 });
 
@@ -239,6 +241,22 @@ describe("NetworkPage opening", () => {
       expect(screen.queryAllByTestId("grid-network-skeleton")).toHaveLength(failed ? 0 : 1);
     },
   );
+
+  it("doesn't ask again and again for a page that fails", async () => {
+    Object.assign(rows, { on: true, more: true, failed: true });
+    const tree = () => (
+      <TooltipProvider>
+        <Router hook={memoryLocation({ path: "/network" }).hook}>
+          <NetworkPage />
+        </Router>
+      </TooltipProvider>
+    );
+    const view = renderWithProviders(tree());
+    await waitFor(() => expect(nextPageAsked).toHaveBeenCalled());
+    // Each answer, a failure too, draws the page with a new query result.
+    for (let i = 0; i < 5; i++) view.rerender(tree());
+    expect(nextPageAsked).toHaveBeenCalledTimes(1);
+  });
 
   it("comes back to the group it was left on, and opens a new visit on the first", async () => {
     const first = show();
