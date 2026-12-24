@@ -227,7 +227,7 @@ function TagNoteButton({
   const applyTag = useApplyEventTag(eventId, relayHint, address ? { address } : undefined);
   // Only fetched once the picker is opened — no relay traffic for a button
   // nobody clicked.
-  const { data: options, isPending: loadingTags } = usePickerTags(open);
+  const { data: options, isPending, isFetching } = usePickerTags(open);
 
   const taken = new Set(onNote.map((t) => t.name.toLowerCase()));
 
@@ -249,8 +249,11 @@ function TagNoteButton({
   const typed = search.trim();
   const known = new Set([...taken, ...offered.map((t) => t.name.toLowerCase())]);
   // Not before the tags people use are in: a new tag over a name that
-  // exists would make a second tag of it (the list takes ~5 s to come).
-  const isNew = !loadingTags && typed.length > 0 && !known.has(typed.toLowerCase());
+  // exists would make a second tag of it. The list kept from an earlier visit
+  // shows at once, and the fresh one (~10 s) may hold a name it lacks.
+  const unknown = typed.length > 0 && !known.has(typed.toLowerCase());
+  const loadingTags = isPending || (isFetching && unknown);
+  const isNew = !loadingTags && unknown;
 
   const confirmExisting = (t: { authorPubkey: string; slug: string; name: string; description?: string }) =>
     setPending({

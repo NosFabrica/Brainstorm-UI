@@ -1,4 +1,5 @@
 /** A tag read that knows an empty answer from no answer. */
+import type { Filter } from "applesauce-core/helpers/filter";
 import { isBlankEvent } from "@/lib/blankEvent";
 import { requestAllWithReach } from "@/lib/relayRequest";
 import { dedupeRelays } from "@/lib/relayRouting";
@@ -16,7 +17,7 @@ export async function fetchAnswered(
   mustAnswer: string[],
   timeoutMs = 6000,
 ): Promise<NostrEvent[]> {
-  const { events, reach } = await requestAllWithReach(relays, filter, timeoutMs);
+  const { events, reach } = await requestAllWithReach(relays, filter as Filter, timeoutMs);
   if (!events.length && !dedupeRelays(mustAnswer).some((url) => reach.answered.includes(url)))
     throw new Error("No relay answered");
   return events.filter((e) => !isBlankEvent(e)) as NostrEvent[];

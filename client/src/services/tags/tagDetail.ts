@@ -116,7 +116,7 @@ export async function fetchTagDetail(
   );
   const assertersOf = (events: NostrEvent[]) => Array.from(new Set(events.map((ev) => ev.pubkey)));
   const scored = byCoordRead
-    .then((events) => events.length && resolveTrust(assertersOf(events), observer))
+    .then((events) => (events.length ? resolveTrust(assertersOf(events), observer) : undefined))
     .catch(() => undefined);
 
   // The tag-element, for its name AND its event id — assertions that predate

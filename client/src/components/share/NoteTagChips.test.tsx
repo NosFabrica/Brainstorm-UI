@@ -14,13 +14,19 @@ const h = vi.hoisted(() => ({
   apply: vi.fn((..._a: unknown[]) => ({ mutate: vi.fn(), mutateAsync: h.publish, isPending: false })),
   options: [] as unknown[],
   loading: false,
+  /** A list is shown and a fresh one is on its way. */
+  refreshing: false,
   // What the picked tag's tagging header declares (lib/taggingExtras): nothing, unless a test says.
   extras: { areas: null, unsupported: [] } as unknown,
 }));
 vi.mock("@/hooks/useTags", () => ({
   useEventTags: (...a: unknown[]) => h.read(...a),
   useApplyEventTag: (...a: unknown[]) => h.apply(...a),
-  usePickerTags: () => ({ data: h.loading ? undefined : h.options, isPending: h.loading }),
+  usePickerTags: () => ({
+    data: h.loading ? undefined : h.options,
+    isPending: h.loading,
+    isFetching: h.loading || h.refreshing,
+  }),
   useTaggingExtras: (tag: unknown) => ({ data: tag ? h.extras : undefined }),
   useLoadTaggingExtras: () => async () => h.extras,
 }));
@@ -44,6 +50,7 @@ describe("NoteTagChips", () => {
     h.publish.mockClear();
     h.options = [];
     h.loading = false;
+    h.refreshing = false;
   });
 
   it("reads and tags an addressable event by its coordinate", () => {
@@ -162,6 +169,18 @@ describe("NoteTagChips", () => {
     fireEvent.change(await screen.findByTestId("note-tag-search"), { target: { value: "bot" } });
     expect(screen.queryAllByTestId("note-tag-existing")).toHaveLength(0);
     expect(screen.getByTestId("note-tag-for-people")).toHaveAttribute("aria-selected", "true");
+  });
+
+  it("offers nothing as new over a list still being refreshed: the fresh one may hold the name", async () => {
+    h.refreshing = true;
+    const { rerender } = render(<NoteTagChips eventId={ID} canTag />);
+    fireEvent.click(screen.getByTestId("note-add-tag"));
+    fireEvent.change(await screen.findByTestId("note-tag-search"), { target: { value: "Beekeeping" } });
+    expect(screen.getByTestId("note-tag-loading")).toBeInTheDocument();
+    expect(screen.queryByTestId("note-tag-create")).not.toBeInTheDocument();
+    h.refreshing = false;
+    rerender(<NoteTagChips eventId={ID} canTag address="" />);
+    expect(await screen.findByTestId("note-tag-create")).toBeInTheDocument();
   });
 
   it("offers no tag of your own until the tags people use are in", async () => {
