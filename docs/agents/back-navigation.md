@@ -36,7 +36,8 @@ Hover cards, menus, tooltips and popovers take no step: they close by themselves
 - **One press, one step.** Changing two params in one handler is one `navigate` with both, not two
   calls to two setters: the second overwrites the first.
 - **`useEntryState` names are unique in the app** (`"tagIndex.sort"`), and the value has to survive
-  a structured clone: no functions, no elements. A new visit starts from `initial`.
+  JSON: no functions, elements, `Map`, `Set` or `Date`. A page that shows several things under one
+  path (the lists in Settings) puts which one in the name. A new visit starts from `initial`.
 - **Keep the page's height on return.** The scroll position is put back as soon as the page is tall
   enough. A list that grows needs its row count in `useEntryState`, and its data from the store
   or the react-query cache, or it comes back too short.

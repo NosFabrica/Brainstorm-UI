@@ -12,7 +12,10 @@ app's hooks. How to: [docs/agents/back-navigation.md](../agents/back-navigation.
   way, we step back over its entry, so no dead press is left behind. Going somewhere from it takes over its entry.
 - **The step is taken by the browser, a moment later.** Navigations asked for in between wait for it. That is the price,
   and the reason nothing else may call `history.back()`.
-- **A page's small state is on its entry**, not in the address, unless someone would link to it.
+- **A page's small state is kept by entry**, not in the address, unless someone would link to it. In memory and session
+  storage, not in `history.state`: Safari refuses history writes past a limit, and every write wakes each link on the page.
+- **The page isn't told of a step that only opened or closed something over it.** `popstate` stops at `lib/historyState`:
+  told, a page reads its address again and drops what was typed.
 
 Not chosen: a `popstate` listener in each component that opens something. Two open at once would both answer one press, and
 each would have to handle Forward, reload and closing by hand on its own.

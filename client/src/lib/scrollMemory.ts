@@ -20,6 +20,11 @@ export function isRestoringScroll(): boolean {
   return stop !== null;
 }
 
+/** The page being put back is left before it got there. */
+export function cancelRestore(): void {
+  stop?.();
+}
+
 /** Note where `entry` is scrolled to. While a position is being put back, the old one stands. */
 export function rememberScroll(entry: string): void {
   if (stop) return;

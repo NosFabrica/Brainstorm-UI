@@ -102,9 +102,10 @@ export function ListItems({
   // A copy still on its way would change the numbers under the reader, as a template would.
   const waiting = !readOnce || !definitionsSettled || awaitingTemplates;
 
-  const [query, setQuery] = useEntryState<ItemQuery>("listItems.query", EMPTY_QUERY);
-  const [sort, setSort] = useEntryState<ItemSort>("listItems.sort", "newest");
-  const [page, setPage] = useEntryState("listItems.page", 1);
+  // Named for the list: every list is a view of the one page, which would hand its filters on.
+  const [query, setQuery] = useEntryState<ItemQuery>(`listItems.query.${listRef}`, EMPTY_QUERY);
+  const [sort, setSort] = useEntryState<ItemSort>(`listItems.sort.${listRef}`, "newest");
+  const [page, setPage] = useEntryState(`listItems.page.${listRef}`, 1);
   // Whatever changes the rows starts them from the first page again.
   const onQuery = (q: ItemQuery) => {
     setQuery(q);

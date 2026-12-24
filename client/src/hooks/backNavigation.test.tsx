@@ -1,7 +1,7 @@
 import { useState } from "react";
-import { afterEach, beforeEach, expect, it } from "vitest";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, renderHook, screen } from "@testing-library/react";
-import { installHistory } from "@/lib/historyState";
+import { installHistory, stepBack } from "@/lib/historyState";
 import { Dialog, DialogContent, DialogDescription, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { UpLink } from "@/components/UpLink";
 import { useBackSteps } from "./useBackToClose";
@@ -116,4 +116,48 @@ it("UpLink: otherwise takes this page's place, so Back never returns to it", asy
   expect(here()).toBe("/list");
   await back();
   expect(here()).toBe("/before");
+});
+
+it("a page's own way back, taken from a dialog that closes as it goes, takes one step", async () => {
+  window.history.pushState(null, "", "/child");
+  const { result, unmount } = renderHook(() => useBackSteps(1, () => {}));
+  void result;
+  await settle();
+  act(() => stepBack());
+  unmount();
+  await settle();
+  await settle();
+  expect(here()).toBe("/page?keep=1");
+});
+
+it("closing what is open over a page is no news to the page", async () => {
+  const heard = vi.fn();
+  window.addEventListener("popstate", heard);
+  const { unmount } = renderHook(() => useBackSteps(1, () => {}));
+  await settle();
+  unmount();
+  await settle();
+  window.removeEventListener("popstate", heard);
+  expect(here()).toBe("/page?keep=1");
+  expect(heard).not.toHaveBeenCalled();
+});
+
+it("useEntryState: a page that opened on a kept value starts the next address afresh", async () => {
+  const use = () => useEntryState("test.sort", "new");
+  const first = renderHook(use);
+  act(() => first.result.current[1]("az"));
+  first.unmount();
+  const again = renderHook(use);
+  expect(again.result.current[0]).toBe("az");
+  act(() => window.history.pushState(null, "", "/another"));
+  expect(again.result.current[0]).toBe("new");
+});
+
+it("useEntryState: typing in a filter writes nothing to history", () => {
+  const { result } = renderHook(() => useEntryState("test.query", ""));
+  const wrote = vi.fn();
+  window.addEventListener("replaceState", wrote);
+  for (const text of ["b", "bi", "bit"]) act(() => result.current[1](text));
+  window.removeEventListener("replaceState", wrote);
+  expect(wrote).not.toHaveBeenCalled();
 });
