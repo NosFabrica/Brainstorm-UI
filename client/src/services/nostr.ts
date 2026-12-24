@@ -694,12 +694,6 @@ export async function fetchProfile(pubkey: string, timeoutMs = 10000): Promise<P
 }
 
 /**
- * Fetch the most recent events of the given kinds for an author, newest first.
- * Generic relay query feeding the share page's content "teaser" blocks (notes,
- * photos, articles, …). Merges the author's outbox relays with optional
- * `nprofile` relay hints, de-dupes across relays, and caps to `limit`.
- */
-/**
  * A relay set minus the search relay, for the callers that ask the search relay on
  * its own as well (with the lens it requires). PROFILE_RELAYS includes it, so
  * without this the same filters reached it twice — one REQ through the pool, one
@@ -707,22 +701,57 @@ export async function fetchProfile(pubkey: string, timeoutMs = 10000): Promise<P
  */
 const besidesSearchRelay = (relays: string[]) => relays.filter((r) => r !== SEARCH_RELAY);
 
-export async function fetchRecentByKinds(
+/**
+ * What `relays` hold of an author's now, and what the rest of the relays they write to hold as
+ * soon as their relay list is known: a read never waits on the lookup to start. Finished only
+ * once both are. A leg that fails is an empty one.
+ */
+async function askAuthorRelays(
+  pubkey: string,
+  relays: string[],
+  filters: Parameters<typeof requestAll>[1],
+  timeoutMs: number,
+  onEvents: (events: NostrEvent[]) => void = () => {},
+): Promise<NostrEvent[]> {
+  const ask = (at: string[]) =>
+    requestAll(at, filters, timeoutMs).then(
+      (events) => (onEvents(events), events),
+      () => [] as NostrEvent[],
+    );
+  const [now, later] = await Promise.all([
+    ask(besidesSearchRelay(relays)),
+    outboxRelays(pubkey, [])
+      .catch(() => [] as string[])
+      .then((theirs) => besidesSearchRelay(theirs).filter((r) => !relays.includes(r)))
+      .then((rest) => (rest.length ? ask(rest) : [])),
+  ]);
+  return [...now, ...later];
+}
+
+/**
+ * Fetch the most recent events of the given kinds for an author, newest first.
+ * Generic relay query feeding the share page's content "teaser" blocks (notes,
+ * photos, articles, …). Merges the author's outbox relays with optional
+ * `nprofile` relay hints, de-dupes across relays, and caps to `limit`.
+ */
+export function fetchRecentByKinds(
   pubkey: string,
   kinds: number[],
   limit = 5,
-  opts: { relayHints?: string[]; timeoutMs?: number } = {},
+  opts: {
+    relayHints?: string[];
+    timeoutMs?: number;
+    /** Told once, when the first of the relays asked has something: it is in the store, and more may follow. */
+    onFirst?: () => void;
+  } = {},
 ): Promise<NostrEvent[]> {
-  const timeoutMs = opts.timeoutMs ?? 8000;
-  // Routed, then batched. The relay-list lookup de-dupes in flight, so the four
-  // asks one panel makes about the same person still resolve together and still
-  // land in one batch — they just all wait on the same single lookup first.
+  // Where they are known to write already, and the defaults: the rest join when their relay list lands.
   const relays = dedupeRelays([
-    ...(await outboxRelays(pubkey, PROFILE_RELAYS)),
+    ...outboxRelaysFromDb(pubkey, PROFILE_RELAYS),
     ...(opts.relayHints ?? []).map((r) => r.trim()).filter((r) => r.length > 0),
   ]);
   return new Promise<NostrEvent[]>((resolve) => {
-    joinPersonBatch(pubkey, relays, timeoutMs, { kinds, limit, resolve });
+    joinPersonBatch(pubkey, relays, opts.timeoutMs ?? 8000, { kinds, limit, resolve, onFirst: opts.onFirst });
   });
 }
 
@@ -730,6 +759,7 @@ interface PersonAsk {
   kinds: number[];
   limit: number;
   resolve: (events: NostrEvent[]) => void;
+  onFirst?: () => void;
 }
 
 interface PersonBatch {
@@ -783,20 +813,27 @@ function joinPersonBatch(pubkey: string, relays: string[], timeoutMs: number, as
 
 async function runPersonBatch(pubkey: string, batch: PersonBatch): Promise<void> {
   const filters = batch.asks.map((ask) => ({ kinds: ask.kinds, authors: [pubkey], limit: ask.limit }));
-  let all: NostrEvent[] = [];
-  try {
-    // The search relay's corpus is wider than the content relays' (probed:
-    // a Divine creator's kind-34236 videos lived only there) — ask it too.
-    const [fromRelays, fromSearch] = await Promise.all([
-      requestAll(besidesSearchRelay(batch.relays), filters, batch.timeoutMs),
-      fetchFromSearchRelayByFilters(filters, batch.timeoutMs),
-    ]);
-    // A husk deleted by overwriting is not content (lib/blankEvent).
-    all = [...fromRelays, ...fromSearch].filter((e) => !isBlankEvent(e));
-  } catch {
-    // Everyone in the batch is waiting on this one request: a failure answers
-    // them all with nothing, the way a failed request of their own would have.
-  }
+  const waiting = new Set(batch.asks.filter((ask) => ask.onFirst));
+  const arrived = (events: NostrEvent[]) => {
+    for (const ask of waiting) {
+      if (!events.some((e) => ask.kinds.includes(e.kind) && !isBlankEvent(e))) continue;
+      waiting.delete(ask);
+      ask.onFirst!();
+    }
+  };
+  // The search relay's corpus is wider than the content relays' (probed:
+  // a Divine creator's kind-34236 videos lived only there) — ask it too.
+  // Everyone in the batch waits on this one request: a leg that fails is an
+  // empty one, as a failed request of their own would have been.
+  const [fromRelays, fromSearch] = await Promise.all([
+    askAuthorRelays(pubkey, batch.relays, filters, batch.timeoutMs, arrived),
+    fetchFromSearchRelayByFilters(filters, batch.timeoutMs).then(
+      (events) => (arrived(events), events),
+      () => [] as NostrEvent[],
+    ),
+  ]);
+  // A husk deleted by overwriting is not content (lib/blankEvent).
+  const all = [...fromRelays, ...fromSearch].filter((e) => !isBlankEvent(e));
   for (const ask of batch.asks) {
     const wanted = new Set(ask.kinds);
     const byId = new Map<string, NostrEvent>();
@@ -820,17 +857,14 @@ export async function fetchLiveStreams(
   // Live events are authored by the streaming PLATFORM, so they live on common
   // relays + the streaming relay — NOT (only) the streamer's own outbox. Always
   // include the big shared relays so a platform-hosted stream is found. The
-  // streamer's own relays join that set (a self-hosted stream IS their event),
+  // streamer's own relays join them (a self-hosted stream IS their event),
   // but nothing here waits on the lookup to find out.
-  const relays = outboxRelays(pubkey, []).then((routed) =>
-    dedupeRelays([
-      ...PROFILE_RELAYS,
-      ...routed,
-      ...(opts.relayHints ?? []).map((r) => r.trim()).filter((r) => r.length > 0),
-      "wss://relay.zap.stream/",
-      "wss://relay.nostr.band/",
-    ]),
-  );
+  const relays = dedupeRelays([
+    ...outboxRelaysFromDb(pubkey, PROFILE_RELAYS),
+    ...(opts.relayHints ?? []).map((r) => r.trim()).filter((r) => r.length > 0),
+    "wss://relay.zap.stream/",
+    "wss://relay.nostr.band/",
+  ]);
 
   // Two filters rather than one, because a platform-hosted stream names the
   // streamer in a `p` tag while a self-hosted one authors it. They share the
@@ -843,9 +877,7 @@ export async function fetchLiveStreams(
     { kinds: [30311], "#p": [pubkey], limit: 8 },
   ];
   const [fromRelays, fromSearch] = await Promise.all([
-    // `relays` is still a promise: the NIP-65 lookup tells the relay leg where
-    // to go and tells the search relay nothing, so only this leg waits on it.
-    relays.then((routed) => requestAll(besidesSearchRelay(routed), shapes, timeoutMs)),
+    askAuthorRelays(pubkey, relays, shapes, timeoutMs),
     fetchFromSearchRelayByFilters(shapes, timeoutMs),
   ]);
 

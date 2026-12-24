@@ -92,6 +92,7 @@ describe("MoreFromAuthor", () => {
       // The video kinds, with the page's relay hints, and never the notes.
       expect(recentMock).toHaveBeenCalledWith(creator, [21, 22, 34235, 34236], expect.any(Number), {
         relayHints: HINTS,
+        onFirst: expect.any(Function),
       });
       expect(filterMock).not.toHaveBeenCalled();
       expect(screen.queryByTestId("more-from-author")).toBeNull();

@@ -726,8 +726,9 @@ export default function SharePage() {
    * be the per-event REQ storm core C2 explicitly forbids.
    */
   const taggableNoteIds = useMemo(
-    () => [featured?.id, ...noteEvents.map((n) => n.id)].filter((id): id is string => !!id),
-    [featured, noteEvents],
+    // The notes show before every relay is done; their tags are asked once, for the final list.
+    () => (notesQuery.settled ? [featured?.id, ...noteEvents.map((n) => n.id)] : []).filter((id) => id !== undefined),
+    [featured, noteEvents, notesQuery.settled],
   );
   const { data: noteTags } = useEventTagsBatch(taggableNoteIds);
 
