@@ -75,11 +75,10 @@ export function ProfileActions({
           ) : (
             (() => {
               const following = social.isFollowing(hexPubkey);
-              const pending = social.isPending("follow", hexPubkey) || social.isPending("unfollow", hexPubkey);
               return (
                 <button
                   type="button"
-                  disabled={pending || social.isAnyPending}
+                  disabled={social.isBusy(hexPubkey)}
                   onMouseEnter={() => following && setFollowHovered(true)}
                   onMouseLeave={() => setFollowHovered(false)}
                   onClick={asyncHandler(async () => {

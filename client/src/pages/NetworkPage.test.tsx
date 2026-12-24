@@ -28,7 +28,6 @@ vi.mock("@/hooks/useSocialActions", () => ({
   useSocialActions: () => ({
     isFollowing: () => false,
     isMuted: () => false,
-    isAnyPending: false,
     listsLoading: false,
     follow: vi.fn(),
     unfollow: vi.fn(),

@@ -225,8 +225,12 @@ const NOT_LOGGED_IN: PublishOutcome = { success: false, error: "Not logged in" }
  */
 export type FollowOutcome = PublishOutcome & {
   needsBaseConfirmation?: boolean;
-  /** On success, what reached the server: only `ingested` means it holds this list now. */
-  followList?: FollowListDelivery;
+  /**
+   * On success, what reached the server: only `ingested` means it holds this list now. Its own
+   * promise (it never rejects): the follow is out before the server has it, so only a caller that
+   * then asks for a calculation waits for this.
+   */
+  followList?: Promise<FollowListDelivery>;
   /** On success, whom it changed: anyone who was that way already isn't here. */
   changed?: string[];
   /** On an unfollow, the tags it took off the list: what `FollowOptions.tags` puts back. */
@@ -299,9 +303,10 @@ async function publishContactList(
     if (res.success) {
       lastPublished.set(publishedKey(3, account.pubkey), signed as unknown as NostrEvent);
       recordFollowList(account.pubkey, signed, { authoritative: true });
-      // GATE: ingest the follows server-side and WAIT for it before returning, so
-      // the caller triggers GrapeRank only once the server has them.
-      const followList: FollowListDelivery = (await ingestFollowList(signed)) ? "ingested" : "notIngested";
+      // Sent to the server at once, but not waited for here: `followList` is the gate for a
+      // caller that triggers GrapeRank, which must run only once the server has them. Two
+      // quick edits may overlap there: it keeps the newer list, whichever lands last.
+      const followList = ingestFollowList(signed).then((took) => (took ? "ingested" : "notIngested"));
       // "Accepted" is a relay's OK frame, not proof our event is now the newest
       // kind-3 out there. Verify in the background and warn if it isn't.
       void verifyPublishedContactList(signed as unknown as NostrEvent);
@@ -437,7 +442,7 @@ async function followManyNow(
   const baseTags = base?.tags ?? [];
   const have = new Set(baseTags.filter((t) => t[0] === "p").map((t) => t[1]));
   const additions = [...new Set(wanted)].filter((pk) => !have.has(pk));
-  if (!additions.length) return { success: true, followList: "unchanged", changed: [] };
+  if (!additions.length) return { success: true, followList: Promise.resolve("unchanged"), changed: [] };
 
   const was = new Map(opts.tags?.map((t) => [t[1], t]));
   return withChanged(

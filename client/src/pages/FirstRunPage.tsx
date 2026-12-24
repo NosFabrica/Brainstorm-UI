@@ -193,7 +193,7 @@ export default function FirstRunPage() {
       const res: FollowOutcome = await followPubkeys(pks).catch(() => ({ success: false }));
       if (res.success && !res.cancelled && !res.needsBaseConfirmation) {
         // Not ingested: the Scheduler starts their scores once it is.
-        if (res.followList !== "ingested") {
+        if ((await res.followList) !== "ingested") {
           recordNip85Consent(pubkey, true);
           toast(scoringNotice({ status: "followsNotReady" }));
           return;

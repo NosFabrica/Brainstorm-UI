@@ -78,8 +78,8 @@ export default function WelcomePage() {
   const checking = !addOnly && verdict === "checking";
 
   // Fire the toast + navigation + background scoring/NIP-85 chain — everything
-  // that happens after the kind-3 has been published and acked.
-  const proceedHome = (followList: FollowListDelivery | undefined) => {
+  // that happens after the relays have taken the kind-3.
+  const proceedHome = (followList: Promise<FollowListDelivery> | undefined) => {
     if (alreadyCommitted) {
       toast({
         title: "Follow list updated",
@@ -90,12 +90,13 @@ export default function WelcomePage() {
     // The kind-10040 no longer rides along here: activation is its own step on
     // the /setup checklist (→ /setup/activate), which the returnPath lands on.
     if (!user?.pubkey) return;
-    if (followList !== "ingested") {
-      toast(scoringNotice({ status: "followsNotReady" }));
-      return;
-    }
     const pubkey = user.pubkey;
     void (async () => {
+      // Behind the page they land on: scoring starts only once the server holds these follows.
+      if ((await followList) !== "ingested") {
+        toast(scoringNotice({ status: "followsNotReady" }));
+        return;
+      }
       const start = await triggerScoringAndAnchor(pubkey);
       if (alreadyCommitted && start.status === "queued") return;
       toast(scoringToast(start, "Follow list published"));
@@ -106,9 +107,8 @@ export default function WelcomePage() {
   // navigation, for everyone: followPubkeys may raise the extension prompt or
   // come back asking for from-scratch confirmation, and the user has to still
   // be here to answer either — and a rejected/failed publish must never leave
-  // the UI claiming a calculation that was never fed. `followPubkeys` ingests
-  // the signed kind-3 into the backend before returning, so scoring runs on
-  // fresh follows; the FollowPicker's busy spinner covers the wait.
+  // the UI claiming a calculation that was never fed. The FollowPicker's busy
+  // spinner covers that wait; the server's copy is waited for in `proceedHome`.
   const commitFollows = async (pks: string[], opts?: FollowOptions) => {
     setSubmitting(true);
     const res = await followPubkeys(pks, opts);
@@ -130,7 +130,7 @@ export default function WelcomePage() {
       });
       return;
     }
-    proceedHome(res.followList); // published and acked
+    proceedHome(res.followList); // on the relays
   };
 
   const finish = (pks: string[]) => {

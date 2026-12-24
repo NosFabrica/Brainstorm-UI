@@ -70,7 +70,7 @@ beforeEach(() => {
   h.follows = 0;
   h.verdict = undefined;
   h.byTopic = { music: MUSIC, news: NEWS };
-  h.followPubkeys.mockResolvedValue({ success: true, followList: "ingested" });
+  h.followPubkeys.mockResolvedValue({ success: true, followList: Promise.resolve("ingested") });
   h.trigger.mockResolvedValue({ status: "queued" });
   h.assistant = { live: true, publishing: false };
   h.menuPublishing = false;
@@ -301,6 +301,19 @@ describe("FirstRunPage", () => {
       });
     });
 
+    it("asks for no calculation until the server has the follows", async () => {
+      let take!: (delivery: string) => void;
+      h.followPubkeys.mockResolvedValue({ success: true, followList: new Promise((resolve) => (take = resolve)) });
+      render(<FirstRunPage />);
+      finish();
+      await waitFor(() => expect(h.followPubkeys).toHaveBeenCalled());
+      await new Promise((r) => setTimeout(r, 0));
+      expect(h.trigger).not.toHaveBeenCalled();
+
+      take("ingested");
+      await waitFor(() => expect(h.trigger).toHaveBeenCalled());
+    });
+
     it("follows the server hasn't taken in yet: no 'calculating' promise", async () => {
       h.trigger.mockResolvedValue({ status: "followsNotReady" });
       render(<FirstRunPage />);
@@ -316,7 +329,7 @@ describe("FirstRunPage", () => {
     it.each(["notIngested", "unchanged"])(
       "follow list %s: no trigger, and says scores start automatically",
       async (followList) => {
-        h.followPubkeys.mockResolvedValue({ success: true, followList });
+        h.followPubkeys.mockResolvedValue({ success: true, followList: Promise.resolve(followList) });
         render(<FirstRunPage />);
         finish();
         await waitFor(() =>

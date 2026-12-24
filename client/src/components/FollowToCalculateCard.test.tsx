@@ -52,7 +52,7 @@ import { FollowToCalculateCard } from "./FollowToCalculateCard";
 beforeEach(() => {
   vi.clearAllMocks();
   localStorage.clear();
-  followPubkeys.mockResolvedValue({ success: true, followList: "ingested" });
+  followPubkeys.mockResolvedValue({ success: true, followList: Promise.resolve("ingested") });
   trigger.mockResolvedValue({ status: "queued" });
 });
 
@@ -66,8 +66,21 @@ describe("after the follows are saved", () => {
     );
   });
 
+  it("asks for no calculation until the server has the follows", async () => {
+    let take!: (delivery: string) => void;
+    followPubkeys.mockResolvedValue({ success: true, followList: new Promise((resolve) => (take = resolve)) });
+    renderWithProviders(<FollowToCalculateCard onDone={vi.fn()} />);
+    fireEvent.click(screen.getByTestId("follow-card-commit"));
+    await waitFor(() => expect(followPubkeys).toHaveBeenCalled());
+    await new Promise((r) => setTimeout(r, 0));
+    expect(trigger).not.toHaveBeenCalled();
+
+    take("ingested");
+    await waitFor(() => expect(trigger).toHaveBeenCalled());
+  });
+
   it("follows the server didn't take in: no trigger, scores left to start on their own", async () => {
-    followPubkeys.mockResolvedValue({ success: true, followList: "notIngested" });
+    followPubkeys.mockResolvedValue({ success: true, followList: Promise.resolve("notIngested") });
     renderWithProviders(<FollowToCalculateCard onDone={vi.fn()} />);
     fireEvent.click(screen.getByTestId("follow-card-commit"));
 
@@ -80,7 +93,7 @@ describe("after the follows are saved", () => {
   });
 
   it("picks all already followed: nothing new reached the server, so no trigger", async () => {
-    followPubkeys.mockResolvedValue({ success: true, followList: "unchanged" });
+    followPubkeys.mockResolvedValue({ success: true, followList: Promise.resolve("unchanged") });
     const onDone = vi.fn();
     renderWithProviders(<FollowToCalculateCard onDone={onDone} />);
     fireEvent.click(screen.getByTestId("follow-card-commit"));

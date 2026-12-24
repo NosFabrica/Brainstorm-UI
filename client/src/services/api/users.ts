@@ -313,6 +313,7 @@ export const usersApi = {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ signed_event: signedEvent }),
+      signal: AbortSignal.timeout(15000),
     });
     if (!response.ok) {
       const { message, code } = await readApiError(response);

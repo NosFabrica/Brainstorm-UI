@@ -559,11 +559,10 @@ export default function NetworkPage() {
   const cardView: NetworkCardView = useMemo(
     () => ({
       viewMode,
-      socialPending: social.isAnyPending,
       socialListsLoading: social.listsLoading,
       pov: perspective.pov,
     }),
-    [viewMode, social.isAnyPending, social.listsLoading, perspective.pov],
+    [viewMode, social.listsLoading, perspective.pov],
   );
 
   // Items arrive from the backend already in the requested order (the `order`

@@ -86,7 +86,7 @@ export const NetworkProfileCard = memo(function NetworkProfileCard({
     onPrefetchEnter,
     onPrefetchLeave,
   } = useNetworkCardActions();
-  const { viewMode, socialPending, socialListsLoading, pov } = useNetworkCardView();
+  const { viewMode, socialListsLoading, pov } = useNetworkCardView();
 
   const npub = nip19.npubEncode(pk);
   const displayNpub = npub.slice(0, 12) + "..." + npub.slice(-6);
@@ -458,7 +458,7 @@ export const NetworkProfileCard = memo(function NetworkProfileCard({
                       <>
                         <button
                           type="button"
-                          disabled={cardActionPending !== null || socialPending}
+                          disabled={cardActionPending !== null}
                           onMouseEnter={() => isFollowingUser && setCardFollowHovered(true)}
                           onMouseLeave={() => setCardFollowHovered(false)}
                           onClick={(e) => {
@@ -502,7 +502,7 @@ export const NetworkProfileCard = memo(function NetworkProfileCard({
                         </button>
                         <button
                           type="button"
-                          disabled={cardActionPending !== null || socialPending}
+                          disabled={cardActionPending !== null}
                           onClick={(e) => {
                             e.stopPropagation();
                             setCardActionPending("mute");
