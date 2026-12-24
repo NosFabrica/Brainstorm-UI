@@ -32,7 +32,7 @@ import { LazySearchResults } from "@/components/search/lazySearchResults";
 import { FEATURES } from "@/config/featureFlags";
 import { PovAutoDefault } from "@/components/PovBadge";
 import { MobileTabBar, WarmAccountSheet } from "@/components/MobileTabBar";
-import { NowPlayingBar } from "@/components/search/NowPlayingBar";
+import { NowPlaying } from "@/components/search/NowPlaying";
 import { CommandPalette } from "@/components/CommandPalette";
 import { DmNotifications } from "@/components/messages/DmNotifications";
 import { AppUpdatePrompt } from "@/components/AppUpdatePrompt";
@@ -405,7 +405,7 @@ function App() {
                 <CrossTabIdentity />
                 <PovAutoDefault />
                 <MobileTabBar />
-                <NowPlayingBar />
+                <NowPlaying />
                 <CommandPalette />
                 <DmNotifications />
                 <Suspense fallback={null}>
