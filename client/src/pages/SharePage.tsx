@@ -875,12 +875,12 @@ export default function SharePage() {
         <UserPlus className="h-3 w-3" /> Follows you
       </span>
     ) : null;
-  // Keyed so a late-arriving relationship resyncs the optimistic state. On a Retired profile it
+  // Keyed by the person alone: a late-arriving relationship reaches it as a prop. On a Retired profile it
   // steps back to an outline: the Follow the page leads with is the Current account's, in the notice.
   const followButton =
     loggedIn && !isOwner ? (
       <FollowButton
-        key={String(rel.isFollowing)}
+        key={pubkey}
         targetPubkey={pubkey}
         initialFollowing={rel.isFollowing}
         displayName={displayName}
@@ -895,7 +895,7 @@ export default function SharePage() {
   const inviteEvent = invitesOther ? inviteLive.event : liveProfile.event;
   const profileMenu = (
     <ProfileMenu
-      key={`${rel.isMuted}-${!!rel.report}`}
+      key={pubkey}
       pubkey={pubkey}
       npub={npub}
       relays={profileRelays}

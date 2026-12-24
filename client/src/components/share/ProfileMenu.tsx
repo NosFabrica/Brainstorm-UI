@@ -10,6 +10,7 @@ import {
 import { EntityMenu } from "@/components/share/EntityMenu";
 import { muteUser, reportUser, unmuteUser, unreportUser } from "@/services/socialActions";
 import { activeAccount } from "@/accounts/signing";
+import { useOptimistic } from "@/hooks/useOptimistic";
 import { useToast } from "@/hooks/use-toast";
 import { withListEdit } from "@/lib/listEdits";
 import { nostrUriFor, nprofileFor } from "@/lib/shareId";
@@ -65,8 +66,8 @@ export function ProfileMenu({
   ua?: string;
 }) {
   const { toast } = useToast();
-  const [muted, setMuted] = useState(initialMuted);
-  const [reported, setReported] = useState(alreadyReported);
+  const [muted, setMuted] = useOptimistic(initialMuted);
+  const [reported, setReported] = useOptimistic(alreadyReported);
   const [busy, setBusy] = useState(false);
 
   // Flips at once, here and wherever the viewer's mutes are read (lib/listEdits).
