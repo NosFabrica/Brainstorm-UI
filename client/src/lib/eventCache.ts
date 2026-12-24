@@ -52,8 +52,10 @@
  */
 import type { NostrEvent } from "nostr-tools";
 
+import { getSeenRelays } from "applesauce-core/helpers/relays";
+
 import { openDb as openIdb, transact } from "./idb";
-import { eventStore } from "./eventStore";
+import { eventStore, relayConfirmed$ } from "./eventStore";
 import { loadKnownFollowList } from "./followStore";
 import { parseRelayList } from "./relayList";
 import { askOnce, replaceableAskKey, REPLACEABLE_ASK_WINDOW } from "./askOnce";
@@ -72,7 +74,7 @@ const LEGACY_PROFILE_DB = "brainstorm-profiles";
 /**
  * How long a held profile answers without the relay being asked as well. There
  * is no second age: an older copy is shown for as long as the device keeps it
- * (MAX_CACHED bounds that), and asked after every time.
+ * (its kind's quota bounds that), and asked after every time.
  */
 export const PROFILE_FRESH_MS = 60 * 60 * 1000;
 
@@ -87,8 +89,11 @@ const ROUTING_FRESH_MS = 30 * 60 * 1000;
 /** How long writes are gathered before they go to the device. */
 const WRITE_BATCH_MS = 2000;
 
-/** Bounded, so it cannot grow until the browser evicts the lot. */
-export const MAX_CACHED = 2000;
+/**
+ * A row's last use is written again only once it is this old: eviction needs to
+ * know this week's people from last month's, not the order of one page's names.
+ */
+const USE_GRAIN_MS = 60 * 60 * 1000;
 
 /** NIP-B7 Blossom server list. */
 const BLOSSOM_SERVER_LIST_KIND = 10063;
@@ -114,6 +119,17 @@ export const CACHED_KINDS = [
   AGENT_KEYS_KIND,
 ];
 const CACHED = new Set(CACHED_KINDS);
+
+/**
+ * How many rows of each kind the device holds; past it, the least recently used
+ * of THAT kind go. One count for the lot let a crowd of strangers' relay lists
+ * push out the names of people the reader sees every day. Follow lists run to
+ * 200 KB apiece, so few are kept.
+ */
+const QUOTA: Record<number, number> = { 0: 2000, 3: 200, 10002: 1000, 10040: 300, 10050: 300 };
+/** The account's own kinds: one row per account that signed in here. */
+const OWN_QUOTA = 50;
+export const quotaOf = (kind: number): number => QUOTA[kind] ?? OWN_QUOTA;
 
 /** Cached for the account being hydrated only — see the module comment. */
 const OWN_ONLY = new Set([10000, BLOSSOM_SERVER_LIST_KIND, OBSERVER_SITE_KIND, SCHEDULE_KIND, AGENT_KEYS_KIND]);
@@ -211,8 +227,26 @@ export interface CachedRow {
   pubkey: string;
   kind: number;
   event: NostrEvent;
-  /** When this copy was last learned — the eviction order and the age. */
+  /** When this copy was last learned, or confirmed by a relay: its age. */
   at: number;
+}
+
+/**
+ * The row as the device keeps it. There `at` is when it was last USED, the
+ * eviction order (and what the indexes are over), and `learned` is its age. One
+ * from before the two were told apart has only `at`, which was both.
+ */
+interface StoredRow extends CachedRow {
+  learned?: number;
+}
+
+/** A change to a held row's times, made only while it still holds the event `id`. */
+export interface RowTouch {
+  addr: string;
+  id: string;
+  used: number;
+  /** Set when a relay confirmed the copy; its age is otherwise left alone. */
+  learned?: number;
 }
 
 export function coordinate(event: NostrEvent): string {
@@ -224,30 +258,51 @@ export function coordinate(event: NostrEvent): string {
 export interface CacheStore {
   get: (addrs: string[]) => Promise<CachedRow[]>;
   put: (rows: CachedRow[]) => Promise<void>;
-  count: () => Promise<number>;
-  oldest: (n: number) => Promise<string[]>;
+  touch: (touches: RowTouch[]) => Promise<void>;
+  count: (kind: number) => Promise<number>;
+  /** The `n` least recently used of one kind. */
+  oldest: (kind: number, n: number) => Promise<string[]>;
   remove: (addrs: string[]) => Promise<void>;
   clear: () => Promise<void>;
 }
 
 let store: CacheStore | null | undefined;
 
-function build(db: IDBDatabase): void {
-  if (db.objectStoreNames.contains(STORE)) return;
-  const created = db.createObjectStore(STORE, { keyPath: "addr" });
-  created.createIndex("at", "at");
-  created.createIndex("pubkey", "pubkey");
+/** Rows by kind, least recently used first: what a kind's quota counts and evicts by. */
+const BY_KIND = "kind_at";
+
+function build(db: IDBDatabase, upgrade: IDBTransaction | null): void {
+  let events: IDBObjectStore | undefined;
+  if (db.objectStoreNames.contains(STORE)) events = upgrade?.objectStore(STORE);
+  else {
+    events = db.createObjectStore(STORE, { keyPath: "addr" });
+    // Unread now; a tab still running an earlier build evicts by it.
+    events.createIndex("at", "at");
+    events.createIndex("pubkey", "pubkey");
+  }
+  // Filled from the rows already there: both its fields were always on them.
+  if (events && !events.indexNames.contains(BY_KIND)) events.createIndex(BY_KIND, ["kind", "at"]);
+}
+
+/** Whether this database is as `build` makes it. */
+function built(db: IDBDatabase): boolean {
+  return (
+    db.objectStoreNames.contains(STORE) &&
+    db.transaction(STORE, "readonly").objectStore(STORE).indexNames.contains(BY_KIND)
+  );
 }
 
 /**
- * The database, with its store guaranteed.
+ * The database, with its store and index guaranteed.
  *
  * Opened WITHOUT a version on purpose. Two things can leave the store missing:
  * a first run (nothing exists yet) and anything that opened
  * `brainstorm-events` versionless before we did, which creates it at version 1
  * with no object store — and `onupgradeneeded` never fires again at that
  * version, so every transaction would throw, be swallowed by the guards that
- * make a missing cache survivable, and the cache would be silently dead.
+ * make a missing cache survivable, and the cache would be silently dead. A
+ * third, a device from before the per-kind index, is stepped forward the same
+ * way, with its rows.
  *
  * A versionless open adopts whatever is there, so the repair below can step
  * PAST it. Naming a fixed version here instead would work exactly once: the
@@ -256,11 +311,14 @@ function build(db: IDBDatabase): void {
  */
 async function open(): Promise<IDBDatabase> {
   const db = await openIdb(DB_NAME, undefined, build);
-  if (db.objectStoreNames.contains(STORE)) return db;
+  if (built(db)) return db;
   const version = db.version + 1;
   db.close();
   return openIdb(DB_NAME, version, build);
 }
+
+/** Every row of one kind, in the `BY_KIND` index. */
+const ofKind = (kind: number) => IDBKeyRange.bound([kind], [kind, []]);
 
 function indexedDbStore(): CacheStore | null {
   if (typeof indexedDB === "undefined") return null;
@@ -319,17 +377,31 @@ function indexedDbStore(): CacheStore | null {
       await run("readwrite", (s) => rows.forEach((row) => s.put(row)));
     },
 
-    count: async () =>
+    // Read and written in one transaction, so a newer copy written meanwhile is never undone.
+    touch: async (touches) => {
+      await run("readwrite", (s) => {
+        for (const { addr, id, used, learned } of touches) {
+          const req = s.get(addr);
+          req.onsuccess = () => {
+            const row = req.result as StoredRow | undefined;
+            if (row?.event?.id !== id) return;
+            s.put({ ...row, at: used, learned: learned ?? row.learned ?? row.at } satisfies StoredRow);
+          };
+        }
+      });
+    },
+
+    count: async (kind) =>
       (await run<number>("readonly", (s, keep) => {
-        const req = s.count();
+        const req = s.index(BY_KIND).count(ofKind(kind));
         req.onsuccess = () => keep(req.result);
       })) ?? 0,
 
-    oldest: async (n) =>
+    oldest: async (kind, n) =>
       (await run<string[]>("readonly", (s, keep) => {
         const keys: string[] = [];
         keep(keys);
-        const cursor = s.index("at").openKeyCursor();
+        const cursor = s.index(BY_KIND).openKeyCursor(ofKind(kind));
         cursor.onsuccess = () => {
           const c = cursor.result;
           if (!c || keys.length >= n) return;
@@ -382,9 +454,10 @@ function trustworthy(row: CachedRow | undefined): row is CachedRow {
 /**
  * When the device learned each copy it handed out this session, by event id,
  * so a later reader of the store's copy can still tell an old one from a fresh
- * one (services/authorProfileQueue). Bounded by MAX_CACHED, as the device is.
+ * one (services/authorProfileQueue). Bounded, as the device is.
  */
 const learnedAt = new Map<string, number>();
+const MAX_LEARNED = 4000;
 
 function noteLearned(rows: CachedRow[]): void {
   for (const row of rows) {
@@ -392,11 +465,12 @@ function noteLearned(rows: CachedRow[]): void {
     learnedAt.set(row.event.id, row.at);
   }
   // A Map iterates in insertion order: the first keys are the least recently read.
-  for (const id of learnedAt.keys()) {
-    if (learnedAt.size <= MAX_CACHED) break;
-    learnedAt.delete(id);
-  }
+  capMap(learnedAt, MAX_LEARNED);
 }
+
+/** When a relay last sent each copy this session, by event id: what the device is told, and spared. */
+const confirmedAt = new Map<string, number>();
+const MAX_CONFIRMED = 4000;
 
 /**
  * When the device learned `event`, if this session read it off the device:
@@ -407,12 +481,44 @@ export function deviceLearnedAt(event: NostrEvent): number | undefined {
   return learnedAt.get(event.id);
 }
 
+/** Uses the device has yet to be told of, by address: gathered, as writes are. */
+const used = new Map<string, RowTouch>();
+let useTimer: ReturnType<typeof setTimeout> | undefined;
+
+function noteUsed(rows: CachedRow[]): void {
+  const now = Date.now();
+  for (const { addr, event, at } of rows)
+    if (at < now - USE_GRAIN_MS) used.set(addr, { addr, id: event.id, used: now });
+  if (used.size) useTimer ??= setTimeout(flushUsed, WRITE_BATCH_MS);
+}
+
+function flushUsed(): void {
+  useTimer = undefined;
+  const touches = [...used.values()];
+  used.clear();
+  void device()
+    ?.touch(touches)
+    .catch(() => undefined);
+}
+
+function forgetUsed(): void {
+  clearTimeout(useTimer);
+  useTimer = undefined;
+  used.clear();
+}
+
 /** The rows held for these coordinates, with their age — however old; eviction is the only expiry. */
 async function liveRows(addrs: string[]): Promise<CachedRow[]> {
   const s = device();
   if (!s || addrs.length === 0) return [];
   try {
-    const rows = (await s.get(addrs)).filter((row) => trustworthy(row));
+    const held = (await s.get(addrs)).filter((row) => trustworthy(row));
+    noteUsed(held);
+    // Confirmed this session, and the device not told yet: as young as that all the same.
+    const rows = held.map(({ learned, ...row }: StoredRow) => ({
+      ...row,
+      at: Math.max(learned ?? row.at, confirmedAt.get(row.event.id) ?? 0),
+    }));
     noteLearned(rows);
     return rows;
   } catch {
@@ -529,8 +635,12 @@ async function refreshStale(rows: CachedRow[]): Promise<void> {
   );
 }
 
-/** Hold these events for next time, newest copy winning, oldest evicted. */
-export async function writeEvents(events: NostrEvent[]): Promise<void> {
+/**
+ * Hold these events for next time, newest copy winning, least recently used
+ * evicted. `confirmed` names (by id) the ones a relay sent: the copy already
+ * held is that old no longer.
+ */
+export async function writeEvents(events: NostrEvent[], confirmed: ReadonlySet<string> = NONE): Promise<void> {
   const s = device();
   const worth = events.filter(keepable);
   if (!s || worth.length === 0) return;
@@ -539,45 +649,58 @@ export async function writeEvents(events: NostrEvent[]): Promise<void> {
     const held = new Map((await s.get(addrs)).map((row) => [row.addr, row.event]));
     const at = Date.now();
     // Only a copy that BEATS the held one is written (NIP-01: newer, or on a
-    // tie the lower id). The one already held is not rewritten: every copy
-    // served from the device goes back through the store, and rewriting it
-    // would reset its age on every read — a copy read often would never look
-    // stale, and so never be refreshed.
+    // tie the lower id). The one already held only has its age renewed, and only
+    // if a relay sent it: every copy served from the device goes back through
+    // the store, and renewing on that would make a copy read often look fresh
+    // for good, and so never be refreshed.
     const beats = (event: NostrEvent, row: NostrEvent | undefined) =>
       !row || event.created_at > row.created_at || (event.created_at === row.created_at && event.id < row.id);
     const rows = worth
       .filter((event) => beats(event, held.get(coordinate(event))))
-      .map((event) => ({ addr: coordinate(event), pubkey: event.pubkey, kind: event.kind, event, at }));
+      .map((event) => ({ addr: coordinate(event), pubkey: event.pubkey, kind: event.kind, event, at, learned: at }));
+    const renewed = worth.filter((event) => confirmed.has(event.id) && held.get(coordinate(event))?.id === event.id);
+    if (renewed.length)
+      await s.touch(renewed.map((event) => ({ addr: coordinate(event), id: event.id, used: at, learned: at })));
     if (rows.length === 0) return;
     await s.put(rows);
-    const added = new Set(rows.map((row) => row.addr).filter((addr) => !held.has(addr))).size;
-    const over = (await heldCount(s, added)) - MAX_CACHED;
-    if (over > 0) {
-      await s.remove(await s.oldest(over));
-      rowCount = MAX_CACHED;
+    const added = new Map<number, Set<string>>();
+    for (const { addr, kind } of rows) {
+      if (!added.has(kind)) added.set(kind, new Set());
+      if (!held.has(addr)) added.get(kind)!.add(addr);
+    }
+    for (const [kind, addrs] of added) {
+      const over = (await heldCount(s, kind, addrs.size)) - quotaOf(kind);
+      if (over <= 0) continue;
+      await s.remove(await s.oldest(kind, over));
+      rowCounts.set(kind, quotaOf(kind));
     }
   } catch {
     /* no room, no storage, no matter */
   }
 }
 
+const NONE: ReadonlySet<string> = new Set();
+
 /**
- * How many rows the device holds, kept here rather than counted on every
- * flush: a count is a transaction of its own, one more per batch for a number
- * that only moves by what this tab writes. Other tabs write too, so it is
- * counted again every few flushes — the cap is a bound on growth, not an
+ * How many rows of each kind the device holds, kept here rather than counted on
+ * every flush: a count is a transaction of its own, one more per batch for a
+ * number that only moves by what this tab writes. Other tabs write too, so all
+ * are counted again every few flushes — a quota is a bound on growth, not an
  * exact figure.
  */
-let rowCount: number | null = null;
+const rowCounts = new Map<number, number>();
 let flushesSinceCount = 0;
 const RECOUNT_EVERY = 20;
 
-async function heldCount(s: CacheStore, added: number): Promise<number> {
-  if (rowCount === null || ++flushesSinceCount >= RECOUNT_EVERY) {
-    rowCount = await s.count();
+async function heldCount(s: CacheStore, kind: number, added: number): Promise<number> {
+  if (++flushesSinceCount >= RECOUNT_EVERY) {
+    rowCounts.clear();
     flushesSinceCount = 0;
-  } else rowCount += added;
-  return rowCount;
+  }
+  const known = rowCounts.get(kind);
+  const count = known === undefined ? await s.count(kind) : known + added;
+  rowCounts.set(kind, count);
+  return count;
 }
 
 let hydration: Promise<number> | null = null;
@@ -756,26 +879,53 @@ let stopWriting: (() => void) | null = null;
 export function startEventCacheSync(): () => void {
   if (stopWriting) return stopWriting;
   const pending = new Map<string, NostrEvent>();
+  const confirmed = new Set<string>();
   let timer: ReturnType<typeof setTimeout> | undefined;
   const flush = () => {
     timer = undefined;
     const batch = [...pending.values()];
+    const sent = new Set(confirmed);
     pending.clear();
-    void writeEvents(batch);
+    confirmed.clear();
+    void writeEvents(batch, sent);
   };
-  const sub = eventStore.insert$.subscribe((event: NostrEvent) => {
-    if (!keepable(event)) return;
+  const queue = (event: NostrEvent) => {
     const addr = coordinate(event);
     const waiting = pending.get(addr);
     if (waiting && waiting.created_at >= event.created_at) return;
     pending.set(addr, event);
     // Batched: a page of results inserts a hundred of these in a burst.
     timer ??= setTimeout(flush, WRITE_BATCH_MS);
+  };
+  /** A relay sent this very copy: it is as good as learned now, on the device too. */
+  const confirm = (event: NostrEvent) => {
+    learnedAt.delete(event.id);
+    const now = Date.now();
+    // Told once per half window: relay after relay sends the same page of people.
+    if ((confirmedAt.get(event.id) ?? 0) > now - freshLimit(event.kind) / 2) return;
+    confirmedAt.delete(event.id);
+    confirmedAt.set(event.id, now);
+    capMap(confirmedAt, MAX_CONFIRMED);
+    confirmed.add(event.id);
+  };
+  const sub = eventStore.insert$.subscribe((event: NostrEvent) => {
+    if (!keepable(event)) return;
+    // From a relay, or off the device: only the pool marks who sent it.
+    if (getSeenRelays(event)?.size) confirm(event);
+    queue(event);
   });
+  sub.add(
+    relayConfirmed$.subscribe((event) => {
+      if (!keepable(event)) return;
+      confirm(event);
+      if (confirmed.has(event.id)) queue(event);
+    }),
+  );
   stopWriting = () => {
     sub.unsubscribe();
     if (timer) clearTimeout(timer);
     pending.clear();
+    confirmed.clear();
     stopWriting = null;
   };
   return stopWriting;
@@ -795,7 +945,9 @@ export async function clearEventCache(): Promise<void> {
   runners.clear();
   forgetRememberedRunners();
   learnedAt.clear();
-  rowCount = 0;
+  confirmedAt.clear();
+  forgetUsed();
+  rowCounts.clear();
   const s = device();
   if (!s) return;
   try {
@@ -838,7 +990,7 @@ export function __isWriting(): boolean {
 /** Test seam: the device's store, or null for a device without one. */
 export function __useCacheStore(fake: CacheStore | null | undefined): void {
   store = fake;
-  rowCount = null;
+  rowCounts.clear();
 }
 
 /** Test seam. */
@@ -848,7 +1000,9 @@ export function __resetEventCache(): void {
   hydratingFor = null;
   runners.clear();
   learnedAt.clear();
-  rowCount = null;
+  confirmedAt.clear();
+  forgetUsed();
+  rowCounts.clear();
   flushesSinceCount = 0;
   stopWriting?.();
   stopWriting = null;

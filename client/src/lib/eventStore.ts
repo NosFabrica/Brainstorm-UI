@@ -10,11 +10,12 @@
  * `authors: [pubkey]` filter, and are encrypted to self besides. React Query is
  * the cache that must be cleared on a switch; its keys are URLs.
  */
-import { BehaviorSubject } from "rxjs";
+import { BehaviorSubject, Subject } from "rxjs";
 import { EventStore } from "applesauce-core";
 import type { IDeleteManager } from "applesauce-core/event-store";
 import { kinds } from "applesauce-core/helpers/event";
 import { matchFilters, type Filter } from "applesauce-core/helpers/filter";
+import { getSeenRelays } from "applesauce-core/helpers/relays";
 import { getEventHash } from "nostr-tools/pure";
 import type { NostrEvent } from "nostr-tools";
 import { loadFastVerifierWhenBusy, verifySignature } from "./verifier";
@@ -144,6 +145,13 @@ function heldRecordsNamedBy(deletion: NostrEvent): NostrEvent[] {
   return out;
 }
 
+/**
+ * A relay sent an event the store already holds: that very one, not another
+ * version of it. `insert$` says nothing of it, and `update$` can't tell it from
+ * a relay still on an older version, or from a copy read off the device.
+ */
+export const relayConfirmed$ = new Subject<NostrEvent>();
+
 const libraryAdd = eventStore.add.bind(eventStore);
 eventStore.add = (event: NostrEvent, fromRelay?: string) => {
   if (event.kind === kinds.EventDeletion) {
@@ -157,7 +165,9 @@ eventStore.add = (event: NostrEvent, fromRelay?: string) => {
     if (keptKinds.has(event.kind) && (!eventStore.verifyEvent || eventStore.verifyEvent(event))) setAside(event);
     return null;
   }
-  return libraryAdd(event, fromRelay);
+  const kept = libraryAdd(event, fromRelay);
+  if (kept && kept !== event && kept.id === event.id && getSeenRelays(event)?.size) relayConfirmed$.next(kept);
+  return kept;
 };
 
 // The wasm verifier loads once there is real verifying to do — a results

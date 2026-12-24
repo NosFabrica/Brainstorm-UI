@@ -49,6 +49,20 @@ a copy under thirty minutes old answers alone, an older one answers while the
 relays are asked after it, and nothing expires. The store is capped at 2,000
 rows, evicting least-recently-learned; that cap is the only lifetime.
 
+**Amended (2026-12-24).** One time per row did two jobs, and did both badly. A
+row was dated when it was written and never again, so a profile unchanged for
+more than an hour was asked for in every session for good, and a friend seen
+daily was the first evicted. They are told apart now:
+
+- **Age** starts again when a RELAY sends the very copy held
+  (`relayConfirmed$`), and at no other time: not for a copy read off the device,
+  nor for a relay still on an older version.
+- **Last use** is written behind a read, at most hourly per row, and is what
+  eviction goes by.
+- **A quota per kind** (`QUOTA`) replaces the one cap: 2,000 profiles, 1,000
+  relay lists, 200 follow lists (they run to 200 KB), 300 each of the rest. A
+  crowd of strangers' relay lists no longer costs anyone their friends' names.
+
 ## Considered options
 
 **`EventStore`'s own `database` option** is the obvious door, and it is shut:

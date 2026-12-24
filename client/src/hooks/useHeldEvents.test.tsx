@@ -40,6 +40,7 @@ const profile = (pubkey: string, created_at: number, name: string) =>
 const device = (rows: CachedRow[]): CacheStore => ({
   get: async (addrs) => rows.filter((row) => addrs.includes(row.addr)),
   put: async () => {},
+  touch: async () => {},
   count: async () => rows.length,
   oldest: async () => [],
   remove: async () => {},
