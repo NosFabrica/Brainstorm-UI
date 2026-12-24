@@ -1,6 +1,6 @@
 /** Answering or quoting the post on screen from its ⋯ menu: the box under it opens. */
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { act, screen } from "@testing-library/react";
+import { act, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { renderWithProviders } from "@/test/utils";
 
@@ -53,7 +53,8 @@ describe("from the post's menu", () => {
     await userEvent.click(screen.getByText("More"));
     await userEvent.click(await screen.findByRole("menuitem", { name: "Quote" }));
     expect(await screen.findByText("Quoting Ana")).toBeInTheDocument();
-    expect(screen.getByRole("textbox")).toHaveFocus();
+    // It takes the focus a moment after it is drawn, which on a busy machine is after this looks.
+    await waitFor(() => expect(screen.getByRole("textbox")).toHaveFocus());
   });
 
   it("comments on what isn't a post", async () => {
