@@ -3,10 +3,10 @@ import { filterTagsAppliedToPubkey } from "@/lib/tagging-sdk/profile-tagging.js"
 import { countNameCollisions } from "@/lib/tagMerge";
 import { Z_HANDLE_PUBKEYS } from "@/config/tagging";
 import { fetchTagEvents } from "./read";
-import { resolveTrust, type TrustObserver } from "./trust";
+import { resolveTrust, warmTrust, type TrustObserver } from "./trust";
 import { resolveTagNames } from "./elements";
 import { groupByTag, normalizeAssertions } from "./assertions";
-import { netPositive, tagValue, type NostrEvent, type TagIdentity } from "./shared";
+import { chunksOf, eachLimit, netPositive, tagValue, type NostrEvent, type TagIdentity } from "./shared";
 
 /** One tag as it appears on a profile, with its counted support. */
 export interface ProfileTag extends TagIdentity {
@@ -83,6 +83,7 @@ export async function fetchProfileTags(
   viewerPubkey?: string,
   observer: TrustObserver = "house",
 ): Promise<ProfileTagsResult> {
+  warmTrust(observer);
   const candidates = await fetchTagEvents(
     filterTagsAppliedToPubkey({ targetPubkey, zHandlePubkeys: Z_HANDLE_PUBKEYS }),
   );
@@ -106,17 +107,15 @@ export async function fetchProfileTagsBatch(
   const targets = Array.from(new Set(pubkeys.filter((p) => /^[0-9a-f]{64}$/.test(p))));
   if (!targets.length) return out;
 
-  const candidates: NostrEvent[] = [];
-  for (let i = 0; i < targets.length; i += 200) {
-    const chunk = targets.slice(i, i + 200);
-    // The SDK's filter for one person, widened to the chunk.
-    const filter = filterTagsAppliedToPubkey({ targetPubkey: chunk[0], zHandlePubkeys: Z_HANDLE_PUBKEYS });
-    try {
-      candidates.push(...(await fetchTagEvents({ ...filter, "#p": chunk })));
-    } catch {
+  warmTrust(observer);
+  const candidates = (
+    await eachLimit(chunksOf(targets, 200), 3, (chunk) => {
+      // The SDK's filter for one person, widened to the chunk.
+      const filter = filterTagsAppliedToPubkey({ targetPubkey: chunk[0], zHandlePubkeys: Z_HANDLE_PUBKEYS });
       // Partial results beat none: the people we couldn't ask about show no tags.
-    }
-  }
+      return fetchTagEvents({ ...filter, "#p": chunk }).catch(() => [] as NostrEvent[]);
+    })
+  ).flat();
   const byTarget = new Map<string, NostrEvent[]>();
   for (const ev of candidates) {
     const target = tagValue(ev, "p");

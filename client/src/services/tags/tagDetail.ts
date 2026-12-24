@@ -2,7 +2,8 @@
 import { conceptNostrUserTag, filterProfileTaggingsUsingTag } from "@/lib/tagging-sdk/profile-tagging.js";
 import { Z_HANDLE_PUBKEYS, TAG_FOR_NOSTR_PUBKEY_Z, TAG_FOR_NOSTR_EVENT_Z } from "@/config/tagging";
 import { fetchTagEvents } from "./read";
-import { resolveTrust, type TrustObserver } from "./trust";
+import { resolveTrust, warmTrust, type TrustObserver } from "./trust";
+import { holdElement } from "./elements";
 import { groupByTarget, normalizeAssertions } from "./assertions";
 import { netPositive, TAG_ELEMENT_KIND, tagValue, type NostrEvent, type TagIdentity } from "./shared";
 
@@ -87,6 +88,37 @@ export async function fetchTagDetail(
   viewerPubkey?: string,
   observer: TrustObserver = "house",
 ): Promise<TagDetail> {
+  // Every read here catches: a throw escaping would surface as a generic query
+  // error, and the page's "can't load this tag" state would never be reached. A
+  // failure and an empty result must stay distinguishable all the way out.
+  let assertionLookupFailed = false;
+  const swallow = async (p: Promise<NostrEvent[]>) => {
+    try {
+      return await p;
+    } catch {
+      assertionLookupFailed = true;
+      return [] as NostrEvent[];
+    }
+  };
+
+  // Two reads need only the URL, so they start with the element's own: whose
+  // scores count, and the taggings that name the tag's coordinate, whose
+  // asserters' scores are asked for as they land.
+  warmTrust(observer);
+  const byCoordRead = swallow(
+    fetchTagEvents(
+      filterProfileTaggingsUsingTag({
+        tagAuthorPubkey: authorPubkey,
+        slug,
+        zHandlePubkeys: Z_HANDLE_PUBKEYS,
+      }),
+    ),
+  );
+  const assertersOf = (events: NostrEvent[]) => Array.from(new Set(events.map((ev) => ev.pubkey)));
+  const scored = byCoordRead
+    .then((events) => events.length && resolveTrust(assertersOf(events), observer))
+    .catch(() => undefined);
+
   // The tag-element, for its name AND its event id — assertions that predate
   // the `a` correction reference the tag only by that id.
   //
@@ -104,6 +136,8 @@ export async function fetchTagDetail(
   } catch {
     elementLookupFailed = true;
   }
+  // Banked by id, so a legacy tagging that names the tag by it is not a read of its own.
+  elements.forEach(holdElement);
   const element = elements.find((el) => tagValue(el, "d") === slug);
   let meta: { name?: string; description?: string } = {};
   if (element) {
@@ -125,31 +159,9 @@ export async function fetchTagDetail(
   // Both halves of the union: modern assertions point at the tag's coordinate,
   // legacy ones at the element's event id. Querying only `#a` here is what made
   // this page under-report.
-  //
-  // These reads catch too, and for the same reason as the element read above: a
-  // throw escaping here would surface as a generic query error, and the page's
-  // "can't load this tag" state would never be reached. A failure and an empty
-  // result must stay distinguishable all the way out of this function.
   const elementIds = elements.map((el) => el.id);
-  let assertionLookupFailed = false;
-  const swallow = async (p: Promise<NostrEvent[]>) => {
-    try {
-      return await p;
-    } catch {
-      assertionLookupFailed = true;
-      return [] as NostrEvent[];
-    }
-  };
   const [byCoord, byElementId] = await Promise.all([
-    swallow(
-      fetchTagEvents(
-        filterProfileTaggingsUsingTag({
-          tagAuthorPubkey: authorPubkey,
-          slug,
-          zHandlePubkeys: Z_HANDLE_PUBKEYS,
-        }),
-      ),
-    ),
+    byCoordRead,
     elementIds.length
       ? swallow(
           fetchTagEvents({
@@ -177,7 +189,7 @@ export async function fetchTagDetail(
      */
     const status: TagDetailStatus = element
       ? "ok"
-      : elementLookupFailed || assertionLookupFailed
+      : elementLookupFailed || assertionLookupFailed || !(await hubAnswers(authorPubkey, slug))
         ? "unavailable"
         : "absent";
     return {
@@ -196,6 +208,7 @@ export async function fetchTagDetail(
     (a) => a.tagAuthor === authorPubkey && a.slug === slug,
   );
 
+  await scored;
   const trust = await resolveTrust(Array.from(new Set(assertions.map((a) => a.asserter))), observer);
   const byTarget = groupByTarget(assertions, trust.predicate);
 
@@ -268,4 +281,18 @@ export async function fetchTagDetail(
     disputed,
     trustUnverified: trust.unverified,
   };
+}
+
+/**
+ * Whether a tag relay is there to say the tag doesn't exist. A read from a dead
+ * relay answers an empty list, as one from a relay that has nothing does, so
+ * "absent" is said only once a tag relay has answered. Asked only then: no
+ * real tag's page waits on it.
+ */
+async function hubAnswers(authorPubkey: string, slug: string): Promise<boolean> {
+  const filter = { kinds: [TAG_ELEMENT_KIND], authors: [authorPubkey], "#d": [slug] };
+  return fetchTagEvents(filter, { hubMustAnswer: true }).then(
+    () => true,
+    () => false,
+  );
 }

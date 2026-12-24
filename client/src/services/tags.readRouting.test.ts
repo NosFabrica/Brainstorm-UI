@@ -1,5 +1,9 @@
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import type { NostrEvent } from "nostr-tools";
+
+// Offline: no house observer's /.well-known.
+beforeEach(() => vi.stubGlobal("fetch", async () => ({ ok: false, json: async () => ({}) })));
+afterEach(() => vi.unstubAllGlobals());
 
 /**
  * Where a TAG READ goes.

@@ -15,7 +15,7 @@ const h = vi.hoisted(() => ({
   /** Whom each TA scores. */
   scores: {} as Record<string, Record<string, number>>,
   reads: [] as Array<Record<string, string[]>>,
-  fails: (_f: Record<string, string[]>) => false,
+  fails: (_f: Record<string, string[]>): boolean => false,
   out: 0,
   most: 0,
 }));
