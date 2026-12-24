@@ -8,10 +8,11 @@ import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { useActiveAccountDisplay } from "@/hooks/useActiveAccountDisplay";
 import { isPhoneWidth, useIsMobile } from "@/hooks/use-mobile";
 import { lazyWithReload } from "@/lib/lazyWithReload";
+import { toast } from "@/hooks/use-toast";
 import { useEditingText } from "@/hooks/useEditingText";
 import { logout } from "@/accounts/login-flow";
 import type { AccountDisplay } from "@/accounts/display";
-import { useAccountSheetOpen, openAccountSheet } from "@/lib/accountSheetStore";
+import { closeAccountSheet, useAccountSheetOpen, openAccountSheet } from "@/lib/accountSheetStore";
 import { cn } from "@/lib/utils";
 import { OverlaySpinner } from "@/components/OverlaySpinner";
 import { QuietBoundary } from "@/components/QuietBoundary";
@@ -261,12 +262,21 @@ function YouTab({ user, active, onClick }: { user: AccountDisplay; active: boole
 function MobileAccountSheet({ user, onLogout }: { user: AccountDisplay; onLogout: () => void }) {
   const open = useAccountSheetOpen();
   const [asked, setAsked] = useState(open);
+  // It crashed, or its code couldn't be fetched: away until "You" is next tapped.
+  const [crashed, setCrashed] = useState(false);
   useEffect(() => {
-    if (open) setAsked(true);
+    if (!open) return;
+    setAsked(true);
+    setCrashed(false);
   }, [open]);
-  if (!asked) return null;
+  if (!asked || crashed) return null;
+  const onCrash = () => {
+    setCrashed(true);
+    closeAccountSheet();
+    toast({ variant: "destructive", title: "Your menu didn't load", description: "Reload the page to try again." });
+  };
   return (
-    <QuietBoundary>
+    <QuietBoundary onCrash={onCrash}>
       <Suspense fallback={open ? <OverlaySpinner /> : null}>
         <MobileAccountSheetBody user={user} onLogout={onLogout} />
       </Suspense>
