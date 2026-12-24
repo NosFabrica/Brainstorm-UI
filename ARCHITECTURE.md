@@ -278,6 +278,13 @@ idle, or all at once when Messages opens.
   `ItemPage`'s Suspense; a list kind's search parts are stand-ins that load
   `ListKindSearch`'s chunk the first time one is drawn. A new view or kind keeps
   its UI out of `itemViews`/`listKinds`, which are in the entry.
+- **Back finds the page as it was left.** `lib/scrollRestore` keeps each history
+  entry's offset in memory and returns there on Back and Forward, for up to a
+  second while the page grows back and only until the reader scrolls; a new
+  navigation opens at the top. The search results restore themselves. How a list
+  was being looked at (Network, connection lists, topics: tab, sort, filter, page)
+  is on the entry too, in `history.state` (`hooks/useEntryState`), not in the
+  address, whose parameters are other pages' links in.
 
 ## Installed app (PWA)
 

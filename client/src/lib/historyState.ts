@@ -9,6 +9,8 @@
 
 const DEPTH_KEY = "bsDepth";
 const HOPPED_KEY = "bsHopped";
+const PAGE_KEY = "bsPage";
+const ID_KEY = "bsEntry";
 
 /** Depth of the entry we are currently on; seeds the next entry we create. */
 let currentDepth: number | null = null;
@@ -30,6 +32,32 @@ function patchState(patch: Record<string, unknown>): void {
     /* ignore */
   }
 }
+
+/** A page's own note on the current entry (hooks/useEntryState): it is there again on Back, and after a reload. */
+export function readEntry(key: string): unknown {
+  if (typeof window === "undefined") return undefined;
+  return (readState()[PAGE_KEY] as Record<string, unknown> | undefined)?.[key];
+}
+
+export function writeEntry(key: string, value: unknown): void {
+  if (typeof window === "undefined") return;
+  patchState({ [PAGE_KEY]: { ...(readState()[PAGE_KEY] as object | undefined), [key]: value } });
+}
+
+/** Which entry this is, for what is kept of it in memory (lib/scrollRestore): stamped as it is asked. */
+export function entryId(): string {
+  const stamped = readState()[ID_KEY];
+  if (typeof stamped === "string") return stamped;
+  const id = Math.random().toString(36).slice(2);
+  patchState({ [ID_KEY]: id });
+  return id;
+}
+
+/** Whether the current entry has its id yet: a new one, or one whose state was replaced, hasn't. */
+export const hasEntryId = (): boolean => typeof readState()[ID_KEY] === "string";
+
+/** Gives the current entry back the id it had before something replaced its state. */
+export const restampEntry = (id: string): void => patchState({ [ID_KEY]: id });
 
 /**
  * Stamp the current entry with how many in-app navigations sit behind it. Call
