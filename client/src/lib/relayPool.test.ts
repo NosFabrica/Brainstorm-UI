@@ -347,6 +347,59 @@ describe("purplepag.es, the profile index", () => {
     expect(took).toBeLessThan(STRAGGLER_GRACE_MS);
   });
 
+  /** On a slow link: `connectMs` to open a socket, then `answerMs` for its answer. */
+  const slowLink = (connectMs: number, answerMs: number) =>
+    class extends FakeSocket {
+      override onopen: ((e: unknown) => void) | null = null;
+      constructor(url: string) {
+        super(url);
+        let opened: typeof this.onopen = null;
+        Object.defineProperty(this, "onopen", {
+          get: () => opened && ((e: unknown) => setTimeout(() => opened?.(e), connectMs)),
+          set: (handler: typeof opened) => (opened = handler),
+        });
+      }
+      override send(data: string) {
+        setTimeout(() => super.send(data), answerMs);
+      }
+    } as unknown as typeof WebSocket;
+
+  // 1000 ms to connect and 300 ms to answer is past the grace: the skip, there at once, used to start it.
+  it("doesn't start the other relays' grace when it is skipped: a slow link still gets its events", async () => {
+    const pool = createPool({ WebSocket: slowLink(1000, 300) });
+    const { value: events, took } = await onFakeTime(() =>
+      firstValueFrom(
+        pool.request([PURPLE, OPEN], { kinds: [1], authors: ["a".repeat(64)] }, { eventStore: null }).pipe(toArray()),
+      ),
+    );
+    expect(events.map((e) => e.id)).toEqual([EVENT.id]);
+    expect(took).toBeGreaterThanOrEqual(1300);
+    expect(took).toBeLessThan(1300 + STRAGGLER_GRACE_MS);
+  });
+
+  it("ends a read at once when it is the only relay asked", async () => {
+    const pool = createPool({ WebSocket: FakeSocket as unknown as typeof WebSocket });
+    const { value: events, took } = await onFakeTime(() =>
+      firstValueFrom(pool.request([PURPLE], { kinds: [1] }, { eventStore: null }).pipe(toArray())),
+    );
+    expect(events).toEqual([]);
+    expect(took).toBeLessThan(100);
+  });
+
+  it("leaves a live subscription open, with the other relays' events", async () => {
+    const pool = createPool({ WebSocket: slowLink(1000, 300) });
+    let ended = false;
+    const seen: string[] = [];
+    vi.useFakeTimers();
+    const live = pool
+      .subscription([PURPLE, OPEN], { kinds: [1], authors: ["a".repeat(64)] }, { eventStore: null })
+      .subscribe({ next: (e) => seen.push(e.id), complete: () => (ended = true) });
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(seen).toEqual([EVENT.id]);
+    expect(ended).toBe(false);
+    live.unsubscribe();
+  });
+
   it("gets only the filters it can answer from a mixed read", async () => {
     received.length = 0;
     const pool = createPool({ WebSocket: RecordingSocket as unknown as typeof WebSocket });

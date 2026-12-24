@@ -139,6 +139,9 @@ export function profileIndexAnswers(filter: OneFilter): boolean {
   return !!kinds?.length && kinds.every((k) => k === 0 || k === 3 || (k >= 10_000 && k < 20_000));
 }
 
+/** The id on the EOSE that stands in for purplepag.es when it is asked nothing it can answer. */
+const SKIPPED = "profile-index-skip";
+
 /** The filters purplepag.es can answer; null when none (a live list of filters is passed as it is). */
 function forProfileIndex(filters: ReqFilters): ReqFilters | null {
   if (isObservable(filters)) return filters;
@@ -212,7 +215,7 @@ class ReadFirstRelay extends Relay {
       // every relay asked (everyAskedRelayDone) doesn't wait on this one — and
       // a live one stays open, silent, as the relay itself would.
       if (!answerable) {
-        const done = of({ type: "EOSE", from: this.url, id: "profile-index-skip" } as const);
+        const done = of({ type: "EOSE", from: this.url, id: SKIPPED } as const);
         return (opts?.waitForAuth ? concat(done, NEVER) : done) as ReqMessages;
       }
       filters = answerable;
@@ -393,10 +396,21 @@ function everyAskedRelayDone(relays: string[]): GroupRequestCompleteOperator {
     );
 }
 
+/**
+ * The grace after the first relay's own answer. The EOSE that stands in for purplepag.es comes
+ * before any socket has opened: counted as the first answer, it ended a read before a slow
+ * link had connected to anyone, and the read came back empty.
+ */
+const graceAfterFirstAnswer: GroupRequestCompleteOperator = (messages) =>
+  messages.pipe(
+    filter((message) => !(message.type === "EOSE" && message.id === SKIPPED)),
+    RelayGroup.completeAfterFirstRelay(STRAGGLER_GRACE_MS),
+  );
+
 /** A read is done when every relay asked has answered, or a grace after the first did. */
 const readComplete = (relays: Parameters<RelayPool["request"]>[0]) =>
   RelayGroup.completeOnAny(
-    RelayGroup.completeAfterFirstRelay(STRAGGLER_GRACE_MS),
+    graceAfterFirstAnswer,
     // A live list of relays has no fixed "asked"; the library's rule stands there.
     Array.isArray(relays) ? everyAskedRelayDone(relays) : RelayGroup.completeOnAllEose(),
   );
