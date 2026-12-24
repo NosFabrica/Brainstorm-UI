@@ -225,6 +225,19 @@ describe("notes", () => {
     expect(eventStore.getEvent(stranger.id)).toBeUndefined();
   });
 
+  it("shown in a feed ask no author's own relays for their deletion; opened, they do", async () => {
+    const event = note(5000);
+    await read([event]);
+    plan.mockClear();
+    await showRecentNotes(new Set([author]), 4000);
+    await vi.advanceTimersByTimeAsync(400);
+    expect(ask).toHaveBeenCalled();
+    expect(plan).not.toHaveBeenCalled();
+    await showOpened([`e:${event.id}`]);
+    await vi.advanceTimersByTimeAsync(400);
+    await vi.waitFor(() => expect(plan).toHaveBeenCalledWith([author], []));
+  });
+
   it("go when their author deletes them, found by asking for it", async () => {
     const event = note();
     await read([event]);

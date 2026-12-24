@@ -156,7 +156,7 @@ export function keepShownNotes(events: NostrEvent[]): void {
   keepOpened(news);
 }
 
-async function show(read: () => Promise<CachedRow[]>, relays: string[] = []): Promise<void> {
+async function show(read: () => Promise<CachedRow[]>, relays?: string[]): Promise<void> {
   const me = cacheAccount();
   if (!me) return;
   forgetDeleted();
@@ -190,22 +190,28 @@ async function show(read: () => Promise<CachedRow[]>, relays: string[] = []): Pr
 /** Shown copies whose deletion is yet to be asked for, and those asked this session. */
 const askingDeleted = new Map<string, NostrEvent>();
 const askingAt = new Set<string>();
-const askedDeleted = new Map<string, true>();
+/** Authors whose own relays are asked too: of what was opened. A feed's notes would open a socket for each. */
+const askingOwn = new Set<string>();
+/** Whether the author's own relays were asked as well. */
+const askedDeleted = new Map<string, boolean>();
 let deletedTimer: ReturnType<typeof setTimeout> | undefined;
 const DELETED_BATCH_MS = 300;
 
-function askDeleted(addr: string, event: NostrEvent, relays: string[]): void {
-  if (askedDeleted.has(addr)) return;
-  askedDeleted.set(addr, true);
+function askDeleted(addr: string, event: NostrEvent, relays?: string[]): void {
+  const asked = askedDeleted.get(addr);
+  if (asked || (asked === false && !relays)) return;
+  askedDeleted.set(addr, !!relays);
   capMap(askedDeleted, MAX_OFF_DEVICE);
   askingDeleted.set(addr, event);
-  for (const url of relays) askingAt.add(url);
+  if (relays) askingOwn.add(event.pubkey);
+  for (const url of relays ?? []) askingAt.add(url);
   deletedTimer ??= setTimeout(flushAskDeleted, DELETED_BATCH_MS);
 }
 
 /**
  * One ask for the lot, where a read of them would look: the default relays, the ones named
- * with the read, and the authors' own, where a deletion may be and nowhere else. What comes back is the store's to act on, which takes the event off the page.
+ * with the read, and the own ones of the authors of what was opened, where a deletion may be
+ * and nowhere else. What comes back is the store's to act on, which takes the event off the page.
  */
 function flushAskDeleted(): void {
   deletedTimer = undefined;
@@ -213,19 +219,23 @@ function flushAskDeleted(): void {
   askingDeleted.clear();
   const relays = dedupeRelays([...PROFILE_RELAYS, ...askingAt]).filter((url) => url !== SEARCH_RELAY);
   askingAt.clear();
+  const opened = new Set(askingOwn);
+  askingOwn.clear();
   // Loaded late, as lib/eventCache does: it stands on the loaders, and they on the cache.
-  const routing = import("./relayRouting");
+  const routing = opened.size ? import("./relayRouting") : null;
   const ask = (tag: "#a" | "#e", of: [value: string, event: NostrEvent][]) => {
     if (!of.length) return;
     const authors = [...new Set(of.map(([, event]) => event.pubkey))];
     const values = of.map(([value]) => value);
     const named = tag === "#a" ? { "#a": values } : { "#e": values };
     void requestAll(relays, { kinds: [5], authors, ...named }, 6000).catch(() => undefined);
+    const own = authors.filter((author) => opened.has(author));
+    if (!own.length) return;
     void routing
-      .then(({ planOutboxReads }) => planOutboxReads(authors, []))
-      .then(({ relays: own, outboxes }) =>
+      ?.then(({ planOutboxReads }) => planOutboxReads(own, []))
+      .then(({ relays: theirs, outboxes }) =>
         requestAllByRelay(
-          { relays: own.filter((url) => url !== SEARCH_RELAY && !relays.includes(url)), outboxes },
+          { relays: theirs.filter((url) => url !== SEARCH_RELAY && !relays.includes(url)), outboxes },
           { kinds: [5], ...named },
           6000,
         ),
