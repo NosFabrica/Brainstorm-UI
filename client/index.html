@@ -307,10 +307,10 @@
           // Plain words only reach here, so q never carries a floor or a waiver of its own.
           var latest = fresh + " filter:rank:gte:10";
           // `complete` means the relay said EOSE to every REQ, so every filter
-          // finished; `peopleComplete`, that Top's people did. A CLOSED is an
-          // ending, not a completion.
+          // finished; `peopleComplete`, that Top's people did, and `restComplete`, that
+          // everything else there did. A CLOSED is an ending, not a completion.
           // `failed`: it ended without an answer — the app asks for itself.
-          // `listeners`: the app following All's answer as it arrives.
+          // `listeners`: the app following the answer as it arrives.
           var head = {
             query: q,
             tab: kind,
@@ -318,6 +318,7 @@
             eose: false,
             complete: false,
             peopleComplete: false,
+            restComplete: false,
             failed: false,
             listeners: [],
             socket: null,
@@ -375,10 +376,8 @@
               if (m[1] !== "head" && m[1] !== "rest") return;
               if (m[0] === "EVENT") head.events.push(m[2]);
               else if (m[0] === "EOSE") {
-                if (kind === "top" && m[1] === "head") head.peopleComplete = true;
-                if (--left > 0) return;
-                head.eose = true;
-                head.complete = true;
+                if (kind === "top") head[m[1] === "head" ? "peopleComplete" : "restComplete"] = true;
+                if (--left <= 0) head.eose = head.complete = true;
               } else if (m[0] === "CLOSED") {
                 head.eose = true;
                 head.failed = !head.complete;
@@ -392,7 +391,7 @@
             if (head.complete) return;
             head.eose = true;
             head.failed = true;
-            tell(["CLOSED", "head", "socket closed"]);
+            tell(["CLOSED", null, "socket closed"]);
           };
           Promise.all([open, observer]).then(function (both) {
             // No Perspective, no head start: an unranked read would answer a
@@ -444,7 +443,7 @@
             }
           });
           // Nobody came for it: let the socket go rather than hold it open. One the app is
-          // following (All) is the app's to close — at its end, or when the page goes.
+          // following is the app's to close — at its end, or when the page goes.
           setTimeout(function () {
             if (head.listeners.length) return;
             try {

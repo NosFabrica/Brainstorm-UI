@@ -57,7 +57,14 @@ import {
   typeaheadPause,
   type SearchResult,
 } from "@/lib/profileSearch";
-import { suggestListings, suggestProfileHits, suggestProfiles, tabLabel, type SearchHit } from "@/services/search";
+import {
+  suggestionsHeld,
+  suggestListings,
+  suggestProfileHits,
+  suggestProfiles,
+  tabLabel,
+  type SearchHit,
+} from "@/services/search";
 import {
   personAssist,
   scopeOf,
@@ -434,14 +441,16 @@ export function SearchBox({
       typedSinceSearchRef.current = true;
       setIsSuggesting(true);
       setShowSuggestions(true);
+      // Products only for words that asked to shop ("drone shop", "buy drone"):
+      // a listing under "developer" previews a result nobody asked for. They ask
+      // beside the people, on the same cancel, and land when they land.
+      const shopping = shopWords(q);
+      // "staci shop" looks up "staci"; the category word becomes the intent row.
+      const lookup = searchIntent(q)?.name ?? shopping ?? q;
       const suggest = async () => {
         try {
           suggestRequestRef.current = new AbortController();
           const signal = suggestRequestRef.current.signal;
-          // Products only for words that asked to shop ("drone shop", "buy drone"):
-          // a listing under "developer" previews a result nobody asked for. They ask
-          // beside the people, on the same cancel, and land when they land.
-          const shopping = shopWords(q);
           if (shopping) {
             void suggestListings(
               shopping,
@@ -455,8 +464,6 @@ export function SearchBox({
           } else {
             setShop(null);
           }
-          // "staci shop" looks up "staci"; the category word becomes the intent row.
-          const lookup = searchIntent(q)?.name ?? shopping ?? q;
           const suggestHits = await suggestProfileHits(
             lookup,
             { pov: effectivePov, userPubkey: user?.pubkey },
@@ -481,7 +488,9 @@ export function SearchBox({
           if (suggestAbortRef.current === reqId) setIsSuggesting(false);
         }
       };
-      suggestTimerRef.current = window.setTimeout(() => void suggest(), typeaheadPause(speed));
+      // Words already answered (a Backspace) show at once: the pause only spares the relay.
+      if (!shopping && suggestionsHeld(lookup, { pov: effectivePov, userPubkey: user?.pubkey })) void suggest();
+      else suggestTimerRef.current = window.setTimeout(() => void suggest(), typeaheadPause(speed));
     },
     [effectivePov, user?.pubkey, speed],
   );

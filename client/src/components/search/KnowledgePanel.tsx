@@ -151,6 +151,8 @@ const EVENTS_SHOWN = 3;
 /** What the composed page's sections have found so far — the panel reads these
  *  instead of asking the relay the same questions again. */
 export interface PanelSections {
+  /** The search they answer (lib/searchMemory `rememberKey`). */
+  asked?: string;
   people: SearchSnapshot | null;
   events: SearchSnapshot | null;
 }
@@ -375,6 +377,8 @@ function KnowledgePanelBody({
     setNipPage(null);
     setAppHits(null);
     setTopicEvents(null);
+    // Nor has any probe answered it: gone to other words and straight back, all of it is asked again.
+    for (const answered of [personAnswered, topicAnswered, appsAnswered, eventsAnswered]) answered.current = null;
   }, [query, pov, userPubkey]);
 
   const foundPerson = (who: SearchResult) => {

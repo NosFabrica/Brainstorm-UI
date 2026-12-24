@@ -5,6 +5,9 @@ export interface PublishOutcome {
   message?: string;
 }
 
+/** The message of a relay that said nothing in time: it may take the event yet. */
+export const TIMED_OUT = "timed out";
+
 const STANDING_REFUSAL = /(^|[\s:])(blocked|restricted|auth-required):/i;
 
 /**
@@ -54,7 +57,7 @@ export function publishUntilEnough(
       const cap = setTimeout(() => {
         if (answered) return;
         answered = true;
-        failed.push({ ok: false, from: relay, message: "timed out" });
+        failed.push({ ok: false, from: relay, message: TIMED_OUT });
         if (++settled === total) finish();
       }, timeoutMs);
       void send(relay)

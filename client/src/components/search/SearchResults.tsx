@@ -160,6 +160,8 @@ function pageLimitOf(query: string, tab: SearchTab): number | undefined {
 /** ShareNoteCard's profile map, built from the hits' hydrated authors. */
 const NO_NOTES: MinimalEvent[] = [];
 const NO_HITS: SearchHit[] = [];
+/** Asked, and nothing in yet: never undefined, or the panel would ask the relay itself. */
+const NO_SECTIONS: PanelSections = { asked: "", people: null, events: null };
 
 function profilesOf(hits: SearchHit[]) {
   const map = new Map<string, CardProfile>();
@@ -252,14 +254,14 @@ export const SearchResults = memo(function SearchResults({
   // When the query IS a person, the Media tab leads with what they published
   // — their episode posts don't repeat their own name in the text.
   const [panelPerson, setPanelPerson] = useState<SearchResult | null>(null);
-  // Set from the first render, never undefined: given undefined the panel would
-  // ask the relay itself once, before the sections had a chance to answer.
-  const [sections, setSections] = useState<PanelSections>({ people: null, events: null });
+  const [reported, setSections] = useState<PanelSections>(NO_SECTIONS);
   // The composed page reports its People and Happening sections after each of its renders; the
   // same two snapshots again are no news, and are not a second render of this whole page.
   const takeSections = useCallback(
     (next: PanelSections) =>
-      setSections((prev) => (prev.people === next.people && prev.events === next.events ? prev : next)),
+      setSections((prev) =>
+        prev.asked === next.asked && prev.people === next.people && prev.events === next.events ? prev : next,
+      ),
     [],
   );
   // The Media tab and the composed Top page both lead with it; the
@@ -307,6 +309,9 @@ export const SearchResults = memo(function SearchResults({
   const composed = tab === "top" && !userSorted;
   // The Top page's own results first: the previews' row-ordering lookups wait for the people to
   // answer (hooks/useSearchPriority), so they never queue in front of them at the relay.
+  const composedKey = rememberKey(query, "top", pov, userPubkey);
+  // Reported after a render, they are still the last search's when the words or the perspective change.
+  const sections = reported.asked === composedKey ? reported : NO_SECTIONS;
   const searchPriority = useSearchPriorityState(composed && !activeKind, sections.people, query);
   // How many results each tab holds for the words (hooks/useTabCounts), asked once the page's own
   // results have answered so the counts never queue in front of them: a tab known to hold nothing
@@ -465,9 +470,11 @@ export const SearchResults = memo(function SearchResults({
 
   // What the composed page was showing when the reader last left it, so coming
   // back from a result paints at once instead of restarting every section.
-  const composedKey = rememberKey(query, "top", pov, userPubkey);
-  const composedMemory = useMemo(() => (composed ? recallComposed(composedKey) : null), [composed, composedKey]);
-  const composedAnsweredAt = stillAnswers(composedMemory) ? composedMemory?.answeredAt : undefined;
+  // Whether that still answers is settled here, once: a minute passing must not restart a page being read.
+  const [composedMemory, composedAnsweredAt] = useMemo(() => {
+    const memory = composed ? recallComposed(composedKey) : null;
+    return [memory, stillAnswers(memory) ? memory?.answeredAt : undefined] as const;
+  }, [composed, composedKey]);
   /** Where the reader was on the page they are coming back to: a tab opened from the page is not one. */
   const composedScroll = useRef(composedMemory?.scrollY ?? 0);
   // Coming back beats the typeahead: memory holds every section, the typeahead
@@ -532,7 +539,10 @@ export const SearchResults = memo(function SearchResults({
         ? recallComposed(rememberKey(query, "top", pov, userPubkey))?.sections[tab]
         : undefined;
     const held = remembered?.hits ?? (fromTop?.length ? fromTop : undefined);
-    let latest: SearchSnapshot | null = held ? { hits: held, eose: answers, timeMs: null, error: null } : null;
+    const whole = answers && !!remembered?.whole;
+    let latest: SearchSnapshot | null = held
+      ? { hits: held, eose: answers, timeMs: null, error: null, exhausted: whole }
+      : null;
     setSnapshot(latest);
     setStreamTag(narrowKey);
     // All's question was asked while the bundle loaded (index.html, lib/headStart): its
@@ -568,7 +578,7 @@ export const SearchResults = memo(function SearchResults({
           userPubkey,
           limit,
           seed: held,
-          ...(answers ? { seedIsAnswer: true } : {}),
+          ...(answers ? { seedIsAnswer: true, seedIsWhole: whole } : {}),
           ...(fromTop?.length ? { provisionalSeed: true } : {}),
           firstPage,
           ...(category && !category.tab ? { kinds: category.kinds, tags: category.tags } : {}),
@@ -599,7 +609,10 @@ export const SearchResults = memo(function SearchResults({
       });
     }
     return () => {
-      if (latest && latest.hits.length) rememberSearch(key, latest.hits, scrollAtLeave.current, answeredAt);
+      // Top's rows, until this tab's own answer has said which of them it has, are not its results.
+      const guess = !!fromTop?.length && !latest?.eose;
+      if (latest?.hits.length && !guess)
+        rememberSearch(key, latest.hits, scrollAtLeave.current, answeredAt, latest.exhausted);
       pending?.();
       setRowsWhole(false);
       if (streamRef.current === handle) streamRef.current = null;

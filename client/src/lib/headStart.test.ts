@@ -7,7 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { NostrEvent } from "nostr-tools";
-import { followHeadStart, takeHeadStart, __resetHeadStart, type PageMessage } from "./headStart";
+import { followHeadStart, HEAD_PATIENCE_MS, takeHeadStart, __resetHeadStart, type PageMessage } from "./headStart";
 import { DEFAULT_LIMIT, bandKindsForTab } from "@/services/search";
 import { TOP_SECTIONS } from "@/components/search/ComposedResults";
 import { LATEST_RANK_FLOOR } from "@/lib/searchSyntax";
@@ -179,6 +179,83 @@ describe("followHeadStart", () => {
   });
 });
 
+// The app often arrives between the people's answer and the rest's.
+describe("takeHeadStart, still answering", () => {
+  function parkTop(events: NostrEvent[], state: Record<string, boolean> = {}) {
+    const socket = { close: vi.fn() };
+    const listeners: ((frame: unknown[]) => void)[] = [];
+    const head = { query: "bitcoin", tab: "top", events, eose: false, complete: false, listeners, socket, ...state };
+    (window as unknown as { __headStart?: unknown }).__headStart = head;
+    return { socket, listeners, say: (...frame: unknown[]) => [...listeners].forEach((l) => l(frame)) };
+  }
+  const section = (take: ReturnType<typeof takeHeadStart>, kinds: number[]) => {
+    const got: string[] = [];
+    const sub = take.follow!(
+      kinds,
+      3,
+    )({
+      next: (m) => got.push(m.event?.id ?? m.type),
+      error: () => got.push("error"),
+    });
+    return { got, sub };
+  };
+
+  it("is followed by its sections, each to its own kinds and its own end, and stays open for them", () => {
+    const { socket, say } = parkTop([ev("p", 0), ev("n1", 1)], { peopleComplete: true });
+    const take = takeHeadStart("bitcoin");
+    expect(take).toMatchObject({ complete: false, peopleComplete: true });
+    expect(socket.close).not.toHaveBeenCalled();
+    const people = section(take, [0]);
+    const notes = section(take, [1]);
+    expect(people.got).toEqual(["p", "EOSE"]);
+    say("EVENT", "rest", ev("n2", 1));
+    say("EVENT", "rest", ev("s", 30402));
+    expect(notes.got).toEqual(["n1", "n2"]);
+    say("EOSE", "rest");
+    say("EVENT", "rest", ev("n3", 1));
+    expect(notes.got).toEqual(["n1", "n2", "EOSE", "n3"]);
+    expect(people.got).toEqual(["p", "EOSE"]);
+    people.sub.unsubscribe();
+    expect(socket.close).not.toHaveBeenCalled();
+    notes.sub.unsubscribe();
+    expect(socket.close).toHaveBeenCalledTimes(1);
+  });
+
+  // Its first filter comes back past its limit, older matches last.
+  it("gives a section no more than it asks for, until what is new", () => {
+    const { say } = parkTop([ev("n1", 1), ev("n2", 1)]);
+    const notes = section(takeHeadStart("bitcoin"), [1]);
+    say("EVENT", "rest", ev("n3", 1));
+    say("EVENT", "rest", ev("old", 1));
+    say("EOSE", "rest");
+    say("EVENT", "rest", ev("new", 1));
+    expect(notes.got).toEqual(["n1", "n2", "n3", "EOSE", "new"]);
+  });
+
+  it("sends its sections to the relay when it fails, is too slow, or is over", () => {
+    vi.useFakeTimers();
+    try {
+      const { say } = parkTop([]);
+      const take = takeHeadStart("bitcoin");
+      const [people, notes] = [section(take, [0]), section(take, [1])];
+      say("CLOSED", "rest", "rate-limited:");
+      expect([people.got, notes.got]).toEqual([[], ["error"]]);
+      vi.advanceTimersByTime(HEAD_PATIENCE_MS);
+      expect(people.got).toEqual(["error"]);
+      expect(section(take, [1]).got).toEqual(["error"]);
+
+      __resetHeadStart();
+      const gone = parkTop([]);
+      const both = takeHeadStart("bitcoin");
+      const all = [section(both, [0]), section(both, [1])];
+      gone.say("CLOSED", null, "socket closed");
+      expect(all.map((s) => s.got)).toEqual([["error"], ["error"]]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
+
 describe("the inline script in index.html", () => {
   const html = readFileSync(join(__dirname, "../../index.html"), "utf8");
   const asked = [
@@ -231,13 +308,17 @@ describe("the inline script in index.html", () => {
       expect(sent.map((f) => f[1])).toEqual(["head", "rest"]);
       expect(sent[0].slice(2)).toEqual([{ kinds: [0], search: `bitcoin observer:${"a".repeat(64)}`, limit: 8 }]);
       expect(sent[1]).toHaveLength(2 + 7);
+      const told: unknown[] = [];
+      (w.__headStart!.listeners as ((f: unknown[]) => void)[]).push((f) => told.push(`${f[0]} ${f[1]}`));
       const say = (...frame: unknown[]) => socket.onmessage({ data: JSON.stringify(frame) });
       say("EVENT", "head", ev("p", 0));
       say("EOSE", "head");
       expect(w.__headStart).toMatchObject({ peopleComplete: true, complete: false, eose: false });
       say("EVENT", "rest", ev("n", 1));
       say("EOSE", "rest");
-      expect(w.__headStart).toMatchObject({ complete: true, eose: true });
+      expect(w.__headStart).toMatchObject({ restComplete: true, complete: true, eose: true });
+      // Each REQ's end is told, for the sections following it.
+      expect(told).toEqual(["EVENT head", "EOSE head", "EVENT rest", "EOSE rest"]);
       expect((w.__headStart!.events as NostrEvent[]).map((e) => e.id)).toEqual(["p", "n"]);
     } finally {
       vi.unstubAllGlobals();

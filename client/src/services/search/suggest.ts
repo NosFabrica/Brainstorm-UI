@@ -22,9 +22,25 @@ interface SuggestOptions {
 const answered = new Map<string, { hits: SearchHit[]; at: number }>();
 const ANSWER_MS = 5 * 60_000;
 const MAX_ANSWERS = 100;
+/** How many an ask is for, unless it says. */
+const SUGGESTIONS = 10;
 
 /** Test seam: forget the answers. */
 export const __resetSuggestions = () => answered.clear();
+
+const answerKey = (
+  query: string,
+  { tab, pov, userPubkey }: Pick<SearchParams, "pov" | "userPubkey" | "tab">,
+  limit: number,
+) => [tab, pov, userPubkey ?? "", limit, query.trim().replace(/\s+/g, " ")].join("\u0000");
+const heldAnswer = (key: string): SearchHit[] | undefined => {
+  const held = answered.get(key);
+  return held && Date.now() - held.at < ANSWER_MS ? held.hits : undefined;
+};
+
+/** Whether `suggestProfileHits` would answer these words from memory: nothing to wait out a pause in typing for. */
+export const suggestionsHeld = (query: string, params: Pick<SearchParams, "pov" | "userPubkey">): boolean =>
+  !!heldAnswer(answerKey(query, { ...params, tab: "people" }, SUGGESTIONS));
 
 /**
  * Cheap kind-0 typeahead: resolves at EOSE or the deadline with whatever
@@ -92,14 +108,13 @@ function collectHits(
   opts: SuggestOptions | undefined,
   keyOf: (hit: SearchHit) => string | null,
 ): Promise<SearchHit[]> {
-  const limit = opts?.limit ?? 10;
+  const limit = opts?.limit ?? SUGGESTIONS;
   const timeoutMs = opts?.timeoutMs ?? 4000;
   const signal = opts?.signal;
   if (signal?.aborted) return Promise.resolve([]);
-  const words = query.trim().replace(/\s+/g, " ");
-  const key = [params.tab, params.pov, params.userPubkey ?? "", limit, words].join("\u0000");
-  const held = answered.get(key);
-  if (held && Date.now() - held.at < ANSWER_MS) return Promise.resolve(held.hits);
+  const key = answerKey(query, params, limit);
+  const held = heldAnswer(key);
+  if (held) return Promise.resolve(held);
   return new Promise((resolve) => {
     const seen = new Map<string, SearchHit>();
     // Declared before the stream opens. A stream that answers synchronously — an unconfigured

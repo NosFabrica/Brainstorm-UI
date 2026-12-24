@@ -14,6 +14,7 @@ const suggestMock = vi.fn<(...args: unknown[]) => Promise<unknown[]>>();
 const listingsMock = vi.fn<(...args: unknown[]) => Promise<unknown[]>>(async () => []);
 vi.mock("@/services/search", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/services/search")>()),
+  suggestionsHeld: (query: string) => query === heldWords,
   suggestListings: (...args: unknown[]) => listingsMock(...args),
   suggestProfiles: (...args: unknown[]) => suggestMock(...args),
   suggestProfileHits: async (...args: unknown[]) =>
@@ -70,6 +71,7 @@ import { scopedSearchHref } from "@/lib/searchSyntax";
 import { clearRecentSearches, pushRecentProfile, pushRecentQuery } from "@/lib/recentSearches";
 import { __resetNip05Cache } from "@/lib/nip05";
 
+let heldWords = "";
 const input = () => screen.getByTestId("input-home-search") as HTMLElement & { value: string };
 const signalOf = (call: number) => (suggestMock.mock.calls[call][2] as { signal?: AbortSignal } | undefined)?.signal;
 const dropdown = () => screen.queryByTestId("container-home-suggestions");
@@ -112,6 +114,19 @@ afterEach(() => {
 });
 
 describe("typing in the header search", () => {
+  it("shows words already answered at once, without the pause", () => {
+    heldWords = "vito";
+    try {
+      render(<HeaderSearchBox />);
+      type("vito");
+      expect(suggestMock).toHaveBeenCalledTimes(1);
+      type("vit");
+      expect(suggestMock).toHaveBeenCalledTimes(1);
+    } finally {
+      heldWords = "";
+    }
+  });
+
   it("asks for suggestions once, for the whole word, when typing pauses", () => {
     render(<HeaderSearchBox />);
     typeSlowly("vitor");

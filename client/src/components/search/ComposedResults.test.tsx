@@ -8,6 +8,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { setTechnicalView } from "@/lib/technicalView";
 // The technical view is a signed-in reader's — the device row the accounts module keeps says so here.
 beforeEach(() => localStorage.setItem("brainstorm_active_account", "acct-1"));
+import { Suspense } from "react";
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { SearchEmptyAddOnContext } from "@/hooks/useSearchEmptyAddOn";
 import type { NostrEvent } from "nostr-tools";
@@ -249,6 +250,73 @@ describe("ComposedResults — media-rich sections", () => {
     park(false);
     render(<ComposedResults query="liverpool" pov="nosfabrica" onTabChange={vi.fn()} />);
     expect(calls.find((c) => c.params.tab === "notes")?.params.since).toBeUndefined();
+  });
+
+  // The page suspends as it first mounts: React throws that render away, its refs with it.
+  it("keeps the head start when its first render is thrown away", async () => {
+    (window as unknown as { __headStart?: unknown }).__headStart = {
+      query: "liverpool",
+      // More than Latest asks for, as the relay sends it.
+      events: ["kept", ...Array.from({ length: 14 }, (_, i) => `n${i}`)].map((id) => ev(id, 1, "e".repeat(64))),
+      eose: true,
+      complete: true,
+      socket: { close: () => {} },
+    };
+    __resetHeadStart();
+    let ready = false;
+    const loading = Promise.resolve().then(() => void (ready = true));
+    const Late = () => {
+      if (!ready) throw loading;
+      return null;
+    };
+    render(
+      <Suspense>
+        <ComposedResults query="liverpool" pov="nosfabrica" onTabChange={vi.fn()} />
+        <Late />
+      </Suspense>,
+    );
+    await vi.waitFor(() => expect(calls.length).toBeGreaterThan(0));
+    expect(sectionCall("notes").params.seed?.[0].event.id).toBe("kept");
+    expect(sectionCall("notes").params.seed).toHaveLength(sectionCall("notes").params.limit!);
+  });
+
+  it("follows a head start still answering rather than asking its question again", () => {
+    const close = vi.fn();
+    (window as unknown as { __headStart?: unknown }).__headStart = {
+      query: "liverpool",
+      events: [ev("early", 1, "e".repeat(64))],
+      eose: false,
+      complete: false,
+      listeners: [],
+      socket: { close },
+    };
+    __resetHeadStart();
+    const page = render(<ComposedResults query="liverpool" pov="nosfabrica" onTabChange={vi.fn()} />);
+    for (const tab of ["people", "notes", "shop"]) expect(sectionCall(tab).params.firstPage).toBeTypeOf("function");
+    expect(sectionCall("notes").params.seed?.map((h) => h.event.id)).toEqual(["early"]);
+    expect(close).not.toHaveBeenCalled();
+    page.unmount();
+    expect(close).toHaveBeenCalled();
+  });
+
+  it("lets a finished best-match section stand, and asks since only of a newest-first one", () => {
+    const held = (id: string, kind: number) => [hitOf(ev(id, kind, "9".repeat(64), "still here"), "sam")];
+    const seeds = { people: held("p", 0), notes: held("n", 1), articles: held("a", 30023), shop: held("s", 30402) };
+    const page = (query: string) =>
+      render(
+        <ComposedResults query={query} pov="nosfabrica" onTabChange={vi.fn()} seeds={seeds} answeredAt={Date.now()} />,
+      );
+    page("liverpool").unmount();
+    for (const tab of ["people", "articles", "shop"]) {
+      expect(sectionCall(tab).params).toMatchObject({ seedIsAnswer: true });
+      expect(sectionCall(tab).params.since).toBeUndefined();
+    }
+    expect(sectionCall("notes").params.since).toBe(seeds.notes[0].event.created_at);
+
+    // Without words Articles are read newest first.
+    calls = [];
+    page("");
+    expect(sectionCall("articles").params.since).toBe(seeds.articles[0].event.created_at);
   });
 
   it("seeds its sections from the head start, but only through the house Perspective", () => {

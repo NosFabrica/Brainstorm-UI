@@ -7,7 +7,10 @@
  */
 import type { SearchHit } from "@/services/search";
 
-const SEARCH_MEMORY = new Map<string, { hits: SearchHit[]; scrollY: number; at: number; answeredAt?: number }>();
+const SEARCH_MEMORY = new Map<
+  string,
+  { hits: SearchHit[]; scrollY: number; at: number; answeredAt?: number; whole?: boolean }
+>();
 /** The composed page remembers a list per section, not one list. */
 const COMPOSED_MEMORY = new Map<
   string,
@@ -25,10 +28,16 @@ export const stillAnswers = (m: { answeredAt?: number } | null | undefined): boo
 export function rememberKey(query: string, tab: string, pov: string, userPubkey?: string): string {
   return [query, tab, pov, userPubkey ?? ""].join("\u0000");
 }
-/** `answeredAt`: when the relay finished answering, if it did. */
-export function rememberSearch(key: string, hits: SearchHit[], scrollY: number, answeredAt?: number): void {
+/** `answeredAt`: when the relay finished answering, if it did. `whole`: it had no further page. */
+export function rememberSearch(
+  key: string,
+  hits: SearchHit[],
+  scrollY: number,
+  answeredAt?: number,
+  whole?: boolean,
+): void {
   SEARCH_MEMORY.delete(key);
-  SEARCH_MEMORY.set(key, { hits, scrollY, at: Date.now(), answeredAt });
+  SEARCH_MEMORY.set(key, { hits, scrollY, at: Date.now(), answeredAt, whole });
   while (SEARCH_MEMORY.size > SEARCH_MEMORY_SIZE) SEARCH_MEMORY.delete(SEARCH_MEMORY.keys().next().value as string);
 }
 export function rememberComposed(
@@ -61,7 +70,9 @@ export function __resetSearchMemory(): void {
   SEARCH_MEMORY.clear();
   COMPOSED_MEMORY.clear();
 }
-export function recallSearch(key: string): { hits: SearchHit[]; scrollY: number; answeredAt?: number } | null {
+export function recallSearch(
+  key: string,
+): { hits: SearchHit[]; scrollY: number; answeredAt?: number; whole?: boolean } | null {
   const m = SEARCH_MEMORY.get(key);
   if (!m) return null;
   if (Date.now() - m.at > SEARCH_MEMORY_TTL_MS) {
