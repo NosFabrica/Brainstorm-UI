@@ -25,7 +25,7 @@ import { PUBLICATION_INDEX_KIND } from "@/lib/publication";
 import { isNewerVersion, newestPerAddress } from "@/lib/newestPerAddress";
 import { withObserver } from "@/lib/searchSyntax";
 import { resolveHouseObserver } from "@/services/trustSource";
-import { publishUntilEnough, refusesForGood, TIMED_OUT } from "@/lib/publishQuorum";
+import { LAST_WAIT_MS, publishUntilEnough, refusesForGood, saidNothing } from "@/lib/publishQuorum";
 import { loadProfileElsewhere, loadReplaceable } from "@/lib/loaders";
 import { profileContentOf } from "@/lib/profileContent";
 import {
@@ -1572,11 +1572,13 @@ export async function publishToRelays(
   signedEvent: NostrEvent,
   extraRelays: string[] = [],
   /**
-   * Answers once `need` relays accept (2 by default), giving each at most `timeoutMs` (8 s):
-   * one that is down or silent must not hold the button (lib/publishQuorum). The rest are still
-   * sent it, in the background, for as long as the relay library waits (30 s). A caller that counts every answer asks for them all (`need: Infinity`).
+   * Answers once `need` relays accept (2 by default), and after 8 s with one: one that is down
+   * or silent must not hold the button (lib/publishQuorum). The rest are still sent it, in the
+   * background. While none has accepted it waits on, up to 30 s: called a failure any sooner, a
+   * post that then lands is written twice. A caller that gives its own `timeoutMs` hears by then,
+   * accepted or not. One that counts every answer asks for them all (`need: Infinity`).
    */
-  { need = 2, timeoutMs = 8000 }: { need?: number; timeoutMs?: number } = {},
+  { need = 2, timeoutMs }: { need?: number; timeoutMs?: number } = {},
 ): Promise<{
   success: boolean;
   relay?: string;
@@ -1596,10 +1598,10 @@ export async function publishToRelays(
         .relay(url)
         .publish(signedEvent)
         .then((r) => {
-          if (!r.ok) refused.add(url);
+          if (!r.ok && !saidNothing({ ...r, from: url })) refused.add(url);
           return { ok: r.ok, from: url, message: r.message };
         }),
-    { need, timeoutMs },
+    { need, timeoutMs: timeoutMs ?? 8000, giveUpMs: timeoutMs ?? LAST_WAIT_MS },
   );
   if (accepted.length) {
     eventStore.add(signedEvent);
@@ -1607,7 +1609,7 @@ export async function publishToRelays(
   }
   const unanswered = failed.some((f) => !refused.has(f.from) && !refusesForGood(f));
   // A relay that said why speaks first; silence alone is not a no, and the send is still going.
-  const said = failed.find((f) => f.message && f.message !== TIMED_OUT);
+  const said = failed.find((f) => f.message && !saidNothing(f));
   const error =
     said?.message ??
     (unanswered

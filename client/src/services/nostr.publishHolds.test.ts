@@ -135,3 +135,40 @@ describe("publishToRelays holds what it published", () => {
     }
   });
 });
+
+describe("a slow relay is not a failure", () => {
+  const after = (ms: number, ok: Ok) => new Promise<Ok>((r) => setTimeout(() => r(ok), ms));
+  const answered = async (sending: ReturnType<typeof publishToRelays>, ms: number) => {
+    let out: Awaited<typeof sending> | undefined;
+    void sending.then((r) => (out = r));
+    await vi.advanceTimersByTimeAsync(ms);
+    return out;
+  };
+  beforeEach(() => {
+    vi.useFakeTimers();
+    return () => vi.useRealTimers();
+  });
+
+  it("nothing is said while none has answered, and the first to take it after 8 s is a success", async () => {
+    relayPublish.mockImplementation((url) => after(12_000, { ok: true, from: url, message: "" }));
+    const sending = publishToRelays(signed);
+    expect(await answered(sending, 9000)).toBeUndefined();
+    expect(await answered(sending, 3500)).toMatchObject({ success: true });
+    expect(add).toHaveBeenCalledWith(signed);
+  });
+
+  it("no answer at all is unanswered, the relay library's own timeout included", async () => {
+    relayPublish.mockImplementation((url) => after(10_000, { ok: false, from: url, message: "Timeout" }));
+    const out = await answered(publishToRelays(signed), 10_500);
+    expect(out).toMatchObject({ success: false, unanswered: true });
+    expect(out!.error).toMatch(/haven't answered yet/);
+  });
+
+  it("a caller with its own limit hears by then", async () => {
+    relayPublish.mockImplementation(() => new Promise(() => {}));
+    expect(await answered(publishToRelays(signed, [], { need: 2, timeoutMs: 6000 }), 6100)).toMatchObject({
+      success: false,
+      unanswered: true,
+    });
+  });
+});

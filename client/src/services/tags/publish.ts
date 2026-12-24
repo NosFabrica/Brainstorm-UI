@@ -2,7 +2,7 @@
 import { pool, fetchEventsByFilter } from "@/services/nostr";
 import { dedupeRelays, outboxRelays } from "@/lib/relayRouting";
 import { eventStore } from "@/lib/eventStore";
-import { publishUntilEnough } from "@/lib/publishQuorum";
+import { LAST_WAIT_MS, publishUntilEnough, saidNothing } from "@/lib/publishQuorum";
 import { tagRelays } from "@/config/tagging";
 import type { NostrEvent } from "./shared";
 
@@ -43,13 +43,14 @@ export async function publishToOutbox(
   return publishTo(signed, also);
 }
 
-/** How long a relay that says nothing is waited for. It is still sent the event; it just holds nobody up. */
+/** How long a relay that says nothing is waited for, once another has taken the event. It is still sent the event; it just holds nobody up. */
 const PUBLISH_TIMEOUT_MS = 8000;
 
 /**
  * Send to `readers` (where this kind of record is looked for: the hub, or the
  * index) and to the author's own write relays, and answer once one of each has
- * taken it, or none of a side will. The rest are still being sent it: waiting
+ * taken it, or none of a side will. While nobody has, it waits on, up to 30 s
+ * (lib/publishQuorum `giveUpMs`). The rest are still being sent it: waiting
  * for them held the button for as long as the slowest relay on the list.
  */
 async function publishTo(
@@ -62,13 +63,26 @@ async function publishTo(
     const [answer] = await pool.publish([relay], signed as never);
     return answer ?? { ok: false, from: relay };
   };
-  const sides = await Promise.all(
-    [first, own].map((relays) => publishUntilEnough(relays, send, { need: 1, timeoutMs: PUBLISH_TIMEOUT_MS })),
-  );
-  const accepted = sides.flatMap((side) => side.accepted).length;
-  const total = first.length + own.length;
+  const {
+    accepted: { length: accepted },
+    failed,
+    total,
+  } = await publishUntilEnough([...first, ...own], send, {
+    need: (_, { accepted, failed }) => {
+      const settled = (side: string[]) =>
+        side.some((url) => accepted.includes(url)) || side.every((url) => failed.some((f) => f.from === url));
+      return settled(first) && settled(own) ? 0 : Infinity;
+    },
+    timeoutMs: PUBLISH_TIMEOUT_MS,
+    giveUpMs: LAST_WAIT_MS,
+  });
   if (!accepted) {
-    throw new Error(sides.flatMap((side) => side.failed)[0]?.message || "No relay accepted the event");
+    throw new Error(
+      failed.find((f) => f.message && !saidNothing(f))?.message ||
+        (failed.some(saidNothing)
+          ? "The relays haven't answered yet. It may still go through, so check before you try again."
+          : "No relay accepted the event"),
+    );
   }
   eventStore.add(signed as never);
   return { accepted, total };
