@@ -2,6 +2,7 @@
 import { pool, fetchEventsByFilter } from "@/services/nostr";
 import { dedupeRelays, outboxRelays } from "@/lib/relayRouting";
 import { eventStore } from "@/lib/eventStore";
+import { publishUntilEnough } from "@/lib/publishQuorum";
 import { tagRelays } from "@/config/tagging";
 import type { NostrEvent } from "./shared";
 
@@ -42,17 +43,32 @@ export async function publishToOutbox(
   return publishTo(signed, also);
 }
 
+/** How long a relay that says nothing is waited for. It is still sent the event; it just holds nobody up. */
+const PUBLISH_TIMEOUT_MS = 8000;
+
+/**
+ * Send to `readers` (where this kind of record is looked for: the hub, or the
+ * index) and to the author's own write relays, and answer once one of each has
+ * taken it, or none of a side will. The rest are still being sent it: waiting
+ * for them held the button for as long as the slowest relay on the list.
+ */
 async function publishTo(
   signed: Record<string, unknown>,
-  more: string[],
+  readers: string[],
 ): Promise<{ accepted: number; total: number }> {
-  const author = signed.pubkey as string;
-  const relays = dedupeRelays([...(await outboxRelays(author, [])), ...more]);
-  const responses = await pool.publish(relays, signed as never);
-  const accepted = responses.filter((r) => r.ok).length;
-  const total = responses.length || relays.length;
+  const first = dedupeRelays(readers);
+  const own = (await outboxRelays(signed.pubkey as string, [])).filter((url) => !first.includes(url));
+  const send = async (relay: string) => {
+    const [answer] = await pool.publish([relay], signed as never);
+    return answer ?? { ok: false, from: relay };
+  };
+  const sides = await Promise.all(
+    [first, own].map((relays) => publishUntilEnough(relays, send, { need: 1, timeoutMs: PUBLISH_TIMEOUT_MS })),
+  );
+  const accepted = sides.flatMap((side) => side.accepted).length;
+  const total = first.length + own.length;
   if (!accepted) {
-    throw new Error(responses.find((r) => !r.ok)?.message || "No relay accepted the event");
+    throw new Error(sides.flatMap((side) => side.failed)[0]?.message || "No relay accepted the event");
   }
   eventStore.add(signed as never);
   return { accepted, total };
@@ -74,20 +90,28 @@ export const __confirmWait = { ms: 600 };
  * target — is read back by id from the relays every tag page reads, past the
  * local store, which holds our own publish whether a relay kept it or not. A
  * relay can take a moment to serve what it just took, so it is asked a few
- * times. `confirmed: false` is not a failure: the relays accepted it and we
- * could not see it there, which the caller says in those words.
+ * times. `confirmed` answering false is not a failure: the relays accepted it
+ * and we could not see it there, which the caller says in those words.
+ *
+ * `confirmed` is a promise, never rejected: the tagging is published when this
+ * returns, and looking for it, up to 9 s when it isn't there, is no reason to
+ * keep the person waiting. Until it answers, a caller says it is being saved,
+ * not that it was.
  */
-export async function readBack<T extends { published: { id: string }[]; failedAt?: unknown }>(
+export function readBack<T extends { published: { id: string }[]; failedAt?: unknown }>(
   result: T,
-): Promise<T & { confirmed: boolean }> {
+): T & { confirmed: Promise<boolean> } {
   const tagging = result.failedAt ? undefined : result.published[result.published.length - 1];
-  if (!tagging) return { ...result, confirmed: false };
+  return { ...result, confirmed: tagging ? isThere(tagging.id) : Promise.resolve(false) };
+}
+
+async function isThere(id: string): Promise<boolean> {
   for (let attempt = 0; attempt < CONFIRM_TRIES; attempt++) {
     if (attempt) await new Promise((resolve) => setTimeout(resolve, __confirmWait.ms));
     const found = await (
-      fetchEventsByFilter({ ids: [tagging.id] }, tagRelays(), CONFIRM_TIMEOUT_MS) as Promise<NostrEvent[]>
+      fetchEventsByFilter({ ids: [id] }, tagRelays(), CONFIRM_TIMEOUT_MS) as Promise<NostrEvent[]>
     ).catch(() => [] as NostrEvent[]);
-    if (found.some((e) => e.id === tagging.id)) return { ...result, confirmed: true };
+    if (found.some((e) => e.id === id)) return true;
   }
-  return { ...result, confirmed: false };
+  return false;
 }

@@ -551,7 +551,7 @@ export async function applyTagToEvent({
       hash8,
     },
   });
-  // Read back from the relays: whether it is there, not only whether one said OK.
+  // Read back from the relays, behind the answer: whether it is there, not only whether one said OK.
   return readBack(result);
 }
 

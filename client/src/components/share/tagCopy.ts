@@ -45,6 +45,15 @@ export const UNFINISHED_TAGGING = {
 };
 
 /**
+ * The relays took it, and it is being looked for there (services/tags readBack):
+ * said meanwhile, so "Tagged as" waits until that is known.
+ */
+export const savingToast = (label: string, vote = false) => ({
+  title: vote ? `Saving your vote on "${label}"` : `Saving "${label}"`,
+  description: "The relays took it. Checking that it's there.",
+});
+
+/**
  * The relays said OK and the tagging couldn't be read back from them
  * (services/tags readBack). Not a failure, not a success: said as what it is,
  * with what to do about it.

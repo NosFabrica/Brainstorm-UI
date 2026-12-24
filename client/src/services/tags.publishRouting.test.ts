@@ -14,14 +14,18 @@ import type { NostrEvent } from "nostr-tools";
 const VIEWER = "a".repeat(64);
 const HUB = "wss://hub.example/";
 
-const published = vi.hoisted(() => ({ relays: [] as string[][] }));
-const store = vi.hoisted(() => ({ held: new Map<string, unknown>() }));
+const published = vi.hoisted(() => ({
+  relays: [] as string[],
+  /** What a relay answers, when not an OK: a refusal, or a promise that never comes. */
+  answers: {} as Record<string, unknown>,
+}));
+const store = vi.hoisted(() => ({ held: new Map<string, unknown>(), added: [] as unknown[] }));
 
 vi.mock("@/services/nostr", () => ({
   pool: {
     publish: async (relays: string[]) => {
-      published.relays.push(relays);
-      return relays.map((from) => ({ ok: true, from, message: "" }));
+      published.relays.push(...relays);
+      return Promise.all(relays.map((from) => published.answers[from] ?? { ok: true, from, message: "" }));
     },
   },
   fetchEventsByFilter: async () => [],
@@ -48,7 +52,7 @@ vi.mock("@/lib/eventStore", () => ({
   eventStore: {
     getReplaceable: (kind: number, pubkey: string) => store.held.get(`${kind}:${pubkey}`),
     getEvent: () => undefined,
-    add: (event: unknown) => event,
+    add: (event: unknown) => (store.added.push(event), event),
     getByFilters: () => [],
     getTimeline: () => [],
   },
@@ -79,13 +83,15 @@ async function pin() {
   const { resetRelayRoutingCache } = await import("@/lib/relayRouting");
   resetRelayRoutingCache();
   await pinTag({ authorPubkey: VIEWER, slug: "musician", tagEventId: "f".repeat(64) });
-  return published.relays[0] ?? [];
+  return published.relays;
 }
 
 beforeEach(() => {
   vi.clearAllMocks();
   published.relays = [];
+  published.answers = {};
   store.held.clear();
+  store.added = [];
 });
 
 describe("which relays a tag publish reaches", () => {
@@ -114,6 +120,41 @@ describe("which relays a tag publish reaches", () => {
   });
 });
 
+describe("how long a tag publish is waited for", () => {
+  const never = new Promise(() => {});
+  const refused = { ok: false, message: "blocked: not here" };
+  const listOf = (...urls: string[]) => ({ ...relayList(), tags: urls.map((url) => ["r", url, "write"]) });
+
+  it("ends with the hub and one of the author's relays; a silent one is still sent to", async () => {
+    store.held.set(`10002:${VIEWER}`, listOf("wss://mine.example", "wss://slow.example"));
+    published.answers["wss://slow.example/"] = never;
+    expect(await pin()).toContain("wss://slow.example/");
+    expect(store.added).toHaveLength(1);
+  });
+
+  it("is not done while the hub, which every reader asks, hasn't answered", async () => {
+    store.held.set(`10002:${VIEWER}`, relayList());
+    let answer: (a: unknown) => void = () => {};
+    published.answers[HUB] = new Promise((r) => (answer = r));
+    let done = false;
+    const pinned = pin().then(() => (done = true));
+    await new Promise((r) => setTimeout(r, 20));
+    expect(done).toBe(false);
+    answer({ ok: true });
+    await pinned;
+  });
+
+  it("succeeds when one side refuses, and fails, storing nothing, when nobody takes it", async () => {
+    store.held.set(`10002:${VIEWER}`, relayList());
+    published.answers[HUB] = refused;
+    await pin();
+    store.added = [];
+    published.answers["wss://mine.example/"] = refused;
+    await expect(pin()).rejects.toThrow("blocked: not here");
+    expect(store.added).toHaveLength(0);
+  });
+});
+
 // A review (kind 34259) is not a list event: the hub refuses it. It goes to the reviewer's own write
 // relays and the index, where the other apps read reviews (the places and books contracts).
 describe("which relays a review publish reaches", () => {
@@ -124,7 +165,7 @@ describe("which relays a review publish reaches", () => {
     const { resetRelayRoutingCache } = await import("@/lib/relayRouting");
     resetRelayRoutingCache();
     await publishToOutbox(review, [INDEX]);
-    return published.relays[0] ?? [];
+    return published.relays;
   };
 
   it("is the author's own write relays and the index, never the hub", async () => {

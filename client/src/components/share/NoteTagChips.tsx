@@ -21,6 +21,7 @@ import {
   areasSavedToast,
   onlyViewerSees,
   taggedToast,
+  savingToast,
   unconfirmedToast,
   voteToast,
 } from "@/components/share/tagCopy";
@@ -280,8 +281,10 @@ function TagNoteButton({
         toast(vote ? UNSAVED_VOTE : UNFINISHED_TAGGING);
         return;
       }
+      // Accepted: the chip is on its way in. Said to be saving until it is found on the relays.
+      toast(savingToast(label, vote));
       // Accepted, and not there when read back: neither tagged nor failed.
-      if (result.confirmed === false) {
+      if ((await result.confirmed) === false) {
         toast(unconfirmedToast(label, vote));
         return;
       }

@@ -9,7 +9,7 @@ import { fireEvent, render, screen, waitFor, within } from "@testing-library/rea
 
 const h = vi.hoisted(() => ({
   read: vi.fn((..._a: unknown[]) => ({ data: { tags: [], mine: [], unverifiable: 0, trustUnverified: false } })),
-  publish: vi.fn(async (_vars: unknown) => ({}) as { failedAt?: string; confirmed?: boolean }),
+  publish: vi.fn(async (_vars: unknown) => ({}) as { failedAt?: string; confirmed?: Promise<boolean> }),
   toast: vi.fn(),
   apply: vi.fn((..._a: unknown[]) => ({ mutate: vi.fn(), mutateAsync: h.publish, isPending: false })),
   options: [] as unknown[],
@@ -310,7 +310,7 @@ describe("NoteTagChips — tagging a post asks first, as tagging a person does",
   // read back. That is not a failure and not a success, and the page claims neither.
   it("says a tagging it couldn't read back may not have saved, never that it was tagged", async () => {
     h.toast.mockClear();
-    h.publish.mockResolvedValueOnce({ confirmed: false });
+    h.publish.mockResolvedValueOnce({ confirmed: Promise.resolve(false) });
     render(<NoteTagChips eventId={ID} canTag />);
     await open();
     fireEvent.click(screen.getByTestId("note-tag-existing"));
@@ -319,6 +319,23 @@ describe("NoteTagChips — tagging a post asks first, as tagging a person does",
       expect(h.toast).toHaveBeenCalledWith(expect.objectContaining({ title: '"Bitcoin" may not have saved' })),
     );
     expect(h.toast).not.toHaveBeenCalledWith(expect.objectContaining({ title: 'Tagged as "Bitcoin"' }));
+  });
+
+  // Published in a moment, looked for on the relays for up to nine seconds more.
+  it("says it is saving, not tagged, until the tagging is found on the relays", async () => {
+    h.toast.mockClear();
+    let found: (there: boolean) => void = () => {};
+    h.publish.mockResolvedValueOnce({ confirmed: new Promise((r) => (found = r)) });
+    render(<NoteTagChips eventId={ID} canTag />);
+    await open();
+    fireEvent.click(screen.getByTestId("note-tag-existing"));
+    fireEvent.click(screen.getByTestId("note-tag-confirm-add"));
+    await waitFor(() => expect(h.toast).toHaveBeenCalledWith(expect.objectContaining({ title: 'Saving "Bitcoin"' })));
+    expect(h.toast).not.toHaveBeenCalledWith(expect.objectContaining({ title: 'Tagged as "Bitcoin"' }));
+    found(true);
+    await waitFor(() =>
+      expect(h.toast).toHaveBeenLastCalledWith(expect.objectContaining({ title: 'Tagged as "Bitcoin"' })),
+    );
   });
 
   it("says a vote on a tag already on the post as a vote, not as tagging it again", async () => {
