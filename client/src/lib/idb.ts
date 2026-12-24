@@ -48,3 +48,43 @@ export function transact<T>(
     });
   });
 }
+
+/**
+ * `transact` on one connection, kept open: opening the database costs more than
+ * most of the reads it serves. Dropped when the browser closes it or another
+ * tab needs a version change, and opened again on next use; so is one that
+ * failed to open.
+ */
+export function onOneConnection(open: () => Promise<IDBDatabase>, store: string) {
+  let connection: Promise<IDBDatabase> | null = null;
+  const connect = (): Promise<IDBDatabase> => {
+    connection ??= open().then((db) => {
+      const drop = () => {
+        connection = null;
+      };
+      db.onclose = drop;
+      db.onversionchange = () => {
+        drop();
+        db.close();
+      };
+      return db;
+    });
+    connection.catch(() => {
+      connection = null;
+    });
+    return connection;
+  };
+  return async <T>(
+    mode: IDBTransactionMode,
+    work: (s: IDBObjectStore, keep: (value: T) => void) => void,
+  ): Promise<T | undefined> => {
+    try {
+      return await transact<T>(await connect(), store, mode, work);
+    } catch (error) {
+      // A connection closed under us (InvalidStateError): once more, fresh.
+      if ((error as DOMException)?.name !== "InvalidStateError") throw error;
+      connection = null;
+      return transact<T>(await connect(), store, mode, work);
+    }
+  };
+}

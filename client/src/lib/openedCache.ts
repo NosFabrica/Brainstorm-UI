@@ -20,6 +20,7 @@ import {
   cacheAccount,
   NOTE_KINDS,
   device,
+  dropRows,
   holdEvents,
   noteUsed,
   rowAddress as addrOf,
@@ -31,7 +32,9 @@ import { deletions$, eventStore, isDeleted } from "./eventStore";
 import { requestAll } from "./relayRequest";
 import { PROFILE_RELAYS, SEARCH_RELAY } from "./relays";
 import { capMap } from "./boundedMap";
+import { whenIdle } from "./idle";
 import { isExpired } from "./nip40";
+import { inSlices } from "./slices";
 
 const ARTICLE = 30023;
 const PUBLICATION = 30040;
@@ -44,7 +47,7 @@ const OPENED = new Set([ARTICLE, PUBLICATION, LIST_HEADER, ...LIST_SETS, ...NOTE
 const MAX_CONTENT = 100_000;
 const MAX_TAGS = 2000;
 
-/** A copy no relay has sent for this long isn't shown: nothing says it still stands. */
+/** A copy no relay has sent for this long isn't shown, and leaves the device: nothing says it still stands. */
 export const OPENED_MAX_AGE_MS = 30 * 24 * 60 * 60 * 1000;
 /** A note's: they are the closest record of what was read, and are soon read no more. */
 export const NOTE_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000;
@@ -60,6 +63,10 @@ function worthKeeping(event: NostrEvent): boolean {
   if (event.tags.some((tag) => tag[0] === "-" && tag.length === 1)) return false;
   return event.content.length <= MAX_CONTENT && event.tags.length <= MAX_TAGS;
 }
+
+/** The rows of what was kept or shown this session, by event id: a deletion may name only that. */
+const rowOf = new Map<string, string>();
+const MAX_ROWS_KNOWN = 4000;
 
 const keeping = new Map<string, NostrEvent>();
 let keepTimer: ReturnType<typeof setTimeout> | undefined;
@@ -79,14 +86,9 @@ function flushKept(): void {
   const worth = batch.filter(worthKeeping);
   void holdEvents(worth, new Set(worth.map((event) => event.id)));
   // A list made private since, or grown too long: the public copy held of it goes.
-  forget(batch.filter((event) => !worth.includes(event)).map(addrOf));
-}
-
-function forget(addrs: string[]): void {
-  if (addrs.length)
-    void device()
-      ?.remove(addrs)
-      .catch(() => undefined);
+  void dropRows(batch.filter((event) => !worth.includes(event)).map(addrOf));
+  for (const event of worth) rowOf.set(event.id, addrOf(event));
+  capMap(rowOf, MAX_ROWS_KNOWN);
 }
 
 /** Ids put in the store from the device this session. */
@@ -131,16 +133,25 @@ const FEED_LOOK = 300;
 export async function showRecentNotes(authors: ReadonlySet<string>, since: number): Promise<void> {
   const s = device();
   if (!s || !authors.size) return;
-  await show(async () =>
-    (await s.newest(1, FEED_LOOK))
-      .filter((row) => authors.has(row.pubkey) && row.event?.created_at >= since)
-      .slice(0, FEED_NOTES),
+  await show(() =>
+    s.newest(1, FEED_NOTES, (row) => authors.has(row.pubkey) && row.event?.created_at >= since, FEED_LOOK),
   );
 }
 
-/** Notes a feed put on screen: kept, where a relay sent them (one off the device is there already). */
+/** Notes a feed has kept this session. */
+const keptShown = new Map<string, true>();
+
+/**
+ * Notes a feed put on screen: kept, where a relay sent them (one off the device is there already).
+ * Once each: a feed says so at every change of its rows, and that a note is still on screen is not
+ * a relay sending it again, which is what its age counts from.
+ */
 export function keepShownNotes(events: NostrEvent[]): void {
-  keepOpened(events.filter((event) => getSeenRelays(event)?.size));
+  if (!cacheAccount()) return;
+  const news = events.filter((event) => !keptShown.has(event.id) && getSeenRelays(event)?.size);
+  for (const event of news) keptShown.set(event.id, true);
+  capMap(keptShown, MAX_ROWS_KNOWN);
+  keepOpened(news);
 }
 
 async function show(read: () => Promise<CachedRow[]>): Promise<void> {
@@ -152,16 +163,21 @@ async function show(read: () => Promise<CachedRow[]>): Promise<void> {
     // Signed out, or another account in, while the device was read.
     if (cacheAccount() !== me) return;
     const shown: CachedRow[] = [];
-    for (const row of rows) {
+    const refused: string[] = [];
+    const add = (row: CachedRow) => {
       // Checked on the way in, as a relay's copy is: a bad signature or a deleted event isn't kept.
       const kept = eventStore.add(row.event);
-      if (!kept) forget([row.addr]);
+      if (!kept) refused.push(row.addr);
       else if (kept.id === row.event.id) {
         offDevice.set(kept.id, true);
+        rowOf.set(kept.id, row.addr);
         shown.push(row);
       }
-    }
+    };
+    if (!(await inSlices(rows, add, () => cacheAccount() === me))) return;
+    void dropRows(refused);
     capMap(offDevice, MAX_OFF_DEVICE);
+    capMap(rowOf, MAX_ROWS_KNOWN);
     noteUsed(shown);
     for (const { addr, event } of shown) askDeleted(addr, event);
   } catch {
@@ -200,9 +216,10 @@ function flushAskDeleted(): void {
     "#a",
     batch.filter(([, event]) => !NOTE_KINDS.has(event.kind)),
   );
+  // By id too, whatever the kind: a deletion of an article may name only the version it takes down.
   ask(
     "#e",
-    batch.filter(([, event]) => NOTE_KINDS.has(event.kind)).map(([, event]) => [event.id, event]),
+    batch.map(([, event]) => [event.id, event]),
   );
 }
 
@@ -213,16 +230,48 @@ function forgetDeleted(): void {
   listening = true;
   deletions$.subscribe(({ pointer }) => {
     if (cacheAccount())
-      forget(["identifier" in pointer ? `${pointer.kind}:${pointer.pubkey}:${pointer.identifier}` : `e:${pointer.id}`]);
+      void dropDeleted(
+        "identifier" in pointer
+          ? `${pointer.kind}:${pointer.pubkey}:${pointer.identifier}`
+          : (rowOf.get(pointer.id) ?? `e:${pointer.id}`),
+      );
   });
+}
+
+/** Read first: anyone can name anyone's event in a deletion, and the row may hold a later version. */
+async function dropDeleted(addr: string): Promise<void> {
+  const rows =
+    (await device()
+      ?.get([addr])
+      .catch(() => undefined)) ?? [];
+  await dropRows(rows.filter((row) => row.event && isDeleted(row.event)).map((row) => row.addr));
+}
+
+const SWEEP_EVERY_MS = 24 * 60 * 60 * 1000;
+let sweepTimer: ReturnType<typeof setTimeout> | undefined;
+
+/**
+ * Take off the device what is too old to be shown. Run when the app is opened signed in
+ * (services/storeHydration), and daily in a tab left open: a row nobody looks for again would
+ * otherwise stay until its kind's quota pushed it out.
+ */
+export async function sweepOpened(): Promise<void> {
+  clearTimeout(sweepTimer);
+  const s = device();
+  if (!s || !cacheAccount()) return;
+  sweepTimer = setTimeout(() => whenIdle(() => void sweepOpened()), SWEEP_EVERY_MS);
+  for (const kind of OPENED) await dropRows(await s.unconfirmed(kind, Date.now() - maxAge(kind)).catch(() => []));
 }
 
 whenCacheCleared(() => {
   clearTimeout(keepTimer);
   clearTimeout(deletedTimer);
+  clearTimeout(sweepTimer);
   keepTimer = deletedTimer = undefined;
   keeping.clear();
   askingDeleted.clear();
   askedDeleted.clear();
   offDevice.clear();
+  rowOf.clear();
+  keptShown.clear();
 });

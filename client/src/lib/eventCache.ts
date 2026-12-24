@@ -57,7 +57,7 @@ import type { NostrEvent } from "nostr-tools";
 
 import { getSeenRelays } from "applesauce-core/helpers/relays";
 
-import { openDb as openIdb, transact } from "./idb";
+import { onOneConnection, openDb as openIdb } from "./idb";
 import { eventStore, relayConfirmed$ } from "./eventStore";
 import { loadKnownFollowList } from "./followStore";
 import { parseRelayList } from "./relayList";
@@ -286,8 +286,10 @@ export interface CacheStore {
   count: (kind: number) => Promise<number>;
   /** The `n` least recently used of one kind. */
   oldest: (kind: number, n: number) => Promise<string[]>;
-  /** The `n` most recently used of one kind. */
-  newest: (kind: number, n: number) => Promise<CachedRow[]>;
+  /** The `n` most recently used of one kind that are `wanted`, looking through `look` rows at most. */
+  newest: (kind: number, n: number, wanted?: (row: CachedRow) => boolean, look?: number) => Promise<CachedRow[]>;
+  /** The rows of one kind no relay has sent since `before`. */
+  unconfirmed: (kind: number, before: number) => Promise<string[]>;
   remove: (addrs: string[]) => Promise<void>;
   clear: () => Promise<void>;
 }
@@ -348,41 +350,8 @@ const ofKind = (kind: number) => IDBKeyRange.bound([kind], [kind, []]);
 
 function indexedDbStore(): CacheStore | null {
   if (typeof indexedDB === "undefined") return null;
-  // One connection, kept open: every loader batch, author-queue batch and
-  // write batch comes through here, and opening the database costs more than
-  // most of the reads it serves. Dropped when the browser closes it or another
-  // tab needs a version change, and reopened on next use.
-  let connection: Promise<IDBDatabase> | null = null;
-  const connect = (): Promise<IDBDatabase> => {
-    connection ??= open().then((db) => {
-      const drop = () => {
-        connection = null;
-      };
-      db.onclose = drop;
-      db.onversionchange = () => {
-        drop();
-        db.close();
-      };
-      return db;
-    });
-    connection.catch(() => {
-      connection = null;
-    });
-    return connection;
-  };
-  const run = async <T>(
-    mode: IDBTransactionMode,
-    work: (s: IDBObjectStore, keep: (value: T) => void) => void,
-  ): Promise<T | undefined> => {
-    try {
-      return await transact<T>(await connect(), STORE, mode, work);
-    } catch (error) {
-      // A connection closed under us (InvalidStateError): once more, fresh.
-      if ((error as DOMException)?.name !== "InvalidStateError") throw error;
-      connection = null;
-      return transact<T>(await connect(), STORE, mode, work);
-    }
-  };
+  // Every loader batch, author-queue batch and write batch comes through here.
+  const run = onOneConnection(open, STORE);
 
   return {
     // One transaction for the whole set, one lookup per coordinate inside it:
@@ -436,15 +405,32 @@ function indexedDbStore(): CacheStore | null {
         };
       })) ?? [],
 
-    newest: async (kind, n) =>
+    newest: async (kind, n, wanted = () => true, look = Infinity) =>
       (await run<CachedRow[]>("readonly", (s, keep) => {
         const rows: CachedRow[] = [];
+        let left = look;
         keep(rows);
         const cursor = s.index(BY_KIND).openCursor(ofKind(kind), "prev");
         cursor.onsuccess = () => {
           const c = cursor.result;
-          if (!c || rows.length >= n) return;
-          rows.push(c.value as CachedRow);
+          if (!c) return;
+          const row = c.value as CachedRow;
+          if (wanted(row)) rows.push(row);
+          if (rows.length < n && --left > 0) c.continue();
+        };
+      })) ?? [],
+
+    // Read through a row at a time: the index knows when one was last used, not how old it is.
+    unconfirmed: async (kind, before) =>
+      (await run<string[]>("readonly", (s, keep) => {
+        const addrs: string[] = [];
+        keep(addrs);
+        const cursor = s.index(BY_KIND).openCursor(ofKind(kind));
+        cursor.onsuccess = () => {
+          const c = cursor.result;
+          if (!c) return;
+          const row = c.value as StoredRow;
+          if ((row.learned ?? row.at) <= before) addrs.push(row.addr);
           c.continue();
         };
       })) ?? [],
@@ -737,6 +723,15 @@ const NONE: ReadonlySet<string> = new Set();
 const rowCounts = new Map<number, number>();
 let flushesSinceCount = 0;
 const RECOUNT_EVERY = 20;
+
+/** Take rows off the device: the counts above no longer hold. */
+export async function dropRows(addrs: string[]): Promise<void> {
+  if (!addrs.length) return;
+  await device()
+    ?.remove(addrs)
+    .catch(() => undefined);
+  rowCounts.clear();
+}
 
 async function heldCount(s: CacheStore, kind: number, added: number): Promise<number> {
   if (++flushesSinceCount >= RECOUNT_EVERY) {

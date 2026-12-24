@@ -11,7 +11,14 @@ const ask = vi.hoisted(() => vi.fn(async (..._a: unknown[]): Promise<unknown[]> 
 vi.mock("./relayRequest", () => ({ requestAll: ask, requestNewest: async () => undefined }));
 vi.mock("./loaders", () => ({ loadReplaceable: async () => undefined }));
 
-import { __resetEventCache, __useCacheStore, clearEventCache, device, hydrateEventStore } from "./eventCache";
+import {
+  __resetEventCache,
+  __useCacheStore,
+  clearEventCache,
+  device,
+  hydrateEventStore,
+  type StoredRow,
+} from "./eventCache";
 import { eventStore } from "./eventStore";
 import {
   keepOpened,
@@ -21,6 +28,7 @@ import {
   OPENED_MAX_AGE_MS,
   showOpened,
   showRecentNotes,
+  sweepOpened,
 } from "./openedCache";
 
 const ME = getPublicKey(generateSecretKey());
@@ -94,6 +102,53 @@ describe("what the reader opened", () => {
     expect(ask.mock.calls[0][1]).toEqual({ kinds: [5], authors: [author], "#a": [at(30023)] });
     expect(inStore(30023)).toBeUndefined();
     await vi.waitFor(async () => expect(await onDevice(30023)).toBeUndefined());
+  });
+
+  it.each([true, false])("a deletion that names only its id does so too (seen this visit: %s)", async (early) => {
+    const event = signed(30023);
+    await visited(event);
+    const deletion = signed(5, "", 2000, [["e", event.id]]);
+    if (early) eventStore.add(deletion);
+    else
+      ask.mockImplementation(
+        async (_relays, filter) => ((filter as object)["#e" as never] && eventStore.add(deletion), []),
+      );
+    await showOpened([at(30023)]);
+    await vi.advanceTimersByTimeAsync(400);
+    ask.mockImplementation(async () => []);
+    expect(inStore(30023)).toBeUndefined();
+    await vi.waitFor(async () => expect(await onDevice(30023)).toBeUndefined());
+    // A relay behind on deletions sends it once more: not kept again.
+    keepOpened([event]);
+    await vi.advanceTimersByTimeAsync(2500);
+    expect(await onDevice(30023)).toBeUndefined();
+  });
+
+  it("isn't dropped for a deletion by someone else", async () => {
+    const event = signed(30023);
+    await visited(event);
+    eventStore.add(signed(5, "", 2000, [["e", event.id]], generateSecretKey()));
+    await vi.advanceTimersByTimeAsync(400);
+    expect((await onDevice(30023))?.id).toBe(event.id);
+  });
+
+  it("leaves the device once too old to be shown, nobody having looked for it", async () => {
+    const [article, note] = [signed(30023), signed(1, "read once", 1000, [])];
+    const held = async (addr: string) => (await device()!.get([addr])).length;
+    await visited(article);
+    keepOpened([note]);
+    await vi.advanceTimersByTimeAsync(2500);
+    await vi.waitFor(async () => expect(await held(`e:${note.id}`)).toBe(1));
+    const sweep = async (after: number) => {
+      vi.setSystemTime(Date.now() + after);
+      sweepOpened();
+      await vi.advanceTimersByTimeAsync(2500);
+    };
+    await sweep(NOTE_MAX_AGE_MS + 1);
+    await vi.waitFor(async () => expect(await held(`e:${note.id}`)).toBe(0));
+    expect(await held(at(30023))).toBe(1);
+    await sweep(OPENED_MAX_AGE_MS);
+    await vi.waitFor(async () => expect(await held(at(30023))).toBe(0));
   });
 
   it("refuses a row whose signature doesn't check out, or that sits under another address", async () => {
@@ -170,6 +225,26 @@ describe("notes", () => {
     vi.setSystemTime(Date.now() + 120_000);
     await showOpened([`e:${event.id}`]);
     expect(eventStore.getEvent(event.id)).toBeUndefined();
+  });
+
+  it("nor does showing one again that a relay sent days ago", async () => {
+    const event = note();
+    addSeenRelay(event, "wss://a.example");
+    eventStore.add(event);
+    const learned = async () => ((await device()!.get([`e:${event.id}`]))[0] as StoredRow | undefined)?.learned;
+    keepShownNotes([event]);
+    await vi.advanceTimersByTimeAsync(2500);
+    await vi.waitFor(async () => expect(await learned()).toBeDefined());
+    const first = await learned();
+    vi.setSystemTime(Date.now() + 5 * 24 * 3600_000);
+    keepShownNotes([event]);
+    // Written in the same go, so it being there says the other was dealt with.
+    const other = note();
+    addSeenRelay(other, "wss://a.example");
+    keepShownNotes([other]);
+    await vi.advanceTimersByTimeAsync(2500);
+    await vi.waitFor(async () => expect(await device()!.get([`e:${other.id}`])).toHaveLength(1));
+    expect(await learned()).toBe(first);
   });
 
   it("never hold a private message, and are wiped at sign-out", async () => {

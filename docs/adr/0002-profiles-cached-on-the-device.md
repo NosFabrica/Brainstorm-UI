@@ -72,9 +72,12 @@ the bar above, on terms of their own:
 - **Shown, never answered with.** The copy goes to the EventStore while the
   relays are asked exactly as before; it shortens no ask and is not that ask's
   answer.
-- **A deletion is asked for** whenever one is shown, since a relay that dropped
-  an event says nothing about it, and a copy no relay has sent for 30 days isn't
-  shown.
+- **A deletion is asked for** whenever one is shown, by address and by id (it may
+  name either), since a relay that dropped an event says nothing about it.
+- **For 30 days** since a relay last sent it. An older copy isn't shown, and
+  leaves the device: every opened kind is looked through once the browser is idle
+  after the app is opened signed in, and daily in a tab left open
+  (`sweepOpened`).
 - **Never the signed-in account's own.** Editing one starts from the store's
   copy, and that must have come from a relay.
 - **A list set only while its content is empty.** The content is its owner's
@@ -96,7 +99,8 @@ out, and each is met another way. A note has no newer version, so nothing would
 ever correct a held one: the only change it can have is its deletion, which is
 asked for each time one is shown. And notes have no bound: the quota and the
 week are one, counted from when a relay last sent the note, which showing it
-does not renew.
+does not renew: the feed keeps each of its notes once a session. Past the week a
+note is taken off the device, as the rest are past their 30 days.
 
 **The privacy cost is real.** A profile on the device says whose name appeared
 somewhere; a note says what was read, and in which week. Until now that was only
