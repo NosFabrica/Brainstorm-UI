@@ -272,7 +272,7 @@ export function LineMenu({
           type="button"
           aria-label="Format or insert"
           title="Format or insert"
-          className="flex h-8 w-8 items-center justify-center rounded-full border border-border bg-card text-slate-500 shadow-sm hover:border-brand-primary/50 hover:text-brand-link focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-primary/50 data-[state=open]:text-brand-link dark:text-slate-300"
+          className="relative flex h-8 w-8 items-center justify-center rounded-full border border-border bg-card text-slate-500 shadow-sm after:absolute after:-inset-1.5 after:content-[''] hover:border-brand-primary/50 hover:text-brand-link focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-primary/50 data-[state=open]:text-brand-link dark:text-slate-300"
         >
           <Plus className={cn("h-4 w-4 transition-transform motion-reduce:transition-none", open && "rotate-45")} />
         </button>

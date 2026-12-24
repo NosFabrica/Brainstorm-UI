@@ -512,10 +512,10 @@ export function AccountMenuBody({
         {FEATURES.articles && (
           <MenuRow
             icon={PenLine}
-            label="Write"
-            to="/write"
-            onClick={() => onNavigate("/write")}
-            testId="dropdown-write"
+            label="Create"
+            to="/create"
+            onClick={() => onNavigate("/create")}
+            testId="dropdown-create"
           />
         )}
         <MenuRow

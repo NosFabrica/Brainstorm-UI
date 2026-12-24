@@ -27,7 +27,7 @@ export type OnScreen =
   | { kind: "search"; query: string; tab: string }
   /** One of the house dictionary's lists, by its name. */
   | { kind: "list"; name: string }
-  /** An article of their own being written (/write), by its draft: read and changed by lib/assistant/articles. */
+  /** An article of their own being written (/create), by its draft: read and changed by lib/assistant/articles. */
   | { kind: "article"; id: string; title: string; begun: boolean };
 
 /** What the screen capability reads. An article being written has a capability of its own. */

@@ -7,7 +7,7 @@
  * page. Light on purpose: for anyone it isn't for yet, nothing more loads.
  * On its own page (/assistant) it draws itself there, full size, and is no
  * drawer: the page hands it the element (hooks/useAssistantPage). A page with room for it beside its
- * own work (/write) hands it that, and has its own button to it.
+ * own work (/create) hands it that, and has its own button to it.
  *
  * It adds to every list that's on (readyLists), in the one conversation. A
  * list's own page says it's the one on screen (`useAssistant().setPageList`),

@@ -65,6 +65,8 @@ const NAMESPACES = {
   brainstorm_answer_drafts: "session",
   // Articles being written (lib/articles/drafts): days of work, so signing out doesn't end them.
   brainstorm_article_drafts: "device",
+  // And posts (lib/postDrafts): they say they are saved.
+  brainstorm_post_drafts: "device",
   // What this device last met of their shared copies, and whether an outside signer may sync them
   // (lib/articles/drafts `SyncRow`).
   brainstorm_article_sync: "device",
