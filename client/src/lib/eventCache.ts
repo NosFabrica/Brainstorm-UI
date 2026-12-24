@@ -39,6 +39,9 @@
  *   dropped on sign-out with the rest, and an edit still reads the relays
  *   before it builds on a copy (services/observerSchedule).
  *
+ * - **What the reader opened** (articles, list headers, public list sets), only
+ *   while signed in: lib/openedCache, in the same database under the same quotas.
+ *
  * What may NOT be kept: kind 30078. It is per-account data encrypted to self
  * and scoped by an `authors` filter alone, so persisting it would carry one
  * account's ciphertext across a switch into shared browser storage. (The
@@ -126,7 +129,20 @@ const CACHED = new Set(CACHED_KINDS);
  * push out the names of people the reader sees every day. Follow lists run to
  * 200 KB apiece, so few are kept.
  */
-const QUOTA: Record<number, number> = { 0: 2000, 3: 200, 10002: 1000, 10040: 300, 10050: 300 };
+const QUOTA: Record<number, number> = {
+  0: 2000,
+  3: 200,
+  10002: 1000,
+  10040: 300,
+  10050: 300,
+  // What was opened (lib/openedCache).
+  30023: 200,
+  30040: 100,
+  39998: 300,
+  30000: 100,
+  30003: 100,
+  30004: 100,
+};
 /** The account's own kinds: one row per account that signed in here. */
 const OWN_QUOTA = 50;
 export const quotaOf = (kind: number): number => QUOTA[kind] ?? OWN_QUOTA;
@@ -236,7 +252,7 @@ export interface CachedRow {
  * eviction order (and what the indexes are over), and `learned` is its age. One
  * from before the two were told apart has only `at`, which was both.
  */
-interface StoredRow extends CachedRow {
+export interface StoredRow extends CachedRow {
   learned?: number;
 }
 
@@ -420,7 +436,7 @@ function indexedDbStore(): CacheStore | null {
   };
 }
 
-function device(): CacheStore | null {
+export function device(): CacheStore | null {
   if (store === undefined) {
     try {
       store = indexedDbStore();
@@ -485,7 +501,7 @@ export function deviceLearnedAt(event: NostrEvent): number | undefined {
 const used = new Map<string, RowTouch>();
 let useTimer: ReturnType<typeof setTimeout> | undefined;
 
-function noteUsed(rows: CachedRow[]): void {
+export function noteUsed(rows: CachedRow[]): void {
   const now = Date.now();
   for (const { addr, event, at } of rows)
     if (at < now - USE_GRAIN_MS) used.set(addr, { addr, id: event.id, used: now });
@@ -640,10 +656,15 @@ async function refreshStale(rows: CachedRow[]): Promise<void> {
  * evicted. `confirmed` names (by id) the ones a relay sent: the copy already
  * held is that old no longer.
  */
-export async function writeEvents(events: NostrEvent[], confirmed: ReadonlySet<string> = NONE): Promise<void> {
+export function writeEvents(events: NostrEvent[], confirmed: ReadonlySet<string> = NONE): Promise<void> {
+  return holdEvents(events.filter(keepable), confirmed);
+}
+
+/** `writeEvents` for events already judged worth keeping. */
+export async function holdEvents(worth: NostrEvent[], confirmed: ReadonlySet<string>): Promise<void> {
   const s = device();
-  const worth = events.filter(keepable);
   if (!s || worth.length === 0) return;
+  const era = clears;
   try {
     const addrs = worth.map(coordinate);
     const held = new Map((await s.get(addrs)).map((row) => [row.addr, row.event]));
@@ -659,9 +680,11 @@ export async function writeEvents(events: NostrEvent[], confirmed: ReadonlySet<s
       .filter((event) => beats(event, held.get(coordinate(event))))
       .map((event) => ({ addr: coordinate(event), pubkey: event.pubkey, kind: event.kind, event, at, learned: at }));
     const renewed = worth.filter((event) => confirmed.has(event.id) && held.get(coordinate(event))?.id === event.id);
+    // Signed out while the device was being read: nothing of that session goes back.
+    if (era !== clears) return;
     if (renewed.length)
       await s.touch(renewed.map((event) => ({ addr: coordinate(event), id: event.id, used: at, learned: at })));
-    if (rows.length === 0) return;
+    if (rows.length === 0 || era !== clears) return;
     await s.put(rows);
     const added = new Map<number, Set<string>>();
     for (const { addr, kind } of rows) {
@@ -705,6 +728,16 @@ async function heldCount(s: CacheStore, kind: number, added: number): Promise<nu
 
 let hydration: Promise<number> | null = null;
 let hydratingFor: string | null = null;
+
+/** The account the cache is up for: null signed out. */
+export const cacheAccount = (): string | null => hydratingFor;
+
+/** How many times the cache was cleared, and who else must drop what they hold for it. */
+let clears = 0;
+const onClear = new Set<() => void>();
+export function whenCacheCleared(drop: () => void): void {
+  onClear.add(drop);
+}
 
 /** Long enough for a disk read, short enough that nobody stares at a spinner. */
 const HYDRATION_DEADLINE_MS = 1500;
@@ -939,6 +972,8 @@ export async function clearEventCache(): Promise<void> {
   // The writer first: it batches, so clearing without stopping it lets the
   // in-flight batch write the trail straight back after sign-out wiped it.
   stopWriting?.();
+  clears++;
+  onClear.forEach((drop) => drop());
   refreshedAt.clear();
   hydration = null;
   hydratingFor = null;
@@ -1004,6 +1039,7 @@ export function __resetEventCache(): void {
   forgetUsed();
   rowCounts.clear();
   flushesSinceCount = 0;
+  onClear.forEach((drop) => drop());
   stopWriting?.();
   stopWriting = null;
 }

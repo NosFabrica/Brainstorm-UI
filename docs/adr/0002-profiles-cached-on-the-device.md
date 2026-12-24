@@ -63,6 +63,28 @@ daily was the first evicted. They are told apart now:
   relay lists, 200 follow lists (they run to 200 KB), 300 each of the rest. A
   crowd of strangers' relay lists no longer costs anyone their friends' names.
 
+**Amended (2026-12-24), what was opened.** Articles (30023), publications
+(30040), list headers (39998) and public list sets (30000, 30003, 30004) a
+reader opened, or that a page they opened showed by address, are kept as well
+(`lib/openedCache.ts`), so a reload paints them instead of a spinner. They meet
+the bar above, on terms of their own:
+
+- **Shown, never answered with.** The copy goes to the EventStore while the
+  relays are asked exactly as before; it shortens no ask and is not that ask's
+  answer.
+- **A deletion is asked for** whenever one is shown, since a relay that dropped
+  an event says nothing about it, and a copy no relay has sent for 30 days isn't
+  shown.
+- **Never the signed-in account's own.** Editing one starts from the store's
+  copy, and that must have come from a relay.
+- **A list set only while its content is empty.** The content is its owner's
+  private part. One made private later takes the public copy with it.
+- **Only while signed in**, read on demand and never at boot, and wiped at
+  sign-out: which pages someone opened is a browsing trail.
+
+Scores are not kept. They are answers of our API, not signed events: nothing on
+the device could tell a forged or outdated one from a real one.
+
 ## Considered options
 
 **`EventStore`'s own `database` option** is the obvious door, and it is shut:
