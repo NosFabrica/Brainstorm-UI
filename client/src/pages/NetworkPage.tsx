@@ -15,6 +15,7 @@ import { DeferredSessionNotice } from "@/components/DeferredSession";
 import { getProfileContent, isValidProfile, type ProfileContent } from "applesauce-core/helpers/profile";
 import { isAuthRedirecting } from "@/services/api";
 import {
+  useSelfFlaggedCount,
   useSelfOverview,
   useSelfStats,
   useSelfConnections,
@@ -175,6 +176,7 @@ export default function NetworkPage() {
   const house = perspective.house;
 
   const overviewQuery = useSelfOverview(user?.pubkey, { house });
+  const flaggedCount = useSelfFlaggedCount(user?.pubkey, { house, enabled: activeGroup === "flagged" });
   // Preset-driven server-side, so nothing preset-shaped rides the queryKey —
   // a preset change invalidates instead (`invalidatePresetDrivenReads`).
   const statsQuery = useSelfStats(user?.pubkey, { house });
@@ -404,9 +406,8 @@ export default function NetworkPage() {
 
   const getGroupCount = useCallback(
     (key: GroupKey): number => {
-      // "flagged" comes from overview.flagged_count (DISTINCT across all
-      // relationships, computed server-side).
-      if (key === "flagged") return overviewQuery.data?.data?.flagged_count ?? 0;
+      // DISTINCT across all relationships, computed server-side.
+      if (key === "flagged") return flaggedCount ?? 0;
       // Always source section header counts from overview/stats (server-side
       // totals), independent of whether the section's items have been fetched.
       const counts = overviewQuery.data?.data?.counts;
@@ -418,7 +419,7 @@ export default function NetworkPage() {
       }
       return counts?.[key] ?? 0;
     },
-    [verifiedOnly, overviewQuery.data, statsQuery.data],
+    [verifiedOnly, flaggedCount, overviewQuery.data, statsQuery.data],
   );
 
   // The active section's npubs, encoded once per list rather than once per row
@@ -600,7 +601,7 @@ export default function NetworkPage() {
       ? visiblePubkeys.length
       : (serverFilteredTotal ??
         (activeGroup === "flagged"
-          ? (overviewQuery.data?.data?.flagged_count ?? 0)
+          ? (flaggedCount ?? 0)
           : verifiedOnly
             ? (statsQuery.data?.data?.[activeGroup]?.verified ?? 0)
             : (overviewQuery.data?.data?.counts?.[activeGroup] ?? 0)));
@@ -615,6 +616,7 @@ export default function NetworkPage() {
     trustFilter,
     verifiedOnly,
     activeGroup,
+    flaggedCount,
     overviewQuery.data,
     statsQuery.data,
     activeConn?.data?.pages,

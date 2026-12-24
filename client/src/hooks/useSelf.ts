@@ -1,7 +1,7 @@
 import { useQuery, useInfiniteQuery, keepPreviousData } from "@tanstack/react-query";
 import { apiClient } from "@/services/api";
 import { useHasSession } from "@/hooks/useHasSession";
-import { historyOptions, overviewOptions, statsOptions } from "@/services/queries/userReads";
+import { flaggedCountOptions, historyOptions, overviewOptions, statsOptions } from "@/services/queries/userReads";
 
 type ConnectionKind = "followed_by" | "following" | "muted_by" | "muting" | "reported_by" | "reporting" | "flagged";
 
@@ -14,6 +14,14 @@ const NEXT_PAGE_LIMIT = 100;
  */
 export function useSelfOverview(pubkey: string | undefined, opts?: { house?: boolean }) {
   return useQuery({ ...overviewOptions(pubkey ?? "", opts?.house ? "house" : "viewer"), enabled: !!pubkey });
+}
+
+/** How many people around the reader are flagged; undefined until it is known (slow on a large account). */
+export function useSelfFlaggedCount(pubkey: string | undefined, opts?: { house?: boolean; enabled?: boolean }) {
+  return useQuery({
+    ...flaggedCountOptions(pubkey ?? "", opts?.house ? "house" : "viewer"),
+    enabled: !!pubkey && (opts?.enabled ?? true),
+  }).data;
 }
 
 export function useSelfHistory(pubkey: string | undefined) {

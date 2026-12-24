@@ -84,6 +84,7 @@ vi.mock("@/components/network/NetworkProfileCard", () => ({
 }));
 vi.mock("@/hooks/useSelf", async (orig) => ({
   ...(await orig<Record<string, unknown>>()),
+  useSelfFlaggedCount: () => undefined,
   useSelfOverview: () => ({ data: { data: { counts: { followed_by: 2, following: 1 } } }, isLoading: false }),
   useSelfStats: () => ({ data: undefined, isLoading: false }),
   useSelfConnections: (_pk: string, kind: string, opts: { enabled?: boolean; house?: boolean }) => {

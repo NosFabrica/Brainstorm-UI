@@ -55,11 +55,27 @@ export function overviewKey(pubkey: string, pov: Pov) {
   return [OVERVIEW_BASE, pubkey.toLowerCase(), resolvePov(pov)] as const;
 }
 
-/** `GET /user/{pk}/overview`: influence, the six relationship counts, the subject's own tier and flag verdicts. */
+/**
+ * `GET /user/{pk}/overview`: influence, the six relationship counts, the subject's own tier and flag verdicts.
+ * Without `flagged_count`, which is slow and read by two pages (`flaggedCountOptions`).
+ */
 export function overviewOptions(pubkey: string, pov: Pov) {
   return queryOptions({
     queryKey: overviewKey(pubkey, pov),
     queryFn: ({ queryKey }): Promise<Envelope> => apiClient.getUserOverview(pubkey, { house: queryKey[2] === "house" }),
+    enabled: !!pubkey,
+    staleTime: PERSON_READ_STALE_MS,
+    retry: false,
+  });
+}
+
+/** How many of the people around them are flagged: a read of its own, so nothing else waits on it. */
+export function flaggedCountOptions(pubkey: string, pov: Pov) {
+  return queryOptions({
+    queryKey: [...overviewKey(pubkey, pov), "flagged"] as const,
+    queryFn: ({ queryKey }): Promise<Envelope> =>
+      apiClient.getUserOverview(pubkey, { house: queryKey[2] === "house", flaggedCount: true }),
+    select: (envelope: Envelope): number | null => envelope?.data?.flagged_count ?? null,
     enabled: !!pubkey,
     staleTime: PERSON_READ_STALE_MS,
     retry: false,
