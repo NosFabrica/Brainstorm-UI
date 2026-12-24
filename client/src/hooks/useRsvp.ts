@@ -1,7 +1,7 @@
 /** The reader's answer to an event (services/rsvp): what it is, and giving, changing or taking it back. */
 import { useCallback, useEffect, useState } from "react";
 import { useActiveAccountDisplay } from "@/hooks/useActiveAccountDisplay";
-import { rsvpAskKey } from "@/hooks/useEventRsvps";
+import { rsvpAskKey, rsvpPageAskKey } from "@/hooks/useEventRsvps";
 import { forget } from "@/lib/askOnce";
 import { fetchMyRsvp, publishRsvp, rememberMyRsvp, withdrawRsvp, type MyRsvp } from "@/services/rsvp";
 
@@ -51,7 +51,9 @@ export function useRsvp(event: CalendarLike): Rsvp {
         if (sent.success) {
           rememberMyRsvp(event, me, now);
           // Who is going has changed: read again on the next look, not from what is held.
-          forget(rsvpAskKey(`${event.kind}:${event.pubkey}:${event.tags.find((t) => t[0] === "d")?.[1] ?? ""}`));
+          const address = `${event.kind}:${event.pubkey}:${event.tags.find((t) => t[0] === "d")?.[1] ?? ""}`;
+          forget(rsvpAskKey(address));
+          forget(rsvpPageAskKey(address));
           setMine(now);
         } else setFailed(true);
       } finally {

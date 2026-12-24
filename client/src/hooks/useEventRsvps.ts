@@ -7,8 +7,10 @@ export const RSVP_SETTLE_MS = 400;
 /** How long an answer stands before the relay is asked again. */
 const RSVP_WINDOW = { minMs: 5 * 60_000 };
 
-/** The ask an event's RSVPs are kept under: the results' cards' and its own page's, one between them. */
+/** The ask an event's RSVPs are kept under for the results' cards, asked for many events under one limit. */
 export const rsvpAskKey = (address: string) => `event-rsvps:${address}`;
+/** The event's own page's: asked for it alone, so a well-attended event is counted in full. */
+export const rsvpPageAskKey = (address: string) => `event-rsvps-page:${address}`;
 
 const rsvpsIn = (answer: unknown, address: string): EventRsvps | undefined =>
   answer instanceof Map ? (answer as Map<string, EventRsvps>).get(address) : undefined;

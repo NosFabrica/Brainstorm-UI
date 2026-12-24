@@ -4,8 +4,9 @@ import { nip19 } from "nostr-tools";
 import { Calendar, CalendarPlus, CalendarX, MapPin, ExternalLink, PlayCircle, ChevronDown } from "lucide-react";
 import { Link } from "wouter";
 import { decodeGeohash, osmEmbedUrl, osmPageUrl } from "@/lib/geohash";
+import { lastAnswer } from "@/lib/askOnce";
 import { useAskedAnswer } from "@/hooks/useAskedAnswer";
-import { rsvpAskKey } from "@/hooks/useEventRsvps";
+import { rsvpAskKey, rsvpPageAskKey } from "@/hooks/useEventRsvps";
 import { useEventCalendars } from "@/hooks/useEventCalendars";
 import { useWotItems } from "@/hooks/useWotItems";
 import {
@@ -124,8 +125,10 @@ export function EventHero({ event }: { event: MinimalEvent }) {
       : null;
   const calendars = useEventCalendars(d ? address : null);
 
-  // The host and the guests' faces.
-  const rsvps = useAskedAnswer(rsvpAskKey(address), () => fetchEventRsvps([address]))?.get(address);
+  // The host and the guests' faces: what a card counted, until the page's own count is here.
+  const asked = useAskedAnswer(rsvpPageAskKey(address), () => fetchEventRsvps([address]));
+  const carded = lastAnswer(rsvpAskKey(address)) as typeof asked;
+  const rsvps = (asked ?? carded)?.get?.(address);
   // "K you trust": who is going, through the reader's lens — the rule list items use (useWotItems).
   const going = useMemo(() => rsvps?.people ?? rsvps?.faces ?? [], [rsvps]);
   const goingPeople = useMemo(() => going.map((pubkey) => ({ pubkey })), [going]);
