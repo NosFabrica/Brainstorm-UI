@@ -1,8 +1,9 @@
-import { Suspense, useEffect, useLayoutEffect, useRef } from "react";
+import { Suspense, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Switch, Route, Redirect, useLocation, useParams } from "wouter";
 import { AccountsProvider, EventStoreProvider } from "applesauce-react/providers";
 import { accountManager } from "@/accounts";
 import { eventStore } from "@/services/nostr";
+import { demoDisplayRequested } from "@/lib/demoDisplay";
 import { stopAllMedia } from "@/lib/audioPlayer";
 import { installSoloPlayback } from "@/lib/playback";
 import { queryClient } from "./lib/queryClient";
@@ -41,6 +42,7 @@ import { UnlockModal } from "@/components/UnlockModal";
 import { PasskeyOffer } from "@/components/PasskeyOffer";
 import { CrossTabIdentity } from "@/components/CrossTabIdentity";
 import { SignerApprovalModal } from "@/components/SignerApprovalModal";
+import { SinceSignIn } from "@/components/SinceSignIn";
 import { RequireAuth } from "@/components/RequireAuth";
 import { ErrorBoundary } from "@/components/ErrorBoundary";
 import { TierThreeProvider } from "@/components/items/TierThreeProvider";
@@ -49,8 +51,8 @@ import { TierThreeProvider } from "@/components/items/TierThreeProvider";
 // guard is its own download.
 const AboutPage = lazyWithReload(() => import("@/pages/AboutPage"));
 // App-wide, but kept out of the entry chunk (ENTRY_BUDGET_GZ): the Observer's print job and
-// the Routstr purchase poller carry the schedule, print and Routstr code with them, and
-// the demo display switcher only shows on ?demo=display.
+// the Routstr purchase poller carry the schedule, print and Routstr code with them, for a
+// signed-in reader alone (SinceSignIn); the demo display switcher only loads on ?demo=display.
 const PrintJobHost = lazyWithReload(() =>
   import("@/components/frontPage/PrintJobHost").then((m) => ({ default: m.PrintJobHost })),
 );
@@ -353,6 +355,7 @@ const WARM_PAGES = {
 };
 
 function App() {
+  const [demoDisplay] = useState(demoDisplayRequested);
   // Their code arrives before the reader moves to them: the page, not the loading screen.
   useEffect(() => warmAppRoutes(WARM_PAGES, { active$: accountManager.active$ }), []);
   return (
@@ -374,10 +377,12 @@ function App() {
                 <CommandPalette />
                 <DmNotifications />
                 <Suspense fallback={null}>
-                  <PrintJobHost />
-                  {FEATURES.notices && <NoticesHost />}
-                  <RoutstrPurchaseHost />
-                  <DemoScoreDisplaySwitcher />
+                  <SinceSignIn>
+                    <PrintJobHost />
+                    {FEATURES.notices && <NoticesHost />}
+                    <RoutstrPurchaseHost />
+                  </SinceSignIn>
+                  {demoDisplay && <DemoScoreDisplaySwitcher />}
                 </Suspense>
                 <AppUpdatePrompt />
                 <InstallAppDialog />
