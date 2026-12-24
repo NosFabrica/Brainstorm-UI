@@ -966,13 +966,23 @@ describe("the topic panel", () => {
         wotFollowers: 42,
       },
     ]);
-    const onOpen = vi.fn();
+    // The results page's opener navigates (hooks/useOpenProfile), so the panel must not as well.
+    const onOpen = vi.fn((p: { npub: string }) => window.history.pushState({}, "", `/p/${p.npub}`));
     render(<KnowledgePanel query="david" pov="nosfabrica" onOpen={onOpen} />);
     const panel = await screen.findByTestId("search-knowledge-panel");
+    const before = window.history.length;
     fireEvent.click(screen.getByText("epileptologist"));
     expect(window.location.pathname).toBe("/p/npub1david");
     expect(onOpen).toHaveBeenCalledTimes(1);
     expect(panel.getAttribute("role")).toBe("link");
+    expect(window.history.length).toBe(before + 1);
+    // Its own link too: one step in history, so the first Back leaves the profile.
+    window.history.pushState({}, "", "/?q=david");
+    const atSearch = window.history.length;
+    fireEvent.click(screen.getByTestId("knowledge-panel-profile"));
+    expect(window.location.pathname).toBe("/p/npub1david");
+    expect(onOpen).toHaveBeenCalledTimes(2);
+    expect(window.history.length).toBe(atSearch + 1);
   });
 
   it("an active topic outranks even an exact-named person", async () => {
@@ -1531,7 +1541,8 @@ describe("the person panel's Selling row", () => {
           ]
         : [],
     );
-    render(<KnowledgePanel query="Barattolo" pov="nosfabrica" />);
+    const onOpen = vi.fn();
+    render(<KnowledgePanel query="Barattolo" pov="nosfabrica" onOpen={onOpen} />);
 
     const selling = await screen.findByTestId("person-selling");
     const rows = within(selling).getAllByTestId(/^person-selling-item-/);
@@ -1546,6 +1557,12 @@ describe("the person panel's Selling row", () => {
     expect(rows[0].getAttribute("href")).toMatch(/^\/e\//);
     expect(selling).not.toHaveTextContent("Venduta");
     expect(within(selling).getByTestId("person-selling-more").getAttribute("href")).toBe("/p/npub1barattolo/selling");
+    // The shop, not the profile and then the shop: one step in history.
+    const before = window.history.length;
+    fireEvent.click(within(selling).getByTestId("person-selling-more"));
+    expect(window.location.pathname).toBe("/p/npub1barattolo/selling");
+    expect(window.history.length).toBe(before + 1);
+    expect(onOpen).not.toHaveBeenCalled();
   });
 
   it("shows one row for a product published in several sizes, saying how many options", async () => {

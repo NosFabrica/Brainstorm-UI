@@ -219,6 +219,7 @@ function KnowledgePanelBody({
   onPerson?: (person: SearchResult | null) => void;
   /** The results page's tab switch: a content chip in the panel changes the tab in place. */
   onTab?: (tab: string) => void;
+  /** Opens a person's profile, navigating there itself. Without it the panel's links do. */
   onOpen?: (person: SearchResult) => void;
   /** A kind's own page (its card's See all): Places, for a town's places at the head of the panel. */
   onOpenKind?: (key: string) => void;
@@ -579,7 +580,6 @@ function KnowledgePanelBody({
                 </span>
                 <Link
                   href={`/p/${person.npub}/selling`}
-                  onClick={() => onOpen?.(person)}
                   className="text-[11px] font-medium text-brand-deep hover:underline dark:text-brand-link"
                   data-testid="person-selling-more"
                 >
@@ -638,7 +638,7 @@ function KnowledgePanelBody({
                 {personTracks.length > 0 ? (
                   <Link
                     href={`/p/${person.npub}`}
-                    onClick={() => onOpen?.(person)}
+                    onClick={openFromLink}
                     className="text-[11px] font-medium text-brand-deep hover:underline dark:text-brand-link"
                     data-testid="person-music-more"
                   >
@@ -702,8 +702,15 @@ function KnowledgePanelBody({
     if (!person) return;
     const target = ev.target as HTMLElement | null;
     if (target?.closest("a, button")) return;
-    onOpen?.(person);
-    navigate(`/p/${person.npub}`);
+    if (onOpen) onOpen(person);
+    else navigate(`/p/${person.npub}`);
+  };
+  // `onOpen` goes to the profile itself, so the link must not go there as well: two history
+  // entries, and the first Back does nothing. A modified click never gets here (wouter's Link).
+  const openFromLink = (ev: React.MouseEvent) => {
+    if (!person || !onOpen) return;
+    ev.preventDefault();
+    onOpen(person);
   };
   // Topic voices wear the same rings as every avatar in the app.
   const voiceScoreOf = useAuthorScores(topicHits ? [...new Set(topicHits.map((h) => h.event.pubkey))].slice(0, 8) : []);
@@ -1060,7 +1067,7 @@ function KnowledgePanelBody({
         )}
         <Link
           href={`/p/${person.npub}`}
-          onClick={() => onOpen?.(person)}
+          onClick={openFromLink}
           className="mt-3.5 inline-flex items-center gap-1.5 rounded-full bg-brand-primary px-4 py-1.5 text-xs font-semibold text-white transition-opacity hover:opacity-90 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-accent/50"
           data-testid="knowledge-panel-profile"
         >
