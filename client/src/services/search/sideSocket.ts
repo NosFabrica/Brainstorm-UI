@@ -9,7 +9,7 @@
  */
 import { Observable } from "rxjs";
 import { RelayClosedError, type Relay, type RelayReqMessage } from "applesauce-relay";
-import { leaseSideSearchRelay } from "@/lib/searchRelay";
+import { leaseSideSearchRelay, type SideLease } from "@/lib/searchRelay";
 
 /** What a stream needs of the socket it asks on. */
 export type SearchSocket = Pick<Relay, "connected" | "lastMessageAt"> & {
@@ -19,8 +19,11 @@ export type SearchSocket = Pick<Relay, "connected" | "lastMessageAt"> & {
 /** How long the side socket may stay silent before the search's own is asked instead. */
 export const SIDE_PATIENCE_MS = 4000;
 
-/** `main`, with its REQs sent on the side socket while that answers. */
-export function besideSearch(main: SearchSocket): SearchSocket {
+/** `main`, with its REQs sent on the side socket `leaseSide` names while that answers. */
+export function besideSearch(
+  main: SearchSocket,
+  leaseSide: () => SideLease | null = () => leaseSideSearchRelay(),
+): SearchSocket {
   let side: Relay | null = null;
   return {
     get connected() {
@@ -31,7 +34,7 @@ export function besideSearch(main: SearchSocket): SearchSocket {
     },
     req: (filters) =>
       new Observable<RelayReqMessage>((out) => {
-        const lease = leaseSideSearchRelay();
+        const lease = leaseSide();
         if (!lease) return main.req(filters).subscribe(out);
         const { relay, release } = lease;
         side = relay;

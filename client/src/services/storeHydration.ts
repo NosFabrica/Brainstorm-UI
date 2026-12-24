@@ -14,6 +14,7 @@ import { accountManager } from "@/accounts";
 import { clearEventCache, dropLegacyProfileDb, hydrateEventStore, startEventCacheSync } from "@/lib/eventCache";
 import { clearDmCache } from "@/lib/dm/cache";
 import { clearBlobCache } from "@/lib/blobCache";
+import { clearListCache } from "@/lib/listCache";
 import { warmOwnAccount } from "@/services/ownAccountWarmup";
 import { forgetDmPrefs } from "@/lib/dm/prefs";
 import { forgetHeldSchedules } from "@/lib/frontPage/heldSchedule";
@@ -61,6 +62,7 @@ export function clearHydratedStore(): void {
   void clearEventCache().catch(() => undefined);
   // The Observer papers read here, by hash: as much a trail as the profiles.
   void clearBlobCache().catch(() => undefined);
+  void clearListCache();
   // Private messages too — sealed to this device, but a shared device should not
   // keep anyone's conversations past their session.
   void clearDmCache().catch(() => undefined);
