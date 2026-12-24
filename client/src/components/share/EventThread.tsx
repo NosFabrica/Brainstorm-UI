@@ -1,4 +1,5 @@
 import { useMemo, useState, useRef, useEffect, useCallback } from "react";
+import { useEntryState } from "@/hooks/useEntryState";
 import { Link } from "wouter";
 import { MessageSquare, ArrowRight, SlidersHorizontal, Loader2 } from "lucide-react";
 import { useLiveProfiles } from "@/hooks/useLiveProfile";
@@ -130,7 +131,7 @@ export function EventThread({
   const profiles = useLiveProfiles(authorPubkeys) as Map<string, ProfileLite>;
 
   // --- Trust filter (logged-in) -------------------------------------------
-  const [minTrust, setMinTrust] = useState(0);
+  const [minTrust, setMinTrust] = useEntryState("thread.minTrust", 0);
   const [granularity] = useTierGranularity();
   const scoreCache = useRef(new Map<string, number | null>());
   // Comments arrive a few at a time: a score on its way isn't asked for again.

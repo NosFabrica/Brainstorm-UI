@@ -1,4 +1,4 @@
-import { Link } from "wouter";
+import { UpLink } from "@/components/UpLink";
 import { Card } from "@/components/ui/card";
 import { Github, ExternalLink, ArrowLeft } from "lucide-react";
 
@@ -57,13 +57,13 @@ export const ConnectionIcon = ({ className }: { className?: string }) => (
 
 export function DevBackLink() {
   return (
-    <Link
+    <UpLink
       href="/developers"
       className="inline-flex items-center gap-1.5 text-sm font-medium text-slate-500 transition-colors hover:text-brand-deep dark:text-slate-400"
       data-testid="link-dev-back"
     >
       <ArrowLeft className="h-4 w-4" /> Developers
-    </Link>
+    </UpLink>
   );
 }
 

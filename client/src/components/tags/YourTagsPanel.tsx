@@ -1,4 +1,5 @@
 import { memo, useCallback, useMemo, useState } from "react";
+import { useEntryState } from "@/hooks/useEntryState";
 import { Link } from "wouter";
 import { useLiveProfiles } from "@/hooks/useLiveProfile";
 import { Box, ChevronDown, ChevronRight, PinOff, Tag as TagIcon, type LucideIcon } from "lucide-react";
@@ -82,7 +83,7 @@ export function YourTagsPanel() {
 
   const tagsOnMe = useMemo(() => onMe?.tags ?? [], [onMe]);
   const said = useMemo(() => mySaid ?? [], [mySaid]);
-  const [stance, setStance] = useState<Stance>("all");
+  const [stance, setStance] = useEntryState<Stance>("yourTags.stance", "all");
 
   const applyCount = useMemo(() => said.filter((a) => a.stance === "apply").length, [said]);
   const disputeCount = said.length - applyCount;

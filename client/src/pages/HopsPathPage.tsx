@@ -1,4 +1,5 @@
 import { useMemo, useState, type MouseEvent } from "react";
+import { useEntryState } from "@/hooks/useEntryState";
 import { PublicPageHeader } from "@/components/PublicPageHeader";
 import { useMyFollows } from "@/hooks/useMyFollows";
 import { useLiveProfiles } from "@/hooks/useLiveProfile";
@@ -84,7 +85,7 @@ export default function HopsPathPage() {
   // Which risk group the reader narrowed to, and where they are. Keyed to
   // from/to: the page stays mounted across targets, so a stale pick resets.
   const networkKey = `${fromPubkey}/${toPubkey}`;
-  const [picked, setPicked] = useState<{ of: string; group: RiskKind | null; pos: number }>({
+  const [picked, setPicked] = useEntryState<{ of: string; group: RiskKind | null; pos: number }>("hops.picked", {
     of: networkKey,
     group: null,
     pos: 0,

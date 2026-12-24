@@ -4,9 +4,11 @@ import * as React from "react";
 import * as DialogPrimitive from "@radix-ui/react-dialog";
 import { X } from "lucide-react";
 
+import { closesOnBack } from "@/components/ui/overlay-root";
 import { cn } from "@/lib/utils";
 
-const Dialog = DialogPrimitive.Root;
+/** Back closes it, as Escape does (components/ui/overlay-root). */
+const Dialog = closesOnBack(DialogPrimitive.Root);
 
 const DialogTrigger = DialogPrimitive.Trigger;
 

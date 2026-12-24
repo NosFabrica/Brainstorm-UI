@@ -1,7 +1,7 @@
 import { useListKinds } from "@/hooks/useListKinds";
 import { HomeFooter } from "@/components/HomeFooter";
 import { useLocation, useSearch } from "wouter";
-import { hasHopped, markHopped, trackHistoryEntry } from "@/lib/historyState";
+import { hasHopped, markHopped } from "@/lib/historyState";
 import { usePrefersReducedMotion } from "@/hooks/usePrefersReducedMotion";
 import { pushRecentQuery, pushRecentScoped } from "@/lib/recentSearches";
 import { Suspense, useState, useEffect, useRef, useCallback, useMemo } from "react";
@@ -320,7 +320,6 @@ export default function Landing() {
             currentUrl.searchParams.delete("list");
             currentUrl.searchParams.delete("tagged");
             window.history.pushState({}, "", currentUrl.pathname + currentUrl.search);
-            trackHistoryEntry();
           }
         } catch {}
       }
@@ -586,7 +585,6 @@ export default function Landing() {
         if (tokens) url.searchParams.set("f", tokens);
         else url.searchParams.delete("f");
         window.history.pushState({}, "", url.pathname + url.search);
-        trackHistoryEntry();
       } catch {}
       setSubmitted(tokens);
     },

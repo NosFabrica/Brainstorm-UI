@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo } from "react";
+import { useEntryState } from "@/hooks/useEntryState";
 import { useOnScreen } from "@/hooks/useAssistant";
 import { useParams, useLocation } from "wouter";
 import { useQuery } from "@tanstack/react-query";
@@ -135,8 +136,8 @@ export default function HashtagPage() {
 
   // Latest by default (Benjamin's call): landing on a topic should mean
   // landing on what's FRESH — Top stays one tap away for the greatest hits.
-  const [sort, setSort] = useState<SortMode>("latest");
-  const [preset, setPreset] = useState<BuiltinPreset>(() => getActivePreset());
+  const [sort, setSort] = useEntryState<SortMode>("hashtag.sort", "latest");
+  const [preset, setPreset] = useEntryState<BuiltinPreset>("hashtag.preset", () => getActivePreset());
 
   const hashtagFilter = useMemo(() => ({ kinds: [1, 30023, PUBLICATION_INDEX_KIND], "#t": [tag], limit: 100 }), [tag]);
   const notes = useStoreEvents(

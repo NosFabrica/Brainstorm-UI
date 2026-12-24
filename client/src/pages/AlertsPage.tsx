@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useState } from "react";
+import { useUrlParam } from "@/hooks/useUrlParam";
+import { useEntryState } from "@/hooks/useEntryState";
 import { CompromisedFollowsAlert } from "@/components/compromised/CompromisedFollowsAlert";
-import { useLocation, useSearch } from "wouter";
+import { useLocation } from "wouter";
 import { useLiveProfiles } from "@/hooks/useLiveProfile";
 import { useGoBack } from "@/hooks/useGoBack";
 import { ArrowLeft, ShieldAlert, ShieldCheck, Loader2, Search, Eye, EyeOff } from "lucide-react";
@@ -92,14 +94,11 @@ export default function AlertsPage() {
   } = useAlertActions(observer, flagged);
   // Seeded from `?scope=`, defaulting to your follows. The dashboard's extended
   // footnote has always linked to /alerts?scope=extended, but nothing read the
-  // param, so that deliberate step silently landed on the wrong list. Read-on-
-  // mount with no writeback matches SettingsPage/EventPage/SharePage, and means
-  // a plain /alerts always opens on the population you can actually act on.
-  const scopeParam = new URLSearchParams(useSearch()).get("scope");
-  const initialScope: Scope = scopeParam === "extended" || scopeParam === "ignored" ? scopeParam : "follows";
-  const [scope, setScope] = useState<Scope>(initialScope);
-  const [sort, setSort] = useState<SortKey>("reports");
-  const [query, setQuery] = useState("");
+  // param, so that deliberate step silently landed on the wrong list. A plain
+  // /alerts always opens on the population you can actually act on.
+  const [scope, setScope] = useUrlParam<Scope>("scope", ["follows", "extended", "ignored"], "follows");
+  const [sort, setSort] = useEntryState<SortKey>("alerts.sort", "reports");
+  const [query, setQuery] = useEntryState("alerts.query", "");
   const [confirmBulk, setConfirmBulk] = useState(false);
   const ignoreSync = useIgnoreSyncState();
 

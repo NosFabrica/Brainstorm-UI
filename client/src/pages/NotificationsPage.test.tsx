@@ -85,6 +85,7 @@ beforeEach(() => {
   h.fetch.mockReset().mockResolvedValue([]);
   h.shown = [];
   localStorage.clear();
+  window.history.replaceState(null, "", "/notifications"); // the open tab is in the address
   __resetNotices();
   __resetAsks();
   eventStore.add(mine);

@@ -5,6 +5,7 @@
  * so its URL is just them.
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useGoUp } from "@/hooks/useGoBack";
 import { useLocation, useParams, useSearch } from "wouter";
 import { MessageSquare } from "lucide-react";
 import { AppHeader } from "@/components/AppHeader";
@@ -38,6 +39,7 @@ export default function MessagesPage() {
   const params = useParams<{ slug?: string }>();
   const search = useSearch();
   const [, navigate] = useLocation();
+  const goUp = useGoUp();
   const { toast } = useToast();
 
   const engine = useDmEngine();
@@ -119,7 +121,7 @@ export default function MessagesPage() {
     if (!roomKey) return;
     archiveRoom(me, roomKey, room?.lastAt ?? Math.floor(Date.now() / 1000));
     toast({ title: "Chat archived", description: "It comes back when someone writes." });
-    navigate("/messages");
+    goUp("/messages");
   };
 
   const block = async (pubkey: string) => {
@@ -129,7 +131,7 @@ export default function MessagesPage() {
       return;
     }
     if (roomKey) hideRoom(me, roomKey, room?.lastAt ?? Math.floor(Date.now() / 1000));
-    navigate("/messages/requests");
+    goUp("/messages/requests");
   };
 
   const showChat = !!roomKey || composing;
@@ -198,7 +200,7 @@ export default function MessagesPage() {
         </div>
 
         {composing ? (
-          <NewMessage me={me} onBack={() => navigate("/messages")} />
+          <NewMessage me={me} onBack={() => goUp("/messages")} />
         ) : roomKey ? (
           <ChatView
             key={roomKey}
@@ -212,7 +214,7 @@ export default function MessagesPage() {
             prefs={prefs}
             shelf={shelf}
             initialSubject={subject}
-            onBack={() => navigate(shelf === "chat" ? "/messages" : "/messages/requests")}
+            onBack={() => goUp(shelf === "chat" ? "/messages" : "/messages/requests")}
             onAccept={() => acceptRoom(me, roomKey)}
             onDelete={() => {
               hideRoom(me, roomKey, room?.lastAt ?? 0);

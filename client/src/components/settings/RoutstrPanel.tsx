@@ -9,6 +9,7 @@
  * schedule show.
  */
 import { useEffect, useMemo, useRef, useState } from "react";
+import { useBackSteps } from "@/hooks/useBackToClose";
 import { Link } from "wouter";
 import {
   AlertTriangle,
@@ -166,6 +167,7 @@ export function RoutstrPanel({
   const [view, setView] = useState<View>({ at: "nodes" });
   const back = () =>
     setView((v) => (v.at === "nodes" ? v : v.at === "node" ? { at: "nodes" } : { at: "node", node: v.node }));
+  useBackSteps(view.at === "nodes" ? 0 : view.at === "node" ? 1 : 2, back);
 
   return (
     <div className="flex flex-col gap-3" data-testid="routstr-panel">

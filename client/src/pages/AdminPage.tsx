@@ -1,6 +1,6 @@
 import { useState, useEffect, useMemo, useCallback } from "react";
 import { AppHeader } from "@/components/AppHeader";
-import { useLocation } from "wouter";
+import { useLocation, useSearch } from "wouter";
 import { useQuery } from "@tanstack/react-query";
 import PageBackground from "@/components/PageBackground";
 import { Footer } from "@/components/Footer";
@@ -70,11 +70,20 @@ export default function AdminPage() {
     document.documentElement.classList.add("admin-scrollbars");
     return () => document.documentElement.classList.remove("admin-scrollbars");
   }, []);
-  const [activeTab, setActiveTab] = useState<AdminTab>(() => {
-    return parseAdminTab(new URLSearchParams(window.location.search).get("tab"), {
-      assistants: FEATURES.assistantsAdmin,
-    });
+  // The section is the address's `tab`: choosing one is a step Back undoes.
+  const search = useSearch();
+  const activeTab = parseAdminTab(new URLSearchParams(search).get("tab"), {
+    assistants: FEATURES.assistantsAdmin,
   });
+  const setActiveTab = (next: AdminTab) => {
+    if (next === activeTab) return;
+    // The range is every section's; an open ticket or a lit row is only its own.
+    const kept = new URLSearchParams();
+    if (next !== "overview") kept.set("tab", next);
+    const asked = new URLSearchParams(search).get("range");
+    if (asked) kept.set("range", asked);
+    navigate(kept.toString() ? `/admin?${kept}` : "/admin");
+  };
   // Who the Users tab's "Publish trusted lists" sent to the Trusted Lists tab.
   const [trustedListsObserver, setTrustedListsObserver] = useState<string | null>(null);
   // The dashboard's one time range (adminRange): every tab's queries, figures
@@ -130,14 +139,11 @@ export default function AdminPage() {
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
-    if (params.has("tab") || params.has("highlight")) {
-      const kept = new URLSearchParams();
-      if (params.has("range")) kept.set("range", params.get("range")!);
-      window.history.replaceState({}, "", `${window.location.pathname}${kept.toString() ? `?${kept}` : ""}`);
-      if (params.get("highlight")) {
-        setTimeout(() => setHighlightedPubkey(null), 2500);
-      }
-    }
+    if (!params.has("highlight")) return;
+    // The row lights up once, not again on every reload.
+    params.delete("highlight");
+    window.history.replaceState({}, "", `${window.location.pathname}?${params}`);
+    setTimeout(() => setHighlightedPubkey(null), 2500);
   }, [setHighlightedPubkey]);
 
   // `user` is non-null on the first render for anyone signed in — it used to be

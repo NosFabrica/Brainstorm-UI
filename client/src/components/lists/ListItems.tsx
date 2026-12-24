@@ -24,6 +24,7 @@
  * its way. Until then the tab says it is reading.
  */
 import { useMemo, useState } from "react";
+import { useEntryState } from "@/hooks/useEntryState";
 import type { NostrEvent } from "nostr-tools";
 import { Link, useLocation, useSearch } from "wouter";
 import { Loader2, RefreshCw } from "lucide-react";
@@ -101,9 +102,9 @@ export function ListItems({
   // A copy still on its way would change the numbers under the reader, as a template would.
   const waiting = !readOnce || !definitionsSettled || awaitingTemplates;
 
-  const [query, setQuery] = useState<ItemQuery>(EMPTY_QUERY);
-  const [sort, setSort] = useState<ItemSort>("newest");
-  const [page, setPage] = useState(1);
+  const [query, setQuery] = useEntryState<ItemQuery>("listItems.query", EMPTY_QUERY);
+  const [sort, setSort] = useEntryState<ItemSort>("listItems.sort", "newest");
+  const [page, setPage] = useEntryState("listItems.page", 1);
   // Whatever changes the rows starts them from the first page again.
   const onQuery = (q: ItemQuery) => {
     setQuery(q);

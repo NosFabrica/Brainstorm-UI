@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type ComponentType } from "react";
+import { useBackSteps } from "@/hooks/useBackToClose";
 import { useLocation } from "wouter";
 import {
   ArrowLeft,
@@ -112,6 +113,7 @@ export default function FirstRunPage() {
   const steps: Step[] = returning ? ["found", "done"] : ["topics", "people", "done"];
   const [index, setIndex] = useState(0);
   const step = steps[index];
+  useBackSteps(index, () => setIndex((i) => i - 1));
 
   const [picked, setPicked] = useState<OnboardingTopicKey[]>([]);
   const [following, setFollowing] = useState<Set<string>>(new Set());

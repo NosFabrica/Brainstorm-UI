@@ -279,6 +279,18 @@ idle, or all at once when Messages opens.
   `ListKindSearch`'s chunk the first time one is drawn. A new view or kind keeps
   its UI out of `itemViews`/`listKinds`, which are in the entry.
 
+## Browser history
+
+`lib/historyState` owns `window.history` ([ADR 0019](docs/adr/0019-one-owner-of-browser-history.md)):
+installed in `main.tsx` before the first render, it stamps every entry the app makes. Built on it:
+
+- `lib/scrollMemory` puts an entry's scroll position back, on Back, Forward and reload.
+- `hooks/useUrlParam` (a tab, in the address), `hooks/useEntryState` (a sort or filter, on the entry),
+  `hooks/useBackToClose` (anything over the page; the shared dialogs, sheets and drawers have it built in).
+- `hooks/useGoBack` and `components/UpLink`, for the buttons in the page.
+
+Which to use when: [docs/agents/back-navigation.md](docs/agents/back-navigation.md).
+
 ## Installed app (PWA)
 
 The app installs to a home screen, dock or Start menu from `client/public/site.webmanifest`

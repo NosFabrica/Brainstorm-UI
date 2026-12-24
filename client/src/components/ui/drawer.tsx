@@ -3,10 +3,16 @@
 import * as React from "react";
 import { Drawer as DrawerPrimitive } from "vaul";
 
+import { closesOnBack } from "@/components/ui/overlay-root";
 import { cn } from "@/lib/utils";
 
+/** Back closes it, as a swipe down does (components/ui/overlay-root). */
+const DrawerRoot = closesOnBack(
+  DrawerPrimitive.Root as React.ComponentType<React.ComponentProps<typeof DrawerPrimitive.Root>>,
+);
+
 const Drawer = ({ shouldScaleBackground = true, ...props }: React.ComponentProps<typeof DrawerPrimitive.Root>) => (
-  <DrawerPrimitive.Root shouldScaleBackground={shouldScaleBackground} {...props} />
+  <DrawerRoot shouldScaleBackground={shouldScaleBackground} {...props} />
 );
 Drawer.displayName = "Drawer";
 
