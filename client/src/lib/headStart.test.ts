@@ -17,7 +17,14 @@ vi.mock("@/lib/eventStore", () => ({
   // lib/eventStore's verified-deletion seam (useStoreEvents reads it): nothing deleted here.
   isDeleted: () => false,
   deletions$: { subscribe: () => ({ unsubscribe: () => {} }) },
-  eventStore: { add: (e: NostrEvent) => added.push(e) },
+  eventStore: {
+    // As the store answers: the event it keeps, or null for one it refuses.
+    add: (e: NostrEvent) => {
+      if (e.sig === "forged") return null;
+      added.push(e);
+      return e;
+    },
+  },
 }));
 
 const ev = (id: string, kind: number): NostrEvent =>
@@ -65,6 +72,11 @@ describe("takeHeadStart", () => {
     __resetHeadStart();
     park("bitcoin", [ev("a", 1)], false);
     expect(takeHeadStart("bitcoin").complete).toBe(false);
+  });
+
+  it("leaves out an event the store refuses: a bad signature is no result", () => {
+    park("bitcoin", [ev("a", 1), { ...ev("b", 1), sig: "forged" }]);
+    expect(takeHeadStart("bitcoin").events.map((e) => e.id)).toEqual(["a"]);
   });
 
   it("says when the people finished, though the rest had not", () => {

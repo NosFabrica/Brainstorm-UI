@@ -74,13 +74,13 @@ export function takeHeadStart(query: string, tab: "top" | "all" = "top"): HeadSt
   // Whether or not the answer is wanted, nobody else is coming for it.
   release(head);
   if (head.query !== query || (head.tab ?? "top") !== tab) return NOTHING;
-  // The store verifies signatures and throws on a bad one; the head start is
+  // The store verifies signatures and refuses a bad one; the head start is
   // unverified wire data, so one bad event must not take the page with it.
   const good: NostrEvent[] = [];
   for (const event of head.events) {
     try {
-      eventStore.add(event);
-      good.push(event);
+      const kept = eventStore.add(event);
+      if (kept) good.push(kept);
     } catch {
       /* not a real event — drop it */
     }
