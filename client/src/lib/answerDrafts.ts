@@ -6,6 +6,7 @@
 import { useCallback, useSyncExternalStore } from "react";
 import { accountKey } from "@/lib/accountStorage";
 import type { AnswerAs } from "@/lib/answerWays";
+import { setGoing as setGoingNamed, useGoing as useGoingNamed } from "@/lib/going";
 import { textsOf, type PostOn, type PostPerson } from "@/lib/postTemplate";
 import type { ThreadSent } from "@/services/notes";
 
@@ -85,19 +86,11 @@ export function dropAnswerDraft(me: string, on: string, as: AnswerAs): void {
     );
 }
 
-/** Those being published now. A box shut meanwhile doesn't stop one, and one opened meanwhile mustn't send it again. */
-const going = new Set<string>();
-const goingKey = (me: string, on: string, as: AnswerAs) => `${me}:${on}:${as}`;
-export function setGoing(me: string, on: string, as: AnswerAs, is: boolean): void {
-  going[is ? "add" : "delete"](goingKey(me, on, as));
-  listeners.forEach((changed) => changed());
-}
-const hear = (changed: () => void) => {
-  listeners.add(changed);
-  return () => void listeners.delete(changed);
-};
-export const useGoing = (me: string, on: string, as: AnswerAs): boolean =>
-  useSyncExternalStore(hear, () => going.has(goingKey(me, on, as)));
+/** Those being published now (lib/going). */
+const goingName = (me: string, on: string, as: AnswerAs) => `answer:${me}:${on}:${as}`;
+export const setGoing = (me: string, on: string, as: AnswerAs, is: boolean): void =>
+  setGoingNamed(goingName(me, on, as), is);
+export const useGoing = (me: string, on: string, as: AnswerAs): boolean => useGoingNamed(goingName(me, on, as));
 
 /** The Account's, live: as they are written here, or in another tab. */
 export function useAnswerDrafts(me: string | null | undefined): AnswerDraft[] {

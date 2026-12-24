@@ -167,6 +167,7 @@ import { readAround, readOwnArticles, readOwnPosts } from "@/services/assistant/
 import { answerWays } from "@/lib/answerWays";
 import { openAnswer } from "@/lib/answerBox";
 import { firstWords, useAnswerDrafts, type AnswerDraft } from "@/lib/answerDrafts";
+import { usePostDrafts } from "@/lib/postDrafts";
 import { FEATURES } from "@/config/featureFlags";
 import { CHECK_ACCOUNT } from "@/lib/assistant/health/health";
 import { INSTRUCTIONS, slashMenu } from "@/lib/assistant/instructions/registry";
@@ -2159,7 +2160,9 @@ function Conversation({
   const answers = useMemo(() => allAnswers.filter((d) => answerWays(d.on.event).includes(d.as)), [allAnswers]);
   const begun = useArticleDrafts(me);
   const articles = useMemo(() => (FEATURES.articles ? begun.filter((d) => !d.untouched) : []), [begun]);
-  const unpublished = waiting.length + answers.length + articles.length;
+  const postsBegun = usePostDrafts(me);
+  const created = FEATURES.articles ? postsBegun : [];
+  const unpublished = waiting.length + answers.length + articles.length + created.length;
   const startNew = (
     <button type="button" onClick={newChat} className={quiet} data-testid="assistant-new-chat">
       <MessageSquarePlus className="h-3.5 w-3.5" aria-hidden />
@@ -2210,18 +2213,24 @@ function Conversation({
     navigate(eventPath(on.event));
     openAnswer(on.event.id, as);
   };
-  const openArticle = (id: string) => {
+  /** On the page it is written on. */
+  const openCreated = (id: string) => {
     onOpenChange(false);
     setTray(false);
-    navigate(`/write/${encodeURIComponent(id)}`);
+    navigate(`/create/${encodeURIComponent(id)}`);
   };
   /** The draft left last, for the opening screen: under its post, in a conversation, or an article. */
   const leftDraft = ((): LeftDraft | null => {
     const [answer] = answers;
     const [inChat] = waiting;
     const [article] = articles;
+    const [post] = created;
+    if (post && post.at > Math.max(answer?.at ?? 0, inChat?.chat.at ?? 0, article?.at ?? 0)) {
+      const words = textsOf(post).find((text) => text.trim()) ?? "";
+      return { what: post.then?.length ? "thread" : "post", words, open: () => openCreated(post.id) };
+    }
     if (article && article.at > Math.max(answer?.at ?? 0, inChat?.chat.at ?? 0))
-      return { what: "article", words: article.title.trim() || article.body, open: () => openArticle(article.id) };
+      return { what: "article", words: article.title.trim() || article.body, open: () => openCreated(article.id) };
     if (answer && !(inChat && inChat.chat.at > answer.at))
       return { what: whatDraft(answer.as, answer.on), words: firstWords(answer), open: () => openAnswerDraft(answer) };
     if (!inChat) return null;
@@ -2248,7 +2257,7 @@ function Conversation({
     const here = lookingAt?.kind === "article" ? lookingAt.id : null;
     const id = await beginArticle(me, here, plan);
     if (!id) return setError("This browser is out of room, so the draft couldn't be kept.");
-    if (id !== here) return openArticle(id);
+    if (id !== here) return openCreated(id);
     beside?.show();
   };
   const drafted = tray && (
@@ -2256,10 +2265,11 @@ function Conversation({
       waiting={waiting}
       answers={answers}
       articles={articles}
+      posts={created}
       listName={(at) => byAt.get(at)?.list.singular}
       onOpen={openDraft}
       onOpenAnswer={openAnswerDraft}
-      onOpenArticle={(draft) => openArticle(draft.id)}
+      onOpenCreated={openCreated}
     />
   );
   const opening = entries.length === 0;

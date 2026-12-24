@@ -42,8 +42,8 @@ it("opens the draft to write on or to publish, and says when it is gone", () => 
   keepArticle(me, { ...newArticle("one"), title: "Last tram", body: "One two." });
   render(card);
   expect(screen.getByText("Last tram")).toBeTruthy();
-  expect(link(/Open and write/)).toBe("/write/one");
-  expect(link(/Publish/)).toBe("/write/one?publish");
+  expect(link(/Open and write/)).toBe("/create/one");
+  expect(link(/Publish/)).toBe("/create/one?publish");
   expect(screen.queryByText(/how you write/)).toBeNull();
   cleanup();
   render(<ArticleCard me={me} entry={{ ...entry, voiced: true }} onOpen={vi.fn()} />);

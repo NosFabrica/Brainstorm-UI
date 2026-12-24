@@ -73,7 +73,7 @@ const DutyMenuSetupPage = lazyWithReload(() => import("@/pages/DutyMenuSetupPage
 const OpenRouterCallbackPage = lazyWithReload(() => import("@/pages/OpenRouterCallbackPage"));
 const TreasureMapSetupPage = lazyWithReload(() => import("@/pages/TreasureMapSetupPage"));
 const ActivatePage = lazyWithReload(() => import("@/pages/ActivatePage"));
-const WritePage = lazyWithReload(() => import("@/pages/WritePage"));
+const CreatePage = lazyWithReload(() => import("@/pages/CreatePage"));
 const NotificationsPage = lazyWithReload(() => import("@/pages/NotificationsPage"));
 const AlertsPage = lazyWithReload(() => import("@/pages/AlertsPage"));
 const BillingReturnPage = lazyWithReload(() => import("@/pages/BillingReturnPage"));
@@ -228,6 +228,13 @@ function RootEntityRedirect() {
   return <Redirect to={`${path}${window.location.search}${window.location.hash}`} replace />;
 }
 
+/** Where articles were written before the Create page had them: a draft keeps its id. */
+function WriteRedirect() {
+  const { id } = useParams<{ id?: string }>();
+  const at = id === "new" ? "/article" : id ? `/${encodeURIComponent(id)}` : "";
+  return <Redirect to={`/create${at}${window.location.search}`} replace />;
+}
+
 function SearchRedirect() {
   let search = "";
   try {
@@ -253,8 +260,11 @@ function Router() {
             {FEATURES.notices && (
               <Route path="/notifications">{() => <RequireAuth component={NotificationsPage} />}</Route>
             )}
-            {FEATURES.articles && <Route path="/write">{() => <RequireAuth component={WritePage} />}</Route>}
-            {FEATURES.articles && <Route path="/write/:id">{() => <RequireAuth component={WritePage} />}</Route>}
+            {FEATURES.articles && <Route path="/create">{() => <RequireAuth component={CreatePage} />}</Route>}
+            {FEATURES.articles && <Route path="/create/drafts">{() => <RequireAuth component={CreatePage} />}</Route>}
+            {FEATURES.articles && <Route path="/create/:id">{() => <RequireAuth component={CreatePage} />}</Route>}
+            {FEATURES.articles && <Route path="/write" component={WriteRedirect} />}
+            {FEATURES.articles && <Route path="/write/:id" component={WriteRedirect} />}
             <Route path="/alerts">{() => <RequireAuth component={AlertsPage} />}</Route>
             <Route path="/reading">{() => <RequireAuth component={ReadingPage} />}</Route>
             <Route path="/insights">{() => <RequireAuth component={InsightsPage} />}</Route>
@@ -404,7 +414,7 @@ const PAGE_CODE: PageMap = [
   [/^\/front-page$/, FrontPagePage],
   [/^\/saved$/, SavedPage],
   [/^\/screens(\/|$)/, ScreensPage],
-  [/^\/write(\/|$)/, WritePage],
+  [/^\/create(\/|$)/, CreatePage],
   [/^\/insights$/, InsightsPage],
   [/^\/reading$/, ReadingPage],
   [/^\/alerts$/, AlertsPage],

@@ -82,7 +82,7 @@ export function ArticleCard({
   const draft = useArticleDrafts(me).find((d) => d.id === entry.id);
   const words = draft ? wordCount(draft.body) : 0;
   const waiting = draft?.changes?.length ?? 0;
-  const at = `/write/${encodeURIComponent(entry.id)}`;
+  const at = `/create/${encodeURIComponent(entry.id)}`;
   return (
     <Card className="ml-8 space-y-3 p-3" data-testid="assistant-article">
       <div className="flex items-start gap-3">
