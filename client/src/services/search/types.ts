@@ -66,6 +66,12 @@ export interface SearchParams {
    */
   provisionalSeed?: boolean;
   /**
+   * The seed is the relay's own answer, a moment old (lib/searchMemory): shown as answered, and the
+   * first page asks only for what is newer than its newest, staying open for what comes. Its next
+   * page turns as ever.
+   */
+  seedIsAnswer?: boolean;
+  /**
    * Streams naming the same group share ONE REQ — one filter each, events
    * routed back by kind. The relay works a socket's REQs as a queue, so the
    * Top page's eight sections were eight turns in it (probed

@@ -83,7 +83,7 @@ function typeSlowly(word: string) {
   for (let i = 1; i <= word.length; i++) {
     type(word.slice(0, i));
     act(() => {
-      vi.advanceTimersByTime(200);
+      vi.advanceTimersByTime(100);
     });
   }
 }

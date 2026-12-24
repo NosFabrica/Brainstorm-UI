@@ -71,7 +71,7 @@ describe("besideSearch", () => {
 
   it("asks the search's own socket when the side one refuses, or drops after answering", () => {
     ask();
-    side!.asks[0].error(new RelayClosedError("s", "rate-limited: slow down"));
+    side!.asks[0].error(new RelayClosedError("rate-limited: slow down"));
     expect(main.asks).toHaveLength(1);
     ask();
     side!.asks[1].next(event("a"));

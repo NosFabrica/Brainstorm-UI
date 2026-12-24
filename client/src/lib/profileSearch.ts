@@ -31,7 +31,7 @@ export function getDisplayLabel(result: SearchResult): string {
 }
 
 /** How long typing must pause before a search box asks for suggestions. */
-const TYPEAHEAD_PAUSE_MS = 350;
+const TYPEAHEAD_PAUSE_MS = 150;
 const TYPEAHEAD_PAUSE_SLOW_MS = 700;
 
 /** The pause this connection deserves — a poor one asks once the typing really stops. */
