@@ -55,9 +55,10 @@ invalidates, rollbacks).
   filters and a pure derivation, and their mutations into store writes; the
   catalogue may stay a cached query when the rest moves. That query's answer
   (derived rows, no events) is also kept on the device (`lib/keptCatalogue`,
-  2026-12-24): shown at once on the next visit while the walk runs again, filed
-  by reader, observer and tag relays, a week at most, and dropped whenever the
-  query cache is cleared for an Account.
+  2026-12-24): the answer on the next visit while its walk is under half an hour
+  old, shown while the walk runs again after that, filed by reader, observer and
+  tag relays, a week at most, and dropped whenever the query cache is cleared for
+  an Account.
 - **`onRecover`** invalidates every query when the API comes back. With relay reads
   out of react-query that is correct by construction; the tag queries it also
   re-asks are harmless.

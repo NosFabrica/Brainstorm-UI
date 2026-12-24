@@ -84,6 +84,18 @@ describe("a page's own replies", () => {
     ]);
   });
 
+  it("asked for early, by its id, are then asked for by its address alone", async () => {
+    __resetAsks();
+    relay.held = [comment("1", PAGE)];
+    askRepliesEarly(PAGE, []);
+    const replies = await askReplies(PAGE, COORD, PROFILE_RELAYS);
+    expect(replies.map((e) => e.content)).toEqual(["1"]);
+    expect(relay.sent.map((filters) => filters.flatMap((f) => Object.keys(f as object)[0]))).toEqual([
+      ["#e", "#E"],
+      ["#A", "#a"],
+    ]);
+  });
+
   it("asked for early are the ask the thread joins", async () => {
     __resetAsks();
     relay.held = [comment("1", PAGE)];
