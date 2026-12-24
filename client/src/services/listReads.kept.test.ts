@@ -14,6 +14,8 @@ const relays = vi.hoisted(() => ({
   index: [] as unknown[],
   hub: [] as unknown[],
   answers: true,
+  hubAnswers: false,
+  gate: null as Promise<void> | null,
   asked: [] as Record<string, unknown>[][],
 }));
 /** As the real fetchers do: through the store. */
@@ -23,12 +25,20 @@ vi.mock("@/services/nostr", async () => {
   return {
     fetchFromSearchRelayByFilters: async (f: F[], _t: number, o?: { onAnswered?: () => void }) => {
       relays.asked.push(f);
+      await relays.gate;
       if (relays.answers) o?.onAnswered?.();
       return add(relays.index);
     },
     fetchEventsByFilter: async () => add(relays.hub),
   };
 });
+/** Whether the hub finished its answer, for a read that has to know. */
+vi.mock("@/lib/relayRequest", () => ({
+  requestAllWithReach: async (asked: string[]) => ({
+    events: relays.hub,
+    reach: { asked, answered: relays.hubAnswers ? asked : [] },
+  }),
+}));
 vi.mock("@/config/dictionary", () => ({ dictionaryRelays: () => ["wss://hub.example"] }));
 
 import { eventStore } from "@/lib/eventStore";
@@ -62,6 +72,8 @@ function newVisit() {
   relays.hub = [];
   relays.asked = [];
   relays.answers = true;
+  relays.hubAnswers = false;
+  relays.gate = null;
 }
 
 beforeEach(async () => {
@@ -121,6 +133,41 @@ describe("readKeptList", () => {
     expect(names(await read())).toEqual(["pa", "pb"]);
     await settleWrite();
     expect((await keptList(LIST))!.events).toHaveLength(2);
+  });
+
+  it.each([true, false])("keeps one the hub has none of, only when the hub said so (%s)", async (said) => {
+    relays.index = [book("ia")];
+    relays.hubAnswers = said;
+    expect(names(await readKeptList(LIST, FILTERS, 1000, ["wss://hub.example"]))).toEqual(["ia"]);
+    await settleWrite();
+    expect((await keptList(LIST))?.events.length).toBe(said ? 1 : undefined);
+  });
+
+  it("isn't kept when the reader signs out while it is read", async () => {
+    let answer = () => {};
+    relays.gate = new Promise((resolve) => (answer = resolve));
+    relays.index = relays.hub = [book("sa")];
+    const reading = read();
+    await vi.waitFor(() => expect(relays.asked).toHaveLength(1));
+    await clearListCache();
+    answer();
+    await reading;
+    await settleWrite();
+    expect(await keptList(LIST)).toBeNull();
+  });
+
+  it("is kept, and cleared, though the browser closed the database under it", async () => {
+    const opened: IDBDatabase[] = [];
+    const transaction = vi.spyOn(IDBDatabase.prototype, "transaction");
+    await keepList(LIST, [book("ca")], 1);
+    opened.push(...(transaction.mock.contexts as IDBDatabase[]));
+    transaction.mockRestore();
+    opened.forEach((db) => db.close());
+    await keepList(LIST, [book("cb")], 1);
+    expect(names((await keptList(LIST))!.events)).toEqual(["cb"]);
+    opened.forEach((db) => db.close());
+    await clearListCache();
+    expect(await keptList(LIST)).toBeNull();
   });
 
   it("shows nothing from storage whose signature doesn't hold", async () => {

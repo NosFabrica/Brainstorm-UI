@@ -9,7 +9,7 @@
  * (MAX_LISTS, oldest-kept evicted), and dropped on sign-out with the rest.
  */
 import type { NostrEvent } from "nostr-tools";
-import { openDb, transact } from "./idb";
+import { onOneConnection, openDb } from "./idb";
 
 const DB_NAME = "brainstorm-lists";
 const STORE = "lists";
@@ -25,26 +25,35 @@ export interface KeptList {
   at: number;
 }
 
-let db: Promise<IDBDatabase | null> | null = null;
+type Run = ReturnType<typeof onOneConnection>;
+let run: Run | null | undefined;
 
-function device(): Promise<IDBDatabase | null> {
-  db ??=
-    typeof indexedDB === "undefined"
-      ? Promise.resolve(null)
-      : openDb(DB_NAME, 1, (d) => {
-          if (!d.objectStoreNames.contains(STORE)) {
-            d.createObjectStore(STORE, { keyPath: "key" }).createIndex("at", "at");
-          }
-        }).catch(() => null);
-  return db;
+function device(): Run | null {
+  if (run === undefined)
+    run =
+      typeof indexedDB === "undefined"
+        ? null
+        : onOneConnection(
+            () =>
+              openDb(DB_NAME, 1, (d) => {
+                if (!d.objectStoreNames.contains(STORE)) {
+                  d.createObjectStore(STORE, { keyPath: "key" }).createIndex("at", "at");
+                }
+              }),
+            STORE,
+          );
+  return run;
 }
+
+/** Bumped by every clear: a list whose read began before a sign-out must not be kept after it. */
+let generation = 0;
+/** Taken as a read begins, and handed back to `keepList` with what it found. */
+export const listCacheGeneration = (): number => generation;
 
 /** The list this device keeps under `key`, or null: none, or storage that can't be read. */
 export async function keptList(key: string): Promise<KeptList | null> {
-  const d = await device();
-  if (!d) return null;
   try {
-    const row = await transact<KeptList | undefined>(d, STORE, "readonly", (s, keep) => {
+    const row = await device()?.<KeptList | undefined>("readonly", (s, keep) => {
       const req = s.get(key);
       req.onsuccess = () => keep(req.result as KeptList | undefined);
     });
@@ -54,11 +63,16 @@ export async function keptList(key: string): Promise<KeptList | null> {
   }
 }
 
-export async function keepList(key: string, events: NostrEvent[], wholeAt: number): Promise<void> {
-  const d = await device();
-  if (!d) return;
+export async function keepList(
+  key: string,
+  events: NostrEvent[],
+  wholeAt: number,
+  began: number = generation,
+): Promise<void> {
+  const run = device();
+  if (!run || began !== generation) return;
   try {
-    await transact(d, STORE, "readwrite", (s) => {
+    await run("readwrite", (s) => {
       s.put({ key, events, wholeAt, at: Date.now() } satisfies KeptList);
       const count = s.count();
       count.onsuccess = () => {
@@ -73,6 +87,8 @@ export async function keepList(key: string, events: NostrEvent[], wholeAt: numbe
         };
       };
     });
+    // Signed out while this was on its way: the clear may have run first.
+    if (began !== generation) await run("readwrite", (s) => s.delete(key));
   } catch {
     /* no room, no storage: the next visit reads the list again */
   }
@@ -80,14 +96,11 @@ export async function keepList(key: string, events: NostrEvent[], wholeAt: numbe
 
 /** Drop everything. Called on sign-out: which lists were read here is a trail. */
 export async function clearListCache(): Promise<void> {
-  const d = await device();
-  if (!d) return;
-  await transact(d, STORE, "readwrite", (s) => {
-    s.clear();
-  }).catch(() => undefined);
+  generation++;
+  await device()?.("readwrite", (s) => s.clear()).catch(() => undefined);
 }
 
 /** Test seam: forget the open database. */
 export function __resetListCache(): void {
-  db = null;
+  run = undefined;
 }

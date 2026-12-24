@@ -27,8 +27,10 @@ import { fetchEventsByFilter, fetchFromSearchRelayByFilters } from "@/services/n
 import { besideSearch } from "@/services/search/sideSocket";
 import { isBlankEvent } from "@/lib/blankEvent";
 import { eventStore, isDeleted } from "@/lib/eventStore";
-import { keepList, keptList } from "@/lib/listCache";
+import { keepList, keptList, listCacheGeneration } from "@/lib/listCache";
+import { requestAllWithReach } from "@/lib/relayRequest";
 import { leaseListRelay, searchRelay } from "@/lib/searchRelay";
+import { inSlices } from "@/lib/slices";
 
 /** The index, on the Dictionary's own socket while that answers. */
 const listSocket = {
@@ -52,14 +54,14 @@ export async function readListEvents(
   return (await readBoth(filters, timeoutMs, hubRelays, onFirst)).events;
 }
 
-/** `whole`: the index finished its answer and the hub had one, so what is missing from both is gone. */
+/** `answered`: the index finished its answer. `hubHad`: the hub had one, so what is missing from both is gone. */
 async function readBoth(
   filters: Record<string, unknown>[],
   timeoutMs: number,
   hubRelays: string[],
   onFirst?: (events: NostrEvent[]) => void,
-): Promise<{ events: NostrEvent[]; whole: boolean }> {
-  if (!filters.length) return { events: [], whole: false };
+): Promise<{ events: NostrEvent[]; answered: boolean; hubHad: boolean }> {
+  if (!filters.length) return { events: [], answered: false, hubHad: false };
   let answered = false;
   let handed = false;
   const early = (events: NostrEvent[]) => {
@@ -78,7 +80,15 @@ async function readBoth(
       .catch(() => [] as NostrEvent[])
       .then(early),
   ]);
-  return { events: dedupe([...indexed, ...hub]), whole: answered && hub.length > 0 };
+  return { events: dedupe([...indexed, ...hub]), answered, hubHad: hub.length > 0 };
+}
+
+/** Whether the hub says it has none of these. The read above can't tell that from a hub that didn't answer. */
+async function hubHasNone(filters: Filter[], hubRelays: string[], timeoutMs: number): Promise<boolean> {
+  const said = await Promise.all(filters.map((f) => requestAllWithReach(hubRelays, { ...f, limit: 1 }, timeoutMs)));
+  return said.every(
+    ({ events, reach }) => !events.length && !!reach.asked.length && reach.answered.length === reach.asked.length,
+  );
 }
 
 /** A kept list is read whole again this often: an item gone without a trace shows only then. */
@@ -87,8 +97,6 @@ export const WHOLE_EVERY_MS = 24 * 3600_000;
 const OVERLAP_S = 7 * 86400;
 /** More authors than this and their deletions aren't asked for: the list is read whole. */
 const MAX_AUTHORS = 100;
-/** How long the kept list is checked before the page gets a turn. */
-const SLICE_MS = 8;
 
 /**
  * A list as this device keeps it (lib/listCache), into the store, then what changed since from the
@@ -103,23 +111,38 @@ export async function readKeptList(
   hubRelays: string[],
   onFirst?: (events: NostrEvent[]) => void,
 ): Promise<NostrEvent[]> {
+  const generation = listCacheGeneration();
   const row = await keptList(key);
   const held = row ? await intoStore(row.events) : [];
   if (held.length) onFirst?.(held);
   const authors = [...new Set(held.map((e) => e.pubkey))];
   const startedAt = Date.now();
   if (!row || !held.length || startedAt - row.wholeAt > WHOLE_EVERY_MS || authors.length > MAX_AUTHORS) {
-    const { events, whole } = await readBoth(filters, timeoutMs, hubRelays, held.length ? undefined : onFirst);
-    if (!whole) return standing([...held, ...events]);
+    const { events, answered, hubHad } = await readBoth(
+      filters,
+      timeoutMs,
+      hubRelays,
+      held.length ? undefined : onFirst,
+    );
     const now = standing(events);
-    void keepList(key, now, startedAt);
-    // Not cut off, so a held item missing from it is gone: off the page too.
-    if (filters.every((f) => !f.limit || events.length < (f.limit as number))) {
+    const settle = () => {
+      void keepList(key, now, startedAt, generation);
+      // Not cut off, so a held item missing from it is gone: off the page too.
+      if (filters.some((f) => f.limit && events.length >= (f.limit as number))) return;
       const found = new Set(now.map((e) => e.id));
       const settledBy = Math.floor(startedAt / 1000) - OVERLAP_S;
       for (const e of held) if (!found.has(e.id) && e.created_at < settledBy) eventStore.remove(e);
+    };
+    if (answered && hubHad) {
+      settle();
+      return now;
     }
-    return now;
+    // A list only our index has is kept too, once the hub has said so. Nobody waits for that.
+    if (answered && now.length)
+      void hubHasNone(filters as Filter[], hubRelays, timeoutMs)
+        .then((none) => none && settle())
+        .catch(() => undefined);
+    return standing([...held, ...events]);
   }
   const since = Math.floor(row.wholeAt / 1000) - OVERLAP_S;
   const kinds = [5, ...new Set(filters.flatMap((f) => (f.kinds as number[] | undefined) ?? []))];
@@ -132,21 +155,18 @@ export async function readKeptList(
   const left = held.filter((e) => eventStore.hasEvent(e.id));
   const now = standing([...left, ...events.filter((e) => matchFilters(filters as Filter[], e))]);
   const before = new Set(row.events.map((e) => e.id));
-  if (now.length !== before.size || now.some((e) => !before.has(e.id))) void keepList(key, now, row.wholeAt);
+  if (now.length !== before.size || now.some((e) => !before.has(e.id)))
+    void keepList(key, now, row.wholeAt, generation);
   return now;
 }
 
 /** Each kept event as the store has it, its signature checked, a few at a time so the page keeps its turns. */
 async function intoStore(events: NostrEvent[]): Promise<NostrEvent[]> {
   const kept: NostrEvent[] = [];
-  let until = performance.now() + SLICE_MS;
-  for (const event of events) {
+  await inSlices(events, (event) => {
     const added = eventStore.add(event);
     if (added) kept.push(added);
-    if (performance.now() < until) continue;
-    await new Promise((resolve) => setTimeout(resolve, 0));
-    until = performance.now() + SLICE_MS;
-  }
+  });
   return standing(kept);
 }
 
