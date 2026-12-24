@@ -6,7 +6,7 @@
  * and the toggle on it changes which perspective the connections are asked for.
  */
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { screen, waitFor, within } from "@testing-library/react";
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { Router } from "wouter";
 import { memoryLocation } from "wouter/memory-location";
 import { TooltipProvider } from "@/components/ui/tooltip";
@@ -74,6 +74,7 @@ const connectionsAsked = vi.fn();
 // The rows a section answers with; by default none. Each perspective scores them its own way.
 const PEER = "e".repeat(64);
 const rows = vi.hoisted(() => ({ on: false }));
+const overview = vi.hoisted(() => ({ loading: false }));
 // What each row was drawn with.
 const cardTrust = vi.hoisted(() => new Map<string, unknown>());
 vi.mock("@/components/network/NetworkProfileCard", () => ({
@@ -85,7 +86,10 @@ vi.mock("@/components/network/NetworkProfileCard", () => ({
 vi.mock("@/hooks/useSelf", async (orig) => ({
   ...(await orig<Record<string, unknown>>()),
   useSelfFlaggedCount: () => undefined,
-  useSelfOverview: () => ({ data: { data: { counts: { followed_by: 2, following: 1 } } }, isLoading: false }),
+  useSelfOverview: () => ({
+    data: { data: { counts: { followed_by: 2, following: 1 } } },
+    isLoading: overview.loading,
+  }),
   useSelfStats: () => ({ data: undefined, isLoading: false }),
   useSelfConnections: (_pk: string, kind: string, opts: { enabled?: boolean; house?: boolean }) => {
     if (opts?.enabled) connectionsAsked(kind, opts.house);
@@ -116,6 +120,8 @@ function show() {
 beforeEach(() => {
   perspective = "mywot";
   rows.on = false;
+  overview.loading = false;
+  window.history.replaceState(null, "", "/network");
   cardTrust.clear();
   connectionsAsked.mockClear();
   localStorage.setItem(accountKey("brainstorm_calc_completed", ME), "true");
@@ -208,5 +214,33 @@ describe("NetworkPage scores", () => {
     );
     await waitFor(() => expect(connectionsAsked).toHaveBeenCalledWith("followed_by", true));
     await waitFor(() => expect(cardTrust.get(PEER)).toBe(0.1));
+  });
+});
+
+describe("NetworkPage opening", () => {
+  it("shows the rows as soon as they are here, though the counts above are still on their way", async () => {
+    rows.on = true;
+    overview.loading = true;
+    show();
+    expect(await screen.findByTestId(`card-${PEER.slice(0, 8)}`)).toBeInTheDocument();
+  });
+
+  it("comes back to the group it was left on, and opens a new visit on the first", async () => {
+    const first = show();
+    fireEvent.click(await screen.findByTestId("button-filter-muted_by"));
+    await waitFor(() => expect(window.history.state?.bsPage?.group).toBe("muted_by"));
+    first.unmount();
+
+    connectionsAsked.mockClear();
+    const again = show();
+    await waitFor(() => expect(connectionsAsked).toHaveBeenCalledWith("muted_by", false));
+    expect(connectionsAsked).not.toHaveBeenCalledWith("followed_by", false);
+    again.unmount();
+
+    connectionsAsked.mockClear();
+    window.history.pushState(null, "", "/network");
+    show();
+    await waitFor(() => expect(connectionsAsked).toHaveBeenCalledWith("followed_by", false));
+    expect(connectionsAsked).not.toHaveBeenCalledWith("muted_by", false);
   });
 });

@@ -2,34 +2,8 @@ import { useState } from "react";
 import { FlaskConical, X } from "lucide-react";
 import { useScoreDisplayMode, type ScoreDisplayMode } from "@/hooks/useScoreDisplayMode";
 import { useTierGranularity } from "@/hooks/useTierGranularity";
+import { demoDisplayRequested, forgetDemoDisplay } from "@/lib/demoDisplay";
 import type { Granularity } from "@/lib/trustLadder";
-
-/**
- * Walkthrough control for "How people's verification is shown": let the whole
- * room watch every page react while someone flips the option, instead of
- * detouring through Settings between each look.
- *
- * There is no mock seam here — the display mode
- * is a real, shipping viewer setting, and this panel writes the SAME store the
- * Settings control writes (the change is instant on every surface because the
- * store broadcasts). So it can't be gated by a feature flag that "turns real"
- * one day. Instead it's an opt-in: visiting any page with `?demo=display`
- * shows it and remembers that on this device; the ✕ forgets it. Nobody sees
- * this without the link.
- */
-const DEMO_FLAG = "brainstorm_demo_display";
-
-function demoRequested(): boolean {
-  try {
-    if (new URLSearchParams(window.location.search).get("demo") === "display") {
-      localStorage.setItem(DEMO_FLAG, "1");
-      return true;
-    }
-    return localStorage.getItem(DEMO_FLAG) === "1";
-  } catch {
-    return false;
-  }
-}
 
 const MODES: { key: ScoreDisplayMode; label: string; hint: string }[] = [
   { key: "number", label: "Number", hint: "0–100 coins — the default" },
@@ -44,8 +18,21 @@ const LADDERS: { key: Granularity; label: string; hint: string }[] = [
   { key: "detailed", label: "Detailed", hint: "five tiers + Flagged" },
 ];
 
+/**
+ * Walkthrough control for "How people's verification is shown": let the whole
+ * room watch every page react while someone flips the option, instead of
+ * detouring through Settings between each look.
+ *
+ * There is no mock seam here — the display mode
+ * is a real, shipping viewer setting, and this panel writes the SAME store the
+ * Settings control writes (the change is instant on every surface because the
+ * store broadcasts). So it can't be gated by a feature flag that "turns real"
+ * one day. Instead it's an opt-in: visiting any page with `?demo=display`
+ * shows it and remembers that on this device; the ✕ forgets it. Nobody sees
+ * this without the link.
+ */
 export function DemoScoreDisplaySwitcher() {
-  const [enabled, setEnabled] = useState(demoRequested);
+  const [enabled, setEnabled] = useState(demoDisplayRequested);
   const [open, setOpen] = useState(false);
   const [mode, setMode] = useScoreDisplayMode();
   const [granularity, setGranularity] = useTierGranularity();
@@ -53,11 +40,7 @@ export function DemoScoreDisplaySwitcher() {
   if (!enabled) return null;
 
   const dismiss = () => {
-    try {
-      localStorage.removeItem(DEMO_FLAG);
-    } catch {
-      /* ignore */
-    }
+    forgetDemoDisplay();
     setEnabled(false);
   };
 

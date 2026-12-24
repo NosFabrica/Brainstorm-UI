@@ -1,8 +1,9 @@
-import { Suspense, useEffect, useLayoutEffect, useRef } from "react";
+import { Suspense, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Switch, Route, Redirect, useLocation, useParams } from "wouter";
 import { AccountsProvider, EventStoreProvider } from "applesauce-react/providers";
 import { accountManager } from "@/accounts";
 import { eventStore } from "@/services/nostr";
+import { demoDisplayRequested } from "@/lib/demoDisplay";
 import { stopAllMedia } from "@/lib/audioPlayer";
 import { installSoloPlayback } from "@/lib/playback";
 import { queryClient } from "./lib/queryClient";
@@ -11,6 +12,8 @@ import { Toaster } from "@/components/ui/toaster";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { LightboxProvider } from "@/components/share/Lightbox";
 import { trackHistoryEntry } from "@/lib/historyState";
+import { whenIdle } from "@/lib/idle";
+import { placeScroll } from "@/lib/scrollRestore";
 import { AutoActivateBrainstorm } from "@/components/AutoActivateBrainstorm";
 import { AutoAssistantSetup } from "@/components/AutoAssistantSetup";
 import { FirstRunGate } from "@/components/FirstRunGate";
@@ -24,10 +27,11 @@ import { ScoringStatusBar } from "@/components/ScoringStatusBar";
 import { AdminProfileRoute, AdminRoute } from "@/pages/AdminRoute";
 import { lazyWithReload } from "@/lib/lazyWithReload";
 import { RouteFallback } from "@/components/RouteFallback";
-import { warmAppRoutes } from "@/lib/warmRoutes";
+import { WarmAssistant, warmAppRoutes, type PageMap } from "@/lib/warmRoutes";
+import { LazySearchResults } from "@/components/search/lazySearchResults";
 import { FEATURES } from "@/config/featureFlags";
 import { PovAutoDefault } from "@/components/PovBadge";
-import { MobileTabBar } from "@/components/MobileTabBar";
+import { MobileTabBar, WarmAccountSheet } from "@/components/MobileTabBar";
 import { NowPlayingBar } from "@/components/search/NowPlayingBar";
 import { CommandPalette } from "@/components/CommandPalette";
 import { DmNotifications } from "@/components/messages/DmNotifications";
@@ -41,6 +45,7 @@ import { UnlockModal } from "@/components/UnlockModal";
 import { PasskeyOffer } from "@/components/PasskeyOffer";
 import { CrossTabIdentity } from "@/components/CrossTabIdentity";
 import { SignerApprovalModal } from "@/components/SignerApprovalModal";
+import { SinceSignIn } from "@/components/SinceSignIn";
 import { RequireAuth } from "@/components/RequireAuth";
 import { ErrorBoundary } from "@/components/ErrorBoundary";
 import { TierThreeProvider } from "@/components/items/TierThreeProvider";
@@ -49,8 +54,8 @@ import { TierThreeProvider } from "@/components/items/TierThreeProvider";
 // guard is its own download.
 const AboutPage = lazyWithReload(() => import("@/pages/AboutPage"));
 // App-wide, but kept out of the entry chunk (ENTRY_BUDGET_GZ): the Observer's print job and
-// the Routstr purchase poller carry the schedule, print and Routstr code with them, and
-// the demo display switcher only shows on ?demo=display.
+// the Routstr purchase poller carry the schedule, print and Routstr code with them, for a
+// signed-in reader alone (SinceSignIn); the demo display switcher only loads on ?demo=display.
 const PrintJobHost = lazyWithReload(() =>
   import("@/components/frontPage/PrintJobHost").then((m) => ({ default: m.PrintJobHost })),
 );
@@ -122,21 +127,6 @@ const WelcomePage = lazyWithReload(() => import("@/pages/WelcomePage"));
 const FirstRunPage = lazyWithReload(() => import("@/pages/FirstRunPage"));
 const WhatIsWotPage = lazyWithReload(() => import("@/pages/WhatIsWotPage"));
 
-/**
- * Land every route change at the top of the page.
- *
- * A plain `useEffect` + `window.scrollTo(0, 0)` looked right but lost three races,
- * which is why pages were still opening part-scrolled:
- *
- *  1. The browser's own scroll restoration (`history.scrollRestoration` defaults
- *     to "auto") re-applies the previous offset, sometimes AFTER our effect ran.
- *     Setting it to "manual" stops the browser competing with us.
- *  2. These pages fetch their content, so at effect time the document is still
- *     short — scrolling to 0 is a no-op — and then content arrives, the page grows
- *     and the old offset is back. A post-paint rAF pass catches that.
- *  3. Depending on the surface, the scroller is `window`, `documentElement` or
- *     `body` (notably in an iOS standalone PWA), so reset all three.
- */
 /** Stamps every history entry with its in-app depth, for `useGoBack`. */
 function TrackHistoryDepth() {
   const [location] = useLocation();
@@ -146,33 +136,13 @@ function TrackHistoryDepth() {
   return null;
 }
 
-function ScrollToTop() {
+/**
+ * A new page opens at its top; Back and Forward open where the reader was
+ * (lib/scrollRestore). In a layout effect, before the page is painted.
+ */
+function PlaceScroll() {
   const [location] = useLocation();
-
-  useEffect(() => {
-    try {
-      if ("scrollRestoration" in window.history) window.history.scrollRestoration = "manual";
-    } catch {
-      /* ignore */
-    }
-  }, []);
-
-  useLayoutEffect(() => {
-    const toTop = () => {
-      try {
-        window.scrollTo({ top: 0, left: 0, behavior: "instant" as ScrollBehavior });
-      } catch {
-        window.scrollTo(0, 0);
-      }
-      if (document.documentElement) document.documentElement.scrollTop = 0;
-      if (document.body) document.body.scrollTop = 0;
-    };
-    toTop();
-    // Again after paint, so late-arriving content can't restore the old offset.
-    const raf = requestAnimationFrame(toTop);
-    return () => cancelAnimationFrame(raf);
-  }, [location]);
-
+  useLayoutEffect(() => placeScroll(), [location]);
   return null;
 }
 
@@ -239,7 +209,7 @@ function Router() {
   return (
     <>
       <TrackHistoryDepth />
-      <ScrollToTop />
+      <PlaceScroll />
       <StopMediaOnNavigate />
       <SoloPlayback />
       <ErrorBoundary resetKey={location}>
@@ -340,21 +310,86 @@ function Router() {
 }
 
 /**
- * The pages most reached from search and the header, warmed once the app is
- * idle (lib/warmRoutes), by who is visiting: the light ones for everyone; the
- * cards under a profile (one chunk, whichever card asks) and the post page (the
- * markdown stack) once a reader starts using the app, or at once when signed in;
- * the dashboard only for someone signed in, whose page it is.
+ * The pages most reached, warmed once the app is idle (lib/warmRoutes), by who
+ * is visiting. A visitor searches first, and signs in second; the cards under
+ * a profile (one chunk, whichever card asks), the post page (the markdown
+ * stack) and a topic wait until they start using the app. A signed-in reader
+ * gets the tabs in the order they are used, then what those lead to, and the
+ * Assistant's chat last.
  */
 const WARM_PAGES = {
-  always: [HashtagPage, LoginPage],
-  signedIn: [ShareNoteCard, EventPage, DashboardPage],
-  onInteraction: [ShareNoteCard, EventPage],
+  anonymous: [LazySearchResults, LoginPage],
+  onInteraction: [ShareNoteCard, EventPage, HashtagPage],
+  signedIn: [
+    DashboardPage,
+    LazySearchResults,
+    MessagesPage,
+    NetworkPage,
+    EventPage,
+    ShareNoteCard,
+    WarmAccountSheet,
+    SettingsRoute,
+    WarmAssistant,
+  ],
 };
 
+/** Fetching what a link opens as someone reaches for it (lib/linkIntent), itself fetched once the page is quiet. */
+function watchLinks(pages: PageMap): () => void {
+  let stop: (() => void) | null = null;
+  let gone = false;
+  const cancel = whenIdle(() => {
+    Promise.all([import("@/lib/linkIntent"), import("@/services/linkData")])
+      .then(([{ watchLinkIntent }, { warmLinkData }]) => {
+        if (!gone) stop = watchLinkIntent({ pages, warmData: warmLinkData });
+      })
+      // Offline, or a deploy since: links then load as they are pressed.
+      .catch(() => {});
+  });
+  return () => {
+    gone = true;
+    cancel();
+    stop?.();
+  };
+}
+
+/** Which code a path needs, for the above. First match wins. */
+const PAGE_CODE: PageMap = [
+  [/^\/$/, LazySearchResults],
+  [/^\/(e|a)\//, EventPage],
+  [/^\/p\/[^/]+\/?$/, ShareNoteCard],
+  [/^\/p\/[^/]+\/hops$/, HopsPathPage],
+  [/^\/p\/[^/]+\/selling$/, SellingPage],
+  [/^\/p\/[^/]+\/[^/]+$/, ConnectionListPage],
+  [/^\/t\//, HashtagPage],
+  [/^\/tags$/, TagIndexPage],
+  [/^\/tags\/mine$/, MyTagsPage],
+  [/^\/tags\//, TagPage],
+  [/^\/dashboard$/, DashboardPage],
+  [/^\/messages(\/|$)/, MessagesPage],
+  [/^\/network$/, NetworkPage],
+  [/^\/notifications$/, NotificationsPage],
+  [/^\/settings$/, SettingsRoute],
+  [/^\/assistant$/, AssistantPage],
+  [/^\/front-page$/, FrontPagePage],
+  [/^\/saved$/, SavedPage],
+  [/^\/screens(\/|$)/, ScreensPage],
+  [/^\/write(\/|$)/, WritePage],
+  [/^\/insights$/, InsightsPage],
+  [/^\/reading$/, ReadingPage],
+  [/^\/alerts$/, AlertsPage],
+  [/^\/support$/, SupportPage],
+  [/^\/pricing$/, PricingPage],
+  [/^\/personalization$/, PersonalizationPage],
+  [/^\/faq$/, FaqPage],
+  [/^\/setup$/, FinishSetupPage],
+  [/^\/login$/, LoginPage],
+];
+
 function App() {
+  const [demoDisplay] = useState(demoDisplayRequested);
   // Their code arrives before the reader moves to them: the page, not the loading screen.
   useEffect(() => warmAppRoutes(WARM_PAGES, { active$: accountManager.active$ }), []);
+  useEffect(() => watchLinks(PAGE_CODE), []);
   return (
     <AccountsProvider manager={accountManager}>
       <EventStoreProvider eventStore={eventStore}>
@@ -374,10 +409,12 @@ function App() {
                 <CommandPalette />
                 <DmNotifications />
                 <Suspense fallback={null}>
-                  <PrintJobHost />
-                  {FEATURES.notices && <NoticesHost />}
-                  <RoutstrPurchaseHost />
-                  <DemoScoreDisplaySwitcher />
+                  <SinceSignIn>
+                    <PrintJobHost />
+                    {FEATURES.notices && <NoticesHost />}
+                    <RoutstrPurchaseHost />
+                  </SinceSignIn>
+                  {demoDisplay && <DemoScoreDisplaySwitcher />}
                 </Suspense>
                 <AppUpdatePrompt />
                 <InstallAppDialog />

@@ -281,6 +281,23 @@ idle, or all at once when Messages opens.
   `ItemPage`'s Suspense; a list kind's search parts are stand-ins that load
   `ListKindSearch`'s chunk the first time one is drawn. A new view or kind keeps
   its UI out of `itemViews`/`listKinds`, which are in the entry.
+- **Back finds the page as it was left.** `lib/scrollRestore` keeps each history
+  entry's offset in memory and returns there on Back and Forward, for up to a
+  second while the page grows back and only until the reader scrolls; a new
+  navigation opens at the top. The search results restore themselves. How a list
+  was being looked at (Network, connection lists, topics: tab, sort, filter, page)
+  is on the entry too, in `history.state` (`hooks/useEntryState`), not in the
+  address, whose parameters are other pages' links in.
+- **Pages are fetched ahead.** Code: the likely next pages while the browser is
+  idle, one at a time, by who is visiting (`WARM_PAGES` in `App.tsx`,
+  `lib/warmRoutes`). Code and data: a link the reader reaches for (150 ms under a
+  mouse, 60 ms under a finger that isn't scrolling, keyboard focus), by one
+  listener at the root (`lib/linkIntent`) with `PAGE_CODE`, App.tsx's one map from
+  path to page; `services/linkData` asks for a person's profile or the first page of
+  their followers under the pages' own keys, and for nothing else (never a
+  conversation). A button that navigates says where with `data-to`, and brings its
+  page's code at once. Nothing on Data Saver or a slow connection, and never because a
+  link came into view. A new page goes in `PAGE_CODE`.
 
 ## Installed app (PWA)
 

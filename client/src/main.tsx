@@ -18,6 +18,7 @@ import { startAppResume } from "./services/appResume";
 import { warmConnections } from "./services/warmConnections";
 import { keepStorageForInstalledApp } from "./lib/persistentStorage";
 import { startInstallPrompt } from "./lib/installPrompt";
+import { trackScroll } from "./lib/scrollRestore";
 import { watchActiveAccount } from "./lib/accountScoped";
 import { queryClient } from "./lib/queryClient";
 import { startQueryPersistence } from "./lib/queryPersist";
@@ -50,6 +51,8 @@ if (typeof indexedDB !== "undefined") startQueryPersistence(queryClient, account
 if (typeof window !== "undefined" && "scrollRestoration" in window.history) {
   window.history.scrollRestoration = "manual";
 }
+// Ours instead (App's PlaceScroll). Before the first render: on Back, the offset is read ahead of the router drawing.
+trackScroll();
 
 // The relay refuses a lens-less read, so every search waits on the house observer.
 // Configured (VITE_HOUSE_OBSERVER) it is already in hand; discovered, asking now

@@ -69,6 +69,16 @@ describe("nginx /__og/ (the include)", () => {
     expect(locationBody("@share_meta_none")).toContain("return 204;");
   });
 
+  it("isn't asked for the service worker's own load, which nobody reads the tags of", () => {
+    // `return` first: after og's address is set and the path rewritten, it would still hold, but only by luck.
+    const skip = body.search(/if \(\$http_service_worker_navigation_preload\) \{\s*return 204;\s*\}/);
+    expect(skip).toBeGreaterThan(-1);
+    expect(skip).toBeLessThan(body.indexOf("set $og_upstream"));
+    // The same address answers two ways, and says so.
+    for (const { matcher } of SHARE_PAGES)
+      expect(locationBody(matcher)).toContain('add_header Vary "Service-Worker-Navigation-Preload";');
+  });
+
   it("is bounded, because a person's page load waits on it", () => {
     const read = Number(/proxy_read_timeout (\d+)s;/.exec(body)?.[1]);
     expect(read).toBeGreaterThan(0);

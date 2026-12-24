@@ -1,6 +1,8 @@
 /**
- * The Brainstorm Assistant's place in the app: a button on every page that
- * opens a drawer to talk to it (AssistantDrawer). Mounted once at the root
+ * The Brainstorm Assistant's place in the app: a button on every page (Launcher)
+ * that opens a drawer to talk to it (AssistantDrawer). The drawer's code, and all it
+ * reads, wait until the Assistant is first wanted: opened, on its page, or asked for
+ * help, or a hand on its button. A long quiet fetches the code ahead. Mounted once at the root
  * (TierThreeProvider), so the conversation goes with the reader from page to
  * page. Light on purpose: for anyone it isn't for yet, nothing more loads.
  * On its own page (/assistant) it draws itself there, full size, and is no
@@ -15,7 +17,8 @@
  * A signed-in admin's, or every signed-in reader's where FEATURES.assistantForAll
  * is on: nothing of it shows to anyone else, signed in or not.
  */
-import { Suspense, useMemo, useRef, useState, type ReactNode } from "react";
+import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { OverlaySpinner } from "@/components/OverlaySpinner";
 import { FEATURES } from "@/config/featureFlags";
 import { useActiveAccountDisplay } from "@/hooks/useActiveAccountDisplay";
 import {
@@ -30,9 +33,15 @@ import type { OnScreen } from "@/lib/assistant/screen/screen";
 import type { HeaderEvent } from "@/lib/conceptResolution";
 import { lazyWithReload } from "@/lib/lazyWithReload";
 import { forgetOpenedPosts, sawPost } from "@/lib/openedPosts";
+import { setWarmAssistant } from "@/lib/warmRoutes";
+import { Launcher } from "./Launcher";
 
 const AssistantDrawer = lazyWithReload(() =>
   import("@/components/items/assistant/AssistantDrawer").then((m) => ({ default: m.AssistantDrawer })),
+);
+// A count on a button: without its code (offline), there is none.
+const KeptWaiting = lazy(() =>
+  import("./KeptWaiting").then((m) => ({ default: m.KeptWaiting })).catch(() => ({ default: () => null })),
 );
 
 export { useAssistant };
@@ -49,16 +58,28 @@ export function AssistantProvider({ children }: { children: ReactNode }) {
   // Words waiting for one account are not the next one's to find in its message box.
   const whose = me?.pubkey ?? null;
   const [saidTo, setSaidTo] = useState(whose);
+  // The chat is drawn, and its code loaded, from the first time it is wanted, and stays: a
+  // conversation started goes on in it with the drawer shut. A hand on its button is wanting it:
+  // it reads its lists before it can answer, and that starts then.
+  const [wanted, setWanted] = useState(false);
+  // What waits for the person in it, as KeptWaiting counts it, then the chat itself.
+  const [waiting, setWaiting] = useState<number | null>(null);
+  // The chat says nothing (null) while it reads its lists: the last count stands until it does.
+  const chatCounted = useCallback((count: number | null) => setWaiting((was) => count ?? was), []);
   if (saidTo !== whose) {
     setSaidTo(whose);
     setSay(null);
     setHelping(null);
+    setWanted(false);
+    setWaiting(null);
     forgetOpenedPosts();
   }
   // Where it draws itself full size, while its own page is the one on screen.
   const [slot, setSlot] = useState<HTMLElement | null>(null);
   const [room, setRoom] = useState<BesidePage | null>(null);
   const roomNow = useRef(room);
+  const place = slot ?? room?.element ?? null;
+  if (!wanted && (isOpen || place || helping)) setWanted(true);
   const page = useMemo<AssistantPage>(
     () => ({
       beside: (given) => {
@@ -102,11 +123,25 @@ export function AssistantProvider({ children }: { children: ReactNode }) {
   );
   // Signed in, and an admin, or anyone signed in where it's open to all: no setting of a browser's says otherwise.
   const mine = !!me?.pubkey && (me.isAdmin === true || FEATURES.assistantForAll);
+  useEffect(() => {
+    if (!mine) return;
+    setWarmAssistant(AssistantDrawer);
+    return () => setWarmAssistant(null);
+  }, [mine]);
   return (
     <AssistantContext.Provider value={mine ? api : null}>
       <AssistantPageContext.Provider value={mine ? page : null}>{children}</AssistantPageContext.Provider>
-      {mine && (
+      {/* A page it draws itself in, or that keeps room for it, has its own way to it. */}
+      {mine && !slot && !room && (
+        <Launcher onOpen={() => setOpen(true)} onReach={() => setWanted(true)} waiting={waiting ?? 0} />
+      )}
+      {mine && whose && !wanted && (
         <Suspense fallback={null}>
+          <KeptWaiting me={whose} onWaiting={setWaiting} />
+        </Suspense>
+      )}
+      {mine && wanted && (
+        <Suspense fallback={isOpen ? <OverlaySpinner /> : null}>
           <AssistantDrawer
             isOpen={isOpen}
             onOpenChange={setOpen}
@@ -115,8 +150,9 @@ export function AssistantProvider({ children }: { children: ReactNode }) {
             say={say}
             helping={helping}
             me={me?.pubkey ?? null}
-            slot={slot ?? room?.element ?? null}
+            slot={place}
             beside={room}
+            onWaiting={chatCounted}
           />
         </Suspense>
       )}

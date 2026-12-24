@@ -24,6 +24,7 @@ import type { HeldAct } from "@/lib/assistant/actions/act";
 import { isHeldEvent, keepEvents, type HeldEvent } from "@/lib/assistant/events/propose";
 import { isHeldAct, keepActs } from "./actions/entries";
 import { keptEntries, type Entry } from "./entries";
+import { chatListRow } from "./KeptWaiting";
 
 export type { Entry } from "./entries";
 
@@ -109,7 +110,7 @@ const TITLE_LENGTH = 60;
 
 /** The one conversation an older version kept for the Account: brought along as the first of them (`listChats`). */
 const oldRow = (pubkey: string) => accountKey("brainstorm_assistant_chat", pubkey);
-const listRow = (pubkey: string) => `${oldRow(pubkey)}:chats`;
+const listRow = chatListRow;
 const rowOf = (pubkey: string, id: string) => `${oldRow(pubkey)}:chat:${id}`;
 
 /** A conversation's test keys (services/assistant/relayLab): kept beside it, and gone with it or at sign-out. */

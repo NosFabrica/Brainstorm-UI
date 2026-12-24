@@ -1,4 +1,4 @@
-import { Suspense, lazy, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { Suspense, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { registerBottomChrome, tabBarAside, watchTabBarAside } from "@/lib/bottomChrome";
 import { useLocation } from "wouter";
 import { useLoginHref } from "@/hooks/useLoginHref";
@@ -6,7 +6,8 @@ import { Search, Home, Users, LogIn, MessageCircle } from "lucide-react";
 import { DmBadge } from "@/components/messages/MessagesNavButton";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { useActiveAccountDisplay } from "@/hooks/useActiveAccountDisplay";
-import { useIsMobile } from "@/hooks/use-mobile";
+import { isPhoneWidth, useIsMobile } from "@/hooks/use-mobile";
+import { lazyWithReload } from "@/lib/lazyWithReload";
 import { useEditingText } from "@/hooks/useEditingText";
 import { logout } from "@/accounts/login-flow";
 import type { AccountDisplay } from "@/accounts/display";
@@ -14,9 +15,13 @@ import { useAccountSheetOpen, openAccountSheet } from "@/lib/accountSheetStore";
 import { cn } from "@/lib/utils";
 import { OverlaySpinner } from "@/components/OverlaySpinner";
 
-const MobileAccountSheetBody = lazy(() =>
+const MobileAccountSheetBody = lazyWithReload(() =>
   import("@/components/MobileAccountSheetBody").then((m) => ({ default: m.MobileAccountSheetBody })),
 );
+/** The account sheet's code, for the app's warm-up: a phone's only (a wide window has AccountMenu, which warms itself). */
+export const WarmAccountSheet = {
+  preload: async () => (isPhoneWidth() ? MobileAccountSheetBody.preload() : undefined),
+};
 
 /**
  * Mobile bottom navigation — the thumb-level home base on phones, replacing the
@@ -112,6 +117,7 @@ export function MobileTabBar() {
                 label="Search"
                 icon={Search}
                 active={isActive("/")}
+                to="/"
                 onClick={() => go("/")}
                 testId="tab-search"
               />
@@ -119,6 +125,7 @@ export function MobileTabBar() {
                 label="Dashboard"
                 icon={Home}
                 active={isActive("/dashboard")}
+                to="/dashboard"
                 onClick={() => go("/dashboard")}
                 testId="tab-dashboard"
               />
@@ -126,6 +133,7 @@ export function MobileTabBar() {
                 label="Network"
                 icon={Users}
                 active={isActive("/network")}
+                to="/network"
                 onClick={() => go("/network")}
                 testId="tab-network"
               />
@@ -133,6 +141,7 @@ export function MobileTabBar() {
                 label="Messages"
                 icon={MessageCircle}
                 active={isActive("/messages")}
+                to="/messages"
                 onClick={() => go("/messages")}
                 testId="tab-messages"
                 badge={<DmBadge className="left-[calc(50%+4px)] top-1.5" />}
@@ -145,6 +154,7 @@ export function MobileTabBar() {
                 label="Search"
                 icon={Search}
                 active={isActive("/")}
+                to="/"
                 onClick={() => go("/")}
                 testId="tab-search"
               />
@@ -152,6 +162,7 @@ export function MobileTabBar() {
                 label="Sign in"
                 icon={LogIn}
                 active={isActive("/login")}
+                to="/login"
                 onClick={() => go(loginHref)}
                 testId="tab-signin"
               />
@@ -177,6 +188,7 @@ function TabButton({
   label,
   icon: Icon,
   active,
+  to,
   onClick,
   testId,
   badge,
@@ -184,6 +196,8 @@ function TabButton({
   label: string;
   icon: React.ComponentType<{ className?: string }>;
   active: boolean;
+  /** Where it goes: that page's code is fetched as it is reached for (lib/linkIntent). */
+  to: string;
   onClick: () => void;
   testId?: string;
   badge?: React.ReactNode;
@@ -193,6 +207,7 @@ function TabButton({
       type="button"
       onClick={onClick}
       aria-current={active ? "page" : undefined}
+      data-to={to}
       className={cn(
         "relative flex flex-1 flex-col items-center justify-center gap-1 py-2.5 outline-none transition-colors",
         active
@@ -209,10 +224,14 @@ function TabButton({
 }
 
 function YouTab({ user, active, onClick }: { user: AccountDisplay; active: boolean; onClick: () => void }) {
+  const reach = () => void MobileAccountSheetBody.preload();
   return (
     <button
       type="button"
       onClick={onClick}
+      onPointerEnter={reach}
+      onPointerDown={reach}
+      onFocus={reach}
       aria-label="Account"
       className={cn(
         "flex flex-1 flex-col items-center justify-center gap-1 py-2.5 outline-none transition-colors",

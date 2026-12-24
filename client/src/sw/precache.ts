@@ -23,10 +23,11 @@ export interface BuiltFile {
  * visitor in a browser tab shouldn't download screens they never open.
  */
 export const APP_SCREENS = [
+  // The home page's results, a chunk of their own (components/search/lazySearchResults).
+  "SearchResults",
   "DashboardPage",
   "MessagesPage",
   "NetworkPage",
-  "ProfilePage",
   "EventPage",
   "SettingsPage",
   "AlertsPage",
