@@ -88,7 +88,7 @@ vi.mock("@/accounts/signing", async (original) => {
 });
 
 import { eventStore } from "@/lib/eventStore";
-import { __forgetSaves, isSaved, lookAtSaves, openSaves, setSaved } from "./saves";
+import { __forgetSaves, heldSaves, isSaved, lookAtSaves, openSaves, setSaved } from "./saves";
 
 const post = { id: "1".repeat(64), pubkey: "a".repeat(64), kind: 1, content: "Hi", tags: [], created_at: 5, sig: "s" };
 const article = { ...post, id: "2".repeat(64), kind: 30023, tags: [["d", "trams"]] };
@@ -292,5 +292,28 @@ describe("knowing what is saved", () => {
         { target: other[1], open: true },
       ],
     });
+  });
+
+  it("holds the opened list for the next look, for this person only, and edits still read the relays", async () => {
+    const me = signer.me;
+    expect(heldSaves(me)).toBeNull();
+    relay.list = theirs({ content: lock([["e", post.id]]) });
+    await openSaves(me);
+    expect(heldSaves(me)).toEqual([{ target: post.id, open: false }]);
+
+    // Changed on another device since: what is added goes on top of that list, not the held one.
+    relay.list = theirs({ content: lock([["e", post.id], other]), created_at: 2000 });
+    await setSaved(article, true);
+    expect(locked().map((t) => t[1])).toEqual([post.id, other[1], ADDRESS]);
+    expect(heldSaves(me)?.map((s) => s.target)).toContain(ADDRESS);
+
+    signer.me = "c".repeat(64);
+    expect(heldSaves(me)).toBeNull();
+  });
+
+  it("holds nothing to show for a list with nothing on it", async () => {
+    relay.list = theirs();
+    await openSaves(signer.me);
+    expect(heldSaves(signer.me)).toBeNull();
   });
 });

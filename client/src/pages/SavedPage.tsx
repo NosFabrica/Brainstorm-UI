@@ -1,6 +1,7 @@
 /**
  * What the reader saved (services/saves), the newest first, all of it or one kind of thing. Opening
- * the page opens the list, so an extension or a phone may ask them to. What another app saved in the
+ * the page opens the list, so an extension or a phone may ask them to; one opened earlier this visit
+ * shows at once. What another app saved in the
  * open is set apart: anyone can see it, and nothing saved here is there.
  */
 import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from "react";
@@ -20,7 +21,7 @@ import { pageWidth } from "@/lib/pageWidth";
 import type { Saved } from "@/lib/saves";
 import { taggableType } from "@/lib/taggable";
 import { cn } from "@/lib/utils";
-import { isSavedAt, openSaves, savesVersion, watchSaves, type NotSaved } from "@/services/saves";
+import { heldSaves, isSavedAt, openSaves, savesVersion, watchSaves, type NotSaved } from "@/services/saves";
 
 /** Read at most, the newest: past this a relay turns the question away. */
 const MOST = 300;
@@ -55,12 +56,18 @@ export default function SavedPage() {
 }
 
 function SavedList({ me }: { me: string }) {
-  const [read, setRead] = useState<Awaited<ReturnType<typeof openSaves>> | null>(null);
+  // Opened earlier this visit: shown at once, and read again behind it.
+  const [read, setRead] = useState<Awaited<ReturnType<typeof openSaves>> | null>(() => {
+    const saved = heldSaves(me);
+    return saved && { success: true, saved };
+  });
   const [asked, setAsked] = useState(0);
   useEffect(() => {
     let here = true;
-    setRead(null);
-    void openSaves(me).then((r) => here && setRead(r));
+    // A list on screen stays there: only a newer one takes its place, never "couldn't be read".
+    const orShown = (next: typeof read) => (shown: typeof read) => (shown?.success && !next?.success ? shown : next);
+    setRead(orShown(null));
+    void openSaves(me).then((r) => here && setRead(orShown(r)));
     return () => {
       here = false;
     };

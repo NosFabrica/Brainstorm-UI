@@ -80,10 +80,31 @@ function lazyPart<P extends object>(key: string, part: KindPartName, fallback: R
 /** How long the page is left to settle before a list is read, when the browser can't say it's idle. */
 const WARM_AFTER_MS = 2000;
 
-/** False until the page has gone idle once (or WARM_AFTER_MS has passed, where the browser can't say). */
-export function useWhenIdle(): boolean {
+/** How long a home page nobody has touched is left before its search is warmed. */
+const UNTOUCHED_MS = 5000;
+
+/** False until the reader touches the page (a press, a key: a search may follow), or it has sat UNTOUCHED_MS. */
+function useTouchedOrLate(): boolean {
+  const [now, setNow] = useState(false);
+  useEffect(() => {
+    const go = () => setNow(true);
+    const timer = window.setTimeout(go, UNTOUCHED_MS);
+    window.addEventListener("pointerdown", go, { once: true, passive: true });
+    window.addEventListener("keydown", go, { once: true });
+    return () => {
+      window.clearTimeout(timer);
+      window.removeEventListener("pointerdown", go);
+      window.removeEventListener("keydown", go);
+    };
+  }, []);
+  return now;
+}
+
+/** False until the page has gone idle once (or WARM_AFTER_MS has passed, where the browser can't say); `after` first. */
+export function useWhenIdle(after = true): boolean {
   const [idle, setIdle] = useState(false);
   useEffect(() => {
+    if (!after) return;
     const w = window as {
       requestIdleCallback?: (cb: () => void, o?: { timeout: number }) => number;
       cancelIdleCallback?: (id: number) => void;
@@ -94,18 +115,18 @@ export function useWhenIdle(): boolean {
     }
     const t = window.setTimeout(() => setIdle(true), WARM_AFTER_MS);
     return () => window.clearTimeout(t);
-  }, []);
+  }, [after]);
   return idle;
 }
 
 /**
- * Not before the page is idle: the chunk must not compete with the boot. The
+ * Not before the reader touches the page or it has sat a while, and then not before it is idle: the chunk must not compete with the boot. The
  * real Warm then waits for the next idle moment before it reads the list.
  */
 function lazyWarm(key: string): ComponentType {
   const Real = lazyPart<object>(key, "Warm");
   function Warm() {
-    return useWhenIdle() ? <Real /> : null;
+    return useWhenIdle(useTouchedOrLate()) ? <Real /> : null;
   }
   Warm.displayName = `LazyWarm(${key})`;
   return Warm;

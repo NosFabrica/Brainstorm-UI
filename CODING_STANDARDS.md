@@ -16,7 +16,8 @@ rules live in `eslint.config.js`.
 - **Store, not cache, for own writes.** A publish shows through the store
   (`publishToRelays` adds it). An optimistic flip before signing goes through a
   pending overlay (`lib/listEdits` is the pattern), never `setQueryData` on Nostr
-  data.
+  data. Tags are the one exception, in `hooks/useTags.ts` and `lib/catalogueReads.ts`,
+  until they move (ADR 0005).
 
 ## Back (docs/agents/back-navigation.md)
 

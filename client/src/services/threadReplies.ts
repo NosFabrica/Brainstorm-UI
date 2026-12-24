@@ -4,8 +4,9 @@
  */
 import type { Filter } from "applesauce-core/helpers/filter";
 import { replyRefs, type MinimalEvent } from "@/lib/noteRefs";
+import { askAnswer, isDue } from "@/lib/askOnce";
 import { eventStore } from "@/lib/eventStore";
-import { SEARCH_RELAY } from "@/lib/relays";
+import { PROFILE_RELAYS, SEARCH_RELAY } from "@/lib/relays";
 import { missingParent } from "@/lib/threadTree";
 import { fetchEventsByFilter, fetchEventsByIds, fetchFromSearchRelayByFilters } from "@/services/nostr";
 import { fetchCommentsByAddress } from "@/services/search";
@@ -35,29 +36,63 @@ export function replyFilters(eventId: string, addressCoord?: string): Filter[] {
     { "#e": [eventId], kinds: [1, ...NIP22_KINDS], limit: 150 },
     { "#E": [eventId], kinds: NIP22_KINDS, limit: 150 },
   ];
-  if (addressCoord) {
-    filters.push({ "#A": [addressCoord], kinds: NIP22_KINDS, limit: 150 });
-    filters.push({ "#a": [addressCoord], kinds: NIP22_KINDS, limit: 150 });
-  }
+  if (addressCoord) filters.push(...addressFilters(addressCoord));
   return filters;
 }
+
+const addressFilters = (coord: string): Filter[] => [
+  { "#A": [coord], kinds: NIP22_KINDS, limit: 150 },
+  { "#a": [coord], kinds: NIP22_KINDS, limit: 150 },
+];
 
 /** The search relay is among most lists of relays, and here is always asked on its own: not twice. */
 const besideSearch = (relays: string[]) => relays.filter((url) => url !== SEARCH_RELAY);
 
 /**
+ * Several filters in one REQ. Each keeps its own `limit`, and a relay counts one subscription
+ * against a client where a REQ apiece spent two to four of the twenty most allow. Five at most
+ * (`MOST` comments in batches of `UNDER_BATCH`): the relays that state a cap on filters allow more.
+ */
+const askTogether = (filters: Filter[], relays: string[]) =>
+  fetchEventsByFilter(filters as unknown as Record<string, unknown>, relays, 7000);
+
+/** Where a page's thread asks: the relays its link names, and the app's own. */
+export const threadRelays = (hints: string[]) => Array.from(new Set([...hints, ...PROFILE_RELAYS]));
+
+/**
+ * A page's replies, asked for by its id alone while the event itself is still on its way. The
+ * thread asks under the same key, so it joins this one. An event with an address is asked about
+ * by that too, once it is known.
+ */
+export function askRepliesEarly(eventId: string, hints: string[]): void {
+  askAnswer(repliesKey(eventId), REPLIES_WINDOW, () => askReplies(eventId, undefined, threadRelays(hints))).catch(
+    () => undefined,
+  );
+}
+
+/**
  * Asks these relays AND the search relay: marketplace apps publish comments to their own relays,
  * which the search relay indexes and the profile relays never see. One conversation, deduped by id.
+ * Where the event was already asked about by its id (`askRepliesEarly`), only its address is asked now.
  */
-export async function askReplies(eventId: string, addressCoord: string | undefined, relays: string[]) {
+export async function askReplies(
+  eventId: string,
+  addressCoord: string | undefined,
+  relays: string[],
+): Promise<MinimalEvent[]> {
+  if (addressCoord && !isDue(repliesKey(eventId))) {
+    const [byId, byAddress] = await Promise.all([
+      askAnswer(repliesKey(eventId), REPLIES_WINDOW, () => askReplies(eventId, undefined, relays)),
+      askThread(addressFilters(addressCoord), relays),
+    ]);
+    return [...(byId ?? []), ...byAddress];
+  }
   const others = besideSearch(relays);
   const [results, indexed] = await Promise.all([
-    Promise.all(
-      replyFilters(eventId, addressCoord).map((f) => fetchEventsByFilter(f as Record<string, unknown>, others, 7000)),
-    ),
+    askTogether(replyFilters(eventId, addressCoord), others),
     fetchCommentsByAddress(addressCoord ?? null, eventId).catch(() => [] as MinimalEvent[]),
   ]);
-  return [...results.flat(), ...indexed] as MinimalEvent[];
+  return [...results, ...indexed] as MinimalEvent[];
 }
 
 /** What a conversation is made of: notes, comments and voice replies. */
@@ -81,10 +116,10 @@ export function underFilters(ids: string[]): Filter[] {
 export async function askThread(filters: Filter[], relays: string[]): Promise<MinimalEvent[]> {
   const others = besideSearch(relays);
   const [results, indexed] = await Promise.all([
-    Promise.all(filters.map((f) => fetchEventsByFilter(f as Record<string, unknown>, others, 7000))),
+    askTogether(filters, others),
     fetchFromSearchRelayByFilters(filters as Record<string, unknown>[], 7000).catch(() => []),
   ]);
-  return [...results.flat(), ...indexed];
+  return [...results, ...indexed];
 }
 
 /**

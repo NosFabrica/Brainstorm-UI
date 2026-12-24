@@ -28,7 +28,14 @@ vi.mock("@/services/api", () => ({
 let account: { pubkey: string } | undefined;
 vi.mock("@/accounts/signing", () => ({ activeAccount: () => account }));
 
-import { influenceOptions, overviewOptions, selectInfluence, topFollowersOptions } from "./userReads";
+import {
+  flaggedCountOptions,
+  influenceOptions,
+  overviewKey,
+  overviewOptions,
+  selectInfluence,
+  topFollowersOptions,
+} from "./userReads";
 
 const PK = "c".repeat(64);
 
@@ -56,6 +63,18 @@ describe("overviewOptions", () => {
       [PK, { house: false }],
       [PK, { house: true }],
     ]);
+  });
+
+  it("counts the flagged in an entry of its own, dropped with the overview's", async () => {
+    const qc = new QueryClient();
+    await qc.fetchQuery(overviewOptions(PK, "house"));
+    await qc.fetchQuery(flaggedCountOptions(PK, "house"));
+    expect(getUserOverview.mock.calls).toEqual([
+      [PK, { house: true }],
+      [PK, { house: true, flaggedCount: true }],
+    ]);
+    await qc.invalidateQueries({ queryKey: overviewKey(PK, "house") });
+    expect(qc.getQueryState(flaggedCountOptions(PK, "house").queryKey)?.isInvalidated).toBe(true);
   });
 
   it("keys by the lower-case hex, so a caller's casing can't split the entry", () => {

@@ -20,6 +20,7 @@ import { TierWordChip, useTierRing } from "@/components/score/VerificationCoin";
 import { VouchBadge, useRankedVouches } from "@/components/search/EndorsementLine";
 import { NotesInline } from "@/components/share/NotesInline";
 import { reviewsSummaryLabel } from "@/services/endorsements";
+import { useAskedAnswer } from "@/hooks/useAskedAnswer";
 import { useActiveAccountDisplay } from "@/hooks/useActiveAccountDisplay";
 import { useMyFollows } from "@/hooks/useMyFollows";
 import { forgetPersonEndorsements, usePersonEndorsements } from "@/hooks/usePersonEndorsements";
@@ -286,21 +287,16 @@ export function TrustReviews({
     landed.current = true;
     return settleScrollToReviews();
   }, [hasVouches]);
-  const [replies, setReplies] = useState<Map<string, VouchReply>>(new Map());
   const subjectProfile = useProfileMap([pubkey]).get(pubkey);
   const vouchIds = vouches.map((v) => v.id);
   const idsKey = vouchIds.join(",");
+  const answered = useAskedAnswer(idsKey ? `vouch-replies:${idsKey}` : null, () => fetchVouchReplies(vouchIds));
+  // A vouch added asks again under a new key: the replies on screen stay until that answers.
+  const lastReplies = useRef<Map<string, VouchReply>>(new Map());
+  const replies = answered ?? lastReplies.current;
   useEffect(() => {
-    if (vouchIds.length === 0) return;
-    let alive = true;
-    void fetchVouchReplies(vouchIds).then((r) => {
-      if (alive) setReplies(r);
-    });
-    return () => {
-      alive = false;
-    };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [idsKey]);
+    lastReplies.current = replies;
+  }, [replies]);
 
   if (!e) return null;
   if (vouches.length === 0 && !canWrite) return null;

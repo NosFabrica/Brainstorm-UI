@@ -10,17 +10,21 @@
  * `authors: [pubkey]` filter, and are encrypted to self besides. React Query is
  * the cache that must be cleared on a switch; its keys are URLs.
  */
-import { BehaviorSubject } from "rxjs";
+import { BehaviorSubject, Subject } from "rxjs";
 import { EventStore } from "applesauce-core";
 import type { IDeleteManager } from "applesauce-core/event-store";
 import { kinds } from "applesauce-core/helpers/event";
 import { matchFilters, type Filter } from "applesauce-core/helpers/filter";
+import { getSeenRelays } from "applesauce-core/helpers/relays";
 import { getEventHash } from "nostr-tools/pure";
 import type { NostrEvent } from "nostr-tools";
+import { keepTagIndex } from "./storeTagIndex";
 import { loadFastVerifierWhenBusy, verifySignature } from "./verifier";
 import { connectionSpeed } from "./connection";
 
 export const eventStore = new EventStore();
+// A tag filter reads an index kept as events arrive, not one built by walking the store per value.
+keepTagIndex(eventStore.memory);
 
 /**
  * Verified once per event, not once per relay that sends it.
@@ -77,8 +81,14 @@ eventStore.verifyEvent = (event: NostrEvent) => isHeldCopy(event) || verifySigna
  */
 const deletes = (eventStore as unknown as { deletes: IDeleteManager }).deletes;
 
-/** Whether its author has deleted `event` (NIP-09), by a deletion this store has seen. */
-export const isDeleted = (event: NostrEvent): boolean => deletes.check(event);
+/**
+ * Whether its author has deleted `event` (NIP-09), by a deletion this store has seen.
+ * The manager's own check looks an addressable or replaceable event up by its address
+ * alone, and a deletion may name one version of it by id: asked as a plain kind's, it
+ * looks by id.
+ */
+export const isDeleted = (event: NostrEvent): boolean =>
+  deletes.check(event) || deletes.check({ id: event.id, pubkey: event.pubkey, kind: 1 } as NostrEvent);
 
 /** Fires for each pointer a deletion lands on. */
 export const deletions$ = deletes.deleted$;
@@ -144,6 +154,13 @@ function heldRecordsNamedBy(deletion: NostrEvent): NostrEvent[] {
   return out;
 }
 
+/**
+ * A relay sent an event the store already holds: that very one, not another
+ * version of it. `insert$` says nothing of it, and `update$` can't tell it from
+ * a relay still on an older version, or from a copy read off the device.
+ */
+export const relayConfirmed$ = new Subject<NostrEvent>();
+
 const libraryAdd = eventStore.add.bind(eventStore);
 eventStore.add = (event: NostrEvent, fromRelay?: string) => {
   if (event.kind === kinds.EventDeletion) {
@@ -153,11 +170,13 @@ eventStore.add = (event: NostrEvent, fromRelay?: string) => {
     const added = libraryAdd(event, fromRelay);
     for (const held of named) if (!eventStore.hasEvent(held.id)) setAside(held);
     return added;
-  } else if (deletes.check(event)) {
+  } else if (isDeleted(event)) {
     if (keptKinds.has(event.kind) && (!eventStore.verifyEvent || eventStore.verifyEvent(event))) setAside(event);
     return null;
   }
-  return libraryAdd(event, fromRelay);
+  const kept = libraryAdd(event, fromRelay);
+  if (kept && kept !== event && kept.id === event.id && getSeenRelays(event)?.size) relayConfirmed$.next(kept);
+  return kept;
 };
 
 // The wasm verifier loads once there is real verifying to do — a results

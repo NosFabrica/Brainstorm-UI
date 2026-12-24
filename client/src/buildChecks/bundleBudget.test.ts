@@ -73,6 +73,7 @@ describe("modules only a lazy page loads", () => {
   it("include the consent page's calls and checks", () => {
     for (const id of [OAUTH, CONSENT]) expect(LAZY_ONLY.some((re) => re.test(id))).toBe(true);
     expect(LAZY_ONLY.some((re) => re.test("/app/client/src/services/api/index.ts"))).toBe(false);
+    expect(LAZY_ONLY.some((re) => re.test("/app/client/src/services/tags/noteTags.ts"))).toBe(true);
   });
 
   it("include the Assistant's lookups, but not the line that opens it", () => {

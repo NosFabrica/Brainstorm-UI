@@ -7,6 +7,8 @@
 import { describe, expect, it, vi, beforeEach } from "vitest";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { nip19 } from "nostr-tools";
+import sharePage from "../../pages/SharePage.tsx?raw";
+import { useListEdits } from "@/lib/listEdits";
 import { ProfileMenu } from "./ProfileMenu";
 
 const copyMock = vi.fn(async (_text: string) => true);
@@ -18,6 +20,7 @@ vi.mock("@/lib/clipboard", () => ({
 }));
 const toast = vi.fn();
 vi.mock("@/hooks/use-toast", () => ({ useToast: () => ({ toast }) }));
+vi.mock("@/accounts/signing", () => ({ activeAccount: () => ({ pubkey: "e".repeat(64) }) }));
 const muteUser = vi.fn(async (_pk: string) => ({ success: true }));
 const unmuteUser = vi.fn(async (_pk: string) => ({ success: true }));
 const reportUser = vi.fn(async (_pk: string, _reason: string) => ({ success: true }));
@@ -132,6 +135,50 @@ describe("ProfileMenu", () => {
     expect(within(menu).getByTestId("share-mute")).toHaveTextContent("Unmute");
   });
 
+  it("Mute shows at once, before a relay has answered, and comes back when it is refused", async () => {
+    let land!: (res: { success: boolean }) => void;
+    muteUser.mockReturnValueOnce(new Promise((resolve) => (land = resolve)));
+    menuFor({ loggedIn: true, isOwner: false, isAdmin: false });
+    fireEvent.click(within(await open()).getByTestId("share-mute"));
+    expect(within(await open()).getByTestId("share-mute")).toHaveTextContent("Unmute");
+    expect(toast).not.toHaveBeenCalled();
+    land({ success: false });
+    await waitFor(() => expect(screen.getByTestId("share-mute")).toHaveTextContent(/^Mute$/));
+  });
+
+  it("follows a relationship that arrives late, and waits for a mute that is on its way", async () => {
+    // As the page draws it: what the reader mutes, edits still on their way applied, handed down as a prop.
+    const ME = "e".repeat(64);
+    function Page({ late = false }: { late?: boolean }) {
+      const muted = useListEdits(10000, ME).add.has(PK);
+      return (
+        <ProfileMenu
+          pubkey={PK}
+          npub={npub}
+          relays={RELAYS}
+          viewer={{ loggedIn: true, isOwner: false, isAdmin: false }}
+          initialMuted={muted}
+          alreadyReported={late}
+          searchHref="/search"
+          review={null}
+          ua={MAC}
+        />
+      );
+    }
+    let land!: (res: { success: boolean }) => void;
+    muteUser.mockReturnValueOnce(new Promise((resolve) => (land = resolve)));
+    const { rerender } = render(<Page />);
+    rerender(<Page late />);
+    let menu = await open();
+    expect(within(menu).getByTestId("share-report")).toHaveTextContent("Undo report");
+    fireEvent.click(within(menu).getByTestId("share-mute"));
+    menu = await open();
+    expect(within(menu).getByTestId("share-mute")).toHaveTextContent("Unmute");
+    expect(within(menu).getByTestId("share-mute")).toHaveAttribute("aria-disabled", "true");
+    land({ success: false });
+    await waitFor(() => expect(screen.getByTestId("share-mute")).toHaveTextContent(/^Mute$/));
+  });
+
   it("a report can be taken back: Undo report deletes it and offers Report again", async () => {
     menuFor({ loggedIn: true, isOwner: false, isAdmin: false }, { alreadyReported: true });
     const menu = await open();
@@ -228,4 +275,9 @@ describe("ProfileMenu", () => {
     fireEvent.click(within(await open()).getByTestId("menu-copy-link"));
     await waitFor(() => expect(copyMock).toHaveBeenCalledWith(LONG));
   });
+});
+
+it("is not remounted by the page when the relationship changes: the flip itself changes it", () => {
+  const props = sharePage.match(/<ProfileMenu\s+key=\{([^}]*)\}/);
+  expect(props?.[1]).toBe("pubkey");
 });

@@ -5,6 +5,7 @@
  */
 import { useEffect, useMemo, useState } from "react";
 import { useWheelScrollX } from "@/hooks/useWheelScrollX";
+import type { FirstPage } from "@/lib/headStart";
 import { SectionHeader } from "@/components/ui/section-header";
 import { Skeleton } from "@/components/ui/skeleton";
 import { ToggleChip } from "@/components/ui/toggle-chip";
@@ -40,6 +41,8 @@ export function useSectionStream(
     group,
     seed,
     provisionalSeed,
+    seedIsAnswer,
+    firstPage,
     kinds,
     enabled = true,
   }: {
@@ -47,6 +50,8 @@ export function useSectionStream(
     group?: SearchGroup;
     seed?: SearchHit[];
     provisionalSeed?: boolean;
+    seedIsAnswer?: boolean;
+    firstPage?: FirstPage;
     kinds?: number[];
     enabled?: boolean;
   } = {},
@@ -62,13 +67,13 @@ export function useSectionStream(
     // Every section stream is a band: it asks what it can show (bandKindsForTab).
     return searchStream(
       query,
-      { tab, pov, userPubkey, limit, since, group, seed, provisionalSeed, kinds, band: true },
+      { tab, pov, userPubkey, limit, since, group, seed, provisionalSeed, seedIsAnswer, firstPage, kinds, band: true },
       setSnapshot,
     );
-    // `seed` is taken once per query (lib/headStart) — re-running on its
+    // `seed` and `firstPage` are taken once per query (lib/headStart) — re-running on their
     // identity would restart the section with nothing; `kinds` goes by value.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [query, tab, pov, userPubkey, limit, since, group, provisionalSeed, recovery, kindsKey, enabled]);
+  }, [query, tab, pov, userPubkey, limit, since, group, provisionalSeed, seedIsAnswer, recovery, kindsKey, enabled]);
   return snapshot;
 }
 

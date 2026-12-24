@@ -9,7 +9,10 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { EntityMenu } from "@/components/share/EntityMenu";
 import { muteUser, reportUser, unmuteUser, unreportUser } from "@/services/socialActions";
+import { activeAccount } from "@/accounts/signing";
+import { useOptimistic } from "@/hooks/useOptimistic";
 import { useToast } from "@/hooks/use-toast";
+import { withListEdit } from "@/lib/listEdits";
 import { nostrUriFor, nprofileFor } from "@/lib/shareId";
 
 const REPORT_REASONS = ["spam", "impersonation", "other"] as const;
@@ -63,19 +66,24 @@ export function ProfileMenu({
   ua?: string;
 }) {
   const { toast } = useToast();
-  const [muted, setMuted] = useState(initialMuted);
-  const [reported, setReported] = useState(alreadyReported);
+  const [muted, setMuted] = useOptimistic(initialMuted);
+  const [reported, setReported] = useOptimistic(alreadyReported);
   const [busy, setBusy] = useState(false);
 
+  // Flips at once, here and wherever the viewer's mutes are read (lib/listEdits).
   const toggleMute = async () => {
+    const me = activeAccount()?.pubkey;
+    const send = () => (muted ? unmuteUser(pubkey) : muteUser(pubkey));
     setBusy(true);
-    const res = muted ? await unmuteUser(pubkey) : await muteUser(pubkey);
+    setMuted(!muted);
+    const res = await (me ? withListEdit(10000, me, pubkey, muted ? "remove" : "add", send) : send());
     setBusy(false);
-    if (res.cancelled) return;
     if (res.success) {
-      setMuted((v) => !v);
       toast({ title: muted ? "Unmuted" : "Muted" });
-    } else {
+      return;
+    }
+    setMuted(muted);
+    if (!res.cancelled) {
       toast({ variant: "destructive", title: "Couldn't update mute", description: res.error || "Try again." });
     }
   };

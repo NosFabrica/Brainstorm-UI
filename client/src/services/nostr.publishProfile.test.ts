@@ -13,6 +13,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { EMPTY } from "rxjs";
 import { finalizeEvent, getPublicKey } from "nostr-tools/pure";
 
+/** A send to a set of relays: the pool's own, or one round of publishToRelays' sends, one relay each. */
 const publish = vi.fn();
 const signAs = vi.fn();
 const activeAccount = vi.fn();
@@ -22,7 +23,11 @@ vi.mock("@/lib/relayPool", () => ({
   // `request` answers nothing rather than being absent: the relay-list lookup
   // this file's flows make goes through the address loader, and a pool without
   // it throws from inside the loading sequence rather than returning empty.
-  pool: { publish: (...args: unknown[]) => publish(...args), request: () => EMPTY },
+  pool: {
+    publish: (...args: unknown[]) => publish(...args),
+    relay: (url: string) => ({ publish: (event: unknown) => sendTo(url, event) }),
+    request: () => EMPTY,
+  },
 }));
 
 vi.mock("@/accounts/signing", async (original) => ({
@@ -36,8 +41,20 @@ const SECRET = new Uint8Array(32).fill(1);
 const PUBKEY = getPublicKey(SECRET);
 const OTHER = "b".repeat(64);
 
-/** What `pool.publish` answers: one relay accepting is "thin", two is enough. */
+/** What the relays answer: one relay accepting is "thin", two is enough. */
 const accepted = (n: number) => Array.from({ length: 3 }, (_, i) => ({ ok: i < n, from: `wss://r${i}`, message: "" }));
+
+/** One relay's turn in a round: the round is recorded once, and its nth relay gets the nth answer. */
+let round: { event: unknown; urls: string[]; answers: Promise<unknown> } | null = null;
+async function sendTo(url: string, event: unknown) {
+  if (!round || round.event !== event || round.urls.includes(url)) {
+    const urls: string[] = [];
+    round = { event, urls, answers: Promise.resolve(publish(urls, event)) };
+  }
+  const { urls, answers } = round;
+  const at = urls.push(url) - 1;
+  return ((await answers) as unknown[])[at] ?? { ok: false, from: url, message: "" };
+}
 
 let nostr: typeof import("./nostr");
 
@@ -45,6 +62,7 @@ beforeEach(async () => {
   vi.clearAllMocks();
   vi.resetModules();
   vi.useFakeTimers();
+  round = null;
   delete cachedFor.pubkey;
   activeAccount.mockReturnValue({ pubkey: PUBKEY, type: "test" });
   signAs.mockImplementation(async (_account: unknown, template: { kind: number }) =>

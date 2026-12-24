@@ -49,19 +49,23 @@ import { dedupeRelays, parseRelayList } from "@/lib/relayRouting";
 import { parseIdentities } from "@/lib/externalIdentity";
 import { ProfileDetails } from "@/components/share/ProfileDetails";
 import { FollowedByRow } from "@/components/share/FollowedByRow";
-import { TrustReviews } from "@/components/share/TrustReviews";
 import { PanelIdentityChip } from "@/components/search/EndorsementLine";
 import { usePersonEndorsements } from "@/hooks/usePersonEndorsements";
 import { mentionPubkeysFromContent, type MinimalEvent } from "@/lib/noteRefs";
 import { useNoteRefs } from "@/hooks/useNoteRefs";
-import { EmbeddedArticleCard, SellingBlock, ShareNoteCard, WavlakeSongCard } from "@/components/share/lazyProfileCards";
-import { EmbeddedTrackCard } from "@/components/share/EmbeddedTrackCard";
+import {
+  EmbeddedArticleCard,
+  EmbeddedTrackCard,
+  SellingBlock,
+  ShareNoteCard,
+  TrustReviews,
+  WavlakeSongCard,
+} from "@/components/share/lazyProfileCards";
 import { setPlaylist } from "@/lib/audioPlayer";
 import { ShareNavProvider } from "@/components/share/ShareNavContext";
 import { TopicChips } from "@/components/share/TopicChips";
-import { ProfileTagChips } from "@/components/share/ProfileTagChips";
-import { useEventTagsBatch } from "@/hooks/useTags";
-import { LegacyRolePrompt } from "@/components/share/LegacyRolePrompt";
+import { LegacyRolePrompt, NoteTagsRead, ProfileTagChips } from "@/components/share/lazyProfileTags";
+import type { NoteTagsResult } from "@/services/tags";
 import { ProfileBio } from "@/components/share/ProfileBio";
 import liveDefault from "@/assets/live-default.webp";
 import { PinIcon } from "@/components/PinIcon";
@@ -126,6 +130,7 @@ import { DefaultAvatarImg } from "@/components/share/DefaultAvatarImg";
 import { useHasSession } from "@/hooks/useHasSession";
 import { useHopsOrigin } from "@/hooks/useHopsOrigin";
 import { HandleOwnerWarning, Nip05Handle } from "@/components/Nip05Check";
+import { QuietBoundary } from "@/components/QuietBoundary";
 import { PersonMarks } from "@/components/PersonMarks";
 import { useStoreReplaceable } from "@/hooks/useStoreReplaceable";
 import { articleTitle, isBookIndex, PUBLICATION_INDEX_KIND } from "@/lib/publication";
@@ -726,10 +731,11 @@ export default function SharePage() {
    * be the per-event REQ storm core C2 explicitly forbids.
    */
   const taggableNoteIds = useMemo(
-    () => [featured?.id, ...noteEvents.map((n) => n.id)].filter((id): id is string => !!id),
-    [featured, noteEvents],
+    // The notes show before every relay is done; their tags are asked once, for the final list.
+    () => (notesQuery.settled ? [featured?.id, ...noteEvents.map((n) => n.id)] : []).filter((id) => id !== undefined),
+    [featured, noteEvents, notesQuery.settled],
   );
-  const { data: noteTags } = useEventTagsBatch(taggableNoteIds);
+  const [noteTags, setNoteTags] = useState<ReadonlyMap<string, NoteTagsResult>>();
 
   // Roles this person set under the retired "What you do" editor. No longer
   // rendered — offered back to them in the tag picker so the signal isn't just
@@ -780,7 +786,8 @@ export default function SharePage() {
   // Zap gives sats; the pen gives a vouch — signed-in viewers on someone else's
   // page only. Read here, above the guards, because it is a hook.
   const canReview = loggedIn && !isOwner && !!pubkey;
-  const myEndorsements = usePersonEndorsements(canReview ? pubkey : null, myPov);
+  // For everyone, not only who can review: TrustReviews reads this same answer, and its code may still be on its way.
+  const myEndorsements = usePersonEndorsements(pubkey || null, myPov);
 
   // Guards start here. `decoded` is fixed for the life of the mount, but adding
   // a hook below any of these returns changes the hook count between renders
@@ -868,12 +875,12 @@ export default function SharePage() {
         <UserPlus className="h-3 w-3" /> Follows you
       </span>
     ) : null;
-  // Keyed so a late-arriving relationship resyncs the optimistic state. On a Retired profile it
+  // Keyed by the person alone: a late-arriving relationship reaches it as a prop. On a Retired profile it
   // steps back to an outline: the Follow the page leads with is the Current account's, in the notice.
   const followButton =
     loggedIn && !isOwner ? (
       <FollowButton
-        key={String(rel.isFollowing)}
+        key={pubkey}
         targetPubkey={pubkey}
         initialFollowing={rel.isFollowing}
         displayName={displayName}
@@ -888,7 +895,7 @@ export default function SharePage() {
   const inviteEvent = invitesOther ? inviteLive.event : liveProfile.event;
   const profileMenu = (
     <ProfileMenu
-      key={`${rel.isMuted}-${!!rel.report}`}
+      key={pubkey}
       pubkey={pubkey}
       npub={npub}
       relays={profileRelays}
@@ -1152,14 +1159,19 @@ export default function SharePage() {
               to sit below (the placeholder this slot's old TODO referred to).
               The `roles` field stays in ProfilePrefs so nobody's stored data is
               erased — it just no longer renders. */}
-                <ProfileTagChips pubkey={pubkey} canTag={canTag} isOwner={isOwner} legacyRoles={legacyRoleLabels} />
-
-                {/* The prompt half of Q2's "one-time, owner-prompted conversion".
-              Only the owner sees it, only when they have roles that aren't
-              tags yet, and only until they answer it once. */}
-                {isOwner && canTag && pubkey && legacyRoleLabels.length > 0 && (
-                  <LegacyRolePrompt pubkey={pubkey} legacyRoles={legacyRoleLabels} />
-                )}
+                {/* A row's room for whoever will at least get the button. */}
+                <QuietBoundary>
+                  <Suspense fallback={canTag ? <div className="mt-2 h-[22px]" /> : null}>
+                    <ProfileTagChips pubkey={pubkey} canTag={canTag} isOwner={isOwner} legacyRoles={legacyRoleLabels} />
+                    <NoteTagsRead ids={taggableNoteIds} onTags={setNoteTags} />
+                    {/* The prompt half of Q2's "one-time, owner-prompted conversion".
+                    Only the owner sees it, only when they have roles that aren't
+                    tags yet, and only until they answer it once. */}
+                    {isOwner && canTag && pubkey && legacyRoleLabels.length > 0 && (
+                      <LegacyRolePrompt pubkey={pubkey} legacyRoles={legacyRoleLabels} />
+                    )}
+                  </Suspense>
+                </QuietBoundary>
 
                 {/* "Posts about": their top hashtags, as plain hashtag text so they
               don't read as tags. */}
@@ -1263,7 +1275,11 @@ export default function SharePage() {
                 {/* Trust reviews — what people who know them said, as a one-line
               summary under Followed-by that unfolds on tap. Silent for a
               signed-out reader when nobody has vouched. */}
-                {pubkey && <TrustReviews pubkey={pubkey} personal={myPov} composeRequest={composeRequest} />}
+                {pubkey && (
+                  <Suspense fallback={null}>
+                    <TrustReviews pubkey={pubkey} personal={myPov} composeRequest={composeRequest} />
+                  </Suspense>
+                )}
 
                 {/* Tenure / presence — Google-knowledge-panel "at a glance" line. */}
                 {!isHidden("tenure") && (lastPostedAt > 0 || relayCount > 0) && (
@@ -1527,22 +1543,24 @@ export default function SharePage() {
                 className={orderClass("audio")}
               >
                 <div className="space-y-2">
-                  {audio.native.map((t) => (
-                    <EmbeddedTrackCard
-                      key={t.id}
-                      id={t.id}
-                      title={t.title}
-                      artist={t.artist}
-                      cover={t.cover}
-                      audio={t.audio}
-                      genre={t.genre}
-                      href={eventPath({ id: t.id, pubkey }, relayHints)}
-                      onZap={profile.lud16 ? () => setZapOpen(true) : undefined}
-                    />
-                  ))}
-                  {audio.songs.map((song) => (
-                    <WavlakeSongCard key={song.id} song={song} />
-                  ))}
+                  <Suspense fallback={null}>
+                    {audio.native.map((t) => (
+                      <EmbeddedTrackCard
+                        key={t.id}
+                        id={t.id}
+                        title={t.title}
+                        artist={t.artist}
+                        cover={t.cover}
+                        audio={t.audio}
+                        genre={t.genre}
+                        href={eventPath({ id: t.id, pubkey }, relayHints)}
+                        onZap={profile.lud16 ? () => setZapOpen(true) : undefined}
+                      />
+                    ))}
+                    {audio.songs.map((song) => (
+                      <WavlakeSongCard key={song.id} song={song} />
+                    ))}
+                  </Suspense>
                 </div>
               </ContentTeaserBlock>
             )}

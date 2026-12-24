@@ -24,12 +24,14 @@ vi.mock("@/hooks/useVerifiedNoFollows", () => ({ useVerifiedNoFollows: () => "un
 vi.mock("@/hooks/useCanSearchMywot", () => ({ useCanSearchMywot: () => ({ canUseMywot: false }) }));
 vi.mock("@/hooks/useActivePerspective", () => ({ useActivePerspective: () => ["house", () => {}] }));
 vi.mock("@/services/trustAnchor", () => ({ triggerScoringAndAnchor: vi.fn() }));
-vi.mock("@/services/trustSignals", async (original) => ({
-  ...(await original<typeof import("@/services/trustSignals")>()),
-  lookupTrustSignals: async () => ({ influence: 0.01 }),
-}));
 vi.mock("@/services/api", () => ({
-  apiClient: new Proxy({}, { get: (_target, name) => async () => (name === "getTrustSignals" ? new Map() : null) }),
+  apiClient: new Proxy(
+    {},
+    {
+      get: (_target, name) => async (people: string[]) =>
+        name === "getTrustSignals" ? new Map(people.map((pk) => [pk, { influence: 0.01, flagged: false }])) : null,
+    },
+  ),
 }));
 vi.mock("@/services/nostr", async () => ({
   ...(await import("@/test/fakeNostr")).nostrReadDefaults,

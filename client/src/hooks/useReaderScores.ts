@@ -13,9 +13,9 @@ const NONE: ReadonlySet<string> = new Set();
  * those are asked about again each minute.
  */
 export function useReaderScores(me: string, pubkeys: readonly string[]): (pk: string) => number | null | undefined {
-  const { isReady, isLoading } = useScoringStatus();
+  const { hasScores, isLoading } = useScoringStatus();
   const session = useHasSession();
-  const own = isReady || hasOwnScores(me);
+  const own = hasScores || hasOwnScores(me);
   // On a new device, whether they have their own is only known once the server has said.
   const known = own || !isLoading;
   const trust = readerTrustFor(own, session);

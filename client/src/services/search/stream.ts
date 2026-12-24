@@ -5,7 +5,7 @@
 import type { NostrEvent } from "nostr-tools";
 import { RelayClosedError } from "applesauce-relay";
 import { isAuthRequiredReason } from "@/lib/relayPool";
-import type { Relay, RelayReqMessage } from "applesauce-relay";
+import type { RelayReqMessage } from "applesauce-relay";
 import { reportSearchFailure } from "@/lib/serverStatus";
 import { searchRelay } from "@/lib/searchRelay";
 import { EVENT_LISTS } from "@/config/events";
@@ -20,6 +20,7 @@ import { isExpired } from "@/lib/nip40";
 import { readProfileRows } from "@/lib/eventCache";
 import { addressOf, beats } from "@/lib/newestPerAddress";
 import { askMintReviewsOnly, bandKindsForTab, kindsForTab, tagsForTab } from "./tabs";
+import { besideSearch, type SearchSocket } from "./sideSocket";
 import type { SearchGroup, SearchHandle, SearchHit, SearchParams, SearchSnapshot } from "./types";
 import {
   isMember,
@@ -102,7 +103,7 @@ const pendingGroups = new Map<SearchGroup, PendingGroup>();
  * for; EOSE, CLOSED and errors reach every member of its REQ.
  */
 function joinGroupReq(
-  relay: Pick<Relay, "req">,
+  relay: Pick<SearchSocket, "req">,
   key: SearchGroup,
   filter: import("nostr-tools").Filter,
   handlers: { next: GroupMember["next"]; error: GroupMember["error"] },
@@ -300,15 +301,15 @@ export function searchStream(
   const hits: SearchHit[] = [];
   // Paging state — the page's end, whether another is on its way, and
   // whether the relay has anything left to give. Hits are deduped by id
-  // across pages (and against the seed); `oldest` is the recent-sort cursor.
-  let eose = false;
+  // across pages (and against the seed).
+  const seedIsAnswer = !!params.seedIsAnswer && !!params.seed?.length;
+  let eose = seedIsAnswer;
   let loadingMore = false;
-  let exhausted = false;
+  let exhausted = seedIsAnswer && !!params.seedIsWhole;
   // Keyed by address (lib/newestPerAddress): a regular event's is its id, a replaceable's or
   // an addressable's is its kind:pubkey:d, so two versions of one are one row.
   const seen = new Set<string>();
   const pageLimit = params.limit ?? DEFAULT_LIMIT;
-  let oldest = Infinity;
   let pagesTurned = 0;
   const seed = params.seed ?? [];
   /** Seeded ids, and the ones the relay's own page confirmed. */
@@ -318,10 +319,9 @@ export function searchStream(
     if (seen.has(addressOf(h.event))) continue;
     seen.add(addressOf(h.event));
     hits.push(h);
-    oldest = Math.min(oldest, h.event.created_at);
   }
-  // A seed of three pages means the next best-match ask is the fourth.
-  if (seed.length) pagesTurned = Math.max(0, Math.ceil(seed.length / pageLimit) - 1);
+  // A seed of three pages means the next best-match ask is the fourth. A guess is no page.
+  if (seed.length && !params.provisionalSeed) pagesTurned = Math.max(0, Math.ceil(seed.length / pageLimit) - 1);
   const startedAt = Date.now();
   // A snapshot scheduled for the next frame. The timeout is the hidden tab's
   // fallback: rAF does not fire there, and a result still has to land.
@@ -361,8 +361,8 @@ export function searchStream(
   };
 
   void (async () => {
-    const relay = searchRelay();
-    if (!relay) {
+    const main = searchRelay();
+    if (!main) {
       emit({ error: "Search is not configured" });
       return;
     }
@@ -379,6 +379,11 @@ export function searchStream(
     if (filters.length === 0) {
       emit({ hits: [], eose: true, timeMs: 0, exhausted: true });
       return;
+    }
+    const relay: SearchSocket = params.group || params.beside ? besideSearch(main) : main;
+    if (params.yields) {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      if (cancelled) return;
     }
     // What the deadline, the sort probe and the paging cursor read: every filter of a union
     // carries the same words, window and lens.
@@ -495,7 +500,9 @@ export function searchStream(
     const walksBack = recent && (filters.length === 1 || disjoint);
     const filterOldest = filters.map(() => Infinity);
     const filterDone = filters.map(() => false);
-    for (const h of hits) {
+    // Not from a guess: its oldest hit may be a year older than the page the relay answers with,
+    // and the next page would skip everything between.
+    for (const h of params.provisionalSeed ? [] : hits) {
       const i = ownerOf(h.event);
       if (i >= 0) filterOldest[i] = Math.min(filterOldest[i], h.event.created_at);
     }
@@ -508,8 +515,10 @@ export function searchStream(
       // nothing about whether `#t` has more.
       const single = page.length === 1;
       const pageLimit_ = page[0]?.limit ?? pageLimit;
-      let received = 0;
-      const receivedBy = new Map<number, number>();
+      // By id: one asked again, its first socket gone, repeats what had come.
+      const received = new Set<string>();
+      const receivedBy = new Map<number, Set<string>>();
+      const receivedOf = (owner: number) => receivedBy.get(owner)?.size ?? 0;
       let fresh = 0;
       // The first page of a seeded stream is a refresh: what it brings is
       // newer than the seed and goes in front of it, in arrival order.
@@ -539,7 +548,8 @@ export function searchStream(
         error: (err: unknown) => void;
         next: (msg: { type: string; event?: NostrEvent; reason?: string }) => void;
       }) => {
-        const ask = () => (canGroup ? joinGroupReq(relay, params.group!, page[0], o) : relay.req(page).subscribe(o));
+        const ask = (of = page, to = o) =>
+          canGroup ? joinGroupReq(relay, params.group!, of[0], to) : relay.req(of).subscribe(to);
         // The first page only, once: a head start already asked it.
         const follow = headStart;
         headStart = undefined;
@@ -547,9 +557,20 @@ export function searchStream(
         let asked: { unsubscribe: () => void } | null = null;
         const followed = follow({
           next: (msg) => o.next(msg),
-          // It ended without an answer: ask the relay after all.
+          // It ended without an answer: ask the relay after all. Or its answer is in and its
+          // socket has gone: a newest-first list asks for what is new, and the page stays as it is.
           error: () => {
-            asked ??= cancelled ? null : ask();
+            if (asked || cancelled) return;
+            if (!eose) asked = ask();
+            else if (recent) {
+              const newest = Math.max(0, ...hits.map((h) => h.event.created_at));
+              const began = Math.floor(startedAt / 1000);
+              const since = newest ? Math.min(newest, began) : began;
+              asked = ask(
+                page.map((f) => ({ ...f, since: Math.max(f.since ?? 0, since) })),
+                { error: o.error, next: (msg) => msg.type === "EOSE" || o.next(msg) },
+              );
+            }
           },
         });
         return {
@@ -583,9 +604,17 @@ export function searchStream(
           }
           if (msg.type === "EVENT" && msg.event) {
             const relayCopy = msg.event;
-            received++;
+            received.add(relayCopy.id);
             const owner = walksBack ? ownerOf(relayCopy) : -1;
-            if (owner >= 0) receivedBy.set(owner, (receivedBy.get(owner) ?? 0) + 1);
+            if (owner >= 0) receivedBy.set(owner, (receivedBy.get(owner) ?? new Set()).add(relayCopy.id));
+            // The relay can answer a newest-first filter past its limit, with matches months older
+            // (probed 2026-12-24: 101 for 100, the last from May). Taken in, the next page would
+            // start from there and skip everything between.
+            const asked = page[members.indexOf(owner)]?.limit ?? pageLimit;
+            if (recent && (closeAtEose || !eose) && receivedOf(owner) > asked) return;
+            // Nor one older than the page it comes after, asked again whole on another socket.
+            const after = recent && !closeAtEose && eose && owner >= 0 && !filterDone[owner];
+            if (after && relayCopy.created_at < filterOldest[owner]) return;
             if (!hostedByThem(relayCopy)) return;
             // A husk deleted by overwriting is not a result (lib/blankEvent).
             // Nor is one past its NIP-40 expiration: "clients SHOULD ignore events that have expired".
@@ -602,25 +631,37 @@ export function searchStream(
             if (!event || (event !== relayCopy && unshown(event))) return;
             confirmed.add(event.id);
             if (owner >= 0) filterOldest[owner] = Math.min(filterOldest[owner], relayCopy.created_at);
-            oldest = Math.min(oldest, relayCopy.created_at);
             const address = addressOf(event);
+            // A guess the search confirms takes the place the search gives it.
+            if (params.provisionalSeed && !closeAtEose && !eose && seeded.delete(event.id)) {
+              const at = hits.findIndex((h) => h.event.id === event.id);
+              if (at >= 0) {
+                hits.splice(insertAt++, 0, ...hits.splice(at, 1));
+                fresh++;
+                emitSoon();
+              }
+              return;
+            }
             if (seen.has(address)) {
               // A newer version of an address already on screen takes its row.
               const at = hits.findIndex((h) => addressOf(h.event) === address);
+              // What a refresh brings after a remembered hit goes in after it, not above the best match.
+              if (!closeAtEose && !eose) insertAt = Math.max(insertAt, at + 1);
               if (at >= 0 && event.id !== hits[at].event.id && beats(event, hits[at].event)) {
                 hits[at] = { ...hits[at], event, author: noteAuthor(event) };
                 emitSoon();
               }
               return;
             }
+            // The first page stays open past its EOSE. On a list read newest first what it streams
+            // then goes in by time; what matches the words later says nothing of where it would rank.
+            const late = !closeAtEose && eose;
+            if (late && !recent) return;
             seen.add(address);
             fresh++;
             const hit = { event, author: noteAuthor(event), rank: null };
-            // The first page stays open on a recent-sorted stream: what it streams after its
-            // EOSE is newer than the list, which reads newest first, so it goes in by time.
-            const live = recent && !closeAtEose && eose;
-            if (!closeAtEose && seed.length && !live) hits.splice(insertAt++, 0, hit);
-            else if (byTime || live) {
+            if (!closeAtEose && seed.length && !late) hits.splice(insertAt++, 0, hit);
+            else if (byTime || late) {
               const at = hits.findIndex((h) => h.event.created_at < event.created_at);
               hits.splice(at < 0 ? hits.length : at, 0, hit);
             } else hits.push(hit);
@@ -645,12 +686,17 @@ export function searchStream(
             // page with nothing new is the end too, and for a union it is the ONLY end: the
             // filters are short independently, so their total says nothing.
             // Walking back, each filter is short on its own and the list ends when all are.
-            if (walksBack) {
+            // One that only asked what is new says nothing about what is older, and a remembered
+            // page read again brings nothing new without being the end.
+            const nothingLeft = fresh === 0 && (closeAtEose || !seed.length || !!params.provisionalSeed);
+            if (seedIsAnswer && !closeAtEose) {
+              // nothing learned
+            } else if (walksBack) {
               members.forEach((m, j) => {
-                if ((receivedBy.get(m) ?? 0) < (page[j].limit ?? pageLimit)) filterDone[m] = true;
+                if (receivedOf(m) < (page[j].limit ?? pageLimit)) filterDone[m] = true;
               });
-              if (fresh === 0 || filterDone.every(Boolean)) exhausted = true;
-            } else if (fresh === 0 || (single && received < pageLimit_)) exhausted = true;
+              if (nothingLeft || filterDone.every(Boolean)) exhausted = true;
+            } else if (nothingLeft || (single && received.size < pageLimit_)) exhausted = true;
             if (closeAtEose) sub.unsubscribe();
             emit({ timeMs: Date.now() - startedAt });
           } else if (msg.type === "CLOSED") {
@@ -704,11 +750,16 @@ export function searchStream(
       openPage(next, true, members);
     };
 
-    openPage(
-      filters,
-      false,
-      filters.map((_, i) => i),
-    );
+    // Ranked, an answer still standing asks nothing: what is newer than its newest are weaker
+    // matches, not missing ones (probed 2026-12-24: four of five weren't in the top five).
+    if (!seedIsAnswer || recent) {
+      const newest = seedIsAnswer ? Math.max(...seed.map((h) => h.event.created_at)) : 0;
+      openPage(
+        seedIsAnswer ? filters.map((f) => ({ ...f, since: Math.max(f.since ?? 0, newest) })) : filters,
+        false,
+        filters.map((_, i) => i),
+      );
+    }
     unsubscribe = () => {
       for (const sub of pageSubs) sub.unsubscribe();
       clearTimeout(authorTimer);

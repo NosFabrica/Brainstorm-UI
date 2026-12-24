@@ -1,12 +1,12 @@
 import { useQuery, useInfiniteQuery, keepPreviousData } from "@tanstack/react-query";
 import { apiClient } from "@/services/api";
 import { useHasSession } from "@/hooks/useHasSession";
-import { historyOptions, overviewOptions, statsOptions } from "@/services/queries/userReads";
+import { flaggedCountOptions, historyOptions, overviewOptions, statsOptions } from "@/services/queries/userReads";
 
 type ConnectionKind = "followed_by" | "following" | "muted_by" | "muting" | "reported_by" | "reporting" | "flagged";
 
-const FIRST_PAGE_LIMIT = 200;
-const NEXT_PAGE_LIMIT = 100;
+/** The most the server gives at once: a reader back on a far page is caught up in the fewest asks. */
+const PAGE_LIMIT = 200;
 
 /**
  * `house`: Brainstorm's perspective (an unauthenticated read) rather than the reader's own.
@@ -14,6 +14,14 @@ const NEXT_PAGE_LIMIT = 100;
  */
 export function useSelfOverview(pubkey: string | undefined, opts?: { house?: boolean }) {
   return useQuery({ ...overviewOptions(pubkey ?? "", opts?.house ? "house" : "viewer"), enabled: !!pubkey });
+}
+
+/** How many people around the reader are flagged; undefined until it is known (slow on a large account). */
+export function useSelfFlaggedCount(pubkey: string | undefined, opts?: { house?: boolean; enabled?: boolean }) {
+  return useQuery({
+    ...flaggedCountOptions(pubkey ?? "", opts?.house ? "house" : "viewer"),
+    enabled: !!pubkey && (opts?.enabled ?? true),
+  }).data;
 }
 
 export function useSelfHistory(pubkey: string | undefined) {
@@ -57,7 +65,7 @@ export function useSelfConnections(
     queryKey: ["/user/connections", pubkey, kind, order, tier ?? null, verifiedOnly, withTotal, house],
     queryFn: ({ pageParam }) =>
       apiClient.getUserConnections(pubkey!, kind, {
-        limit: pageParam ? NEXT_PAGE_LIMIT : FIRST_PAGE_LIMIT,
+        limit: PAGE_LIMIT,
         cursor: pageParam as string | undefined,
         order,
         tier,

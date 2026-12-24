@@ -200,6 +200,16 @@ describe("triggerScoringAndAnchor — follows not on the server yet", () => {
   });
 });
 
+describe("triggerScoringAndAnchor — someone else signed in meanwhile", () => {
+  it("starts nothing for them", async () => {
+    activeAccount.mockReturnValue({ pubkey: "f".repeat(64) });
+    triggerGrapeRank.mockClear();
+    expect(await triggerScoringAndAnchor("e".repeat(64))).toEqual({ status: "followsNotReady" });
+    expect(triggerGrapeRank).not.toHaveBeenCalled();
+    activeAccount.mockReturnValue(null);
+  });
+});
+
 describe("triggerScoringAndAnchor — other refusals are told apart, not retried", () => {
   it.each([
     [403, "tooRecent"],

@@ -48,7 +48,7 @@ import WelcomePage from "./WelcomePage";
 
 beforeEach(() => {
   vi.clearAllMocks();
-  h.followPubkeys.mockResolvedValue({ success: true, followList: "ingested" });
+  h.followPubkeys.mockResolvedValue({ success: true, followList: Promise.resolve("ingested") });
   h.verdict = "has-follows";
   h.known = 416;
   h.followDone = true;

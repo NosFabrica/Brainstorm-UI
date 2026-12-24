@@ -68,7 +68,7 @@ const dialog = () => screen.queryByTestId("dialog-confirm-new-follow-list");
 describe("finishing the welcome screen", () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    followPubkeys.mockResolvedValue({ success: true, followList: "ingested" });
+    followPubkeys.mockResolvedValue({ success: true, followList: Promise.resolve("ingested") });
     triggerScoringAndAnchor.mockResolvedValue({ status: "queued" });
   });
 
@@ -86,6 +86,17 @@ describe("finishing the welcome screen", () => {
     expect(followPubkeys).toHaveBeenCalledWith([THEM], undefined);
     await waitFor(() => expect(navigate).toHaveBeenCalled());
     expect(dialog()).toBeNull();
+  });
+
+  it("moves on once the relays have the follows, but scores only once the server has them", async () => {
+    let take!: (delivery: string) => void;
+    followPubkeys.mockResolvedValue({ success: true, followList: new Promise((resolve) => (take = resolve)) });
+    await pressFollow();
+    await waitFor(() => expect(navigate).toHaveBeenCalled());
+    expect(triggerScoringAndAnchor).not.toHaveBeenCalled();
+
+    take("ingested");
+    await waitFor(() => expect(triggerScoringAndAnchor).toHaveBeenCalled());
   });
 
   it("a queued run is the only one promised in about 5 minutes", async () => {
@@ -114,7 +125,7 @@ describe("finishing the welcome screen", () => {
   });
 
   it("follows the server didn't take in: no trigger, scores left to start on their own", async () => {
-    followPubkeys.mockResolvedValue({ success: true, followList: "notIngested" });
+    followPubkeys.mockResolvedValue({ success: true, followList: Promise.resolve("notIngested") });
 
     await pressFollow();
 
@@ -127,7 +138,7 @@ describe("finishing the welcome screen", () => {
   });
 
   it("picks all already followed: nothing new reached the server, so no trigger", async () => {
-    followPubkeys.mockResolvedValue({ success: true, followList: "unchanged" });
+    followPubkeys.mockResolvedValue({ success: true, followList: Promise.resolve("unchanged") });
 
     await pressFollow();
 

@@ -13,7 +13,7 @@ import { useTierGranularity } from "@/hooks/useTierGranularity";
 import { rungFor } from "@/lib/trustLadder";
 import { useActiveAccountDisplay } from "@/hooks/useActiveAccountDisplay";
 import { DeferredSessionNotice } from "@/components/DeferredSession";
-import { useSelfOverview, useSelfHistory, useSelfStats } from "@/hooks/useSelf";
+import { useSelfFlaggedCount, useSelfOverview, useSelfHistory, useSelfStats } from "@/hooks/useSelf";
 import { logout } from "@/accounts/login-flow";
 import { startScoringOrThrow } from "@/services/trustAnchor";
 import { ScoringStartAlert } from "@/components/ScoringStartAlert";
@@ -102,6 +102,7 @@ export default function InsightsPage() {
   const pubkey = user?.pubkey;
 
   const overviewQuery = useSelfOverview(pubkey);
+  const flaggedCount = useSelfFlaggedCount(pubkey);
   const statsQuery = useSelfStats(pubkey);
   const historyQuery = useSelfHistory(pubkey);
   // THIS page is the one people open to watch a run they just triggered, and
@@ -465,7 +466,7 @@ export default function InsightsPage() {
             <Stat label="Reported by" value={(counts.reported_by ?? 0).toLocaleString()} />
             <Stat label="Muted by" value={(counts.muted_by ?? 0).toLocaleString()} />
             <Stat label="You report" value={(counts.reporting ?? 0).toLocaleString()} />
-            <Stat label="Flagged in network" value={(overview?.flagged_count ?? 0).toLocaleString()} />
+            <Stat label="Flagged in network" value={flaggedCount?.toLocaleString() ?? "—"} />
           </div>
         </Card>
 

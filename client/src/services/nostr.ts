@@ -13,8 +13,9 @@ import {
 import type { MapCategory } from "@/lib/treasureMapCards";
 import { pool } from "@/lib/relayPool";
 import { eventStore } from "@/lib/eventStore";
+import { keepOpened, showOpened } from "@/lib/openedCache";
 import { searchRelay } from "@/lib/searchRelay";
-import { searchOnce } from "@/lib/searchOnce";
+import { searchOnce, type SearchOnceOptions } from "@/lib/searchOnce";
 import type { Filter as NostrFilter } from "applesauce-core/helpers/filter";
 import { wantProfile } from "@/services/authorProfileQueue";
 import { CONTENT_RELAYS, PROFILE_RELAYS, SEARCH_RELAY } from "@/lib/relays";
@@ -24,7 +25,7 @@ import { PUBLICATION_INDEX_KIND } from "@/lib/publication";
 import { isNewerVersion, newestPerAddress } from "@/lib/newestPerAddress";
 import { withObserver } from "@/lib/searchSyntax";
 import { resolveHouseObserver } from "@/services/trustSource";
-import { publishUntilEnough, refusesForGood } from "@/lib/publishQuorum";
+import { LAST_WAIT_MS, publishUntilEnough, refusesForGood, saidNothing } from "@/lib/publishQuorum";
 import { loadProfileElsewhere, loadReplaceable } from "@/lib/loaders";
 import { profileContentOf } from "@/lib/profileContent";
 import {
@@ -694,12 +695,6 @@ export async function fetchProfile(pubkey: string, timeoutMs = 10000): Promise<P
 }
 
 /**
- * Fetch the most recent events of the given kinds for an author, newest first.
- * Generic relay query feeding the share page's content "teaser" blocks (notes,
- * photos, articles, …). Merges the author's outbox relays with optional
- * `nprofile` relay hints, de-dupes across relays, and caps to `limit`.
- */
-/**
  * A relay set minus the search relay, for the callers that ask the search relay on
  * its own as well (with the lens it requires). PROFILE_RELAYS includes it, so
  * without this the same filters reached it twice — one REQ through the pool, one
@@ -707,22 +702,57 @@ export async function fetchProfile(pubkey: string, timeoutMs = 10000): Promise<P
  */
 const besidesSearchRelay = (relays: string[]) => relays.filter((r) => r !== SEARCH_RELAY);
 
-export async function fetchRecentByKinds(
+/**
+ * What `relays` hold of an author's now, and what the rest of the relays they write to hold as
+ * soon as their relay list is known: a read never waits on the lookup to start. Finished only
+ * once both are. A leg that fails is an empty one.
+ */
+async function askAuthorRelays(
+  pubkey: string,
+  relays: string[],
+  filters: Parameters<typeof requestAll>[1],
+  timeoutMs: number,
+  onEvents: (events: NostrEvent[]) => void = () => {},
+): Promise<NostrEvent[]> {
+  const ask = (at: string[]) =>
+    requestAll(at, filters, timeoutMs).then(
+      (events) => (onEvents(events), events),
+      () => [] as NostrEvent[],
+    );
+  const [now, later] = await Promise.all([
+    ask(besidesSearchRelay(relays)),
+    outboxRelays(pubkey, [])
+      .catch(() => [] as string[])
+      .then((theirs) => besidesSearchRelay(theirs).filter((r) => !relays.includes(r)))
+      .then((rest) => (rest.length ? ask(rest) : [])),
+  ]);
+  return [...now, ...later];
+}
+
+/**
+ * Fetch the most recent events of the given kinds for an author, newest first.
+ * Generic relay query feeding the share page's content "teaser" blocks (notes,
+ * photos, articles, …). Merges the author's outbox relays with optional
+ * `nprofile` relay hints, de-dupes across relays, and caps to `limit`.
+ */
+export function fetchRecentByKinds(
   pubkey: string,
   kinds: number[],
   limit = 5,
-  opts: { relayHints?: string[]; timeoutMs?: number } = {},
+  opts: {
+    relayHints?: string[];
+    timeoutMs?: number;
+    /** Told once, when the first of the relays asked has something: it is in the store, and more may follow. */
+    onFirst?: () => void;
+  } = {},
 ): Promise<NostrEvent[]> {
-  const timeoutMs = opts.timeoutMs ?? 8000;
-  // Routed, then batched. The relay-list lookup de-dupes in flight, so the four
-  // asks one panel makes about the same person still resolve together and still
-  // land in one batch — they just all wait on the same single lookup first.
+  // Where they are known to write already, and the defaults: the rest join when their relay list lands.
   const relays = dedupeRelays([
-    ...(await outboxRelays(pubkey, PROFILE_RELAYS)),
+    ...outboxRelaysFromDb(pubkey, PROFILE_RELAYS),
     ...(opts.relayHints ?? []).map((r) => r.trim()).filter((r) => r.length > 0),
   ]);
   return new Promise<NostrEvent[]>((resolve) => {
-    joinPersonBatch(pubkey, relays, timeoutMs, { kinds, limit, resolve });
+    joinPersonBatch(pubkey, relays, opts.timeoutMs ?? 8000, { kinds, limit, resolve, onFirst: opts.onFirst });
   });
 }
 
@@ -730,6 +760,7 @@ interface PersonAsk {
   kinds: number[];
   limit: number;
   resolve: (events: NostrEvent[]) => void;
+  onFirst?: () => void;
 }
 
 interface PersonBatch {
@@ -783,20 +814,27 @@ function joinPersonBatch(pubkey: string, relays: string[], timeoutMs: number, as
 
 async function runPersonBatch(pubkey: string, batch: PersonBatch): Promise<void> {
   const filters = batch.asks.map((ask) => ({ kinds: ask.kinds, authors: [pubkey], limit: ask.limit }));
-  let all: NostrEvent[] = [];
-  try {
-    // The search relay's corpus is wider than the content relays' (probed:
-    // a Divine creator's kind-34236 videos lived only there) — ask it too.
-    const [fromRelays, fromSearch] = await Promise.all([
-      requestAll(besidesSearchRelay(batch.relays), filters, batch.timeoutMs),
-      fetchFromSearchRelayByFilters(filters, batch.timeoutMs),
-    ]);
-    // A husk deleted by overwriting is not content (lib/blankEvent).
-    all = [...fromRelays, ...fromSearch].filter((e) => !isBlankEvent(e));
-  } catch {
-    // Everyone in the batch is waiting on this one request: a failure answers
-    // them all with nothing, the way a failed request of their own would have.
-  }
+  const waiting = new Set(batch.asks.filter((ask) => ask.onFirst));
+  const arrived = (events: NostrEvent[]) => {
+    for (const ask of waiting) {
+      if (!events.some((e) => ask.kinds.includes(e.kind) && !isBlankEvent(e))) continue;
+      waiting.delete(ask);
+      ask.onFirst!();
+    }
+  };
+  // The search relay's corpus is wider than the content relays' (probed:
+  // a Divine creator's kind-34236 videos lived only there) — ask it too.
+  // Everyone in the batch waits on this one request: a leg that fails is an
+  // empty one, as a failed request of their own would have been.
+  const [fromRelays, fromSearch] = await Promise.all([
+    askAuthorRelays(pubkey, batch.relays, filters, batch.timeoutMs, arrived),
+    fetchFromSearchRelayByFilters(filters, batch.timeoutMs).then(
+      (events) => (arrived(events), events),
+      () => [] as NostrEvent[],
+    ),
+  ]);
+  // A husk deleted by overwriting is not content (lib/blankEvent).
+  const all = [...fromRelays, ...fromSearch].filter((e) => !isBlankEvent(e));
   for (const ask of batch.asks) {
     const wanted = new Set(ask.kinds);
     const byId = new Map<string, NostrEvent>();
@@ -820,17 +858,14 @@ export async function fetchLiveStreams(
   // Live events are authored by the streaming PLATFORM, so they live on common
   // relays + the streaming relay — NOT (only) the streamer's own outbox. Always
   // include the big shared relays so a platform-hosted stream is found. The
-  // streamer's own relays join that set (a self-hosted stream IS their event),
+  // streamer's own relays join them (a self-hosted stream IS their event),
   // but nothing here waits on the lookup to find out.
-  const relays = outboxRelays(pubkey, []).then((routed) =>
-    dedupeRelays([
-      ...PROFILE_RELAYS,
-      ...routed,
-      ...(opts.relayHints ?? []).map((r) => r.trim()).filter((r) => r.length > 0),
-      "wss://relay.zap.stream/",
-      "wss://relay.nostr.band/",
-    ]),
-  );
+  const relays = dedupeRelays([
+    ...outboxRelaysFromDb(pubkey, PROFILE_RELAYS),
+    ...(opts.relayHints ?? []).map((r) => r.trim()).filter((r) => r.length > 0),
+    "wss://relay.zap.stream/",
+    "wss://relay.nostr.band/",
+  ]);
 
   // Two filters rather than one, because a platform-hosted stream names the
   // streamer in a `p` tag while a self-hosted one authors it. They share the
@@ -843,9 +878,7 @@ export async function fetchLiveStreams(
     { kinds: [30311], "#p": [pubkey], limit: 8 },
   ];
   const [fromRelays, fromSearch] = await Promise.all([
-    // `relays` is still a promise: the NIP-65 lookup tells the relay leg where
-    // to go and tells the search relay nothing, so only this leg waits on it.
-    relays.then((routed) => requestAll(besidesSearchRelay(routed), shapes, timeoutMs)),
+    askAuthorRelays(pubkey, relays, shapes, timeoutMs),
     fetchFromSearchRelayByFilters(shapes, timeoutMs),
   ]);
 
@@ -928,6 +961,12 @@ async function askEventsByIds(
   }
   let missing = unique.filter((id) => !found.has(id));
   if (!missing.length) return [...found.values()];
+  // The device's copy, for the page to show while these are asked for (lib/openedCache).
+  void showOpened(
+    missing.map((id) => `e:${id.toLowerCase()}`),
+    relays,
+  );
+  const sent: NostrEvent[] = [];
 
   const targetRelays = relays.length ? relays : PROFILE_RELAYS;
   // The SEARCH relay's corpus is wider than the content relays' — an id found
@@ -976,8 +1015,10 @@ async function askEventsByIds(
         })
       : Promise.resolve([] as NostrEvent[]),
   ]);
-  for (const event of fetched) found.set(event.id, event);
-  for (const [id, event] of searched) found.set(id, event);
+  for (const event of [...fetched, ...searched.values()]) {
+    found.set(event.id, event);
+    sent.push(event);
+  }
   missing = missing.filter((id) => !found.has(id));
 
   if (missing.length && !searchBeside) {
@@ -985,8 +1026,10 @@ async function askEventsByIds(
     const last = new Map<string, NostrEvent>();
     fromSearch(await fetchFromSearchRelay(missing, Math.min(timeoutMs, 5000)), last);
     for (const [id, event] of last) found.set(id, event);
+    sent.push(...last.values());
   }
 
+  keepOpened(sent);
   return [...found.values()];
 }
 
@@ -1078,8 +1121,20 @@ export async function fetchIndexesListing(
 export function fetchFromSearchRelayByFilters(
   filters: Record<string, unknown>[],
   timeoutMs: number,
+  {
+    relay,
+    onAnswered,
+  }: {
+    /** The socket to ask on, when not the search's own (lib/searchOnce). */
+    relay?: SearchOnceOptions["relay"];
+    /** Called when the relay finished its answer (EOSE), before this resolves. */
+    onAnswered?: () => void;
+  } = {},
 ): Promise<NostrEvent[]> {
-  return querySearchRelay(filters, timeoutMs).then((r) => r.events);
+  return querySearchRelay(filters, timeoutMs, { relay }).then((r) => {
+    if (r.answered) onAnswered?.();
+    return r.events;
+  });
 }
 
 /**
@@ -1095,11 +1150,14 @@ export function querySearchRelay(
   {
     stop,
     onEvent,
+    relay,
   }: {
     /** Ends the ask early, keeping what arrived: for an answer found elsewhere first. */
     stop?: Observable<unknown>;
     /** Each event as it arrives (and is stored), before the ask ends. */
     onEvent?: (event: NostrEvent) => void;
+    /** The socket to ask on, when not the search's own. */
+    relay?: SearchOnceOptions["relay"];
   } = {},
 ): Promise<{ events: NostrEvent[]; answered: boolean }> {
   // One filter goes on the wire as one filter: only a batch needs the array.
@@ -1109,7 +1167,7 @@ export function querySearchRelay(
     search: typeof f.search === "string" && f.search.trim() ? `${f.search.trim()} include:spam` : "include:spam",
   })) as NostrFilter[];
   // Each event through the store; what comes back is the store's kept copy (lib/searchOnce).
-  return searchOnce(asked.length === 1 ? asked[0] : asked, { timeoutMs, stop, onEvent });
+  return searchOnce(asked.length === 1 ? asked[0] : asked, { timeoutMs, stop, onEvent, relay });
 }
 
 /** Events by id from the search relay, as the store kept them (lib/searchOnce). */
@@ -1255,6 +1313,12 @@ export async function fetchAddressableEvents(
   // authors at four relays each is eighty sockets opened at once for one render.
   const direct = dedupeRelays([...relays, ...valid.flatMap((c) => c.relays ?? [])]);
   const asked = direct.length ? direct : PROFILE_RELAYS;
+  // The device's copy goes to the store for the page to show meanwhile. It is never this
+  // read's answer: that is the relays'.
+  void showOpened(
+    [...wanted].filter((key) => !result.has(key)),
+    direct,
+  );
   // Done the moment every wanted address has a copy — the page does not wait
   // for the remaining relays to say "nothing else" (an article took 5.5s
   // behind an author's dead relay, 2026-09-24). A newer version on a slower
@@ -1305,7 +1369,8 @@ export async function fetchAddressableEvents(
         }).then((r) => r.events)
       : Promise.resolve([] as NostrEvent[]),
   ]);
-  for (const event of [...events, ...routed, ...searched]) keep(event);
+  const sent = [...events, ...routed, ...searched];
+  for (const event of sent) keep(event);
 
   // The last resort, when the caller named relays without the search relay.
   const missing = askSearch && !searchBeside ? valid.filter((c) => !result.has(coordKey(c))) : [];
@@ -1321,7 +1386,10 @@ export async function fetchAddressableEvents(
       Math.min(timeoutMs, 5000),
     );
     for (const event of found) keep(event);
+    sent.push(...found);
   }
+  const fromRelays = new Set(sent.map((event) => event.id));
+  keepOpened([...result.values()].filter((event) => fromRelays.has(event.id)));
   return result;
 }
 
@@ -1510,60 +1578,50 @@ export async function publishToRelays(
   signedEvent: NostrEvent,
   extraRelays: string[] = [],
   /**
-   * Opt-in: answer once `need` relays accept, giving each at most `timeoutMs`
-   * (lib/publishQuorum) instead of waiting on every relay for the library's
-   * 30 seconds. The slow ones keep going in the background.
+   * Answers once `need` relays accept (2 by default), and after 8 s with one: one that is down
+   * or silent must not hold the button (lib/publishQuorum). The rest are still sent it, in the
+   * background. While none has accepted it waits on, up to 30 s: called a failure any sooner, a
+   * post that then lands is written twice. A caller that gives its own `timeoutMs` hears by then,
+   * accepted or not. One that counts every answer asks for them all (`need: Infinity`).
    */
-  opts?: { need?: number; timeoutMs?: number },
+  { need = 2, timeoutMs }: { need?: number; timeoutMs?: number } = {},
 ): Promise<{
   success: boolean;
   relay?: string;
   error?: string;
   accepted?: number;
   total?: number;
-  /** With `need`: none accepted it, and one that was sent it never answered. It may be out all the same. */
+  /** None accepted it, and one that was sent it never answered. It may be out all the same. */
   unanswered?: boolean;
 }> {
   const writeRelays = await publishRelaysFor(signedEvent, extraRelays);
 
-  if (opts?.need) {
-    const timeoutMs = opts.timeoutMs ?? 8000;
-    const refused = new Set<string>();
-    const { accepted, failed, total } = await publishUntilEnough(
-      writeRelays,
-      (url) =>
-        pool
-          .relay(url)
-          .publish(signedEvent, { timeout: timeoutMs })
-          .then((r) => {
-            if (!r.ok) refused.add(url);
-            return { ok: r.ok, from: url, message: r.message };
-          }),
-      { need: opts.need, timeoutMs },
-    );
-    if (accepted.length) {
-      eventStore.add(signedEvent);
-      return { success: true, relay: accepted[0], accepted: accepted.length, total };
-    }
-    const unanswered = failed.some((f) => !refused.has(f.from) && !refusesForGood(f));
-    return { success: false, error: failed[0]?.message || "All relays failed", accepted: 0, total, unanswered };
+  const refused = new Set<string>();
+  const { accepted, failed, total } = await publishUntilEnough(
+    writeRelays,
+    (url) =>
+      pool
+        .relay(url)
+        .publish(signedEvent, { timeout: LAST_WAIT_MS })
+        .then((r) => {
+          if (!r.ok && !saidNothing({ ...r, from: url })) refused.add(url);
+          return { ok: r.ok, from: url, message: r.message };
+        }),
+    { need, timeoutMs: timeoutMs ?? 8000, giveUpMs: timeoutMs ?? LAST_WAIT_MS },
+  );
+  if (accepted.length) {
+    eventStore.add(signedEvent);
+    return { success: true, relay: accepted[0], accepted: accepted.length, total };
   }
-
-  try {
-    const responses = await pool.publish(writeRelays, signedEvent);
-    // `accepted` lets callers judge how broadly the event propagated, rather than
-    // treating a single relay's "ok" as fully published.
-    const accepted = responses.filter((r) => r.ok).length;
-    const total = responses.length || writeRelays.length;
-    const succeeded = responses.find((r) => r.ok);
-    if (succeeded) {
-      eventStore.add(signedEvent);
-      return { success: true, relay: succeeded.from, accepted, total };
-    }
-    return { success: false, error: responses[0]?.message || "All relays failed", accepted: 0, total };
-  } catch {
-    return { success: false, error: "All relays failed", accepted: 0, total: writeRelays.length };
-  }
+  const unanswered = failed.some((f) => !refused.has(f.from) && !refusesForGood(f));
+  // A relay that said why speaks first; silence alone is not a no, and the send is still going.
+  const said = failed.find((f) => f.message && !saidNothing(f));
+  const error =
+    said?.message ??
+    (unanswered
+      ? "The relays haven't answered yet. It may still go through, so check before you try again."
+      : "All relays failed");
+  return { success: false, error, accepted: 0, total, unanswered };
 }
 
 // ─── Native account creation + first-run auto-setup ──────────────────────────

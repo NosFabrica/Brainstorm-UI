@@ -1,19 +1,29 @@
-import { useMemo, useState } from "react";
-import { useEntryState } from "@/hooks/useEntryState";
+import { useEffect, useMemo, useState } from "react";
 import { MessageButton } from "@/components/messages/MessageButton";
 import { useStoreEvents } from "@/hooks/useStoreEvents";
 import { useLiveProfiles } from "@/hooks/useLiveProfile";
 import { PublicPageHeader } from "@/components/PublicPageHeader";
 import { useRoute, Redirect, Link } from "wouter";
 import { useGoBack } from "@/hooks/useGoBack";
-import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
+import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Loader2, Search, Users, SlidersHorizontal, X } from "lucide-react";
 import { decodeShareId, npubFromPubkey } from "@/lib/shareId";
 import { fetchReportsForPubkey, reportAbout, type ReportMetadata } from "@/services/nostr";
 import { useLiveProfile } from "@/hooks/useLiveProfile";
 import { useActiveAccountDisplay } from "@/hooks/useActiveAccountDisplay";
 import { REPORT_TYPE_BADGE_COLORS, formatReportTime } from "@/lib/reportMeta";
-import { apiClient } from "@/services/api";
+import { useEntryState } from "@/hooks/useEntryState";
+import { useConnectionSpeed } from "@/lib/connection";
+import {
+  CONNECTION_LISTS,
+  connectionListOptions,
+  fetchConnectionPage,
+  followersFromProfile,
+  isConnectionList,
+  type ConnectionListType,
+  type ConnectionTierFilter,
+  type ConnectionView,
+} from "@/services/queries/connectionList";
 import { toPubkeys, toInfluenceMap, type GraphEntry } from "@/services/graphHelpers";
 import { InfoHint } from "@/components/InfoHint";
 import { TrustScoreModal, useScorePov } from "@/components/score/TrustScorePov";
@@ -28,49 +38,32 @@ import { pageWidth } from "@/lib/pageWidth";
 import { cn } from "@/lib/utils";
 import { nameIn } from "@/lib/displayName";
 
-type ConnKind = "followed_by" | "following" | "muted_by" | "reported_by";
-
-const TYPE_MAP: Record<
-  string,
-  {
-    kind: ConnKind;
-    verifiedOnly: boolean;
-    title: (name: string) => string;
-    subtitle: (name: string) => string;
-    empty: string;
-  }
+const LISTS: Record<
+  ConnectionListType,
+  { title: (name: string) => string; subtitle: (name: string) => string; empty: string }
 > = {
   followers: {
-    kind: "followed_by",
-    verifiedOnly: true,
     title: (n) => `Verified followers of ${n}`,
     subtitle: (n) => `Trusted people who follow ${n}.`,
     empty: "No verified followers yet.",
   },
   following: {
-    kind: "following",
-    verifiedOnly: false,
     title: (n) => `${n} is following`,
     subtitle: (n) => `People ${n} follows.`,
     empty: "Not following anyone yet.",
   },
   muters: {
-    kind: "muted_by",
-    verifiedOnly: true,
     title: (n) => `Verified accounts muting ${n}`,
     subtitle: (n) => `Trusted people who have muted ${n}.`,
     empty: "No verified muters.",
   },
   reporters: {
-    kind: "reported_by",
-    verifiedOnly: true,
     title: (n) => `Verified accounts reporting ${n}`,
     subtitle: (n) => `Trusted people who have reported ${n}.`,
     empty: "No verified reporters.",
   },
 };
 
-const PAGE = 20;
 /** A search reads the whole list: the backend's largest page, so a few hundred people is a few requests. */
 const SEARCH_PAGE = 200;
 
@@ -83,7 +76,8 @@ export default function ConnectionListPage() {
   const decoded = useMemo(() => decodeShareId(rawId), [rawId]);
   const pubkey = decoded?.pubkey || "";
   const relayHints = decoded?.relays || [];
-  const cfg = TYPE_MAP[type];
+  const list = isConnectionList(type) ? type : null;
+  const cfg = list && { ...LISTS[list], ...CONNECTION_LISTS[list] };
 
   // POV: honors the sitewide score-POV toggle. Personalized needs a signed-in
   // viewer with calculated scores; otherwise (or when the viewer chose Global)
@@ -97,11 +91,10 @@ export default function ConnectionListPage() {
   // Filter & sort panel (toggled by the icon next to the title). Both map 1:1 to
   // server params — tier filters, order sorts by trust score — so pagination
   // stays honest (no client-side reshuffling of partial pages).
+  // They stay on the history entry, with the search and how far the list was paged: Back
+  // from a person finds it as it was left.
   const [filtersOpen, setFiltersOpen] = useEntryState("connections.filtersOpen", false);
-  const [tierFilter, setTierFilter] = useEntryState<"all" | "high" | "medium_high" | "medium" | "medium_low">(
-    "connections.tier",
-    "all",
-  );
+  const [tierFilter, setTierFilter] = useEntryState<ConnectionTierFilter>("connections.tier", "all");
   // Decision 7, with a constraint: the backend's `tier` filter is one bucket at a
   // time and can't express "Verified = every tier above the line", so under
   // Simple the five-shade chips are hidden rather than mislabelled. The rows'
@@ -118,68 +111,71 @@ export default function ConnectionListPage() {
   // Subject profile — reuse SharePage's cache key so a click from /p/:id is warm.
   const liveSubject = useLiveProfile(pubkey, relayHints).profile;
 
-  const connQuery = useInfiniteQuery<
-    { items: GraphEntry[]; next_cursor: string | null },
-    Error,
-    { pages: { items: GraphEntry[]; next_cursor: string | null }[]; pageParams: (string | undefined)[] },
-    readonly unknown[],
-    string | undefined
-  >({
-    queryKey: ["share-conn", pubkey, cfg?.kind, type, myPov, tierFilter, sortOrder],
-    queryFn: async ({ pageParam }: { pageParam: string | undefined }) => {
-      const res = await apiClient.getUserConnections(pubkey, cfg!.kind, {
-        limit: PAGE,
-        cursor: pageParam || undefined,
-        order: sortOrder,
-        tier: tierFilter === "all" ? undefined : tierFilter,
-        verified_only: cfg!.verifiedOnly,
-        house: !myPov,
-      });
-      return {
-        items: (res?.data?.items ?? []) as GraphEntry[],
-        next_cursor: (res?.data?.next_cursor ?? null) as string | null,
-      };
-    },
-    initialPageParam: undefined,
-    getNextPageParam: (last: { next_cursor: string | null }) => last?.next_cursor ?? undefined,
-    enabled: !!pubkey && !!cfg,
-    staleTime: 5 * 60_000,
-    retry: false,
+  const view: ConnectionView = { myPov, tier: tierFilter, order: sortOrder };
+  const queryClient = useQueryClient();
+  const connQuery = useInfiniteQuery({
+    ...connectionListOptions(pubkey, list ?? "followers", view),
+    enabled: !!pubkey && !!list,
+    placeholderData: () => (list ? followersFromProfile(queryClient, pubkey, list, view) : undefined),
   });
+  // Standing in, not the answer: the profile's few, while the list is on its way.
+  const opening = connQuery.isPlaceholderData;
+
+  // One page is fetched ahead of what is shown, so "Show more" has it already. Not on a
+  // connection that can't spare it, where the button asks.
+  const [pagesShown, setPagesShown] = useEntryState("connections.pages", 1);
+  const pagesHeld = connQuery.data?.pages.length ?? 0;
+  const ahead = useConnectionSpeed() === "normal" ? 1 : 0;
+  const { hasNextPage, isFetching, isFetchNextPageError, fetchNextPage } = connQuery;
+  useEffect(() => {
+    if (opening || isFetching || isFetchNextPageError || !hasNextPage || !pagesHeld) return;
+    if (pagesHeld < pagesShown + ahead) void fetchNextPage();
+  }, [opening, isFetching, isFetchNextPageError, hasNextPage, pagesHeld, pagesShown, ahead, fetchNextPage]);
+  const showMore = () => {
+    setPagesShown(Math.min(pagesShown, pagesHeld) + 1);
+    // One that failed is tried again by hand only.
+    if (isFetchNextPageError) void fetchNextPage();
+  };
+  /** Asked for a page that isn't here yet. */
+  const readingMore = connQuery.isFetchingNextPage && pagesShown > pagesHeld;
 
   // A search covers the whole list: the person wanted may be on page eleven,
   // so while a query is typed every page is read, cursor after cursor, under
   // the same filters. Its own query, apart from the paged one, so browsing
   // without a query still pages by hand and nothing is re-fetched on clear.
   const wholeList = useQuery({
-    queryKey: ["share-conn-all", pubkey, cfg?.kind, type, myPov, tierFilter, sortOrder],
+    queryKey: ["share-conn-all", pubkey, list, myPov, tierFilter, sortOrder],
     queryFn: async () => {
       const all: GraphEntry[] = [];
       let cursor: string | undefined;
       do {
-        const res = await apiClient.getUserConnections(pubkey, cfg!.kind, {
-          limit: SEARCH_PAGE,
+        const page = await fetchConnectionPage(
+          pubkey,
+          list!,
+          { myPov, tier: tierFilter, order: sortOrder },
           cursor,
-          order: sortOrder,
-          tier: tierFilter === "all" ? undefined : tierFilter,
-          verified_only: cfg!.verifiedOnly,
-          house: !myPov,
-        });
-        all.push(...((res?.data?.items ?? []) as GraphEntry[]));
-        cursor = (res?.data?.next_cursor as string | null | undefined) || undefined;
+          SEARCH_PAGE,
+        );
+        all.push(...page.items);
+        cursor = page.next_cursor || undefined;
       } while (cursor);
       return all;
     },
-    enabled: searching && !!pubkey && !!cfg,
+    enabled: searching && !!pubkey && !!list,
     staleTime: 5 * 60_000,
     retry: false,
   });
 
   const loaded = useMemo(() => (connQuery.data?.pages ?? []).flatMap((pg) => pg.items), [connQuery.data]);
   // Under a search, the whole list once it's read; the pages so far meanwhile.
-  const items = searching && wholeList.data ? wholeList.data : loaded;
+  const paged = useMemo(
+    () => (connQuery.data?.pages ?? []).slice(0, pagesShown).flatMap((pg) => pg.items),
+    [connQuery.data, pagesShown],
+  );
+  const items = searching ? (wholeList.data ?? loaded) : paged;
   const readingRest = searching && !wholeList.data;
-  const pubkeys = useMemo(() => toPubkeys(items), [items]);
+  // The page fetched ahead has its names asked for too.
+  const pubkeys = useMemo(() => toPubkeys(searching ? items : loaded), [searching, items, loaded]);
   const influence = useMemo(() => toInfluenceMap(items), [items]);
 
   const profileMap = useLiveProfiles(pubkeys);
@@ -419,7 +415,10 @@ export default function ConnectionListPage() {
                       <button
                         key={value}
                         type="button"
-                        onClick={() => setTierFilter(value)}
+                        onClick={() => {
+                          setTierFilter(value);
+                          setPagesShown(1);
+                        }}
                         className={`shrink-0 whitespace-nowrap rounded-full border px-2.5 py-1 text-xs font-semibold transition-colors ${tierFilter === value ? "border-brand-primary/25 bg-brand-primary/10 text-brand-primary" : "border-slate-200 bg-white text-slate-500 hover:bg-slate-50 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-400 dark:hover:bg-slate-800"}`}
                         data-testid={`conn-filter-${value}`}
                       >
@@ -443,7 +442,10 @@ export default function ConnectionListPage() {
                     <button
                       key={value}
                       type="button"
-                      onClick={() => setSortOrder(value)}
+                      onClick={() => {
+                        setSortOrder(value);
+                        setPagesShown(1);
+                      }}
                       className={`shrink-0 whitespace-nowrap rounded-full border px-2.5 py-1 text-xs font-semibold transition-colors ${sortOrder === value ? "border-brand-primary/25 bg-brand-primary/10 text-brand-primary" : "border-slate-200 bg-white text-slate-500 hover:bg-slate-50 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-400 dark:hover:bg-slate-800"}`}
                       data-testid={`conn-sort-${value}`}
                     >
@@ -546,15 +548,23 @@ export default function ConnectionListPage() {
             <Loader2 className="h-3.5 w-3.5 animate-spin" /> Reading the rest of the list…
           </p>
         )}
-        {!searching && connQuery.hasNextPage && (
+        {!searching && opening && (
+          <p
+            className="mt-3 flex items-center justify-center gap-2 text-xs text-slate-400 dark:text-slate-500"
+            data-testid="conn-opening"
+          >
+            <Loader2 className="h-3.5 w-3.5 animate-spin" /> Reading the list…
+          </p>
+        )}
+        {!searching && (connQuery.hasNextPage || pagesHeld > pagesShown) && (
           <button
             type="button"
-            onClick={() => void connQuery.fetchNextPage()}
-            disabled={connQuery.isFetchingNextPage}
+            onClick={showMore}
+            disabled={readingMore}
             className="mt-4 inline-flex w-full items-center justify-center gap-2 rounded-xl bg-brand-primary py-2.5 text-sm font-semibold text-white transition-colors hover:bg-brand-primary-hover disabled:opacity-50"
             data-testid="conn-load-more"
           >
-            {connQuery.isFetchingNextPage ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
+            {readingMore ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
             Show more
           </button>
         )}

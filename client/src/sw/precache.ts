@@ -23,10 +23,11 @@ export interface BuiltFile {
  * visitor in a browser tab shouldn't download screens they never open.
  */
 export const APP_SCREENS = [
+  // The home page's results, a chunk of their own (components/search/lazySearchResults).
+  "SearchResults",
   "DashboardPage",
   "MessagesPage",
   "NetworkPage",
-  "ProfilePage",
   "EventPage",
   "SettingsPage",
   "AlertsPage",
@@ -35,6 +36,8 @@ export const APP_SCREENS = [
   "ConnectionListPage",
   // Not a screen: the cards under a profile (components/share/lazyProfileCards).
   "profileCards",
+  // The tags on it and on its posts (components/share/lazyProfileTags).
+  "profileTags",
 ];
 
 /**

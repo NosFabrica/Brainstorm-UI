@@ -489,7 +489,9 @@ export default function DashboardPage() {
   if (!user || isAuthRedirecting()) return null;
 
   const isRecalculating = !calcDone && hadPreviousScores && !grapeRankQuery.isLoading;
-  const isCalculationComplete = calcDone || isRecalculating;
+  // Known on this device without asking: the feed and alerts of someone scored before
+  // don't wait for the calculation's status to arrive.
+  const isCalculationComplete = calcDone || hadPreviousScores;
 
   // "Welcome back" is a lie to someone who signed up 30 seconds ago, and the
   // displayName fallback invented "Traveler" for exactly the people least likely

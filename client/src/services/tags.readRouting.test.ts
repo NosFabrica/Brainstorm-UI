@@ -1,5 +1,9 @@
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import type { NostrEvent } from "nostr-tools";
+
+// Offline: no house observer's /.well-known.
+beforeEach(() => vi.stubGlobal("fetch", async () => ({ ok: false, json: async () => ({}) })));
+afterEach(() => vi.unstubAllGlobals());
 
 /**
  * Where a TAG READ goes.
@@ -18,6 +22,10 @@ const relay = vi.hoisted(() => ({ reads: [] as string[][] }));
 const account = vi.hoisted(() => ({ current: null as { pubkey: string } | null }));
 const store = vi.hoisted(() => ({ held: new Map<string, unknown>() }));
 
+// Reads that must be answered go through the same fake relay (services/tags/answered).
+vi.mock("@/services/tags/answered", async () => ({
+  fetchAnswered: (await import("@/services/nostr")).fetchEventsByFilter,
+}));
 vi.mock("@/services/nostr", () => ({
   fetchEventsByFilter: async (_filter: unknown, relays: string[]) => {
     relay.reads.push(relays);

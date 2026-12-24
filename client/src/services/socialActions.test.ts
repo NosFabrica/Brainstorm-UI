@@ -511,7 +511,7 @@ describe("following several at once", () => {
 
     const res = await social.followPubkeys([THEM]);
 
-    expect(res.followList).toBe("ingested");
+    expect(await res.followList).toBe("ingested");
   });
 
   it("says nothing new reached the server when every pick is already followed", async () => {
@@ -519,9 +519,26 @@ describe("following several at once", () => {
 
     const res = await social.followPubkeys([THEM]);
 
-    expect(res).toMatchObject({ success: true, followList: "unchanged" });
+    expect(res.success).toBe(true);
+    expect(await res.followList).toBe("unchanged");
     expect(signAs).not.toHaveBeenCalled();
     expect(submitFollowList).not.toHaveBeenCalled();
+  });
+
+  it("answers once the relays took the list, while the server is still taking it in", async () => {
+    relayHas.set(3, [listEvent(3, [OTHER])]);
+    let take!: () => void;
+    submitFollowList.mockReturnValueOnce(new Promise((resolve) => (take = () => resolve(undefined))));
+
+    const res = await social.followPubkeys([THEM]);
+    expect(res.success).toBe(true);
+    const settled = vi.fn();
+    void res.followList!.then(settled);
+    await new Promise((r) => setTimeout(r, 0));
+    expect(settled).not.toHaveBeenCalled();
+
+    take();
+    expect(await res.followList).toBe("ingested");
   });
 
   it("a rate-limited ingest is a failed one, tried once", async () => {
@@ -532,7 +549,7 @@ describe("following several at once", () => {
     const res = await social.followPubkeys([THEM]);
 
     expect(res.success).toBe(true);
-    expect(res.followList).toBe("notIngested");
+    expect(await res.followList).toBe("notIngested");
     expect(submitFollowList).toHaveBeenCalledTimes(1);
   });
 });

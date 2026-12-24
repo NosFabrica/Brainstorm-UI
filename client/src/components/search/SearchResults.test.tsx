@@ -14,7 +14,7 @@ import { scopedSearchHref } from "@/lib/searchSyntax";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import type { NostrEvent } from "nostr-tools";
-import type { RepoCounts, SearchSnapshot } from "@/services/search";
+import type { RepoCounts, SearchHit, SearchSnapshot } from "@/services/search";
 import type { ServerStatus } from "@/lib/serverStatus";
 import type { RibbonList } from "@/hooks/useListRibbon";
 
@@ -58,6 +58,19 @@ let allStreams: { query: string; params: { tab?: string; limit?: number }; cb: (
 const mainStreamCalls = () =>
   streamMock.mock.calls.filter(([q, p]) => !isPanelProbe(String(q), p as { tab?: string; limit?: number }));
 
+// A tab's search started ahead: handed over by the test when it has one.
+const ahead = vi.hoisted(() => ({ take: null as null | ((cb: (s: never) => void) => void) }));
+vi.mock("@/services/search/ahead", async (orig) => {
+  const actual = await orig<typeof import("@/services/search/ahead")>();
+  return {
+    ...actual,
+    takeAhead: (key: string, cb: (s: never) => void) => {
+      if (!ahead.take) return actual.takeAhead(key, cb as never);
+      ahead.take(cb);
+      return Object.assign(() => {}, { more: () => {} });
+    },
+  };
+});
 vi.mock("@/services/search", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/services/search")>();
   return {
@@ -4888,6 +4901,155 @@ describe("coming back to a search", () => {
     await vi.waitFor(() => expect(jump).toHaveBeenCalledWith(expect.objectContaining({ top: 2400 })));
     jump.mockRestore();
     Object.defineProperty(window, "scrollY", { value: 0, configurable: true });
+  });
+
+  const row = (id: string) => ({
+    event: ev(id, 1, "a".repeat(64), `text ${id}`),
+    author: author("a".repeat(64), "alice"),
+    rank: null,
+  });
+  const streamOf = (tab: string) =>
+    allStreams
+      .filter((c) => !isPanelProbe(c.query, c.params))
+      .filter((c) => c.params.tab === tab)
+      .at(-1)! as (typeof allStreams)[number] & { params: Record<string, unknown> };
+
+  it("asks only for what is new when the relay had finished under a minute ago, and in full when it hadn't", async () => {
+    setUrlTab("notes");
+    const first = render(<SearchResults query="whole" pov="nosfabrica" />);
+    emit({ hits: [row("w1")], eose: true });
+    await screen.findByText("text w1");
+    first.unmount();
+    const second = render(<SearchResults query="whole" pov="nosfabrica" />);
+    expect(streamOf("notes").params.seedIsAnswer).toBe(true);
+    second.unmount();
+
+    const cut = render(<SearchResults query="cut" pov="nosfabrica" />);
+    emit({ hits: [row("c1")], eose: false });
+    await screen.findByText("text c1");
+    cut.unmount();
+    render(<SearchResults query="cut" pov="nosfabrica" />);
+    expect(streamOf("notes").params.seedIsAnswer).toBeUndefined();
+    expect(streamOf("notes").params.seed).toHaveLength(1);
+  });
+
+  it("opens a tab from Top on what Top's section showed, as a guess the tab's own answer settles", async () => {
+    render(<SearchResults query="fromtop" pov="nosfabrica" />);
+    act(() => streamOf("notes").cb({ hits: [row("t1")], eose: true, timeMs: 1, error: null }));
+    await screen.findByText("text t1");
+    fireEvent.click(screen.getByTestId("search-tab-notes"));
+    expect(await screen.findByText("text t1")).toBeInTheDocument();
+    expect(streamOf("notes").params).toMatchObject({ provisionalSeed: true });
+    expect(streamOf("notes").params.seed).toHaveLength(1);
+  });
+
+  const answer = (tab: string, hits: SearchHit[], eose = true) =>
+    act(() => streamOf(tab).cb({ hits, eose, timeMs: 1, error: null }));
+  const TOP = ["people", "notes", "articles", "events", "live", "media", "music", "shop"];
+
+  it("keeps Top's rows while a search started ahead has fewer, and takes it at its end", async () => {
+    render(<SearchResults query="hovered" pov="nosfabrica" />);
+    answer("notes", [row("k1"), row("k2")]);
+    await screen.findByText("text k1");
+    let say!: (s: never) => void;
+    ahead.take = (cb) => (say = cb);
+    try {
+      fireEvent.click(screen.getByTestId("search-tab-notes"));
+      const came = (hits: SearchHit[], eose: boolean) =>
+        act(() => say({ hits, eose, timeMs: 1, error: null } as never));
+      came([row("k3")], false);
+      expect(screen.getByText("text k1")).toBeInTheDocument();
+      expect(screen.queryByText("text k3")).toBeNull();
+      came([row("k3")], true);
+      expect(await screen.findByText("text k3")).toBeInTheDocument();
+      expect(screen.queryByText("text k1")).toBeNull();
+    } finally {
+      ahead.take = null;
+    }
+  });
+
+  it("does not remember Top's rows as a tab's own results when the tab never answered", async () => {
+    render(<SearchResults query="leftearly" pov="nosfabrica" />);
+    answer("notes", [row("g1")]);
+    fireEvent.click(await screen.findByTestId("search-tab-notes"));
+    expect(streamOf("notes").params.provisionalSeed).toBe(true);
+    cleanup();
+    render(<SearchResults query="leftearly" pov="nosfabrica" />);
+    expect(streamOf("notes").params.seed ?? []).toHaveLength(streamOf("notes").params.provisionalSeed ? 1 : 0);
+  });
+
+  it("does not restart Top's sections when a minute passes on the page", async () => {
+    const now = vi.spyOn(Date, "now");
+    try {
+      const start = 1_800_000_000_000;
+      now.mockReturnValue(start);
+      const first = render(<SearchResults query="minute" pov="nosfabrica" />);
+      for (const tab of TOP) answer(tab, tab === "notes" ? [row("m1")] : []);
+      first.unmount();
+      now.mockReturnValue(start + 30_000);
+      const back = render(<SearchResults query="minute" pov="nosfabrica" />);
+      expect(streamOf("notes").params.since).toBeDefined();
+      const asked = allStreams.length;
+      now.mockReturnValue(start + 61_000);
+      back.rerender(<SearchResults query="minute" pov="nosfabrica" onQueryRewrite={() => {}} />);
+      expect(allStreams.slice(asked).filter((c) => c.params.tab === "notes")).toHaveLength(0);
+    } finally {
+      now.mockRestore();
+    }
+  });
+
+  it("does not take one perspective's finished answer for another's", async () => {
+    const me = "c".repeat(64);
+    const page = render(<SearchResults query="twoviews" pov="nosfabrica" />);
+    for (const tab of TOP) answer(tab, tab === "notes" ? [row("v1")] : []);
+    page.rerender(<SearchResults query="twoviews" pov="mywot" userPubkey={me} />);
+    answer("notes", [row("v2")], false);
+    page.unmount();
+    render(<SearchResults query="twoviews" pov="mywot" userPubkey={me} />);
+    expect(streamOf("notes").params.seed).toHaveLength(1);
+    expect(streamOf("notes").params.since).toBeUndefined();
+  });
+
+  it("names each search's own person as the words and the perspective change", async () => {
+    const me = "c".repeat(64);
+    const found = (name: string, key: string) =>
+      answer("people", [
+        { event: person(`${name}-ev`, key.repeat(64), name), author: author(key.repeat(64), name), rank: null },
+      ]);
+    const shows = async (name: string) =>
+      vi.waitFor(() => expect(screen.getByTestId("search-knowledge-panel")).toHaveTextContent(name));
+    const page = render(<SearchResults query="jack" pov="nosfabrica" />);
+    found("jack", "1");
+    await shows("jack");
+    const steps = [
+      ["vitor pamplona", "2", "nosfabrica"],
+      ["fiatjaf", "3", "nosfabrica"],
+      ["fiatjaf", "3", "mywot"],
+      ["fiatjaf", "3", "nosfabrica"],
+    ] as const;
+    for (const [name, key, pov] of steps) {
+      page.rerender(<SearchResults query={name} pov={pov} userPubkey={pov === "mywot" ? me : undefined} />);
+      found(name, key);
+      await shows(name);
+    }
+    // Other words, and straight back before they were answered.
+    page.rerender(<SearchResults query="jack" pov="nosfabrica" />);
+    page.rerender(<SearchResults query="fiatjaf" pov="nosfabrica" />);
+    found("fiatjaf", "3");
+    await shows("fiatjaf");
+  });
+
+  it("starts a tab's search when it is pressed, and opens the tab on it without asking again", async () => {
+    render(<SearchResults query="pressed" pov="nosfabrica" />);
+    const button = screen.getByTestId("search-tab-notes");
+    fireEvent.pointerDown(button);
+    const started = streamOf("notes");
+    expect(started.params.beside).toBe(true);
+    const asked = allStreams.length;
+    fireEvent.click(button);
+    expect(allStreams.slice(asked).filter((c) => c.params.tab === "notes")).toHaveLength(0);
+    act(() => started.cb({ hits: [row("p1")], eose: true, timeMs: 1, error: null }));
+    expect(await screen.findByText("text p1")).toBeInTheDocument();
   });
 });
 

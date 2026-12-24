@@ -198,6 +198,9 @@ four relays of the cached list, and asks kinds 3/10000 under the hooks' own
 (`lib/storePruning`); replaceable kinds and the signed-in accounts' own events
 are never dropped. Sockets stay open for minutes only for the search, profile
 and inbox relays; the rest close after the library's 30 s.
+After the first render the search relay's and the first two profile relays'
+sockets are opened ahead of any read (`services/warmConnections`), except on a
+slow connection or with data-saver on.
 
 ## Where tags are read from
 
@@ -278,6 +281,16 @@ idle, or all at once when Messages opens.
   `ItemPage`'s Suspense; a list kind's search parts are stand-ins that load
   `ListKindSearch`'s chunk the first time one is drawn. A new view or kind keeps
   its UI out of `itemViews`/`listKinds`, which are in the entry.
+- **Pages are fetched ahead.** Code: the likely next pages while the browser is
+  idle, one at a time, by who is visiting (`WARM_PAGES` in `App.tsx`,
+  `lib/warmRoutes`). Code and data: a link the reader reaches for (150 ms under a
+  mouse, 60 ms under a finger that isn't scrolling, keyboard focus), by one
+  listener at the root (`lib/linkIntent`) with `PAGE_CODE`, App.tsx's one map from
+  path to page; `services/linkData` asks for a person's profile or the first page of
+  their followers under the pages' own keys, and for nothing else (never a
+  conversation). A button that navigates says where with `data-to`, and brings its
+  page's code at once. Nothing on Data Saver or a slow connection, and never because a
+  link came into view. A new page goes in `PAGE_CODE`.
 
 ## Browser history
 

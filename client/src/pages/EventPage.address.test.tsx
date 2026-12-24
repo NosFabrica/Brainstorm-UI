@@ -31,6 +31,11 @@ const AUTHOR = "9".repeat(64);
 const eventsByIds = vi.fn(async (..._args: unknown[]) => [] as unknown[]);
 const served = vi.fn((): Record<string, unknown> | null | Promise<Record<string, unknown> | null> => null);
 
+// Offline: tag reads look the house observer up as they start.
+vi.mock("@/services/trustSource", async (original) => ({
+  ...(await original<typeof import("@/services/trustSource")>()),
+  resolveHouseObserver: async () => null,
+}));
 vi.mock("@/services/nostr", async () => ({
   ...(await import("@/test/fakeNostr")).nostrReadDefaults,
   fetchAddressableEvents: async (ptrs: { kind: number; pubkey: string; identifier: string }[]) => {

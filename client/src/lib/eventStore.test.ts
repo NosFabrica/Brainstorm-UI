@@ -59,6 +59,14 @@ describe("the app's event store", () => {
     expect(eventStore.hasEvent(note.id)).toBe(false);
   });
 
+  it("keeps an addressable event deleted by its id out, when a relay sends it afterwards too", () => {
+    const article = sign(victimKey, { kind: 30023, created_at: 1000, tags: [["d", "by-id"]] });
+    eventStore.add(sign(victimKey, { kind: 5, created_at: 2000, tags: [["e", article.id]] }));
+    expect(eventStore.add(article)).toBeNull();
+    const edited = sign(victimKey, { kind: 30023, created_at: 1500, tags: [["d", "by-id"]] });
+    expect(eventStore.add(edited)?.id).toBe(edited.id);
+  });
+
   it("still refuses a bad signature on any other kind", () => {
     const note = sign(victimKey, { content: "real" });
     expect(eventStore.add({ ...note, content: "forged" })).toBeNull();

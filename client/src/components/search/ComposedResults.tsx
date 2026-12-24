@@ -42,7 +42,8 @@ import { SorryPage } from "@/components/sorry/SorryPage";
 import { retryNow } from "@/lib/serverStatus";
 import { ClusterRows, Section, SectionSkeleton, mergeSnapshots, useSectionStream } from "@/components/search/sections";
 import type { PanelSections } from "@/components/search/KnowledgePanel";
-import { takeHeadStart, type HeadStartResult } from "@/lib/headStart";
+import { rememberKey } from "@/lib/searchMemory";
+import { type FirstPage, headStartMounted, type HeadStartResult, offerHeadStart } from "@/lib/headStart";
 import { EventRow } from "@/components/search/EventRow";
 import { ListItemResults } from "@/components/search/ListItemResults";
 import { useEventRsvps } from "@/hooks/useEventRsvps";
@@ -99,6 +100,8 @@ function PersonChip({
   tag,
   pointedBy,
   onOpen,
+  onPrefetchEnter,
+  onPrefetchLeave,
 }: {
   person: SearchResult;
   score: number | null;
@@ -108,6 +111,8 @@ function PersonChip({
   /** The tag the words matched, if this person carries it. */
   tag?: TagChip;
   onOpen: (p: SearchResult) => void;
+  onPrefetchEnter?: (p: SearchResult) => void;
+  onPrefetchLeave?: (p: SearchResult) => void;
 }) {
   const tierRing = useTierRing();
   const compromisedRing = useCompromisedRing(person.pubkey);
@@ -120,6 +125,8 @@ function PersonChip({
     <button
       type="button"
       onClick={() => onOpen(person)}
+      onMouseEnter={() => onPrefetchEnter?.(person)}
+      onMouseLeave={() => onPrefetchLeave?.(person)}
       title={outside ? `${getDisplayLabel(person)} · ${UNKNOWN_EXPLAINER}` : getDisplayLabel(person)}
       className="flex w-28 shrink-0 flex-col items-center gap-1.5 rounded-xl border border-slate-100 bg-white/70 p-3 transition-all hover:border-slate-200 hover:shadow-sm focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-accent/40 dark:border-slate-800/60 dark:bg-slate-900/70 dark:hover:border-slate-800"
       data-testid={`serp-person-${pk8}`}
@@ -220,6 +227,8 @@ export const TOP_SECTIONS = {
 
 /** A section's head start, plus whether the relay finished giving it. */
 interface Seeds {
+  /** It is still answering: what its sections follow. */
+  follow?: HeadStartResult["follow"];
   people: SearchHit[];
   notes: SearchHit[];
   articles: SearchHit[];
@@ -230,9 +239,11 @@ interface Seeds {
   shop: SearchHit[];
   /** The relay answered the head start in full, so a section may ask for what came since. */
   complete?: boolean;
+  /** The people's own answer is whole: they may, though the rest is still coming. */
+  peopleComplete?: boolean;
 }
 
-type SeedTab = Exclude<keyof Seeds, "complete">;
+type SeedTab = Exclude<keyof Seeds, "complete" | "peopleComplete" | "follow">;
 
 const EMPTY_SEEDS: Seeds = {
   people: [],
@@ -272,6 +283,9 @@ function ComposedResultsBody({
   seeds: remembered,
   peopleSeedIsGuess,
   onOpenKind,
+  answeredAt,
+  onPrefetchEnter,
+  onPrefetchLeave,
 }: {
   query: string;
   pov: SearchPov;
@@ -284,23 +298,33 @@ function ComposedResultsBody({
   /** The sections the knowledge panel would otherwise ask the relay for itself. */
   onSections?: (sections: PanelSections) => void;
   /** What every section is showing, so a reader coming back sees it at once. */
-  onSectionHits?: (hits: Record<string, SearchHit[]>) => void;
+  onSectionHits?: (hits: Record<string, SearchHit[]>, answeredAt?: number) => void;
   /** What they were showing when the reader left. */
   seeds?: Record<string, SearchHit[]>;
+  /** When those were the relay's whole answer, if that is recent enough to ask only for what came since. */
+  answeredAt?: number;
   /** The People seed is the typeahead's guess, to be replaced by the answer. */
   peopleSeedIsGuess?: boolean;
   /** Opens a kind's own page (hooks/useListKinds): a preview's "See all". */
   onOpenKind?: (key: string) => void;
   onOpenProfile?: (person: SearchResult) => void;
+  /** A person pointed at: their profile starts loading (hooks/useOpenProfile). */
+  onPrefetchEnter?: (person: SearchResult) => void;
+  onPrefetchLeave?: (person: SearchResult) => void;
 }) {
   // Taking the head start is a one-shot with a side effect — it hands the
-  // events over and closes the socket — so it happens once per query in a ref,
-  // never inside a memo React is free to re-run or throw away.
+  // events over and closes the socket — so it happens once per query in a ref, never
+  // inside a memo React is free to re-run, and stands until a render mounts (lib/headStart).
   // What the app's root offers under a search that found nothing (TierThreeProvider), where it offers anything.
   const EmptyAddOn = useSearchEmptyAddOn();
   const headRef = useRef<{ query: string; head: HeadStartResult } | null>(null);
-  if (headRef.current?.query !== query) headRef.current = { query, head: takeHeadStart(query) };
+  if (headRef.current?.query !== query) headRef.current = { query, head: offerHeadStart(query) };
   const head = headRef.current.head;
+  // Left before its sections followed it, or with nobody left on it: its socket goes.
+  useEffect(() => {
+    headStartMounted();
+    return () => head.follow?.release();
+  }, [head]);
 
   // What the head start collected before the bundle arrived (lib/headStart),
   // dealt out to the sections by kind — the same routing the shared REQ uses.
@@ -309,16 +333,22 @@ function ComposedResultsBody({
     // one it asked through. A signed-in reader's can settle a beat after the first
     // render (on a first visit, useCanSearchMywot waits on two lookups), and
     // house-ranked cards must not paint for someone reading through their own.
-    if (remembered) return { ...EMPTY_SEEDS, ...remembered };
+    if (remembered) return { ...EMPTY_SEEDS, ...remembered, complete: answeredAt !== undefined };
     if (userPubkey || pov !== "nosfabrica") return EMPTY_SEEDS;
-    const forTab = (tab: Exclude<SearchTab, "top" | "all">): SearchHit[] => {
+    const forTab = (tab: SeedTab): SearchHit[] => {
       const kinds = new Set(bandKindsForTab(tab));
-      return head.events
-        .filter((event) => kinds.has(event.kind))
-        .map((event) => ({ event, author: event.kind === 0 ? kind0ToSearchResult(event) : null, rank: null }));
+      return (
+        head.events
+          .filter((event) => kinds.has(event.kind))
+          // As deep as the section asks: the relay can send more than that (lib/headStart).
+          .slice(0, TOP_SECTIONS[tab].limit)
+          .map((event) => ({ event, author: event.kind === 0 ? kind0ToSearchResult(event) : null, rank: null }))
+      );
     };
     return {
+      follow: head.follow,
       complete: head.complete,
+      peopleComplete: head.peopleComplete,
       people: forTab("people"),
       notes: forTab("notes"),
       articles: forTab("articles"),
@@ -329,26 +359,28 @@ function ComposedResultsBody({
       shop: forTab("shop"),
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [query, pov, userPubkey, remembered, head]);
+  }, [query, pov, userPubkey, remembered, answeredAt, head]);
 
   /**
-   * What a section still has to ask for. Where the head start finished, the
-   * relay has already answered that filter in full, so the section's own
-   * subscription asks only for what has happened since — it stays open for
-   * live events without replaying the page. A head start that was cut short,
-   * or seeds recalled from memory (which may be ten minutes old), ask in full.
+   * What a section starts from. Where the relay has already answered it in full (the head start
+   * finished, or memory is under a minute old), a section read newest first asks only for what has
+   * happened since; a best-match one stands as it is, for newer is not better there. Cut short, or
+   * recalled later than that, it asks in full; a head start still answering is followed instead.
    */
-  const sinceFor = (tab: SeedTab): number | undefined => {
-    if (!seeds.complete) return undefined;
-    const hits = seeds[tab];
-    if (!hits?.length) return undefined;
-    return hits.reduce((newest, h) => Math.max(newest, h.event.created_at), 0) || undefined;
+  const startFrom = (
+    tab: SeedTab,
+  ): { seed: SearchHit[] | undefined; since?: number; seedIsAnswer?: boolean; firstPage?: FirstPage } => {
+    const seed = seeds[tab];
+    if (seeds.follow) return { seed, firstPage: seeds.follow(bandKindsForTab(tab) ?? [], TOP_SECTIONS[tab].limit) };
+    if (!seed?.length || !(seeds.complete || (tab === "people" && seeds.peopleComplete))) return { seed };
+    const newestFirst = TOP_SECTIONS[tab].recent || (tab === "articles" && !queryWords(query));
+    if (!newestFirst) return { seed, seedIsAnswer: true };
+    return { seed, since: seed.reduce((newest, h) => Math.max(newest, h.event.created_at), 0) || undefined };
   };
 
+  // On its own, and first: the relay sends a shared REQ only when nearly all of it is ready.
   const people = useSectionStream(query, "people", pov, userPubkey, TOP_SECTIONS.people.limit, {
-    group: TOP,
-    seed: seeds.people,
-    since: sinceFor("people"),
+    ...startFrom("people"),
     provisionalSeed: peopleSeedIsGuess,
   });
   // Every CONTENT section leads with what's fresh (Benjamin's call:
@@ -358,8 +390,7 @@ function ComposedResultsBody({
   // Latest is the raw newest posts, so it alone reads above a trust floor (lib/searchSyntax).
   const latest = useSectionStream(latestFloor(fresh), "notes", pov, userPubkey, TOP_SECTIONS.notes.limit, {
     group: TOP,
-    seed: seeds.notes,
-    since: sinceFor("notes"),
+    ...startFrom("notes"),
   });
   // Articles are evergreen: with words typed, relevance leads (recent-first
   // buried the page named "List of comedians" 26th; best match had it first).
@@ -369,19 +400,17 @@ function ComposedResultsBody({
     pov,
     userPubkey,
     TOP_SECTIONS.articles.limit,
-    { group: TOP, seed: seeds.articles, since: sinceFor("articles") },
+    { group: TOP, ...startFrom("articles") },
   );
   // Happening = calendar events AND live streams, two verticals since the
   // Events split; events lead (a meetup you can still attend beats a replay).
   const happeningEvents = useSectionStream(fresh, "events", pov, userPubkey, TOP_SECTIONS.events.limit, {
     group: TOP,
-    seed: seeds.events,
-    since: sinceFor("events"),
+    ...startFrom("events"),
   });
   const happeningLive = useSectionStream(fresh, "live", pov, userPubkey, TOP_SECTIONS.live.limit, {
     group: TOP,
-    seed: seeds.live,
-    since: sinceFor("live"),
+    ...startFrom("live"),
   });
   const happening = useMemo(
     () =>
@@ -395,23 +424,20 @@ function ComposedResultsBody({
   );
   const media = useSectionStream(fresh, "media", pov, userPubkey, TOP_SECTIONS.media.limit, {
     group: TOP,
-    seed: seeds.media,
-    since: sinceFor("media"),
+    ...startFrom("media"),
   });
   // Listen: native tracks (kind 31337) that match the words — best match, not
   // recency, because "jazz" should find jazz. The kind is abused for game
   // state and ad-skip data, so only hits that parse as a song count.
   const music = useSectionStream(query, "music", pov, userPubkey, TOP_SECTIONS.music.limit, {
     group: TOP,
-    seed: seeds.music,
-    since: sinceFor("music"),
+    ...startFrom("music"),
   });
   // Shop: things for sale that match the words — best match, since "cashmere"
   // should find cashmere. Sold, hidden and priceless are gated (lib/listing).
   const shop = useSectionStream(query, "shop", pov, userPubkey, TOP_SECTIONS.shop.limit, {
     group: TOP,
-    seed: seeds.shop,
-    since: sinceFor("shop"),
+    ...startFrom("shop"),
   });
   // A typed kind (an agent's `kind:32267`, a spec page's chip) that none of
   // the sections carry would be dealt to all of them and answered by none.
@@ -440,10 +466,13 @@ function ComposedResultsBody({
     })
     .join(", ");
 
+  // Which search the sections' snapshots answer: as the words or the perspective change, they
+  // still hold the last one's for that one commit (set below, after every effect that reads it).
+  const asked = rememberKey(query, "top", pov, userPubkey);
+  const heldFor = useRef(asked);
   useEffect(() => {
-    if (!onSections) return;
-    onSections({ people, events: happeningEvents });
-  }, [onSections, people, happeningEvents]);
+    if (heldFor.current === asked) onSections?.({ asked, people, events: happeningEvents });
+  }, [onSections, asked, people, happeningEvents]);
 
   const showing = useMemo(
     () => ({
@@ -460,7 +489,18 @@ function ComposedResultsBody({
   );
   const showingRef = useRef(showing);
   showingRef.current = showing;
-  useEffect(() => () => onSectionHits?.(showingRef.current), [onSectionHits]);
+  // When every section had its whole answer, for whoever comes back within the minute (lib/searchMemory).
+  const settledAt = useRef(answeredAt);
+  const allAnswered = [people, latest, articles, happeningEvents, happeningLive, media, music, shop].every(
+    (s) => s?.eose && !s.error,
+  );
+  useEffect(() => () => onSectionHits?.(showingRef.current, settledAt.current), [onSectionHits]);
+  useEffect(() => {
+    if (heldFor.current !== asked) {
+      heldFor.current = asked;
+      settledAt.current = answeredAt;
+    } else if (allAnswered) settledAt.current ??= Date.now();
+  }, [allAnswered, asked, answeredAt]);
 
   // Words that name a tag find the people on it (the team, 2026-09-29): they
   // lead the strip wearing the tag; the relay's matches follow.
@@ -796,6 +836,8 @@ function ComposedResultsBody({
                     tag={matchedTagChip(tagsCarriedBy(h.event.pubkey, carrierSets, tagMatches))}
                     pointedBy={pointers.namesOf.get(h.event.pubkey)}
                     onOpen={(p) => onOpenProfile?.(p)}
+                    onPrefetchEnter={onPrefetchEnter}
+                    onPrefetchLeave={onPrefetchLeave}
                   />
                 ))}
               </div>

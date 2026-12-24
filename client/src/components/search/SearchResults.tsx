@@ -129,15 +129,39 @@ import { ComposedResults } from "@/components/search/ComposedResults";
 import { SaveSearch } from "@/components/search/SaveSearch";
 import { SearchSyntaxSheet, useSyntaxSheetShortcut } from "@/components/search/SearchSyntaxSheet";
 import { useRecentByKinds } from "@/hooks/useRecentByKinds";
-import { recallComposed, recallSearch, rememberComposed, rememberKey, rememberSearch } from "@/lib/searchMemory";
+import {
+  recallComposed,
+  recallSearch,
+  rememberComposed,
+  rememberKey,
+  rememberSearch,
+  stillAnswers,
+} from "@/lib/searchMemory";
+import { dropAhead, startAhead, takeAhead } from "@/services/search/ahead";
+import { connectionSpeed } from "@/lib/connection";
 
 /** What a named person's own lead is asked by: their notes, pictures and videos; on Music, their tracks. */
 const LEAD_MEDIA_KINDS = [1, 20, 21, 22, 34235, 34236];
 const LEAD_MUSIC_KINDS = [31337];
 
+/** How long a mouse rests on a tab before its search starts. */
+const TAB_HOVER_MS = 100;
+
+/** How deep a tab's first page is asked, when not the default. */
+function pageLimitOf(query: string, tab: SearchTab): number | undefined {
+  // Client-side filters (Verified only, reach) thin the page after the
+  // fact — ask the relay for a deeper one so there is something left.
+  const clientFiltered = readFilters(query);
+  // Events too: the relay only knows created_at, so the When facet works
+  // over a deep recent page (probed: no start-tag filter or sort).
+  return clientFiltered.verifiedOnly || clientFiltered.reach || tab === "events" ? 300 : undefined;
+}
+
 /** ShareNoteCard's profile map, built from the hits' hydrated authors. */
 const NO_NOTES: MinimalEvent[] = [];
 const NO_HITS: SearchHit[] = [];
+/** Asked, and nothing in yet: never undefined, or the panel would ask the relay itself. */
+const NO_SECTIONS: PanelSections = { asked: "", people: null, events: null };
 
 function profilesOf(hits: SearchHit[]) {
   const map = new Map<string, CardProfile>();
@@ -230,14 +254,14 @@ export const SearchResults = memo(function SearchResults({
   // When the query IS a person, the Media tab leads with what they published
   // — their episode posts don't repeat their own name in the text.
   const [panelPerson, setPanelPerson] = useState<SearchResult | null>(null);
-  // Set from the first render, never undefined: given undefined the panel would
-  // ask the relay itself once, before the sections had a chance to answer.
-  const [sections, setSections] = useState<PanelSections>({ people: null, events: null });
+  const [reported, setSections] = useState<PanelSections>(NO_SECTIONS);
   // The composed page reports its People and Happening sections after each of its renders; the
   // same two snapshots again are no news, and are not a second render of this whole page.
   const takeSections = useCallback(
     (next: PanelSections) =>
-      setSections((prev) => (prev.people === next.people && prev.events === next.events ? prev : next)),
+      setSections((prev) =>
+        prev.asked === next.asked && prev.people === next.people && prev.events === next.events ? prev : next,
+      ),
     [],
   );
   // The Media tab and the composed Top page both lead with it; the
@@ -285,6 +309,9 @@ export const SearchResults = memo(function SearchResults({
   const composed = tab === "top" && !userSorted;
   // The Top page's own results first: the previews' row-ordering lookups wait for the people to
   // answer (hooks/useSearchPriority), so they never queue in front of them at the relay.
+  const composedKey = rememberKey(query, "top", pov, userPubkey);
+  // Reported after a render, they are still the last search's when the words or the perspective change.
+  const sections = reported.asked === composedKey ? reported : NO_SECTIONS;
   const searchPriority = useSearchPriorityState(composed && !activeKind, sections.people, query);
   // How many results each tab holds for the words (hooks/useTabCounts), asked once the page's own
   // results have answered so the counts never queue in front of them: a tab known to hold nothing
@@ -342,12 +369,13 @@ export const SearchResults = memo(function SearchResults({
   // Recipes and specs are articles by kind and by nature — evergreen too.
   // All asks best match too, as the relay's own page does — with words: a
   // wordless browse or a person scope has nothing to match, so it is newest.
-  const byRelevance =
-    (tab === "articles" || tab === "recipes" || tab === "nips" || tab === "all") && !!queryWords(query);
+  const queryFor = (t: SearchTab) => {
+    const byRelevance = (t === "articles" || t === "recipes" || t === "nips" || t === "all") && !!queryWords(query);
+    return !userSorted && t !== "top" && t !== "people" && !byRelevance ? `${safeQuery} sort:recent`.trim() : safeQuery;
+  };
   // The kinds the box asked for (`kind:30078`) — a spec card leads with them.
   const searchedKinds = useMemo(() => (liftQuery(query).kinds ?? []).map(String), [query]);
-  const effectiveQuery =
-    !userSorted && tab !== "top" && tab !== "people" && !byRelevance ? `${safeQuery} sort:recent`.trim() : safeQuery;
+  const effectiveQuery = queryFor(tab);
 
   // On All, the tab row holds All's categories (hooks/useAllCategories, below): a kind, or a
   // Dictionary list. One pressed is a search of its own — All's, asked of that category alone, a
@@ -453,26 +481,33 @@ export const SearchResults = memo(function SearchResults({
 
   // What the composed page was showing when the reader last left it, so coming
   // back from a result paints at once instead of restarting every section.
-  const composedKey = rememberKey(query, "top", pov, userPubkey);
-  const composedMemory = useRef(composed ? recallComposed(composedKey) : null);
+  // Whether that still answers is settled here, once: a minute passing must not restart a page being read.
+  const [composedMemory, composedAnsweredAt] = useMemo(() => {
+    const memory = composed ? recallComposed(composedKey) : null;
+    return [memory, stillAnswers(memory) ? memory?.answeredAt : undefined] as const;
+  }, [composed, composedKey]);
+  /** Where the reader was on the page they are coming back to: a tab opened from the page is not one. */
+  const composedScroll = useRef(composedMemory?.scrollY ?? 0);
   // Coming back beats the typeahead: memory holds every section, the typeahead
   // only the people it had already found.
   // One object per seed, so the memoised composed page does not re-render with every keystroke's render here.
-  const recalledSections = composedMemory.current?.sections;
+  const recalledSections = composedMemory?.sections;
   const composedSeeds = useMemo(
     () => recalledSections ?? (peopleSeed?.length ? { people: peopleSeed } : undefined),
     [recalledSections, peopleSeed],
   );
   // Memory is an answer this page already had; the typeahead is a guess.
-  const peopleSeedIsGuess = !composedMemory.current && !!peopleSeed?.length;
+  const peopleSeedIsGuess = !composedMemory && !!peopleSeed?.length;
   const rememberSections = useCallback(
-    (hits: Record<string, SearchHit[]>) => rememberComposed(composedKey, hits, scrollAtLeave.current),
+    (hits: Record<string, SearchHit[]>, answeredAt?: number) =>
+      rememberComposed(composedKey, hits, scrollAtLeave.current, answeredAt),
     [composedKey],
   );
 
   useEffect(() => {
+    const where = composedScroll.current;
+    composedScroll.current = 0;
     if (!composed) return;
-    const where = composedMemory.current?.scrollY ?? 0;
     if (where <= 0) return;
     // After paint, and after the app's own scroll-to-top on navigation.
     const at =
@@ -490,12 +525,7 @@ export const SearchResults = memo(function SearchResults({
       setSnapshot(null);
       return;
     }
-    // Client-side filters (Verified only, reach) thin the page after the
-    // fact — ask the relay for a deeper one so there is something left.
-    const clientFiltered = readFilters(effectiveQuery);
-    // Events too: the relay only knows created_at, so the When facet works
-    // over a deep recent page (probed: no start-tag filter or sort).
-    const limit = clientFiltered.verifiedOnly || clientFiltered.reach || tab === "events" ? 300 : undefined;
+    const limit = pageLimitOf(effectiveQuery, tab);
     // A search this tab ran before comes back with the pages it had, before
     // the relay answers — and, when the page itself is coming back (a reader
     // returning from a result), to where they were in it.
@@ -509,8 +539,20 @@ export const SearchResults = memo(function SearchResults({
     const remembered = recallSearch(key);
     const restoreScroll = firstRun.current && remembered ? remembered.scrollY : null;
     firstRun.current = false;
-    let latest: SearchSnapshot | null = remembered
-      ? { hits: remembered.hits, eose: false, timeMs: null, error: null }
+    // Under a minute old, the answer stands, and only what is new is asked for.
+    const answers = stillAnswers(remembered);
+    let answeredAt = answers ? remembered?.answeredAt : undefined;
+    // A tab opened from Top starts with what Top's section of it was showing, until its own answer
+    // says which of those it has, and where.
+    const plain = !category && !narrowKey;
+    const fromTop =
+      !remembered && plain && !userSorted
+        ? recallComposed(rememberKey(query, "top", pov, userPubkey))?.sections[tab]
+        : undefined;
+    const held = remembered?.hits ?? (fromTop?.length ? fromTop : undefined);
+    const whole = answers && !!remembered?.whole;
+    let latest: SearchSnapshot | null = held
+      ? { hits: held, eose: answers, timeMs: null, error: null, exhausted: whole }
       : null;
     setSnapshot(latest);
     setStreamTag(narrowKey);
@@ -527,25 +569,39 @@ export const SearchResults = memo(function SearchResults({
       limit === undefined
         ? (followHeadStart(effectiveQuery) ?? undefined)
         : undefined;
-    const handle = searchStream(
-      // A list the words name asks for its items whatever their words.
-      category?.whole ? "" : effectiveQuery,
-      {
-        // A category of All's asks its kinds alone, or as its tab asks it (Events, Recipes).
-        tab: category?.tab ?? tab,
-        pov,
-        userPubkey,
-        limit,
-        seed: remembered?.hits,
-        firstPage,
-        ...(category && !category.tab ? { kinds: category.kinds, tags: category.tags } : {}),
-        ...(narrowKey && narrowTo ? { members: narrowTo } : {}),
-      },
-      (snap) => {
-        latest = snap;
-        setSnapshot(snap);
-      },
-    );
+    const take = (snap: SearchSnapshot) => {
+      latest = snap;
+      if (snap.eose && !snap.error) answeredAt ??= Date.now();
+      setSnapshot(snap);
+    };
+    // One started ahead knows nothing of Top's rows: they stand until it has as many, or its end.
+    const takeStarted = (snap: SearchSnapshot) => {
+      if (fromTop && !snap.eose && !snap.error && snap.hits.length < fromTop.length) return;
+      take(snap);
+    };
+    // Started while its button was pointed at, or asked now.
+    const started = !remembered && plain ? takeAhead(key, takeStarted) : null;
+    if (!started) dropAhead();
+    const handle =
+      started ??
+      searchStream(
+        // A list the words name asks for its items whatever their words.
+        category?.whole ? "" : effectiveQuery,
+        {
+          // A category of All's asks its kinds alone, or as its tab asks it (Events, Recipes).
+          tab: category?.tab ?? tab,
+          pov,
+          userPubkey,
+          limit,
+          seed: held,
+          ...(answers ? { seedIsAnswer: true, seedIsWhole: whole } : {}),
+          ...(fromTop?.length ? { provisionalSeed: true } : {}),
+          firstPage,
+          ...(category && !category.tab ? { kinds: category.kinds, tags: category.tags } : {}),
+          ...(narrowKey && narrowTo ? { members: narrowTo } : {}),
+        },
+        take,
+      );
     streamRef.current = handle;
     // What is waiting for a frame, as its own cancel: a rAF id is not a timer id.
     let pending: (() => void) | null = null;
@@ -569,7 +625,10 @@ export const SearchResults = memo(function SearchResults({
       });
     }
     return () => {
-      if (latest && latest.hits.length) rememberSearch(key, latest.hits, scrollAtLeave.current);
+      // Top's rows, until this tab's own answer has said which of them it has, are not its results.
+      const guess = !!fromTop?.length && !latest?.eose;
+      if (latest?.hits.length && !guess)
+        rememberSearch(key, latest.hits, scrollAtLeave.current, answeredAt, latest.exhausted);
       pending?.();
       setRowsWhole(false);
       if (streamRef.current === handle) streamRef.current = null;
@@ -580,6 +639,24 @@ export const SearchResults = memo(function SearchResults({
     // `category` by its key: the same category found again asks nothing new; a tag likewise.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [effectiveQuery, tab, pov, userPubkey, composed, serverStatus.recovery, category?.key, narrowKey]);
+
+  // Pointed at, a tab starts its search (services/search/ahead); a press gives it the length of the press.
+  const aheadTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const leaveTab = useCallback(() => {
+    clearTimeout(aheadTimer.current);
+    dropAhead();
+  }, []);
+  const pointAtTab = (t: SearchTab, pressed: boolean) => {
+    clearTimeout(aheadTimer.current);
+    if (t === tab || t === "top" || userSorted || connectionSpeed() !== "normal") return;
+    const asked = queryFor(t);
+    const key = rememberKey(asked, t, pov, userPubkey);
+    if (recallSearch(key)) return;
+    const start = () => startAhead(key, asked, { tab: t, pov, userPubkey, limit: pageLimitOf(asked, t) });
+    if (pressed) start();
+    else aheadTimer.current = setTimeout(start, TAB_HOVER_MS);
+  };
+  useEffect(() => leaveTab, [leaveTab, query, pov, userPubkey]);
 
   useEffect(() => {
     setMediaNotes(null);
@@ -1225,6 +1302,11 @@ export const SearchResults = memo(function SearchResults({
                     role="tab"
                     aria-selected={selected}
                     onClick={() => (t.key === "all" && onAll ? pressCategory(null) : changeTab(t.key))}
+                    onPointerEnter={(e) => e.pointerType === "mouse" && pointAtTab(t.key, false)}
+                    onPointerDown={() => pointAtTab(t.key, true)}
+                    // A finger lifting leaves before it clicks.
+                    onPointerLeave={(e) => e.pointerType === "mouse" && leaveTab()}
+                    onPointerCancel={leaveTab}
                     className={tabClass(selected)}
                     data-testid={`search-tab-${t.key}`}
                   >
@@ -1399,6 +1481,9 @@ export const SearchResults = memo(function SearchResults({
                   onSections={takeSections}
                   onSectionHits={rememberSections}
                   seeds={composedSeeds}
+                  answeredAt={composedAnsweredAt}
+                  onPrefetchEnter={onPrefetchEnter}
+                  onPrefetchLeave={onPrefetchLeave}
                   peopleSeedIsGuess={peopleSeedIsGuess}
                   pov={pov}
                   userPubkey={userPubkey}

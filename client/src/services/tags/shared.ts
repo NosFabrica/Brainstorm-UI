@@ -40,3 +40,30 @@ export function tagValue(ev: NostrEvent, name: string): string | undefined {
 export function netPositive(applications: number, disputes: number): boolean {
   return applications - disputes > 0;
 }
+
+/** `values` in runs of `size`: what one filter asks for at a time. */
+export function chunksOf<T>(values: T[], size: number): T[][] {
+  const out: T[][] = [];
+  for (let i = 0; i < values.length; i += size) out.push(values.slice(i, i + size));
+  return out;
+}
+
+/** Run `work` over `items`, at most `limit` at a time, answers in the items' order. `work` handles its own failures. */
+export async function eachLimit<T, R>(items: T[], limit: number, work: (item: T) => Promise<R>): Promise<R[]> {
+  const out = new Array<R>(items.length);
+  let next = 0;
+  const lane = async () => {
+    while (next < items.length) {
+      const i = next++;
+      out[i] = await work(items[i]);
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, lane));
+  return out;
+}
+
+/** What a `toTheEnd` read (fetchAnswered) had received when it was cut short: nothing, for any other failure. */
+export const cameBeforeCut = (err: unknown): NostrEvent[] => (err as { came?: NostrEvent[] } | null)?.came ?? [];
+
+/** A read of tag events: `fetchTagEvents`, or a reader that also hears whether every one was whole (read.ts `tagReader`). */
+export type TagRead = (filter: Record<string, unknown>) => Promise<NostrEvent[]>;

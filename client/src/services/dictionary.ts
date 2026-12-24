@@ -18,7 +18,7 @@
  */
 import type { Filter } from "applesauce-core/helpers/filter";
 import { dictionaryRelays } from "@/config/dictionary";
-import { readListEvents } from "@/services/listReads";
+import { readKeptList, readListEvents } from "@/services/listReads";
 import { fetchFromSearchRelayByFilters } from "@/services/nostr";
 import { resolveHouseObserver, resolveTrustSource } from "@/services/trustSource";
 import { DLIST_ITEM_KINDS, coordinateOf, headerReferenceOf, isDListItem, parseCoordinate } from "@/lib/dlistFields";
@@ -210,14 +210,23 @@ export async function loadListItems(
  * A concept's items, from the headers its list is filed under — read only when
  * something shows them (an entry, a row on screen), never with the
  * Dictionary's headers, so a Dictionary of thousands of concepts costs its
- * headers and nothing more.
+ * headers and nothing more. This device keeps the list between visits
+ * (services/listReads `readKeptList`).
  */
 export async function loadConceptItems(
   headers: string[],
   hubRelays: string[] = dictionaryRelays(),
   onFirst?: (items: DictionaryItem[]) => void,
 ): Promise<DictionaryItem[]> {
-  return (await loadListItems(headers, hubRelays, onFirst)).items;
+  if (!headers.length) return [];
+  const events = await readKeptList(
+    headers.join(" "),
+    itemFilters(headers, ITEM_LIMIT),
+    TIMEOUT_MS,
+    hubRelays,
+    onFirst && ((first) => onFirst(filedItems(first as DictionaryItem[], headers))),
+  );
+  return filedItems(events as DictionaryItem[], headers);
 }
 
 /**

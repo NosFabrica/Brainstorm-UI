@@ -61,9 +61,12 @@ user whose list we have not loaded yet still has to see something.
 **Routing is bounded, and loses to the fallback.** A relay-list lookup gets
 2.5 seconds — deliberately shorter than the content reads it precedes — and a
 miss is cached for five minutes. Routing is an optimisation over a fallback
-that already works; blocking a page render on it is the worse answer. Where a
-read has an independent leg (the search relay, in `fetchRecentByKinds` and
-`fetchLiveStreams`), the lookup runs beside it rather than in front of it.
+that already works; blocking a page render on it is the worse answer. So a
+person's content (`fetchRecentByKinds`, `fetchLiveStreams`) is asked of the
+search relay and the default relays at once, and of the rest of the relays they
+write to when the list lands. The page shows the first of those answers; the
+read is settled, for anything that depends on it, only once all are in. A read
+an edit builds on (a follow list, a mute list) still waits for the lookup.
 
 **A multi-author read is planned, not flattened.** `outboxRelays` answers the
 single-author question by unioning everything into one list, which is right for

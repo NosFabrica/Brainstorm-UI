@@ -159,12 +159,13 @@ describe("useLiveProfiles", () => {
     expect(second.result.current.get(pk)?.name).toBe("frank");
   });
 
-  it("people asked for by lists mounting close together go out as one batch", async () => {
+  it("people asked for by lists mounting together go out as one batch, with no wait for more", async () => {
     const a = "9".repeat(64);
     const b = "a".repeat(63) + "9";
     renderHook(() => useLiveProfiles([a]));
     renderHook(() => useLiveProfiles([b]));
-    await waitFor(() => expect(profileMapMock).toHaveBeenCalledTimes(1));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(profileMapMock).toHaveBeenCalledTimes(1);
     expect(profileMapMock.mock.calls[0][0]).toEqual(expect.arrayContaining([a, b]));
   });
 });

@@ -4,8 +4,8 @@ import type { TrustPredicate } from "@/lib/tagging-sdk/trust.js";
 import type { CountedTag } from "@/lib/tagMerge";
 import { Z_HANDLE_PUBKEYS } from "@/config/tagging";
 import { fetchTagEvents } from "./read";
-import { cacheElementMeta, elementsById, type TagRefResolved } from "./elements";
-import { tagValue, type NostrEvent } from "./shared";
+import { elementsById, holdElement, type TagRefResolved } from "./elements";
+import { chunksOf, eachLimit, tagValue, type NostrEvent, type TagRead } from "./shared";
 
 /** >= 0.5 applies, <= -0.5 disputes, anything between is neither. */
 function bucketize(ev: NostrEvent): "apply" | "dispute" | "neutral" {
@@ -55,10 +55,10 @@ export interface NormalizedAssertion {
  * Resolve every candidate's tag identity, using `a` where present and falling
  * back to resolving the `e` tag-element by id — the union the protocol requires.
  *
- * One batched fetch for all the `e`-only ids, not one per assertion. The
+ * Batched fetches for all the `e`-only ids, five at a time, not one per assertion. The
  * elements are immutable in practice, so this is cache-friendly.
  */
-async function resolveAssertionTags(candidates: NostrEvent[]): Promise<Map<string, TagRefResolved>> {
+async function resolveAssertionTags(candidates: NostrEvent[], read: TagRead): Promise<Map<string, TagRefResolved>> {
   const byEventId = new Map<string, TagRefResolved>();
   const needElement = new Set<string>();
 
@@ -77,26 +77,17 @@ async function resolveAssertionTags(candidates: NostrEvent[]): Promise<Map<strin
   }
 
   if (needElement.size) {
-    const ids = Array.from(needElement);
-    const elements: NostrEvent[] = [];
-    for (let i = 0; i < ids.length; i += 200) {
+    // Banked whole, name and description too: `resolveTagNames` would
+    // otherwise re-fetch the same events by coordinate — cheap when the
+    // catalogue was 34 entries, a query over hundreds of slugs now.
+    await eachLimit(chunksOf(Array.from(needElement), 200), 5, async (ids) => {
       try {
-        elements.push(...(await fetchTagEvents({ ids: ids.slice(i, i + 200) })));
+        for (const el of await read({ ids })) holdElement(el);
       } catch {
         // Partial resolution beats none — the assertions we couldn't resolve
         // just don't count, exactly as if their tag had been deleted.
       }
-    }
-    for (const el of elements) {
-      const d = tagValue(el, "d");
-      if (!d) continue;
-      elementsById.set(el.id, { tagAuthor: el.pubkey, slug: d });
-      // We are holding the whole element, so bank its name/description too.
-      // `resolveTagNames` would otherwise re-fetch the same events by
-      // coordinate — cheap when the catalogue was 34 entries, a query over
-      // hundreds of slugs now that it carries everything.
-      cacheElementMeta(el.pubkey, d, el.content);
-    }
+    });
     for (const ev of candidates) {
       if (byEventId.has(ev.id)) continue;
       const resolved = elementsById.get(tagValue(ev, "e") ?? "");
@@ -107,9 +98,12 @@ async function resolveAssertionTags(candidates: NostrEvent[]): Promise<Map<strin
   return byEventId;
 }
 
-export async function normalizeAssertions(candidates: NostrEvent[]): Promise<NormalizedAssertion[]> {
+export async function normalizeAssertions(
+  candidates: NostrEvent[],
+  read: TagRead = fetchTagEvents,
+): Promise<NormalizedAssertion[]> {
   const honored = new Set(Z_HANDLE_PUBKEYS.map(conceptNostrUserTag));
-  const tagOf = await resolveAssertionTags(candidates);
+  const tagOf = await resolveAssertionTags(candidates, read);
 
   // Latest-wins per (tag, target, asserter). The d-tag is deterministic for
   // that triple, so a re-tag replaces rather than stacks — but relays can hand

@@ -17,6 +17,7 @@ import { DeferredSessionNotice } from "@/components/DeferredSession";
 import { getProfileContent, isValidProfile, type ProfileContent } from "applesauce-core/helpers/profile";
 import { isAuthRedirecting } from "@/services/api";
 import {
+  useSelfFlaggedCount,
   useSelfOverview,
   useSelfStats,
   useSelfConnections,
@@ -171,6 +172,7 @@ export default function NetworkPage() {
   const house = perspective.house;
 
   const overviewQuery = useSelfOverview(user?.pubkey, { house });
+  const flaggedCount = useSelfFlaggedCount(user?.pubkey, { house, enabled: activeGroup === "flagged" });
   // Preset-driven server-side, so nothing preset-shaped rides the queryKey —
   // a preset change invalidates instead (`invalidatePresetDrivenReads`).
   const statsQuery = useSelfStats(user?.pubkey, { house });
@@ -274,10 +276,11 @@ export default function NetworkPage() {
     setLoadedKinds((prev) => (prev.has(activeGroup) ? prev : new Set([...prev, activeGroup])));
   }, [activeGroup]);
 
-  // Overall load gate: loading only while overview is in-flight. Connection
-  // queries are per-section and lazy; their loading state is surfaced by the
-  // per-section UI, not by this top-level flag.
+  // The filters' counts wait for the overview; the rows below wait for their own
+  // section's query alone, which often answers first.
   const isLoading = overviewQuery.isLoading;
+  // A section not asked for yet (the first render of it) is on its way too.
+  const rowsPending = !!activeConn && (activeConn.isFetching || !loadedKinds.has(activeGroup));
 
   const { trustCache, graphDataCache, trustLoadedCount, fetchTrustScores } = useRowScores(
     { house, viewer: user?.pubkey, preset: trustPreset },
@@ -400,9 +403,8 @@ export default function NetworkPage() {
 
   const getGroupCount = useCallback(
     (key: GroupKey): number => {
-      // "flagged" comes from overview.flagged_count (DISTINCT across all
-      // relationships, computed server-side).
-      if (key === "flagged") return overviewQuery.data?.data?.flagged_count ?? 0;
+      // DISTINCT across all relationships, computed server-side.
+      if (key === "flagged") return flaggedCount ?? 0;
       // Always source section header counts from overview/stats (server-side
       // totals), independent of whether the section's items have been fetched.
       const counts = overviewQuery.data?.data?.counts;
@@ -414,7 +416,7 @@ export default function NetworkPage() {
       }
       return counts?.[key] ?? 0;
     },
-    [verifiedOnly, overviewQuery.data, statsQuery.data],
+    [verifiedOnly, flaggedCount, overviewQuery.data, statsQuery.data],
   );
 
   // The active section's npubs, encoded once per list rather than once per row
@@ -555,11 +557,10 @@ export default function NetworkPage() {
   const cardView: NetworkCardView = useMemo(
     () => ({
       viewMode,
-      socialPending: social.isAnyPending,
       socialListsLoading: social.listsLoading,
       pov: perspective.pov,
     }),
-    [viewMode, social.isAnyPending, social.listsLoading, perspective.pov],
+    [viewMode, social.listsLoading, perspective.pov],
   );
 
   // Items arrive from the backend already in the requested order (the `order`
@@ -573,15 +574,21 @@ export default function NetworkPage() {
   // Pull the next backend page (cursor-paginated /connections) when the user
   // navigates near the end of the loaded window for the active section.
   // Prefetches one display page ahead so the next-page click feels instant.
+  // One that failed is asked for again only once the reader has moved, or it would be asked
+  // again the moment each try fails.
+  const pageAskedFrom = useRef("");
   useEffect(() => {
     if (!activeConn) return;
     if (!activeConn.hasNextPage || activeConn.isFetchingNextPage) return;
     const loaded = visiblePubkeys.length;
     const consumed = currentPage * PAGE_SIZE;
     if (consumed + PAGE_SIZE >= loaded) {
+      const from = `${activeGroup}:${currentPage}`;
+      if (activeConn.isFetchNextPageError && pageAskedFrom.current === from) return;
+      pageAskedFrom.current = from;
       void activeConn.fetchNextPage();
     }
-  }, [activeConn, visiblePubkeys.length, currentPage, PAGE_SIZE]);
+  }, [activeConn, activeGroup, visiblePubkeys.length, currentPage, PAGE_SIZE]);
 
   const visiblePubkeyPage = useMemo(() => {
     // Use server-side counts as the source of truth for totalPages so the
@@ -597,7 +604,7 @@ export default function NetworkPage() {
       ? visiblePubkeys.length
       : (serverFilteredTotal ??
         (activeGroup === "flagged"
-          ? (overviewQuery.data?.data?.flagged_count ?? 0)
+          ? (flaggedCount ?? 0)
           : verifiedOnly
             ? (statsQuery.data?.data?.[activeGroup]?.verified ?? 0)
             : (overviewQuery.data?.data?.counts?.[activeGroup] ?? 0)));
@@ -612,10 +619,17 @@ export default function NetworkPage() {
     trustFilter,
     verifiedOnly,
     activeGroup,
+    flaggedCount,
     overviewQuery.data,
     statsQuery.data,
     activeConn?.data?.pages,
   ]);
+
+  // This page's rows aren't here, and the effect above is getting to them: a reader back on a far page
+  // waits for every load before it.
+  const rowsToCome =
+    visiblePubkeyPage.items.length === 0 &&
+    (rowsPending || (!!activeConn?.hasNextPage && !activeConn.isFetchNextPageError));
 
   useEffect(() => {
     const pageItems = visiblePubkeyPage.items;
@@ -761,31 +775,35 @@ export default function NetworkPage() {
             setViewMode={setViewMode}
           />
 
-          {isLoading || (activeConn?.isFetching && visiblePubkeys.length === 0) ? (
+          {rowsToCome && visiblePubkeys.length === 0 ? (
             <NetworkSkeleton />
           ) : visiblePubkeys.length === 0 ? (
             <NetworkEmpty filtered={!!searchFilter || trustFilter !== "all"} />
           ) : (
             <>
-              <NetworkGrid
-                cardActions={cardActions}
-                cardView={cardView}
-                viewMode={viewMode}
-                fetching={!!activeConn?.isFetching}
-                visiblePubkeyPage={visiblePubkeyPage}
-                profileCache={profileCache}
-                trustCache={trustCache}
-                graphDataCache={graphDataCache}
-                profileAttempted={profileAttempted}
-                expandedPubkey={expandedPubkey}
-                expandedDetailGraph={expandedDetailGraph}
-                expandedStats={expandedStats}
-                expandedIsLoading={expandedIsLoading}
-                copiedPubkey={copiedPubkey}
-                selfPubkey={user?.pubkey}
-                social={social}
-                groupPubkeySets={groupPubkeySets}
-              />
+              {rowsToCome ? (
+                <NetworkSkeleton />
+              ) : (
+                <NetworkGrid
+                  cardActions={cardActions}
+                  cardView={cardView}
+                  viewMode={viewMode}
+                  fetching={!!activeConn?.isFetching}
+                  visiblePubkeyPage={visiblePubkeyPage}
+                  profileCache={profileCache}
+                  trustCache={trustCache}
+                  graphDataCache={graphDataCache}
+                  profileAttempted={profileAttempted}
+                  expandedPubkey={expandedPubkey}
+                  expandedDetailGraph={expandedDetailGraph}
+                  expandedStats={expandedStats}
+                  expandedIsLoading={expandedIsLoading}
+                  copiedPubkey={copiedPubkey}
+                  selfPubkey={user?.pubkey}
+                  social={social}
+                  groupPubkeySets={groupPubkeySets}
+                />
+              )}
               <NetworkPager visiblePubkeyPage={visiblePubkeyPage} setCurrentPage={setCurrentPage} />
             </>
           )}

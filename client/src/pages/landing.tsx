@@ -702,10 +702,9 @@ export default function Landing() {
           data-testid={hasSearched ? "search-band" : "search-hero"}
         >
           <style>{`@keyframes homeFadeUp { from { opacity: 0; transform: translateY(16px); } to { opacity: 1; transform: translateY(0); } }`}</style>
-          {/* The kinds' lists (Books, Places…), read once the page is idle, so a first search's previews come on time. */}
-          {kinds.map((k) => (
-            <k.Warm key={k.key} />
-          ))}
+          {/* The kinds' lists (Books, Places…), read ahead of a first search. A search's own
+              previews read them for themselves. */}
+          {!hasSearched && kinds.map((k) => <k.Warm key={k.key} />)}
 
           {/* The band's paint, on its own layer: the content row is only as
               wide as the results column, so painting the row itself drew a

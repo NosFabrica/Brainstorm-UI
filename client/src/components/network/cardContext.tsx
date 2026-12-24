@@ -27,13 +27,11 @@ export interface NetworkCardActions {
 }
 
 /**
- * View state whose change *should* repaint every card: layout mode, the
- * global "any social action pending" flag (disables action buttons), and the
+ * View state whose change *should* repaint every card: layout mode, and the
  * social-lists loading flag (drives group-badge filtering).
  */
 export interface NetworkCardView {
   viewMode: "grid" | "list";
-  socialPending: boolean;
   socialListsLoading: boolean;
   /** Whose scores the page is showing — Brainstorm's or the reader's own (lib/networkPerspective). */
   pov: ScorePov;

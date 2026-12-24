@@ -1,8 +1,9 @@
-import { Suspense, useEffect, useLayoutEffect, useRef } from "react";
+import { Suspense, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Switch, Route, Redirect, useLocation, useParams } from "wouter";
 import { AccountsProvider, EventStoreProvider } from "applesauce-react/providers";
 import { accountManager } from "@/accounts";
 import { eventStore } from "@/services/nostr";
+import { demoDisplayRequested } from "@/lib/demoDisplay";
 import { stopAllMedia } from "@/lib/audioPlayer";
 import { installSoloPlayback } from "@/lib/playback";
 import { queryClient } from "./lib/queryClient";
@@ -10,8 +11,10 @@ import { QueryClientProvider } from "@tanstack/react-query";
 import { Toaster } from "@/components/ui/toaster";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { LightboxProvider } from "@/components/share/Lightbox";
+import { whenIdle } from "@/lib/idle";
 import { isRestoringScroll } from "@/lib/scrollMemory";
 import { AutoActivateBrainstorm } from "@/components/AutoActivateBrainstorm";
+import { AutoResumeScoring } from "@/components/AutoResumeScoring";
 import { AutoAssistantSetup } from "@/components/AutoAssistantSetup";
 import { FirstRunGate } from "@/components/FirstRunGate";
 import NotFound from "@/pages/not-found";
@@ -19,16 +22,17 @@ import ShortLinkPage from "@/pages/ShortLinkPage";
 import { SHORT_LINK_ROUTE } from "@/lib/shortLink";
 import Landing from "@/pages/landing";
 import SharePage from "@/pages/SharePage";
-import { ShareNoteCard } from "@/components/share/lazyProfileCards";
+import { ProfileCode } from "@/components/share/lazyProfileTags";
 import { ScoringStatusBar } from "@/components/ScoringStatusBar";
 import { AdminProfileRoute, AdminRoute } from "@/pages/AdminRoute";
 import { lazyWithReload } from "@/lib/lazyWithReload";
 import { RouteFallback } from "@/components/RouteFallback";
-import { warmAppRoutes } from "@/lib/warmRoutes";
+import { onWideScreens, WarmAssistant, warmAppRoutes, type PageMap } from "@/lib/warmRoutes";
+import { LazySearchResults } from "@/components/search/lazySearchResults";
 import { FEATURES } from "@/config/featureFlags";
 import { PovAutoDefault } from "@/components/PovBadge";
-import { MobileTabBar } from "@/components/MobileTabBar";
-import { NowPlayingBar } from "@/components/search/NowPlayingBar";
+import { MobileTabBar, WarmAccountSheet } from "@/components/MobileTabBar";
+import { NowPlaying } from "@/components/search/NowPlaying";
 import { CommandPalette } from "@/components/CommandPalette";
 import { DmNotifications } from "@/components/messages/DmNotifications";
 import { AppUpdatePrompt } from "@/components/AppUpdatePrompt";
@@ -41,16 +45,18 @@ import { UnlockModal } from "@/components/UnlockModal";
 import { PasskeyOffer } from "@/components/PasskeyOffer";
 import { CrossTabIdentity } from "@/components/CrossTabIdentity";
 import { SignerApprovalModal } from "@/components/SignerApprovalModal";
+import { SinceSignIn } from "@/components/SinceSignIn";
 import { RequireAuth } from "@/components/RequireAuth";
 import { ErrorBoundary } from "@/components/ErrorBoundary";
+import { QuietBoundary } from "@/components/QuietBoundary";
 import { TierThreeProvider } from "@/components/items/TierThreeProvider";
 
 // Every route but the search home, a shared profile, the 404 and the admin
 // guard is its own download.
 const AboutPage = lazyWithReload(() => import("@/pages/AboutPage"));
 // App-wide, but kept out of the entry chunk (ENTRY_BUDGET_GZ): the Observer's print job and
-// the Routstr purchase poller carry the schedule, print and Routstr code with them, and
-// the demo display switcher only shows on ?demo=display.
+// the Routstr purchase poller carry the schedule, print and Routstr code with them, for a
+// signed-in reader alone (SinceSignIn); the demo display switcher only loads on ?demo=display.
 const PrintJobHost = lazyWithReload(() =>
   import("@/components/frontPage/PrintJobHost").then((m) => ({ default: m.PrintJobHost })),
 );
@@ -335,21 +341,86 @@ function Router() {
 }
 
 /**
- * The pages most reached from search and the header, warmed once the app is
- * idle (lib/warmRoutes), by who is visiting: the light ones for everyone; the
- * cards under a profile (one chunk, whichever card asks) and the post page (the
- * markdown stack) once a reader starts using the app, or at once when signed in;
- * the dashboard only for someone signed in, whose page it is.
+ * The pages most reached, warmed once the app is idle (lib/warmRoutes), by who
+ * is visiting. A visitor searches first, and signs in second; what a profile
+ * holds beyond its header, the post page (the markdown stack) and a topic
+ * wait until they start using the app. A signed-in reader
+ * gets the tabs in the order they are used, then what those lead to, and last,
+ * on a wide window, Settings and the Assistant's chat: 116 KB and 212 KB gzipped.
  */
 const WARM_PAGES = {
-  always: [HashtagPage, LoginPage],
-  signedIn: [ShareNoteCard, EventPage, DashboardPage],
-  onInteraction: [ShareNoteCard, EventPage],
+  anonymous: [LazySearchResults, LoginPage],
+  onInteraction: [ProfileCode, EventPage, HashtagPage],
+  signedIn: [
+    DashboardPage,
+    LazySearchResults,
+    MessagesPage,
+    NetworkPage,
+    EventPage,
+    ProfileCode,
+    WarmAccountSheet,
+    onWideScreens(SettingsRoute),
+    onWideScreens(WarmAssistant),
+  ],
 };
 
+/** Fetching what a link opens as someone reaches for it (lib/linkIntent), itself fetched once the page is quiet. */
+function watchLinks(pages: PageMap): () => void {
+  let stop: (() => void) | null = null;
+  let gone = false;
+  const cancel = whenIdle(() => {
+    Promise.all([import("@/lib/linkIntent"), import("@/services/linkData")])
+      .then(([{ watchLinkIntent }, { warmLinkData }]) => {
+        if (!gone) stop = watchLinkIntent({ pages, warmData: warmLinkData });
+      })
+      // Offline, or a deploy since: links then load as they are pressed.
+      .catch(() => {});
+  });
+  return () => {
+    gone = true;
+    cancel();
+    stop?.();
+  };
+}
+
+/** Which code a path needs, for the above. First match wins. */
+const PAGE_CODE: PageMap = [
+  [/^\/$/, LazySearchResults],
+  [/^\/(e|a)\//, EventPage],
+  [/^\/p\/[^/]+\/?$/, ProfileCode],
+  [/^\/p\/[^/]+\/hops$/, HopsPathPage],
+  [/^\/p\/[^/]+\/selling$/, SellingPage],
+  [/^\/p\/[^/]+\/[^/]+$/, ConnectionListPage],
+  [/^\/t\//, HashtagPage],
+  [/^\/tags$/, TagIndexPage],
+  [/^\/tags\/mine$/, MyTagsPage],
+  [/^\/tags\//, TagPage],
+  [/^\/dashboard$/, DashboardPage],
+  [/^\/messages(\/|$)/, MessagesPage],
+  [/^\/network$/, NetworkPage],
+  [/^\/notifications$/, NotificationsPage],
+  [/^\/settings$/, SettingsRoute],
+  [/^\/assistant$/, AssistantPage],
+  [/^\/front-page$/, FrontPagePage],
+  [/^\/saved$/, SavedPage],
+  [/^\/screens(\/|$)/, ScreensPage],
+  [/^\/write(\/|$)/, WritePage],
+  [/^\/insights$/, InsightsPage],
+  [/^\/reading$/, ReadingPage],
+  [/^\/alerts$/, AlertsPage],
+  [/^\/support$/, SupportPage],
+  [/^\/pricing$/, PricingPage],
+  [/^\/personalization$/, PersonalizationPage],
+  [/^\/faq$/, FaqPage],
+  [/^\/setup$/, FinishSetupPage],
+  [/^\/login$/, LoginPage],
+];
+
 function App() {
+  const [demoDisplay] = useState(demoDisplayRequested);
   // Their code arrives before the reader moves to them: the page, not the loading screen.
   useEffect(() => warmAppRoutes(WARM_PAGES, { active$: accountManager.active$ }), []);
+  useEffect(() => watchLinks(PAGE_CODE), []);
   return (
     <AccountsProvider manager={accountManager}>
       <EventStoreProvider eventStore={eventStore}>
@@ -365,20 +436,39 @@ function App() {
                 <CrossTabIdentity />
                 <PovAutoDefault />
                 <MobileTabBar />
-                <NowPlayingBar />
-                <CommandPalette />
+                <QuietBoundary>
+                  <NowPlaying />
+                </QuietBoundary>
+                <QuietBoundary>
+                  <CommandPalette />
+                </QuietBoundary>
                 <DmNotifications />
                 <Suspense fallback={null}>
-                  <PrintJobHost />
-                  {FEATURES.notices && <NoticesHost />}
-                  <RoutstrPurchaseHost />
-                  <DemoScoreDisplaySwitcher />
+                  <SinceSignIn>
+                    <QuietBoundary>
+                      <PrintJobHost />
+                    </QuietBoundary>
+                    {FEATURES.notices && (
+                      <QuietBoundary>
+                        <NoticesHost />
+                      </QuietBoundary>
+                    )}
+                    <QuietBoundary>
+                      <RoutstrPurchaseHost />
+                    </QuietBoundary>
+                  </SinceSignIn>
+                  {demoDisplay && (
+                    <QuietBoundary>
+                      <DemoScoreDisplaySwitcher />
+                    </QuietBoundary>
+                  )}
                 </Suspense>
                 <AppUpdatePrompt />
                 <InstallAppDialog />
                 <MobileSearchOverlay />
                 <ScoringStatusBar />
                 <AutoActivateBrainstorm />
+                <AutoResumeScoring />
                 <AutoAssistantSetup />
                 <FirstRunGate />
                 <LightboxProvider>

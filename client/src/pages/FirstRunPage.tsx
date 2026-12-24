@@ -37,6 +37,7 @@ import { ONBOARDING_TOPICS, type OnboardingTopicKey } from "@/lib/onboardingTopi
 import { cn } from "@/lib/utils";
 import { followPubkeys, type FollowOutcome } from "@/services/socialActions";
 import { triggerScoringAndAnchor } from "@/services/trustAnchor";
+import { scoreOnceHeld } from "@/services/scoringDue";
 import { scoringNotice, scoringToast } from "@/lib/scoringStart";
 import { pageWidth } from "@/lib/pageWidth";
 import { sameOriginPath } from "@/lib/safeHref";
@@ -194,13 +195,10 @@ export default function FirstRunPage() {
     void (async () => {
       const res: FollowOutcome = await followPubkeys(pks).catch(() => ({ success: false }));
       if (res.success && !res.cancelled && !res.needsBaseConfirmation) {
-        // Not ingested: the Scheduler starts their scores once it is.
-        if (res.followList !== "ingested") {
-          recordNip85Consent(pubkey, true);
-          toast(scoringNotice({ status: "followsNotReady" }));
-          return;
-        }
-        const start = await triggerScoringAndAnchor(pubkey, { nip85Consent: true });
+        recordNip85Consent(pubkey, true); // before the wait: the next visit goes by it too
+        // Not ingested: the Scheduler starts their scores once it is. A tab closed before
+        // then leaves it to the next visit (services/scoringDue).
+        const start = await scoreOnceHeld(pubkey, res.followList, { nip85Consent: true });
         toast(scoringToast(start, `You're following ${people}`));
         return;
       }

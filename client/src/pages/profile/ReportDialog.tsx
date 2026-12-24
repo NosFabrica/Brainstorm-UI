@@ -82,7 +82,7 @@ export function ReportDialog({
           </button>
           <button
             type="button"
-            disabled={social.isPending("report", hexPubkey) || social.isAnyPending}
+            disabled={social.isBusy(hexPubkey)}
             onClick={asyncHandler(async () => {
               const result = await social.report(hexPubkey, reportReason);
               if (result.cancelled) return;

@@ -9,14 +9,21 @@ export function openDb(
   name: string,
   /** Omit to adopt whatever version exists, rather than demanding a number. */
   version: number | undefined,
-  upgrade: (db: IDBDatabase) => void,
+  /** Handed the upgrade's own transaction: an index on an existing store needs it. */
+  upgrade: (db: IDBDatabase, transaction: IDBTransaction | null) => void,
 ): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
     const req = indexedDB.open(name, version);
-    req.onupgradeneeded = () => upgrade(req.result);
-    req.onsuccess = () => resolve(req.result);
+    let blocked = false;
+    req.onupgradeneeded = () => upgrade(req.result, req.transaction);
+    // One that was blocked still opens once the other tab lets go: nobody holds
+    // it by then, and left open it would block the next upgrade in turn.
+    req.onsuccess = () => (blocked ? req.result.close() : resolve(req.result));
     req.onerror = () => reject(req.error);
-    req.onblocked = () => reject(new Error("indexeddb blocked"));
+    req.onblocked = () => {
+      blocked = true;
+      reject(new Error("indexeddb blocked"));
+    };
   });
 }
 
@@ -40,4 +47,44 @@ export function transact<T>(
       held = value;
     });
   });
+}
+
+/**
+ * `transact` on one connection, kept open: opening the database costs more than
+ * most of the reads it serves. Dropped when the browser closes it or another
+ * tab needs a version change, and opened again on next use; so is one that
+ * failed to open.
+ */
+export function onOneConnection(open: () => Promise<IDBDatabase>, store: string) {
+  let connection: Promise<IDBDatabase> | null = null;
+  const connect = (): Promise<IDBDatabase> => {
+    connection ??= open().then((db) => {
+      const drop = () => {
+        connection = null;
+      };
+      db.onclose = drop;
+      db.onversionchange = () => {
+        drop();
+        db.close();
+      };
+      return db;
+    });
+    connection.catch(() => {
+      connection = null;
+    });
+    return connection;
+  };
+  return async <T>(
+    mode: IDBTransactionMode,
+    work: (s: IDBObjectStore, keep: (value: T) => void) => void,
+  ): Promise<T | undefined> => {
+    try {
+      return await transact<T>(await connect(), store, mode, work);
+    } catch (error) {
+      // A connection closed under us (InvalidStateError): once more, fresh.
+      if ((error as DOMException)?.name !== "InvalidStateError") throw error;
+      connection = null;
+      return transact<T>(await connect(), store, mode, work);
+    }
+  };
 }

@@ -10,6 +10,7 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
+import { useOptimistic } from "@/hooks/useOptimistic";
 import { useFollowEdit } from "@/hooks/useUnfollow";
 
 const BASE =
@@ -44,7 +45,7 @@ export function FollowButton({
   quiet?: boolean;
 }) {
   const edit = useFollowEdit(targetPubkey);
-  const [following, setFollowing] = useState(initialFollowing);
+  const [following, setFollowing] = useOptimistic(initialFollowing);
   const busy = edit.state === "busy";
   const [hover, setHover] = useState(false);
   const [confirming, setConfirming] = useState(false);

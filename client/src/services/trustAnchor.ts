@@ -65,7 +65,7 @@ export async function triggerScoringAndAnchor(
   opts?: { nip85Consent?: boolean },
 ): Promise<ScoringStart> {
   if (opts?.nip85Consent !== undefined) recordNip85Consent(pubkey, opts.nip85Consent);
-  const { start, response } = await startScoring();
+  const { start, response } = await startScoring(pubkey);
   // A first run can finish in under a second: the pill must ask again to see it end.
   if (start.status === "queued") grapeRankQueued(queryClient, pubkey, response);
   if ((start.status === "queued" || start.status === "tooRecent") && shouldAutoPublishNip85(pubkey)) {
@@ -81,9 +81,17 @@ type QueuedRun = Awaited<ReturnType<typeof apiClient.triggerGrapeRank>>;
 
 const followsNotReady = (e: unknown) => e instanceof ApiError && e.status === 409 && e.code === "FOLLOWS_NOT_READY";
 
-/** `POST /user/graperank`, told apart by answer; unready follows are asked again a few times, then left to the Scheduler. */
-export async function startScoring(): Promise<{ start: ScoringStart; response?: QueuedRun }> {
+/** Someone else has become the Active Account. */
+const switchedFrom = (pubkey: string) => {
+  const active = activeAccount()?.pubkey;
+  return !!active && active !== pubkey;
+};
+
+/** `POST /user/graperank`, told apart by answer; unready follows are asked again a few times, then left to the Scheduler.
+ *  It runs for whoever is signed in: with `pubkey`, not once someone else is. */
+export async function startScoring(pubkey?: string): Promise<{ start: ScoringStart; response?: QueuedRun }> {
   for (let attempt = 0; ; attempt++) {
+    if (pubkey && switchedFrom(pubkey)) return { start: { status: "followsNotReady" } };
     try {
       return { start: { status: "queued" }, response: await apiClient.triggerGrapeRank() };
     } catch (e) {

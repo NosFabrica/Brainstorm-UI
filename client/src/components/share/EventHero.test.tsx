@@ -52,6 +52,8 @@ const calendarsMock = vi.hoisted(() => vi.fn(async (_filters: unknown[]) => [] a
 
 const openLightboxMock = vi.fn();
 vi.mock("@/components/share/Lightbox", () => ({ useLightbox: () => openLightboxMock }));
+import { askAnswer } from "@/lib/askOnce";
+import { rsvpAskKey } from "@/hooks/useEventRsvps";
 import { icsRecordOf } from "@/lib/eventCalendar";
 import { EventHero } from "./EventHero";
 
@@ -122,6 +124,20 @@ describe("EventHero", () => {
     const card = await screen.findByTestId("link-card");
     expect(card).toHaveTextContent("V4V Chicago tickets");
     expect(unfurlMock).toHaveBeenCalledWith("https://pay.zaprite.com/pl_UNaHgthGQD");
+  });
+
+  it("counts its own guests, whatever a page of results counted for it among many", async () => {
+    const own = { ...v4v, tags: v4v.tags.map((t) => (t[0] === "d" ? ["d", "counted"] : t)) };
+    const addr = `31923:${v4v.pubkey}:counted`;
+    const people = (n: number) => Array.from({ length: n }, (_, i) => String(i + 1).repeat(64));
+    await askAnswer(rsvpAskKey(addr), { minMs: 60_000 }, async () => new Map([[addr, { going: 1, faces: people(1) }]]));
+    let answer = (_: Map<string, { going: number; faces: string[] }>) => {};
+    rsvpsMock.mockReturnValue(new Promise((resolve) => (answer = resolve)));
+    render(<EventHero event={own} />);
+    // Theirs until its own is here.
+    expect(await screen.findByTestId("event-hero-guests")).toHaveTextContent("1 going");
+    answer(new Map([[addr, { going: 3, faces: people(3) }]]));
+    await waitFor(() => expect(screen.getByTestId("event-hero-guests")).toHaveTextContent("3 going"));
   });
 
   it("a past event offers the recording, not an RSVP", () => {

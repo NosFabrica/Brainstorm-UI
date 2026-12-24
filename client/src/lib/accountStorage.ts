@@ -55,6 +55,8 @@ const NAMESPACES = {
   brainstorm_invite_cta_dismissed: "device",
   brainstorm_activate_seen: "device",
   brainstorm_nip85_dismissed_at: "device",
+  // Follows are published and their scores not started yet (services/scoringDue): the next visit starts them.
+  brainstorm_scoring_due: "device",
   brainstorm_nip85_consent: "device",
   brainstorm_assistant: "device",
   // What was said to the Brainstorm Assistant, and the drafts it holds (components/items/assistant).
@@ -83,6 +85,8 @@ const NAMESPACES = {
   // When they last looked at their notifications here, and whether this device shows them (lib/noticePrefs).
   brainstorm_notices: "device",
   brainstorm_relay_auth: "device",
+  // Who the articles on the dashboard come from: the reader's follows' follows, tallied (hooks/useNetworkArticles).
+  brainstorm_article_authors: "session",
   // What the reader read, accepted, pinned and hid in Messages, and their timers.
   // Keyed by the people they talk to, so it goes at sign-out with the sealed
   // message cache (lib/dm/cache): a shared device keeps no trace of who. Pinned,

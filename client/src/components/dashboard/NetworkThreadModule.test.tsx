@@ -52,6 +52,11 @@ vi.mock("@/services/nostr", () => ({
   fetchEventsByFilter: vi.fn(async () => []),
   fetchEventsByIds: vi.fn(async () => []),
 }));
+const cache = vi.hoisted(() => ({
+  showRecentNotes: vi.fn<(authors: ReadonlySet<string>, since: number) => Promise<void>>(async () => {}),
+  keepShownNotes: vi.fn<(events: { content: string }[]) => void>(),
+}));
+vi.mock("@/lib/openedCache", () => cache);
 vi.mock("@/lib/connection", () => ({ useConnectionSpeed: () => "normal" }));
 vi.mock("@/components/share/ShareNoteCard", () => ({
   ShareNoteCard: ({ event }: { event: { content: string } }) => <div>{event.content}</div>,
@@ -112,6 +117,34 @@ describe("NetworkThreadModule as an endless feed", () => {
     const since = lastAskedSince();
     fireEvent.click(more);
     expect(lastAskedSince()).toBe(since - 7 * DAY);
+  });
+});
+
+describe("NetworkThreadModule on return", () => {
+  it("asks under the same key, so the ask's window holds and the notes aren't downloaded again", () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      vi.setSystemTime(new Date("2026-12-24T10:15:10Z"));
+      const first = show();
+      const key = asked.mock.calls.find(([k]) => String(k).startsWith("thread-notes:"))![0];
+      first.unmount();
+      asked.mockClear();
+      vi.setSystemTime(new Date("2026-12-24T10:16:40Z"));
+      show();
+      expect(asked.mock.calls.find(([k]) => String(k).startsWith("thread-notes:"))![0]).toBe(key);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
+
+describe("NetworkThreadModule and the device", () => {
+  it("opens on the notes held of the people followed, this week's; keeps only the rows on screen", () => {
+    show();
+    const [authors, since] = cache.showRecentNotes.mock.calls[0];
+    expect([...authors]).toEqual(AUTHORS);
+    expect(since).toBe(lastAskedSince());
+    expect(cache.keepShownNotes.mock.lastCall![0]).toHaveLength(20);
   });
 });
 

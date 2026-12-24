@@ -1,4 +1,4 @@
-import { useMemo, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { useEntryState } from "@/hooks/useEntryState";
 import { useStoreReplaceable } from "@/hooks/useStoreReplaceable";
 import { useStoreEvents } from "@/hooks/useStoreEvents";
@@ -14,7 +14,9 @@ import { fetchEventsByFilter, fetchEventsByIds } from "@/services/nostr";
 import { fetchContactList, getFollowedPubkeys } from "@/services/socialActions";
 import { eventPath } from "@/lib/shareId";
 import type { MinimalEvent } from "@/lib/noteRefs";
+import { keepShownNotes, showRecentNotes } from "@/lib/openedCache";
 import { cn } from "@/lib/utils";
+import type { NostrEvent } from "nostr-tools";
 
 /**
  * "From your network" — recent posts and replies from the people you actually
@@ -49,6 +51,9 @@ const MAX_WINDOWS = 8;
 /** Pages turned by scrolling alone before the button takes over. */
 const AUTO_TURNS = 5;
 
+/** The start of the hour, in Nostr's seconds: nothing anyone could see on a seven-day window. */
+const hourOf = (ms: number) => Math.floor(ms / 3_600_000) * 3600;
+
 type Mode = "trending" | "latest";
 
 /** Engagement weights: a reply is worth more than a repost, worth more than a like. */
@@ -82,8 +87,9 @@ export function NetworkThreadModule({
   );
 
   const authorsKey = authors.join(",");
-  // Fixed per author set: a window recomputed every render would be a new filter, and a new REQ, each time.
-  const now = useMemo(() => Math.floor(Date.now() / 1000), [authorsKey]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Fixed per author set, and per hour across mounts: the ask's key holds it, and one taken to the
+  // second was a new ask, all 400 notes again, each time the reader came back to the page.
+  const now = useMemo(() => hourOf(Date.now()), [authorsKey]); // eslint-disable-line react-hooks/exhaustive-deps
   // How many weeks back the feed reaches, how many rows it shows, and how many
   // pages scrolling alone has turned.
   const [windows, setWindows] = useEntryState("dashboard.feedWeeks", 1);
@@ -108,6 +114,11 @@ export function NetworkThreadModule({
     () => fetchEventsByFilter(askFilter),
     { minMs: 2 * 60_000 },
   );
+
+  // Opens on the notes last seen here while the week is asked for (lib/openedCache).
+  useEffect(() => {
+    if (enabled && authors.length) void showRecentNotes(new Set(authors), now - WINDOW_DAYS * DAY);
+  }, [enabled, authorsKey]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const candidates = useMemo<MinimalEvent[]>(() => {
     const all = (notesQuery.events ?? []) as MinimalEvent[];
@@ -173,6 +184,9 @@ export function NetworkThreadModule({
     return out;
   }, [candidates, scores, mode, windows]);
   const visible = useMemo(() => notes.slice(0, shown), [notes, shown]);
+  useEffect(() => {
+    if (notesQuery.settled) keepShownNotes(visible as unknown as NostrEvent[]);
+  }, [visible, notesQuery.settled]);
   // Everything loaded is on screen and there is a week left to ask for.
   const canReachBack = shown >= notes.length && windows < MAX_WINDOWS;
   const turnPage = () => {

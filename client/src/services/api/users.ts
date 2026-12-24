@@ -199,8 +199,12 @@ export const usersApi = {
     return await response.json();
   },
 
-  async getUserOverview(pubkey: string, opts?: { house?: boolean }) {
-    const url = `${getBrainstormApi()}/user/${pubkey}/overview`;
+  /**
+   * `flaggedCount`: how many of the people around them are flagged. Counting reads everyone they
+   * are connected to, seconds on a large account, so it is left out unless asked for.
+   */
+  async getUserOverview(pubkey: string, opts?: { house?: boolean; flaggedCount?: boolean }) {
+    const url = `${getBrainstormApi()}/user/${pubkey}/overview${opts?.flaggedCount ? "" : "?include_flagged_count=false"}`;
     const response = await (opts?.house ? fetch : optionalAuthFetch)(url, {
       signal: AbortSignal.timeout(30000),
     });
@@ -313,6 +317,7 @@ export const usersApi = {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ signed_event: signedEvent }),
+      signal: AbortSignal.timeout(15000),
     });
     if (!response.ok) {
       const { message, code } = await readApiError(response);

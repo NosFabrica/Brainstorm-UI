@@ -23,10 +23,12 @@ vi.mock("@/hooks/useStoreEvents", () => ({
   },
 }));
 vi.mock("@/services/trustAnchor", () => ({ triggerScoringAndAnchor: vi.fn() }));
-vi.mock("@/services/trustSignals", async (original) => ({
-  ...(await original<typeof import("@/services/trustSignals")>()),
-  lookupTrustSignals: async (pk: string) => ({ influence: pk.startsWith("f") ? 0.001 : 0.9 }),
-}));
+vi.mock("@/services/api", async (original) => {
+  const api = await original<typeof import("@/services/api")>();
+  const getTrustSignals = async (people: string[]) =>
+    new Map(people.map((pk) => [pk, { influence: pk.startsWith("f") ? 0.001 : 0.9, flagged: false }]));
+  return { ...api, apiClient: { ...api.apiClient, getTrustSignals } };
+});
 
 import { EventThread } from "./EventThread";
 

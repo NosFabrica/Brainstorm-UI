@@ -99,7 +99,7 @@ export function FollowAccount({ pubkey, name, testId }: { pubkey: string; name: 
   return (
     <div className="flex shrink-0">
       <FollowButton
-        key={String(rel.isFollowing)}
+        key={pubkey}
         targetPubkey={pubkey}
         initialFollowing={rel.isFollowing}
         displayName={name}

@@ -142,12 +142,13 @@ export function FollowToCalculateCard({
   const confirmPksRef = useRef<string[] | null>(null);
   confirmPksRef.current = confirmPks;
 
-  const afterPublish = async (followList: FollowListDelivery | undefined) => {
+  const afterPublish = async (followList: Promise<FollowListDelivery> | undefined) => {
     if (!identity?.pubkey) return setBusy(false);
     // The kind-10040 no longer rides along: activation is its own step on
     // the /setup checklist, nudged by the header banner and setup card.
     let start: ScoringStart = { status: "followsNotReady" };
-    if (followList === "ingested") {
+    // Scoring runs only on follows the server holds.
+    if ((await followList) === "ingested") {
       start = await triggerScoringAndAnchor(identity.pubkey);
       toast(scoringToast(start, "Calculating your trust network"));
     } else toast(scoringNotice(start));

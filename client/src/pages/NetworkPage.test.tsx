@@ -28,7 +28,6 @@ vi.mock("@/hooks/useSocialActions", () => ({
   useSocialActions: () => ({
     isFollowing: () => false,
     isMuted: () => false,
-    isAnyPending: false,
     listsLoading: false,
     follow: vi.fn(),
     unfollow: vi.fn(),
@@ -74,7 +73,9 @@ vi.mock("@/components/score/TrustScorePov", async (orig) => ({
 const connectionsAsked = vi.fn();
 // The rows a section answers with; by default none. Each perspective scores them its own way.
 const PEER = "e".repeat(64);
-const rows = vi.hoisted(() => ({ on: false }));
+const rows = vi.hoisted(() => ({ on: false, more: false, failed: false }));
+const nextPageAsked = vi.fn();
+const overview = vi.hoisted(() => ({ loading: false }));
 // What each row was drawn with.
 const cardTrust = vi.hoisted(() => new Map<string, unknown>());
 vi.mock("@/components/network/NetworkProfileCard", () => ({
@@ -85,22 +86,30 @@ vi.mock("@/components/network/NetworkProfileCard", () => ({
 }));
 vi.mock("@/hooks/useSelf", async (orig) => ({
   ...(await orig<Record<string, unknown>>()),
-  useSelfOverview: () => ({ data: { data: { counts: { followed_by: 2, following: 1 } } }, isLoading: false }),
+  useSelfFlaggedCount: () => undefined,
+  useSelfOverview: () => ({
+    data: { data: { counts: { followed_by: 2, following: 1 } } },
+    isLoading: overview.loading,
+  }),
   useSelfStats: () => ({ data: undefined, isLoading: false }),
   useSelfConnections: (_pk: string, kind: string, opts: { enabled?: boolean; house?: boolean }) => {
     if (opts?.enabled) connectionsAsked(kind, opts.house);
     const items =
       rows.on && kind === "followed_by" && opts?.enabled ? [{ pubkey: PEER, influence: opts.house ? 0.1 : 0.9 }] : [];
     return {
-      data: { pages: [{ data: { items, total: items.length } }] },
+      data: { pages: [{ data: { items, total: rows.more ? 500 : items.length } }] },
       isFetching: false,
       isLoading: false,
-      hasNextPage: false,
+      isFetchingNextPage: false,
+      isFetchNextPageError: rows.failed,
+      fetchNextPage: () => nextPageAsked(),
+      hasNextPage: rows.more,
     };
   },
 }));
 
 import NetworkPage from "./NetworkPage";
+import { installHistory, writeView } from "@/lib/historyState";
 import { accountKey } from "@/lib/accountStorage";
 
 function show() {
@@ -115,9 +124,12 @@ function show() {
 
 beforeEach(() => {
   perspective = "mywot";
-  rows.on = false;
+  Object.assign(rows, { on: false, more: false, failed: false });
+  overview.loading = false;
+  window.history.replaceState(null, "", "/network");
   cardTrust.clear();
   connectionsAsked.mockClear();
+  nextPageAsked.mockClear();
   localStorage.setItem(accountKey("brainstorm_calc_completed", ME), "true");
 });
 
@@ -208,5 +220,60 @@ describe("NetworkPage scores", () => {
     );
     await waitFor(() => expect(connectionsAsked).toHaveBeenCalledWith("followed_by", true));
     await waitFor(() => expect(cardTrust.get(PEER)).toBe(0.1));
+  });
+});
+
+describe("NetworkPage opening", () => {
+  it("shows the rows as soon as they are here, though the counts above are still on their way", async () => {
+    rows.on = true;
+    overview.loading = true;
+    show();
+    expect(await screen.findByTestId(`card-${PEER.slice(0, 8)}`)).toBeInTheDocument();
+  });
+
+  it.each([false, true])(
+    "comes back to a page whose rows are still to load as loading, not blank (failed: %s)",
+    async (failed) => {
+      Object.assign(rows, { on: true, more: true, failed });
+      const uninstall = installHistory();
+      try {
+        writeView("network.page", 4);
+        show();
+        await screen.findByTestId("card-network-filters");
+        // One that couldn't be loaded isn't waited for.
+        expect(screen.queryAllByTestId("grid-network-skeleton")).toHaveLength(failed ? 0 : 1);
+      } finally {
+        uninstall();
+      }
+    },
+  );
+
+  it("doesn't ask again and again for a page that fails", async () => {
+    Object.assign(rows, { on: true, more: true, failed: true });
+    const tree = () => (
+      <TooltipProvider>
+        <Router hook={memoryLocation({ path: "/network" }).hook}>
+          <NetworkPage />
+        </Router>
+      </TooltipProvider>
+    );
+    const view = renderWithProviders(tree());
+    await waitFor(() => expect(nextPageAsked).toHaveBeenCalled());
+    // Each answer, a failure too, draws the page with a new query result.
+    for (let i = 0; i < 5; i++) view.rerender(tree());
+    expect(nextPageAsked).toHaveBeenCalledTimes(1);
+  });
+
+  it("opens on the group its address names, and asks for no other", async () => {
+    const { hook } = memoryLocation({ path: "/network" });
+    renderWithProviders(
+      <TooltipProvider>
+        <Router hook={hook} searchHook={() => "group=muted_by"}>
+          <NetworkPage />
+        </Router>
+      </TooltipProvider>,
+    );
+    await waitFor(() => expect(connectionsAsked).toHaveBeenCalledWith("muted_by", false));
+    expect(connectionsAsked).not.toHaveBeenCalledWith("followed_by", false);
   });
 });

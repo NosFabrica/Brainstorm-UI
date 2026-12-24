@@ -27,6 +27,10 @@ const element = (pubkey: string, slug: string, name: string, created_at: number)
 });
 
 const h = vi.hoisted(() => ({ hinted: [] as unknown[], failHints: false }));
+// Reads that must be answered go through the same fake relay (services/tags/answered).
+vi.mock("@/services/tags/answered", async () => ({
+  fetchAnswered: (await import("@/services/nostr")).fetchEventsByFilter,
+}));
 vi.mock("./nostr", () => ({
   pool: { publish: async () => [] },
   fetchEventsByFilter: async (filter: { "#z"?: string[] }) => {

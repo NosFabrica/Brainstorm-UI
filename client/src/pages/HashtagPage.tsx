@@ -1,8 +1,8 @@
-import { useEffect, useMemo } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useEntryState } from "@/hooks/useEntryState";
 import { useOnScreen } from "@/hooks/useAssistant";
 import { useParams, useLocation } from "wouter";
-import { useQuery } from "@tanstack/react-query";
+import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { Hash, ShieldCheck, Info } from "lucide-react";
 import { PublicPageHeader } from "@/components/PublicPageHeader";
 import { PageHeader } from "@/components/PageHeader";
@@ -26,6 +26,7 @@ import { eventPath } from "@/lib/shareId";
 import { hashtagShortLink, useMintShortLink } from "@/hooks/useShortLink";
 import type { MinimalEvent } from "@/lib/noteRefs";
 import { useNoteRefs } from "@/hooks/useNoteRefs";
+import { useGrowingCount } from "@/hooks/useGrowingCount";
 import { PUBLICATION_INDEX_KIND } from "@/lib/publication";
 import { pageWidth } from "@/lib/pageWidth";
 import { cn } from "@/lib/utils";
@@ -149,30 +150,56 @@ export default function HashtagPage() {
     },
   );
   const candidates = useMemo(() => notes.events.filter((e) => !isBlankEvent(e)), [notes.events]);
-  // Scored once the notes are in, so the trust lookups aren't re-keyed per arriving note.
-  const scoredAuthors = useMemo(() => (notes.settled ? hashtagAuthors(candidates) : []), [notes.settled, candidates]);
+  // Scored once the notes are in, so the trust lookups aren't re-keyed per arriving note. Until then the
+  // notes already held when the page opened are scored: a topic opened again shows them while it asks.
+  const held = useMemo(() => candidates, [tag]); // eslint-disable-line react-hooks/exhaustive-deps
+  const scoredAuthors = useMemo(
+    () => hashtagAuthors(notes.settled ? candidates : held),
+    [notes.settled, candidates, held],
+  );
   const scoresQuery = useQuery({
     queryKey: ["hashtag-scores", scoredAuthors],
     queryFn: () => scoreHashtagAuthors(scoredAuthors),
     enabled: scoredAuthors.length > 0,
     staleTime: 60_000,
+    // The house's scores, the same for every reader: the held notes' stand in while the fresh ones' come.
+    placeholderData: keepPreviousData,
   });
-  const scores = useMemo(() => scoresQuery.data ?? new Map<string, number>(), [scoresQuery.data]);
+  // The topic's last good scores: they stand when a later ask fails. `whole` once they are of the
+  // notes as they came in, from when the page has its answer, whatever is asked again behind it.
+  const [scored, setScored] = useState<{ tag: string; scores: Map<string, number>; whole: boolean } | null>(null);
+  const kept = scored?.tag === tag ? scored : null;
+  const fresh = scoresQuery.isPlaceholderData ? undefined : scoresQuery.data;
+  useEffect(() => {
+    if (fresh) setScored((was) => ({ tag, scores: fresh, whole: notes.settled || (was?.tag === tag && was.whole) }));
+  }, [fresh, tag, notes.settled]);
+  const scores = useMemo(
+    () => scoresQuery.data ?? kept?.scores ?? new Map<string, number>(),
+    [scoresQuery.data, kept?.scores],
+  );
+
+  // Nothing to show is only an answer once the notes are in and their authors scored: a note that
+  // has arrived without its score is filtered out, and read as "No trusted posts".
+  const waiting =
+    !kept?.whole &&
+    ((!!tag && !notes.settled) ||
+      (scoredAuthors.length > 0 && (scoresQuery.isPending || scoresQuery.isPlaceholderData)));
 
   // Page-local filter + sort: strictness (threshold) and Top/Latest re-apply instantly.
   // Auto-widen: a near-empty page is a worse first impression than a slightly
   // looser one, so if the selected strictness returns too few we fall to the
   // next-wider preset until we clear a small floor (or hit the widest). Results
-  // widen; the selected chip stays put, and a note explains what happened.
+  // widen; the selected chip stays put, and a note explains what happened. Only once the
+  // notes are in and scored: until then a short page is one still loading, not a quiet topic.
   const { events, widened } = useMemo(() => {
     let p = preset;
     let evs = rankHashtagEvents(candidates, scores, STRICTNESS_FLOOR[p], sort);
-    while (evs.length < MIN_RESULTS && WIDER[p]) {
+    while (!waiting && evs.length < MIN_RESULTS && WIDER[p]) {
       p = WIDER[p]!;
       evs = rankHashtagEvents(candidates, scores, STRICTNESS_FLOOR[p], sort);
     }
     return { events: evs, widened: p !== preset };
-  }, [candidates, scores, preset, sort]);
+  }, [candidates, scores, preset, sort, waiting]);
   const voiceCount = useMemo(() => new Set(events.map((e) => e.pubkey)).size, [events]);
 
   // Related topics: hashtags co-occurring in the trusted results.
@@ -203,7 +230,8 @@ export default function HashtagPage() {
     ready: notes.settled,
   });
 
-  const loading = notes.loading || (scoredAuthors.length > 0 && scoresQuery.isLoading);
+  const loading = events.length === 0 && waiting;
+  const feed = useGrowingCount(tag, events.length);
   const { canonicalUrl: shareUrl, ...shortLink } = hashtagShortLink(tag);
   const mintShortUrl = useMintShortLink(shortLink);
 
@@ -319,7 +347,7 @@ export default function HashtagPage() {
                     </span>
                   </div>
                 )}
-                {events.map((ev) =>
+                {events.slice(0, feed.count).map((ev) =>
                   ev.kind === 30023 || ev.kind === PUBLICATION_INDEX_KIND ? (
                     <EmbeddedArticleCard
                       key={ev.id}
@@ -344,6 +372,7 @@ export default function HashtagPage() {
                     </div>
                   ),
                 )}
+                {feed.more && <div ref={feed.endRef} aria-hidden data-testid="hashtag-more" />}
               </>
             )}
           </div>
