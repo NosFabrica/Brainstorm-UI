@@ -1,12 +1,12 @@
 // @vitest-environment jsdom
-/** Comments arrive a few at a time; each commenter's personal score is asked for once. */
-import { expect, it, vi } from "vitest";
+/** Comments arrive a few at a time; each commenter's personal score is asked for once, all of them in one call. */
+import { beforeEach, expect, it, vi } from "vitest";
 import { act, render, waitFor } from "@testing-library/react";
 
 const h = vi.hoisted(() => ({
   events: [] as unknown[],
-  asked: [] as string[],
-  answer: [] as (() => void)[],
+  mine: vi.fn(),
+  house: vi.fn(),
 }));
 const PROFILES = new Map();
 vi.mock("@/hooks/useHasSession", () => ({ useHasSession: () => true }));
@@ -21,14 +21,14 @@ vi.mock("@/hooks/useThreadReplies", () => ({
 vi.mock("@/services/trustAnchor", () => ({ triggerScoringAndAnchor: vi.fn() }));
 vi.mock("@/services/api", () => ({
   apiClient: {
-    getUserOverview: (pk: string) => {
-      h.asked.push(pk[0]);
-      return new Promise((done) => h.answer.push(() => done({ data: { influence: 0.5 } })));
-    },
+    getMyTrustSignals: h.mine,
+    getTrustSignals: h.house,
   },
 }));
 vi.mock("@/components/share/EmbeddedNoteCard", () => ({ EmbeddedNoteCard: () => null }));
 
+import { __resetReaderScores, refreshReaderScores } from "@/services/readerScores";
+import { accountChanged } from "@/lib/accountScoped";
 import { EventThread } from "./EventThread";
 
 const ROOT = "e".repeat(64);
@@ -41,15 +41,68 @@ const by = (who: string, at: number) => ({
   tags: [["e", ROOT]],
 });
 
-it("doesn't ask again for a score that is on its way", async () => {
-  const thread = () => <EventThread eventId={ROOT} authorNpub="npub1x" relayHints={[]} />;
+const thread = () => <EventThread eventId={ROOT} authorNpub="npub1x" relayHints={[]} />;
+const asked = () => h.mine.mock.calls.map(([who]: [string[]]) => who.map((pk) => pk[0]).join(""));
+const answers: (() => void)[] = [];
+const answerAll = () => act(async () => answers.splice(0).forEach((answer) => answer()));
+
+beforeEach(() => {
+  __resetReaderScores();
+  answers.length = 0;
+  h.house.mockReset();
+  h.mine
+    .mockReset()
+    .mockImplementation(
+      (who: string[]) =>
+        new Promise((done) =>
+          answers.push(() => done(new Map(who.map((pk) => [pk, { influence: 0.5, flagged: false }])))),
+        ),
+    );
+});
+
+it("asks for every commenter in one call, and for a late one alone", async () => {
+  h.events = [by("a", 1), by("c", 2), by("a", 3)];
+  const view = render(thread());
+  await waitFor(() => expect(asked()).toEqual(["ac"]));
+  // The first are still on their way: not asked for again.
+  h.events = [...h.events, by("b", 4)];
+  view.rerender(thread());
+  await waitFor(() => expect(asked()).toEqual(["ac", "b"]));
+  await answerAll();
+  expect(asked()).toEqual(["ac", "b"]);
+  expect(h.house).not.toHaveBeenCalled();
+});
+
+it("asks nothing on coming back to the thread", async () => {
+  h.events = [by("a", 1)];
+  const first = render(thread());
+  await waitFor(() => expect(asked()).toEqual(["a"]));
+  await answerAll();
+  first.unmount();
+  render(thread());
+  await new Promise((resolve) => setTimeout(resolve, 100));
+  expect(asked()).toEqual(["a"]);
+});
+
+it("asks again once the scores were recalculated, and for another account", async () => {
+  h.events = [by("a", 1)];
+  render(thread());
+  await waitFor(() => expect(asked()).toEqual(["a"]));
+  await answerAll();
+  act(() => refreshReaderScores());
+  await waitFor(() => expect(asked()).toEqual(["a", "a"]));
+  await answerAll();
+  act(() => accountChanged());
+  await waitFor(() => expect(asked()).toEqual(["a", "a", "a"]));
+});
+
+it("asks again later for scores the server failed to give", async () => {
+  h.mine.mockResolvedValueOnce(null);
   h.events = [by("a", 1)];
   const view = render(thread());
-  await waitFor(() => expect(h.asked).toEqual(["a"]));
+  await waitFor(() => expect(asked()).toEqual(["a"]));
+  await act(async () => {});
   h.events = [by("a", 1), by("b", 2)];
   view.rerender(thread());
-  await waitFor(() => expect(h.asked).toContain("b"));
-  expect(h.asked).toEqual(["a", "b"]);
-  await act(async () => h.answer.forEach((answer) => answer()));
-  expect(h.asked).toEqual(["a", "b"]);
+  await waitFor(() => expect(asked()).toEqual(["a", "ab"]));
 });
