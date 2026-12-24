@@ -76,16 +76,21 @@ vi.mock("@/hooks/useSelf", () => ({
 }));
 // When the run last finished; a test moves it to make the scores old or fresh.
 let runUpdatedAt = new Date(Date.now() - 2 * 24 * 60 * 60 * 1000).toISOString().slice(0, 19);
+/** Whether the run's status ever answers. */
+let statusAnswers = true;
 vi.mock("@/services/api", () => ({
   apiClient: {
-    getGrapeRankResult: async () => ({
-      data: {
-        internal_publication_status: "success",
-        ta_status: "success",
-        average: 0.4321,
-        updated_at: runUpdatedAt,
-      },
-    }),
+    getGrapeRankResult: async () => {
+      if (!statusAnswers) await new Promise(() => {});
+      return {
+        data: {
+          internal_publication_status: "success",
+          ta_status: "success",
+          average: 0.4321,
+          updated_at: runUpdatedAt,
+        },
+      };
+    },
     triggerGrapeRank: async () => ({ data: {} }),
   },
   isAuthRedirecting: () => false,
@@ -104,6 +109,7 @@ function show() {
 beforeEach(() => {
   localStorage.clear();
   provider = "none";
+  statusAnswers = true;
   runUpdatedAt = new Date(Date.now() - 2 * 24 * 60 * 60 * 1000).toISOString().slice(0, 19);
   // A returning user: scores existed before this visit, and the invite card was never seen.
   localStorage.setItem(accountKey("brainstorm_calc_completed", ME), "true");
@@ -146,6 +152,21 @@ describe("DashboardPage for a returning user", () => {
     expect(before(alerts, feed)).toBe(true);
     expect(feed).toHaveAttribute("data-enabled", "true");
     expect(screen.queryByTestId("card-your-network")).toBeNull();
+  });
+
+  it("shows the feed and alerts to someone scored before, without waiting for the run's status", async () => {
+    statusAnswers = false;
+    show();
+    expect(await screen.findByTestId("dashboard-feed")).toHaveAttribute("data-enabled", "true");
+    expect(screen.getByTestId("alerts-banner")).toBeInTheDocument();
+  });
+
+  it("holds the feed for someone never scored until a calculation is done", async () => {
+    statusAnswers = false;
+    localStorage.clear();
+    show();
+    expect(await screen.findByTestId("dashboard-feed")).toHaveAttribute("data-enabled", "false");
+    expect(screen.queryByTestId("alerts-banner")).toBeNull();
   });
 
   it("has one search box, the header's, where it is on every other page: none of its own above the feed", async () => {
