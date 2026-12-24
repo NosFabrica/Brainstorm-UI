@@ -132,7 +132,9 @@ import {
   narrowToMembers,
   countCategories,
   countTabs,
+  suggestProfileHits,
   suggestProfiles,
+  suggestionsHeld,
   suggestListings,
   kindsForTab,
   bandKindsForTab,
@@ -1801,6 +1803,20 @@ describe("suggestProfiles", () => {
     expect(reqMock).toHaveBeenCalledTimes(1);
     await one(other);
     expect(reqMock).toHaveBeenCalledTimes(2);
+  });
+
+  it("says which words it would answer from memory, for the same reader", async () => {
+    const { subject } = controllable();
+    const [me, other] = ["1".repeat(64), "2".repeat(64)];
+    const held = (user: string) => suggestionsHeld(" heldword ", { pov: "mywot", userPubkey: user });
+    const pending = suggestProfileHits("heldword", { pov: "mywot", userPubkey: me });
+    expect(held(me)).toBe(false);
+    await tick();
+    subject.next(frame(ev("p1", 0, "a".repeat(64), JSON.stringify({ name: "heldword" }))));
+    subject.next(EOSE);
+    await pending;
+    expect(held(me)).toBe(true);
+    expect(held(other)).toBe(false);
   });
 
   it("remembers nothing of an answer that was cut short or found nobody", async () => {
