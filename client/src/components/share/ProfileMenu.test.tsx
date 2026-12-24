@@ -18,6 +18,7 @@ vi.mock("@/lib/clipboard", () => ({
 }));
 const toast = vi.fn();
 vi.mock("@/hooks/use-toast", () => ({ useToast: () => ({ toast }) }));
+vi.mock("@/accounts/signing", () => ({ activeAccount: () => ({ pubkey: "e".repeat(64) }) }));
 const muteUser = vi.fn(async (_pk: string) => ({ success: true }));
 const unmuteUser = vi.fn(async (_pk: string) => ({ success: true }));
 const reportUser = vi.fn(async (_pk: string, _reason: string) => ({ success: true }));
@@ -130,6 +131,17 @@ describe("ProfileMenu", () => {
     await waitFor(() => expect(toast).toHaveBeenCalledWith(expect.objectContaining({ variant: "destructive" })));
     menu = await open();
     expect(within(menu).getByTestId("share-mute")).toHaveTextContent("Unmute");
+  });
+
+  it("Mute shows at once, before a relay has answered, and comes back when it is refused", async () => {
+    let land!: (res: { success: boolean }) => void;
+    muteUser.mockReturnValueOnce(new Promise((resolve) => (land = resolve)));
+    menuFor({ loggedIn: true, isOwner: false, isAdmin: false });
+    fireEvent.click(within(await open()).getByTestId("share-mute"));
+    expect(within(await open()).getByTestId("share-mute")).toHaveTextContent("Unmute");
+    expect(toast).not.toHaveBeenCalled();
+    land({ success: false });
+    await waitFor(() => expect(screen.getByTestId("share-mute")).toHaveTextContent(/^Mute$/));
   });
 
   it("a report can be taken back: Undo report deletes it and offers Report again", async () => {

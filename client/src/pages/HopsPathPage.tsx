@@ -12,7 +12,8 @@ import { Loader2, ShieldAlert, Flag, UserPlus, Check, ChevronDown } from "lucide
 import { decodeShareId, npubFromPubkey } from "@/lib/shareId";
 import { useLiveProfile } from "@/hooks/useLiveProfile";
 import { useActiveAccountDisplay } from "@/hooks/useActiveAccountDisplay";
-import { reportUser, followUser } from "@/services/socialActions";
+import { useFollowEdit } from "@/hooks/useUnfollow";
+import { reportUser } from "@/services/socialActions";
 import { useToast } from "@/hooks/use-toast";
 import { apiClient } from "@/services/api";
 import { Avatar, AvatarImage, AvatarFallback } from "@/components/ui/avatar";
@@ -485,7 +486,7 @@ export default function HopsPathPage() {
                             Report belongs to the personalized promise only. */}
                               {!isOrigin && !isMe && signedIn && (
                                 <div className="mt-2 flex flex-wrap items-center gap-2">
-                                  <NodeFollow pubkey={pk} name={name} alreadyFollowing={myFollows?.has(pk) ?? false} />
+                                  <NodeFollow pubkey={pk} alreadyFollowing={myFollows?.has(pk) ?? false} />
                                   {originPov === "personalized" && (
                                     <NodeReport pubkey={pk} name={name} emphasize={isEntryBad} />
                                   )}
@@ -606,28 +607,11 @@ function DirectFollowNote({ name }: { name: string }) {
  * a quiet "Following" indicator if you already do (unfollow lives on the profile,
  * to avoid an accidental one-tap unfollow here). Click-through preserved.
  */
-function NodeFollow({ pubkey, name, alreadyFollowing }: { pubkey: string; name: string; alreadyFollowing: boolean }) {
-  const { toast } = useToast();
-  const [justFollowed, setJustFollowed] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const following = justFollowed || alreadyFollowing;
+function NodeFollow({ pubkey, alreadyFollowing }: { pubkey: string; alreadyFollowing: boolean }) {
+  // Reads "Following" from the press; back to the button if it fails.
+  const { state, follow } = useFollowEdit(pubkey);
 
-  const follow = async (e: MouseEvent) => {
-    e.preventDefault();
-    e.stopPropagation();
-    setBusy(true);
-    const res = await followUser(pubkey);
-    setBusy(false);
-    if (res.cancelled) return;
-    if (res.success) {
-      setJustFollowed(true);
-      toast({ title: `Following ${name}` });
-    } else {
-      toast({ variant: "destructive", title: "Couldn't follow", description: res.error || "Try again." });
-    }
-  };
-
-  if (following) {
+  if (state !== "idle" || alreadyFollowing) {
     return (
       <span
         className="inline-flex shrink-0 items-center gap-1 rounded-md border border-slate-200 bg-slate-50 px-2 py-1 text-[11px] font-semibold text-slate-500 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-400"
@@ -640,12 +624,15 @@ function NodeFollow({ pubkey, name, alreadyFollowing }: { pubkey: string; name: 
   return (
     <button
       type="button"
-      onClick={(e) => void follow(e)}
-      disabled={busy}
-      className="inline-flex shrink-0 items-center gap-1 rounded-md border border-brand-accent/40 bg-white px-2 py-1 text-[11px] font-semibold text-brand-deep transition-colors hover:bg-brand-accent/[0.06] disabled:opacity-50 dark:bg-slate-900"
+      onClick={(e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        void follow();
+      }}
+      className="inline-flex shrink-0 items-center gap-1 rounded-md border border-brand-accent/40 bg-white px-2 py-1 text-[11px] font-semibold text-brand-deep transition-colors hover:bg-brand-accent/[0.06] dark:bg-slate-900"
       data-testid="hops-follow"
     >
-      {busy ? <Loader2 className="h-3 w-3 animate-spin" /> : <UserPlus className="h-3 w-3" />} Follow
+      <UserPlus className="h-3 w-3" /> Follow
     </button>
   );
 }
