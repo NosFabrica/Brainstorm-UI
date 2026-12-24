@@ -340,6 +340,11 @@ class AskedOnlyRelay extends Relay {
   override req(filters: ReqFilters, opts?: ReqOptions): ReqMessages {
     return onlyWhatWasAsked(super.req(filters, opts));
   }
+
+  /** As ReadFirstRelay's: open the socket ahead of the first REQ. */
+  warm(): void {
+    if (!this.connected) this.watchTower.subscribe().unsubscribe();
+  }
 }
 
 /** A socket of its own, outside the pool, under the pool's rule on answers. */
@@ -362,10 +367,10 @@ export function wakeableBackoff(capMs = 30_000) {
 /**
  * Connect to `relay` before anything is asked of it, so the first read skips
  * the DNS + TCP + TLS + upgrade. A no-op when the socket is already open, or
- * for a relay this pool did not build.
+ * for a relay this module did not build.
  */
 export function warmRelay(relay: Relay): void {
-  if (relay instanceof ReadFirstRelay) relay.warm();
+  if (relay instanceof ReadFirstRelay || relay instanceof AskedOnlyRelay) relay.warm();
 }
 
 /**

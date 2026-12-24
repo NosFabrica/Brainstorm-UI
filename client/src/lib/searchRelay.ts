@@ -57,7 +57,7 @@ let sideIdle: ReturnType<typeof setTimeout> | undefined;
  * replies, a repo's issues and patches, an app's reviews, the typeahead's "what does this person
  * publish". On the search's own socket each of them is a turn in the relay's queue in front of
  * the next REQ or suggestion (openSideSearchRelay says by how much); here they queue only behind
- * each other. One socket, not one per row: opened on the first lease, closed once nothing has
+ * each other. The Top page's content sections ask here too (services/search/sideSocket). One socket, not one per row: opened on the first lease, closed once nothing has
  * held one for SIDE_IDLE_MS. Release a lease when its question is answered or abandoned.
  *
  * Every question asked here carries a search token (`include:spam`, `observer:`), which is what
@@ -105,4 +105,13 @@ export function __resetSideSearchRelay(): void {
 export function warmSearchRelay(): void {
   const relay = searchRelay();
   if (relay) warmRelay(relay);
+  warmSideSearchRelay();
+}
+
+/** The side socket, opened ahead of a search and kept for its idle time: the Top page's content asks on it. */
+export function warmSideSearchRelay(): void {
+  const lease = leaseSideSearchRelay();
+  if (!lease) return;
+  warmRelay(lease.relay);
+  lease.release();
 }

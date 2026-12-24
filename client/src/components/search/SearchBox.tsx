@@ -35,7 +35,7 @@ import {
   X,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { warmSearchRelay } from "@/lib/searchRelay";
+import { warmSearchRelay, warmSideSearchRelay } from "@/lib/searchRelay";
 import { preloadSearchResults } from "@/components/search/lazySearchResults";
 import { CATEGORY_ICON } from "@/lib/dlists";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
@@ -763,6 +763,8 @@ export function SearchBox({
             setEngaged(true);
             onChange(next);
             scheduleSuggest(next);
+            // Kept open while they type: it idles out in seconds, and the results ask on it.
+            warmSideSearchRelay();
             preloadSearchResults();
           }}
           onPickerChange={setFieldPicking}

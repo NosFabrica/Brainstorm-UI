@@ -58,6 +58,10 @@ const leaseMock = vi.fn(() => ({
   relay: {
     count: (...args: unknown[]) => countMock(...args),
     req: (...args: unknown[]) => reqMock(...args),
+    connected: true,
+    get lastMessageAt() {
+      return relayState.lastMessageAt;
+    },
   },
   release: () => leaseReleaseMock(),
 }));
@@ -662,6 +666,35 @@ describe("searchStream — grouped", () => {
     const alone = reqMock.mock.calls[1][0] as { kinds?: number[] }[];
     expect(alone).toHaveLength(1);
     expect(alone[0].kinds).toEqual(TAB_KINDS.notes);
+  });
+
+  // The page's people are alone on the search's own socket, so nothing is in front of them.
+  it("asks a group on the side socket, a lone stream on the search's own, and gives the lease back", async () => {
+    controllable();
+    const beside = vi.fn(() => new Observable<ReqFrame>());
+    leaseMock.mockImplementationOnce(() => ({
+      relay: { count: countMock, req: beside, connected: true, lastMessageAt: Date.now() },
+      release: () => leaseReleaseMock(),
+    }));
+    searchStream("bitcoin", { tab: "people", pov: "nosfabrica" }, () => {});
+    const stop = searchStream("bitcoin", { tab: "notes", pov: "nosfabrica", group: "search-top" }, () => {});
+    await settle();
+    expect(reqMock).toHaveBeenCalledTimes(1);
+    expect(asked().kinds).toEqual([0]);
+    expect(beside).toHaveBeenCalledTimes(1);
+    stop();
+    expect(leaseReleaseMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("sends a stream that yields after what the same turn asked, and not at all once cancelled", async () => {
+    controllable();
+    searchStream("#bitcoin", { tab: "notes", pov: "nosfabrica", yields: true }, () => {});
+    searchStream("#nostr", { tab: "notes", pov: "nosfabrica", yields: true }, () => {})();
+    searchStream("bitcoin", { tab: "people", pov: "nosfabrica" }, () => {});
+    await settle();
+    expect(reqMock).toHaveBeenCalledTimes(2);
+    expect(asked(0).kinds).toEqual([0]);
+    expect(asked(1)["#t"]).toContain("bitcoin");
   });
 
   it("leaves a kindless stream out of the group — it would swallow every event", async () => {

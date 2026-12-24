@@ -5,7 +5,7 @@
 import type { NostrEvent } from "nostr-tools";
 import { RelayClosedError } from "applesauce-relay";
 import { isAuthRequiredReason } from "@/lib/relayPool";
-import type { Relay, RelayReqMessage } from "applesauce-relay";
+import type { RelayReqMessage } from "applesauce-relay";
 import { reportSearchFailure } from "@/lib/serverStatus";
 import { searchRelay } from "@/lib/searchRelay";
 import { EVENT_LISTS } from "@/config/events";
@@ -20,6 +20,7 @@ import { isExpired } from "@/lib/nip40";
 import { readProfileRows } from "@/lib/eventCache";
 import { addressOf, beats } from "@/lib/newestPerAddress";
 import { askMintReviewsOnly, bandKindsForTab, kindsForTab, tagsForTab } from "./tabs";
+import { besideSearch, type SearchSocket } from "./sideSocket";
 import type { SearchGroup, SearchHandle, SearchHit, SearchParams, SearchSnapshot } from "./types";
 import {
   isMember,
@@ -102,7 +103,7 @@ const pendingGroups = new Map<SearchGroup, PendingGroup>();
  * for; EOSE, CLOSED and errors reach every member of its REQ.
  */
 function joinGroupReq(
-  relay: Pick<Relay, "req">,
+  relay: Pick<SearchSocket, "req">,
   key: SearchGroup,
   filter: import("nostr-tools").Filter,
   handlers: { next: GroupMember["next"]; error: GroupMember["error"] },
@@ -361,8 +362,8 @@ export function searchStream(
   };
 
   void (async () => {
-    const relay = searchRelay();
-    if (!relay) {
+    const main = searchRelay();
+    if (!main) {
       emit({ error: "Search is not configured" });
       return;
     }
@@ -379,6 +380,11 @@ export function searchStream(
     if (filters.length === 0) {
       emit({ hits: [], eose: true, timeMs: 0, exhausted: true });
       return;
+    }
+    const relay: SearchSocket = params.group || params.beside ? besideSearch(main) : main;
+    if (params.yields) {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      if (cancelled) return;
     }
     // What the deadline, the sort probe and the paging cursor read: every filter of a union
     // carries the same words, window and lens.

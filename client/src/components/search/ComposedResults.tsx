@@ -230,9 +230,11 @@ interface Seeds {
   shop: SearchHit[];
   /** The relay answered the head start in full, so a section may ask for what came since. */
   complete?: boolean;
+  /** The people's own answer is whole: they may, though the rest is still coming. */
+  peopleComplete?: boolean;
 }
 
-type SeedTab = Exclude<keyof Seeds, "complete">;
+type SeedTab = Exclude<keyof Seeds, "complete" | "peopleComplete">;
 
 const EMPTY_SEEDS: Seeds = {
   people: [],
@@ -319,6 +321,7 @@ function ComposedResultsBody({
     };
     return {
       complete: head.complete,
+      peopleComplete: head.peopleComplete,
       people: forTab("people"),
       notes: forTab("notes"),
       articles: forTab("articles"),
@@ -339,14 +342,14 @@ function ComposedResultsBody({
    * or seeds recalled from memory (which may be ten minutes old), ask in full.
    */
   const sinceFor = (tab: SeedTab): number | undefined => {
-    if (!seeds.complete) return undefined;
+    if (!seeds.complete && !(tab === "people" && seeds.peopleComplete)) return undefined;
     const hits = seeds[tab];
     if (!hits?.length) return undefined;
     return hits.reduce((newest, h) => Math.max(newest, h.event.created_at), 0) || undefined;
   };
 
+  // On its own, and first: the relay sends a shared REQ only when nearly all of it is ready.
   const people = useSectionStream(query, "people", pov, userPubkey, TOP_SECTIONS.people.limit, {
-    group: TOP,
     seed: seeds.people,
     since: sinceFor("people"),
     provisionalSeed: peopleSeedIsGuess,

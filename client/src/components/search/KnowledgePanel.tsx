@@ -449,7 +449,7 @@ function KnowledgePanelBody({
     const tag = tagCandidate(query);
     const cancelTopic =
       tag && topicAnswered.current !== askedKey
-        ? searchStream(`#${tag}`, { tab: "notes", pov, userPubkey, limit: 24 }, (snapshot) => {
+        ? searchStream(`#${tag}`, { tab: "notes", pov, userPubkey, limit: 24, yields: true }, (snapshot) => {
             if (!alive || !snapshot.eose) return;
             topicAnswered.current = askedKey;
             const fresh = snapshot.hits.some((h) => h.event.created_at >= Date.now() / 1000 - TOPIC_FRESH_SECONDS);
@@ -491,7 +491,7 @@ function KnowledgePanelBody({
     let alive = true;
     const cancel = searchStream(
       `${query} sort:recent`,
-      { tab: "events", pov, userPubkey, limit: 60, band: true },
+      { tab: "events", pov, userPubkey, limit: 60, band: true, beside: true },
       (snapshot) => {
         if (!alive || !snapshot.eose) return;
         eventsAnswered.current = askedKey;

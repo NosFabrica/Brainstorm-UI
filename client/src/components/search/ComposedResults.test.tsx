@@ -317,10 +317,13 @@ describe("ComposedResults — media-rich sections", () => {
     expect(calls.find((c) => c.params.tab === "notes")?.params.seed?.map((h) => h.event.id)).toEqual(["kept"]);
   });
 
-  it("asks for every section on one shared subscription", () => {
+  // A shared REQ answers only when nearly all of it is ready, so the people go on their own.
+  it("asks for the people on their own, first, and every other section on one shared subscription", () => {
     render(<ComposedResults query="liverpool" pov="nosfabrica" onTabChange={vi.fn()} />);
     expect(calls.length).toBeGreaterThan(1);
-    expect(calls.every((c) => c.params.group === "search-top")).toBe(true);
+    expect(calls[0].params).toMatchObject({ tab: "people" });
+    expect(calls[0].params.group).toBeUndefined();
+    expect(calls.slice(1).every((c) => c.params.group === "search-top")).toBe(true);
   });
 
   it("says it is loading once, through the skeletons", () => {
