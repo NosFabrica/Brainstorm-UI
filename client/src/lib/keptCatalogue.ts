@@ -3,7 +3,8 @@
  *
  * Building it walks every tagging there is, scores the people behind them and
  * names the tags: ten seconds and more, for a list that barely moves in a week.
- * Held here it shows at once, and the walk runs behind it (hooks/useTags).
+ * Held here it shows at once, and is the answer while it is recent; the walk runs
+ * behind an older one (lib/catalogueReads).
  *
  * What is kept is the answer, never the events, by the rules of lib/queryPersist:
  *
@@ -13,8 +14,8 @@
  * - **Dropped with the Account.** Clearing the query cache (sign-out, a switch,
  *   another tab's) drops every copy, and a read or a write begun before that
  *   does not land after it.
- * - **Never authoritative.** It is shown only until the fresh one lands, a week
- *   at most, and only in the shape this code writes.
+ * - **As old as its walk.** Never shown past a week, nor in another shape than
+ *   this code writes.
  */
 import { tagRelays } from "@/config/tagging";
 import { openDb, transact } from "./idb";
@@ -100,21 +101,28 @@ export function __setKeptStore(next: KeptStore | null | undefined): void {
 export function keptCatalogue<T>(key: readonly unknown[]) {
   const startedAt = generation;
   const id = JSON.stringify([key, tagRelays()]);
+  const held = async (): Promise<{ data: T; savedAt: number } | undefined> => {
+    const row = await storage()
+      ?.get(id)
+      .catch(() => undefined);
+    if (!row || generation !== startedAt) return undefined;
+    if (row.shape !== SHAPE || Date.now() - row.savedAt > KEPT_MAX_AGE_MS) return undefined;
+    return { data: row.data as T, savedAt: row.savedAt };
+  };
+  const keep = async (data: T, savedAt: number): Promise<void> => {
+    const s = storage();
+    if (!s || generation !== startedAt) return;
+    await s.put({ id, shape: SHAPE, savedAt, data }).catch(() => undefined);
+    // Dropped while this was on its way: the clear may have run first.
+    if (generation !== startedAt) await s.clear().catch(() => undefined);
+  };
   return {
-    async held(now = Date.now()): Promise<{ data: T; savedAt: number } | undefined> {
-      const row = await storage()
-        ?.get(id)
-        .catch(() => undefined);
-      if (!row || generation !== startedAt) return undefined;
-      if (row.shape !== SHAPE || now - row.savedAt > KEPT_MAX_AGE_MS) return undefined;
-      return { data: row.data as T, savedAt: row.savedAt };
-    },
-    async keep(data: T, now = Date.now()): Promise<void> {
-      const s = storage();
-      if (!s || generation !== startedAt) return;
-      await s.put({ id, shape: SHAPE, savedAt: now, data }).catch(() => undefined);
-      // Dropped while this was on its way: the clear may have run first.
-      if (generation !== startedAt) await s.clear().catch(() => undefined);
+    held,
+    keep,
+    /** Edit the copy there is, if any, and call it no younger than `atMost`. */
+    async change(edit: (data: T) => T, atMost: number): Promise<void> {
+      const row = await held();
+      if (row) await keep(edit(row.data), Math.min(row.savedAt, atMost));
     },
   };
 }

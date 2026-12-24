@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-/** The catalogue kept on the device: shown at once, replaced by the walk, one reader's only, gone with the Account. */
+/** The catalogue kept on the device: the answer while recent, shown until the walk lands after, one reader's only, gone with the Account. */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ReactNode } from "react";
 import { act, renderHook, waitFor } from "@testing-library/react";
@@ -23,6 +23,8 @@ vi.mock("@/services/tags", async (importOriginal) => ({
   fetchPickerTags: async (_v: unknown, _o: unknown, index: () => Promise<TagSummary[]>) =>
     (await index()).map((t) => ({ ...t, band: "profile" })),
   isWholeCatalogue: () => h.whole,
+  applyTagToProfile: async () => ({ published: [] }),
+  applyTagToEvent: async () => ({ published: [] }),
 }));
 vi.mock("@/config/tagging", async (original) => ({
   ...(await original<typeof import("@/config/tagging")>()),
@@ -35,7 +37,8 @@ vi.mock("@/hooks/useActivePerspective", () => ({ useActivePerspective: () => [h.
 
 import { queryClient } from "@/lib/queryClient";
 import { __setKeptStore, KEPT_MAX_AGE_MS, type KeptStore } from "@/lib/keptCatalogue";
-import { usePickerTags, useTagIndex } from "./useTags";
+import { noteOwnTagging } from "@/lib/catalogueReads";
+import { useApplyEventTag, useApplyTag, usePickerTags, useTagIndex } from "./useTags";
 
 type Row = Parameters<KeptStore["put"]>[0];
 const tag = (name: string): TagSummary => ({ key: `${THEM}|${name}`, authorPubkey: THEM, slug: name, name, people: 1, vouches: 1, sharesName: 1, unverified: false }); // prettier-ignore
@@ -72,11 +75,21 @@ function closeTab() {
   queryClient.getQueryCache().clear();
   h.walks = [];
 }
+/** What the device holds, `ms` later. */
+function age(ms: number) {
+  for (const [id, row] of rows) rows.set(id, { ...row, savedAt: row.savedAt - ms });
+}
+const HALF_HOUR = 30 * 60_000;
+const kept = (list: string) => {
+  const row = [...rows.values()].find((r) => r.id.includes(`"${list}"`));
+  return row && { names: names(row.data as TagSummary[]), minutes: Math.round((Date.now() - row.savedAt) / 60_000) };
+};
 const settle = () => act(async () => void (await new Promise((r) => setTimeout(r, 10))));
 
 describe("the catalogue between visits", () => {
   it("shows the kept copy at once and the walk's answer when it lands", async () => {
     await visit(tag("chef"));
+    age(HALF_HOUR);
     const { result } = renderHook(() => useTagIndex(), { wrapper });
     await waitFor(() => expect(names(result.current.data)).toEqual(["chef"]));
     expect(result.current.isFetching).toBe(true);
@@ -106,6 +119,7 @@ describe("the catalogue between visits", () => {
   it("goes when the Account does, and a walk begun before leaves nothing behind", async () => {
     h.viewer = ME;
     await visit(tag("chef"));
+    age(HALF_HOUR);
     const { unmount } = renderHook(() => useTagIndex(), { wrapper });
     await waitFor(() => expect(h.walks).toHaveLength(1));
     const [walk] = h.walks;
@@ -131,6 +145,7 @@ describe("the catalogue between visits", () => {
 
   it("stays, on screen and on the device, when the walk comes back short", async () => {
     await visit(tag("chef"), tag("farmer"));
+    age(HALF_HOUR);
     h.whole = false;
     const { result } = renderHook(() => useTagIndex(), { wrapper });
     await waitFor(() => expect(h.walks).toHaveLength(1));
@@ -147,5 +162,88 @@ describe("the catalogue between visits", () => {
     expect(h.walks).toHaveLength(1);
     await act(async () => h.walks[0].land([tag("chef")]));
     await waitFor(() => expect(names(result.current.data)).toEqual(["chef"]));
+  });
+
+  it("is the answer while its walk is recent, and until that is half an hour old", async () => {
+    await visit(tag("chef"));
+    age(20 * 60_000);
+    const first = renderHook(() => useTagIndex(), { wrapper });
+    await waitFor(() => expect(names(first.result.current.data)).toEqual(["chef"]));
+    await settle();
+    expect(first.result.current.isFetching).toBe(false);
+    expect(h.walks).toHaveLength(0);
+    first.unmount();
+    vi.spyOn(Date, "now").mockReturnValue(Date.now() + 11 * 60_000);
+    renderHook(() => useTagIndex(), { wrapper });
+    await waitFor(() => expect(h.walks).toHaveLength(1));
+    vi.restoreAllMocks();
+  });
+
+  it("is no answer to a list told to read again", async () => {
+    await visit(tag("chef"));
+    const { result } = renderHook(() => useTagIndex(), { wrapper });
+    await waitFor(() => expect(names(result.current.data)).toEqual(["chef"]));
+    act(() => void queryClient.invalidateQueries({ queryKey: ["tag-index"] }));
+    await waitFor(() => expect(h.walks).toHaveLength(1));
+  });
+
+  it("holds the reader's own new tag at once, and is walked again for the counts", async () => {
+    h.viewer = ME;
+    await visit(tag("chef"));
+    const { result: apply, unmount } = renderHook(() => useApplyTag(THEM), { wrapper });
+    await act(() => apply.current.mutateAsync({ tag: { name: "Musician" } }));
+    await settle();
+    unmount();
+    closeTab();
+    const { result } = renderHook(() => useTagIndex(), { wrapper });
+    await waitFor(() => expect(names(result.current.data)).toEqual(["chef", "Musician"]));
+    await waitFor(() => expect(h.walks).toHaveLength(1));
+  });
+
+  it("offers a tag the reader made for a post in the picker, and never as one people carry", async () => {
+    h.viewer = ME;
+    const { result: picker } = renderHook(() => usePickerTags(), { wrapper });
+    await waitFor(() => expect(h.walks).toHaveLength(1));
+    await act(async () => h.walks[0].land([tag("chef")]));
+    await waitFor(() => expect(names(picker.current.data)).toEqual(["chef"]));
+    const { result: apply } = renderHook(() => useApplyEventTag("1".repeat(64)), { wrapper });
+    await act(() => apply.current.mutateAsync({ tag: { name: "Trams" } }));
+    await waitFor(() => expect(names(picker.current.data)).toEqual(["chef", "Trams"]));
+    await waitFor(() => expect(kept("tag-picker-options")?.names).toEqual(["chef", "Trams"]));
+    expect(kept("tag-index")?.names).toEqual(["chef"]);
+  });
+
+  it("holds a tag published while the walk was on its way, which may have missed it", async () => {
+    h.viewer = ME;
+    const { result } = renderHook(() => useTagIndex(), { wrapper });
+    await waitFor(() => expect(h.walks).toHaveLength(1));
+    noteOwnTagging(queryClient, ME, { ...tag("own"), band: "profile" });
+    await act(async () => h.walks[0].land([tag("chef")]));
+    await waitFor(() => expect(names(result.current.data)).toEqual(["chef", "own"]));
+    await waitFor(() => expect(kept("tag-index")).toEqual({ names: ["chef", "own"], minutes: 30 }));
+  });
+
+  it("is never the picker's from a catalogue that was short, and is as old as the catalogue it came from", async () => {
+    await visit(tag("chef"));
+    age(HALF_HOUR);
+    h.whole = false;
+    const page = renderHook(() => useTagIndex(), { wrapper });
+    await waitFor(() => expect(h.walks).toHaveLength(1));
+    await act(async () => h.walks[0].land([tag("farmer")]));
+    await waitFor(() => expect(names(page.result.current.data)).toEqual(["farmer"]));
+    // The picker's own reads all answer.
+    h.whole = true;
+    const picker = renderHook(() => usePickerTags(), { wrapper });
+    await waitFor(() => expect(names(picker.result.current.data)).toEqual(["farmer"]));
+    await settle();
+    expect(kept("tag-picker-options")).toBeUndefined();
+    page.unmount();
+    picker.unmount();
+    closeTab();
+
+    // The device's catalogue, recent enough to be the answer: the picker made from it is no younger.
+    age(-10 * 60_000);
+    renderHook(() => usePickerTags(), { wrapper });
+    await waitFor(() => expect(kept("tag-picker-options")).toEqual({ names: ["chef"], minutes: 20 }));
   });
 });

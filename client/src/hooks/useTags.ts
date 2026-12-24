@@ -1,7 +1,7 @@
 import { useCallback, useMemo } from "react";
 import type { TagTarget } from "@/lib/tagTarget";
 import { queryOptions, useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
-import { keptCatalogue } from "@/lib/keptCatalogue";
+import { catalogueOptions, noteOwnTagging, readCatalogue, TAG_INDEX, TAG_PICKER, walkOf } from "@/lib/catalogueReads";
 import {
   fetchProfileTags,
   fetchTagDetail,
@@ -93,48 +93,19 @@ export function useProfileTags(pubkey: string | undefined) {
   });
 }
 
-export const tagIndexKey = ["tag-index"] as const;
-
-const CATALOGUE_STALE_MS = 30 * 60_000;
-
-/**
- * A catalogue, read afresh, with the copy this device kept shown until it lands
- * (lib/keptCatalogue). The copy enters the query as old as it is, so nothing
- * takes it for a fresh answer. It stays if the fresh read came back short of
- * whole (a relay out, a page lost) with fewer tags than it has; only a whole
- * one replaces it on the device.
- */
-async function readCatalogue<T extends TagSummary>(
-  queryClient: QueryClient,
-  key: readonly unknown[],
-  read: () => Promise<T[]>,
-): Promise<T[]> {
-  const kept = keptCatalogue<T[]>(key);
-  let landed = false;
-  const shown = kept.held().then((copy) => {
-    if (copy && !landed && !queryClient.getQueryData(key))
-      queryClient.setQueryData<T[]>(key, copy.data, { updatedAt: copy.savedAt });
-  });
-  const fresh = await read();
-  landed = true;
-  if (isWholeCatalogue(fresh)) {
-    void kept.keep(fresh);
-    return fresh;
-  }
-  await shown;
-  const before = queryClient.getQueryData<T[]>(key);
-  return before && before.length > fresh.length ? before : fresh;
-}
+export const tagIndexKey = [TAG_INDEX] as const;
 
 /** The viewer is in the key because their OWN tags are never hidden: two accounts can see different catalogues. */
 function tagIndexQuery(queryClient: QueryClient, viewerPubkey: string | undefined, observer: TrustObserver) {
   // eslint-disable-next-line @tanstack/query/exhaustive-deps -- queryClient is the provider's cache, not an input
   return queryOptions<TagSummary[]>({
     queryKey: [...tagIndexKey, viewerPubkey ?? "anon", observer],
-    queryFn: ({ queryKey }) => readCatalogue(queryClient, queryKey, () => fetchTagIndex(viewerPubkey, observer)),
-    staleTime: CATALOGUE_STALE_MS,
-    gcTime: 60 * 60_000,
-    retry: 1,
+    queryFn: ({ queryKey }) =>
+      readCatalogue(queryClient, queryKey, async () => {
+        const tags = await fetchTagIndex(viewerPubkey, observer);
+        return { tags, walked: isWholeCatalogue(tags) ? Date.now() : undefined };
+      }),
+    ...catalogueOptions,
   });
 }
 
@@ -167,17 +138,19 @@ export function usePickerTags(enabled = true) {
   const observer = useTagObserver();
   // eslint-disable-next-line @tanstack/query/exhaustive-deps -- queryClient is the provider's cache, not an input
   return useQuery<PickerTag[]>({
-    queryKey: ["tag-picker-options", viewerPubkey ?? "anon", observer],
+    queryKey: [TAG_PICKER, viewerPubkey ?? "anon", observer],
     queryFn: ({ queryKey }) =>
-      readCatalogue(queryClient, queryKey, () =>
-        fetchPickerTags(viewerPubkey, observer, () =>
-          queryClient.fetchQuery(tagIndexQuery(queryClient, viewerPubkey, observer)),
-        ),
-      ),
+      readCatalogue(queryClient, queryKey, async () => {
+        let index: TagSummary[] = [];
+        const tags = await fetchPickerTags(
+          viewerPubkey,
+          observer,
+          async () => (index = await queryClient.fetchQuery(tagIndexQuery(queryClient, viewerPubkey, observer))),
+        );
+        return { tags, walked: isWholeCatalogue(tags) ? walkOf(index) : undefined };
+      }),
     enabled,
-    staleTime: CATALOGUE_STALE_MS,
-    gcTime: 60 * 60_000,
-    retry: 1,
+    ...catalogueOptions,
   });
 }
 
@@ -269,7 +242,9 @@ export function useEditTagDescription(authorPubkey: string | undefined, slug: st
       queryClient.setQueriesData<TagDetail>({ queryKey: ["tag-detail", authorPubkey, slug] }, (old) =>
         old ? { ...old, tag: { ...old.tag, description } } : old,
       );
-      for (const key of ["tag-picker-options", "tag-index", "profile-tags", "event-tags"]) {
+      if (authorPubkey) noteOwnTagging(queryClient, authorPubkey);
+      // The catalogue before the picker, which is banded from it.
+      for (const key of [TAG_INDEX, TAG_PICKER, "profile-tags", "event-tags"]) {
         void queryClient.invalidateQueries({ queryKey: [key] });
       }
     },
@@ -428,7 +403,10 @@ export function useApplyEventTag(eventId: string | undefined, relayHint?: string
         polarity: args.polarity ?? 1,
         extraTags: args.extraTags,
       }),
-    onSuccess: () => {
+    onSuccess: (result, { tag }) => {
+      // A tag made here is in no walk's count of people: only its maker's picker can offer it yet.
+      if (viewerPubkey && "name" in tag && !result.failedAt)
+        noteOwnTagging(queryClient, viewerPubkey, appliedTag(viewerPubkey, { tag }, "content"));
       // Same key the read uses, observer included — invalidating the default
       // "house" entry while the viewer is in personalized mode would leave the
       // tag they just applied missing until the next reload.
@@ -563,6 +541,7 @@ export function useTagVote(authorPubkey: string | undefined, slug: string | unde
     },
 
     onSuccess: (_r, { targetPubkey }) => {
+      if (viewerPubkey) noteOwnTagging(queryClient, viewerPubkey);
       setTimeout(() => {
         void queryClient.invalidateQueries({ queryKey: key });
         void queryClient.invalidateQueries({ queryKey: ["profile-tags", targetPubkey] });
@@ -571,6 +550,8 @@ export function useTagVote(authorPubkey: string | undefined, slug: string | unde
     },
   });
 }
+
+type TagRef = { authorPubkey: string; slug: string };
 
 export interface ApplyTagVariables extends Omit<ApplyTagArgs, "targetPubkey"> {
   /**
@@ -584,40 +565,36 @@ export interface ApplyTagVariables extends Omit<ApplyTagArgs, "targetPubkey"> {
 }
 
 /**
- * Offer a tag the viewer just applied in the picker and search right away.
+ * A tag the viewer just applied, as the picker and search list it right away.
  *
- * Inserts only when the catalogue lacks it — counts on tags already listed wait
+ * Added only where the catalogue lacks it — counts on tags already listed wait
  * for the next refetch. No refetch here: the catalogue walks the whole hub, and
  * our own events already reach the next one via the event store.
  */
-function addToCatalogues(
-  queryClient: ReturnType<typeof useQueryClient>,
+function appliedTag(
   viewerPubkey: string,
-  args: ApplyTagVariables,
-): void {
-  const minted = "name" in args.tag ? args.tag : null;
-  const ref = minted ? null : (args.tag as { authorPubkey: string; slug: string });
-  const authorPubkey = minted ? viewerPubkey : ref!.authorPubkey;
-  const tagKey = minted ? predictedTagKey(minted.name, viewerPubkey) : `${ref!.authorPubkey}|${ref!.slug}`;
-  const entry: TagSummary = {
-    key: tagKey,
+  { tag, displayName }: Pick<ApplyTagVariables, "tag" | "displayName">,
+  band: PickerTag["band"],
+): PickerTag {
+  const minted = "name" in tag ? tag : null;
+  const key = minted
+    ? predictedTagKey(minted.name, viewerPubkey)
+    : `${(tag as TagRef).authorPubkey}|${(tag as TagRef).slug}`;
+  const [authorPubkey, slug] = [key.slice(0, key.indexOf("|")), key.slice(key.indexOf("|") + 1)];
+  const people = band === "profile" ? 1 : 0;
+  return {
+    key,
     authorPubkey,
-    slug: tagKey.slice(tagKey.indexOf("|") + 1),
-    name: args.displayName || (minted ? minted.name : ref!.slug),
+    slug,
+    name: displayName || (minted ? minted.name : slug),
     description: minted?.description,
-    people: 1,
-    vouches: 1,
+    people,
+    vouches: people,
     sharesName: 1,
     // Unknown for someone else's tag until the refetch checks its creator.
     unverified: authorPubkey !== viewerPubkey,
+    band,
   };
-
-  queryClient.setQueriesData<TagSummary[]>({ queryKey: [...tagIndexKey, viewerPubkey] }, (old) =>
-    old && !old.some((t) => t.key === tagKey) ? [...old, entry] : old,
-  );
-  queryClient.setQueriesData<PickerTag[]>({ queryKey: ["tag-picker-options", viewerPubkey] }, (old) =>
-    old && !old.some((t) => t.key === tagKey) ? [...old, { ...entry, band: "profile" }] : old,
-  );
 }
 
 /**
@@ -741,9 +718,12 @@ export function useApplyTag(targetPubkey: string | undefined) {
       queryClient.setQueryData<ProfileTagsResult>(key, (old) =>
         old ? { ...old, tags: old.tags.map((t) => (t.pending ? { ...t, pending: false } : t)) } : old,
       );
-      if (viewerPubkey && (args.polarity ?? 1) === 1) {
-        addToCatalogues(queryClient, viewerPubkey, args);
-      }
+      if (viewerPubkey)
+        noteOwnTagging(
+          queryClient,
+          viewerPubkey,
+          (args.polarity ?? 1) === 1 ? appliedTag(viewerPubkey, args, "profile") : undefined,
+        );
       setTimeout(() => {
         void queryClient.invalidateQueries({ queryKey: key });
       }, 2500);
