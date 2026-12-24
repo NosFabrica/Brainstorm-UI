@@ -42,7 +42,7 @@ const by = (who: string, at: number) => ({
 });
 
 const thread = () => <EventThread eventId={ROOT} authorNpub="npub1x" relayHints={[]} />;
-const asked = () => h.mine.mock.calls.map(([who]: [string[]]) => who.map((pk) => pk[0]).join(""));
+const asked = () => h.mine.mock.calls.map((call) => (call[0] as string[]).map((pk) => pk[0]).join(""));
 const answers: (() => void)[] = [];
 const answerAll = () => act(async () => answers.splice(0).forEach((answer) => answer()));
 

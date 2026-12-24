@@ -99,9 +99,13 @@ only shrinks:
   keystroke. A NIP-50 search is no store filter, and a stream is not a one-shot
   ask.
 - **Tags** (7 files), with `hooks/useTags.ts` below.
-- **One-shot reads in an effect** (17 files): RSVPs, a listing's similar ones,
-  vouch replies, endorsements, a client link, a kind's specs and the like. Each
-  becomes a store read with its answer.
+- **One-shot reads in an effect** (11 files): endorsements, a client link, an
+  artist's catalogue and the like. Each becomes a store read with its answer.
+
+Moved on 2026-12-24, through `useAskedAnswer` (`useStoreEvents`' `answer`, for one
+derived from the events): who is going to an event, on its page and in results, a
+listing's similar ones, replies to vouches, a kind's specs and a designation's
+footprint. Each was asked again on every return to its page.
 
 Moved on 2026-11-26: the git item and repo pages' statuses, comment counts,
 activity, counts, forks and announcement (`hooks/useRepoAsks`,
