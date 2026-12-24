@@ -12,6 +12,7 @@ import { Toaster } from "@/components/ui/toaster";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { LightboxProvider } from "@/components/share/Lightbox";
 import { trackHistoryEntry } from "@/lib/historyState";
+import { whenIdle } from "@/lib/idle";
 import { placeScroll } from "@/lib/scrollRestore";
 import { AutoActivateBrainstorm } from "@/components/AutoActivateBrainstorm";
 import { AutoAssistantSetup } from "@/components/AutoAssistantSetup";
@@ -26,10 +27,11 @@ import { ScoringStatusBar } from "@/components/ScoringStatusBar";
 import { AdminProfileRoute, AdminRoute } from "@/pages/AdminRoute";
 import { lazyWithReload } from "@/lib/lazyWithReload";
 import { RouteFallback } from "@/components/RouteFallback";
-import { warmAppRoutes } from "@/lib/warmRoutes";
+import { WarmAssistant, warmAppRoutes, type PageMap } from "@/lib/warmRoutes";
+import { LazySearchResults } from "@/components/search/lazySearchResults";
 import { FEATURES } from "@/config/featureFlags";
 import { PovAutoDefault } from "@/components/PovBadge";
-import { MobileTabBar } from "@/components/MobileTabBar";
+import { MobileTabBar, WarmAccountSheet } from "@/components/MobileTabBar";
 import { NowPlayingBar } from "@/components/search/NowPlayingBar";
 import { CommandPalette } from "@/components/CommandPalette";
 import { DmNotifications } from "@/components/messages/DmNotifications";
@@ -308,22 +310,86 @@ function Router() {
 }
 
 /**
- * The pages most reached from search and the header, warmed once the app is
- * idle (lib/warmRoutes), by who is visiting: the light ones for everyone; the
- * cards under a profile (one chunk, whichever card asks) and the post page (the
- * markdown stack) once a reader starts using the app, or at once when signed in;
- * the dashboard only for someone signed in, whose page it is.
+ * The pages most reached, warmed once the app is idle (lib/warmRoutes), by who
+ * is visiting. A visitor searches first, and signs in second; the cards under
+ * a profile (one chunk, whichever card asks), the post page (the markdown
+ * stack) and a topic wait until they start using the app. A signed-in reader
+ * gets the tabs in the order they are used, then what those lead to, and the
+ * Assistant's chat last.
  */
 const WARM_PAGES = {
-  always: [HashtagPage, LoginPage],
-  signedIn: [ShareNoteCard, EventPage, DashboardPage],
-  onInteraction: [ShareNoteCard, EventPage],
+  anonymous: [LazySearchResults, LoginPage],
+  onInteraction: [ShareNoteCard, EventPage, HashtagPage],
+  signedIn: [
+    DashboardPage,
+    LazySearchResults,
+    MessagesPage,
+    NetworkPage,
+    EventPage,
+    ShareNoteCard,
+    WarmAccountSheet,
+    SettingsRoute,
+    WarmAssistant,
+  ],
 };
+
+/** Fetching what a link opens as someone reaches for it (lib/linkIntent), itself fetched once the page is quiet. */
+function watchLinks(pages: PageMap): () => void {
+  let stop: (() => void) | null = null;
+  let gone = false;
+  const cancel = whenIdle(() => {
+    Promise.all([import("@/lib/linkIntent"), import("@/services/linkData")])
+      .then(([{ watchLinkIntent }, { warmLinkData }]) => {
+        if (!gone) stop = watchLinkIntent({ pages, warmData: warmLinkData });
+      })
+      // Offline, or a deploy since: links then load as they are pressed.
+      .catch(() => {});
+  });
+  return () => {
+    gone = true;
+    cancel();
+    stop?.();
+  };
+}
+
+/** Which code a path needs, for the above. First match wins. */
+const PAGE_CODE: PageMap = [
+  [/^\/$/, LazySearchResults],
+  [/^\/(e|a)\//, EventPage],
+  [/^\/p\/[^/]+\/?$/, ShareNoteCard],
+  [/^\/p\/[^/]+\/hops$/, HopsPathPage],
+  [/^\/p\/[^/]+\/selling$/, SellingPage],
+  [/^\/p\/[^/]+\/[^/]+$/, ConnectionListPage],
+  [/^\/t\//, HashtagPage],
+  [/^\/tags$/, TagIndexPage],
+  [/^\/tags\/mine$/, MyTagsPage],
+  [/^\/tags\//, TagPage],
+  [/^\/dashboard$/, DashboardPage],
+  [/^\/messages(\/|$)/, MessagesPage],
+  [/^\/network$/, NetworkPage],
+  [/^\/notifications$/, NotificationsPage],
+  [/^\/settings$/, SettingsRoute],
+  [/^\/assistant$/, AssistantPage],
+  [/^\/front-page$/, FrontPagePage],
+  [/^\/saved$/, SavedPage],
+  [/^\/screens(\/|$)/, ScreensPage],
+  [/^\/write(\/|$)/, WritePage],
+  [/^\/insights$/, InsightsPage],
+  [/^\/reading$/, ReadingPage],
+  [/^\/alerts$/, AlertsPage],
+  [/^\/support$/, SupportPage],
+  [/^\/pricing$/, PricingPage],
+  [/^\/personalization$/, PersonalizationPage],
+  [/^\/faq$/, FaqPage],
+  [/^\/setup$/, FinishSetupPage],
+  [/^\/login$/, LoginPage],
+];
 
 function App() {
   const [demoDisplay] = useState(demoDisplayRequested);
   // Their code arrives before the reader moves to them: the page, not the loading screen.
   useEffect(() => warmAppRoutes(WARM_PAGES, { active$: accountManager.active$ }), []);
+  useEffect(() => watchLinks(PAGE_CODE), []);
   return (
     <AccountsProvider manager={accountManager}>
       <EventStoreProvider eventStore={eventStore}>

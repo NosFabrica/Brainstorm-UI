@@ -357,6 +357,7 @@ export function AccountMenuBody({
         </button>
         <button
           type="button"
+          data-to={`/p/${user.npub}`}
           onClick={() => onNavigate(`/p/${user.npub}`)}
           className="mt-3 flex w-full items-center justify-center gap-1.5 rounded-full border border-slate-300/70 bg-white/50 px-3 py-1.5 text-sm font-medium text-slate-700 transition-colors hover:border-brand-accent/40 hover:bg-white/80 dark:border-white/15 dark:bg-white/[0.06] dark:text-slate-100 dark:hover:bg-white/[0.12]"
           data-testid="dropdown-view-profile"
@@ -388,6 +389,7 @@ export function AccountMenuBody({
           <PovToggle canPersonalize avatarUrl={user.picture} className="w-full justify-center" />
           <button
             type="button"
+            data-to="/personalization"
             onClick={() => onNavigate("/personalization")}
             className="mt-1.5 block w-full rounded text-center text-[11px] text-brand-link transition-colors hover:underline focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-accent/40"
             data-testid="menu-pov-learn-more"
@@ -408,6 +410,7 @@ export function AccountMenuBody({
       <div className="px-3 pb-3">
         <button
           type="button"
+          data-to="/tags/mine"
           onClick={() => onNavigate("/tags/mine")}
           className="flex w-full items-center justify-center gap-1.5 rounded-full border border-slate-300/70 bg-white/50 px-3 py-1.5 text-sm font-medium text-slate-700 transition-colors hover:border-brand-accent/40 hover:bg-white/80 dark:border-white/15 dark:bg-white/[0.06] dark:text-slate-100 dark:hover:bg-white/[0.12]"
           data-testid="dropdown-my-tags"
@@ -426,6 +429,7 @@ export function AccountMenuBody({
               <button
                 key={t.key}
                 type="button"
+                data-to={t.path}
                 onClick={() => onNavigate(t.path)}
                 className={
                   "flex flex-col items-center justify-center gap-1.5 rounded-xl border px-2 py-3 text-center outline-none transition-colors focus-visible:ring-2 focus-visible:ring-brand-accent/50 " +
@@ -483,6 +487,7 @@ export function AccountMenuBody({
         <MenuRow
           icon={Newspaper}
           label="The Observer"
+          to="/front-page"
           onClick={() => onNavigate("/front-page")}
           testId="dropdown-front-page"
         />
@@ -490,17 +495,36 @@ export function AccountMenuBody({
           <MenuRow
             icon={LayoutDashboard}
             label="Your screens"
+            to="/screens"
             onClick={() => onNavigate("/screens")}
             testId="dropdown-screens"
           />
         )}
         {FEATURES.saves && (
-          <MenuRow icon={Bookmark} label="Saved" onClick={() => onNavigate("/saved")} testId="dropdown-saved" />
+          <MenuRow
+            icon={Bookmark}
+            label="Saved"
+            to="/saved"
+            onClick={() => onNavigate("/saved")}
+            testId="dropdown-saved"
+          />
         )}
         {FEATURES.articles && (
-          <MenuRow icon={PenLine} label="Write" onClick={() => onNavigate("/write")} testId="dropdown-write" />
+          <MenuRow
+            icon={PenLine}
+            label="Write"
+            to="/write"
+            onClick={() => onNavigate("/write")}
+            testId="dropdown-write"
+          />
         )}
-        <MenuRow icon={Gauge} label="Insights" onClick={() => onNavigate("/insights")} testId="dropdown-insights" />
+        <MenuRow
+          icon={Gauge}
+          label="Insights"
+          to="/insights"
+          onClick={() => onNavigate("/insights")}
+          testId="dropdown-insights"
+        />
         {isFree && billingAvailable !== false && (
           // NOT a lightning bolt. On a Nostr client ⚡ means zaps and Lightning,
           // and plans are billed by card — the icon implied a payment rail we
@@ -512,6 +536,7 @@ export function AccountMenuBody({
           <MenuRow
             icon={CalendarClock}
             label={solePurchasableName ? `Get ${solePurchasableName}` : "See plans"}
+            to="/pricing"
             onClick={() => onNavigate("/pricing")}
             testId="dropdown-get-priority"
           />
@@ -521,14 +546,22 @@ export function AccountMenuBody({
         <MenuRow
           icon={SettingsIcon}
           label="Settings"
+          to="/settings"
           onClick={() => onNavigate("/settings")}
           testId="dropdown-settings"
         />
         <InstallAppRow close={close} />
-        <MenuRow icon={HelpCircle} label="Help & FAQ" onClick={() => onNavigate("/faq")} testId="dropdown-faq" />
+        <MenuRow
+          icon={HelpCircle}
+          label="Help & FAQ"
+          to="/faq"
+          onClick={() => onNavigate("/faq")}
+          testId="dropdown-faq"
+        />
         <MenuRow
           icon={LifeBuoy}
           label="Support"
+          to="/support"
           onClick={() => onNavigate("/support")}
           testId="dropdown-support"
           dot={supportUnread > 0}
@@ -542,6 +575,7 @@ export function AccountMenuBody({
         <div className="px-3 pb-2 pt-1">
           <button
             type="button"
+            data-to="/admin"
             onClick={() => onNavigate("/admin")}
             className="flex w-full items-center justify-center gap-2 rounded-xl bg-brand-primary px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition-colors hover:bg-brand-primary-hover"
             data-testid="dropdown-admin"
@@ -593,6 +627,7 @@ function AccountSetupRow({ onNavigate }: { onNavigate: (path: string) => void })
     <MenuRow
       icon={ListChecks}
       label="Account setup"
+      to="/setup"
       onClick={() => onNavigate("/setup")}
       testId="dropdown-account-setup"
       badge={count}
@@ -620,6 +655,7 @@ function InstallAppRow({ close }: { close: () => void }) {
 function MenuRow({
   icon: Icon,
   label,
+  to,
   onClick,
   tone = "default",
   testId,
@@ -628,6 +664,8 @@ function MenuRow({
 }: {
   icon: React.ComponentType<{ className?: string }>;
   label: string;
+  /** Where it goes, where it goes somewhere: that page's code is fetched as it is reached for (lib/linkIntent). */
+  to?: string;
   onClick: () => void;
   tone?: "default" | "danger";
   testId?: string;
@@ -643,6 +681,7 @@ function MenuRow({
   return (
     <button
       type="button"
+      data-to={to}
       onClick={onClick}
       className={
         "flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-sm font-medium outline-none transition-colors focus-visible:ring-2 focus-visible:ring-brand-accent/40 " +

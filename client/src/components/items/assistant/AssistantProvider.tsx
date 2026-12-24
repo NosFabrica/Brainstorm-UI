@@ -17,7 +17,7 @@
  * A signed-in admin's, or every signed-in reader's where FEATURES.assistantForAll
  * is on: nothing of it shows to anyone else, signed in or not.
  */
-import { Suspense, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { OverlaySpinner } from "@/components/OverlaySpinner";
 import { FEATURES } from "@/config/featureFlags";
 import { useActiveAccountDisplay } from "@/hooks/useActiveAccountDisplay";
@@ -33,18 +33,16 @@ import type { OnScreen } from "@/lib/assistant/screen/screen";
 import type { HeaderEvent } from "@/lib/conceptResolution";
 import { lazyWithReload } from "@/lib/lazyWithReload";
 import { forgetOpenedPosts, sawPost } from "@/lib/openedPosts";
-import { useKeptWaiting } from "./keptWaiting";
+import { setWarmAssistant } from "@/lib/warmRoutes";
 import { Launcher } from "./Launcher";
 
 const AssistantDrawer = lazyWithReload(() =>
   import("@/components/items/assistant/AssistantDrawer").then((m) => ({ default: m.AssistantDrawer })),
 );
-
-/** Whether whoever is here has the Assistant: its code is fetched ahead for nobody else. */
-let isFor = false;
-
-/** The chat's code, for the app's warm-up (lib/warmRoutes): the heaviest of it, so the last. */
-export const WarmAssistant = { preload: async () => (isFor ? AssistantDrawer.preload() : undefined) };
+// A count on a button: without its code (offline), there is none.
+const KeptWaiting = lazy(() =>
+  import("./KeptWaiting").then((m) => ({ default: m.KeptWaiting })).catch(() => ({ default: () => null })),
+);
 
 export { useAssistant };
 
@@ -64,11 +62,16 @@ export function AssistantProvider({ children }: { children: ReactNode }) {
   // conversation started goes on in it with the drawer shut. A hand on its button is wanting it:
   // it reads its lists before it can answer, and that starts then.
   const [wanted, setWanted] = useState(false);
+  // What waits for the person in it, as KeptWaiting counts it, then the chat itself.
+  const [waiting, setWaiting] = useState<number | null>(null);
+  // The chat says nothing (null) while it reads its lists: the last count stands until it does.
+  const chatCounted = useCallback((count: number | null) => setWaiting((was) => count ?? was), []);
   if (saidTo !== whose) {
     setSaidTo(whose);
     setSay(null);
     setHelping(null);
     setWanted(false);
+    setWaiting(null);
     forgetOpenedPosts();
   }
   // Where it draws itself full size, while its own page is the one on screen.
@@ -121,16 +124,21 @@ export function AssistantProvider({ children }: { children: ReactNode }) {
   // Signed in, and an admin, or anyone signed in where it's open to all: no setting of a browser's says otherwise.
   const mine = !!me?.pubkey && (me.isAdmin === true || FEATURES.assistantForAll);
   useEffect(() => {
-    isFor = mine;
+    if (!mine) return;
+    setWarmAssistant(AssistantDrawer);
+    return () => setWarmAssistant(null);
   }, [mine]);
-  const kept = useKeptWaiting(mine ? whose : null);
-  const [counted, setCounted] = useState<number | null>(null);
   return (
     <AssistantContext.Provider value={mine ? api : null}>
       <AssistantPageContext.Provider value={mine ? page : null}>{children}</AssistantPageContext.Provider>
       {/* A page it draws itself in, or that keeps room for it, has its own way to it. */}
       {mine && !slot && !room && (
-        <Launcher onOpen={() => setOpen(true)} onReach={() => setWanted(true)} waiting={counted ?? kept} />
+        <Launcher onOpen={() => setOpen(true)} onReach={() => setWanted(true)} waiting={waiting ?? 0} />
+      )}
+      {mine && whose && !wanted && (
+        <Suspense fallback={null}>
+          <KeptWaiting me={whose} onWaiting={setWaiting} />
+        </Suspense>
       )}
       {mine && wanted && (
         <Suspense fallback={isOpen ? <OverlaySpinner /> : null}>
@@ -144,7 +152,7 @@ export function AssistantProvider({ children }: { children: ReactNode }) {
             me={me?.pubkey ?? null}
             slot={place}
             beside={room}
-            onWaiting={setCounted}
+            onWaiting={chatCounted}
           />
         </Suspense>
       )}

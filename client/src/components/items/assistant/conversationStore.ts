@@ -24,7 +24,7 @@ import type { HeldAct } from "@/lib/assistant/actions/act";
 import { isHeldEvent, keepEvents, type HeldEvent } from "@/lib/assistant/events/propose";
 import { isHeldAct, keepActs } from "./actions/entries";
 import { keptEntries, type Entry } from "./entries";
-import { chatListRow } from "./keptWaiting";
+import { chatListRow } from "./KeptWaiting";
 
 export type { Entry } from "./entries";
 

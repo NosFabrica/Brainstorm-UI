@@ -3,7 +3,7 @@ import { act, fireEvent, render, screen } from "@testing-library/react";
 import type { Assistant, HelpRequest } from "@/hooks/useAssistant";
 import { useAssistantPage, type AssistantPage } from "@/hooks/useAssistantPage";
 import { AssistantProvider, useAssistant } from "./AssistantProvider";
-import { chatListRow } from "./keptWaiting";
+import { chatListRow } from "./KeptWaiting";
 
 const me = vi.hoisted(() => ({ value: null as { pubkey: string; isAdmin?: boolean } | null }));
 vi.mock("@/hooks/useActiveAccountDisplay", () => ({ useActiveAccountDisplay: () => me.value }));

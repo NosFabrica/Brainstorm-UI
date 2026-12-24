@@ -8,9 +8,22 @@
 import type { Observable } from "rxjs";
 import { connectionSpeed, type ConnectionSpeed } from "@/lib/connection";
 
-interface Warmable {
+export interface Warmable {
   preload: () => Promise<void>;
 }
+
+/** Which page a path opens, the first that matches: the app's one list of it for fetching code ahead (App.tsx). */
+export type PageMap = readonly (readonly [RegExp, Warmable])[];
+export const pageFor = (pages: PageMap, path: string): Warmable | undefined =>
+  pages.find(([opens]) => opens.test(path))?.[1];
+
+/**
+ * The Assistant's chat, where this reader has one (AssistantProvider says so):
+ * the heaviest of the warm-up, so the last of it.
+ */
+let assistant: Warmable | null = null;
+export const setWarmAssistant = (chat: Warmable | null): void => void (assistant = chat);
+export const WarmAssistant: Warmable = { preload: async () => assistant?.preload() };
 
 /** After the browser's next idle moment, or a few seconds where it can't say. */
 function afterIdle(run: () => void): void {
@@ -27,24 +40,24 @@ export function warmRoutes(
     speed = connectionSpeed,
   }: { whenIdle?: (run: () => void) => void; speed?: () => ConnectionSpeed } = {},
 ): void {
-  if (speed() !== "normal") return;
-  whenIdle(() => {
-    void pages.reduce<Promise<void>>((done, p) => done.then(() => p.preload()), Promise.resolve());
-  });
+  const [next, ...rest] = pages;
+  // Asked again before each: a phone that has moved onto a poor connection stops there.
+  if (!next || speed() !== "normal") return;
+  whenIdle(() => void next.preload().then(() => warmRoutes(rest, { whenIdle, speed })));
 }
 
 /** What a reader starts using the app with: a tap, a key, a scroll. */
 const INTERACTIONS = ["pointerdown", "keydown", "scroll"] as const;
 
 /**
- * The app's warm-up, by who is visiting. `always` for everyone; `signedIn`
- * once an account is active (the dashboard is theirs alone); `onInteraction`
- * once an anonymous reader starts using the page, rather than for every
- * one-off visitor who reads the landing and leaves. Each set at most once, and
- * none on a slow connection (warmRoutes). Returns a stop.
+ * The app's warm-up, by who is visiting. `anonymous` for a visitor;
+ * `onInteraction` once they start using the page, rather than for every
+ * one-off visitor who reads the landing and leaves; `signedIn` once an account
+ * is active, in the order its tabs are used. Each set at most once, and none
+ * on a slow connection (warmRoutes). Returns a stop.
  */
 export function warmAppRoutes(
-  pages: { always: readonly Warmable[]; signedIn: readonly Warmable[]; onInteraction: readonly Warmable[] },
+  pages: { anonymous: readonly Warmable[]; signedIn: readonly Warmable[]; onInteraction: readonly Warmable[] },
   {
     active$,
     target = window,
@@ -58,18 +71,19 @@ export function warmAppRoutes(
   },
 ): () => void {
   const warm = (set: readonly Warmable[]) => warmRoutes(set, { whenIdle, speed });
-  warm(pages.always);
 
   let signedIn = false;
+  // Told who is here as it subscribes, so a signed-in reader never warms a visitor's pages.
   const sub = active$.subscribe((account) => {
     if (!account || signedIn) return;
     signedIn = true;
     warm(pages.signedIn);
   });
+  if (!signedIn) warm(pages.anonymous);
 
   const onInteraction = () => {
     stopListening();
-    warm(pages.onInteraction);
+    if (!signedIn) warm(pages.onInteraction);
   };
   const stopListening = () => {
     for (const type of INTERACTIONS) target.removeEventListener(type, onInteraction);

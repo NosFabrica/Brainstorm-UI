@@ -2,9 +2,10 @@
  * How much waits for the person in the Assistant before the chat is loaded:
  * the drafts of the conversation it would open on, as its row in the kept list
  * says (conversationStore), and the answers begun under posts. The chat counts
- * for itself once it is there. Light: it is on every page.
+ * for itself once it is there. A chunk of its own, for the reader who has the
+ * Assistant: the count comes a moment after the button.
  */
-import { useMemo } from "react";
+import { useEffect, useMemo } from "react";
 import { accountKey } from "@/lib/accountStorage";
 import { useAnswerDrafts } from "@/lib/answerDrafts";
 import { answerWays } from "@/lib/answerWays";
@@ -21,8 +22,10 @@ function draftsInLastChat(pubkey: string): number {
   }
 }
 
-export function useKeptWaiting(me: string | null): number {
-  const drafts = useMemo(() => (me ? draftsInLastChat(me) : 0), [me]);
+export function KeptWaiting({ me, onWaiting }: { me: string; onWaiting: (count: number) => void }) {
+  const drafts = useMemo(() => draftsInLastChat(me), [me]);
   const answers = useAnswerDrafts(me);
-  return drafts + answers.filter((d) => answerWays(d.on.event).includes(d.as)).length;
+  const count = drafts + answers.filter((d) => answerWays(d.on.event).includes(d.as)).length;
+  useEffect(() => onWaiting(count), [count, onWaiting]);
+  return null;
 }
