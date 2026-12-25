@@ -2319,7 +2319,7 @@ describe("FrontPagePage: settings and the Assistant through the schedule", () =>
       expect(s.queryByRole("combobox", { name: "Model" })).toBeNull();
       fireEvent.click(s.getByRole("button", { name: "More options" }));
       expect(await s.findByRole("combobox", { name: "Model" })).toBeInTheDocument();
-      expect(s.getByRole("group", { name: "Writing effort" })).toBeInTheDocument();
+      expect(s.getByRole("radiogroup", { name: "Writing effort" })).toBeInTheDocument();
       fireEvent.click(house);
       expect(s.queryByRole("button", { name: "More options" })).toBeNull();
       fireEvent.click(s.getByRole("button", { name: "Save" }));

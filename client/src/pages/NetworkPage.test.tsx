@@ -144,7 +144,7 @@ describe("NetworkPage reach strip", () => {
     expect(perspective.compareDocumentPosition(strip) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(strip.compareDocumentPosition(filters) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(within(screen.getByTestId("card-network-filters")).queryByTestId("network-reach-strip")).toBeNull();
-    expect(within(strip).getByTestId("network-reach-count")).toHaveTextContent("150");
+    await waitFor(() => expect(within(strip).getByTestId("network-reach-count")).toHaveTextContent("150"));
     expect(within(strip).getByTestId("network-health-legend")).toHaveTextContent("Flagged 4%");
   });
 

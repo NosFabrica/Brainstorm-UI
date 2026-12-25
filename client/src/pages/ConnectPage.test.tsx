@@ -630,7 +630,7 @@ describe("ConnectPage: what a screen reader hears", () => {
     const announcer = await screen.findByTestId("connect-announce");
     expect(announcer).toHaveAttribute("role", "status");
     expect(announcer).toBeEmptyDOMElement();
-    fireEvent.click(screen.getByTestId("connect-allow"));
+    fireEvent.click(await screen.findByTestId("connect-allow"));
     await waitFor(() => expect(assign).toHaveBeenCalled());
     expect(screen.getByTestId("connect-announce")).toBe(announcer);
     expect(announcer).toHaveTextContent("It can now use Brainstorm as you.");
