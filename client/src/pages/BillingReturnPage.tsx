@@ -68,8 +68,10 @@ export default function BillingReturnPage() {
     if (!signedIn || ran.current) return;
     ran.current = true;
     void refreshSubscription(claimedId)
-      .then((sub) => {
+      .then(async (sub) => {
         const { verification, ...subscription } = sub;
+        // A read begun before the refresh answered would put the old answer back.
+        await qc.cancelQueries({ queryKey: ["/user/subscription"] });
         qc.setQueryData(["/user/subscription"], subscription);
         if (sub.policy && !sub.policy.isDefault && sub.status !== "pending") {
           setPhase("done");

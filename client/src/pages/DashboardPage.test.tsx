@@ -6,7 +6,7 @@
  * the one, as on every other page. The network itself lives on /network.
  */
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { fireEvent, screen, within } from "@testing-library/react";
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { Router } from "wouter";
 import { memoryLocation } from "wouter/memory-location";
 import { renderWithProviders } from "@/test/utils";
@@ -128,7 +128,7 @@ describe("DashboardPage for a returning user", () => {
     expect(screen.queryByTestId("card-invite-grow")).toBeNull();
     expect(screen.queryByTestId("card-nip85-cta")).toBeNull();
     // The strip's status no longer repeats the prompt: it says what the reader has.
-    expect(screen.getByTestId("text-overall-trust-score-sub")).toHaveTextContent("Scores ready");
+    await waitFor(() => expect(screen.getByTestId("text-overall-trust-score-sub")).toHaveTextContent("Scores ready"));
     expect(screen.getAllByText(/Activate/)).toHaveLength(1);
   });
 
@@ -197,7 +197,9 @@ describe("DashboardPage for a returning user", () => {
     runUpdatedAt = new Date(Date.now() - 49 * 24 * 60 * 60 * 1000).toISOString().slice(0, 19);
     show();
     const strip = await screen.findByTestId("card-overall-trust-score");
-    expect(within(strip).getByTestId("text-overall-trust-score-sub")).toHaveTextContent("Scores are 7 weeks old");
+    await waitFor(() =>
+      expect(within(strip).getByTestId("text-overall-trust-score-sub")).toHaveTextContent("Scores are 7 weeks old"),
+    );
     expect(strip).not.toHaveTextContent("Scores ready");
     expect(within(strip).getByTestId("button-trigger-graperank")).toHaveTextContent("Recalculate now");
   });
@@ -206,7 +208,9 @@ describe("DashboardPage for a returning user", () => {
     runUpdatedAt = new Date(Date.now() - 3 * 24 * 60 * 60 * 1000).toISOString().slice(0, 19);
     show();
     const strip = await screen.findByTestId("card-overall-trust-score");
-    expect(within(strip).getByTestId("text-overall-trust-score-sub")).toHaveTextContent("Scores ready");
+    await waitFor(() =>
+      expect(within(strip).getByTestId("text-overall-trust-score-sub")).toHaveTextContent("Scores ready"),
+    );
     expect(within(strip).getByTestId("text-trust-signals-updated")).toHaveTextContent("Updated 3 days ago");
     expect(within(strip).getByTestId("button-trigger-graperank")).toHaveTextContent(/^Recalculate$/);
   });
@@ -231,7 +235,7 @@ describe("DashboardPage for a returning user", () => {
     localStorage.setItem(accountKey("brainstorm_invite_card_seen", ME), "true");
     show();
     const strip = await screen.findByTestId("card-overall-trust-score");
-    expect(strip).toHaveTextContent("Active");
+    await waitFor(() => expect(strip).toHaveTextContent("Active"));
     expect(within(strip).getByTestId("button-trigger-graperank")).toHaveTextContent("Recalculate");
     expect(within(strip).getByTestId("link-view-insights")).toBeInTheDocument();
     expect(screen.queryByTestId("button-wot-expand")).toBeNull();
