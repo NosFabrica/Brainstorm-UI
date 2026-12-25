@@ -165,10 +165,17 @@ export const ASSISTANT_PAGES: readonly AssistantPage[] = [
   ...(FEATURES.articles
     ? [
         {
-          key: "write",
-          name: "Write",
-          holds: "Writing an article (long-form), and the drafts of articles they've begun.",
-          path: "/write",
+          key: "create",
+          name: "Create",
+          holds:
+            "Writing a post, a thread or an article (long-form) themselves, to publish. It opens on an empty post.",
+          path: "/create",
+        },
+        {
+          key: "drafts",
+          name: "Your drafts",
+          holds: "The posts, threads and articles they've begun on the Create page and not published.",
+          path: "/create/drafts",
         },
       ]
     : []),
@@ -328,8 +335,10 @@ export const LEFT_OUT: Readonly<Record<string, string>> = {
   "/admin": "admins only",
   "/dev/renderers": "a development tool",
   "/dev/messages": "a development tool",
-  ...(FEATURES.articles ? {} : { "/write": "on staging only, for now" }),
-  "/write/:id": "one draft, reached from Write",
+  ...(FEATURES.articles ? {} : { "/create": "on staging only, for now", "/create/drafts": "on staging only, for now" }),
+  "/create/:id": "one draft, reached from Your drafts",
+  "/write": "a redirect to `create`",
+  "/write/:id": "a redirect to one draft",
   ...(FEATURES.saves ? {} : { "/saved": "on staging only, for now" }),
   ...(FEATURES.notices ? {} : { "/notifications": "on staging only, for now" }),
   "/dev/who-runs": "a development tool",

@@ -28,7 +28,7 @@ export function EditArticle({
     const begun = articleDrafts(me).find((d) => d.published?.d === fresh.published?.d);
     if (!begun && !keepArticle(me, { ...fresh, untouched: true }))
       return void toast({ title: "This browser is out of room to keep your changes.", variant: "destructive" });
-    navigate(`/write/${(begun ?? fresh).id}`);
+    navigate(`/create/${(begun ?? fresh).id}`);
   };
   return (
     <button

@@ -47,7 +47,7 @@ it("opens the article to be changed, where it is written", () => {
   fireEvent.click(screen.getByRole("button", { name: "Edit" }));
   const [draft] = articleDrafts(ana);
   expect(draft).toMatchObject({ title: "Trams", body: "Old words.", published: { d: "trams" } });
-  expect(at.history!.pop()).toBe(`/write/${draft.id}`);
+  expect(at.history!.pop()).toBe(`/create/${draft.id}`);
 });
 
 it("goes on with changes already begun, and never over them", () => {

@@ -428,6 +428,7 @@ import { closeAnswer, useOpenAnswer } from "@/lib/answerBox";
 import { newArticle } from "@/lib/articles/article";
 import { articleDrafts, keepArticle } from "@/lib/articles/drafts";
 import { keepAnswerDraft } from "@/lib/answerDrafts";
+import { keepPostDraft } from "@/lib/postDrafts";
 import { listChats, loadConversation } from "./conversationStore";
 
 const COMMUNITY = `39998:${CURATOR}:github-accounts`;
@@ -5160,6 +5161,18 @@ describe("the Brainstorm Assistant, besides lists", () => {
     await user.click(rows[1]);
     expect(screen.queryByTestId("assistant-drafts")).toBeNull();
     expect(screen.getByTestId("assistant-post-says")).toHaveTextContent("first words");
+  });
+
+  it("has what was begun on the Create page in the tray too, each opening there", async () => {
+    keepPostDraft(ME, { id: "one", text: "until one", then: ["and why"], people: [] });
+    anywhere();
+    await userEvent.click(await screen.findByTestId("add-by-asking-open"));
+    await userEvent.click(await screen.findByTestId("assistant-drafts-open"));
+    const row = screen.getByTestId("assistant-draft-open");
+    expect(row).toHaveTextContent("Thread");
+    expect(row).toHaveTextContent("until one");
+    await userEvent.click(row);
+    expect(window.location.pathname).toBe("/create/one");
   });
 
   describe("finding something to do", () => {

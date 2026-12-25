@@ -102,7 +102,7 @@ export const FEATURES = {
   savedSearches: onStagingHost(),
   /** Reposting, from under a post and from its menus: waits for the same policy. */
   reposts: onStagingHost(),
-  /** Writing articles: the page at /write and the chat's drafts of them. Waits for the same policy. */
+  /** Creating things to publish: the page at /create, for posts and articles, and the chat's drafts of articles. Waits for the same policy. */
   articles: onStagingHost(),
   /** Photos in an article, and its cover (PHOTO_SERVER). */
   photos: onStagingHost() && !!PHOTO_SERVER,

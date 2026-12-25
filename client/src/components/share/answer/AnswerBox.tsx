@@ -5,13 +5,12 @@
  * into a thread: published in order, and where it stops partway, gone on with from there.
  */
 import { forwardRef, useEffect, useRef, useState, type ComponentPropsWithoutRef } from "react";
-import { Check, Globe, Loader2, Plus, Undo2, X } from "lucide-react";
+import { Globe, Loader2, Undo2, X } from "lucide-react";
 import type { NostrEvent } from "nostr-tools";
 import { signingProblem } from "@/accounts/signing";
 import { BrainLogo } from "@/components/BrainLogo";
-import { AnswerWords } from "@/components/share/answer/AnswerWords";
-import { Face } from "@/components/share/answer/Face";
 import { PostOnCard } from "@/components/share/answer/PostOnCard";
+import { ThreadWords } from "@/components/share/answer/ThreadWords";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
@@ -216,16 +215,6 @@ export function AnswerBox({
         ?.closest("[data-answer-box]")
         ?.scrollIntoView?.({ block: "nearest", behavior: "smooth" });
   }, [taller, ideas, sheet]);
-  // One just added takes the cursor.
-  const added = useRef(false);
-  useEffect(() => {
-    if (!added.current) return;
-    added.current = false;
-    const el = fields.current[texts.length - 1];
-    el?.focus({ preventScroll: true });
-    el?.scrollIntoView?.({ block: "nearest", behavior: "smooth" });
-  }, [texts.length]);
-
   // What follows a comment would not be posts, so only a reply or a quote goes on.
   const canGoOn =
     FEATURES.chatThreads &&
@@ -294,82 +283,33 @@ export function AnswerBox({
         </button>
       </div>
       {sheet && as !== "quote" && <PostOnCard on={on} profiles={profiles} leads />}
-      {texts.map((words, i) => (
-        <div key={i} className="flex gap-2.5">
-          <div className="flex flex-col items-center">
-            <Face picture={me.picture} />
-            {i < texts.length - 1 && <span aria-hidden className="my-1 w-px flex-1 bg-slate-200 dark:bg-slate-700" />}
-          </div>
-          <div className={cn("min-w-0 flex-1", i < texts.length - 1 && "pb-3")}>
-            {i < fixed ? (
-              <>
-                <p className="whitespace-pre-line break-words py-1 text-base leading-snug text-slate-900 dark:text-slate-100">
-                  {words}
-                </p>
-                <p className="flex items-center gap-1 text-xs text-slate-500 dark:text-slate-400">
-                  {i < out ? (
-                    <>
-                      <Check className="h-3 w-3 text-emerald-600 dark:text-emerald-400" aria-hidden /> Published
-                    </>
-                  ) : (
-                    !sending && "Signed. No relay has confirmed it yet."
-                  )}
-                </p>
-              </>
-            ) : (
-              <div className="flex items-start gap-1">
-                <div className="min-w-0 flex-1">
-                  <AnswerWords
-                    me={me.pubkey}
-                    text={words}
-                    people={people}
-                    label={i === 0 ? answeringWhat(as, on) : `Post ${i + 1}`}
-                    placeholder={i > 0 ? "And then?" : as === "quote" ? "Add your words" : `Write your ${word}`}
-                    busy={sending || !!helping}
-                    helping={!!helping && i === at}
-                    field={(el) => void (fields.current[i] = el)}
-                    onChange={(next, who) => write(next, who, i)}
-                    onFocus={() => setCursor(i)}
-                    onPublish={() => void publish()}
-                  />
-                </div>
-                {long && !sending && !helping && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setBefore(null);
-                      writeAll(texts.filter((_, post) => post !== i));
-                    }}
-                    aria-label={`Take out post ${i + 1}`}
-                    title="Take it out"
-                    className="-mt-1 flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-slate-500 hover:bg-slate-100 hover:text-slate-900 dark:hover:bg-slate-800 dark:hover:text-slate-100"
-                  >
-                    <X className="h-4 w-4" aria-hidden />
-                  </button>
-                )}
-              </div>
-            )}
-            {as === "quote" && i === 0 && (
-              <div className="mt-2 rounded-xl border border-border p-2.5">
-                <PostOnCard on={on} profiles={profiles} />
-              </div>
-            )}
-          </div>
-        </div>
-      ))}
-      {canGoOn && (
-        <button
-          type="button"
-          onClick={() => {
-            added.current = true;
-            writeAll([...texts, ""]);
-          }}
-          className="ml-[2.625rem] mt-1 flex min-h-9 items-center gap-1 rounded text-sm font-medium text-brand-link hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-primary/40"
-          data-testid="answer-add-post"
-        >
-          <Plus className="h-4 w-4" aria-hidden /> Add another post
-        </button>
-      )}
+      <ThreadWords
+        me={me}
+        texts={texts}
+        people={people}
+        out={out}
+        fixed={fixed}
+        sending={sending}
+        helpingAt={helping ? at : null}
+        label={answeringWhat(as, on)}
+        placeholder={as === "quote" ? "Add your words" : `Write your ${word}`}
+        fields={fields}
+        under={
+          as === "quote" && (
+            <div className="mt-2 rounded-xl border border-border p-2.5">
+              <PostOnCard on={on} profiles={profiles} />
+            </div>
+          )
+        }
+        onWrite={write}
+        onTakeOut={(i) => {
+          setBefore(null);
+          writeAll(texts.filter((_, post) => post !== i));
+        }}
+        onAdd={canGoOn ? () => writeAll([...texts, ""]) : undefined}
+        onFocus={setCursor}
+        onPublish={() => void publish()}
+      />
       {out > 0 && !sending && (
         <p role="status" className="mt-2 text-sm text-slate-600 dark:text-slate-300">
           {out} of {texts.length} published. The rest are kept here.

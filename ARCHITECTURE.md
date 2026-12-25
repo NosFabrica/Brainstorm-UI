@@ -321,7 +321,13 @@ screen size. `scripts/pwa-assets.mjs` draws all the raster art from `favicon.svg
 - **Notifications** go through the worker (`showAppNotification`); a tapped one
   focuses the open app and navigates (`onOpenUrl`). The unread count is also on the
   app icon (`lib/appBadge`).
-- **Writing articles** (`/write`; staging only, `FEATURES.articles`): long-form content (kind 30023)
+- **Creating** (`/create`; staging only, `FEATURES.articles`): one page for whatever is made to be
+  published. It opens on an empty post (`components/write/WritePost`), which can go on into a thread and is
+  published in one press; asked to, it turns into an article with its words kept (`lib/turnInto`). What the
+  other kind can't hold (a title, formatting, photos, the people named) is never let go of: the first stays
+  among the drafts, listed at `/create/drafts`. Posts begun here are kept in the browser only
+  (`lib/postDrafts`). `/write`, where articles were written before, redirects.
+- **Articles** (on the same page): long-form content (kind 30023)
   written in place, set as the reader sets it. The editor is ProseMirror and loads with the page
   (`components/write`); what it holds, keeps and publishes is Markdown (`lib/articles`), and what it
   can't write (a table, HTML) it gives back letter for letter. Drafts are kept in the browser, per

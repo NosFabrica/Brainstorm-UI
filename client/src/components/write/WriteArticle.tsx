@@ -1,15 +1,11 @@
 /**
- * Writing articles (/write). With articles begun, they are listed; an article's own page (/write/<id>)
- * is where it is written, in place and as it will be read: title, subtitle and story, with the
+ * An article being written, in place and as it will be read: title, subtitle and story, with the
  * formatting along the top. It is kept in this browser as it is typed (lib/articles/drafts), and
  * locked to its writer on their other devices (services/articleSync); nobody else reads it until they
  * press Publish.
  *
  * The Brainstorm Assistant is beside it for whoever asks for it (hooks/useAssistantPage `beside`):
  * what it suggests comes in through the draft as it is kept, and is drawn over the writer's words.
- *
- * One screen tall, as Messages is, and on a phone held to what shows above the keyboard, so the
- * formatting stands just over it.
  */
 import {
   Suspense,
@@ -21,49 +17,31 @@ import {
   useState,
   type KeyboardEvent,
 } from "react";
-import { UpLink } from "@/components/UpLink";
-import { ArrowLeft, FileText, PenLine, Plus, Trash2 } from "lucide-react";
-import { Link, useLocation } from "wouter";
-import { logout } from "@/accounts/login-flow";
-import { AppHeader } from "@/components/AppHeader";
-import { BusyConfirmDialog } from "@/components/BusyConfirmDialog";
+import { useLocation } from "wouter";
 import { Button } from "@/components/ui/button";
 import { BrainLogo } from "@/components/BrainLogo";
-import { Card } from "@/components/ui/card";
-import { EmptyState } from "@/components/ui/empty-state";
 import { CoverPhoto } from "@/components/write/CoverPhoto";
 import { PublishArticle } from "@/components/write/PublishArticle";
-import { SyncBar, SyncMark } from "@/components/write/SyncMark";
+import { SyncMark } from "@/components/write/SyncMark";
+import { KindRow, WriteFrame, type Kinds } from "@/components/write/WriteFrame";
 import { FEATURES } from "@/config/featureFlags";
-import { useActiveAccountDisplay } from "@/hooks/useActiveAccountDisplay";
 import { useAssistant, useOnScreen } from "@/hooks/useAssistant";
 import { useAssistantPage } from "@/hooks/useAssistantPage";
 import { useEditingText } from "@/hooks/useEditingText";
-import { useKeyboardViewport } from "@/hooks/useKeyboardViewport";
 import {
   applyChange,
   hasWords,
-  newArticle,
   wordCount,
   type ArticleDraft,
   type HeadChange,
   type StoryChange,
 } from "@/lib/articles/article";
-import {
-  articleDraft,
-  articleDrafts,
-  dropArticle,
-  keepArticle,
-  newArticleId,
-  syncRow,
-  useArticleDrafts,
-} from "@/lib/articles/drafts";
+import { dropArticle, keepArticle, useArticleDrafts } from "@/lib/articles/drafts";
 import { sizesOf } from "@/lib/articles/photos";
 import { lazyWithReload } from "@/lib/lazyWithReload";
-import { pageWidth } from "@/lib/pageWidth";
 import { eventPath } from "@/lib/shareId";
 import { cn } from "@/lib/utils";
-import { beforeMeeting, sendOnLeaving, useArticleSync, type ArticleSync } from "@/services/articleSync";
+import { beforeMeeting, sendOnLeaving, type ArticleSync } from "@/services/articleSync";
 import { publishArticle } from "@/services/notes";
 import { makePhoto, sendPhoto } from "@/services/photos";
 
@@ -71,116 +49,6 @@ const StoryEditor = lazyWithReload(() => import("@/components/write/StoryEditor"
 
 /** How long after the last key it is kept: every key of a long article would be written out whole. */
 const KEEP_AFTER_MS = 400;
-
-export default function WritePage() {
-  const user = useActiveAccountDisplay();
-  const [path] = useLocation();
-  const me = user?.pubkey;
-  const drafts = useArticleDrafts(me).filter((d) => !d.untouched);
-  const sync = useArticleSync(me);
-  // Which is written is settled as the page is come to: the first words typed make a draft of it.
-  const at = decodeURIComponent(path.split("/")[2] ?? "");
-  const [begun, setBegun] = useState<ArticleDraft | null>(null);
-  if (!user || !me) return null;
-  // On a device that never met the others' drafts, they may be on their way.
-  const looking = sync.state === "syncing" && !drafts.length && !syncRow(me).met;
-  const fresh = at === "new" || (!at && !drafts.length && !looking);
-  if (begun && (fresh || begun.id === at))
-    return <Writing key={begun.id} me={me} author={user.displayName || "You"} start={begun} sync={sync} />;
-  if (fresh) {
-    setBegun(newArticle(newArticleId()));
-    return null;
-  }
-  const found = at ? articleDraft(me, at) : undefined;
-  if (found)
-    return <Writing key={`${me}:${found.id}`} me={me} author={user.displayName || "You"} start={found} sync={sync} />;
-  return (
-    <div className="flex min-h-page flex-col bg-white dark:bg-slate-950">
-      <AppHeader user={user} onLogout={() => logout()} />
-      <main className={cn(pageWidth("standard"), "flex-1 py-6 sm:py-8")}>
-        <div className="mb-5 flex items-center justify-between gap-3">
-          <h1 className="text-2xl font-bold text-slate-900 dark:text-slate-100">Your drafts</h1>
-          <Button asChild>
-            <Link href="/write/new" onClick={() => setBegun(null)}>
-              <Plus className="mr-1.5 h-4 w-4" aria-hidden /> New article
-            </Link>
-          </Button>
-        </div>
-        {at && !looking && (
-          <p role="status" className="mb-4 text-sm text-slate-600 dark:text-slate-300">
-            That draft isn't in this browser.
-          </p>
-        )}
-        <SyncBar me={me} sync={sync} />
-        {looking ? (
-          <p role="status" className="py-10 text-center text-sm text-slate-600 dark:text-slate-300">
-            Looking for your drafts on your other devices…
-          </p>
-        ) : drafts.length ? (
-          <DraftList me={me} drafts={drafts} />
-        ) : (
-          <EmptyState
-            icon={PenLine}
-            title="Nothing begun"
-            description="What you write is kept here until you publish it."
-          />
-        )}
-      </main>
-    </div>
-  );
-}
-
-function DraftList({ me, drafts }: { me: string; drafts: ArticleDraft[] }) {
-  const [going, setGoing] = useState<ArticleDraft | null>(null);
-  const nameOf = (d: ArticleDraft) => d.title.trim() || "Untitled";
-  return (
-    <>
-      <ul className="space-y-3">
-        {drafts.map((d) => (
-          <li key={d.id}>
-            <Card className="flex items-center gap-2 p-2 pl-4">
-              <Link
-                href={`/write/${encodeURIComponent(d.id)}`}
-                className="flex min-w-0 flex-1 items-center gap-3 rounded-lg py-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-primary/50"
-              >
-                <FileText className="h-5 w-5 shrink-0 text-slate-400" aria-hidden />
-                <span className="min-w-0">
-                  <span className="block truncate font-semibold text-slate-900 dark:text-slate-100">{nameOf(d)}</span>
-                  <span className="block truncate text-xs text-slate-500 dark:text-slate-400">
-                    {d.copy ? "From your other device" : d.published ? "Changes to a published article" : "Draft"} ·{" "}
-                    {wordCount(d.body)} words ·{" "}
-                    {new Date(d.at).toLocaleDateString(undefined, { month: "short", day: "numeric" })}
-                  </span>
-                </span>
-              </Link>
-              <Button variant="ghost" size="icon" aria-label={`Discard ${nameOf(d)}`} onClick={() => setGoing(d)}>
-                <Trash2 className="h-4 w-4" aria-hidden />
-              </Button>
-            </Card>
-          </li>
-        ))}
-      </ul>
-      <BusyConfirmDialog
-        open={!!going}
-        onOpenChange={(open) => !open && setGoing(null)}
-        title={`Discard "${going ? nameOf(going) : ""}"?`}
-        description={
-          going?.published
-            ? "Your changes go. The published article stays as it is."
-            : going && syncRow(me).drafts[going.id]
-              ? "It goes from all your devices, and can't be brought back."
-              : "It is only in this browser, so it can't be brought back."
-        }
-        confirmLabel="Discard"
-        destructive
-        onConfirm={async () => {
-          if (going) dropArticle(me, going.id);
-          setGoing(null);
-        }}
-      />
-    </>
-  );
-}
 
 /** A line that grows with what is typed in it. Enter goes on to what is under it. */
 function Line({
@@ -271,7 +139,25 @@ function Offered({
   );
 }
 
-function Writing({ me, author, start, sync }: { me: string; author: string; start: ArticleDraft; sync: ArticleSync }) {
+export function WriteArticle({
+  me,
+  author,
+  start,
+  sync,
+  kinds,
+  onPick,
+  onKept,
+}: {
+  me: string;
+  author: string;
+  start: ArticleDraft;
+  sync: ArticleSync;
+  kinds: Omit<Kinds, "now" | "pick">;
+  /** It is to be something else, as it stands. */
+  onPick: (draft: ArticleDraft) => void;
+  /** It has been kept, under its id. */
+  onKept: () => void;
+}) {
   const [, navigate] = useLocation();
   const assistant = useAssistant();
   const [draft, setDraft] = useState(start);
@@ -283,16 +169,20 @@ function Writing({ me, author, start, sync }: { me: string; author: string; star
   const [bar, setBar] = useState<HTMLElement | null>(null);
   const page = useRef<HTMLDivElement>(null);
   const editing = useEditingText();
-  useKeyboardViewport(editing && !publishing, page);
 
   // The last words typed that aren't kept yet, and the wait to keep them.
   const waiting = useRef<{ draft: ArticleDraft; timer: ReturnType<typeof setTimeout> } | null>(null);
+  // Another one each time the page draws: what keeps mustn't change with it, or it is taken for leaving.
+  const told = useRef(onKept);
+  useEffect(() => void (told.current = onKept));
   const keep = useCallback(() => {
     if (!waiting.current) return;
     clearTimeout(waiting.current.timer);
     const { draft: last } = waiting.current;
     waiting.current = null;
-    setKept(!keepArticle(me, last) ? "not" : hasWords(last) ? "saved" : "empty");
+    const is = keepArticle(me, last);
+    setKept(!is ? "not" : hasWords(last) ? "saved" : "empty");
+    if (is && hasWords(last)) told.current();
   }, [me]);
   // What another device wrote is met with every word typed here.
   useEffect(() => beforeMeeting(keep), [keep]);
@@ -300,7 +190,7 @@ function Writing({ me, author, start, sync }: { me: string; author: string; star
   /** A page reloaded finds it by its address. */
   const addressed = useCallback(
     (id: string) => {
-      const address = `/write/${encodeURIComponent(id)}`;
+      const address = `/create/${encodeURIComponent(id)}`;
       if (window.location.pathname !== address) navigate(address, { replace: true });
     },
     [navigate],
@@ -417,53 +307,44 @@ function Writing({ me, author, start, sync }: { me: string; author: string; star
     ),
   );
 
+  const whole: Kinds = {
+    ...kinds,
+    now: "article",
+    // Changes to a published one, and a photo on its way, are this article's.
+    pick: draft.published || sending > 0 ? undefined : () => (keep(), onPick(latest.current)),
+  };
+
   return (
-    <div
-      ref={page}
-      className={cn(
-        "relative flex flex-col bg-background text-foreground",
-        // As pages/AssistantPage has it: the phone's tab bar steps aside while a field has focus.
-        editing
-          ? "mb-[calc(-1*var(--bs-chrome-tabbar,0px))] h-[calc(100dvh-var(--bs-bottom-chrome,0px)+var(--bs-chrome-tabbar,0px))]"
-          : "h-[calc(100dvh-var(--bs-bottom-chrome,0px))]",
-      )}
-      data-testid="page-write"
-    >
-      <header className="flex h-14 shrink-0 items-center gap-2 border-b border-border px-2 sm:px-4">
-        <Button variant="ghost" size="icon" asChild>
-          <UpLink
-            // With nothing begun, the drafts are only this page again.
-            href={hasWords(draft) || articleDrafts(me).length ? "/write" : "/dashboard"}
-            onClick={keep}
-            aria-label="Back"
-            title="Back"
-          >
-            <ArrowLeft className="h-5 w-5" aria-hidden />
-          </UpLink>
-        </Button>
-        <p role="status" className="min-w-0 truncate text-sm text-slate-500 dark:text-slate-400">
-          {sending > 0 ? (
-            sending === 1 ? (
-              "Adding your photo…"
-            ) : (
-              `Adding ${sending} photos…`
-            )
-          ) : kept === "not" ? (
-            <span className="text-red-600 dark:text-red-400">Not saved: this browser is out of room</span>
-          ) : kept === "empty" ? (
-            "New article"
-          ) : kept === "saving" ? (
-            "Saving…"
+    <WriteFrame
+      page={page}
+      title="Write an article"
+      begun={begun}
+      kinds={whole}
+      held={!publishing}
+      onBack={keep}
+      status={
+        sending > 0 ? (
+          sending === 1 ? (
+            "Adding your photo…"
           ) : (
-            <>
-              Saved<span className="hidden sm:inline"> · only you can see this</span> · {words}{" "}
-              {words === 1 ? "word" : "words"}
-            </>
-          )}
-        </p>
-        {stored && !stored.untouched && <SyncMark me={me} draft={stored} sync={sync} />}
-        <span className="flex-1" />
-        {assistant && (
+            `Adding ${sending} photos…`
+          )
+        ) : kept === "not" ? (
+          <span className="text-red-600 dark:text-red-400">Not saved: this browser is out of room</span>
+        ) : kept === "empty" ? (
+          "New article"
+        ) : kept === "saving" ? (
+          "Saving…"
+        ) : (
+          <>
+            Saved<span className="hidden xl:inline"> · only you can see this</span> · {words}{" "}
+            {words === 1 ? "word" : "words"}
+          </>
+        )
+      }
+      mark={stored && !stored.untouched && <SyncMark me={me} draft={stored} sync={sync} />}
+      help={
+        assistant && (
           <Button
             size="sm"
             variant="outline"
@@ -477,11 +358,14 @@ function Writing({ me, author, start, sync }: { me: string; author: string; star
             </span>
             Help
           </Button>
-        )}
+        )
+      }
+      publish={
         <Button size="sm" disabled={!ready || sending > 0} onClick={() => (keep(), setPublishing(true))}>
           Publish
         </Button>
-      </header>
+      }
+    >
       <div className="flex min-h-0 flex-1">
         <div className="flex min-w-0 flex-1 flex-col" onBlur={keep}>
           {/* On a phone it comes with the keyboard, and the story has the room until then. */}
@@ -493,8 +377,8 @@ function Writing({ me, author, start, sync }: { me: string; author: string; star
             )}
           />
           <main className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
+            <KindRow {...whole} />
             <div className="mx-auto w-full max-w-[46rem] px-4 pb-24 pt-8 md:px-14 md:pt-12">
-              <h1 className="sr-only">Write an article</h1>
               {FEATURES.photos && (
                 <CoverPhoto
                   cover={draft.cover}
@@ -508,7 +392,7 @@ function Writing({ me, author, start, sync }: { me: string; author: string; star
               <Line
                 label="Title"
                 value={draft.title}
-                autoFocus={!hasWords(start)}
+                autoFocus={!start.title.trim()}
                 onChange={(title) => write({ title })}
                 onNext={() => page.current?.querySelector<HTMLElement>('[aria-label="Subtitle"]')?.focus()}
                 className="text-3xl font-bold leading-tight tracking-tight text-slate-900 dark:text-slate-100 sm:text-4xl"
@@ -561,6 +445,6 @@ function Writing({ me, author, start, sync }: { me: string; author: string; star
           }}
         />
       )}
-    </div>
+    </WriteFrame>
   );
 }
