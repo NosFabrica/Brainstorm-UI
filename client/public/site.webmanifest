@@ -1,6 +1,6 @@
 {
   "id": "/",
-  "name": "Brainstorm - Web of Trust for Nostr",
+  "name": "Brainstorm",
   "short_name": "Brainstorm",
   "description": "Search through the people you trust. Brainstorm ranks people and posts by who you follow, who they follow, and who gets muted or reported.",
   "start_url": "/",

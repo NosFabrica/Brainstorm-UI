@@ -11,7 +11,7 @@
 repository: https://github.com/NosFabrica/Brainstorm-UI
 pubkey: npub1reglzkechhycmhjlnmnd3z9ktta6wea5zt5wdsvdhydcfhjhv9pq6acaze
 name: Brainstorm
-summary: Web of Trust for Nostr
+summary: Search through the people you trust
 description: |
   Search through the people you trust. Brainstorm ranks people and posts by who you follow, who they follow, and who gets muted or reported.
 tags:
