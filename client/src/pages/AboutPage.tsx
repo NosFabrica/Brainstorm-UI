@@ -19,20 +19,20 @@ import { cn } from "@/lib/utils";
 
 const HERO_SLIDES = [
   {
-    title: "Who's actually real?",
-    sub: "The internet is filling up with bots and AI. Brainstorm is search that finds the actual humans.",
+    title: "Search that finds real people",
+    sub: "A lot of what's online now is bots and AI. Brainstorm shows you the accounts that people you trust already follow.",
     video: heroVideo,
     poster: heroPoster,
   },
   {
-    title: "Trust, built in",
-    sub: "It taps the instincts of people you trust, so the good stuff rises and the junk sinks.",
+    title: "Ranked by people you trust",
+    sub: "It starts from who you follow, and who they follow. An account they vouch for comes up early, and one they mute or report drops.",
     video: heroVideoTrust,
     poster: heroPosterTrust,
   },
   {
-    title: "More than search",
-    sub: "It starts with finding real people. Vendors and music are here too, and communities are coming next.",
+    title: "Shops and music, too",
+    sub: "Finding people came first. Now you can look through things for sale and music the same way, and communities are coming next.",
     video: heroVideoMore,
     poster: heroPosterMore,
   },
@@ -237,12 +237,12 @@ export default function AboutPage() {
               </h2>
             </div>
             <p className="max-w-3xl text-[15px] leading-relaxed text-slate-600 dark:text-slate-300 sm:text-base">
-              The web used to be people. Now it's people, bots, and AI all talking at once, and it's getting harder to
-              tell who's who.
+              It's getting hard to tell who's a person online. Bots and AI accounts post right next to everyone else,
+              and at first they look much the same.
             </p>
             <p className="max-w-3xl text-[15px] leading-relaxed text-slate-600 dark:text-slate-300 sm:text-base">
-              Brainstorm is search built for that world. Instead of guessing, it reads who real people actually trust.
-              The accounts that matter rise, and the noise quietly fades.
+              So Brainstorm's search checks. It looks at who real people follow, mute and report, and puts the accounts
+              they trust at the top.
             </p>
           </div>
         </div>
@@ -258,7 +258,7 @@ export default function AboutPage() {
             The Brainstorm family
           </h2>
           <p className="mt-3 text-base leading-relaxed text-slate-600 dark:text-slate-300">
-            One simple idea powers it all: real human trust. We're starting with search, with more on the way.
+            They all rank the same way, by who the people you trust vouch for. Search came first.
           </p>
         </div>
 
@@ -271,7 +271,7 @@ export default function AboutPage() {
           icon={<ShieldCheck className="h-5 w-5 text-brand-deep" />}
           kicker="Trust over noise"
           title="The loudest voice doesn't win"
-          desc="Bots can shout all day. Brainstorm only listens to real human signals, so one trusted friend still beats a thousand spammers."
+          desc="A thousand bots can follow an account and its score won't move. One follow from somebody you trust will move it."
           ctaLabel="See how search works"
           onClick={() => navigate("/how-search-works")}
           image={imgTrust}
@@ -281,8 +281,8 @@ export default function AboutPage() {
         <ThemeBand
           icon={<Globe className="h-5 w-5 text-brand-deep" />}
           kicker="For everyone"
-          title="Jump in, no setup"
-          desc="Just start searching. No account, no fuss. Sign in whenever you want results tuned to your own circle."
+          title="You can search without an account"
+          desc="Type a name and go. Until you sign in, results are ranked through a community we chose. After that, they can be ranked through your own network."
           ctaLabel="What is a web of trust?"
           onClick={() => navigate("/what-is-wot")}
           image={imgEveryone}
@@ -292,9 +292,9 @@ export default function AboutPage() {
         />
         <ThemeBand
           icon={<Lock className="h-5 w-5 text-brand-deep" />}
-          kicker="Yours by design"
+          kicker="Yours"
           title="Your account goes where you go"
-          desc="Your profile and reputation belong to you, and follow you everywhere. No lock-in, nothing to manage. It just works."
+          desc="Your profile and the people you follow aren't locked inside Brainstorm. Sign in to another Nostr app with the same account and they're already there."
           ctaLabel="How personalization works"
           onClick={() => navigate("/personalization")}
           image={imgYours}
@@ -321,7 +321,7 @@ export default function AboutPage() {
               NosFabrica
               <ExternalLink className="h-3 w-3" />
             </a>{" "}
-            company, on a mission to make online trust real again.
+            company.
           </p>
         </div>
       </section>

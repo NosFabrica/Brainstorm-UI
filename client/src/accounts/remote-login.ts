@@ -215,7 +215,7 @@ export function bunkerUriProblem(input: string): string | null {
   if (!uri) return "Paste the connection link from your signer.";
 
   if (uri.startsWith("nbunksec1")) {
-    return "That's an automation credential — it contains a private key, so it doesn't belong in a login box. Use a bunker:// link instead.";
+    return "That's an automation credential. It contains a private key, so it doesn't belong in a login box. Use a bunker:// link instead.";
   }
   if (/^bunker:\/\/npub1/i.test(uri)) {
     return "That's an admin login link for a bunker server, not an app connection. Your signer should offer a separate link for connecting apps.";
@@ -261,7 +261,7 @@ export function remoteSignerMessage(error: unknown): string {
   const message = raw.toLowerCase();
 
   if (message.includes("invalid secret") || message.includes("no secret") || message.includes("secret not in use")) {
-    return "This link has expired — they're single-use and short-lived. Get a fresh one from your signer and paste it straight away.";
+    return "This link has expired. Each one works once, and only for a short time. Get a fresh one from your signer and paste it straight away.";
   }
   if (message.includes("already connected")) {
     return "Your signer still thinks this app is connected. Open it, remove or reset Brainstorm, then try again.";

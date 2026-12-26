@@ -81,7 +81,7 @@ export default function ReadingPage() {
           </h1>
         </div>
         <p className="mb-6 text-sm text-slate-500 dark:text-slate-400">
-          Long-form from accounts two hops out — people you don't follow yet, vouched for by those you do.
+          Articles by people you don't follow yet, vouched for by people you do.
         </p>
 
         <div className="mb-5 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
@@ -114,7 +114,7 @@ export default function ReadingPage() {
           <div className="py-8 text-sm text-slate-600 dark:text-slate-300" data-testid="reading-empty">
             {hasAuthors
               ? "Nothing published recently in your extended network. Check back in a few days."
-              : "Follow a few more accounts and we'll surface what their circles are reading."}
+              : "Follow a few more accounts and we'll show you what their circles are reading."}
           </div>
         ) : (
           <div

@@ -60,12 +60,12 @@ function DeadEnd({
           data-testid={gone ? `text-key-unavailable-${row.account.id}` : undefined}
         >
           {gone
-            ? "This browser no longer holds this key, and no backup stands behind it. Sign in with your key if you kept one elsewhere."
+            ? "This browser no longer holds this key, and there's no backup of it here. Sign in with your key if you kept one elsewhere."
             : elsewhere
-              ? "This browser can't hand requests to Amber. It needs an Android browser over https, with “Desktop site” off — turn that back and reload. Nothing is lost."
+              ? "This browser can't hand requests to Amber. It needs an Android browser over https, with “Desktop site” off. Turn that off and reload. Nothing is lost."
               : installed
-                ? "Signing extensions don't reach an app on your home screen. Nothing is lost — open Brainstorm in your browser to use this account, or add it another way below."
-                : "Your signing extension isn't available in this browser. Nothing is lost — enable it and look again, or add this account another way below."}
+                ? "Signing extensions don't reach an app on your home screen. Nothing is lost. Open Brainstorm in your browser to use this account, or add it another way below."
+                : "Your signing extension isn't available in this browser. Nothing is lost. Enable it and look again, or add this account another way below."}
         </p>
       )}
       <div className="flex flex-wrap items-center gap-2">
@@ -184,8 +184,9 @@ export function LoginPicker({ identities, onSignedIn, onUseKey, onRecheckExtensi
     <div className="space-y-2.5" data-testid="login-picker">
       {unavailable > 1 && (
         <p className="text-[13px] leading-snug text-muted-foreground" data-testid="notice-keys-unavailable">
-          This browser no longer holds the keys for the accounts marked below — they were kept here and nowhere else.
-          Sign in with a key you kept elsewhere, or remove them; the npubs are the last trace of what was lost.
+          This browser no longer holds the keys for the accounts marked below. They were kept here and nowhere else.
+          Sign in with a key you kept elsewhere, or remove them. The npubs are all this browser has left of those
+          accounts.
         </p>
       )}
 

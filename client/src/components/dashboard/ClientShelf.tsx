@@ -45,7 +45,7 @@ export function ClientShelf({ expanded, onNavigate }: { expanded: boolean; onNav
               has FAILED, where a "while you wait" framing would be wrong. */}
           <SectionHeader kicker="Supported clients" />
           <p className="text-slate-500 dark:text-slate-400">
-            Your scores publish over NIP-85 — they show up in the Nostr apps you already read.
+            Your scores are published over NIP-85, so these Nostr apps can show them.
           </p>
           <SupportedClientsGrid testIdPrefix="dashboard-app" />
         </>

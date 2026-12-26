@@ -199,7 +199,7 @@ describe("TrustReviews composer", () => {
     fireEvent.click(options[1]);
     expect(options[1]).toHaveAttribute("aria-checked", "true");
     expect(options[0]).toHaveAttribute("aria-checked", "false");
-    expect(composer).toHaveTextContent("Public — anyone can see your review");
+    expect(composer).toHaveTextContent("Public. Anyone can see your review");
     expect(composer).not.toHaveTextContent(/relays/);
     expect(composer).not.toHaveTextContent("/500");
     fireEvent.change(screen.getByTestId("vouch-text"), { target: { value: "Met at the conference." } });

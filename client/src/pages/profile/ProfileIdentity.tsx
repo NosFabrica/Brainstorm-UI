@@ -124,7 +124,7 @@ export function ProfileIdentity({
                   variant="secondary"
                   className="self-center border border-brand-accent/30 bg-brand-accent/10 text-[10px] font-bold uppercase tracking-wider text-brand-deep"
                   data-testid="badge-brainstorm-assistant"
-                  title="This is your Brainstorm Assistant — a bot that publishes your scores to Nostr."
+                  title="This is your Brainstorm Assistant, a bot that publishes your scores to Nostr."
                 >
                   <span className="mr-1 inline-block h-1.5 w-1.5 rounded-full bg-brand-accent" />
                   Brainstorm Assistant

@@ -141,7 +141,7 @@ export function SocialContextCard({
               <div>
                 <div
                   className={`flex items-center justify-between px-3 py-2.5 sm:px-4 sm:py-3.5 ${rbExpandable ? "cursor-pointer transition-all duration-200 hover:bg-brand-primary/10 dark:hover:bg-brand-primary/[0.06]" : "cursor-help"}`}
-                  title="A stronger negative signal than muting. Reports indicate someone flagged this account for harmful or inappropriate behavior."
+                  title="A stronger negative signal than muting. A report means someone says this account's behavior is harmful or inappropriate."
                   onClick={rbExpandable ? () => toggleSection("reported_by") : undefined}
                   data-testid="metric-profile-reported-by"
                 >

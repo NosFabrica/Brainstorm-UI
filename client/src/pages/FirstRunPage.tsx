@@ -208,7 +208,7 @@ export default function FirstRunPage() {
       recordNip85Consent(pubkey, true);
       toast({
         title: "Your follows weren't saved",
-        description: "Finish it from your account setup — it takes a moment.",
+        description: "You can finish this in your account setup.",
         action: (
           <ToastAction altText="Finish setup" onClick={() => navigate("/setup")}>
             Finish setup
@@ -372,7 +372,7 @@ export default function FirstRunPage() {
                 We found the <b className="text-slate-900 dark:text-slate-100">{followCount.toLocaleString()} people</b>{" "}
                 you already follow.
               </span>{" "}
-              Brainstorm ranks your search through them — nothing to rebuild.
+              Brainstorm ranks your search through them.
             </Lead>
             <div className="mt-8 flex items-center gap-3 rounded-2xl bg-slate-50 p-5 dark:bg-slate-900">
               <Users className="h-6 w-6 shrink-0 text-brand-primary" />
@@ -385,8 +385,8 @@ export default function FirstRunPage() {
 
         {step === "done" && (
           <>
-            <Title>You're all set.</Title>
-            <Lead>Here's what's ready for you.</Lead>
+            <Title>Your account is ready.</Title>
+            <Lead>Here's where things stand.</Lead>
             <ul className="mt-8 space-y-3" aria-live="polite">
               <ReadyLine
                 state={assistantReady ? "done" : assistantStalled ? "next" : "working"}
@@ -399,7 +399,7 @@ export default function FirstRunPage() {
                 }
                 detail={
                   assistantStalled
-                    ? "Finishes setting up later — you'll find it under Account."
+                    ? "It'll finish setting up later. You'll find it under Account."
                     : "Works for you in the background."
                 }
                 testid="ready-assistant"
@@ -429,7 +429,7 @@ export default function FirstRunPage() {
                 <ReadyLine
                   state="next"
                   title="Your trust scores start calculating"
-                  detail="About 5 minutes — search works right away."
+                  detail="About 5 minutes. Search works right away."
                   testid="ready-scores"
                 />
               </ol>

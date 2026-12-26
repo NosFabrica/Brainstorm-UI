@@ -91,8 +91,8 @@ export function ShareOgCard({
         {/* What the score means — credibility for a first-time recipient. */}
         <div className="text-[3cqw] font-medium leading-snug text-slate-500">
           {hasScore
-            ? "Scored by real human connections, not an algorithm."
-            : "Reputation from real human connections — not an algorithm."}
+            ? "Worked out from who people follow, mute and report."
+            : "Scores are worked out from who people follow, mute and report."}
         </div>
       </div>
     </div>

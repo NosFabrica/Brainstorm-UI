@@ -200,7 +200,7 @@ export const TIER_FEATURES: Record<string, FeatureDef> = {
   },
   "assistant-rules": {
     key: "assistant-rules",
-    label: "Tell it what to watch for — and how loudly to tell you",
+    label: "Tell it what to watch for, and how loudly to tell you",
     status: "planned",
     theme: "assistant",
     started: true,

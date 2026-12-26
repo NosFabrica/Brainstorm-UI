@@ -205,7 +205,9 @@ describe("ActivateBrainstormPage — naming the Assistant that holds the rank du
     expect(screen.getByTestId("text-activate-page-replace-warning")).toHaveTextContent(
       "replaces Pip's Brainstorm Assistant",
     );
-    expect(screen.getByTestId("button-activate-page-later")).toHaveTextContent("keep Pip's Brainstorm Assistant");
+    expect(screen.getByTestId("button-activate-page-later")).toHaveTextContent(
+      "Keep Pip's Brainstorm Assistant for now",
+    );
   });
 
   it("shows the name alone when its NIP-05 doesn't verify — no unproven site", () => {

@@ -334,7 +334,7 @@ describe("FirstRun (the questions before a reader's first paper)", () => {
     addTo("Teams", "Chicago Bulls");
     expect(within(sketch).getByTestId("first-run-sketch-teams")).toHaveTextContent("Chicago Bulls");
     expect(screen.getByRole("heading", { level: 1 }).nextElementSibling).toHaveTextContent(
-      "For a box of what the people you trust said about them.",
+      "What the people you trust said about them gets its own box.",
     );
     expect(screen.getByTestId("first-run-not-yet")).toHaveTextContent(
       "Papers you print here use this, so it shows in a paper you publish. Your Assistant and Amethyst don't use it yet.",

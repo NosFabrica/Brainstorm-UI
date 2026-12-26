@@ -120,7 +120,7 @@ export function SetupProgressCard({
           className="inline-flex items-center gap-1 text-[13px] font-semibold text-brand-link hover:underline"
           data-testid="link-finish-setup"
         >
-          Finish Setting Up Your Account
+          Finish setting up your account
           <ArrowRight className="h-3.5 w-3.5" />
         </button>
       </div>

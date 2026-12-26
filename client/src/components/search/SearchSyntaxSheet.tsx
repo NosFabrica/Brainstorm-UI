@@ -75,7 +75,7 @@ export function SearchSyntaxSheet({ open, onOpenChange }: { open: boolean; onOpe
 
           <Section
             title="People"
-            intro="Start typing a name after the colon and pick from the list — the box writes the key, and draws the person."
+            intro="Start typing a name after the colon and pick from the list. The box fills in the key and shows the person."
             rows={[
               { token: "from:", em: "npub1…", what: "Only what that person wrote." },
               { token: "to:", em: "npub1…", what: "Only events that mention them." },
@@ -84,7 +84,7 @@ export function SearchSyntaxSheet({ open, onOpenChange }: { open: boolean; onOpe
                 em: "note1…",
                 what: (
                   <>
-                    Only events that cite that event — its replies, its reactions, the labels written on it. An{" "}
+                    Only events that cite that event: its replies, its reactions, the labels written on it. An{" "}
                     <code className="font-mono text-[12px]">naddr1…</code> asks the same about an article, an app or a
                     list.
                   </>
@@ -101,7 +101,7 @@ export function SearchSyntaxSheet({ open, onOpenChange }: { open: boolean; onOpe
               {
                 token: "until:",
                 em: "2026-08-06",
-                what: "Written that day or before — the whole of it, midnight to midnight.",
+                what: "Written that day or before, up to midnight at the end of it.",
               },
             ]}
           />
@@ -124,7 +124,7 @@ export function SearchSyntaxSheet({ open, onOpenChange }: { open: boolean; onOpe
                 em: "review/app",
                 what: (
                   <>
-                    The NIP-32 labels carrying that mark — the labels themselves, not what they name. Add a{" "}
+                    The NIP-32 labels with that mark. You get the labels, not the things they&apos;re on. Add a{" "}
                     <code className="font-mono text-[12px]">to:</code> to read the ones written on one thing.
                   </>
                 ),
@@ -132,7 +132,7 @@ export function SearchSyntaxSheet({ open, onOpenChange }: { open: boolean; onOpe
               {
                 token: "group:",
                 em: "id",
-                what: "A NIP-29 relay group. Type a few letters and pick one; the ids are not memorable.",
+                what: "A NIP-29 relay group. Type a few letters and pick one.",
               },
             ]}
           />
@@ -156,16 +156,15 @@ export function SearchSyntaxSheet({ open, onOpenChange }: { open: boolean; onOpe
             title="Kinds"
             intro={
               <>
-                The raw event kinds, for when a tab is not the cut you want. They narrow whatever tab you are on rather
-                than replacing it, so <code className="font-mono text-[12px]">kind:</code> on Articles asks for that
-                kind among articles.
+                The raw event kinds, for when no tab is what you want. They narrow the tab you&apos;re on, so{" "}
+                <code className="font-mono text-[12px]">kind:</code> on Articles asks for that kind among articles.
               </>
             }
             rows={[
               {
                 token: "kind:",
                 em: "30023",
-                what: "Only events of that kind — drawn by name where this app has a word for it.",
+                what: "Only events of that kind. The box shows its name where this app has one.",
               },
               {
                 token: "kind:video",
@@ -179,12 +178,7 @@ export function SearchSyntaxSheet({ open, onOpenChange }: { open: boolean; onOpe
               },
               {
                 token: "spec:",
-                what: (
-                  <>
-                    The NIP definitions themselves (kind 30817) — the word for the kind, since nobody remembers the
-                    number.
-                  </>
-                ),
+                what: <>The NIP definitions themselves (kind 30817), so you don&apos;t have to remember the number.</>,
               },
             ]}
           />
@@ -194,6 +188,7 @@ export function SearchSyntaxSheet({ open, onOpenChange }: { open: boolean; onOpe
             intro={
               <>
                 These reach the relay as typed. The <b>Filters</b> button writes all but{" "}
+                <code className="font-mono text-[12px]">sort:text</code> and{" "}
                 <code className="font-mono text-[12px]">observer:</code>.
               </>
             }
@@ -203,24 +198,24 @@ export function SearchSyntaxSheet({ open, onOpenChange }: { open: boolean; onOpe
                 token: "sort:rank",
                 what: (
                   <>
-                    Most trusted authors first. <code className="font-mono text-[12px]">sort:rank:asc</code> turns it
-                    upside down.
+                    Most trusted authors first. <code className="font-mono text-[12px]">sort:rank:asc</code> reverses
+                    it.
                   </>
                 ),
               },
               { token: "sort:followers", what: "Most followed authors first." },
               {
                 token: "sort:text",
-                what: "Text match alone, trust not consulted. With none of these you get the default: best match.",
+                what: "Text match alone, ignoring trust. With none of these you get the default: best match.",
               },
               {
                 token: "observer:",
                 em: "npub1…",
                 what: (
                   <>
-                    Rank through <b>that</b> pubkey's web of trust instead of your own. Signing in does this for you;
-                    typing this is how you look through somebody else's eyes, which is a debugging tool more than a
-                    daily one. Trust scores are public, so it needs no signature.
+                    Rank through <b>that</b> pubkey's web of trust instead of your own. Signing in already uses yours,
+                    so this is for seeing the results somebody else would get, mostly when debugging. Trust scores are
+                    public, so it needs no signature.
                   </>
                 ),
               },
@@ -228,17 +223,16 @@ export function SearchSyntaxSheet({ open, onOpenChange }: { open: boolean; onOpe
                 token: "include:spam",
                 what: (
                   <>
-                    Lift the trust floor: also show what your web of trust does not rank. It is also how a search with
-                    no lens at all asks for the whole corpus — this relay answers a read that names neither with
-                    <code className="font-mono text-[12px]"> auth-required:</code> rather than quietly handing over an
-                    unranked index.
+                    Lift the trust floor: also show what your web of trust does not rank. It&apos;s also how a search
+                    with no observer asks for everything. Signed out, a search that names neither gets{" "}
+                    <code className="font-mono text-[12px]">auth-required:</code> from this relay and no results.
                   </>
                 ),
               },
               {
                 token: "filter:rank:gte:",
                 em: "50",
-                what: "Raise it instead — drop authors ranking below that, 0 to 100.",
+                what: "Raise it instead: drop authors ranking below that, 0 to 100.",
               },
             ]}
           />
@@ -254,8 +248,8 @@ export function SearchSyntaxSheet({ open, onOpenChange }: { open: boolean; onOpe
 
           <p className="rounded-xl bg-slate-50 p-3 text-[13px] leading-relaxed text-slate-600 dark:bg-slate-800/50 dark:text-slate-300">
             Everything above combines, in any order:{" "}
-            <Tok token="#nostr from:" em="npub1…" tail=" since:2026-01-01 sort:recent" />. The prefixes are filters, not
-            words — they are lifted out of the query before the text is matched. The rest is{" "}
+            <Tok token="#nostr from:" em="npub1…" tail=" since:2026-01-01 sort:recent" />. The prefixes are filters:
+            they&apos;re taken out of the query before the text is matched. The rest is{" "}
             <a
               href="https://github.com/nostr-protocol/nips/blob/master/50.md"
               target="_blank"

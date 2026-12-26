@@ -124,7 +124,7 @@ function describe(entry: MapEntry, group: DutyGroup): Pick<Duty, "level" | "titl
       return {
         level: "Scope",
         title: "All Concept headers",
-        what: "my Concept Graph — my DList headers and the items filed under them, except where this Map says otherwise.",
+        what: "my Concept Graph (my DList headers and the items filed under them), except where this Map says otherwise.",
       };
     }
     if (entry.norm === "39999") {

@@ -322,7 +322,7 @@ describe("Kind-38000 pages: prediction market, ballot", () => {
     page(market());
     expect(screen.getByTestId("thing-page-title")).toHaveTextContent("Fewer than 140 blocks today?");
     expect(screen.getByTestId("thing-page-market")).toHaveTextContent("Resolved");
-    expect(screen.getByTestId("thing-page-market")).toHaveTextContent("Demo network — play money");
+    expect(screen.getByTestId("thing-page-market")).toHaveTextContent("Demo network · play money");
     expect(within(screen.getByTestId("thing-page-outcomes")).getByText("NO")).toBeInTheDocument();
     const terms = screen.getByTestId("thing-page-terms");
     expect(terms).toHaveTextContent("Resolved asNO");

@@ -177,7 +177,7 @@ export function FundraiserHero({
                 {detail.zapGoal ? (
                   <span>Counting zaps…</span>
                 ) : (
-                  <span>Raised on-chain — progress isn&apos;t on Nostr</span>
+                  <span>Raised on-chain, so progress isn&apos;t on Nostr</span>
                 )}
                 {detail.deadline !== null && <span>{deadlineWords(detail.deadline)}</span>}
               </p>
@@ -275,7 +275,7 @@ export function FundraiserSections({ event, detail }: { event: PageEvent; detail
       {result === undefined ? (
         <SectionNote>Looking for zaps…</SectionNote>
       ) : gifts.length === 0 ? (
-        <SectionNote>No zaps yet — be the first.</SectionNote>
+        <SectionNote>No zaps yet.</SectionNote>
       ) : (
         <ul className="divide-y divide-slate-100 rounded-2xl border border-slate-200 bg-white dark:divide-slate-800 dark:border-slate-800 dark:bg-slate-900">
           {gifts.slice(0, 60).map((g) => {

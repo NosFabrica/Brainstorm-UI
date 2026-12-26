@@ -206,7 +206,7 @@ export default function AlertsPage() {
             className="text-2xl font-bold tracking-tight text-slate-900 dark:text-slate-100"
             style={{ fontFamily: "var(--font-display)" }}
           >
-            Network Alerts
+            Network alerts
           </h1>
         </div>
         <p className="mb-6 text-sm text-slate-500 dark:text-slate-400">
@@ -317,7 +317,7 @@ export default function AlertsPage() {
                 className="mt-1 text-[11px] leading-relaxed text-amber-600 dark:text-amber-500"
                 data-testid="alerts-local-only"
               >
-                Saved on this device only — we couldn't save your ignore list to your account, so it won't follow you to
+                Saved on this device only. We couldn't save your ignore list to your account, so it won't follow you to
                 your other devices.
               </p>
             )}
@@ -354,7 +354,7 @@ export default function AlertsPage() {
                 : viewingIgnored
                   ? "You haven't ignored anyone."
                   : ignoredCount > 0
-                    ? `Nothing needs your attention — ${ignoredCount} ignored ${ignoredCount === 1 ? "account is" : "accounts are"} in the Ignored tab.`
+                    ? `Nothing needs your attention. ${ignoredCount} ignored ${ignoredCount === 1 ? "account is" : "accounts are"} in the Ignored tab.`
                     : scope === "extended"
                       ? "Nothing flagged in your extended reach."
                       : "None of the people you follow are flagged."}
@@ -367,7 +367,7 @@ export default function AlertsPage() {
                 data-testid="alerts-empty-extended-link"
               >
                 <Eye className="h-3.5 w-3.5" />
-                {extendedCount} flagged further out — we're watching →
+                {extendedCount} flagged further out →
               </button>
             )}
           </div>
@@ -418,7 +418,7 @@ export default function AlertsPage() {
           <AlertDialogHeader>
             <AlertDialogTitle>Ignore {rows.length} accounts?</AlertDialogTitle>
             <AlertDialogDescription>
-              This batch includes accounts you follow. Ignoring just hides them from your alerts — it doesn't report
+              This batch includes accounts you follow. Ignoring just hides them from your alerts. It doesn't report
               them, mute them, or tell anyone, and they'll show up again if a lot more people report them. You can undo
               right after.
             </AlertDialogDescription>

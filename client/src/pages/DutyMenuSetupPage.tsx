@@ -60,7 +60,7 @@ function Report({ result }: { result: DutyMenuPublishResult }) {
             <X className="h-3.5 w-3.5 text-red-600" aria-label="Failed" />
           )}
           <span className="break-all font-mono text-slate-600 dark:text-slate-300">{r.url}</span>
-          {r.message && <span className="text-slate-500 dark:text-slate-400">— {r.message}</span>}
+          {r.message && <span className="text-slate-500 dark:text-slate-400">· {r.message}</span>}
         </li>
       ))}
     </ul>
@@ -116,8 +116,8 @@ export default function DutyMenuSetupPage() {
             Duty Menu
           </h1>
           <p className="mt-3 text-sm leading-relaxed text-slate-600 dark:text-slate-300" data-testid="duty-menu-intro">
-            Your Assistant&rsquo;s Duty Menu tells other apps what it can do for you. Your Assistant signs it &mdash;
-            one tap.
+            Your Assistant&rsquo;s Duty Menu tells other apps what it can do for you. You publish it with one tap, and
+            your Assistant signs it.
           </p>
         </div>
 

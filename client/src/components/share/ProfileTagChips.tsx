@@ -106,7 +106,7 @@ export function ProfileTagChips({
           <Chip
             key={tag.key}
             tone={onlySelfDeclared(tag) ? "slate" : tag.myStance === "apply" ? "accent" : "brand"}
-            title={(tag.description ? `${who} — ${tag.description}` : who) + stanceNote + pendingNote}
+            title={(tag.description ? `${who} · ${tag.description}` : who) + stanceNote + pendingNote}
             data-testid="share-tag-chip"
             data-self-declared={onlySelfDeclared(tag) ? "true" : undefined}
             data-counted={tag.counted ? "true" : "false"}

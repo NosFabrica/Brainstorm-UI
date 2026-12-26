@@ -33,12 +33,12 @@ const EXTENSIONS = [
     name: "Alby",
     url: "https://getalby.com/",
     description:
-      "A popular browser extension that stores your account and signs you in securely — nothing to copy or paste.",
+      "A popular browser extension that stores your account and signs you in, so there's nothing to copy or paste.",
   },
   {
     name: "nos2x",
     url: "https://chromewebstore.google.com/detail/nos2x/kpgefcfmnafjgpblomihpgmejjdanjjp",
-    description: "A lightweight Chrome extension that signs you in securely so you never have to paste your key.",
+    description: "A Chrome extension that signs you in, so you never have to paste your key.",
   },
 ];
 
@@ -168,7 +168,7 @@ export function KeySignInModal({
       await setRecoveryPassword(backupPassword);
       onLoginSuccess();
     } catch {
-      setSecretKeyError("Couldn't re-encrypt your key. Your backup is unchanged — carry on.");
+      setSecretKeyError("Couldn't re-encrypt your key. Your backup is unchanged, so you can carry on.");
     } finally {
       setSubmitting(false);
     }
@@ -217,10 +217,10 @@ export function KeySignInModal({
         {importedCost !== null && (
           <div className="space-y-3" data-testid="pane-work-factor">
             <p className="text-sm leading-relaxed text-muted-foreground">
-              Unlocking it takes {2 ** (importedCost - BACKUP_LOGN)}× the work Brainstorm asks for, every time — slow on
-              a phone. We can re-encrypt your key here at our own setting, using the same password. That's less
-              protection than whoever made this backup chose, so it's yours to decide; the file you already have is
-              unchanged either way.
+              Unlocking it takes {2 ** (importedCost - BACKUP_LOGN)}× the work Brainstorm asks for, every time, and
+              that's slow on a phone. We can re-encrypt your key here at our own setting, using the same password.
+              That's less protection than whoever made this backup chose, so it's yours to decide. The file you already
+              have is unchanged either way.
             </p>
             {secretKeyError && (
               <Alert variant="destructive" data-testid="text-remint-error">
@@ -372,7 +372,7 @@ export function KeySignInModal({
 
             <Alert variant="success" data-testid="warning-nsec-security">
               <ShieldCheck className="h-4 w-4" />
-              <AlertDescription>Your key stays on your device — we never send or store it.</AlertDescription>
+              <AlertDescription>Your key stays on your device. We never send or store it.</AlertDescription>
             </Alert>
 
             <div className="relative">
@@ -418,7 +418,7 @@ export function KeySignInModal({
                 }
                 data-testid={unusableBackup ? "text-backup-unusable" : "text-backup-detected"}
               >
-                {unusableBackup ? UNUSABLE_BACKUP_MESSAGE : "Looks like a backup file — enter its password below."}
+                {unusableBackup ? UNUSABLE_BACKUP_MESSAGE : "Looks like a backup file. Enter its password below."}
               </p>
             )}
 
@@ -465,7 +465,7 @@ export function KeySignInModal({
               <span className="text-xs leading-relaxed text-muted-foreground">
                 <span className="font-semibold text-foreground">Remember me on this device</span>
                 <br />
-                Stay signed in on this browser. Your key is stored only here — never sent to us.
+                Stay signed in on this browser. Your key is stored only here and never sent to us.
               </span>
             </label>
 
@@ -476,7 +476,7 @@ export function KeySignInModal({
                   name="recovery-password"
                   value={recoveryPassword}
                   onChange={(e) => setRecoveryPasswordInput(e.target.value)}
-                  placeholder={`Recovery password — at least ${MIN_RECOVERY_PASSWORD_LENGTH} characters`}
+                  placeholder={`Recovery password (at least ${MIN_RECOVERY_PASSWORD_LENGTH} characters)`}
                   autoComplete="new-password"
                   disabled={submitting}
                   className="h-11"
@@ -503,8 +503,8 @@ export function KeySignInModal({
                   </p>
                 ) : (
                   <p className="text-xs text-muted-foreground" data-testid="text-signin-recovery-hint">
-                    This browser can't store a key on its own, so staying signed in needs a password. There's no reset —
-                    save it in your password manager.
+                    This browser can't store a key on its own, so staying signed in needs a password. There's no reset,
+                    so save it in your password manager.
                   </p>
                 )}
               </div>

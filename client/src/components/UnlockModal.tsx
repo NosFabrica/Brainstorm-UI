@@ -248,7 +248,7 @@ export function UnlockModal() {
             <DialogHeader>
               <DialogTitle>Unlock your account</DialogTitle>
               <DialogDescription>
-                Enter your recovery password to continue. We'll only ask once — it stays unlocked in this tab for the
+                Enter your recovery password to continue. We'll only ask once. It stays unlocked in this tab for the
                 rest of your visit.
               </DialogDescription>
             </DialogHeader>
@@ -327,8 +327,8 @@ export function UnlockModal() {
               <DialogTitle>There's no way to reset it</DialogTitle>
               <DialogDescription>
                 {prompt.passkey
-                  ? "Your recovery password opens your backup, and nobody can reset it — not even us. Your passkey still unlocks this device, and two more things work."
-                  : "Your recovery password is the only thing that opens the copy of your key on this device. Nobody can reset it — not even us. Two things still work."}
+                  ? "Your recovery password opens your backup, and nobody can reset it, not even us. Your passkey still unlocks this device, and two more things work."
+                  : "Your recovery password is the only thing that opens the copy of your key on this device. Nobody can reset it, not even us. Two things still work."}
               </DialogDescription>
             </DialogHeader>
 
@@ -369,7 +369,7 @@ export function UnlockModal() {
             <DialogHeader>
               <DialogTitle>Remove this account?</DialogTitle>
               <DialogDescription>
-                This deletes this browser's copy of the key. If it's your only copy, the account is gone for good —
+                This deletes this browser's copy of the key. If it's your only copy, the account is gone for good and
                 nobody can bring it back.
               </DialogDescription>
               <HeldPurchasesWarning account={localAccountFor(prompt.pubkey)} />

@@ -179,7 +179,7 @@ describe("MessagesSettingsCard notifications", () => {
     as("phone app");
     render(<MessagesSettingsCard />);
     expect(screen.getByText("Notifications", { selector: "label, label *" })).toBeInTheDocument();
-    expect(screen.getByText(/your phone pauses it/)).toBeInTheDocument();
+    expect(screen.getByText(/Your phone pauses it/)).toBeInTheDocument();
     expect(screen.queryByText(/open in a tab/)).toBeNull();
   });
 

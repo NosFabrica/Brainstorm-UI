@@ -1370,7 +1370,7 @@ export const SearchResults = memo(function SearchResults({
                 type="button"
                 aria-haspopup="dialog"
                 aria-label="Search syntax"
-                title="Search syntax — people, days, topics, and the tokens that rank the answer. Shortcut: ?"
+                title="Search syntax: people, days, topics, and how results are ranked. Shortcut: ?"
                 onClick={() => setSyntaxOpen(true)}
                 // Same bare 24px round mark as the perspective control's ⓘ beside it (not a tab: a
                 // tab's underline border pushes the glyph off-centre), pulled in so the pair reads as one.

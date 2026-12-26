@@ -176,7 +176,7 @@ export const oauthApi = {
     if (!response.ok) throw await refusal(response, "Couldn't load your connected apps");
     const body = unwrap(await response.json().catch(() => null));
     const list = Array.isArray(body) ? body : body?.grants;
-    if (!Array.isArray(list)) throw new OAuthRequestError("The list of connected apps came back empty-handed", 200);
+    if (!Array.isArray(list)) throw new OAuthRequestError("The list of connected apps couldn't be read", 200);
     return list.map(grantOf).filter((g): g is OAuthGrant => g !== null);
   },
 

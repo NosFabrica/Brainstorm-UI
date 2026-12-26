@@ -234,7 +234,7 @@ export function BrainstormAssistantCard({
         setShowCelebration(true);
         setTimeout(() => setShowCelebration(false), 3500);
         toast({
-          title: `${name} is live on Nostr!`,
+          title: `${name} is live on Nostr`,
           description: 'Tap "View on Nostr" to say hi to your new sidekick.',
           duration: 6000,
         });
@@ -449,11 +449,11 @@ export function BrainstormAssistantCard({
               <p className="mb-1.5 font-bold text-white">What is this?</p>
               <p className="mb-2">
                 A small bot that publishes <span className="font-semibold text-brand-link">your scores</span> to Nostr,
-                so any compatible client can read them as you.
+                so compatible apps can read them.
               </p>
-              <p className="mb-1 font-bold text-white">It does NOT</p>
-              <p className="mb-2">touch your main Nostr identity, sign on your behalf, or post anything else.</p>
-              <p className="mb-1 font-bold text-white">You stay in control</p>
+              <p className="mb-1 font-bold text-white">It does not</p>
+              <p className="mb-2">touch your main Nostr identity or sign on your behalf.</p>
+              <p className="mb-1 font-bold text-white">Who holds its key</p>
               <p>
                 Brainstorm holds the assistant's signing key so it can publish on your schedule. You can republish or
                 remove it anytime.
@@ -468,7 +468,7 @@ export function BrainstormAssistantCard({
           }
           data-testid={`text-assistant-tagline-${variant}`}
         >
-          {isActive ? sidekickLine(ownDuties) : "Give your scores a voice — one click."}
+          {isActive ? sidekickLine(ownDuties) : "Publish your scores to Nostr with one click."}
         </p>
 
         {isActive ? (
@@ -590,7 +590,7 @@ export function BrainstormAssistantCard({
                     data-testid={`row-assistant-last-calc-${variant}`}
                   >
                     <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 dark:text-slate-500">
-                      Last attestation run
+                      Scores last calculated
                     </span>
                     <span className="text-[11px] text-slate-600 dark:text-slate-300">{formatRelative(lastCalcTs)}</span>
                   </div>
@@ -702,7 +702,7 @@ export function BrainstormAssistantCard({
               data-testid={`text-assistant-safety-${variant}`}
             >
               This <span className="font-semibold text-slate-700 dark:text-slate-200">does not</span> affect your main
-              Nostr identity — Brainstorm publishes from a dedicated assistant key.
+              Nostr identity. Brainstorm publishes from a dedicated assistant key.
             </p>
 
             {error && (

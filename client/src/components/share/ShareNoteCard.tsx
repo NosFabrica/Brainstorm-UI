@@ -387,7 +387,7 @@ export const ShareNoteCard = memo(function ShareNoteCard({
                 </div>
                 <TierTile score01={effectiveAuthorScore} pov="global" caption="Verification Score" className="mt-3" />
                 <p className="mt-2.5 text-[11px] leading-snug text-slate-400 dark:text-slate-500">
-                  Ranked into this topic by trusted accounts — not follower counts.
+                  Worked out from who people follow, mute and report.
                 </p>
               </HoverCardContent>
             )}

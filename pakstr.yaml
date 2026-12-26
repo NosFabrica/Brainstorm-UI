@@ -17,7 +17,7 @@ app:
   # CI writes both from the commit count on main; these are for local dry runs.
   versionName: "0.0.0" # REQUIRED. Human-readable version.
   versionCode: 1 # REQUIRED. Monotonic integer.
-  description: "Build trust scores from your own connections — not an algorithm. The decentralized Web of Trust layer for Nostr." # OPTIONAL.
+  description: "Search Nostr through the people you trust. Brainstorm ranks people and posts by who you follow, who they follow, and who gets muted or reported." # OPTIONAL.
   icon: ./dist/icons/icon-512.png # OPTIONAL. Resolved relative to this file.
   # splash:                          # OPTIONAL.
   #   image: ./splash.png

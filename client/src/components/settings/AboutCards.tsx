@@ -25,7 +25,7 @@ export function ContactCard() {
               style={{ fontFamily: "var(--font-display)" }}
               data-testid="text-contact-support-title"
             >
-              Contact & Support
+              Contact & support
             </h2>
             <p className="text-xs text-slate-500 dark:text-slate-400" data-testid="text-contact-support-subtitle">
               Developer outreach and general inquiries
@@ -49,10 +49,10 @@ export function ContactCard() {
                   style={{ fontFamily: "var(--font-display)" }}
                   data-testid="text-list-client-title"
                 >
-                  List Your Client
+                  List your client
                 </h3>
                 <p className="text-xs text-slate-500 dark:text-slate-400" data-testid="text-list-client-subtitle">
-                  Get featured on Brainstorm
+                  For client developers
                 </p>
               </div>
             </div>
@@ -60,8 +60,8 @@ export function ContactCard() {
               className="mb-4 text-sm leading-relaxed text-slate-600 dark:text-slate-300"
               data-testid="text-list-client-description"
             >
-              Built a Nostr client that supports NIP-85? Get your app featured on our Supported Clients showcase — free
-              promotion to our growing user base.
+              Built a Nostr client that supports NIP-85? Email us and ask to be listed with our supported clients. It's
+              free.
             </p>
             <a
               href="mailto:support@nosfabrica.com?subject=NIP-85%20Client%20Listing"
@@ -90,7 +90,7 @@ export function ContactCard() {
                   style={{ fontFamily: "var(--font-display)" }}
                   data-testid="text-get-in-touch-title"
                 >
-                  Get in Touch
+                  Get in touch
                 </h3>
                 <p className="text-xs text-slate-500 dark:text-slate-400" data-testid="text-get-in-touch-subtitle">
                   Questions, feedback, or support
@@ -101,7 +101,7 @@ export function ContactCard() {
               className="mb-4 text-sm leading-relaxed text-slate-600 dark:text-slate-300"
               data-testid="text-get-in-touch-description"
             >
-              Have questions, feedback, or need help with Brainstorm? We'd love to hear from you.
+              Email us about anything to do with Brainstorm.
             </p>
             <a
               href="mailto:support@nosfabrica.com?subject=Brainstorm%20Support"
@@ -139,7 +139,7 @@ export function AboutCard() {
               NosFabrica
             </h2>
             <p className="text-xs text-slate-500 dark:text-slate-400" data-testid="text-about-subtitle">
-              Weaving the fabric of Nostr
+              The team behind Brainstorm
             </p>
           </div>
         </div>
@@ -149,8 +149,8 @@ export function AboutCard() {
           className="mb-4 text-sm leading-relaxed text-slate-600 dark:text-slate-300"
           data-testid="text-about-description"
         >
-          NosFabrica builds the open-source, scalable Web of Trust engines that power a safer, cleaner Nostr. We analyze
-          raw network signals and turn them into clear, reliable scores.
+          NosFabrica builds open-source Web of Trust software for Nostr. We work out scores from who people follow, mute
+          and report.
         </p>
 
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
@@ -223,8 +223,8 @@ export function AboutCard() {
 
         <div className="mt-4 flex items-center justify-between border-t border-slate-100 pt-3 dark:border-slate-800/60">
           <p className="text-[11px] text-slate-500 dark:text-slate-400" data-testid="text-about-copyright">
-            <span className="font-semibold text-slate-500 dark:text-slate-400">Brainstorm</span> by NosFabrica —
-            open-source under AGPL-3.0 license
+            <span className="font-semibold text-slate-500 dark:text-slate-400">Brainstorm</span> by NosFabrica, open
+            source under the AGPL-3.0 license
           </p>
           <span
             className="rounded-full border border-slate-100 bg-slate-50 px-2 py-0.5 font-mono text-[10px] text-slate-300 dark:border-slate-800/60 dark:bg-slate-900 dark:text-slate-600"

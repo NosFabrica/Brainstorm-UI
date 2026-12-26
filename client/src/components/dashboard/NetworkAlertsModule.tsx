@@ -119,7 +119,7 @@ export function useAlertActions(observer: string, current?: { pubkey: string; ve
         // so the toast leads with what it does NOT do.
         title: `Ignored ${name}`,
         description:
-          "Hidden from your alerts. Nothing was reported, muted, or shared \u2014 and they'll show up again if a lot more people report them.",
+          "Hidden from your alerts. Nothing was reported, muted, or shared. They'll show up again if a lot more people report them.",
         duration: 6000,
         action: (
           <ToastAction altText="Undo ignore" onClick={() => setIgnored(unignoreAlert(observer, pubkey))}>
@@ -190,7 +190,7 @@ export function useAlertActions(observer: string, current?: { pubkey: string; ve
       {
         title: `Ignored ${items.length} ${items.length === 1 ? "account" : "accounts"}${scopeLabel ? ` in ${scopeLabel}` : ""}`,
         description:
-          "Hidden from your alerts. Nothing was reported, muted, or shared — and they'll show up again if a lot more people report them.",
+          "Hidden from your alerts. Nothing was reported, muted, or shared. They'll show up again if a lot more people report them.",
         duration: 8000,
         action: (
           <ToastAction altText="Undo ignore all" onClick={() => setIgnored(unignoreMany(observer, keys))}>
@@ -549,7 +549,7 @@ export function AlertRow({
             data-testid="network-alert-why"
           >
             {escalatedFrom != null
-              ? `You ignored this at ${escalatedFrom} reports — now ${entry.verifiedReporterCount}`
+              ? `You ignored this at ${escalatedFrom} reports. It has ${entry.verifiedReporterCount} now`
               : `${entry.verifiedReporterCount} verified reports${entry.verifiedMuterCount > 0 ? ` · muted by ${entry.verifiedMuterCount}` : ""}`}{" "}
             · why?
           </button>

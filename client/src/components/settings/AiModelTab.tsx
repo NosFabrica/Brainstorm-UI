@@ -255,7 +255,7 @@ function Hero({
                 </button>
               </TooltipTrigger>
               <TooltipContent className="max-w-60">
-                Use a key with a spending limit — every app you sign into can use it.
+                Use a key with a spending limit. Every app you sign into can use it.
               </TooltipContent>
             </Tooltip>
           </div>

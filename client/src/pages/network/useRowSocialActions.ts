@@ -12,8 +12,8 @@ export function useRowSocialActions(social: ReturnType<typeof useSocialActions>)
       if (result.success) toast({ title: "Followed", description: "Added to your contact list" });
       else
         toast({
-          title: "Error",
-          description: result.error || "Follow failed",
+          title: "Couldn't follow",
+          description: result.error || "Please try again.",
           variant: "destructive",
         });
       return result;
@@ -32,8 +32,8 @@ export function useRowSocialActions(social: ReturnType<typeof useSocialActions>)
         });
       else
         toast({
-          title: "Error",
-          description: result.error || "Unfollow failed",
+          title: "Couldn't unfollow",
+          description: result.error || "Please try again.",
           variant: "destructive",
         });
       return result;
@@ -48,8 +48,8 @@ export function useRowSocialActions(social: ReturnType<typeof useSocialActions>)
       if (result.success) toast({ title: "Muted", description: "Added to your mute list" });
       else
         toast({
-          title: "Error",
-          description: result.error || "Mute failed",
+          title: "Couldn't mute",
+          description: result.error || "Please try again.",
           variant: "destructive",
         });
       return result;
@@ -64,8 +64,8 @@ export function useRowSocialActions(social: ReturnType<typeof useSocialActions>)
       if (result.success) toast({ title: "Unmuted", description: "Removed from your mute list" });
       else
         toast({
-          title: "Error",
-          description: result.error || "Unmute failed",
+          title: "Couldn't unmute",
+          description: result.error || "Please try again.",
           variant: "destructive",
         });
       return result;

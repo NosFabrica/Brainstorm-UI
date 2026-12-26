@@ -65,8 +65,8 @@ export function ShareProfileModal({
       heading={invite ? "Invite to Brainstorm" : "Share this profile"}
       description={
         invite
-          ? "Share your link — when someone joins through it, they start connected to you."
-          : "Reputation scored by real connections — not an algorithm."
+          ? "Share your link. When someone joins through it, they start connected to you."
+          : "Scores are worked out from who people follow, mute and report."
       }
       openLink={!onOwnPage}
       preview={

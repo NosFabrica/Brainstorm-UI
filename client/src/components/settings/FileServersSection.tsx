@@ -72,7 +72,7 @@ export function FileServersSection({ pubkey }: { pubkey: string }) {
         <ul className="flex flex-col divide-y divide-border rounded-xl border border-border">
           {servers.length === 0 && (
             <li className="px-3 py-2.5 text-xs text-slate-500">
-              None yet — files go to {ENCRYPTED_BLOSSOM_SERVERS.map(host).join(" or ")}.
+              None yet. Files go to {ENCRYPTED_BLOSSOM_SERVERS.map(host).join(" or ")}.
             </li>
           )}
           {servers.map((url) => (

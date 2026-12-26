@@ -1071,7 +1071,7 @@ function NoteRow({ event, author, score, query, engagement, showType = true }: S
   const body = ownLine ?? genericBody;
   const shapeLine =
     shape?.kind === "encrypted"
-      ? "Encrypted — only its owner can read it"
+      ? "Encrypted, so we can't show it"
       : shape?.kind === "json"
         ? `Structured data · ${shape.fields} ${shape.fields === 1 ? "field" : "fields"}`
         : null;

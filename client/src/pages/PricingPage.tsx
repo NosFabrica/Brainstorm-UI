@@ -60,7 +60,7 @@ export default function PricingPage() {
             This Brainstorm doesn't offer paid plans
           </h1>
           <p className="mt-3 text-sm text-slate-600 dark:text-slate-300">
-            You're on a self-hosted instance — every feature here is simply on.
+            You're on a self-hosted instance, so every feature here is on.
           </p>
         </div>
       </InfoPageLayout>
@@ -147,7 +147,7 @@ export default function PricingPage() {
         </p>
 
         <p className="mt-10 max-w-2xl text-xs leading-relaxed text-slate-400 dark:text-slate-500">
-          Cancel any time — a paid plan runs to the end of the period you've paid for. Payments are handled by Flash; we
+          Cancel any time. A paid plan runs to the end of the period you've paid for. Payments are handled by Flash; we
           never see your card details.
         </p>
       </div>

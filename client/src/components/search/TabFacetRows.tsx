@@ -135,12 +135,12 @@ export function TabFacetRows({
           </FacetRow>
           {eventsFellBack && (
             <p className="mt-1 px-1 text-xs text-slate-400 dark:text-slate-500" data-testid="event-facets-note">
-              No upcoming events for this search — showing past events.
+              No upcoming events for this search. Showing past events.
             </p>
           )}
           {displayHits.length === 0 && !eventsFellBack && (
             <p className="mt-1 px-1 text-xs text-slate-400 dark:text-slate-500" data-testid="event-facets-empty">
-              No {EVENT_WHEN_LABELS[effectiveWhen].toLowerCase()} events here — try another window.
+              No {EVENT_WHEN_LABELS[effectiveWhen].toLowerCase()} events here. Try a different time range.
             </p>
           )}
         </div>

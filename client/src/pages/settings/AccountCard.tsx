@@ -100,7 +100,7 @@ export function AccountCard({
             <p className="mb-0.5 flex items-center gap-1 text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
               Your public ID
               <InfoHint label="About your public ID">
-                Your public address on the network (your "npub") — safe to share with anyone.
+                Your public address on the network (your "npub"). It's safe to share with anyone.
               </InfoHint>
             </p>
             <p className="truncate font-mono text-xs text-slate-600 dark:text-slate-300">{user.npub}</p>
@@ -151,8 +151,8 @@ export function AccountCard({
                 </label>
                 <p className="mb-2 text-xs text-slate-500 dark:text-slate-400">
                   {needsRecoveryPassword
-                    ? "Choose a recovery password. It encrypts your backup file and unlocks your account — keep it safe, no one can reset it."
-                    : "Your encrypted backup file, ready to download. It opens with the recovery password you already chose — this file plus that password is how you sign in on another device."}
+                    ? "Choose a recovery password. It encrypts your backup file and unlocks your account. Keep it safe, because no one can reset it."
+                    : "Your encrypted backup file, ready to download. It opens with the recovery password you already chose. You sign in on another device with this file plus that password."}
                 </p>
                 {needsRecoveryPassword && (
                   <>
@@ -161,7 +161,7 @@ export function AccountCard({
                       type="password"
                       value={backupPass}
                       onChange={(e) => setBackupPass(e.target.value)}
-                      placeholder="Password — at least 8 characters"
+                      placeholder="Password (at least 8 characters)"
                       autoComplete="new-password"
                       className={inputCls}
                       data-testid="input-account-backup-password"
@@ -308,8 +308,8 @@ export function AccountCard({
                   )}
                 </button>
                 <InfoHint label="About your recovery key">
-                  This is the password-equivalent for your account (your "nsec"). Anyone with it has full control —
-                  never share it.
+                  This is the password-equivalent for your account (your "nsec"). Anyone with it has full control. Never
+                  share it.
                 </InfoHint>
               </div>
             )}

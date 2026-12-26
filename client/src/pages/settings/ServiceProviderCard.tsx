@@ -66,7 +66,7 @@ export function ServiceProviderCard({
               style={{ fontFamily: "var(--font-display)" }}
               data-testid="text-sp-title"
             >
-              Service Provider
+              Service provider
             </h2>
             <p className="text-xs text-slate-500 dark:text-slate-400" data-testid="text-sp-subtitle">
               NIP-85 declaration
@@ -179,7 +179,7 @@ export function ServiceProviderCard({
                     className="mt-1 text-xs font-bold text-red-700 underline"
                     data-testid="button-sp-republish-retry"
                   >
-                    Retry — sends the same signed update, no new signature
+                    Retry with the same signature
                   </button>
                 )}
               </div>
@@ -190,7 +190,7 @@ export function ServiceProviderCard({
                 className="rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2"
                 data-testid="alert-sp-republish-success"
               >
-                <p className="text-xs font-medium text-emerald-700">NIP-85 event updated successfully.</p>
+                <p className="text-xs font-medium text-emerald-700">NIP-85 event updated.</p>
               </div>
             )}
 
@@ -216,7 +216,7 @@ export function ServiceProviderCard({
                   ) : (
                     <>
                       <RefreshCw className="h-3.5 w-3.5" />
-                      Update NIP-85 Event
+                      Update NIP-85 event
                     </>
                   )}
                 </button>
@@ -228,7 +228,7 @@ export function ServiceProviderCard({
                     <AlertDialogHeader className="space-y-0 text-left">
                       <div className="mb-3 flex items-center gap-2.5">
                         <span className="font-mono text-[11px] font-bold uppercase tracking-[0.25em] text-brand-link">
-                          Service Provider
+                          Service provider
                         </span>
                         <div className="h-px w-10 bg-brand-link/30" />
                       </div>
@@ -237,7 +237,7 @@ export function ServiceProviderCard({
                         style={{ fontFamily: "var(--font-display)" }}
                         data-testid="text-confirm-nip85-title"
                       >
-                        Update NIP-85 Event?
+                        Update NIP-85 event?
                       </AlertDialogTitle>
                       <AlertDialogDescription
                         className="mt-2.5 text-sm leading-relaxed text-slate-600 dark:text-slate-300"
@@ -306,7 +306,7 @@ export function ServiceProviderCard({
                         style={{ fontFamily: "var(--font-display)" }}
                         data-testid="text-confirm-deactivate-title"
                       >
-                        Deactivate Service Provider?
+                        Deactivate service provider?
                       </AlertDialogTitle>
                       <AlertDialogDescription
                         className="mt-2.5 text-sm leading-relaxed text-slate-600 dark:text-slate-300"
@@ -349,7 +349,7 @@ export function ServiceProviderCard({
                     className="mt-1 text-xs font-bold text-red-700 underline"
                     data-testid="button-sp-deactivate-retry"
                   >
-                    Retry — sends the same signed update, no new signature
+                    Retry with the same signature
                   </button>
                 )}
               </div>

@@ -287,7 +287,7 @@ function EventView({
   );
 
   // When the thread's anon signup gate is showing, suppress the page's own
-  // (now-duplicate) "Who can you trust online?" funnel.
+  // (now-duplicate) "See who your network trusts" funnel.
   const [threadGated, setThreadGated] = useState(false);
 
   // Sign up from here → come back to this exact event afterward.
@@ -465,8 +465,7 @@ function EventView({
                 Shared via{" "}
                 <Link href="/" className="font-semibold text-brand-deep hover:underline">
                   Brainstorm
-                </Link>{" "}
-                — trust, made visible.
+                </Link>
               </p>
             </div>
           </ShareNavProvider>

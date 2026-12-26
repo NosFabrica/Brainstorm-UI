@@ -256,7 +256,7 @@ export interface FollowOptions {
 const UNCONFIRMED_BASE: FollowOutcome = {
   success: false,
   needsBaseConfirmation: true,
-  error: "We couldn't confirm an existing follow list for this key — try again in a moment.",
+  error: "We couldn't confirm whether this key already has a follow list. Try again in a moment.",
 };
 
 /**
@@ -365,7 +365,7 @@ async function followNow(
 ): Promise<FollowOutcome> {
   const { base, unsafe, unverifiedNew } = await resolveContactBase(account.pubkey, cachedContactList);
   if (unsafe) {
-    return { success: false, error: "Couldn't load your full follow list — try again in a moment." };
+    return { success: false, error: "Couldn't load your full follow list. Try again in a moment." };
   }
   if (unverifiedNew && !opts.allowFromScratch) return UNCONFIRMED_BASE;
   if (base) recordFollowList(account.pubkey, base); // remember the newest seen
@@ -399,7 +399,7 @@ async function unfollowNow(
 ): Promise<FollowOutcome> {
   const { base, unsafe } = await resolveContactBase(account.pubkey, cachedContactList);
   if (unsafe || !base) {
-    return { success: false, error: "Couldn't load your full follow list — try again in a moment." };
+    return { success: false, error: "Couldn't load your full follow list. Try again in a moment." };
   }
   recordFollowList(account.pubkey, base);
 
@@ -435,7 +435,7 @@ async function followManyNow(
 ): Promise<FollowOutcome> {
   const { base, unsafe, unverifiedNew } = await resolveContactBase(account.pubkey, opts.cachedBase);
   if (unsafe) {
-    return { success: false, error: "Couldn't load your full follow list — try again in a moment." };
+    return { success: false, error: "Couldn't load your full follow list. Try again in a moment." };
   }
   if (unverifiedNew && !opts.allowFromScratch) return UNCONFIRMED_BASE;
   if (base) recordFollowList(account.pubkey, base);
@@ -483,7 +483,7 @@ export async function recoverFollowListFromRelay(
 ): Promise<RecoverFollowListOutcome> {
   const url = relayUrl.trim().replace(/\/+$/, "");
   if (!isRelayUrl(url)) {
-    return { found: false, error: "That doesn't look like a relay address — it should start with wss://" };
+    return { found: false, error: "That doesn't look like a relay address. It should start with wss://" };
   }
   // Typed by the reader — often their own Citrine or home relay, which is the point.
   allowLocalRelay([url]);
@@ -499,7 +499,7 @@ export async function recoverFollowListFromRelay(
   try {
     event = (await fetchKind(3)) as NostrEvent | undefined;
   } catch {
-    return { found: false, error: "Couldn't reach that relay — check the address and try again." };
+    return { found: false, error: "Couldn't reach that relay. Check the address and try again." };
   }
   if (!event) return RELAY_HAS_NO_LIST;
 
@@ -603,7 +603,7 @@ export async function mutePubkeys(targetPubkeys: string[], cachedMuteList?: Nost
 
   return oneAtATime(10000, account.pubkey, async () => {
     const current = await resolveMuteBase(account.pubkey, cachedMuteList);
-    if (!current) return { success: false, error: "Could not fetch your mute list from relays. Please try again." };
+    if (!current) return { success: false, error: "Couldn't load your mute list. Try again in a moment." };
 
     const added = wanted.filter((pk) => !current.tags.some(isPTagFor(pk)));
     if (!added.length) return { success: true, changed: [] };
@@ -629,7 +629,7 @@ export async function unmutePubkeys(
 
   return oneAtATime(10000, account.pubkey, async () => {
     const current = await newestMuteList(account.pubkey, cachedMuteList);
-    if (!current) return { success: false, error: "Could not fetch your mute list" };
+    if (!current) return { success: false, error: "Couldn't load your mute list. Try again in a moment." };
 
     const gone = [...new Set(targetPubkeys)].filter((pk) => current.tags.some(isPTagFor(pk)));
     if (!gone.length) return { success: true, changed: [] };

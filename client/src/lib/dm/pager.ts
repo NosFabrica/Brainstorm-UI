@@ -258,7 +258,7 @@ export class BackwardPager {
       e.retries++;
       const current = e.limit ?? this.limit;
       e.limit = Math.max(Math.min(MIN_PAGE, current), Math.floor(current / 2));
-      e.reason = `${reason ?? "no answer"} — trying again`;
+      e.reason = `${reason ?? "no answer"} · trying again`;
       e.retryTimer = this.setTimer(() => {
         e.retryTimer = undefined;
         if (!this.disposed && e.state === "stalled") this.retry(url);

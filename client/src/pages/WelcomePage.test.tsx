@@ -105,7 +105,7 @@ describe("finishing the welcome screen", () => {
     await waitFor(() =>
       expect(toast).toHaveBeenCalledWith({
         title: "Follow list published",
-        description: "Calculating — about 5 minutes.",
+        description: "This takes about 5 minutes.",
       }),
     );
   });

@@ -95,7 +95,7 @@ export default function ActivateBrainstormPage() {
       // A declined unlock is a change of mind, not a failure.
       if (!result.unlockDeclined) setError("Signing was cancelled. You can try again whenever you're ready.");
     } else {
-      setError(result.message || "Something went wrong. Please try again.");
+      setError(result.message || "We couldn't activate Brainstorm. Please try again.");
     }
   };
 
@@ -125,7 +125,7 @@ export default function ActivateBrainstormPage() {
                 Your Brainstorm account is active
               </h1>
               <p className="mt-2 text-sm leading-relaxed text-slate-500 dark:text-slate-400">
-                Your Treasure Map is published — apps like Nostria and Ditto can now find your trust scores.
+                Your Treasure Map is published. Apps like Nostria and Ditto can now find your trust scores.
               </p>
               {/* Already activated, new lists waiting: an update, never a redo. */}
               {listsPending && (
@@ -178,7 +178,7 @@ export default function ActivateBrainstormPage() {
               <p className="mt-2.5 text-[15px] leading-relaxed text-slate-600 dark:text-slate-300">
                 {hasOtherProvider
                   ? "One signature moves your scores to your Brainstorm Assistant."
-                  : "Your Treasure Map tells other apps where to find your scores. You sign it — one signature."}
+                  : "Your Treasure Map tells other apps where to find your scores. You approve it with one signature."}
               </p>
 
               {/* Who holds the rank duty today: a named thing, not "another provider". */}
@@ -282,7 +282,7 @@ export default function ActivateBrainstormPage() {
                   className="mt-2 text-center text-xs text-slate-400 dark:text-slate-500"
                   data-testid="text-activate-page-preparing"
                 >
-                  Your account is still being prepared — this unlocks in a few minutes.
+                  Your account is still being prepared. This unlocks in a few minutes.
                 </p>
               )}
               <div className="mt-3.5 text-center">
@@ -293,8 +293,8 @@ export default function ActivateBrainstormPage() {
                   data-testid="button-activate-page-later"
                 >
                   {hasOtherProvider
-                    ? `Maybe later — keep ${providerName}`
-                    : "Maybe later — my scores stay invisible in other apps for now"}
+                    ? `Keep ${providerName} for now`
+                    : "Maybe later (other apps can't see my scores until then)"}
                 </button>
               </div>
             </div>

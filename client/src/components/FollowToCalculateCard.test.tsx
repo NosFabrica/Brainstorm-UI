@@ -62,7 +62,7 @@ describe("after the follows are saved", () => {
     fireEvent.click(screen.getByTestId("follow-card-commit"));
 
     await waitFor(() =>
-      expect(toast).toHaveBeenCalledWith(expect.objectContaining({ description: "Calculating — about 5 minutes." })),
+      expect(toast).toHaveBeenCalledWith(expect.objectContaining({ description: "This takes about 5 minutes." })),
     );
   });
 

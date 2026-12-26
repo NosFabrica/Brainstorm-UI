@@ -28,18 +28,18 @@ type Benefit = {
 const BENEFITS: Benefit[] = [
   {
     icon: Fingerprint,
-    title: "One identity, everywhere",
-    body: "Sign in once and your profile, posts, and connections follow you from app to app. No re-creating your account every time you try something new.",
+    title: "One account for every app",
+    body: "Sign in to a new app and your profile, posts and connections are already there. You don't have to start again each time.",
   },
   {
     icon: Unlock,
     title: "Your account stays yours",
-    body: "Because no single company owns the network, your identity and connections don't disappear if one app shuts down or changes its mind about you.",
+    body: "No single company owns the network, so your identity and connections don't disappear if one app shuts down or changes its mind about you.",
   },
   {
     icon: Repeat,
     title: "Easy to switch apps",
-    body: "Don't like an app? Move to another one and keep your network and content. Apps have to earn your attention rather than rely on you being stuck.",
+    body: "If you don't like an app, move to another one. You keep your network and everything you've posted.",
   },
 ];
 
@@ -53,17 +53,17 @@ const CONCEPTS: Concept[] = [
   {
     icon: Key,
     term: "Keys",
-    body: "Instead of a username and password, you have a pair of keys. Your public key is the handle you share with others. Your private key is the secret that proves a message is really from you — think of it as a signature only you can produce.",
+    body: "Instead of a username and password, you have a pair of keys. Your public key is the handle you share with others. Your private key stays secret and signs what you post, which proves it came from you.",
   },
   {
     icon: Radio,
     term: "Relays",
-    body: "Your posts live on relays — simple servers that pass messages along. Anyone can run one, and your app talks to several at once, so there's no single place that holds everything (and no single place that can lose it). You can even run your own and choose exactly where your posts go — your content, your turf.",
+    body: "Your posts live on relays, which are simple servers that pass messages along. Anyone can run one, and your app talks to several at once, so there's no single place that holds everything (or that can lose it). You can even run your own and choose where your posts go.",
   },
   {
     icon: FileSignature,
     term: "Events",
-    body: "Everything you do — a post, a follow, a profile update — is a small message called an event. Each one is signed with your key, so any app can check that it genuinely came from you and hasn't been tampered with.",
+    body: "Every post, follow or profile update is a small message called an event. Each one is signed with your key, so any app can check that it came from you and hasn't been tampered with.",
   },
 ];
 
@@ -105,8 +105,8 @@ export default function NostrPage() {
               className="mt-5 max-w-2xl text-lg leading-relaxed text-slate-600 dark:text-slate-300"
               data-testid="text-nostr-subtitle"
             >
-              You don't need to know what that means to use Brainstorm. But if you're curious about the network
-              underneath it, here's the short version — in plain language.
+              You don't need to know what that means to use Brainstorm. If you're curious about the network underneath
+              it, here's the short version.
             </p>
           </header>
 
@@ -125,17 +125,15 @@ export default function NostrPage() {
             </div>
             <div className="max-w-2xl space-y-4">
               <p className="text-lg leading-relaxed text-slate-700 dark:text-slate-200">
-                Think about your passport. It's yours, and it proves who you are at any border. You can fly any airline
-                to get where you're going — no single airline owns your identity or decides whether you're allowed to
-                travel.
+                Think about your passport. It's yours, and it proves who you are at any border. You can fly with any
+                airline you like, because no airline issued it and none of them can take it away.
               </p>
               <p className="text-[15px] leading-relaxed text-slate-600 dark:text-slate-300">
-                Nostr brings that same idea to the internet. On most platforms today, your profile, your posts, and your
-                followers live inside one company's app — and they're stuck there. With Nostr, they belong to you, like
-                a passport you carry from app to app — and everything comes along.
+                On most platforms, your profile, your posts and your followers live inside one company's app, and
+                they're stuck there. On Nostr they belong to you, so when you change apps they come along.
               </p>
               <p className="text-[15px] leading-relaxed text-slate-500 dark:text-slate-400">
-                That's really all you need to know to get started. Everything below is for the curious.
+                That's enough to get started. The rest is for the curious.
               </p>
             </div>
           </section>
@@ -185,11 +183,11 @@ export default function NostrPage() {
                 className="text-xl font-bold tracking-tight text-slate-900 dark:text-slate-100"
                 style={{ fontFamily: "var(--font-display)" }}
               >
-                How it actually works
+                How it works{" "}
               </h2>
               <p className="mt-2 text-[15px] leading-relaxed text-slate-600 dark:text-slate-300">
-                Most people never need this part. But if you like knowing what's under the hood, there are really just
-                three ideas to grasp.
+                Most people never need this part. If you do want to know, there are three ideas to learn: keys, relays
+                and events.
               </p>
             </div>
 
@@ -255,7 +253,7 @@ export default function NostrPage() {
           <section data-testid="section-nostr-resources">
             <div className="mb-5 flex items-center gap-2.5">
               <span className="font-mono text-[11px] font-semibold uppercase tracking-[0.2em] text-slate-400 dark:text-slate-500">
-                Want to go further
+                Read more about Nostr{" "}
               </span>
               <div className="h-px flex-1 bg-slate-100 dark:bg-slate-800" />
             </div>
@@ -293,9 +291,9 @@ export default function NostrPage() {
                 Keep reading
               </p>
               <p className="text-base font-semibold text-slate-900 dark:text-slate-100">
-                Curious how Brainstorm turns all this into trustworthy search?
+                What Brainstorm does with all this
               </p>
-              <p className="mt-0.5 text-sm text-slate-500 dark:text-slate-400">See How Search Works</p>
+              <p className="mt-0.5 text-sm text-slate-500 dark:text-slate-400">How search works</p>
             </div>
             <ArrowRight className="h-5 w-5 shrink-0 text-brand-accent transition-transform group-hover:translate-x-1" />
           </button>

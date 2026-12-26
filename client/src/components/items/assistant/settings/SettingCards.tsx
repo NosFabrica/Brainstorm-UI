@@ -115,7 +115,7 @@ export function SettingCard({
                 ? "Undone."
                 : change.state === "declined"
                   ? "Left as it was."
-                  : `Couldn't change it: ${change.error ?? "try again"}.`}
+                  : `Couldn't change it: ${(change.error ?? "try again").replace(/\.$/, "")}.`}
           </span>
           {change.state === "applied" && setting.held === "device" && (
             <button

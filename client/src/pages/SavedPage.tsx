@@ -139,7 +139,7 @@ function SavedThings({ me, all }: { me: string; all: Saved[] }) {
       <EmptyState
         icon={Bookmark}
         title="Nothing saved yet"
-        description="Press the bookmark under a post, an article, an event or a place, and it waits for you here."
+        description="Press the bookmark under a post, an article, an event or a place, and you'll find it here."
       />
     );
   if (loading && !things.length) return <Waiting />;

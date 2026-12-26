@@ -236,15 +236,15 @@ export default function ConnectionListPage() {
     <>
       <p>
         <strong className="font-semibold text-slate-700 dark:text-slate-200">Verified</strong> means an account the
-        network vouches for — its score clears the threshold, so bots and unknown accounts don't count.
+        network vouches for. Its score clears the threshold, so bots and unknown accounts don't count.
       </p>
       <p className="mt-1.5">
         Right now you're seeing{" "}
-        <strong className="font-semibold text-slate-700 dark:text-slate-200">Brainstorm's</strong> point of view.{" "}
+        <strong className="font-semibold text-slate-700 dark:text-slate-200">Brainstorm's</strong> perspective.{" "}
         <Link href={`/login?next=${encodeURIComponent(currentPath)}`} className={povLink}>
           Sign in
         </Link>{" "}
-        to switch to <em>your own</em> network — once your scores are calculated.
+        to switch to <em>your own</em> network once your scores are calculated.
       </p>
       <Link href="/what-is-wot" className={`mt-2 inline-block ${povLink}`}>
         Learn how it works →
@@ -254,14 +254,14 @@ export default function ConnectionListPage() {
     <>
       <p>
         <strong className="font-semibold text-slate-700 dark:text-slate-200">Verified</strong> means an account the
-        network vouches for — bots and unknown accounts don't count.
+        network vouches for. Bots and unknown accounts don't count.
       </p>
       <p className="mt-1.5">
         You're signed in, but{" "}
         <strong className="font-semibold text-slate-700 dark:text-slate-200">
           your scores are still being calculated
         </strong>
-        . Until they're ready, this shows Brainstorm's point of view.
+        . Until they're ready, this shows Brainstorm's perspective.
       </p>
       <Link href="/dashboard" className={`mt-1 inline-block ${povLink}`}>
         Check your dashboard →
@@ -274,15 +274,15 @@ export default function ConnectionListPage() {
     <>
       <p>
         <strong className="font-semibold text-slate-700 dark:text-slate-200">Verified</strong> means an account{" "}
-        <em>your own</em> network vouches for — the accounts{" "}
+        <em>your own</em> network vouches for. The accounts{" "}
         <strong className="font-semibold text-slate-700 dark:text-slate-200">you</strong> trust decide who counts.
       </p>
       <p className="mt-1.5">
-        You're seeing your own point of view. Tune the threshold in{" "}
+        You're seeing your own perspective. Tune the threshold in{" "}
         <Link href="/settings?tab=trust" className={povLink}>
           Settings
-        </Link>{" "}
-        — Relax, Default, or Strict.
+        </Link>
+        : Relax, Default, or Strict.
       </p>
       <Link href="/what-is-wot" className={`mt-2 inline-block ${povLink}`}>
         Learn how it works →

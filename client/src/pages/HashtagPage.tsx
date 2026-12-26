@@ -67,7 +67,7 @@ const WIDER: Record<BuiltinPreset, BuiltinPreset | null> = { strict: "default", 
 function useHashtagMeta(tag: string) {
   useEffect(() => {
     const title = `#${tag} · Brainstorm`;
-    const desc = `Notes and articles tagged #${tag}, ranked by your network on Brainstorm.`;
+    const desc = `Notes and articles tagged #${tag}, filtered by Brainstorm's trust scores.`;
     const prevTitle = document.title;
     document.title = title;
     const set = (sel: string, attr: string, val: string) => {
@@ -112,8 +112,8 @@ function Segmented<T extends string>({
           aria-pressed={value === o.key}
           // The row is too tight for Settings' descriptions inline, so they ride
           // along as the tooltip/label instead of being dropped entirely.
-          title={o.hint ? `${o.label} — ${o.hint}` : undefined}
-          aria-label={o.hint ? `${o.label} — ${o.hint}` : undefined}
+          title={o.hint ? `${o.label}: ${o.hint}` : undefined}
+          aria-label={o.hint ? `${o.label}: ${o.hint}` : undefined}
           className={`rounded-full px-3 py-1 text-xs font-semibold transition-colors ${
             value === o.key
               ? "bg-white text-brand-link shadow-sm dark:bg-slate-900"
@@ -249,7 +249,7 @@ export default function HashtagPage() {
                 {tag}
               </>
             }
-            subtitle="Notes and articles on this topic — ranked by your network, spam filtered out."
+            subtitle="Notes and articles on this topic, filtered by Brainstorm's trust scores."
             actions={
               <EntityMenu
                 entity={{ kind: "hashtag", bech32: tag, uri: "" }}
@@ -329,8 +329,8 @@ export default function HashtagPage() {
                   No trusted posts on #{tag} yet
                 </p>
                 <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">
-                  We only show posts from accounts with Web-of-Trust standing, so spam doesn't make the cut. Check back
-                  as your network grows.
+                  We only show posts from accounts Brainstorm has given a trust score, which keeps spam out. Check back
+                  later.
                 </p>
               </div>
             ) : (
@@ -342,8 +342,8 @@ export default function HashtagPage() {
                   >
                     <Info className="mt-0.5 h-3.5 w-3.5 shrink-0 text-brand-accent" />
                     <span>
-                      Few highly-trusted posts on <span className="font-semibold">#{tag}</span> yet — showing wider
-                      results so there's something to read.
+                      There aren't many highly trusted posts on <span className="font-semibold">#{tag}</span> yet, so
+                      we're showing wider results.
                     </span>
                   </div>
                 )}

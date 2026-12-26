@@ -136,7 +136,7 @@ export function SyncDetails() {
           data-testid="dm-sync-downloading"
         >
           <Loader2 className="h-3.5 w-3.5 animate-spin text-brand-deep" />
-          Downloading every relay to its first message — each page waits for the last to be opened, so it goes at your
+          Downloading every relay to its first message. Each page waits for the last to be opened, so it goes at your
           signer's pace. It keeps going while you use the app.
         </p>
       )}

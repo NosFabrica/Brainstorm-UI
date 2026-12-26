@@ -72,7 +72,7 @@ export function PresetsCard({
               style={{ fontFamily: "var(--font-display)" }}
               data-testid="text-presets-title"
             >
-              Trust Perspective
+              Trust perspective
             </h2>
             <p className="text-xs text-slate-500 dark:text-slate-400" data-testid="text-presets-subtitle">
               Tune how Brainstorm weights trust signals
@@ -82,7 +82,8 @@ export function PresetsCard({
       </div>
       <div className="space-y-4 p-5">
         <p className="text-sm leading-relaxed text-slate-600 dark:text-slate-300" data-testid="text-presets-desc">
-          How strict your network is — who counts as verified. Counts update when you switch; saved to your account.{" "}
+          How strict your network is about who counts as verified. Counts update when you switch, and your choice is
+          saved to your account.{" "}
           <Link href="/faq" className="font-medium text-brand-link hover:underline" data-testid="link-presets-faq">
             What changes?
           </Link>
@@ -256,7 +257,8 @@ export function PresetsCard({
             className="mt-1 text-xs leading-relaxed text-slate-500 dark:text-slate-400"
             data-testid="text-score-display-desc"
           >
-            How a person's standing is drawn for you, everywhere — or not at all. Flag warnings stay. This device only.
+            How a person's standing is drawn for you everywhere, if it's drawn at all. Flag warnings stay. This device
+            only.
           </p>
           {/* Five options, one row on desktop; stacked full-width rows on
               mobile (label left, description right) — five centered columns

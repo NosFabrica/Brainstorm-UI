@@ -9,12 +9,12 @@ import { MASTHEAD } from "@/lib/frontPage/edition";
 import { LOOKS, type LookId, type PersonalSection } from "@/lib/frontPage/readerSettings";
 
 const ABOUT: Record<LookId, { name: string; line: string }> = {
-  brainstorm: { name: "Brainstorm", line: "Brainstorm's own. Clean and modern." },
+  brainstorm: { name: "Brainstorm", line: "The same colours as the rest of Brainstorm." },
   newsprint: { name: "Newsprint", line: "The classic front page." },
   airmail: { name: "Airmail", line: "A letter from far away. Calm, for a slow read." },
-  metro: { name: "Metro", line: "The day as a transit map. Sharp and modern." },
+  metro: { name: "Metro", line: "The day as a transit map." },
   "night-wire": { name: "Night Wire", line: "The news in a code editor. Dark and quick to scan." },
-  velvet: { name: "Velvet", line: "Opening night at the theatre. Dark and elegant." },
+  velvet: { name: "Velvet", line: "Opening night at the theatre, on a dark page." },
   funnies: { name: "Funnies", line: "A hand-drawn Sunday comic. Cheerful, for all ages." },
 };
 

@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 /**
  * An inbox relay waiting on a login says who turned it down: the reader's
- * signer ("Rejected - Ask again", a fresh approval) or the relay itself (its
+ * signer ("Ask again", a fresh approval) or the relay itself (its
  * reason, and "Try again") — and offers nothing while nobody has.
  */
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -38,7 +38,7 @@ describe("RelayMarker waiting on a login", () => {
     problems.set(URL, { by: "signer" });
     render(<RelayMarker progress={waiting} variant="list" />);
     expect(screen.getByTestId("dm-relay-marker")).toHaveTextContent("your signer rejected signing in");
-    fireEvent.click(screen.getByRole("button", { name: "Rejected - Ask again" }));
+    fireEvent.click(screen.getByRole("button", { name: "Ask again" }));
     expect(askRelayAuthAgain).toHaveBeenCalledWith(URL);
   });
 
@@ -46,7 +46,7 @@ describe("RelayMarker waiting on a login", () => {
     problems.set(URL, { by: "relay", message: "restricted: members only" });
     render(<RelayMarker progress={waiting} variant="chat" />);
     expect(screen.getByTestId("dm-relay-marker")).toHaveTextContent("refused your sign-in: restricted: members only");
-    expect(screen.queryByRole("button", { name: "Rejected - Ask again" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Ask again" })).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Try again" }));
     expect(askRelayAuthAgain).toHaveBeenCalledWith(URL);
   });

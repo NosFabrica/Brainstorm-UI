@@ -50,7 +50,10 @@ export function DescribePhoto({
       // Words typed while it looked are the writer's.
       else if ("text" in answer) setSaid((now) => (now.trim() ? now : answer.text.slice(0, MOST)));
     } catch (e) {
-      if (!signal.aborted) setWrong(e instanceof Error && e.message ? e.message : "That didn't work. Try again.");
+      if (!signal.aborted)
+        setWrong(
+          e instanceof Error && e.message ? e.message : "Couldn't get a suggestion. Try again, or write it yourself.",
+        );
     } finally {
       if (!signal.aborted) setLooking(false);
     }

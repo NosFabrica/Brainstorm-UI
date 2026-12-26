@@ -341,6 +341,6 @@ describe("pasting a link", () => {
   it("warns that the link is single-use before they go and fetch a stale one", () => {
     open();
     fireEvent.click(screen.getByTestId("button-paste-bunker"));
-    expect(screen.getByText(/single-use and short-lived/i)).toBeInTheDocument();
+    expect(screen.getByText(/works once, and only for a short time/i)).toBeInTheDocument();
   });
 });

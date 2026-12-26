@@ -95,7 +95,7 @@ describe("ConfirmNewFollowListDialog", () => {
 
     onSearchRelay.mockResolvedValueOnce({
       found: false,
-      error: "Couldn't reach that relay — check the address and try again.",
+      error: "Couldn't reach that relay. Check the address and try again.",
     });
     fireEvent.click(screen.getByTestId("button-search-relay"));
     await waitFor(() => expect(screen.getByTestId("text-relay-search-status")).toHaveTextContent("Couldn't reach"));
@@ -119,7 +119,9 @@ describe("ConfirmNewFollowListDialog", () => {
 
     fireEvent.click(screen.getByTestId("button-search-relay"));
 
-    expect(await screen.findByTestId("text-relay-search-status")).toHaveTextContent("Something went wrong");
+    expect(await screen.findByTestId("text-relay-search-status")).toHaveTextContent(
+      "That search didn't finish. Try again.",
+    );
   });
 
   it("starts clean when reopened", async () => {

@@ -423,7 +423,7 @@ ${JSON.stringify(
       "https://btcmap.org/merchant/28718",
     );
     expect(screen.getByTestId("list-editor-import-ignored")).toHaveTextContent(
-      `["display","fact","cuisine","Cuisine"] — "cuisine" isn't a field the list declares`,
+      `["display","fact","cuisine","Cuisine"]: "cuisine" isn't a field the list declares`,
     );
     expect(screen.getByTestId("list-editor-import-notes")).toHaveTextContent("No template for the truck's own website");
     expect(tags()).toContain('["license","ODbL-1.0"]');
@@ -456,9 +456,9 @@ ${JSON.stringify(
     await user.click(screen.getByTestId("list-import-fill"));
 
     const report = screen.getByTestId("list-editor-import-templates");
-    expect(report).toHaveTextContent("OpenStreetMap node https://www.openstreetmap.org/node/{node} — new");
+    expect(report).toHaveTextContent("OpenStreetMap node https://www.openstreetmap.org/node/{node}: new");
     expect(report).toHaveTextContent(
-      'BTC Map merchant https://btcmap.org/merchant/{merchant} — already exists as "BTC Map place"',
+      'BTC Map merchant https://btcmap.org/merchant/{merchant}: already exists as "BTC Map place"',
     );
     expect(screen.getByTestId("list-editor-draft-template-0-url")).toHaveValue(
       "https://www.openstreetmap.org/node/{node}",

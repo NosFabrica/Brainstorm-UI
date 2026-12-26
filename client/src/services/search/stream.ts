@@ -59,7 +59,7 @@ const SEARCH_BREAK = "Search is running behind.";
  */
 function closedAs(reason: string): Pick<SearchSnapshot, "error" | "down"> {
   if (/rate-limited/i.test(reason))
-    return { error: "Too many searches are open — give it a moment and try again.", down: false };
+    return { error: "Too many searches are open. Give it a moment and try again.", down: false };
   if (/^\s*error:/i.test(reason) && !isAuthRequiredReason(reason)) return { error: SEARCH_BREAK, down: true };
   return { error: `Search was refused: ${reason}`, down: false };
 }

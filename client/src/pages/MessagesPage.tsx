@@ -109,7 +109,7 @@ export default function MessagesPage() {
       toast({
         title: "Message not sent",
         description: result.missing?.length
-          ? `${result.missing.map((pk) => nameOf(pk, profiles)).join(", ")} can't receive private messages yet — they have no inbox relays.`
+          ? `${result.missing.map((pk) => nameOf(pk, profiles)).join(", ")} can't receive private messages until they set up inbox relays.`
           : result.error,
         variant: "destructive",
       });

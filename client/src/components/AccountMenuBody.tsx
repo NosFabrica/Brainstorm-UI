@@ -157,8 +157,8 @@ export function useAccountMenu(user: AccountDisplay, onLogout: () => void, close
               <AlertDialogHeader>
                 <AlertDialogTitle>Save a backup before you remove this account?</AlertDialogTitle>
                 <AlertDialogDescription>
-                  This account's key lives in this browser and nowhere else. Removing it deletes the key — without a
-                  backup file it can't be recovered, here or anywhere. It takes a few seconds.
+                  This account's key lives in this browser and nowhere else. Removing it deletes the key, and without a
+                  backup file it can't be recovered, here or anywhere. Saving one takes a few seconds.
                 </AlertDialogDescription>
                 <HeldPurchasesWarning account={removing.account} />
               </AlertDialogHeader>

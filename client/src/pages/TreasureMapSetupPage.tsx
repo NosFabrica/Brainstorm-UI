@@ -169,7 +169,7 @@ function Report({ result }: { result: TreasureMapPublishResult }) {
               <X className="h-3.5 w-3.5 text-red-600" aria-label="Failed" />
             )}
             <span className="break-all font-mono text-slate-600 dark:text-slate-300">{r.url}</span>
-            {r.message && <span className="text-slate-500 dark:text-slate-400">— {r.message}</span>}
+            {r.message && <span className="text-slate-500 dark:text-slate-400">· {r.message}</span>}
           </li>
         ))}
       </ul>

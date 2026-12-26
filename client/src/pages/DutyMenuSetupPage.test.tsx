@@ -77,7 +77,7 @@ describe("DutyMenuSetupPage", () => {
   it("says what the step is, what it does, and who signs it — and the button is just Publish", () => {
     show({});
     expect(screen.getByTestId("duty-menu-intro")).toHaveTextContent(
-      "Your Assistant’s Duty Menu tells other apps what it can do for you. Your Assistant signs it — one tap.",
+      "Your Assistant’s Duty Menu tells other apps what it can do for you. You publish it with one tap, and your Assistant signs it.",
     );
     expect(screen.getByTestId("duty-menu-publish")).toHaveTextContent("Publish Duty Menu");
   });

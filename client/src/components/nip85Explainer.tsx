@@ -42,12 +42,11 @@ export const nip85ExplainerSections: Nip85ExplainerSection[] = [
   {
     key: "why",
     icon: <HeartHandshake className="h-4 w-4" />,
-    title: "Why this matters",
+    title: "Why do it",
     content: (
       <p className="text-sm leading-relaxed text-slate-600 dark:text-slate-300">
-        Harness your extended and trusted nostr community to help you eliminate spam and find the content that best
-        suits your interests and values. Take control over your time and attention. Steer clear of the information
-        gatekeepers and the advertisers who only see you as their product!
+        The people you trust, and the people they trust, can keep spam out of your way and point you to things you'd
+        like. You get to skip the gatekeepers, and the advertisers who only see you as their product!
       </p>
     ),
   },
@@ -58,12 +57,11 @@ export const nip85ExplainerSections: Nip85ExplainerSection[] = [
     content: (
       <div className="space-y-3">
         <p className="text-sm leading-relaxed text-slate-600 dark:text-slate-300">
-          We will calculate scores for your entire nostr network, entirely from YOUR perspective, using standard nostr
-          follows, mutes, and reports. This usually takes 5–10 minutes.
+          We calculate scores for your whole nostr network, from your perspective, using nostr follows, mutes and
+          reports. This usually takes 5–10 minutes.
         </p>
         <p className="text-sm leading-relaxed text-slate-600 dark:text-slate-300">
-          We next publish those scores as nostr notes (called Trusted Assertions) which makes them available for use by
-          clients and apps throughout the nostr network.
+          Then we publish those scores as nostr notes (called Trusted Assertions), so other nostr apps can use them.
         </p>
         <a
           href={NIP85_URL}

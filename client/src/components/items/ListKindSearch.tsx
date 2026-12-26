@@ -1163,7 +1163,7 @@ function PlacesPage({ query, onTabChange }: { query: string; onTabChange?: (tab:
       const reason = e instanceof LocateError ? e.reason : "unavailable";
       setNearNotice(
         reason === "declined"
-          ? "Location declined — the results stay as they were. You can allow it in your browser any time."
+          ? "Location declined, so the results stay as they were. You can allow it in your browser any time."
           : reason === "unsupported"
             ? "This browser can't share a location."
             : "Couldn't get a position just now.",

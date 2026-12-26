@@ -1436,7 +1436,7 @@ function TurnedAway({ settled, onPrint, onDismiss }: { settled: boolean; onPrint
       <p className="text-foreground">
         {settled
           ? "Your ranking is ready now: search ranks through you. Print again for today's paper."
-          : "Search isn't ranking through you yet, so the print was turned away. It's checked again; print once it's ready."}
+          : "Search isn't ranking through you yet, so today's paper didn't print. We'll check again, and you can print once it's ready."}
       </p>
       <div className="flex gap-2">
         <Button variant="outline" className="flex-1" onClick={onDismiss} data-testid="front-page-turned-away-dismiss">
@@ -1942,7 +1942,7 @@ function Refused({ violations, changes }: { violations: Violation[]; changes: Re
         <AlertTriangle className="h-4 w-4" />
         <AlertTitle>The page didn't pass the check</AlertTitle>
         <AlertDescription>
-          It quoted, linked or showed something the corpus doesn't back, so it isn't shown.
+          Something it quoted, linked or pictured isn't in the posts it was written from, so the page isn't shown.
         </AlertDescription>
       </Alert>
       <Card className="divide-y divide-border p-0">

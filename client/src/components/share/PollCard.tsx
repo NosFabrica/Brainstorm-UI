@@ -396,7 +396,7 @@ function ZapPollResults({ poll, tags, relayHints }: { poll: ZapPoll; tags: strin
           data-testid="zap-poll-total"
           title={
             tally.unpinned > 0
-              ? `${tally.unpinned} of these zaps' requests name no amount: their size is only the receipt's word.`
+              ? `${tally.unpinned} of these zaps' requests name no amount, so their size is only what the receipt says.`
               : undefined
           }
         >

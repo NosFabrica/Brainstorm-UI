@@ -420,9 +420,9 @@ function ImportReport({
               {result.templates.map((o, i) => (
                 <li key={i}>
                   <strong>{o.proposed.name || o.proposed.ref || "Unnamed"}</strong>{" "}
-                  <code className="break-all font-mono text-xs">{o.proposed.template}</code> —{" "}
+                  <code className="break-all font-mono text-xs">{o.proposed.template}</code>:{" "}
                   {o.outcome === "new"
-                    ? "new: check it, then it's published with the list"
+                    ? "new, so check it. It's published with the list"
                     : o.outcome === "existing"
                       ? `already exists as "${o.existing.name}", so the link uses that`
                       : `not used: ${o.why}`}
@@ -437,7 +437,7 @@ function ImportReport({
             <ul className="mt-1 space-y-0.5" data-testid="list-editor-import-ignored">
               {result.ignored.map(({ tag, why }, i) => (
                 <li key={i}>
-                  <code className="break-all font-mono text-xs">{JSON.stringify(tag)}</code> — {why}
+                  <code className="break-all font-mono text-xs">{JSON.stringify(tag)}</code>: {why}
                 </li>
               ))}
             </ul>

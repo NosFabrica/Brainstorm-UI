@@ -16,7 +16,7 @@ const SOURCES: { what: string; how: string }[] = [
   },
   {
     what: "Your browser's language",
-    how: "Read only to choose kilometres or miles and a currency — never to place you.",
+    how: "Read only to choose kilometres or miles and a currency. We never use it to place you.",
   },
   {
     what: "A rough guess from your network",
@@ -34,7 +34,9 @@ export function LocationExplainer({ open, onOpenChange }: { open: boolean; onOpe
       <DialogContent className="max-h-[85dvh] max-w-3xl overflow-y-auto" data-testid="location-explainer">
         <DialogHeader>
           <DialogTitle>How do we know where you are?</DialogTitle>
-          <DialogDescription>Four sources, tried in this order. Each says what is read, and when.</DialogDescription>
+          <DialogDescription>
+            There are four things we can read. Each says what it is for, and when it is read.
+          </DialogDescription>
         </DialogHeader>
 
         <div className="space-y-6 pt-2">
@@ -57,8 +59,7 @@ export function LocationExplainer({ open, onOpenChange }: { open: boolean; onOpe
             </dl>
           </section>
           <p className="text-[12px] text-slate-500 dark:text-slate-400">
-            Near me is the only one that asks. It is asked once, used for this search, and not stored — the next search
-            starts from the words again.
+            Near me is the only one that asks. Your next search starts from the words again.
           </p>
         </div>
       </DialogContent>

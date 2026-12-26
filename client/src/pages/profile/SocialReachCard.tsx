@@ -181,7 +181,7 @@ export function SocialReachCard({
                   <div>
                     <p className="text-xs font-semibold text-slate-700 dark:text-slate-200 sm:text-sm">Mutual</p>
                     <p className="hidden text-[10px] leading-tight text-slate-400 dark:text-slate-500 sm:block sm:text-xs">
-                      Follow each other mutually
+                      Follow each other
                     </p>
                   </div>
                 </div>

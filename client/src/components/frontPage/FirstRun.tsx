@@ -53,7 +53,7 @@ const TOPIC_IDEAS = [
 const PRINTERS: Record<FirstRunPrinter, Way> = {
   assistant: {
     title: "My Brainstorm Assistant",
-    line: "Prints every morning, with every device of yours switched off.",
+    line: "Prints every morning, even with all your devices switched off.",
     icon: Bot,
   },
   devices: {
@@ -61,7 +61,7 @@ const PRINTERS: Record<FirstRunPrinter, Way> = {
     line: "Whichever of your devices runs Amethyst with printing on prints it each morning.",
     icon: MonitorSmartphone,
   },
-  ask: { title: "Only when I ask", line: "Press Print here whenever you want one. Nothing recurring.", icon: Printer },
+  ask: { title: "Only when I ask", line: "Nothing prints until you press Print.", icon: Printer },
 };
 
 /** Who writes what the Assistant prints, where Brainstorm's service can (`FEATURES.observerFallback`). */
@@ -208,7 +208,7 @@ export function FirstRun({
     },
     {
       title: "Which teams do you follow?",
-      help: "For a box of what the people you trust said about them. Skip it if sport isn't your thing.",
+      help: "What the people you trust said about them gets its own box. Skip it if sport isn't your thing.",
       body: (
         <>
           <ListField
@@ -228,7 +228,7 @@ export function FirstRun({
     },
     {
       title: "What do you love reading about?",
-      help: "For a band of its own on the paper per topic, filled from the people you trust.",
+      help: "Each topic gets its own band in the paper, filled from the people you trust.",
       body: (
         <>
           <ListField

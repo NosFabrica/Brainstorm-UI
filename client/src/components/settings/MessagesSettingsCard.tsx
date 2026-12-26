@@ -176,7 +176,7 @@ export function MessagesSettingsCard() {
             Private messages
           </h2>
           <p className="text-xs text-slate-500 dark:text-slate-400">
-            End-to-end encrypted (NIP-17). Relays can't see who you talk to or when — unless you sign in to someone's
+            End-to-end encrypted (NIP-17). Relays can't see who you talk to or when, unless you sign in to someone's
             inbox relay to deliver to it.
           </p>
         </div>
@@ -199,7 +199,9 @@ export function MessagesSettingsCard() {
           ) : (
             <ul className="flex flex-col divide-y divide-border rounded-xl border border-border">
               {relays.length === 0 && (
-                <li className="px-3 py-2.5 text-xs text-slate-500">None yet — nobody can send you private messages.</li>
+                <li className="px-3 py-2.5 text-xs text-slate-500">
+                  None yet, so nobody can send you private messages.
+                </li>
               )}
               {relays.map((url) => (
                 <li key={url} className="flex items-center gap-2.5 px-3 py-2" data-testid={`dm-server-${host(url)}`}>
@@ -352,7 +354,7 @@ export function MessagesSettingsCard() {
             <ToggleRow
               id="dm-link-previews"
               label="Link previews"
-              hint="Fetched by Brainstorm's own server, which doesn't log them, and pictures through our image proxy — the linked site never sees you. Never for requests."
+              hint="Fetched by Brainstorm's own server, which doesn't log them, and pictures through our image proxy, so the linked site never sees you. Never for requests."
               checked={prefs.linkPreviews}
               onChange={(on) => updateDmPrefs(pubkey, (p) => ({ ...p, linkPreviews: on }))}
             />

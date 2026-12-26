@@ -3146,7 +3146,7 @@ function ChatList({
   if (!chats.length)
     return (
       <p className="px-4 py-6 text-sm text-slate-500 dark:text-slate-400" data-testid="assistant-no-chats">
-        Nothing to go back to yet. What you say here is kept in this browser, and nowhere else.
+        Nothing to go back to yet. Your chats are saved only in this browser.
       </p>
     );
   return (

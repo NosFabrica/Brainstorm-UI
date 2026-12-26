@@ -1005,7 +1005,7 @@ function ComposedResultsBody({
             {unplacedKinds.length > 0
               ? // The relay indexes the kinds it is configured for; an empty here is the corpus, not the words.
                 `Nothing indexed for kind ${unplacedKinds.join(", ")} yet.`
-              : "Nothing found — try different words, or a specific tab."}
+              : "Nothing found. Try different words, or a specific tab."}
           </p>
           {/* Words that found nothing may name a thing no list has yet: whoever has an assistant can add it. */}
           {unplacedKinds.length === 0 && EmptyAddOn && <EmptyAddOn words={query} />}

@@ -50,9 +50,7 @@ export function BookReviews({
         <p className="text-[11px] font-bold uppercase tracking-[0.15em] text-slate-400 dark:text-slate-500">
           Reviews{reviews.length > 0 ? ` · ${reviews.length}` : ""}
         </p>
-        <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
-          From people you trust first, then everyone else — never the loudest stranger.
-        </p>
+        <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">People you trust first, then everyone else.</p>
       </div>
       {me && <Composer key={own?.id ?? "new"} item={item} title={title} own={own} />}
       {reviews.length === 0 ? (

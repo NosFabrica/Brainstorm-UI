@@ -80,7 +80,7 @@ export function ConfirmNewFollowListDialog({
     try {
       res = await onSearchRelay(url);
     } catch {
-      res = { found: false, error: "Something went wrong — try again." };
+      res = { found: false, error: "That search didn't finish. Try again." };
     }
     if (epoch !== epochRef.current) return;
     setSearching(false);
@@ -99,16 +99,14 @@ export function ConfirmNewFollowListDialog({
           <AlertDialogTitle>We couldn't reach your relays</AlertDialogTitle>
           <AlertDialogDescription>
             None of your relays answered, so we can't tell whether this key already has a follow list. If you've
-            followed people before — here or in another app — publishing now could replace a list we simply couldn't
-            see. Check your connection and try again in a moment, continue only if you've never followed anyone with
-            this key — or, if you know a relay that has your list, search it below.
+            followed people before, here or in another app, publishing now could replace a list we couldn't see. Check
+            your connection and try again in a moment. If you know a relay that has your list, search it below. Continue
+            only if you've never followed anyone with this key.
           </AlertDialogDescription>
         </AlertDialogHeader>
 
         <div className="space-y-2 border-t pt-4">
-          <p className="text-sm text-muted-foreground">
-            Know a relay that has your follow list? We can check it directly.
-          </p>
+          <p className="text-sm text-muted-foreground">Know a relay that has your follow list? We can check it.</p>
           <div className="flex gap-2">
             <Input
               value={draft}
@@ -156,7 +154,7 @@ export function ConfirmNewFollowListDialog({
 
         <AlertDialogFooter>
           <AlertDialogCancel onClick={onCancel} disabled={busy} data-testid="button-new-follow-list-cancel">
-            Cancel — try again later
+            Cancel and try again later
           </AlertDialogCancel>
           <AlertDialogAction
             onClick={(e) => {
@@ -167,7 +165,7 @@ export function ConfirmNewFollowListDialog({
             className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
             data-testid="button-new-follow-list-confirm"
           >
-            I've never followed anyone — continue
+            Continue, I've never followed anyone
           </AlertDialogAction>
         </AlertDialogFooter>
       </AlertDialogContent>

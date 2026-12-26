@@ -114,7 +114,7 @@ export function OpenSourceSection() {
   return (
     <SectionCard icon={<Github className="h-5 w-5 text-brand-deep" />} title="Open-source" testId="card-dev-opensource">
       <p className="text-[15px] leading-relaxed text-slate-600 dark:text-slate-300">
-        Brainstorm is built in the open. Explore the code, file issues, or contribute:
+        The code is on GitHub. Read it, file an issue, or send a pull request:
       </p>
       <div className="flex flex-wrap gap-3">
         {GITHUB_REPOS.map((repo) => (

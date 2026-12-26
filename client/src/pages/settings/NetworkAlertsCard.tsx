@@ -49,12 +49,12 @@ export function NetworkAlertsCard({ ignoredListCount, savedWhere }: { ignoredLis
             className="text-sm font-bold tracking-tight text-slate-900 dark:text-slate-100"
             style={{ fontFamily: "var(--font-display)" }}
           >
-            Network Alerts
+            Network alerts
           </h2>
           <p className="text-xs text-slate-500 dark:text-slate-400" data-testid="text-network-alerts-summary">
             {ignoredListCount === 0
-              ? "Accounts people you trust have reported — the people you follow, your wider network, and anything you've ignored."
-              : `Accounts people you trust have reported — the people you follow, your wider network, and ${ignoredListCount} you've ignored, ${savedWhere}.`}
+              ? "Accounts reported by people you trust, among your follows and in your wider network, plus any you've ignored."
+              : `Accounts reported by people you trust, among your follows and in your wider network, plus ${ignoredListCount} you've ignored, ${savedWhere}.`}
           </p>
         </div>
       </div>

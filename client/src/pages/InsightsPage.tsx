@@ -456,7 +456,8 @@ export default function InsightsPage() {
                   of trust computes a different number for you. Saying so is also
                   the product thesis, not a caveat. */}
               <p className="text-xs text-slate-500 dark:text-slate-400">
-                Brainstorm's own perspective — everyone computes their own number for you from their own network.
+                This is Brainstorm's own perspective. Other people may see a different number, worked out from their own
+                network.
               </p>
             </div>
           </div>
@@ -474,14 +475,14 @@ export default function InsightsPage() {
         <Card className="rounded-xl border border-brand-accent/25 bg-brand-accent/[0.06] p-4">
           <p className="mb-1 text-sm font-semibold text-slate-900 dark:text-slate-100">How your number is computed</p>
           <p className="text-[13px] leading-relaxed text-[#0A0E18] dark:text-slate-100">
-            It's built only from what already-verified accounts do — their follows, mutes, and reports — so bots and
-            brand-new accounts carry no weight. That's what makes it resistant to manipulation.{" "}
+            It's built only from what already-verified accounts do: who they follow, mute and report. Bots and brand-new
+            accounts carry no weight, which makes it harder to manipulate.{" "}
             <button
               type="button"
               onClick={() => navigate("/how-search-works")}
               className="inline-flex items-center gap-0.5 font-semibold text-brand-link hover:underline"
             >
-              Learn more <ArrowRight className="h-3 w-3" />
+              How search works <ArrowRight className="h-3 w-3" />
             </button>
           </p>
         </Card>

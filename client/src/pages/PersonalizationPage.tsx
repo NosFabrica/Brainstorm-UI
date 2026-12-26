@@ -21,9 +21,9 @@ import { cn } from "@/lib/utils";
 
 const steps = [
   { icon: Home, text: "Sign in with your key or extension." },
-  { icon: Calculator, text: "Calculate your personalized Trust Metrics at brainstorm.world." },
-  { icon: SettingsIcon, text: "Visit Settings to sync your scores and configure your filters." },
-  { icon: ToggleRight, text: 'Switch to "My Point of View" from the search page.' },
+  { icon: Calculator, text: "Calculate your scores at brainstorm.world." },
+  { icon: SettingsIcon, text: "Open Settings to sync your scores and set your filters." },
+  { icon: ToggleRight, text: 'Switch to "My perspective" on the search page.' },
 ];
 
 export default function PersonalizationPage() {
@@ -43,7 +43,7 @@ export default function PersonalizationPage() {
                 Every search has a <span className="text-brand-link">point of view</span>.
               </>
             }
-            subtitle="By default, you see the network through a trusted community curated by the house. Sign in, and you can see it through your own network — here's how Brainstorm decides whose opinions shape what you see."
+            subtitle="By default, you see the network through a community we chose. Sign in and you can see it through your own. This page explains what changes."
             testId="section-personalization-header"
           />
 
@@ -73,23 +73,22 @@ export default function PersonalizationPage() {
                     <Eye className="h-[18px] w-[18px] text-brand-deep" />
                   </div>
                   <span className="font-mono text-[11px] font-semibold uppercase tracking-[0.2em] text-brand-accent">
-                    The big idea
+                    Where scores start{" "}
                   </span>
                 </div>
                 <div className="space-y-4">
                   <p className="text-lg leading-relaxed text-slate-700 dark:text-slate-200">
                     Every profile's verification score starts at{" "}
-                    <span className="font-semibold text-slate-900 dark:text-slate-100">0</span> — "unverified" — with
-                    one exception: the reference profile (the point of view), whose score is fixed at{" "}
+                    <span className="font-semibold text-slate-900 dark:text-slate-100">0</span>, which means unverified.
+                    The one exception is the person whose point of view it is. Their score is fixed at{" "}
                     <span className="font-semibold text-slate-900 dark:text-slate-100">100</span>.
                   </p>
                   <p className="text-[15px] leading-relaxed text-slate-600 dark:text-slate-300 dark:text-slate-600">
-                    Think of it this way: you are, by default, 100 percent certain that you are not an impersonator or
-                    some other bad actor. Everyone else on the network is presumed "unverified" until your trusted
-                    community says otherwise.
+                    You're 100 percent certain that you aren't an impersonator or some other bad actor. Everyone else
+                    counts as unverified until the community you trust says otherwise.
                   </p>
                   <p className="text-[15px] leading-relaxed text-slate-500 dark:text-slate-400">
-                    Which trusted community? That's the choice you get to make.
+                    You choose which community that is.
                   </p>
                 </div>
               </div>
@@ -118,11 +117,11 @@ export default function PersonalizationPage() {
                   </span>
                 </div>
                 <h3 className="mb-1.5 text-lg font-bold tracking-tight text-slate-900 dark:text-slate-100">
-                  House Point of View
+                  Brainstorm's point of view{" "}
                 </h3>
                 <p className="text-[15px] leading-relaxed text-slate-600 dark:text-slate-300 dark:text-slate-600">
-                  Uses scores selected by the operator of this instance — the "house." Available to everyone, with no
-                  account and no sign-in required.
+                  Uses scores chosen by whoever runs this instance. We call it the house view. Everyone can use it, with
+                  no account and no sign-in.
                 </p>
               </Card>
 
@@ -138,11 +137,11 @@ export default function PersonalizationPage() {
                   </span>
                 </div>
                 <h3 className="mb-1.5 text-lg font-bold tracking-tight text-slate-900 dark:text-slate-100">
-                  My Point of View
+                  My perspective{" "}
                 </h3>
                 <p className="text-[15px] leading-relaxed text-slate-600 dark:text-slate-300 dark:text-slate-600">
-                  Your personalized perspective. Uses scores derived from your extended community, calculated and made
-                  available to platforms like{" "}
+                  Uses scores worked out from your own extended network. They're calculated and made available to apps
+                  like{" "}
                   <a
                     href="https://amethyst.social/"
                     target="_blank"
@@ -164,8 +163,7 @@ export default function PersonalizationPage() {
                     brainstorm.world
                     <ExternalLink className="h-3 w-3" />
                   </a>
-                  . Or, if you prefer, you can be your own trust-scores service provider by running the open-source
-                  code.
+                  . You can also run the open-source code and be your own provider.
                 </p>
               </Card>
             </div>
@@ -178,7 +176,7 @@ export default function PersonalizationPage() {
                 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-slate-100"
                 style={{ fontFamily: "var(--font-display)" }}
               >
-                Getting personalized
+                How to set it up{" "}
               </h2>
               <div className="h-px flex-1 bg-slate-100 dark:bg-slate-800" />
             </div>
@@ -219,8 +217,8 @@ export default function PersonalizationPage() {
                   <UserCheck className="h-4 w-4 text-brand-deep dark:text-brand-accent" />
                 </div>
                 <p className="pt-1 text-[15px] font-medium leading-relaxed text-[#0A0E18] dark:text-slate-100">
-                  Personalization is entirely optional. The house point of view works well for most searches — your
-                  personalized perspective simply lets you see the world through your own trust network.
+                  Personalization is optional. The house view works well for most searches. Yours ranks results the way
+                  your own network would.
                 </p>
               </div>
             </div>
@@ -237,9 +235,9 @@ export default function PersonalizationPage() {
                 Keep reading
               </p>
               <p className="text-base font-semibold text-slate-900 dark:text-slate-100">
-                Curious how the underlying mechanics work?
+                How the scores are worked out
               </p>
-              <p className="mt-0.5 text-sm text-slate-500 dark:text-slate-400">See How Search Works</p>
+              <p className="mt-0.5 text-sm text-slate-500 dark:text-slate-400">How search works</p>
             </div>
             <ArrowRight className="h-5 w-5 shrink-0 text-brand-accent transition-transform group-hover:translate-x-1" />
           </button>

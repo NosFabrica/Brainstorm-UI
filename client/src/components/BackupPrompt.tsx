@@ -23,11 +23,11 @@ import { copyToClipboard, dialogOf } from "@/lib/clipboard";
 export const BACKUP_MESSAGE: Record<BackupNeed, { title: string; body: string }> = {
   "recovery-password": {
     title: "Make your account portable",
-    body: "Your account only exists in this browser. Set a recovery password and take the backup file with you — that pair is what gets you back in anywhere else.",
+    body: "Your account only exists in this browser. Set a recovery password and take the backup file with you. You need both to get back in anywhere else.",
   },
   download: {
     title: "Back up your account",
-    body: "Your backup file is the only way back in if you lose this browser — there's no reset.",
+    body: "Your backup file is the only way back in if you lose this browser. There's no reset.",
   },
 };
 
@@ -111,7 +111,7 @@ export function BackupPrompt({ need, onDelivered }: { need: BackupNeed | null; o
     if (await copyToClipboard(credential.ncryptsec, { container: dialogOf(from) })) {
       toast({
         title: "Recovery key copied",
-        description: "Paste it somewhere safe — you'll need your password to open it.",
+        description: "Paste it somewhere safe. You'll need your password to open it.",
       });
     } else {
       toast({ variant: "destructive", title: "Couldn't copy", description: "Download the file instead." });
@@ -125,7 +125,7 @@ export function BackupPrompt({ need, onDelivered }: { need: BackupNeed | null; o
           <Check className="h-4 w-4" /> Backup file downloaded
         </div>
         <p className="text-[13px] text-muted-foreground">
-          Saved to your password manager too, where your browser supports it. Downloads are easy to lose on a phone —
+          Saved to your password manager too, where your browser supports it. Downloads are easy to lose on a phone, so
           copy the key somewhere you'll find it.
         </p>
         <div className="flex flex-wrap gap-2">
@@ -180,7 +180,7 @@ export function BackupPrompt({ need, onDelivered }: { need: BackupNeed | null; o
         type="password"
         value={pass}
         onChange={(e) => setPass(e.target.value)}
-        placeholder={`Recovery password — at least ${MIN_RECOVERY_PASSWORD_LENGTH} characters`}
+        placeholder={`Recovery password (at least ${MIN_RECOVERY_PASSWORD_LENGTH} characters)`}
         autoComplete="new-password"
         disabled={busy}
         data-testid="backup-prompt-password"
@@ -208,7 +208,7 @@ export function BackupPrompt({ need, onDelivered }: { need: BackupNeed | null; o
           one still opens, and nothing here invalidates it. */}
       <p className="text-xs text-muted-foreground" data-testid="backup-prompt-note">
         There's no reset, so keep it somewhere safe. Any backup file you saved before still opens with the password you
-        used then — this one doesn't replace it.
+        used then. This one doesn't replace it.
       </p>
       <Button type="submit" size="sm" disabled={!canSet || busy} data-testid="backup-prompt-set">
         {busy ? (

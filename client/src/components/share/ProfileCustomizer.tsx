@@ -207,7 +207,7 @@ export function ProfileCustomizer({
             Customize your profile
           </SheetTitle>
           <SheetDescription className="text-xs text-slate-500 dark:text-slate-400">
-            Toggle what visitors see — it previews live behind this panel.
+            Choose what visitors see. The page behind this panel previews your changes.
           </SheetDescription>
         </SheetHeader>
 
@@ -380,7 +380,7 @@ export function ProfileCustomizer({
             )}
             {atMax && (
               <p className="text-xs text-slate-400 dark:text-slate-500">
-                Max {MAX_FOLLOWERS} reached — remove one to add another.
+                Max {MAX_FOLLOWERS} reached. Remove one to add another.
               </p>
             )}
           </section>
@@ -390,7 +390,7 @@ export function ProfileCustomizer({
           {error ? (
             <span className="truncate text-xs text-red-500">{error}</span>
           ) : (
-            <span className="text-xs text-slate-400 dark:text-slate-500">Saved to Nostr — you own it.</span>
+            <span className="text-xs text-slate-400 dark:text-slate-500">Saved to Nostr.</span>
           )}
           <div className="flex shrink-0 items-center gap-2">
             <button

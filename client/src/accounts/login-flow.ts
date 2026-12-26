@@ -72,7 +72,7 @@ export interface NostrUser {
 }
 
 /** An extension that never answered — its prompt never opened, or was dropped. Not a refusal. */
-const EXTENSION_SILENT = "Your extension didn't answer. Open it, approve the request, and try again — or use your key.";
+const EXTENSION_SILENT = "Your extension didn't answer. Open it, approve the request and try again, or use your key.";
 
 /** It answered as someone else: switched to another profile between the pubkey and the challenge. */
 const EXTENSION_OTHER_PROFILE =
@@ -171,7 +171,7 @@ export async function handleLogin(): Promise<NostrUser> {
   } catch (err) {
     const msg = err instanceof Error ? err.message : "";
     if (err instanceof SessionTransportError) {
-      throw new LoginError("SERVER_ERROR", msg || "Failed to reach server.");
+      throw new LoginError("SERVER_ERROR", msg || "Couldn't reach Brainstorm. Check your connection and try again.");
     }
     const kind = classifySignerError(err);
     if (kind === "timeout") throw new LoginError("EXTENSION_FAILED", EXTENSION_SILENT);
@@ -268,7 +268,7 @@ async function authenticateWithSecretKey(
 function asLoginError(err: unknown): LoginError {
   if (err instanceof LoginError) return err;
   const message = err instanceof Error ? err.message : "";
-  return new LoginError("SERVER_ERROR", message || "Server error during login.");
+  return new LoginError("SERVER_ERROR", message || "Brainstorm couldn't sign you in. Please try again.");
 }
 
 /**

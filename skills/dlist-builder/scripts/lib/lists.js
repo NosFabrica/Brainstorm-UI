@@ -6745,7 +6745,7 @@ function adoptTemplates(proposals, existing) {
       continue;
     }
     if (!templatePlaceholders(template)) {
-      drop("a template starts with https:// and the site, then uses {placeholders} — nothing else");
+      drop("a template has to start with https:// and the site, and use only plain {placeholders} after that");
       continue;
     }
     const { same } = similarTemplates(template, existing);

@@ -109,7 +109,7 @@ export function CheckoutDialog({
             <DialogHeader>
               <DialogTitle>{plan ? `Get ${productName(plan)}` : "Choose a plan"}</DialogTitle>
               <DialogDescription>
-                Cancel any time — you keep it to the end of the period you've paid for.
+                Cancel any time and keep it to the end of the period you've paid for.
               </DialogDescription>
             </DialogHeader>
 
@@ -141,8 +141,8 @@ export function CheckoutDialog({
             )}
 
             <p className="mt-3 text-[11px] leading-relaxed text-slate-400 dark:text-slate-500">
-              Opens in a new tab. Pay by card, or by Lightning — you'll connect your wallet there, so have it handy.
-              Payment is handled by Flash — your card details never reach Brainstorm.
+              Opens in a new tab. Pay by card or by Lightning. For Lightning you'll connect your wallet there, so have
+              it handy. Flash handles the payment, and your card details never reach Brainstorm.
             </p>
             {/* The last screen before Flash, so agreeing here means something.
                 The documents open beside the dialog, not over it, so reading
@@ -177,7 +177,7 @@ export function CheckoutDialog({
             <DialogHeader>
               <DialogTitle>Finishing up in the other tab</DialogTitle>
               <DialogDescription>
-                Complete the payment there, then come back — this page updates on its own.
+                Complete the payment there, then come back. This page updates on its own.
               </DialogDescription>
             </DialogHeader>
 
@@ -203,8 +203,8 @@ export function CheckoutDialog({
             </div>
 
             <p className="mt-3 text-[11px] leading-relaxed text-slate-400 dark:text-slate-500">
-              {productName(sent)} starts as soon as the payment clears — usually a minute or two, though Lightning can
-              take about ten minutes. If it still hasn't shown up after that, get in touch and we'll sort it out.
+              {productName(sent)} starts as soon as the payment clears. That's usually a minute or two, though Lightning
+              can take about ten minutes. If it still hasn't shown up after that, get in touch and we'll sort it out.
             </p>
           </>
         )}

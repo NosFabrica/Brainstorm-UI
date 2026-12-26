@@ -674,7 +674,9 @@ describe("FrontPagePage", () => {
       await waitFor(() => expect(within(panel).getByTestId("front-page-print")).not.toBeDisabled());
       fireEvent.click(within(panel).getByTestId("front-page-print"));
       await waitFor(() => expect(screen.getByTestId("front-page-action")).toHaveTextContent("Not printed"));
-      expect(within(await openAction()).getByTestId("front-page-turned-away")).toHaveTextContent("turned away");
+      expect(within(await openAction()).getByTestId("front-page-turned-away")).toHaveTextContent(
+        "today's paper didn't print",
+      );
       // Said once, where the rest of the reader's paper is.
       expect(screen.getAllByTestId("front-page-setup")).toHaveLength(1);
       expect(within(panel).getByTestId("front-page-setup")).toBeInTheDocument();

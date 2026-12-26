@@ -66,7 +66,7 @@ export function StructuralHero({ event }: { event: StructuralEvent }) {
             </p>
           ) : (
             <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">
-              A structural event — its meaning is in its tags.
+              This is a structural event, so its meaning is in its tags.
             </p>
           )}
         </div>
@@ -89,7 +89,7 @@ export function StructuralHero({ event }: { event: StructuralEvent }) {
         >
           {shape.kind === "encrypted" ? (
             <>
-              <Lock className="h-3 w-3" /> Encrypted — only its owner can read it
+              <Lock className="h-3 w-3" /> Encrypted, so we can't show it
             </>
           ) : (
             <>

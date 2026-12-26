@@ -102,7 +102,7 @@ const WORST: HealthLevel[] = ["fix", "unknown", "optional", "ok"];
 /** What a relay does wrong before anything is sent to it; null where it answered. */
 function trouble(answer: Answer): Part | null {
   if (answer.is === "down") return { level: "fix", detail: "It couldn't be reached, tried twice.", down: true };
-  if (answer.is === "refused") return { level: "fix", detail: `It refused to be read${because(answer.why)}` };
+  if (answer.is === "refused") return { level: "fix", detail: `It wouldn't let us read from it${because(answer.why)}` };
   if (answer.is === "elsewhere")
     return {
       level: "unknown",
@@ -294,7 +294,7 @@ export function serverRow(url: string, up: boolean, sent?: FilesSent | "unsigned
     if (picture.is !== "yes" && picture.is !== "unread")
       return { level: "fix", detail: `Sent a picture, it ${why(picture)}${rest}` };
     if (picture.is === "unread" || sealed.is === "unread")
-      return { level: "unknown", detail: `It took a file, but this page wasn't let read it back.${rest}` };
+      return { level: "unknown", detail: `It took a file, but wouldn't let this page read it back.${rest}` };
     // Message attachments go on to a server that takes them (lib/blossomServers `encryptedUploadServers`).
     if (sealed.is !== "yes")
       return {

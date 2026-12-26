@@ -155,7 +155,7 @@ export function ItemComposer({ header, me }: { header: NostrEvent; me: string })
                 className="text-sm text-brand-link hover:underline"
                 data-testid="item-composer-added"
               >
-                Added — see its page
+                Added. See its page
               </Link>
             )}
           </div>

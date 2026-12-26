@@ -176,7 +176,7 @@ describe("FirstRunPage", () => {
     expect(h.followPubkeys).not.toHaveBeenCalled();
     expect(h.trigger).toHaveBeenCalledWith(ME, { nip85Consent: true });
     await waitFor(() =>
-      expect(h.toast).toHaveBeenCalledWith(expect.objectContaining({ description: "Calculating — about 5 minutes." })),
+      expect(h.toast).toHaveBeenCalledWith(expect.objectContaining({ description: "This takes about 5 minutes." })),
     );
   });
 
@@ -297,7 +297,7 @@ describe("FirstRunPage", () => {
       await waitFor(() => expect(h.trigger).toHaveBeenCalledWith(ME, { nip85Consent: true }));
       expect(h.toast).toHaveBeenCalledWith({
         title: "You're following 3 people",
-        description: "Calculating — about 5 minutes.",
+        description: "This takes about 5 minutes.",
       });
     });
 

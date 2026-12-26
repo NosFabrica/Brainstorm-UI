@@ -43,12 +43,12 @@ export default function DeveloperTrustedAssertionsPage() {
           >
             <p className="text-[15px] leading-relaxed text-slate-600 dark:text-slate-300">
               Trusted Assertions are <code className="font-mono text-[13px] text-brand-primary">kind 30382</code> nostr
-              events carrying web-of-trust scores — rank, verified follower counts, and related metrics — published by a
-              trust authority about other pubkeys.
+              events that a trust authority publishes about other pubkeys. They hold web-of-trust scores: rank, verified
+              follower counts and related metrics.
             </p>
             <p className="text-[15px] leading-relaxed text-slate-600 dark:text-slate-300">
-              Because they are ordinary signed nostr events, any client can fetch them, verify who signed them, and
-              apply its own trust perspective without depending on this instance.
+              They're ordinary signed nostr events, so any client can fetch them, check who signed them, and apply its
+              own trust perspective without depending on this instance.
             </p>
             <a
               href={NIP85_URL}

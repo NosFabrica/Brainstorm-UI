@@ -101,7 +101,7 @@ export function NetworkArticlesModule({ observer, enabled }: { observer: string;
 
       {!isLoading && !hasAuthors && (
         <p className="text-xs text-slate-500 dark:text-slate-400">
-          Follow a few more accounts and we'll surface what their circles are reading.
+          Follow a few more accounts and we'll show you what their circles are reading.
         </p>
       )}
     </Card>

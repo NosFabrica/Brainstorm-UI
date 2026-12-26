@@ -26,10 +26,10 @@ export function EventFunnel({
         className="text-base font-bold text-slate-900 dark:text-slate-100"
         style={{ fontFamily: "var(--font-display)" }}
       >
-        Who can you trust online?
+        See who your network trusts
       </p>
       <p className="mx-auto mt-1 max-w-md text-sm text-slate-600 dark:text-slate-300">
-        Brainstorm scores reputation from real human connections — no algorithm. See{" "}
+        Brainstorm's scores are worked out from who people follow, mute and report. See{" "}
         <span className="font-bold text-slate-900 dark:text-slate-100">{firstName}</span> and everyone else through your
         own network.
       </p>
@@ -41,7 +41,7 @@ export function EventFunnel({
         {loggedIn ? "See it through your network" : "Create your free account"} <ArrowRight className="h-4 w-4" />
       </Link>
       {!loggedIn && (
-        <p className="mt-2 text-[11px] text-slate-400 dark:text-slate-500">Free, takes a minute — no email required</p>
+        <p className="mt-2 text-[11px] text-slate-400 dark:text-slate-500">Free · no email · takes a minute</p>
       )}
       {!loggedIn && (
         <p className="mt-2 text-xs text-slate-500 dark:text-slate-400">

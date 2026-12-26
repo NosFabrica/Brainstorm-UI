@@ -41,7 +41,7 @@ const METHODS: {
     icon: <FavoriteChartIcon className="h-5 w-5 text-brand-deep" />,
     title: "Open Ranking (ORE)",
     description:
-      "An HTTP/JSON interface to the web of trust — capability discovery, per-pubkey stats, and ranked profile search.",
+      "An HTTP/JSON interface to the web of trust, with capability discovery, per-pubkey stats and ranked profile search.",
     testId: "card-method-open-ranking",
   },
   {
@@ -75,13 +75,13 @@ export default function DevelopersPage() {
               style={{ fontFamily: "var(--font-display)" }}
               data-testid="text-dev-title"
             >
-              Integrate the web of trust into <span className="text-brand-link">your nostr client</span>.
+              Use the web of trust in <span className="text-brand-link">your nostr client</span>.
             </h1>
             <p
               className="mt-5 max-w-2xl text-lg leading-relaxed text-slate-600 dark:text-slate-300"
               data-testid="text-dev-subtitle"
             >
-              Four ways to bring this instance's Brainstorm scores into your app or your AI agent. Pick a method.
+              There are four ways to get this instance's Brainstorm scores into your app or your AI agent.
             </p>
           </header>
 

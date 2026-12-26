@@ -1188,9 +1188,8 @@ export default function SharePage() {
                     <div className="min-w-0 text-xs leading-relaxed">
                       <span className="font-bold text-red-700">Flagged by the network</span>
                       <span className="text-red-700/90">
-                        {" "}
-                        — reported by {houseVerifiedReporters} verified{" "}
-                        {houseVerifiedReporters === 1 ? "account" : "accounts"} in the network.
+                        . Reported by {houseVerifiedReporters} verified{" "}
+                        {houseVerifiedReporters === 1 ? "account" : "accounts"}.
                       </span>{" "}
                       <Link
                         href={`/p/${rawId}/reporters`}
@@ -1326,8 +1325,8 @@ export default function SharePage() {
                             Connect with <EmojiText text={inviteName} tags={inviteEvent} />
                           </h3>
                           <p className="mt-1 text-sm leading-relaxed text-slate-600 dark:text-slate-300">
-                            Real humans, not bots — join a network you own and you're instantly connected to{" "}
-                            <EmojiText text={inviteName} tags={inviteEvent} />.
+                            Create an account and you'll follow <EmojiText text={inviteName} tags={inviteEvent} /> from
+                            the start.
                           </p>
                         </div>
                       </div>
@@ -1342,7 +1341,7 @@ export default function SharePage() {
                           Join free <ArrowRight className="h-4 w-4" />
                         </Link>
                         <div className="mt-2 text-center text-xs text-slate-400 dark:text-slate-500 sm:text-right">
-                          Free · no email · a minute
+                          Free · no email · takes a minute
                         </div>
                       </div>
                     </div>
@@ -1351,7 +1350,7 @@ export default function SharePage() {
 
                 {foundViaRelays && (
                   <p className="mt-2.5 inline-flex items-center gap-1.5 text-xs text-slate-400 dark:text-slate-500">
-                    <Wifi className="h-3.5 w-3.5" /> Fetched live from relays — not yet indexed by Brainstorm.
+                    <Wifi className="h-3.5 w-3.5" /> Fetched live from relays, not yet indexed by Brainstorm.
                   </p>
                 )}
               </div>
@@ -1365,7 +1364,7 @@ export default function SharePage() {
           <Suspense fallback={null}>
             {hasContent && (
               <p className="px-1 text-xs text-slate-400 dark:text-slate-500" data-testid="share-teaser-caption">
-                A few highlights — open the full profile in an app to see everything.
+                This is only some of what they've shared. Open the full profile in an app to see everything.
               </p>
             )}
             {/* Featured — the person's pinned post/article, up top. */}
@@ -1648,8 +1647,7 @@ export default function SharePage() {
             Shared via{" "}
             <Link href="/" className="font-semibold text-brand-deep hover:underline">
               Brainstorm
-            </Link>{" "}
-            — trust, made visible.
+            </Link>
           </p>
         </div>
 
@@ -1677,7 +1675,8 @@ export default function SharePage() {
                 className="inline-flex h-11 w-full items-center justify-center gap-1.5 rounded-xl bg-brand-primary text-sm font-semibold text-white shadow-sm transition-colors hover:bg-brand-primary-hover"
                 data-testid="share-wot-cta-sticky"
               >
-                Join free — connect with <EmojiText text={inviteName.split(" ")[0] || inviteName} tags={inviteEvent} />{" "}
+                Join free and connect with{" "}
+                <EmojiText text={inviteName.split(" ")[0] || inviteName} tags={inviteEvent} />{" "}
                 <ArrowRight className="h-4 w-4" />
               </Link>
             </div>

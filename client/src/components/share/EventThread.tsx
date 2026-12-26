@@ -253,7 +253,7 @@ export function EventThread({
         <p className="mb-3 text-xs text-slate-500 dark:text-slate-400" data-testid="thread-filter-unlock">
           {calcTriggered ? (
             <span className="inline-flex items-center gap-1 text-brand-deep">
-              <Loader2 className="h-3 w-3 animate-spin" /> Calculating your network — the filter switches to your
+              <Loader2 className="h-3 w-3 animate-spin" /> Calculating your network. The filter switches to your
               perspective when it's ready.
             </span>
           ) : hasFollows ? (
@@ -316,7 +316,7 @@ export function EventThread({
         >
           <p className="text-sm font-bold text-slate-900 dark:text-slate-100">See the whole conversation</p>
           <p className="mx-auto mt-1 max-w-md text-sm text-slate-600 dark:text-slate-300">
-            Create a free account to read all {replies.length} comments, see who engaged, and{" "}
+            Create a free account to read all {replies.length} comments and{" "}
             <span className="font-semibold text-brand-deep">filter the thread through your own network</span>.
           </p>
           <Link
@@ -326,9 +326,7 @@ export function EventThread({
           >
             Create your free account <ArrowRight className="h-4 w-4" />
           </Link>
-          <p className="mt-2 text-[11px] text-slate-400 dark:text-slate-500">
-            Free, takes a minute — no email required
-          </p>
+          <p className="mt-2 text-[11px] text-slate-400 dark:text-slate-500">Free · no email · takes a minute</p>
           <p className="mt-2 text-xs text-slate-500 dark:text-slate-400">
             Already part of the network?{" "}
             <Link

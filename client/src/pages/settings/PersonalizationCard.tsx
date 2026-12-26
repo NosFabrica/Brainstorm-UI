@@ -53,9 +53,9 @@ export function PersonalizationCard({ npub }: { npub: string | undefined }) {
           className="text-sm leading-relaxed text-slate-600 dark:text-slate-300"
           data-testid="text-personalization-desc"
         >
-          Choose exactly what appears on your public profile — which sections show, the order they're in, and who's
-          featured. Open the customizer to edit it live; your choices are published to Nostr, so you own them across
-          every client. Tags are separate: add those from your profile, and anyone can add one to you.
+          Choose what appears on your public profile: which sections show, the order they're in, and who's featured.
+          Open the customizer to edit it live. Your choices are published to Nostr, so they aren't kept only in
+          Brainstorm. Tags are separate: add those from your profile, and anyone can add one to you.
         </p>
         <div
           className="mt-4 flex flex-wrap items-center justify-between gap-x-4 gap-y-3 border-t border-slate-100 pt-4 dark:border-slate-800/60"
