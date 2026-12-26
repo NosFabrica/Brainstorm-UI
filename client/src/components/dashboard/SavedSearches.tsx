@@ -91,7 +91,9 @@ export function SavedSearches() {
         </div>
         {locked && (
           <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-2 text-sm text-slate-600 dark:text-slate-300">
-            <p className="min-w-0 flex-1">Your searches were changed on another device. They&apos;re locked to you.</p>
+            <p className="min-w-0 flex-1">
+              Your searches were changed on another device. Unlock them to see the update.
+            </p>
             <Button size="sm" variant="outline" onClick={() => void open()} disabled={opening}>
               {opening && <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden />}
               Show them

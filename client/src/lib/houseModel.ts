@@ -77,13 +77,10 @@ export async function houseCall(
     const name = (err as { name?: unknown } | null)?.name;
     const status = (err as { status?: unknown } | null)?.status;
     if (name === "SessionDeferredError")
-      throw new HouseError(
-        `${HOUSE_NAME} answers when you're signed in: unlock your account, then try again.`,
-        "session",
-      );
+      throw new HouseError(`To use ${HOUSE_NAME}, unlock your account, then try again.`, "session");
     if (name === "ReauthThrottledError")
       throw new HouseError(`Too many sign-ins just now. Try ${HOUSE_NAME} again in a moment.`, "session");
-    if (status === 403) throw new HouseError(`${HOUSE_NAME} isn't open to this account.`, "session", 403);
+    if (status === 403) throw new HouseError(`${HOUSE_NAME} isn't available for this account.`, "session", 403);
     throw new HouseError(`Sign in again to use ${HOUSE_NAME}.`, "session");
   }
 }

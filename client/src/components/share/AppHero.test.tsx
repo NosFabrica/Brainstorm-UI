@@ -256,7 +256,7 @@ describe("AppHero endorsements", () => {
     followsMock = new Set(["9".repeat(64)]);
     render(<AppHero event={FLOTILLA} />);
     const section = await screen.findByTestId("app-hero-reviews");
-    expect(section).toHaveTextContent("No reviews from your network yet — showing all 14");
+    expect(section).toHaveTextContent("No reviews from your network yet. Showing all 14.");
     expect(section).not.toHaveTextContent("From people you follow");
   });
 

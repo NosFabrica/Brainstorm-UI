@@ -95,7 +95,7 @@ describe("treasureMapDuties", () => {
       ],
       "39998": [
         "All Concept headers",
-        "my Concept Graph — my DList headers and the items filed under them, except where this Map says otherwise.",
+        "my Concept Graph (my DList headers and the items filed under them), except where this Map says otherwise.",
       ],
       "30382:rank": ["rank", "a rank for every profile, as seen from my trusted community."],
       "30383:rank": ["rank", "a rank for every event, as seen from my trusted community."],

@@ -50,11 +50,11 @@ const STATS_FIELDS: { field: string; meaning: string }[] = [
   {
     field: "followers / muters / reporters",
     meaning:
-      "Verified inbound counts — accounts following / muting / reporting this pubkey whose own web-of-trust rank clears the verification cutoff.",
+      "Verified inbound counts: accounts following / muting / reporting this pubkey whose own web-of-trust rank clears the verification cutoff.",
   },
   {
     field: "follows / mutes / reporting",
-    meaning: "Exact outbound totals — accounts this pubkey follows / mutes / has reported.",
+    meaning: "Exact outbound totals: accounts this pubkey follows / mutes / has reported.",
   },
   { field: "pagerank", meaning: "Raw personalized-PageRank score under the active point of view." },
 ];
@@ -79,12 +79,12 @@ export default function DeveloperOpenRankingPage() {
               className="text-4xl font-bold leading-[1.08] tracking-tight text-slate-900 dark:text-slate-100 sm:text-5xl"
               style={{ fontFamily: "var(--font-display)" }}
             >
-              The web of trust over <span className="text-brand-link">plain HTTP</span>.
+              Query the web of trust over <span className="text-brand-link">HTTP</span>.
             </h1>
             <p className="mt-5 max-w-2xl text-lg leading-relaxed text-slate-600 dark:text-slate-300">
-              This instance is an Open Ranking provider — a plain HTTP/JSON interface to its web of trust. Any HTTP
-              client can discover its capabilities and query web-of-trust ranking, per-pubkey stats, and profile search
-              without speaking the nostr relay protocol. It complements the NIP-50 relay over the same underlying data.
+              This instance is an Open Ranking provider, so its web of trust is available as plain HTTP and JSON. Any
+              HTTP client can look up what it offers, then ask for web-of-trust ranking, per-pubkey stats and profile
+              search without speaking the nostr relay protocol. The NIP-50 relay reads the same data.
             </p>
           </header>
 
@@ -114,8 +114,8 @@ export default function DeveloperOpenRankingPage() {
             testId="card-ore-stats"
           >
             <p className="text-[15px] leading-relaxed text-slate-600 dark:text-slate-300">
-              <code className="font-mono text-[13px] font-semibold text-brand-primary">POST /stats/pubkey</code> —
-              returns this instance's web-of-trust metrics for one pubkey. Algorithms:{" "}
+              <code className="font-mono text-[13px] font-semibold text-brand-primary">POST /stats/pubkey</code> returns
+              this instance's web-of-trust metrics for one pubkey. Algorithms:{" "}
               <code className="font-mono text-[13px] text-slate-700 dark:text-slate-200">graperank</code> (global, the
               default) and{" "}
               <code className="font-mono text-[13px] text-slate-700 dark:text-slate-200">graperank-personalized</code>{" "}
@@ -159,8 +159,8 @@ export default function DeveloperOpenRankingPage() {
             testId="card-ore-search"
           >
             <p className="text-[15px] leading-relaxed text-slate-600 dark:text-slate-300">
-              <code className="font-mono text-[13px] font-semibold text-brand-primary">POST /search/pubkeys</code> —
-              free-text profile search, returning pubkeys ranked by this instance's global GrapeRank, highest first.
+              <code className="font-mono text-[13px] font-semibold text-brand-primary">POST /search/pubkeys</code> is
+              free-text profile search. It returns pubkeys ranked by this instance's global GrapeRank, highest first.
             </p>
             <CodeBlock code={SEARCH_CURL} testId="ore-search-curl" />
             <p className="text-[15px] leading-relaxed text-slate-600 dark:text-slate-300">Response:</p>
@@ -178,10 +178,10 @@ export default function DeveloperOpenRankingPage() {
               <code className="font-mono text-[13px] text-slate-700 dark:text-slate-200">
                 Access-Control-Allow-Origin: *
               </code>
-              . Pubkeys are 64-character lowercase hex. Errors are signalled by HTTP status —{" "}
-              <code className="font-mono text-[13px] text-slate-700 dark:text-slate-200">400</code> (malformed JSON),{" "}
+              . Pubkeys are 64-character lowercase hex. Errors use the HTTP status:{" "}
+              <code className="font-mono text-[13px] text-slate-700 dark:text-slate-200">400</code> (malformed JSON) or{" "}
               <code className="font-mono text-[13px] text-slate-700 dark:text-slate-200">422</code> (invalid input /
-              unsupported algorithm / missing or unprovisioned pov) — with a human-readable{" "}
+              unsupported algorithm / missing or unprovisioned pov). Each comes with a human-readable{" "}
               <code className="font-mono text-[13px] text-slate-700 dark:text-slate-200">X-Reason</code> header.
             </p>
           </SectionCard>
@@ -194,11 +194,11 @@ export default function DeveloperOpenRankingPage() {
           >
             <ul className="list-disc space-y-2 pl-5 text-[15px] leading-relaxed text-slate-600 dark:text-slate-300">
               <li>
-                Open Ranking protocol spec — <span className="font-mono text-[13px]">ORE-01</span> (discovery),{" "}
+                Open Ranking protocol spec: <span className="font-mono text-[13px]">ORE-01</span> (discovery),{" "}
                 <span className="font-mono text-[13px]">ORE-02</span> (stats),{" "}
                 <span className="font-mono text-[13px]">ORE-05</span> (search)
               </li>
-              <li>Brainstorm Search repo — this provider's implementation</li>
+              <li>This provider's implementation: the Brainstorm Search repo</li>
             </ul>
           </SectionCard>
 

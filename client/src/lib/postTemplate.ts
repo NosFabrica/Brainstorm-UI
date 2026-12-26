@@ -73,9 +73,9 @@ const CHANNEL_KINDS = new Set([9, 10, 11, 12, 40, 41, 42, 43, 44, 1311]);
 export function cantAnswer(event: NostrEvent): string | null {
   if (PRIVATE_KINDS.has(event.kind) || !event.sig) return "That's private, so it can't be answered in public.";
   if (CHANNEL_KINDS.has(event.kind) || event.tags.some((t) => t[0] === "h"))
-    return "That's in a channel. Posting in channels isn't open here yet.";
+    return "That's in a channel, and Brainstorm can't post in channels yet.";
   if (NOTHING_TO_ANSWER.has(event.kind) || (event.kind >= 10000 && event.kind < 30000))
-    return "That isn't something to answer.";
+    return "You can't reply to this or quote it.";
   return null;
 }
 

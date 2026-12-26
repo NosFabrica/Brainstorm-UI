@@ -34,7 +34,7 @@ const FAMILY: Member[] = [
     icon: Store,
     tone: "sky",
     title: "Brainstorm Vendors",
-    desc: "Find sellers and services worth your money, vouched for by people you trust.",
+    desc: "Things for sale, with the sellers your network trusts listed first.",
     live: { cta: "Browse the shop", href: "/?t=shop" },
   },
   {
@@ -42,7 +42,7 @@ const FAMILY: Member[] = [
     icon: MusicLibraryIcon,
     tone: "fuchsia",
     title: "Brainstorm Music",
-    desc: "Tunes worth a listen, picked by ears you trust instead of the charts.",
+    desc: "Music picked by people you trust.",
     live: { cta: "Start listening", href: "/?t=music" },
   },
   {
@@ -50,7 +50,7 @@ const FAMILY: Member[] = [
     icon: CommunitiesIcon,
     tone: "violet",
     title: "Brainstorm Communities",
-    desc: "Hang out in spaces full of people actually worth your time.",
+    desc: "Places to hang out with people your network trusts.",
   },
 ];
 

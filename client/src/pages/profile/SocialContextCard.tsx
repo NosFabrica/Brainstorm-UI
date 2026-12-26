@@ -80,7 +80,7 @@ export function SocialContextCard({
               <div>
                 <div
                   className={`flex items-center justify-between px-3 py-2.5 sm:px-4 sm:py-3.5 ${mbExpandable ? "cursor-pointer transition-all duration-200 hover:bg-brand-primary/10 dark:hover:bg-brand-primary/[0.06]" : "cursor-help"}`}
-                  title="A soft negative signal. Muting means someone chose to hide this account's content from their feed."
+                  title="Someone who mutes this account has hidden it from their feed. It counts against the account less than a report does."
                   onClick={mbExpandable ? () => toggleSection("muted_by") : undefined}
                   data-testid="metric-profile-muted-by"
                 >
@@ -141,7 +141,7 @@ export function SocialContextCard({
               <div>
                 <div
                   className={`flex items-center justify-between px-3 py-2.5 sm:px-4 sm:py-3.5 ${rbExpandable ? "cursor-pointer transition-all duration-200 hover:bg-brand-primary/10 dark:hover:bg-brand-primary/[0.06]" : "cursor-help"}`}
-                  title="A stronger negative signal than muting. Reports indicate someone flagged this account for harmful or inappropriate behavior."
+                  title="Someone who reports this account says its behavior is harmful or inappropriate. It counts against the account more than a mute does."
                   onClick={rbExpandable ? () => toggleSection("reported_by") : undefined}
                   data-testid="metric-profile-reported-by"
                 >

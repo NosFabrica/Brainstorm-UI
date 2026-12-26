@@ -106,7 +106,8 @@ export async function startScoring(pubkey?: string): Promise<{ start: ScoringSta
         const message = e instanceof Error ? e.message : "";
         return { start: isManualQuota(message) ? quotaReached(message) : { status: "rateLimited" } };
       }
-      const message = (e instanceof Error && e.message) || "Something went wrong. Please wait a moment and try again.";
+      const message =
+        (e instanceof Error && e.message) || "We couldn't start the calculation. Wait a moment, then try again.";
       return { start: { status: "failed", message } };
     }
   }

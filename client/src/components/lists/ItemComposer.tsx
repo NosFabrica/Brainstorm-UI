@@ -104,7 +104,7 @@ export function ItemComposer({ header, me }: { header: NostrEvent; me: string })
           />
           {elsewhere.length > 0 && (
             <p className="text-xs text-slate-500 dark:text-slate-400" data-testid="item-composer-elsewhere">
-              Also carries {elsewhere.map(([name]) => name).join(", ")}, filled in under another definition.
+              Also includes {elsewhere.map(([name]) => name).join(", ")}, which you filled in under another definition.
             </p>
           )}
 
@@ -155,7 +155,7 @@ export function ItemComposer({ header, me }: { header: NostrEvent; me: string })
                 className="text-sm text-brand-link hover:underline"
                 data-testid="item-composer-added"
               >
-                Added — see its page
+                Added. See its page
               </Link>
             )}
           </div>

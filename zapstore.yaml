@@ -13,7 +13,7 @@ pubkey: npub1reglzkechhycmhjlnmnd3z9ktta6wea5zt5wdsvdhydcfhjhv9pq6acaze
 name: Brainstorm
 summary: Web of Trust for Nostr
 description: |
-  Build trust scores from your own connections — not an algorithm. The decentralized Web of Trust layer for Nostr.
+  Search Nostr through the people you trust. Brainstorm ranks people and posts by who you follow, who they follow, and who gets muted or reported.
 tags:
   - nostr
   - web-of-trust

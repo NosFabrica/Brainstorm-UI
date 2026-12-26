@@ -18,7 +18,7 @@ import { nameInText, textsOf, THREAD_MOST, type PostPerson } from "@/lib/postTem
 import { eventPath } from "@/lib/shareId";
 import { publishNote, publishThread, type ThreadSent } from "@/services/notes";
 
-const NOT_SENT = "It wasn't published. Your words are kept here.";
+const NOT_SENT = "It wasn't published. What you wrote is still here.";
 
 export function WritePost({
   me,
@@ -106,7 +106,7 @@ export function WritePost({
       if (here.current) navigate(eventPath(all[0]), { replace: true });
     } catch (e) {
       // Turned down at their signer is their own answer: the words wait as they were.
-      const why = signingProblem(e, far ? "The next post didn't go out." : NOT_SENT);
+      const why = signingProblem(e, far ? "The next post wasn't published." : NOT_SENT);
       setProblem(why);
       setUnsent(!!why);
     } finally {
@@ -129,7 +129,7 @@ export function WritePost({
       kinds={whole}
       status={
         kept === false ? (
-          <span className="text-red-600 dark:text-red-400">Not saved: this browser is out of room</span>
+          <span className="text-red-600 dark:text-red-400">Not saved: this browser's storage is full</span>
         ) : saved && (said.length || sent) ? (
           <>
             Saved<span className="hidden sm:inline"> in this browser</span>
@@ -195,7 +195,7 @@ export function WritePost({
             {out > 0 && !sending && (
               <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
                 <p role="status" className="text-sm text-slate-600 dark:text-slate-300">
-                  {out} of {texts.length} published. The rest are kept here.
+                  {out} of {texts.length} published. The rest are still here.
                 </p>
                 <Button
                   size="sm"
@@ -214,7 +214,7 @@ export function WritePost({
           <p className="mt-3 flex items-start gap-1.5 px-1 text-sm text-slate-500 dark:text-slate-400">
             <Globe className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />
             <span>
-              Public, under your name. Shows in the main feed of most Nostr apps.
+              Anyone can read this, and it's under your name. It shows in the main feed of most Nostr apps.
               {texts.length > 1 && " Your signer may ask once for each post."}
             </span>
           </p>

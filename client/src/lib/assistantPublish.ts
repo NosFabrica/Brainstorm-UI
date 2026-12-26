@@ -57,11 +57,11 @@ export async function ensureAssistantPublished({
   const eventId = top.event_id || wrapped.event_id;
   const name = (top.name || wrapped.name || "Your Brainstorm Assistant").toString();
   if (!pubkey || !eventId) {
-    throw new Error("The assistant was published, but no identity was returned. Please try again.");
+    throw new Error("Your assistant was published, but the server's answer was incomplete. Try again.");
   }
   // The server signs both with one key; a mismatch means we can't say which is theirs.
   if (pubkey !== taPubkey) {
-    throw new Error("The assistant was published, but under a different key than the server reports for you.");
+    throw new Error("Your assistant was published, but under a different key than the server reports for you.");
   }
 
   const state: PublishedAssistantState = {

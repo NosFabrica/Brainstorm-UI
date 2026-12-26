@@ -96,7 +96,7 @@ export function PostPicker({
             <RowsToCome testId="assistant-pick-finding" />
           ) : found === "failed" ? (
             <p className="px-3 py-4 text-sm text-slate-600 dark:text-slate-300">
-              The search couldn&apos;t be made just now. Try again in a moment.
+              The search didn&apos;t work. Try again in a moment.
             </p>
           ) : found.length ? (
             <PostRows posts={found} onPick={onPick} onOpen={onOpen} />

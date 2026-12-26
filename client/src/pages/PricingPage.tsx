@@ -60,7 +60,7 @@ export default function PricingPage() {
             This Brainstorm doesn't offer paid plans
           </h1>
           <p className="mt-3 text-sm text-slate-600 dark:text-slate-300">
-            You're on a self-hosted instance — every feature here is simply on.
+            You're on a self-hosted instance, so every feature here is on.
           </p>
         </div>
       </InfoPageLayout>
@@ -81,10 +81,10 @@ export default function PricingPage() {
           // can drift.
           title={
             <>
-              Your network changes <span className="text-brand-link">every day.</span>
+              Choose how often your <span className="text-brand-link">scores update</span>
             </>
           }
-          subtitle="Brainstorm recalculates who you trust on a schedule. Pick how often."
+          subtitle="Your network changes every day, so we recalculate your scores on a schedule."
           testId="section-pricing-header"
         />
 
@@ -125,7 +125,7 @@ export default function PricingPage() {
                 ))}
               </ul>
               <p className="pt-1 text-xs text-slate-500 dark:text-slate-400">
-                On every plan, including this one. What you pay for is how often it all gets recalculated.
+                Every plan includes these. Paid plans update them more often.
               </p>
             </Card>
           </>
@@ -140,14 +140,14 @@ export default function PricingPage() {
         )}
 
         <p className="mt-8 text-sm text-slate-600 dark:text-slate-300" data-testid="roadmap-link-line">
-          Curious what's coming?{" "}
+          To see what's coming,{" "}
           <Link href="/roadmap" className="font-semibold text-brand-link hover:underline">
-            See the roadmap →
+            look at the roadmap →
           </Link>
         </p>
 
         <p className="mt-10 max-w-2xl text-xs leading-relaxed text-slate-400 dark:text-slate-500">
-          Cancel any time — a paid plan runs to the end of the period you've paid for. Payments are handled by Flash; we
+          Cancel any time. A paid plan runs to the end of the period you've paid for. Payments are handled by Flash; we
           never see your card details.
         </p>
       </div>

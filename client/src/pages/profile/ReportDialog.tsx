@@ -34,17 +34,17 @@ export function ReportDialog({
             className="text-base font-bold text-slate-900 dark:text-slate-100"
             style={{ fontFamily: "var(--font-display)" }}
           >
-            Report User
+            Report this account
           </DialogTitle>
           <DialogDescription className="text-sm text-slate-500 dark:text-slate-400">
-            This will publish a kind 1984 report event to Nostr relays. Choose a reason below.
+            This publishes your report to Nostr relays as a kind 1984 event. Choose a reason below.
           </DialogDescription>
         </DialogHeader>
         <div className="space-y-2 py-3">
           {[
             { value: "spam", label: "Spam", desc: "Unsolicited or repetitive content" },
             { value: "impersonation", label: "Impersonation", desc: "Pretending to be someone else" },
-            { value: "nudity", label: "Inappropriate Content", desc: "Offensive or explicit material" },
+            { value: "nudity", label: "Inappropriate content", desc: "Offensive or explicit material" },
             { value: "other", label: "Other", desc: "Another reason not listed above" },
           ].map((opt) => (
             <label
@@ -90,7 +90,7 @@ export function ReportDialog({
                 toast({ title: "Reported", description: "Report published to Nostr relays" });
                 setReportDialogOpen(false);
               } else {
-                toast({ title: "Error", description: result.error || "Failed to report", variant: "destructive" });
+                toast({ title: "Couldn't report", description: result.error || "Try again.", variant: "destructive" });
               }
             })}
             className="inline-flex h-9 flex-1 items-center justify-center gap-2 rounded-xl bg-red-600 px-4 text-sm font-semibold text-white transition-colors hover:bg-red-700 disabled:pointer-events-none disabled:opacity-50 sm:flex-none"
@@ -101,7 +101,7 @@ export function ReportDialog({
             ) : (
               <Flag className="h-3.5 w-3.5" />
             )}
-            Submit Report
+            Submit report
           </button>
         </DialogFooter>
       </DialogContent>

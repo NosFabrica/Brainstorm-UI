@@ -49,7 +49,7 @@ export function RsvpButtons({ rsvp, size = "sm", className, maybe, of }: Look & 
         disabled={!!sending}
         aria-pressed={on}
         aria-label={of ? `${says}: ${of}` : undefined}
-        title={on ? `You said ${says.toLowerCase()} — tap to withdraw` : signedIn ? "RSVP on Nostr" : "Sign in to RSVP"}
+        title={on ? `You said ${says.toLowerCase()}. Tap to withdraw` : signedIn ? "RSVP on Nostr" : "Sign in to RSVP"}
         className={cn(
           "inline-flex items-center font-semibold transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-accent/40 disabled:opacity-70",
           SIZES[size],

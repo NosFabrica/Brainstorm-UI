@@ -217,7 +217,7 @@ describe("DListItemHero", () => {
   it("flags a required field the item lacks", () => {
     renderWithProviders(<DListItemHero event={{ ...item, tags: [["z", COMMUNITY]] }} />);
     expect(screen.getByTestId("dlist-item-missing")).toHaveTextContent(
-      "Missing github-username — the list requires it",
+      "Missing github-username (the list requires it)",
     );
   });
 
@@ -225,7 +225,7 @@ describe("DListItemHero", () => {
     concept = { data: null, isPending: false };
     renderWithProviders(<DListItemHero event={item} />);
     expect(screen.getByTestId("dlist-item-hero")).toHaveAttribute("data-definition", "missing");
-    expect(screen.getByText(/whose definition couldn.t be read/)).toBeInTheDocument();
+    expect(screen.getByText(/couldn.t read this list.s definition/)).toBeInTheDocument();
     expect(screen.getByText("vcavallo")).toBeInTheDocument();
   });
 });

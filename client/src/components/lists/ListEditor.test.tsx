@@ -159,7 +159,7 @@ describe("ListEditor — a new list", () => {
     await fill(within(fieldRow(1)).getByTestId("list-editor-field-name"), "btcmap-id");
     await pick(screen.getByTestId("list-editor-add-link"), /BTC Map place/);
     expect(screen.getByTestId("list-preview-links")).toHaveTextContent("{id} ← btcmap-id = —");
-    expect(screen.getByTestId("list-preview-links")).toHaveTextContent("every placeholder needs a value");
+    expect(screen.getByTestId("list-preview-links")).toHaveTextContent("Fill in every placeholder");
     await fill(screen.getByTestId("list-example-btcmap-id"), "28718");
     expect(within(screen.getByTestId("list-preview-links")).getByTestId("list-preview-links-href")).toHaveTextContent(
       "https://btcmap.org/merchant/28718",
@@ -400,7 +400,7 @@ ${JSON.stringify(
       secure(false);
       exec.mockReturnValue(false);
       await openAndCopy(user);
-      expect(screen.getByTestId("list-import-copy-status")).toHaveTextContent("Couldn't copy here");
+      expect(screen.getByTestId("list-import-copy-status")).toHaveTextContent("Couldn't copy the instructions");
       const box = screen.getByTestId("list-import-prompt") as HTMLTextAreaElement;
       expect(box.selectionEnd - box.selectionStart).toBe(box.value.length);
     });
@@ -423,7 +423,7 @@ ${JSON.stringify(
       "https://btcmap.org/merchant/28718",
     );
     expect(screen.getByTestId("list-editor-import-ignored")).toHaveTextContent(
-      `["display","fact","cuisine","Cuisine"] — "cuisine" isn't a field the list declares`,
+      `["display","fact","cuisine","Cuisine"]: "cuisine" isn't a field the list declares`,
     );
     expect(screen.getByTestId("list-editor-import-notes")).toHaveTextContent("No template for the truck's own website");
     expect(tags()).toContain('["license","ODbL-1.0"]');
@@ -456,9 +456,9 @@ ${JSON.stringify(
     await user.click(screen.getByTestId("list-import-fill"));
 
     const report = screen.getByTestId("list-editor-import-templates");
-    expect(report).toHaveTextContent("OpenStreetMap node https://www.openstreetmap.org/node/{node} — new");
+    expect(report).toHaveTextContent("OpenStreetMap node https://www.openstreetmap.org/node/{node}: new");
     expect(report).toHaveTextContent(
-      'BTC Map merchant https://btcmap.org/merchant/{merchant} — already exists as "BTC Map place"',
+      'BTC Map merchant https://btcmap.org/merchant/{merchant}: already exists as "BTC Map place"',
     );
     expect(screen.getByTestId("list-editor-draft-template-0-url")).toHaveValue(
       "https://www.openstreetmap.org/node/{node}",

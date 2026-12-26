@@ -83,14 +83,14 @@ describe("the person's file servers", () => {
     const s = server({ refuses: "application/octet-stream" });
     const { rows } = await checkServers({ servers: [S], send: true, fetch: s.fetch, picture });
     expect(rows[0].level).toBe("optional");
-    expect(rows[0].detail).toMatch(/Fine for pictures.*media only/);
+    expect(rows[0].detail).toMatch(/Pictures work\..*media only/);
   });
 
   it("are told apart by a changed file, one left behind, and a signer that said no", async () => {
     const swaps = await checkServers({ servers: [S], send: true, fetch: server({ swaps: true }).fetch, picture });
     expect(swaps.rows[0]).toMatchObject({ level: "fix" });
     const keeps = await checkServers({ servers: [S], send: true, fetch: server({ keeps: true }).fetch, picture });
-    expect(keeps.rows[0].detail).toMatch(/test file was left/);
+    expect(keeps.rows[0].detail).toMatch(/test file is still there/);
     auth.mockRejectedValueOnce(new Error("no"));
     const s = server();
     const unsigned = await checkServers({ servers: [S], send: true, fetch: s.fetch, picture });

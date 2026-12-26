@@ -182,12 +182,11 @@ export default function LoginPage() {
 
         <div className="relative z-10 max-w-md">
           <h1 className="mb-6 text-4xl font-semibold leading-tight text-white/95">
-            Trust is earned. <br />
-            <span className="text-white">Now it's visible.</span>
+            See who your <br />
+            <span className="text-white">friends trust.</span>
           </h1>
           <p className="text-lg leading-relaxed text-slate-300">
-            Brainstorm maps the relationships that matter. See who your friends trust, build your reputation, and
-            navigate your network with confidence.
+            Brainstorm looks at who you follow and who they follow, and uses that to rank what you see.
           </p>
         </div>
       </div>
@@ -218,16 +217,13 @@ export default function LoginPage() {
               >
                 Sign in to your <span className="text-brand-link">Brainstorm</span> account
               </h2>
-              <p className="text-base leading-relaxed text-muted-foreground">
-                Pick up where you left off and keep building your network.
-              </p>
             </div>
 
             {/* iOS gives a Home Screen app storage of its own: someone signed in in
               Safari arrives here signed out, and should hear that it's once only. */}
             {isInstalledPhoneApp() && !hasAccounts && isIOS() && (
               <p className="mb-4 text-sm text-muted-foreground" data-testid="login-installed-app-note">
-                The app keeps its own sign-in, separate from Safari's — sign in once here and it stays.
+                The app keeps its own sign-in, separate from Safari's. Sign in once here and it stays.
               </p>
             )}
 
@@ -237,7 +233,7 @@ export default function LoginPage() {
               <Alert className="mb-4" data-testid="login-switch-hint">
                 <AlertCircle className="h-4 w-4" />
                 <AlertDescription>
-                  Sign in with the account that made the payment — it's waiting there.
+                  That payment belongs to another account. Sign in with the one that made it.
                 </AlertDescription>
               </Alert>
             )}
@@ -375,13 +371,13 @@ export default function LoginPage() {
                 Create your account
                 <ArrowRight />
               </Button>
-              <p className="text-xs font-medium text-muted-foreground">Free, takes a minute — no email required</p>
+              <p className="text-xs font-medium text-muted-foreground">Free, and you don&apos;t need an email</p>
             </div>
 
             <Card className="mt-8 p-5 text-center text-sm leading-relaxed text-muted-foreground">
               <p className="mb-2" data-testid="text-anon-note">
-                <span className="font-semibold text-foreground">Not your device?</span> Keep your identity private — you
-                can browse Brainstorm anonymously without signing in.
+                <span className="font-semibold text-foreground">Not your device?</span> You can browse Brainstorm
+                anonymously, without signing in.
               </p>
               <Button
                 type="button"

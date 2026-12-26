@@ -175,9 +175,9 @@ export function morningSays({ schedule, view }: MorningPaper): string {
   if (!schedule || !view || view.status === "off") return "Off";
   if (view.status === "no-schedule") return "Choose a time";
   if (view.status === "unreadable-schedule") return "On a schedule this app can't read";
-  if (view.status === "never") return "On a schedule that never comes round";
+  if (view.status === "never") return "On a schedule that never runs";
   if (view.words) return view.words;
-  if (!view.simple) return "On its own schedule";
+  if (!view.simple) return "On a custom schedule";
   const days = describeDays(view.simple.days);
   const said = { every: "Every day", weekdays: "Weekdays", weekends: "Weekends" }[days] ?? days;
   return `${said}, ${formatTimeOfDay(view.simple.time)}`;
@@ -392,9 +392,9 @@ export function MorningScreen({
               <Notice>
                 <span data-testid="front-page-schedule-conflict">
                   {who === "conflict"
-                    ? `${schedule?.runners.length} keys are named to print it, so nobody does. Choose one.`
+                    ? `${schedule?.runners.length} keys are set to print it, so none of them does. Choose one.`
                     : who === "invalid"
-                      ? "It names something that isn't a key, so nobody prints it. Choose who does."
+                      ? "The schedule names something that isn't a key, so nobody prints it. Choose who does."
                       : "Another key is named to print it."}
                 </span>
               </Notice>

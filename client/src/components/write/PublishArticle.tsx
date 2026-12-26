@@ -59,7 +59,7 @@ export function PublishArticle({
           <DialogTitle>{again ? "Publish your changes?" : "Publish this article?"}</DialogTitle>
           <DialogDescription>
             {again
-              ? "This version takes the place of the one people read now."
+              ? "This will replace the version people read now."
               : "Anyone on Nostr will be able to read it, under your name."}
           </DialogDescription>
         </DialogHeader>
@@ -96,7 +96,7 @@ export function PublishArticle({
           </p>
         )}
         {!!draft.changes?.length && (
-          <p className="text-sm text-slate-600 dark:text-slate-300">Suggestions you haven't kept are left out.</p>
+          <p className="text-sm text-slate-600 dark:text-slate-300">Suggestions you haven't kept won't be published.</p>
         )}
         {wrong && (
           <p role="alert" className="text-sm text-red-600 dark:text-red-400">

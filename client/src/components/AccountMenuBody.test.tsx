@@ -219,7 +219,7 @@ describe("removing an account", () => {
 
     fireEvent.click(screen.getByTestId("ask-remove-other"));
 
-    expect(screen.getByTestId("remove-account-confirm")).toHaveTextContent(/can't be recovered/i);
+    expect(screen.getByTestId("remove-account-confirm")).toHaveTextContent(/no way to get it back/i);
     expect(screen.queryByTestId("remove-save-backup")).not.toBeInTheDocument();
   });
 

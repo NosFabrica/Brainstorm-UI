@@ -157,8 +157,8 @@ export function useAccountMenu(user: AccountDisplay, onLogout: () => void, close
               <AlertDialogHeader>
                 <AlertDialogTitle>Save a backup before you remove this account?</AlertDialogTitle>
                 <AlertDialogDescription>
-                  This account's key lives in this browser and nowhere else. Removing it deletes the key — without a
-                  backup file it can't be recovered, here or anywhere. It takes a few seconds.
+                  This account's key is saved only in this browser. Removing the account deletes the key, and without a
+                  backup file there's no way to get it back. Saving one takes a few seconds.
                 </AlertDialogDescription>
                 <HeldPurchasesWarning account={removing.account} />
               </AlertDialogHeader>
@@ -191,8 +191,8 @@ export function useAccountMenu(user: AccountDisplay, onLogout: () => void, close
                 <AlertDialogTitle>Remove this account from this device?</AlertDialogTitle>
                 <AlertDialogDescription>
                   {removing && removalLosesKey(removing.account)
-                    ? "This account's key lives in this browser and nowhere else, and removing it deletes the key. Without a backup file it can't be recovered, here or anywhere."
-                    : "Everything this browser holds for it goes, including its npub. Anyone holding the key elsewhere can add it again; nobody else can."}
+                    ? "This account's key is saved only in this browser, and removing the account deletes it. Without a backup file, there's no way to get it back."
+                    : "This deletes everything this browser has saved for the account, including its npub. You can only add it again if you have its key somewhere else."}
                 </AlertDialogDescription>
                 <HeldPurchasesWarning account={removing?.account} />
               </AlertDialogHeader>

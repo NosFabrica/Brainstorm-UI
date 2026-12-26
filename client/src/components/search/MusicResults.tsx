@@ -47,7 +47,7 @@ const normalise = (s: string) => s.trim().toLowerCase().replace(/\s+/g, " ");
 /** How many V4V songs the browsing shelf shows before "Show more". */
 const PI_SHELF = 12;
 /** Why the value-for-value shelves exist, in one sentence — behind an info mark. */
-const V4V_WHY = "Value-for-value: listeners pay these artists directly, no label and no platform between them.";
+const V4V_WHY = "Value-for-value: listeners pay these artists directly.";
 const GENRE_LABEL: Record<string, string> = { "hip-hop": "Hip-hop" };
 const genreLabel = (g: string) => GENRE_LABEL[g] ?? g.charAt(0).toUpperCase() + g.slice(1);
 /** Every genre a track claims — `t` and `genre` tags, lower-cased, `#` dropped. */

@@ -55,10 +55,10 @@ export function useDeviceNotifications() {
     },
     label: installed ? "Notifications" : "Browser notifications",
     whenOpen: onPhone
-      ? "While the app is open — your phone pauses it soon after you switch away."
+      ? "You get these while the app is open. Your phone pauses it soon after you switch away."
       : installed
-        ? "While the app is open."
-        : "While Brainstorm is open in a tab.",
+        ? "You get these while the app is open."
+        : "You get these while Brainstorm is open in a tab.",
     hint:
       permission === "denied"
         ? onPhone

@@ -44,7 +44,7 @@ export function TagRelaysCard() {
     if (!isRelayUrl(url)) {
       toast({
         title: "That doesn't look like a relay address",
-        description: "Relay addresses start with wss:// — for example wss://relay.example.com",
+        description: "Relay addresses start with wss://, for example wss://relay.example.com",
         variant: "destructive",
       });
       return;

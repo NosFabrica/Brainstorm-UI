@@ -300,7 +300,7 @@ export default function SettingsPage() {
           <PageHeader
             kicker="Brainstorm Settings"
             title="Settings"
-            subtitle="Your profile, trust and account, all in one place."
+            subtitle="Your profile, trust and account settings."
             size="compact"
             testId="section-settings-header"
           />

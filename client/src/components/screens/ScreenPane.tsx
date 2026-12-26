@@ -217,7 +217,7 @@ export function ScreenPane({
       )}
       {code && <CodeBlock code={screen.code} testId="screen" />}
       {run && !run.blocks.length && (
-        <p className="text-sm text-slate-500 dark:text-slate-400">It ran, and had nothing to show.</p>
+        <p className="text-sm text-slate-500 dark:text-slate-400">It ran but found nothing to show.</p>
       )}
       <ScreenActsHeld screen={screen.id} acts={acts} settled={settled} onOpen={onOpen}>
         {run && <ScreenBlocks key={run.at} run={run} onOpen={onOpen} />}

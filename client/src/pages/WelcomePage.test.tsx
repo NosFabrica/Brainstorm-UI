@@ -105,7 +105,7 @@ describe("finishing the welcome screen", () => {
     await waitFor(() =>
       expect(toast).toHaveBeenCalledWith({
         title: "Follow list published",
-        description: "Calculating — about 5 minutes.",
+        description: "This takes about 5 minutes.",
       }),
     );
   });
@@ -117,7 +117,7 @@ describe("finishing the welcome screen", () => {
 
     await waitFor(() =>
       expect(toast).toHaveBeenCalledWith({
-        title: "Your follows are on their way",
+        title: "Your follows are still loading",
         description: "Your scores will start automatically.",
       }),
     );
@@ -144,7 +144,7 @@ describe("finishing the welcome screen", () => {
 
     await waitFor(() =>
       expect(toast).toHaveBeenCalledWith({
-        title: "Your follows are on their way",
+        title: "Your follows are still loading",
         description: "Your scores will start automatically.",
       }),
     );

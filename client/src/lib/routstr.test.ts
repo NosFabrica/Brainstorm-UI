@@ -442,7 +442,7 @@ describe("error bodies", () => {
       readRoutstrError(503, { detail: { error: { code: "payment_settlement_failed", message: "Settlement failed" } } }),
     )!;
     expect(settled).toMatchObject({ kind: "settlement-failed", noResend: true });
-    expect(settled.text).toMatch(/isn't sent again/);
+    expect(settled.text).toMatch(/haven't sent it again/);
   });
 
   it("leaves other providers' errors alone", () => {

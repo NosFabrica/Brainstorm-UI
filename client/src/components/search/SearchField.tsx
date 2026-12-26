@@ -504,7 +504,7 @@ export function SearchField({
                 <p className="px-3 py-3 text-xs text-slate-400 dark:text-slate-500">Finding groups…</p>
               ) : !token.partial ? (
                 <p className="px-3 py-3 text-xs text-slate-400 dark:text-slate-500">
-                  Type a few letters of a group's name, or paste its id — group ids are not memorable.
+                  Type a few letters of a group's name, or paste its id.
                 </p>
               ) : !groupRows.length ? (
                 <p className="px-3 py-3 text-xs text-slate-400 dark:text-slate-500">
@@ -537,7 +537,7 @@ export function SearchField({
                     </span>
                     {cand.ambiguous && (
                       <span
-                        title={`More than one group here carries the id “${cand.id}”, and a search filters on the id alone — so the results include all of them.`}
+                        title={`More than one group here has the id “${cand.id}”. Search filters on the id alone, so the results include all of them.`}
                         className="shrink-0 rounded-full bg-amber-50 px-1.5 py-0.5 text-[10px] font-medium text-amber-700 dark:bg-amber-500/10 dark:text-amber-300"
                       >
                         shared id

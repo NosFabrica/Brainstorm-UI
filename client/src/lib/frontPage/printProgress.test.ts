@@ -200,7 +200,7 @@ describe("print progress", () => {
       "Quote: not found verbatim in any source event \u00b7 The tide waits",
       "Link: only citations may be links \u00b7 https://example.com/",
       "Repair request sent: 2 problems to fix",
-      "That fix didn't hold: asking for the whole page",
+      "That fix didn't work, so we're asking for the whole page",
       "Repair request sent: 2 problems to fix",
     ]);
   });
@@ -213,10 +213,10 @@ describe("print progress", () => {
       [3, { type: "checked", round: 2, quotes: 3, violations: 0, removed: 0, mended: 1 }],
     ]);
     expect(p.log.slice(-5).map((l) => l.text)).toEqual([
-      "The page stopped partway: asking for it again",
-      "Punctuation put right in 2 quotes",
+      "The page was cut off, so we're asking for it again",
+      "Fixed the punctuation in 2 quotes",
       "Check found 1 problem",
-      "Punctuation put right in 1 quote",
+      "Fixed the punctuation in 1 quote",
       "Check passed: 3 quotes verified",
     ]);
   });
@@ -322,7 +322,7 @@ describe("the plan pass", () => {
       "OpenRouter · deepseek/deepseek-r1",
       "Reading 16 desks",
       "Read 1,200 posts from 16/16 desks",
-      "Checking for posts that need care",
+      "Checking for sensitive posts",
       "Posts checked in part: 2 of 3 requests came back",
       "Planning the paper",
     ]);

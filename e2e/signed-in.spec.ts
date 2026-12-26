@@ -57,7 +57,7 @@ test("signed-in journey", async ({ page }) => {
   // Only linked from data-dependent dashboard cards, so reached by URL.
   await test.step("alerts", async () => {
     await page.goto("/alerts");
-    await expect.soft(page.getByRole("heading", { name: "Network Alerts" })).toBeVisible();
+    await expect.soft(page.getByRole("heading", { name: "Network alerts" })).toBeVisible();
     await expect.soft(page.getByTestId("alerts-search")).toBeVisible();
   });
 

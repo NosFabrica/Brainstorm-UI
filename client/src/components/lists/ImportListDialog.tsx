@@ -68,8 +68,8 @@ export function ImportListDialog({
         <DialogHeader>
           <DialogTitle>Import a list from JSON</DialogTitle>
           <DialogDescription>
-            Have an AI write the list for you: give it these instructions and say what you want, then paste its reply.
-            The form fills in, and you carry on from there. Nothing is published until you publish it.
+            An AI can write the list for you. Give it these instructions and say what you want, then paste its reply to
+            fill in the form. You can edit it before you publish, and nothing is published until you do.
           </DialogDescription>
         </DialogHeader>
 
@@ -89,7 +89,7 @@ export function ImportListDialog({
               </Button>
               <span className="text-xs text-slate-500 dark:text-slate-400" data-testid="list-import-copy-status">
                 {copied === "failed"
-                  ? "Couldn't copy here: the instructions below are selected, so Ctrl+C (⌘C) copies them."
+                  ? "Couldn't copy the instructions. They're selected below, so press Ctrl+C (⌘C)."
                   : templates.isPending
                     ? "Reading the URL templates…"
                     : `Includes the ${templates.data?.length ?? 0} URL templates available now. Add your request at the end.`}

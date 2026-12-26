@@ -206,11 +206,9 @@ export default function ConnectPage() {
       <div data-testid="connect-denied">
         <div className="flex items-center gap-2.5">
           <X className="h-5 w-5 shrink-0 text-slate-400" aria-hidden />
-          <FocusedHeading>You said no. You can close this page.</FocusedHeading>
+          <FocusedHeading>{name} wasn't given access</FocusedHeading>
         </div>
-        <p className="mt-2 text-sm text-slate-600 dark:text-slate-300">
-          {name} wasn't given access. No app was opened.
-        </p>
+        <p className="mt-2 text-sm text-slate-600 dark:text-slate-300">No app was opened. You can close this page.</p>
       </div>
     );
   } else if (leaving && toApp) {
@@ -315,8 +313,8 @@ export default function ConnectPage() {
         {!hasAccount ? (
           <div className="mt-6">
             <p className="text-sm text-slate-600 dark:text-slate-300">
-              Sign in to Brainstorm to answer, and you'll come straight back here. Or close this page: the app gets
-              nothing.
+              Sign in to Brainstorm to answer, and we'll bring you back here. If you close this page instead, the app
+              gets no access.
             </p>
             <Button className="mt-3 w-full gap-1.5" asChild data-testid="connect-signin">
               <Link href={loginHref}>
@@ -327,7 +325,7 @@ export default function ConnectPage() {
         ) : needsSession ? (
           <div className="mt-6">
             <p className="text-sm text-slate-600 dark:text-slate-300" data-testid="connect-needs-session">
-              Your account is here, but its sign-in to Brainstorm has lapsed. Reconnect to answer.
+              This account's sign-in to Brainstorm has lapsed. Reconnect to answer.
             </p>
             <Button
               variant="outline"
@@ -494,7 +492,7 @@ function AppRequest({ app }: { app: OAuthRequest }) {
         </li>
         <li className="flex gap-2">
           <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-slate-500 dark:text-slate-400" aria-hidden />
-          Nothing is published or signed with your keys.
+          It can't publish or sign anything with your keys.
         </li>
       </ul>
     </>

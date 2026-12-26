@@ -117,7 +117,7 @@ describe("a drafted poll", () => {
     ).toEqual(["The 28", "The 15"]);
     expect(card()).toHaveTextContent(`Pick any · Closes`);
     expect(card()).toHaveTextContent(`Jun 12, ${YEAR}, 6:00 PM`);
-    expect(card()).toHaveTextContent("Votes are public too");
+    expect(card()).toHaveTextContent("Anyone can also see who voted for what.");
   });
 
   it("is changed by hand: an answer added and one taken out, and left open", async () => {

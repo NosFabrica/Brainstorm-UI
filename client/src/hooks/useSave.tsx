@@ -20,7 +20,7 @@ const LEFT = "so we left it as it was.";
 /** What stopped it, for the person. Nothing where they said no themselves. */
 export const WHY_NOT: Record<Exclude<NotSaved, "declined">, string> = {
   unread: `We couldn't read your saved list just now, ${LEFT} Try again in a moment.`,
-  sealed: `Your saved list wouldn't open, ${LEFT}`,
+  sealed: `We couldn't open your saved list, ${LEFT}`,
   unsent: "It couldn't be sent. Try again in a moment.",
   full: "Your saved list is full. Take something off it first.",
   signer: "Your signer didn't answer. Open it, then try again.",

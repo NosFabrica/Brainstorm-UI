@@ -22,7 +22,11 @@ import { YourTagsPanel } from "@/components/tags/YourTagsPanel";
  */
 export default function MyTagsPage() {
   return (
-    <TagsPageShell view="mine" title="Your tags" subtitle="What people say about you, and what you've said about them.">
+    <TagsPageShell
+      view="mine"
+      title="Your tags"
+      subtitle="Tags people have put on you, and the ones you've put on other people."
+    >
       <YourTagsPanel />
     </TagsPageShell>
   );

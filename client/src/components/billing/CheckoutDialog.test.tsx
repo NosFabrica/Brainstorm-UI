@@ -86,7 +86,7 @@ describe("CheckoutDialog", () => {
       expect(link).toHaveAttribute("target", "_blank");
       expect(link.getAttribute("rel")).toContain("noopener");
     }
-    expect(dialog.textContent).toContain("Payment is handled by Flash — your card details never reach Brainstorm.");
+    expect(dialog.textContent).toContain("Flash handles the payment, and your card details never reach Brainstorm.");
   });
 
   it("opens checkout from the click itself, carrying the buyer's ref", () => {

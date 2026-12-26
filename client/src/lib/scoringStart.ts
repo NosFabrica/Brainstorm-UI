@@ -30,9 +30,9 @@ export interface ScoringNotice {
 export function scoringNotice(start: ScoringStart): ScoringNotice {
   switch (start.status) {
     case "queued":
-      return { title: "Your trust scores are calculating", description: "Calculating — about 5 minutes." };
+      return { title: "Your trust scores are calculating", description: "This takes about 5 minutes." };
     case "followsNotReady":
-      return { title: "Your follows are on their way", description: "Your scores will start automatically." };
+      return { title: "Your follows are still loading", description: "Your scores will start automatically." };
     case "tooRecent":
       return {
         title: "Your scores were calculated recently",
@@ -80,7 +80,8 @@ export function scoringErrorToast(error: unknown, failedTitle: string): ScoringN
       variant: "destructive",
       title: failedTitle,
       description:
-        (error instanceof Error && error.message) || "Something went wrong. Please wait a moment and try again.",
+        (error instanceof Error && error.message) ||
+        "We couldn't start the calculation. Wait a moment, then try again.",
     }
   );
 }

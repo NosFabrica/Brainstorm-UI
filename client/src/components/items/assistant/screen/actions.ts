@@ -111,7 +111,7 @@ export function screenActions(on: OnScreen, answered: boolean): ScreenAction[] {
       return [
         {
           label: "Sum up these results",
-          hint: "What they say, together",
+          hint: "The main points from all of them",
           icon: ScrollText,
           does: { says: "Sum up these results" },
         },
@@ -128,7 +128,7 @@ export function screenActions(on: OnScreen, answered: boolean): ScreenAction[] {
         { label: "Add to this list", hint: "Say what to add", icon: ListPlus, does: { adds: true } },
         {
           label: "What's on it?",
-          hint: "What it holds so far",
+          hint: "The items added so far",
           icon: ListTree,
           does: { says: "What's on this list?" },
         },
@@ -138,13 +138,13 @@ export function screenActions(on: OnScreen, answered: boolean): ScreenAction[] {
         ? [
             {
               label: "Draft the next section",
-              hint: "Shown in the article, to keep or not",
+              hint: "Appears in the article for you to accept",
               icon: PenLine,
               does: { says: "Draft the next section" },
             },
             {
               label: "Tighten a paragraph",
-              hint: "The one that needs it most",
+              hint: "Picks the one that needs it most",
               icon: Scissors,
               does: { says: "Tighten the paragraph that needs it most" },
             },
@@ -153,13 +153,13 @@ export function screenActions(on: OnScreen, answered: boolean): ScreenAction[] {
         : [
             {
               label: "Find an angle",
-              hint: "Say the subject, pick a way in",
+              hint: "Name a subject and get three ideas",
               icon: Lightbulb,
               does: { starts: "Give me three angles for an article about " },
             },
             {
               label: "Start from a draft",
-              hint: "Say what it should tell",
+              hint: "Say what the article should cover",
               icon: PenLine,
               does: { starts: "Draft an article that says " },
             },

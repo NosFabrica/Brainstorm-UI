@@ -91,8 +91,9 @@ export function ChatInfo({
           ))}
         </div>
         <p className="flex gap-2 rounded-xl border border-border bg-slate-50 p-3 text-[13px] leading-relaxed text-slate-600 dark:bg-slate-900 dark:text-slate-300">
-          <UserPlus className="mt-0.5 h-4 w-4 shrink-0" />A NIP-17 group is its member list. Adding or removing someone
-          starts a new chat; this one keeps its history.
+          <UserPlus className="mt-0.5 h-4 w-4 shrink-0" />
+          Adding or removing someone starts a new chat, because a NIP-17 group is identified by its members. This chat
+          keeps its history.
         </p>
         <Button variant="outline" onClick={onArchive} className="mt-auto justify-start">
           <Archive className="mr-2 h-4 w-4" /> Archive chat

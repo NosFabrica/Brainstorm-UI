@@ -37,7 +37,7 @@ import { nameInText, textsOf, THREAD_MOST, type PostOn, type PostPerson } from "
 import { cn } from "@/lib/utils";
 import { publishNote, publishThread, type ThreadSent } from "@/services/notes";
 
-const NOT_SENT = "It wasn't published. Your words are kept here.";
+const NOT_SENT = "It wasn't published. Your draft is still here.";
 const CHANGES: { how: HelpHow; label: string }[] = [
   { how: "ideas", label: "Other ideas" },
   { how: "draft", label: "Write it from my notes" },
@@ -276,7 +276,7 @@ export function AnswerBox({
           type="button"
           onClick={onClose}
           aria-label="Close"
-          title="Close. Your words are kept."
+          title="Close and keep your draft"
           className="-m-1.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-slate-500 hover:bg-slate-100 hover:text-slate-900 dark:hover:bg-slate-800 dark:hover:text-slate-100"
         >
           <X className="h-4 w-4" aria-hidden />
@@ -338,7 +338,7 @@ export function AnswerBox({
             </button>
           ))}
           <p className="text-xs text-slate-500 dark:text-slate-400">
-            From this conversation{picking.voiced && " and how you write"}. Pick one, then make it yours.
+            From this conversation{picking.voiced && " and how you write"}. Pick one, then edit it.
           </p>
         </div>
       )}
@@ -358,7 +358,7 @@ export function AnswerBox({
           <button type="button" onClick={inChat} className="font-semibold text-brand-link hover:underline">
             Choose an AI model
           </button>{" "}
-          or go on without: you can publish what you write yourself.
+          or carry on without one. You can still publish what you write yourself.
         </p>
       )}
       <div className="mt-2 flex flex-wrap items-center gap-x-1 gap-y-2">

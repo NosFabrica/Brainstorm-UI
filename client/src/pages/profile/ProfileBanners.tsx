@@ -47,12 +47,12 @@ export function ProfileVerdictBanner({
                           contradicted itself by adding "scores are
                           personalized" one sentence later. */}
             <span className="text-xs font-bold text-brand-primary dark:text-brand-link sm:text-sm">
-              This is how Brainstorm sees you
+              Your score from Brainstorm
             </span>
             <p className="mt-0.5 text-[11px] leading-relaxed text-slate-500 dark:text-slate-400 sm:text-xs">
               {houseInfluence01 != null
-                ? "Your public score card — the default view before someone's own network applies. Everyone computes their own number for you, and to yourself you always score 100."
-                : "Your network is still being scored. The more trusted accounts that connect to you, the stronger your card — invite people so more trusted accounts vouch for you."}
+                ? "This is your public score, the one people see before their own network applies. After that, each person sees their own number for you. Your own score for yourself is always 100."
+                : "Your network is still being scored. Your score goes up as more trusted accounts connect to you, so invite people who'd vouch for you."}
             </p>
             {houseInfluence01 == null && (
               <button
@@ -228,7 +228,7 @@ export function SharedConnectionsBanner({
                   className="mt-1 text-[11px] italic text-brand-primary/60 dark:text-brand-link"
                   data-testid="text-shared-connections-cap-notice"
                 >
-                  Based on top 200 connections — full overlap may be larger
+                  Based on the top 200 connections, so the full overlap may be larger
                 </p>
               )}
             </>
@@ -240,7 +240,7 @@ export function SharedConnectionsBanner({
                   className="mt-1 text-[11px] italic text-slate-400/70 dark:text-slate-500/70"
                   data-testid="text-shared-connections-cap-notice"
                 >
-                  Based on top 200 connections — overlap may exist beyond this sample
+                  Based on the top 200 connections, so there may be overlap beyond them
                 </p>
               )}
             </>

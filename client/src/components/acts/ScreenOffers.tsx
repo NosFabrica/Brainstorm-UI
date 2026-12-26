@@ -85,12 +85,12 @@ export function ScreenOffers({
           screen: here.screen,
         });
       } else if (already.size && already.size === keys.length && !cant)
-        setSaid(`${verbOf(does)}: that's done already, for everything here.`);
+        setSaid(`${verbOf(does)}: already done for everything here.`);
       else
         setSaid(
           why.length
-            ? `${verbOf(does)}: nobody and nothing here to do it for. ${why.join(", and ")}.`
-            : `${verbOf(does)}: only you are here.`,
+            ? `${verbOf(does)}: there's nothing left to do here. ${why.join(", and ")}.`
+            : `${verbOf(does)}: you're the only person here.`,
         );
     } catch (e) {
       setSaid(`${e instanceof Error ? e.message : "That couldn't be read"}. Try again.`);

@@ -58,7 +58,7 @@ function addedLine(listing: PasskeyListing): string {
 function unsupportedCopy(support: PasskeySupport): string {
   if (support.supported) return "";
   if (support.reason === "no-prf") {
-    return "This browser can't unlock a key with a passkey yet. Open Brainstorm in Chrome or Safari to add one — your recovery password works here as usual.";
+    return "This browser can't unlock a key with a passkey yet. Open Brainstorm in Chrome or Safari to add one. Your recovery password works here as usual.";
   }
   return "Passkeys aren't available in this browser. Your recovery password works here as usual.";
 }
@@ -276,7 +276,7 @@ function PasskeySettingsFor({ account }: { account: LocalAccount }) {
               {lastWayIn
                 ? "It's the only way this device can unlock your key. Set a recovery password in Back up first, then remove it."
                 : deviceBoundAfter
-                  ? "Only this browser will still open your account — there is no recovery password to fall back on. A new device will need your key."
+                  ? "Only this browser will still open your account, and there is no recovery password to fall back on. A new device will need your key."
                   : removingLast
                     ? "This device will ask for your recovery password instead. A new device will need your key or backup file."
                     : "It won't unlock this account anymore. The passkey stays in your password manager until you delete it there."}

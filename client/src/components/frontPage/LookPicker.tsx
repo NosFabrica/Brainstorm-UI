@@ -9,13 +9,13 @@ import { MASTHEAD } from "@/lib/frontPage/edition";
 import { LOOKS, type LookId, type PersonalSection } from "@/lib/frontPage/readerSettings";
 
 const ABOUT: Record<LookId, { name: string; line: string }> = {
-  brainstorm: { name: "Brainstorm", line: "Brainstorm's own. Clean and modern." },
+  brainstorm: { name: "Brainstorm", line: "The same colours as the rest of Brainstorm." },
   newsprint: { name: "Newsprint", line: "The classic front page." },
-  airmail: { name: "Airmail", line: "A letter from far away. Calm, for a slow read." },
-  metro: { name: "Metro", line: "The day as a transit map. Sharp and modern." },
-  "night-wire": { name: "Night Wire", line: "The news in a code editor. Dark and quick to scan." },
-  velvet: { name: "Velvet", line: "Opening night at the theatre. Dark and elegant." },
-  funnies: { name: "Funnies", line: "A hand-drawn Sunday comic. Cheerful, for all ages." },
+  airmail: { name: "Airmail", line: "Styled like a letter from overseas, for slow reading." },
+  metro: { name: "Metro", line: "Laid out like a transit map." },
+  "night-wire": { name: "Night Wire", line: "Looks like a code editor. It's dark and quick to scan." },
+  velvet: { name: "Velvet", line: "A dark page styled like a theatre programme." },
+  funnies: { name: "Funnies", line: "Hand-drawn like a Sunday comic, for all ages." },
 };
 
 export const LOOK_NAMES = Object.fromEntries(LOOKS.map((id) => [id, ABOUT[id].name])) as Record<LookId, string>;

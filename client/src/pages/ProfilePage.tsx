@@ -380,10 +380,9 @@ export default function ProfilePage() {
 
   const loadError = useMemo<string | null>(() => {
     if (!npubParam) return null;
-    if (user && !hexPubkey) return "Invalid profile identifier";
-    if (profileQuery.isError) return "No profile data found for this identity on the Brainstorm backend.";
-    if (profileQuery.isFetched && !profileQuery.data)
-      return "No profile data found for this identity on the Brainstorm backend.";
+    if (user && !hexPubkey) return "That isn't a valid npub or public key.";
+    if (profileQuery.isError) return "Brainstorm couldn't load this profile. Reload the page to try again.";
+    if (profileQuery.isFetched && !profileQuery.data) return "Brainstorm has no data for this account.";
     return null;
   }, [npubParam, user, hexPubkey, profileQuery.isError, profileQuery.isFetched, profileQuery.data]);
 
@@ -1080,7 +1079,7 @@ export default function ProfilePage() {
                       className="h-10 rounded-xl border-slate-200 bg-white px-4 dark:border-slate-800 dark:bg-slate-900"
                       data-testid="button-profile-new-search"
                     >
-                      New Search
+                      New search
                     </Button>
                   </div>
                 </div>

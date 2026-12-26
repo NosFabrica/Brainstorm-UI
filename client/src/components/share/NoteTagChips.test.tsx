@@ -256,7 +256,7 @@ describe("NoteTagChips — tagging a post asks first, as tagging a person does",
     expect(within(confirm).getByTestId("note-tag-view-name")).toHaveTextContent("Bitcoin");
     expect(within(confirm).getByTestId("note-tag-view-description")).toHaveTextContent("About bitcoin.");
     expect(confirm).toHaveTextContent(/anyone can see this/i);
-    expect(confirm).toHaveTextContent(/can't be deleted/i);
+    expect(confirm).toHaveTextContent(/can't delete a tag/i);
     expect(h.publish).not.toHaveBeenCalled();
     fireEvent.click(screen.getByTestId("note-tag-confirm-cancel"));
     expect(screen.queryByTestId("note-tag-confirm")).toBeNull();

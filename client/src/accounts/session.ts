@@ -236,7 +236,10 @@ export function toSessionTransportError(err: unknown): SessionTransportError {
   if (status === 429) {
     return new SessionTransportError("Too many sign-in attempts. Wait a minute and try again.", status);
   }
-  return new SessionTransportError(err instanceof Error ? err.message : "Failed to reach server.", status);
+  return new SessionTransportError(
+    err instanceof Error ? err.message : "Couldn't reach Brainstorm. Check your connection and try again.",
+    status,
+  );
 }
 
 function asTransportError(err: unknown): never {

@@ -40,7 +40,7 @@ const EXTENSIONS: { name: string; format: string; description: string }[] = [
     name: "observer",
     format: "observer:<hex-pubkey>",
     description:
-      "Rank as seen by that pubkey's web of trust. Scores are public, so any client may rank through any observer — no signature needed.",
+      "Rank as seen by that pubkey's web of trust. Scores are public, so any client may rank through any observer without a signature.",
   },
   {
     name: "sort",
@@ -55,7 +55,7 @@ const EXTENSIONS: { name: string; format: string; description: string }[] = [
   {
     name: "include:spam",
     format: "include:spam",
-    description: "Lift the default trust floor: the whole corpus, unranked. Also satisfies the lens requirement.",
+    description: "Lift the default trust floor: the whole corpus, unranked. Also counts as naming a point of view.",
   },
   {
     name: "query",
@@ -133,28 +133,28 @@ export default function DeveloperNip50Page() {
           {/* Quick Start */}
           <SectionCard
             icon={<Terminal className="h-5 w-5 text-brand-deep" />}
-            title="Quick Start"
+            title="Quick start"
             testId="card-dev-quickstart"
           >
             <p className="text-[15px] leading-relaxed text-slate-600 dark:text-slate-300">
-              Connect via WebSocket and send a NIP-50 search REQ that names whose eyes to read through:
+              Connect via WebSocket and send a NIP-50 search REQ that names whose point of view to use:
             </p>
             <CodeBlock code={QUICK_START_SNIPPET} testId="quickstart" />
             <p className="text-[15px] leading-relaxed text-slate-600 dark:text-slate-300">
-              This returns kind 0 profile events ranked by that pubkey's web of trust. Every read must declare a lens —
-              see below.
+              This returns kind 0 profile events ranked by that pubkey's web of trust. Every search has to name one (see
+              below).
             </p>
           </SectionCard>
 
           {/* Personalized Results */}
           <SectionCard
             icon={<BrainLogo size={20} className="text-brand-deep" />}
-            title="Search Extensions"
+            title="Search extensions"
             testId="card-dev-personalized"
           >
             <p className="text-[15px] leading-relaxed text-slate-600 dark:text-slate-300">
-              Add extensions to the search string to shape the results — for example, most trusted first, above a trust
-              floor:
+              Add extensions to the search string to sort or filter. This one asks for the most trusted first, above a
+              trust floor:
             </p>
             <CodeBlock code={PERSONALIZED_SNIPPET} testId="personalized" />
 
@@ -201,7 +201,7 @@ export default function DeveloperNip50Page() {
           {/* Automatic Score Provisioning */}
           <SectionCard
             icon={<FavoriteChartIcon className="h-5 w-5 text-brand-deep" />}
-            title="Every Read Names a Lens"
+            title="Every search needs a point of view"
             testId="card-dev-lens"
           >
             <p className="text-[15px] leading-relaxed text-slate-600 dark:text-slate-300">
@@ -227,10 +227,8 @@ export default function DeveloperNip50Page() {
               <p className="mb-1.5 font-mono text-[11px] font-semibold uppercase tracking-[0.2em] text-brand-accent">
                 Keep reading
               </p>
-              <p className="text-base font-semibold text-slate-900 dark:text-slate-100">
-                Want the bigger picture on how trust ranking works?
-              </p>
-              <p className="mt-0.5 text-sm text-slate-500 dark:text-slate-400">See How Search Works</p>
+              <p className="text-base font-semibold text-slate-900 dark:text-slate-100">How trust ranking works</p>
+              <p className="mt-0.5 text-sm text-slate-500 dark:text-slate-400">How search works</p>
             </div>
             <ArrowRight className="h-5 w-5 shrink-0 text-brand-accent transition-transform group-hover:translate-x-1" />
           </button>

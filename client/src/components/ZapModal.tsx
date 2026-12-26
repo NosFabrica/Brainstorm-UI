@@ -237,7 +237,7 @@ export function ZapModal({ open, onOpenChange, recipientPubkey, lud16, displayNa
               className="flex items-center gap-2 text-base font-bold leading-tight tracking-tight text-slate-900 dark:text-slate-100 sm:text-lg"
               style={{ fontFamily: "var(--font-display)" }}
             >
-              <FlashIcon className="h-4 w-4 text-yellow-400" /> {recipientSupportsZaps ? "Send a Zap" : "Send sats"}
+              <FlashIcon className="h-4 w-4 text-yellow-400" /> {recipientSupportsZaps ? "Send a zap" : "Send sats"}
             </DialogTitle>
             <DialogDescription className="mt-1 text-xs leading-relaxed text-slate-500 dark:text-slate-400 sm:text-sm">
               Pay {displayName} over the Lightning Network.
@@ -349,12 +349,12 @@ export function ZapModal({ open, onOpenChange, recipientPubkey, lud16, displayNa
               </button>
               {recipientSupportsZaps && !isAttributed && (
                 <p className="text-center text-[11px] leading-relaxed text-slate-400 dark:text-slate-500">
-                  Sending anonymously — sign in to zap as yourself.
+                  Sending anonymously. Sign in to zap as yourself.
                 </p>
               )}
               {!recipientSupportsZaps && (
                 <p className="text-center text-[11px] leading-relaxed text-slate-400 dark:text-slate-500">
-                  This wallet doesn't support zaps — it'll be a private Lightning payment.
+                  This wallet doesn't support zaps, so it'll be a private Lightning payment.
                 </p>
               )}
             </div>
@@ -442,7 +442,7 @@ export function ZapModal({ open, onOpenChange, recipientPubkey, lud16, displayNa
                 </div>
               </div>
               <p className="text-center text-xs leading-relaxed text-slate-500 dark:text-slate-400">
-                Scan this with any Lightning wallet to pay {displayName} — it'll ask you for the amount.
+                Scan this with any Lightning wallet to pay {displayName}. It'll ask you for the amount.
               </p>
               <div className="flex items-center gap-2">
                 <button

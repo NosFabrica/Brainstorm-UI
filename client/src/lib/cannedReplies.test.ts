@@ -27,23 +27,23 @@ describe("canned replies — the admin's saved answers, per device", () => {
   it("seeds starter replies for the common support moves on first use", () => {
     const titles = listCanned().map((c) => c.title);
     expect(titles).toEqual([
-      "Acknowledge — on it",
+      "Acknowledge the ticket",
       "Need more info",
       "Status update",
-      "Fix shipped — please confirm",
-      "Feedback — thank you",
+      "Fix shipped, please confirm",
+      "Thanks for the feedback",
     ]);
-    expect(listCanned()[0].body).toContain("We'll follow up right here");
+    expect(listCanned()[0].body).toContain("We'll reply here");
   });
 
   it("never resurrects a deleted starter", () => {
     const ack = listCanned()[0];
     removeCanned(ack.id);
-    expect(listCanned().map((c) => c.title)).not.toContain("Acknowledge — on it");
+    expect(listCanned().map((c) => c.title)).not.toContain("Acknowledge the ticket");
 
     // Later saves and reads still don't bring it back.
     saveCanned("Mine", "My own snippet.");
-    expect(listCanned().map((c) => c.title)).not.toContain("Acknowledge — on it");
+    expect(listCanned().map((c) => c.title)).not.toContain("Acknowledge the ticket");
   });
 
   // Editing is first-class: refine the wording, save it back to the SAME

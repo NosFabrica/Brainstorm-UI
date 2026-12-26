@@ -192,7 +192,7 @@ export function bookEditing(_values: ItemValues): { fields: readonly string[]; n
   return {
     // Which printing, and what Open Library's search may have had wrong or missing of it.
     fields: [FIELDS.isbn, FIELDS.isbn10, FIELDS.cover, FIELDS.year, FIELDS.pages, FIELDS.lang],
-    note: "Its title and who wrote it are Open Library's. If one is wrong, it is put right there.",
+    note: "The title and author come from Open Library. If one is wrong, it has to be fixed there.",
   };
 }
 

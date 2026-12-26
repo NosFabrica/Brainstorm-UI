@@ -101,7 +101,7 @@ export function LiveHero({ event }: { event: MinimalEvent }) {
           <iframe
             ref={replayFrame}
             src={replayEmbed}
-            title={`${title} — replay`}
+            title={`Replay: ${title}`}
             allow="autoplay; fullscreen; picture-in-picture; encrypted-media"
             allowFullScreen
             className="absolute inset-0 h-full w-full"
@@ -170,7 +170,7 @@ export function LiveHero({ event }: { event: MinimalEvent }) {
               <>
                 <Radio className="h-7 w-7 opacity-90" />
                 <p className="text-sm font-semibold">
-                  This stream has ended — the recording is on{" "}
+                  This stream has ended, and the recording is on{" "}
                   {(() => {
                     try {
                       return new URL(recording).hostname.replace(/^www\./, "");

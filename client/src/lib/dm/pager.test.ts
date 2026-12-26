@@ -160,7 +160,7 @@ describe("BackwardPager", () => {
     pager.setRelays(["quiet"]);
     pager.advance("quiet");
     fireTimers();
-    expect(state("quiet")).toMatchObject({ state: "stalled", reason: "no answer — trying again" });
+    expect(state("quiet")).toMatchObject({ state: "stalled", reason: "no answer · trying again" });
     expect(pager.snapshot()).toMatchObject({ exhausted: true, complete: false });
     expect(pager.retry("quiet")).toBe(true);
     answer("quiet", [FLOOR - 1]);

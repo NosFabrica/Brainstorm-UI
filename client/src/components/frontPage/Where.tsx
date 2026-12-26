@@ -139,7 +139,7 @@ export function Where({
       {(!place || changing) && (
         <>
           {!place && (
-            <p className="text-sm text-muted-foreground">Say where you are, and your paper can carry your weather.</p>
+            <p className="text-sm text-muted-foreground">Add your city and your paper can include the weather.</p>
           )}
           <form className="flex gap-2" onSubmit={ask} data-testid="front-page-where-form">
             <Input

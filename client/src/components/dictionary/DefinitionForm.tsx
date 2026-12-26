@@ -440,7 +440,7 @@ export function DefinitionForm({
         </div>
         <div className="space-y-1.5" data-testid={`${testId}-facts`}>
           <span className="text-xs text-slate-500 dark:text-slate-400">
-            Facts — listed on an item&rsquo;s page as &ldquo;label: value&rdquo;, in field order
+            Facts, listed on an item&rsquo;s page as &ldquo;label: value&rdquo; in field order
           </span>
           <div className="flex flex-wrap gap-x-4 gap-y-1.5">
             {enabledNames.map((n) => (
@@ -478,7 +478,7 @@ export function DefinitionForm({
         </div>
         <div className="space-y-1">
           <Label htmlFor={`${idPrefix}-list-image`} className="text-xs font-normal text-slate-500 dark:text-slate-400">
-            List image (a URL every item wears, e.g. a logo)
+            List image (a URL shown on every item, e.g. a logo)
           </Label>
           <div className="flex items-center gap-2">
             {httpUrl(draft.display.listImage) && (
@@ -531,7 +531,7 @@ function DraftTemplateEditor({
     <div className="space-y-2" data-testid={testId}>
       <div className="flex items-center gap-2">
         <Chip tone="accent" size="sm">
-          new — published with the list
+          new, published with the list
         </Chip>
         <button
           type="button"
@@ -585,7 +585,7 @@ function DraftTemplateEditor({
       )}
       {!same && sameSite.length > 0 && (
         <div className="space-y-1 text-xs text-slate-500 dark:text-slate-400" data-testid={`${testId}-same-site`}>
-          <p>Templates for this site already exist — one may already do it:</p>
+          <p>Templates for this site already exist. One may already do it:</p>
           {sameSite.map((t) => (
             <div key={t.id} className="flex items-center gap-2 rounded-lg border border-border px-2.5 py-1.5">
               <span className="min-w-0">

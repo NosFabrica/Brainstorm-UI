@@ -6,7 +6,7 @@ import { demoDisplayRequested, forgetDemoDisplay } from "@/lib/demoDisplay";
 import type { Granularity } from "@/lib/trustLadder";
 
 const MODES: { key: ScoreDisplayMode; label: string; hint: string }[] = [
-  { key: "number", label: "Number", hint: "0–100 coins — the default" },
+  { key: "number", label: "Number", hint: "0–100 coins (the default)" },
   { key: "level", label: "Level", hint: "five-step dots, no digits" },
   { key: "tier", label: "Tier", hint: "color ring around the photo" },
   { key: "word", label: "Word", hint: "ring + tier word by the name" },
@@ -101,8 +101,8 @@ export function DemoScoreDisplaySwitcher() {
             ))}
           </div>
           <p className="mt-2 text-[10px] leading-relaxed text-slate-400 dark:text-slate-500">
-            This flips the real per-device setting — the one under Settings → Trust Perspective. Every page follows
-            instantly.
+            This changes the real setting on this device, under Settings → Trust perspective. Every page changes with
+            it.
           </p>
         </div>
       ) : (

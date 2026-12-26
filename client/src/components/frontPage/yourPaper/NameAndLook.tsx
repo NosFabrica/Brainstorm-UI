@@ -138,7 +138,7 @@ export function NameScreen({
     >
       {byAssistant && (
         <Notice>
-          Your Assistant's morning papers don't use your name and tagline yet, and only wear your look here in the app.
+          Your Assistant's morning papers don't use your name and tagline yet, and only show your look here in the app.
           Their stories keep the usual writing style. Papers you print yourself use everything you set here.
         </Notice>
       )}
@@ -180,7 +180,7 @@ export function NameScreen({
       />
       <HowThisWorks>
         <p>
-          Your papers wear the look here in the app straight away, and on your public page from the next one you print.
+          Your papers show the look here in the app straight away, and on your public page from the next one you print.
         </p>
         <p>The writing style that comes with a look starts with the next paper you print.</p>
       </HowThisWorks>

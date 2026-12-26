@@ -38,7 +38,7 @@ export function LiveHostLine({ host, className }: { host: LiveHostClaim; classNa
         <Chip
           tone="amber"
           size="sm"
-          title="Named by whoever published this, without the host's signature that they agreed (NIP-53 proof)"
+          title="Whoever published this named the host, but the host hasn't signed to confirm it (NIP-53 proof)"
           data-testid="live-host-unconfirmed"
         >
           unconfirmed

@@ -60,7 +60,7 @@ export function EventMenu({
                 id: "naddr",
                 label: "Copy naddr",
                 value: naddr,
-                hint: "Its address: always the latest version",
+                hint: "Its address, which always opens the latest version",
               },
             ]
           : []),

@@ -136,7 +136,7 @@ export function CommunitySections({ event, detail }: { event: PageEvent; detail:
           {posts === undefined ? (
             <SectionNote>Looking for recent activity…</SectionNote>
           ) : posts.length === 0 ? (
-            <SectionNote>Nothing posted here yet that the search relay has seen.</SectionNote>
+            <SectionNote>We haven't found any posts here yet.</SectionNote>
           ) : (
             <ActivityList events={posts} />
           )}

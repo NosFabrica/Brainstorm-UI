@@ -395,7 +395,8 @@ export function evalDeps(model: Model): TurnDeps<Listed> {
           level: "fix",
           urgent: true,
           title: "Your key isn't backed up",
-          detail: "It is only in this browser. Lose the browser and the account is gone for good.",
+          detail:
+            "It's only in this browser. If you lose the browser or clear its data, you lose the account for good.",
           page: "settings-backup",
         },
         {

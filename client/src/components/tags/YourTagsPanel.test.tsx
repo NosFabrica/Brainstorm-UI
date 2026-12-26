@@ -85,7 +85,7 @@ describe("the note about disagreeing on Your tags", () => {
   it("is there once the person has tagged someone", () => {
     h.said = [oneSaid];
     render(<YourTagsPanel />);
-    expect(screen.getByTestId("my-tags-no-delete")).toHaveTextContent("See a tag that's wrong? Disagree with it.");
+    expect(screen.getByTestId("my-tags-no-delete")).toHaveTextContent("If a tag is wrong, disagree with it.");
   });
 
   it("is there once someone has tagged them", () => {
@@ -224,7 +224,7 @@ describe("Your tags — people and content, each kind of content on its own", ()
       "Posts",
       "Issues",
       "Repos",
-      // As the filter menu writes it.
+      // As the filter menu adds it for you.
       "GitHub accounts",
     ]);
     const issues = sections[1];

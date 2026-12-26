@@ -28,8 +28,8 @@ export function HeldPurchasesWarning({ account }: { account: BrainstormAccount |
     >
       <AlertTriangle className="mt-px h-3.5 w-3.5 shrink-0" aria-hidden />
       <span>
-        This device also holds {listed(held)} for this account. Removing it deletes that here for good: finish it first
-        in Settings › Assistants › AI model.
+        This device also holds {listed(held)} for this account. Removing the account deletes that here for good, so
+        finish it first in Settings › Assistants › AI model.
       </span>
     </p>
   );

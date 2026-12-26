@@ -226,10 +226,10 @@ export async function removePasskey(account: LocalAccount, listing: PasskeyListi
 export function addPasskeyFailure(error: unknown): string | null {
   if (isPasskeyCancelled(error)) return null;
   if (isPasskeyAlreadyThere(error)) {
-    return "Your password manager already has a passkey for this account. Use that one — making another would have replaced it.";
+    return "Your password manager already has a passkey for this account. Use that one. Making another would have replaced it.";
   }
   if (error instanceof PasskeyPrfUnsupportedError) {
-    return "Your password manager made a passkey but can't lock your key with it. Nothing changed — you can delete the new brainstorm passkey from it, and try iCloud Keychain or Google Password Manager.";
+    return "Your password manager made a passkey but can't lock your key with it. Nothing changed. You can delete the new brainstorm passkey from it, and try iCloud Keychain or Google Password Manager.";
   }
   return "Couldn't add a passkey. Nothing changed.";
 }

@@ -151,7 +151,7 @@ function safety(r: AccountReadings): HealthCheck[] {
             level: "fix",
             urgent: true,
             title: "Your key is marked as compromised",
-            detail: "It was declared to be in someone else's hands. If that isn't so, tell support.",
+            detail: "Our records say someone else has your key. If that's wrong, tell support.",
             page: "support",
           }
         : { id: "compromised", area, level: "ok", title: "Your key", detail: "Not marked as compromised." },
@@ -175,7 +175,8 @@ function safety(r: AccountReadings): HealthCheck[] {
           level: "fix",
           urgent: true,
           title: "Your key isn't backed up",
-          detail: "It is only in this browser. Lose the browser and the account is gone for good.",
+          detail:
+            "It's only in this browser. If you lose the browser or clear its data, you lose the account for good.",
           page: "settings-backup",
         }
       : {
@@ -185,8 +186,8 @@ function safety(r: AccountReadings): HealthCheck[] {
           title: "Key backup",
           detail:
             r.backup === "elsewhere"
-              ? "Your key is kept by your signer, not by this browser."
-              : "You were given a backup, or signed in with a key you already had. Only you can tell that you still have it.",
+              ? "Your signer keeps your key."
+              : "You were given a backup, or signed in with a key you already had. Make sure you still have it.",
         },
   ];
 }
@@ -269,7 +270,7 @@ function listChecks({ lists }: AccountReadings): HealthCheck[] {
       "messages",
       "optional",
       "Private messages",
-      "They are off: nobody can message you.",
+      "They're off, so nobody can message you.",
       "settings-messages",
     ),
     ...missing(
@@ -277,7 +278,7 @@ function listChecks({ lists }: AccountReadings): HealthCheck[] {
       "files",
       "optional",
       "Your file servers",
-      "You have none of your own, so files go to Brainstorm's choice.",
+      "You haven't picked any, so Brainstorm chooses where your files go.",
       "settings-file-servers",
     ),
   ];
@@ -318,7 +319,7 @@ function scoreChecks({ follows, run, scores }: AccountReadings, now: number): He
             area,
             level: "ok",
             title: "Who publishes your scores",
-            detail: "Your Brainstorm Assistant, and other apps can find them.",
+            detail: "Your Brainstorm Assistant publishes them, and other apps can find them.",
           }
         : {
             id: "provider",
@@ -340,7 +341,7 @@ function runCheck(run: AccountReadings["run"], now: number): HealthCheck {
   const base = { id: "run", area: "scores" as const, title: "Your trust scores" };
   const page = "dashboard";
   if (run === undefined) return { ...base, level: "unknown", detail: "Couldn't be read just now." };
-  if (!run) return { ...base, level: "fix", detail: "They were never calculated.", page };
+  if (!run) return { ...base, level: "fix", detail: "They haven't been calculated yet.", page };
   if (said(run.status) === "failure" || said(run.internal_publication_status) === "failure")
     return { ...base, level: "fix", detail: "The last calculation failed.", page };
   // Calculated is not published: this one looks like "publishing" for ever elsewhere.

@@ -131,7 +131,7 @@ function NoticeList({ me }: { me: string }) {
       </div>
       {tab === "others" && (
         <p className="mb-4 text-sm text-slate-600 dark:text-slate-300">
-          People you don't follow and who aren't verified. They don't add to the bell.
+          People you don't follow and who aren't verified. They don't add to your notification count.
         </p>
       )}
       {shown.length ? (

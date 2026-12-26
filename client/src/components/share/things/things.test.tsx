@@ -322,7 +322,7 @@ describe("Kind-38000 pages: prediction market, ballot", () => {
     page(market());
     expect(screen.getByTestId("thing-page-title")).toHaveTextContent("Fewer than 140 blocks today?");
     expect(screen.getByTestId("thing-page-market")).toHaveTextContent("Resolved");
-    expect(screen.getByTestId("thing-page-market")).toHaveTextContent("Demo network — play money");
+    expect(screen.getByTestId("thing-page-market")).toHaveTextContent("Demo network · play money");
     expect(within(screen.getByTestId("thing-page-outcomes")).getByText("NO")).toBeInTheDocument();
     const terms = screen.getByTestId("thing-page-terms");
     expect(terms).toHaveTextContent("Resolved asNO");
@@ -570,7 +570,7 @@ describe("Badge, emoji, playlist pages", () => {
         ["a", `36787:${pk}:9`],
       ]),
     );
-    expect(await screen.findByText("None of these tracks are on the search relay yet.")).toBeInTheDocument();
+    expect(await screen.findByText("We couldn't find any of these tracks.")).toBeInTheDocument();
   });
 });
 
@@ -729,7 +729,7 @@ describe("Open Markets pages", () => {
     ]);
     page(review);
     expect(screen.getByTestId("thing-page-thumb")).toHaveTextContent("Doesn't recommend");
-    expect(await screen.findByText(/isn't on the relays we asked/)).toBeInTheDocument();
+    expect(await screen.findByText(/couldn't find this product/)).toBeInTheDocument();
     expect(screen.getByTestId("thing-page-product")).not.toHaveTextContent(seller);
   });
 

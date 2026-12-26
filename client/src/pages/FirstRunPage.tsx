@@ -208,7 +208,7 @@ export default function FirstRunPage() {
       recordNip85Consent(pubkey, true);
       toast({
         title: "Your follows weren't saved",
-        description: "Finish it from your account setup — it takes a moment.",
+        description: "You can finish this in your account setup.",
         action: (
           <ToastAction altText="Finish setup" onClick={() => navigate("/setup")}>
             Finish setup
@@ -286,8 +286,8 @@ export default function FirstRunPage() {
 
         {step === "topics" && (
           <>
-            <Title>What are you into?</Title>
-            <Lead>Pick a few. We'll suggest people worth following.</Lead>
+            <Title>Pick a few topics</Title>
+            <Lead>We'll suggest people to follow.</Lead>
             <div className="mt-8 grid grid-cols-2 gap-3 sm:grid-cols-3">
               {ONBOARDING_TOPICS.map((t) => {
                 const on = picked.includes(t.key);
@@ -318,8 +318,10 @@ export default function FirstRunPage() {
 
         {step === "people" && (
           <>
-            <Title>Follow people you'll trust.</Title>
-            <Lead>Ranked by Brainstorm's web of trust. Your search gets better with every follow.</Lead>
+            <Title>Choose who to follow</Title>
+            <Lead>
+              These are ranked by Brainstorm's web of trust. Your search is ranked through the people you follow.
+            </Lead>
             <ul className="mt-8 divide-y divide-slate-100 dark:divide-slate-800">
               {people.map(({ person, topic }) => {
                 const on = following.has(person.pubkey);
@@ -372,7 +374,7 @@ export default function FirstRunPage() {
                 We found the <b className="text-slate-900 dark:text-slate-100">{followCount.toLocaleString()} people</b>{" "}
                 you already follow.
               </span>{" "}
-              Brainstorm ranks your search through them — nothing to rebuild.
+              Brainstorm ranks your search through them.
             </Lead>
             <div className="mt-8 flex items-center gap-3 rounded-2xl bg-slate-50 p-5 dark:bg-slate-900">
               <Users className="h-6 w-6 shrink-0 text-brand-primary" />
@@ -385,8 +387,8 @@ export default function FirstRunPage() {
 
         {step === "done" && (
           <>
-            <Title>You're all set.</Title>
-            <Lead>Here's what's ready for you.</Lead>
+            <Title>Your account is ready.</Title>
+            <Lead>This is what's set up so far.</Lead>
             <ul className="mt-8 space-y-3" aria-live="polite">
               <ReadyLine
                 state={assistantReady ? "done" : assistantStalled ? "next" : "working"}
@@ -399,8 +401,8 @@ export default function FirstRunPage() {
                 }
                 detail={
                   assistantStalled
-                    ? "Finishes setting up later — you'll find it under Account."
-                    : "Works for you in the background."
+                    ? "It'll finish setting up later. You'll find it under Account."
+                    : "Publishes your scores for other Nostr apps."
                 }
                 testid="ready-assistant"
               />
@@ -408,7 +410,7 @@ export default function FirstRunPage() {
                 <ReadyLine
                   state="done"
                   title={`Following ${followCount.toLocaleString()} people`}
-                  detail="Your network came with you."
+                  detail="From the follow list you already had."
                   testid="ready-follows"
                 />
               )}
@@ -429,7 +431,7 @@ export default function FirstRunPage() {
                 <ReadyLine
                   state="next"
                   title="Your trust scores start calculating"
-                  detail="About 5 minutes — search works right away."
+                  detail="This takes about 5 minutes. You can search right away."
                   testid="ready-scores"
                 />
               </ol>

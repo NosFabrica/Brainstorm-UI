@@ -98,7 +98,7 @@ describe("chatCompletionsModel, for Brainstorm AI", () => {
       });
     };
     await expect(chatCompletionsModel({ url: HOUSE, key: "", model: "m" }, asleep)(request)).rejects.toThrow(
-      "Brainstorm AI answers when you're signed in: unlock your account, then try again.",
+      "To use Brainstorm AI, unlock your account, then try again.",
     );
     const lost = async () => {
       throw new Error("Session expired. Please log in again.");

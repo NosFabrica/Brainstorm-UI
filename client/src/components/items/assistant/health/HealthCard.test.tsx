@@ -44,7 +44,7 @@ describe("HealthCard", () => {
 
   it("says of one the list does without that it can just go", () => {
     show([relay("fix", { down: true, removable: true }), relay("ok", { id: "b" })]);
-    expect(screen.getByText(/just remove it/)).toBeTruthy();
+    expect(screen.getByText(/stays that way, remove it/)).toBeTruthy();
     expect(screen.getByText("Ask here to remove it.")).toBeTruthy();
   });
 
@@ -53,7 +53,7 @@ describe("HealthCard", () => {
     testSending.mockResolvedValue(read);
     const onEntry = show([relay("unknown", { untested: true })]);
     expect(testSending).not.toHaveBeenCalled();
-    expect(screen.getByText(/Your relays get your own latest profile/)).toBeTruthy();
+    expect(screen.getByText(/Your relays get your latest profile/)).toBeTruthy();
     expect(screen.queryByText(/two tiny files/)).toBeNull();
     fireEvent.click(screen.getByTestId("assistant-health-test"));
     await waitFor(() => expect(onEntry).toHaveBeenCalledWith({ kind: "health", read }));

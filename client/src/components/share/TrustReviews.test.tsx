@@ -189,7 +189,7 @@ describe("TrustReviews composer", () => {
     await screen.findByTestId("trust-reviews");
     fireEvent.click(screen.getByTestId("trust-reviews-invite"));
     const composer = screen.getByTestId("vouch-composer");
-    const group = within(composer).getByRole("radiogroup", { name: /what are you saying/i });
+    const group = within(composer).getByRole("radiogroup", { name: /what do you want to say/i });
     const options = within(group).getAllByRole("radio");
     expect(options.map((o) => o.textContent)).toEqual([
       expect.stringContaining("I recommend them"),
@@ -199,7 +199,7 @@ describe("TrustReviews composer", () => {
     fireEvent.click(options[1]);
     expect(options[1]).toHaveAttribute("aria-checked", "true");
     expect(options[0]).toHaveAttribute("aria-checked", "false");
-    expect(composer).toHaveTextContent("Public — anyone can see your review");
+    expect(composer).toHaveTextContent("Public. Anyone can see your review");
     expect(composer).not.toHaveTextContent(/relays/);
     expect(composer).not.toHaveTextContent("/500");
     fireEvent.change(screen.getByTestId("vouch-text"), { target: { value: "Met at the conference." } });

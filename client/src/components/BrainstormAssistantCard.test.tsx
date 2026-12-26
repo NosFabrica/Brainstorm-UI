@@ -173,7 +173,7 @@ describe("BrainstormAssistantCard", () => {
     show();
 
     expect(await screen.findByTestId("text-assistant-tagline-settings")).toHaveTextContent(
-      "Your sidekick is publishing your lists and concepts.",
+      "Your Assistant is publishing your lists and concepts.",
     );
   });
 

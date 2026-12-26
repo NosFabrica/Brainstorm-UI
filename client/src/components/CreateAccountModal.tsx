@@ -118,7 +118,7 @@ export function CreateAccountModal({ open, onOpenChange, onCreated, inviterPubke
       }
       setCreatedUser(user);
       setState("success");
-      // Never a dead end: auto-advance if the user doesn't tap "Get started".
+      // Never a dead end: auto-advance if the user doesn't tap "Continue".
       // Longer when there is a passkey to explain: the card is how they learn to sign in elsewhere.
       setTimeout(() => onCreated(user), lock === "passkey" ? 4000 : 1600);
     } catch (err) {
@@ -132,11 +132,11 @@ export function CreateAccountModal({ open, onOpenChange, onCreated, inviterPubke
         setPicked("password");
         setError(
           "Your password manager made a passkey but can't lock a key with it. Use a recovery password instead" +
-            (err.orphan ? " — you can delete the new brainstorm passkey from your password manager." : "."),
+            (err.orphan ? ". You can delete the new brainstorm passkey from your password manager." : "."),
         );
         return;
       }
-      setError(err instanceof Error ? err.message : "Something went wrong. Please try again.");
+      setError(err instanceof Error ? err.message : "We couldn't create your account. Please try again.");
     }
   };
 
@@ -145,12 +145,12 @@ export function CreateAccountModal({ open, onOpenChange, onCreated, inviterPubke
       <DialogContent className="sm:max-w-[440px]" data-testid="modal-create-account">
         <DialogHeader>
           <DialogTitle data-testid="text-create-title">
-            {state === "success" ? "You're all set!" : "Let's set up your account"}
+            {state === "success" ? "Your account is ready" : "Set up your account"}
           </DialogTitle>
           <DialogDescription data-testid="text-create-subtitle">
             {state === "success"
-              ? "Your account is ready — we're setting up your trust network in the background."
-              : "Pick a name to get started. No email required."}
+              ? "We're setting up your trust network in the background."
+              : "Pick a name. We don't ask for an email."}
           </DialogDescription>
         </DialogHeader>
 
@@ -183,7 +183,7 @@ export function CreateAccountModal({ open, onOpenChange, onCreated, inviterPubke
               className="w-full"
               data-testid="button-create-get-started"
             >
-              Get started <ArrowRight />
+              Continue <ArrowRight />
             </Button>
           </div>
         ) : (
@@ -223,8 +223,8 @@ export function CreateAccountModal({ open, onOpenChange, onCreated, inviterPubke
                   {busy ? `Waiting for ${method.label}…` : `Create with ${method.withPhrase}`}
                 </Button>
                 <p className="text-center text-xs leading-relaxed text-muted-foreground">
-                  {method.label === "Passkey" ? "Your passkey" : method.label} locks your key. Nothing to remember, and
-                  it signs you in wherever your passkeys sync.
+                  {method.label === "Passkey" ? "Your passkey" : method.label} locks your key, so there's no password to
+                  remember, and it signs you in wherever your passkeys sync.
                 </p>
                 <div className="flex items-center gap-3" aria-hidden="true">
                   <span className="h-px flex-1 bg-border" />
@@ -280,7 +280,7 @@ export function CreateAccountModal({ open, onOpenChange, onCreated, inviterPubke
                   </p>
                 ) : (
                   <p className="text-xs text-muted-foreground" data-testid="text-create-password-hint">
-                    Unlocks your key. There's no reset — save it in your password manager.
+                    Unlocks your key. There's no reset, so save it in your password manager.
                   </p>
                 )}
               </div>
@@ -307,7 +307,7 @@ export function CreateAccountModal({ open, onOpenChange, onCreated, inviterPubke
                   )}
                 </Button>
               )}
-              <p className="text-center text-[11px] text-muted-foreground">Free · no email · takes a minute</p>
+              <p className="text-center text-[11px] text-muted-foreground">Free, and takes about a minute</p>
             </div>
           </form>
         )}

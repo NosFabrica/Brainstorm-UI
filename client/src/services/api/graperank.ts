@@ -103,7 +103,7 @@ export const grapeRankApi = {
       ) {
         friendlyMessage = "Please wait a few minutes before recalculating.";
       } else {
-        friendlyMessage = "Something went wrong. Please wait a moment and try again.";
+        friendlyMessage = "We couldn't start the calculation. Wait a moment, then try again.";
       }
       throw new ApiError(friendlyMessage, status, code);
     }

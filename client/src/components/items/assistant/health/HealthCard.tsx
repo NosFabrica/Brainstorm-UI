@@ -55,7 +55,7 @@ function Row({ check, onOpen }: { check: HealthCheck; onOpen: (e: MouseEvent) =>
         </p>
         <p className="break-words text-slate-500 dark:text-slate-400">
           {check.detail}
-          {check.removable && " If it stays that way, just remove it: the rest of your list does without it."}
+          {check.removable && " If it stays that way, remove it. The rest of your list works fine without it."}
         </p>
         {fix && (
           <Link
@@ -143,9 +143,9 @@ export function HealthCard({
       {(testable || testing) && (
         <div className="space-y-2 border-t border-slate-100 pt-3 dark:border-slate-800">
           <p className="text-xs text-slate-500 dark:text-slate-400">
-            Only sending something shows whether they take what you send.
+            To check whether they accept what you send, we have to send something.
             {lists.has("relays") &&
-              " Your relays get your own latest profile, lists or post where they lack it, and a public reply to you."}
+              " Your relays get your latest profile, lists or post if they don't have it, plus a public reply to you."}
             {lists.has("dm-inbox-relays") && " Your message relays get a hidden test message that expires in an hour."}
             {lists.has("file-servers") && " Your file servers get two tiny files, deleted right after."} Your signer may
             ask you to approve this, and signing in tells a relay who you are.

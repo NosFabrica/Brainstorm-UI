@@ -78,7 +78,7 @@ export function NotDelivered({
       {declined
         ? "Not delivered · you declined to sign in to their relay"
         : held.length
-          ? "Not delivered · their relay wants you signed in"
+          ? "Not delivered · you need to sign in to their relay"
           : unreachable
             ? "Not delivered · couldn't reach their relay"
             : "Not delivered"}

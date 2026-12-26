@@ -155,7 +155,7 @@ describe("Give to Assistant", () => {
       "RunsAt Brainstorm, even when your devices are off",
     );
     // What it is for, and the advice that was there, are still said.
-    expect(asked).toHaveTextContent("It prints your Observer with it.");
+    expect(asked).toHaveTextContent("It will use this key to print your Observer.");
     expect(asked).toHaveTextContent("Use one with a spending limit.");
   });
 

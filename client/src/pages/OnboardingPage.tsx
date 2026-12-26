@@ -6,18 +6,18 @@ import { HERO_PHOTO, HERO_PHOTO_SRCSET } from "@/lib/heroScenes";
 const steps = [
   {
     icon: Shield,
-    title: "Install a Nostr Extension",
-    description: "Get a NIP-07 browser extension like nos2x or Alby to manage your Nostr identity securely.",
+    title: "Install a Nostr extension",
+    description: "Get a browser extension like nos2x or Alby. It keeps your Nostr key and signs for you.",
   },
   {
     icon: Users,
-    title: "Build Your Network",
+    title: "Build your network",
     description: "Follow a few accounts. Your follow list is what your personal network is built from.",
   },
   {
     icon: Zap,
     title: "Calculate GrapeRank",
-    description: "Run the GrapeRank algorithm to compute scores based on your unique social graph.",
+    description: "Run GrapeRank to work out scores from the people you follow.",
   },
 ];
 
@@ -59,7 +59,7 @@ export default function OnboardingPage() {
               className="text-3xl font-semibold leading-tight text-white sm:text-4xl lg:text-5xl"
               data-testid="text-onboarding-title"
             >
-              Get Started with Brainstorm
+              Set up Brainstorm
             </h1>
             <p className="mx-auto mt-3 max-w-lg text-base text-slate-300 sm:text-lg">
               Three steps to your personalized scores
@@ -97,7 +97,7 @@ export default function OnboardingPage() {
               className="inline-flex cursor-pointer items-center justify-center gap-2 rounded-lg bg-brand-primary px-6 py-3 text-base font-medium text-white transition-all duration-300 hover:bg-brand-primary/15 hover:text-brand-primary active:scale-[0.98]"
               data-testid="button-onboarding-signin"
             >
-              Sign In with Nostr
+              Sign in with Nostr
               <ArrowRight className="h-5 w-5" />
             </button>
             <button

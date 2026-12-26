@@ -199,7 +199,7 @@ export function FollowToCalculateCard({
       setConfirmPks(null);
       toast({
         title: "Follow list found",
-        description: `Recovered ${res.follows} follow${res.follows === 1 ? "" : "s"} — adding your new follows to it.`,
+        description: `Recovered ${res.follows} follow${res.follows === 1 ? "" : "s"}. We're adding your new ones.`,
       });
       if (pks) void runCommit(pks, { cachedBase: res.event });
     }

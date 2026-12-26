@@ -190,7 +190,7 @@ describe("answering where it is read", () => {
     await start(screen.getByRole("button", { name: "Write a reply…" }));
     await userEvent.type(box(), "Well said");
     await publish();
-    expect(await screen.findByRole("alert")).toHaveTextContent("Your words are kept");
+    expect(await screen.findByRole("alert")).toHaveTextContent("Your draft is still here");
     expect(box()).toHaveValue("Well said");
     await userEvent.click(screen.getByRole("button", { name: "Try again" }));
     expect(await screen.findByTestId("answer-said")).toBeInTheDocument();

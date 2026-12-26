@@ -182,7 +182,7 @@ describe("SerpRow — link metadata", () => {
     const row = screen.getByTestId(`serp-row-${ev.id}`);
     expect(row).toHaveTextContent("App data");
     expect(row).toHaveTextContent("Ditto Metadata");
-    expect(screen.getByTestId("serp-content-shape")).toHaveTextContent("Encrypted — only its owner can read it");
+    expect(screen.getByTestId("serp-content-shape")).toHaveTextContent("Encrypted, so we can't show it");
     expect(row.textContent).not.toContain("AgkXT1NCh");
   });
 
