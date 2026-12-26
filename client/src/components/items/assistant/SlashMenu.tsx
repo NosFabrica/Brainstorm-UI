@@ -197,7 +197,7 @@ export function SlashMenu({ menu }: { menu: SlashMenuState }) {
         </div>
       ) : (
         <p className="px-3 py-3 text-sm text-slate-600 dark:text-slate-300" data-testid="assistant-slash-none">
-          Nothing here goes by that name. Say it in your own words and I&apos;ll work it out.
+          I don&apos;t have anything by that name. Tell me in your own words and I&apos;ll work it out.
         </p>
       )}
     </div>

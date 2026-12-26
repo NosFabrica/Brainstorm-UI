@@ -40,7 +40,7 @@ describe("Name and look (the Your paper panel)", () => {
     expect(within(looks).getByRole("radio", { name: "Brainstorm" })).toBeChecked();
     expect(screen.getByTestId("front-page-look-line")).toHaveTextContent("The same colours as the rest of Brainstorm.");
     fireEvent.click(within(looks).getByRole("radio", { name: "Metro" }));
-    expect(screen.getByTestId("front-page-look-line")).toHaveTextContent("The day as a transit map.");
+    expect(screen.getByTestId("front-page-look-line")).toHaveTextContent("Laid out like a transit map.");
     expect(onSave).not.toHaveBeenCalled();
     await pressSave();
     expect(onSave).toHaveBeenCalledWith({ ...saved, look: "metro" });

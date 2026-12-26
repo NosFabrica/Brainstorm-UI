@@ -27,7 +27,10 @@ export function EditArticle({
       .forEach((d) => dropArticle(me, d.id));
     const begun = articleDrafts(me).find((d) => d.published?.d === fresh.published?.d);
     if (!begun && !keepArticle(me, { ...fresh, untouched: true }))
-      return void toast({ title: "This browser is out of room to keep your changes.", variant: "destructive" });
+      return void toast({
+        title: "This browser's storage is full, so it can't keep your changes.",
+        variant: "destructive",
+      });
     navigate(`/create/${(begun ?? fresh).id}`);
   };
   return (

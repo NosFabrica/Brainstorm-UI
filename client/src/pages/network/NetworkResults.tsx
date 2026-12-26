@@ -64,7 +64,7 @@ export function NetworkEmpty({ filtered }: { filtered: boolean }) {
         >
           {filtered
             ? "Try a different search term, Verification Score range, or group filter."
-            : "Your network data will appear here once your social graph is populated."}
+            : "When you follow people or they follow you, they'll show up here."}
         </p>
       </div>
     </Card>

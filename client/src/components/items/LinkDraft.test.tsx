@@ -49,7 +49,7 @@ describe("LinkDraft", () => {
     expect(screen.getByTestId("link-draft-site")).toHaveTextContent("The Paper");
     expect(screen.getByTestId("link-draft-title")).toHaveTextContent("Night trams, please");
     expect(screen.getByTestId("link-draft-facts")).toHaveTextContent(
-      /By Abel Marlow · .*2026.* · Some of it behind a paywall/,
+      /By Abel Marlow · .*2026.* · Partly behind a paywall/,
     );
     expect(screen.getByTestId("link-draft-image")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "paper.example/trams" })).toHaveAttribute(

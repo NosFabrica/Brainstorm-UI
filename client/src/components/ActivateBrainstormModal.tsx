@@ -135,14 +135,14 @@ export function ActivateBrainstormModal({ open, onOpenChange, serviceKey, onActi
                   style={{ fontFamily: "var(--font-display)" }}
                   data-testid="text-activate-title"
                 >
-                  Broadcast your scores <span className="text-brand-link">across Nostr</span>.
+                  Share your scores <span className="text-brand-link">with other Nostr apps</span>
                 </DialogTitle>
                 <DialogDescription
                   className="mt-2.5 text-sm leading-relaxed text-slate-600 dark:text-slate-300 sm:text-[15px]"
                   data-testid="text-activate-subtitle"
                 >
-                  Selecting Brainstorm as your service provider signs one nostr note that tells compatible clients where
-                  to find the personalized scores we publish for you.
+                  To choose Brainstorm as your service provider, you sign one Nostr note. It tells compatible apps where
+                  to find the scores we publish for you.
                 </DialogDescription>
               </DialogHeader>
             </div>
@@ -243,9 +243,7 @@ export function ActivateBrainstormModal({ open, onOpenChange, serviceKey, onActi
                     data-testid="status-activate-cancelled"
                   >
                     <AlertCircle className="h-4 w-4 shrink-0" />
-                    <span className="text-xs font-medium">
-                      Signing was cancelled. You can try again whenever you're ready.
-                    </span>
+                    <span className="text-xs font-medium">Signing was cancelled. You can try again.</span>
                   </div>
                   <button
                     type="button"

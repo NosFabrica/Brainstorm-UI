@@ -104,7 +104,7 @@ describe("parseCalendarEvent — a cancelled NIP-52 event", () => {
   const nip52 = (tags: string[][], kind = 31923) =>
     ({ id: "1".repeat(64), kind, pubkey: "2".repeat(64), created_at: 1, content: "", tags }) as never;
 
-  // NIP-52 defines no status; Event Index proposes `status: cancelled` for it, and writes it.
+  // NIP-52 defines no status; Event Index proposes `status: cancelled` for it, and adds it for you.
   it("reads `status: cancelled` (Event Index's convention), and no other status", () => {
     expect(
       parseCalendarEvent(

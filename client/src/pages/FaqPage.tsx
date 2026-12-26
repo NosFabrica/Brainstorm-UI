@@ -30,17 +30,17 @@ const userFaqs = [
   {
     question: 'What does "Flagged" mean?',
     answer:
-      "The account's score is below your verified line, and at least two accounts you trust have reported it. Being flagged isn't a ban. We show you, and you decide what to do about it.",
+      "The account's score is below your verified line, and at least two accounts you trust have reported it. Nobody gets banned for it. You decide whether to mute them.",
   },
   {
     question: "How does GrapeRank calculate trust?",
     answer:
-      "It starts from you and follows connections outward: the people you follow, the people they follow, and so on. Each step away counts for less. Mutes and reports bring a score down. Because it starts from you, the scores you get are your own.",
+      "It starts from you and follows connections outward: the people you follow, the people they follow, and so on. Each step away counts for less. Mutes and reports bring a score down. ",
   },
   {
     question: "Why is my score different from what someone else sees?",
     answer:
-      "Every score is worked out from the point of view of the person looking. Your network isn't the same as theirs, so the paths between accounts are different and so are the numbers. We built it that way on purpose, so that no central authority decides who is trusted.",
+      "Every score is worked out from the point of view of the person looking. Your network isn't the same as theirs, so the paths between accounts are different and so are the numbers. We built it that way so that no central authority decides who is trusted.",
   },
   {
     question: 'What are "hops" in the Network Health chart?',

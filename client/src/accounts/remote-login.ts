@@ -63,7 +63,7 @@ export type RemotePairing = {
 export class AckRefusedError extends Error {
   constructor() {
     super(
-      "Something answered without the code we sent, so we couldn't confirm it was your signer. Pair by pasting a bunker:// link from the signer instead.",
+      "We got an answer without the code we sent, so we couldn't confirm it came from your signer. Pair by pasting a bunker:// link from the signer instead.",
     );
     this.name = "AckRefusedError";
   }
@@ -215,7 +215,7 @@ export function bunkerUriProblem(input: string): string | null {
   if (!uri) return "Paste the connection link from your signer.";
 
   if (uri.startsWith("nbunksec1")) {
-    return "That's an automation credential. It contains a private key, so it doesn't belong in a login box. Use a bunker:// link instead.";
+    return "That's an automation credential. It contains a private key, so don't paste it here. Use a bunker:// link instead.";
   }
   if (/^bunker:\/\/npub1/i.test(uri)) {
     return "That's an admin login link for a bunker server, not an app connection. Your signer should offer a separate link for connecting apps.";

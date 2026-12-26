@@ -42,7 +42,7 @@ const FAMILY: Member[] = [
     icon: MusicLibraryIcon,
     tone: "fuchsia",
     title: "Brainstorm Music",
-    desc: "Tunes worth a listen, picked by ears you trust instead of the charts.",
+    desc: "Music picked by people you trust.",
     live: { cta: "Start listening", href: "/?t=music" },
   },
   {

@@ -517,7 +517,7 @@ describe("FrontPagePage", () => {
       expect(row("wot")).toHaveAttribute("data-reason", "calculating");
       expect(row("wot")).toHaveTextContent("Calculating…");
       expect(within(row("wot")).getByRole("status")).toHaveTextContent(
-        "Your rankings are on their way. This takes a few minutes.",
+        "Your rankings are being prepared. This takes a few minutes.",
       );
       expect(screen.queryByTestId("front-page-setup-wot-action")).toBeNull();
       expect(screen.queryByTestId("front-page-setup-wot-change")).toBeNull();
@@ -658,7 +658,7 @@ describe("FrontPagePage", () => {
       state.observerCheckedAt = Date.now() + 1000;
       rerender(<FrontPagePage />);
       await waitFor(() => expect(screen.queryByTestId("front-page-setup")).toBeNull());
-      expect(screen.getByTestId("front-page-turned-away")).toHaveTextContent(/ready now/);
+      expect(screen.getByTestId("front-page-turned-away")).toHaveTextContent(/now ranks through your web of trust/);
       fireEvent.click(screen.getByTestId("front-page-turned-away-dismiss"));
       await waitFor(() => expect(screen.queryByTestId("front-page-turned-away")).toBeNull());
     });

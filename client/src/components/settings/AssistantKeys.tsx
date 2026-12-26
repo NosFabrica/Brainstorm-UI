@@ -302,7 +302,7 @@ export function AssistantKeys({ mine, assistant }: { mine: AgentKeysState; assis
           <AlertTriangle className="mt-px h-3.5 w-3.5 shrink-0 text-amber-600 dark:text-amber-400" aria-hidden />
           <span>
             Taking a key back doesn&apos;t erase copies Brainstorm&apos;s server already holds: revoke it at the
-            provider to be sure. Better, give your Assistant its own key with a spending limit.
+            provider to be sure. It&apos;s safer to give your Assistant its own key with a spending limit.
           </span>
         </p>
       )}
@@ -311,7 +311,7 @@ export function AssistantKeys({ mine, assistant }: { mine: AgentKeysState; assis
         <AlertDialogContent data-testid="ai-model-assistant-give-dialog">
           <AlertDialogHeader>
             <AlertDialogTitle>Give {giving ? keyName(giving) : "this key"} to your Assistant?</AlertDialogTitle>
-            <AlertDialogDescription>It prints your Observer with it.</AlertDialogDescription>
+            <AlertDialogDescription>It will use this key to print your Observer.</AlertDialogDescription>
           </AlertDialogHeader>
           {/* The moment of consent: who runs an AI with this key once it's given, in the chat's own three rows. */}
           <div className="rounded-lg border border-border p-3">
@@ -396,7 +396,7 @@ function AssistantState({ state, mineReady }: { state: AssistantKeys; mineReady:
     case "no-assistant":
       return line(
         "ai-model-assistant-none",
-        "You don't have an Assistant yet. Setting up your web of trust makes one.",
+        "You don't have an Assistant yet. You get one when you set up your web of trust.",
         <Button asChild size="sm" variant="outline">
           <Link href={SETUP} data-testid="ai-model-assistant-setup">
             Set up

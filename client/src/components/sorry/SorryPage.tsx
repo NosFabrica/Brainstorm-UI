@@ -40,8 +40,8 @@ const COPY: Record<SorryScope, { headline: string; line: string; body: string }>
   },
   app: {
     headline: "Something went wrong.",
-    line: "This page hit a snag.",
-    body: "Reload to try again. Nothing you did caused it.",
+    line: "This page stopped working.",
+    body: "Reload it to try again.",
   },
 };
 

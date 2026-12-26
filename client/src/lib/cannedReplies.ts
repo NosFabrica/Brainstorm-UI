@@ -23,7 +23,7 @@ const TITLE_MAX = 32;
  * oldest-first so the newest-first listing leads with Acknowledge.
  */
 const STARTERS: ReadonlyArray<[title: string, body: string]> = [
-  ["Thanks for the feedback", "Thanks for the feedback. We've shared it with the team. Keep it coming."],
+  ["Thanks for the feedback", "Thanks for the feedback. We've shared it with the team."],
   [
     "Fix shipped, please confirm",
     "This should be fixed now. Could you give it another try and reply here if anything still looks off?",

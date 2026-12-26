@@ -28,7 +28,7 @@ import { cn } from "@/lib/utils";
 const STATUS_LINE: Record<MenuStatus, string> = {
   current: "Your Assistant's Duty Menu is up to date.",
   missing: "Your Assistant has not published a Duty Menu yet.",
-  "out-of-date": "Your Assistant's Duty Menu is out of date: it differs from what your Assistant offers now.",
+  "out-of-date": "Your Assistant's Duty Menu doesn't match what your Assistant offers now.",
 };
 
 function Rows({ rows, testid }: { rows: MenuRow[]; testid: string }) {
@@ -116,8 +116,8 @@ export default function DutyMenuSetupPage() {
             Duty Menu
           </h1>
           <p className="mt-3 text-sm leading-relaxed text-slate-600 dark:text-slate-300" data-testid="duty-menu-intro">
-            Your Assistant&rsquo;s Duty Menu tells other apps what it can do for you. You publish it with one tap, and
-            your Assistant signs it.
+            Your Assistant&rsquo;s Duty Menu tells other apps what it can do for you. You publish it and your Assistant
+            signs it.
           </p>
         </div>
 
@@ -204,8 +204,7 @@ export default function DutyMenuSetupPage() {
               </p>
             )}
             <p className="text-xs text-slate-500 dark:text-slate-400">
-              Your Assistant&rsquo;s Duty Menu is public. Anyone can find it, and list it among every Assistant&rsquo;s
-              Duty Menu.
+              Your Assistant&rsquo;s Duty Menu is public, so anyone can find it.
             </p>
           </>
         )}

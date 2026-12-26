@@ -59,7 +59,7 @@ describe("/welcome for an account that already follows people", () => {
     renderWithProviders(<WelcomePage />);
     expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("Find more people to follow");
     expect(screen.getByTestId("welcome-add-only")).toHaveTextContent(
-      "You follow 416 people. Anyone you pick is added. Nobody is removed.",
+      "You follow 416 people. Anyone you pick is added to that list, and nobody is removed.",
     );
     for (const toggle of screen.getAllByTestId(/^person-toggle-/)) {
       expect(toggle).toHaveAttribute("aria-pressed", "false");

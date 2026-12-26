@@ -150,7 +150,7 @@ export function CreateAccountModal({ open, onOpenChange, onCreated, inviterPubke
           <DialogDescription data-testid="text-create-subtitle">
             {state === "success"
               ? "We're setting up your trust network in the background."
-              : "Pick a name. No email required."}
+              : "Pick a name. We don't ask for an email."}
           </DialogDescription>
         </DialogHeader>
 
@@ -223,8 +223,8 @@ export function CreateAccountModal({ open, onOpenChange, onCreated, inviterPubke
                   {busy ? `Waiting for ${method.label}…` : `Create with ${method.withPhrase}`}
                 </Button>
                 <p className="text-center text-xs leading-relaxed text-muted-foreground">
-                  {method.label === "Passkey" ? "Your passkey" : method.label} locks your key. Nothing to remember, and
-                  it signs you in wherever your passkeys sync.
+                  {method.label === "Passkey" ? "Your passkey" : method.label} locks your key, so there's no password to
+                  remember, and it signs you in wherever your passkeys sync.
                 </p>
                 <div className="flex items-center gap-3" aria-hidden="true">
                   <span className="h-px flex-1 bg-border" />
@@ -307,7 +307,7 @@ export function CreateAccountModal({ open, onOpenChange, onCreated, inviterPubke
                   )}
                 </Button>
               )}
-              <p className="text-center text-[11px] text-muted-foreground">Free · no email · takes a minute</p>
+              <p className="text-center text-[11px] text-muted-foreground">Free, and takes about a minute</p>
             </div>
           </form>
         )}

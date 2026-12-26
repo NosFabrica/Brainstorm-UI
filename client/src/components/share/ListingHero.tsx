@@ -301,7 +301,7 @@ export function ListingHero({
         </a>
       </div>
       <p className="mt-2 text-[11px] text-slate-400 dark:text-slate-500">
-        Messaging opens your Nostr app. Payment happens with the seller, in their app.
+        Messages open in your Nostr app. You pay the seller in their app.
       </p>
 
       <ListingShipping listing={l} className="mt-4" />

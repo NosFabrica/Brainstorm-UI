@@ -159,7 +159,7 @@ export const oauthApi = {
     if (!response.ok) throw await refusal(response, "Couldn't send your answer");
     const data = unwrap(await response.json().catch(() => null));
     const redirectTo = text(data?.redirect_to);
-    if (!redirectTo) throw new OAuthRequestError("The answer came back without a way back to the app", response.status);
+    if (!redirectTo) throw new OAuthRequestError("The answer came back without the app's address", response.status);
     return { redirect_to: redirectTo };
   },
 

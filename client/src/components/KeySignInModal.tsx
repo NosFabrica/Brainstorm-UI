@@ -217,10 +217,10 @@ export function KeySignInModal({
         {importedCost !== null && (
           <div className="space-y-3" data-testid="pane-work-factor">
             <p className="text-sm leading-relaxed text-muted-foreground">
-              Unlocking it takes {2 ** (importedCost - BACKUP_LOGN)}× the work Brainstorm asks for, every time, and
-              that's slow on a phone. We can re-encrypt your key here at our own setting, using the same password.
-              That's less protection than whoever made this backup chose, so it's yours to decide. The file you already
-              have is unchanged either way.
+              Unlocking it takes {2 ** (importedCost - BACKUP_LOGN)}× as much work as a Brainstorm backup, every time,
+              and that's slow on a phone. We can re-encrypt your key here at our own setting, with the same password.
+              Your key would be less protected than it is in this backup, so it's your call. The backup file you already
+              have won't change either way.
             </p>
             {secretKeyError && (
               <Alert variant="destructive" data-testid="text-remint-error">

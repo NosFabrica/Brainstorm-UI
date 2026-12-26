@@ -35,10 +35,8 @@ import { cn } from "@/lib/utils";
  * If any of those stop being true, this page must change the same day.
  *
  * The page follows the explainer video (config/explainers) chapter by chapter,
- * under the video's own headlines, so the two tell one story. The video's
- * "Bots don't [count]" is a stronger claim than point 2 allows on its own; it
- * is only here because "a rough guide, not the last word" sits in the same
- * section. HowTagsWorkPage.test pins the order and the three admissions.
+ * in plainer words than the video's headlines. HowTagsWorkPage.test pins the
+ * order and the three admissions.
  *
  * House style, learned the hard way: no em-dash-per-sentence cadence, no
  * "it's not X, it's Y", and no explaining Nostr. A reader here wants to know
@@ -54,10 +52,10 @@ export default function HowTagsWorkPage() {
             kicker="Tags"
             title={
               <>
-                Word of mouth, <span className="text-brand-link">for the whole internet</span>.
+                Tags say what people are <span className="text-brand-link">known for</span>.
               </>
             }
-            subtitle="How did you find your favourite coffee place? Someone you know told you. Tags bring that to the internet: short labels like Coffee, Musician or Photographer that people put on each other."
+            subtitle="They're short labels, like Coffee, Musician or Photographer, that people put on each other."
             testId="section-htw-header"
           />
 
@@ -67,17 +65,16 @@ export default function HowTagsWorkPage() {
           {/* ── What a tag is (video: 02) ─────────────────────────────── */}
           <Card className="p-6 sm:p-8" data-testid="section-htw-simple">
             <p className="max-w-3xl text-lg leading-relaxed text-slate-700 dark:text-slate-200">
-              A tag is a friend saying{" "}
-              <span className="font-semibold text-slate-900 dark:text-slate-100">“he makes the best coffee”</span>,
-              written down.
+              If somebody you know makes great coffee, you can tag them{" "}
+              <span className="font-semibold text-slate-900 dark:text-slate-100">Coffee</span>.
             </p>
             <p className="mt-4 text-lg leading-relaxed text-slate-700 dark:text-slate-200">
-              Anyone can add one, to a person or a post. Everyone can see it, and see who said it.
+              Anyone can add a tag, to a person or a post. Everyone can see it, and who added it.
             </p>
           </Card>
 
           {/* ── Who counts (video: 03), and what the number means ─────── */}
-          <Section icon={Users} title="People you know count. Bots don't." testId="section-htw-counts">
+          <Section icon={Users} title="How tags are counted" testId="section-htw-counts">
             <p>
               A tag showing{" "}
               <Chip tone="brand" size="sm">
@@ -86,47 +83,35 @@ export default function HowTagsWorkPage() {
               means three <em>other</em> people said it. With no number, one person did.
             </p>
             <p>
-              A thousand fake accounts can say anything, so not every voice counts the same. Brainstorm adds tags up
-              from where you stand, and people with a track record count for more. Two people can see slightly different
-              numbers on the same tag, and that's normal.
+              Fake accounts can add tags too, so we don't count everyone the same. We add tags up from your point of
+              view, and people with a track record count for more. That's why two people can see slightly different
+              numbers on the same tag.
             </p>
+            <p>The number is a rough guide. If we can't work it out, the page says so.</p>
             <p>
-              Read the number as a rough guide, not the last word. If we can't work it out, the page says so instead of
-              guessing.
-            </p>
-            <p>
-              People can tag themselves too. We show that in grey and label it, because "I'm a musician" is a different
-              claim from three other people saying it.
+              People can tag themselves too. Those tags are grey and labelled, so you can tell them from the ones other
+              people added.
             </p>
           </Section>
 
           {/* ── Disagree, don't delete (video: 04) ────────────────────── */}
-          <Section
-            icon={MessageSquareOff}
-            title="Nobody can erase a tag. Anyone can disagree."
-            tone="warn"
-            testId="section-htw-no-delete"
-          >
+          <Section icon={MessageSquareOff} title="Tags can't be deleted" tone="warn" testId="section-htw-no-delete">
             <p>
               <span className="font-semibold text-slate-900 dark:text-slate-100">Know this before you tag anyone.</span>{" "}
-              There is no delete button. Not for you, not for the person you tagged, not for us. Once a tag is out
-              there, it stays.
+              Once a tag is out there, nobody can delete it. You can't, the person you tagged can't, and we can't
+              either.
             </p>
             <p>
-              What anyone can do is <span className="font-semibold text-slate-900 dark:text-slate-100">disagree</span>,
-              in public, with their name on it. Once more people disagree than agree, the tag stops counting.
+              Anyone can <span className="font-semibold text-slate-900 dark:text-slate-100">disagree</span> with a tag,
+              in public and under their own name. Once more people disagree than agree, the tag stops counting.
             </p>
-            <p>
-              A tag that has stopped counting drops off the main list, but it isn't hidden: a link on the tag's page
-              brings it back into view. You can't judge a disagreement you aren't allowed to see.
-            </p>
+            <p>It also drops off the main list, but you can still see it from a link on the tag's page.</p>
           </Section>
 
           {/* ── Take it anywhere (video: 05) ──────────────────────────── */}
-          <Section icon={Globe} title="Your reputation goes where you go." testId="section-htw-where">
+          <Section icon={Globe} title="Where tags are kept" testId="section-htw-where">
             <p>
-              Tags aren't kept in a Brainstorm database. They sit on open servers that any app can read, so what people
-              say about you isn't locked inside one company. Another app may add the same tags up a little differently.
+              Tags sit on open servers that any app can read. Another app may add the same tags up a little differently.
             </p>
             <p>
               You can choose which servers we read tags from, and send yours to, in{" "}
@@ -142,28 +127,28 @@ export default function HowTagsWorkPage() {
           </Section>
 
           {/* ── The browse list is shorter than the real one ──────────── */}
-          <Section icon={Search} title="Not in the list? Search for it." testId="section-htw-discovery">
+          <Section icon={Search} title="Why a tag might not be listed" testId="section-htw-discovery">
             <p>
               Making a tag is free, so anyone can make thousands, and plenty have. To keep the junk out, the browse list
               only shows tags made by people with a track record.
             </p>
             <p>
-              That rule catches some real newcomers too, so it applies to the list and nothing else.{" "}
-              <span className="font-semibold text-slate-900 dark:text-slate-100">Search finds every tag.</span> A tag
-              left off the list still opens from a link, still shows on the profiles and posts it's on, and can still be
-              put on someone. It joins the list once the person who made it has a track record.
+              That leaves out some newcomers' tags too, but{" "}
+              <span className="font-semibold text-slate-900 dark:text-slate-100">search finds every tag</span>. One that
+              isn't listed still opens from a link and shows on the profiles and posts it's on, and you can put it on
+              someone. It joins the list once the person who made it has a track record.
             </p>
           </Section>
 
           {/* ── Try it (video: 06 and 08) ─────────────────────────────── */}
-          <Section icon={Tag} title="Your turn." testId="section-htw-try">
+          <Section icon={Tag} title="Add a tag" testId="section-htw-try">
             <p>
               Open someone's profile, choose{" "}
               <span className="font-semibold text-slate-900 dark:text-slate-100">Tag this profile</span>, and say what
               they're known for. If the tag is already there, add your name to it.
             </p>
             <p>To find people, search a word like "musician" or "podcast" and see who is known for it.</p>
-            <p>One rule. There are no take-backs, so say it the way you'd say it in person.</p>
+            <p>You can't take a tag back, so say it the way you'd say it in person.</p>
           </Section>
 
           {/* ── Footer nav ────────────────────────────────────────────── */}

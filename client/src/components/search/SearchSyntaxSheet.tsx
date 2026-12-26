@@ -53,7 +53,7 @@ export function SearchSyntaxSheet({ open, onOpenChange }: { open: boolean; onOpe
       <DialogContent className="max-h-[85dvh] max-w-3xl overflow-y-auto" data-testid="search-syntax-sheet">
         <DialogHeader>
           <DialogTitle>Search syntax</DialogTitle>
-          <DialogDescription>Type words. These narrow what comes back.</DialogDescription>
+          <DialogDescription>Add any of these to your search words to narrow the results.</DialogDescription>
         </DialogHeader>
 
         <div className="space-y-6 pt-2">
@@ -95,7 +95,7 @@ export function SearchSyntaxSheet({ open, onOpenChange }: { open: boolean; onOpe
 
           <Section
             title="Days"
-            intro="Whole days, in your own timezone, and a calendar opens as you type one."
+            intro="Dates cover the whole day in your own timezone. A calendar opens as you type one."
             rows={[
               { token: "since:", em: "2026-08-06", what: "Written that day or after." },
               {
@@ -139,16 +139,16 @@ export function SearchSyntaxSheet({ open, onOpenChange }: { open: boolean; onOpe
 
           <Section
             title="Things people commented on"
-            intro="Comments about something that lives outside Nostr, found by what it is (NIP-73)."
+            intro="Comments about something outside Nostr, such as a web page or a book (NIP-73)."
             rows={[
               { token: "site:", em: "example.com/page", what: "A web page." },
               { token: "isbn:", em: "9780593330005", what: "A book." },
               { token: "doi:", em: "10.1000/182", what: "A paper." },
               { token: "geo:", em: "u4pruyd", what: "A place, as a geohash." },
               { token: "isan:", em: "0000-0000-401A-0000-7", what: "A film." },
-              { token: "podcast:guid:", em: "guid", what: "A podcast feed…" },
-              { token: "podcast:item:guid:", em: "guid", what: "…one episode of it…" },
-              { token: "podcast:publisher:", em: "guid", what: "…or everything from its publisher." },
+              { token: "podcast:guid:", em: "guid", what: "A podcast feed." },
+              { token: "podcast:item:guid:", em: "guid", what: "One podcast episode." },
+              { token: "podcast:publisher:", em: "guid", what: "Everything from a podcast publisher." },
             ]}
           />
 
@@ -156,7 +156,7 @@ export function SearchSyntaxSheet({ open, onOpenChange }: { open: boolean; onOpe
             title="Kinds"
             intro={
               <>
-                The raw event kinds, for when no tab is what you want. They narrow the tab you&apos;re on, so{" "}
+                Search by event kind when no tab has what you want. It narrows the tab you&apos;re on, so{" "}
                 <code className="font-mono text-[12px]">kind:</code> on Articles asks for that kind among articles.
               </>
             }
@@ -170,9 +170,9 @@ export function SearchSyntaxSheet({ open, onOpenChange }: { open: boolean; onOpe
                 token: "kind:video",
                 what: (
                   <>
-                    Videos, long and short (kinds 21, 22, 34235 and 34236). The one word{" "}
-                    <code className="font-mono text-[12px]">kind:</code> takes. The Media tab&apos;s <b>Videos</b> chip
-                    writes it.
+                    Videos, long and short (kinds 21, 22, 34235 and 34236). This is the only word{" "}
+                    <code className="font-mono text-[12px]">kind:</code> accepts. The Media tab&apos;s <b>Videos</b>{" "}
+                    chip adds it for you.
                   </>
                 ),
               },
@@ -187,7 +187,7 @@ export function SearchSyntaxSheet({ open, onOpenChange }: { open: boolean; onOpe
             title="Ranking and order"
             intro={
               <>
-                These reach the relay as typed. The <b>Filters</b> button writes all but{" "}
+                The relay gets these as you type them. The <b>Filters</b> button can add all of them except{" "}
                 <code className="font-mono text-[12px]">sort:text</code> and{" "}
                 <code className="font-mono text-[12px]">observer:</code>.
               </>
@@ -223,8 +223,8 @@ export function SearchSyntaxSheet({ open, onOpenChange }: { open: boolean; onOpe
                 token: "include:spam",
                 what: (
                   <>
-                    Lift the trust floor: also show what your web of trust does not rank. It&apos;s also how a search
-                    with no observer asks for everything. Signed out, a search that names neither gets{" "}
+                    Includes results your web of trust doesn&apos;t rank. It&apos;s also how a search with no observer
+                    asks for everything. Signed out, a search that names neither gets{" "}
                     <code className="font-mono text-[12px]">auth-required:</code> from this relay and no results.
                   </>
                 ),
@@ -232,14 +232,14 @@ export function SearchSyntaxSheet({ open, onOpenChange }: { open: boolean; onOpe
               {
                 token: "filter:rank:gte:",
                 em: "50",
-                what: "Raise it instead: drop authors ranking below that, 0 to 100.",
+                what: "Leaves out authors ranked below that number, from 0 to 100.",
               },
             ]}
           />
 
           <Section
             title="Only on this page"
-            intro="The relay has no hops and no verification of its own, so these two are applied here, to what came back."
+            intro="The relay can't apply these two, so this page applies them to the results it gets back."
             rows={[
               { token: "trust:verified", what: "Only authors this page can verify." },
               { token: "reach:follows", what: "Only people you follow." },
@@ -247,7 +247,7 @@ export function SearchSyntaxSheet({ open, onOpenChange }: { open: boolean; onOpe
           />
 
           <p className="rounded-xl bg-slate-50 p-3 text-[13px] leading-relaxed text-slate-600 dark:bg-slate-800/50 dark:text-slate-300">
-            Everything above combines, in any order:{" "}
+            You can combine any of these, in any order:{" "}
             <Tok token="#nostr from:" em="npub1…" tail=" since:2026-01-01 sort:recent" />. The prefixes are filters:
             they&apos;re taken out of the query before the text is matched. The rest is{" "}
             <a

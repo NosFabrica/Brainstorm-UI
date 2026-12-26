@@ -69,7 +69,7 @@ describe("what a screen offers", () => {
     h.standing.mockResolvedValue({ already: new Set([ANA, BO]) });
     screenOf(["follow"]);
     fireEvent.click(screen.getByTestId("screen-offer-follow"));
-    expect(await screen.findByRole("status")).toHaveTextContent("done already");
+    expect(await screen.findByRole("status")).toHaveTextContent("already done");
     expect(screen.queryByTestId("act-card")).toBeNull();
   });
 
@@ -78,7 +78,7 @@ describe("what a screen offers", () => {
     screenOf(["unmute"]);
     fireEvent.click(screen.getByTestId("screen-offer-unmute"));
     expect(await screen.findByRole("status")).toHaveTextContent("2 may be on the private part of your mute list");
-    expect(screen.getByRole("status")).not.toHaveTextContent("done already");
+    expect(screen.getByRole("status")).not.toHaveTextContent("already done");
     h.standing.mockResolvedValue({ already: new Set([ANA]) });
     fireEvent.click(screen.getByTestId("screen-offer-unmute"));
     await screen.findByTestId("act-card");
@@ -88,7 +88,7 @@ describe("what a screen offers", () => {
   it("asks nothing of a relay where only they are here", async () => {
     screenOf(["follow"], [ME]);
     fireEvent.click(screen.getByTestId("screen-offer-follow"));
-    expect(await screen.findByRole("status")).toHaveTextContent("only you");
+    expect(await screen.findByRole("status")).toHaveTextContent("you're the only person here");
     expect(h.standing).not.toHaveBeenCalled();
   });
 

@@ -100,11 +100,11 @@ export default function ActivatePage() {
           className="text-3xl font-bold leading-[1.08] tracking-tight text-slate-900 dark:text-slate-100 sm:text-4xl"
           style={{ fontFamily: "var(--font-display)" }}
         >
-          Your network's already here. <span className="text-brand-link">Let's score it.</span>
+          Calculate your <span className="text-brand-link">trust scores</span>
         </h1>
         <p className="mt-4 text-lg leading-relaxed text-slate-600 dark:text-slate-300">
-          Brainstorm reads the people you already follow and scores how trusted they are, so you can search by trust,
-          explore your network, and see who's real.
+          Brainstorm starts with the people you already follow and scores how trusted they are. You can then search by
+          those scores.
         </p>
 
         {/* Identity recap */}
@@ -134,7 +134,7 @@ export default function ActivatePage() {
             </p>
           </div>
           <span className="ml-auto shrink-0 rounded-full border border-emerald-100 bg-emerald-50 px-2.5 py-1 text-[11px] font-bold uppercase tracking-wide text-emerald-600">
-            Found you
+            Your account
           </span>
         </div>
 
@@ -166,7 +166,7 @@ export default function ActivatePage() {
           Calculate my scores <ArrowRight className="h-4 w-4" />
         </button>
         <p className="mt-2 text-center text-xs text-slate-400 dark:text-slate-500">
-          We use the follows you already have. This can take a few minutes; you can search while it runs.
+          This can take a few minutes. You can search while it runs.
         </p>
       </main>
     </div>

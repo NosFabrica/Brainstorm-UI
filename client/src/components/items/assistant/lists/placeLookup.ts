@@ -88,7 +88,7 @@ export async function resolvePlace(given: ItemValues): Promise<Resolved> {
     if (id)
       return {
         found: "none",
-        why: `OpenStreetMap has no food or drink place at ${id}. Its name and town may find it.`,
+        why: `OpenStreetMap has no food or drink place at ${id}. Try its name and town instead.`,
       };
     return unmapped(values);
   }
@@ -197,7 +197,7 @@ async function unmapped(values: ItemValues): Promise<Resolved> {
     },
     // The card says it isn't the map's record. What it can't say is how sure the pin is.
     ...(!spot.exact && {
-      note: "Its pin is on the street, not at the door: the map knows the street and not this number.",
+      note: "The map has the street but no house with this number, so the pin only marks the street.",
     }),
   };
 }
@@ -264,12 +264,12 @@ export function placeEditing(values: ItemValues): { fields: readonly string[]; n
     ? {
         // What a person knows of a place that the map may not. Its name, kind, address and spot are the map's.
         fields: theirs,
-        note: "Its name, what it is and where it is are OpenStreetMap's. If one is wrong, it is put right there.",
+        note: "The name, type and location come from OpenStreetMap. If one is wrong, correct it there.",
       }
     : {
         // Everything but where it is: the pin was put by its address, and a new address is a new pin.
         fields: [FIELDS.name, FIELDS.category, FIELDS.cuisine, ...theirs],
-        note: "Where it is came from its address. To move it, tell me its address again.",
+        note: "The location comes from the address. To move it, tell me the right address.",
       };
 }
 

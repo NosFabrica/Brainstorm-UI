@@ -126,7 +126,7 @@ export async function resolveShow(given: ItemValues): Promise<Resolved> {
     const [named, ...others] = meant(found, called, author).filter((show) => plain(show.title) === plain(called));
     if (named && !others.length) {
       const draft = await drafted(named, said);
-      const note = "The feed given isn't the one the directory has for this show, so the directory's is used.";
+      const note = "The directory has a different feed for this show, so that one is used.";
       return draft.found === "one" ? { ...draft, note } : draft;
     }
     if (named) return several([named, ...others]);
@@ -140,7 +140,7 @@ export async function resolveShow(given: ItemValues): Promise<Resolved> {
   if (!shows.length)
     return {
       found: "none",
-      why: `No podcast called ${called}${author ? ` by ${author}` : ""} was found. A link to it, or its feed, may find it.`,
+      why: `No podcast called ${called}${author ? ` by ${author}` : ""} was found. Try a link to it, or its feed.`,
     };
   if (shows.length > 1) return several(shows);
   return drafted(shows[0], said);
@@ -194,7 +194,7 @@ export const showChoice = (values: ItemValues): string =>
 export function showEditing(_values: ItemValues): { fields: readonly string[]; note: string } {
   return {
     fields: [FIELDS.description, FIELDS.website, FIELDS.language, FIELDS.category, FIELDS.image],
-    note: "Its name, whose it is and its feed are the podcast directory's. For another show, ask for it by name.",
+    note: "The name, author and feed come from the podcast directory. For another show, ask for it by name.",
   };
 }
 

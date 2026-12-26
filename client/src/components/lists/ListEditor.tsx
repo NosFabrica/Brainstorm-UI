@@ -238,7 +238,7 @@ export function ListEditor({
                 data-testid="list-editor-d"
               />
               <p className="text-xs text-slate-500 dark:text-slate-400">
-                Fixed once published: a new identifier is a new list.
+                You can't change this after you publish. A different identifier makes a separate list.
               </p>
             </>
           )}
@@ -255,8 +255,8 @@ export function ListEditor({
             <div className="space-y-0.5">
               <Label htmlFor="list-self-pointer">Propose as a community concept</Label>
               <p className="text-xs text-slate-500 dark:text-slate-400">
-                The list points at itself (<code className="font-mono">b</code>): a public signal that you think
-                it&rsquo;s a good candidate for a concept others share.
+                Publicly suggests this list as a definition others can share. It adds a{" "}
+                <code className="font-mono">b</code> tag that points the list at itself.
               </p>
             </div>
           </div>
@@ -270,7 +270,7 @@ export function ListEditor({
                 <AddressRef address={c} />
               </span>
             ))}
-            . That pointer stays as it is.
+            . Publishing won&rsquo;t change that link.
           </p>
         )}
 
@@ -280,7 +280,7 @@ export function ListEditor({
               Import from JSON…
             </Button>
             <span className="text-xs text-slate-500 dark:text-slate-400">
-              Have an AI draft the list, then tinker here.
+              Have an AI draft the list, then edit it here.
             </span>
             <ImportListDialog open={importing} onOpenChange={setImporting} author={author} onImport={applyImport} />
           </div>
@@ -308,8 +308,8 @@ export function ListEditor({
         ) : (
           <Alert data-testid="list-editor-theirs">
             <AlertDescription>
-              This list was published by someone else, so its definition is theirs to change. The preview shows how its
-              items read.
+              Someone else published this list, so only they can change its definition. The preview shows what its items
+              look like.
             </AlertDescription>
           </Alert>
         )}
@@ -374,7 +374,8 @@ export function ListEditor({
       <div className="min-w-0 space-y-4 lg:sticky lg:top-4 lg:self-start" data-testid="list-editor-preview">
         <SectionHeader kicker="Preview" />
         <p className="text-sm text-slate-500 dark:text-slate-400">
-          An example {resolved.governing.singular.toLowerCase() || "item"}, as it would read. Nothing here is published.
+          An example {resolved.governing.singular.toLowerCase() || "item"}, as readers would see it. Nothing here is
+          published.
         </p>
         <ItemFieldInputs
           fields={resolved.governing.fields}
@@ -410,7 +411,7 @@ function ImportReport({
         )}
         {result.selfPointer && (
           <p data-testid="list-editor-import-self">
-            It was proposed as a community concept: it still is, pointing at itself under your key.
+            The import proposes this list as a community concept. It will be proposed under your key.
           </p>
         )}
         {result.templates.length > 0 && (

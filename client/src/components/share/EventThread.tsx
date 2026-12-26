@@ -326,9 +326,9 @@ export function EventThread({
           >
             Create your free account <ArrowRight className="h-4 w-4" />
           </Link>
-          <p className="mt-2 text-[11px] text-slate-400 dark:text-slate-500">Free · no email · takes a minute</p>
+          <p className="mt-2 text-[11px] text-slate-400 dark:text-slate-500">Free, and you don&apos;t need an email</p>
           <p className="mt-2 text-xs text-slate-500 dark:text-slate-400">
-            Already part of the network?{" "}
+            Already have an account?{" "}
             <Link
               href={loginHref}
               className="font-semibold text-brand-link hover:underline"

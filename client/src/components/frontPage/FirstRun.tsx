@@ -58,7 +58,7 @@ const PRINTERS: Record<FirstRunPrinter, Way> = {
   },
   devices: {
     title: "My devices",
-    line: "Whichever of your devices runs Amethyst with printing on prints it each morning.",
+    line: "Prints each morning from any of your devices running Amethyst, with printing turned on.",
     icon: MonitorSmartphone,
   },
   ask: { title: "Only when I ask", line: "Nothing prints until you press Print.", icon: Printer },
@@ -195,20 +195,20 @@ export function FirstRun({
   const questions: { title: string; help: string; body: React.ReactNode }[] = [
     {
       title: "Where are you?",
-      help: "A city. It is for your weather, and picks °F or °C.",
+      help: "Pick a city. It's used for your weather, and to choose °F or °C.",
       body: (
         <div className="space-y-2">
           <Where place={answers.place} disabled={saving} onChoose={(place) => set({ place })} />
           <p className="text-xs text-muted-foreground" data-testid="front-page-where-effect">
-            Papers you print here carry the forecast for your place. When a print starts, its position, to about a
-            kilometre, goes from your browser to Open-Meteo.
+            Papers you print here include your local forecast. When you print, your browser sends that place, to within
+            about a kilometre, to Open-Meteo.
           </p>
         </div>
       ),
     },
     {
       title: "Which teams do you follow?",
-      help: "What the people you trust said about them gets its own box. Skip it if sport isn't your thing.",
+      help: "Your paper has a box for what the people you trust said about them. Skip this if sport isn't your thing.",
       body: (
         <>
           <ListField
@@ -228,7 +228,7 @@ export function FirstRun({
     },
     {
       title: "What do you love reading about?",
-      help: "Each topic gets its own band in the paper, filled from the people you trust.",
+      help: "Each topic gets its own section, filled with posts from the people you trust.",
       body: (
         <>
           <ListField
@@ -247,7 +247,7 @@ export function FirstRun({
     },
     {
       title: "Who prints it?",
-      help: "You can change this any morning.",
+      help: "You can change this later.",
       body: (
         <div className="space-y-2">
           {ready ? (
@@ -335,7 +335,7 @@ export function FirstRun({
               <Link href={AI_SETTINGS} className="font-medium text-brand-primary hover:underline">
                 give it
               </Link>
-              , and each morning's paper is paid from them.
+              , and each morning's paper is billed to them.
             </p>
           )}
         </div>
@@ -380,7 +380,7 @@ export function FirstRun({
     },
     {
       title: "What is your paper called?",
-      help: `Optional. Leave the name empty and it stays "${MASTHEAD}"; leave the tagline empty and your paper writes its own.`,
+      help: `Optional. With no name it stays "${MASTHEAD}", and if you skip the tagline your paper writes its own.`,
       body: (
         <div className="space-y-3">
           <Nameplate name={oneLine(answers.name, NAME_MAX)} motto={oneLine(answers.motto, MOTTO_MAX)} />
@@ -576,7 +576,7 @@ function PaperSketch({ answers: a, step }: { answers: FirstRunAnswers; step: num
   });
   return (
     <figure aria-label="A sketch of your paper" className="m-0 min-w-0">
-      <p className={cn(label, "mb-2")}>Where it lands in your paper</p>
+      <p className={cn(label, "mb-2")}>Where it goes in your paper</p>
       <div className="rounded-lg border border-border bg-card px-4 pb-5 pt-4 text-[13px] shadow-sm sm:px-5">
         <div className={cn(label, "flex items-center justify-between gap-3 whitespace-nowrap")}>
           <span className="truncate">{today}</span>
@@ -634,15 +634,15 @@ function PaperSketch({ answers: a, step }: { answers: FirstRunAnswers; step: num
               ))}
             </div>
           ) : (
-            <div className={empty}>A band for what you love reading about</div>
+            <div className={empty}>The topics you love reading about</div>
           )}
         </div>
       </div>
       <figcaption className="mt-2 flex items-start gap-1.5 text-xs text-muted-foreground">
         <Info className="mt-0.5 h-3 w-3 shrink-0" aria-hidden="true" />
         <span>
-          A sketch of where your answers go in a paper you print here. A topic or a team shows on a day the people you
-          trust posted about it. Your Assistant and Amethyst don't use teams, topics or a name of your own yet.
+          A sketch of where your answers go in a paper you print here. A topic or team only shows up on days when people
+          you trust posted about it. Your Assistant and Amethyst don't use teams, topics or a name of your own yet.
         </span>
       </figcaption>
     </figure>

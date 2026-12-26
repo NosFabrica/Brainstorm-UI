@@ -601,12 +601,12 @@ export function routstrProblem(failure: RoutstrFailure): RoutstrProblem | null {
   // and the caller's own "key rejected" is right for both.
   if (code === "key_expired") return { kind: "key-expired", text: "This Routstr key has expired." };
   if (code === "invalid_cashu_token" || code === "token_already_spent") {
-    return { kind: "bad-token", text: failure.message ?? "The node didn't take that Cashu token." };
+    return { kind: "bad-token", text: failure.message ?? "The node didn't accept that Cashu token." };
   }
   if (code === "upstream_unavailable" || status === 424) {
     return {
       kind: "upstream-down",
-      text: "The node's AI provider is down. Nothing was spent: try later, or another node.",
+      text: "The node's AI provider is down. Nothing was spent. Try again later, or use another node.",
     };
   }
   if (code === "upstream_rate_limit") {
@@ -615,7 +615,7 @@ export function routstrProblem(failure: RoutstrFailure): RoutstrProblem | null {
   if (code === "payment_settlement_failed" || (status === 503 && /settle/i.test(failure.message ?? ""))) {
     return {
       kind: "settlement-failed",
-      text: "The Routstr node charged for this answer but didn't send it. It isn't sent again: check your balance before you print again.",
+      text: "The Routstr node charged for this answer but didn't send it. We haven't sent it again. Check your balance before you print again.",
       noResend: true,
     };
   }

@@ -217,9 +217,6 @@ export default function LoginPage() {
               >
                 Sign in to your <span className="text-brand-link">Brainstorm</span> account
               </h2>
-              <p className="text-base leading-relaxed text-muted-foreground">
-                Your network and your scores are where you left them.
-              </p>
             </div>
 
             {/* iOS gives a Home Screen app storage of its own: someone signed in in
@@ -235,7 +232,9 @@ export default function LoginPage() {
             {switchHint && (
               <Alert className="mb-4" data-testid="login-switch-hint">
                 <AlertCircle className="h-4 w-4" />
-                <AlertDescription>Sign in with the account that made the payment. It's waiting there.</AlertDescription>
+                <AlertDescription>
+                  That payment belongs to another account. Sign in with the one that made it.
+                </AlertDescription>
               </Alert>
             )}
             {error && (
@@ -372,7 +371,7 @@ export default function LoginPage() {
                 Create your account
                 <ArrowRight />
               </Button>
-              <p className="text-xs font-medium text-muted-foreground">Free · no email · takes a minute</p>
+              <p className="text-xs font-medium text-muted-foreground">Free, and you don&apos;t need an email</p>
             </div>
 
             <Card className="mt-8 p-5 text-center text-sm leading-relaxed text-muted-foreground">

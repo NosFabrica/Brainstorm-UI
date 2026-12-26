@@ -71,8 +71,8 @@ describe("the tags explainer video on /how-tags-work", () => {
 });
 
 /**
- * The words under the video are the video's own, in its order, so someone who
- * watched it reads the same story and someone who didn't gets it in a minute.
+ * The page covers what the video covers, in its order, in plainer words, so
+ * someone who didn't watch it gets the same story in a minute.
  * Simplifying must not drop the three things the page exists to admit.
  */
 describe("the copy on /how-tags-work backs the video", () => {
@@ -80,26 +80,26 @@ describe("the copy on /how-tags-work backs the video", () => {
     video.src = HOSTED;
   });
 
-  it("tells it in the video's order, under the video's headlines", () => {
+  it("tells it in the video's order", () => {
     render(<HowTagsWorkPage />);
-    expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("Word of mouth, for the whole internet.");
+    expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("Tags say what people are known for.");
     expect(screen.getAllByRole("heading", { level: 2 }).map((h) => h.textContent)).toEqual([
-      "People you know count. Bots don't.",
-      "Nobody can erase a tag. Anyone can disagree.",
-      "Your reputation goes where you go.",
-      "Not in the list? Search for it.",
-      "Your turn.",
+      "How tags are counted",
+      "Tags can't be deleted",
+      "Where tags are kept",
+      "Why a tag might not be listed",
+      "Add a tag",
     ]);
     expect(screen.getByTestId("section-htw-simple")).toHaveTextContent(
-      "A tag is a friend saying “he makes the best coffee”, written down.",
+      "If somebody you know makes great coffee, you can tag them Coffee.",
     );
   });
 
   it("still admits the three things a simpler page could lose", () => {
     render(<HowTagsWorkPage />);
-    expect(screen.getByTestId("section-htw-no-delete")).toHaveTextContent("There is no delete button");
-    expect(screen.getByTestId("section-htw-counts")).toHaveTextContent("a rough guide, not the last word");
-    expect(screen.getByTestId("section-htw-discovery")).toHaveTextContent("Search finds every tag");
+    expect(screen.getByTestId("section-htw-no-delete")).toHaveTextContent("nobody can delete it");
+    expect(screen.getByTestId("section-htw-counts")).toHaveTextContent("The number is a rough guide");
+    expect(screen.getByTestId("section-htw-discovery")).toHaveTextContent("search finds every tag");
   });
 
   it("ends by telling the reader how to tag someone, and the one rule", () => {
@@ -107,6 +107,6 @@ describe("the copy on /how-tags-work backs the video", () => {
     const turn = screen.getByTestId("section-htw-try");
     // The button as the profile names it (TagPersonButton).
     expect(turn).toHaveTextContent("Tag this profile");
-    expect(turn).toHaveTextContent("There are no take-backs, so say it the way you'd say it in person.");
+    expect(turn).toHaveTextContent("You can't take a tag back, so say it the way you'd say it in person.");
   });
 });

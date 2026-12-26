@@ -478,7 +478,7 @@ export function DefinitionForm({
         </div>
         <div className="space-y-1">
           <Label htmlFor={`${idPrefix}-list-image`} className="text-xs font-normal text-slate-500 dark:text-slate-400">
-            List image (a URL every item wears, e.g. a logo)
+            List image (a URL shown on every item, e.g. a logo)
           </Label>
           <div className="flex items-center gap-2">
             {httpUrl(draft.display.listImage) && (

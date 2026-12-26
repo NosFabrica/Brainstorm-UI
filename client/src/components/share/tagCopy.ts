@@ -40,7 +40,7 @@ export const onlyViewerSees = (t: { applications: number; myStance?: "apply" | "
 /** The relays took part of it, or none: nothing is claimed. */
 export const UNFINISHED_TAGGING = {
   title: "Couldn't finish tagging",
-  description: "The relays did not take it. Give it another try in a moment.",
+  description: "The relays didn't accept it. Try again in a moment.",
   variant: "destructive" as const,
 };
 
@@ -50,7 +50,7 @@ export const UNFINISHED_TAGGING = {
  */
 export const savingToast = (label: string, vote = false) => ({
   title: vote ? `Saving your vote on "${label}"` : `Saving "${label}"`,
-  description: "The relays took it. Checking that it's there.",
+  description: "Checking that it was saved.",
 });
 
 /**

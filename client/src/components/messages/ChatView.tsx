@@ -168,7 +168,7 @@ function HistoryCard({
     );
   } else if (phase === "button") {
     title = `No older messages with ${first} yet`;
-    body = deepest ? `Your relays are complete to ${shortDate(deepest)}. Older messages may be further back.` : "";
+    body = deepest ? `Searched back to ${shortDate(deepest)}. There may be older messages.` : "";
     action = (
       <Button size="sm" onClick={onKeepLooking} data-testid="dm-keep-looking">
         Keep looking

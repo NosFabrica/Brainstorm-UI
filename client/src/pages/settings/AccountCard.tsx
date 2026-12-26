@@ -152,7 +152,7 @@ export function AccountCard({
                 <p className="mb-2 text-xs text-slate-500 dark:text-slate-400">
                   {needsRecoveryPassword
                     ? "Choose a recovery password. It encrypts your backup file and unlocks your account. Keep it safe, because no one can reset it."
-                    : "Your encrypted backup file, ready to download. It opens with the recovery password you already chose. You sign in on another device with this file plus that password."}
+                    : "Download your encrypted backup file. To sign in on another device, you'll need this file and the recovery password you already chose."}
                 </p>
                 {needsRecoveryPassword && (
                   <>
@@ -308,8 +308,7 @@ export function AccountCard({
                   )}
                 </button>
                 <InfoHint label="About your recovery key">
-                  This is the password-equivalent for your account (your "nsec"). Anyone with it has full control. Never
-                  share it.
+                  This is the secret key to your account (your "nsec"). Anyone with it has full control. Never share it.
                 </InfoHint>
               </div>
             )}

@@ -162,7 +162,7 @@ export default function CreatePage() {
         ) : (
           <EmptyState
             icon={PenLine}
-            title="Nothing begun"
+            title="No drafts yet"
             description="What you write is kept here until you publish it."
           />
         )}
@@ -189,12 +189,12 @@ function DraftList({ me, drafts }: { me: string; drafts: Piece[] }) {
   const [going, setGoing] = useState<Piece | null>(null);
   const lost = (piece: Piece): string => {
     if (piece.kind === "post" && piece.draft.sent?.out.length)
-      return "What is published stays published. The rest can't be brought back.";
+      return "The posts already published stay up. You can't get the rest back.";
     if (piece.kind === "article" && piece.draft.published)
-      return "Your changes go. The published article stays as it is.";
+      return "This deletes your unpublished changes. The published article isn't affected.";
     if (piece.kind === "article" && syncRow(me).drafts[piece.draft.id])
-      return "It goes from all your devices, and can't be brought back.";
-    return "It is only in this browser, so it can't be brought back.";
+      return "This deletes it from all your devices, and you can't get it back.";
+    return "It's only saved in this browser, so you can't get it back.";
   };
   return (
     <>

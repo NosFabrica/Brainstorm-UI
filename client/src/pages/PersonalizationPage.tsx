@@ -40,10 +40,10 @@ export default function PersonalizationPage() {
             kicker="Your perspective"
             title={
               <>
-                Every search has a <span className="text-brand-link">point of view</span>.
+                Choose <span className="text-brand-link">whose view</span> you search through.
               </>
             }
-            subtitle="By default, you see the network through a community we chose. Sign in and you can see it through your own. This page explains what changes."
+            subtitle="By default, you see the network through a community we chose. Sign in and you can see it through your own."
             testId="section-personalization-header"
           />
 
@@ -57,7 +57,7 @@ export default function PersonalizationPage() {
               <div className="relative min-h-[220px] bg-slate-950 sm:min-h-[280px] md:order-2 md:min-h-[340px]">
                 <img
                   src={ownPerspectiveImg}
-                  alt="A person walking through the city, viewing the world through their own perspective"
+                  alt="A man looking at his phone on a city street"
                   loading="lazy"
                   className="absolute inset-0 h-full w-full object-cover"
                   data-testid="section-personalization-image"
@@ -84,11 +84,8 @@ export default function PersonalizationPage() {
                     <span className="font-semibold text-slate-900 dark:text-slate-100">100</span>.
                   </p>
                   <p className="text-[15px] leading-relaxed text-slate-600 dark:text-slate-300 dark:text-slate-600">
-                    You're 100 percent certain that you aren't an impersonator or some other bad actor. Everyone else
-                    counts as unverified until the community you trust says otherwise.
-                  </p>
-                  <p className="text-[15px] leading-relaxed text-slate-500 dark:text-slate-400">
-                    You choose which community that is.
+                    That's because you know you aren't an impersonator. Everyone else counts as unverified until the
+                    community you've chosen to trust says otherwise.
                   </p>
                 </div>
               </div>
@@ -120,8 +117,8 @@ export default function PersonalizationPage() {
                   Brainstorm's point of view{" "}
                 </h3>
                 <p className="text-[15px] leading-relaxed text-slate-600 dark:text-slate-300 dark:text-slate-600">
-                  Uses scores chosen by whoever runs this instance. We call it the house view. Everyone can use it, with
-                  no account and no sign-in.
+                  Uses scores chosen by whoever runs this instance. We call it the house view. Anyone can use it without
+                  an account.
                 </p>
               </Card>
 
@@ -217,8 +214,7 @@ export default function PersonalizationPage() {
                   <UserCheck className="h-4 w-4 text-brand-deep dark:text-brand-accent" />
                 </div>
                 <p className="pt-1 text-[15px] font-medium leading-relaxed text-[#0A0E18] dark:text-slate-100">
-                  Personalization is optional. The house view works well for most searches. Yours ranks results the way
-                  your own network would.
+                  You don't have to do this. The house view works well for most searches.
                 </p>
               </div>
             </div>

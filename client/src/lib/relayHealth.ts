@@ -101,7 +101,7 @@ const WORST: HealthLevel[] = ["fix", "unknown", "optional", "ok"];
 
 /** What a relay does wrong before anything is sent to it; null where it answered. */
 function trouble(answer: Answer): Part | null {
-  if (answer.is === "down") return { level: "fix", detail: "It couldn't be reached, tried twice.", down: true };
+  if (answer.is === "down") return { level: "fix", detail: "We tried twice and couldn't reach it.", down: true };
   if (answer.is === "refused") return { level: "fix", detail: `It wouldn't let us read from it${because(answer.why)}` };
   if (answer.is === "elsewhere")
     return {
@@ -120,9 +120,13 @@ function tookPart(took: Took, what: string): Part | null {
     case "no":
       return { level: "fix", detail: `It refused ${what}${because(took.why)}` };
     case "silent":
-      return { level: "fix", detail: `It didn't say whether it took ${what}, tried twice.` };
+      return { level: "fix", detail: `We tried twice, and it didn't say whether it accepted ${what}.` };
     case "later":
-      return { level: "unknown", detail: "It asked to be sent less for now. Try again later.", untested: true };
+      return {
+        level: "unknown",
+        detail: "It's limiting how much we can send for now. Try again later.",
+        untested: true,
+      };
     case "unsigned":
       return { level: "unknown", detail: "It asks you to sign in, and your signer didn't.", untested: true };
     case "unsure":
@@ -152,7 +156,7 @@ export function writePart(r: WriteReading): Part {
     return r.missing.length
       ? {
           level: "ok",
-          detail: `It was missing your ${listed(r.missing)}, and took ${r.missing.length > 1 ? "them" : "it"}.`,
+          detail: `It was missing your ${listed(r.missing)}, and now has ${r.missing.length > 1 ? "them" : "it"}.`,
         }
       : { level: "ok", detail: "It has your latest." };
   }
@@ -181,7 +185,7 @@ export function readPart(r: ReadReading): Part {
   return r.sent === "none"
     ? {
         level: "unknown",
-        detail: "It answers, but there was no reply from someone you follow that could be sent to test it.",
+        detail: "It responds, but we couldn't find a reply from someone you follow to test it with.",
       }
     : { level: "unknown", detail: "It answers, but has no replies to you.", untested: true };
 }
@@ -222,7 +226,13 @@ export function inboxRow(url: string, answer: Answer, sent?: InboxSent): HealthC
     if (!sent) {
       // An inbox that asks who is asking is as it should be.
       const stood = answer.is === "auth" ? null : trouble(answer);
-      return stood ?? { level: "unknown", detail: "It answers. Not tested with a message yet.", untested: true };
+      return (
+        stood ?? {
+          level: "unknown",
+          detail: "It responds, but we haven't tested it with a message yet.",
+          untested: true,
+        }
+      );
     }
     const refused = tookPart(sent.took, "a message from someone new");
     if (refused) return refused;
@@ -272,17 +282,17 @@ export function serverRow(url: string, up: boolean, sent?: FilesSent | "unsigned
     t.is === "no"
       ? `refused it${because(t.why)}`
       : t.is === "silent"
-        ? "didn't answer, tried twice."
+        ? "didn't answer, and we tried twice."
         : t.is === "changed"
           ? "gave back a different file."
           : "didn't have it a moment later.";
   const part = ((): Part => {
     if (!sent)
       return !up
-        ? { level: "fix", detail: "It couldn't be reached, tried twice.", down: true }
+        ? { level: "fix", detail: "We tried twice and couldn't reach it.", down: true }
         : {
             level: "unknown",
-            detail: "It answers. Not tested with a file yet.",
+            detail: "It responds, but we haven't tested it with a file yet.",
             untested: true,
           };
     if (sent === "unsigned")
@@ -290,16 +300,16 @@ export function serverRow(url: string, up: boolean, sent?: FilesSent | "unsigned
     if (sent === "no-picture")
       return { level: "unknown", detail: "This browser couldn't make a picture to test it with." };
     const { picture, sealed, left } = sent;
-    const rest = left ? " A tiny test file was left there: it wouldn't delete it." : "";
+    const rest = left ? " Our small test file is still there because the server wouldn't delete it." : "";
     if (picture.is !== "yes" && picture.is !== "unread")
-      return { level: "fix", detail: `Sent a picture, it ${why(picture)}${rest}` };
+      return { level: "fix", detail: `When we sent a picture, it ${why(picture)}${rest}` };
     if (picture.is === "unread" || sealed.is === "unread")
       return { level: "unknown", detail: `It took a file, but wouldn't let this page read it back.${rest}` };
     // Message attachments go on to a server that takes them (lib/blossomServers `encryptedUploadServers`).
     if (sealed.is !== "yes")
       return {
         level: "optional",
-        detail: `Fine for pictures. Sent an encrypted file, it ${why(sealed)} What you attach to private messages goes to another server.${rest}`,
+        detail: `Pictures work. When we sent an encrypted file, it ${why(sealed)} Files you attach to private messages go to another server.${rest}`,
       };
     return { level: "ok", detail: `It takes pictures and encrypted files.${rest}` };
   })();
@@ -309,5 +319,9 @@ export function serverRow(url: string, up: boolean, sent?: FilesSent | "unsigned
 /** Where not one could be reached, it is likelier this device that is offline. */
 export function unlessOffline(rows: readonly HealthCheck[], reached: boolean): HealthCheck[] {
   if (reached) return [...rows];
-  return rows.map((r) => ({ ...r, level: "unknown", detail: "Nothing could be reached: check your own connection." }));
+  return rows.map((r) => ({
+    ...r,
+    level: "unknown",
+    detail: "We couldn't reach anything, so check your own connection.",
+  }));
 }

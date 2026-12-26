@@ -217,7 +217,7 @@ export function TabFacetRows({
                     ? `Nothing live for “${query.trim()}” right now`
                     : "Nothing live right now"
               }
-              description={`${hits.length} past ${hits.length === 1 ? "stream" : "streams"} matched, but none is on air, scheduled, or left a recording.`}
+              description={`${hits.length} past ${hits.length === 1 ? "stream" : "streams"} matched, but none is live or scheduled, and none has a recording.`}
             />
           </div>
         ))}

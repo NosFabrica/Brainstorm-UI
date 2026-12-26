@@ -286,7 +286,7 @@ export function reduceProgress(p: PrintProgress, e: PrintEvent, at: number): Pri
     case "start":
       return startProgress(e.provider, e.model, at, p.masthead ?? null);
     case "interrupted":
-      return withLog(p, at, "Brainstorm left the screen, and the print stopped");
+      return withLog(p, at, "The print stopped because Brainstorm wasn't on screen");
     case "picked-up":
       return withLog(p, at, "Back on screen: picking up where it stopped");
     case "probe":
@@ -297,7 +297,7 @@ export function reduceProgress(p: PrintProgress, e: PrintEvent, at: number): Pri
         : { ...p, step: "pull", pull: e.progress };
     case "screening": {
       const next: PrintProgress = { ...p, step: "plan", thinking: "", write: null };
-      return withLog(p.step === "plan" ? next : withReadLine(next, at), at, "Checking for posts that need care");
+      return withLog(p.step === "plan" ? next : withReadLine(next, at), at, "Checking for sensitive posts");
     }
     case "screened":
       return withLog(
@@ -317,7 +317,7 @@ export function reduceProgress(p: PrintProgress, e: PrintEvent, at: number): Pri
       return withLog({ ...p, step: "check", round: e.round }, at, "Checking quotes, pictures and links");
     case "checked": {
       if (e.mended) {
-        const log = withLog(p, at, `Punctuation put right in ${e.mended} ${e.mended === 1 ? "quote" : "quotes"}`);
+        const log = withLog(p, at, `Fixed the punctuation in ${e.mended} ${e.mended === 1 ? "quote" : "quotes"}`);
         return reduceProgress(log, { ...e, mended: 0 }, at);
       }
       if (e.violations === 0) {
@@ -332,9 +332,9 @@ export function reduceProgress(p: PrintProgress, e: PrintEvent, at: number): Pri
       return (e.found ?? []).slice(0, PROBLEMS_SHOWN).reduce((q, v) => withLog(q, at, problemLine(v)), count);
     }
     case "cut-short":
-      return withLog(p, at, "The page stopped partway: asking for it again");
+      return withLog(p, at, "The page was cut off, so we're asking for it again");
     case "repair-whole":
-      return withLog(p, at, "That fix didn't hold: asking for the whole page");
+      return withLog(p, at, "That fix didn't work, so we're asking for the whole page");
     case "publish": {
       const text =
         e.state === "confirm"
@@ -353,7 +353,7 @@ export function reduceProgress(p: PrintProgress, e: PrintEvent, at: number): Pri
           : e.outcome === "refused"
             ? "Not printed: the page didn't pass the check"
             : e.outcome === "pending"
-              ? "Not printed: search isn't ranking through you yet"
+              ? "Not printed: your search ranking isn't ready yet"
               : e.outcome === "cancelled"
                 ? "Cancelled"
                 : `Stopped${e.message ? `: ${e.message}` : ""}`;

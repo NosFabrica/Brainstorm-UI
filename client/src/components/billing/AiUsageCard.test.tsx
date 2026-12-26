@@ -32,7 +32,9 @@ describe("AiUsageCard", () => {
     expect(screen.getByTestId("ai-usage-window").textContent).toBe("last 30 days");
     expect(screen.getByTestId("ai-usage-meter")).toBeTruthy();
     expect(screen.queryByTestId("ai-usage-status")).toBeNull();
-    expect(screen.getByTestId("ai-usage-note").textContent).toBe("Each use counts for 30 days, then frees up.");
+    expect(screen.getByTestId("ai-usage-note").textContent).toBe(
+      "Tokens you use count for 30 days, then you get them back.",
+    );
   });
 
   it("warns near the limit", () => {
@@ -44,7 +46,7 @@ describe("AiUsageCard", () => {
     show({ usedTokens: 1200, resetsAt: "2027-01-13T12:00:00Z" });
     expect(screen.getByTestId("ai-usage-status").textContent).toBe("Limit reached");
     expect(screen.getByTestId("ai-usage-note").textContent).toMatch(
-      /^You've used Free's AI allowance\. More from .*2027/,
+      /^You've used Free's AI allowance\. You'll get more from .*2027/,
     );
   });
 

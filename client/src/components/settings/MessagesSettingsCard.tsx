@@ -53,7 +53,7 @@ function NotificationSettings({ pubkey, notify }: { pubkey: string; notify: DmNo
       <div>
         <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100">Notifications</h3>
         <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
-          {whenOpen} Muted chats, and requests below your trust threshold, stay quiet.
+          {whenOpen} You won't be notified about muted chats, or requests below your trust threshold.
         </p>
       </div>
       <ToggleRow
@@ -67,7 +67,7 @@ function NotificationSettings({ pubkey, notify }: { pubkey: string; notify: DmNo
       <ToggleRow
         id="dm-notify-preview"
         label="Show message text"
-        hint="Off: only who wrote. Requests never show their text."
+        hint="When this is off, you only see who wrote. Requests never show their text."
         checked={notify.preview}
         disabled={!desktopOn}
         onChange={(on) => setNotifyPrefs(pubkey, { preview: on })}
@@ -189,9 +189,8 @@ export function MessagesSettingsCard() {
               Message servers <span className="font-normal text-slate-400">· inbox relays</span>
             </h3>
             <p className="mt-1 text-xs leading-relaxed text-slate-500 dark:text-slate-400">
-              Everyone who messages you sends to these, and only these. Pick one to {MAX_INBOX_RELAYS}. On those that
-              don't ask you to log in, anyone can see that you get messages, but not what they say. Published as your
-              kind 10050 list.
+              Messages to you go only to these relays. Pick one to {MAX_INBOX_RELAYS}. On those that don't ask you to
+              log in, anyone can see that you get messages, but not what they say. Published as your kind 10050 list.
             </p>
           </div>
           {list.status !== "ready" ? (
@@ -290,7 +289,7 @@ export function MessagesSettingsCard() {
           {relays.length > MAX_INBOX_RELAYS && (
             <p className="flex items-start gap-1.5 text-xs text-amber-700 dark:text-amber-300">
               <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-              Senders use the first {MAX_INBOX_RELAYS}. Fewer relays also means fewer places your metadata sits.
+              Senders use the first {MAX_INBOX_RELAYS}. With fewer relays, fewer places can see your metadata.
             </p>
           )}
           {!relays.length && !dirty && list.canEdit && (
@@ -354,7 +353,7 @@ export function MessagesSettingsCard() {
             <ToggleRow
               id="dm-link-previews"
               label="Link previews"
-              hint="Fetched by Brainstorm's own server, which doesn't log them, and pictures through our image proxy, so the linked site never sees you. Never for requests."
+              hint="Brainstorm's own server fetches these and doesn't log them. Pictures load through our image proxy, so the linked site never sees you. Requests don't get previews."
               checked={prefs.linkPreviews}
               onChange={(on) => updateDmPrefs(pubkey, (p) => ({ ...p, linkPreviews: on }))}
             />

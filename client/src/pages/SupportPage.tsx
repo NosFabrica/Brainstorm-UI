@@ -104,7 +104,7 @@ export default function SupportPage() {
               </h1>
             </div>
             <p className="mt-1.5 text-sm text-slate-500 dark:text-slate-400">
-              Talk directly with the Brainstorm team. Replies land right here.
+              Write to the Brainstorm team and read their replies here.
             </p>
           </div>
           {allowed && !selectedId && (
@@ -154,11 +154,11 @@ function Teaser() {
     <Card className="p-6 text-center sm:p-8" data-testid="support-teaser">
       <LifeBuoy className="mx-auto h-8 w-8 text-brand-deep dark:text-brand-link" />
       <h2 className="mt-3 text-lg font-bold" style={{ fontFamily: "var(--font-display)" }}>
-        Priority support comes with Priority
+        Priority support is part of the Priority plan
       </h2>
       <p className="mx-auto mt-1.5 max-w-md text-sm text-slate-500 dark:text-slate-400">
-        Direct tickets with the Brainstorm team are part of the paid plan. Everyone can email us from the FAQ page,
-        which also answers the common questions.
+        Upgrade to file tickets with the Brainstorm team. Anyone can email us from the FAQ page, which also answers the
+        common questions.
       </p>
       <div className="mt-5 flex flex-col items-center gap-3 sm:flex-row sm:justify-center">
         <Button asChild data-testid="teaser-upgrade">
@@ -194,7 +194,7 @@ function TicketList({
     return (
       <Card className="p-6 text-center sm:p-8" data-testid="support-empty">
         <p className="text-sm text-slate-500 dark:text-slate-400">
-          No tickets yet. If something's off with billing, scores or anything else, file one and the team answers here.
+          No tickets yet. If something's wrong, file one and the team will answer here.
         </p>
         <Button onClick={onNew} className="mt-4 gap-1.5" data-testid="button-first-ticket">
           <Plus className="h-4 w-4" /> Open your first ticket
@@ -498,7 +498,7 @@ function NewTicketDialog({
         <DialogHeader>
           <DialogTitle>New support ticket</DialogTitle>
           <DialogDescription>
-            The conversation happens here in the app. Your npub identifies you, so we don't need anything else.
+            We'll reply here in the app. We know who you are from your npub, so you don't need to add anything else.
           </DialogDescription>
         </DialogHeader>
 
@@ -570,7 +570,7 @@ function NewTicketDialog({
             {includeDiagnostics && (
               <details className="mt-1.5">
                 <summary className="cursor-pointer text-[11px] text-slate-400 hover:text-slate-600 dark:text-slate-500 dark:hover:text-slate-300">
-                  Exactly what's sent
+                  What's sent
                 </summary>
                 <pre
                   className="mt-1 max-h-32 overflow-auto whitespace-pre-wrap rounded-lg bg-slate-50 p-2 font-mono text-[10px] leading-relaxed text-slate-500 dark:bg-slate-900 dark:text-slate-400"
@@ -605,7 +605,7 @@ function NewTicketDialog({
             </div>
             {!EMAIL_NOTIFICATIONS_LIVE ? (
               <p className="mt-1 text-xs text-slate-400 dark:text-slate-500">
-                Replies land here in the app. Email heads-ups are on the way.
+                Replies show up here in the app. You can't get them by email yet.
               </p>
             ) : emailError ? (
               <p className="mt-1 text-xs text-red-600 dark:text-red-400" data-testid="ticket-email-error">
@@ -613,7 +613,7 @@ function NewTicketDialog({
               </p>
             ) : (
               <p className="mt-1 text-xs text-slate-400 dark:text-slate-500">
-                Replies land here in the app either way. Email is only a heads-up, sent from {SUPPORT_EMAIL}.
+                Replies show up here in the app either way. Email notifications come from {SUPPORT_EMAIL}.
               </p>
             )}
           </div>

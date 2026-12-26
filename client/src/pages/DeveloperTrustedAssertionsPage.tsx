@@ -29,10 +29,10 @@ export default function DeveloperTrustedAssertionsPage() {
               className="text-4xl font-bold leading-[1.08] tracking-tight text-slate-900 dark:text-slate-100 sm:text-5xl"
               style={{ fontFamily: "var(--font-display)" }}
             >
-              Portable scores, as <span className="text-brand-link">signed nostr events</span>.
+              Trust scores as <span className="text-brand-link">signed nostr events</span>.
             </h1>
             <p className="mt-5 max-w-2xl text-lg leading-relaxed text-slate-600 dark:text-slate-300">
-              Web-of-trust scores published as ordinary nostr events, so any client can fetch and verify them.
+              Any client can fetch them and check who signed them.
             </p>
           </header>
 
@@ -47,8 +47,8 @@ export default function DeveloperTrustedAssertionsPage() {
               follower counts and related metrics.
             </p>
             <p className="text-[15px] leading-relaxed text-slate-600 dark:text-slate-300">
-              They're ordinary signed nostr events, so any client can fetch them, check who signed them, and apply its
-              own trust perspective without depending on this instance.
+              Once your client has fetched them, it can apply its own trust perspective without depending on this
+              instance.
             </p>
             <a
               href={NIP85_URL}

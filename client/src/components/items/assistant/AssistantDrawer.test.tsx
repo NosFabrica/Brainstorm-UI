@@ -701,7 +701,9 @@ describe("the Brainstorm Assistant", () => {
 
     // Where it's changed, it says what thinks and where a model of one's own goes: nowhere to type a key.
     await user.click(screen.getByTestId("assistant-change-model"));
-    expect(screen.getByTestId("assistant-using-house")).toHaveTextContent("Brainstorm AI is thinking for you");
+    expect(screen.getByTestId("assistant-using-house")).toHaveTextContent(
+      "You're using Brainstorm AI. It counts against your plan.",
+    );
     expect(screen.getByTestId("assistant-saved-add")).toHaveAttribute("href", AI_MODEL_SETTINGS_PATH);
     expect(screen.queryByLabelText("API key")).toBeNull();
     expect(screen.queryByTestId("add-by-asking-provider")).toBeNull();
@@ -2854,7 +2856,7 @@ describe("the Brainstorm Assistant, adding a place", () => {
       // Not the map's record, and the card doesn't say it is.
       expect(card.getByTestId("place-draft-attribution")).toHaveTextContent("isn't on OpenStreetMap");
       expect(card.getByTestId("place-draft-attribution")).not.toHaveTextContent("©");
-      expect(screen.getByTestId("add-by-asking-note")).toHaveTextContent("on the street, not at the door");
+      expect(screen.getByTestId("add-by-asking-note")).toHaveTextContent("the pin only marks the street");
 
       await user.click(screen.getByTestId("add-by-asking-publish"));
       await waitFor(() => expect(publish).toHaveBeenCalledTimes(1));
@@ -3047,7 +3049,7 @@ describe("the Brainstorm Assistant, adding a place", () => {
         "opening-hours",
         "image",
       ]);
-      expect(screen.getByTestId("add-by-asking-from-lookup")).toHaveTextContent("tell me its address again");
+      expect(screen.getByTestId("add-by-asking-from-lookup")).toHaveTextContent("tell me the right address");
     });
 
     /** The drafts the model is told were changed by hand, as the last thing said to it carries them. */
@@ -3586,7 +3588,7 @@ describe("the Brainstorm Assistant, one conversation for every list", () => {
       anywhere();
       const user = await open();
       expect(screen.getByTestId("assistant-list")).toHaveTextContent(
-        "The Dictionary holds none of the lists I can add to yet.",
+        "The Dictionary doesn't have any lists I can add to yet.",
       );
       expect(screen.getAllByTestId("assistant-make").map((w) => w.getAttribute("data-make"))).not.toContain("list");
       await user.type(screen.getByTestId("add-by-asking-input"), "add octocat");
@@ -3989,7 +3991,7 @@ describe("the Brainstorm Assistant, thinking with Brainstorm AI", () => {
 
     await user.click(screen.getByTestId("assistant-change-model"));
     expect(screen.getByTestId("assistant-setup")).toHaveTextContent(
-      "Brainstorm AI is thinking for you, counted against your plan, over your saved key.",
+      "You're using Brainstorm AI instead of your saved key. It counts against your plan.",
     );
     await user.click(screen.getByTestId("assistant-back-to-saved"));
     await user.click(screen.getByTestId("assistant-setup-done"));
@@ -5483,7 +5485,7 @@ describe("the Brainstorm Assistant, changing settings", () => {
     const user = await ask("make my trust strict");
     await screen.findByText("Confirm to switch to Strict.");
     await user.click(screen.getByTestId("assistant-setting-decline"));
-    expect(await screen.findByText("Left as it was.")).toBeInTheDocument();
+    expect(await screen.findByText("Nothing changed.")).toBeInTheDocument();
     expect(settingApply).not.toHaveBeenCalled();
   });
 });

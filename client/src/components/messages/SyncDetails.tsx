@@ -136,8 +136,8 @@ export function SyncDetails() {
           data-testid="dm-sync-downloading"
         >
           <Loader2 className="h-3.5 w-3.5 animate-spin text-brand-deep" />
-          Downloading every relay to its first message. Each page waits for the last to be opened, so it goes at your
-          signer's pace. It keeps going while you use the app.
+          Downloading all your messages from every relay. Each page has to be opened before the next one loads, so the
+          speed depends on your signer. You can keep using the app.
         </p>
       )}
       {state.downloading && heldBy && state.queued > 0 && (
@@ -157,7 +157,7 @@ export function SyncDetails() {
         </div>
       )}
       <p className="text-xs text-slate-500 dark:text-slate-400">
-        {state.setAside > 0 && "Set aside: your signer kept turning these down while it opened others. "}
+        {state.setAside > 0 && "Messages are set aside when your signer keeps declining them but opens others. "}
         Checking again re-reads every relay from the newest message down to the first; messages already on this device
         aren't opened twice.
       </p>

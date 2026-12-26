@@ -244,7 +244,7 @@ export default function ConnectionListPage() {
         <Link href={`/login?next=${encodeURIComponent(currentPath)}`} className={povLink}>
           Sign in
         </Link>{" "}
-        to switch to <em>your own</em> network once your scores are calculated.
+        to switch to your own network once your scores are calculated.
       </p>
       <Link href="/what-is-wot" className={`mt-2 inline-block ${povLink}`}>
         Learn how it works →
@@ -273,8 +273,8 @@ export default function ConnectionListPage() {
   ) : (
     <>
       <p>
-        <strong className="font-semibold text-slate-700 dark:text-slate-200">Verified</strong> means an account{" "}
-        <em>your own</em> network vouches for. The accounts{" "}
+        <strong className="font-semibold text-slate-700 dark:text-slate-200">Verified</strong> means an account your own
+        network vouches for. The accounts{" "}
         <strong className="font-semibold text-slate-700 dark:text-slate-200">you</strong> trust decide who counts.
       </p>
       <p className="mt-1.5">

@@ -79,7 +79,7 @@ export default function DeveloperOpenRankingPage() {
               className="text-4xl font-bold leading-[1.08] tracking-tight text-slate-900 dark:text-slate-100 sm:text-5xl"
               style={{ fontFamily: "var(--font-display)" }}
             >
-              The web of trust over <span className="text-brand-link">plain HTTP</span>.
+              Query the web of trust over <span className="text-brand-link">HTTP</span>.
             </h1>
             <p className="mt-5 max-w-2xl text-lg leading-relaxed text-slate-600 dark:text-slate-300">
               This instance is an Open Ranking provider, so its web of trust is available as plain HTTP and JSON. Any

@@ -570,7 +570,7 @@ describe("Badge, emoji, playlist pages", () => {
         ["a", `36787:${pk}:9`],
       ]),
     );
-    expect(await screen.findByText("None of these tracks are on the search relay yet.")).toBeInTheDocument();
+    expect(await screen.findByText("We couldn't find any of these tracks.")).toBeInTheDocument();
   });
 });
 
@@ -729,7 +729,7 @@ describe("Open Markets pages", () => {
     ]);
     page(review);
     expect(screen.getByTestId("thing-page-thumb")).toHaveTextContent("Doesn't recommend");
-    expect(await screen.findByText(/isn't on the relays we asked/)).toBeInTheDocument();
+    expect(await screen.findByText(/couldn't find this product/)).toBeInTheDocument();
     expect(screen.getByTestId("thing-page-product")).not.toHaveTextContent(seller);
   });
 

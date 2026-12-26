@@ -66,7 +66,7 @@ export const CONNECT_ERROR_TEXT: Record<ConnectError, string> = {
   declined: "OpenRouter didn't give Brainstorm a key.",
   mismatch: "That sign-in didn't start here.",
   expired: "OpenRouter sign-in expired.",
-  failed: "OpenRouter didn't hand over a key.",
+  failed: "We couldn't get a key from OpenRouter.",
 };
 
 /**

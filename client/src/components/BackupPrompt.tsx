@@ -22,8 +22,8 @@ import { copyToClipboard, dialogOf } from "@/lib/clipboard";
  */
 export const BACKUP_MESSAGE: Record<BackupNeed, { title: string; body: string }> = {
   "recovery-password": {
-    title: "Make your account portable",
-    body: "Your account only exists in this browser. Set a recovery password and take the backup file with you. You need both to get back in anywhere else.",
+    title: "Set up a backup for your account",
+    body: "Your account only exists in this browser. Set a recovery password and download the backup file. You'll need both to sign in anywhere else.",
   },
   download: {
     title: "Back up your account",
@@ -40,8 +40,8 @@ export const BACKUP_MESSAGE: Record<BackupNeed, { title: string; body: string }>
 export function backupMessage(need: BackupNeed, passkey?: string): { title: string; body: string } {
   if (need !== "recovery-password" || !passkey) return BACKUP_MESSAGE[need];
   return {
-    title: "Keep a copy that's only yours",
-    body: `${passkey} signs you in wherever your passkeys sync. A backup file works everywhere else: another browser, another kind of phone, or if you ever leave your password manager.`,
+    title: "Download a backup file too",
+    body: `${passkey} signs you in wherever your passkeys sync. Use a backup file anywhere else, like in another browser or on another kind of phone, or if you ever leave your password manager.`,
   };
 }
 

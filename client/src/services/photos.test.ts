@@ -34,7 +34,7 @@ describe("sending a photo", () => {
   });
   it("is never sent anywhere while no server checks them", async () => {
     h.server = null;
-    await expect(sendPhoto(photo)).rejects.toThrow("Photos aren't open yet.");
+    await expect(sendPhoto(photo)).rejects.toThrow("You can't add photos yet.");
     expect(h.signed).not.toHaveBeenCalled();
     expect(h.fetch).not.toHaveBeenCalled();
   });

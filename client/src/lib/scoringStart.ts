@@ -32,7 +32,7 @@ export function scoringNotice(start: ScoringStart): ScoringNotice {
     case "queued":
       return { title: "Your trust scores are calculating", description: "This takes about 5 minutes." };
     case "followsNotReady":
-      return { title: "Your follows are on their way", description: "Your scores will start automatically." };
+      return { title: "Your follows are still loading", description: "Your scores will start automatically." };
     case "tooRecent":
       return {
         title: "Your scores were calculated recently",

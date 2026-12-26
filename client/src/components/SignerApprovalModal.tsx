@@ -30,8 +30,7 @@ export function SignerApprovalModal() {
         <DialogHeader>
           <DialogTitle>Approve this in your signer</DialogTitle>
           <DialogDescription>
-            Your signer wants to check with you before it answers. Open it, approve the request, and Brainstorm will
-            carry on where it left off.
+            Open your signer and approve the request. Brainstorm will then carry on.
           </DialogDescription>
         </DialogHeader>
         <DialogFooter className="sm:justify-between">

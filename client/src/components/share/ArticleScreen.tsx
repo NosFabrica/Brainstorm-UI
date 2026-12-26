@@ -903,11 +903,13 @@ export function ArticleScreen({ ev, naddr, ptr }: { ev: ArticleEvent; naddr: str
                 <ArrowRight className="h-4 w-4" />
               </Link>
               {!loggedIn && (
-                <p className="mt-2 text-[11px] text-slate-400 dark:text-slate-500">Free · no email · takes a minute</p>
+                <p className="mt-2 text-[11px] text-slate-400 dark:text-slate-500">
+                  Free, and you don&apos;t need an email
+                </p>
               )}
               {!loggedIn && (
                 <p className="mt-2 text-xs text-slate-500 dark:text-slate-400">
-                  Already part of the network?{" "}
+                  Already have an account?{" "}
                   <Link
                     href={funnelLoginHref}
                     className="font-semibold text-brand-link hover:underline"

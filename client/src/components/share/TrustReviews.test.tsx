@@ -189,7 +189,7 @@ describe("TrustReviews composer", () => {
     await screen.findByTestId("trust-reviews");
     fireEvent.click(screen.getByTestId("trust-reviews-invite"));
     const composer = screen.getByTestId("vouch-composer");
-    const group = within(composer).getByRole("radiogroup", { name: /what are you saying/i });
+    const group = within(composer).getByRole("radiogroup", { name: /what do you want to say/i });
     const options = within(group).getAllByRole("radio");
     expect(options.map((o) => o.textContent)).toEqual([
       expect.stringContaining("I recommend them"),

@@ -243,9 +243,8 @@ export function ServiceProviderCard({
                         className="mt-2.5 text-sm leading-relaxed text-slate-600 dark:text-slate-300"
                         data-testid="text-confirm-nip85-desc"
                       >
-                        This will re-sign and republish your Brainstorm service provider event to Nostr relays. This is
-                        useful if your previous event wasn't picked up by all relays, or if you want to refresh your
-                        service provider status.
+                        You'll sign your Brainstorm service provider event again, and we'll publish it to Nostr relays.
+                        Do this if some relays didn't pick up the last one.
                       </AlertDialogDescription>
                     </AlertDialogHeader>
                     <AlertDialogFooter className="mt-5 gap-2 sm:gap-2">
@@ -387,7 +386,7 @@ export function ServiceProviderCard({
               >
                 <Info className="h-3.5 w-3.5 shrink-0 text-amber-500" />
                 <p className="text-xs font-medium text-amber-700">
-                  Follow some people on Nostr first to activate this feature.
+                  Follow some people on Nostr before you turn this on.
                 </p>
               </div>
             )}

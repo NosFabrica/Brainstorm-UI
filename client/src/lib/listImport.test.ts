@@ -160,7 +160,7 @@ describe("importIntoDraft", () => {
       [
         "b",
         `39998:${"9".repeat(64)}:community-books`,
-        "a list here is your own: make your version of another list from its Dictionary entry",
+        "this form only makes your own lists, so make your version of another one from its Dictionary entry",
       ],
     ]);
     expect(sloppy.selfPointer).toBeNull();

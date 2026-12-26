@@ -2143,7 +2143,7 @@ function Conversation({
   ) : without === "unread" ? (
     "The Dictionary couldn't be read just now. Reload to try again."
   ) : without === "none" ? (
-    "The Dictionary holds none of the lists I can add to yet."
+    "The Dictionary doesn't have any lists I can add to yet."
   ) : without === "reading" ? (
     "Checking the Dictionary for lists to add to…"
   ) : (
@@ -2256,7 +2256,7 @@ function Conversation({
   const writeFrom = async (plan: { title: string; outline: string[] }) => {
     const here = lookingAt?.kind === "article" ? lookingAt.id : null;
     const id = await beginArticle(me, here, plan);
-    if (!id) return setError("This browser is out of room, so the draft couldn't be kept.");
+    if (!id) return setError("This browser's storage is full, so I couldn't save the draft.");
     if (id !== here) return openCreated(id);
     beside?.show();
   };
@@ -2330,15 +2330,14 @@ function Conversation({
           </Bubble>
         ) : (
           <Bubble testId="assistant-own-model">
-            First I need an AI model to think with. Brainstorm AI isn&apos;t offered here, so add one of your own in
+            I need an AI model before we can start. Brainstorm AI isn&apos;t offered here, so add one of your own in
             your AI model settings.
           </Bubble>
         ))}
       {/* Said only while the saved key is the one that will answer: not while another is being connected in its place. */}
       {!source.connected && source.using.from === "saved" && (
         <Bubble testId="assistant-saved-needs-model">
-          I&apos;ll think with your saved {providerName(source.using.key.url)} key. Pick a model for it and we can
-          start.
+          I&apos;ll use your saved {providerName(source.using.key.url)} key. Pick a model for it and we can start.
         </Bubble>
       )}
       {!readingSaved && !checkingHouse && (
@@ -2450,7 +2449,7 @@ function Conversation({
             )}
             <p className="max-w-[20rem] text-sm text-slate-600 dark:text-slate-300">
               {writing
-                ? "What I suggest is shown in your article. Your words stay as they are until you keep it."
+                ? "You'll see my suggestions in your article. Nothing changes until you keep one."
                 : "You'll see a draft first. Nothing is published until you press Publish."}
             </p>
             {!attached && !writing && (
@@ -3146,7 +3145,7 @@ function ChatList({
   if (!chats.length)
     return (
       <p className="px-4 py-6 text-sm text-slate-500 dark:text-slate-400" data-testid="assistant-no-chats">
-        Nothing to go back to yet. Your chats are saved only in this browser.
+        No past chats yet. Your chats are saved only in this browser.
       </p>
     );
   return (
@@ -3597,7 +3596,8 @@ function Setup({
           their saved keys: said, with the way to their saved key, or to Settings to add one. */}
       {source.using.from === "house" && (
         <p className="text-xs text-slate-600 dark:text-slate-300" data-testid="assistant-using-house">
-          {HOUSE_NAME} is thinking for you, counted against your plan{hasSaved ? ", over your saved key." : "."}{" "}
+          You&apos;re using {HOUSE_NAME}
+          {hasSaved ? " instead of your saved key" : ""}. It counts against your plan.{" "}
           {hasSaved ? (
             <button
               type="button"
@@ -3808,9 +3808,9 @@ function ModelPicker({
         : listed.status === "loading"
           ? `Reading ${who}'s models…`
           : listed.status === "unreachable"
-            ? `${Who}'s models couldn't be read just now. A model's name written above works all the same.`
+            ? `${Who}'s models couldn't be read just now. You can still type a model's name above.`
             : listed.status === "ready"
-              ? `${Who} listed no models for this key. A model's name written above works all the same.`
+              ? `${Who} listed no models for this key. You can still type a model's name above.`
               : null;
   const close = () => {
     setBrowsing(false);
@@ -3887,7 +3887,7 @@ function ModelPicker({
       )}
       {unlisted && !(open && matching.length > 0) && (
         <p className="text-xs text-slate-500 dark:text-slate-400" data-testid="assistant-model-unlisted">
-          {chosen} isn&apos;t on {who}&apos;s list. It will be asked for as it&apos;s written here.
+          {chosen} isn&apos;t on {who}&apos;s list. We&apos;ll ask for it as you typed it.
         </p>
       )}
     </>

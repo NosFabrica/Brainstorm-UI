@@ -29,7 +29,7 @@ const MOST = 300;
 const CANT: Record<NotSaved, string> = {
   unread: "Your saved list couldn't be read just now.",
   sealed: "Your saved list wouldn't open with this account.",
-  declined: "Your saved list is locked, so only you can see it. Your signer has to open it.",
+  declined: "Your saved list is locked, so only you can see it. Approve it in your signer to open it.",
   signer: "Your signer didn't answer. Open it, then try again.",
   unsent: "Your saved list couldn't be read just now.",
   full: "Your saved list couldn't be read just now.",
@@ -168,7 +168,7 @@ function SavedThings({ me, all }: { me: string; all: Saved[] }) {
         <section className={cn(own.length > 0 && "mt-8")}>
           <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100">Bookmarks anyone can see</h2>
           <p className="mb-3 mt-0.5 text-sm text-slate-500 dark:text-slate-400">
-            Another app saved these in the open. What you save here stays private.
+            Another app saved these publicly. Anything you save here is private.
           </p>
           {rows(open)}
         </section>

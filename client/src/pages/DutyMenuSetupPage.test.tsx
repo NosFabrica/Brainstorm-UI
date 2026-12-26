@@ -77,7 +77,7 @@ describe("DutyMenuSetupPage", () => {
   it("says what the step is, what it does, and who signs it — and the button is just Publish", () => {
     show({});
     expect(screen.getByTestId("duty-menu-intro")).toHaveTextContent(
-      "Your Assistant’s Duty Menu tells other apps what it can do for you. You publish it with one tap, and your Assistant signs it.",
+      "Your Assistant’s Duty Menu tells other apps what it can do for you. You publish it and your Assistant signs it.",
     );
     expect(screen.getByTestId("duty-menu-publish")).toHaveTextContent("Publish Duty Menu");
   });
@@ -111,7 +111,7 @@ describe("DutyMenuSetupPage", () => {
       ],
     }));
     show({ status: "out-of-date", publish });
-    expect(screen.getByTestId("duty-menu-status")).toHaveTextContent("out of date");
+    expect(screen.getByTestId("duty-menu-status")).toHaveTextContent("doesn't match what your Assistant offers now");
     fireEvent.click(screen.getByTestId("duty-menu-publish"));
     await waitFor(() => expect(screen.getByTestId("duty-menu-report")).toHaveTextContent("wss://slow.example"));
     expect(screen.getByTestId("duty-menu-report")).toHaveTextContent("timeout");

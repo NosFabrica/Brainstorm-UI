@@ -480,7 +480,7 @@ export function PlaceView({ event, view }: { event: ItemEvent; view: ReadyItemVi
             .{" "}
           </span>
         ) : place.source === "btcmap" ? (
-          "Seeded from BTC Map. "
+          "From BTC Map. "
         ) : (
           ""
         )}
@@ -488,7 +488,7 @@ export function PlaceView({ event, view }: { event: ItemEvent; view: ReadyItemVi
             carries neither the map's id nor its licence, and isn't credited to it. */}
         {place.license || place.source === "btcmap" || place.source === "openstreetmap"
           ? "Data © OpenStreetMap contributors, Open Database License."
-          : "Added by someone who knows it. This record isn't from OpenStreetMap."}
+          : "Someone added this place themselves. It isn't from OpenStreetMap."}
       </p>
 
       <AdminDefinition event={event} resolved={r} cells={unshown} extras={extras} />

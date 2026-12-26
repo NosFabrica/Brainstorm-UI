@@ -122,7 +122,7 @@ describe("DashboardPage for a returning user", () => {
   it("mentions activation once — a line in the status strip — with no Activate or Invite panel", async () => {
     show();
     const prompt = await screen.findByTestId("dashboard-prompt");
-    expect(prompt).toHaveTextContent("Not visible in apps yet");
+    expect(prompt).toHaveTextContent("Other apps can't see your scores yet");
     expect(within(prompt).getByRole("button", { name: /Activate Brainstorm/ })).toBeInTheDocument();
     expect(screen.queryByTestId("card-activate-brainstorm")).toBeNull();
     expect(screen.queryByTestId("card-invite-grow")).toBeNull();

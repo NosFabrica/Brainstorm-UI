@@ -86,7 +86,7 @@ export function FollowButton({
           <AlertDialogHeader>
             <AlertDialogTitle>Unfollow {displayName}?</AlertDialogTitle>
             <AlertDialogDescription>
-              Their posts stop counting toward your network's view, and they will not be told.
+              Their posts will stop counting toward your network's view. They won't be notified.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>

@@ -1384,9 +1384,9 @@ function PlacesPage({ query, onTabChange }: { query: string; onTabChange?: (tab:
         </p>
       )}
       <p className="-mt-1 pb-2 text-[11px] text-slate-400 dark:text-slate-500">
-        Near me · asked once, used for this search, not stored ·{" "}
+        Near me asks for your location once, for this search, and we don&apos;t store it ·{" "}
         <button type="button" onClick={() => setExplain(true)} className="text-brand-link hover:underline">
-          How do we know where you are?
+          How we work out where you are
         </button>
       </p>
       <LocationExplainer open={explain} onOpenChange={setExplain} />

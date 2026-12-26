@@ -258,7 +258,7 @@ export default function DashboardPage() {
       toast({
         title: hadPrev ? "Refreshing your scores" : "Calculating your network",
         description: hadPrev
-          ? "Your scores are being recalculated. New results will show up shortly."
+          ? "The new ones will show up shortly."
           : "We're scoring your network for the first time. You can keep exploring while it runs.",
         duration: 5000,
       });

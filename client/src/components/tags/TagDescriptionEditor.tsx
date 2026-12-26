@@ -55,9 +55,9 @@ export function TagDescriptionEditor({
     try {
       await edit.mutateAsync(draft);
       setDraft(null);
-      toast({ title: "Description updated", description: "Anyone who opens this tag sees the new words." });
+      toast({ title: "Description updated", description: "Anyone who opens this tag sees the new description." });
     } catch (error) {
-      const problem = signingProblem(error, "The relays did not take it. Try again in a moment.");
+      const problem = signingProblem(error, "The relays didn't accept it. Try again in a moment.");
       if (problem) toast({ title: "Couldn't save the description", description: problem, variant: "destructive" });
     }
   };

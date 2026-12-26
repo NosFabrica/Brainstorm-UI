@@ -45,7 +45,7 @@ export function SetupProgressCard({
     pending.push({
       key: "activate",
       label: "Activate your Brainstorm account",
-      detail: "One signature makes your scores visible to other apps.",
+      detail: "Sign once and other apps can show your scores.",
       href: "/setup/activate",
     });
 

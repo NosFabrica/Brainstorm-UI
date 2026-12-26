@@ -84,7 +84,7 @@ export function ThreadWords({
                       <Check className="h-3 w-3 text-emerald-600 dark:text-emerald-400" aria-hidden /> Published
                     </>
                   ) : (
-                    !sending && "Signed. No relay has confirmed it yet."
+                    !sending && "Signed, but no relay has confirmed it yet."
                   )}
                 </p>
               </>

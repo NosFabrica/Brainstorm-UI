@@ -5,7 +5,6 @@ import {
   Plane,
   Fingerprint,
   Unlock,
-  Repeat,
   Key,
   Radio,
   FileSignature,
@@ -29,17 +28,12 @@ const BENEFITS: Benefit[] = [
   {
     icon: Fingerprint,
     title: "One account for every app",
-    body: "Sign in to a new app and your profile, posts and connections are already there. You don't have to start again each time.",
+    body: "Sign in to a new app and your profile, posts and connections are already there.",
   },
   {
     icon: Unlock,
     title: "Your account stays yours",
-    body: "No single company owns the network, so your identity and connections don't disappear if one app shuts down or changes its mind about you.",
-  },
-  {
-    icon: Repeat,
-    title: "Easy to switch apps",
-    body: "If you don't like an app, move to another one. You keep your network and everything you've posted.",
+    body: "No single company owns the network, so you don't lose your profile and connections if one app shuts down or kicks you out.",
   },
 ];
 
@@ -105,8 +99,7 @@ export default function NostrPage() {
               className="mt-5 max-w-2xl text-lg leading-relaxed text-slate-600 dark:text-slate-300"
               data-testid="text-nostr-subtitle"
             >
-              You don't need to know what that means to use Brainstorm. If you're curious about the network underneath
-              it, here's the short version.
+              You don't need to know what Nostr is to use Brainstorm. If you're curious, here's the short version.
             </p>
           </header>
 
@@ -125,15 +118,12 @@ export default function NostrPage() {
             </div>
             <div className="max-w-2xl space-y-4">
               <p className="text-lg leading-relaxed text-slate-700 dark:text-slate-200">
-                Think about your passport. It's yours, and it proves who you are at any border. You can fly with any
-                airline you like, because no airline issued it and none of them can take it away.
+                A Nostr account is a bit like a passport. You can fly with any airline, and none of them can take it
+                away, because they didn't issue it.
               </p>
               <p className="text-[15px] leading-relaxed text-slate-600 dark:text-slate-300">
-                On most platforms, your profile, your posts and your followers live inside one company's app, and
-                they're stuck there. On Nostr they belong to you, so when you change apps they come along.
-              </p>
-              <p className="text-[15px] leading-relaxed text-slate-500 dark:text-slate-400">
-                That's enough to get started. The rest is for the curious.
+                On most platforms, your profile, posts and followers are stuck inside one company's app. On Nostr they
+                come along when you change apps.
               </p>
             </div>
           </section>
@@ -149,7 +139,7 @@ export default function NostrPage() {
               </h2>
               <div className="h-px flex-1 bg-slate-100 dark:bg-slate-800" />
             </div>
-            <div className="grid gap-4 sm:grid-cols-3">
+            <div className="grid gap-4 sm:grid-cols-2">
               {BENEFITS.map((b) => {
                 const Icon = b.icon;
                 return (
@@ -186,8 +176,7 @@ export default function NostrPage() {
                 How it works{" "}
               </h2>
               <p className="mt-2 text-[15px] leading-relaxed text-slate-600 dark:text-slate-300">
-                Most people never need this part. If you do want to know, there are three ideas to learn: keys, relays
-                and events.
+                Three words come up a lot: keys, relays and events.
               </p>
             </div>
 
@@ -291,7 +280,7 @@ export default function NostrPage() {
                 Keep reading
               </p>
               <p className="text-base font-semibold text-slate-900 dark:text-slate-100">
-                What Brainstorm does with all this
+                How Brainstorm finds people on Nostr
               </p>
               <p className="mt-0.5 text-sm text-slate-500 dark:text-slate-400">How search works</p>
             </div>

@@ -95,7 +95,7 @@ describe("PricingPage renders whatever is on offer", () => {
     expect(free).toHaveTextContent("Search ranked by your network");
     expect(free).toHaveTextContent("Verified follower count");
     expect(free).toHaveTextContent("Network alerts");
-    expect(free).toHaveTextContent("What you pay for is how often it all gets recalculated");
+    expect(free).toHaveTextContent("Paid plans update them more often");
     expect(screen.queryByTestId("pricing-product-claims")).toBeNull();
   });
 

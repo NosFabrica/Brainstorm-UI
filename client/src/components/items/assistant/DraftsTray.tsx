@@ -77,7 +77,7 @@ export function DraftsTray({
       <p className="px-2 pb-2 pt-1 text-sm text-slate-600 dark:text-slate-300">
         {waiting.length + answers.length + articles.length + posts.length
           ? "Not published yet. They're kept until you publish or discard them."
-          : "Nothing waiting. What you or I draft is kept here until you publish or discard it."}
+          : "No drafts. Anything you or I draft is kept here until you publish or discard it."}
       </p>
       <ul className="space-y-0.5">
         {articles.map((draft) => (

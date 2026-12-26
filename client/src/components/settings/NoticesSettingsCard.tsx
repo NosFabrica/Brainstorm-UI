@@ -30,7 +30,8 @@ export function NoticesSettingsCard() {
           id="notices-device"
           label={label}
           hint={
-            hint ?? `When someone replies, comments, quotes or mentions you. ${whenOpen} No sound, and not for reposts.`
+            hint ??
+            `When someone replies, comments, quotes or mentions you. ${whenOpen} There's no sound, and reposts aren't included.`
           }
           checked={device && granted}
           disabled={refused}

@@ -107,7 +107,7 @@ export function useScheduleEdits(state: ObserverSchedule, reader: string | null,
       });
       if (!outcome) {
         setPending(null);
-        return { ok: false, error: "You've switched accounts since." };
+        return { ok: false, error: "You've switched accounts, so this wasn't saved." };
       }
       if (!outcome.success) {
         setPending(null);

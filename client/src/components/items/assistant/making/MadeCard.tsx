@@ -401,9 +401,7 @@ export function MadeCard({
           <Globe className="mt-px h-3.5 w-3.5 shrink-0" aria-hidden />
           <span>
             Public, under your name.{" "}
-            {makes.what === "event"
-              ? "Anyone can see the time and place."
-              : "Votes are public too: anyone can see who picked what."}
+            {makes.what === "event" ? "Anyone can see the time and place." : "Anyone can also see who voted for what."}
           </span>
         </p>
         {why && (

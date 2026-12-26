@@ -132,7 +132,7 @@ export default function RoadmapPage() {
               Where we are, and <span className="whitespace-nowrap text-brand-link">what's next</span>
             </>
           }
-          subtitle="One principle all the way: a network of real people is a better filter than an algorithm built to hold your attention."
+          subtitle="What you can use today, what we're improving and what we haven't built yet."
           testId="section-roadmap-header"
         />
 
@@ -179,7 +179,7 @@ export default function RoadmapPage() {
           <Stage
             id="improving"
             title="Improving now"
-            blurb="The Observer and its morning paper already do a first version of these. We're making them better."
+            blurb="The Observer and its morning paper already do a first version of these."
           >
             <ul className="mt-6 grid gap-x-8 gap-y-4 sm:grid-cols-2">
               {improvingFeatures().map((f) => (
@@ -188,7 +188,7 @@ export default function RoadmapPage() {
             </ul>
           </Stage>
 
-          <Stage id="next" title="Next" blurb="Not built yet. The order moves as we learn.">
+          <Stage id="next" title="Next" blurb="Not built yet, and the order may change.">
             <div className="mt-6 space-y-8">
               {nextByTheme().map((group) => (
                 <div key={group.key} data-testid={`roadmap-theme-${group.key}`}>
@@ -205,7 +205,7 @@ export default function RoadmapPage() {
         </div>
 
         <p className="max-w-xl pl-8 text-sm leading-relaxed text-slate-500 dark:text-slate-400 sm:pl-12">
-          Nothing under Improving now or Next is on the pricing page as something you'd be paying for today.
+          Our paid plans don't include anything under Improving now or Next.
         </p>
       </div>
     </InfoPageLayout>

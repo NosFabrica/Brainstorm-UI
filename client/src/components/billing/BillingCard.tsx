@@ -345,7 +345,7 @@ export function BillingCard() {
 
               {confirming && (
                 <p className="w-full text-[13px] leading-relaxed text-slate-500 dark:text-slate-400">
-                  Nothing stops today. You'll keep {planName} until{" "}
+                  You'll keep {planName} until{" "}
                   {accessEnds ? formatBillingDate(accessEnds) : "the end of the period you've paid for"}. Then your
                   scores go back to the free schedule. You cancel on Flash's page. They'll sign you in with a link sent
                   to the email you subscribed with.

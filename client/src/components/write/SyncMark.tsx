@@ -37,20 +37,20 @@ function wordsFor(shown: Shown): string {
   switch (shown) {
     case "off":
       return `Keep your drafts on every device you sign in on. They're locked, so only you can read them. ${
-        outside ? "Your signer may ask you to approve it a few times." : "You'll unlock your key first."
+        outside ? "Your signer may ask you to approve it a few times." : "You'll need to unlock your key first."
       }`;
     case "unable":
-      return "Your signer can't lock drafts for you, so they stay here.";
+      return "Your signer can't lock drafts, so they stay in this browser.";
     case "syncing":
       return "Checking your other devices for changes.";
     case "synced":
-      return "It's locked, so only you can read it. Relays can tell that you have a draft and when it last changed, not what it says.";
+      return "It's locked, so only you can read it. Relays can see that you have a draft and when it last changed.";
     case "behind":
-      return `It's saved here, and goes to your other devices when you ${outside ? "leave this page" : "pause"}.`;
+      return `It's saved here, and goes to your other devices when you ${outside ? "leave this page" : "stop typing"}.`;
     case "waiting":
       return "It's saved here. Your relays or your signer didn't answer, so your other devices don't have the latest yet.";
     case "long":
-      return "It's saved here. A draft this long, about 10,000 words, stays on the device it's written on.";
+      return "It's saved here. Drafts longer than about 10,000 words don't sync to your other devices.";
   }
 }
 

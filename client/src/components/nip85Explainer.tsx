@@ -46,7 +46,7 @@ export const nip85ExplainerSections: Nip85ExplainerSection[] = [
     content: (
       <p className="text-sm leading-relaxed text-slate-600 dark:text-slate-300">
         The people you trust, and the people they trust, can keep spam out of your way and point you to things you'd
-        like. You get to skip the gatekeepers, and the advertisers who only see you as their product!
+        like.
       </p>
     ),
   },

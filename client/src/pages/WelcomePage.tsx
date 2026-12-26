@@ -197,7 +197,7 @@ export default function WelcomePage() {
             {addOnly ? (
               <p className="mt-3 text-[15px] text-slate-500 dark:text-slate-400" data-testid="welcome-add-only">
                 You follow {knownFollows > 0 ? `${knownFollows.toLocaleString()} people` : "people already"}. Anyone you
-                pick is added. Nobody is removed.
+                pick is added to that list, and nobody is removed.
               </p>
             ) : (
               <>

@@ -124,7 +124,7 @@ function ScoresSwitchRow({ onSwitch, providerName }: { onSwitch: () => void; pro
           Use your Brainstorm Assistant for scores
         </span>
         <span className="mt-1 block text-[13px] leading-relaxed text-slate-500 dark:text-slate-400">
-          Your scores come from {providerName} today. One signature moves that to your Brainstorm Assistant.
+          Your scores come from {providerName} today. Sign once to get them from your Brainstorm Assistant instead.
         </span>
       </span>
       <Button size="sm" onClick={onSwitch} data-testid="setup-scores-switch">
@@ -641,7 +641,7 @@ export default function FinishSetupPage() {
                   <PendingRow
                     label="Update your Treasure Map"
                     badge="Required for other apps"
-                    detail={`Your Treasure Map doesn't name your Assistant for ${listOf(missingSignals.map(signalLabel))} yet, so other apps can't find those scores. One signature adds them.`}
+                    detail={`Your Treasure Map doesn't name your Assistant for ${listOf(missingSignals.map(signalLabel))} yet, so other apps can't find those scores. Sign once to add them.`}
                     icon={PenLine}
                     onClick={goActivate}
                     testid="setup-row-activate"
@@ -650,7 +650,7 @@ export default function FinishSetupPage() {
                   <PendingRow
                     label="Activate your Brainstorm account"
                     badge="Required for other apps"
-                    detail="Your Treasure Map tells other apps where to find your scores. You approve it with one signature."
+                    detail="Sign once to publish your Treasure Map, so other apps can find your scores."
                     icon={PenLine}
                     onClick={goActivate}
                     testid="setup-row-activate"

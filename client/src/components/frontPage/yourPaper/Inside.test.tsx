@@ -69,7 +69,7 @@ describe("What's in it (the Your paper panel)", () => {
   it("with a place, says beside it what a print sends, and to whom", () => {
     show({ place: { name: "Lisbon, Portugal", latitude: 38.72, longitude: -9.13, fahrenheit: false } });
     expect(screen.getByTestId("front-page-where-effect")).toHaveTextContent(
-      "When you print, this place, to about a kilometre, goes to Open-Meteo for the forecast.",
+      "When you print, your browser sends this place, to within about a kilometre, to Open-Meteo for the forecast.",
     );
   });
 
@@ -97,7 +97,7 @@ describe("What's in it (the Your paper panel)", () => {
       show();
       const [teams, topics] = await screen.findAllByTestId("list-field-quiet");
       expect(teams.textContent).toBe(
-        "Nothing about Chicago Bulls from the people you trust this week. Keep it if it has only been quiet.",
+        "Nothing about Chicago Bulls from the people you trust this week. Keep it if it's just been quiet.",
       );
       expect(topics).toHaveTextContent("Nothing about Jazz from the people you trust this week. Check the spelling,");
     } finally {
@@ -188,7 +188,7 @@ describe("What's in it (the Your paper panel)", () => {
     });
     expect(await screen.findByText("5 posts")).toBeInTheDocument();
     expect(await screen.findByTestId("list-field-quiet")).toHaveTextContent(
-      "Nothing shared from NPR by the people you trust this week. Keep it if it has only been quiet.",
+      "Nothing shared from NPR by the people you trust this week. Keep it if it's just been quiet.",
     );
     expect(checked.mock.calls.map((c) => [c[0], c[1], c[3]])).toEqual([
       ["a".repeat(64), "The Guardian", "theguardian.com"],

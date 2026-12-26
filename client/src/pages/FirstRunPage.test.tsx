@@ -320,7 +320,7 @@ describe("FirstRunPage", () => {
       finish();
       await waitFor(() =>
         expect(h.toast).toHaveBeenCalledWith({
-          title: "Your follows are on their way",
+          title: "Your follows are still loading",
           description: "Your scores will start automatically.",
         }),
       );
@@ -334,7 +334,7 @@ describe("FirstRunPage", () => {
         finish();
         await waitFor(() =>
           expect(h.toast).toHaveBeenCalledWith({
-            title: "Your follows are on their way",
+            title: "Your follows are still loading",
             description: "Your scores will start automatically.",
           }),
         );

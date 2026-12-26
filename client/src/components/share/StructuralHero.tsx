@@ -66,7 +66,7 @@ export function StructuralHero({ event }: { event: StructuralEvent }) {
             </p>
           ) : (
             <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">
-              This is a structural event, so its meaning is in its tags.
+              This is a structural event. What it says is in its tags.
             </p>
           )}
         </div>

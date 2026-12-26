@@ -114,7 +114,7 @@ export default function ReadingPage() {
           <div className="py-8 text-sm text-slate-600 dark:text-slate-300" data-testid="reading-empty">
             {hasAuthors
               ? "Nothing published recently in your extended network. Check back in a few days."
-              : "Follow a few more accounts and we'll show you what their circles are reading."}
+              : "Follow a few more accounts and articles from their networks will show up here."}
           </div>
         ) : (
           <div

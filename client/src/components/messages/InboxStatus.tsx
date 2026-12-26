@@ -154,7 +154,7 @@ export function InboxNotices({ engine, state }: { engine: DmEngine | null; state
         state.paused === "cancelled"
           ? `Unlock to read ${state.queued} message${state.queued === 1 ? "" : "s"}.`
           : state.paused === "unreachable"
-            ? "Your signer didn't answer, so new messages are still sealed."
+            ? "Your signer didn't answer, so new messages can't be opened yet."
             : state.paused === "wrong-account"
               ? "Your signer is on a different profile than this account. Switch back to it, then try again."
               : state.paused === "failed"

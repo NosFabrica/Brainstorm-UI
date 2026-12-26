@@ -135,7 +135,7 @@ describe("TagPersonButton — adding a tag asks first", () => {
     expect(within(confirm).getByTestId("share-tag-name")).toHaveValue("Ham Radio");
     expect(within(confirm).getByLabelText("Description")).toHaveValue("");
     expect(confirm).toHaveTextContent(/anyone can see this/i);
-    expect(confirm).toHaveTextContent(/can't be deleted/i);
+    expect(confirm).toHaveTextContent(/can't delete a tag/i);
     expect(screen.getByTestId("share-tag-confirm-add")).toHaveTextContent("Create tag");
     expect(applyMock).not.toHaveBeenCalled();
     fireEvent.click(screen.getByTestId("share-tag-confirm-cancel"));

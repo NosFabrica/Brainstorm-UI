@@ -111,7 +111,8 @@ async function mayAskSigner(pubkey: string, id: string, deps: PurchaseDeps, back
   return (await deps.signsUnasked?.(pubkey)) ?? true;
 }
 
-const NOT_KEPT = "This browser won't keep the purchase safe while it's paid (private browsing?). Nothing was bought.";
+const NOT_KEPT =
+  "This browser can't save the purchase while you pay, maybe because it's in private browsing. Nothing was bought.";
 
 /**
  * A Lightning invoice for a new key or a top-up, kept on this device before it is returned:

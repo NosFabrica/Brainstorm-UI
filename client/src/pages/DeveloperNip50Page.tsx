@@ -55,7 +55,7 @@ const EXTENSIONS: { name: string; format: string; description: string }[] = [
   {
     name: "include:spam",
     format: "include:spam",
-    description: "Lift the default trust floor: the whole corpus, unranked. Also satisfies the lens requirement.",
+    description: "Lift the default trust floor: the whole corpus, unranked. Also counts as naming a point of view.",
   },
   {
     name: "query",
@@ -137,12 +137,12 @@ export default function DeveloperNip50Page() {
             testId="card-dev-quickstart"
           >
             <p className="text-[15px] leading-relaxed text-slate-600 dark:text-slate-300">
-              Connect via WebSocket and send a NIP-50 search REQ that names whose eyes to read through:
+              Connect via WebSocket and send a NIP-50 search REQ that names whose point of view to use:
             </p>
             <CodeBlock code={QUICK_START_SNIPPET} testId="quickstart" />
             <p className="text-[15px] leading-relaxed text-slate-600 dark:text-slate-300">
-              This returns kind 0 profile events ranked by that pubkey's web of trust. Every read must name a lens (more
-              on that below).
+              This returns kind 0 profile events ranked by that pubkey's web of trust. Every search has to name one (see
+              below).
             </p>
           </SectionCard>
 
@@ -201,7 +201,7 @@ export default function DeveloperNip50Page() {
           {/* Automatic Score Provisioning */}
           <SectionCard
             icon={<FavoriteChartIcon className="h-5 w-5 text-brand-deep" />}
-            title="Every read names a lens"
+            title="Every search needs a point of view"
             testId="card-dev-lens"
           >
             <p className="text-[15px] leading-relaxed text-slate-600 dark:text-slate-300">

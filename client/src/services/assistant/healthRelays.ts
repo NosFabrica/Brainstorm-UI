@@ -281,7 +281,7 @@ export async function testWrap(me: string, now = Math.floor(Date.now() / 1000)):
     pubkey,
     kind: TEST_RUMOR_KIND,
     tags: [["p", me]],
-    content: "A test of this inbox relay, sent from Brainstorm by its owner. There is nothing to answer.",
+    content: "A test of this inbox relay, sent from Brainstorm by its owner. You don't need to reply.",
     created_at: now,
   });
   return wrapRumor(

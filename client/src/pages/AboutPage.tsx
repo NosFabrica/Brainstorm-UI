@@ -26,7 +26,7 @@ const HERO_SLIDES = [
   },
   {
     title: "Ranked by people you trust",
-    sub: "It starts from who you follow, and who they follow. An account they vouch for comes up early, and one they mute or report drops.",
+    sub: "It starts from who you follow, and who they follow. Accounts they follow come up early, and accounts they mute or report drop.",
     video: heroVideoTrust,
     poster: heroPosterTrust,
   },
@@ -233,16 +233,12 @@ export default function AboutPage() {
                 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-slate-100"
                 style={{ fontFamily: "var(--font-display)" }}
               >
-                Why Brainstorm
+                Why we built it
               </h2>
             </div>
             <p className="max-w-3xl text-[15px] leading-relaxed text-slate-600 dark:text-slate-300 sm:text-base">
-              It's getting hard to tell who's a person online. Bots and AI accounts post right next to everyone else,
-              and at first they look much the same.
-            </p>
-            <p className="max-w-3xl text-[15px] leading-relaxed text-slate-600 dark:text-slate-300 sm:text-base">
-              So Brainstorm's search checks. It looks at who real people follow, mute and report, and puts the accounts
-              they trust at the top.
+              It's getting hard to tell a person from a bot online. Our search goes by who real people follow, mute and
+              report, and puts the accounts they trust at the top.
             </p>
           </div>
         </div>
@@ -258,7 +254,7 @@ export default function AboutPage() {
             The Brainstorm family
           </h2>
           <p className="mt-3 text-base leading-relaxed text-slate-600 dark:text-slate-300">
-            They all rank the same way, by who the people you trust vouch for. Search came first.
+            They all rank by who the people you trust follow.
           </p>
         </div>
 
@@ -269,36 +265,36 @@ export default function AboutPage() {
       <section className={cn(pageWidth("standard"), "space-y-4 py-8 sm:py-12")} data-testid="section-about-themes">
         <ThemeBand
           icon={<ShieldCheck className="h-5 w-5 text-brand-deep" />}
-          kicker="Trust over noise"
-          title="The loudest voice doesn't win"
-          desc="A thousand bots can follow an account and its score won't move. One follow from somebody you trust will move it."
+          kicker="Scores"
+          title="Buying followers doesn't help"
+          desc="A thousand bots can follow an account and its score won't move. A follow from somebody you trust does."
           ctaLabel="See how search works"
           onClick={() => navigate("/how-search-works")}
           image={imgTrust}
-          imageAlt="A single person standing clearly amid fading digital noise"
+          imageAlt="A person standing in front of digital noise"
           testId="band-trust"
         />
         <ThemeBand
           icon={<Globe className="h-5 w-5 text-brand-deep" />}
-          kicker="For everyone"
+          kicker="Searching"
           title="You can search without an account"
-          desc="Type a name and go. Until you sign in, results are ranked through a community we chose. After that, they can be ranked through your own network."
+          desc="Until you sign in, results are ranked through a community we chose. After that, they can be ranked through your own network."
           ctaLabel="What is a web of trust?"
           onClick={() => navigate("/what-is-wot")}
           image={imgEveryone}
-          imageAlt="People walking toward a bright open doorway of light"
+          imageAlt="People walking toward a lit doorway"
           reverse
           testId="band-everyone"
         />
         <ThemeBand
           icon={<Lock className="h-5 w-5 text-brand-deep" />}
-          kicker="Yours"
-          title="Your account goes where you go"
-          desc="Your profile and the people you follow aren't locked inside Brainstorm. Sign in to another Nostr app with the same account and they're already there."
+          kicker="Your account"
+          title="It works in other Nostr apps too"
+          desc="Sign in to another Nostr app with the same account, and your profile and the people you follow are already there."
           ctaLabel="How personalization works"
           onClick={() => navigate("/personalization")}
           image={imgYours}
-          imageAlt="A person holding a glowing orb representing their personal identity"
+          imageAlt="A man looking at his phone on a city street"
           testId="band-freedom"
         />
       </section>

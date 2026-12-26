@@ -61,7 +61,7 @@ export function MessagesSetupRow() {
         {/* No "Optional" chip: the heading above says it. */}
         <span className="block text-[15px] font-bold text-slate-900 dark:text-slate-100">Turn on private messages</span>
         <span className="mt-1 block text-[13px] leading-relaxed text-slate-500 dark:text-slate-400">
-          End-to-end encrypted chats with anyone on Nostr, sorted by your web of trust. One signature tells people where
+          End-to-end encrypted chats with anyone on Nostr, sorted by your web of trust. Sign once to tell people where
           to reach you.
         </span>
       </span>

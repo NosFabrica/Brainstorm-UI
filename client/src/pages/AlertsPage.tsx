@@ -305,8 +305,8 @@ export default function AlertsPage() {
                 "Climb sharply" was vaguer than the rule; "a lot more people" is
                 plain and stays true for both halves of it (double, or +5). */}
             <p className="mt-2 text-[11px] leading-relaxed text-slate-400 dark:text-slate-500">
-              Ignoring just hides them from your alerts. It doesn't report them, mute them, or tell anyone. If a lot
-              more people report them, they'll show up again.
+              Ignoring an account hides it from your alerts. It doesn't mute or report the account, and nobody is told.
+              It shows up again if a lot more people report it.
             </p>
             {/* Standing correction, shown wherever the list is described. The
                 toast says this once at the moment it happens; this is for
@@ -317,8 +317,8 @@ export default function AlertsPage() {
                 className="mt-1 text-[11px] leading-relaxed text-amber-600 dark:text-amber-500"
                 data-testid="alerts-local-only"
               >
-                Saved on this device only. We couldn't save your ignore list to your account, so it won't follow you to
-                your other devices.
+                Saved on this device only. We couldn't save your ignore list to your account, so your other devices
+                don't have it.
               </p>
             )}
           </div>
@@ -418,9 +418,9 @@ export default function AlertsPage() {
           <AlertDialogHeader>
             <AlertDialogTitle>Ignore {rows.length} accounts?</AlertDialogTitle>
             <AlertDialogDescription>
-              This batch includes accounts you follow. Ignoring just hides them from your alerts. It doesn't report
-              them, mute them, or tell anyone, and they'll show up again if a lot more people report them. You can undo
-              right after.
+              This batch includes accounts you follow. Ignoring hides them from your alerts. It doesn't mute or report
+              them, and nobody is told. They'll show up again if a lot more people report them. You can undo this right
+              after.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>

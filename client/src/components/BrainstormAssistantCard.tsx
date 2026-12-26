@@ -235,7 +235,7 @@ export function BrainstormAssistantCard({
         setTimeout(() => setShowCelebration(false), 3500);
         toast({
           title: `${name} is live on Nostr`,
-          description: 'Tap "View on Nostr" to say hi to your new sidekick.',
+          description: 'Tap "View on Nostr" to see it.',
           duration: 6000,
         });
       } else {
@@ -451,8 +451,8 @@ export function BrainstormAssistantCard({
                 A small bot that publishes <span className="font-semibold text-brand-link">your scores</span> to Nostr,
                 so compatible apps can read them.
               </p>
-              <p className="mb-1 font-bold text-white">It does not</p>
-              <p className="mb-2">touch your main Nostr identity or sign on your behalf.</p>
+              <p className="mb-1 font-bold text-white">What it doesn't do</p>
+              <p className="mb-2">It doesn't touch your main Nostr identity or sign on your behalf.</p>
               <p className="mb-1 font-bold text-white">Who holds its key</p>
               <p>
                 Brainstorm holds the assistant's signing key so it can publish on your schedule. You can republish or

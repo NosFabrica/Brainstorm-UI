@@ -29,23 +29,24 @@ export function EventFunnel({
         See who your network trusts
       </p>
       <p className="mx-auto mt-1 max-w-md text-sm text-slate-600 dark:text-slate-300">
-        Brainstorm's scores are worked out from who people follow, mute and report. See{" "}
-        <span className="font-bold text-slate-900 dark:text-slate-100">{firstName}</span> and everyone else through your
-        own network.
+        Brainstorm's scores are worked out from who people follow, mute and report. See how{" "}
+        <span className="font-bold text-slate-900 dark:text-slate-100">{firstName}</span> and everyone else score in
+        your own network.
       </p>
       <Link
         href={loggedIn ? (authorNpub ? `/p/${authorNpub}?pov=mywot` : "/") : funnelLoginHref}
         className="mt-3 inline-flex items-center justify-center gap-1.5 rounded-xl bg-brand-primary px-5 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-brand-primary-hover"
         data-testid="event-cta"
       >
-        {loggedIn ? "See it through your network" : "Create your free account"} <ArrowRight className="h-4 w-4" />
+        {loggedIn ? "See how they score in your network" : "Create your free account"}{" "}
+        <ArrowRight className="h-4 w-4" />
       </Link>
       {!loggedIn && (
-        <p className="mt-2 text-[11px] text-slate-400 dark:text-slate-500">Free · no email · takes a minute</p>
+        <p className="mt-2 text-[11px] text-slate-400 dark:text-slate-500">Free, and you don&apos;t need an email</p>
       )}
       {!loggedIn && (
         <p className="mt-2 text-xs text-slate-500 dark:text-slate-400">
-          Already part of the network?{" "}
+          Already have an account?{" "}
           <Link
             href={funnelLoginHref}
             className="font-semibold text-brand-link hover:underline"

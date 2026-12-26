@@ -93,10 +93,7 @@ const STAGES: Stage[] = [
     title: "Verify",
     icon: ShieldCheck,
     body: (
-      <>
-        Follows, mutes and reports from the community separate real accounts from spam, bots and impersonators before
-        you see any results.
-      </>
+      <>We use follows, mutes and reports from the community to filter out fake accounts before you see any results.</>
     ),
     detail: "GrapeRank · 0–100 verification score",
   },
@@ -106,8 +103,8 @@ const STAGES: Stage[] = [
     icon: ArrowUpDown,
     body: (
       <>
-        What's left is put in order of trust. That's Brainstorm's view by default, or your own Web of Trust if you've
-        signed in and switched to it.
+        What's left is sorted by trust, in Brainstorm's view by default, or in your own if you've signed in and switched
+        to it.
       </>
     ),
     detail: "Brainstorm (default) or My perspective",
@@ -118,7 +115,7 @@ const METRICS: { value: string; label: string }[] = [
   { value: "Millions", label: "Profiles in the index" },
   { value: "Full-text", label: "Typo-tolerant, ranked by trust" },
   { value: "0–100", label: "Community verification score" },
-  { value: "0 = ignored", label: "Unverified accounts carry no weight" },
+  { value: "0 = ignored", label: "Unverified accounts don't count" },
 ];
 
 const POWERED_BY: { name: string; note: string; href: string }[] = [
@@ -234,7 +231,7 @@ export default function HowSearchWorksPage() {
                 How Brainstorm finds the <span className="text-brand-link">real people</span>.
               </>
             }
-            subtitle="Matching a name is the easy half. The hard half is telling a real account from spam, bots and impersonators. This page goes through both."
+            subtitle="How we match what you type, and how we tell real accounts from bots and impersonators."
             testId="section-hsw-header"
           />
 
@@ -248,7 +245,7 @@ export default function HowSearchWorksPage() {
               <div className="relative min-h-[220px] bg-slate-950 sm:min-h-[280px] md:order-2 md:min-h-[340px]">
                 <img
                   src={trustedRecommendationImg}
-                  alt="Two friends sharing a trusted recommendation over coffee"
+                  alt="Two friends talking over coffee"
                   loading="lazy"
                   className="absolute inset-0 h-full w-full object-cover"
                   data-testid="section-hsw-plain-image"
@@ -269,16 +266,11 @@ export default function HowSearchWorksPage() {
                 </div>
                 <div className="space-y-4">
                   <p className="text-lg leading-relaxed text-slate-700 dark:text-slate-200">
-                    Say you've just moved to a new town and you need a good coffee shop. You'd ignore the flyer stapled
-                    to a pole and ask a friend where they go. Brainstorm works the same way.
+                    When you search, Brainstorm checks which accounts are followed by the people you trust, and by your
+                    wider community. Those come up first.
                   </p>
                   <p className="text-[15px] leading-relaxed text-slate-600 dark:text-slate-300">
-                    When you search, it checks which accounts are followed by the people you trust, and by your wider
-                    community. Accounts they vouch for come up first. Bots, scammers and impersonators that nobody
-                    trusts get pushed aside, however many of them there are.
-                  </p>
-                  <p className="text-[15px] leading-relaxed text-slate-500 dark:text-slate-400">
-                    The rest of this page is the detail.
+                    Bots and scammers that nobody trusts get pushed aside, however many of them there are.
                   </p>
                 </div>
               </div>
@@ -389,7 +381,7 @@ export default function HowSearchWorksPage() {
               <TrustSignal
                 icon={Ban}
                 tone="off"
-                title="An unverified account (score 0) acts"
+                title="An unverified account (score 0) does any of these"
                 effect="Ignored"
                 fill={4}
               />
@@ -399,8 +391,8 @@ export default function HowSearchWorksPage() {
               data-testid="callout-spambots"
             >
               <p className="text-[15px] font-medium leading-relaxed text-[#0A0E18] dark:text-slate-100">
-                A thousand spambots or a million, it makes no difference. If no verified account follows them, nothing
-                they do counts.
+                A million spambots can follow an account and its score won't change, as long as no verified account
+                follows the bots.
               </p>
             </div>
 
@@ -423,9 +415,7 @@ export default function HowSearchWorksPage() {
                 data-testid="panel-mechanics"
               >
                 <p className="text-[14px] leading-relaxed text-slate-600 dark:text-slate-300">
-                  Brainstorm uses signals from your community to tell real nostr accounts from the spam, impersonators,
-                  bots and other bad actors trying to weasel their way onto your screen. At the moment those signals are
-                  follows, mutes and reports. A method called{" "}
+                  For now we use three signals from your community: follows, mutes and reports. A method called{" "}
                   <a
                     href="https://github.com/NosFabrica"
                     target="_blank"

@@ -296,7 +296,7 @@ export function TreasureMapTab({ viewer }: { viewer: string | null | undefined }
                 {plan && <SaveProblem edit={edit} />}
 
                 <p className="text-xs text-slate-500 dark:text-slate-400">
-                  Mixed assignments can be reviewed on the{" "}
+                  You can review mixed assignments on the{" "}
                   <Link href={ADVANCED_PATH} className="font-medium text-brand-deep hover:underline">
                     Advanced page
                   </Link>
@@ -345,7 +345,7 @@ export function TreasureMapTab({ viewer }: { viewer: string | null | undefined }
       )}
 
       <p className="flex flex-wrap items-center gap-x-2 gap-y-1 px-1 text-sm text-slate-500 dark:text-slate-400">
-        Need fine-grained control over every entry?
+        You can also set every entry yourself.
         <Link
           href={ADVANCED_PATH}
           className="inline-flex items-center gap-1 font-medium text-brand-deep hover:underline"

@@ -118,9 +118,9 @@ html { overflow: hidden; }</style></head><body><div class="sheet">
 <header class="masthead"><h1></h1><p class="motto">News from the people you trust</p></header>
 <section class="fold"><article class="col span-8"><div class="story"><p class="kicker">The Lead</p>
 <h2 class="lead-head">Good Morning, Here Is Your Paper</h2>
-<p class="dek">What the people you trust were talking about while you slept.</p></div></article>
-<article class="col span-4"><div class="story"><p class="kicker">Your topics</p><h3 class="sub-head">The Story You Were Waiting For</h3>
-<p>It was shared overnight by the people you trust.</p></div></article></section>
+<p class="dek">What people were talking about while you slept.</p></div></article>
+<article class="col span-4"><div class="story"><p class="kicker">Your topics</p><h3 class="sub-head">A Story on a Topic You Follow</h3>
+<p>Posts about your topics are printed here.</p></div></article></section>
 </div></body></html>`;
 
 /** A small front page called `name`, in the look `id`. */

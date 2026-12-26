@@ -147,7 +147,7 @@ describe("adding yourself from a tag's page", () => {
     viewer = "cd".repeat(32);
     renderWithProviders(<TagPage />);
     expect(screen.getByTestId("tag-self-add")).toHaveTextContent("Add me to this tag");
-    expect(screen.getByTestId("tag-header")).toHaveTextContent("People the network says this describes.");
+    expect(screen.getByTestId("tag-header")).toHaveTextContent("People with this tag.");
   });
 
   it("is not offered on a tag made for posts that nobody carries", () => {
@@ -156,7 +156,7 @@ describe("adding yourself from a tag's page", () => {
     renderWithProviders(<TagPage />);
     expect(screen.queryByTestId("tag-self-add")).toBeNull();
     // Not "Posts": a tag made on a post is put on articles, repos and events too.
-    expect(screen.getByTestId("tag-header")).toHaveTextContent("Content the network says this describes.");
+    expect(screen.getByTestId("tag-header")).toHaveTextContent("Content with this tag.");
   });
 
   it("is offered again once people carry it: how a tag is used outranks what it was made for", () => {

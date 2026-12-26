@@ -50,7 +50,7 @@ export function useListsUpdate() {
     } else if (res.status === "cancelled") {
       toast({
         title: "Update skipped",
-        description: "Other apps can't find your new lists yet. Tap Update whenever you're ready.",
+        description: "Other apps can't find your new lists until you tap Update.",
         variant: "brand",
       });
     } else {

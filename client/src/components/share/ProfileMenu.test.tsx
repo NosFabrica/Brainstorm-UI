@@ -211,7 +211,7 @@ describe("ProfileMenu", () => {
       "The raw key, for developers and relay tools",
     );
     expect(within(menu).getByTestId("menu-copy-nprofile-hint")).toHaveTextContent(
-      "Their key plus the relays their posts live on",
+      "Their key plus the relays that have their posts",
     );
   });
 

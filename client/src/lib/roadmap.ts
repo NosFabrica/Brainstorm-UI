@@ -15,13 +15,13 @@ export const LIVE_NOW: readonly LiveFeature[] = [
   {
     key: "content-search",
     label: "Search what people wrote",
-    blurb: "Posts, articles, media and more, not just profiles.",
+    blurb: "Posts, articles and media as well as profiles.",
     href: "/",
   },
   {
     key: "search-ranking",
     label: "Results ranked by the people you trust",
-    blurb: "Your network decides what comes first, not volume.",
+    blurb: "Who your network follows decides what comes first.",
     href: "/how-search-works",
   },
   {
@@ -51,7 +51,7 @@ export const LIVE_NOW: readonly LiveFeature[] = [
   {
     key: "music",
     label: "Music",
-    blurb: "Listen to artists without leaving Brainstorm.",
+    blurb: "Play songs right here in Brainstorm.",
     href: "/?t=music",
   },
   {

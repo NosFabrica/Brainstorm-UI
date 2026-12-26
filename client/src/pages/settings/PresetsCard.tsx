@@ -213,7 +213,7 @@ export function PresetsCard({
             className="mt-1 text-xs leading-relaxed text-slate-500 dark:text-slate-400"
             data-testid="text-tier-granularity-desc"
           >
-            Simple: verified, unknown or flagged. Detailed: the full ladder. This device only.
+            This only changes what you see on this device.
           </p>
           <div className="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-2" data-testid="row-tier-granularity">
             {TIER_GRANULARITY_CHOICES.map((choice) => {
@@ -257,8 +257,7 @@ export function PresetsCard({
             className="mt-1 text-xs leading-relaxed text-slate-500 dark:text-slate-400"
             data-testid="text-score-display-desc"
           >
-            How a person's standing is drawn for you everywhere, if it's drawn at all. Flag warnings stay. This device
-            only.
+            This changes how you see people's scores on this device. You'll still see flag warnings if you choose Off.
           </p>
           {/* Five options, one row on desktop; stacked full-width rows on
               mobile (label left, description right) — five centered columns

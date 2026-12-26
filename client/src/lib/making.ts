@@ -104,21 +104,21 @@ export function problemWith({ text, makes }: MadeWords, now: number): string | n
     const answers = answersOf(makes);
     if (!text.trim()) return "Give it a question.";
     if (answers.length < 2) return "Give it at least two answers.";
-    if (answers.length > ANSWERS_MOST) return "Ten answers is the most.";
+    if (answers.length > ANSWERS_MOST) return "A poll can have up to ten answers.";
     if (new Set(answers.map((a) => a.toLocaleLowerCase())).size < answers.length)
       return "Two of its answers are the same.";
     if (!makes.closes) return null;
     const closes = instantOf(makes.closes);
     if (closes === null) return "Say when it closes, or let it stay open.";
-    return closes <= now ? "It would close before it opens. Pick a later time." : null;
+    return closes <= now ? "That closing time has passed. Pick a later one." : null;
   }
   if (!text.trim()) return "Give it a title.";
-  if (!isDay(makes.date) || !isZone(makes.zone)) return "Say which day it is.";
+  if (!isDay(makes.date) || !isZone(makes.zone)) return "Pick a day.";
   if (makes.endDate && (!isDay(makes.endDate) || makes.endDate < makes.date)) return "It ends before it starts.";
   if (makes.time === undefined)
     return (makes.endDate ?? makes.date) < dayAt(now, makes.zone) ? "That day is already past." : null;
   const span = spanOf(makes);
-  if (!span) return "Say what time it starts.";
+  if (!span) return "Add a start time.";
   if (span.end !== undefined && span.end <= span.start) return "It ends before it starts.";
   return (span.end ?? span.start) <= now ? "That time is already past." : null;
 }

@@ -159,7 +159,7 @@ describe("ListEditor — a new list", () => {
     await fill(within(fieldRow(1)).getByTestId("list-editor-field-name"), "btcmap-id");
     await pick(screen.getByTestId("list-editor-add-link"), /BTC Map place/);
     expect(screen.getByTestId("list-preview-links")).toHaveTextContent("{id} ← btcmap-id = —");
-    expect(screen.getByTestId("list-preview-links")).toHaveTextContent("every placeholder needs a value");
+    expect(screen.getByTestId("list-preview-links")).toHaveTextContent("Fill in every placeholder");
     await fill(screen.getByTestId("list-example-btcmap-id"), "28718");
     expect(within(screen.getByTestId("list-preview-links")).getByTestId("list-preview-links-href")).toHaveTextContent(
       "https://btcmap.org/merchant/28718",
@@ -400,7 +400,7 @@ ${JSON.stringify(
       secure(false);
       exec.mockReturnValue(false);
       await openAndCopy(user);
-      expect(screen.getByTestId("list-import-copy-status")).toHaveTextContent("Couldn't copy here");
+      expect(screen.getByTestId("list-import-copy-status")).toHaveTextContent("Couldn't copy the instructions");
       const box = screen.getByTestId("list-import-prompt") as HTMLTextAreaElement;
       expect(box.selectionEnd - box.selectionStart).toBe(box.value.length);
     });

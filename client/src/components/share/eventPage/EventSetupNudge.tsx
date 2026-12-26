@@ -13,7 +13,7 @@ export function EventSetupNudge({ onDismiss }: { onDismiss: () => void }) {
         <Link href="/settings?tab=profile&focus=backup" className="font-semibold text-brand-link hover:underline">
           Save a backup
         </Link>
-        <span className="text-slate-600 dark:text-slate-300"> so you never lose this account · </span>
+        <span className="text-slate-600 dark:text-slate-300"> so you can get back into this account · </span>
         <Link href="/" className="font-semibold text-brand-link hover:underline">
           Go to Brainstorm →
         </Link>

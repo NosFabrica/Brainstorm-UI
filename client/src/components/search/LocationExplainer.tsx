@@ -12,15 +12,15 @@ import { SectionHeader } from "@/components/ui/section-header";
 const SOURCES: { what: string; how: string }[] = [
   {
     what: "The words you type",
-    how: "A town or a kind of place in your search places the results. Nothing else is needed.",
+    how: "If your search names a town or a kind of place, that's all we need.",
   },
   {
     what: "Your browser's language",
-    how: "Read only to choose kilometres or miles and a currency. We never use it to place you.",
+    how: "We use it to choose kilometres or miles and a currency. We don't use it to work out where you are.",
   },
   {
     what: "A rough guess from your network",
-    how: "When our server can tell a country or city from the connection, results start there. Nothing is asked of your device.",
+    how: "If our server can tell your country or city from your connection, results start there. We don't ask your device for anything.",
   },
   {
     what: "Your precise position",
@@ -33,10 +33,8 @@ export function LocationExplainer({ open, onOpenChange }: { open: boolean; onOpe
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="max-h-[85dvh] max-w-3xl overflow-y-auto" data-testid="location-explainer">
         <DialogHeader>
-          <DialogTitle>How do we know where you are?</DialogTitle>
-          <DialogDescription>
-            There are four things we can read. Each says what it is for, and when it is read.
-          </DialogDescription>
+          <DialogTitle>How we work out where you are</DialogTitle>
+          <DialogDescription>We can read four things to work it out.</DialogDescription>
         </DialogHeader>
 
         <div className="space-y-6 pt-2">
@@ -59,7 +57,8 @@ export function LocationExplainer({ open, onOpenChange }: { open: boolean; onOpe
             </dl>
           </section>
           <p className="text-[12px] text-slate-500 dark:text-slate-400">
-            Near me is the only one that asks. Your next search starts from the words again.
+            Only Near me asks for your permission. It covers one search, and the next one goes back to the words you
+            type.
           </p>
         </div>
       </DialogContent>

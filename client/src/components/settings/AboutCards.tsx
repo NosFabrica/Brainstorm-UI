@@ -28,7 +28,7 @@ export function ContactCard() {
               Contact & support
             </h2>
             <p className="text-xs text-slate-500 dark:text-slate-400" data-testid="text-contact-support-subtitle">
-              Developer outreach and general inquiries
+              For developers and everyone else
             </p>
           </div>
         </div>

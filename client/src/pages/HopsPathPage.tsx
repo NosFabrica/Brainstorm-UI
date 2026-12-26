@@ -521,11 +521,10 @@ export default function HopsPathPage() {
                 Your degree shows how closely you're connected to someone.{" "}
                 <span className="font-medium text-slate-700 dark:text-slate-200">1st degree</span> means you follow them
                 directly. <span className="font-medium text-slate-700 dark:text-slate-200">2nd degree</span> means you
-                follow someone who follows them, and so on. Being connected, even a few steps out, means they're part of
-                your network.
+                follow someone who follows them, and so on.
               </p>
               <p className="mt-2">
-                It also shows how a scam account got in. Scam accounts usually get into your network because{" "}
+                It also shows how a scam account got in, usually because{" "}
                 <span className="font-medium text-slate-700 dark:text-slate-200">
                   one person you trust followed them
                 </span>
@@ -595,8 +594,8 @@ function DirectFollowNote({ name }: { name: string }) {
       <p className="flex items-start gap-1.5 text-[12.5px] leading-relaxed text-rose-800 dark:text-rose-300">
         <ShieldAlert className="mt-0.5 h-3.5 w-3.5 shrink-0" />
         <span>
-          You follow <span className="font-semibold">{name}</span> directly, so this low-trust account is in your
-          network through your own follow. Check it, and if it's a scammer, report it or unfollow it.
+          You follow <span className="font-semibold">{name}</span> directly, which puts this low-trust account in your
+          network. Check it, and if it's a scammer, report it or unfollow it.
         </span>
       </p>
     </div>

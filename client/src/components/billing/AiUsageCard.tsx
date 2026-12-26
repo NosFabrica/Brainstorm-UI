@@ -127,9 +127,9 @@ function AiUsageBody({ usage }: { usage: NonNullable<ReturnType<typeof useAiUsag
           ? `No limit on ${plan}.`
           : state === "over"
             ? reset
-              ? `You've used ${plan}'s AI allowance. More from ${reset}.`
+              ? `You've used ${plan}'s AI allowance. You'll get more from ${reset}.`
               : `You've used ${plan}'s AI allowance.`
-            : `Each use counts for ${windowLabel}, then frees up.`}
+            : `Tokens you use count for ${windowLabel}, then you get them back.`}
       </p>
     </div>
   );

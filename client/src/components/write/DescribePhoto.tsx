@@ -87,7 +87,7 @@ export function DescribePhoto({
               {looking ? "Looking at the photo…" : "Suggest one"}
             </Button>
             <p className="text-xs text-slate-500 dark:text-slate-400">
-              Your AI model looks at the photo, and you can change what it says.
+              Your AI model will see the photo and write a description you can edit.
             </p>
           </div>
         )}

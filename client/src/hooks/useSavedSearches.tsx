@@ -23,7 +23,7 @@ const LEFT = "so we left them as they were.";
 /** What stopped it, for the person. Nothing where they said no themselves. */
 const WHY_NOT: Record<Exclude<NotKept, "declined">, string> = {
   unread: `We couldn't read your saved searches just now, ${LEFT} Try again in a moment.`,
-  sealed: `Your saved searches wouldn't open, ${LEFT}`,
+  sealed: `We couldn't open your saved searches, ${LEFT}`,
   unsent: "It couldn't be sent. Try again in a moment.",
   full: `Your dashboard holds ${SEARCHES_MOST} searches. Take one off first.`,
   signer: "Your signer didn't answer. Open it, then try again.",
@@ -69,7 +69,7 @@ export function useSaveSearch(search: SearchWords): { saved: boolean; busy: bool
     if (saved) return;
     toast({
       title: "On your dashboard",
-      description: "It shows the newest it finds. Only you can see it.",
+      description: "It shows the newest results, and only you can see it.",
       action: (
         <ToastAction altText="See it on your dashboard" onClick={() => navigate("/dashboard")}>
           See it

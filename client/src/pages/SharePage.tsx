@@ -1341,7 +1341,7 @@ export default function SharePage() {
                           Join free <ArrowRight className="h-4 w-4" />
                         </Link>
                         <div className="mt-2 text-center text-xs text-slate-400 dark:text-slate-500 sm:text-right">
-                          Free · no email · takes a minute
+                          Free, and you don't need an email
                         </div>
                       </div>
                     </div>
@@ -1635,7 +1635,7 @@ export default function SharePage() {
               <EmptyState
                 icon={FileQuestion}
                 title="Nothing public yet"
-                description="This profile hasn't shared any public posts, media, or details we can show here."
+                description="We couldn't find anything public from this profile to show here."
               />
             )}
           </Suspense>

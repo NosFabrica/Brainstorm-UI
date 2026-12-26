@@ -47,12 +47,12 @@ export function ProfileVerdictBanner({
                           contradicted itself by adding "scores are
                           personalized" one sentence later. */}
             <span className="text-xs font-bold text-brand-primary dark:text-brand-link sm:text-sm">
-              This is how Brainstorm sees you
+              Your score from Brainstorm
             </span>
             <p className="mt-0.5 text-[11px] leading-relaxed text-slate-500 dark:text-slate-400 sm:text-xs">
               {houseInfluence01 != null
-                ? "This is your public score card, the default view before someone's own network applies. Everyone gets their own number for you, and to yourself you always score 100."
-                : "Your network is still being scored. Your card gets stronger as more trusted accounts connect to you, so invite people who'd vouch for you."}
+                ? "This is your public score, the one people see before their own network applies. After that, each person sees their own number for you. Your own score for yourself is always 100."
+                : "Your network is still being scored. Your score goes up as more trusted accounts connect to you, so invite people who'd vouch for you."}
             </p>
             {houseInfluence01 == null && (
               <button

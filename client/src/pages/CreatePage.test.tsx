@@ -329,7 +329,7 @@ describe("drafts already begun", () => {
     draftPost("two", "One", { then: ["Two"], sent: { out: [sentPost("a")] } });
     open("/create/drafts");
     press("Discard One");
-    expect(await screen.findByText(/What is published stays published/)).toBeTruthy();
+    expect(await screen.findByText(/already published stay up/)).toBeTruthy();
     press("Discard");
     await waitFor(() => expect(postDrafts(me)).toEqual([]));
   });
@@ -519,11 +519,11 @@ describe("on the writer's other devices", () => {
     h.sync = { state: "syncing", long: [] };
     const page = open("/create/drafts");
     expect(screen.getByText(/Looking for your drafts/)).toBeTruthy();
-    expect(screen.queryByText("Nothing begun")).toBeNull();
+    expect(screen.queryByText("No drafts yet")).toBeNull();
     page.unmount();
     keepSyncRow(me, { met: 1 });
     open("/create/drafts");
-    expect(screen.getByText("Nothing begun")).toBeTruthy();
+    expect(screen.getByText("No drafts yet")).toBeTruthy();
   });
 
   it("tells another device's version from the one it was kept beside, and what discarding does", async () => {
@@ -533,7 +533,7 @@ describe("on the writer's other devices", () => {
     open("/create/drafts");
     expect(screen.getByText(/From your other device/)).toBeTruthy();
     fireEvent.click(screen.getAllByRole("button", { name: "Discard Night trams" })[0]);
-    expect(await screen.findByText(/goes from all your devices/)).toBeTruthy();
+    expect(await screen.findByText(/deletes it from all your devices/)).toBeTruthy();
   });
 });
 

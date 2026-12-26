@@ -231,7 +231,7 @@ export function BadgeSections({ event }: { event: PageEvent }) {
   return (
     <Section title="Awarded to" count={awardees?.length} testId="thing-page-awardees">
       {awardees === undefined ? (
-        <SectionNote>Looking for who has earned it…</SectionNote>
+        <SectionNote>Loading the people who have this badge…</SectionNote>
       ) : awardees.length === 0 ? (
         <SectionNote>No one has been awarded this badge yet.</SectionNote>
       ) : (
@@ -377,7 +377,7 @@ export function PlaylistSections({ event, detail }: { event: PageEvent; detail: 
           ))}
         </div>
       ) : detail.trackLines.length === 0 ? (
-        <SectionNote>None of these tracks are on the search relay yet.</SectionNote>
+        <SectionNote>We couldn't find any of these tracks.</SectionNote>
       ) : (
         <ol className="space-y-1 rounded-2xl border border-slate-200 bg-white p-4 text-sm text-slate-600 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-300">
           {detail.trackLines.map((l, i) => (

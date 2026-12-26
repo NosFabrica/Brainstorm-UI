@@ -79,7 +79,7 @@ export default function ScreensPage() {
           <>
             <h1 className={TITLE}>Your screens</h1>
             <p className="mb-6 mt-1 text-sm text-slate-500 dark:text-slate-400">
-              Built for you in the chat, and kept in this browser.
+              Screens you made in the chat. They're kept in this browser.
             </p>
             {screens.length ? (
               <ul className="space-y-2">

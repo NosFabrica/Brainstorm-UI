@@ -57,14 +57,14 @@ const trustRings = [
   {
     icon: ConnectionsIcon,
     label: "Their connections",
-    detail: "The people your friends follow. They're still trusted, a little less, since they're one step further out.",
+    detail: "The people your friends follow. They count a little less, since they're one step further out.",
     level: 2,
     levelLabel: "Some trust",
   },
   {
     icon: HelpCircle,
     label: "Strangers",
-    detail: "People with no link to you yet. They start at zero, until somebody you trust follows them.",
+    detail: "People with no link to you yet. They stay at zero until somebody you trust follows them.",
     level: 1,
     levelLabel: "Unproven",
   },
@@ -128,11 +128,11 @@ const facts = [
 const faqs = [
   {
     q: "How is this different from followers or likes?",
-    a: "Followers and likes count everyone the same, and anyone can buy a million of them. Brainstorm looks at who is vouching. If a few people you trust follow an account with 800 followers, it can rank above a stranger with 500,000.",
+    a: "Followers and likes count everyone the same, and anyone can buy a million of them. Brainstorm looks at who the followers are. If a few people you trust follow an account with 800 followers, it can rank above a stranger with 500,000.",
   },
   {
     q: "Will I see the same results as everyone else?",
-    a: "Nope. Yours can be ranked by the people you trust, and somebody else trusts different people. Two people can search for the same thing and get a different order.",
+    a: "Not once you've signed in and switched to your own view. Your results are ranked by the people you trust, and somebody else trusts different people.",
   },
   {
     q: "What if someone I trust turns out to be a bad actor?",
@@ -140,7 +140,7 @@ const faqs = [
   },
   {
     q: "Do I have to set anything up?",
-    a: "Nope. Search works right away, ranked through a community we chose. If you'd like it ranked through your own network, sign in and we'll calculate your scores. That part is optional.",
+    a: "No. Search works without an account, ranked through a community we chose. If you'd like it ranked through your own network, sign in and we'll calculate your scores.",
   },
   {
     q: "Is this a “social credit score”?",
@@ -310,7 +310,7 @@ export default function WhatIsWotPage() {
             <Motion>
               <m.img
                 src={heroPhoto}
-                alt="A diverse group of friends laughing together at a coffee shop"
+                alt="Friends laughing together at a coffee shop"
                 // Above the fold and the page's largest paint: fetched first, never deferred.
                 fetchPriority="high"
                 className="absolute inset-0 h-full w-full origin-center object-cover object-[center_35%]"
@@ -338,9 +338,8 @@ export default function WhatIsWotPage() {
               </span>
             </div>
             <p className="max-w-3xl text-lg leading-relaxed text-slate-700 dark:text-slate-200">
-              When a friend says "you have to try this," you listen. You'd take that one tip over a hundred ads and a
-              pile of anonymous reviews. Brainstorm works the same way, and pays attention to the people you already
-              trust.
+              You'd take a friend's recommendation over an ad or an anonymous review. Brainstorm treats accounts that
+              way, and goes by the people you already trust.
             </p>
           </section>
 
@@ -351,13 +350,13 @@ export default function WhatIsWotPage() {
                 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-slate-100"
                 style={{ fontFamily: "var(--font-display)" }}
               >
-                Trust fades with distance
+                {" "}
+                Closer people count for more
               </h2>
               <div className="h-px flex-1 bg-slate-100 dark:bg-slate-800" />
             </div>
             <p className="mb-7 max-w-2xl text-[15px] leading-relaxed text-slate-500 dark:text-slate-400">
-              You trust your friends more than strangers, and you'd take their word over a stranger's. Brainstorm does
-              the same: the further someone is from you, the less they count.
+              The further someone is from you, the less their follows, mutes and reports count.
             </p>
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
               {trustRings.map((ring, i) => {
@@ -476,11 +475,11 @@ export default function WhatIsWotPage() {
                   className="text-xl font-bold tracking-tight text-slate-900 dark:text-slate-100 sm:text-2xl"
                   style={{ fontFamily: "var(--font-display)" }}
                 >
-                  Your network goes with you
+                  {" "}
+                  Use the Nostr account you have
                 </h2>
                 <p className="mt-2 text-[15px] leading-relaxed text-[#0A0E18] dark:text-slate-100 sm:text-base">
-                  The people you follow aren't locked inside one app. Sign in to Brainstorm with the account you already
-                  have, and your network is already there.
+                  Sign in to Brainstorm with it and the people you follow are already there.
                 </p>
               </div>
             </div>

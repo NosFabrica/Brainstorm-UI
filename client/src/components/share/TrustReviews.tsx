@@ -199,7 +199,7 @@ function VouchComposer({
       data-testid="vouch-composer"
     >
       <p id="vouch-type-label" className="mb-2 text-xs font-medium text-slate-500 dark:text-slate-400">
-        What are you saying?
+        What do you want to say?
       </p>
       {/* Phones stack the two options; the side-by-side pair needs the sm width. */}
       <div role="radiogroup" aria-labelledby="vouch-type-label" className="flex flex-col gap-2 sm:flex-row">

@@ -6851,7 +6851,7 @@ function importIntoDraft(value, author, existing = []) {
   for (const tag of pointers.filter((t) => !isSelf(t)))
     ignored.push({
       tag,
-      why: "a list here is your own: make your version of another list from its Dictionary entry"
+      why: "this form only makes your own lists, so make your version of another one from its Dictionary entry"
     });
   const example = Object.fromEntries(Object.entries(value.example).filter(([field]) => declared.has(field)));
   return {
@@ -6921,9 +6921,9 @@ function checkItemUnder(def, itemTags, templates) {
       add(`${role}-unusable`, f.name, `"${f.name}" ${why}, so the item has ${ROLE_LOSS[role]}.`);
     } else if (f.type === "url" && !cell.href) add("not-a-url", f.name, `"${f.name}" isn't an http(s) URL.`);
     else if (f.type === "tel" && !cell.href)
-      add("not-a-phone", f.name, `"${f.name}" isn't a phone number, so it doesn't call.`);
+      add("not-a-phone", f.name, `"${f.name}" isn't a phone number, so it won't work as a phone link.`);
     else if (f.type === "email" && !cell.href)
-      add("not-an-email", f.name, `"${f.name}" isn't an email address, so it doesn't mail.`);
+      add("not-an-email", f.name, `"${f.name}" isn't an email address, so it won't work as an email link.`);
     if (f.type === "address" && !cell.address)
       add("not-an-address", f.name, `"${f.name}" doesn't name an event as kind:pubkey:d or an naddr.`);
     if (cell.extra > 0 && f.name !== def.display.location)

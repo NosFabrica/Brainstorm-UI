@@ -172,7 +172,7 @@ describe("MessagesSettingsCard notifications", () => {
     as("tab");
     render(<MessagesSettingsCard />);
     expect(screen.getByText("Browser notifications")).toBeInTheDocument();
-    expect(screen.getByText(/While Brainstorm is open in a tab/)).toBeInTheDocument();
+    expect(screen.getByText(/while Brainstorm is open in a tab/)).toBeInTheDocument();
   });
 
   it("in a phone's installed app, says the phone pauses it — there's no tab to keep open", () => {
@@ -186,7 +186,7 @@ describe("MessagesSettingsCard notifications", () => {
   it("in a desktop's installed app, promises while it's open, and nothing about phones", () => {
     as("desktop app");
     render(<MessagesSettingsCard />);
-    expect(screen.getByText(/While the app is open\./)).toBeInTheDocument();
+    expect(screen.getByText(/while the app is open\./)).toBeInTheDocument();
     expect(screen.queryByText(/phone/)).toBeNull();
   });
 });

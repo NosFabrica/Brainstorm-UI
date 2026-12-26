@@ -157,7 +157,7 @@ export function AddToDictionary({
           keeper="me"
           held={!!ownCopy}
           heldLabel="In your own Dictionary"
-          note="Signed with your own key. Yours outranks your Assistant's, and you can edit it."
+          note="You sign this one with your own key. It's used ahead of your Assistant's, and you can edit it."
           add={
             <Button
               size="sm"

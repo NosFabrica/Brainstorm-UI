@@ -177,7 +177,7 @@ function AreaPickerBody({
           label={`Map: tap to add or remove an area where “${tagName}” applies`}
         />
         <p className="text-[11px] text-slate-400 dark:text-slate-500">
-          Tap the map to add the area under your finger, or tap a chosen one to take it away.
+          Tap the map to add an area. Tap a chosen area to remove it.
         </p>
 
         <div className="flex min-h-6 flex-wrap gap-1.5" data-testid="area-picker-chosen">

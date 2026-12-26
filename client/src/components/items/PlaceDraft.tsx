@@ -166,7 +166,7 @@ export default function PlaceDraft({ event, resolved }: { event: NostrEvent; res
       <p className="text-[11px] text-slate-400 dark:text-slate-500" data-testid="place-draft-attribution">
         {fromTheMap
           ? "Data © OpenStreetMap contributors, Open Database License."
-          : "This place isn't on OpenStreetMap. What is here is what was said of it."}
+          : "This place isn't on OpenStreetMap. These details are the ones given in the chat."}
       </p>
     </div>
   );

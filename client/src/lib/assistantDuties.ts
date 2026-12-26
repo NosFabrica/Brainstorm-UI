@@ -116,8 +116,8 @@ export function assistantSiteLink(site: string): { href: string; label: string }
  * the line claims nothing.
  */
 export function sidekickLine(categories: MapCategory[] | null): string {
-  if (categories === null) return "Your sidekick is set up.";
+  if (categories === null) return "Your Assistant is set up.";
   if (categories.length === 0)
-    return "Your sidekick is set up, but your Treasure Map gives it nothing to publish here yet.";
-  return `Your sidekick is publishing your ${and(categories.map((c) => LABEL[c].toLowerCase()))}.`;
+    return "Your Assistant is set up, but your Treasure Map doesn't give it anything to publish here yet.";
+  return `Your Assistant is publishing your ${and(categories.map((c) => LABEL[c].toLowerCase()))}.`;
 }

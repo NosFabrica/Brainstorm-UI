@@ -32,7 +32,7 @@ export function UnscoredReachNotice({
       <EyeOff className="h-4 w-4" />
       <AlertDescription className="text-sm">
         {one ? "Only you can see this one for now." : "Only you can see these for now."} Other people start seeing your
-        tags once your account is part of the network, which happens as people follow you.
+        tags once your account has a trust score. You get one as people follow you.
       </AlertDescription>
     </Alert>
   );

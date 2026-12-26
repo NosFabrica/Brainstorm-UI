@@ -104,7 +104,7 @@ describe("EntityMenu", () => {
             id: "nprofile",
             label: "Copy nprofile",
             value: npub,
-            hint: "Their key plus the relays their posts live on",
+            hint: "Their key plus the relays that have their posts",
           },
           ...copies,
         ]}
@@ -114,12 +114,12 @@ describe("EntityMenu", () => {
     const menu = await open();
     const row = within(menu).getByTestId("menu-copy-nprofile");
     expect(within(row).getByTestId("menu-copy-nprofile-hint")).toHaveTextContent(
-      "Their key plus the relays their posts live on",
+      "Their key plus the relays that have their posts",
     );
     expect(within(menu).queryByTestId("menu-copy-npub-hint")).toBeNull();
     fireEvent.click(row);
     await waitFor(() => expect(row).toHaveTextContent("Copied"));
-    expect(row).toHaveTextContent("Their key plus the relays their posts live on");
+    expect(row).toHaveTextContent("Their key plus the relays that have their posts");
   });
 
   // The hashtag page's "Open in" footer moves into a ⋯ beside its title.

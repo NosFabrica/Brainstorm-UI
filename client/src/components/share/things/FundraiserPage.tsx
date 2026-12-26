@@ -177,7 +177,7 @@ export function FundraiserHero({
                 {detail.zapGoal ? (
                   <span>Counting zaps…</span>
                 ) : (
-                  <span>Raised on-chain, so progress isn&apos;t on Nostr</span>
+                  <span>This goal is raised on-chain, so we can&apos;t show its progress</span>
                 )}
                 {detail.deadline !== null && <span>{deadlineWords(detail.deadline)}</span>}
               </p>

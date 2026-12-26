@@ -138,7 +138,7 @@ export function DictionaryTab() {
     <Card className="overflow-hidden" data-testid="card-dictionary">
       <CardHead
         title="Your Dictionary"
-        subtitle="The concepts Brainstorm understands for you: what a GitHub account is, which details it has, how it shows up."
+        subtitle="Each concept describes a kind of thing, such as a GitHub account, with the details it has and how Brainstorm shows it."
       />
       <div className="space-y-6 p-5">
         <div className="space-y-2">
@@ -477,7 +477,7 @@ function FieldsSection({ fields, display }: { fields: FieldDecl[]; display: Disp
             alt=""
             className="h-6 w-6 rounded-md border border-border object-contain"
           />
-          Every item wears this image.
+          This image appears on every item.
         </p>
       )}
       {fields.length === 0 ? (
@@ -520,8 +520,8 @@ function Who({ pubkey }: { pubkey: string }) {
 }
 
 const SOURCE_SENTENCE: Record<DefinitionSource, string> = {
-  personal: "You hold your own copy of this concept.",
-  assistant: "Your Assistant holds a copy of this concept for you.",
+  personal: "You're seeing your own copy of this concept.",
+  assistant: "You're seeing your Assistant's copy of this concept.",
   house: "You're seeing Brainstorm's copy of this concept.",
   community: "You're seeing the community's definition.",
 };
@@ -530,7 +530,7 @@ const DIFFERENCE_LABEL = {
   names: "its name",
   description: "its description",
   fields: "its fields",
-  display: "how its items read",
+  display: "how its items are shown",
   links: "its links",
 } as const;
 
