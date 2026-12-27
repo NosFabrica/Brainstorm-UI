@@ -87,6 +87,14 @@ refuses any other relay read in `components/` or `hooks/` outside a store ask.
   `lib/relayPool.ts`, `answersFilters` in `lib/relayAnswers.ts`); a NIP-50 `search` term is
   the relay's to judge. Without it, a relay asked for one key's contact list could hand over
   another's, and every "newest wins" read would take it for the user's own.
+- **Accounts we don't show never get in** (`lib/blockedAccounts.ts`, brainstorm_server's `/blocked`).
+  The pool drops their events, whichever relay sent them; `eventStore.add` refuses them (device
+  cache, search head start); `readEmbeddedEvent` won't read one out of a repost. The list is private:
+  the app gets only the first characters of each key, and asks about the few accounts that match.
+  Those wait for the answer, everyone else doesn't. A new way of reading events that skips both the
+  pool and the store must call `showableNow`. Pages under `/p/:id` go through `ShownAccount`.
+  Blocking doesn't remove anything from a relay, and the link previews nginx fetches for `/p` and
+  `/e` (`/__og/`) don't check it.
 - **Signatures first, deletions included.** The store verifies every signature
   (`lib/verifier`), skipping only a second copy of an event it holds: the same id, over a
   body that hashes to it (a held id over another body is a forgery and is checked). A kind 5

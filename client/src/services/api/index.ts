@@ -6,6 +6,7 @@ import { billingApi } from "./billing";
 import { grapeRankApi } from "./graperank";
 import { adminApi } from "./admin";
 import { passkeyVaultApi } from "./passkeyVault";
+import { blockedApi } from "./blocked";
 import { compromisedApi } from "./compromised";
 // Not here: ./aiUsage, read only by Settings › Billing (a lazy page), for the
 // same reason as what follows.
@@ -26,6 +27,7 @@ export * from "./billing";
 export * from "./graperank";
 export * from "./admin";
 export * from "./passkeyVault";
+export * from "./blocked";
 export * from "./compromised";
 
 /**
@@ -42,5 +44,6 @@ export const apiClient = {
   ...grapeRankApi,
   ...adminApi,
   ...passkeyVaultApi,
+  ...blockedApi,
   ...compromisedApi,
 };

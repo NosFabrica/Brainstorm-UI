@@ -27,6 +27,7 @@ import { ScoringStatusBar } from "@/components/ScoringStatusBar";
 import { AdminProfileRoute, AdminRoute } from "@/pages/AdminRoute";
 import { lazyWithReload } from "@/lib/lazyWithReload";
 import { RouteFallback } from "@/components/RouteFallback";
+import { ShownAccount } from "@/components/ShownAccount";
 import { onWideScreens, WarmAssistant, warmAppRoutes, type PageMap } from "@/lib/warmRoutes";
 import { LazySearchResults } from "@/components/search/lazySearchResults";
 import { FEATURES } from "@/config/featureFlags";
@@ -282,10 +283,10 @@ function Router() {
             <Route path="/profile/:npub" component={AdminProfileRoute} />
             {/* Short share links resolve here, then continue to /p/. */}
             <Route path={SHORT_LINK_ROUTE} component={ShortLinkPage} />
-            <Route path="/p/:id/hops" component={HopsPathPage} />
-            <Route path="/p/:id/selling" component={SellingPage} />
-            <Route path="/p/:id/:type" component={ConnectionListPage} />
-            <Route path="/p/:id" component={SharePage} />
+            <Route path="/p/:id/hops">{({ id }) => <ShownAccount id={id} page={HopsPathPage} />}</Route>
+            <Route path="/p/:id/selling">{({ id }) => <ShownAccount id={id} page={SellingPage} />}</Route>
+            <Route path="/p/:id/:type">{({ id }) => <ShownAccount id={id} page={ConnectionListPage} />}</Route>
+            <Route path="/p/:id">{({ id }) => <ShownAccount id={id} page={SharePage} />}</Route>
             {/* One page for every event: the id (note, nevent, naddr) says which
             version, the kind how it reads. /a/ links already out there keep working. */}
             <Route path="/a/:id" component={AddressRedirect} />

@@ -115,7 +115,12 @@ export function mayHaveLanded(err: unknown): boolean {
 }
 
 /** One admin call, its error read as a sentence; unwraps a `{ data }` envelope, undefined on a 204. */
-async function adminRequest<T>(path: string, fallback: string, init: RequestInit = {}, timeoutMs = 15000): Promise<T> {
+export async function adminRequest<T>(
+  path: string,
+  fallback: string,
+  init: RequestInit = {},
+  timeoutMs = 15000,
+): Promise<T> {
   const response = await authenticatedFetch(`${getBrainstormApi()}${path}`, {
     ...init,
     signal: AbortSignal.timeout(timeoutMs),

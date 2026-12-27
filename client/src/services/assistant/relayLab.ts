@@ -22,6 +22,7 @@
  * - wss:// only, nothing on the person's own network unless they let the app
  *   reach it, and only so much a turn (`LAB_LIMITS`).
  */
+import { showableNow } from "@/lib/blockedAccounts";
 import type { EventTemplate, NostrEvent } from "nostr-tools";
 // Test keys sign here, never the person: signAs (accounts/signing) is the person's
 // signer, and these keys are no account's.
@@ -269,6 +270,8 @@ class Connection {
       // Past the cap an event is only counted: checking a signature nobody keeps is time spent for nothing.
       if (sub.events.length >= LAB_LIMITS.events) sub.dropped++;
       else if (!event || typeof event !== "object" || !this.verify(event)) sub.invalid++;
+      // An account we don't show isn't read to the model either (lib/blockedAccounts).
+      else if (!showableNow(event.pubkey)) sub.dropped++;
       else sub.events.push(event);
     } else if (type === "EOSE" && typeof a === "string") {
       this.subs.get(a)?.done.resolve({ ended: "eose" });
