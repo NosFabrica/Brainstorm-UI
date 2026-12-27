@@ -141,6 +141,11 @@ available. Decided by our admins and private: the UI never says an account is bl
 holds the list.
 _Avoid_: banned (a relay bans), muted (the User's own choice), **Compromised** and **Flagged** (both public)
 
+**Label**:
+What an account was found to do: run a scam, or pretend to be someone else; or that it is a bot, which is no
+accusation. Found by a service, confirmed by our admins, shown as a warning, and open to appeal by the account.
+_Avoid_: **Flagged** (what other people reported), **Blocked** (not shown at all)
+
 **Retired**:
 An account its owner no longer uses, by the owner's own word. Not **Compromised**:
 the owner still holds the key, and nothing it posted is in doubt. The UI says so

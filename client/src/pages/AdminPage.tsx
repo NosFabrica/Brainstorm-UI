@@ -36,6 +36,7 @@ import { BulkConfirmDialog } from "./admin/BulkConfirmDialog";
 import { useRefreshBoost } from "./admin/useRefreshBoost";
 import { BillingTab } from "./admin/BillingTab";
 import { CompromisedTab } from "./admin/CompromisedTab";
+import { LabelsTab } from "./admin/LabelsTab";
 import { SchedulingTab } from "./admin/SchedulingTab";
 import { SupportTab } from "./admin/SupportTab";
 import { TrustedListsTab } from "./admin/TrustedListsTab";
@@ -440,6 +441,8 @@ export default function AdminPage() {
           {activeTab === "trusted-lists" && <TrustedListsTab observer={trustedListsObserver} />}
 
           {activeTab === "compromised" && <CompromisedTab />}
+
+          {activeTab === "labels" && <LabelsTab />}
 
           {activeTab === "growth" && (
             <GrowthTab

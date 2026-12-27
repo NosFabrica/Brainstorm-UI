@@ -8,6 +8,7 @@ import { adminApi } from "./admin";
 import { passkeyVaultApi } from "./passkeyVault";
 import { blockedApi } from "./blocked";
 import { compromisedApi } from "./compromised";
+import { labelsApi } from "./labels";
 // Not here: ./aiUsage, read only by Settings › Billing (a lazy page), for the
 // same reason as what follows.
 // Not here: ./oauth, the `/connect` consent page's calls. Only that page and
@@ -29,6 +30,7 @@ export * from "./admin";
 export * from "./passkeyVault";
 export * from "./blocked";
 export * from "./compromised";
+export * from "./labels";
 
 /**
  * Every domain's calls under the one name 90-odd modules already import.
@@ -46,4 +48,5 @@ export const apiClient = {
   ...passkeyVaultApi,
   ...blockedApi,
   ...compromisedApi,
+  ...labelsApi,
 };

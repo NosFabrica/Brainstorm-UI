@@ -111,6 +111,7 @@ import {
 import { extractImageUrls } from "@/lib/noteContent";
 import { isFlaggedByReporters } from "@/lib/trustFlags";
 import { CompromisedBanner } from "@/components/compromised/CompromisedBanner";
+import { LabelBanner } from "@/components/labels/LabelBanner";
 import { useCompromised, useCompromisedRing, useReplaces } from "@/hooks/useCompromised";
 import { ReplacesBanner } from "@/components/compromised/ReplacesBanner";
 import { RetiredBanner } from "@/components/retired/RetiredBanner";
@@ -956,6 +957,8 @@ export default function SharePage() {
         {compromised && <CompromisedBanner status={compromised} className="mb-4" />}
         {/* …or the other end of the same story: the owner's new account. */}
         {!compromised && replaces && <ReplacesBanner replaces={replaces} className="mb-4" />}
+        {/* A scam or an impostor: said before anything it says about itself. */}
+        {!compromised && pubkey && <LabelBanner pubkey={pubkey} own={isOwner} className="mb-4" />}
         {/* Retired: a calm note where the Compromised banner would be, with the owner's current account. */}
         {!compromised && <RetiredBanner pubkey={pubkey} className="mb-4" />}
         {/* …and on that current account, a line saying the older one is retired. */}

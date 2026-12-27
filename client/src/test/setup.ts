@@ -59,6 +59,14 @@ vi.mock("@/services/compromised", () => ({
   __resetCompromised: () => {},
 }));
 
+// Nor labelled (services/accountLabels), for the same reason.
+vi.mock("@/services/accountLabels", () => ({
+  lookupLabel: () => {},
+  settledLabel: () => null,
+  subscribeLabels: () => () => {},
+  __resetLabels: () => {},
+}));
+
 // Nobody has answered anything unless a test says so. Every card and search result asks who has
 // (services/replyCounts); a suite about it mocks an answer of its own, or unmocks this.
 vi.mock("@/services/replyCounts", () => ({ askAnswersTo: () => Promise.resolve([]) }));
