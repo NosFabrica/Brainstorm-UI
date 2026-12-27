@@ -14,12 +14,16 @@
  *     is shown. An outage must not empty the app.
  *   - one account: it stays hidden and is asked about again. Its prefix matched.
  *
+ * The reader's own lists are never left out (`showableEvent`): a follow or a profile
+ * edit is built on them, and one that went missing would be published over as empty.
+ *
  * Off until `startBlockedAccounts` (main.tsx), so a test that isn't about this
  * neither waits nor asks.
  */
 import { Subject } from "rxjs";
 import { capMap } from "./boundedMap";
 import { onAppResume } from "./appResume";
+import { isReadersOwnPubkey } from "./localNetwork";
 import { env } from "./runtimeEnv";
 
 const STORAGE_KEY = "brainstorm_blocked_prefixes";
@@ -29,11 +33,18 @@ const MAX_BATCH = 50;
 const TIMEOUT_MS = 4000;
 /** The longest a first visit, with no prefixes kept, holds what relays send. */
 const FIRST_LOAD_MS = 1500;
+/** The same for a later visit, whose kept prefixes miss only who was blocked since. */
+const LATER_LOAD_MS = 500;
+/** One slow answer is asked for again soon; after that, an outage is waited out. */
+const FIRST_RETRY_MS = 3000;
 const RETRY_MS = 30_000;
-/** Back after this long, the prefixes are asked for again. */
+/** The prefixes are asked for again this often in a tab in front, and on coming back after this long. */
 const REFRESH_AFTER_MS = 10 * 60_000;
 const MAX_SETTLED = 10_000;
+/** The most answers asked for again on a refresh; older ones are forgotten. */
+const MAX_REASKED = 200;
 const HEX = /^[0-9a-f]+$/;
+const PUBKEY = /^[0-9a-f]{64}$/;
 
 interface Prefixes {
   length: number;
@@ -46,6 +57,9 @@ let prefixes: Prefixes | null = null;
 let firstLoad: Promise<void> | null = null;
 let generation = 0;
 let retryTimer: ReturnType<typeof setTimeout> | undefined;
+let refreshTimer: ReturnType<typeof setInterval> | undefined;
+/** Prefix asks that failed in a row. */
+let failures = 0;
 let stopResume: (() => void) | undefined;
 
 const settled = new Map<string, boolean>();
@@ -112,8 +126,8 @@ async function loadPrefixes(): Promise<void> {
     if (gen !== generation) return;
     if (!next) throw new Error(`blocked prefixes: ${response.status}`);
     prefixes = next;
-    // A "not blocked" is as old as the prefixes it was asked under.
-    for (const [pubkey, blocked] of settled) if (!blocked) settled.delete(pubkey);
+    failures = 0;
+    reask();
     try {
       localStorage.setItem(STORAGE_KEY, JSON.stringify({ prefix_length: next.length, prefixes: [...next.starts] }));
     } catch {
@@ -122,8 +136,22 @@ async function loadPrefixes(): Promise<void> {
     blockedPrefixes$.next();
     announce();
   } catch {
-    if (gen === generation) retryTimer = setTimeout(() => void loadPrefixes(), RETRY_MS);
+    if (gen !== generation) return;
+    retryTimer = setTimeout(() => void loadPrefixes(), failures++ ? RETRY_MS : FIRST_RETRY_MS);
   }
+}
+
+/**
+ * An answer is as old as the prefixes it was asked under. Each stands until the new
+ * one arrives, so a page about an innocent account isn't taken down to ask again.
+ */
+function reask(): void {
+  const keys = [...settled.keys()].filter(matches);
+  const again = keys.slice(-MAX_REASKED);
+  const keep = new Set(again);
+  for (const pubkey of settled.keys()) if (!keep.has(pubkey)) settled.delete(pubkey);
+  for (let i = 0; i < again.length; i += MAX_BATCH)
+    void check(again.slice(i, i + MAX_BATCH).map((pubkey) => [pubkey, () => {}]));
 }
 
 /** Ask for the prefixes and start hiding. Once, before the first read. */
@@ -132,11 +160,17 @@ export function startBlockedAccounts(): void {
   started = true;
   prefixes = keptPrefixes();
   const loading = loadPrefixes();
-  firstLoad = Promise.race([loading, new Promise<void>((done) => setTimeout(done, FIRST_LOAD_MS))]);
+  firstLoad = Promise.race([
+    loading,
+    new Promise<void>((done) => setTimeout(done, prefixes ? LATER_LOAD_MS : FIRST_LOAD_MS)),
+  ]);
   void firstLoad.then(() => (firstLoad = null));
   stopResume = onAppResume((away) => {
     if (away >= REFRESH_AFTER_MS) void loadPrefixes();
   });
+  refreshTimer = setInterval(() => {
+    if (typeof document === "undefined" || document.visibilityState !== "hidden") void loadPrefixes();
+  }, REFRESH_AFTER_MS);
 }
 
 function flush(): void {
@@ -164,11 +198,14 @@ async function check(batch: [string, (shown: boolean) => void][]): Promise<void>
     /* not reached: hidden, and asked about again */
   }
   if (gen !== generation) return;
+  let failed = false;
   for (const [pubkey, resolve] of batch) {
-    const blocked = said.get(pubkey);
+    const blocked = said.get(pubkey) ?? settled.get(pubkey);
     asking.delete(pubkey);
-    if (blocked === undefined) failedUntil.set(pubkey, Date.now() + RETRY_MS);
-    else {
+    if (blocked === undefined) {
+      failedUntil.set(pubkey, Date.now() + RETRY_MS);
+      failed = true;
+    } else {
       failedUntil.delete(pubkey);
       settled.set(pubkey, blocked);
       if (blocked) blocked$.next(pubkey);
@@ -177,6 +214,8 @@ async function check(batch: [string, (shown: boolean) => void][]): Promise<void>
   }
   capMap(settled, MAX_SETTLED);
   capMap(failedUntil, MAX_SETTLED);
+  // A page hidden for want of an answer asks again when it is told to look.
+  if (failed) setTimeout(() => gen === generation && announce(), RETRY_MS);
   announce();
 }
 
@@ -185,13 +224,13 @@ function matches(pubkey: string): boolean {
 }
 
 function lookup(pubkey: string): Promise<boolean> {
-  let answer = asking.get(pubkey);
-  if (!answer) {
-    answer = new Promise((resolve) => queued.set(pubkey, resolve));
-    asking.set(pubkey, answer);
+  let asked = asking.get(pubkey);
+  if (!asked) {
+    asked = new Promise((resolve) => queued.set(pubkey, resolve));
+    asking.set(pubkey, asked);
     flushTimer ??= setTimeout(flush, BATCH_WINDOW_MS);
   }
-  return answer;
+  return asked;
 }
 
 /**
@@ -200,9 +239,15 @@ function lookup(pubkey: string): Promise<boolean> {
  */
 export function showable(rawPubkey: string): boolean | Promise<boolean> {
   if (!started) return true;
-  if (!prefixes && firstLoad) return firstLoad.then(() => showable(rawPubkey));
-  const pubkey = rawPubkey.toLowerCase();
+  if (firstLoad) return firstLoad.then(() => answer(rawPubkey));
+  return answer(rawPubkey);
+}
+
+function answer(rawPubkey: string): boolean | Promise<boolean> {
+  const pubkey = String(rawPubkey).toLowerCase();
   if (!matches(pubkey)) return true;
+  // A relay can send anything as a pubkey. The server refuses the whole ask over one that isn't.
+  if (!PUBKEY.test(pubkey)) return false;
   const blocked = settled.get(pubkey);
   if (blocked !== undefined) return !blocked;
   if ((failedUntil.get(pubkey) ?? 0) > Date.now()) return false;
@@ -216,14 +261,28 @@ export function showable(rawPubkey: string): boolean | Promise<boolean> {
  */
 export function showableNow(pubkey: string): boolean {
   if (!started || !prefixes) return true;
-  return showable(pubkey) === true;
+  return answer(pubkey) === true;
+}
+
+/** A list or a profile: what the reader's next edit is built on. */
+const isList = (kind: number): boolean =>
+  kind === 0 || kind === 3 || (kind >= 10_000 && kind < 20_000) || (kind >= 30_000 && kind < 40_000);
+
+/** The reader's own lists, kept whatever the server says of their account, or can't say. */
+export function isOwnList(event: { pubkey: string; kind: number }): boolean {
+  return isList(event.kind) && isReadersOwnPubkey(event.pubkey);
+}
+
+/** `showable` for what a relay sent. */
+export function showableEvent(event: { pubkey: string; kind: number }): boolean | Promise<boolean> {
+  return isOwnList(event) || showable(event.pubkey);
 }
 
 /** For a page about the account: false when it isn't shown, undefined while the server is being asked. */
 export function shownState(pubkey: string): boolean | undefined {
   if (!started || !prefixes) return true;
-  const answer = showable(pubkey);
-  return typeof answer === "boolean" ? answer : undefined;
+  const shown = answer(pubkey);
+  return typeof shown === "boolean" ? shown : undefined;
 }
 
 /** Test seam. */
@@ -234,6 +293,8 @@ export function __resetBlockedAccounts(): void {
   firstLoad = null;
   clearTimeout(flushTimer);
   clearTimeout(retryTimer);
+  clearInterval(refreshTimer);
+  failures = 0;
   flushTimer = undefined;
   stopResume?.();
   settled.clear();

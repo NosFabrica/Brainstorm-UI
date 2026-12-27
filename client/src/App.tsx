@@ -27,6 +27,7 @@ import { ScoringStatusBar } from "@/components/ScoringStatusBar";
 import { AdminProfileRoute, AdminRoute } from "@/pages/AdminRoute";
 import { lazyWithReload } from "@/lib/lazyWithReload";
 import { RouteFallback } from "@/components/RouteFallback";
+import { useBlockedLate } from "@/hooks/useBlockedLate";
 import { ShownAccount } from "@/components/ShownAccount";
 import { onWideScreens, WarmAssistant, warmAppRoutes, type PageMap } from "@/lib/warmRoutes";
 import { LazySearchResults } from "@/components/search/lazySearchResults";
@@ -242,6 +243,11 @@ function SearchRedirect() {
     search = window.location.search || "";
   } catch {}
   return <Redirect to={`/${search}`} replace />;
+}
+
+/** The page, started over when it turns out to show an account we don't (hooks/useBlockedLate). */
+function CurrentPage() {
+  return <Router key={useBlockedLate()} />;
 }
 
 function Router() {
@@ -483,7 +489,7 @@ function App() {
                 <AutoAssistantSetup />
                 <FirstRunGate />
                 <LightboxProvider>
-                  <Router />
+                  <CurrentPage />
                 </LightboxProvider>
               </DmShelvesProvider>
             </TooltipProvider>

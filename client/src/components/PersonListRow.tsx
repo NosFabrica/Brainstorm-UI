@@ -8,6 +8,7 @@ import { VerificationCoin, useTierRing, useCoinReplacedByRing } from "@/componen
 import type { ScorePov } from "@/components/score/TrustScorePov";
 import { npubFromPubkey } from "@/lib/shareId";
 import { useNip05 } from "@/hooks/useNip05";
+import { useShowable } from "@/hooks/useShowable";
 import { ProfileEmojiText } from "@/components/ui/custom-emoji";
 
 /**
@@ -108,8 +109,12 @@ export function PersonListRow({
 
   const name = displayName || (npub ? npub.slice(0, 12) + "…" : pubkey.slice(0, 12) + "…");
   const nip05Status = useNip05(cleanNip05(nip05) && nip05, pubkey);
+  const shown = useShowable(pubkey);
   // A handle is shown once its domain confirms it; until then, and when it doesn't, the npub.
   const handle = nip05Status === "verified" ? cleanNip05(nip05) : undefined;
+
+  // The server's lists still count an account we don't show (lib/blockedAccounts).
+  if (!shown) return null;
 
   return (
     // Only the identity block is a link. `actions` and `meta` sit outside it —

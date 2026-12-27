@@ -93,6 +93,9 @@ refuses any other relay read in `components/` or `hooks/` outside a store ask.
   the app gets only the first characters of each key, and asks about the few accounts that match.
   Those wait for the answer, everyone else doesn't. A new way of reading events that skips both the
   pool and the store must call `showableNow`. Pages under `/p/:id` go through `ShownAccount`.
+  The reader's own lists are never left out: an edit is built on them, and one that went missing
+  would be published over as empty. When someone already on the screen turns out to be blocked, the
+  query cache goes and the page starts over (`hooks/useBlockedLate`).
   Blocking doesn't remove anything from a relay, and the link previews nginx fetches for `/p` and
   `/e` (`/__og/`) don't check it.
 - **Signatures first, deletions included.** The store verifies every signature

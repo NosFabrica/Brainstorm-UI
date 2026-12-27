@@ -56,7 +56,7 @@ import {
 } from "rxjs";
 import { isUnreachableLocalRelay, onConsentChange } from "./localNetwork";
 import { answersFilters } from "./relayAnswers";
-import { showable } from "./blockedAccounts";
+import { showableEvent } from "./blockedAccounts";
 import { PROFILE_RELAYS, SEARCH_RELAY, SEARCH_RELAY_READ_TOKEN } from "./relays";
 
 /**
@@ -196,7 +196,7 @@ function onlyWhatWasAsked(source: ReqMessages): ReqMessages {
       }),
       concatMap((message: ReqMessage) => {
         if (message.type !== "EVENT") return of(message);
-        const shown = showable(message.event.pubkey);
+        const shown = showableEvent(message.event);
         if (typeof shown === "boolean") return shown ? of(message) : EMPTY;
         return from(shown).pipe(
           filter(identity),
