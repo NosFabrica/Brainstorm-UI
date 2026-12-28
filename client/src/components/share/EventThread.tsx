@@ -33,17 +33,17 @@ import { useHasSession } from "@/hooks/useHasSession";
 type ProfileLite = { name?: string; display_name?: string; picture?: string; nip05?: string };
 
 const TEASER_COUNT = 5;
+// Without the people who aren't verified in the reader's Perspective: where a thread starts.
+const CURATED = { key: "curated", label: "Curated", min: DEFAULT_VERIFIED_LINE } as const;
+const ALL = { key: "all", label: "All", min: 0 } as const;
 const TRUST_FILTERS = [
-  { key: "all", label: "All", min: 0 },
-  { key: "low", label: `${TIER_LABELS.low}+`, min: DEFAULT_VERIFIED_LINE },
+  CURATED,
   { key: "trusted", label: `${TIER_LABELS.trusted}+`, min: TIER_THRESHOLDS.medium_high },
   { key: "high", label: TIER_LABELS.high, min: TIER_THRESHOLDS.high },
+  ALL,
 ] as const;
 // Decision 7: under the Simple ladder there is one line worth filtering on.
-const SIMPLE_TRUST_FILTERS = [
-  { key: "all", label: "All", min: 0 },
-  { key: "verified", label: "Verified", min: DEFAULT_VERIFIED_LINE },
-] as const;
+const SIMPLE_TRUST_FILTERS = [CURATED, ALL] as const;
 
 /** The name of the scoped coordinate a comment is on — its parent's (`a`) before its root's (`A`) — unless it is on the page's own. */
 function scopeOf(reply: MinimalEvent, scope: ReadonlyMap<string, string>, own?: string): string | null {
@@ -125,7 +125,7 @@ export function EventThread({
   const profiles = useLiveProfiles(authorPubkeys) as Map<string, ProfileLite>;
 
   // --- Trust filter --------------------------------------------------------
-  const [minTrust, setMinTrust] = useEntryState<number>("thread.minTrust", DEFAULT_VERIFIED_LINE);
+  const [minTrust, setMinTrust] = useEntryState<number>("thread.minTrust", CURATED.min);
   const [granularity] = useTierGranularity();
   // Every commenter is scored whatever the filter: each comment wears its ring.
   const commenters = useMemo(() => replies.map((r) => r.pubkey), [replies]);

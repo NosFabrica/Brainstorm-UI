@@ -146,6 +146,8 @@ describe("a conversation's replies", () => {
     await show();
     expect(drawn()).toEqual(["0:hidden", "1:2"]);
     expect(screen.getByTestId("thread-filter-status")).toHaveTextContent("3 comments hidden");
+    const choices = within(screen.getByTestId("thread-trust-filter")).getAllByRole("button");
+    expect(choices.map((b) => b.textContent)).toEqual(["Curated", "All"]);
     await userEvent.click(screen.getByTestId("thread-filter-all"));
     expect(drawn()).toEqual(["0:1", "1:2", "0:3", "1:4"]);
     expect(screen.queryByTestId("thread-filter-status")).toBeNull();
